@@ -258,6 +258,9 @@ impl From<String> for ArrangeError {
 type Outcome = std::result::Result<(), ArrangeError>;
 
 /// Run the arrangement step once CLI input and per-plate settings are loaded.
+/// For loose files, pass the new list without preloading object membership.
+/// A successful arrange rebuilds membership. Skipping it leaves loose files
+/// unassigned, including when only the filament colors changed.
 pub fn arrange_cli(
     m: &mut Model,
     plates: &mut PartPlateList,
@@ -543,6 +546,27 @@ mod tests {
                 (None, 14., -182.499999),
             ],
         );
+    }
+
+    #[test]
+    fn loose_files_are_assigned_only_after_arrangement() {
+        let (mut m, source, mut c) = cubes(&[50., 60.]);
+        let mut list = PartPlateList::new(source.size, source.shapes);
+        c.set("wipe_tower_x", Value::Floats(vec![187.])).unwrap();
+        c.set("wipe_tower_y", Value::Floats(vec![190.])).unwrap();
+        let mut opts = ArrangeOptions { need_arrange: false, used_filament_count: 2, ..Default::default() };
+        for changed in [false, true] {
+            opts.filament_color_changed = changed;
+            arrange_cli(&mut m, &mut list, &mut c, &opts).unwrap();
+            assert_eq!(list.plates[0].instances().count(), 0);
+            assert!(list.unprintable.is_empty());
+            assert_eq!(c.floats("wipe_tower_x").unwrap(), [187.]);
+            assert_eq!(c.floats("wipe_tower_y").unwrap(), [190.]);
+        }
+        opts.need_arrange = true;
+        arrange_cli(&mut m, &mut list, &mut c, &opts).unwrap();
+        assert_eq!(list.plates[0].instances().collect::<Vec<_>>(), [(0, 0), (1, 0)]);
+        assert!(list.unprintable.is_empty());
     }
 
     #[test]
