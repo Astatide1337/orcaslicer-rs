@@ -90,7 +90,7 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         let areas = tree_overhangs(print, o, masks)?;
 
         if q.style != SupportMaterialStyle::TreeOrganic {
-            let mut levels = plan_tree_layers(o, q.independent, tree_contacts(o, &areas));
+            let mut levels = plan_tree_layers(o, q.independent, contacts_with_floor(o, &areas, q.belt));
             if levels.iter().any(|l| !l.contacts.is_empty()) {
                 drop_nodes(print, o, &mut levels)?;
                 return crate::toolpaths::tree_columns(

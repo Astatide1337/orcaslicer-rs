@@ -78,6 +78,7 @@ pub fn tree_overhangs(print: &PrintSettings, o: &PrintObject, masks: &Annotation
     let width = c.line_width.abs_value(print.config.nozzle_diameter[0]);
     let w = scale.scale(width) as f32;
     let angle = if c.support_threshold_angle > 0 { (c.support_threshold_angle + 1).min(89) } else { 30 };
+    let belt = crate::BeltFloor::new(&o.slicing, print.config.belt_support_floor_offset);
     let slope = [print.config.build_plate_tilt_y, print.config.build_plate_tilt_x]
         .map(|a| a.clamp(-89., 89.).to_radians().tan());
     let mut out: Vec<_> = o.layers.iter().map(|_| Overhangs::default()).collect();
@@ -111,16 +112,32 @@ pub fn tree_overhangs(print: &PrintSettings, o: &PrintObject, masks: &Annotation
         };
         let lower = &slices[i - 1];
         let mut shifted = lower.clone();
-        let shift = Point::new_scale(scale, slope[0] * h, slope[1] * h);
+        let shift = if let Some(b) = belt {
+            let delta = -scale.scaled(h * b.shear);
+            if b.axis == orca_slicer::slicing::BeltAxis::X { Point::new(delta, 0) } else { Point::new(0, delta) }
+        } else {
+            Point::new_scale(scale, slope[0] * h, slope[1] * h)
+        };
         for ex in &mut shifted {
             ex.translate(shift)
+        }
+        if let Some(b) = belt {
+            let mut bounds = slices[i].extents();
+            bounds.merge_box(lower.extents());
+            bounds.offset(scale.scale(10.));
+            let surface = intersection(&[b.half_plane(l.print_z - l.height, true)][..], &[bounds.polygon()][..]);
+            if !surface.is_empty() {
+                shifted.extend(union_ex(&surface));
+                shifted = union_ex(&shifted);
+            }
         }
         let supported = offset_ex(&shifted, scale.scale(d) as f32, Join::SQUARE);
         let areas = diff_ex(&slices[i], &supported);
         let mut next = vec![];
         if auto {
+            let tail_lower = if belt.is_some() { &shifted } else { lower };
             for ex in &slices[i] {
-                if intersection_ex(&offset_ex(from_ref(ex), w * 0.1, Join::MITER), lower).is_empty()
+                if intersection_ex(&offset_ex(from_ref(ex), w * 0.1, Join::MITER), tail_lower).is_empty()
                     && !offset_ex(from_ref(ex), -w * 0.1, Join::MITER).is_empty()
                 {
                     sharp[i].push(ex.clone());

@@ -29,6 +29,7 @@ fn contact(
     first: &mut usize,
     layers: &mut Vec<Paths>,
     bed: &Polygon,
+    floors: &[Polygon],
 ) -> Paths {
     let s = v.settings;
     let initial = *first;
@@ -38,19 +39,29 @@ fn contact(
         let mut rest = front.clone();
         let stop = PI * (0.2 * (root.radius as f64).powi(2)).max(0.5 * (s.branch as f64).powi(2));
         let mut extra = vec![];
-        for i in (0..initial).rev() {
+        let count = if floors.is_empty() { initial } else { (5 * root.radius / s.layer_height) as usize };
+        for i in (0..initial).rev().take(count) {
             let j = if i + 1 == initial { initial } else { i };
             rest = diff_clipped(&rest, &v.collision(0, false)[j], Safety::Offset, scale);
+            let mut cut = false;
+            if let Some(floor) = floors.get(i) {
+                let before = rest.iter().map(Polygon::area).sum::<f64>();
+                rest = diff(&rest, std::slice::from_ref(floor));
+                cut = rest.iter().map(Polygon::area).sum::<f64>() < before - TINY_AREA;
+            }
             remove_small(&mut rest);
             if rest.iter().map(Polygon::area).sum::<f64>() < stop {
                 break;
             }
-            extra.push(rest.clone())
+            extra.push(rest.clone());
+            if cut {
+                break;
+            }
         }
         *first -= extra.len();
         layers.splice(..0, extra.into_iter().rev());
     }
-    if s.bottom_layers == 0 || initial == 0 {
+    if s.bottom_layers == 0 || initial == 0 || (!root.gracious && !floors.is_empty()) {
         return vec![];
     }
     let mut contacts = if s.on_model && s.bottom > 0 {
@@ -76,6 +87,7 @@ pub(super) fn draw(
 ) {
     let s = v.settings;
     let scale = Scale::Standard;
+    let floors = std::mem::take(&mut v.floors);
     let mut slices: Vec<Slice> = vec![];
     for root in nodes.iter().filter(|n| n.child.is_none() && !n.parents.is_empty()) {
         let mut tree = BTreeMap::<usize, Slice>::new();
@@ -98,6 +110,9 @@ pub(super) fn draw(
             for (j, ps) in parts.iter_mut().enumerate() {
                 let clipped = diff_clipped(ps, &collision[first + j], Safety::Offset, scale);
                 *ps = intersection_with(&clipped, std::slice::from_ref(bed), Safety::Offset);
+                if let Some(floor) = floors.get(first + j) {
+                    *ps = diff(ps, std::slice::from_ref(floor))
+                }
                 remove_small(ps)
             }
             let empty = parts.iter().take_while(|ps| ps.is_empty()).count();
@@ -106,7 +121,11 @@ pub(super) fn draw(
             }
             parts.drain(..empty);
             first += empty;
-            let mut contacts = if is_root { contact(v, n, &mut first, &mut parts, bed) } else { vec![] };
+            let mut contacts = if is_root && (n.gracious || empty == 0 || floors.is_empty()) {
+                contact(v, n, &mut first, &mut parts, bed, &floors)
+            } else {
+                vec![]
+            };
             if counts.top > 0 {
                 let mut current = Some(end);
                 while let Some(el) = current {

@@ -27,6 +27,12 @@ impl BeltFloor {
             + self.offset
             + self.shift
     }
+    pub(crate) fn polygon_landed(self, poly: &ExPolygon, z: f64) -> bool {
+        poly.contour.points.iter().all(|&p| z <= self.floor_z(p))
+    }
+    pub(crate) fn node_landed(self, pos: Point, r: f64, z: f64) -> bool {
+        z <= self.floor_z(pos) - self.shear.abs() * r.max(0.)
+    }
     pub fn half_plane(self, z: f64, surface: bool) -> Polygon {
         let cut = Scale::Standard.scaled((z - self.shift - self.offset) / self.shear);
         let bound = Scale::Standard.scaled(1000.);

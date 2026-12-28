@@ -361,7 +361,7 @@ impl Params {
                 .fill(&mut paths[3], union_safety_offset_ex(transition_paths))?;
             }
             if !base_paths.is_empty() {
-                let first = base.bottom_z < EPSILON;
+                let first = self.belt.is_none() && base.bottom_z < EPSILON;
                 let (pattern, flow, spacing, density, angle) = if first {
                     (Pattern::Rectilinear, self.first, self.first.spacing, self.first_density, self.interface_angle)
                 } else {
@@ -885,7 +885,7 @@ pub(crate) fn tree_columns(
                         })
                         .collect(),
                 );
-                if obj == 0 && !o.slicing.has_raft() {
+                if obj == 0 && q.belt.is_none() && !o.slicing.has_raft() {
                     let brim = if c.tree_support_auto_brim {
                         ((n.radius + n.distance_mm / (scale * branch) * 0.5).min(12.) - n.radius).max(2.)
                     } else {
@@ -940,6 +940,15 @@ pub(crate) fn tree_columns(
         gaps.extend_from_slice(&roofs);
         gaps.extend_from_slice(&lower);
         let mut base = intersection_ex(&diff_ex(&base, &gaps), &bed);
+        if let Some(b) = q.belt {
+            let surface = vec![b.half_plane(level.print_z, true)];
+            let first_base = roofs.len();
+            roofs.append(&mut base_roofs);
+            for region in [&mut base, &mut roofs, &mut lower] {
+                *region = diff_ex(region, &surface)
+            }
+            base_roofs = roofs.split_off(first_base.min(roofs.len()));
+        }
         let mut floors = vec![];
         let mut floor_base = false;
         if !c.support_on_build_plate_only && !base.is_empty() {
@@ -988,7 +997,7 @@ pub(crate) fn tree_columns(
             }
             base = kept;
         }
-        if hybrid && i == 0 && !o.slicing.has_raft() && c.raft_first_layer_expansion > 0. {
+        if hybrid && i == 0 && q.belt.is_none() && !o.slicing.has_raft() && c.raft_first_layer_expansion > 0. {
             let d = SCALE.scale(c.raft_first_layer_expansion) as f32;
             let steps = ((d / q.first.scaled_width(SCALE) as f32).ceil() as usize).max(5);
             let trim = offset(&o.layers[0].lslices, SCALE.scale(q.first_gap) as f32, Join::SQUARE);
@@ -1053,19 +1062,27 @@ pub(crate) fn tree_columns(
         for ex in base {
             let mut entities = vec![];
             let filler = Filler {
-                pattern: if out.is_empty() && !o.slicing.has_raft() { Pattern::Rectilinear } else { q.base_pattern },
-                flow: if out.is_empty() && !o.slicing.has_raft() { q.first } else { flow },
+                pattern: if out.is_empty() && q.belt.is_none() && !o.slicing.has_raft() {
+                    Pattern::Rectilinear
+                } else {
+                    q.base_pattern
+                },
+                flow: if out.is_empty() && q.belt.is_none() && !o.slicing.has_raft() { q.first } else { flow },
                 angle: c.support_angle.to_radians() as f32,
-                spacing: if out.is_empty() && !o.slicing.has_raft() {
+                spacing: if out.is_empty() && q.belt.is_none() && !o.slicing.has_raft() {
                     q.first.spacing as f64
                 } else {
                     spacing * density
                 },
-                density: if out.is_empty() && !o.slicing.has_raft() { q.first_density } else { density as f32 },
+                density: if out.is_empty() && q.belt.is_none() && !o.slicing.has_raft() {
+                    q.first_density
+                } else {
+                    density as f32
+                },
                 role: Role::SupportMaterial,
                 ironing: None,
             };
-            if out.is_empty() && !o.slicing.has_raft() {
+            if out.is_empty() && q.belt.is_none() && !o.slicing.has_raft() {
                 filler.sheath(&mut entities, &ex.contours().cloned().collect::<Vec<_>>(), true, false)?;
             } else {
                 let column = !columns.is_empty() && !intersection_ex(std::slice::from_ref(&ex), &columns).is_empty();

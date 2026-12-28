@@ -2,7 +2,7 @@
 use crate::{BeltFloor, TreeContact as Node, TreeLevel};
 use orca_config::enums::SupportMaterialStyle as Style;
 use orca_geometry::*;
-use orca_slicer::print::{Error, PrintObject, PrintSettings, Result};
+use orca_slicer::print::{PrintObject, PrintSettings, Result};
 use std::{
     collections::HashMap,
     f64::consts::{FRAC_PI_2, PI},
@@ -193,11 +193,9 @@ fn descend(
 }
 
 pub fn drop_nodes(print: &PrintSettings, o: &PrintObject, levels: &mut [TreeLevel]) -> Result<()> {
+    let belt = BeltFloor::new(&o.slicing, print.config.belt_support_floor_offset);
     if levels.iter().flat_map(|l| &l.contacts).all(|n| n.polygon) {
-        return crate::drop_polygon_nodes(o, levels);
-    }
-    if BeltFloor::new(&o.slicing, 0.).is_some() {
-        return Err(Error::Unported("Tree landings on a belt"));
+        return crate::drop_columns(o, levels, belt);
     }
     let c = &o.config;
     let angle = (c.tree_support_branch_angle * PI / 180.).tan();
@@ -317,6 +315,12 @@ pub fn drop_nodes(print: &PrintSettings, o: &PrintObject, levels: &mut [TreeLeve
                         (k, j)
                     };
                     up[parent].merged.push(other);
+                    if belt.is_some_and(|b| b.node_landed(pos, nodes[j].radius.max(nodes[k].radius), dst.print_z)) {
+                        up[parent].model = true;
+                        valid[j] = false;
+                        valid[k] = false;
+                        continue;
+                    }
                     descend(
                         dst,
                         up,
@@ -354,6 +358,10 @@ pub fn drop_nodes(print: &PrintSettings, o: &PrintObject, levels: &mut [TreeLeve
                         Safety::None,
                         SCALE,
                     ) {
+                        if belt.is_some_and(|b| b.polygon_landed(&poly, dst.print_z)) {
+                            up[j].model = true;
+                            continue;
+                        }
                         let Some(p) = poly.contour.centroid() else { continue };
                         descend(dst, up, down, j, n, p, growth, false, None);
                         dst.contacts.last_mut().unwrap().overhang = Arc::new(poly)
@@ -410,6 +418,10 @@ pub fn drop_nodes(print: &PrintSettings, o: &PrintObject, levels: &mut [TreeLeve
                     normal(if v == Point::default() { sum } else { v }, step(n))
                 };
                 let pos = p + movement;
+                if belt.is_some_and(|b| b.node_landed(pos, n.radius, dst.print_z)) {
+                    up[j].model = true;
+                    continue;
+                }
                 let ps = &volumes.get(next, 0.).collision;
                 descend(
                     dst,

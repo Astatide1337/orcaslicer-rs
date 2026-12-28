@@ -220,6 +220,12 @@ fn model_paths(
     o.slice(&print.settings).unwrap();
     o.make_perimeters(&print.settings, 1000).unwrap();
     o.detect_surfaces_type(&print.settings).unwrap();
+    if let Some(shear) = r["belt"].as_f64() {
+        use orca_slicer::slicing::BeltAxis;
+        o.slicing.belt_floor_shear_factor = shear;
+        o.slicing.belt_floor_from_axis = if r["axis"] == 0 { BeltAxis::X } else { BeltAxis::Y };
+        o.slicing.belt_floor_z_shift = r["shift"].as_f64().unwrap();
+    }
     let started = std::time::Instant::now();
     let masks = Annotations::from_object(o, print.settings.scale);
     if r["tree_generation"] == "contacts" || r["tree_generation"] == "columns" {

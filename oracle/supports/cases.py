@@ -88,6 +88,8 @@ for i in range(int(sys.argv[2])):
             config["support_style"] = ["tree_slim", "tree_strong", "tree_hybrid"][i % 3]
         if sys.argv[3] == "lightning":
             config["support_base_pattern"] = "lightning"
+        if sys.argv[3] == "belt":
+            request.update(tree_generation="full", belt=extra.choice([-1., -.5, .5, 1.]), axis=i % 2, shift=extra.choice([0., .5, 1.]))
         if sys.argv[3] == "organic":
             request["tree_generation"] = "full"
             config["support_style"] = "organic"

@@ -121,6 +121,11 @@ int main() {
         for (auto l : o->m_layers) l->anchor_bridges_in_neighbours();
         for (auto l : o->m_layers) l->make_perimeters();
         o->detect_surfaces_type();
+        if (r.contains("belt")) {
+            o->m_slicing_params.belt_floor_shear_factor = r.at("belt");
+            o->m_slicing_params.belt_floor_from_axis = r.at("axis");
+            o->m_slicing_params.belt_floor_z_shift = r.at("shift");
+        }
         auto &p = o->slicing_parameters();
         if (r.contains("tree_generation")) {
             auto start = Clock::now();

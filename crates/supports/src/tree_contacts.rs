@@ -67,6 +67,13 @@ fn sample(ring: &Polygon, spread: f64, mut insert: impl FnMut(Point)) {
 }
 
 pub fn tree_contacts(o: &PrintObject, areas: &[Overhangs]) -> Vec<Vec<TreeContact>> {
+    contacts_with_floor(o, areas, BeltFloor::new(&o.slicing, 0.))
+}
+pub(crate) fn contacts_with_floor(
+    o: &PrintObject,
+    areas: &[Overhangs],
+    belt: Option<BeltFloor>,
+) -> Vec<Vec<TreeContact>> {
     let c = &o.config;
     let scale = Scale::Standard;
     let mut gap = c.support_top_z_distance as f32 as f64;
@@ -81,7 +88,7 @@ pub fn tree_contacts(o: &PrintObject, areas: &[Overhangs]) -> Vec<Vec<TreeContac
     let r = scale.scaled(base);
     let spread = scale.scale(c.tree_support_branch_distance).max(1.);
     let grid = grid(o, spread.max(scale.scale(c.max_bridge_length) * 0.5));
-    let belt = BeltFloor::new(&o.slicing, 0.);
+
     let hybrid = c.support_style == SupportMaterialStyle::TreeHybrid;
     let mut below = vec![];
     for (i, layer) in areas.iter().enumerate().skip(1) {
@@ -268,11 +275,15 @@ pub fn plan_tree_layers(o: &PrintObject, independent: bool, contacts: Vec<Vec<Tr
 pub fn drop_polygon_nodes(o: &PrintObject, levels: &mut [TreeLevel]) -> orca_slicer::print::Result<()> {
     use orca_slicer::print::Error;
     if levels.iter().flat_map(|l| &l.contacts).any(|n| !n.polygon) {
-        return Err(Error::Unported("Circular tree branches"));
+        return Err(Error::Slicing("Polygon-only drop received a circular branch".into()));
     }
-    if BeltFloor::new(&o.slicing, 0.).is_some() {
-        return Err(Error::Unported("Tree landings on a belt"));
-    }
+    drop_columns(o, levels, BeltFloor::new(&o.slicing, 0.))
+}
+pub(crate) fn drop_columns(
+    o: &PrintObject,
+    levels: &mut [TreeLevel],
+    belt: Option<BeltFloor>,
+) -> orca_slicer::print::Result<()> {
     let growth = (o.config.tree_support_branch_diameter_angle * std::f64::consts::PI / 180.)
         .clamp(0., std::f64::consts::FRAC_PI_2 - EPSILON);
     let xy = Scale::Standard.scale(o.config.support_object_xy_distance) as f32;
@@ -294,6 +305,9 @@ pub fn drop_polygon_nodes(o: &PrintObject, levels: &mut [TreeLevel]) -> orca_sli
                 continue;
             }
             for poly in diff_ex_clipped(from_ref(parent.overhang.as_ref()), &collision, Safety::None, Scale::Standard) {
+                if belt.is_some_and(|b| b.polygon_landed(&poly, dst.print_z)) {
+                    continue;
+                }
                 let Some(position) = poly.contour.centroid() else { continue };
                 let distance = parent.distance_mm + parent.height;
                 dst.contacts.push(TreeContact {

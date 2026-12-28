@@ -197,12 +197,23 @@ fn descend(v: &mut TreeModelVolumes<'_>, parent: &Node, id: usize) -> Option<Nod
         ]
     };
     let locked = depth < parent.lock && safe;
-    for (k, (kind, bigger, quick, enabled)) in std::iter::once((Slow, true, false, locked)).chain(choices).enumerate() {
+    for (k, (kind, bigger, quick, enabled)) in
+        std::iter::once((Slow, true, false, locked)).chain(choices).chain([(Fast, false, true, true)]).enumerate()
+    {
         if !enabled {
             continue;
         }
         let fixed = k == 0 || (!safe && bigger);
-        let expanded = if fixed {
+        let fallback = k == 6;
+        let expanded = if fallback {
+            if parent.model && (!parent.gracious || !intersection(area, &v.placeable(r)[i]).is_empty()) {
+                continue;
+            }
+            let lines: Vec<_> = area.iter().filter_map(|q| q.split_at_index(0)).collect();
+            let mut ps = orca_geometry::offset_lines(&lines, 5000., MITER, orca_geometry::EndType::Butt, 0.);
+            ps.extend_from_slice(area);
+            grow(&union(&ps), ((s.fast + extra) as f64 * 1.5) as i64, v.wall(r, i, min), step, step + r, 1)
+        } else if fixed {
             area.to_vec()
         } else if quick {
             fast.get_or_insert_with(|| {
@@ -218,6 +229,9 @@ fn descend(v: &mut TreeModelVolumes<'_>, parent: &Node, id: usize) -> Option<Nod
             regular.clone()
         };
         for minimum in [false, true].into_iter().take(1 + usize::from(min)) {
+            if (fallback && minimum != min) || (k == 0 && minimum) {
+                continue;
+            }
             let mut next = height + usize::from(bigger);
             let mut radius = s.radius(next, foot);
             let available = |v: &mut TreeModelVolumes<'_>, radius, model| {

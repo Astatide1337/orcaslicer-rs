@@ -30,6 +30,7 @@ pub enum LineStatus {
 }
 
 pub struct TreeSettings {
+    pub belt: Option<crate::BeltFloor>,
     pub line_width: i64,
     pub layer_height: i64,
     pub wall_count: i32,
@@ -99,6 +100,7 @@ impl TreeSettings {
         }
         let layers = |gap| (scale(gap) as f64 / h as f64).round() as usize;
         Self {
+            belt: crate::BeltFloor::new(p, print.belt_support_floor_offset),
             line_width: width,
             layer_height: h,
             wall_count: c.tree_support_wall_count.max(1),
@@ -238,6 +240,7 @@ pub enum Avoidance {
 pub struct TreeModelVolumes<'a> {
     settings: &'a TreeSettings,
     outlines: Vec<Paths>,
+    floors: Paths,
     blockers: Vec<Paths>,
     collisions: BTreeMap<i64, Vec<Paths>>,
     walls: BTreeMap<(i64, i64), Vec<Paths>>,
@@ -262,6 +265,17 @@ impl<'a> TreeModelVolumes<'a> {
         Self {
             settings: s,
             outlines,
+            floors: s
+                .belt
+                .map(|b| {
+                    s.raft
+                        .iter()
+                        .copied()
+                        .chain(layers.iter().map(|l| l.print_z))
+                        .map(|z| b.half_plane(z, true))
+                        .collect()
+                })
+                .unwrap_or_default(),
             blockers: masks,
             collisions: BTreeMap::new(),
             walls: BTreeMap::new(),
