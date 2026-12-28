@@ -20,3 +20,7 @@ test = true
 [[example]]
 name = "paint"
 test = true
+
+[[example]]
+name = "place"
+test = true

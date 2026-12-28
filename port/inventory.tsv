@@ -403,8 +403,8 @@ src/libslic3r/MinAreaBoundingBox.cpp	114	partial	crates/geometry	oracle/geometry
 src/libslic3r/MinAreaBoundingBox.hpp	55	partial	crates/geometry	oracle/geometry/boxes.sh
 src/libslic3r/MinimumSpanningTree.cpp	146	todo		
 src/libslic3r/MinimumSpanningTree.hpp	79	todo		
-src/libslic3r/Model.cpp	4469	partial	crates/model	oracle/model/run.sh
-src/libslic3r/Model.hpp	1986	partial	crates/model	oracle/model/run.sh
+src/libslic3r/Model.cpp	4469	partial	crates/model	oracle/model/run.sh oracle/model/place.sh
+src/libslic3r/Model.hpp	1986	partial	crates/model	oracle/model/run.sh oracle/model/place.sh
 src/libslic3r/ModelArrange.cpp	204	todo		
 src/libslic3r/ModelArrange.hpp	103	todo		
 src/libslic3r/MultiMaterialSegmentation.cpp	2504	todo		

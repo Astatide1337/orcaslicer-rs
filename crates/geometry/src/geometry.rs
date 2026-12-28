@@ -59,6 +59,11 @@ impl Transformation {
                 }
             }
         }
+        Self { matrix: m }.rotation_angles()
+    }
+    /// Matrix overload assumes its input is already a rotation.
+    pub fn rotation_angles(self) -> Vec3d {
+        let m = self.matrix;
         let mut z = m[1][0].atan2(m[0][0]);
         let (a, b) = (m[2][2].abs(), m[2][1].abs());
         let p = a.max(b);

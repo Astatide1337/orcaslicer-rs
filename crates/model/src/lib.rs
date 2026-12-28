@@ -1,5 +1,6 @@
 //! Model.hpp and Model.cpp. Objects own volumes and instances in insertion order.
 mod metadata;
+mod placement;
 pub use metadata::*;
 mod edit;
 pub use edit::*;
@@ -200,6 +201,8 @@ pub struct ModelObject {
     pub layer_height_profile: Vec<f64>,
     pub layer_config_ranges: LayerConfigRanges,
     pub brim_points: Vec<BrimPoint>,
+    pub origin_translation: Vec3d,
+    pub auto_drop: bool,
     pub printable: bool,
 }
 impl Default for ModelObject {
@@ -214,6 +217,8 @@ impl Default for ModelObject {
             layer_height_profile: vec![],
             layer_config_ranges: Default::default(),
             brim_points: vec![],
+            origin_translation: [0.; 3],
+            auto_drop: true,
             printable: true,
         }
     }
