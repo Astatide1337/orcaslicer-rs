@@ -55,6 +55,23 @@ static json layers(const SupportGeneratorLayersPtr &ls) {
         out.push_back({bits(l->print_z), bits(l->bottom_z), bits(l->height), l->bridging, paths(l->polygons)});
     return out;
 }
+static json path(const ExtrusionPath &p) {
+    json points = json::array();
+    for (auto &pt : p.polyline.points) points.push_back({pt.x(),pt.y(),pt.z()});
+    return {int(p.role()), p.can_reverse(), bits(p.mm3_per_mm), bits(p.width), bits(p.height), points};
+}
+static json entities(const ExtrusionEntityCollection &c) {
+    json children = json::array();
+    for (auto e : c.entities) {
+        if (auto child = dynamic_cast<ExtrusionEntityCollection *>(e)) children.push_back(entities(*child));
+        else if (auto multi = dynamic_cast<ExtrusionMultiPath *>(e)) {
+            json parts = json::array();
+            for (auto &p : multi->paths) parts.push_back(path(p));
+            children.push_back({"multi", multi->can_reverse(), parts});
+        } else children.push_back(path(dynamic_cast<const ExtrusionPath &>(*e)));
+    }
+    return {c.no_sort, c.can_reverse(), children};
+}
 int main() {
     boost::log::core::get()->set_logging_enabled(false);
     tbb::global_control threads(tbb::global_control::max_allowed_parallelism, 1);
@@ -238,6 +255,12 @@ int main() {
         output["installed"] = json::array();
         for (auto l : o->support_layers())
             output["installed"].push_back({bits(l->print_z), bits(l->height), l->interface_id()});
+        start = Clock::now();
+        generate_support_toolpaths(o->support_layers(), cfg, params, p, raft, bottom, top, mid, interfaces, base_interfaces);
+        elapsed += Clock::now() - start;
+        output["toolpaths"] = json::array();
+        for (auto l : o->support_layers())
+            output["toolpaths"].push_back({paths(to_polygons(l->support_islands)), entities(l->support_fills)});
         std::cout << input.dump() << '\n' << output.dump() << '\n';
     }
     std::cerr << "C++ layer operations " << std::chrono::duration<double>(elapsed).count() << " s\n";

@@ -106,6 +106,8 @@ pub use base::*;
 /// SupportCommon.cpp. Each occupied print height gets one support layer.
 #[derive(Debug)]
 pub struct SupportLayer {
+    pub islands: Vec<orca_geometry::ExPolygon>,
+    pub fills: orca_toolpath::ExtrusionEntityCollection,
     pub print_z: f64,
     pub height: f64,
     pub interface_id: usize,
@@ -156,7 +158,7 @@ pub fn install_layers(layers: &mut [(&mut GeneratorLayer, bool)]) -> Vec<Support
             {
                 interface_id = prev.interface_id + 1;
             }
-            out.push(SupportLayer { print_z, height, interface_id });
+            out.push(SupportLayer { print_z, height, interface_id, islands: vec![], fills: Default::default() });
         }
     }
     out
@@ -171,3 +173,5 @@ mod projection;
 mod smooth;
 pub use projection::*;
 mod grid;
+mod toolpaths;
+pub use toolpaths::*;

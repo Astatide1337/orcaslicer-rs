@@ -271,12 +271,62 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
         .map(|l| (l, false))
         .chain(base_interfaces.iter_mut().map(|l| (l, true)))
         .collect();
-    let installed = install_layers(&mut all);
+    let mut installed = install_layers(&mut all);
     *elapsed += start.elapsed();
     out["installed"] = json!(
         installed.iter().map(|l| json!([l.print_z.to_bits(), l.height.to_bits(), l.interface_id])).collect::<Vec<_>>()
     );
+    let start = Instant::now();
+    q.toolpaths(
+        &p,
+        &mut installed,
+        LayerGroups {
+            raft: &raft,
+            bottom: &bottom,
+            top: &top,
+            base: &mid,
+            interfaces: &interfaces,
+            transitions: &base_interfaces,
+        },
+    )
+    .unwrap();
+    *elapsed += start.elapsed();
+    out["toolpaths"] = json!(
+        installed
+            .iter()
+            .map(|l| json!([
+                dump(&l.islands.iter().flat_map(ExPolygon::contours).cloned().collect::<Vec<_>>()),
+                entities(&l.fills)
+            ]))
+            .collect::<Vec<_>>()
+    );
     out
+}
+fn path(p: &orca_toolpath::ExtrusionPath) -> V {
+    json!([
+        p.role as i32,
+        p.can_reverse,
+        p.mm3_per_mm.to_bits(),
+        (p.width as f64).to_bits(),
+        (p.height as f64).to_bits(),
+        p.polyline.points.iter().map(|pt| [pt.x, pt.y, pt.z]).collect::<Vec<_>>()
+    ])
+}
+fn entities(c: &orca_toolpath::ExtrusionEntityCollection) -> V {
+    use orca_toolpath::ExtrusionEntity as E;
+    let children: Vec<_> = c
+        .entities
+        .iter()
+        .map(|e| match e {
+            E::Path(p) => path(p),
+            E::Collection(col) => entities(col),
+            E::MultiPath { paths, can_reverse, .. } => {
+                json!(["multi", can_reverse, paths.iter().map(path).collect::<Vec<_>>()])
+            }
+            E::Loop(_) => panic!("unexpected support loop"),
+        })
+        .collect();
+    json!([c.no_sort, !c.no_sort && c.is_reverse, children])
 }
 fn main() {
     let mut elapsed = std::time::Duration::ZERO;
@@ -287,7 +337,8 @@ fn main() {
 }
 #[test]
 fn reference() {
-    let mut lines = include_str!("../tests/supports.txt").lines();
+    let fixture = miniz_oxide::inflate::decompress_to_vec_zlib(include_bytes!("../tests/supports.zlib")).unwrap();
+    let mut lines = std::str::from_utf8(&fixture).unwrap().lines();
     while let Some(line) = lines.next() {
         assert_eq!(
             replay(&serde_json::from_str(line).unwrap(), &mut std::time::Duration::default()).to_string(),

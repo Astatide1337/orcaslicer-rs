@@ -10,11 +10,13 @@ workspace = true
 
 [dependencies]
 orca-config.workspace = true
+orca-fill = { path = "../fill" }
 orca-toolpath = { path = "../toolpath" }
 orca-geometry.workspace = true
 orca-slicer.workspace = true
 
 [dev-dependencies]
+miniz_oxide = "0.8"
 serde_json.workspace = true
 
 [[example]]
