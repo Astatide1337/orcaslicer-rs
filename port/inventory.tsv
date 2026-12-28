@@ -213,8 +213,8 @@ src/libslic3r/Fill/FillLine.cpp	134	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillLine.hpp	55	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillPlanePath.cpp	427	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillPlanePath.hpp	109	partial	crates/fill	oracle/fill/run.sh
-src/libslic3r/Fill/FillRectilinear.cpp	4089	todo		
-src/libslic3r/Fill/FillRectilinear.hpp	241	todo		
+src/libslic3r/Fill/FillRectilinear.cpp	4089	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/FillRectilinear.hpp	241	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillSpiralInset.cpp	495	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillSpiralInset.hpp	42	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillTpmsD.cpp	195	partial	crates/fill	oracle/fill/run.sh

@@ -1,3 +1,4 @@
+#include "libslic3r/Fill/FillRectilinear.hpp"
 #include "libslic3r/Fill/FillCrossHatch.hpp"
 #include "libslic3r/Fill/Fill3DHoneycomb.hpp"
 #include "libslic3r/Fill/FillGyroid.hpp"
@@ -41,7 +42,17 @@ int main() {
         FillConcentric concentric; FillHoneycomb honeycomb; FillLine line; FillTpmsD tpms;
         FillCrossHatch cross; Fill3DHoneycomb honey3; FillGyroid gyroid;
         FillHilbertCurve hilbert; FillOctagramSpiral octagram; FillArchimedeanChords arch; FillSpiralInset spiral;
-        Fill *patterns[] = {&concentric, &honeycomb, &line, &tpms, &cross, &honey3, &gyroid, &hilbert, &octagram, &arch, &spiral};
+        FillGrid grid; FillTriangles triangles; FillStars stars; FillCubic cubic; FillQuarterCubic quarter;
+        FillLateralHoneycomb lateral; FillLateralLattice lattice; FillRectilinear rect; FillAlignedRectilinear aligned;
+        FillMonotonic monotonic; FillMonotonicLines mono_lines; FillZigZag zig; FillCrossZag zag;
+        Fill *patterns[] = {&concentric, &honeycomb, &line, &tpms, &cross, &honey3, &gyroid, &hilbert, &octagram, &arch, &spiral,
+            &grid, &triangles, &stars, &cubic, &quarter, &lateral, &lattice, &rect, &aligned, &monotonic, &mono_lines, &zig, &zag};
+        InfillPattern ids[] = {ipGrid,ipTriangles,ipStars,ipCubic,ipQuarterCubic,ipLateralHoneycomb,ipLateralLattice,
+            ipRectilinear,ipAlignedRectilinear,ipMonotonic,ipMonotonicLine,ipZigZag,ipCrossZag};
+        if (pattern >= 11) params.pattern = ids[pattern-11];
+        params.lateral_lattice_angle_1 = layer % 65;
+        params.lateral_lattice_angle_2 = -double(layer%53);
+        params.infill_overhang_angle = 15 + layer%60;
         Fill &f = *patterns[pattern];
         f.z = z;
         params.layer_height = .1 + .01 * (layer % 14);

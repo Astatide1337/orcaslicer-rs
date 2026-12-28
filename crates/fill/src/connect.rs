@@ -78,7 +78,13 @@ fn root(parent: &[usize], mut i: usize) -> usize {
     i
 }
 impl Graph {
-    fn new(lines: &[Polyline], region: &ExPolygon, fill: &Fill, params: FillParams) -> Self {
+    fn new(
+        lines: &[Polyline],
+        region: &(impl PathSource + ?Sized),
+        bounds: BoundingBox,
+        fill: &Fill,
+        params: FillParams,
+    ) -> Self {
         let s = fill.scale;
         let width = s.scale(fill.spacing);
         let eps = s.scaled_epsilon();
@@ -87,7 +93,7 @@ impl Graph {
         let join = if anchor > eps { max.max(2. * (anchor + 0.5 * width)) } else { max };
         let mut nodes = vec![Node { ring: usize::MAX, ..Default::default() }; lines.len() * 2];
         let paths: Vec<_> = region.paths().map(|p| p.to_vec()).collect();
-        let mut bbox = region.extents();
+        let mut bbox = bounds;
         bbox.offset(eps);
         let grid = EdgeGrid::with_bounds(&paths, s.scaled(10.), false, bbox).unwrap();
         let mut hits = vec![];
@@ -141,7 +147,7 @@ impl Graph {
             rings.push(r);
         }
         let mut graph = Self { nodes, rings, width, eps, anchor, join, multi: params.multiline };
-        graph.mark(lines, region.extents(), s);
+        graph.mark(lines, bounds, s);
         graph
     }
     fn point(&self, e: usize) -> Point {
@@ -396,11 +402,27 @@ impl Graph {
     }
 }
 impl Fill {
+    pub(super) fn finish_sweeps(
+        &self,
+        lines: Vec<Polyline>,
+        region: &[ExPolygon],
+        bounds: BoundingBox,
+        params: FillParams,
+    ) -> Vec<Polyline> {
+        if lines.is_empty() {
+            return lines;
+        }
+        if params.anchor_length_max < 0.05 {
+            if lines.len() > 1 { chain_polylines(lines, None, self.scale) } else { lines }
+        } else {
+            Graph::new(&lines, region, bounds, self, params).connect(lines, params.dont_sort)
+        }
+    }
     pub fn connect_infill(&self, lines: Vec<Polyline>, region: &ExPolygon, params: FillParams) -> Vec<Polyline> {
         if lines.is_empty() {
             return lines;
         }
-        Graph::new(&lines, region, self, params).connect(lines, params.dont_sort)
+        Graph::new(&lines, region, region.extents(), self, params).connect(lines, params.dont_sort)
     }
     pub(super) fn chain_or_connect(
         &self,

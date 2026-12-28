@@ -38,6 +38,35 @@ fn replay(line: &str) -> String {
     let spacing = f.spacing;
     let paths = if pattern == 0 {
         f.concentric(&surface, params)
+    } else if pattern >= 11 {
+        use orca_config::enums::InfillPattern::*;
+        f.rectilinear(
+            &surface,
+            params,
+            SweepLayer {
+                pattern: [
+                    Grid,
+                    Triangles,
+                    Stars,
+                    Cubic,
+                    QuarterCubic,
+                    LateralHoneycomb,
+                    LateralLattice,
+                    Rectilinear,
+                    AlignedRectilinear,
+                    Monotonic,
+                    MonotonicLine,
+                    ZigZag,
+                    CrossZag,
+                ][pattern as usize - 11],
+                angle,
+                layer,
+                z,
+                bounds: surface.extents(),
+                lattice_angles: [(layer % 65) as f64, -((layer % 53) as f64)],
+                overhang_angle: 15. + (layer % 60) as f32,
+            },
+        )
     } else if pattern == 10 {
         f.spiral_inset(&surface, params)
     } else if (7..=9).contains(&pattern) {

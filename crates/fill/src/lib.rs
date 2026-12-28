@@ -1,4 +1,6 @@
 //! FillBase.cpp and constant-width FillConcentric.cpp.
+mod rectilinear;
+pub use rectilinear::SweepLayer;
 mod connect;
 mod spiral;
 pub use orca_config::enums::SurfaceFillOrder;
