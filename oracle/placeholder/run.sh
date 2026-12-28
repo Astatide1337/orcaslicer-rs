@@ -1,62 +1,46 @@
 #!/usr/bin/env bash
+# Compares the macro language with PlaceholderParser.cpp on the calls of upstream's
+# tests, the G-code of every bundled profile and random texts.
+#   run.sh [first seed]     compare
+#   run.sh generate         also store the fixtures of cargo test
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-ref=${ORCA_REFERENCE:-"$HOME/.local/share/orcaslicer-rs/reference"}
-work=${ORCA_ORACLE_CACHE:-$(mktemp -d)}
-if [[ -z ${ORCA_ORACLE_CACHE:-} ]]; then trap 'rm -rf "$work"' EXIT; fi
-mkdir -p "$work"
-image=$(docker build -q --label agent.task=placeholder-$$ - <oracle/config/Dockerfile)
-cleanup() {
-    docker image rm "$image" >/dev/null
-    if [[ -z ${ORCA_ORACLE_CACHE:-} ]]; then rm -rf "$work"; fi
+work=${ORCA_ORACLE_CACHE:-"$HOME/.cache/orcaslicer-rs"}/placeholder
+oracle/reference_program.sh oracle/placeholder/placeholder.cpp "$work/reference"
+cargo build -q --release -p orca-config --example placeholder
+replay=${CARGO_TARGET_DIR:-target}/release/examples/placeholder
+export TZ=UTC
+fixtures=
+if [[ ${1:-} == generate ]]; then fixtures=1; shift; fi
+first=${1:-1}
+rm -f "$work"/part*
+python3 oracle/placeholder/cases.py "${ORCA_REFERENCE:-"$HOME/.local/share/orcaslicer-rs/reference"}" >"$work/corpus"
+# Requests that continue the one before stay together. Those of profiles are independent.
+grep -v '"profile":' "$work/corpus" >"$work/part0"
+grep '"profile":' "$work/corpus" | split -n r/3 - "$work/part-profile-"
+for i in 0 1 2 3; do python3 oracle/placeholder/fuzz.py $((first + i)) 4000 >"$work/part-random-$i"; done
+compare() {
+    set -e
+    # A text may ask for a vector of any size.
+    ulimit -v 4000000
+    "$2" <"$1" >"${1/part/cpp}"
+    "$3" <"$1" >"${1/part/rust}"
+    # The wording of what is wrong with a regular expression is the library's own.
+    wording='s/(Regular expression compilation failed: ).*[.]?\\n/\1/'
+    cmp <(sed -E "$wording" "${1/part/cpp}") <(sed -E "$wording" "${1/part/rust}")
 }
-trap cleanup EXIT
-inside() {
- docker run --rm --label agent.task=placeholder-$$ --cpus=6 -u "$(id -u):$(id -g)" -v "$ref:/ref:ro" -v "$PWD/oracle/config:/oracle:ro" -v "$PWD/oracle/placeholder:/ph:ro" -v "$work:/work" -w /work "$image" bash -c "$1"
-}
-inside 'ORCA_JOBS=6 source /oracle/build.sh
-compile "$src/PlaceholderParser.cpp"
-# Only the extrusion width functions are needed. Print.hpp pulls in STEP.
-sed "4d;133,\$d" "$src/Flow.cpp" >Flow.new
-echo "}" >>Flow.new
-cmp -s Flow.new Flow.cpp || mv Flow.new Flow.cpp
-compile Flow.cpp
-compile /ph/placeholder.cpp
-clang++ placeholder.o PlaceholderParser.o Flow.o "${common[@]/%/.o}" -o placeholder -no-pie -Wl,--unresolved-symbols=ignore-all "${libs[@]}" -lboost_regex'
-python3 oracle/placeholder/cases.py "$ref" >"$work/in"
-# Keep dependent requests together. Only profile rows are independent.
-python3 - "$work" <<'PYTHON'
-import pathlib, sys
-root = pathlib.Path(sys.argv[1])
-with (root / 'in').open() as src:
-    rows = src.readlines()
-first = next(i for i, row in enumerate(rows) if '"profile":' in row)
-for n in range(4):
-    start = 0 if n == 0 else first + (len(rows)-first)*n//4
-    end = first + (len(rows)-first)*(n+1)//4
-    (root / f'part{n}').write_text(''.join(rows[start:end]))
-PYTHON
-inside 'set -e
-for i in 0 1 2 3; do ./placeholder <part$i >cpp$i & pids[$i]=$!; done
-for pid in "${pids[@]}"; do wait "$pid"; done
-cat cpp{0..3} >cpp'
-
-cargo build -j 6 -q -p orca-config --example placeholder
-for i in 0 1 2 3; do
-    "${CARGO_TARGET_DIR:-target}/debug/examples/placeholder" <"$work/part$i" >"$work/rust$i" &
-    pids[$i]=$!
-done
-for pid in "${pids[@]}"; do wait "$pid"; done
-cat "$work"/rust{0..3} >"$work/rust"
-wc -l "$work/in"
-cmp "$work/cpp" "$work/rust"
-if [[ ${1:-} == generate ]]; then
-    python3 - "$work" >crates/config/tests/placeholder.jsonl <<'PYTHON'
+export -f compare
+printf '%s\n' "$work"/part* | xargs -P5 -I{} bash -c 'compare {} "$0" "$1"' "$work/reference" "$replay" && status=0 || status=1
+echo "$(cat "$work"/part* | wc -l) requests, status $status"
+if [[ -n $fixtures ]]; then
+    python3 - "$work" >crates/config/tests/placeholder.jsonl <<'EOF'
 import json, pathlib, sys
 root = pathlib.Path(sys.argv[1])
-with (root/'in').open() as requests, (root/'cpp').open() as results:
-    for i, (r, answer) in enumerate(zip(requests, results, strict=True)):
-        if '"profile":' not in r and (i < 404 or i % 43 == 0):
-            print(json.dumps([json.loads(r), json.loads(answer)], separators=(',', ':')))
-PYTHON
+for part, keep in (("0", lambda i: i < 404 or i % 43 == 0), ("-random-0", lambda i: i < 500)):
+    with (root / f"part{part}").open() as requests, (root / f"cpp{part}").open() as answers:
+        for i, (request, answer) in enumerate(zip(requests, answers, strict=True)):
+            if keep(i):
+                print(json.dumps([json.loads(request), json.loads(answer)], separators=(",", ":")))
+EOF
 fi
+exit $status

@@ -43,4 +43,13 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 - **Missing print options** (`PrintConfig.cpp`): a missing print sequence does not trigger by-object rules. Missing skirt settings contribute zero. Extruder resizing creates missing printer ID and variant columns. SLA correction axes without a source value remain unset.
 - **Short variant vectors** (`PrintConfig.cpp`, `Config.hpp`): a missing member in a child pair leaves that parent member intact. A missing variant or an empty restore source that would require reading its first element returns an error. An absent nozzle or offset yields no selection or translation.
 
+- **Empty random ranges** (`random(10, 1)` in the macro language): the reference recurses until its stack overflows. The port reports an error.
+- **`filament_change` with a text or boolean**: the reference reads an unrelated value. The port changes to the first filament.
+- **Empty matches inside a character** (`regex_replace("é", /b*/, "x")`): the reference splits the bytes of the character. The port keeps it whole.
+- **Empty contours** (`polygons_simplify`, `to_lines` in ClipperUtils): the reference reads past the end. The port gives nothing for them.
+
 Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text.
+
+## 7. Known differences
+
+- The macro language and the preset conditions use Rust's `fancy-regex` where upstream uses Boost.Regex. Results are compared on the expressions of every bundled profile and on random ones. The wording that explains an invalid expression differs, except for the two most common mistakes.
