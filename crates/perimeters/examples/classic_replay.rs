@@ -86,9 +86,18 @@ impl Replay {
         region.unsupported_wall_last = it.next() == Some("1");
         region.overhang_reverse_threshold = orca_config::FloatOrPercent::new(50., true);
         let mut lower = expolygon.clone();
-        lower.translate(Point::new(read!(), read!()));
+        let delta = Point::new(read!(), read!());
+        lower.translate(delta);
+        let mut upper = expolygon.clone();
+        upper.translate(Point::new(-delta.x / 2, -delta.y / 2));
+        let has_top = it.next() == Some("1");
+        region.top_surface_expansion = it.next().map_or(0., |v| v.parse().unwrap());
+        region.top_surface_density = 100.;
+        region.infill_wall_overlap = 11.;
         let g = PerimeterGenerator {
             lower: Some(&[lower]),
+            upper: has_top.then_some(std::slice::from_ref(&upper)),
+            upper_same_region: None,
             overhang: Flow::bridging_flow(0.4, 0.4),
             slices: &[Surface { expolygon, ..Default::default() }],
             layer,

@@ -16,6 +16,8 @@ pub struct PerimeterGenerator<'a> {
     pub inner: Flow,
     pub solid: Flow,
     pub overhang: Flow,
+    pub upper: Option<&'a [ExPolygon]>,
+    pub upper_same_region: Option<&'a [Surface]>,
     pub lower: Option<&'a [ExPolygon]>,
     pub region: &'a PrintRegionConfig,
     pub object: &'a PrintObjectConfig,
@@ -226,12 +228,16 @@ impl PerimeterGenerator<'_> {
             if self.layer == self.object.raft_layers && cfg.only_one_wall_first_layer && cfg.bottom_shell_layers > 0 {
                 count = 1
             }
-            if cfg.only_one_wall_top && cfg.top_shell_layers > 0 {
+            let single_top = cfg.only_one_wall_top && cfg.top_shell_layers > 0;
+            if single_top && self.upper.is_none() {
                 count = count.min(1)
             }
             let mut p = surface.expolygon.clone();
             p.douglas_peucker(tolerance);
             let mut last = union_ex(&union(&p));
+            let mut top = vec![];
+            let mut has_top = false;
+            let mut reclaimed = vec![];
             let mut gaps = vec![];
             let mut thin = vec![];
             let mut contours = vec![];
@@ -326,10 +332,53 @@ impl PerimeterGenerator<'_> {
                                 && intersection_pl(&line, &wall_reach).is_empty();
                         }
                     }
+                    if i == 0 && count > 1 && single_top && !surface.surface_type.is_bridge() && self.upper.is_some() {
+                        let (area, other, active) = self.split_top(&last, gap);
+                        top = area;
+                        has_top = active;
+                        if !self.replace_top() {
+                            last = other
+                        }
+                    }
                     contours.push(cs);
                     holes.push(hs);
                     if i + 1 == count && (!gap || cfg.sparse_infill_density == 0.) {
                         break;
+                    }
+                }
+                if has_top && self.replace_top() {
+                    let mut kept = vec![];
+                    let mut dropped = vec![];
+                    for group in contours.iter_mut().skip(1).chain(holes.iter_mut().skip(1)) {
+                        group.retain(|r| {
+                            let line = r.polygon.split_at_index(0).unwrap();
+                            let over: f64 = intersection_pl(&line, &top).iter().map(MultiPoint::length).sum();
+                            if over <= 0. {
+                                return true;
+                            }
+                            let mut poly = r.polygon.clone();
+                            poly.set_counter_clockwise(true);
+                            let band = diff(
+                                &offset_polygon(&poly, is as f32 / 2., Join::MITER),
+                                &offset_polygon(&poly, -(is as f32 / 2.), Join::MITER),
+                            );
+                            if over < r.polygon.length() - s.scaled_epsilon() && over < 2. * iw as f64 {
+                                kept.extend(band);
+                                true
+                            } else {
+                                dropped.extend(band);
+                                false
+                            }
+                        })
+                    }
+                    if !gaps.is_empty() {
+                        gaps = diff_ex(&gaps, &top)
+                    }
+                    if !dropped.is_empty() {
+                        reclaimed = diff_ex(&dropped, &top)
+                    }
+                    if !kept.is_empty() {
+                        top = diff_ex(&top, &kept)
                     }
                 }
                 let rings = nest(contours, holes);
@@ -376,6 +425,9 @@ impl PerimeterGenerator<'_> {
                         covered.extend(e.covered(false, 10., s)?)
                     }
                     last = diff_ex(&last, &covered);
+                    if !reclaimed.is_empty() {
+                        reclaimed = diff_ex(&reclaimed, &covered)
+                    }
                     out.gaps.entities.extend(fills);
                 }
             }
@@ -384,8 +436,18 @@ impl PerimeterGenerator<'_> {
                 1 => es / 2,
                 _ => is / 2,
             };
-            let overlap = if inset > 0 {
+            let interior = self.layer != 0 && self.upper.is_some();
+            let top_overlap = if interior && inset > 0 {
                 s.scaled(s.unscaled(inset + solid / 2) * cfg.top_bottom_infill_wall_overlap / 100.)
+            } else {
+                0
+            };
+            let overlap = if inset > 0 {
+                s.scaled(
+                    s.unscaled(inset + solid / 2)
+                        * if interior { cfg.infill_wall_overlap } else { cfg.top_bottom_infill_wall_overlap }
+                        / 100.,
+                )
             } else {
                 0
             };
@@ -398,13 +460,92 @@ impl PerimeterGenerator<'_> {
             let rest = union_ex(&pp);
             let min = (solid as f64 * 0.6) as Coord;
             let shrink = (-inset as f64 - min as f64 / 2.) as f32;
-            out.fill.append(offset2_ex(&rest, shrink, min as f32 / 2., Join::MITER), SurfaceType::Internal);
-            out.no_overlap.extend(if min / 2 > overlap {
+            let mut infill = offset2_ex(&rest, shrink, min as f32 / 2., Join::MITER);
+            if has_top {
+                infill = union_ex_with(&infill, &offset_ex(&top, top_overlap as f32, Join::MITER))
+            }
+            if !reclaimed.is_empty() {
+                infill = union_ex_with(&infill, &reclaimed)
+            }
+            out.fill.append(infill, SurfaceType::Internal);
+            let mut without = if min / 2 > overlap {
                 offset2_ex(&rest, shrink, (min / 2 - overlap) as f32, Join::MITER)
             } else {
                 offset_ex(&rest, (-inset - overlap) as f32, Join::MITER)
-            });
+            };
+            if has_top {
+                without = union_ex_with(&without, &top)
+            }
+            if !reclaimed.is_empty() {
+                without = union_ex_with(&without, &reclaimed)
+            }
+            out.no_overlap.extend(without);
         }
         Ok(out)
+    }
+}
+
+impl PerimeterGenerator<'_> {
+    pub(crate) fn replace_top(&self) -> bool {
+        self.region.top_surface_density > 0.
+            && self.region.top_surface_expansion > 0.
+            && self.region.top_shell_layers > 0
+    }
+    pub(crate) fn upper_clip(&self, bbox: BoundingBox) -> Vec<Polygon> {
+        if self.object.interface_shells {
+            clip_all_to_bbox(self.upper_same_region.unwrap_or_default(), bbox, false)
+        } else {
+            clip_all_to_bbox(self.upper.unwrap_or_default(), bbox, false)
+        }
+    }
+    fn split_top(&self, orig: &[ExPolygon], gap: bool) -> (Vec<ExPolygon>, Vec<ExPolygon>, bool) {
+        let s = self.scale;
+        let cfg = self.region;
+        let width = self.inner.scaled_width(s);
+        let spacing = self.inner.scaled_spacing(s);
+        let ew = self.outer.scaled_width(s);
+        let es = self.outer.scaled_spacing(s);
+        let inner = spacing * Coord::from((cfg.wall_loops - 1).max(0));
+        let top_offset = if cfg.wall_loops == 0 {
+            0
+        } else {
+            s.scaled(0.9 * s.unscaled(ew + inner)) - (0.9 * inner as f64) as Coord
+        };
+        let mut bbox = orig.extents();
+        bbox.offset(s.scaled_epsilon());
+        let min = (es as f64 / 2. + 10.).max(s.scale(cfg.min_width_top_surface.abs_value(s.unscaled(width))));
+        let upper = offset(&self.upper_clip(bbox), min as f32, Join::MITER);
+        let clip = offset_ex(orig, -(es as f32), Join::MITER);
+        let id = (cfg.outer_wall_filament_id - 1) as usize;
+        let nozzles = &self.print.nozzle_diameter;
+        let nozzle = nozzles.get(id).or(nozzles.first()).copied().unwrap_or_default();
+        let mut bridges = vec![];
+        if let Some(lower) = self.lower {
+            let lower = clip_all_to_bbox(lower, bbox, false);
+            let margin = (s.scale(1.) as f32).min(s.scale(nozzle / 0.4) as f32);
+            bridges = offset_ex(
+                &diff_ex_with(orig, &lower, Safety::Offset),
+                (1.5 * es.max(width) as f64 + margin as f64 + spacing as f64 / 2.) as f32,
+                Join::MITER,
+            );
+        }
+        let exposed = diff_ex_with(&diff_ex_with(orig, &bridges, Safety::Offset), &upper, Safety::Offset);
+        let narrow = diff_ex(&exposed, &clip);
+        let inner = diff_ex_with(
+            orig,
+            &offset_ex(&exposed, (top_offset as f64 + min - es as f64 / 2.) as f32, Join::MITER),
+            Safety::Offset,
+        );
+        let top = union_ex_with(&Vec::<ExPolygon>::new(), &diff_ex_with(&clip, &inner, Safety::Offset));
+        let mut line_width = cfg.sparse_infill_line_width.abs_value(nozzle);
+        if line_width == 0. {
+            line_width = Flow::auto_extrusion_width(FlowRole::Infill, nozzle as f32) as f64
+        }
+        let clip = offset_ex(orig, (es as f64 / 2. - s.scale(line_width / 2.)) as f32, Join::MITER);
+        let mut other = intersection_ex(&inner, orig);
+        if gap {
+            other = union_ex_with(&other, &narrow)
+        }
+        (intersection_ex(&clip, &offset_ex(&top, (es / 2) as f32, Join::MITER)), other, !top.is_empty())
     }
 }

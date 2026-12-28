@@ -40,7 +40,7 @@ fn order(lines: &[&ExtrusionLine], outer: bool) -> Vec<usize> {
     out
 }
 
-fn clip(line: &ExtrusionLine, lower: &z::Paths64, kind: z::ClipType) -> Vec<ThickPolyline> {
+fn clip_raw(line: &ExtrusionLine, lower: &z::Paths64, kind: z::ClipType) -> z::Paths64 {
     let subject = line.junctions.iter().map(|j| z::Point64::new_z(j.p.x, j.p.y, j.width)).collect();
     let mut engine = z::Clipper64::new();
     engine.set_preserve_collinear(false);
@@ -80,11 +80,17 @@ fn clip(line: &ExtrusionLine, lower: &z::Paths64, kind: z::ClipType) -> Vec<Thic
                     }
                 }
             }
-            ThickPolyline {
-                path: Polyline::new(path.iter().map(|p| Point::new(p.x, p.y)).collect()),
-                width: path.windows(2).flat_map(|p| [p[0].z as f64, p[1].z as f64]).collect(),
-                endpoints: [false; 2],
-            }
+            path
+        })
+        .collect()
+}
+fn clip(line: &ExtrusionLine, lower: &z::Paths64, kind: z::ClipType) -> Vec<ThickPolyline> {
+    clip_raw(line, lower, kind)
+        .into_iter()
+        .map(|path| ThickPolyline {
+            path: Polyline::new(path.iter().map(|p| Point::new(p.x, p.y)).collect()),
+            width: path.windows(2).flat_map(|p| [p[0].z as f64, p[1].z as f64]).collect(),
+            endpoints: [false; 2],
         })
         .collect()
 }
@@ -227,7 +233,7 @@ impl PerimeterGenerator<'_> {
             if self.print.enable_arc_fitting == ArcFittingMode::Enabled { 0.2 * resolution } else { resolution };
         let mut params = WallParams::from_config(self.layer, self.object, self.print, s)
             .ok_or(FlowError::Missing("nozzle_diameter"))?;
-        params.is_top_or_bottom_layer = true;
+        params.is_top_or_bottom_layer = self.upper.is_none() || self.layer == self.object.raft_layers;
         let mut support = self.support();
         for surface in self.slices {
             let mut count = cfg.wall_loops + i32::from(surface.extra_perimeters);
@@ -237,13 +243,14 @@ impl PerimeterGenerator<'_> {
             if self.layer == self.object.raft_layers && cfg.only_one_wall_first_layer && cfg.bottom_shell_layers > 0 {
                 count = 1
             }
+            let requested = count;
             if cfg.only_one_wall_top && cfg.top_shell_layers > 0 {
                 count = count.min(1)
             }
             let mut p = surface.expolygon.clone();
             p.douglas_peucker(tolerance);
             let last = offset_ex(&union(&p), -(ew - es) as f32 / if precise { 1. } else { 2. }, Join::MITER);
-            let polygons: Vec<_> = last.into_iter().flat_map(|p| std::iter::once(p.contour).chain(p.holes)).collect();
+            let polygons: Vec<_> = last.iter().flat_map(ExPolygon::contours).cloned().collect();
             let inset = if precise { -(ew / 2 - es / 2) } else { 0 };
             let mut walls = WallToolPaths::generate(
                 &polygons,
@@ -254,6 +261,11 @@ impl PerimeterGenerator<'_> {
                 &params,
                 s,
             )?;
+            let mut fill = union_ex(&walls.inner_contour);
+            let mut top = vec![];
+            if requested > count && self.upper.is_some() {
+                (walls, fill, top) = self.top_walls(&last, requested as usize, inset, &params, walls, fill)?;
+            }
             let n = walls.toolpaths.len();
             if !outer {
                 walls.toolpaths.reverse()
@@ -309,17 +321,22 @@ impl PerimeterGenerator<'_> {
                     .entities
                     .push(ExtrusionEntity::Collection(ExtrusionEntityCollection { entities, ..Default::default() }))
             }
-            let mut fill = union_ex(&walls.inner_contour);
+
             let spacing = if n == 1 { between } else { inner };
             if offset_ex(&fill, -(spacing as f32 / 2.), Join::MITER).is_empty() {
-                continue;
+                fill.clear();
             }
             let inset = match n {
                 0 => 0,
                 1 => es,
                 _ => inner,
             };
-            let overlap = s.scaled(s.unscaled(inset) * cfg.top_bottom_infill_wall_overlap / 100.);
+            let top_overlap = s.scaled(s.unscaled(inset) * cfg.top_bottom_infill_wall_overlap / 100.);
+            let overlap = if params.is_top_or_bottom_layer {
+                top_overlap
+            } else {
+                s.scaled(s.unscaled(inset) * cfg.infill_wall_overlap / 100.)
+            };
             let mut pp = vec![];
             for p in &mut fill {
                 p.douglas_peucker(resolution);
@@ -327,11 +344,14 @@ impl PerimeterGenerator<'_> {
             }
             let rest = union_ex(&pp);
             let min = (self.solid.scaled_spacing(s) as f64 * 0.6) as Coord;
-            out.fill.append(
-                offset2_ex(&rest, -(min as f32 / 2.), overlap as f32 + min as f32 / 2., Join::MITER),
-                SurfaceType::Internal,
-            );
-            out.no_overlap.extend(offset2_ex(&rest, -(min as f32 / 2.), min as f32 / 2., Join::MITER));
+            let mut infill = offset2_ex(&rest, -(min as f32 / 2.), overlap as f32 + min as f32 / 2., Join::MITER);
+            let mut without = offset2_ex(&rest, -(min as f32 / 2.), min as f32 / 2., Join::MITER);
+            if !top.is_empty() {
+                infill = union_ex_with(&infill, &offset_ex(&top, top_overlap as f32, Join::MITER));
+                without = union_ex_with(&without, &top)
+            }
+            out.fill.append(infill, SurfaceType::Internal);
+            out.no_overlap.extend(without);
         }
         Ok(out)
     }
@@ -436,3 +456,5 @@ fn proximity(lines: &mut Vec<&ExtrusionLine>, external: Coord, internal: Coord) 
     }
     *lines = result;
 }
+
+mod top;

@@ -74,6 +74,12 @@ int main(int argc,char **){
         ExPolygons lower{ex};
         lower.front().translate(dx,dy);
         g.lower_slices=&lower;
+        int top,expand; std::cin >> top >> expand;
+        region.top_surface_expansion.value=expand;
+        region.top_surface_density.value=100;
+        region.infill_wall_overlap.value=11;
+        ExPolygons upper{ex}; upper.front().translate(-dx/2,-dy/2);
+        if(top)g.upper_slices=&upper;
         g.overhang_flow=Flow::bridging_flow(.4f,.4f);
         if(argc>1)g.process_arachne();else g.process_classic();
         emit(loops);emit(gaps);
