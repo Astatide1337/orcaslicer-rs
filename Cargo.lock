@@ -90,8 +90,10 @@ name = "orca-arachne"
 version = "2.5.5"
 dependencies = [
  "orca-clipper2",
+ "orca-config",
  "orca-geometry",
  "orca-voronoi",
+ "rayon",
 ]
 
 [[package]]

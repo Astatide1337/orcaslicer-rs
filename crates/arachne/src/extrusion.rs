@@ -15,14 +15,14 @@ pub struct ExtrusionLine {
     pub closed: bool,
     pub junctions: Vec<Junction>,
 }
-fn squared(a: Point, b: Point) -> Coord {
+pub(crate) fn squared(a: Point, b: Point) -> Coord {
     let d = a - b;
     d.x * d.x + d.y * d.y
 }
-fn length(a: Point, b: Point) -> Coord {
+pub(crate) fn length(a: Point, b: Point) -> Coord {
     (squared(a, b) as f64).sqrt() as Coord
 }
-fn cross(a: Point, b: Point) -> Coord {
+pub(crate) fn cross(a: Point, b: Point) -> Coord {
     a.x * b.y - a.y * b.x
 }
 fn area_error(a: Junction, b: Junction, c: Junction) -> Coord {
@@ -60,6 +60,10 @@ impl ExtrusionLine {
     pub fn is_contour(&self) -> bool {
         self.closed && self.area() < 0.
     }
+    pub fn to_points(&self) -> Vec<Point> {
+        self.junctions.iter().map(|j| j.p).collect()
+    }
+    /// Convert a closed ring, omitting its repeated final junction.
     pub fn to_polygon(&self) -> Polygon {
         Polygon { points: self.junctions.iter().take(self.junctions.len().saturating_sub(1)).map(|j| j.p).collect() }
     }
@@ -245,4 +249,32 @@ pub fn stitch(lines: &[ExtrusionLine], width: Coord, scale: Scale) -> Vec<Extrus
     }
     result.extend(polygons);
     result
+}
+
+/// Both overloads of ExtrusionLine.cpp extrusion_paths_append. The caller
+/// supplies thick_polyline_to_multi_path with its extrusion role and flow.
+pub enum ExtrusionSource<'a> {
+    Line(&'a ExtrusionLine),
+    Clipped(&'a [orca_clipper2::z::Path64]),
+}
+pub fn extrusion_paths_append<T, I: IntoIterator<Item = T>>(
+    dst: &mut Vec<T>,
+    source: ExtrusionSource<'_>,
+    scale: Scale,
+    mut convert: impl FnMut(ThickPolyline, f32, f32) -> I,
+) {
+    let mut append = |path| dst.extend(convert(path, scale.scale(0.05) as f32, scale.scaled_epsilon() as f32));
+    match source {
+        ExtrusionSource::Line(line) => append(line.to_thick_polyline()),
+        ExtrusionSource::Clipped(paths) => {
+            for path in paths {
+                let mut line = ThickPolyline::default();
+                line.path.points.extend(path.iter().map(|j| Point::new(j.x, j.y)));
+                for pair in path.windows(2) {
+                    line.width.extend([pair[0].z as f64, pair[1].z as f64])
+                }
+                append(line);
+            }
+        }
+    }
 }

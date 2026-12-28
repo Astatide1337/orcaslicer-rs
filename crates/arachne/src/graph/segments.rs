@@ -217,15 +217,15 @@ impl Graph {
             }
             let inset = n / 2;
             let width = value.b.widths[inset];
-            let r = (width / 8) as f64;
+            let r = (width / 8) as f32;
             if inset >= paths.len() {
                 paths.resize_with(inset + 1, Vec::new)
             }
             let junctions = (0..6)
                 .map(|k| {
-                    let a = (std::f64::consts::TAU / 6. * k as f64) as f32 as f64;
+                    let a = (std::f64::consts::TAU / 6. * k as f64) as f32;
                     Junction {
-                        p: self.nodes[v].p + Point::rounded(r * a.cos(), r * a.sin()),
+                        p: self.nodes[v].p + Point::rounded((r * a.cos()) as f64, (r * a.sin()) as f64),
                         width,
                         perimeter_index: inset,
                     }

@@ -72,8 +72,14 @@ fn answer(row: &str, stage: usize) -> String {
     out
 }
 fn main() {
-    for row in std::io::stdin().lines() {
-        println!("{}", answer(&row.unwrap(), std::env::args().len() - 1))
+    use rayon::prelude::*;
+    use std::io::Read;
+    let stage = std::env::args().len() - 1;
+    let mut input = String::new();
+    std::io::stdin().read_to_string(&mut input).unwrap();
+    let rows = input.lines().collect::<Vec<_>>();
+    for line in rows.par_iter().map(|row| answer(row, stage)).collect::<Vec<_>>() {
+        println!("{line}")
     }
 }
 #[test]

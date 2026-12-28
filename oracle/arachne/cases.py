@@ -54,3 +54,9 @@ for i in range(int(sys.argv[1])):
         for x, y in ring:
             row.extend([x+dx, y+dy])
     print(*row)
+
+# Empty rings, collapsed edges, collinear and sub-resolution triangles.
+for ring in [[], [(0, 0)], [(0, 0), (90000, 0)], [(0, 0), (90000, 0), (180000, 0)],
+             [(0, 0)] * 3, [(0, 0), (10, 0), (0, 1)]]:
+    print(0, 5000000, 1, len(ring), *(a for p in ring for a in p))
+print(0, 5000000, 0)

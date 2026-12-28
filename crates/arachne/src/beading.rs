@@ -86,6 +86,9 @@ impl Strategy {
             let min = (self.width() as f64 * self.threshold(n)) as Coord;
             n + 2 + Coord::from(inner - n * self.width() >= min)
         };
+        if n <= self.limit {
+            return n;
+        }
         if n == self.limit + 1 && t < self.transition_thickness(self.limit) {
             self.limit
         } else {
