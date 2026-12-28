@@ -10,6 +10,7 @@ The program cannot slice yet: the units below are the parts it will be made of.
 
 | Unit | Crate | Author | Comparison with the C++ code | Rechecked |
 |---|---|---|---|---|
+| Arrangement and orientation (partial) | `arrange` | GPT-6.3 Astra | `oracle/arrange/run.sh`, seeds 331 and 977. Two identical C++ runs. Exact on 1,997/2,000 plates, 2,000/2,000 tetrahedra, 322/325 shipped model placements and 322/325 model orientations. Strict diff fails on infinite-bed translations (lines 2302, 2312, 2947), rejected model rotations (4072, 4074, 4430) and orientations (4099, 4105, 4521). Sequential, belt, tower, exclusion retries, nonpreferred regions, model setters and integrated fan alignment remain incomplete. | no |
 | Clipper2 | `clipper2` | GPT-6.3 Astra | `oracle/clipper2/run.sh`: 217,256 cases; about 1.4 times the C++ run time on large contours | yes |
 | Boost Voronoi | `voronoi` | GPT-6.3 Astra | `oracle/voronoi/run.sh`: 100,000 cases; the repair code still needs a differential test | yes |
 | Options, files, command line | `config` | Claude | `oracle/config/run.sh`: 30,647 requests and all 15,641 shipped profiles | yes |
