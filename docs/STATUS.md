@@ -96,7 +96,9 @@ Two of the slices with several filaments differ or are refused:
 
 Printers with several nozzles need the last argument `nozzles`, and Bambu Lab printers `bambu` or `bambu-nozzles`. For seeds 801–806 (Bambu Lab printers with one nozzle, up to 3 filaments, prime towers and up to 3 objects) 162 of 163 files are identical; in s802_9 one loop begins at another corner. For seeds 821–827 (up to 4 filaments on Bambu Lab printers with several nozzles, with towers, nozzle changes and maps chosen by hand) 190 of 192 are identical: s827_31 has random fuzzy skin, and s821_48 only fails in the replay program, while the command line program writes the same file. The original names objects by numbers from a count of everything it ever made, so comparisons only use their order. Outside belt mode it skips belts when changing random options or using multiple filaments, and the filaments of a plate share their type. The file leaves out `bed_temperature_formula`, so the generator writes it to `hidden` beside the file. Fuzzy skin is not compared because upstream seeds it from the clock. Slices are stored in `oracle/export/cases` and run with `cargo test`.
 
-The exporter refuses what is not ported, with an error: independent dual extruder (IMEX) printers, mixed filaments, moving filaments to other nozzles during a print (`enable_filament_dynamic_map`), more than two Bambu Lab extruders, objects over excluded areas of printers with several nozzles, prime towers for several copies that print one after another, bed exclusion volumes and pipeline plug-ins. Before that, it runs `Print::validate` and reports its error.
+Mixed filaments, which other filaments print together, need the last argument `mixed`, `mixed-bambu` or `mixed-nozzles`. For seeds 831–835 and 841–847 (up to 5 filaments, gradients, curves, towers, several objects and nozzles) all 139 files are identical. `ORCA_PARTS=1` makes `arrange.py` join the models into one object, so that gradients run through each part: seeds 9401–9403 match 48 of 48. Objects that print one after another only announce the filaments of their settings, so a component can be missing there; the original then goes on with the data of the next filament, and so does this program.
+
+The exporter refuses what is not ported, with an error: independent dual extruder (IMEX) printers, moving filaments to other nozzles during a print (`enable_filament_dynamic_map`), more than two Bambu Lab extruders, objects over excluded areas of printers with several nozzles, prime towers for several copies that print one after another, bed exclusion volumes and pipeline plug-ins. Before that, it runs `Print::validate` and reports its error.
 
 ### Belt printers
 
@@ -130,7 +132,7 @@ With the normal cache, `python3 oracle/cli/arrange.py 9001 40 3` matched 40/40, 
 | `python3 oracle/cli/project.py SEED COUNT JOBS update\|scripts [old]` | `--uptodate` and `--skip-modified-gcodes` with projects | 170 of 170 |
 | `python3 oracle/project/foreign.py SCRATCH SEED COUNT` | reading files of other programs, with both readers | seeds 1 to 7: 21,000 of 21,000; 8 to 10, with names of files in other letters: 9,000 of 9,000 |
 
-With filaments spread over several nozzles (`ORCA_CASES=s82`): `slice.py s82` 395 of 396, the other one being random fuzzy skin; `arrange.py` seeds 9101 and 9103 100 of 100; `export_3mf.py loose` seeds 9102 and 9104 79 of 80, where one place differs by 1 nm.
+With filaments spread over several nozzles (`ORCA_CASES=s82`): `slice.py s82` 395 of 396, the other one being random fuzzy skin; `arrange.py` seeds 9101 and 9103 100 of 100; `export_3mf.py loose` seeds 9102 and 9104 80 of 80. With mixed filaments (`ORCA_CASES='s8[34]'`): `slice.py` 326 of 326, `arrange.py` seeds 9201–9211 and `export_3mf.py loose` seeds 9301–9303 all identical.
 
 The scripts run themselves again with at most 12 GB of memory (`oracle/limit.py`, `ORCA_MEMORY`), since many slices at once could make the system kill the whole session.
 

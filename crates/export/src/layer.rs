@@ -1171,7 +1171,8 @@ impl<'a> Exporter<'a> {
         };
         let whole = group.objects.get(&at.object);
         // Parts with a gradient of their own print one after another, then everything else.
-        let mut plan: Vec<(Option<(f64, f64)>, Option<Option<ObjectId>>)> = vec![];
+        type Place = Option<(f64, f64)>;
+        let mut plan: Vec<(Place, Option<Option<ObjectId>>)> = vec![];
         let mut rest = split.even();
         let by_part = group.gradient && group.volumes.keys().any(|(o, _)| *o == at.object);
         if by_part {
