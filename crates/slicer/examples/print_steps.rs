@@ -312,10 +312,9 @@ fn read_model(objects: &Value) -> Model {
             for (facets, texts) in
                 [(&mut volume.mmu_segmentation_facets, &r["colors"]), (&mut volume.fuzzy_skin_facets, &r["fuzzy"])]
             {
-                let texts: BTreeMap<usize, &str> =
-                    texts.as_object().unwrap().iter().map(|(k, v)| (k.parse().unwrap(), v.as_str().unwrap())).collect();
-                for (face, text) in texts {
-                    facets.set_triangle_from_string(face, text);
+                // nlohmann::json visits face keys lexicographically in the reference.
+                for (face, text) in texts.as_object().unwrap() {
+                    facets.set_triangle_from_string(face.parse().unwrap(), text.as_str().unwrap());
                 }
             }
         }
@@ -373,8 +372,10 @@ fn main() {
 
 #[test]
 fn matches_the_reference() {
-    let mut lines = include_str!("../tests/print.txt").lines();
-    while let (Some(request), Some(expected)) = (lines.next(), lines.next()) {
-        assert_eq!(answer(request, false), expected, "{request}");
+    for fixture in [include_str!("../tests/print.txt"), include_str!("../tests/print_steps.txt")] {
+        let mut lines = fixture.lines();
+        while let (Some(request), Some(expected)) = (lines.next(), lines.next()) {
+            assert_eq!(answer(request, false), expected, "{request}");
+        }
     }
 }

@@ -1,0 +1,22 @@
+[package]
+name = "orca-brim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+orca-config.workspace = true
+orca-geometry.workspace = true
+orca-model.workspace = true
+orca-toolpath = { path = "../toolpath" }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[[example]]
+name = "brim_replay"
+test = true

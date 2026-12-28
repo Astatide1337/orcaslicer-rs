@@ -192,11 +192,15 @@ impl Slicer<'_> {
 
     /// The slices by region and layer.
     fn sort_into_regions(&self, volumes: Vec<VolumeSlices>) -> Vec<Vec<Vec<ExPolygon>>> {
-        let mut by_volume: Vec<Vec<Vec<ExPolygon>>> = vec![vec![]; self.model.volumes.len()];
-        for v in volumes {
-            by_volume[v.volume] = v.slices;
-        }
-        by_volume.iter_mut().for_each(|v| v.resize(self.zs.len(), vec![]));
+        // volume_slices_find_by_id uses lower_bound. At a range boundary a
+        // modifier can have no slice planes and be absent from the sorted
+        // list. In release builds the next volume then supplies its slices.
+        let id = |i: usize| self.model.volumes[i].id;
+        let source: Vec<_> =
+            (0..self.model.volumes.len()).map(|i| volumes.partition_point(|v| id(v.volume) < id(i))).collect();
+        let mut by_volume: Vec<_> = volumes.into_iter().map(|v| v.slices).collect();
+        // A lookup past the last volume has no geometry.
+        by_volume.push(vec![vec![]; self.zs.len()]);
         let mut out = vec![vec![vec![]; self.zs.len()]; self.regions.all.len()];
         let mut overlapping = vec![];
         let mut layer = 0;
@@ -209,7 +213,7 @@ impl Slicer<'_> {
             if let [only] = &range.volumes[..] {
                 if let Some(region) = only.region {
                     for i in layer..layer + count {
-                        out[region][i] = take(&mut by_volume[only.volume][i]);
+                        out[region][i] = take(&mut by_volume[source[only.volume]][i]);
                     }
                     layer += count;
                 }
@@ -219,11 +223,11 @@ impl Slicer<'_> {
                 match self.separate_parts(range, f64::from(self.zs[i])) {
                     None => {
                         let range = self.regions.range_at(f64::from(self.zs[i]));
-                        overlapping.push((i, range, take_layer(&mut by_volume, range, i)));
+                        overlapping.push((i, range, take_layer(&mut by_volume, &source, range, i)));
                     }
                     Some(parts) => {
                         for v in parts.into_iter().map(|p| &range.volumes[p]) {
-                            out[v.region.expect("a part has a region")][i].append(&mut by_volume[v.volume][i]);
+                            out[v.region.expect("a part has a region")][i].append(&mut by_volume[source[v.volume]][i]);
                         }
                     }
                 }
@@ -295,8 +299,13 @@ impl Slicer<'_> {
             .collect()
     }
 }
-fn take_layer(by_volume: &mut [Vec<Vec<ExPolygon>>], range: &LayerRangeRegions, layer: usize) -> Vec<Vec<ExPolygon>> {
-    range.volumes.iter().map(|v| take(&mut by_volume[v.volume][layer])).collect()
+fn take_layer(
+    by_volume: &mut [Vec<Vec<ExPolygon>>],
+    source: &[usize],
+    range: &LayerRangeRegions,
+    layer: usize,
+) -> Vec<Vec<ExPolygon>> {
+    range.volumes.iter().map(|v| take(&mut by_volume[source[v.volume]][layer])).collect()
 }
 
 /// Whether slices of two volumes touch on the same or on adjacent layers.

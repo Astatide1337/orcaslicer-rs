@@ -33,6 +33,6 @@ export -f compare
 seq "$first" $((first + 7)) | xargs -P8 -I{} bash -c 'compare {} "$0" "$1"' "$work" "$replay" && status=0 || status=1
 echo "$(cat "$work"/cpp.* | wc -l) requests, status $status"
 if [[ -n $fixtures ]]; then
-    paste -d'\n' "$work/in.$first" "$work/cpp.$first" | awk '/^{/ {request = $0; next} length($0) + length(request) < 12000 && n++ < 40 {print request; print}' >crates/slicer/tests/print.txt
+    paste -d'\n' "$work/in.$first" "$work/cpp.$first" | awk '/^{/ {request = $0; next} length($0) + length(request) < 12000 && n++ < 40 {print request; print}' >crates/slicer/tests/print${STEPS:+_steps}.txt
 fi
 exit $status

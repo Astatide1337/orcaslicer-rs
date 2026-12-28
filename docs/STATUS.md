@@ -24,10 +24,11 @@ The program cannot slice yet: the units below are the parts it will be made of.
 | Infill patterns | `fill` | GPT-6.3 Astra | `oracle/fill/run.sh`: 117,000 cases; Arachne walls and arc fitting are not connected yet | yes |
 | Elephant-foot compensation | `slices` | GPT-6.3 Astra | `oracle/elephant/run.sh 317` 5,003 identical cases | pending |
 | Belt transforms and pre-slice lift | `slices` | GPT-6.3 Astra | `oracle/belt/run.sh 912` 5,032 bit-identical cases | pending |
-| Multi-material and fuzzy skin painting | `slices` | GPT-6.3 Astra | `oracle/painting/run.sh 912` 1,214 identical cases on convex and concave prisms | pending |
+| Multi-material and fuzzy skin painting | `slices` | GPT-6.3 Astra | `oracle/painting/run.sh 912` 1,214 identical cases on convex and concave prisms, plus 8 reduced Print regressions | pending |
 | Boost.Regex recursive repeats | `regex` | GPT-6.3 Astra | `oracle/regex/run.sh 55555 {82001..82010}` 2,310,000 random and 18,423 recursive cases identical | pending |
 | Layer heights | `slicer` | Claude | `oracle/slicing/run.sh`: 20,000 requests | no |
-| Objects, regions, slicing into layers | `slicer` | Claude | `oracle/print/run.sh`: unpainted objects are identical in about 11,000 requests; about 5% of the color-painted ones differ by a few points (`oracle/print/painted.txt`); interlocking, belts and re-using earlier results are missing | no |
+| Objects, regions, slicing into layers | `slicer` | Claude | `oracle/print/run.sh`: 16,800 identical requests including painted objects (seeds 3781–3788, 4901–4908 and 6811–6818, 700 each); interlocking, belts and re-using earlier results are missing | no |
+| Flat-bed brim | `brim` | GPT-6.3 Astra | `oracle/brim/run.sh`: 1,500 identical plates (seeds 994, 1721 and 58372). Includes automatic widths, ears, inner brims, multiple groups and instances, normal and tree supports. Belt brim is separate and unported | pending |
 
 Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts that take one.
 
