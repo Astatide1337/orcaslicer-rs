@@ -112,7 +112,8 @@ pub(super) fn paths(mut poly: Polygon, skip: &[Pos], width: f32, range: f32, s: 
         }
     }
     let mut marks = pts.iter().map(|&p| (p, None)).collect::<Vec<_>>();
-    gaps.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
+    // Equal positions overwrite each other. Match the reference tie order.
+    libstdcxx_sort::sort(&mut gaps, |g| (g.0, g.1.to_bits()));
     for (i, _, p, pair, f) in gaps.into_iter().rev() {
         let j = (i + 1) % marks.len();
         let tag = Some((pair, f));

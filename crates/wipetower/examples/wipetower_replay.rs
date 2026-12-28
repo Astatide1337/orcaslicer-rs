@@ -80,6 +80,12 @@ fn run(s: &str) -> Value {
                     .collect(),
             })
             .collect::<Vec<_>>();
+        let bed = match c.get("printable_area").map(|v| &v.value) {
+            Some(orca_config::Value::Points(points)) => {
+                vec![Polygon::new(points.iter().map(|p| Point::new_scale(Scale::Standard, p[0], p[1])).collect())]
+            }
+            _ => vec![],
+        };
         let t = build(&TowerRequest {
             config: &c,
             scale: if q["large"] == true { Scale::Large } else { Scale::Standard },
@@ -94,7 +100,7 @@ fn run(s: &str) -> Value {
             reaches_top: q["reaches"] == true,
             layer_height: q["height"].as_f64().unwrap(),
             has_tpu: q["tpu"] == true,
-            shared_bed: &[],
+            shared_bed: &bed,
         })
         .unwrap();
         let rows = |r: &Vec<ToolChangeResult>| r.iter().map(change).collect::<Vec<_>>();

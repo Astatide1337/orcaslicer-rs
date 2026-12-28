@@ -97,6 +97,41 @@ for case in range(int(sys.argv[2])):
              filament_tower_interface_purge_volume=pick([0, 10]), filament_tower_ironing_area=pick([0, 1, 4]),
              prime_tower_flat_ironing=rng.randrange(2), prime_tower_infill_gap=pick(["100%", "125%"]),
              prime_tower_enable_framework=rng.randrange(2), enable_arc_fitting="disabled")
+    if kind == 2:
+        c.update(printer_notes=pick(["", "PRINTER_MODEL_MK4 MMU"]) if not multi else "",
+                 filament_stamping_distance=pick([0, 2, 6]), filament_stamping_loading_speed=pick([10, 15]),
+                 filament_cooling_moves=series([0, 1, 3], n), filament_loading_speed=series([24, 28, 30], n),
+                 filament_unloading_speed=series([30, 35, 50], n), filament_toolchange_delay=series([0, 0.05, 1.5], n),
+                 filament_ramming_parameters=";".join(pick(["120 100 4 6 8 10 12 15", "110 90 8 12 15"]) for _ in tools),
+                 filament_tower_interface_print_temp=series([-1, 0, 230, 250], n), nozzle_temperature_range_high=260,
+                 enable_arc_fitting=pick(["enabled", "disabled"]))
+    if kind == 1:
+        c.update(enable_arc_fitting=pick(["enabled", "disabled"]), first_layer_flow_ratio=pick([0.9, 1, 1.05]),
+                 set_other_flow_ratios=rng.randrange(2), initial_layer_travel_acceleration=pick(["50%", "500", "0"]))
+        if case % 4 in (1, 2):
+            dual = case % 4 == 1
+            mapping = ",".join(str(i % 2 + 1) for i in range(n))
+            c.update(filament_nozzle_map=mapping, filament_map=mapping if dual else c["filament_map"],
+                     nozzle_diameter="0.4,0.4" if dual else "0.4", extruder_printable_height="250,250",
+                     filament_change_length=series([4, 10], n), filament_change_length_nc=series([4, 10], n),
+                     filament_ramming_travel_time=pick([0, 0.2, 1]), filament_ramming_travel_time_nc=pick([0, 0.2, 1]))
+        if case % 4 in (0, 3):
+            c.update(filament_adhesiveness_category=series([0, 1, 2], n))
+        if case % 5 == 0:
+            c.update(filament_type=";".join(["PETG"]*n), has_filament_switcher=1)
+    # Vary dimensions independently so the layer/filament sequences stay reproducible.
+    settings = random.Random(int(sys.argv[1]) * 100000 + case)
+    diameter = settings.choice(["0.4", "0.4", "0.6", "0.8"])
+    c["nozzle_diameter"] = c["nozzle_diameter"].replace("0.4", diameter)
+    if kind == 1:
+        c.update(machine_max_acceleration_extruding=settings.choice([0, 1000, 8000]),
+                 accel_to_decel_enable=settings.randrange(2), accel_to_decel_factor=settings.choice([30, 50, 65]),
+                 filament_cooling_before_tower=settings.choice([0, 5, 10]))
+        if "filament_nozzle_map" in c:
+            c.update(enable_pre_heating=settings.randrange(2), filament_pre_cooling_temperature=180,
+                     filament_pre_cooling_temperature_nc=180, hotend_cooling_rate="3,5",
+                     filament_ramming_volumetric_speed=settings.choice([3, 8, 15]),
+                     filament_ramming_volumetric_speed_nc=settings.choice([4, 12]))
     tool = tools[-1] if kind == 2 else tools[0]
     z, layers = pick([0, 0, 0.3]), []
     for i in range(rng.randint(2, 6)):
@@ -110,7 +145,9 @@ for case in range(int(sys.argv[2])):
             tool = new
     if not any(l[3] for l in layers):
         layers[-1][3].append([tool, (tool+1) % n, 20, 10, 30])
+    if case % 7 == 0:
+        layers[0][3].insert(0, [layers[0][2], layers[0][2], 90, 90, 90])
     reaches = bool(case % 3)
     print(json.dumps(dict(config={k: str(v) for k, v in c.items()}, large=False, whole=layers,
-                          tools=tools, first=tools[0], used=sorted(tools), prime_height=0.2,
-                          reaches=reaches, top=z if reaches else z+1, height=0.2, tpu=False), separators=(",", ":")))
+                          tools=tools, first=tools[0], used=sorted(tools), prime_height=pick([0.12, 0.2, 0.25]),
+                          reaches=reaches, top=z if reaches else z+1, height=pick([0.16, 0.2, 0.24]), tpu=bool(case % 4 == 1)), separators=(",", ":")))

@@ -10,3 +10,11 @@ time "$work/reference" <"$work/input" >"$work/reference.txt"
 time "${CARGO_TARGET_DIR:-target}/release/examples/wipetower_replay" <"$work/input" >"$work/rust.txt"
 cmp "$work/reference.txt" "$work/rust.txt"
 wc -l "$work/rust.txt"
+for kind in 2 1; do
+    python3 oracle/wipetower/whole.py "${1:-316}" "${CASES:-3000}" "$kind" >"$work/whole"
+    echo "Whole Type$kind towers"
+    time "$work/reference" <"$work/whole" >"$work/reference.txt"
+    time "${CARGO_TARGET_DIR:-target}/release/examples/wipetower_replay" <"$work/whole" >"$work/rust.txt"
+    cmp "$work/reference.txt" "$work/rust.txt"
+    wc -l "$work/rust.txt"
+done

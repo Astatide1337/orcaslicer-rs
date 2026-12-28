@@ -85,7 +85,40 @@ impl Rotation {
         [(x as f64 * c - y as f64 * s) as f32 + self.width / 2., (x as f64 * s + y as f64 * c) as f32 + self.depth / 2.]
     }
 }
+#[derive(Default)]
+struct Acceleration {
+    normal: u32,
+    travel: u32,
+    last: u32,
+    flavor: Option<GCodeFlavor>,
+    decel: Option<f64>,
+}
+impl Acceleration {
+    fn emit(&mut self, g: &mut String, travel: bool) {
+        let a = if travel { self.travel } else { self.normal };
+        if a == 0 || a == self.last {
+            return;
+        }
+        self.last = a;
+        match self.flavor {
+            Some(GCodeFlavor::Repetier) => writeln!(g, "M201 X{a} Y{a}\nM202 X{a} Y{a}"),
+            Some(GCodeFlavor::RepRapFirmware | GCodeFlavor::MarlinFirmware) => writeln!(g, "M204 P{a}"),
+            Some(GCodeFlavor::Klipper) if self.decel.is_some() => {
+                let f = self.decel.unwrap();
+                writeln!(
+                    g,
+                    "SET_VELOCITY_LIMIT ACCEL={a} ACCEL_TO_DECEL={} MINIMUM_CRUISE_RATIO={}",
+                    ostream_f64(a as f64 * f / 100.),
+                    ostream_f64(1. - f / 100.)
+                )
+            }
+            _ => writeln!(g, "M204 S{a}"),
+        }
+        .unwrap()
+    }
+}
 struct Writer {
+    acceleration: Acceleration,
     rot: Rotation,
     result: ToolChangeResult,
     pos: Pos,
@@ -129,6 +162,7 @@ impl Writer {
             r.extrusions.push(Extrusion { pos: rotated, width, tool: r.new_tool });
         }
         let s = &mut r.gcode;
+        self.acceleration.emit(s, e == 0.);
         let begin = s.len();
         s.push_str("G1");
         for (i, axis) in ['X', 'Y'].into_iter().enumerate() {
@@ -360,6 +394,7 @@ fn prime_matrix(
         };
         let max = floats("filament_max_volumetric_speed", tool) as f32;
         let mut w = Writer {
+            acceleration: Acceleration::default(),
             rot: Rotation::default(),
             result: ToolChangeResult {
                 print_z: height,
