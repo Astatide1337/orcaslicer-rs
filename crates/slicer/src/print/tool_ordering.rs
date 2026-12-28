@@ -918,7 +918,16 @@ impl ToolOrdering {
         Ok(order)
     }
     /// Which filaments every layer of an object needs, in no order yet.
-    pub fn unsorted(print: &Print, object: &PrintObject, support: &[SupportLayer], bands: &BeltBrim) -> Self {
+    pub fn unsorted(
+        print: &Print,
+        object: &PrintObject,
+        support: &[SupportLayer],
+        bands: &BeltBrim,
+        first: Option<u32>,
+    ) -> Self {
+        if object.layers.is_empty() {
+            return Self::default();
+        }
         let mut order = Self::new(
             object
                 .layers
@@ -929,6 +938,8 @@ impl ToolOrdering {
                 .collect(),
         );
         order.collect_object(print, object, support, Some(bands), &[]);
+        let ids = if first.is_none() { first_order(print, Some(object)) } else { vec![] };
+        order.resolve(&print.settings.config, first, &ids);
         order
     }
     /// Schedule one object independently when printing by object.
@@ -950,9 +961,7 @@ impl ToolOrdering {
         prime: bool,
     ) -> super::Result<Self> {
         let Some(layer) = object.layers.first() else { return Ok(Self::default()) };
-        let mut order = Self::unsorted(print, object, support, bands);
-        let ids = if first.is_none() { first_order(print, Some(object)) } else { vec![] };
-        order.resolve(&print.settings.config, first, &ids);
+        let mut order = Self::unsorted(print, object, support, bands, first);
         order.build(print, first, prime, layer.print_z - layer.height, object.config.layer_height)?;
         Ok(order)
     }

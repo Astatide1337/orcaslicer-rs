@@ -2,7 +2,7 @@
 use crate::exporter::fail;
 use orca_config::enums::{FilamentMapMode, PrintSequence};
 use orca_config::static_config::PrintConfig;
-use orca_slicer::print::grouping::{NozzleGroups, Rules};
+use orca_slicer::print::grouping::Rules;
 use orca_slicer::print::tool_ordering::{BeltBrim, SupportLayer};
 pub use orca_slicer::print::tool_ordering::{LayerTools, ToolOrdering};
 use orca_slicer::print::{Error, Print, PrintObject, Result};
@@ -45,21 +45,21 @@ fn check(order: ToolOrdering) -> Result<ToolOrdering> {
     Ok(order)
 }
 
-/// The nozzles of all objects together, when they print one after another. Their order does not matter yet.
-fn before_objects(print: &Print, instances: &[(usize, usize)]) -> Result<NozzleGroups> {
-    let layers = instances.iter().flat_map(|(o, _)| {
-        let o = &print.objects[*o];
-        ToolOrdering::unsorted(print, o, &support_layers(o), &bands(o)).layers
-    });
-    let layers = layers.map(|l| filaments(&l.extruders)).collect();
-    Rules::before_objects(print)?.group(&layers, print.settings.config.filament_map_mode)
+/// What the layers of all objects need, when they print one after another. The order does not matter yet.
+pub(crate) fn before_objects(print: &Print, instances: &[(usize, usize)]) -> Vec<Vec<Vec<usize>>> {
+    let layers = |&(o, _): &(usize, usize)| {
+        let o = &print.objects[o];
+        let order = ToolOrdering::unsorted(print, o, &support_layers(o), &bands(o), None);
+        order.layers.iter().map(|l| filaments(&l.extruders)).collect()
+    };
+    instances.iter().map(layers).collect()
 }
 
 /// Decides which nozzle every filament prints with, for objects that print one after another.
-pub(crate) fn assign_by_object(print: &mut Print, instances: &[(usize, usize)]) -> Result<()> {
+pub(crate) fn assign_by_object(print: &mut Print, objects: &[Vec<Vec<usize>>]) -> Result<()> {
     let groups = match &print.objects[..] {
         [_] => of_object(print, 0, None)?.groups.unwrap_or_default(),
-        _ => before_objects(print, instances)?,
+        _ => Rules::before_objects(print)?.group(&objects.concat(), print.settings.config.filament_map_mode)?,
     };
     // The settings already have the choice of the user.
     if groups.map.is_empty() || print.objects.len() > 1 && !automatic(print) {

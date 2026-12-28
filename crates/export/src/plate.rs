@@ -272,15 +272,13 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
         print.objects.iter().enumerate().flat_map(|(i, o)| (0..o.instances.len()).map(move |j| (i, j))).collect();
     if by_object(&print.settings.config) {
         plate.instances = print.copies_in_turn();
-        tools::assign_by_object(print, &plate.instances)?;
+        let layers = tools::before_objects(print, &plate.instances);
+        plate.used_filaments = layers.iter().flatten().flatten().copied().collect();
+        plate.first_layer_filaments = layers.iter().filter_map(|o| o.first()).flatten().copied().collect();
+        tools::assign_by_object(print, &layers)?;
         let bottom = lowest_print_z(print);
         let mut last = None;
         for &(o, _) in &plate.instances {
-            let alone = tools::of_object(print, o, None)?;
-            plate.used_filaments.extend(tools::filaments(&alone.all));
-            plate
-                .first_layer_filaments
-                .extend(alone.layers.first().iter().flat_map(|l| tools::filaments(&l.extruders)));
             let order = tools::of_object(print, o, last)?;
             last = order.first.map(|f| f as usize);
             if last.is_some() {
