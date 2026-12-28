@@ -16,6 +16,7 @@ if [[ ${1:-} == generate ]]; then
     "$work/filters" adaptive 1 <oracle/gcode/tagged.txt >oracle/gcode/adaptive.txt
     python3 oracle/gcode/speed.py <oracle/gcode/layers.txt >oracle/gcode/speed.txt
     "$work/filters" pressure 1 <oracle/gcode/speed.txt >oracle/gcode/pressure.txt
+    "$work/filters" cooling 3 <oracle/gcode/speed.txt >oracle/gcode/cooling.txt
     shift
     python3 oracle/gcode/writer.py 35 2 >oracle/gcode/writer.txt
     "$work/writer" <oracle/gcode/writer.txt >oracle/gcode/writer.gcode
@@ -47,6 +48,7 @@ for file in oracle/gcode/layers.txt "$@"; do
         python3 oracle/gcode/speed.py <"$input" >"$work/speed"
         for flags in 0 1 3 7; do
             compare_filter pressure "$flags" "$work/speed"
+            compare_filter cooling "$flags" "$work/speed"
         done
         python3 oracle/gcode/tags.py <"$input" >"$work/tagged"
         for flags in 0 1 2 3 4 5 6 7; do

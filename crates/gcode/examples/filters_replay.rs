@@ -12,6 +12,23 @@ fn replay(mode: &str, flags: u32, input: &str) -> String {
         ..Default::default()
     };
     match mode {
+        "cooling" => {
+            let c = PrintConfig {
+                slow_down_for_layer_cooling: vec![1],
+                slow_down_layer_time: vec![30.],
+                slow_down_min_speed: vec![10.],
+                fan_min_speed: vec![15.],
+                fan_max_speed: vec![85.],
+                auxiliary_fan: flags & 2 != 0,
+                filament_diameter: vec![1.75, 1.75],
+                ..c
+            };
+            let w = GCodeWriter::new(c, vec![0, 1]);
+            let mut cb = CoolingBuffer::new(&w, vec![0, 1]);
+            for (i, layer) in layers(input).enumerate() {
+                out += &cb.process_layer(layer, i, true, &[]);
+            }
+        }
         "pressure" => {
             let c = PrintConfig {
                 max_volumetric_extrusion_rate_slope: 2.5,
@@ -121,6 +138,10 @@ fn main() {
 }
 #[test]
 fn filters() {
+    assert_eq!(
+        replay("cooling", 3, include_str!("../../../oracle/gcode/speed.txt")),
+        include_str!("../../../oracle/gcode/cooling.txt")
+    );
     assert_eq!(
         replay("pressure", 1, include_str!("../../../oracle/gcode/speed.txt")),
         include_str!("../../../oracle/gcode/pressure.txt")

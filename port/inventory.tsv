@@ -278,8 +278,8 @@ src/libslic3r/GCode/BeltKinematics.cpp	29	ported	crates/gcode/src/kinematics.rs	
 src/libslic3r/GCode/BeltKinematics.hpp	59	ported	crates/gcode/src/kinematics.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/ConflictChecker.cpp	353	todo		
 src/libslic3r/GCode/ConflictChecker.hpp	160	todo		
-src/libslic3r/GCode/CoolingBuffer.cpp	1110	todo		
-src/libslic3r/GCode/CoolingBuffer.hpp	73	todo		
+src/libslic3r/GCode/CoolingBuffer.cpp	1110	ported	crates/gcode/src/cooling.rs	oracle/gcode/run.sh
+src/libslic3r/GCode/CoolingBuffer.hpp	73	ported	crates/gcode/src/cooling.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/ElegooGCodeProcessorHelper.cpp	193	todo		
 src/libslic3r/GCode/ExclusionVolumePathCheck.cpp	234	todo		
 src/libslic3r/GCode/ExclusionVolumePathCheck.hpp	90	todo		
