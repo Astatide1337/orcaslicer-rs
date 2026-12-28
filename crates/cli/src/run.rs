@@ -243,7 +243,9 @@ impl Run {
         let start = Instant::now();
         self.check_lists()?;
         self.refuse_unported()?;
-        let models = models::load(self)?;
+        let mut hulls = crate::inspect::Hulls::default();
+        let inspecting = self.has_action("inspect_mesh");
+        let models = models::load(self, inspecting.then_some(&mut hulls))?;
         let files = settings::load_files(self)?;
         let mut project = settings::merge(self, files)?;
         let mut models = models::merge(models);
@@ -289,7 +291,21 @@ impl Run {
                 "export_stl" => export::stl(&models, &self.report.directory, None)?,
                 "export_stls" => export::stl(&models, &self.report.directory, Some(self.text(action)))?,
                 "export_obj" => export::obj(&models, &self.report.directory)?,
-                "export_3mf" | "inspect_mesh" | "inspect_paint" | "load_slicedata" | "export_slicedata" => {
+                "inspect_mesh" | "inspect_paint" => {
+                    if let Some(model) = &mut models {
+                        let report = if action == "inspect_mesh" {
+                            if arrange {
+                                crate::inspect::place(model, &project.config, self.flag("allow_rotations"))?;
+                            }
+                            crate::inspect::mesh(model, &self.inputs, &hulls)?
+                        } else {
+                            crate::inspect::paint(model, &self.inputs)
+                        };
+                        println!("{}", crate::inspect::pretty(&report));
+                    }
+                    return Ok(chosen);
+                }
+                "export_3mf" | "load_slicedata" | "export_slicedata" => {
                     return Err(unported(&format!("--{}", action.replace('_', "-"))).into());
                 }
                 other => {
