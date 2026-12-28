@@ -1,0 +1,130 @@
+//! FillBase.cpp and constant-width FillConcentric.cpp.
+mod smooth;
+use orca_geometry::*;
+pub use smooth::smooth_corners;
+
+#[derive(Clone, Copy, Debug)]
+pub struct FillParams {
+    pub density: f32,
+    pub multiline: i32,
+    pub outward: bool,
+    pub dont_adjust: bool,
+    pub smooth_factor: f64,
+    pub resolution: f64,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Fill {
+    pub spacing: f64,
+    pub overlap: f64,
+    pub loop_clipping: Coord,
+    pub scale: Scale,
+}
+
+pub fn adjust_solid_spacing(width: Coord, distance: Coord) -> Coord {
+    let span = width as f64 - EPSILON;
+    let intervals = (span / distance as f64) as Coord;
+    if intervals == 0 {
+        return distance;
+    }
+    let adjusted = (span / intervals as f64) as Coord;
+    if adjusted as f64 / distance as f64 > 1.2 { (distance as f64 * 1.2 + 0.5).floor() as Coord } else { adjusted }
+}
+pub fn multiline_fill(lines: &mut Vec<Polyline>, count: i32, spacing: f32, scale: Scale) {
+    if count <= 1 {
+        return;
+    }
+    lines.retain(MultiPoint::is_valid);
+    if lines.is_empty() {
+        return;
+    }
+    let mut out = Vec::with_capacity(count as usize * lines.len());
+    for i in 0..=(count - 1) / 2 {
+        let t = (i as f32 * spacing) as f64 + if count % 2 == 0 { 0.5 * spacing as f64 } else { 0. };
+        if t == 0. {
+            out.extend_from_slice(lines);
+            continue;
+        }
+        let delta = scale.scale(t) as f32;
+        for ring in offset_lines(lines, delta, Join::MITER, EndType::Round, 0.002 * delta as f64) {
+            if ring.is_valid() {
+                out.push(ring.split_at_index(0).unwrap())
+            }
+        }
+    }
+    *lines = out;
+}
+impl Fill {
+    pub fn regions(&self, surface: &ExPolygon) -> Vec<ExPolygon> {
+        offset_ex(surface, self.scale.scale(self.overlap - 0.5 * self.spacing) as f32, Join::MITER)
+    }
+    /// The variable-width overload needs the Arachne wall generator.
+    pub fn concentric_arachne(
+        &self,
+        surface: &ExPolygon,
+        params: FillParams,
+        generate_walls: impl FnOnce(&Self, &ExPolygon, FillParams) -> Vec<ThickPolyline>,
+    ) -> Vec<ThickPolyline> {
+        generate_walls(self, surface, params)
+    }
+    pub fn concentric(&mut self, surface: &ExPolygon, params: FillParams) -> Vec<Polyline> {
+        let mut out = vec![];
+        for region in self.regions(surface) {
+            let min = (self.scale.scale(self.spacing) * params.multiline as f64) as Coord;
+            let mut step = (min as f32 / params.density) as Coord;
+            if min <= 0 || step <= 0 || params.density <= 0. {
+                continue;
+            }
+            if params.density > 0.9999 && !params.dont_adjust {
+                step = adjust_solid_spacing(region.extents().size().x, step);
+                self.spacing = self.scale.unscaled(step);
+            }
+            let contraction = self.scale.scale(0.5 * (params.multiline - 1) as f64 * self.spacing);
+            let mut last = offset_ex(&region, -(contraction as f32), Join::MITER);
+            let contracted = last.clone();
+            let mut rings = vec![];
+            while !last.is_empty() {
+                rings.extend(last.paths().map(|p| Polygon::new(p.to_vec())));
+                last = offset2_ex(&last, -((step + min / 2) as f32), (min / 2) as f32, Join::MITER);
+            }
+            for ring in &mut rings {
+                smooth_corners(
+                    &mut ring.points,
+                    true,
+                    params.smooth_factor,
+                    self.scale.scale(params.resolution.max(0.005)),
+                    0.5 * step as f64,
+                    |a, b| {
+                        [0.25, 0.5, 0.75].into_iter().all(|t| {
+                            let p =
+                                Point::new((a[0] + t * (b[0] - a[0])) as Coord, (a[1] + t * (b[1] - a[1])) as Coord);
+                            contracted.iter().any(|r| r.contains(p, true))
+                        })
+                    },
+                );
+            }
+            let mut loops = union_pt_chained_outside_in(&rings);
+            if params.outward {
+                loops.reverse()
+            }
+            let first = out.len();
+            let mut pos = Point::new(0, 0);
+            for ring in loops {
+                let i = pos.nearest_point_index(&ring.points).unwrap();
+                pos = ring.points[i];
+                out.push(ring.split_at_index(i).unwrap());
+            }
+            // Upstream expands the accumulated output, then clips only the new suffix.
+            multiline_fill(&mut out, params.multiline, self.spacing as f32, self.scale);
+            let mut index = 0;
+            out.retain_mut(|p| {
+                index += 1;
+                if index <= first {
+                    return true;
+                }
+                p.clip_end(self.loop_clipping as f64);
+                p.is_valid()
+            });
+        }
+        out
+    }
+}
