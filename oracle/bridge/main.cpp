@@ -1,3 +1,4 @@
+#include "libslic3r/SurfaceCollection.hpp"
 #include "libslic3r/BridgeDetector.hpp"
 #include <iostream>
 #include <cstring>
@@ -33,6 +34,22 @@ int main() {
             for(auto &poly:covered) {
                 std::cout << " " << poly.size();
                 for(auto &p:poly.points) std::cout << " " << p.x() << " " << p.y();
+            }
+        }
+        SurfaceCollection surfaces;
+        surfaces.append(regions,stBottomBridge);
+        surfaces.append(lower,stInternal);
+        surfaces.append(regions,stBottomBridge);
+        surfaces.surfaces.back().extra_perimeters=2;
+        surfaces.simplify(spacing/10.);
+        std::vector<SurfacesPtr> groups;
+        surfaces.group(&groups);
+        std::cout << " | " << surfaces.filter_by_type(stInternal).size();
+        for(auto &group:groups) {
+            std::cout << " | " << group.size();
+            for(auto *surface:group) {
+                std::cout << " " << surface->extra_perimeters;
+                for(auto &p:surface->expolygon.contour.points) std::cout << " " << p.x() << " " << p.y();
             }
         }
         std::cout << '\n';

@@ -38,6 +38,22 @@ fn replay(line: &str) -> String {
             }
         }
     }
+    let mut surfaces = SurfaceCollection::default();
+    surfaces.append(upper.clone(), SurfaceType::BottomBridge);
+    surfaces.append(lower, SurfaceType::Internal);
+    surfaces.append(upper, SurfaceType::BottomBridge);
+    surfaces.surfaces.last_mut().unwrap().extra_perimeters = 2;
+    surfaces.simplify(spacing as f64 / 10.);
+    write!(s, " | {}", surfaces.filter_by_types(&[SurfaceType::Internal]).count()).unwrap();
+    for group in surfaces.group() {
+        write!(s, " | {}", group.len()).unwrap();
+        for surface in group {
+            write!(s, " {}", surface.extra_perimeters).unwrap();
+            for p in &surface.expolygon.contour.points {
+                write!(s, " {} {}", p.x, p.y).unwrap()
+            }
+        }
+    }
     s
 }
 fn main() {

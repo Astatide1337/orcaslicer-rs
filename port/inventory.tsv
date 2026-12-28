@@ -546,9 +546,9 @@ src/libslic3r/Support/TreeSupport.hpp	555	todo
 src/libslic3r/Support/TreeSupport3D.cpp	4358	todo		
 src/libslic3r/Support/TreeSupport3D.hpp	344	todo		
 src/libslic3r/Support/TreeSupportCommon.hpp	810	todo		
-src/libslic3r/Surface.cpp	100	todo		
+src/libslic3r/Surface.cpp	100	partial	crates/geometry/src/surface.rs	oracle/bridge/run.sh
 src/libslic3r/Surface.hpp	319	partial	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/SurfaceCollection.cpp	174	todo		
+src/libslic3r/SurfaceCollection.cpp	174	partial	crates/geometry/src/surface.rs	oracle/bridge/run.sh
 src/libslic3r/SurfaceCollection.hpp	92	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/SurfaceMesh.hpp	168	todo		
 src/libslic3r/Technologies.hpp	54	todo		
