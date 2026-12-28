@@ -3,6 +3,7 @@
 #include <iostream>
 #include <oneapi/tbb/global_control.h>
 using namespace Slic3r;
+double SCALING_FACTOR=SCALING_FACTOR_INTERNAL;
 
 void emit(float v) {
     uint32_t bits;
@@ -54,6 +55,11 @@ int main(){
         t.translation()=Vec3d(0.31,-0.37,0.2);
         object.transform(t,true);
         stats(object);dump(object.its);
+        Transform3f tf=t.cast<float>();
+        for(auto hull:{object.convex_hull(),its_convex_hull_2d_above(object.its,tf,0.25f)}){
+            std::cout<<hull.points.size()<<' ';
+            for(auto p:hull.points) std::cout<<p.x()<<' '<<p.y()<<' ';
+        }
         std::cout << "end\n";
     }
 }

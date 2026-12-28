@@ -294,3 +294,49 @@ mod stl;
 pub use stl::StlError;
 pub mod obj;
 pub mod slicer;
+
+impl TriangleMesh {
+    /// Hull of the XY projection of all vertices, including unreferenced ones.
+    pub fn convex_hull(&self, scale: orca_geometry::Scale) -> orca_geometry::Polygon {
+        orca_geometry::convex_hull(
+            self.its
+                .vertices
+                .iter()
+                .map(|p| orca_geometry::Point::new_scale(scale, p[0] as f64, p[1] as f64))
+                .collect(),
+        )
+    }
+}
+impl IndexedTriangleSet {
+    pub fn projection_points_above(
+        &self,
+        tf: Transformation,
+        z: f32,
+        scale: orca_geometry::Scale,
+    ) -> Vec<orca_geometry::Point> {
+        let mut out = Vec::with_capacity(3 * self.indices.len());
+        let point = |x, y| orca_geometry::Point::new(scale.scaled_f32(x), scale.scaled_f32(y));
+        for f in &self.indices {
+            let v = f.map(|i| tf.transform_point_f32(self.vertices[i]));
+            for i in 0..3 {
+                let (a, b) = (v[(i + 2) % 3], v[i]);
+                if (a[2] < z && b[2] > z) || (b[2] < z && a[2] > z) {
+                    let t = (z - a[2]) / (b[2] - a[2]);
+                    out.push(point(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+                }
+                if b[2] >= z {
+                    out.push(point(b[0], b[1]))
+                }
+            }
+        }
+        out
+    }
+    pub fn convex_hull_2d_above(
+        &self,
+        tf: Transformation,
+        z: f32,
+        scale: orca_geometry::Scale,
+    ) -> orca_geometry::Polygon {
+        orca_geometry::convex_hull(self.projection_points_above(tf, z, scale))
+    }
+}

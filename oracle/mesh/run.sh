@@ -15,6 +15,7 @@ g++ "${flags[@]}" -c "$lib/TriangleMesh.cpp" &
 pid=$!
 g++ "${flags[@]}" -c "$ref/deps_src/admesh/util.cpp"
 wait "$pid"
+g++ "${flags[@]}" -c "$lib/Geometry/ConvexHull.cpp" "$lib/Polygon.cpp"
 g++ "${flags[@]}" "$oracle/main.cpp" ./*.o -L"$prefix/lib" -Wl,--gc-sections -ltbb -ltbbmalloc -ldl -pthread -o reference
 python3 "$oracle/cases.py" "$ref" >input
 ./reference <input >expected
@@ -51,7 +52,7 @@ if [[ ${1:-} == --fixtures ]]; then
     cp model1.obj test.mtl "$oracle/"
     sed -n '2p' objexp >"$oracle/obj.txt"
 fi
-g++ "${flags[@]}" -c "$lib/TriangleMeshSlicer.cpp" "$lib/Polygon.cpp"
+g++ "${flags[@]}" -c "$lib/TriangleMeshSlicer.cpp"
 g++ "${flags[@]}" "$oracle/slice.cpp" TriangleMeshSlicer.o Polygon.o TriangleMesh.o "$admesh" LocalesUtils.o "${libs[@]}" -o sliceref
 python3 "$oracle/slice_cases.py" >slicein
 ./sliceref <slicein >sliceexp
