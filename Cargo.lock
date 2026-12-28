@@ -132,6 +132,14 @@ name = "orca-slicer"
 version = "2.5.5"
 
 [[package]]
+name = "orca-toolpath"
+version = "2.5.5"
+dependencies = [
+ "orca-config",
+ "orca-geometry",
+]
+
+[[package]]
 name = "orca-voronoi"
 version = "2.5.5"
 dependencies = [
