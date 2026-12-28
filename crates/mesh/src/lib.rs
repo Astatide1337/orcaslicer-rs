@@ -1,4 +1,8 @@
 //! TriangleMesh.cpp, TriangleMesh.hpp and deps_src/admesh/stl.h.
+mod primitives;
+pub use primitives::*;
+mod mass;
+pub use mass::*;
 use orca_geometry::{Transformation, Vec3f};
 mod topology;
 pub type Face = [usize; 3];

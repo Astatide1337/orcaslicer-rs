@@ -27,3 +27,7 @@ test = true
 [[example]]
 name = "slice_replay"
 test = true
+
+[[example]]
+name = "solids"
+test = true
