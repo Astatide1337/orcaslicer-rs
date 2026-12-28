@@ -1,5 +1,5 @@
 //! `boost::regex_replace` with its Perl style replacement text.
-use fancy_regex::{Captures, Regex};
+use crate::{Captures, Error, Regex};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Case {
@@ -12,7 +12,7 @@ enum Case {
 struct Formatter<'a> {
     text: &'a [u8],
     format: &'a [u8],
-    groups: &'a Captures<'a, str>,
+    groups: &'a Captures<'a>,
     /// Where the search for this match began.
     from: usize,
     i: usize,
@@ -22,38 +22,24 @@ struct Formatter<'a> {
     out: Vec<u8>,
 }
 
-pub(super) fn replace_all(regex: &Regex, text: &str, format: &str) -> Result<String, fancy_regex::Error> {
-    let mut out = Vec::with_capacity(text.len());
-    let mut from = 0;
-    // An empty match may not follow at the end of an empty match.
-    let mut start = 0;
-    while start <= text.len()
-        && let Some(groups) = regex.captures_from_pos(text, start)?
-    {
-        let whole = groups.get(0).expect("the whole match");
-        out.extend(&text.as_bytes()[from..whole.start()]);
-        let mut formatter = Formatter {
-            text: text.as_bytes(),
-            format: format.as_bytes(),
-            groups: &groups,
-            from,
-            i: 0,
-            case: Case::Copy,
-            restore: Case::Copy,
-            out,
-        };
-        formatter.run();
-        out = formatter.out;
-        from = whole.end();
-        start = from;
-        if whole.start() == whole.end() {
-            start += text[from..].chars().next().map_or(1, char::len_utf8)
+impl Regex {
+    pub fn replace_all(&self, text: &[u8], format: &[u8]) -> Result<Vec<u8>, Error> {
+        let mut out = Vec::with_capacity(text.len());
+        let mut from = 0;
+        for groups in self.iter(text) {
+            let groups = groups?;
+            let whole = groups.get(0).unwrap();
+            out.extend(&text[from..whole.start]);
+            let mut formatter =
+                Formatter { text, format, groups: &groups, from, i: 0, case: Case::Copy, restore: Case::Copy, out };
+            formatter.run();
+            out = formatter.out;
+            from = whole.end;
         }
+        out.extend(&text[from..]);
+        Ok(out)
     }
-    out.extend(&text.as_bytes()[from..]);
-    Ok(String::from_utf8_lossy(&out).into_owned())
 }
-
 impl Formatter<'_> {
     fn peek(&self) -> Option<u8> {
         self.format.get(self.i).copied()
@@ -75,17 +61,17 @@ impl Formatter<'_> {
     }
     fn put_group(&mut self, n: usize) {
         if let Some(m) = self.groups.get(n) {
-            self.put_range(m.start(), m.end())
+            self.put_range(m.start, m.end)
         }
     }
     fn put_prefix(&mut self) {
-        self.put_range(self.from, self.groups.get(0).map_or(self.from, |m| m.start()))
+        self.put_range(self.from, self.groups.get(0).map_or(self.from, |m| m.start))
     }
     fn put_suffix(&mut self) {
-        self.put_range(self.groups.get(0).map_or(self.text.len(), |m| m.end()), self.text.len())
+        self.put_range(self.groups.get(0).map_or(self.text.len(), |m| m.end), self.text.len())
     }
     fn put_last_group(&mut self) {
-        self.put_group((self.groups.len() - 1).max(1))
+        self.put_group((self.groups.ranges.len() - 1).max(1))
     }
     fn number(&mut self, max_digits: usize, radix: u32) -> Option<usize> {
         let digits =
@@ -118,10 +104,10 @@ impl Formatter<'_> {
                 if self.peek() == Some(b'{')
                     && let Some(len) = self.format[self.i..].iter().position(|&b| b == b'}')
                 {
-                    let name = String::from_utf8_lossy(&self.format[self.i + 1..self.i + len]).into_owned();
+                    let name = &self.format[self.i + 1..self.i + len];
                     self.i += len + 1;
-                    if let Some(m) = self.groups.name(&name) {
-                        self.put_range(m.start(), m.end())
+                    if let Some(m) = self.groups.name(name) {
+                        self.put_range(m.start, m.end)
                     }
                     return;
                 }
@@ -160,8 +146,8 @@ impl Formatter<'_> {
             "POSTMATCH" => self.put_suffix(),
             "LAST_PAREN_MATCH" => self.put_last_group(),
             _ => {
-                if let Some(m) = self.groups.iter().skip(1).flatten().max_by_key(|m| m.end()) {
-                    self.put_range(m.start(), m.end())
+                if let Some(m) = self.groups.get(self.groups.last) {
+                    self.put_range(m.start, m.end)
                 }
             }
         }

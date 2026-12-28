@@ -25,12 +25,10 @@ compare() {
     ulimit -v 4000000
     "$2" <"$1" >"${1/part/cpp}"
     "$3" <"$1" >"${1/part/rust}"
-    # The wording of what is wrong with a regular expression is the library's own.
-    wording='s/(Regular expression compilation failed: ).*[.]?\\n/\1/'
-    cmp <(sed -E "$wording" "${1/part/cpp}") <(sed -E "$wording" "${1/part/rust}")
+    cmp "${1/part/cpp}" "${1/part/rust}"
 }
 export -f compare
-printf '%s\n' "$work"/part* | xargs -P5 -I{} bash -c 'compare {} "$0" "$1"' "$work/reference" "$replay" && status=0 || status=1
+printf '%s\n' "$work"/part* | xargs -P3 -I{} bash -c 'compare {} "$0" "$1"' "$work/reference" "$replay" && status=0 || status=1
 echo "$(cat "$work"/part* | wc -l) requests, status $status"
 if [[ -n $fixtures ]]; then
     python3 - "$work" >crates/config/tests/placeholder.jsonl <<'EOF'

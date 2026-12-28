@@ -8,5 +8,6 @@ Ported third-party libraries:
 |---|---|---|
 | `crates/clipper2` | Clipper2 2.0.1, © Angus Johnson 2010-2025 | BSL-1.0 |
 | `crates/voronoi` | Boost.Polygon Voronoi, © Andrii Sydorchuk 2010-2012 | BSL-1.0 |
+| `crates/regex` | Boost.Regex 1.84, © John Maddock and Boost contributors | BSL-1.0 |
 
 The Boost Software License 1.0 text is at <https://www.boost.org/LICENSE_1_0.txt>.
