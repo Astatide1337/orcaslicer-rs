@@ -1880,7 +1880,7 @@ tests/slic3rutils/test_user_manager.cpp	25	todo
 tests/slic3rutils/test_web_media_controller.cpp	126	todo		
 tests/test_utils.hpp	294	todo		
 deps_src/Shiny/	2655	todo		
-deps_src/admesh/	2684	todo		
+deps_src/admesh/	2684	partial	crates/mesh	oracle/mesh/run.sh
 deps_src/agg/	13766	todo		
 deps_src/ankerl/	2101	todo		
 deps_src/clipper2/	10003	todo		

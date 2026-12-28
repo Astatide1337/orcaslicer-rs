@@ -290,3 +290,5 @@ impl TriangleMesh {
         self.update_bounds()
     }
 }
+mod stl;
+pub use stl::StlError;

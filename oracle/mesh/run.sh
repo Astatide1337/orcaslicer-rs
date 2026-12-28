@@ -25,3 +25,18 @@ if [[ ${1:-} == --fixtures ]]; then
     sed -n '1,24p;2004p' input >"$oracle/cases.txt"
     ./reference <"$oracle/cases.txt" >"$oracle/expected.txt"
 fi
+g++ "${flags[@]}" -c "$lib/LocalesUtils.cpp"
+admesh=${ORCA_ADMESH:-$ref/../refbuild/build/deps_src/admesh/Release/libadmesh.a}
+libs=(-L"$prefix/lib" -Wl,--gc-sections -Wl,--start-group -ltbb -ltbbmalloc -lboost_log -lboost_thread -lboost_filesystem -lboost_atomic -lboost_nowide -Wl,--end-group -ldl -pthread)
+g++ "${flags[@]}" "$oracle/stl.cpp" TriangleMesh.o "$admesh" LocalesUtils.o "${libs[@]}" -o stlref
+python3 "$oracle/stl_cases.py" "$ref" >stlin
+mkdir stlout stlrs
+./stlref stlout <stlin >stlexp
+cargo run --manifest-path "$root/Cargo.toml" -j6 --release -p orca-mesh --example stl_replay -- stlrs <stlin >stlactual
+cmp stlexp stlactual
+for f in stlout/*; do cmp "$f" "stlrs/${f##*/}"; done
+echo "cmp passed for $(wc -l <stlin) STL inputs and $(ls -1 stlout | wc -l) exports"
+if [[ ${1:-} == --fixtures ]]; then
+    cp stlout/0.ascii stlout/0.bin "$oracle/"
+    sed -n '2p' stlexp >"$oracle/stl.txt"
+fi
