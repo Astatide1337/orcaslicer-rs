@@ -292,4 +292,6 @@ impl TriangleMesh {
 }
 mod stl;
 pub use stl::StlError;
+mod libstdcxx_sort;
 pub mod obj;
+pub mod slicer;

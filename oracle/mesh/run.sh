@@ -51,3 +51,14 @@ if [[ ${1:-} == --fixtures ]]; then
     cp model1.obj test.mtl "$oracle/"
     sed -n '2p' objexp >"$oracle/obj.txt"
 fi
+g++ "${flags[@]}" -c "$lib/TriangleMeshSlicer.cpp" "$lib/Polygon.cpp"
+g++ "${flags[@]}" "$oracle/slice.cpp" TriangleMeshSlicer.o Polygon.o TriangleMesh.o "$admesh" LocalesUtils.o "${libs[@]}" -o sliceref
+python3 "$oracle/slice_cases.py" >slicein
+./sliceref <slicein >sliceexp
+cargo run --manifest-path "$root/Cargo.toml" -j6 --release -p orca-mesh --example slice_replay <slicein >sliceactual
+cmp sliceexp sliceactual
+echo "cmp passed for $(wc -l <slicein) slice cases ($(awk '{n+=$3} END{print n}' slicein) planes)"
+if [[ ${1:-} == --fixtures ]]; then
+    sed -n '1,16p;321p;344p' slicein >"$oracle/slices.txt"
+    ./sliceref <"$oracle/slices.txt" >"$oracle/polygons.txt"
+fi
