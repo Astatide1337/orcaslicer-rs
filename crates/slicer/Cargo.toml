@@ -50,3 +50,7 @@ test = true
 [[example]]
 name = "toolordering_replay"
 test = true
+
+[[example]]
+name = "print_validate_replay"
+test = true
