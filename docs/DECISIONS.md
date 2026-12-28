@@ -42,5 +42,7 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 - **Text that is not UTF-8** in INI and G-code settings: the reference keeps the bytes. The port replaces them, since its strings are Unicode. JSON files with such text are rejected by both.
 - **Missing print options** (`PrintConfig.cpp`): a missing print sequence does not trigger by-object rules. Missing skirt settings contribute zero. Extruder resizing creates missing printer ID and variant columns. SLA correction axes without a source value remain unset.
 - **Short variant vectors** (`PrintConfig.cpp`, `Config.hpp`): a missing member in a child pair leaves that parent member intact. A missing variant or an empty restore source that would require reading its first element returns an error. An absent nozzle or offset yields no selection or translation.
+- **Zero phase in 3D honeycomb** (`Fill3DHoneycomb.cpp`) leaves the critical-point vector empty and then indexes four elements. Rust evaluates the four positions at zero offset, giving 0, one grid step twice, and two grid steps.
+- **Lightning boundary intersection** (`Fill/Lightning/TreeNode.cpp`) scores the previous intersection before assigning the first hit. Rust initializes that point to the origin and retains the previous-point scoring order.
 
 Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text.

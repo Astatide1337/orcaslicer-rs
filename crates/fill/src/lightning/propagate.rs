@@ -206,22 +206,33 @@ impl Layer {
             self.nodes[nearest].parent = Some(attach)
         }
     }
+    // Carry only live branches. Copying the whole arena retains pruned nodes
+    // for every subsequent layer of a tall print.
+    fn copy_branch(&self, i: usize, parent: Option<usize>, dst: &mut Self) -> usize {
+        let node = &self.nodes[i];
+        let id = dst.add(node.p, parent);
+        dst.nodes[id].ground = node.ground;
+        for &child in &node.children {
+            self.copy_branch(child, Some(id), dst);
+        }
+        id
+    }
     pub fn below(&self, outlines: &[Polygon], overhang: &[Polygon], settings: Settings) -> Self {
         if outlines.is_empty() {
             return Self::default();
         }
-        let mut layer = self.clone();
-        layer.roots.clear();
+        let mut layer = Self::default();
+        let roots: Vec<_> = self.roots.iter().map(|&i| self.copy_branch(i, None, &mut layer)).collect();
         let resolution = settings.scale.scaled(4.);
         let mut bbox = outlines.extents();
-        for n in &self.nodes {
+        for n in &layer.nodes {
             bbox.merge(n.p)
         }
         bbox.offset(settings.scale.scaled_epsilon());
         let paths: Vec<_> = outlines.iter().map(|p| p.points.clone()).collect();
         let grid = EdgeGrid::with_bounds(&paths, resolution, false, bbox).unwrap();
         let boundary = Boundary { paths: outlines, grid, resolution };
-        for &root in &self.roots {
+        for root in roots {
             let p = layer.nodes[root].p;
             layer.nodes[root].ground.get_or_insert(p);
             layer.prune(root, settings.prune);

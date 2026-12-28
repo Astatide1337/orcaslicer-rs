@@ -221,12 +221,12 @@ fn replay(line: &str) -> String {
             straighten: wall,
             scale: f.scale,
         };
-        let mut trees = lightning::Layer::default();
-        trees.grow(&outlines, &offset(&outlines, -(wall as f32), Join::MITER), settings);
-        for _ in 0..layer % 3 {
-            trees = trees.below(&outlines, &[], settings)
+        let mut slices = vec![outlines; 1 + layer % 3];
+        if layer % 3 != 0 && layer % 2 != 0 {
+            *slices.last_mut().unwrap() = offset(&slices[0], -((3 * wall) as f32), Join::MITER);
         }
-        f.lightning(&surface, params, &trees)
+        let trees = lightning::generate(&slices, settings);
+        f.lightning(&surface, params, &trees[0])
     } else if (27..=29).contains(&pattern) {
         use orca_config::enums::{AdaptiveInfillGradient, AdaptiveInfillMode, ConfigEnum};
         let origin = surface.extents().center();

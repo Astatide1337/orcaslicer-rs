@@ -34,12 +34,18 @@ struct LightningReplay : FillLightning::Filler {
         grid.create(contours, scaled<coord_t>(4.));
         coord_t wall = scaled<coord_t>(.1+.01*(layer%14));
         coord_t radius = coord_t(scale_(width)) * p.multiline / std::min(.22,double(p.density));
-        trees.generateNewTrees(offset(contours,-float(wall)),contours,box,grid,radius,wall,[]{});
+        auto upper=layer%3==0 || layer%2==0 ? contours : offset(contours,-float(3*wall));
+        EdgeGrid::Grid top_grid(box.inflated(SCALED_EPSILON));
+        top_grid.create(upper,scaled<coord_t>(4.));
+        trees.generateNewTrees(diff(offset(upper,-float(wall)),Polygons{}),upper,get_extents(upper),top_grid,radius,wall,[]{});
         for(int i=0;i<layer%3;++i) {
             FillLightning::Layer lower;
             for(auto &tree:trees.tree_roots)
                 tree->propagateToNextLayer(lower.tree_roots,contours,grid,wall,wall,scaled<coord_t>(2.));
             auto roots=lower.tree_roots;
+            auto overhang=diff(offset(contours,-float(wall)),upper);
+            lower.generateNewTrees(overhang,contours,box,grid,radius,wall,[]{});
+            upper=contours;
             lower.reconnectRoots(roots,contours,box,grid,radius,wall);
             trees=std::move(lower);
         }
