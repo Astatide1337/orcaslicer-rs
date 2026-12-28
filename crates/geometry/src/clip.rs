@@ -960,15 +960,37 @@ pub fn top_level_expolygons(expolygons: &[ExPolygon]) -> (Vec<ExPolygon>, Vec<Ex
     (top, nested)
 }
 
+impl Polygon {
+    fn decimate(&self, tolerance: f64) -> Polygon {
+        let mut open = self.points.clone();
+        open.extend(self.points.first());
+        let mut points = douglas_peucker(&open, tolerance);
+        points.pop();
+        Polygon::new(points)
+    }
+
+    pub fn simplify(&self, tolerance: f64) -> Vec<Polygon> {
+        union(&self.decimate(tolerance))
+    }
+}
+
+impl ExPolygon {
+    pub fn simplify_p(&self, tolerance: f64) -> Vec<Polygon> {
+        // Repair the rings together so holes keep their winding.
+        let rings: Vec<_> = std::iter::once(&self.contour).chain(&self.holes).map(|p| p.decimate(tolerance)).collect();
+        union(&rings)
+    }
+
+    pub fn simplify(&self, tolerance: f64) -> Vec<ExPolygon> {
+        union_ex(&self.simplify_p(tolerance))
+    }
+}
+
 /// Simplifies contours one by one and repairs what that made intersect.
 pub fn polygons_simplify(polygons: &[Polygon], tolerance: f64) -> Vec<Polygon> {
     let mut out = vec![];
     for polygon in polygons {
-        let mut open = polygon.points.clone();
-        open.extend(polygon.points.first());
-        let mut points = douglas_peucker(&open, tolerance);
-        points.pop();
-        let decimated = Polygon::new(points);
+        let decimated = polygon.decimate(tolerance);
         let ccw = decimated.area() > 0.;
         out.extend(union(&decimated).into_iter().map(|mut p| {
             // The union turns every outline counter-clockwise.

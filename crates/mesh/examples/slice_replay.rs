@@ -19,10 +19,43 @@ fn replay(row: &str, action: &str) -> String {
     }
     let v = (0..n).map(|_| std::array::from_fn(|_| t.next().unwrap().parse().unwrap())).collect();
     let f = (0..m).map(|_| std::array::from_fn(|_| t.next().unwrap().parse().unwrap())).collect();
-    let zs: Vec<_> = t.map(|s| s.parse().unwrap()).collect();
+    let zs: Vec<_> = t.by_ref().take(k).map(|s| s.parse().unwrap()).collect();
     assert_eq!(zs.len(), k);
     let mesh = IndexedTriangleSet::new(v, f).unwrap();
     let mut line = String::new();
+    let base = MeshSlicingParams {
+        mode,
+        trafo,
+        slicing_mode_normal_below_layer: if choice >= 4 { 3 } else { 0 },
+        ..Default::default()
+    };
+    if action == "ex" {
+        let params = orca_mesh::slicer::MeshSlicingParamsEx {
+            base,
+            closing_radius: t.next().unwrap().parse().unwrap(),
+            extra_offset: t.next().unwrap().parse().unwrap(),
+            resolution: t.next().unwrap().parse().unwrap(),
+        };
+        let start = std::time::Instant::now();
+        let layers = orca_mesh::slicer::slice_mesh_ex(&mesh, &zs, params);
+        if std::env::var_os("BENCH").is_some() {
+            eprintln!("{}", start.elapsed().as_secs_f64());
+        }
+        for layer in layers {
+            write!(line, "{} ", layer.len()).unwrap();
+            for ex in layer {
+                write!(line, "{} ", 1 + ex.holes.len()).unwrap();
+                for p in std::iter::once(ex.contour).chain(ex.holes) {
+                    write!(line, "{} ", p.points.len()).unwrap();
+                    for q in p.points {
+                        write!(line, "{} {} ", q.x, q.y).unwrap()
+                    }
+                }
+            }
+        }
+        line.push_str("end");
+        return line;
+    }
     if action == "cut" {
         for z in zs {
             let (upper, lower) = orca_mesh::slicer::cut_mesh(&mesh, z, Default::default());
@@ -48,16 +81,7 @@ fn replay(row: &str, action: &str) -> String {
         }
         s.top.into_iter().chain(s.bottom).collect()
     } else {
-        slice_mesh(
-            &mesh,
-            &zs,
-            MeshSlicingParams {
-                mode,
-                trafo,
-                slicing_mode_normal_below_layer: if choice >= 4 { 3 } else { 0 },
-                ..Default::default()
-            },
-        )
+        slice_mesh(&mesh, &zs, base)
     };
     for layer in layers {
         write!(line, "{} ", layer.len()).unwrap();
@@ -96,4 +120,13 @@ fn reference_slabs() {
 fn reference_cut() {
     let row = include_str!("../../../oracle/mesh/slices.txt").lines().next().unwrap();
     assert_eq!(replay(row, "cut"), include_str!("../../../oracle/mesh/cut.txt").trim());
+}
+#[test]
+fn reference_filled() {
+    let actual = include_str!("../../../oracle/geometry/slice_ex.txt")
+        .lines()
+        .map(|r| replay(r, "ex"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(actual, include_str!("../../../oracle/geometry/filled.txt").trim());
 }

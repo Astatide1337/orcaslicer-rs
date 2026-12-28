@@ -1,7 +1,9 @@
-//! TriangleMeshSlicer.cpp. Raw polygons before the Clipper fill/offset steps.
+//! TriangleMeshSlicer.cpp. Plane intersections, polygon loops and filled layers.
 use crate::{Face, IndexedTriangleSet};
 use orca_geometry::libstdcxx_sort::sort;
+use orca_geometry::{ExPolygon, FillRule, Join, offset_ex, offset2_ex, union_ex_filled};
 use orca_geometry::{Point, Polygon, Scale, Transformation, Vec3d, Vec3f};
+use rayon::prelude::*;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SlicingMode {
     #[default]
@@ -187,7 +189,7 @@ pub fn slice_mesh(mesh: &IndexedTriangleSet, zs: &[f32], params: MeshSlicingPara
         }
     }
     layers
-        .into_iter()
+        .into_par_iter()
         .enumerate()
         .map(|(i, lines)| {
             loops(
@@ -279,3 +281,57 @@ fn transform_vertices(mesh: &IndexedTriangleSet, params: MeshSlicingParams, sing
 }
 mod cut;
 pub use cut::cut_mesh;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MeshSlicingParamsEx {
+    pub base: MeshSlicingParams,
+    pub closing_radius: f32,
+    pub extra_offset: f32,
+    pub resolution: f64,
+}
+
+pub fn slice_mesh_ex(mesh: &IndexedTriangleSet, zs: &[f32], params: MeshSlicingParamsEx) -> Vec<Vec<ExPolygon>> {
+    let MeshSlicingParamsEx { base, closing_radius, extra_offset, resolution } = params;
+    let scaled = |d: f32| base.scale.scale(d as f64) as f32;
+    let resolution = base.scale.scale(resolution) as f32;
+    // The reference subtracts in float before scaling in double.
+    let (outward, inward) = if closing_radius >= extra_offset {
+        (scaled(closing_radius), -scaled(closing_radius - extra_offset))
+    } else {
+        (scaled(extra_offset), 0.)
+    };
+    slice_mesh_ex_raw(mesh, zs, base)
+        .into_par_iter()
+        .enumerate()
+        .map(|(i, rings)| {
+            let mode = if i < base.slicing_mode_normal_below_layer { base.mode_below } else { base.mode };
+            let fill = match mode {
+                SlicingMode::EvenOdd => FillRule::EvenOdd,
+                SlicingMode::PositiveLargestContour => FillRule::Positive,
+                _ => FillRule::NonZero,
+            };
+            let mut layer = union_ex_filled(&rings, fill);
+            layer = match (outward > 0., inward < 0.) {
+                (true, true) => offset2_ex(&layer, outward, inward, Join::MITER),
+                (true, false) => offset_ex(&layer, outward, Join::MITER),
+                (false, true) => offset_ex(&layer, inward, Join::MITER),
+                _ => layer,
+            };
+            if mode == SlicingMode::PositiveLargestContour && layer.len() > 1 {
+                // Keep the first contour on ties, regardless of hole areas.
+                let mut best = 0;
+                let mut area = 0.;
+                for (index, ex) in layer.iter().enumerate() {
+                    let a = ex.contour.area();
+                    if a > area {
+                        best = index;
+                        area = a;
+                    }
+                }
+                layer.swap(0, best);
+                layer.truncate(1);
+            }
+            if resolution == 0. { layer } else { layer.iter().flat_map(|ex| ex.simplify(resolution as f64)).collect() }
+        })
+        .collect()
+}

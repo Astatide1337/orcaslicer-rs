@@ -125,6 +125,7 @@ name = "orca-mesh"
 version = "2.5.5"
 dependencies = [
  "orca-geometry",
+ "rayon",
 ]
 
 [[package]]
