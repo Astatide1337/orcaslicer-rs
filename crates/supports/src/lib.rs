@@ -175,3 +175,4 @@ pub use projection::*;
 mod grid;
 mod toolpaths;
 pub use toolpaths::*;
+pub mod tree;

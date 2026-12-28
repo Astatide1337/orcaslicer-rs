@@ -35,7 +35,7 @@ fn islands(v: &V) -> Vec<ExPolygon> {
         })
         .collect()
 }
-fn parameters(v: &V, p: &SlicingParameters, object: &[Layer]) -> SupportParameters {
+fn parameters(v: &V, p: &SlicingParameters, object: &[Layer]) -> (SupportParameters, Option<V>) {
     use orca_config::{
         DynamicConfig, SubstitutionContext, SubstitutionRule, defs,
         static_config::{FullPrintConfig, StaticConfig},
@@ -49,7 +49,7 @@ fn parameters(v: &V, p: &SlicingParameters, object: &[Layer]) -> SupportParamete
     full.apply(&config).unwrap();
     let extruders: Vec<_> = array(&v["extra"][3]).iter().map(|x| x.as_u64().unwrap() as u32).collect();
     let ratios: Vec<_> = array(&v["ratios"]).iter().map(number).collect();
-    SupportParameters::new(
+    let q = SupportParameters::new(
         &full.print,
         ObjectSettings {
             config: &full.object,
@@ -61,7 +61,45 @@ fn parameters(v: &V, p: &SlicingParameters, object: &[Layer]) -> SupportParamete
             bambu: v["extra"][2] == true,
         },
     )
-    .unwrap()
+    .unwrap();
+    let tree = v.get("tree").map(|t| {
+        use tree::{Avoidance, TreeModelVolumes, TreeSettings};
+        let s = TreeSettings::new(
+            &full.print,
+            &full.object,
+            p,
+            q.base.scaled_width(orca_geometry::Scale::Standard),
+            number(&t[1]),
+        );
+        let masks: Vec<_> = array(&t[3]).iter().map(paths).collect();
+        let mut volumes = TreeModelVolumes::new(&s, object, &masks, &[]);
+        let radius = t[0].as_i64().unwrap();
+        let mut data = vec![];
+        for i in 0..object.len() + s.raft.len() {
+            let mut layer =
+                vec![json!(s.layer_z(p, i).to_bits()), json!(s.radius(i, 0.)), json!(s.recommended_min_radius(i))];
+            for r in [0, radius] {
+                for minimum in [true, false] {
+                    layer.push(dump(&volumes.collision(r, minimum)[i]));
+                }
+            }
+            if i > 0 {
+                for a in [Avoidance::Slow, Avoidance::FastSafe, Avoidance::Fast] {
+                    layer.push(dump(&volumes.avoidance(radius, a, false, true)[i]));
+                }
+                for minimum in [false, true] {
+                    layer.push(dump(&volumes.wall(radius, i, minimum)));
+                }
+                if s.on_model {
+                    layer.push(dump(&volumes.placeable(radius)[i]));
+                    layer.push(dump(&volumes.avoidance(radius, Avoidance::Fast, true, true)[i]));
+                }
+            }
+            data.push(layer);
+        }
+        json!(data)
+    });
+    (q, tree)
 }
 fn settings(q: &SupportParameters) -> V {
     let bits = |x: f32| (x as f64).to_bits();
@@ -116,6 +154,7 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
     let r = &v["raft_params"];
     let n = |v: &V| v.as_u64().unwrap() as usize;
     let p = SlicingParameters {
+        first_object_layer_height: v.get("tree").map_or(0., |t| number(&t[2])),
         layer_height: number(&v["extra"][0]),
         zero_gap_interface_bottom: v["extra"][1] == true,
         base_raft_layers: n(&r[0]),
@@ -137,7 +176,7 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
         .iter()
         .map(|l| Layer { print_z: number(&l[0]), height: number(&l[1]), lslices: islands(&l[2]), ..Default::default() })
         .collect();
-    let q = parameters(v, &p, &object);
+    let (q, tree) = parameters(v, &p, &object);
     let sharp =
         if v["raft"] != 0 { raft_sharp_tails(&object, number(&v["width"])) } else { vec![vec![]; object.len()] };
     let start = Instant::now();
@@ -148,6 +187,9 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
     let projection =
         Projection { slicing: &p, support: &q, object: &object, covered: &covered, sharp: &sharp, surfaces: &surfaces };
     let mut projected = Vec::new();
+    if let Some(tree) = tree {
+        out["tree"] = tree;
+    }
     out["parameters"] = settings(&q);
     let counts = q.counts;
     out["interface_params"] = json!([counts.top, counts.bottom, counts.top_base, counts.bottom_base]);

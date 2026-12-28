@@ -36,4 +36,5 @@ for i in range(int(sys.argv[2])):
                       support_interface_top_layers=extra.choice(["0", "1", "3"]),
                       support_line_width=extra.choice(["0.4", "0.45", "110%"]),
                       raft_layers=extra.choice(["0", "2", "4", "5"]))
+    request["tree"] = [0, 200000, 450000, 1600000, 800000][i % 5]
     print(json.dumps(request))

@@ -21,7 +21,7 @@ cargo build -q --release -p orca-supports --example supports_replay
 seed=${1:-1}
 count=${CASES:-1000}
 python3 oracle/supports/cases.py "$seed" "$count" >"$work/requests"
-"$work/reference" <"$work/requests" >"$work/pairs"
+"$work/reference" <"$work/requests" | cat >"$work/pairs"
 test "$(wc -l <"$work/pairs")" -eq "$((2 * count))"
 sed -n '2~2p' "$work/pairs" >"$work/expected"
 sed -n '1~2p' "$work/pairs" | "${CARGO_TARGET_DIR:-target}/release/examples/supports_replay" >"$work/actual"

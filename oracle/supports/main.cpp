@@ -30,6 +30,8 @@ void *operator new(size_t size) {
 void operator delete(void *p) noexcept { free(p); }
 void operator delete(void *p, size_t) noexcept { free(p); }
 #include "Support/SupportCommon.hpp"
+#include "Support/TreeModelVolumes.hpp"
+#include "BuildVolume.hpp"
 #include <cstring>
 #include <chrono>
 #include "ExtrusionEntityCollection.hpp"
@@ -131,6 +133,37 @@ int main() {
         input["contact_height"] = bits(p.contact_raft_layer_height);
         SupportAnnotations annotations(*o, covered);
         const auto &cfg = o->config();
+        if (r.contains("tree")) {
+            using namespace TreeSupport3D;
+            TreeSupportMeshGroupSettings mesh(*o);
+            TreeSupportSettings tree(mesh, p);
+            BuildVolume bed;
+            TreeModelVolumes volumes(*o, bed, tree.maximum_move_distance, tree.maximum_move_distance_slow, 0);
+            coord_t radius = r["tree"];
+            double external = 0.;
+            for (size_t i = 0; i < o->num_printing_regions(); ++i)
+                external = std::max<double>(external, o->printing_region(i).flow(*o, frExternalPerimeter, cfg.layer_height).width());
+            input["tree"] = {radius, bits(external), bits(p.first_object_layer_height),json::array()};
+            for (auto &layer : o->slice_support_blockers()) input["tree"][3].push_back(paths(layer));
+            output["tree"] = json::array();
+            using A = TreeModelVolumes::AvoidanceType;
+            for (int i = 0; i < int(o->layer_count() + tree.raft_layers.size()); ++i) {
+                json layer = {bits(layer_z(p, tree, i)), tree.getRadius(i), tree.recommendedMinRadius(i),
+                    paths(volumes.getCollision(0,i,true)), paths(volumes.getCollision(0,i,false)),
+                    paths(volumes.getCollision(radius,i,true)), paths(volumes.getCollision(radius,i,false))};
+                if (i) {
+                    for (auto a : {A::Slow,A::FastSafe,A::Fast})
+                        layer.push_back(paths(volumes.getAvoidance(radius,i,a,false,true)));
+                    layer.push_back(paths(volumes.getWallRestriction(radius,i,false)));
+                    layer.push_back(paths(volumes.getWallRestriction(radius,i,true)));
+                    if (tree.support_rests_on_model) {
+                        layer.push_back(paths(volumes.getPlaceableAreas(radius,i,[]{})));
+                        layer.push_back(paths(volumes.getAvoidance(radius,i,A::Fast,true,true)));
+                    }
+                }
+                output["tree"].push_back(layer);
+            }
+        }
         input["detection"] = {cfg.support_threshold_angle.value, cfg.enforce_support_layers.value,
             bits(scale_(cfg.support_expansion.value)), bits(scaled<float>(cfg.raft_expansion.value)),
             cfg.support_type.value == stNormalAuto};
