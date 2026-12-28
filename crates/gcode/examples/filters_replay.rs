@@ -12,6 +12,29 @@ fn replay(mode: &str, flags: u32, input: &str) -> String {
         ..Default::default()
     };
     match mode {
+        "pressure" => {
+            let c = PrintConfig {
+                max_volumetric_extrusion_rate_slope: 2.5,
+                max_volumetric_extrusion_rate_slope_segment_length: 2.,
+                extrusion_rate_smoothing_external_perimeter_only: flags & 2 != 0,
+                filament_diameter: vec![1.75, 1.75],
+                ..c
+            };
+            let mut pe = PressureEqualizer::new(&c);
+            for layer in layers(input) {
+                match pe.process_layer(Some(layer)) {
+                    Ok(Some(s)) => out += &s,
+                    Ok(None) => (),
+                    Err(e) => {
+                        writeln!(out, "ERROR {e}").unwrap();
+                        return out;
+                    }
+                }
+            }
+            if let Some(s) = pe.process_layer(None).unwrap() {
+                out += &s;
+            }
+        }
         "fan" => {
             let w = GCodeWriter::new(c, vec![0]);
             return FanMover::new(
@@ -98,6 +121,10 @@ fn main() {
 }
 #[test]
 fn filters() {
+    assert_eq!(
+        replay("pressure", 1, include_str!("../../../oracle/gcode/speed.txt")),
+        include_str!("../../../oracle/gcode/pressure.txt")
+    );
     let tagged = include_str!("../../../oracle/gcode/tagged.txt");
     assert_eq!(replay("fan", 7, tagged), include_str!("../../../oracle/gcode/fan.txt"));
     assert_eq!(replay("adaptive", 1, tagged), include_str!("../../../oracle/gcode/adaptive.txt"));
@@ -108,4 +135,12 @@ fn filters() {
         replay("pa", 0, include_str!("../../../oracle/gcode/pa.txt")),
         include_str!("../../../oracle/gcode/pa.out")
     );
+}
+fn layers(input: &str) -> impl Iterator<Item = &str> {
+    let mut prev = 0;
+    input.match_indices(";LAYER_CHANGE").map(|(i, _)| i).filter(|&i| i != 0).chain([input.len()]).map(move |end| {
+        let s = &input[prev..end];
+        prev = end;
+        s
+    })
 }

@@ -4,6 +4,8 @@
 #include "GCode.hpp"
 #include "GCode/AdaptivePAProcessor.hpp"
 #include "GCode/FanMover.hpp"
+#include "GCode/PressureEqualizer.hpp"
+#include "GCode/CoolingBuffer.hpp"
 #include "GCode/SpiralVase.hpp"
 #include "GCode/AdaptivePAInterpolator.hpp"
 #include "GCode/SmallAreaInfillFlowCompensator.hpp"
@@ -43,6 +45,33 @@ int main(int argc,char **argv) {
     c.spiral_mode_smooth.value=bool(flags&2);
     c.high_precision_gcode.value=bool(flags&4);
     std::string s((std::istreambuf_iterator<char>(std::cin)),{});
+    if(mode=="pressure"||mode=="cooling"){
+        c.max_volumetric_extrusion_rate_slope.value=2.5;
+        c.max_volumetric_extrusion_rate_slope_segment_length.value=2.;
+        c.extrusion_rate_smoothing_external_perimeter_only.value=bool(flags&2);
+        c.slow_down_for_layer_cooling.values={true};
+        c.slow_down_layer_time.values={30.};
+        c.slow_down_min_speed.values={10.};
+        c.fan_min_speed.values={15};
+        c.fan_max_speed.values={85};
+        c.auxiliary_fan.value=bool(flags&2);
+        c.filament_diameter.values={1.75,1.75};
+        GCode g;
+        g.apply_print_config(c);
+        g.writer().set_extruders({0,1});g.writer().init_extruder(0);
+        PressureEqualizer pe(c);
+        CoolingBuffer cb(g);
+        size_t start=0,idx=0;
+        while(start<s.size()){
+            size_t end=s.find(";LAYER_CHANGE",start+1);
+            auto layer=s.substr(start,end-start);
+            if(mode=="pressure"){try{std::cout<<pe.process_layer(LayerResult{std::move(layer),idx}).gcode;}catch(const std::exception &e){std::cout<<"ERROR "<<e.what()<<"\n";return 0;}}
+            else std::cout<<cb.process_layer(std::move(layer),idx,true);
+            start=end;idx++;
+        }
+        if(mode=="pressure")std::cout<<pe.process_layer(LayerResult::make_nop_layer_result()).gcode;
+        return 0;
+    }
     if(mode=="adaptive"){
         c.gcode_flavor.value=gcfKlipper;
         c.gcode_comments.value=flags&1;

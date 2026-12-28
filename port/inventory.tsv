@@ -303,8 +303,8 @@ src/libslic3r/GCode/PchipInterpolatorHelper.hpp	76	ported	crates/gcode/src/inter
 src/libslic3r/GCode/PreciseSeam.cpp	1061	todo		
 src/libslic3r/GCode/PreciseSeam.hpp	200	todo		
 src/libslic3r/GCode/PreciseSeamInternal.hpp	42	todo		
-src/libslic3r/GCode/PressureEqualizer.cpp	969	todo		
-src/libslic3r/GCode/PressureEqualizer.hpp	218	todo		
+src/libslic3r/GCode/PressureEqualizer.cpp	969	ported	crates/gcode/src/pressure.rs	oracle/gcode/run.sh
+src/libslic3r/GCode/PressureEqualizer.hpp	218	ported	crates/gcode/src/pressure.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/PrintExtents.cpp	204	todo		
 src/libslic3r/GCode/PrintExtents.hpp	30	todo		
 src/libslic3r/GCode/RetractWhenCrossingPerimeters.cpp	65	todo		
