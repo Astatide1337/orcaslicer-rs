@@ -310,6 +310,29 @@ fn replay(row: &str) -> String {
         bits!(applied[i]);
         bits!(appliedf[i])
     }
+    let ex = ExPolygon {
+        contour: Polygon::new([a, b, c, d].map(small).to_vec()),
+        ..ex
+    };
+    let mut cp = ex.contour.clone();
+    dump!(cp.angle_points(0., true));
+    dump!(cp.angle_points(std::f64::consts::FRAC_PI_2, false));
+    emit!(cp.is_convex() as u8);
+    emit!(has_duplicate_points(std::slice::from_ref(&ex)) as u8);
+    let ext = ex.extents_rotated(angle);
+    xy!(ext.min);
+    xy!(ext.max);
+    emit!(ext.defined as u8);
+    dump!(cp.transformed(object).points);
+    cp.densify(2e8);
+    dump!(cp.points);
+    cp.remove_collinear(scale);
+    dump!(cp.points);
+    cp = ex.contour;
+    emit!(cp.remove_sticks() as u8);
+    dump!(cp.points);
+    emit!(cp.remove_same_neighbor() as u8);
+    dump!(cp.points);
     out.push_str("end");
     out
 }

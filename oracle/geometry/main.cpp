@@ -152,6 +152,15 @@ int main() {
         Vec3d applied=transform*vertices.front();
         Vec3f appliedf=transform.cast<float>()*vertices.front().cast<float>();
         for(int i=0;i<3;i++){emit(applied[i]);std::cout << std::hex << std::bit_cast<uint32_t>(appliedf[i]) << std::dec << ' ';}
+        auto cp=ex.contour;
+        dump(cp.convex_points(0.)); dump(cp.concave_points(PI/2));
+        std::cout << polygon_is_convex(cp.points) << ' ' << has_duplicate_points(ex) << ' ';
+        auto ext=get_extents_rotated(ex,angle);emit(ext.min);emit(ext.max);std::cout << ext.defined << ' ';
+        dump(cp.transform(transform).points);
+        cp.densify(2.e8f);dump(cp.points);
+        remove_collinear(cp);dump(cp.points);
+        cp=ex.contour;std::cout << remove_sticks(cp) << ' ';dump(cp.points);
+        std::cout << remove_same_neighbor(cp) << ' ';dump(cp.points);
         std::cout << "end";
         std::cout << '\n';
     }

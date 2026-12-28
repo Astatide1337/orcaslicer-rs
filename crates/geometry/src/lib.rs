@@ -75,3 +75,5 @@ mod grid;
 pub use grid::*;
 mod decomposition;
 pub use decomposition::*;
+mod polygon;
+pub use polygon::*;
