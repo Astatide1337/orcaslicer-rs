@@ -14,3 +14,7 @@ orca-geometry.workspace = true
 [[example]]
 name = "beading_replay"
 test = true
+
+[[example]]
+name = "lines_replay"
+test = true
