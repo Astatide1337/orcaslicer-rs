@@ -1,4 +1,6 @@
 //! Model.hpp and Model.cpp. Objects own volumes and instances in insertion order.
+mod metadata;
+pub use metadata::*;
 mod edit;
 pub use edit::*;
 pub mod custom_gcode;
@@ -113,6 +115,8 @@ pub struct ModelVolume {
     pub mesh: Arc<IndexedTriangleSet>,
     pub transform: Transformation,
     pub source: Source,
+    pub text_configuration: Option<TextConfiguration>,
+    pub emboss_shape: Option<EmbossShape>,
     pub config: DynamicConfig,
     pub supported_facets: FacetsAnnotation,
     pub seam_facets: FacetsAnnotation,
@@ -133,6 +137,8 @@ impl ModelVolume {
         // Volume, config, four paint channels and eight displacement channels.
         Self {
             id: ObjectId::allocate(14),
+            text_configuration: None,
+            emboss_shape: None,
             name: String::new(),
             kind,
             mesh: Arc::new(mesh),
@@ -192,7 +198,7 @@ pub struct ModelObject {
     pub instances: Vec<ModelInstance>,
     pub config: DynamicConfig,
     pub layer_height_profile: Vec<f64>,
-    pub layer_config_ranges: Vec<([f64; 2], DynamicConfig)>,
+    pub layer_config_ranges: LayerConfigRanges,
     pub brim_points: Vec<BrimPoint>,
     pub printable: bool,
 }
@@ -206,7 +212,7 @@ impl Default for ModelObject {
             instances: vec![],
             config: DynamicConfig::default(),
             layer_height_profile: vec![],
-            layer_config_ranges: vec![],
+            layer_config_ranges: Default::default(),
             brim_points: vec![],
             printable: true,
         }

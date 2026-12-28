@@ -92,7 +92,7 @@ src/libslic3r/BridgeDetector.cpp	485	todo
 src/libslic3r/BridgeDetector.hpp	138	todo		
 src/libslic3r/Brim.cpp	1016	todo		
 src/libslic3r/Brim.hpp	36	todo		
-src/libslic3r/BrimEarsPoint.hpp	71	todo		
+src/libslic3r/BrimEarsPoint.hpp	71	partial	crates/model	metadata only
 src/libslic3r/BuildVolume.cpp	622	todo		
 src/libslic3r/BuildVolume.hpp	198	todo		
 src/libslic3r/CAD/CadDocument.cpp	4764	todo		
@@ -147,7 +147,7 @@ src/libslic3r/ElephantFootCompensation.cpp	653	todo
 src/libslic3r/ElephantFootCompensation.hpp	18	todo		
 src/libslic3r/Emboss.cpp	2276	todo		
 src/libslic3r/Emboss.hpp	481	todo		
-src/libslic3r/EmbossShape.hpp	145	todo		
+src/libslic3r/EmbossShape.hpp	145	partial	crates/model	metadata only
 src/libslic3r/ExPolygon.cpp	559	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/regions.sh
 src/libslic3r/ExPolygon.hpp	623	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/ExPolygonCollection.cpp	136	todo		
@@ -554,7 +554,7 @@ src/libslic3r/SurfaceMesh.hpp	168	todo
 src/libslic3r/Technologies.hpp	54	todo		
 src/libslic3r/Tesselate.cpp	260	todo		
 src/libslic3r/Tesselate.hpp	26	todo		
-src/libslic3r/TextConfiguration.hpp	189	todo		
+src/libslic3r/TextConfiguration.hpp	189	partial	crates/model	metadata only
 src/libslic3r/TextureBake/TextureBakeDebug.cpp	227	todo		
 src/libslic3r/TextureBake/TextureBakeDebug.hpp	126	todo		
 src/libslic3r/TextureBake/TextureBakeDecimate.cpp	572	todo		

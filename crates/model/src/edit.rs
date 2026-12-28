@@ -90,6 +90,7 @@ impl ModelObject {
                 }
                 let mut v = ModelVolume::new(part, src.kind);
                 v.name.clone_from(&src.name);
+                v.emboss_shape.clone_from(&src.emboss_shape);
                 v.material_id.clone_from(&src.material_id);
                 if multi {
                     v.copy_paint(src);
