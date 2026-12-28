@@ -16,3 +16,7 @@ orca-mesh.workspace = true
 [[example]]
 name = "model_replay"
 test = true
+
+[[example]]
+name = "paint"
+test = true

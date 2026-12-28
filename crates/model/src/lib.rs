@@ -1,8 +1,10 @@
 //! Model.hpp and Model.cpp. Objects own volumes and instances in insertion order.
 pub mod custom_gcode;
+mod selector;
 use orca_config::DynamicConfig;
 use orca_geometry::{BoundingBoxf3, Transformation, Vec3d, Vec3f};
 use orca_mesh::IndexedTriangleSet;
+pub use selector::*;
 use std::{
     collections::BTreeMap,
     sync::{
@@ -110,6 +112,11 @@ pub struct ModelVolume {
     pub transform: Transformation,
     pub source: Source,
     pub config: DynamicConfig,
+    pub supported_facets: FacetsAnnotation,
+    pub seam_facets: FacetsAnnotation,
+    pub mmu_segmentation_facets: FacetsAnnotation,
+    pub fuzzy_skin_facets: FacetsAnnotation,
+    pub texture_displacement_facets: [FacetsAnnotation; 8],
     pub material_id: String,
 }
 impl ModelVolume {
@@ -130,6 +137,11 @@ impl ModelVolume {
             transform,
             source: Source { mesh_offset: shift, ..Default::default() },
             config: DynamicConfig::default(),
+            supported_facets: Default::default(),
+            seam_facets: Default::default(),
+            mmu_segmentation_facets: Default::default(),
+            fuzzy_skin_facets: Default::default(),
+            texture_displacement_facets: Default::default(),
             material_id: String::new(),
         }
     }
