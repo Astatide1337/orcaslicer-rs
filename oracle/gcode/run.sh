@@ -5,6 +5,7 @@ work=${ORCA_ORACLE_CACHE:-"$HOME/.cache/orcaslicer-rs"}/gcode
 oracle/reference_program.sh oracle/gcode/main.cpp "$work/reference"
 oracle/reference_program.sh oracle/gcode/writer.cpp "$work/writer"
 oracle/reference_program.sh oracle/gcode/filters.cpp "$work/filters"
+oracle/reference_program.sh oracle/gcode/geometry.cpp "$work/geometry"
 cargo build -q -p orca-gcode --examples
 if [[ ${1:-} == generate ]]; then
     python3 oracle/gcode/pa.py 25 >oracle/gcode/pa.txt
@@ -17,6 +18,8 @@ if [[ ${1:-} == generate ]]; then
     python3 oracle/gcode/speed.py <oracle/gcode/layers.txt >oracle/gcode/speed.txt
     "$work/filters" pressure 1 <oracle/gcode/speed.txt >oracle/gcode/pressure.txt
     "$work/filters" cooling 3 <oracle/gcode/speed.txt >oracle/gcode/cooling.txt
+    python3 oracle/gcode/geometry.py 20 >oracle/gcode/geometry.txt
+    "$work/geometry" <oracle/gcode/geometry.txt >oracle/gcode/geometry.out
     shift
     python3 oracle/gcode/writer.py 35 2 >oracle/gcode/writer.txt
     "$work/writer" <oracle/gcode/writer.txt >oracle/gcode/writer.gcode
@@ -62,3 +65,7 @@ for file in oracle/gcode/layers.txt "$@"; do
         done
     done
 done
+python3 oracle/gcode/geometry.py 10000 >"$work/paths"
+"$work/geometry" <"$work/paths" >"$work/expected"
+"${CARGO_TARGET_DIR:-target}/debug/examples/filters_replay" geometry 0 <"$work/paths" >"$work/actual"
+cmp "$work/expected" "$work/actual"

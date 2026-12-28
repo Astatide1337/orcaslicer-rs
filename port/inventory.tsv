@@ -280,7 +280,7 @@ src/libslic3r/GCode/ConflictChecker.cpp	353	todo
 src/libslic3r/GCode/ConflictChecker.hpp	160	todo		
 src/libslic3r/GCode/CoolingBuffer.cpp	1110	ported	crates/gcode/src/cooling.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/CoolingBuffer.hpp	73	ported	crates/gcode/src/cooling.rs	oracle/gcode/run.sh
-src/libslic3r/GCode/ElegooGCodeProcessorHelper.cpp	193	todo		
+src/libslic3r/GCode/ElegooGCodeProcessorHelper.cpp	193	ported	crates/gcode/src/elegoo.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/ExclusionVolumePathCheck.cpp	234	todo		
 src/libslic3r/GCode/ExclusionVolumePathCheck.hpp	90	todo		
 src/libslic3r/GCode/ExclusionVolumeTravelAvoidance.cpp	672	todo		
@@ -305,10 +305,10 @@ src/libslic3r/GCode/PreciseSeam.hpp	200	todo
 src/libslic3r/GCode/PreciseSeamInternal.hpp	42	todo		
 src/libslic3r/GCode/PressureEqualizer.cpp	969	ported	crates/gcode/src/pressure.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/PressureEqualizer.hpp	218	ported	crates/gcode/src/pressure.rs	oracle/gcode/run.sh
-src/libslic3r/GCode/PrintExtents.cpp	204	todo		
-src/libslic3r/GCode/PrintExtents.hpp	30	todo		
-src/libslic3r/GCode/RetractWhenCrossingPerimeters.cpp	65	todo		
-src/libslic3r/GCode/RetractWhenCrossingPerimeters.hpp	33	todo		
+src/libslic3r/GCode/PrintExtents.cpp	204	ported	crates/gcode/src/extents.rs	oracle/gcode/run.sh
+src/libslic3r/GCode/PrintExtents.hpp	30	ported	crates/gcode/src/extents.rs	oracle/gcode/run.sh
+src/libslic3r/GCode/RetractWhenCrossingPerimeters.cpp	65	ported	crates/gcode/src/extents.rs	oracle/gcode/run.sh
+src/libslic3r/GCode/RetractWhenCrossingPerimeters.hpp	33	ported	crates/gcode/src/extents.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/SeamContour.cpp	261	todo		
 src/libslic3r/GCode/SeamContour.hpp	61	todo		
 src/libslic3r/GCode/SeamPlacer.cpp	2459	todo		

@@ -12,6 +12,7 @@ fn replay(mode: &str, flags: u32, input: &str) -> String {
         ..Default::default()
     };
     match mode {
+        "geometry" => return geometry(input),
         "cooling" => {
             let c = PrintConfig {
                 slow_down_for_layer_cooling: vec![1],
@@ -139,6 +140,10 @@ fn main() {
 #[test]
 fn filters() {
     assert_eq!(
+        geometry(include_str!("../../../oracle/gcode/geometry.txt")),
+        include_str!("../../../oracle/gcode/geometry.out")
+    );
+    assert_eq!(
         replay("cooling", 3, include_str!("../../../oracle/gcode/speed.txt")),
         include_str!("../../../oracle/gcode/cooling.txt")
     );
@@ -164,4 +169,42 @@ fn layers(input: &str) -> impl Iterator<Item = &str> {
         prev = end;
         s
     })
+}
+fn geometry(input: &str) -> String {
+    use orca_gcode::extents::{Extents, InternalRegions};
+    use orca_geometry::{ExPolygon, Point, Polygon, Polyline, Polyline3, Scale, Surface};
+    use orca_toolpath::{ExtrusionEntity, ExtrusionPath};
+    let contour = Polygon::new(vec![
+        Point::new(0, 0),
+        Point::new(10000000, 0),
+        Point::new(10000000, 10000000),
+        Point::new(0, 10000000),
+    ]);
+    let surface = Surface { expolygon: ExPolygon { contour, holes: Vec::new() }, ..Default::default() };
+    let regions = InternalRegions::new([&surface]);
+    let mut out = String::new();
+    for line in input.lines() {
+        let mut fields = line.splitn(8, ' ');
+        let [x, y, u, v] = std::array::from_fn(|_| fields.next().unwrap().parse().unwrap());
+        let [width, length, temp] = std::array::from_fn(|_| fields.next().unwrap().parse().unwrap());
+        let l = GCodeLine::parse(fields.next().unwrap());
+        let path = Polyline::new(vec![Point::new(x, y), Point::new(u, v)]);
+        let e = ExtrusionEntity::Path(ExtrusionPath::new(
+            Polyline3::from_polyline(&path, 0),
+            ExtrusionRole::Perimeter,
+            1.,
+            width,
+            0.2,
+        ));
+        let b = Extents::extrusions(&[e], Scale::Standard);
+        for a in b.min.into_iter().chain(b.max) {
+            write!(out, "{:x} ", a.to_bits()).unwrap();
+        }
+        for m in ["Elegoo Centauri", "Elegoo Centauri Carbon 2"] {
+            let t = elegoo::estimate_m6211_time(&l, m, length, temp, [x as f64 * 1e-6, y as f64 * 1e-6]);
+            write!(out, "{:x} ", t.to_bits()).unwrap();
+        }
+        writeln!(out, "{}", regions.travel_inside_internal_regions(&path, Scale::Standard) as u8).unwrap();
+    }
+    out
 }
