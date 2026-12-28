@@ -62,3 +62,10 @@ if [[ ${1:-} == --fixtures ]]; then
     sed -n '1,16p;321p;344p' slicein >"$oracle/slices.txt"
     ./sliceref <"$oracle/slices.txt" >"$oracle/polygons.txt"
 fi
+./sliceref slabs <slicein >slabexp
+cargo run --manifest-path "$root/Cargo.toml" -j6 --release -p orca-mesh --example slice_replay -- slabs <slicein >slabactual
+cmp slabexp slabactual
+echo "cmp passed for $(wc -l <slicein) slab cases"
+if [[ ${1:-} == --fixtures ]]; then
+    ./sliceref slabs <"$oracle/slices.txt" >"$oracle/slabs.txt"
+fi

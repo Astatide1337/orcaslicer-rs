@@ -158,50 +158,12 @@ fn slice_facet(z: f32, v: [Vec3f; 3], ids: Face, edges: Face, low: usize) -> Opt
     (hits.len() == 2).then(|| [hits[1], hits[0]])
 }
 mod chain;
+mod slabs;
+pub use slabs::{Slabs, slice_mesh_slabs};
 fn loops(mut lines: Vec<Segment>, flat: &[bool], scale: Scale, mode: SlicingMode) -> Vec<Polygon> {
     // Total ordering makes the parallel reference insertion order irrelevant.
     lines.sort_unstable_by_key(|&[a, b]| (a.edge, b.edge, a.vertex, b.vertex, a.p, b.p));
-    let mut starts: Vec<_> = (0..lines.len()).collect();
-    let n = starts.partition_point(|&i| lines[i][0].edge.is_none());
-    sort(&mut starts[..n], |&i| lines[i][0].vertex);
-    sort(&mut starts[n..], |&i| lines[i][0].edge);
-    let mut used = vec![false; lines.len()];
-    let mut result = Vec::new();
-    let mut open = Vec::new();
-    for seed in 0..lines.len() {
-        if used[seed] {
-            continue;
-        }
-        let mut i = seed;
-        let mut points = Vec::new();
-        loop {
-            used[i] = true;
-            let [a, b] = lines[i];
-            if !a.edge.is_some_and(|e| flat[e]) {
-                points.push(a.p)
-            }
-            let k = starts.partition_point(|&j| lines[j][0].id() < b.id());
-            if let Some(&j) = starts[k..]
-                .iter()
-                .take_while(|&&j| lines[j][0].id() == b.id())
-                .find(|&&j| !used[j])
-            {
-                i = j;
-                continue;
-            }
-            if lines[seed][0].id() == b.id() {
-                result.push(Polygon { points })
-            } else {
-                let first = lines[seed][0];
-                if first.edge.is_some_and(|e| flat[e]) {
-                    points.insert(0, first.p)
-                }
-                points.push(b.p);
-                open.push(chain::Chain::new([first, b], points))
-            }
-            break;
-        }
-    }
+    let (mut result, mut open) = connect(&lines, flat);
     chain::finish(&mut open, &mut result, scale);
     if mode == SlicingMode::PositiveLargestContour {
         let mut best = None;
@@ -233,31 +195,7 @@ pub fn slice_mesh(
 ) -> Vec<Vec<Polygon>> {
     let ids = mesh.face_edge_ids();
     let flat = coplanar(mesh, &ids, params);
-    let mut tf = params.trafo;
-    let factor = params.scale.factor();
-    for row in &mut tf.matrix[..2] {
-        for x in row {
-            *x *= 1. / factor
-        }
-    }
-    let vertices: Vec<_> = mesh
-        .vertices
-        .iter()
-        .map(|&p| {
-            if params.trafo == Transformation::default() {
-                let scale = |x: f32| {
-                    if zs.len() <= 1 {
-                        x / factor as f32
-                    } else {
-                        x * (1. / factor) as f32
-                    }
-                };
-                [scale(p[0]), scale(p[1]), p[2]]
-            } else {
-                tf.transform_point_f32(p)
-            }
-        })
-        .collect();
+    let vertices = transform_vertices(mesh, params, zs.len() <= 1);
     let mut layers = vec![Vec::new(); zs.len()];
     for (&f, edges) in mesh.indices.iter().zip(ids) {
         let v = f.map(|i| vertices[i]);
@@ -311,4 +249,85 @@ pub fn slice_mesh_ex_raw(
         }
     }
     slice_mesh(mesh, zs, params)
+}
+
+fn connect(lines: &[Segment], flat: &[bool]) -> (Vec<Polygon>, Vec<chain::Chain>) {
+    let mut starts: Vec<_> = (0..lines.len())
+        .filter(|&i| lines[i][0].edge.is_none())
+        .collect();
+    let n = starts.len();
+    starts.extend((0..lines.len()).filter(|&i| lines[i][0].edge.is_some()));
+
+    sort(&mut starts[..n], |&i| lines[i][0].vertex);
+    sort(&mut starts[n..], |&i| lines[i][0].edge);
+    let mut used = vec![false; lines.len()];
+    let mut result = Vec::new();
+    let mut open = Vec::new();
+    for seed in 0..lines.len() {
+        if used[seed] {
+            continue;
+        }
+        let mut i = seed;
+        let mut points = Vec::new();
+        loop {
+            used[i] = true;
+            let [a, b] = lines[i];
+            if a.edge.is_none_or(|e| flat.get(e) != Some(&true)) {
+                points.push(a.p)
+            }
+            let k = starts.partition_point(|&j| lines[j][0].id() < b.id());
+            if let Some(&j) = starts[k..]
+                .iter()
+                .take_while(|&&j| lines[j][0].id() == b.id())
+                .find(|&&j| !used[j])
+            {
+                i = j;
+                continue;
+            }
+            if lines[seed][0].id() == b.id() {
+                result.push(Polygon { points })
+            } else {
+                let first = lines[seed][0];
+                if first.edge.is_some_and(|e| flat.get(e) == Some(&true)) {
+                    points.insert(0, first.p)
+                }
+                points.push(b.p);
+                open.push(chain::Chain::new([first, b], points))
+            }
+            break;
+        }
+    }
+    (result, open)
+}
+fn transform_vertices(
+    mesh: &IndexedTriangleSet,
+    params: MeshSlicingParams,
+    single: bool,
+) -> Vec<Vec3f> {
+    let mut tf = params.trafo;
+    let factor = params.scale.factor();
+    for row in &mut tf.matrix[..2] {
+        for x in row {
+            *x *= 1. / factor
+        }
+    }
+    let vertices: Vec<_> = mesh
+        .vertices
+        .iter()
+        .map(|&p| {
+            if params.trafo == Transformation::default() {
+                let scale = |x: f32| {
+                    if single {
+                        x / factor as f32
+                    } else {
+                        x * (1. / factor) as f32
+                    }
+                };
+                [scale(p[0]), scale(p[1]), p[2]]
+            } else {
+                tf.transform_point_f32(p)
+            }
+        })
+        .collect();
+    vertices
 }
