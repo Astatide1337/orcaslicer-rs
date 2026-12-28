@@ -1,7 +1,7 @@
 use super::{MoveType, ProcessorResult, Role};
 use crate::kinematics::MachineFrameTransform;
 use orca_config::{enums::BeltRotationAxis, static_config::PrintConfig};
-use orca_geometry::{BoundingBox, Point, Polygon, Scale, intersection};
+use orca_geometry::{BoundingBox, Extents, Point, Polygon, Scale, intersection};
 use std::collections::BTreeMap;
 
 pub struct PrintLimits<'a> {
@@ -71,7 +71,22 @@ impl ProcessorResult {
             };
             let (b, top) =
                 paths.entry((v.object_label_id.unwrap_or(-1), tool)).or_insert((BoundingBox::default(), 0f32));
-            b.merge(Point::new_scale(l.scale, x, y));
+            // The reference Eigen packet min/max compares signed 32-bit halves.
+            // A long relative path can cross 2^31 scaled units.
+            let p = Point::rounded(l.scale.scale(x), l.scale.scale(y));
+            if b.defined {
+                let key = |v: i64| (v >> 32, v as i32);
+                for (lo, hi, q) in [(&mut b.min.x, &mut b.max.x, p.x), (&mut b.min.y, &mut b.max.y, p.y)] {
+                    if key(q) < key(*lo) {
+                        *lo = q;
+                    }
+                    if key(q) > key(*hi) {
+                        *hi = q;
+                    }
+                }
+            } else {
+                b.merge(p);
+            }
             *top = top.max(h);
         }
         for ((obj, id), (mut b, h)) in paths {
@@ -90,7 +105,8 @@ impl ProcessorResult {
                 b.translate(-shift);
                 let mut mask = 0u64;
                 for (i, polys) in l.exclusions.iter().take(64).enumerate() {
-                    if !polys.is_empty() && !intersection(polys, &b.polygon()).is_empty() {
+                    if !polys.is_empty() && polys.extents().overlap(b) && !intersection(polys, &b.polygon()).is_empty()
+                    {
                         mask |= 1 << i;
                     }
                 }

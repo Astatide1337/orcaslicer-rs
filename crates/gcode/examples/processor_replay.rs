@@ -309,3 +309,10 @@ fn nozzle_change() {
         include_str!("../../../oracle/gcode/nozzles.out")
     );
 }
+#[test]
+fn command_case_origin_and_long_path() {
+    assert_eq!(
+        replay(include_str!("../../../oracle/gcode/commands.txt"), 1, false, false, ""),
+        include_str!("../../../oracle/gcode/commands.out")
+    );
+}

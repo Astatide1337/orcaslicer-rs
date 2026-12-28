@@ -122,8 +122,8 @@ impl GCodeProcessor {
             }
             "M107" => self.current.fan_speed = 0.,
             "M132" => {
-                for (i, &a) in AXES[..4].iter().enumerate() {
-                    if line.has(a) {
+                for (i, &a) in ['X', 'Y', 'Z', 'E'].iter().enumerate() {
+                    if line.axis_pos(a).is_some() {
                         self.pos.origin[i] = 0.;
                     }
                 }

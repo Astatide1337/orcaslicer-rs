@@ -20,6 +20,7 @@ if [[ ${1:-} == generate ]]; then
     "$work/conflict" <oracle/gcode/conflict.txt >oracle/gcode/conflict.out
     "$work/timelapse" <oracle/gcode/timelapse.txt >oracle/gcode/timelapse.out
     "$work/processor" 1 "$resources" <oracle/gcode/motion.txt >oracle/gcode/motion.out
+    "$work/processor" 1 "$resources" <oracle/gcode/commands.txt >oracle/gcode/commands.out
     "$work/processor" 1 "$resources" <oracle/gcode/virtual.txt >oracle/gcode/virtual.out
     "$work/processor" 1 "$resources" bbl multi elegoo <oracle/gcode/elegoo.txt >oracle/gcode/elegoo.out
     "$work/processor" 1 "$resources" bbl multi rack <oracle/gcode/nozzles.txt >oracle/gcode/nozzles.out
@@ -124,7 +125,7 @@ python3 oracle/gcode/timelapse.py 5000 >"$work/lines"
 "${CARGO_TARGET_DIR:-target}/debug/examples/timelapse_replay" <"$work/lines" >"$work/actual"
 cmp "$work/expected" "$work/actual"
 for flavor in {0..12}; do
-    for mode in virtual elegoo nozzles; do
+    for mode in commands virtual elegoo nozzles; do
         args=()
         if [[ $mode == elegoo ]]; then args=(bbl multi elegoo); fi
         if [[ $mode == nozzles ]]; then args=(bbl multi rack); fi
@@ -137,6 +138,14 @@ for file in oracle/gcode/{heaters,preheat,export}.txt; do
     for flags in 8 9 10 12 16; do
         "$work/export" "$resources" "$work/post.gcode" "$flags" <"$file" >"$work/expected"
         "${CARGO_TARGET_DIR:-target}/debug/examples/export_replay" "$flags" <"$file" >"$work/actual"
+        cmp "$work/expected" "$work/actual"
+    done
+done
+for seed in {535..544}; do
+    python3 oracle/gcode/commands.py "$seed" >"$work/commands"
+    for flavor in {0..12}; do
+        "$work/processor" "$flavor" "$resources" <"$work/commands" >"$work/expected"
+        "${CARGO_TARGET_DIR:-target}/debug/examples/processor_replay" "$flavor" <"$work/commands" >"$work/actual"
         cmp "$work/expected" "$work/actual"
     done
 done

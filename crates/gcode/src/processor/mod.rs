@@ -265,18 +265,30 @@ impl GCodeProcessor {
             self.process_line(raw);
         }
     }
+    // Commands have uppercase and lowercase registrations. Axis parsing is
+    // case sensitive, so normalize only the command token.
+    fn parse_command(raw: &str) -> GCodeLine<'_> {
+        let mut line = GCodeLine::parse(raw);
+        let cmd = line.cmd();
+        if cmd.as_bytes().first().is_some_and(u8::is_ascii_lowercase) && !cmd.bytes().any(|c| c.is_ascii_uppercase()) {
+            let start = raw.len() - raw.trim_start_matches([' ', '\t']).len();
+            let end = start + cmd.len();
+            line.raw.to_mut()[start..end].make_ascii_uppercase();
+        }
+        line
+    }
     fn process_line(&mut self, raw: &str) {
         self.status.line += 1;
         self.pos.start = self.pos.end;
         if let Some(comment) = raw.trim_start().strip_prefix(';') {
             if comment.starts_with(['V', 'v']) {
-                self.command(&GCodeLine::parse(comment));
+                self.command(&Self::parse_command(comment));
             } else {
                 self.tag(comment);
             }
             return;
         }
-        let line = GCodeLine::parse(raw);
+        let line = Self::parse_command(raw);
         match line.cmd() {
             "G2" | "G3" => self.arc(&line, line.cmd() == "G2"),
             "G0" | "G1" => {
