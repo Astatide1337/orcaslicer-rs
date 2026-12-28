@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """project.py SEED COUNT [JOBS [WAYS]]: projects that the original exports from the command lines of arrange.py, sliced by both programs.
 
-WAYS says what else happens to each: `presets` brings other printers, processes and filaments, `options` sets single settings, `old` changes the file as if another version had written it."""
+WAYS says what else happens to each: `presets` brings other printers, processes and filaments, `options` sets single settings, `old` changes the file as if another version had written it, `update` passes the presets again, `scripts` adds G-code between layers, `switch` brings another printer with other nozzles, `skip` leaves out objects and `gcodes` reads the G-code between layers from a file."""
 import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import json, os, random as chance, re, shutil, subprocess, sys, zipfile
 import arrange
@@ -18,7 +18,7 @@ def make(seed, n):
         open(d + '/done', 'w')
     return d
 def age(source, target, rng):
-    """Copies a project with settings that no preset has any more and marks of another version, `switch` brings another printer, mostly without a process, and gives settings to the objects."""
+    """Copies a project with settings that no preset has any more and marks of another version."""
     version = rng.choice(['1.4.2', '1.5.9', '2.1.1', '2.2.0', '2.4.9', '2.5.9', '2.6.0', '3.0.0', None, None])
     with zipfile.ZipFile(source) as old, zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as new:
         for item in old.infolist():
@@ -72,6 +72,22 @@ def columns(file, rng):
     parts[name] = re.sub(rb'<(object|part) id="[^>]*>', some, parts[name])
     with zipfile.ZipFile(file, 'w', zipfile.ZIP_DEFLATED) as z:
         for part, data in parts.items(): z.writestr(part, data)
+def numbers(file):
+    """The numbers of the instances that a project names."""
+    with zipfile.ZipFile(file) as z: return re.findall(r'"identify_id" value="(\d+)"', z.read('Metadata/model_settings.config').decode())
+def gcodes(file, rng):
+    """A file for --load-custom-gcodes, now and then a broken one."""
+    item = lambda: {'type': rng.choice(['ColorChange', 'PausePrint', 'ToolChange', 'Template', 'Custom', 'Custom', 'Other']), 'print_z': rng.choice([.6, 1.2, 1.8, 2.4, 3, 1, 99]), 'color': rng.choice(['', '#FF0000']), 'extruder': rng.choice([1, 1, 2, 3]), 'extra': rng.choice(['; mine', 'M117 mine', ''])}
+    c = {'mode': rng.choice(['SingleExtruder', 'MultiAsSingle', 'MultiExtruder', 'Other']), 'gcodes': sorted((item() for _ in range(rng.randrange(5))), key=lambda i: i['print_z'])}
+    broken = rng.randrange(16)
+    if broken < 2: del c[['mode', 'gcodes'][broken]]
+    if broken in (2, 3, 4) and c['gcodes']: del c['gcodes'][0][rng.choice(['type', 'print_z', 'color', 'extruder', 'extra'])]
+    if broken in (5, 6) and c['gcodes']: c['gcodes'][0][rng.choice(['type', 'print_z', 'color', 'extruder', 'extra'])] = rng.choice(['1', 1, 1.7, None, True, [], {}])
+    text = json.dumps(c)
+    if broken == 7: text = text[:-rng.randrange(1, 20)]
+    if broken == 8: text += rng.choice([' x', '{}', '\n'])
+    if broken == 9: text = rng.choice(['', '[]', 'null', '{"gcodes": 3}', '{"gcodes": null}', '{"gcodes": {}}', '{"gcodes": {"a": 1}}'])
+    if broken != 10: open(file, 'w').write(text)
 def others(rng, ways, slicing, case):
     """Options that change a project."""
     out = []
@@ -118,6 +134,8 @@ def prepare(seed, n, ways=()):
         else: shutil.copy(whole + '/x.3mf', d + '/x.3mf')
         if 'scripts' in ways: scripts(d + '/x.3mf', rng)
         if 'switch' in ways: columns(d + '/x.3mf', rng)
+        if 'skip' in ways: args += ['--skip-objects', ','.join(rng.choice(numbers(d + '/x.3mf') or ['5']) if rng.random() < .85 else rng.choice(['0', '7']) for _ in range(rng.choice([1, 1, 2, 4])))]
+        if 'gcodes' in ways: gcodes(d + '/gcodes.json', rng); args += ['--load-custom-gcodes', d + '/gcodes.json']
     return d, args
 def compare(seed, n, ways=()):
     name = f's{seed}_{n}'; d, args = prepare(seed, n, ways)
@@ -127,7 +145,7 @@ def compare(seed, n, ways=()):
     if a[1] != b[1]: bad += [f'{k}: {(a[1] or {}).get(k)} / {(b[1] or {}).get(k)}'[:500] for k in {*(a[1] or {}), *(b[1] or {})} if (a[1] or {}).get(k) != (b[1] or {}).get(k)]
     if set(a[2]) != set(b[2]): bad.append(f'files: {sorted(a[2])} / {sorted(b[2])}')
     settings = [report(f'{d}/{p}/all.json') for p in ['theirs', 'ours']]
-    if settings[0] != settings[1]: bad += [f'{k}: {settings[0].get(k)} / {(settings[1] or {}).get(k)}'[:300] for k in settings[0] if settings[0].get(k) != (settings[1] or {}).get(k)][:20]
+    if settings[0] != settings[1]: x, y = (v or {} for v in settings); bad += [f'settings: {len(x)} / {len(y)} values'] + [f'{k}: {x.get(k)} / {y.get(k)}'[:300] for k in {**x, **y} if x.get(k) != y.get(k)][:20]
     for f in sorted({*a[2]} & {*b[2]}):
         x, y = a[2][f], b[2][f]
         if x == y: continue
