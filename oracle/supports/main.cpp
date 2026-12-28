@@ -73,6 +73,10 @@ static json entities(const ExtrusionEntityCollection &c) {
             json parts = json::array();
             for (auto &p : multi->paths) parts.push_back(path(p));
             children.push_back({"multi", multi->can_reverse(), parts});
+        } else if (auto loop = dynamic_cast<ExtrusionLoop *>(e)) {
+            json parts = json::array();
+            for (auto &p : loop->paths) parts.push_back(path(p));
+            children.push_back({"loop", int(loop->loop_role()), parts});
         } else children.push_back(path(dynamic_cast<const ExtrusionPath &>(*e)));
     }
     return {c.no_sort, c.can_reverse(), children};
@@ -120,13 +124,18 @@ int main() {
         auto &p = o->slicing_parameters();
         if (r.contains("tree_generation")) {
             auto start = Clock::now();
-            if (r.at("tree_generation") == "contacts") {
+            if (r.at("tree_generation") == "contacts" || r.at("tree_generation") == "columns") {
                 TreeSupport tree(*o, p);
                 tree.detect_overhangs();
                 tree.create_tree_support_layers();
                 tree.m_ts_data = o->alloc_tree_support_preview_cache();
                 tree.generate_contact_points();
                 auto heights = tree.plan_layer_heights();
+                if (r.at("tree_generation") == "columns") {
+                    tree.m_ts_data->layer_heights = heights;
+                    tree.drop_nodes();
+                    tree.smooth_nodes();
+                }
                 elapsed += Clock::now() - start;
                 json levels = json::array();
                 for (auto h : heights)
@@ -136,7 +145,8 @@ int main() {
                     for (auto n : tree.contact_nodes[i])
                         nodes.push_back({i, n->position.x(), n->position.y(),
                             bits(n->print_z), bits(n->height), bits(n->radius), n->distance_to_top,
-                            n->support_roof_layers_below, n->is_corner, n->is_sharp_tail, n->type == ePolygon});
+                            n->support_roof_layers_below, n->is_corner, n->is_sharp_tail, n->type == ePolygon,
+                            bits(n->dist_mm_to_top), paths(to_polygons(n->overhang))});
                 std::cout << r.dump() << '\n' << json::array({levels,nodes}).dump() << '\n';
                 continue;
             }

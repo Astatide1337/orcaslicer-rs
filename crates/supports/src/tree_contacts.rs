@@ -12,6 +12,7 @@ pub struct TreeContact {
     pub height: f64,
     pub radius: f64,
     pub distance_to_top: i32,
+    pub distance_mm: f64,
     pub roof_layers: i32,
     pub corner: bool,
     pub sharp: bool,
@@ -101,6 +102,7 @@ pub fn tree_contacts(o: &PrintObject, areas: &[Overhangs]) -> Vec<Vec<TreeContac
                     print_z: z,
                     height: gap,
                     radius: if polygon { radius } else { radius.clamp(0.4, base) },
+                    distance_mm: 0.,
                     distance_to_top: -i32::from(gap != 0.),
                     roof_layers: if polygon || (!sharp && ex.area() > 1e12) {
                         c.support_interface_top_layers
@@ -232,4 +234,91 @@ pub fn plan_tree_layers(o: &PrintObject, independent: bool, contacts: Vec<Vec<Tr
         }
     }
     levels
+}
+
+/// Propagate the polygon columns of a hybrid tree through successive object slices.
+pub fn drop_polygon_nodes(o: &PrintObject, levels: &mut [TreeLevel]) -> orca_slicer::print::Result<()> {
+    use orca_slicer::print::Error;
+    if levels.iter().flat_map(|l| &l.contacts).any(|n| !n.polygon) {
+        return Err(Error::Unported("Circular tree branches"));
+    }
+    if BeltFloor::new(&o.slicing, 0.).is_some() {
+        return Err(Error::Unported("Tree landings on a belt"));
+    }
+    let growth = (o.config.tree_support_branch_diameter_angle * std::f64::consts::PI / 180.)
+        .clamp(0., std::f64::consts::FRAC_PI_2 - EPSILON);
+    let xy = Scale::Standard.scale(o.config.support_object_xy_distance) as f32;
+    let mut parents = vec![Vec::new(); levels.len()];
+    for i in (1..levels.len()).rev() {
+        let (lower, upper) = levels.split_at_mut(i);
+        let dst = &mut lower[i - 1];
+        let src = &upper[0];
+        if src.contacts.is_empty() {
+            continue;
+        }
+        let outlines = o.layers[dst.object_layer].lslices.iter().flat_map(|x| x.simplify(200_000.)).collect::<Vec<_>>();
+        let collision =
+            offset_ex(&outlines, xy, Join::MITER).iter().flat_map(|x| x.simplify(200_000.)).collect::<Vec<_>>();
+        parents[i - 1].resize(dst.contacts.len(), None);
+        let mut seen = HashSet::new();
+        for (idx, parent) in src.contacts.iter().enumerate().rev() {
+            if !seen.insert(parent.position) {
+                continue;
+            }
+            for poly in diff_ex_clipped(from_ref(parent.overhang.as_ref()), &collision, Safety::None, Scale::Standard) {
+                let Some(position) = poly.contour.centroid() else { continue };
+                let distance = parent.distance_mm + parent.height;
+                dst.contacts.push(TreeContact {
+                    position,
+                    print_z: dst.print_z,
+                    height: dst.height,
+                    radius: parent.radius + (distance - parent.distance_mm) * growth,
+                    distance_mm: distance,
+                    distance_to_top: parent.distance_to_top + 1,
+                    roof_layers: parent.roof_layers - i32::from(parent.distance_to_top >= 0),
+                    corner: false,
+                    sharp: false,
+                    polygon: true,
+                    overhang: Arc::new(poly),
+                });
+                parents[i - 1].push(Some(idx));
+            }
+        }
+    }
+    let mut processed = HashSet::new();
+    for i in 0..levels.len() {
+        for j in 0..levels[i].contacts.len() {
+            let mut path = vec![];
+            let mut k = j;
+            for (level, links) in parents.iter().enumerate().skip(i) {
+                if processed.contains(&(level, k)) {
+                    break;
+                }
+                let n = &levels[level].contacts[k];
+                path.push((k, n.position, n.radius));
+                let Some(&Some(parent)) = links.get(k) else { break };
+                k = parent;
+            }
+            if path.len() < 3 {
+                continue;
+            }
+            let mut next = path.clone();
+            for _ in 0..100 {
+                for k in 1..path.len() - 1 {
+                    let sum = path[k - 1].1 + path[k].1 + path[k + 1].1;
+                    next[k].1 = Point::new(sum.x / 3, sum.y / 3);
+                    next[k].2 = (path[k - 1].2 + path[k].2 + path[k + 1].2) / 3.;
+                }
+                std::mem::swap(&mut path, &mut next);
+            }
+            for k in 1..path.len() - 1 {
+                let (index, point, radius) = path[k];
+                let node = &mut levels[i + k].contacts[index];
+                node.position = point;
+                node.radius = radius;
+                processed.insert((i + k, index));
+            }
+        }
+    }
+    Ok(())
 }

@@ -222,10 +222,13 @@ fn model_paths(
     o.detect_surfaces_type(&print.settings).unwrap();
     let started = std::time::Instant::now();
     let masks = Annotations::from_object(o, print.settings.scale);
-    if r["tree_generation"] == "contacts" {
+    if r["tree_generation"] == "contacts" || r["tree_generation"] == "columns" {
         let areas = tree_overhangs(&print.settings, o, &masks).unwrap();
-        let levels =
+        let mut levels =
             plan_tree_layers(o, print.settings.config.independent_support_layer_height, tree_contacts(o, &areas));
+        if r["tree_generation"] == "columns" {
+            drop_polygon_nodes(o, &mut levels).unwrap();
+        }
         *elapsed += started.elapsed();
         let mut result = vec![];
         for (i, layer) in levels.iter().enumerate() {
@@ -241,7 +244,9 @@ fn model_paths(
                     n.roof_layers,
                     n.corner,
                     n.sharp,
-                    n.polygon
+                    n.polygon,
+                    n.distance_mm.to_bits(),
+                    dump(&n.overhang.contours().cloned().collect::<Vec<_>>())
                 ]));
             }
         }
@@ -537,7 +542,7 @@ fn entities(c: &orca_toolpath::ExtrusionEntityCollection) -> V {
             E::MultiPath { paths, can_reverse, .. } => {
                 json!(["multi", can_reverse, paths.iter().map(path).collect::<Vec<_>>()])
             }
-            E::Loop(_) => panic!("unexpected support loop"),
+            E::Loop(l) => json!(["loop",l.loop_role,l.paths.iter().map(path).collect::<Vec<_>>()]),
         })
         .collect();
     json!([c.no_sort, !c.no_sort && c.is_reverse, children])
