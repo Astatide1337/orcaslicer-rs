@@ -67,6 +67,8 @@ Quirks with defined behavior are kept, for example `load_slicedata`, which is de
 
 The macro language and preset conditions use `orca-regex` on bytes, including empty matches between the bytes of a UTF-8 character. When converting a replacement back to a config string, invalid UTF-8 becomes U+FFFD. Boost keeps those bytes. The matcher uses Boost's complexity estimate but counts visits in its own instruction set. The exact failure threshold can differ. It also bounds the memory used by saved alternatives.
 
+`expand_expolygons` and `expand_merge_expolygons` of `RegionExpansion.cpp` are not ported: v2.5.5 never calls them.
+
 ### Regex use in v2.5.5
 
 The Linux reference uses Boost.Regex 1.84 with `cpp_regex_traits<char>`. Only Downloader and InstanceCheck enable Boost's case-insensitive flag. PlaceholderParser selects Boost unless built with `USE_CPP11_REGEX`. The separate standard library engine is outside this port.

@@ -28,8 +28,8 @@ src/libslic3r/AABBTreeLines.hpp	379	partial	crates/geometry	oracle/geometry/run.
 src/libslic3r/AStar.hpp	161	todo		
 src/libslic3r/Algorithm/LineSplit.cpp	322	ported	crates/perimeters/src/fuzzy/split.rs	oracle/perimeters/classic.sh
 src/libslic3r/Algorithm/LineSplit.hpp	76	ported	crates/perimeters/src/fuzzy/split.rs	oracle/perimeters/classic.sh
-src/libslic3r/Algorithm/RegionExpansion.cpp	575	ported	crates/geometry/src/region_expansion.rs	oracle/print/run.sh
-src/libslic3r/Algorithm/RegionExpansion.hpp	119	ported	crates/geometry/src/region_expansion.rs	oracle/print/run.sh
+src/libslic3r/Algorithm/RegionExpansion.cpp	575	partial	crates/geometry/src/region_expansion.rs	oracle/print/run.sh
+src/libslic3r/Algorithm/RegionExpansion.hpp	119	partial	crates/geometry/src/region_expansion.rs	oracle/print/run.sh
 src/libslic3r/AnyPtr.hpp	131	todo		
 src/libslic3r/AppConfig.cpp	1987	todo		
 src/libslic3r/AppConfig.hpp	516	todo		
