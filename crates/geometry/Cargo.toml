@@ -19,3 +19,7 @@ test = true
 [[example]]
 name = "clip_replay"
 test = true
+
+[[example]]
+name = "chain_replay"
+test = true

@@ -96,7 +96,7 @@ def text(polys):
     return out
 
 
-OPERATIONS = [op for op in range(33) if op != 31]
+OPERATIONS = range(33)
 for i in range(int(sys.argv[2])):
     op = OPERATIONS[i % len(OPERATIONS)]
     size = rng.choice([20, 1000, 100_000, 5_000_000, 50_000_000])

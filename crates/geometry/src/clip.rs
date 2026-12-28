@@ -4,7 +4,7 @@
 //! function here takes any [`PathSource`].
 use crate::{
     Aabb, AabbTreeIndirect, BoundingBox, Coord, ExPolygon, Extents, Line, Point, Polygon, Polyline, Scale, Surface,
-    douglas_peucker,
+    chain_points, douglas_peucker,
 };
 use orca_clipper2::libstdcxx_sort::sort_by;
 use orca_clipper2::{self as c2, Clipper64, ClipperOffset, Path64, Paths64, Point64, PolyTree64};
@@ -871,7 +871,7 @@ pub fn restore_source_path_order(source: &Polyline, fragments: &mut Vec<Polyline
             ((front, (piece.points[0] - src[front]).dot(segment)), piece)
         })
         .collect();
-    sort_by(&mut keyed, |a, b| a.0.0.cmp(&b.0.0).then(a.0.1.total_cmp(&b.0.1)));
+    sort_by(&mut keyed, |a, b| a.0.0.cmp(&b.0.0).then(a.0.1.partial_cmp(&b.0.1).expect("finite offsets")));
     fragments.extend(keyed.into_iter().map(|(_, piece)| piece));
 }
 
@@ -879,13 +879,7 @@ pub fn restore_source_path_order(source: &Polyline, fragments: &mut Vec<Polyline
 
 /// Lists loops of one level of a tree, each followed by the loops inside it. A
 /// loop turning the wrong way for its level goes under the smallest one around it.
-fn traverse_outside_in(
-    tree: &PolyTree64,
-    nodes: &[usize],
-    holes: bool,
-    chain: &impl Fn(&[Point]) -> Vec<usize>,
-    out: &mut Vec<Polygon>,
-) {
+fn traverse_outside_in(tree: &PolyTree64, nodes: &[usize], holes: bool, out: &mut Vec<Polygon>) {
     struct Loop {
         polygon: Polygon,
         area: f64,
@@ -922,21 +916,21 @@ fn traverse_outside_in(
     }
     loops.retain(|l| !l.moved);
     let starts: Vec<Point> = loops.iter().map(|l| l.polygon.points[0]).collect();
-    for i in chain(&starts) {
+    for i in chain_points(&starts, None) {
         let mut polygon = std::mem::take(&mut loops[i].polygon);
         if loops[i].area < 0. {
             polygon.points.reverse()
         }
         out.push(polygon);
-        traverse_outside_in(tree, &loops[i].next, loops[i].area > 0., chain, out)
+        traverse_outside_in(tree, &loops[i].next, loops[i].area > 0., out)
     }
 }
 /// The even-odd union as counter-clockwise loops from the outside in, the loops
-/// of a level in the order `chain` gives their first points.
-pub fn union_pt_chained_outside_in(subject: &[Polygon], chain: impl Fn(&[Point]) -> Vec<usize>) -> Vec<Polygon> {
+/// of a level in a short path along their first points.
+pub fn union_pt_chained_outside_in(subject: &[Polygon]) -> Vec<Polygon> {
     let tree: PolyTree64 = clip_paths(ClipType::Union, &to_paths64(subject), &vec![], FillRule::EvenOdd);
     let mut out = vec![];
-    traverse_outside_in(&tree, tree.root().children(), false, &chain, &mut out);
+    traverse_outside_in(&tree, tree.root().children(), false, &mut out);
     out
 }
 /// The outlines of the even-odd union that lie in no other.

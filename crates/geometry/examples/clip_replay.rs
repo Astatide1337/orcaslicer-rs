@@ -181,8 +181,7 @@ fn answer(row: &str) -> String {
                 out.e(variable_offset_ex(e, &deltas, join.limit))
             }
         }
-        // The order comes from ShortestPath.cpp; one loop per level needs none.
-        31 => out.p(union_pt_chained_outside_in(&pa, |p| (0..p.len()).collect())),
+        31 => out.p(union_pt_chained_outside_in(&pa)),
         32 => {
             out.e(union_safety_offset_ex(&a));
             out.p(union_safety_offset(&pa))
