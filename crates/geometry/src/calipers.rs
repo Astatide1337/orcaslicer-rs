@@ -65,6 +65,11 @@ impl MinAreaBoundingBox {
         if angle.is_sign_negative() { -(angle + std::f64::consts::TAU) } else { -angle }
     }
     pub fn from_convex(input: &[Point]) -> Option<Self> {
+        Self::visit_convex(input, |_| true)
+    }
+    /// Visit support boxes in libnest2d order. Stop on false, returning the
+    /// minimum-area box encountered before the stop.
+    pub fn visit_convex(input: &[Point], mut visit: impl FnMut(Self) -> bool) -> Option<Self> {
         let mut points = input;
         if points.len() > 1 && points.first() == points.last() {
             points = &points[..points.len() - 1];
@@ -90,6 +95,9 @@ impl MinAreaBoundingBox {
             let bottom = dot(w, r - l);
             let right = dot(normal(w), t - b);
             let d = dot(w, w) as u128;
+            if !visit(Self { axis: w, bottom, right }) {
+                break;
+            }
             let candidate = ((bottom as u128) * (right as u128), d);
             if compare(candidate, area) != Ordering::Greater {
                 best = Some(Self { axis: w, bottom, right });
