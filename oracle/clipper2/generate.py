@@ -1,9 +1,10 @@
 """Records are op, two enum indices, flags, delta, and three counted path sets."""
+import os
 import math
 import random
 import sys
 
-rng = random.Random(255)
+rng = random.Random(int(os.environ.get("ORCA_SEED", 255)))
 rand = rng.randrange
 
 
@@ -70,7 +71,7 @@ if len(sys.argv) == 2:
         print(11, 0, 0, 0, 0, *pack([[(rand(5), i) for i in range(n)]]), 0, 0)
     for _ in range(1000):
         print(10, 0, 0, 0, 0, *pack([polygon(9, 1, 2**54), polygon(12, 10**9)]), 0, 0)
-    rng.seed(17)
+    rng.seed(int(os.environ.get("ORCA_SEED", 17)))
     for i in range(4000):
         n = rand(3, 70)
         v = []

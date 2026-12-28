@@ -1,6 +1,7 @@
+import os
 import random, sys
 
-r = random.Random(255)
+r = random.Random(int(os.environ.get("ORCA_SEED", 255)))
 
 
 def emit(p, s):

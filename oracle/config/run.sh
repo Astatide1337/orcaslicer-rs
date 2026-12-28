@@ -8,11 +8,11 @@ cd "$(dirname "$0")/../.."
 ref=${ORCA_REFERENCE:-"$HOME/.local/share/orcaslicer-rs/reference"}
 # Objects are kept here so that later runs only compile what changed.
 work=${ORCA_ORACLE_CACHE:-"$HOME/.cache/orcaslicer-rs/oracle-config"}
-image=orca-rs-config-oracle
+image=${ORCA_CONFIG_IMAGE:-orca-rs-config-oracle}
 mkdir -p "$work"
-docker build -q -t "$image" --label agent.task=orcaslicer-rs - <oracle/config/Dockerfile >/dev/null
+docker build -q -t "$image" --label agent.task="$image" - <oracle/config/Dockerfile >/dev/null
 in_container() {
-    docker run --rm -u "$(id -u):$(id -g)" -v "$ref:/ref:ro" -v "$PWD/oracle/config:/oracle:ro" -v "$work:/work" -w /work "$image" bash "$@"
+    docker run --label agent.task="$image" --rm -u "$(id -u):$(id -g)" -v "$ref:/ref:ro" -v "$PWD/oracle/config:/oracle:ro" -v "$work:/work" -w /work "$image" bash "$@"
 }
 in_container /oracle/build.sh
 defs=$work/defs.jsonl
@@ -24,11 +24,11 @@ if [[ ${1:-} == generate ]]; then
 fi
 python3 oracle/config/cases.py "$defs" "$sources/PrintConfig.cpp" >"$work/requests"
 find "$ref/resources/profiles" -name '*.json' | sort | sed "s#^$ref\(.*\)#{\"json_file\":\"/ref\1\",\"save\":true}#" >"$work/profiles"
-cargo build -q --release -p orca-config --example replay --example operations
+cargo build -q --release -p orca-config --example replay --example operations --example rules
 replay=${CARGO_TARGET_DIR:-target}/release/examples/replay
 rm -f "$work"/part.*
-split -n l/8 -d -a1 "$work/requests" "$work/part.r"
-split -n l/8 -d -a1 "$work/profiles" "$work/part.p"
+split -n l/2 -d -a1 "$work/requests" "$work/part.r"
+split -n l/2 -d -a1 "$work/profiles" "$work/part.p"
 in_container -c 'for p in part.??; do ./replay <$p >$p.cpp & done; for job in $(jobs -p); do wait $job; done'
 python3 - >"$work/rows" <<'EOF'
 import random
@@ -50,5 +50,13 @@ echo "$(cat "$work"/part.??.cpp | grep -c '^request ') requests, status $status"
 if [[ ${1:-} == generate ]]; then
     # Every sixth seeded request, for cargo test.
     cat "$work"/part.r?.cpp | awk '/^request /{keep = n++ % 6 == 0} keep' >crates/config/tests/replay.txt
+fi
+python3 oracle/config/rules.py "$ref" >"$work/rules.in"
+in_container -c './rules <rules.in >rules.cpp.out'
+"${CARGO_TARGET_DIR:-target}/release/examples/rules" <"$work/rules.in" >"$work/rules.rust.out"
+cmp "$work/rules.cpp.out" "$work/rules.rust.out" || status=1
+echo "$(wc -l <"$work/rules.in") rule requests, status $status"
+if [[ ${1:-} == generate ]]; then
+    paste "$work/rules.in" "$work/rules.cpp.out" | awk 'NR <= 35 || NR % 61 == 0 || (NR >= 2449 && NR <= 2451) || /"weights":\[76,48,38\]/' >crates/config/tests/rules.txt
 fi
 exit $status

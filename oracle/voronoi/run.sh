@@ -3,12 +3,12 @@
 # Each line contains N M, then N point pairs, then M directed endpoint pairs.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-: "${BOOST_ROOT:?set BOOST_ROOT to the Boost 1.84.0 include directory}"
+BOOST_ROOT=${BOOST_ROOT:-"$HOME/.local/share/orcaslicer-rs/refbuild/deps/build/OrcaSlicer_dep/usr/local/include"}
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/voronoi.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
 clang++ -O3 -std=c++17 -I"$BOOST_ROOT" oracle/voronoi/main.cpp -o "$tmp/reference"
-cargo build --release -j6 -p orca-voronoi --example replay
-rust="${CARGO_TARGET_DIR:-target}/release/examples/replay"
+cargo build --release -j6 -p orca-voronoi --example voronoi_replay
+rust="${CARGO_TARGET_DIR:-target}/release/examples/voronoi_replay"
 python3 oracle/voronoi/generate.py 100000 > "$tmp/input"
 "$tmp/reference" < "$tmp/input" > "$tmp/expected" &
 pid=$!

@@ -9,3 +9,22 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+orca-voronoi.workspace = true
+orca-clipper2.workspace = true
+rayon.workspace = true
+
+[[example]]
+name = "geometry_replay"
+test = true
+
+[[example]]
+name = "clip_replay"
+test = true
+
+[[example]]
+name = "chain_replay"
+test = true
+
+[[example]]
+name = "medial_replay"
+test = true

@@ -1,4 +1,4 @@
-#[path = "../examples/replay.rs"]
+#[path = "../examples/voronoi_replay.rs"]
 mod replay;
 use orca_voronoi::slicer::*;
 #[test]

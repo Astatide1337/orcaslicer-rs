@@ -1,5 +1,5 @@
 // Expected records are emitted verbatim by the two oracle/clipper2 builds.
-#[path = "../examples/replay.rs"]
+#[path = "../examples/clipper2_replay.rs"]
 mod replay;
 
 #[test]
