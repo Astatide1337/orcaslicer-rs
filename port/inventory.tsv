@@ -351,14 +351,14 @@ src/libslic3r/Geometry/ConvexHull.hpp	38	todo
 src/libslic3r/Geometry/Curves.hpp	224	todo		
 src/libslic3r/Geometry/MedialAxis.cpp	710	todo		
 src/libslic3r/Geometry/MedialAxis.hpp	53	todo		
-src/libslic3r/Geometry/Voronoi.cpp	370	todo		
-src/libslic3r/Geometry/Voronoi.hpp	210	todo		
+src/libslic3r/Geometry/Voronoi.cpp	370	partial	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi (Rust only)
+src/libslic3r/Geometry/Voronoi.hpp	210	partial	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi (Rust only)
 src/libslic3r/Geometry/VoronoiOffset.cpp	1646	todo		
 src/libslic3r/Geometry/VoronoiOffset.hpp	150	todo		
-src/libslic3r/Geometry/VoronoiUtils.cpp	354	todo		
-src/libslic3r/Geometry/VoronoiUtils.hpp	164	todo		
-src/libslic3r/Geometry/VoronoiUtilsCgal.cpp	343	todo		
-src/libslic3r/Geometry/VoronoiUtilsCgal.hpp	27	todo		
+src/libslic3r/Geometry/VoronoiUtils.cpp	354	partial	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi (Rust only)
+src/libslic3r/Geometry/VoronoiUtils.hpp	164	partial	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi (Rust only)
+src/libslic3r/Geometry/VoronoiUtilsCgal.cpp	343	ported	crates/voronoi/src/slicer/exact.rs	cargo test -p orca-voronoi (Rust only)
+src/libslic3r/Geometry/VoronoiUtilsCgal.hpp	27	ported	crates/voronoi/src/slicer/exact.rs	cargo test -p orca-voronoi (Rust only)
 src/libslic3r/Geometry/VoronoiVisualUtils.hpp	470	todo		
 src/libslic3r/Geometry.cpp	910	todo		
 src/libslic3r/Geometry.hpp	580	todo		
@@ -1907,7 +1907,7 @@ deps_src/semver/	768	todo
 deps_src/stb_dxt/	1049	todo		
 deps/Assimp/	0	todo		
 deps/Blosc/	0	todo		
-deps/Boost/	0	todo		
+deps/Boost/	0	partial	crates/voronoi	oracle/voronoi/run.sh (Boost.Polygon Voronoi 1.84.0)
 deps/CGAL/	0	todo		
 deps/CURL/	0	todo		
 deps/Cereal/	0	todo		
