@@ -512,7 +512,12 @@ fn main() {
 }
 #[test]
 fn reference() {
-    let fixture = miniz_oxide::inflate::decompress_to_vec_zlib(include_bytes!("../tests/supports.zlib")).unwrap();
+    compare(include_bytes!("../tests/tree.zlib"));
+    compare(include_bytes!("../tests/supports.zlib"));
+}
+#[cfg(test)]
+fn compare(data: &[u8]) {
+    let fixture = miniz_oxide::inflate::decompress_to_vec_zlib(data).unwrap();
     let mut lines = std::str::from_utf8(&fixture).unwrap().lines();
     while let Some(line) = lines.next() {
         assert_eq!(

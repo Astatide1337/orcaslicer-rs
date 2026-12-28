@@ -1,4 +1,4 @@
-//! Generate normal supports from the typed slices and walls of a print object.
+//! Generate supports from the typed slices and walls of a print object.
 use crate::*;
 use orca_config::enums::SupportType;
 use orca_geometry::{EndType, ExPolygon, Polyline, SurfaceType, diff_pl, offset_lines};
@@ -64,10 +64,7 @@ impl BridgeGeometry<'_> {
 
 pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> Result<Vec<SupportLayer>> {
     let object = &o.layers;
-    if !o.has_support_material()
-        || object.is_empty()
-        || (o.config.enable_support && matches!(o.config.support_type, SupportType::Tree | SupportType::TreeAuto))
-    {
+    if !o.has_support_material() || object.is_empty() {
         return Ok(vec![]);
     }
     let p = &o.slicing;
@@ -87,6 +84,37 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
             bambu: print.is_bbl_printer,
         },
     )?;
+    if matches!(c.support_type, SupportType::Tree | SupportType::TreeAuto) {
+        use orca_config::enums::SupportMaterialStyle;
+        use orca_slicer::print::Error;
+        let areas = tree_overhangs(print, o, masks)?;
+        let highest = areas.iter().rposition(|l| l.areas().next().is_some());
+        if q.style != SupportMaterialStyle::TreeOrganic {
+            if p.has_raft() || highest.is_some_and(|i| i > 0) {
+                return Err(Error::Unported("Conventional tree branches and rafts"));
+            }
+            return Ok(vec![]);
+        }
+        let mut q = q;
+        q.sheath = true;
+        let settings = tree::TreeSettings::new(&print.config, c, p, q.base.scaled_width(scale), 0.);
+        if highest.is_some_and(|i| i + settings.raft.len() > settings.top + 1) {
+            return Err(Error::Unported("Organic tree branches"));
+        }
+        if !p.has_raft() {
+            return Ok(vec![]);
+        }
+        let i = settings.raft.partition_point(|&z| z <= p.raft_contact_top_z + EPSILON).saturating_sub(1);
+        let slices = &object[0].lslices;
+        let paths = if c.raft_expansion > 0. {
+            offset(slices, scale.scale(c.raft_expansion) as f32, Join::MITER)
+        } else {
+            slices.iter().flat_map(ExPolygon::contours).cloned().collect()
+        };
+        let mut placer = tree::InterfacePlacer::default();
+        placer.add_roof(p, &settings, &q.counts, i, 0, paths);
+        return finish(print, o, masks, &q, vec![], placer.contacts.into_values().collect(), vec![]);
+    }
     let nozzle = |id| {
         print.config.nozzle_diameter_for_filament(id, print.is_bbl_printer).ok_or(FlowError::Missing("nozzle_diameter"))
     };
@@ -258,7 +286,7 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         sharp: &sharp,
         surfaces: &surfaces,
     };
-    let (mut bottom, areas) = projection.project_contacts(&top);
+    let (bottom, areas) = projection.project_contacts(&top);
     let mut mid = intermediate_layers(p, object, &bottom, &mut top, !q.independent, q.min_height);
     crate::base::trim_by_object(p, object, &mut top, &sharp, q.gap_xy, &clearance);
     if let Some(belt) = q.belt {
@@ -276,6 +304,23 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         belt.trim(&mut mid);
     }
     trim_top_contacts(&bottom, &mut top);
+    finish(print, o, masks, &q, bottom, top, mid)
+}
+
+fn finish(
+    print: &PrintSettings,
+    o: &PrintObject,
+    masks: &Annotations,
+    q: &SupportParameters,
+    mut bottom: Vec<GeneratorLayer>,
+    mut top: Vec<GeneratorLayer>,
+    mut mid: Vec<GeneratorLayer>,
+) -> Result<Vec<SupportLayer>> {
+    let object = &o.layers;
+    let c = &o.config;
+    let p = &o.slicing;
+    let scale = print.scale;
+    let extruders = o.object_filaments(print.config.filament_diameter.len(), o.has_brim());
     let (mut interfaces, mut transitions) = q.generate_interfaces(scale, &bottom, &top, &mut mid);
     let brim = if o.has_brim() && masks.brim.is_empty() {
         brim_mask(&object[0].lslices, c.brim_type, scale.scale(c.brim_object_gap) as f32)

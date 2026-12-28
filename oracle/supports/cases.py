@@ -59,4 +59,10 @@ for i in range(int(sys.argv[2])):
                       tree_support_tip_diameter=extra.choice(["0.6", "0.8", "1"]),
                       tree_support_wall_count=str(extra.randrange(3)),
                       nozzle_diameter=extra.choice(["0.4", "0.5", "0.6"]))
+        if sys.argv[3] == "raft":
+            request.update(tree_generation="full", ledge=True)
+            for key in ("modifier", "paint", "bridge"):
+                request.pop(key, None)
+            config.update(support_type="tree(manual)", support_style="organic",
+                          raft_layers=str(extra.randint(1, 5)))
     print(json.dumps(request))
