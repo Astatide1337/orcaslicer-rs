@@ -193,3 +193,12 @@ impl PrintObject {
         self.model.volumes.iter().any(|v| !v.fuzzy_skin_facets.is_empty())
     }
 }
+
+mod rotation;
+pub use rotation::calculate_infill_rotation_angle;
+mod fills;
+pub use fills::InfillData;
+mod group_fills;
+pub use group_fills::SurfaceFill;
+mod infill_data;
+mod narrow;
