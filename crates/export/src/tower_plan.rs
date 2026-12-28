@@ -156,7 +156,7 @@ pub(crate) fn make(print: &mut Print, order: &mut tools::ToolOrdering, kind: Wip
         volumes.loaded[extruder] = Some(first);
     }
     let mut wiping: Vec<_> = order.layers.iter().map(|_| WipingExtrusions::default()).collect();
-    let mut layers = vec![];
+    let mut layers: Vec<PlannedLayer> = vec![];
     let mut used = std::collections::BTreeSet::new();
     for (i, tools) in order.layers.iter().enumerate().filter(|(_, l)| l.has_wipe_tower) {
         let support = support_volumes(print, tools.print_z);
@@ -176,7 +176,11 @@ pub(crate) fn make(print: &mut Print, order: &mut tools::ToolOrdering, kind: Wip
         }
         wiping[i].ensure_order(print, tools);
         let (z, height) = (tools.wipe_tower_print_z as f32, tools.wipe_tower_layer_height as f32);
-        layers.push(PlannedLayer { z, height, arriving, changes });
+        // Layers of the print that are too thin for the tower share one of its layers.
+        match layers.last_mut().filter(|below| below.z + 1e-3 >= z) {
+            Some(below) => below.changes.extend(changes),
+            None => layers.push(PlannedLayer { z, height, arriving, changes }),
+        }
         if !everywhere && ends(i) {
             break;
         }
