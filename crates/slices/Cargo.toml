@@ -16,3 +16,7 @@ orca-toolpath = { path = "../toolpath" }
 [[example]]
 name = "elephant_replay"
 test = true
+
+[[example]]
+name = "belt_replay"
+test = true
