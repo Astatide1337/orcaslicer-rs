@@ -1,0 +1,254 @@
+//! Selection, edits and local user files (Preset.cpp).
+use super::*;
+use orca_config::variants::{self, Columns};
+use std::io::Write;
+
+impl Kind {
+    pub(crate) fn columns(self) -> Columns<'static> {
+        match self {
+            Self::Machine => variants::MACHINE,
+            Self::Filament => variants::FILAMENT,
+            Self::Process => variants::PROCESS,
+        }
+    }
+}
+
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    let dir = path.parent().ok_or("missing parent directory")?;
+    fs::create_dir_all(dir)?;
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut file = fs::File::create_new(&tmp)?;
+    let result = file.write_all(bytes).and_then(|_| fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    Ok(result?)
+}
+impl PresetCollection {
+    pub fn find(&self, name: &str) -> Option<&Preset> {
+        let mut current = name;
+        for _ in 0..=self.renamed.len() {
+            if let Some(p) = self.presets.get(current) {
+                return Some(p);
+            }
+            current = self.renamed.get(current)?;
+        }
+        None
+    }
+    pub fn select(&mut self, name: &str, force: bool) -> Result<()> {
+        let p = self.find(name).ok_or_else(|| format!("unknown preset {name}"))?;
+        if force || self.edited.as_ref().is_none_or(|e| e.name != p.name) {
+            self.edited = Some(p.clone())
+        }
+        Ok(())
+    }
+    pub fn selected(&self) -> Result<&Preset> {
+        self.edited.as_ref().ok_or_else(|| "no preset selected".into())
+    }
+    pub fn dirty_options(&self) -> Vec<String> {
+        self.edited
+            .as_ref()
+            .and_then(|e| self.presets.get(&e.name).map(|p| e.config.diff(&p.config)))
+            .unwrap_or_default()
+    }
+    pub fn user_json(&self, p: &Preset, version: &str) -> Result<String> {
+        let mut delta = DynamicConfig::default();
+        if let Some(parent) = self.find(p.inherits()) {
+            let cols = p.kind.columns();
+            let mut keys = p.config.diff(&parent.config);
+            keys.push(cols.variant.into());
+            if p.kind != Kind::Filament {
+                keys.push(cols.id.into())
+            }
+            for key in keys {
+                let Some(src) = p.config.get(&key) else { continue };
+                let stride = if cols.pairs.contains(&key.as_str()) { 2 } else { 1 };
+                if src.nullable
+                    && src.len().is_some_and(|n| n > 1)
+                    && !is_filament_extruder_override_key(&key)
+                    && (stride == 2 || cols.keys.contains(&key.as_str()))
+                {
+                    delta.get_or_create(&key).ok_or("missing variant option")?.set_with_nil(
+                        src,
+                        parent.config.get(&key).ok_or("missing parent option")?,
+                        stride,
+                    )?;
+                } else {
+                    delta.insert(&key, src.clone())
+                }
+            }
+        } else {
+            delta = p.config.clone();
+            if !p.filament_id.is_empty() && p.inherits().is_empty() {
+                delta.insert("filament_id", Value::String(p.filament_id.clone()))
+            }
+        }
+        Ok(delta.to_json(&p.name, "User", version)?)
+    }
+    pub fn save_as(&mut self, dir: &Path, name: &str, version: &str, detach: bool) -> Result<()> {
+        if !valid_name(name) || self.find(name).is_some_and(|p| p.vendor.is_some()) {
+            return Err("invalid or protected preset name".into());
+        }
+        let mut p = self.selected()?.clone();
+        let parent = if detach {
+            String::new()
+        } else if p.vendor.is_some() {
+            p.name.clone()
+        } else {
+            p.inherits().to_owned()
+        };
+        p.config.insert("inherits", Value::String(parent));
+        p.vendor = None;
+        p.name = name.into();
+        p.alias = name.into();
+        p.renamed_from.clear();
+        p.setting_id.clear();
+        p.excluded_from.clear();
+        write_atomic(&dir.join(format!("{name}.json")), self.user_json(&p, version)?.as_bytes())?;
+        self.presets.insert(name.into(), p.clone());
+        self.edited = Some(p);
+        Ok(())
+    }
+    pub fn parse_user(&self, kind: Kind, bytes: &[u8], ctx: &mut SubstitutionContext) -> Result<Preset> {
+        let mut delta = DynamicConfig::default();
+        let h = delta.load_json(bytes, ctx, true)?;
+        let name = h.get("name").filter(|n| valid_name(n)).ok_or("invalid preset name")?.clone();
+        if !h
+            .get("version")
+            .is_some_and(|s| s.split('.').count() >= 3 && s.split('.').all(|v| v.parse::<u32>().is_ok()))
+        {
+            return Err("invalid version".into());
+        }
+        let mut filament_id = h.get("filament_id").cloned().unwrap_or_default();
+        let mut config = kind.defaults();
+        if let Some(parent) = delta.string("inherits").filter(|s| !s.is_empty()) {
+            let p = self.find(parent).ok_or_else(|| format!("can not find parent {parent} for config {name}!"))?;
+            config = p.config.clone();
+            filament_id = p.filament_id.clone();
+            delta.insert("inherits", Value::String(p.name.clone()));
+            extend(&mut delta, &DynamicConfig::default())?;
+            config.update_diff_values_to_child_config(&delta, kind.columns())?;
+        } else {
+            config.apply_only(&delta, kind.keys().filter(|k| delta.has(k)), false)?;
+            extend(&mut config, &kind.defaults())?;
+        }
+        normalize(&mut config)?;
+        Ok(Preset {
+            alias: name.clone(),
+            name,
+            kind,
+            vendor: None,
+            renamed_from: vec![],
+            filament_id,
+            setting_id: String::new(),
+            description: h.get("description").cloned().unwrap_or_default(),
+            config,
+            excluded_from: BTreeSet::new(),
+        })
+    }
+    pub fn load_user(&mut self, kind: Kind, path: &Path, ctx: &mut SubstitutionContext) -> Result<()> {
+        let p = self.parse_user(kind, &fs::read(path)?, ctx)?;
+        if self.find(&p.name).is_some_and(|p| p.vendor.is_some()) {
+            return Err("protected system preset".into());
+        }
+        self.presets.insert(p.name.clone(), p);
+        Ok(())
+    }
+    fn check_user(&self, name: &str) -> Result<()> {
+        if !valid_name(name)
+            || self.presets.get(name).is_none_or(|p| p.vendor.is_some())
+            || self.presets.values().any(|p| p.inherits() == name)
+        {
+            return Err("unknown, protected or referenced preset".into());
+        }
+        Ok(())
+    }
+    pub fn delete(&mut self, dir: &Path, name: &str) -> Result<()> {
+        self.check_user(name)?;
+        fs::remove_file(dir.join(format!("{name}.json")))?;
+        self.presets.remove(name);
+        if self.edited.as_ref().is_some_and(|p| p.name == name) {
+            let next = self.ordered().next().cloned();
+            self.edited = next;
+        }
+        Ok(())
+    }
+    pub fn rename(&mut self, dir: &Path, old: &str, new: &str, version: &str) -> Result<()> {
+        self.check_user(old)?;
+        let path = dir.join(format!("{new}.json"));
+        if !valid_name(new) || self.find(new).is_some() || path.try_exists()? {
+            return Err("invalid or duplicate preset name".into());
+        }
+        let mut p = self.presets[old].clone();
+        p.name = new.into();
+        p.alias = new.into();
+        write_atomic(&path, self.user_json(&p, version)?.as_bytes())?;
+        if let Err(e) = fs::remove_file(dir.join(format!("{old}.json"))) {
+            let _ = fs::remove_file(path);
+            return Err(e.into());
+        }
+        self.presets.remove(old);
+        self.presets.insert(new.into(), p);
+        if let Some(e) = self.edited.as_mut().filter(|e| e.name == old) {
+            e.name = new.into();
+            e.alias = new.into();
+        }
+        Ok(())
+    }
+    pub fn replacement(&self, printer: &Preset, process: Option<&Preset>, preferred: &str) -> Option<&Preset> {
+        let compatible = |p: &Preset| p.compatible_with(printer) && process.is_none_or(|s| p.compatible_with(s));
+        let old = self.edited.as_ref();
+        if let Some(p) = old.filter(|p| compatible(p)) {
+            return Some(p);
+        }
+        self.ordered().filter(|p| compatible(p)).min_by_key(|p| {
+            let score = if old.is_some_and(|o| !o.alias.is_empty() && o.alias == p.alias) {
+                i32::MAX
+            } else {
+                let similar = old.is_some_and(|o| match p.kind {
+                    Kind::Process => o.config.float("layer_height").is_some_and(|h| {
+                        h > 0. && (p.config.float("layer_height").unwrap_or_default() - h).abs() < 0.0005
+                    }),
+                    Kind::Filament => o.config.first_filament_type() == p.config.first_filament_type(),
+                    _ => false,
+                });
+                (2 + i32::from(p.name == preferred)) * if similar { 10 } else { 1 }
+            };
+            -score
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn user_edits_and_detachment() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("presets-{}", std::process::id()));
+        fs::create_dir(&dir)?;
+        let mut ctx = SubstitutionContext::new(orca_config::SubstitutionRule::Enable);
+        let mut c = PresetCollection::default();
+        let mut p = c.parse_user(Kind::Process, br#"{"name":"Base","version":"2.5.5","wall_loops":"4"}"#, &mut ctx)?;
+        p.vendor = Some("V".into());
+        c.presets.insert("Base".into(), p);
+        c.renamed.insert("Old".into(), "Base".into());
+        c.select("Old", true)?;
+        c.edited.as_mut().unwrap().config.insert("wall_loops", Value::Int(8));
+        assert_eq!(c.dirty_options(), ["wall_loops"]);
+        c.save_as(&dir, "Copy", "2.5.5", false)?;
+        c.load_user(Kind::Process, &dir.join("Copy.json"), &mut ctx)?;
+        c.select("Copy", true)?;
+        assert_eq!(c.selected()?.config.int("wall_loops"), Some(8));
+        assert_eq!(c.selected()?.inherits(), "Base");
+        c.rename(&dir, "Copy", "New", "2.5.5")?;
+        c.save_as(&dir, "Loose", "2.5.5", true)?;
+        c.load_user(Kind::Process, &dir.join("Loose.json"), &mut ctx)?;
+        assert_eq!(c.presets["Loose"].inherits(), "");
+        assert_eq!(c.presets["Loose"].config.int("wall_loops"), Some(8));
+        c.delete(&dir, "New")?;
+        c.delete(&dir, "Loose")?;
+        assert!(c.delete(&dir, "Base").is_err());
+        fs::remove_dir(dir)?;
+        Ok(())
+    }
+}

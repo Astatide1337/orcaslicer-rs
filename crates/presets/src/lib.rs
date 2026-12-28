@@ -1,4 +1,6 @@
 //! Local OrcaSlicer preset collections and vendor profiles (Preset.cpp and PresetBundle.cpp).
+mod bundle;
+mod collection;
 use orca_config::{
     DynamicConfig, SubstitutionContext, Value, escape::unescape_strings, keys::*, placeholder::PlaceholderParser,
     variants::is_filament_extruder_override_key,
@@ -177,7 +179,7 @@ pub struct VendorProfile {
     pub version: String,
     pub models: BTreeMap<String, Json>,
 }
-#[derive(Default, Debug)]
+#[derive(Debug)]
 pub struct PresetBundle {
     pub printers: PresetCollection,
     pub filaments: PresetCollection,
