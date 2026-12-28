@@ -169,7 +169,7 @@ impl Router {
             let t = cross(along, between) / denominator;
             let s = cross(way, between) / denominator;
             let point = Point::new_scale(self.scale, from[0] + t * way[0], from[1] + t * way[1]);
-            (t >= 0. && s >= 0. && s <= 1.).then_some(Crossing { edge, at: point })
+            (t >= 0. && (0. ..=1.).contains(&s)).then_some(Crossing { edge, at: point })
         })
     }
     /// The way along the corners from one crossing to the other, and the sum of the squared lengths.
