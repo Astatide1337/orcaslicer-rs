@@ -93,6 +93,12 @@ for i in range(int(sys.argv[2])):
         if sys.argv[3] == "organic":
             request["tree_generation"] = "full"
             config["support_style"] = "organic"
+        if sys.argv[3] == "organic_settings":
+            request["tree_generation"] = "full"
+            config.update(support_style="organic", tree_support_angle_slow=str(extra.randint(10, 30)),
+                          tree_support_branch_distance_organic=extra.choice(["1.5", "2", "3"]),
+                          tree_support_top_rate=extra.choice(["20%", "30%", "50%"]),
+                          tree_support_branch_diameter_angle=str(extra.randint(2, 12)))
         if sys.argv[3] == "roof":
             request.update(tree_generation="full", ledge=False, h=extra.choice([0.8, 1.0, 1.2]))
             for key in ("modifier", "paint", "bridge"):
