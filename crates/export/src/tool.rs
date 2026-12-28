@@ -73,7 +73,7 @@ impl Exporter<'_> {
         let row = usize::try_from(self.layer_index).map_or(&groups.map[..], |layer| groups.row(layer));
         match row.get(filament) {
             Some(nozzle) => *nozzle as i32,
-            None if groups.moves => -1,
+            None if !groups.layers.is_empty() => -1,
             None => self.extruder_id(filament) as i32,
         }
     }

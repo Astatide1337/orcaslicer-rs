@@ -482,7 +482,8 @@ impl Block<'_> {
         let first = self.index == self.first;
         let speed = if first { self.speed } else { self.max.min(60. * w.speed_limit / w.flow) };
         w.result.gcode.push_str("; WIPE_TOWER_START\n");
-        let mut target = [0., 0.];
+        // `finish_rect_wipe_path`: where the nozzle and its next wipe are after each rectangle or grid.
+        let mut wipes = vec![];
         if fill {
             for (idx, (bottom, top)) in
                 std::iter::once((bottom, top)).chain(self.boxes.iter().skip(1).copied()).enumerate()
@@ -503,7 +504,7 @@ impl Block<'_> {
                             self.set_flow(&mut w, self.h)
                         }
                     }
-                    target = corners[(k + 1) % 4];
+                    wipes.push([w.pos, corners[(k + 1) % 4]]);
                 } else if top - bottom > 0.001 {
                     if self.bridge(bottom) {
                         self.set_flow(&mut w, 0.2)
@@ -513,7 +514,7 @@ impl Block<'_> {
                     if self.bridge(bottom) {
                         self.set_flow(&mut w, self.h)
                     }
-                    target = corners[usize::from(self.forward)];
+                    wipes.push([w.pos, corners[usize::from(self.forward)]]);
                 }
                 let dy = top - bottom - p;
                 if self.grid && dy > p {
@@ -537,8 +538,6 @@ impl Block<'_> {
                             y += spacing;
                         }
                         w.movement([w.pos[0], top], 0., true);
-                        let step = self.spacing * p;
-                        target = [0., ((((-p) as f64 + EPSILON) as f32 / step).floor() * step + p).max(-self.shift)];
                     } else {
                         w.movement([left, top], speed, true);
                         let n = 1 + ((r - left) / 10.) as i32;
@@ -548,7 +547,7 @@ impl Block<'_> {
                             w.movement([x, w.pos[1]], 0., false);
                             w.movement([x, if j % 2 == 1 { bottom } else { top }], 0., true);
                         }
-                        target = [left + dx * n as f32, if n % 2 == 1 { top } else { bottom }];
+                        wipes = vec![[w.pos, [left + dx * n as f32, if n % 2 == 1 { top } else { bottom }]]];
                     }
                     w.result.gcode.push_str("; CP EMPTY GRID END\n;------------------\n\n\n\n\n\n\n");
                 }
@@ -682,6 +681,12 @@ impl Block<'_> {
         w.result.gcode.push_str("; WIPE_TOWER_END\n");
         w.result.end = w.rot.apply(w.pos);
         if need_target {
+            let step = self.spacing * p;
+            let corner = [0., ((((-p) as f64 + EPSILON) as f32 / step).floor() * step + p).max(-self.shift)];
+            let target = match wipes[..] {
+                [[pos, target]] if pos == w.pos => target,
+                _ => corner,
+            };
             w.result.wipe_path = vec![w.result.end, w.rot.apply(target)];
         }
         w.result

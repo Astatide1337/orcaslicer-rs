@@ -54,7 +54,7 @@ pub struct PressureEqualizer {
     slope: f32,
     areas: Vec<f32>,
     pos: Pos,
-    tool: usize,
+    tool: i32,
     role: usize,
     open: bool,
     pending: bool,
@@ -168,7 +168,11 @@ impl PressureEqualizer {
                 line.b = self.pos;
                 let de = line.b[3] - line.a[3];
                 if g != 92 && de > 0. && line.a[..3] != line.b[..3] {
-                    let area = self.areas.get(self.tool).ok_or_else(|| GCodeError("Unknown filament".into()))?;
+                    // The original reads in front of its list for the "T-1" of templates and finds zero there.
+                    let area = match usize::try_from(self.tool) {
+                        Ok(tool) => self.areas.get(tool).ok_or_else(|| GCodeError("Unknown filament".into()))?,
+                        Err(_) => &0.,
+                    };
                     line.rate = area * line.b[4] * (de * de / line.xyz2()).sqrt();
                     line.rates = [line.rate; 2];
                 }
