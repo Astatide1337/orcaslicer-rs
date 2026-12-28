@@ -321,8 +321,8 @@ src/libslic3r/GCode/ThumbnailData.cpp	90	ported	crates/gcode/src/thumbnail.rs	or
 src/libslic3r/GCode/ThumbnailData.hpp	84	ported	crates/gcode/src/thumbnail.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/Thumbnails.cpp	623	partial	crates/config/src/thumbnails.rs	list parsing only
 src/libslic3r/GCode/Thumbnails.hpp	112	todo		
-src/libslic3r/GCode/TimelapsePosPicker.cpp	685	todo		
-src/libslic3r/GCode/TimelapsePosPicker.hpp	93	todo		
+src/libslic3r/GCode/TimelapsePosPicker.cpp	685	ported	crates/gcode/src/timelapse.rs	oracle/gcode/run.sh
+src/libslic3r/GCode/TimelapsePosPicker.hpp	93	ported	crates/gcode/src/timelapse.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/ToolOrderUtils.cpp	1493	todo		
 src/libslic3r/GCode/ToolOrderUtils.hpp	216	todo		
 src/libslic3r/GCode/ToolOrdering.cpp	3756	todo		

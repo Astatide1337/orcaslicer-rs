@@ -47,3 +47,7 @@ test = true
 [[example]]
 name = "conflict_replay"
 test = true
+
+[[example]]
+name = "timelapse_replay"
+test = true

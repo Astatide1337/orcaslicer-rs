@@ -11,11 +11,14 @@ oracle/reference_program.sh oracle/gcode/planner.cpp "$work/planner"
 oracle/reference_program.sh oracle/gcode/processor.cpp "$work/processor"
 oracle/reference_program.sh oracle/gcode/export.cpp "$work/export"
 oracle/reference_program.sh oracle/gcode/conflict.cpp "$work/conflict"
+oracle/reference_program.sh oracle/gcode/timelapse.cpp "$work/timelapse"
 resources=${ORCA_ROOT:-"$HOME/.local/share/orcaslicer-rs"}/reference/resources
 cargo build -q -p orca-gcode --examples
 if [[ ${1:-} == generate ]]; then
     python3 oracle/gcode/conflict.py 16 >oracle/gcode/conflict.txt
+    python3 oracle/gcode/timelapse.py 16 >oracle/gcode/timelapse.txt
     "$work/conflict" <oracle/gcode/conflict.txt >oracle/gcode/conflict.out
+    "$work/timelapse" <oracle/gcode/timelapse.txt >oracle/gcode/timelapse.out
     "$work/processor" 1 "$resources" <oracle/gcode/motion.txt >oracle/gcode/motion.out
     "$work/export" "$resources" "$work/post.gcode" 0 <oracle/gcode/export.txt >oracle/gcode/export.out
     python3 oracle/gcode/planner.py 8 >oracle/gcode/planner.txt
@@ -110,4 +113,8 @@ cmp "$work/expected" "$work/actual"
 python3 oracle/gcode/conflict.py 10000 >"$work/lines"
 "$work/conflict" <"$work/lines" >"$work/expected"
 "${CARGO_TARGET_DIR:-target}/debug/examples/conflict_replay" <"$work/lines" >"$work/actual"
+cmp "$work/expected" "$work/actual"
+python3 oracle/gcode/timelapse.py 5000 >"$work/lines"
+"$work/timelapse" <"$work/lines" >"$work/expected"
+"${CARGO_TARGET_DIR:-target}/debug/examples/timelapse_replay" <"$work/lines" >"$work/actual"
 cmp "$work/expected" "$work/actual"

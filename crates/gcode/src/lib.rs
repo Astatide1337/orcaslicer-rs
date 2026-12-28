@@ -67,3 +67,4 @@ pub mod post;
 pub mod processor;
 pub mod statistics;
 pub mod thumbnail;
+pub mod timelapse;
