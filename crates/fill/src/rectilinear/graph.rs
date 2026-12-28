@@ -226,11 +226,19 @@ impl Graph {
     }
 }
 impl Fill {
-    pub(super) fn by_lines(&mut self, surface: &ExPolygon, params: FillParams, l: SweepLayer) -> Vec<Polyline> {
+    pub(super) fn by_lines(
+        &mut self,
+        surface: &ExPolygon,
+        params: FillParams,
+        l: SweepLayer,
+        skeleton: bool,
+    ) -> Vec<Polyline> {
         let s = self.scale;
         let consistent = matches!(l.pattern, ZigZag | CrossZag | LockedZag);
-        let a = (l.angle + if l.pattern != AlignedRectilinear && l.layer % 2 == 1 { FRAC_PI_2 } else { 0. } + FRAC_PI_2)
-            as f64;
+        let a = (l.angle
+            + if l.pattern != AlignedRectilinear && l.layer % 2 == 1 { FRAC_PI_2 } else { 0. }
+            + FRAC_PI_2
+            + if skeleton { FRAC_PI_2 } else { 0. }) as f64;
         let zero = Point::new(0, 0);
         let mut src = surface.clone();
         src.rotate(-a, zero);

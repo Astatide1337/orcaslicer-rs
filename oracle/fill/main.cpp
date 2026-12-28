@@ -83,16 +83,16 @@ int main() {
         FillHilbertCurve hilbert; FillOctagramSpiral octagram; FillArchimedeanChords arch; FillSpiralInset spiral;
         FillAdaptive::Filler adaptive; LightningReplay lightning; FillSupportBase support; FillTpmsFK fk; FillGrid grid; FillTriangles triangles; FillStars stars; FillCubic cubic; FillQuarterCubic quarter;
         FillLateralHoneycomb lateral; FillLateralLattice lattice; FillRectilinear rect; FillAlignedRectilinear aligned;
-        FillMonotonic monotonic; FillMonotonicLines mono_lines; FillZigZag zig; FillCrossZag zag;
+        FillMonotonic monotonic; FillMonotonicLines mono_lines; FillLockedZag locked; FillZigZag zig; FillCrossZag zag;
         Fill *patterns[] = {&concentric, &honeycomb, &line, &tpms, &cross, &honey3, &gyroid, &hilbert, &octagram, &arch, &spiral,
-            &grid, &triangles, &stars, &cubic, &quarter, &lateral, &lattice, &rect, &aligned, &monotonic, &mono_lines, &zig, &zag, &fk, &gyroid, &support, &tpms, &gyroid, &fk, &lightning, &adaptive, &adaptive};
+            &grid, &triangles, &stars, &cubic, &quarter, &lateral, &lattice, &rect, &aligned, &monotonic, &mono_lines, &zig, &zag, &fk, &gyroid, &support, &tpms, &gyroid, &fk, &lightning, &adaptive, &adaptive, &locked};
         InfillPattern ids[] = {ipGrid,ipTriangles,ipStars,ipCubic,ipQuarterCubic,ipLateralHoneycomb,ipLateralLattice,
-            ipRectilinear,ipAlignedRectilinear,ipMonotonic,ipMonotonicLine,ipZigZag,ipCrossZag,ipTpmsFK,ipGyroid,ipSupportBase,ipTpmsD,ipGyroid,ipTpmsFK,ipLightning,ipAdaptiveCubic,ipSupportCubic};
+            ipRectilinear,ipAlignedRectilinear,ipMonotonic,ipMonotonicLine,ipZigZag,ipCrossZag,ipTpmsFK,ipGyroid,ipSupportBase,ipTpmsD,ipGyroid,ipTpmsFK,ipLightning,ipAdaptiveCubic,ipSupportCubic,ipLockedZag};
         if (pattern >= 11) params.pattern = ids[pattern-11];
         params.gyroid_optimized = pattern == 25;
-        if (pattern >= 18 && pattern <= 23) {
+        if ((pattern >= 18 && pattern <= 23) || pattern == 33) {
             patterns[pattern]->link_max_length = layer % 3 ? 0 : 1500000;
-            params.horiz_move = pattern == 23 ? float(layer % 7) * 131031.2f : 0.f;
+            params.horiz_move = pattern == 23 || pattern == 33 ? float(layer % 7) * 131031.2f : 0.f;
             params.symmetric_infill_y_axis = layer % 7 == 0;
             params.symmetric_y_axis = s.expolygon.contour.bounding_box().center().x();
         }
@@ -138,8 +138,18 @@ int main() {
         f.loop_clipping = clip;
         params.dont_adjust = !adjust;
         params.fill_order = static_cast<SurfaceFillOrder>(outward);
-        if (layer % 2) {
+        if (layer % 2 || pattern==33) {
             params.flow = Flow(float(spacing + .05), float(.1 + .01 * (layer % 14)), .4f);
+            if (pattern==33) {
+                params.locked_zag=true;
+                params.skin_infill_depth=spacing*2000000;
+                params.infill_lock_depth=spacing*450000;
+                auto &lock=locked.lock_param;
+                lock.skeleton_density_params[params.density]={s.expolygon};
+                lock.skin_density_params[.7f]={s.expolygon};
+                lock.skeleton_flow_params[params.flow]={s.expolygon};
+                lock.skin_flow_params[Flow(float(spacing+.1),.2f,.4f)]={s.expolygon};
+            }
             params.extrusion_role = layer % 3 ? erInternalInfill : erSolidInfill;
             params.can_reverse = layer % 5 != 0;
             params.using_internal_flow = layer % 7 == 0;

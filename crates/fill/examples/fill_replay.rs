@@ -36,6 +36,7 @@ fn replay(line: &str) -> String {
     });
     let surface = ExPolygon { contour: rings.next().unwrap(), holes: rings.collect() };
     let spacing = f.spacing;
+    let mut locked = vec![];
     let paths = if pattern == 0 {
         f.concentric(&surface, params)
     } else if pattern == 31 || pattern == 32 {
@@ -121,11 +122,11 @@ fn replay(line: &str) -> String {
         f.gyroid_optimized(&surface, params, angle, z, surface.extents().center(), 0.1 + 0.01 * (layer % 14) as f64)
     } else if pattern >= 11 {
         use orca_config::enums::InfillPattern::*;
-        f.rectilinear(
-            &surface,
-            params,
-            SweepLayer {
-                pattern: [
+        let sweep = SweepLayer {
+            pattern: if pattern == 33 {
+                LockedZag
+            } else {
+                [
                     Grid,
                     Triangles,
                     Stars,
@@ -139,18 +140,40 @@ fn replay(line: &str) -> String {
                     MonotonicLine,
                     ZigZag,
                     CrossZag,
-                ][pattern as usize - 11],
-                angle,
-                layer,
-                z,
-                bounds: surface.extents(),
-                lattice_angles: [(layer % 65) as f64, -((layer % 53) as f64)],
-                overhang_angle: 15. + (layer % 60) as f32,
-                link_max_length: if layer % 3 == 0 { 1500000 } else { 0 },
-                horizontal_move: if pattern == 23 { (layer % 7) as f32 * 131031.2 } else { 0. },
-                symmetry_axis: (layer % 7 == 0).then(|| surface.extents().center().x),
+                ][pattern as usize - 11]
             },
-        )
+            angle,
+            layer,
+            z,
+            bounds: surface.extents(),
+            lattice_angles: [(layer % 65) as f64, -((layer % 53) as f64)],
+            overhang_angle: 15. + (layer % 60) as f32,
+            link_max_length: if layer % 3 == 0 { 1500000 } else { 0 },
+            horizontal_move: if pattern == 23 || pattern == 33 { (layer % 7) as f32 * 131031.2 } else { 0. },
+            symmetry_axis: (layer % 7 == 0).then(|| surface.extents().center().x),
+        };
+        if pattern == 33 {
+            let flow = Flow::new((spacing + 0.05) as f32, (0.1 + 0.01 * (layer % 14) as f64) as f32, 0.4).unwrap();
+            locked = f.locked_zag(
+                &surface,
+                params,
+                sweep,
+                [(spacing * 2e6) as f32, (spacing * 450000.) as f32],
+                [
+                    LockedRegions {
+                        densities: &[(params.density, vec![surface.clone()])],
+                        flows: &[(flow, vec![surface.clone()])],
+                    },
+                    LockedRegions {
+                        densities: &[(0.7, vec![surface.clone()])],
+                        flows: &[(Flow::new((spacing + 0.1) as f32, 0.2, 0.4).unwrap(), vec![surface.clone()])],
+                    },
+                ],
+            );
+            vec![]
+        } else {
+            f.rectilinear(&surface, params, sweep)
+        }
     } else if pattern == 10 {
         f.spiral_inset(&surface, params)
     } else if (7..=9).contains(&pattern) {
@@ -185,22 +208,19 @@ fn replay(line: &str) -> String {
     } else {
         f.honeycomb(&surface, params, angle, layer, Point::new(0, 0))
     };
-    if layer % 2 == 1 {
+    if layer % 2 == 1 || pattern == 33 {
         let flow = Flow::new((spacing + 0.05) as f32, (0.1 + 0.01 * (layer % 14) as f64) as f32, 0.4).unwrap();
-        let c = f
-            .extrusion(
-                paths,
-                FillExtrusion {
-                    flow,
-                    role: if layer % 3 != 0 { ExtrusionRole::InternalInfill } else { ExtrusionRole::SolidInfill },
-                    can_reverse: layer % 5 != 0,
-                    using_internal_flow: layer % 7 == 0,
-                    no_sort: matches!(pattern, 0 | 10 | 20 | 21),
-                    keep_fill_order: params.order != SurfaceFillOrder::Default,
-                    flow_calibration: false,
-                },
-            )
-            .unwrap();
+        let extrusion = FillExtrusion {
+            flow,
+            role: if layer % 3 != 0 { ExtrusionRole::InternalInfill } else { ExtrusionRole::SolidInfill },
+            can_reverse: layer % 5 != 0,
+            using_internal_flow: layer % 7 == 0,
+            no_sort: matches!(pattern, 0 | 10 | 20 | 21),
+            keep_fill_order: params.order != SurfaceFillOrder::Default,
+            flow_calibration: false,
+        };
+        let c =
+            if pattern == 33 { f.locked_extrusion(locked, extrusion) } else { f.extrusion(paths, extrusion) }.unwrap();
         let mut out = format!("{} {}", f.spacing.to_bits(), c.is_some() as u8);
         if let Some(c) = c {
             write!(out, " {} {}", c.no_sort as u8, c.entities.len()).unwrap();

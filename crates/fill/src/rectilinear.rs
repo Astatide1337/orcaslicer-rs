@@ -94,10 +94,10 @@ impl Fill {
         let s = self.scale;
         let width = s.scale(self.spacing) as Coord;
         let m = params.multiline;
-        if matches!(l.pattern, ZigZag | CrossZag | Monotonic | MonotonicLine)
+        if matches!(l.pattern, ZigZag | CrossZag | LockedZag | Monotonic | MonotonicLine)
             || (matches!(l.pattern, Rectilinear | AlignedRectilinear) && (m == 1 || params.density > 0.9999))
         {
-            return self.by_lines(surface, params, l);
+            return self.by_lines(surface, params, l, false);
         }
         if m > 1 && matches!(l.pattern, Grid | Triangles | Stars | Cubic) {
             return self.trapezoids(surface, params, l);
@@ -278,4 +278,66 @@ pub fn sample_grid_pattern(region: &ExPolygon, step: Coord, bounds: BoundingBox)
         }
     }
     out
+}
+
+/// Pass density and flow groups in the order of their upstream std::map keys.
+pub struct LockedRegions<'a> {
+    pub densities: &'a [(f32, Vec<ExPolygon>)],
+    pub flows: &'a [(Flow, Vec<ExPolygon>)],
+}
+impl Fill {
+    /// Depths are scaled coordinates. Skeleton lines run perpendicular to the skin.
+    pub fn locked_zag(
+        &mut self,
+        surface: &ExPolygon,
+        params: FillParams,
+        mut l: SweepLayer,
+        depths: [f32; 2],
+        groups: [LockedRegions<'_>; 2],
+    ) -> Vec<(Vec<Polyline>, Flow)> {
+        l.pattern = LockedZag;
+        let inner = offset_ex(surface, -depths[0], Join::MITER);
+        let skin = diff_ex(surface, &inner);
+        let mut out = vec![];
+        for (k, g) in groups.into_iter().enumerate() {
+            let mut lines = vec![];
+            let skeleton = k == 0;
+            for (density, regions) in g.densities {
+                let mut exps = intersection_ex(&union_safety_offset_ex(regions), if skeleton { &inner } else { &skin });
+                let mut layer = l;
+                if skeleton {
+                    exps = intersection_ex(&offset_ex(&exps, depths[1], Join::MITER), surface);
+                    layer.horizontal_move = 0.;
+                }
+                for exp in exps {
+                    lines.extend(self.by_lines(&exp, FillParams { density: *density, ..params }, layer, skeleton))
+                }
+            }
+            for (flow, regions) in g.flows {
+                out.push((intersection_pl(&lines, &union_safety_offset_ex(regions)), *flow))
+            }
+        }
+        out
+    }
+    pub fn locked_extrusion(
+        &self,
+        groups: Vec<(Vec<Polyline>, Flow)>,
+        params: FillExtrusion,
+    ) -> Result<Option<ExtrusionEntityCollection>, FlowError> {
+        if groups.is_empty() {
+            return Ok(None);
+        }
+        let mut out = ExtrusionEntityCollection::default();
+        for (paths, flow) in groups {
+            let adjusted = if params.using_internal_flow { flow } else { flow.with_spacing(self.spacing as f32)? };
+            ExtrusionAttributes {
+                role: params.role,
+                width: adjusted.width,
+                height: flow.height,
+                mm3_per_mm: adjusted.mm3_per_mm()?,
+            }
+            .append_paths(&mut out.entities, &paths, params.can_reverse)
+        }
+        Ok(Some(out))
+    }
 }

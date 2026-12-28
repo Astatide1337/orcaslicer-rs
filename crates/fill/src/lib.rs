@@ -1,4 +1,4 @@
-//! FillBase.cpp and constant-width FillConcentric.cpp.
+//! Layer fill generators, boundary connections and extrusion assembly.
 pub mod adaptive;
 mod adaptive_tpms;
 pub mod lightning;
@@ -8,7 +8,7 @@ mod field;
 pub use field::{AdaptiveInfillField, FieldSlice};
 mod marching;
 mod rectilinear;
-pub use rectilinear::{SweepLayer, sample_grid_pattern};
+pub use rectilinear::{LockedRegions, SweepLayer, sample_grid_pattern};
 mod connect;
 mod spiral;
 pub use orca_config::enums::SurfaceFillOrder;
