@@ -90,9 +90,13 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         let areas = tree_overhangs(print, o, masks)?;
 
         if q.style != SupportMaterialStyle::TreeOrganic {
-            let levels = plan_tree_layers(o, q.independent, tree_contacts(o, &areas));
-            if p.has_raft() || levels.iter().any(|l| !l.contacts.is_empty()) {
-                return Err(Error::Unported("Conventional tree branches and rafts"));
+            let mut levels = plan_tree_layers(o, q.independent, tree_contacts(o, &areas));
+            if p.has_raft() {
+                return Err(Error::Unported("Conventional tree rafts"));
+            }
+            if levels.iter().any(|l| !l.contacts.is_empty()) {
+                drop_polygon_nodes(o, &mut levels)?;
+                return crate::toolpaths::hybrid_columns(print, o, &q, &levels);
             }
             return Ok(vec![]);
         }
@@ -354,15 +358,7 @@ fn finish(
     if q.style == orca_config::enums::SupportMaterialStyle::TreeOrganic
         && let Some(instance) = o.instances.first()
     {
-        let mut bed = if print.config.bed_exclude_area.is_empty() && !print.full_config.has_bed_exclude_volumes() {
-            Polygon::new(print.config.get_bed_shape(false))
-        } else {
-            print.config.get_bed_shape_with_excluded_area(false)
-        };
-        let shift = orca_geometry::Point::new_scale(scale, print.origin[0], print.origin[1]) - instance.shift;
-        for point in &mut bed.points {
-            *point += shift
-        }
+        let bed = crate::bed::tree_bed(print, instance.shift);
         for (layer, _) in all {
             layer.polygons = orca_geometry::intersection(&layer.polygons, &bed);
             if let Some(belt) = q.belt {

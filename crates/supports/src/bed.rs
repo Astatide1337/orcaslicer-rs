@@ -147,3 +147,16 @@ pub(crate) fn exclusions(
         })
         .collect()
 }
+
+pub(crate) fn tree_bed(print: &PrintSettings, instance_shift: Point) -> Polygon {
+    let mut bed = if print.config.bed_exclude_area.len() < 3 && !print.full_config.has_bed_exclude_volumes() {
+        Polygon::new(print.config.get_bed_shape(false))
+    } else {
+        print.config.get_bed_shape_with_excluded_area(false)
+    };
+    let shift = orca_geometry::Point::new_scale(print.scale, print.origin[0], print.origin[1]) - instance_shift;
+    for point in &mut bed.points {
+        *point += shift
+    }
+    bed
+}

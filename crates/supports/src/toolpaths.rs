@@ -566,3 +566,255 @@ fn contact_loops(top: &G, source: Flow, out: &mut Vec<Entity>) -> Result<Vec<Pol
     .append_paths(out, &lines, true);
     Ok(diff(&top.polygons, &clip))
 }
+
+fn tree_walls(
+    out: &mut Vec<Entity>,
+    area: &ExPolygon,
+    count: usize,
+    filler: &Filler,
+    boxes: &[BoundingBox],
+) -> Result<(), FlowError> {
+    let mut attr = filler.attributes()?;
+    attr.mm3_per_mm = attr.mm3_per_mm as f32 as f64;
+    let spacing = filler.flow.scaled_spacing(SCALE) as f32;
+    let mut walls = offset_ex(std::slice::from_ref(area), -0.5 * spacing, Join::SQUARE);
+    if count == 0 {
+        let width = filler.flow.scaled_width(SCALE) as f32;
+        for mut bbox in boxes.iter().copied() {
+            if filler.angle.cos() >= filler.angle.sin() {
+                bbox.min.x -= 10_000_000;
+                bbox.max.x += 10_000_000;
+            } else {
+                bbox.min.y -= 10_000_000;
+                bbox.max.y += 10_000_000;
+            }
+            walls = diff_ex(&walls, &offset_ex(std::slice::from_ref(&bbox.polygon()), 0.5 * width, Join::MITER));
+        }
+        walls.retain(|p| !offset_ex(std::slice::from_ref(p), -width, Join::MITER).is_empty());
+    }
+    let mut stack = walls.into_iter().rev().map(|p| (p, 0)).collect::<Vec<_>>();
+    while let Some((ex, depth)) = stack.pop() {
+        for ring in ex.contours() {
+            attr.append_loops(out, std::slice::from_ref(ring));
+        }
+        if depth + 1 < count {
+            stack.extend(
+                offset2_ex(std::slice::from_ref(&ex), -1.4 * spacing, 0.4 * spacing, Join::MITER)
+                    .into_iter()
+                    .map(|p| (p, depth + 1)),
+            );
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn hybrid_columns(
+    print: &orca_slicer::print::PrintSettings,
+    o: &orca_slicer::print::PrintObject,
+    q: &Params,
+    levels: &[crate::TreeLevel],
+) -> orca_slicer::print::Result<Vec<SupportLayer>> {
+    use orca_config::enums::{SupportMaterialInterfacePattern as Interface, SupportMaterialPattern as Base};
+    use orca_slicer::print::Error;
+    use orca_toolpath::chain_and_reorder_extrusion_entities;
+    let c = &o.config;
+    if q.ironing || matches!(c.support_base_pattern, Base::Lightning | Base::None) {
+        return Err(Error::Unported("Hybrid lightning, hollow columns or ironing"));
+    }
+    let Some(first) = o.instances.first() else { return Ok(vec![]) };
+    let bed = crate::bed::tree_bed(print, first.shift);
+    let w = SCALE.scale(c.support_line_width.abs_value(print.config.nozzle_diameter[0])) as f32;
+    let xy = SCALE.scale(c.support_object_xy_distance) as f32;
+    let mut out = vec![];
+    let bridges: Vec<_> = o
+        .regions
+        .all
+        .iter()
+        .filter(|_| c.thick_bridges)
+        .map(|r| crate::BridgeClearance { height: r.bridging_height_average(&print.config), walls: false })
+        .collect();
+    let mut roof_id = 0;
+    let outlines: Vec<Vec<_>> =
+        o.layers.iter().map(|l| l.lslices.iter().flat_map(|x| x.simplify(200000.)).collect()).collect();
+    for (i, level) in levels.iter().enumerate() {
+        if level.contacts.is_empty() || level.height < EPSILON {
+            continue;
+        }
+        let obj = level.object_layer;
+        let gap = if obj == 0 { SCALE.scale(c.support_object_first_layer_gap) as f32 } else { xy };
+        let mut collision = offset_ex(&outlines[obj], gap, Join::MITER);
+        let z_gap = if c.support_top_z_distance > EPSILON {
+            (c.support_top_z_distance as f32).max(o.slicing.min_layer_height as f32)
+        } else {
+            0.
+        };
+        let mut accumulated = 0_f32;
+        for (l, above) in o.layers.iter().zip(&outlines).skip(obj + 1) {
+            accumulated = (accumulated as f64 + l.height) as f32;
+            if accumulated > z_gap {
+                break;
+            }
+            collision = union_ex_pair(&collision, &offset_ex(above, SCALE.scale(z_gap as f64) as f32, Join::MITER));
+        }
+        let mut base = vec![];
+        let mut roofs = vec![];
+        let mut first_roof = vec![];
+        let mut base_roofs = vec![];
+        let transition = q.counts.top_base.min(q.counts.top.saturating_sub(1)) as i32;
+        let mut gaps = vec![];
+        for n in &level.contacts {
+            let ex = n.overhang.as_ref();
+            let area = if ex.contour.points.len() > 100 || ex.holes.len() > 1 {
+                vec![ex.clone()]
+            } else {
+                offset_ex(std::slice::from_ref(ex), xy, Join::MITER)
+            };
+            let areas = diff_ex_clipped(&area, &collision, Safety::None, SCALE);
+            if obj > 0 && n.distance_to_top < 0 {
+                gaps.extend(areas)
+            } else if obj > 0 && n.roof_layers == 1 {
+                first_roof.extend(areas)
+            } else if obj > 0 && n.roof_layers > 1 {
+                if n.roof_layers <= transition { base_roofs.extend(areas) } else { roofs.extend(areas) }
+            } else {
+                base.extend(areas)
+            }
+        }
+        let close =
+            |ex: &[ExPolygon]| diff_ex_clipped(&closing_ex(ex, w, w, Join::MITER), &collision, Safety::None, SCALE);
+        let mut roofs = intersection_ex(&close(&roofs), &bed);
+        let mut base_roofs = diff_ex(&intersection_ex(&close(&base_roofs), &bed), &roofs);
+        let mut lower = intersection_ex(&diff_ex(&diff_ex(&close(&first_roof), &roofs), &base_roofs), &bed);
+        gaps.extend_from_slice(&base_roofs);
+        gaps.extend_from_slice(&roofs);
+        gaps.extend_from_slice(&lower);
+        let mut base = intersection_ex(&diff_ex(&base, &gaps), &bed);
+        if i == 0 && c.raft_first_layer_expansion > 0. {
+            let d = SCALE.scale(c.raft_first_layer_expansion) as f32;
+            let steps = ((d / q.first.scaled_width(SCALE) as f32).ceil() as usize).max(5);
+            let trim = offset(&o.layers[0].lslices, SCALE.scale(q.first_gap) as f32, Join::SQUARE);
+            let mut expanded = vec![];
+            for ex in base {
+                let mut ps: Vec<_> = ex.contours().cloned().collect();
+                for _ in 0..steps {
+                    ps = diff(&offset(&ps, d / steps as f32, Join::MITER), &trim)
+                }
+                expanded.extend(union_ex(&ps));
+            }
+            base = intersection_ex(&expanded, &bed);
+        }
+        if !base.is_empty() {
+            let layer = G {
+                height: level.height,
+                print_z: level.print_z,
+                bottom_z: level.print_z - level.height,
+                ..Default::default()
+            };
+            let trim = crate::base::trim_regions(&o.slicing, &o.layers, &layer, &[], 0., &bridges, 0.);
+            if !trim.is_empty() {
+                base = diff_ex(&base, &trim)
+            }
+        }
+        for ex in base.iter_mut().chain(&mut roofs).chain(&mut base_roofs).chain(&mut lower) {
+            ex.holes.retain(|ring| {
+                let sz = BoundingBox::from_points(&ring.points, false).size();
+                sz.x >= 2_000_000 || sz.y >= 2_000_000
+            });
+        }
+        let mut fills = Collection::default();
+        let height = level.height as f32;
+        let flow = Flow::new(q.base.width, height, q.base.nozzle_diameter)?;
+        let interface = Flow::new(q.raft.width, height, q.raft.nozzle_diameter)?;
+        let spacing = c.support_base_pattern_spacing + flow.spacing as f64;
+        let density = (flow.spacing as f64 / spacing).min(1.) as f32;
+        let count = c.tree_support_wall_count.max(0) as usize;
+        for ex in base {
+            let mut entities = vec![];
+            let filler = Filler {
+                pattern: if i == 0 { Pattern::Rectilinear } else { q.base_pattern },
+                flow: if i == 0 { q.first } else { flow },
+                angle: c.support_angle.to_radians() as f32,
+                spacing: if i == 0 { q.first.spacing } else { flow.spacing },
+                density: if i == 0 { q.first_density } else { density },
+                role: Role::SupportMaterial,
+                ironing: None,
+            };
+            if i == 0 {
+                filler.sheath(&mut entities, &ex.contours().cloned().collect::<Vec<_>>(), true, false)?;
+            } else {
+                let walls = count.max(usize::from(
+                    offset_ex(std::slice::from_ref(&ex), -SCALE.scale(spacing * 1.5) as f32, Join::MITER).is_empty(),
+                ));
+                let inner = offset_ex(
+                    std::slice::from_ref(&ex),
+                    -(walls as f32) * flow.scaled_spacing(SCALE) as f32,
+                    Join::SQUARE,
+                );
+                let mut infill = vec![];
+                let mut boxes = vec![];
+                for region in inner {
+                    let start = infill.len();
+                    filler.fill(&mut infill, vec![region])?;
+                    if walls == 0 && infill.len() > start {
+                        let mut bbox = BoundingBox::default();
+                        for path in infill[start..].iter().flat_map(Entity::paths) {
+                            for point in &path.polyline.points {
+                                bbox.merge(point.xy())
+                            }
+                        }
+                        boxes.push(bbox);
+                    }
+                }
+                tree_walls(&mut entities, &ex, walls, &filler, &boxes)?;
+                entities.extend(infill);
+            }
+            if !entities.is_empty() {
+                fills.entities.push(Entity::Collection(Collection { entities, no_sort: true, ..Default::default() }))
+            }
+        }
+        let id = if q.interface_mode == Interface::RectilinearInterlaced { roof_id } else { 0 };
+        if !roofs.is_empty() || !lower.is_empty() || !base_roofs.is_empty() {
+            roof_id += 1
+        }
+        for (areas, first, as_base) in [(roofs, false, false), (base_roofs, false, true), (lower, true, transition > 0)]
+        {
+            for ex in areas {
+                let filler = Filler {
+                    pattern: if first { Pattern::Rectilinear } else { q.contact_pattern },
+                    flow: if as_base { flow } else { interface },
+                    spacing: interface.spacing,
+                    density: q.top_density as f32,
+                    angle: q.support_interface_angle(id),
+                    role: if as_base { Role::SupportMaterial } else { Role::SupportMaterialInterface },
+                    ironing: None,
+                };
+                if first {
+                    let mut entities = vec![];
+                    tree_walls(&mut entities, &ex, 1, &filler, &[])?;
+                    filler.fill(
+                        &mut entities,
+                        offset_ex(std::slice::from_ref(&ex), -(filler.flow.scaled_spacing(SCALE) as f32), Join::SQUARE),
+                    )?;
+                    if !entities.is_empty() {
+                        fills.entities.push(Entity::Collection(Collection {
+                            entities,
+                            no_sort: true,
+                            ..Default::default()
+                        }))
+                    }
+                } else {
+                    filler.fill(&mut fills.entities, vec![ex])?
+                }
+            }
+        }
+        chain_and_reorder_extrusion_entities(&mut fills.entities, None, false, SCALE);
+        out.push(SupportLayer {
+            print_z: level.print_z,
+            height: level.height,
+            interface_id: 0,
+            islands: vec![],
+            fills,
+        });
+    }
+    Ok(out)
+}

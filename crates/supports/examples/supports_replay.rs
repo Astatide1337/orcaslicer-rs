@@ -273,6 +273,7 @@ fn model_paths(
     let layers = match generate(&print.settings, o, &masks) {
         Ok(layers) => layers,
         Err(orca_slicer::print::Error::Unported(stage)) if r["tree_generation"] == "full" => {
+            *elapsed += started.elapsed();
             return json!({"unported":stage});
         }
         Err(e) => panic!("{e}"),
@@ -542,7 +543,7 @@ fn entities(c: &orca_toolpath::ExtrusionEntityCollection) -> V {
             E::MultiPath { paths, can_reverse, .. } => {
                 json!(["multi", can_reverse, paths.iter().map(path).collect::<Vec<_>>()])
             }
-            E::Loop(l) => json!(["loop",l.loop_role,l.paths.iter().map(path).collect::<Vec<_>>()]),
+            E::Loop(l) => json!(["loop", l.loop_role, l.paths.iter().map(path).collect::<Vec<_>>()]),
         })
         .collect();
     json!([c.no_sort, !c.no_sort && c.is_reverse, children])
