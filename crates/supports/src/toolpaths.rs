@@ -801,11 +801,17 @@ fn lightning_layers(
     indices.into_iter().zip(lightning::generate_with_overhangs(&contours, &overhangs, settings)).collect()
 }
 
+// TreeSupport::generate_toolpaths resolves percentages before rounding the nozzle to float.
+fn tree_width(q: &Params) -> f32 {
+    if q.width > 0. { q.width as f32 } else { q.base.width }
+}
+
 pub(crate) fn tree_columns(
     print: &orca_slicer::print::PrintSettings,
     o: &orca_slicer::print::PrintObject,
     q: &Params,
     levels: &[crate::TreeLevel],
+    contour_layers: usize,
     sharp: &[Vec<ExPolygon>],
 ) -> orca_slicer::print::Result<Vec<SupportLayer>> {
     use orca_config::enums::{SupportMaterialInterfacePattern as Interface, SupportMaterialPattern as Base};
@@ -1084,6 +1090,11 @@ pub(crate) fn tree_columns(
         }
         drawings.push(BranchAreas { index: i, base, roofs, base_roofs, lower, floors, floor_base, columns, extra });
     }
+    // TreeSupport::draw_circles copies these contours before hole propagation.
+    let slices = drawings
+        .iter()
+        .map(|d| if d.index < contour_layers { union_ex(&d.regions().cloned().collect::<Vec<_>>()) } else { vec![] })
+        .collect::<Vec<_>>();
     if c.support_base_pattern == Base::None || (!hybrid && c.support_base_pattern == Base::Default) {
         propagate_holes(&mut drawings, w)
     }
@@ -1099,16 +1110,18 @@ pub(crate) fn tree_columns(
         Default::default()
     };
     let raft_layers = out.len();
-    for BranchAreas { index: i, base, roofs, base_roofs, lower, floors, floor_base, columns, extra } in drawings {
+    for (BranchAreas { index: i, base, roofs, base_roofs, lower, floors, floor_base, columns, extra }, lslices) in
+        drawings.into_iter().zip(slices)
+    {
         let level = &levels[i];
         let mut fills = Collection::default();
         let height = level.height as f32;
-        let flow = Flow::new(q.base.width, height, q.base.nozzle_diameter)?;
+        let flow = Flow::new(tree_width(q), height, q.base.nozzle_diameter)?;
         let interface = Flow::new(q.raft.width, height, q.raft.nozzle_diameter)?;
         let spacing = c.support_base_pattern_spacing + flow.spacing as f64;
         let density = (flow.spacing as f64 / spacing).min(1.);
         let count = c.tree_support_wall_count.max(0) as usize;
-        for ex in base {
+        for ex in &base {
             let mut entities = vec![];
             let filler = Filler {
                 pattern: if out.is_empty() && q.belt.is_none() && !o.slicing.has_raft() {
@@ -1134,7 +1147,7 @@ pub(crate) fn tree_columns(
             if out.is_empty() && q.belt.is_none() && !o.slicing.has_raft() {
                 filler.sheath(&mut entities, &ex.contours().cloned().collect::<Vec<_>>(), true, false)?;
             } else {
-                let column = !columns.is_empty() && !intersection_ex(std::slice::from_ref(&ex), &columns).is_empty();
+                let column = !columns.is_empty() && !intersection_ex(std::slice::from_ref(ex), &columns).is_empty();
                 let infill = match c.support_base_pattern {
                     Base::Default => hybrid && column,
                     Base::None | Base::Lightning => false,
@@ -1144,7 +1157,7 @@ pub(crate) fn tree_columns(
                     let threshold = if count == 0
                         && !column
                         && !extra.is_empty()
-                        && !intersection_ex(std::slice::from_ref(&ex), &extra).is_empty()
+                        && !intersection_ex(std::slice::from_ref(ex), &extra).is_empty()
                     {
                         0.1
                     } else {
@@ -1159,14 +1172,14 @@ pub(crate) fn tree_columns(
                         let size = ex.extents().size();
                         usize::from(
                             (size.x.min(size.y) as f32) < 2. * d
-                                || offset_ex(std::slice::from_ref(&ex), -d, Join::MITER).is_empty(),
+                                || offset_ex(std::slice::from_ref(ex), -d, Join::MITER).is_empty(),
                         )
                     };
-                    tree_fill(&mut entities, &ex, walls, &filler, false)?;
+                    tree_fill(&mut entities, ex, walls, &filler, false)?;
                 }
             }
             if let Some(layer) = trees.get(&i) {
-                for area in offset_ex(std::slice::from_ref(&ex), -(flow.scaled_spacing(SCALE) as f32), Join::MITER) {
+                for area in offset_ex(std::slice::from_ref(ex), -(flow.scaled_spacing(SCALE) as f32), Join::MITER) {
                     let mut lines = layer.convert(&area, 0);
                     lines.retain(|p| p.length() >= 1e6);
                     let lines = chain_polylines(lines, None, SCALE);
@@ -1234,6 +1247,8 @@ pub(crate) fn tree_columns(
             }
         }
         out.push(SupportLayer {
+            id: raft_layers + i,
+            tree: Some(orca_slicer::print::TreeSupport { base_areas: base, lslices }),
             print_z: level.print_z,
             height: level.height,
             interface_id: 0,
@@ -1288,7 +1303,7 @@ pub(crate) fn tree_raft(
     let mut combined = o.layers[0].lslices.clone();
     combined.extend_from_slice(columns);
     let footprint = offset_ex(&combined, expansion, Join::MITER);
-    let columns = offset_ex(columns, q.base.width, Join::MITER);
+    let columns = offset_ex(columns, tree_width(q), Join::MITER);
     let column_area = intersection_ex(&footprint, &columns);
     let interface = diff_ex(&footprint, &column_area);
     let interface_density = (q.raft.spacing as f64 / (c.support_interface_spacing + q.raft.spacing as f64)).min(1.);
@@ -1297,7 +1312,7 @@ pub(crate) fn tree_raft(
     for (i, height) in heights.into_iter().enumerate() {
         print_z += height;
         let mut fills = Collection::default();
-        let flow = Flow::new(q.base.width, height as f32, q.base.nozzle_diameter)?;
+        let flow = Flow::new(tree_width(q), height as f32, q.base.nozzle_diameter)?;
         let base = i < p.base_raft_layers;
         let iron = q.ironing && i + 1 == p.raft_layers();
         let density = if base {
@@ -1362,7 +1377,15 @@ pub(crate) fn tree_raft(
                 tree_fill(&mut fills.entities, ex, usize::from(c.tree_support_wall_count > 0), &filler, true)?
             }
         }
-        layers.push(SupportLayer { print_z, height, interface_id: 0, islands: vec![], fills });
+        layers.push(SupportLayer {
+            id: i,
+            tree: Some(Default::default()),
+            print_z,
+            height,
+            interface_id: 0,
+            islands: vec![],
+            fills,
+        });
     }
     Ok(layers)
 }

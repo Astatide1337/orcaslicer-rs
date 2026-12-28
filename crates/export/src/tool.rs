@@ -50,7 +50,14 @@ impl Exporter<'_> {
             Some(layer) => {
                 (Around::Layer(layer), Dimensions::for_layer(&self.print.settings, object, layer, fallback)?)
             }
-            None => (Around::Support(object, current.print_z), Dimensions { spacing: fallback, outer_width: fallback }),
+            None => (
+                Around::Support(
+                    object,
+                    current.print_z,
+                    current.support.and_then(|s| s.tree.as_ref()).map_or(&[], |t| &t.lslices),
+                ),
+                Dimensions { spacing: fallback, outer_width: fallback },
+            ),
         };
         if start {
             self.planner.start(around, dimensions).map_err(|e| fail(format!("{e:?}")))

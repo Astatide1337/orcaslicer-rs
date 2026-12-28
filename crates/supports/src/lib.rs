@@ -151,6 +151,7 @@ pub fn install_layers(layers: &mut [(&mut GeneratorLayer, bool)]) -> Vec<Support
                 interface_id = prev.interface_id + 1;
             }
             out.push(SupportLayer {
+                tree: None,
                 id: out.len(),
                 print_z,
                 height,

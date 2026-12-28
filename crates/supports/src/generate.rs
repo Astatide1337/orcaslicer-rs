@@ -64,6 +64,24 @@ impl BridgeGeometry<'_> {
 }
 
 pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> Result<Vec<SupportLayer>> {
+    generate_with_contours(print, o, masks, contour_layers(print, std::slice::from_ref(o)))
+}
+
+/// TreeSupport::draw_circles uses the tallest skirt and any brim on the entire plate.
+pub fn contour_layers(print: &PrintSettings, objects: &[PrintObject]) -> usize {
+    let pc = &print.config;
+    let infinite = pc.draft_shield == orca_config::enums::DraftShield::Enabled && pc.skirt_loops > 0;
+    let height = objects.iter().map(|o| o.layers.len()).max().unwrap_or(0);
+    let skirt = if infinite { height } else { height.min(pc.skirt_height as usize) };
+    skirt.max(usize::from(objects.iter().any(PrintObject::has_brim)))
+}
+
+pub fn generate_with_contours(
+    print: &PrintSettings,
+    o: &PrintObject,
+    masks: &Annotations,
+    contour_layers: usize,
+) -> Result<Vec<SupportLayer>> {
     let object = &o.layers;
     if !o.has_support_material() || object.is_empty() {
         return Ok(vec![]);
@@ -98,6 +116,7 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
                     o,
                     &q,
                     &levels,
+                    contour_layers,
                     &areas.into_iter().map(|l| l.sharp_slices).collect::<Vec<_>>(),
                 );
             }

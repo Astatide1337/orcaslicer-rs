@@ -134,7 +134,7 @@ impl<'a> Exporter<'a> {
             return Some(lift());
         }
         if matches!(role, SupportMaterial | SupportTransition)
-            && self.support_islands().iter().any(|island| {
+            && self.support_islands().any(|island| {
                 let travel_box = BoundingBox::from_points(&travel.points, false);
                 island.extents().overlap(travel_box) && diff_pl(travel, std::slice::from_ref(island)).is_empty()
             })

@@ -18,7 +18,7 @@ fn normal(p: Point, d: f64) -> Point {
     if l < 100. { p } else { p.mul_round(SCALE.scale(d) / l) }
 }
 fn inside(ps: &[ExPolygon], p: Point) -> bool {
-    ps.iter().any(|poly| poly.contains(p, false))
+    ps.iter().any(|poly| poly.contains(p, true))
 }
 fn project(ps: &[ExPolygon], p: Point) -> Point {
     ps.iter()
@@ -525,4 +525,12 @@ fn smooth(levels: &mut [TreeLevel], links: &mut [Vec<Link>]) {
         let mut it = ls.iter();
         l.contacts.retain(|_| !it.next().unwrap().removed)
     }
+}
+
+#[test]
+fn a_branch_on_the_avoidance_boundary_is_inside() {
+    let contour = Polygon::new(vec![Point::new(0, 0), Point::new(10, 0), Point::new(10, 10), Point::new(0, 10)]);
+    let area = [ExPolygon { contour, holes: vec![] }];
+    assert!(inside(&area, Point::new(5, 0)));
+    assert!(!inside(&area, Point::new(5, -1)));
 }
