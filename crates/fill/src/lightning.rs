@@ -5,7 +5,7 @@ use crate::random::Random;
 mod distance;
 mod propagate;
 use propagate::Boundary;
-pub use propagate::generate;
+pub use propagate::{generate, generate_with_overhangs};
 fn hash(p: Point) -> u64 {
     ((89 * 31 + p.x) * 31 + p.y) as u64
 }
@@ -181,7 +181,13 @@ impl Layer {
                     let v = pts[n - 2] - a;
                     let len = v.norm_squared().sqrt() as Coord;
                     if len >= remaining {
-                        pts[n - 1] = a + v.mul_trunc(remaining as f64 / len as f64);
+                        pts[n - 1] = if len == 0 {
+                            // Eigen casts a zero-length junction's NaN to INT_MIN on x86.
+                            let shift = |x: Coord| x.wrapping_add(Coord::MIN);
+                            Point::new(shift(a.x), shift(a.y))
+                        } else {
+                            a + v.mul_trunc(remaining as f64 / len as f64)
+                        };
                         break;
                     }
                     remaining -= len;

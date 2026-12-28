@@ -31,6 +31,9 @@ void operator delete(void *p) noexcept { free(p); }
 void operator delete(void *p, size_t) noexcept { free(p); }
 #include "Support/SupportCommon.hpp"
 #include "Support/TreeModelVolumes.hpp"
+#define private public
+#include "Support/TreeSupport.hpp"
+#undef private
 #include "BuildVolume.hpp"
 #include <cstring>
 #include <chrono>
@@ -70,6 +73,10 @@ static json entities(const ExtrusionEntityCollection &c) {
             json parts = json::array();
             for (auto &p : multi->paths) parts.push_back(path(p));
             children.push_back({"multi", multi->can_reverse(), parts});
+        } else if (auto loop = dynamic_cast<ExtrusionLoop *>(e)) {
+            json parts = json::array();
+            for (auto &p : loop->paths) parts.push_back(path(p));
+            children.push_back({"loop", int(loop->loop_role()), parts});
         } else children.push_back(path(dynamic_cast<const ExtrusionPath &>(*e)));
     }
     return {c.no_sort, c.can_reverse(), children};
@@ -89,9 +96,14 @@ int main() {
         roof.translate(0., 0., h);
         auto v = obj.add_volume(std::move(roof), ModelVolumeType::MODEL_PART, false);
         if (r["multi"].get<bool>()) v->config.set("extruder", 2);
-        if (r.contains("paint")) v->supported_facets.set_triangle_from_string(0, r["paint"].get<std::string>());
+        if (r.contains("paint")) v->supported_facets.set_triangle_from_string(r.value("face", 0), r["paint"].get<std::string>());
         if (r.contains("bridge")) { auto pier = make_cube(2,8,h); pier.translate(r["w"].get<double>() - 2.,0.,0.); obj.add_volume(std::move(pier), ModelVolumeType::MODEL_PART, false); }
         if (r["ledge"].get<bool>()) obj.add_volume(make_cube(9, 8, 0.4), ModelVolumeType::MODEL_PART, false);
+        if (r.contains("hole")) {
+            auto hole = make_cube(1.5, 2., h + 2.);
+            hole.translate(6., 3., 0.);
+            obj.add_volume(std::move(hole), ModelVolumeType::NEGATIVE_VOLUME, false);
+        }
         if (r.contains("modifier")) {
             auto mesh = make_cube(2., 4., h + 1.);
             mesh.translate(6., 2., 0.);
@@ -109,7 +121,57 @@ int main() {
         for (auto l : o->m_layers) l->anchor_bridges_in_neighbours();
         for (auto l : o->m_layers) l->make_perimeters();
         o->detect_surfaces_type();
+        if (r.contains("belt")) {
+            o->m_slicing_params.belt_floor_shear_factor = r.at("belt");
+            o->m_slicing_params.belt_floor_from_axis = r.at("axis");
+            o->m_slicing_params.belt_floor_z_shift = r.at("shift");
+        }
         auto &p = o->slicing_parameters();
+        if (r.contains("tree_generation")) {
+            auto start = Clock::now();
+            if (r.at("tree_generation") == "contacts" || r.at("tree_generation") == "columns") {
+                TreeSupport tree(*o, p);
+                tree.detect_overhangs();
+                tree.create_tree_support_layers();
+                tree.m_ts_data = o->alloc_tree_support_preview_cache();
+                tree.generate_contact_points();
+                auto heights = tree.plan_layer_heights();
+                if (r.at("tree_generation") == "columns") {
+                    tree.m_ts_data->layer_heights = heights;
+                    tree.drop_nodes();
+                    tree.smooth_nodes();
+                }
+                elapsed += Clock::now() - start;
+                json levels = json::array();
+                for (auto h : heights)
+                    levels.push_back({bits(h.print_z), bits(h.height), h.obj_layer_nr});
+                json nodes = json::array();
+                for (size_t i = 0; i < tree.contact_nodes.size(); ++i)
+                    for (auto n : tree.contact_nodes[i])
+                        nodes.push_back({i, n->position.x(), n->position.y(),
+                            bits(n->print_z), bits(n->height), bits(n->radius), n->distance_to_top,
+                            n->support_roof_layers_below, n->is_corner, n->is_sharp_tail, n->type == ePolygon,
+                            bits(n->dist_mm_to_top), paths(to_polygons(n->overhang))});
+                std::cout << r.dump() << '\n' << json::array({levels,nodes}).dump() << '\n';
+                continue;
+            }
+            if (r.at("tree_generation") == "overhangs") TreeSupport(*o, p).detect_overhangs();
+            else o->_generate_support_material();
+            elapsed += Clock::now() - start;
+            json result = json::array();
+            for (auto l : o->m_layers)
+                if (!l->loverhangs.empty())
+                    result.push_back({l->id(), paths(to_polygons(l->loverhangs))});
+            if (r.at("tree_generation") == "full") {
+                json layers = json::array();
+                for (auto l : o->support_layers())
+                    layers.push_back({bits(l->print_z), bits(l->height), l->interface_id(),
+                        paths(to_polygons(l->support_islands)), entities(l->support_fills)});
+                result = layers;
+            }
+            std::cout << r.dump() << '\n' << result.dump() << '\n';
+            continue;
+        }
         PrintObjectSupportMaterial gen(o, p);
         SupportGeneratorLayerStorage storage;
         auto covered = gen.buildplate_covered(*o);
@@ -301,5 +363,5 @@ int main() {
             output["generated"].push_back({paths(to_polygons(l->support_islands)), entities(l->support_fills)});
         std::cout << input.dump() << '\n' << output.dump() << '\n';
     }
-    std::cerr << "C++ normal supports " << std::chrono::duration<double>(elapsed).count() << " s\n";
+    std::cerr << "C++ supports " << std::chrono::duration<double>(elapsed).count() << " s\n";
 }

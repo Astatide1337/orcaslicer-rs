@@ -163,59 +163,72 @@ pub(crate) fn trim_by_object(
         if l.polygons.is_empty() || l.print_z < p.raft_contact_top_z + EPSILON {
             continue;
         }
-        let mut trim = Vec::new();
-        let start = object.partition_point(|o| o.print_z < l.bottom_print_z() - p.gap_object_support + EPSILON);
-        let mut end = start;
-        for (j, o) in object.iter().enumerate().skip(start) {
-            if o.print_z - o.height > l.print_z + p.gap_support_object - EPSILON {
-                break;
-            }
-            end = j + 1;
-            let overlap = (l.print_z - o.print_z).abs() < EPSILON
-                || (l.print_z < o.print_z && l.print_z > o.print_z - o.height)
-                || (l.print_z > o.print_z && l.bottom_z < o.print_z - EPSILON);
-
-            for ex in &o.lslices {
-                let sharp = sharp_tails.get(j).is_some_and(|tails| {
-                    !tails.is_empty() && !intersection_ex(std::slice::from_ref(ex), tails).is_empty()
-                });
-                let gap = if overlap && !sharp { gap_xy } else { 0.2f32 as f64 };
-                trim.extend(offset(std::slice::from_ref(ex), Scale::Standard.scale(gap) as f32, Join::SQUARE));
-            }
-        }
-        if !p.zero_gap_interface_top && !bridges.is_empty() {
-            for o in &object[end..] {
-                let mut found = false;
-                for (region, b) in o.regions.iter().zip(bridges) {
-                    if o.print_z - b.height > l.print_z + p.gap_support_object - EPSILON {
-                        break;
-                    }
-                    found = true;
-                    let overlap = (l.print_z - o.print_z).abs() < EPSILON
-                        || (l.print_z < o.print_z && l.print_z > o.print_z - b.height)
-                        || (l.print_z > o.print_z && l.bottom_z < o.print_z - EPSILON);
-                    let gap = Scale::Standard.scale(if overlap { gap_xy } else { 0.2f32 as f64 }) as f32;
-                    let surfaces: Vec<_> = region
-                        .fill_surfaces
-                        .surfaces
-                        .iter()
-                        .filter(|s| s.surface_type == SurfaceType::BottomBridge)
-                        .map(|s| s.expolygon.clone())
-                        .collect();
-                    trim.extend(offset(&surfaces, gap, Join::SQUARE));
-                    if b.walls {
-                        for e in &region.perimeters.entities {
-                            bridge_walls(e, Scale::Standard.scale(gap_xy) as f32, &mut trim);
-                        }
-                    }
-                }
-                if !found {
-                    break;
-                }
-            }
-        }
+        let trim = trim_regions(p, object, l, sharp_tails, gap_xy, bridges, p.gap_support_object);
         l.polygons = diff(&l.polygons, &trim);
     }
+}
+
+pub(crate) fn trim_regions(
+    p: &SlicingParameters,
+    object: &[Layer],
+    l: &G,
+    sharp_tails: &[Vec<ExPolygon>],
+    gap_xy: f64,
+    bridges: &[BridgeClearance],
+    above: f64,
+) -> Vec<Polygon> {
+    let mut trim = Vec::new();
+    let start = object.partition_point(|o| o.print_z < l.bottom_print_z() - p.gap_object_support + EPSILON);
+    let mut end = start;
+    for (j, o) in object.iter().enumerate().skip(start) {
+        if o.print_z - o.height > l.print_z + above - EPSILON {
+            break;
+        }
+        end = j + 1;
+        let overlap = (l.print_z - o.print_z).abs() < EPSILON
+            || (l.print_z < o.print_z && l.print_z > o.print_z - o.height)
+            || (l.print_z > o.print_z && l.bottom_z < o.print_z - EPSILON);
+
+        for ex in &o.lslices {
+            let sharp = sharp_tails
+                .get(j)
+                .is_some_and(|tails| !tails.is_empty() && !intersection_ex(std::slice::from_ref(ex), tails).is_empty());
+            let gap = if overlap && !sharp { gap_xy } else { 0.2f32 as f64 };
+            trim.extend(offset(std::slice::from_ref(ex), Scale::Standard.scale(gap) as f32, Join::SQUARE));
+        }
+    }
+    if !p.zero_gap_interface_top && !bridges.is_empty() {
+        for o in &object[end..] {
+            let mut found = false;
+            for (region, b) in o.regions.iter().zip(bridges) {
+                if o.print_z - b.height > l.print_z + above - EPSILON {
+                    break;
+                }
+                found = true;
+                let overlap = (l.print_z - o.print_z).abs() < EPSILON
+                    || (l.print_z < o.print_z && l.print_z > o.print_z - b.height)
+                    || (l.print_z > o.print_z && l.bottom_z < o.print_z - EPSILON);
+                let gap = Scale::Standard.scale(if overlap { gap_xy } else { 0.2f32 as f64 }) as f32;
+                let surfaces: Vec<_> = region
+                    .fill_surfaces
+                    .surfaces
+                    .iter()
+                    .filter(|s| s.surface_type == SurfaceType::BottomBridge)
+                    .map(|s| s.expolygon.clone())
+                    .collect();
+                trim.extend(offset(&surfaces, gap, Join::SQUARE));
+                if b.walls {
+                    for e in &region.perimeters.entities {
+                        bridge_walls(e, Scale::Standard.scale(gap_xy) as f32, &mut trim);
+                    }
+                }
+            }
+            if !found {
+                break;
+            }
+        }
+    }
+    trim
 }
 
 /// SupportMaterial.cpp, top_contact_layers. Follow narrow raft islands upwards.

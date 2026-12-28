@@ -27,6 +27,12 @@ impl BeltFloor {
             + self.offset
             + self.shift
     }
+    pub(crate) fn polygon_landed(self, poly: &ExPolygon, z: f64) -> bool {
+        poly.contour.points.iter().all(|&p| z <= self.floor_z(p))
+    }
+    pub(crate) fn node_landed(self, pos: Point, r: f64, z: f64) -> bool {
+        z <= self.floor_z(pos) - self.shear.abs() * r.max(0.)
+    }
     pub fn half_plane(self, z: f64, surface: bool) -> Polygon {
         let cut = Scale::Standard.scaled((z - self.shift - self.offset) / self.shear);
         let bound = Scale::Standard.scaled(1000.);
@@ -60,9 +66,34 @@ pub(crate) fn trim_exclusions(
     filaments: &[u32],
     layers: &mut [(&mut GeneratorLayer, bool)],
 ) {
-    use orca_config::{bed::bed_exclusion_extruder_for_filament, mixer::expand_mixed_filaments};
     if !print.full_config.has_bed_exclude_volumes() {
         return;
+    }
+    let masks = exclusions(print, o, filaments, layers.iter().map(|(l, _)| (l.kind, l.bottom_print_z(), l.print_z)));
+    for ((layer, _), mask) in layers.iter_mut().zip(masks) {
+        if !mask.is_empty() {
+            for ps in
+                [Some(&mut layer.polygons), layer.contact.as_mut(), layer.overhang.as_mut(), layer.enforcer.as_mut()]
+                    .into_iter()
+                    .flatten()
+            {
+                if !ps.is_empty() {
+                    *ps = diff_with(ps, &mask, Safety::Offset);
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn exclusions(
+    print: &PrintSettings,
+    o: &PrintObject,
+    filaments: &[u32],
+    layers: impl Iterator<Item = (Kind, f64, f64)>,
+) -> Vec<Vec<Polygon>> {
+    use orca_config::{bed::bed_exclusion_extruder_for_filament, mixer::expand_mixed_filaments};
+    if !print.full_config.has_bed_exclude_volumes() {
+        return vec![];
     }
     let regions = print.full_config.get_bed_excluded_regions_by_extruder();
     let c = &print.config;
@@ -90,43 +121,48 @@ pub(crate) fn trim_exclusions(
     let base = selected(o.config.support_filament);
     let interface = selected(o.config.support_interface_filament);
     let origin = Point::new_scale(print.scale, print.origin[0], print.origin[1]);
-    for (layer, _) in layers {
-        let ids = match layer.kind {
-            Kind::RaftInterface
-            | Kind::BottomContact
-            | Kind::BottomInterface
-            | Kind::TopContact
-            | Kind::TopInterface => &interface,
-            _ => &base,
-        };
-        let mut areas = vec![];
-        for instance in &o.instances {
-            let shift = origin - instance.shift;
-            let mut footprints = vec![];
-            for r in ids.iter().flat_map(|&i| &regions[i]) {
-                if r.collision
-                    && r.z_max >= r.z_min
-                    && layer.print_z >= r.z_min - 1e-6
-                    && layer.bottom_print_z() <= r.z_max + 1e-6
-                {
-                    footprints.push(Polygon {
-                        points: r.polygon.iter().map(|&[x, y]| Point::new(x as i64, y as i64) + shift).collect(),
-                    });
+    let mut both = base.clone();
+    both.extend_from_slice(&interface);
+    both.sort_unstable();
+    both.dedup();
+    layers
+        .map(|(kind, bottom, top)| {
+            let ids = match kind {
+                Kind::RaftInterface
+                | Kind::BottomContact
+                | Kind::BottomInterface
+                | Kind::TopContact
+                | Kind::TopInterface => &interface,
+                Kind::Unknown => &both,
+                _ => &base,
+            };
+            let mut areas = vec![];
+            for instance in &o.instances {
+                let shift = origin - instance.shift;
+                let mut footprints = vec![];
+                for r in ids.iter().flat_map(|&i| &regions[i]) {
+                    if r.collision && r.z_max >= r.z_min && top >= r.z_min - 1e-6 && bottom <= r.z_max + 1e-6 {
+                        footprints.push(Polygon {
+                            points: r.polygon.iter().map(|&[x, y]| Point::new(x as i64, y as i64) + shift).collect(),
+                        });
+                    }
                 }
+                areas.extend(offset_ex(&union_ex(&footprints), print.scale.scaled_epsilon() as f32, Join::MITER));
             }
-            areas.extend(offset_ex(&union_ex(&footprints), print.scale.scaled_epsilon() as f32, Join::MITER));
-        }
-        if !areas.is_empty() {
-            let mask = union_ex(&areas);
-            for ps in
-                [Some(&mut layer.polygons), layer.contact.as_mut(), layer.overhang.as_mut(), layer.enforcer.as_mut()]
-                    .into_iter()
-                    .flatten()
-            {
-                if !ps.is_empty() {
-                    *ps = diff_with(ps, &mask, Safety::Offset);
-                }
-            }
-        }
+            union(&areas)
+        })
+        .collect()
+}
+
+pub(crate) fn tree_bed(print: &PrintSettings, instance_shift: Point) -> Polygon {
+    let mut bed = if print.config.bed_exclude_area.len() < 3 && !print.full_config.has_bed_exclude_volumes() {
+        Polygon::new(print.config.get_bed_shape(false))
+    } else {
+        print.config.get_bed_shape_with_excluded_area(false)
+    };
+    let shift = orca_geometry::Point::new_scale(print.scale, print.origin[0], print.origin[1]) - instance_shift;
+    for point in &mut bed.points {
+        *point += shift
     }
+    bed
 }

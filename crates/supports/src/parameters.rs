@@ -46,6 +46,7 @@ pub struct SupportParameters {
     pub contact_pattern: Pattern,
     pub sheath: bool,
     pub double_wall_area: f64,
+    pub organic_walls: bool,
     pub raft_first_angle: f32,
     pub raft_base_angle: f32,
     pub raft_angle: f32,
@@ -232,6 +233,8 @@ impl SupportParameters {
             contact_pattern,
             sheath,
             double_wall_area,
+            organic_walls: style(c) == Style::TreeOrganic
+                && matches!(c.support_base_pattern, SupportMaterialPattern::None | SupportMaterialPattern::Default),
             raft_first_angle,
             raft_base_angle,
             raft_angle,
