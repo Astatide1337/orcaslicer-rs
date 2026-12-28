@@ -3,6 +3,7 @@
 use super::*;
 use orca_clipper2::libstdcxx_sort::sort_by;
 mod collision;
+mod support;
 
 #[derive(Clone, Copy, Default)]
 struct Node {

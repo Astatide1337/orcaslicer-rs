@@ -212,3 +212,49 @@ impl Fill {
         lines
     }
 }
+impl Fill {
+    pub fn support_base(&self, surface: &ExPolygon, params: FillParams, angle: f32, center: Point) -> Vec<Polyline> {
+        let a = (angle + FRAC_PI_2) as f64;
+        let zero = Point::new(0, 0);
+        let mut src = surface.clone();
+        src.rotate(-a, zero);
+        src.remove_sticks();
+        let delta = self.scale.scale(self.overlap - 0.5 * self.spacing) as f32 as Coord;
+        let mut rings = if delta == 0 {
+            src.paths().map(|p| Polygon::new(p.to_vec())).collect()
+        } else {
+            offset(&src, delta as f32, Join::MITER)
+        };
+        if rings.is_empty() {
+            return vec![];
+        }
+        for r in &mut rings {
+            r.remove_sticks();
+            r.remove_duplicate_points();
+        }
+        let bb = src.extents();
+        let step = (self.scale.scale(self.spacing) / params.density as f64) as Coord;
+        let x0 = align_to_grid(bb.min.x, step, center.rotated(-a).x);
+        let count = ((bb.max.x - x0 + step - 1) / step) as usize;
+        let mut lines = vec![];
+        for (i, hits) in slice(&rings, x0, step, count).into_iter().enumerate() {
+            let x = x0 + i as Coord * step;
+            if x < bb.min.x {
+                continue;
+            }
+            for pair in hits.windows(2) {
+                if pair[0].low && !pair[1].low {
+                    lines.push(Polyline::new(vec![Point::new(x, pair[0].y()), Point::new(x, pair[1].y())]))
+                }
+            }
+        }
+        let mut lines = self.connect_support(lines, &rings, params);
+        for line in &mut lines {
+            let (sin, cos) = (a as f32).sin_cos();
+            for p in &mut line.points {
+                *p = p.rotated_cs(cos as f64, sin as f64)
+            }
+        }
+        lines
+    }
+}

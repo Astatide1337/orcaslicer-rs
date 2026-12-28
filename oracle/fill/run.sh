@@ -23,5 +23,5 @@ export -f compare
 # Longest comparisons start first.
 printf '%s\n' '3 TPMS-D' '9 Archimedean' '8 Octagram' '7 Hilbert' '1 Honeycomb' '6 Gyroid' \
     '4 CrossHatch' '5 Honeycomb3D' '2 Line' '0 Concentric' '10 SpiralInset' '11 Grid' '12 Triangles' '13 Stars' '14 Cubic' \
-    '15 QuarterCubic' '16 LateralHoneycomb' '17 LateralLattice' '18 Rectilinear' '19 AlignedRectilinear' '22 ZigZag' '23 CrossZag' '20 Monotonic' '21 MonotonicLines' '24 FischerKoch' '25 OptimizedGyroid' |
+    '15 QuarterCubic' '16 LateralHoneycomb' '17 LateralLattice' '18 Rectilinear' '19 AlignedRectilinear' '22 ZigZag' '23 CrossZag' '20 Monotonic' '21 MonotonicLines' '24 FischerKoch' '25 OptimizedGyroid' '26 SupportBase' |
     xargs -P4 -n2 bash -c 'compare "$1" "$2"' _

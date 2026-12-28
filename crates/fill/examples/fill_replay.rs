@@ -38,6 +38,8 @@ fn replay(line: &str) -> String {
     let spacing = f.spacing;
     let paths = if pattern == 0 {
         f.concentric(&surface, params)
+    } else if pattern == 26 {
+        f.support_base(&surface, params, angle, surface.extents().center())
     } else if pattern == 24 {
         f.tpms_fk(&surface, params, angle, z, surface.extents().center())
     } else if pattern == 25 {

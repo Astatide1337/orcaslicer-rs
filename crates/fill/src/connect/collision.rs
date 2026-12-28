@@ -1,7 +1,7 @@
 //! FillBase.cpp, mark only overlaps beyond the two free ends of each stroke.
 use super::*;
 use crate::smooth::V;
-fn xy(p: Point) -> V {
+pub(super) fn xy(p: Point) -> V {
     V(p.x as f64, p.y as f64)
 }
 fn truncate(v: V) -> Point {
@@ -21,7 +21,7 @@ fn clip(pts: &[Point], mut length: f64, back: bool) -> Option<(usize, f64, V)> {
     }
     None
 }
-fn interval(a: V, b: V, p: V, q: V, r: f64, eps: f64) -> Option<(f64, f64)> {
+pub(super) fn interval(a: V, b: V, p: V, q: V, r: f64, eps: f64) -> Option<(f64, f64)> {
     let v = b - a;
     let len2 = v.dot(v);
     let u = q - p;

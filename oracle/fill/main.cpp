@@ -43,13 +43,13 @@ int main() {
         FillConcentric concentric; FillHoneycomb honeycomb; FillLine line; FillTpmsD tpms;
         FillCrossHatch cross; Fill3DHoneycomb honey3; FillGyroid gyroid;
         FillHilbertCurve hilbert; FillOctagramSpiral octagram; FillArchimedeanChords arch; FillSpiralInset spiral;
-        FillTpmsFK fk; FillGrid grid; FillTriangles triangles; FillStars stars; FillCubic cubic; FillQuarterCubic quarter;
+        FillSupportBase support; FillTpmsFK fk; FillGrid grid; FillTriangles triangles; FillStars stars; FillCubic cubic; FillQuarterCubic quarter;
         FillLateralHoneycomb lateral; FillLateralLattice lattice; FillRectilinear rect; FillAlignedRectilinear aligned;
         FillMonotonic monotonic; FillMonotonicLines mono_lines; FillZigZag zig; FillCrossZag zag;
         Fill *patterns[] = {&concentric, &honeycomb, &line, &tpms, &cross, &honey3, &gyroid, &hilbert, &octagram, &arch, &spiral,
-            &grid, &triangles, &stars, &cubic, &quarter, &lateral, &lattice, &rect, &aligned, &monotonic, &mono_lines, &zig, &zag, &fk, &gyroid};
+            &grid, &triangles, &stars, &cubic, &quarter, &lateral, &lattice, &rect, &aligned, &monotonic, &mono_lines, &zig, &zag, &fk, &gyroid, &support};
         InfillPattern ids[] = {ipGrid,ipTriangles,ipStars,ipCubic,ipQuarterCubic,ipLateralHoneycomb,ipLateralLattice,
-            ipRectilinear,ipAlignedRectilinear,ipMonotonic,ipMonotonicLine,ipZigZag,ipCrossZag,ipTpmsFK,ipGyroid};
+            ipRectilinear,ipAlignedRectilinear,ipMonotonic,ipMonotonicLine,ipZigZag,ipCrossZag,ipTpmsFK,ipGyroid,ipSupportBase};
         if (pattern >= 11) params.pattern = ids[pattern-11];
         params.gyroid_optimized = pattern == 25;
         if (pattern >= 18 && pattern <= 23) {

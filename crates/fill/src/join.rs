@@ -17,6 +17,7 @@ pub fn join_close_ends(lines: &mut Vec<Polyline>, max_gap: f64, can_reverse: boo
         return;
     }
     let eps = scale.scaled_epsilon();
+    lines.retain(MultiPoint::is_valid);
     let ends: Vec<_> = lines.iter().flat_map(|l| [l.points[0], *l.points.last().unwrap()]).collect();
     let trailing = |i: usize| {
         let d = ends[i | 1] - ends[i & !1];
