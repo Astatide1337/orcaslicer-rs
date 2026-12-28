@@ -345,9 +345,15 @@ impl EdgeGrid {
             }
         }
         let mut lines = vec![];
-        let mut starts = std::collections::HashMap::<Point, Vec<usize>>::new();
+        // Store outgoing edges in reverse insertion order. Keep huge sparse grids sparse.
+        let dense = cells.len() <= 1_048_576;
+        let mut heads = vec![usize::MAX; if dense { cells.len() } else { 0 }];
+        let mut sparse = std::collections::HashMap::new();
+        let index = |p: Point| p.y as usize * stride + p.x as usize;
+        let mut previous = vec![];
         let mut add = |l: Line| {
-            starts.entry(l.a).or_default().push(lines.len());
+            let head = if dense { &mut heads[index(l.a)] } else { sparse.entry(l.a).or_insert(usize::MAX) };
+            previous.push(std::mem::replace(head, lines.len()));
             lines.push(l)
         };
         for r in 0..=rows {
@@ -377,7 +383,10 @@ impl EdgeGrid {
                 used[i] = true;
                 chain.push(l.b);
                 let mut next = None;
-                for &j in starts[&l.b].iter().rev() {
+                let mut edge = if dense { heads[index(l.b)] } else { sparse[&l.b] };
+                while edge != usize::MAX {
+                    let j = edge;
+                    edge = previous[j];
                     if j == start {
                         break 'walk;
                     }
@@ -409,6 +418,7 @@ impl EdgeGrid {
         out
     }
 }
+
 pub type ContourEdge = (usize, usize);
 impl EdgeGrid {
     pub fn intersecting_edges(&self) -> Vec<(ContourEdge, ContourEdge)> {
