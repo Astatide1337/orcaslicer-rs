@@ -46,6 +46,7 @@ pub const SCALING_FACTOR_INTERNAL: f64 = 1e-6;
 pub const SCALING_FACTOR_INTERNAL_LARGE_PRINTER: f64 = 1e-5;
 pub const LARGE_BED_THRESHOLD: f64 = 2147.;
 pub const RESOLUTION: f64 = 0.0125;
+pub const SUPPORT_RESOLUTION: f64 = 0.0375;
 pub const SPARSE_INFILL_RESOLUTION: f64 = 0.04;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

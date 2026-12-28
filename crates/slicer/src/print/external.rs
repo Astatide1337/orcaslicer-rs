@@ -177,7 +177,7 @@ impl PrintObject {
             .map(|(kind, parameters)| Zone { expolygons: union_ex(&fill.take_type(kind)), parameters });
 
         let bridges = fill.take_type(BottomBridge);
-        let custom_angle = config.bridge_angle.to_radians();
+        let custom_angle = orca_geometry::deg2rad(config.bridge_angle);
         let bridges = if config.bridge_angle > 0. && !config.relative_bridge_angle {
             let angle = custom_angle + self.model_rotation(&self.regions.all[region]);
             expand(bridges, BottomBridge, &mut zones, closing, angle)

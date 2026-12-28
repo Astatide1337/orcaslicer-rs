@@ -175,7 +175,7 @@ pub fn interlock(layers: &mut [Vec<Regions>], regions: &[InterlockingRegion], cf
     {
         return;
     }
-    let angle = cfg.interlocking_orientation.to_radians() as f32 as f64;
+    let angle = deg2rad(cfg.interlocking_orientation) as f32 as f64;
     let w = scale.scaled(cfg.interlocking_beam_width);
     let h = cfg.interlocking_beam_layer_count as Coord;
     let grid = Grid { size: [2 * w, 2 * w, 2 * h], scale };

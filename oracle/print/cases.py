@@ -33,6 +33,12 @@ OBJECT = {
     "mmu_segmented_region_max_width": ["0", "1.2"],
     "mmu_segmented_region_interlocking_depth": ["0", "0.4"],
     "wall_generator": ["classic", "arachne"],
+    "interlocking_beam": ["0", "1", "1"],
+    "interlocking_beam_width": ["0.8", "1.5", "0"],
+    "interlocking_orientation": ["22.5", "0", "24"],
+    "interlocking_beam_layer_count": ["2", "1", "3"],
+    "interlocking_depth": ["2", "3"],
+    "interlocking_boundary_avoidance": ["2", "0", "1"],
     "support_type": ["normal(auto)", "tree(auto)", "tree(manual)"],
 }
 REGION = {
@@ -92,6 +98,7 @@ if STEPS:
         "max_bridge_length": ["0", "10"],
         "wall_generator": ["classic", "arachne"],
     }
+    PRINT |= {"enable_arc_fitting": ["disabled", "enabled", "sparse_infill"]}
     REGION |= {
         "wall_loops": ["0", "1", "2", "3", "5"],
         "ensure_vertical_shell_thickness": ["none", "ensure_critical_only", "ensure_moderate", "ensure_all"],

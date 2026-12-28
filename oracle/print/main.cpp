@@ -131,6 +131,12 @@ static void path(const ExtrusionPath &p) {
     number(p.overhang_degree); number(p.mm3_per_mm); number(p.width); number(p.height);
     add(p.polyline.size());
     for (auto &q : p.polyline.points) { add(q.x()); add(q.y()); add(q.z()); }
+    for (auto &f : p.polyline.fitting_result) {
+        add(f.start_point_index); add(f.end_point_index); add(int(f.path_type));
+        if (f.path_type == EMovePathType::Linear_move) continue;
+        add(f.arc_data.center.x()); add(f.arc_data.center.y());
+        number(f.arc_data.radius); number(f.arc_data.length); number(f.arc_data.angle_radians);
+    }
 }
 static void entities(const ExtrusionEntityCollection &c) {
     add('C'); add(c.entities.size()); add(c.inset_idx); add(c.no_sort); add(c.can_reverse());
@@ -203,6 +209,11 @@ static void steps(PrintObject *o) {
     fill_surfaces("bridges", o);
     o->combine_infill();
     fill_surfaces("combined", o);
+    for (Layer *l : o->m_layers) l->simplify_wall_extrusion_path();
+    each("simplified", [](LayerRegion *r) { extrusions(r->perimeters); });
+    o->detect_overhangs_for_lift();
+    name("overhangs");
+    for (Layer *l : o->m_layers) shapes(l->loverhangs);
 }
 static bool run_steps;
 static void dump(Print &print, const Model &model) {

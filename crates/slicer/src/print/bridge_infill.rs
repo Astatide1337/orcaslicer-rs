@@ -9,7 +9,7 @@ use orca_config::enums::{EnableExtraBridgeLayer, InfillPattern, InternalBridgeFi
 use orca_config::static_config::PrintRegionConfig;
 use orca_geometry::{
     BoundingBox, Coord, EPSILON, ExPolygon, Extents, Join, Line, MultiPoint, Point, Polygon, Polyline, Safety, Scale,
-    ScaledLines, Surface, SurfaceType, clip_all_to_bbox, closing, closing_ex, diff, diff_ex, diff_ex_with,
+    ScaledLines, Surface, SurfaceType, clip_all_to_bbox, closing, closing_ex, deg2rad, diff, diff_ex, diff_ex_with,
     diff_expanded, intersection, intersection_ex, intersection_ex_with, intersection_pl, offset, offset_ex, opening,
     union, union_ex, union_safety_offset, union_safety_offset_ex,
 };
@@ -375,7 +375,7 @@ impl PrintObject {
             });
             // The user may turn the bridge.
             if config.internal_bridge_angle > 0. {
-                let custom = PI * config.internal_bridge_angle / 180.;
+                let custom = deg2rad(config.internal_bridge_angle);
                 if config.relative_bridge_angle {
                     angle += custom;
                 } else {

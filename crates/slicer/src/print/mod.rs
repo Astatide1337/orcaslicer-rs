@@ -9,6 +9,7 @@ mod perimeters;
 mod region;
 mod regions;
 mod shells;
+mod simplify;
 mod slice;
 mod surfaces;
 

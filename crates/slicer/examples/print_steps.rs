@@ -176,6 +176,15 @@ impl Dump {
         [p.overhang_degree, p.mm3_per_mm, p.width.into(), p.height.into()].into_iter().for_each(|v| self.number(v));
         self.add(p.polyline.points.len() as i64);
         p.polyline.points.iter().flat_map(|q| [q.x, q.y, q.z]).for_each(|v| self.add(v));
+        for part in &p.polyline.fitting_result {
+            let kind = part.arc.map_or(1, |arc| if arc.ccw { 3 } else { 2 });
+            [part.start as i64, part.end as i64, kind].into_iter().for_each(|v| self.add(v));
+            if let Some(arc) = part.arc {
+                self.add(arc.circle.center.x);
+                self.add(arc.circle.center.y);
+                [arc.circle.radius, arc.length, arc.angle].into_iter().for_each(|v| self.number(v));
+            }
+        }
     }
     fn entities(&mut self, c: &ExtrusionEntityCollection) {
         let header = [b'C'.into(), c.entities.len() as i64, c.inset_idx.into(), c.no_sort.into()];
@@ -254,6 +263,11 @@ impl Dump {
         self.fill("bridges", o);
         o.combine_infill(print)?;
         self.fill("combined", o);
+        o.simplify_extrusions(print);
+        self.each("simplified", o, |d, r| d.extrusions(&r.perimeters));
+        o.detect_overhangs_for_lift(print);
+        put!(self, "\toverhangs");
+        o.layers.iter().for_each(|l| self.shapes(&l.overhangs_for_lift));
         Ok(())
     }
     fn layers(&mut self, o: &PrintObject) {

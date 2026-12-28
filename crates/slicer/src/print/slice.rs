@@ -1,7 +1,7 @@
 //! PrintObjectSlice.cpp: cuts the volumes of an object into layers and sorts the slices into regions.
 use super::layer::chain_islands;
 use super::regions::{LayerRangeRegions, VolumeRegion, solid_or_modifier};
-use super::{Error, Layer, LayerRegion, PrintObject, PrintSettings, Result};
+use super::{Error, Layer, LayerRegion, PrintObject, PrintRegion, PrintSettings, Result};
 use crate::slicing::{SlicingParameters, generate_object_layers, layer_height_profile_from_ranges};
 use orca_config::enums::SlicingMode;
 use orca_geometry::libstdcxx_sort::sort;
@@ -11,6 +11,7 @@ use orca_geometry::{
 };
 use orca_mesh::slicer::{self, MeshSlicingParams, MeshSlicingParamsEx, slice_mesh_ex};
 use orca_model::{ModelObject, ModelVolume, ModelVolumeType};
+use orca_perimeters::interlocking::{InterlockingRegion, interlock};
 use orca_slices::elephant_foot_compensation_all;
 use orca_toolpath::FlowRole;
 use rayon::prelude::*;
@@ -480,10 +481,29 @@ impl PrintObject {
                 self.model.name
             ));
         }
-        if self.config.interlocking_beam && settings.config.filament_diameter.len() > 1 {
-            return Err(Error::Unported("interlocking"));
-        }
+        self.interlock(settings)?;
         self.compensate_size(settings, !(colors || fuzzy))
+    }
+
+    /// Lets parts of different filaments grip each other with beams.
+    fn interlock(&mut self, settings: &PrintSettings) -> Result<()> {
+        if !self.config.interlocking_beam {
+            return Ok(());
+        }
+        let role = FlowRole::ExternalPerimeter;
+        let region = |r: &PrintRegion| {
+            let flow = r.flow(settings, &self.config, role, 0.1, false)?;
+            let external_extruder = r.filament(role).unwrap_or(0);
+            Ok(InterlockingRegion { external_extruder, line_width: flow.scaled_width(settings.scale) })
+        };
+        let regions = self.regions.all.iter().map(region).collect::<Result<Vec<_>>>()?;
+        let slices = |l: &mut Layer| l.regions.iter_mut().map(LayerRegion::take_expolygons).collect();
+        let mut layers: Vec<_> = self.layers.iter_mut().map(slices).collect();
+        interlock(&mut layers, &regions, &self.config, settings.scale);
+        for (layer, slices) in self.layers.iter_mut().zip(layers) {
+            layer.regions.iter_mut().zip(slices).for_each(|(region, slices)| region.set_slices(slices));
+        }
+        Ok(())
     }
 
     /// Grows each layer by what the layer above needs under it.

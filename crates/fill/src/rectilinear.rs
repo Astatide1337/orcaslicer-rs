@@ -122,7 +122,7 @@ impl Fill {
                 let b = shift(period);
                 vec![(0., a), (0., -a), (FRAC_PI_2, b), (FRAC_PI_2, -b)]
             }
-            LateralLattice => l.lattice_angles.map(|a| (FRAC_PI_2, (a.to_radians().tan() * l.z) as f32)).to_vec(),
+            LateralLattice => l.lattice_angles.map(|a| (FRAC_PI_2, (deg2rad(a).tan() * l.z) as f32)).to_vec(),
             LateralHoneycomb => {
                 let half = (2. / 3.) * self.spacing as f32 * m as f32 / params.density;
                 let period = 3. * half / l.overhang_angle.to_radians().tan();

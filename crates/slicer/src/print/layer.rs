@@ -44,6 +44,8 @@ pub struct Layer {
     /// The connected body that each island belongs to, an index into `PrintObject::separated_body_bboxes`.
     /// Empty unless an infill needs it.
     pub lslices_separated_component_ids: Vec<usize>,
+    /// What hangs over the layer below, for lifting the nozzle only where that helps.
+    pub overhangs_for_lift: Vec<ExPolygon>,
 }
 
 pub(super) fn surfaces(src: Vec<ExPolygon>, surface_type: SurfaceType) -> Vec<Surface> {
