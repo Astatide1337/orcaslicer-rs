@@ -368,6 +368,14 @@ fn replay(row: &str) -> String {
     } else {
         emit!("-")
     }
+    let mut grid = grid;
+    grid.calculate_sdf();
+    bits!(grid.signed_distance_bilinear(query).unwrap());
+    let loops = grid.contours_simplified(16, scale == Scale::Large);
+    emit!(loops.len());
+    for l in loops {
+        dump!(l.points)
+    }
     out.push_str("end");
     out
 }

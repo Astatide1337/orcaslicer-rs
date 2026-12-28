@@ -7,6 +7,7 @@ pub enum GridError {
 }
 #[derive(Debug)]
 pub struct EdgeGrid {
+    sdf: Vec<f32>,
     contours: Vec<Vec<Point>>,
     closed: bool,
     bounds: BoundingBox,
@@ -42,6 +43,7 @@ impl EdgeGrid {
             .map_err(|_| GridError::TooLarge)?;
         cells.resize_with(size, Vec::new);
         let mut grid = Self {
+            sdf: Vec::new(),
             contours: paths
                 .clone()
                 .map(|p| {
@@ -195,5 +197,217 @@ impl EdgeGrid {
             },
         );
         best
+    }
+}
+
+fn sweep(rows: usize, cols: usize, mut step: impl FnMut(usize, usize, usize)) {
+    for reverse in [false, true] {
+        for r in 0..rows - usize::from(reverse) {
+            let row = if reverse { rows - r - 2 } else { r };
+            let start = row * cols;
+            if reverse || row > 0 {
+                for i in start..start + cols {
+                    step(i, if reverse { i + cols } else { i - cols }, 1)
+                }
+            }
+            for i in start + 1..start + cols {
+                step(i, i - 1, 0)
+            }
+            for i in (start..start + cols - 1).rev() {
+                step(i, i + 1, 0)
+            }
+        }
+    }
+}
+impl EdgeGrid {
+    /// Seed the grid vertices near edges, then propagate sign and distance
+    /// independently in the two Danielsson sweeps from EdgeGrid.cpp.
+    pub fn calculate_sdf(&mut self) {
+        if !self.closed {
+            return;
+        }
+        let (rows, cols) = (self.rows + 1, self.cols + 1);
+        let mut signs = vec![4u8; rows * cols];
+        let mut vectors = vec![[f32::MAX; 2]; rows * cols];
+        let r = self.resolution;
+        let mut field = vec![(2 * r) as f32; rows * cols];
+        let dot = |u: Point, v: Point| u.x.wrapping_mul(v.x).wrapping_add(u.y.wrapping_mul(v.y));
+        for (i, cell) in self.cells.iter().enumerate() {
+            let (row, col) = (i / self.cols, i % self.cols);
+            for &(contour, j) in cell {
+                let pts = &self.contours[contour];
+                let n = pts.len();
+                let a = pts[j];
+                let v = pts[(j + 1) % n] - a;
+                let l = dot(v, v);
+                for y in row.saturating_sub(1)..(row + 3).min(rows) {
+                    for x in col.saturating_sub(1)..(col + 3).min(cols) {
+                        let k = y * cols + x;
+                        let p = self.bounds.min + Point::new(x as Coord * r, y as Coord * r);
+                        let w = p - a;
+                        let t = dot(v, w);
+                        let (d, negative, vector) = if t < 0 {
+                            let prev = a - pts[(j + n - 1) % n];
+                            if dot(prev, w) <= 0 {
+                                continue;
+                            }
+                            let det = dot(prev, Point::new(v.y, -v.x));
+                            (
+                                (dot(w, w) as f64).sqrt(),
+                                det < 0,
+                                [w.x.abs() as f32, w.y.abs() as f32],
+                            )
+                        } else if t > l || l == 0 {
+                            continue;
+                        } else {
+                            let det = dot(w, Point::new(v.y, -v.x));
+                            let inv = det as f32 / l as f32;
+                            (
+                                (det as f64 / (l as f64).sqrt()).abs(),
+                                det < 0,
+                                [(v.y as f32 * inv).abs(), (v.x as f32 * inv).abs()],
+                            )
+                        };
+                        if d < field[k] as f64 {
+                            field[k] = d as f32;
+                            vectors[k] = vector;
+                            signs[k] = 2 | u8::from(negative)
+                        }
+                    }
+                }
+            }
+        }
+        sweep(rows, cols, |i, j, _| {
+            if signs[i] & 4 != 0 && signs[j] & 4 == 0 {
+                signs[i] = signs[j] & 1
+            }
+        });
+        let norm = |[x, y]: [f32; 2]| x * x + y * y;
+        sweep(rows, cols, |i, j, axis| {
+            if signs[i] & 2 == 0 {
+                let mut v = vectors[j];
+                v[axis] += r as f32;
+                if norm(v) < norm(vectors[i]) {
+                    vectors[i] = v
+                }
+            }
+        });
+        for (i, v) in vectors.into_iter().enumerate() {
+            let d = norm(v).sqrt();
+            field[i] = if signs[i] & 1 != 0 { -d } else { d }
+        }
+        self.sdf = field;
+    }
+    pub fn signed_distance_bilinear(&self, p: Point) -> Option<f32> {
+        if self.sdf.is_empty() {
+            return None;
+        }
+        let r = self.resolution;
+        let q = p - self.bounds.min;
+        let x = q.x.clamp(0, r * self.cols as Coord - 1);
+        let y = q.y.clamp(0, r * self.rows as Coord - 1);
+        let (tx, ty) = ((x % r) as f32 / r as f32, (y % r) as f32 / r as f32);
+        let stride = self.cols + 1;
+        let i = (y / r) as usize * stride + (x / r) as usize;
+        let blend = |i: usize| (1. - tx) * self.sdf[i] + tx * self.sdf[i + 1];
+        let mut f = (1. - ty) * blend(i) + ty * blend(i + stride);
+        let sign = if f > 0. { 1. } else { -1. };
+        if x != q.x {
+            f += sign * (q.x - x).abs() as f32
+        }
+        if y != q.y {
+            f += sign * (q.y - y).abs() as f32
+        }
+        Some(f)
+    }
+    pub fn signed_distance(&self, p: Point, radius: Coord) -> Option<f64> {
+        self.closest_point_signed_distance(p, radius)
+            .map(|h| h.distance)
+            .or_else(|| self.signed_distance_bilinear(p).map(f64::from))
+    }
+    pub fn contours_simplified(&self, offset: Coord, fill_holes: bool) -> Vec<crate::Polygon> {
+        let stride = self.cols + 2;
+        let mut cells = vec![false; (self.rows + 2) * stride];
+        for (i, cell) in self.cells.iter().enumerate() {
+            let (r, c) = (i / self.cols, i % self.cols);
+            cells[(r + 1) * stride + c + 1] = !cell.is_empty()
+                || self
+                    .sdf
+                    .get(r * (self.cols + 1) + c)
+                    .is_some_and(|&d| d <= 0.);
+        }
+        if fill_holes {
+            let old = cells.clone();
+            for r in 1..=self.rows {
+                for c in 1..=self.cols {
+                    let i = r * stride + c;
+                    cells[i] |= (old[i - 1] && old[i + 1]) || (old[i - stride] && old[i + stride])
+                }
+            }
+        }
+        let mut lines = vec![];
+        let mut starts = std::collections::HashMap::<Point, Vec<usize>>::new();
+        let mut add = |l: Line| {
+            starts.entry(l.a).or_default().push(lines.len());
+            lines.push(l)
+        };
+        for r in 0..=self.rows {
+            for c in 0..=self.cols {
+                let i = (r + 1) * stride + c + 1;
+                let p = Point::new(c as Coord, r as Coord);
+                if cells[i - 1] != cells[i] {
+                    let l = Line::new(p, p + Point::new(0, 1));
+                    add(if cells[i - 1] { l.reversed() } else { l })
+                }
+                if cells[i - stride] != cells[i] {
+                    let l = Line::new(p, p + Point::new(1, 0));
+                    add(if cells[i - stride] { l } else { l.reversed() })
+                }
+            }
+        }
+        let mut used = vec![false; lines.len()];
+        let mut out = vec![];
+        for start in 0..lines.len() {
+            if used[start] {
+                continue;
+            }
+            let mut chain = vec![];
+            let mut i = start;
+            'walk: loop {
+                let l = lines[i];
+                used[i] = true;
+                chain.push(l.b);
+                let mut next = None;
+                for &j in starts[&l.b].iter().rev() {
+                    if j == start {
+                        break 'walk;
+                    }
+                    if !used[j] {
+                        if next.is_none() {
+                            next = Some(j)
+                        } else if l.vector().cross(lines[j].vector()) > 0. {
+                            next = Some(j);
+                            break;
+                        }
+                    }
+                }
+                let Some(j) = next else { break };
+                i = j;
+            }
+            let n = chain.len();
+            let mut points = vec![];
+            for (i, &p) in chain.iter().enumerate() {
+                let v = chain[(i + 1) % n] - chain[(i + n - 1) % n];
+                if v.x != 0 && v.y != 0 {
+                    let mut world =
+                        self.bounds.min + Point::new(p.x * self.resolution, p.y * self.resolution);
+                    world.y += v.x.signum() * offset;
+                    world.x -= v.y.signum() * offset;
+                    points.push(world)
+                }
+            }
+            out.push(crate::Polygon::new(points))
+        }
+        out
     }
 }

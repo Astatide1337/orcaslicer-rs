@@ -178,6 +178,11 @@ int main() {
         if(!has_duplicate_successive_points(ring)&&Circle::try_create_circle(ring,1e12,2e8,circle)){
             emit(circle.center);emit(circle.radius);
         }else std::cout << "- ";
+        grid.calculate_sdf();
+        std::cout << std::hex << std::bit_cast<uint32_t>(grid.signed_distance_bilinear(query)) << std::dec << ' ';
+        auto loops=grid.contours_simplified(16,large);
+        std::cout << loops.size() << ' ';
+        for(auto &loop:loops) dump(loop.points);
         std::cout << "end";
         std::cout << '\n';
     }
