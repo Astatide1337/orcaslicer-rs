@@ -1,0 +1,242 @@
+//! `Print::_make_wipe_tower`: what the prime tower has to do on every layer.
+use crate::exporter::fail;
+use crate::tools;
+use orca_config::enums::{PrimeVolumeMode, TimelapseType, WipeTowerType};
+use orca_config::option::get_at;
+use orca_config::static_config::PrintConfig;
+use orca_geometry::*;
+use orca_slicer::print::tool_ordering::{SupportVolumes, WipingExtrusions};
+use orca_slicer::print::{Print, PrintSettings, Result, SupportLayer};
+use orca_toolpath::ExtrusionRole;
+use orca_wipetower::{PlannedChange, PlannedLayer, TowerData, TowerRequest, build};
+use std::collections::BTreeMap;
+
+/// The finished tower, in its own coordinates.
+pub struct Tower {
+    pub data: TowerData,
+    pub kind: WipeTowerType,
+    /// What prints with the wrong filament to clean the nozzle, for each layer of the tool ordering.
+    pub wiping: Vec<WipingExtrusions>,
+    /// The area that all extruders reach.
+    pub shared_bed: Vec<Polygon>,
+}
+
+/// `Print::get_extruder_shared_printable_polygon`
+pub(crate) fn shared_bed(settings: &PrintSettings) -> Vec<Polygon> {
+    let c = &settings.config;
+    let polygon =
+        |area: &[[f64; 2]]| Polygon::new(area.iter().map(|p| Point::new_scale(settings.scale, p[0], p[1])).collect());
+    let areas = &c.extruder_printable_area;
+    if c.nozzle_diameter.len() < 2 || areas.is_empty() || areas.iter().any(|a| a.len() < 3) {
+        return vec![polygon(&c.printable_area)];
+    }
+    let first = vec![polygon(&areas[0])];
+    areas[1..].iter().fold(first, |shared, area| intersection(&shared, &vec![polygon(area)]))
+}
+
+/// The settings of the tower as a turn in radians and a place on the plate.
+pub(crate) fn place(settings: &PrintSettings) -> (f64, [f64; 2]) {
+    let c = &settings.config;
+    let plate = settings.plate_index;
+    let angle = std::f64::consts::PI * c.wipe_tower_rotation_angle / 180.;
+    (angle, [*get_at(&c.wipe_tower_x, plate), *get_at(&c.wipe_tower_y, plate)])
+}
+
+/// Layers on which nothing but the tower prints need a layer of support, so that the export finds them.
+fn add_virtual_layers(print: &mut Print, order: &mut tools::ToolOrdering) {
+    let layers = &mut print.objects[0].support_layers;
+    let mut at = 0;
+    for i in 0..order.layers.len() {
+        let below = if i == 0 { 0. } else { order.layers[i - 1].print_z };
+        let tools = &mut order.layers[i];
+        if !tools.has_wipe_tower || tools.has_object || tools.has_support {
+            continue;
+        }
+        let z = tools.print_z;
+        while layers.get(at).is_some_and(|l| l.print_z + EPSILON < z) {
+            at += 1;
+        }
+        tools.has_support = true;
+        if layers.get(at).is_none_or(|l| (l.print_z - z).abs() >= EPSILON) {
+            let layer = SupportLayer {
+                id: usize::MAX,
+                print_z: z,
+                height: z - below,
+                interface_id: 0,
+                islands: vec![],
+                fills: Default::default(),
+            };
+            layers.insert(at, layer);
+        }
+        at += 1;
+    }
+}
+
+/// The volumes of support that each object could spend on cleaning, at one height.
+fn support_volumes(print: &Print, z: f64) -> BTreeMap<usize, SupportVolumes> {
+    let mut out = BTreeMap::new();
+    for (i, o) in print.objects.iter().enumerate() {
+        let Some(layer) = o.support_layers.iter().find(|l| (l.print_z - z).abs() < EPSILON) else { continue };
+        let volumes = |roles: &[ExtrusionRole]| {
+            let entities = layer.fills.entities.iter().filter(|e| roles.contains(&e.role()));
+            entities.map(|e| e.total_volume(print.settings.scale)).collect()
+        };
+        let body = volumes(&[ExtrusionRole::SupportMaterial, ExtrusionRole::SupportTransition]);
+        out.insert(i, SupportVolumes { body, interface: volumes(&[ExtrusionRole::SupportMaterialInterface]) });
+    }
+    out
+}
+
+/// How much every change on the tower has to extrude.
+struct Volumes<'a> {
+    c: &'a PrintConfig,
+    kind: WipeTowerType,
+    /// What each extruder holds.
+    loaded: Vec<Option<usize>>,
+}
+impl Volumes<'_> {
+    fn extruder(&self, filament: usize) -> usize {
+        (*get_at(&self.c.filament_map, filament) - 1).max(0) as usize
+    }
+    fn flush(&self, extruder: usize, old: usize, new: usize) -> f32 {
+        let (matrix, count) = (&self.c.flush_volumes_matrix, self.c.filament_colour.len());
+        matrix.get((extruder * count + old) * count + new).map_or(0., |v| *v as f32)
+    }
+    /// `mark` takes a volume that may go into the objects instead, and returns the rest.
+    fn change(&mut self, old: usize, new: usize, mark: impl FnOnce(f32) -> f32) -> PlannedChange {
+        let c = self.c;
+        let mut change = PlannedChange { old, new, wipe: c.prime_volume as f32, wipe_nozzle_change: 0., purge: 0. };
+        if self.kind == WipeTowerType::Type2 {
+            if c.purge_in_prime_tower && c.single_extruder_multi_material {
+                let minimal = *get_at(&c.filament_minimal_purge_on_wipe_tower, new) as f32;
+                let volume = (f64::from(self.flush(0, old, new)) * get_at(&c.flush_multiplier, 0)) as f32;
+                change.wipe = mark(volume - minimal) + minimal;
+            }
+            return change;
+        }
+        let extruder = self.extruder(new);
+        let before = self.loaded[extruder].replace(new);
+        let mut purge = 0.;
+        if let Some(before) = before.filter(|before| *before != new) {
+            let fast = c.prime_volume_mode == PrimeVolumeMode::Fast;
+            let multiplier = *get_at(if fast { &c.flush_multiplier_fast } else { &c.flush_multiplier }, extruder);
+            purge = mark(self.flush(extruder, before, new) * multiplier as f32);
+        }
+        // The printer extrudes this much itself to see whether the filament arrived.
+        change.purge = (purge - (get_at(&c.grab_length, extruder) * 2.4) as f32).max(0.);
+        let volume = |own: &[f64]| match c.prime_volume_mode {
+            PrimeVolumeMode::Saving => 15.,
+            _ => *own.get(new).unwrap_or(&c.prime_volume) as f32,
+        };
+        change.wipe = volume(&c.filament_prime_volume);
+        change.wipe_nozzle_change = volume(&c.filament_prime_volume_nc);
+        change
+    }
+}
+
+/// Plans the tower and builds it. `None` when nothing needs one. `order` has to know that it may prime.
+pub(crate) fn make(print: &mut Print, order: &mut tools::ToolOrdering, kind: WipeTowerType) -> Result<Option<Tower>> {
+    if order.first.is_none() || order.layers.first().is_none_or(|l| !l.has_wipe_tower) {
+        return Ok(None);
+    }
+    add_virtual_layers(print, order);
+    let settings = &print.settings;
+    let c = &settings.config;
+    let all = tools::filaments(&order.all);
+    let first = order.first.map_or(0, |f| f as usize);
+    let ends = |i: usize| order.layers.get(i + 1).is_none_or(|l| l.wipe_tower_partitions == 0);
+    let type2 = kind == WipeTowerType::Type2;
+    let everywhere = !type2 && (c.enable_wrapping_detection || c.timelapse_type == TimelapseType::Smooth);
+
+    let mut volumes = Volumes { c, kind, loaded: vec![None; c.nozzle_diameter.len()] };
+    // A tower of the second type begins after all filaments were primed.
+    let mut current = if type2 { all[all.len() - 1] } else { first };
+    if !type2 {
+        let extruder = volumes.extruder(first);
+        volumes.loaded[extruder] = Some(first);
+    }
+    let mut wiping: Vec<_> = order.layers.iter().map(|_| WipingExtrusions::default()).collect();
+    let mut layers = vec![];
+    let mut used = std::collections::BTreeSet::new();
+    for (i, tools) in order.layers.iter().enumerate().filter(|(_, l)| l.has_wipe_tower) {
+        let support = support_volumes(print, tools.print_z);
+        let arriving = current;
+        let mut changes = vec![];
+        for new in tools::filaments(&tools.extruders) {
+            used.insert(new);
+            if new == current && !(type2 && i == 0 && new == all[all.len() - 1]) {
+                continue;
+            }
+            let old = current;
+            changes.push(
+                volumes
+                    .change(old, new, |volume| wiping[i].mark(print, tools, &support, old as u32, new as u32, volume)),
+            );
+            current = new;
+        }
+        wiping[i].ensure_order(print, tools);
+        let (z, height) = (tools.wipe_tower_print_z as f32, tools.wipe_tower_layer_height as f32);
+        layers.push(PlannedLayer { z, height, arriving, changes });
+        if !everywhere && ends(i) {
+            break;
+        }
+    }
+
+    let shared_bed = shared_bed(settings);
+    let top = &order.layers[order.layers.len() - 1];
+    let origin = settings.origin;
+    let request = TowerRequest {
+        config: &settings.full_config,
+        scale: settings.scale,
+        plate: settings.plate_index,
+        origin: [origin[0], origin[1], origin[2]],
+        first,
+        filaments: &all,
+        used: &used.into_iter().collect::<Vec<_>>(),
+        prime_height: c.initial_layer_print_height as f32,
+        layers: &layers,
+        top: top.print_z,
+        reaches_top: top.wipe_tower_partitions > 0,
+        layer_height: print.objects[0].config.layer_height,
+        has_tpu: all.iter().any(|f| get_at(&c.filament_type, *f) == "TPU"),
+        shared_bed: &shared_bed,
+    };
+    let data = build(&request).map_err(fail)?;
+    check_place(settings, &data, &shared_bed)?;
+    Ok(Some(Tower { data, kind, wiping, shared_bed }))
+}
+
+fn check_place(settings: &PrintSettings, data: &TowerData, shared_bed: &[Polygon]) -> Result<()> {
+    let (angle, [x, y]) = place(settings);
+    let mut footprint = data.footprint.clone();
+    footprint.rotate(angle, Point::default());
+    footprint.translate(Point::new(settings.scale.scale(x).round() as Coord, settings.scale.scale(y).round() as Coord));
+    let footprint = vec![footprint];
+    if !shared_bed.is_empty() && !diff(&footprint, shared_bed).is_empty() {
+        return Err(fail("Prime tower is partially outside the printable area, and it cannot be printed.\n"));
+    }
+    let excluded = settings.full_config.get_bed_excluded_area();
+    let polygon = |points: Vec<[i32; 2]>| {
+        Polygon::new(points.into_iter().map(|p| Point::new(Coord::from(p[0]), Coord::from(p[1]))).collect())
+    };
+    let excluded: Vec<_> = excluded.into_iter().map(polygon).collect();
+    if !intersection(&excluded, &footprint).is_empty() {
+        return Err(fail("Prime tower is too close to an exclusion area, and collisions will be caused.\n"));
+    }
+    Ok(())
+}
+
+/// Whether the tower prints only the layers that change a filament, on top of each other.
+pub(crate) fn skips_sparse_layers(c: &PrintConfig) -> bool {
+    c.wipe_tower_no_sparse_layers && c.timelapse_type != TimelapseType::Smooth && !c.enable_wrapping_detection
+}
+/// Whether layers without a change of filament join into thicker ones.
+pub(crate) fn combines_sparse_layers(c: &PrintConfig) -> bool {
+    c.wipe_tower_sparse_layers_combination
+        && !skips_sparse_layers(c)
+        && c.timelapse_type != TimelapseType::Smooth
+        && !c.enable_wrapping_detection
+}
+pub(crate) fn primes(c: &PrintConfig, kind: WipeTowerType) -> bool {
+    kind == WipeTowerType::Type2 && c.single_extruder_multi_material_priming
+}

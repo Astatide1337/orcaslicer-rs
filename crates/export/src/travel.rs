@@ -15,7 +15,7 @@ struct Overhangs<'a> {
     shifts: Vec<Point>,
 }
 
-fn lift_type(hop: i32) -> LiftType {
+pub(crate) fn lift_type(hop: i32) -> LiftType {
     match ZHopType::from_i32(hop) {
         Some(ZHopType::Slope) => LiftType::Slope,
         Some(ZHopType::Spiral) => LiftType::Spiral,
@@ -25,8 +25,11 @@ fn lift_type(hop: i32) -> LiftType {
 
 impl<'a> Exporter<'a> {
     pub(crate) fn unretract(&mut self, out: &mut String) {
+        self.unretract_extra(out, 0.);
+    }
+    pub(crate) fn unretract_extra(&mut self, out: &mut String, extra: f32) {
         out.push_str(&self.writer.unlift());
-        out.push_str(&self.writer.unretract(0.));
+        out.push_str(&self.writer.unretract(extra));
     }
 
     /// Finishes the last layer and remembers how high the next one is.

@@ -150,7 +150,7 @@ pub fn install_layers(layers: &mut [(&mut GeneratorLayer, bool)]) -> Vec<Support
             {
                 interface_id = prev.interface_id + 1;
             }
-            out.push(SupportLayer { print_z, height, interface_id, islands: vec![], fills: Default::default() });
+            out.push(SupportLayer { id: out.len(), print_z, height, interface_id, islands: vec![], fills: Default::default() });
         }
     }
     out

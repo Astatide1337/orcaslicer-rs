@@ -19,6 +19,7 @@ orca-seams = { path = "../seams" }
 orca-supports = { path = "../supports" }
 orca-slicer.workspace = true
 orca-toolpath = { path = "../toolpath" }
+orca-wipetower = { path = "../wipetower" }
 
 [[example]]
 name = "wipe_path"

@@ -385,6 +385,7 @@ dependencies = [
  "orca-slicer",
  "orca-supports",
  "orca-toolpath",
+ "orca-wipetower",
  "rayon",
 ]
 

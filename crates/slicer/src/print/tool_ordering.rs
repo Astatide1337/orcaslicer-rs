@@ -1084,8 +1084,8 @@ impl WipingExtrusions {
         !(self.assignments.is_empty() && self.support.is_empty() && self.interface.is_empty())
     }
     /// Negative values encode the original tool as -id-1, positive and zero are purge assignments.
-    pub fn overrides(&mut self, key: WipeEntity, original: i32, copies: usize) -> Option<&[i32]> {
-        let ids = self.assignments.get_mut(&key)?;
+    pub fn overrides(&self, key: WipeEntity, original: i32, copies: usize) -> Option<Vec<i32>> {
+        let mut ids = self.assignments.get(&key)?.clone();
         ids.resize(copies, -1);
         for v in ids.iter_mut() {
             if *v == -1 {

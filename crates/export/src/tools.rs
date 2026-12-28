@@ -17,10 +17,10 @@ fn support_layers(o: &PrintObject) -> Vec<SupportLayer> {
     layers.collect()
 }
 
-/// All objects, layer by layer.
-pub fn of_print(print: &Print) -> Result<ToolOrdering> {
+/// All objects, layer by layer. `primes` when a tower of the second type is allowed.
+pub fn of_print(print: &Print, primes: bool) -> Result<ToolOrdering> {
     let support: Vec<_> = print.objects.iter().map(support_layers).collect();
-    check(print, ToolOrdering::for_print(print, &support, None, false)?)
+    check(print, ToolOrdering::for_print(print, &support, None, primes)?)
 }
 
 /// One object on its own, after another one that ended with the filament `last`.

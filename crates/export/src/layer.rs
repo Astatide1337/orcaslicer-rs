@@ -1,6 +1,7 @@
 //! `GCode::process_layer`: everything that prints at one height.
 use crate::exporter::{Current, Exporter, Tag, fail, on};
 use crate::plate::{Instance, has_infinite_skirt, has_skirt};
+use crate::tool::ChangeOptions;
 use crate::tools::{LayerTools, by_object, filaments};
 use orca_config::DynamicConfig;
 use orca_config::cxx::format_g;
@@ -13,30 +14,31 @@ use orca_gcode::LiftType;
 use orca_gcode::processor::scan::last_z;
 use orca_geometry::{Coord, EPSILON, Point, PrintOrder, chain_points, order_points_with_strategy};
 use orca_model::custom_gcode::Type;
+use orca_slicer::print::tool_ordering::{WipeEntity, WipingExtrusions};
 use orca_slicer::print::{Layer, Result, SupportLayer};
 use orca_toolpath::{ExtrusionEntity, ExtrusionEntityCollection, ExtrusionLoop, ExtrusionRole};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
+use std::rc::Rc;
 
 /// The layers of one object at one height.
 #[derive(Clone, Copy)]
 pub struct LayerToPrint<'a> {
     pub object: usize,
     pub layer: Option<&'a Layer>,
-    /// With its index among the support layers.
-    pub support: Option<(usize, &'a SupportLayer)>,
+    pub support: Option<&'a SupportLayer>,
 }
 impl<'a> LayerToPrint<'a> {
     pub fn print_z(&self) -> f64 {
         let z = |z: Option<f64>| z.unwrap_or(0.);
         match (self.layer, self.support) {
-            (Some(l), Some((_, s))) => 0.5 * (l.print_z + s.print_z),
-            (l, s) => z(l.map(|l| l.print_z).or(s.map(|s| s.1.print_z))),
+            (Some(l), Some(s)) => 0.5 * (l.print_z + s.print_z),
+            (l, s) => z(l.map(|l| l.print_z).or(s.map(|s| s.print_z))),
         }
     }
     /// The object rather than its support.
     pub(crate) fn current(&self) -> Option<Current<'a>> {
-        let support = || self.support.map(|(i, s)| Current::of_support(self.object, i, s));
+        let support = || self.support.map(|s| Current::of_support(self.object, s));
         self.layer.map(|l| Current::of_object(self.object, l)).or_else(support)
     }
 }
@@ -69,8 +71,31 @@ pub(crate) struct LayerState {
 
 #[derive(Default)]
 struct RegionPaths<'a> {
-    walls: Vec<&'a ExtrusionEntity>,
-    fills: Vec<&'a ExtrusionEntity>,
+    walls: Vec<Piece<'a>>,
+    fills: Vec<Piece<'a>>,
+}
+#[derive(Clone)]
+struct Piece<'a> {
+    entity: &'a ExtrusionEntity,
+    /// Which filament prints it for each copy, when some copy cleans the nozzle: its number for one that does, and
+    /// one less than its negative for one that does not.
+    copies: Option<Rc<Vec<i32>>>,
+}
+impl Piece<'_> {
+    /// Whether it prints now. `cleaning` tells whether this is about what cleans the nozzle, if anything does.
+    fn is_due(&self, cleaning: Option<bool>, copy: usize, filament: usize) -> bool {
+        let Some(cleaning) = cleaning else { return true };
+        let own =
+            |copies: &Rc<Vec<i32>>| copies[copy] == if cleaning { filament as i32 } else { -(filament as i32) - 1 };
+        self.copies.as_ref().map_or(!cleaning, own)
+    }
+}
+/// The part of an island that prints now.
+fn due<'a>(island: &Island<'a>, cleaning: Option<bool>, copy: usize, filament: usize) -> Island<'a> {
+    let keep = |pieces: &[Piece<'a>]| {
+        pieces.iter().filter(|p| p.is_due(cleaning, copy, filament)).cloned().collect::<Vec<_>>()
+    };
+    island.iter().map(|(id, r)| (*id, RegionPaths { walls: keep(&r.walls), fills: keep(&r.fills) })).collect()
 }
 /// By the number of the region on the plate.
 type Island<'a> = BTreeMap<usize, RegionPaths<'a>>;
@@ -90,6 +115,17 @@ struct Visit {
     at: usize,
     islands: Vec<usize>,
     first: bool,
+}
+
+/// What prints during a visit.
+#[derive(Clone, Copy)]
+struct Pass<'p> {
+    tools: &'p LayerTools,
+    first_layer: bool,
+    filament: usize,
+    /// Whether only what cleans the nozzle prints, or only the rest. `None` when nothing cleans it.
+    cleaning: Option<bool>,
+    wiping: Option<&'p WipingExtrusions>,
 }
 
 /// Where the settings have the bed temperatures of a plate, for the first layer second.
@@ -182,12 +218,13 @@ impl<'a> Exporter<'a> {
         out.push_str(&gcode);
     }
 
-    fn layer_change(&mut self, print_z: f64) -> String {
+    fn layer_change(&mut self, print_z: f64, has_tower: bool) -> String {
         let filament = self.filament();
         let (c, tools) = (self.c, &self.writer.tools);
         let mut mass = 0.;
         for &f in &self.plate.filaments {
-            let weight = tools.extruded_volume(f) * tools.filament_density(f) * 0.001;
+            let tower = if has_tower { self.tower_usage(f)[1] } else { 0. };
+            let weight = (tools.extruded_volume(f) + tower) * tools.filament_density(f) * 0.001;
             if weight > 0. {
                 mass += weight;
             }
@@ -272,7 +309,12 @@ impl<'a> Exporter<'a> {
     }
 
     /// Sorts what the layer prints by filament, object, island and region.
-    fn collect_paths(&self, layers: &[LayerToPrint<'a>], tools: &LayerTools) -> BTreeMap<usize, Vec<ObjectPaths<'a>>> {
+    fn collect_paths(
+        &self,
+        layers: &[LayerToPrint<'a>],
+        tools: &LayerTools,
+        wiping: Option<&WipingExtrusions>,
+    ) -> BTreeMap<usize, Vec<ObjectPaths<'a>>> {
         let used = filaments(&tools.extruders);
         let mut out = BTreeMap::<usize, Vec<ObjectPaths>>::new();
         fn of_filament<'o, 'a>(
@@ -286,8 +328,10 @@ impl<'a> Exporter<'a> {
             &mut objects[i]
         }
         for (i, at) in layers.iter().enumerate() {
-            if let Some((_, support)) = at.support.filter(|(_, s)| !s.fills.entities.is_empty()) {
-                for (filament, role) in self.support_filaments(at.object, &support.fills, &used).into_iter().flatten() {
+            if let Some(support) = at.support.filter(|s| !s.fills.entities.is_empty()) {
+                for (filament, role) in
+                    self.support_filaments(at.object, &support.fills, &used, wiping).into_iter().flatten()
+                {
                     of_filament(&mut out, filament, i, layers.len()).support = Some((&support.fills, role));
                 }
             }
@@ -313,16 +357,33 @@ impl<'a> Exporter<'a> {
                 let config = &self.print.objects[at.object].regions.all[r].config;
                 let mixes = config.outer_wall_filament_id != config.inner_wall_filament_id;
                 for (walls, entities) in [(false, &paths.fills.entities), (true, &paths.perimeters.entities)] {
-                    for entity in entities {
+                    for (e, entity) in entities.iter().enumerate() {
                         let ExtrusionEntity::Collection(group) = entity else { continue };
-                        let mut add = |filament: u32, start: &ExtrusionEntity, entities: Vec<&'a ExtrusionEntity>| {
+                        let mut add = |filament: u32,
+                                       start: &ExtrusionEntity,
+                                       entities: Vec<&'a ExtrusionEntity>,
+                                       key: Option<WipeEntity>| {
                             let filament = filament as usize;
                             let filament = if used.contains(&filament) { filament } else { used[used.len() - 1] };
                             let Some((start, _)) = start.endpoints() else { return };
-                            let islands = &mut of_filament(&mut out, filament, i, layers.len()).islands;
-                            islands.resize_with(count + 1, Default::default);
-                            let paths = islands[island_of(start)].entry(region).or_default();
-                            if walls { &mut paths.walls } else { &mut paths.fills }.extend(entities);
+                            let instances = self.print.objects[at.object].instances.len();
+                            let copies =
+                                wiping.zip(key).and_then(|(w, key)| w.overrides(key, filament as i32, instances));
+                            let mut filaments = vec![filament];
+                            if let Some(copies) = &copies {
+                                filaments =
+                                    copies.iter().map(|f| if *f >= 0 { *f } else { -*f - 1 } as usize).collect();
+                                filaments.sort_unstable();
+                                filaments.dedup();
+                            }
+                            let copies = copies.map(Rc::new);
+                            for filament in filaments {
+                                let islands = &mut of_filament(&mut out, filament, i, layers.len()).islands;
+                                islands.resize_with(count + 1, Default::default);
+                                let paths = islands[island_of(start)].entry(region).or_default();
+                                let pieces = entities.iter().map(|entity| Piece { entity, copies: copies.clone() });
+                                if walls { &mut paths.walls } else { &mut paths.fills }.extend(pieces);
+                            }
                         };
                         let (inner, outer): (Vec<_>, Vec<_>) = if walls && mixes {
                             group.entities.iter().partition(|e| e.is_inner_wall())
@@ -331,14 +392,15 @@ impl<'a> Exporter<'a> {
                         };
                         if inner.is_empty() || outer.is_empty() {
                             let whole = if group.no_sort { vec![entity] } else { group.entities.iter().collect() };
-                            add(tools.extruder(group, config), entity, whole);
+                            let key = WipeEntity { object: at.object, region: r, perimeter: walls, entity: e };
+                            add(tools.extruder(group, config), entity, whole, Some(key));
                             continue;
                         }
                         // Each kind of wall has its own filament.
                         for part in [outer, inner] {
                             let entities = part.iter().map(|e| (*e).clone()).collect();
                             let own = ExtrusionEntityCollection { entities, ..Default::default() };
-                            add(tools.extruder(&own, config), part[0], part);
+                            add(tools.extruder(&own, config), part[0], part, None);
                         }
                     }
                 }
@@ -353,6 +415,7 @@ impl<'a> Exporter<'a> {
         object: usize,
         fills: &ExtrusionEntityCollection,
         used: &[usize],
+        wiping: Option<&WipingExtrusions>,
     ) -> [Option<(usize, ExtrusionRole)>; 2] {
         use ExtrusionRole::{Mixed, SupportMaterial, SupportMaterialInterface, SupportTransition};
         let (c, o) = (self.c, &self.print.objects[object].config);
@@ -361,7 +424,11 @@ impl<'a> Exporter<'a> {
         let body = matches!(role, Mixed | SupportMaterial | SupportTransition);
         let interface = matches!(role, Mixed | SupportMaterialInterface);
         let given = |f: i32| (f as usize).checked_sub(1);
-        let (own, own_interface) = (given(o.support_filament), given(o.support_interface_filament));
+        let cleaning = |map: fn(&WipingExtrusions) -> &BTreeMap<usize, u32>| {
+            wiping.and_then(|w| map(w).get(&object)).map(|f| *f as usize)
+        };
+        let own = given(o.support_filament).or_else(|| cleaning(|w| &w.support));
+        let own_interface = given(o.support_interface_filament).or_else(|| cleaning(|w| &w.interface));
         let any = match (own, own_interface) {
             (None, Some(other)) => used.iter().copied().find(|f| !on(&c.filament_soluble, *f) && *f != other),
             _ => {
@@ -543,10 +610,7 @@ impl<'a> Exporter<'a> {
     ) -> Result<LayerResult> {
         let (print, plate, c) = (self.print, self.plate, self.c);
         let object_layer = layers.iter().find_map(|l| Some(Current::of_object(l.object, l.layer?)));
-        let support_layer = layers.iter().find_map(|l| {
-            let (i, s) = l.support?;
-            Some(Current::of_support(l.object, i, s))
-        });
+        let support_layer = layers.iter().find_map(|l| Some(Current::of_support(l.object, l.support?)));
         let layer = object_layer.or(support_layer).ok_or_else(|| fail("A layer without content"))?;
         // The rest of the raft counts as long as the first support layer belongs to one.
         let raft = support_layer.is_some_and(|s| s.id < print.objects[s.object].slicing.raft_layers());
@@ -581,7 +645,11 @@ impl<'a> Exporter<'a> {
 
         let i3 = c.printer_structure == PrinterStructure::I3;
         let timelapse = !c.time_lapse_gcode.is_empty();
-        let mut timelapse_within = timelapse && (i3 && !self.spiral_vase || c.nozzle_diameter.len() > 1);
+        let has_tower = tools.has_wipe_tower && self.tower_state.is_some();
+        let on_tower = self.tower_state.is_some() && c.timelapse_type == enums::TimelapseType::Smooth;
+        let mut timelapse_within = timelapse && !on_tower && (i3 && !self.spiral_vase || c.nozzle_diameter.len() > 1);
+        let wiping = plate.tower.as_ref().filter(|_| !by_object(c));
+        let wiping = wiping.zip(plate.tools.layer_index(print_z)).map(|(t, i)| &t.wiping[i]).filter(|w| w.any());
         let hop = ZHopType::from_i32(*get_at(&c.z_hop_types, self.fi()));
         let lift = if hop == Some(ZHopType::Normal) { LiftType::Normal } else { LiftType::Spiral };
         self.change_layer(&mut out, print_z);
@@ -592,7 +660,7 @@ impl<'a> Exporter<'a> {
             out.push_str(&gcode);
         }
         if !c.layer_change_gcode.is_empty() {
-            let gcode = self.layer_change(print_z);
+            let gcode = self.layer_change(print_z, has_tower);
             out.push_str(&gcode);
         }
         out.push_str(";_SET_FAN_SPEED_CHANGING_LAYER\n");
@@ -618,7 +686,10 @@ impl<'a> Exporter<'a> {
                 self.estimator.prepare(at.object, below, self.scale);
             }
         }
-        let paths = self.collect_paths(layers, tools);
+        if let Some(state) = self.tower_state.as_mut().filter(|_| !tools.joins_wipe_tower_layer_below()) {
+            state.begin_layer();
+        }
+        let paths = self.collect_paths(layers, tools, wiping);
         let empty = vec![];
         self.state.skirt_done.resize_with(plate.skirts.len(), Vec::new);
         for &filament in &used {
@@ -628,39 +699,45 @@ impl<'a> Exporter<'a> {
                     self.skirt(&mut out, group, angle, tools, first_layer)?;
                 }
             }
-            if timelapse_within
-                && c.nozzle_diameter.len() == 2
-                && self.writer.need_toolchange(filament)
-                && self.tool() == self.most_used_extruder
-            {
+            let finishes = Some(&filament) == used.last() && tools.wipe_tower_layer_ends;
+            let idle = has_tower && self.tower_is_idle(filament, finishes)?;
+            let two = c.nozzle_diameter.len() == 2;
+            let photo = !two || self.tool() == self.most_used_extruder;
+            let leaves = if has_tower { !idle } else { two && self.writer.need_toolchange(filament) };
+            if timelapse_within && leaves && photo {
                 self.retract(&mut out, false, false, lift, true, ExtrusionRole::None);
                 self.writer.add_object_change_labels(&mut out);
                 self.insert_timelapse(&mut out, print_z);
                 timelapse_within = false;
             }
-            let change = self.set_extruder(filament, print_z, false)?;
+            let change = match (has_tower, idle) {
+                (false, _) => self.set_extruder(filament, print_z, ChangeOptions::default())?,
+                (true, true) => String::new(),
+                (true, false) => self.change_with_tower(filament, finishes)?,
+            };
             result.spiral_vase &= change.is_empty();
             out.push_str(&change);
-            let paths = paths.get(&filament).unwrap_or(&empty);
-            if paths.is_empty() {
-                continue;
+            if has_tower {
+                self.last_tag_role = ExtrusionRole::WipeTower;
             }
-            for visit in self.plan(layers, paths, single) {
-                self.visit(
-                    &mut out,
-                    &visit,
-                    &layers[visit.at],
-                    &paths[visit.at],
-                    tools,
-                    first_layer,
-                    |e, out, fills| {
-                        if timelapse_within && i3 && fills {
+            let paths = paths.get(&filament).unwrap_or(&empty);
+            let visits = if paths.is_empty() { vec![] } else { self.plan(layers, paths, single) };
+            // What cleans the nozzle prints before everything else.
+            let passes = if wiping.is_some() { &[Some(true), Some(false)][..] } else { &[None] };
+            for &cleaning in passes {
+                if cleaning == Some(false) {
+                    out.push_str("; PURGING FINISHED\n");
+                }
+                for visit in &visits {
+                    let pass = Pass { tools, first_layer, filament, cleaning, wiping };
+                    self.visit(&mut out, visit, &layers[visit.at], &paths[visit.at], pass, |e, out, fills| {
+                        if timelapse_within && !has_tower && i3 && fills {
                             e.retract(out, false, false, lift, true, ExtrusionRole::None);
                             e.insert_timelapse(out, print_z);
                             timelapse_within = false;
                         }
-                    },
-                )?;
+                    })?;
+                }
             }
         }
         if timelapse_within {
@@ -693,20 +770,19 @@ impl<'a> Exporter<'a> {
     }
 
     /// Prints some islands of an instance. `before_infill` gets to know whether the island has infill.
-    #[allow(clippy::too_many_arguments)]
     fn visit(
         &mut self,
         out: &mut String,
         visit: &Visit,
         at: &LayerToPrint<'a>,
         paths: &ObjectPaths<'a>,
-        tools: &LayerTools,
-        first_layer: bool,
+        pass: Pass,
         mut before_infill: impl FnMut(&mut Self, &mut String, bool),
     ) -> Result<()> {
         let (print, plate, c) = (self.print, self.plate, self.c);
+        let Pass { tools, first_layer, filament, cleaning, wiping } = pass;
         let object = &print.objects[at.object];
-        if visit.first {
+        if visit.first && cleaning != Some(false) {
             let group = plate.skirts.iter().position(|g| g.instances.contains(&visit.instance));
             if let Some(group) = group.filter(|_| c.skirt_type == SkirtType::PerObject) {
                 self.skirt(out, group, object.config.skirt_start_angle, tools, first_layer)?;
@@ -735,16 +811,22 @@ impl<'a> Exporter<'a> {
         self.crossing.external_once |= self.state.last_copy.replace((at.object, shift)) != Some((at.object, shift));
         self.set_origin([self.scale.unscaled(shift.x), self.scale.unscaled(shift.y)]);
         if let Some((fills, role)) = paths.support.filter(|_| visit.first) {
-            let (id, support) = at.support.expect("paths of support come from a support layer");
-            self.enter(Current::of_support(at.object, id, support), false)?;
-            self.extrude_support(out, fills, role)?;
-            if matches!(role, ExtrusionRole::Mixed | ExtrusionRole::SupportMaterialInterface) {
-                self.extrude_support(out, fills, ExtrusionRole::Ironing)?;
+            let support = at.support.expect("paths of support come from a support layer");
+            self.enter(Current::of_support(at.object, support), false)?;
+            let map = |w: &WipingExtrusions| {
+                let map = if role == ExtrusionRole::SupportMaterialInterface { &w.interface } else { &w.support };
+                map.contains_key(&at.object)
+            };
+            if wiping.is_some_and(map) == (cleaning == Some(true)) {
+                self.extrude_support(out, fills, role)?;
+                if matches!(role, ExtrusionRole::Mixed | ExtrusionRole::SupportMaterialInterface) {
+                    self.extrude_support(out, fills, ExtrusionRole::Ironing)?;
+                }
             }
             self.enter(current, over_raft)?;
         }
         for i in self.island_order(visit, &paths.islands, at.layer) {
-            let island = &paths.islands[i];
+            let island = &due(&paths.islands[i], cleaning, visit.instance.1, filament);
             self.walls(out, island, first_layer, false, false)?;
             before_infill(self, out, island.values().any(|r| !r.fills.is_empty()));
             self.fills(out, island, false)?;
@@ -770,14 +852,15 @@ impl<'a> Exporter<'a> {
     fn walls(&mut self, out: &mut String, island: &Island, first: bool, infill_first: bool, late: bool) -> Result<()> {
         for (region, paths) in island.iter().filter(|(_, p)| !p.walls.is_empty()) {
             self.select_region(*region);
-            self.extrude_perimeters(out, &paths.walls, first, infill_first, late)?;
+            let walls: Vec<_> = paths.walls.iter().map(|p| p.entity).collect();
+            self.extrude_perimeters(out, &walls, first, infill_first, late)?;
         }
         Ok(())
     }
     fn fills(&mut self, out: &mut String, island: &Island, ironing: bool) -> Result<()> {
         for (region, paths) in island {
-            let ironed = |e: &&&ExtrusionEntity| (e.role() == ExtrusionRole::Ironing) == ironing;
-            let fills: Vec<_> = paths.fills.iter().filter(ironed).copied().collect();
+            let ironed = |e: &&ExtrusionEntity| (e.role() == ExtrusionRole::Ironing) == ironing;
+            let fills: Vec<_> = paths.fills.iter().map(|p| p.entity).filter(ironed).collect();
             if !fills.is_empty() {
                 self.select_region(*region);
                 self.extrude_infill(out, &fills)?;
