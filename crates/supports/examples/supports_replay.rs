@@ -21,20 +21,6 @@ fn paths(v: &V) -> Vec<Polygon> {
 fn dump(ps: &[Polygon]) -> V {
     json!(ps.iter().map(|p| p.points.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>()).collect::<Vec<_>>())
 }
-fn layers(v: &V, kind: Kind) -> Vec<GeneratorLayer> {
-    array(v)
-        .iter()
-        .map(|l| GeneratorLayer {
-            kind,
-            print_z: number(&l[0]),
-            bottom_z: number(&l[1]),
-            height: number(&l[2]),
-            bridging: l[3].as_bool().unwrap(),
-            polygons: paths(&l[4]),
-            ..Default::default()
-        })
-        .collect()
-}
 fn output(ls: &[GeneratorLayer]) -> Vec<V> {
     ls.iter()
         .map(|l| json!([l.print_z.to_bits(), l.bottom_z.to_bits(), l.height.to_bits(), l.bridging, dump(&l.polygons)]))
@@ -161,7 +147,7 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
     let surfaces: Vec<_> = v["surfaces"].as_array().into_iter().flatten().map(paths).collect();
     let projection =
         Projection { slicing: &p, support: &q, object: &object, covered: &covered, sharp: &sharp, surfaces: &surfaces };
-    let mut snug = Vec::new();
+    let mut projected = Vec::new();
     out["parameters"] = settings(&q);
     let counts = q.counts;
     out["interface_params"] = json!([counts.top, counts.bottom, counts.top_base, counts.bottom_base]);
@@ -210,8 +196,8 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
                     if !c.enforced.is_empty() {
                         filled.enforcer = Some(c.enforced.clone());
                     }
-                    projection.fill_snug(&mut filled);
-                    snug.push(filled);
+                    projection.fill_contact(&mut filled, &c.margin, c.min_width);
+                    projected.push(filled);
                 }
                 candidates.push(layer);
             }
@@ -230,18 +216,12 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
             .map(|es| dump(&es.iter().flat_map(ExPolygon::contours).cloned().collect::<Vec<_>>()))
             .collect::<Vec<_>>()
     );
-    let (mut top, mut bottom, areas) = if surfaces.is_empty() {
-        let mut top = layers(&v["top"], Kind::TopContact);
-        for (l, paths_value) in top.iter_mut().zip(array(&v["overhangs"])) {
-            l.overhang = (!paths_value.is_null()).then(|| paths(paths_value));
-        }
-        (top, layers(&v["bottom"], Kind::BottomContact), array(&v["areas"]).iter().map(paths).collect::<Vec<_>>())
-    } else {
-        let top = merge_contact_layers(snug, p.first_print_layer_height, q.min_height);
+    let (mut top, mut bottom, areas) = {
+        let top = merge_contact_layers(projected, p.first_print_layer_height, q.min_height);
         let start = Instant::now();
-        let (bottom, areas) = projection.project_snug(&top);
+        let (bottom, areas) = projection.project_contacts(&top);
         *elapsed += start.elapsed();
-        out["snug_top"] = json!(output(&top));
+        out["projected_top"] = json!(output(&top));
         out["overhangs"] = json!(top.iter().map(|l| l.overhang.as_deref().map(dump)).collect::<Vec<_>>());
         out["bottom"] = json!(output(&bottom));
         out["areas"] = json!(areas.iter().map(|ps| dump(ps)).collect::<Vec<_>>());

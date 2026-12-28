@@ -319,10 +319,26 @@ impl EdgeGrid {
             cells[(r + 1) * stride + c + 1] =
                 !cell.is_empty() || self.sdf.get(r * (self.cols + 1) + c).is_some_and(|&d| d <= 0.);
         }
+        Self::cell_contours(cells, self.cols, self.rows, offset, fill_holes, |p| {
+            self.bounds.min + Point::new(p.x * self.resolution, p.y * self.resolution)
+        })
+    }
+
+    /// Trace a raster with a one-cell empty border. The first interior cell is (0, 0).
+    pub fn cell_contours(
+        mut cells: Vec<bool>,
+        cols: usize,
+        rows: usize,
+        offset: Coord,
+        fill_holes: bool,
+        world_point: impl Fn(Point) -> Point,
+    ) -> Vec<crate::Polygon> {
+        let stride = cols + 2;
+        assert_eq!(cells.len(), stride * (rows + 2));
         if fill_holes {
             let old = cells.clone();
-            for r in 1..=self.rows {
-                for c in 1..=self.cols {
+            for r in 1..=rows {
+                for c in 1..=cols {
                     let i = r * stride + c;
                     cells[i] |= (old[i - 1] && old[i + 1]) || (old[i - stride] && old[i + stride])
                 }
@@ -334,8 +350,8 @@ impl EdgeGrid {
             starts.entry(l.a).or_default().push(lines.len());
             lines.push(l)
         };
-        for r in 0..=self.rows {
-            for c in 0..=self.cols {
+        for r in 0..=rows {
+            for c in 0..=cols {
                 let i = (r + 1) * stride + c + 1;
                 let p = Point::new(c as Coord, r as Coord);
                 if cells[i - 1] != cells[i] {
@@ -382,7 +398,7 @@ impl EdgeGrid {
             for (i, &p) in chain.iter().enumerate() {
                 let v = chain[(i + 1) % n] - chain[(i + n - 1) % n];
                 if v.x != 0 && v.y != 0 {
-                    let mut world = self.bounds.min + Point::new(p.x * self.resolution, p.y * self.resolution);
+                    let mut world = world_point(p);
                     world.y += v.x.signum() * offset;
                     world.x -= v.y.signum() * offset;
                     points.push(world)
@@ -393,7 +409,6 @@ impl EdgeGrid {
         out
     }
 }
-
 pub type ContourEdge = (usize, usize);
 impl EdgeGrid {
     pub fn intersecting_edges(&self) -> Vec<(ContourEdge, ContourEdge)> {

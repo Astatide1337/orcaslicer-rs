@@ -1,5 +1,7 @@
-//! SupportMaterial.cpp. Project snug contacts from the roof down to the bed.
+//! SupportMaterial.cpp. Project normal contacts from the roof down to the bed.
+use crate::grid::Grid;
 use crate::{GeneratorLayer as G, Kind, SupportParameters, base::trim_by_object, smooth::smooth_outward, sync_gap};
+use orca_config::enums::SupportMaterialStyle;
 use orca_geometry::*;
 use orca_slicer::{print::Layer, slicing::SlicingParameters};
 
@@ -18,11 +20,33 @@ impl Projection<'_> {
         let spacing = Scale::Standard.scale(self.support.base.spacing as f64) as f32;
         smooth_outward(closed, spacing as i64)
     }
-    pub fn fill_snug(&self, layer: &mut G) {
-        layer.polygons = self.snug(&layer.polygons);
-        layer.contact = Some(layer.polygons.clone());
+    fn expansion(&self) -> i64 {
+        self.support.base.scaled_spacing(Scale::Standard) / 2 + 5
     }
-    fn project(&self, i: usize, raw: &[Polygon], mask: Option<&Vec<Polygon>>) -> Vec<Polygon> {
+    pub fn fill_contact(&self, layer: &mut G, margin: &[Polygon], width: f32) {
+        if self.support.style == SupportMaterialStyle::Snug {
+            layer.polygons = self.snug(&layer.polygons);
+            layer.contact = Some(layer.polygons.clone());
+            return;
+        }
+        let grid = Grid::new(self.support, std::mem::take(&mut layer.polygons), margin.to_vec());
+        let contact = grid.extract(-3, true);
+        let i = layer.above.unwrap();
+        if i > 0 && !self.slicing.zero_gap_interface_top {
+            let lower: Vec<_> = self.object[i - 1].lslices.iter().flat_map(ExPolygon::contours).cloned().collect();
+            let lower = opening(&lower, width * 0.5, width * 1.1, Join::SQUARE);
+            let dense = diff(layer.overhang.as_ref().unwrap(), &lower);
+            if !dense.is_empty() {
+                let dense = diff(&offset(&dense, width * 0.1, Join::MITER), margin);
+                let grid = Grid::new(self.support, intersection(&dense, &contact), margin.to_vec());
+                layer.polygons = grid.extract(self.expansion(), false);
+            }
+        } else {
+            layer.polygons = grid.extract(self.expansion(), true);
+        }
+        layer.contact = Some(contact);
+    }
+    fn project(&self, i: usize, raw: &[Polygon], mask: Option<&Vec<Polygon>>) -> (Vec<Polygon>, Vec<Polygon>) {
         let trim;
         let clip = if let Some(mask) = mask {
             mask
@@ -35,7 +59,13 @@ impl Projection<'_> {
             p.remove_sticks();
         }
         paths.retain(|p| p.points.len() >= 3);
-        self.snug(&paths)
+        if self.support.style == SupportMaterialStyle::Snug {
+            let area = self.snug(&paths);
+            (area.clone(), area)
+        } else {
+            let grid = Grid::new(self.support, paths, clip.clone());
+            (grid.extract(self.expansion(), true), grid.extract(-3, true))
+        }
     }
     fn bottom(&self, i: usize, top: &[G], raw: &[Polygon], areas: &mut [Vec<Polygon>]) -> Option<G> {
         let p = self.slicing;
@@ -93,7 +123,7 @@ impl Projection<'_> {
             ..G::default()
         })
     }
-    pub fn project_snug(&self, top: &[G]) -> (Vec<G>, Vec<Vec<Polygon>>) {
+    pub fn project_contacts(&self, top: &[G]) -> (Vec<G>, Vec<Vec<Polygon>>) {
         if top.is_empty() {
             return (vec![], vec![]);
         }
@@ -126,15 +156,15 @@ impl Projection<'_> {
             if !for_bottom.is_empty() {
                 bottom.extend(self.bottom(i, &top[end.saturating_sub(1)..], for_bottom, &mut areas));
             }
-            paths = self.project(i, &raw, self.covered.get(i));
-            areas[i] = paths.clone();
+            (areas[i], paths) = self.project(i, &raw, self.covered.get(i));
             if !enforced.is_empty() {
-                enforced = self.project(i, &forced, None);
-                if !enforced.is_empty() {
-                    if paths.is_empty() {
-                        areas[i] = enforced.clone();
+                let extra;
+                (extra, enforced) = self.project(i, &forced, None);
+                if !extra.is_empty() {
+                    if areas[i].is_empty() {
+                        areas[i] = extra;
                     } else {
-                        areas[i].extend_from_slice(&enforced);
+                        areas[i].extend_from_slice(&extra);
                         areas[i] = union(&areas[i]);
                     }
                 }

@@ -26,6 +26,7 @@ pub struct Contacts {
     pub contact: Vec<Polygon>,
     pub enforced: Vec<Polygon>,
     pub sharp: Vec<ExPolygon>,
+    pub margin: Vec<Polygon>,
     pub min_width: f32,
 }
 fn flatten(ex: &[ExPolygon]) -> Vec<Polygon> {
@@ -164,7 +165,7 @@ impl Detection<'_> {
                 contact.extend(diff(&enforced, &margin));
             }
         }
-        Contacts { overhang, contact, enforced, sharp, min_width }
+        Contacts { overhang, contact, enforced, sharp, min_width, margin }
     }
 }
 
