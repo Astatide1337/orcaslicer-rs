@@ -32,6 +32,8 @@ void operator delete(void *p, size_t) noexcept { free(p); }
 #include "Support/SupportCommon.hpp"
 #include <cstring>
 #include <chrono>
+#include "ExtrusionEntityCollection.hpp"
+// Detection helpers
 
 static uint64_t bits(double d) {
     uint64_t u;
@@ -69,6 +71,11 @@ int main() {
         auto v = obj.add_volume(std::move(roof), ModelVolumeType::MODEL_PART, false);
         if (r["multi"].get<bool>()) v->config.set("extruder", 2);
         if (r["ledge"].get<bool>()) obj.add_volume(make_cube(9, 8, 0.4), ModelVolumeType::MODEL_PART, false);
+        if (r.contains("modifier")) {
+            auto mesh = make_cube(2., 4., h + 1.);
+            mesh.translate(6., 2., 0.);
+            obj.add_volume(std::move(mesh), r["modifier"] == "block" ? ModelVolumeType::SUPPORT_BLOCKER : ModelVolumeType::SUPPORT_ENFORCER, false);
+        }
         obj.add_instance()->set_offset(Vec3d(100., 100., 0.));
         Print print;
         print.set_status_silent();
@@ -102,6 +109,60 @@ int main() {
         }
         output["covered"] = json::array();
         for (auto &ps : covered) output["covered"].push_back(paths(ps));
+        SupportGeneratorLayerStorage raw_storage;
+        SupportGeneratorLayersPtr candidates;
+        input["contact_height"] = bits(p.contact_raft_layer_height);
+        SupportAnnotations annotations(*o, covered);
+        const auto &cfg = o->config();
+        input["detection"] = {cfg.support_threshold_angle.value, cfg.enforce_support_layers.value,
+            bits(scale_(cfg.support_expansion.value)), bits(scaled<float>(cfg.raft_expansion.value)),
+            cfg.support_type.value == stNormalAuto};
+        for (size_t i = p.has_raft() ? 0 : 1; i < o->m_layers.size(); ++i) {
+            auto &l = *o->m_layers[i];
+            Polygons lower = i ? to_polygons(l.lower_layer->lslices) : Polygons{};
+            json regions = json::array();
+            for (auto region : l.regions()) {
+                float fw = region->flow(frExternalPerimeter).scaled_width();
+                json raw = json::array();
+                for (auto &ex : region->raw_slices) raw.push_back(paths(to_polygons(ex)));
+                regions.push_back({paths(to_polygons(region->slices.surfaces)), bits(fw),
+                    bits(scale_(cfg.support_threshold_overlap.get_abs_value(unscale_(fw)))), raw});
+            }
+            input["regions"].push_back({regions,
+                annotations.blockers_layers.empty() ? json::array() : paths(annotations.blockers_layers[i]),
+                annotations.enforcers_layers.empty() ? json::array() : paths(annotations.enforcers_layers[i])});
+            SlicesMarginCache margin;
+            start = Clock::now();
+            auto overhang = to_polygons(detect_overhangs(l, i, lower, print.config(), cfg, annotations, gen.m_support_params.gap_xy));
+            elapsed += Clock::now() - start;
+            auto raw = paths(overhang);
+            start = Clock::now();
+            auto [contact, enforced, width] = detect_contacts(l, i, overhang, lower, print.config(), cfg, annotations, margin, gen.m_support_params.gap_xy);
+            elapsed += Clock::now() - start;
+            output["detection"].push_back({raw, paths(contact), paths(enforced), bits(width)});
+            if (!contact.empty()) {
+                double bridge = 0.;
+                if (cfg.thick_bridges && SupportMaterialInternal::has_bridging_extrusions(l)) {
+                    for (auto r : l.regions()) bridge += r->region().bridging_height_avg(print.config());
+                    bridge /= l.regions().size();
+                }
+                input["regions"].back().push_back(bits(bridge));
+                start = Clock::now();
+                auto [regular, thick] = new_contact_layer(print.config(), cfg, p, gen.m_support_params.support_layer_height_min, l, raw_storage);
+                for (auto candidate : {regular, thick}) if (candidate) {
+                    candidate->polygons = contact;
+                    candidates.push_back(candidate);
+                }
+                elapsed += Clock::now() - start;
+            }
+            l.sharp_tails.clear();
+            l.sharp_tails_height.clear();
+            l.cantilevers.clear();
+        }
+        start = Clock::now();
+        merge_contact_layers(p, gen.m_support_params.support_layer_height_min, candidates);
+        elapsed += Clock::now() - start;
+        output["candidates"] = layers(candidates);
         auto top = gen.top_contact_layers(*o, covered, storage);
         for (auto l : o->m_layers) output["sharp"].push_back(paths(to_polygons(l->sharp_tails)));
         std::vector<Polygons> areas;

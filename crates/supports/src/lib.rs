@@ -163,3 +163,5 @@ pub fn install_layers(layers: &mut [(&mut GeneratorLayer, bool)]) -> Vec<Support
 }
 mod common;
 pub use common::*;
+mod detect;
+pub use detect::*;

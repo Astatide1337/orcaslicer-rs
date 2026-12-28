@@ -4,6 +4,7 @@ import random
 import sys
 
 rng = random.Random(int(sys.argv[1]))
+extra = random.Random(int(sys.argv[1]) + 1024)
 for i in range(int(sys.argv[2])):
     multi = rng.choice([True, False])
     config = dict(enable_support="1", support_style=rng.choice(["grid", "snug"]),
@@ -13,5 +14,14 @@ for i in range(int(sys.argv[2])):
                   support_top_z_distance=rng.choice(["0", "0.2", "0.15"]),
                   raft_layers=str(rng.choice([0, 0, 1, 3])),
                   filament_diameter="1.75,1.75" if multi else "1.75")
-    print(json.dumps(dict(config=config, h=rng.randint(10, 48)/10,
-                          w=rng.randint(90, 180)/10, multi=multi, ledge=rng.choice([True, False]))))
+    request = dict(config=config, h=rng.randint(10, 48)/10,
+                          w=rng.randint(90, 180)/10, multi=multi, ledge=rng.choice([True, False]))
+    if i % 4 == 1:
+        request["modifier"] = extra.choice(["block", "enforce"])
+        config["support_threshold_angle"] = str(extra.choice([0, 20, 60, 90]))
+        config["support_expansion"] = extra.choice(["0", "0.1"])
+    if multi and i % 4 == 2:
+        config.update(support_filament="1", support_interface_filament="2",
+                      support_interface_top_layers=extra.choice(["2", "3", "4"]),
+                      support_interface_bottom_layers=extra.choice(["-1", "2", "3"]))
+    print(json.dumps(request))

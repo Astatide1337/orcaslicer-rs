@@ -40,6 +40,15 @@ fn output(ls: &[GeneratorLayer]) -> Vec<V> {
         .map(|l| json!([l.print_z.to_bits(), l.bottom_z.to_bits(), l.height.to_bits(), l.bridging, dump(&l.polygons)]))
         .collect()
 }
+fn islands(v: &V) -> Vec<ExPolygon> {
+    array(v)
+        .iter()
+        .map(|ex| {
+            let mut ps = paths(ex).into_iter();
+            ExPolygon { contour: ps.next().unwrap(), holes: ps.collect() }
+        })
+        .collect()
+}
 fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
     use std::time::Instant;
     let s = &v["settings"];
@@ -49,6 +58,7 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
     let p = SlicingParameters {
         base_raft_layers: n(&r[0]),
         interface_raft_layers: n(&r[1]),
+        contact_raft_layer_height: number(&v["contact_height"]),
         base_raft_layer_height: number(&r[2]),
         interface_raft_layer_height: number(&r[3]),
         first_print_layer_height: number(&s[0]),
@@ -63,18 +73,7 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
     };
     let object: Vec<_> = array(&v["object"])
         .iter()
-        .map(|l| Layer {
-            print_z: number(&l[0]),
-            height: number(&l[1]),
-            lslices: array(&l[2])
-                .iter()
-                .map(|ex| {
-                    let mut ps = paths(ex).into_iter();
-                    ExPolygon { contour: ps.next().unwrap(), holes: ps.collect() }
-                })
-                .collect(),
-            ..Default::default()
-        })
+        .map(|l| Layer { print_z: number(&l[0]), height: number(&l[1]), lslices: islands(&l[2]), ..Default::default() })
         .collect();
     let sharp =
         if v["raft"] != 0 { raft_sharp_tails(&object, number(&v["width"])) } else { vec![vec![]; object.len()] };
@@ -98,6 +97,54 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
     *elapsed += start.elapsed();
     let mut out =
         json!({"covered":covered.iter().map(|x| dump(x)).collect::<Vec<_>>(),"top":output(&top),"mid":output(&mid)});
+    let d = &v["detection"];
+    let mut candidates = Vec::new();
+    let mut detected = Vec::new();
+    for (k, m) in array(&v["regions"]).iter().enumerate() {
+        let i = k + usize::from(!p.has_raft());
+        let regions: Vec<_> = array(&m[0])
+            .iter()
+            .map(|r| Region {
+                slices: paths(&r[0]),
+                raw: islands(&r[3]),
+                width: number(&r[1]) as f32,
+                overlap: number(&r[2]) as f32,
+                bridges: None,
+            })
+            .collect();
+        let blockers = paths(&m[1]);
+        let enforcers = paths(&m[2]);
+        let detector = Detection {
+            regions: &regions,
+            blockers: &blockers,
+            enforcers: &enforcers,
+            covered: covered.get(i).map(Vec::as_slice),
+            automatic: d[4] == true,
+            enforce: i < n(&d[1]),
+            angle: n(&d[0]) as i32,
+            expansion: number(&d[2]) as f32,
+            raft_expansion: number(&d[3]) as f32,
+        };
+        let lower = i.checked_sub(1).map(|j| (object[j].lslices.as_slice(), object[j].height));
+        let start = Instant::now();
+        let c = detector.detect(&object[i].lslices, lower);
+        if !c.contact.is_empty() {
+            let bridge = number(&m[3]);
+            for mut layer in
+                top_contact_layers(&p, &object, i, s[5] == false, number(&s[6]), (bridge > 0.).then_some(bridge))
+            {
+                layer.polygons = c.contact.clone();
+                candidates.push(layer);
+            }
+        }
+        *elapsed += start.elapsed();
+        detected.push(json!([dump(&c.overhang), dump(&c.contact), dump(&c.enforced), (c.min_width as f64).to_bits()]));
+    }
+    let start = Instant::now();
+    let merged = merge_contact_layers(candidates, p.first_print_layer_height, number(&s[6]));
+    *elapsed += start.elapsed();
+    out["candidates"] = json!(output(&merged));
+    out["detection"] = json!(detected);
     out["sharp"] = json!(
         sharp
             .iter()
