@@ -42,6 +42,15 @@ impl GCodeProcessor {
         drop(bytes);
         let bbl = config.printer_model.is_empty() || config.printer_model.starts_with("Bambu Lab");
         let mut p = Self::with_printer(config, bbl);
+        if orca {
+            let map = &p.config.filament_map;
+            let base = i32::from(map.iter().all(|&x| x >= 1));
+            let first: Vec<_> = map.iter().map(|&n| (n - base).max(0) as usize).collect();
+            p.result.nozzle_group = Some(NozzleGroup {
+                extruders: (0..=first.iter().copied().max().unwrap_or(0)).map(|n| (n, n)).collect(),
+                first,
+            });
+        }
         p.result.filename = path.to_owned();
         p.status.unknown_file = !orca;
         for (i, l) in p.limits.iter_mut().enumerate() {

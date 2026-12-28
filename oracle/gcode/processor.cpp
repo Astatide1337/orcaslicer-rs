@@ -15,12 +15,18 @@ int main(int argc,char**argv){
     boost::log::core::get()->set_logging_enabled(false);
     set_resources_dir(argv[2]);
     PrintConfig c;
-    if(argc>5)c.printer_model.value="Elegoo Centauri Carbon 2";
+    bool rack=argc>5 && std::string(argv[5])=="rack";
+    if(argc>5&&!rack)c.printer_model.value="Elegoo Centauri Carbon 2";
     GCodeProcessor::s_IsBBLPrinter=argc>3;
     if(argc>4){c.filament_diameter.values={1.75,1.75};c.filament_map.values={1,1};}
     c.gcode_flavor.value=GCodeFlavor(std::atoi(argv[1]));
     c.machine_max_junction_deviation.values={0.017};
     c.temperature_vitrification.values={30};c.nozzle_hrc.value=15;c.required_nozzle_HRC.values={35};
+    if(rack){
+        c.nozzle_diameter.values={0.4,0.4};c.nozzle_volume.values={70,80};c.filament_map.values={1,2};
+        c.machine_load_filament_time.value=12.3;c.machine_unload_filament_time.value=7.8;c.machine_tool_change_time.value=1.2;
+        c.extruder_max_nozzle_count.values={1,2};c.extruder_offset.values={{0.,0.},{0.,0.}};
+    }
     GCodeProcessor p;
     if(std::string(argv[1])=="file"){
         GCodeProcessor::s_IsBBLPrinter=true;
@@ -29,6 +35,18 @@ int main(int argc,char**argv){
     p.apply_config(c);
     p.initialize("");
     p.initialize_result_moves();
+    if(rack){
+        using namespace MultiNozzleUtils;
+        std::vector<NozzleInfo> list(3);
+        for(int i=0;i<3;++i){
+            list[i].diameter="0.4";list[i].volume_type=NozzleVolumeType::nvtStandard;
+            list[i].extruder_id=i>0;list[i].group_id=i;
+        }
+        auto group=LayeredNozzleGroupResult::create(std::vector<int>{0,1},list,std::vector<unsigned int>{0,1});
+        auto ctx=std::make_shared<LayeredNozzleGroupResult>(group.value());
+        p.initialize_from_context(ctx);
+        p.result().nozzle_group_result=ctx;
+    }
     p.process_buffer(std::string(std::istreambuf_iterator<char>(std::cin),{}));
     p.finalize(false);
     }

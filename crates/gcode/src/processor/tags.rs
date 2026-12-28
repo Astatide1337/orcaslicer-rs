@@ -2,6 +2,7 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Tags {
+    pub rack: nozzle::Rack,
     pub seam: Option<[f32; 3]>,
     pub skippable: bool,
     pub skip_delays: bool,
@@ -243,6 +244,9 @@ impl GCodeProcessor {
             self.result.change_time += t;
             time += t;
         }
+        self.store_tool_change(id, time);
+    }
+    pub(super) fn store_tool_change(&mut self, id: usize, time: f32) {
         self.current.color = self.tags.colors[id];
         self.current.temperature = self.tags.temps[id];
         self.store(MoveType::ToolChange);

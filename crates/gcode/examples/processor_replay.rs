@@ -4,7 +4,7 @@ use orca_config::{
 };
 use orca_gcode::processor::GCodeProcessor;
 use std::fmt::Write;
-fn replay(input: &str, flavor: i32, bbl: bool, multi: bool, elegoo: bool) -> String {
+fn replay(input: &str, flavor: i32, bbl: bool, multi: bool, mode: &str) -> String {
     let mut c = PrintConfig {
         temperature_vitrification: vec![30],
         nozzle_hrc: 15,
@@ -13,14 +13,28 @@ fn replay(input: &str, flavor: i32, bbl: bool, multi: bool, elegoo: bool) -> Str
         machine_max_junction_deviation: vec![0.017],
         ..Default::default()
     };
-    if elegoo {
+    if mode == "elegoo" {
         c.printer_model = "Elegoo Centauri Carbon 2".into();
     }
     if multi {
         c.filament_diameter = vec![1.75, 1.75];
         c.filament_map = vec![1, 1];
     }
+    if mode == "rack" {
+        c.nozzle_diameter = vec![0.4, 0.4];
+        c.nozzle_volume = vec![70., 80.];
+        c.filament_map = vec![1, 2];
+        c.machine_load_filament_time = 12.3;
+        c.machine_unload_filament_time = 7.8;
+        c.machine_tool_change_time = 1.2;
+        c.extruder_max_nozzle_count = vec![1, 2];
+        c.extruder_offset = vec![[0., 0.]; 2];
+    }
     let mut p = GCodeProcessor::with_printer(c.clone(), bbl);
+    if mode == "rack" {
+        p.result.nozzle_group =
+            Some(orca_gcode::processor::NozzleGroup { first: vec![0, 1], extruders: [(0, 0), (1, 1), (2, 1)].into() });
+    }
     p.process_buffer(input);
     let r = p.finalize();
     if std::env::args().nth(1).as_deref() == Some("bench") {
@@ -170,25 +184,32 @@ fn main() {
             std::env::args().nth(1).unwrap().parse().unwrap_or(0),
             std::env::args().len() > 2,
             std::env::args().len() > 3,
-            std::env::args().len() > 4
+            &std::env::args().nth(4).unwrap_or_default()
         )
     );
 }
 #[test]
 fn processor() {
     assert_eq!(
-        replay(include_str!("../../../oracle/gcode/motion.txt"), 1, false, false, false),
+        replay(include_str!("../../../oracle/gcode/motion.txt"), 1, false, false, ""),
         include_str!("../../../oracle/gcode/motion.out")
     );
 }
 #[test]
 fn virtual_moves_and_elegoo() {
     assert_eq!(
-        replay(include_str!("../../../oracle/gcode/virtual.txt"), 1, false, false, false),
+        replay(include_str!("../../../oracle/gcode/virtual.txt"), 1, false, false, ""),
         include_str!("../../../oracle/gcode/virtual.out")
     );
     assert_eq!(
-        replay(include_str!("../../../oracle/gcode/elegoo.txt"), 1, true, true, true),
+        replay(include_str!("../../../oracle/gcode/elegoo.txt"), 1, true, true, "elegoo"),
         include_str!("../../../oracle/gcode/elegoo.out")
+    );
+}
+#[test]
+fn nozzle_change() {
+    assert_eq!(
+        replay(include_str!("../../../oracle/gcode/nozzles.txt"), 1, true, true, "rack"),
+        include_str!("../../../oracle/gcode/nozzles.out")
     );
 }

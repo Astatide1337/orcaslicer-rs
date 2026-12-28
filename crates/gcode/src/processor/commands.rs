@@ -21,7 +21,7 @@ impl GCodeProcessor {
             }
             "M1020" => {
                 if let Some(id) = line.raw.get(7..) {
-                    self.tool(id);
+                    self.select_tool(id, value('H'));
                 }
             }
             "M108" | "M135" if cmd == "M108" && flavor == Sailfish || cmd == "M135" && flavor == MakerWare => {
@@ -29,7 +29,7 @@ impl GCodeProcessor {
                     self.tool(id);
                 }
             }
-            t if t.starts_with('T') => self.tool(&t[1..]),
+            t if t.starts_with(['T', 't']) => self.select_tool(&t[1..], value('H')),
             "G28" => {
                 let mut homed = [false; 3];
                 for word in line.raw.split(';').next().unwrap().split_ascii_whitespace().skip(1) {

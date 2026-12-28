@@ -2,6 +2,8 @@
 mod validate;
 pub use validate::{PrintCheck, PrintLimits};
 mod arc;
+mod nozzle;
+pub use nozzle::NozzleGroup;
 mod export;
 mod file;
 pub use export::{ExportValues, short_time, time_dhms};
@@ -71,6 +73,7 @@ pub struct MoveVertex {
 }
 #[derive(Default)]
 pub struct ProcessorResult {
+    pub nozzle_group: Option<NozzleGroup>,
     pub filename: std::path::PathBuf,
     pub lines_ends: Vec<usize>,
     pub plate_mass: ObjectMass,

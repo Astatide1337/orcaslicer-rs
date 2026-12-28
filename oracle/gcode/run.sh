@@ -22,6 +22,7 @@ if [[ ${1:-} == generate ]]; then
     "$work/processor" 1 "$resources" <oracle/gcode/motion.txt >oracle/gcode/motion.out
     "$work/processor" 1 "$resources" <oracle/gcode/virtual.txt >oracle/gcode/virtual.out
     "$work/processor" 1 "$resources" bbl multi elegoo <oracle/gcode/elegoo.txt >oracle/gcode/elegoo.out
+    "$work/processor" 1 "$resources" bbl multi rack <oracle/gcode/nozzles.txt >oracle/gcode/nozzles.out
     "$work/export" "$resources" "$work/post.gcode" 0 <oracle/gcode/export.txt >oracle/gcode/export.out
     python3 oracle/gcode/planner.py 8 >oracle/gcode/planner.txt
     "$work/planner" <oracle/gcode/planner.txt >oracle/gcode/planner.out
@@ -121,9 +122,10 @@ python3 oracle/gcode/timelapse.py 5000 >"$work/lines"
 "${CARGO_TARGET_DIR:-target}/debug/examples/timelapse_replay" <"$work/lines" >"$work/actual"
 cmp "$work/expected" "$work/actual"
 for flavor in {0..12}; do
-    for mode in virtual elegoo; do
+    for mode in virtual elegoo nozzles; do
         args=()
         if [[ $mode == elegoo ]]; then args=(bbl multi elegoo); fi
+        if [[ $mode == nozzles ]]; then args=(bbl multi rack); fi
         "$work/processor" "$flavor" "$resources" "${args[@]}" <"oracle/gcode/$mode.txt" >"$work/expected"
         "${CARGO_TARGET_DIR:-target}/debug/examples/processor_replay" "$flavor" "${args[@]}" <"oracle/gcode/$mode.txt" >"$work/actual"
         cmp "$work/expected" "$work/actual"
