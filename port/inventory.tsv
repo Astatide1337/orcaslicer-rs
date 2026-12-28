@@ -541,10 +541,10 @@ src/libslic3r/Support/SupportSpotsGenerator.cpp	1295	todo
 src/libslic3r/Support/SupportSpotsGenerator.hpp	160	todo		
 src/libslic3r/Support/TreeModelVolumes.cpp	945	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; whole columns cached per radius
 src/libslic3r/Support/TreeModelVolumes.hpp	567	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; whole columns cached per radius
-src/libslic3r/Support/TreeSupport.cpp	4101	todo		
-src/libslic3r/Support/TreeSupport.hpp	555	todo		
-src/libslic3r/Support/TreeSupport3D.cpp	4358	todo		
-src/libslic3r/Support/TreeSupport3D.hpp	344	todo		
+src/libslic3r/Support/TreeSupport.cpp	4101	partial	crates/supports/src/tree_contacts.rs	oracle/supports/run.sh; shared detection, contact and layer planning, polygon columns and raft paths, no circular branches
+src/libslic3r/Support/TreeSupport.hpp	555	partial	crates/supports/src/tree_contacts.rs	oracle/supports/run.sh; shared detection, contact and layer planning, polygon columns and raft paths, no circular branches
+src/libslic3r/Support/TreeSupport3D.cpp	4358	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; organic rafts and continuous roofs to bed, no branch routing or mesh slicing
+src/libslic3r/Support/TreeSupport3D.hpp	344	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; organic rafts and continuous roofs to bed, no branch routing or mesh slicing
 src/libslic3r/Support/TreeSupportCommon.hpp	810	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; branch geometry, layer heights and roof placement
 src/libslic3r/Surface.cpp	100	ported	crates/geometry/src/surface.rs	oracle/bridge/run.sh
 src/libslic3r/Surface.hpp	319	ported	crates/geometry	oracle/geometry/run.sh
