@@ -21,6 +21,11 @@ fn replay(input: &str, flavor: i32, bbl: bool, multi: bool, mode: &str) -> Strin
         c.filament_map = vec![1, 1];
     }
     if mode == "rack" {
+        c.extruder_type = vec![0, 0];
+        c.printer_extruder_variant = vec!["Direct Drive Standard".into(); 2];
+        c.printer_extruder_id = vec![1, 2];
+        c.machine_max_speed_x = vec![300., 200., 16., 12.];
+        c.machine_max_acceleration_x = vec![500., 300., 90., 60.];
         c.nozzle_diameter = vec![0.4, 0.4];
         c.nozzle_volume = vec![70., 80.];
         c.filament_map = vec![1, 2];

@@ -1,4 +1,8 @@
 use super::*;
+use orca_config::{
+    enums::{ConfigEnum, ExtruderType, NozzleVolumeType},
+    variants::get_config_index_base,
+};
 use std::collections::BTreeMap;
 
 /// Logical nozzle IDs map to physical extruders. Each filament has a default nozzle
@@ -10,6 +14,7 @@ pub struct NozzleGroup {
     pub hotend_as_extruder: bool,
     pub extruders: BTreeMap<usize, usize>,
     pub first: Vec<usize>,
+    pub volumes: BTreeMap<usize, NozzleVolumeType>,
 }
 #[derive(Default)]
 pub(super) struct Rack {
@@ -73,6 +78,18 @@ impl GCodeProcessor {
         self.current.tool = id as u8;
         self.status.previous_tool = self.tags.last.get(&next).copied().unwrap_or(0);
         self.status.remaining = self.tags.remaining.get(&next).copied().unwrap_or(0.);
+        let slot = self.config.extruder_type.get(next).and_then(|&v| ExtruderType::from_i32(v)).map_or(0, |drive| {
+            get_config_index_base(
+                group.volumes.get(&target).copied().unwrap_or(NozzleVolumeType::Standard),
+                drive,
+                next as i32 + 1,
+                &self.config.printer_extruder_variant,
+                &self.config.printer_extruder_id,
+            )
+        });
         self.store_tool_change(id, time);
+        for limits in &mut self.limits {
+            limits.slot = if slot < limits.axes.len() { slot } else { 0 };
+        }
     }
 }

@@ -202,18 +202,24 @@ impl GCodeProcessor {
                         let v = line.value(a);
                         match cmd {
                             "M201" => {
-                                l.acc[j] = v * if matches!(flavor, RepRapSprinter | RepRapFirmware) {
+                                let limit = v * if matches!(flavor, RepRapSprinter | RepRapFirmware) {
                                     1.
                                 } else {
                                     self.pos.scale()
+                                };
+                                for slot in &mut l.axes {
+                                    slot.acc[j] = limit;
                                 }
                             }
                             "M203" if flavor != Repetier => {
-                                l.speed[j] = v * if matches!(flavor, MarlinLegacy | MarlinFirmware | Smoothie | Klipper)
+                                let limit = v * if matches!(flavor, MarlinLegacy | MarlinFirmware | Smoothie | Klipper)
                                 {
                                     1.
                                 } else {
                                     1. / 60.
+                                };
+                                for slot in &mut l.axes {
+                                    slot.speed[j] = limit;
                                 }
                             }
                             "M205" => {
@@ -326,7 +332,7 @@ impl GCodeProcessor {
                                 m.requested_accel_to_decel = v;
                             }
                             "SQUARE_CORNER_VELOCITY" => l.jerk[..2].fill(v),
-                            "VELOCITY" if v > 0. => l.speed[..2].fill(v),
+                            "VELOCITY" if v > 0. => l.axes[0].speed[..2].fill(v),
                             _ => {}
                         }
                     }

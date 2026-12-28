@@ -26,6 +26,8 @@ int main(int argc,char**argv){
         c.nozzle_diameter.values={0.4,0.4};c.nozzle_volume.values={70,80};c.filament_map.values={1,2};
         c.machine_load_filament_time.value=12.3;c.machine_unload_filament_time.value=7.8;c.machine_tool_change_time.value=1.2;
         c.extruder_max_nozzle_count.values={1,2};c.extruder_offset.values={{0.,0.},{0.,0.}};
+        c.extruder_type.values={0,0};c.printer_extruder_variant.values={"Direct Drive Standard","Direct Drive Standard"};c.printer_extruder_id.values={1,2};
+        c.machine_max_speed_x.values={300,200,16,12};c.machine_max_acceleration_x.values={500,300,90,60};
     }
     GCodeProcessor p;
     if(std::string(argv[1])=="file"){

@@ -13,10 +13,14 @@ pub(super) struct State {
     exit: [f32; 3],
     unit: [f32; 4],
 }
-pub(super) struct Limits {
-    pub flavor: GCodeFlavor,
+pub(super) struct AxisLimits {
     pub speed: [f32; 4],
     pub acc: [f32; 4],
+}
+pub(super) struct Limits {
+    pub flavor: GCodeFlavor,
+    pub slot: usize,
+    pub axes: Vec<AxisLimits>,
     pub jerk: [f32; 4],
     pub extrusion: f32,
     pub retract: f32,
@@ -61,18 +65,26 @@ impl Limits {
         };
         Self {
             flavor,
-            speed: [
-                at(&c.machine_max_speed_x),
-                at(&c.machine_max_speed_y),
-                at(&c.machine_max_speed_z),
-                at(&c.machine_max_speed_e),
-            ],
-            acc: [
-                at(&c.machine_max_acceleration_x),
-                at(&c.machine_max_acceleration_y),
-                at(&c.machine_max_acceleration_z),
-                at(&c.machine_max_acceleration_e),
-            ],
+            slot: 0,
+            axes: (0..c.printer_extruder_variant.len().max(1))
+                .map(|slot| {
+                    let at = |v: &[f64]| v.get(slot * 2 + i).or(v.first()).copied().unwrap_or(0.) as f32;
+                    AxisLimits {
+                        speed: [
+                            at(&c.machine_max_speed_x),
+                            at(&c.machine_max_speed_y),
+                            at(&c.machine_max_speed_z),
+                            at(&c.machine_max_speed_e),
+                        ],
+                        acc: [
+                            at(&c.machine_max_acceleration_x),
+                            at(&c.machine_max_acceleration_y),
+                            at(&c.machine_max_acceleration_z),
+                            at(&c.machine_max_acceleration_e),
+                        ],
+                    }
+                })
+                .collect(),
             jerk: [
                 at(&c.machine_max_jerk_x),
                 at(&c.machine_max_jerk_y),
@@ -100,7 +112,7 @@ impl Limits {
             _ => self.extrusion,
         };
         let j = if self.jd > 0. {
-            self.acc.map(|limit| {
+            self.axes[0].acc.map(|limit| {
                 let effective = if a > 0. { a } else { self.extrusion };
                 let effective = if limit > 0. && effective > 0. { effective.min(limit) } else { effective.max(limit) };
                 (self.jd * effective.max(0.) * 2.5).sqrt()
@@ -156,8 +168,8 @@ impl Limits {
                 c.rate = c.rate.min((self.extrusion * r).sqrt());
             }
         }
-        if k && !e_only && self.speed[0] > 0. {
-            c.rate = c.rate.min(self.speed[0]);
+        if k && !e_only && self.axes[self.slot].speed[0] > 0. {
+            c.rate = c.rate.min(self.axes[self.slot].speed[0]);
         }
         let limited = |i: usize| !k || i == 2 || (i == 3 && (d[3] < 0. || d[..2] == [0.; 2]));
         let mut factor = 1f32;
@@ -166,8 +178,8 @@ impl Limits {
             if i == 3 {
                 *v *= self.factor as f64;
             }
-            if limited(i) && *v != 0. && self.speed[i] != 0. {
-                factor = factor.min((self.speed[i] as f64 / v.abs()) as f32)
+            if limited(i) && *v != 0. && self.axes[self.slot].speed[i] != 0. {
+                factor = factor.min((self.axes[self.slot].speed[i] as f64 / v.abs()) as f32)
             }
         }
         c.rate *= factor;
@@ -175,8 +187,8 @@ impl Limits {
         if factor < 1. {
             c.axis = c.axis.map(|v| v * factor as f64)
         }
-        let mut a = if k && e_only && self.acc[3] > 0. {
-            self.acc[3]
+        let mut a = if k && e_only && self.axes[self.slot].acc[3] > 0. {
+            self.axes[self.slot].acc[3]
         } else if !k && b.kind == MoveType::Travel {
             self.travel
         } else if e_only {
@@ -185,7 +197,7 @@ impl Limits {
             self.extrusion
         };
         for (i, x) in d.into_iter().enumerate() {
-            let limit = self.acc[i];
+            let limit = self.axes[self.slot].acc[i];
             if limited(i) && (!k || limit > 0.) && a as f64 * x.abs() * inv as f64 > limit as f64 {
                 a = (limit as f64 / (x.abs() * inv as f64)) as f32
             }
@@ -272,7 +284,7 @@ impl Limits {
         let sin = (0.5 * (1. - cos)).sqrt();
         let direction = unit(std::array::from_fn(|i| c.unit[i] - p.unit[i]));
         let mut a = b.acceleration;
-        for (x, max) in direction.into_iter().zip(self.acc) {
+        for (x, max) in direction.into_iter().zip(self.axes[self.slot].acc) {
             if x != 0. && max > 0. {
                 a = a.min((max / x).abs())
             }
