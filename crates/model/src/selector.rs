@@ -1,4 +1,5 @@
 //! Model.cpp FacetsAnnotation and TriangleSelector.cpp split-tree traversal.
+mod remap;
 use orca_geometry::Vec3f;
 use orca_mesh::{Face, IndexedTriangleSet};
 use std::collections::{BTreeMap, HashMap};
@@ -100,17 +101,11 @@ pub struct TriangleSelector {
 }
 impl TriangleSelector {
     pub fn new(mesh: &IndexedTriangleSet, paint: &FacetsAnnotation) -> Self {
-        let mut vertices = mesh.vertices().to_vec();
-        let mut triangles: Vec<_> =
+        let vertices = mesh.vertices().to_vec();
+        let triangles: Vec<_> =
             mesh.indices().iter().map(|&face| Triangle { face, side: 0, state: Some(0), children: 0..0 }).collect();
-        let mut edges = HashMap::new();
-        let mut midpoint = |i: usize, j: usize| {
-            *edges.entry((i.min(j), i.max(j))).or_insert_with(|| {
-                let p = std::array::from_fn(|k| 0.5 * (vertices[i][k] + vertices[j][k]));
-                vertices.push(p);
-                vertices.len() - 1
-            })
-        };
+        let edges = HashMap::new();
+        let mut out = Self { vertices, triangles, edges, original: mesh.indices().len() };
         let mut stack = vec![];
         for (&face, codes) in &paint.trees {
             if face >= mesh.indices().len() {
@@ -120,49 +115,61 @@ impl TriangleSelector {
             stack.push(face);
             while let Some(index) = stack.pop() {
                 match read(&mut data).expect("validated split tree") {
-                    Node::Leaf(state) => triangles[index].state = Some(if state <= 32 { state } else { 0 }),
+                    Node::Leaf(state) => out.triangles[index].state = Some(if state <= 32 { state } else { 0 }),
                     Node::Split { count, side } => {
-                        let begin = triangles.len();
-                        let tr = &mut triangles[index];
-                        tr.children = begin..begin + count + 1;
-                        tr.state = None;
-                        tr.side = side as u8;
-                        let mut p = tr.face;
-                        p.rotate_left(side);
-                        let [a, b, c] = p;
-                        // Allocate in ascending order, then visit the last child first.
-                        let mut push = |face| {
-                            stack.push(triangles.len());
-                            triangles.push(Triangle { face, side: 0, state: Some(0), children: 0..0 });
-                        };
-                        match count {
-                            1 => {
-                                let m = midpoint(b, c);
-                                push([a, b, m]);
-                                push([m, c, a]);
-                            }
-                            2 => {
-                                let x = midpoint(a, b);
-                                let y = midpoint(a, c);
-                                push([a, x, y]);
-                                push([x, b, y]);
-                                push([b, c, y]);
-                            }
-                            _ => {
-                                let x = midpoint(a, b);
-                                let y = midpoint(b, c);
-                                let z = midpoint(c, a);
-                                push([a, x, z]);
-                                push([x, b, y]);
-                                push([y, c, z]);
-                                push([x, y, z]);
-                            }
-                        }
+                        out.divide(index, count, side);
+                        stack.extend(out.triangles[index].children.clone());
                     }
                 }
             }
         }
-        Self { vertices, triangles, edges, original: mesh.indices().len() }
+        out
+    }
+    fn divide(&mut self, index: usize, count: usize, side: usize) {
+        let Self { vertices, edges, triangles, .. } = self;
+        let old = triangles[index].state.unwrap();
+        let mut midpoint = |i: usize, j: usize| {
+            *edges.entry((i.min(j), i.max(j))).or_insert_with(|| {
+                let p = std::array::from_fn(|k| 0.5 * (vertices[i][k] + vertices[j][k]));
+                vertices.push(p);
+                vertices.len() - 1
+            })
+        };
+        let begin = triangles.len();
+        let tr = &mut triangles[index];
+        tr.children = begin..begin + count + 1;
+        tr.state = None;
+        tr.side = side as u8;
+        let mut p = tr.face;
+        p.rotate_left(side);
+        let [a, b, c] = p;
+        // Allocate in ascending order, then visit the last child first.
+        let mut push = |face| {
+            triangles.push(Triangle { face, side: 0, state: Some(old), children: 0..0 });
+        };
+        match count {
+            1 => {
+                let m = midpoint(b, c);
+                push([a, b, m]);
+                push([m, c, a]);
+            }
+            2 => {
+                let x = midpoint(a, b);
+                let y = midpoint(a, c);
+                push([a, x, y]);
+                push([x, b, y]);
+                push([b, c, y]);
+            }
+            _ => {
+                let x = midpoint(a, b);
+                let y = midpoint(b, c);
+                let z = midpoint(c, a);
+                push([a, x, z]);
+                push([x, b, y]);
+                push([y, c, z]);
+                push([x, y, z]);
+            }
+        }
     }
     pub fn has_facets(&self, state: u8) -> bool {
         self.triangles.iter().any(|t| t.state == Some(state))

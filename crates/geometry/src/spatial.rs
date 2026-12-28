@@ -470,6 +470,11 @@ impl<'a> AabbTreeTriangles<'a> {
             .collect::<Vec<_>>();
         Some(Self { vertices, faces, tree: AabbTreeIndirect::with_precision(&src, single) })
     }
+    pub fn intersecting_boxes(&self, min: Vec3d, max: Vec3d) -> Vec<usize> {
+        let mut out = vec![];
+        self.tree.visit(|b| (0..3).all(|i| b.max[i] >= min[i] && b.min[i] <= max[i]), |i| out.push(i));
+        out
+    }
     fn triangle(&self, i: usize) -> [Vec3d; 3] {
         self.faces[i].map(|j| self.vertices[j])
     }
