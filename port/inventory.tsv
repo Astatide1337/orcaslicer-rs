@@ -120,8 +120,8 @@ src/libslic3r/CSGMesh/TriangleMeshAdapter.hpp	96	todo
 src/libslic3r/Channel.hpp	104	todo		
 src/libslic3r/Circle.cpp	633	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Circle.hpp	147	partial	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/ClipperUtils.cpp	1578	todo		
-src/libslic3r/ClipperUtils.hpp	618	todo		
+src/libslic3r/ClipperUtils.cpp	1578	partial	crates/geometry	oracle/clip/run.sh oracle/geometry/regions.sh
+src/libslic3r/ClipperUtils.hpp	618	partial	crates/geometry	oracle/clip/run.sh oracle/geometry/regions.sh
 src/libslic3r/ClipperZUtils.cpp	80	todo		
 src/libslic3r/ClipperZUtils.hpp	160	todo		
 src/libslic3r/Color.cpp	436	todo		
@@ -148,7 +148,7 @@ src/libslic3r/ElephantFootCompensation.hpp	18	todo
 src/libslic3r/Emboss.cpp	2276	todo		
 src/libslic3r/Emboss.hpp	481	todo		
 src/libslic3r/EmbossShape.hpp	145	todo		
-src/libslic3r/ExPolygon.cpp	559	partial	crates/geometry	oracle/geometry/run.sh
+src/libslic3r/ExPolygon.cpp	559	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/regions.sh
 src/libslic3r/ExPolygon.hpp	623	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/ExPolygonCollection.cpp	136	todo		
 src/libslic3r/ExPolygonCollection.hpp	44	todo		
@@ -444,7 +444,7 @@ src/libslic3r/Platform.cpp	177	todo
 src/libslic3r/Platform.hpp	46	todo		
 src/libslic3r/Point.cpp	356	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Point.hpp	850	partial	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/Polygon.cpp	807	partial	crates/geometry	oracle/geometry/run.sh
+src/libslic3r/Polygon.cpp	807	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/regions.sh
 src/libslic3r/Polygon.hpp	398	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/PolygonTrimmer.cpp	62	todo		
 src/libslic3r/PolygonTrimmer.hpp	29	todo		
@@ -463,7 +463,7 @@ src/libslic3r/Print.hpp	1701	todo
 src/libslic3r/PrintApply.cpp	2341	todo		
 src/libslic3r/PrintBase.cpp	171	todo		
 src/libslic3r/PrintBase.hpp	699	todo		
-src/libslic3r/PrintConfig.cpp	14506	partial	crates/config	oracle/config/run.sh; shared bed intersections and polygon subtraction deferred to geometry
+src/libslic3r/PrintConfig.cpp	14506	partial	crates/config	oracle/config/run.sh oracle/geometry/regions.sh
 src/libslic3r/PrintConfig.hpp	2836	partial	crates/config	oracle/config/run.sh
 src/libslic3r/PrintConfigConstants.hpp	7	done	crates/config/src/defs/table.rs	generated from the reference
 src/libslic3r/PrintObject.cpp	5620	todo		

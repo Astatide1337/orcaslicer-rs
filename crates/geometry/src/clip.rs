@@ -1101,3 +1101,49 @@ pub fn variable_offset(poly: &ExPolygon, deltas: &[Vec<f32>], miter_limit: f64) 
 pub fn variable_offset_ex(poly: &ExPolygon, deltas: &[Vec<f32>], miter_limit: f64) -> Vec<ExPolygon> {
     to_expolygons(&variable_offset_paths(poly, deltas, miter_limit))
 }
+
+/// ClipperUtils.cpp tests winding after truncation to the printer grid.
+pub fn make_counter_clockwise(points: &[[f64; 2]], scale: Scale) -> Vec<[f64; 2]> {
+    let mut result = points.to_vec();
+    if !Polygon::new(points.iter().map(|&[x, y]| Point::new_scale(scale, x, y)).collect()).is_counter_clockwise() {
+        result.reverse();
+    }
+    result
+}
+
+fn closed_lines<'a>(rings: impl Iterator<Item = &'a Polygon>) -> Vec<Polyline> {
+    rings.filter_map(|p| p.split_at_index(0)).collect()
+}
+
+impl Polygon {
+    pub fn overlaps(&self, other: &[Polygon]) -> bool {
+        self.points.first().is_some_and(|&p| {
+            !other.is_empty()
+                && (!intersection_pl(&closed_lines(other.iter()), self).is_empty()
+                    || other.iter().any(|q| q.contains(p, true)))
+        })
+    }
+}
+
+impl ExPolygon {
+    pub fn contains_line(&self, line: Line) -> bool {
+        self.contains_polyline(&Polyline::new(vec![line.a, line.b]))
+    }
+
+    pub fn contains_polyline(&self, line: &Polyline) -> bool {
+        // ExPolygon.cpp discards the result of bbox2.inflated(1).
+        BoundingBox::from_points(&self.contour.points, false).overlap(BoundingBox::from_points(&line.points, false))
+            && diff_pl(line, self).is_empty()
+    }
+
+    pub fn contains_polylines(&self, lines: &[Polyline]) -> bool {
+        diff_pl(lines, self).is_empty()
+    }
+
+    pub fn overlaps(&self, other: &Self) -> bool {
+        self.contour.points.first().is_some_and(|&p| {
+            !other.contour.points.is_empty()
+                && (!intersection_pl(&closed_lines(other.contours()), self).is_empty() || other.contains(p, true))
+        })
+    }
+}

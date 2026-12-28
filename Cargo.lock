@@ -108,6 +108,7 @@ dependencies = [
 name = "orca-config"
 version = "2.5.5"
 dependencies = [
+ "orca-geometry",
  "serde",
  "serde_json",
 ]
