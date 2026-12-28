@@ -60,7 +60,7 @@ Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts
 
 The generator leaves out Bambu Lab printers, belt printers and printers with more than one nozzle, and every plate has one object and one filament. Fuzzy skin is not compared because upstream seeds it from the clock. Ten slices are stored in `oracle/export/cases` and run with `cargo test`.
 
-The exporter refuses what is not ported, with an error: Bambu Lab, belt and independent dual extruder (IMEX) printers, more than one filament, tree supports, bed exclusion volumes, wrapping detection, the farthest-point timelapse and pipeline plug-ins.
+The exporter refuses what is not ported, with an error: Bambu Lab, belt and independent dual extruder (IMEX) printers, more than one filament, prime towers (also those of a smooth timelapse), tree supports, bed exclusion volumes, wrapping detection, the farthest-point timelapse, timelapse templates that ask for a waiting position, and pipeline plug-ins. It also refuses to print several copies one after another, because `Print::validate` with its collision checks is not ported. `process_validated` skips that refusal for the comparison with slices that the official program accepted. No other check of `Print::validate` runs yet either, so settings that the official program rejects may produce G-code.
 
 ## Fuzzy skin reproducibility
 

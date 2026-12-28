@@ -104,7 +104,7 @@ impl PrintObject {
 }
 
 impl PrintSettings {
-    fn has_wipe_tower(&self) -> bool {
+    pub fn has_wipe_tower(&self) -> bool {
         let c = &self.config;
         if c.belt_printer || !c.enable_prime_tower {
             return false;
