@@ -15,6 +15,10 @@ scripts/reference.sh fetch            # pinned upstream source and official bina
 oracle/print/run.sh                   # each oracle/*/run.sh compares one unit with upstream
 ```
 
+## Contribute
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). It explains the setup and has a prompt with which a coding agent can start on one piece.
+
 ## Licence
 
 AGPL-3.0, as OrcaSlicer. This is a derivative work of OrcaSlicer and of the projects it builds on: PrusaSlicer, Slic3r, Bambu Studio, SuperSlicer and CuraEngine. Ported third-party libraries keep their own notices in [NOTICE.md](NOTICE.md).
