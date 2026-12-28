@@ -342,4 +342,5 @@ impl Graph {
         }
     }
 }
+mod segments;
 mod transitions;

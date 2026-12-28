@@ -1,7 +1,7 @@
 use orca_arachne::graph::Graph;
 use orca_geometry::{Point, Polygon};
 use std::fmt::Write;
-fn answer(row: &str, trans: bool) -> String {
+fn answer(row: &str, stage: usize) -> String {
     let mut input = row.split_whitespace().map(|x| x.parse::<i64>().unwrap());
     let mut read = || input.next().unwrap();
     let (step, angle, n) = (read(), read(), read());
@@ -9,7 +9,7 @@ fn answer(row: &str, trans: bool) -> String {
         .map(|_| Polygon { points: (0..read()).map(|_| Point::new(read(), read())).collect() })
         .collect::<Vec<_>>();
     let mut g = Graph::construct(&polys, step, angle as f64 / 1000.).unwrap();
-    if trans {
+    if stage > 0 {
         let s = orca_arachne::Strategy {
             scale: orca_geometry::Scale::Standard,
             outer: 400000,
@@ -27,6 +27,20 @@ fn answer(row: &str, trans: bool) -> String {
             min_ratio: 0.5,
         };
         g.transition(&s, angle == 600, 100000, 25000);
+        if stage == 2 {
+            let paths = g.segments(&s, 400000);
+            let mut out = paths.len().to_string();
+            for inset in paths {
+                write!(out, " {}", inset.len()).unwrap();
+                for l in inset {
+                    write!(out, " {} {} {} {}", l.inset, l.odd as u8, l.closed as u8, l.junctions.len()).unwrap();
+                    for j in l.junctions {
+                        write!(out, " {} {} {} {}", j.p.x, j.p.y, j.width, j.perimeter_index).unwrap()
+                    }
+                }
+            }
+            return out;
+        }
     }
     let mut out = format!("{} {}", g.nodes.len(), g.edges.len());
     for v in &g.nodes {
@@ -47,7 +61,7 @@ fn answer(row: &str, trans: bool) -> String {
         )
         .unwrap()
     }
-    if trans {
+    if stage > 0 {
         for v in &g.nodes {
             write!(out, " {} {}", v.count, v.ratio.to_bits()).unwrap()
         }
@@ -59,7 +73,7 @@ fn answer(row: &str, trans: bool) -> String {
 }
 fn main() {
     for row in std::io::stdin().lines() {
-        println!("{}", answer(&row.unwrap(), std::env::args().len() > 1))
+        println!("{}", answer(&row.unwrap(), std::env::args().len() - 1))
     }
 }
 #[test]
@@ -68,7 +82,7 @@ fn matches_reference() {
     let expected = include_str!("../tests/graph_answers.txt");
     assert_eq!(cases.lines().count(), expected.lines().count());
     for (case, result) in cases.lines().zip(expected.lines()) {
-        assert_eq!(answer(case, false), result, "{case}")
+        assert_eq!(answer(case, 0), result, "{case}")
     }
 }
 #[test]
@@ -77,6 +91,15 @@ fn transitions_match() {
     let expected = include_str!("../tests/transition_answers.txt");
     assert_eq!(cases.lines().count(), expected.lines().count());
     for (case, result) in cases.lines().zip(expected.lines()) {
-        assert_eq!(answer(case, true), result, "{case}")
+        assert_eq!(answer(case, 1), result, "{case}")
+    }
+}
+#[test]
+fn segments_match() {
+    let cases = include_str!("../tests/graph_requests.txt");
+    let expected = include_str!("../tests/segment_answers.txt");
+    assert_eq!(cases.lines().count(), expected.lines().count());
+    for (case, result) in cases.lines().zip(expected.lines()) {
+        assert_eq!(answer(case, 2), result, "{case}")
     }
 }

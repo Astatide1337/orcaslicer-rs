@@ -33,6 +33,20 @@ int main(int argc, char**){
         }
         auto s = BeadingStrategyFactory::makeStrategy(400000,450000,400000,angle/1000.,true,200000,100000,0.5,0.5,6);
         Inspect st(p,*s,angle/1000.,step,100000,25000,400000);
+        if(argc>2){
+            std::vector<VariableWidthLines> paths;
+            st.generateToolpaths(paths,angle==600);
+            std::cout << paths.size();
+            for(auto &inset:paths) {
+                std::cout << ' ' << inset.size();
+                for(auto &line:inset) {
+                    std::cout << ' ' << line.inset_idx << ' ' << line.is_odd << ' ' << line.is_closed << ' ' << line.size();
+                    for(auto &j:line) std::cout << ' ' << j.p.x() << ' ' << j.p.y() << ' ' << j.w << ' ' << j.perimeter_index;
+                }
+            }
+            std::cout << '\n';
+            continue;
+        }
         if(argc>1) st.transition(angle==600);
         auto &g=st.graph;
         std::unordered_map<const void*,size_t> ids;

@@ -40,7 +40,7 @@ impl Graph {
         let i = self.nodes[v].incident;
         std::iter::once(i).chain(self.outgoing(self.edges[i].twin))
     }
-    fn distance_up(&self, i: usize) -> Option<i64> {
+    pub(super) fn distance_up(&self, i: usize) -> Option<i64> {
         let e = self.edges[i];
         match self.nodes[e.to].radius.cmp(&self.nodes[e.from].radius) {
             Ordering::Greater => Some(0),

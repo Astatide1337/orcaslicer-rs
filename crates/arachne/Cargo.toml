@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 orca-geometry.workspace = true
 orca-voronoi.workspace = true
+orca-clipper2.workspace = true
 
 [[example]]
 name = "beading_replay"
