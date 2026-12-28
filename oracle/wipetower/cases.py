@@ -92,6 +92,15 @@ for i in range(int(sys.argv[2])):
             print(json.dumps(dict(large=False,config={k:str(v) for k,v in cfg.items()},
                              plan=plan),separators=(',',':')))
 
+            if i % 330 == 0:
+                # Exercise both mirrored infill regions, including a tall tower at 80 degrees.
+                tall = i % 660 == 0
+                cfg.update(wipe_tower_wall_type="cone", wipe_tower_cone_angle=80 if tall else 160,
+                           wipe_tower_no_sparse_layers=0, wipe_tower_sparse_layers_combination=0,
+                           wait_for_temp_on_wipe_tower=0, prime_tower_brim_width=0)
+                plan = [[0.2, [[1, 5]]]] + [[0.2, []]] * (34 if tall else 7) + [[0.2, [[0, 5]]]]
+                print(json.dumps(dict(large=False, config={k: str(v) for k, v in cfg.items()}, plan=plan)))
+
 # WipeTower::generate_new, independently seeded so either family can grow.
 r = random.Random(int(sys.argv[1]))
 c = dict(

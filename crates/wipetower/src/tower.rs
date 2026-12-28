@@ -439,7 +439,7 @@ impl<'a> Planner<'a> {
             }
         };
         let mut poly = if self.wall_kind() == WipeTowerWallType::Cone {
-            self.cone(l, &mut w, speed)
+            self.cone(l, &mut w, speed, first, spacing)
         } else {
             let mut poly = Polygon::new(vec![point(0., 0.), point(width, 0.), point(width, depth), point(0., depth)]);
             if self.wall_kind() == WipeTowerWallType::Rib {
@@ -527,7 +527,7 @@ impl<'a> Planner<'a> {
         w.result
     }
 }
-/// Type2 layer generation without interface layers.
+/// Type2 layer generation, including soluble interfaces and stabilizing walls.
 pub fn generate(c: &DynamicConfig, scale: Scale, input: &[LayerPlan]) -> Result<Tower, &'static str> {
     if resolve_type(c) != WipeTowerType::Type2 {
         return Err("unsupported tower or tool exchange mode");
@@ -764,7 +764,7 @@ impl Planner<'_> {
         };
         union(&vec![rectangle(first), rectangle(second), body]).remove(0)
     }
-    fn cone(&self, l: &Layer, w: &mut Writer, speed: f32) -> Polygon {
+    fn cone(&self, l: &Layer, w: &mut Writer, speed: f32, first: bool, spacing: f32) -> Polygon {
         let width = self.rot.width;
         let depth = l.depth + self.pw;
         let angle = number(self.c, "wipe_tower_cone_angle") as f32;
@@ -797,11 +797,42 @@ impl Planner<'_> {
                 sq(i).total_cmp(&sq(j))
             })
             .unwrap();
+        let s = self.scale;
+        let poly = Polygon::new(pts.iter().map(|p| Point::new_scale(s, p[0] as f64, p[1] as f64)).collect());
+        let lines = if first && upper > 1 && width > 2. * spacing && self.rot.depth > 2. * spacing {
+            let rect = Polygon::new([upper + 1, pts.len() - 1, 0, upper].map(|i| poly.points[i]).to_vec());
+            cone_fill(s, &poly, &rect, spacing)
+        } else {
+            vec![]
+        };
+        let center = [width / 2., depth / 2.];
         w.movement(pts[start], 0., false);
         for j in 1..=pts.len() {
-            w.movement(pts[(start + j) % pts.len()], speed, true)
+            let i = (start + j) % pts.len();
+            w.movement(pts[i], speed, true);
+            if !lines.is_empty() && (i == upper - 1 || i == pts.len() - 2) {
+                let sign =
+                    if (pts[i][1] - center[1]) as f64 * (s.unscaled(lines[0].points[0].y) - center[1] as f64) < 0. {
+                        1.
+                    } else {
+                        -1.
+                    };
+                let transform = |p: Point| {
+                    [
+                        center[0] - sign * (s.unscaled(p.x) as f32 - center[0]),
+                        center[1] - sign * (s.unscaled(p.y) as f32 - center[1]),
+                    ]
+                };
+                for line in &lines {
+                    w.movement(transform(line.points[0]), 0., false);
+                    for &pt in &line.points {
+                        w.movement(transform(pt), 0., true)
+                    }
+                }
+                w.movement(pts[i], 0., false)
+            }
         }
-        Polygon::new(pts.iter().map(|p| Point::new_scale(self.scale, p[0] as f64, p[1] as f64)).collect())
+        poly
     }
 }
 
@@ -877,3 +908,48 @@ impl Planner<'_> {
 #[path = "bambu.rs"]
 mod bambu;
 pub use bambu::*;
+
+fn cone_fill(scale: Scale, poly: &Polygon, rect: &Polygon, spacing: f32) -> Vec<Polyline> {
+    use orca_fill::{Fill, FillParams, SurfaceFillOrder, SweepLayer};
+    let delta = (-0.5 * spacing as f64 / scale.factor()) as f32;
+    let contour = offset_ex(std::slice::from_ref(poly), delta, Join::MITER);
+    let clip = offset_polygon(rect, delta, Join::MITER);
+    let (Some(outer), Some(inner)) = (contour.first(), clip.first()) else { return vec![] };
+    let areas = diff_ex(outer, inner);
+    if areas.len() != 2 {
+        return vec![];
+    }
+    let bottom = if areas[0].contour.points[0].y < areas[1].contour.points[0].y { &areas[0] } else { &areas[1] };
+    let mut fill = Fill { spacing: spacing as f64, overlap: 0., loop_clipping: 0, scale };
+    let params = FillParams {
+        density: 1.,
+        anchor_length: 1000.,
+        anchor_length_max: 1000.,
+        dont_sort: false,
+        multiline: 1,
+        order: SurfaceFillOrder::Default,
+        dont_adjust: true,
+        smooth_factor: 0.,
+        resolution: 0.0125,
+    };
+    let sweep = SweepLayer {
+        pattern: orca_config::enums::InfillPattern::MonotonicLine,
+        angle: std::f32::consts::FRAC_PI_4,
+        layer: 0,
+        z: 0.,
+        bounds: bottom.extents(),
+        lattice_angles: [0.; 2],
+        overhang_angle: 0.,
+        link_max_length: 0,
+        horizontal_move: 0.,
+        symmetry_axis: None,
+    };
+    let mut lines = fill.rectilinear(bottom, params, sweep);
+    if !lines.is_empty() && lines[0].points[0].x > lines.last().unwrap().points.last().unwrap().x {
+        lines.reverse();
+        for line in &mut lines {
+            line.points.reverse()
+        }
+    }
+    lines
+}

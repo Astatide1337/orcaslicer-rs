@@ -394,6 +394,7 @@ name = "orca-wipetower"
 version = "2.5.5"
 dependencies = [
  "orca-config",
+ "orca-fill",
  "orca-geometry",
  "serde_json",
 ]

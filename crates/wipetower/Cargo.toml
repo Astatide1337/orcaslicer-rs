@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 orca-config.workspace = true
 orca-geometry.workspace = true
+orca-fill = { path = "../fill" }
 
 [dev-dependencies]
 serde_json.workspace = true
