@@ -1,0 +1,301 @@
+//! What the program does with its arguments (`CLI::setup` and `CLI::run`).
+
+use crate::models;
+use crate::presets::Presets;
+use crate::report::{Exit, INVALID_PARAMS, Report, Result, SUCCESS, UNSUPPORTED_OPERATION, message, unported};
+use crate::settings;
+use crate::slice::{self, Limits};
+use orca_config::defs::{CLI_ACTIONS, CLI_MISC, CLI_TRANSFORM, PRINT_AND_CLI};
+use orca_config::{DynamicConfig, Value};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+const VERSION: &str = "2.5.5";
+
+/// The arguments and what has been made of them so far.
+#[derive(Debug)]
+pub struct Run {
+    /// Options as typed, with defaults for those that are not settings.
+    pub given: DynamicConfig,
+    pub inputs: Vec<String>,
+    pub actions: Vec<&'static str>,
+    pub transforms: Vec<&'static str>,
+    /// The typed settings, which win over those of files.
+    pub extra: DynamicConfig,
+    pub report: Report,
+    pub resources: PathBuf,
+    pub presets: Presets,
+}
+impl Run {
+    pub fn text(&self, key: &str) -> &str {
+        self.given.string(key).unwrap_or_default()
+    }
+    pub fn list(&self, key: &str) -> Vec<String> {
+        self.given.strings(key).unwrap_or_default().to_vec()
+    }
+    pub fn numbers(&self, key: &str) -> &[i32] {
+        self.given.ints(key).unwrap_or_default()
+    }
+    pub fn flag(&self, key: &str) -> bool {
+        self.given.bool(key).unwrap_or(false)
+    }
+}
+
+fn help() {
+    println!("OrcaSlicer-{VERSION}:\nUsage: orca-slicer [ OPTIONS ] [ file.3mf/file.stl ... ]\n\nOPTIONS:");
+    for def in [&CLI_MISC, &CLI_TRANSFORM, &CLI_ACTIONS] {
+        print!("{}", def.cli_help(false, |_| true).expect("the defaults can be written"));
+    }
+    println!(
+        "\nPrint setting priorities:\n\t1) setting values from the command line (highest priority)\n\
+         \t2) setting values loaded with --load-settings and --load-filaments\n\
+         \t3) setting values loaded from 3mf(lowest priority)"
+    );
+}
+
+/// The folder of the resources, beside that of the program or one level up.
+fn resources() -> PathBuf {
+    let program = std::env::current_exe().and_then(|p| p.canonicalize()).unwrap_or_default();
+    let mut found = program.ancestors().skip(2).take(2).map(|dir| dir.join("resources"));
+    let near = found.next().unwrap_or_default();
+    if near.exists() { near } else { found.next().unwrap_or_default() }
+}
+
+fn absolute(path: &str) -> String {
+    let is_link = ["http", "orcaslicer"].iter().any(|p| path.starts_with(&format!("{p}://")));
+    if path.is_empty() || is_link || Path::new(path).is_absolute() {
+        return path.into();
+    }
+    let Ok(joined) = std::env::current_dir().map(|dir| dir.join(path)) else { return path.into() };
+    let mut out = PathBuf::new();
+    for part in joined.components() {
+        match part {
+            std::path::Component::ParentDir => _ = out.pop(),
+            std::path::Component::CurDir => {}
+            part => out.push(part),
+        }
+    }
+    out.to_string_lossy().into_owned()
+}
+
+fn setup(args: &[String]) -> Option<Run> {
+    let mut given = DynamicConfig::new(&PRINT_AND_CLI);
+    let found = match given.read_cli(args) {
+        Ok(found) => found,
+        Err(message) => {
+            eprintln!("{message}\n");
+            help();
+            return None;
+        }
+    };
+    let errors = given.validate(true);
+    for def in [&CLI_ACTIONS, &CLI_TRANSFORM, &CLI_MISC] {
+        def.iter().for_each(|d| _ = given.get_or_create(d.key));
+    }
+    let data = given.string("datadir").unwrap_or_default();
+    if !data.is_empty() && !Path::new(data).exists() {
+        eprintln!("Could not create data directory: {data}");
+        return None;
+    }
+    if !errors.is_empty() {
+        eprintln!("Params in command line error: ");
+        errors.iter().for_each(|(key, error)| eprintln!("{key}: {error}"));
+        return None;
+    }
+    let mut extra = DynamicConfig::default();
+    extra.insert("has_filament_switcher", Value::Bool(false));
+    extra.insert("enable_filament_dynamic_map", Value::Bool(false));
+    extra.apply(&given, true).expect("options have the type of their definition");
+    extra.normalize_fdm(0);
+    let report = Report {
+        directory: given.string("outputdir").unwrap_or_default().into(),
+        strict: given.bool("strict").unwrap_or(false),
+        ..Report::default()
+    };
+    let presets = Presets::new(given.string("datadir").unwrap_or_default().into());
+    Some(Run {
+        inputs: found.extra.iter().map(|p| absolute(p)).collect(),
+        actions: found.keys.iter().copied().filter(|k| CLI_ACTIONS.has(k)).collect(),
+        transforms: found.keys.iter().copied().filter(|k| !CLI_ACTIONS.has(k) && CLI_TRANSFORM.has(k)).collect(),
+        given,
+        extra,
+        report,
+        resources: resources(),
+        presets,
+    })
+}
+
+pub fn main(args: Vec<String>) -> i32 {
+    let Some(mut run) = setup(&args) else {
+        eprintln!("setup params error");
+        return INVALID_PARAMS;
+    };
+    match run.execute() {
+        Ok(plate) => {
+            run.report.write(SUCCESS, plate, message(SUCCESS));
+            SUCCESS
+        }
+        Err(Stop::Quiet(code)) => code,
+        Err(Stop::Reported(exit)) => {
+            run.report.write(exit.code, exit.plate, &exit.message);
+            println!("run found error, return {}, exit...", exit.code);
+            exit.code
+        }
+    }
+}
+
+/// How the program ends early.
+pub enum Stop {
+    Reported(Exit),
+    /// Without `result.json`.
+    Quiet(i32),
+}
+impl From<Exit> for Stop {
+    fn from(exit: Exit) -> Self {
+        Self::Reported(exit)
+    }
+}
+impl From<i32> for Stop {
+    fn from(code: i32) -> Self {
+        Self::Reported(code.into())
+    }
+}
+
+/// Actions that only tune how a file is loaded and leave the standard output alone.
+const SILENT: &[&str] =
+    &["uptodate", "load_defaultfila", "min_save", "mtcpp", "mstpp", "no_check", "normative_check", "pipe"];
+
+impl Run {
+    fn has_action(&self, key: &str) -> bool {
+        self.actions.contains(&key)
+    }
+
+    /// `--name` works with none of `keys` except those that write nothing.
+    fn alone(&self, name: &str, key: &str, keys: &[&str]) -> Result<()> {
+        match keys.iter().find(|k| **k != key && !SILENT.contains(k)) {
+            None => Ok(()),
+            Some(other) => {
+                eprintln!("--{name} cannot be combined with --{}", other.replace('_', "-"));
+                Err(INVALID_PARAMS.into())
+            }
+        }
+    }
+
+    fn check_arguments(&self) -> Result<()> {
+        if self.report.strict && self.flag("no_check") {
+            eprintln!("--strict cannot be combined with --no-check");
+            return Err(INVALID_PARAMS.into());
+        }
+        for key in ["inspect_mesh", "inspect_paint"].into_iter().filter(|k| self.has_action(k)) {
+            let name = key.replace('_', "-");
+            self.alone(&name, key, &self.actions)?;
+            if self.inputs.is_empty() && self.text("load_assemble_list").is_empty() {
+                eprintln!("--{name} needs an input file or --load-assemble-list");
+                return Err(INVALID_PARAMS.into());
+            }
+        }
+        if self.has_action("export_settings") && self.text("export_settings") == "-" {
+            self.alone("export-settings -", "export_settings", &self.actions)?;
+            self.alone("export-settings -", "export_settings", &self.transforms)?;
+        }
+        Ok(())
+    }
+
+    fn check_lists(&self) -> Result<()> {
+        if self.list("metadata_name").len() != self.list("metadata_value").len() {
+            eprintln!("metadata_name should be the same size with metadata_value");
+            return Err(INVALID_PARAMS.into());
+        }
+        for key in ["clone_objects", "load_filament_ids"] {
+            let count = self.numbers(key).len();
+            if count > 0 && (count != self.inputs.len() || self.list("load_filaments").is_empty()) {
+                eprintln!("{key} needs one value for each input file and load_filaments");
+                return Err(INVALID_PARAMS.into());
+            }
+        }
+        if !(self.text("load_assemble_list").is_empty() || self.inputs.is_empty() && self.transforms.is_empty()) {
+            eprintln!("load_assemble_list should not be used with input model files or transforms");
+            return Err(INVALID_PARAMS.into());
+        }
+        Ok(())
+    }
+
+    /// Options that would change the result but are not ported.
+    fn refuse_unported(&self) -> Result<()> {
+        for key in ["load_assemble_list", "load_custom_gcodes", "pipe"] {
+            if !self.text(key).is_empty() {
+                return Err(unported(&format!("--{}", key.replace('_', "-"))));
+            }
+        }
+        if !self.numbers("skip_objects").is_empty() {
+            return Err(unported("--skip-objects"));
+        }
+        Ok(())
+    }
+
+    /// Returns the number of the sliced plate, 0 for all.
+    fn execute(&mut self) -> std::result::Result<i32, Stop> {
+        self.check_arguments()?;
+        if self.actions.is_empty() && !self.flag("downward_check") {
+            eprintln!("The graphical interface is not implemented yet.\n");
+            help();
+            return Err(Stop::Quiet(1));
+        }
+        let start = Instant::now();
+        self.check_lists()?;
+        self.refuse_unported()?;
+        let models = models::load(self)?;
+        let files = settings::load_files(self)?;
+        let mut project = settings::merge(self, files)?;
+        let mut models = models::merge(models);
+        let arrange = models::transform(self, &mut models)?;
+        let slices = self.has_action("slice");
+        let chosen = if slices { self.given.int("slice").unwrap_or(0) } else { 0 };
+        // Without an arrangement there is one plate.
+        if !(0..=1).contains(&chosen) {
+            return Err(INVALID_PARAMS.into());
+        }
+        if arrange && slices {
+            return Err(unported("Arranging objects (use --arrange 0)").into());
+        }
+        if self.flag("ensure_on_bed") {
+            models.iter_mut().flat_map(|m| &mut m.objects).for_each(|o| o.ensure_on_bed(false));
+        }
+        let mut limits = Limits::default();
+        self.report.prepare_time = start.elapsed().as_secs();
+
+        for action in self.actions.clone() {
+            match action {
+                "help" | "help_fff" | "help_sla" => help(),
+                "export_settings" => {
+                    let text = project.config.to_json("project_settings", "project", VERSION);
+                    let text = text.expect("settings can be written");
+                    match self.text(action) {
+                        "-" => print!("{text}"),
+                        // Upstream does not notice when it cannot write the file.
+                        file => std::fs::write(file, text).unwrap_or_else(|e| eprintln!("{file}: {e}")),
+                    }
+                }
+                // These count for the actions that follow.
+                "no_check" => limits.no_check = self.flag(action),
+                "mtcpp" => limits.triangles = self.given.int(action).unwrap_or(0) as usize,
+                "mstpp" => limits.seconds = self.given.int(action).unwrap_or(0) as u64,
+                "strict" | "uptodate" | "min_save" | "load_defaultfila" | "normative_check" | "pipe" => {}
+                "slice" => {
+                    if let Some(model) = &mut models {
+                        slice::slice(self, &mut project, model, chosen as usize, limits)?;
+                    }
+                }
+                "export_3mf" | "export_stl" | "export_stls" | "export_obj" | "info" | "inspect_mesh"
+                | "inspect_paint" | "load_slicedata" | "export_slicedata" => {
+                    return Err(unported(&format!("--{}", action.replace('_', "-"))).into());
+                }
+                other => {
+                    eprintln!("error: option not supported yet: {other}");
+                    return Err(UNSUPPORTED_OPERATION.into());
+                }
+            }
+        }
+        Ok(chosen)
+    }
+}

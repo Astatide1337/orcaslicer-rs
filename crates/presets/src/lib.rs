@@ -4,6 +4,7 @@ pub use app::AppConfig;
 mod archive;
 mod bundle;
 mod collection;
+mod folder;
 use orca_config::{
     DynamicConfig, SubstitutionContext, Value, escape::unescape_strings, keys::*, placeholder::PlaceholderParser,
     variants::is_filament_extruder_override_key,

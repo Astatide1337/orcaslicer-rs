@@ -180,6 +180,11 @@ pub fn process(print: &mut Print, seed: u32) -> Result<Plate> {
     if let Some(issue) = print.validate().error {
         return Err(fail(issue.message));
     }
+    process_valid(print, seed)
+}
+
+/// `process` for a print that the caller has validated.
+pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
     check_ported(print)?;
     let settings = &print.settings;
     for o in &mut print.objects {
@@ -216,6 +221,7 @@ pub fn process(print: &mut Print, seed: u32) -> Result<Plate> {
     } else if !by_object(&print.settings.config) {
         plate.tools = tools::of_print(print, false)?;
     }
+    tools::assign_nozzles(&mut print.settings);
     (plate.region_ids, plate.regions) = number_regions(print);
     let all: Vec<Instance> =
         print.objects.iter().enumerate().flat_map(|(i, o)| (0..o.instances.len()).map(move |j| (i, j))).collect();
@@ -242,6 +248,10 @@ pub fn process(print: &mut Print, seed: u32) -> Result<Plate> {
         plate.filaments = tools::filaments(&print.filaments(false));
     } else {
         if plate.tools.last.is_none() {
+            if print.settings.has_wipe_tower() {
+                // The original looks for this only without a tower, and fails when it collects the layers.
+                crate::run::layers_of_all(print, &mut vec![])?;
+            }
             return Err(fail("The print is empty. The model is not printable with current print settings."));
         }
         plate.used_filaments = tools::filaments(&plate.tools.all);

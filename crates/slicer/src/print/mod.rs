@@ -56,6 +56,8 @@ pub enum Error {
     Perimeters(PerimeterError),
     /// A message for the user.
     Slicing(String),
+    /// Messages about single objects, each with the name of its object.
+    Objects(String),
     /// A part of the reference that is not ported yet.
     Unported(&'static str),
 }
@@ -66,7 +68,7 @@ impl std::fmt::Display for Error {
             Self::Flow(e) => write!(f, "{e}"),
             Self::Hull(e) => write!(f, "{e:?}"),
             Self::Perimeters(e) => write!(f, "{e:?}"),
-            Self::Slicing(e) => f.write_str(e),
+            Self::Slicing(e) | Self::Objects(e) => f.write_str(e),
             Self::Unported(what) => write!(f, "{what} is not ported yet"),
         }
     }

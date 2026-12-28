@@ -1,5 +1,6 @@
 //! GCode.cpp: turns a finished print into G-code.
 mod blocks;
+pub mod check;
 mod exporter;
 mod extrude;
 mod labels;

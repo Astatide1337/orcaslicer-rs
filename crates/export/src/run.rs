@@ -14,7 +14,7 @@ use orca_gcode::processor::scan::last_filament;
 use orca_gcode::processor::{ExportValues, GCodeProcessor, NozzleGroup, ProcessorResult};
 use orca_gcode::{AdaptivePAProcessor, CoolingBuffer, FanMover, GCodeWriter, LiftType, PressureEqualizer, SpiralVase};
 use orca_geometry::{EPSILON, Point};
-use orca_slicer::print::{Print, PrintObject, Result};
+use orca_slicer::print::{Error, Print, PrintObject, Result};
 use orca_toolpath::ExtrusionRole;
 use std::collections::VecDeque;
 use std::sync::mpsc::sync_channel;
@@ -221,10 +221,17 @@ fn layers_of<'a>(print: &'a Print, object: usize, warnings: &mut Vec<String>) ->
 /// The layers at one height.
 type Layers<'a> = (f64, Vec<LayerToPrint<'a>>);
 
-fn layers_of_all<'a>(print: &'a Print, warnings: &mut Vec<String>) -> Result<Vec<Layers<'a>>> {
+pub(crate) fn layers_of_all<'a>(print: &'a Print, warnings: &mut Vec<String>) -> Result<Vec<Layers<'a>>> {
     let mut all = vec![];
-    for object in 0..print.objects.len() {
-        all.extend(layers_of(print, object, warnings)?.into_iter().map(|l| (l.print_z(), l)));
+    let mut errors = vec![];
+    for (object, o) in print.objects.iter().enumerate() {
+        match layers_of(print, object, warnings) {
+            Ok(layers) => all.extend(layers.into_iter().map(|l| (l.print_z(), l))),
+            Err(e) => errors.push(format!("{}: {e}", o.model.name)),
+        }
+    }
+    if !errors.is_empty() {
+        return Err(Error::Objects(errors.join("\n")));
     }
     orca_clipper2::libstdcxx_sort::sort_by(&mut all, |a, b| a.0.total_cmp(&b.0));
     let mut out = vec![];

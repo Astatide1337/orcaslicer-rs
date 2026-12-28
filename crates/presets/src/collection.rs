@@ -152,10 +152,17 @@ impl PresetCollection {
         let mut filament_id = h.get("filament_id").cloned().unwrap_or_default();
         let mut config = kind.defaults();
         if let Some(parent) = delta.string("inherits").filter(|s| !s.is_empty()) {
-            let p = self.find(parent).ok_or_else(|| format!("can not find parent {parent} for config {name}!"))?;
+            let p =
+                self.find_parent(parent).ok_or_else(|| format!("can not find parent {parent} for config {name}!"))?;
             config = p.config.clone();
             filament_id = p.filament_id.clone();
             delta.insert("inherits", Value::String(p.name.clone()));
+            if kind == Kind::Machine {
+                let nozzles = |c: &DynamicConfig| c.floats("nozzle_diameter").map_or(0, <[f64]>::len);
+                if nozzles(&config) > 0 && nozzles(&delta) > nozzles(&config) {
+                    config.set_num_extruders(nozzles(&delta))?;
+                }
+            }
             extend(&mut delta, &DynamicConfig::default())?;
             config.update_diff_values_to_child_config(&delta, kind.columns())?;
         } else {
