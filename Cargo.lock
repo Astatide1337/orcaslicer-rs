@@ -455,6 +455,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-plates"
+version = "2.5.5"
+dependencies = [
+ "orca-config",
+ "orca-geometry",
+ "orca-mesh",
+ "orca-model",
+ "orca-project",
+ "orca-wipetower",
+]
+
+[[package]]
 name = "orca-project"
 version = "2.5.5"
 dependencies = [

@@ -178,8 +178,18 @@ impl ModelVolume {
     }
 }
 
+/// ModelInstanceEPrintVolumeState in Model.hpp.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrintVolumeState {
+    Inside,
+    Limited,
+    PartlyOutside,
+    FullyOutside,
+}
+
 #[derive(Debug, Clone)]
 pub struct ModelInstance {
+    pub print_volume_state: PrintVolumeState,
     pub loaded_id: Option<usize>,
     pub assemble: Option<(Transformation, Vec3d)>,
     pub id: ObjectId,
@@ -187,6 +197,10 @@ pub struct ModelInstance {
     pub printable: bool,
 }
 impl ModelInstance {
+    pub fn is_printable(&self, object: &ModelObject) -> bool {
+        object.printable && self.printable && self.print_volume_state == PrintVolumeState::Inside
+    }
+
     pub fn matrix(&self, dont_translate: bool) -> Transformation {
         let mut t = self.transform;
         if dont_translate {
@@ -264,6 +278,7 @@ impl ModelObject {
     }
     pub fn add_instance(&mut self, transform: Transformation) -> &mut ModelInstance {
         self.instances.push(ModelInstance {
+            print_volume_state: PrintVolumeState::Inside,
             loaded_id: None,
             assemble: None,
             id: ObjectId::allocate(1),
@@ -339,5 +354,23 @@ impl ModelObject {
             }
         }
         self.add_volume(mesh, ModelVolumeType::ModelPart);
+    }
+}
+
+impl ModelObject {
+    /// Model::add_object(const ModelObject&) duplicates the whole instance list.
+    pub fn duplicate(&self) -> Self {
+        let mut copy = self.clone();
+        copy.id = ObjectId::allocate(3);
+        copy.layer_height_profile.id = ObjectId(copy.id.0 + 2);
+        for volume in &mut copy.volumes {
+            volume.id = ObjectId::allocate(14);
+        }
+        for instance in &mut copy.instances {
+            instance.id = ObjectId::allocate(1);
+            instance.loaded_id = None;
+            instance.print_volume_state = PrintVolumeState::Inside;
+        }
+        copy
     }
 }
