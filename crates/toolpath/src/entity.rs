@@ -97,6 +97,12 @@ impl ExtrusionPath {
             self.polyline.simplify(t)
         }
     }
+    /// Arc fitting belongs to Polyline3. Contoured paths must keep their original samples.
+    pub fn simplify_by_fitting_arc(&mut self, tolerance: f64, fit: impl FnOnce(&mut Polyline3, f64)) {
+        if !self.z_contoured && self.z_diffs.is_empty() {
+            fit(&mut self.polyline, tolerance)
+        }
+    }
     pub fn clipped(&self, areas: &[ExPolygon], subtract: bool) -> Vec<Self> {
         let line = self.polyline.to_polyline();
         let paths = if subtract { diff_pl(&line, areas) } else { intersection_pl(&line, areas) };
@@ -116,11 +122,17 @@ impl ExtrusionPath {
         Ok(offset_lines(&self.polyline.to_polyline(), delta + epsilon, Join::SQUARE, EndType::Butt, 0.))
     }
 }
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct ExtrusionLoop {
+    pub inset_idx: i32,
     pub paths: Vec<ExtrusionPath>,
     pub loop_role: u8,
     pub print_after_infill: bool,
+}
+impl Default for ExtrusionLoop {
+    fn default() -> Self {
+        Self { inset_idx: -1, paths: vec![], loop_role: 0, print_after_infill: false }
+    }
 }
 impl ExtrusionLoop {
     pub const HOLE: u8 = 1;
@@ -192,16 +204,26 @@ impl ExtrusionLoop {
 }
 #[derive(Clone, Debug)]
 pub struct ExtrusionEntityCollection {
+    pub inset_idx: i32,
     pub entities: Vec<ExtrusionEntity>,
     pub no_sort: bool,
     pub is_reverse: bool,
 }
 impl Default for ExtrusionEntityCollection {
     fn default() -> Self {
-        Self { entities: vec![], no_sort: false, is_reverse: true }
+        Self { inset_idx: -1, entities: vec![], no_sort: false, is_reverse: true }
     }
 }
 impl ExtrusionEntityCollection {
+    pub fn has_perimeters(&self) -> bool {
+        self.entities.iter().any(|e| e.role().is_perimeter())
+    }
+    pub fn has_infill(&self) -> bool {
+        self.entities.iter().any(|e| e.role().is_infill())
+    }
+    pub fn has_solid_infill(&self) -> bool {
+        self.entities.iter().any(|e| e.role().is_solid_infill())
+    }
     pub fn flatten(&self, preserve: bool) -> Self {
         fn visit(c: &ExtrusionEntityCollection, preserve: bool, out: &mut Vec<ExtrusionEntity>) {
             if preserve && c.no_sort {
@@ -238,11 +260,28 @@ impl ExtrusionEntityCollection {
 #[derive(Clone, Debug)]
 pub enum ExtrusionEntity {
     Path(ExtrusionPath),
-    MultiPath { paths: Vec<ExtrusionPath>, can_reverse: bool },
+    MultiPath { paths: Vec<ExtrusionPath>, can_reverse: bool, inset_idx: i32 },
     Loop(ExtrusionLoop),
     Collection(ExtrusionEntityCollection),
 }
 impl ExtrusionEntity {
+    pub fn is_inner_wall(&self) -> bool {
+        let inset = match self {
+            Self::Path(p) => p.inset_idx,
+            Self::Loop(l) => l.inset_idx,
+            Self::MultiPath { inset_idx, .. } => *inset_idx,
+            Self::Collection(c) => c.inset_idx,
+        };
+        if inset >= 0 { inset > 0 } else { self.role() == ExtrusionRole::Perimeter }
+    }
+    pub fn prevent_reversal(&mut self) {
+        match self {
+            Self::Path(p) => p.can_reverse = false,
+            Self::Loop(_) => {}
+            Self::MultiPath { can_reverse, .. } => *can_reverse = false,
+            Self::Collection(c) => c.is_reverse = false,
+        }
+    }
     pub fn paths(&self) -> &[ExtrusionPath] {
         match self {
             Self::Path(p) => std::slice::from_ref(p),
@@ -499,14 +538,18 @@ impl ExtrusionAttributes {
                     wipe.no_extrusion = true;
                     paths.push(wipe);
                 } else {
-                    out.push(ExtrusionEntity::MultiPath { paths: std::mem::take(&mut paths), can_reverse: true })
+                    out.push(ExtrusionEntity::MultiPath {
+                        paths: std::mem::take(&mut paths),
+                        can_reverse: true,
+                        inset_idx: -1,
+                    })
                 }
             }
             paths.push(self.path(l));
             last = l.points.last().copied()
         }
         if !paths.is_empty() {
-            out.push(ExtrusionEntity::MultiPath { paths, can_reverse: true })
+            out.push(ExtrusionEntity::MultiPath { paths, can_reverse: true, inset_idx: -1 })
         }
     }
 }
@@ -531,5 +574,33 @@ pub fn chain_and_reorder_extrusion_paths(paths: &mut Vec<ExtrusionPath>, start: 
             p.reverse()
         }
         paths.push(p)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn wall_indices_and_reversal_are_entity_local() {
+        let mut p = ExtrusionPath::new(Polyline3::default(), ExtrusionRole::Perimeter, 0.1, 0.4, 0.2);
+        assert!(ExtrusionEntity::Path(p.clone()).is_inner_wall());
+        p.role = ExtrusionRole::OverhangPerimeter;
+        let mut outer =
+            ExtrusionEntity::Loop(ExtrusionLoop { paths: vec![p.clone()], inset_idx: 0, ..Default::default() });
+        let mut inner = ExtrusionEntity::MultiPath { paths: vec![p], can_reverse: true, inset_idx: 1 };
+        assert!(!outer.is_inner_wall() && inner.is_inner_wall());
+        outer.prevent_reversal();
+        inner.prevent_reversal();
+        assert!(!outer.can_reverse() && !inner.can_reverse() && inner.paths()[0].can_reverse);
+        let c = ExtrusionEntityCollection { entities: vec![outer, inner], ..Default::default() };
+        assert!(c.has_perimeters() && !c.has_infill() && !c.has_solid_infill());
+    }
+    #[test]
+    fn contoured_paths_keep_their_samples() {
+        let mut p = ExtrusionPath::new(Polyline3::default(), ExtrusionRole::Perimeter, 0.1, 0.4, 0.2);
+        p.simplify_by_fitting_arc(1., |line, _| line.points.push(Point3::new(1, 2, 3)));
+        p.z_contoured = true;
+        p.simplify_by_fitting_arc(1., |_, _| panic!("contoured path reached the arc fitter"));
+        assert_eq!(p.polyline.points, [Point3::new(1, 2, 3)]);
     }
 }
