@@ -13,6 +13,9 @@ orca-geometry.workspace = true
 orca-clipper2.workspace = true
 orca-config.workspace = true
 orca-arachne = { path = "../arachne" }
+orca-toolpath = { path = "../toolpath" }
+orca-fill = { path = "../fill" }
+orca-voronoi.workspace = true
 
 [[example]]
 name = "perimeters_replay"
@@ -24,4 +27,8 @@ test = true
 
 [[example]]
 name = "fuzzy_replay"
+test = true
+
+[[example]]
+name = "classic_replay"
 test = true

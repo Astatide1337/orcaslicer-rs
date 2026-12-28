@@ -436,8 +436,8 @@ src/libslic3r/PNGReadWrite.hpp	112	todo
 src/libslic3r/ParallelResolve.hpp	65	todo		
 src/libslic3r/ParameterUtils.cpp	143	todo		
 src/libslic3r/ParameterUtils.hpp	22	todo		
-src/libslic3r/PerimeterGenerator.cpp	3231	partial	crates/perimeters	oracle/perimeters/run.sh
-src/libslic3r/PerimeterGenerator.hpp	194	partial	crates/perimeters	oracle/perimeters/run.sh
+src/libslic3r/PerimeterGenerator.cpp	3231	partial	crates/perimeters	oracle/perimeters/run.sh,oracle/perimeters/classic.sh
+src/libslic3r/PerimeterGenerator.hpp	194	partial	crates/perimeters	oracle/perimeters/run.sh,oracle/perimeters/classic.sh
 src/libslic3r/PlaceholderParser.cpp	2713	ported	crates/config/src/placeholder.rs	oracle/placeholder/run.sh
 src/libslic3r/PlaceholderParser.hpp	99	ported	crates/config/src/placeholder.rs	oracle/placeholder/run.sh
 src/libslic3r/Platform.cpp	177	todo		

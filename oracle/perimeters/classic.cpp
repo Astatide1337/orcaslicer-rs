@@ -1,0 +1,73 @@
+#include "libslic3r/PerimeterGenerator.hpp"
+#include "libslic3r/SurfaceCollection.hpp"
+#include "libslic3r/ExtrusionEntityCollection.hpp"
+#include <iostream>
+#include <cstring>
+using namespace Slic3r;
+template<class F> static uint64_t bits(F x){uint64_t y=0;std::memcpy(&y,&x,sizeof x);return y;}
+static void emit_path(const ExtrusionPath &p) {
+    std::cout << ' ' << int(p.role()) << ' ' << bits(p.width) << ' ' << bits(p.height) << ' ' << bits(p.mm3_per_mm) << ' ' << p.polyline.size();
+    for(auto &q:p.polyline.points) std::cout << ' ' << q.x() << ' ' << q.y();
+}
+static void emit(const ExtrusionEntityCollection &c){
+    std::cout << " C " << c.size();
+    for(auto *e:c.entities){
+        if(auto *l=dynamic_cast<ExtrusionLoop*>(e)){
+            std::cout << " L " << l->inset_idx << ' ' << int(l->loop_role()) << ' ' << l->paths.size();
+            for(auto &p:l->paths) emit_path(p);
+        } else if(auto *child=dynamic_cast<ExtrusionEntityCollection*>(e))emit(*child);
+        else {std::cout << " P";emit_path(*dynamic_cast<ExtrusionPath*>(e));}
+    }
+}
+int main(){
+    int layer,walls,order,direction,precise,thin,gap,one,n;
+    float outer,inner;
+    PrintConfig print;
+    PrintRegionConfig region;
+    PrintObjectConfig object;
+    print.nozzle_diameter.values={.4};
+    print.resolution.value=.012;
+    object.brim_width.value=0;
+    region.detect_overhang_wall.value=false;
+    region.overhang_reverse.value=false;
+    region.top_bottom_infill_wall_overlap.value=17;
+    region.top_shell_layers.value=3;
+    region.bottom_shell_layers.value=3;
+    region.filter_out_gap_fill.value=.15;
+    while(std::cin>>layer>>walls>>order>>direction>>precise>>thin>>gap>>one>>outer>>inner>>n){
+        region.wall_loops.value=walls;
+        region.wall_sequence.value=WallSequence(order);
+        region.wall_direction.value=WallDirection(direction);
+        region.precise_outer_wall.value=precise;
+        region.detect_thin_wall.value=thin;
+        region.gap_infill_speed.values={double(gap)};
+        region.only_one_wall_top.value=one==1;
+        region.only_one_wall_first_layer.value=one==2;
+        ExPolygon ex;
+        for(int i=0;i<n;i++){
+            int k;std::cin>>k;
+            Polygon p;p.points.resize(k);
+            for(auto &q:p.points) std::cin>>q.x()>>q.y();
+            if(i==0)ex.contour=p;else ex.holes.push_back(p);
+        }
+        SurfaceCollection slices,fill;
+        slices.append(ExPolygons{ex},stInternal);
+        LayerRegionPtrs compatible;
+        ExtrusionEntityCollection loops,gaps;
+        ExPolygons rest;
+        PerimeterGenerator g(&slices,&compatible,.2,.1,Flow(inner,.2f,.4f),&region,&object,&print,false,0,&loops,&gaps,&fill,&rest);
+        g.ext_perimeter_flow=Flow(outer,.2f,.4f);
+        g.layer_id=layer;
+        g.upper_slices_same_region=nullptr;
+        g.process_classic();
+        emit(loops);emit(gaps);
+        for(auto &polys:{to_polygons(fill.surfaces),to_polygons(rest)}){
+            std::cout << " R " << polys.size();
+            for(auto &p:polys){
+                std::cout << ' ' << p.size();
+                for(auto &q:p.points)std::cout << ' ' << q.x() << ' ' << q.y();
+            }
+        }
+        std::cout << '\n';
+    }
+}

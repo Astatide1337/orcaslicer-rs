@@ -321,7 +321,10 @@ dependencies = [
  "orca-arachne",
  "orca-clipper2",
  "orca-config",
+ "orca-fill",
  "orca-geometry",
+ "orca-toolpath",
+ "orca-voronoi",
 ]
 
 [[package]]

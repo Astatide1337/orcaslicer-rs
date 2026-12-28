@@ -83,4 +83,6 @@ pub fn reconnect_polylines(mut lines: Vec<Polyline>, limit: f64) -> Vec<Polyline
 }
 mod bridge;
 pub use bridge::BridgeDetector;
+mod classic;
 pub mod fuzzy;
+pub use classic::*;
