@@ -223,6 +223,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-brim"
+version = "2.5.5"
+dependencies = [
+ "orca-config",
+ "orca-geometry",
+ "orca-model",
+ "orca-toolpath",
+ "serde_json",
+]
+
+[[package]]
 name = "orca-cli"
 version = "2.5.5"
 
