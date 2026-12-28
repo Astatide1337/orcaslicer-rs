@@ -250,6 +250,10 @@ pub struct TreeModelVolumes<'a> {
 }
 impl<'a> TreeModelVolumes<'a> {
     pub fn new(s: &'a TreeSettings, layers: &[Layer], blockers: &[Paths], extra: &[Paths]) -> Self {
+        Self::with_offset(s, layers, blockers, extra, 0.)
+    }
+
+    fn with_offset(s: &'a TreeSettings, layers: &[Layer], blockers: &[Paths], extra: &[Paths], dz: f64) -> Self {
         let mut outlines = vec![vec![]; s.raft.len()];
         for l in layers {
             let ps: Vec<_> = l.lslices.iter().flat_map(|e| e.contours()).cloned().collect();
@@ -267,11 +271,12 @@ impl<'a> TreeModelVolumes<'a> {
             outlines,
             floors: s
                 .belt
-                .map(|b| {
+                .map(|mut b| {
+                    b.shift -= dz;
                     s.raft
                         .iter()
                         .copied()
-                        .chain(layers.iter().map(|l| l.print_z))
+                        .chain(layers.iter().map(|l| l.print_z - dz))
                         .map(|z| b.half_plane(z, true))
                         .collect()
                 })
@@ -573,7 +578,7 @@ pub(crate) fn organic_supports(
                     .scan(0., |prev, &z| Some((Kind::Unknown, std::mem::replace(prev, z), z)))
                     .chain(o.layers.iter().map(|l| (Kind::Unknown, l.print_z - l.height, l.print_z))),
             );
-            TreeModelVolumes::new(&s, &o.layers, &masks.blockers, &extra)
+            TreeModelVolumes::with_offset(&s, &o.layers, &masks.blockers, &extra, o.belt_global_z)
         });
         let forbidden = |volumes: &mut TreeModelVolumes<'_>, index: usize| {
             let min = s.xy > s.minimum;

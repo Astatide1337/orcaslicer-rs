@@ -170,6 +170,12 @@ pub struct PrintObject {
     pub config: PrintObjectConfig,
     /// Without the place on the plate.
     pub trafo: Transformation,
+    /// Rotation and floor lift applied to the centered object before slicing.
+    pub belt_trafo: Option<Transformation>,
+    /// Translation from the local support grid to the shared layer heights.
+    pub belt_global_z: f64,
+    /// Apron bands below the object grid, in increasing print Z.
+    pub belt_prologue: Vec<Layer>,
     pub instances: Vec<PrintInstance>,
     /// The center of the bounding box, which slicing moves to the origin.
     pub center_offset: Point,
@@ -193,6 +199,9 @@ pub struct PrintObject {
 }
 
 impl PrintObject {
+    pub fn trafo_sliced(&self, scale: Scale) -> Transformation {
+        self.belt_trafo.unwrap_or_else(|| self.trafo_centered(scale))
+    }
     pub fn trafo_centered(&self, scale: Scale) -> Transformation {
         let mut t = self.trafo;
         let [x, y, z] = t.offset();

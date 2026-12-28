@@ -82,6 +82,16 @@ impl Exporter<'_> {
         let object = &print.objects[0];
         let height = object.config.layer_height;
         let mut out = String::new();
+        if c.belt_printer {
+            let _ = writeln!(
+                out,
+                "; belt_slice_rotation = {}\n; belt_slice_rotation_angle = {:.1}\n; belt_frame_tilt_decouple = {}\n; belt_frame_tilt_angle = {:.1}",
+                c.option("belt_slice_rotation").ok_or_else(|| fail("No setting belt_slice_rotation"))?.serialize()?,
+                c.belt_slice_rotation_angle,
+                u8::from(c.belt_frame_tilt_decouple),
+                c.belt_frame_tilt_angle
+            );
+        }
         for &(o, r) in &self.plate.regions {
             let region = &print.objects[o].regions.all[r];
             let width = |role, height, first| -> Result<f32> {

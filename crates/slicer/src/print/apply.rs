@@ -7,7 +7,7 @@ use super::region::{
     volume_filaments,
 };
 use super::regions::RegionInput;
-use super::{Error, Print, PrintInstance, PrintObject, PrintObjectRegions, PrintSettings, Result, Shared};
+use super::{Print, PrintInstance, PrintObject, PrintObjectRegions, PrintSettings, Result, Shared};
 use crate::slicing::SlicingParameters;
 use orca_config::enums::ConfigEnum;
 use orca_config::enums::{ExtruderType, FilamentMapMode, NozzleVolumeType, SeamScarfType, TimelapseType};
@@ -86,6 +86,9 @@ impl PrintObject {
         Self {
             config,
             trafo,
+            belt_trafo: None,
+            belt_global_z: 0.,
+            belt_prologue: vec![],
             instances,
             center_offset,
             size: bbox.size().map(|v| (v * (1. / scale.factor())) as i64),
@@ -105,6 +108,27 @@ impl PrintObject {
 }
 
 impl PrintSettings {
+    pub fn belt(&self) -> orca_slices::belt::BeltConfig {
+        use orca_config::enums::BeltRotationAxis;
+        use orca_geometry::Axis;
+        let c = &self.config;
+        let max = |i: usize| c.printable_area.iter().map(|p| p[i]).reduce(f64::max).unwrap_or_default();
+        orca_slices::belt::BeltConfig {
+            enabled: c.belt_printer,
+            infinite_y: c.belt_printer_infinite_y,
+            axis: match c.belt_slice_rotation {
+                BeltRotationAxis::None => None,
+                BeltRotationAxis::X => Some(Axis::X),
+                BeltRotationAxis::Y => Some(Axis::Y),
+                BeltRotationAxis::Z => Some(Axis::Z),
+            },
+            angle_deg: c.belt_slice_rotation_angle,
+            frame_tilt_deg: c.belt_frame_tilt_decouple.then_some(c.belt_frame_tilt_angle),
+            remap: [c.gcode_remap_x, c.gcode_remap_y, c.gcode_remap_z].map(|r| r as u8),
+            printable_max: [max(0), max(1), c.printable_height],
+        }
+    }
+
     pub fn has_wipe_tower(&self) -> bool {
         let c = &self.config;
         if c.belt_printer || !c.enable_prime_tower {
@@ -483,7 +507,21 @@ impl Print {
     fn update_slicing_parameters(&mut self) {
         let (count, brim) = (self.settings.config.filament_diameter.len(), self.has_brim());
         for object in &mut self.objects {
-            let height = object.model.min_max_z().map_or(0., |[_, max]| max);
+            let mut height = object.model.min_max_z().map_or(0., |[_, max]| max);
+            let floor = self.settings.config.belt_printer.then(|| {
+                let mut bounds = orca_geometry::BoundingBoxf3::default();
+                let centered = object.trafo_centered(self.settings.scale);
+                for v in object.model.volumes.iter().filter(|v| v.is_model_part()) {
+                    let t = centered.compose(v.transform);
+                    for p in v.mesh.vertices() {
+                        bounds.merge(t.transform_point(p.map(f64::from)));
+                    }
+                }
+                let z = self.settings.shrinkage_compensation[2];
+                let (h, floor) = self.settings.belt().compute_belt_height_and_floor(bounds, height * z);
+                height = h / z;
+                floor
+            });
             let filaments = object.object_filaments(count, brim);
             object.slicing = SlicingParameters::from_config(
                 &self.settings.config,
@@ -492,6 +530,12 @@ impl Print {
                 &filaments,
                 self.settings.shrinkage_compensation,
             );
+            if let Some(f) = floor {
+                use crate::slicing::BeltAxis;
+                object.slicing.belt_floor_shear_factor = f.shear_factor;
+                object.slicing.belt_floor_from_axis = if f.from_axis == 0 { BeltAxis::X } else { BeltAxis::Y };
+                object.slicing.belt_floor_z_shift = f.z_shift;
+            }
             self.settings.support_used |= object.config.enable_support;
         }
     }
@@ -511,8 +555,14 @@ impl Print {
         // The objects are still those of the previous model. A second pass below uses the new ones.
         let mut unnormalized = new.clone();
         let changed = new.normalize_fdm_2(self.instance_count() as i32, used.len() as i32);
-        if new.bool("belt_printer") == Some(true) {
-            return Err(Error::Unported("printing on a belt"));
+        if new.bool("belt_printer") == Some(true)
+            && let Some(axis) = new.enumeration::<orca_config::enums::BeltRotationAxis>("belt_slice_rotation")
+            && let Some(angle) = new.float("belt_slice_rotation_angle")
+        {
+            use orca_config::enums::BeltRotationAxis::{X, Y};
+            for (key, a) in [("build_plate_tilt_x", X), ("build_plate_tilt_y", Y)] {
+                new.insert(key, Value::Float(if axis == a { angle.abs() } else { 0. }));
+            }
         }
         self.settings.support_used = new.bool("enable_support") == Some(true);
         if has_scarf_seam(&model, &new) {

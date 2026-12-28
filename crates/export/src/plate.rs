@@ -40,6 +40,7 @@ pub struct Plate {
     pub tools: ToolOrdering,
     pub instances: Vec<Instance>,
     pub tower: Option<Tower>,
+    pub(crate) belt_wiping: Vec<orca_slicer::print::tool_ordering::WipingExtrusions>,
     pub skirts: Vec<SkirtBrimGroup>,
     pub first_layer_hull: Polygon,
     /// The outlines of the first layer of each object with its brim, relative to the plate.
@@ -98,7 +99,7 @@ pub(crate) fn skirt_flow(print: &Print) -> Result<Flow> {
     let nozzle = nozzle(&print.settings, object.support_filament);
     Ok(Flow::new_from_config_width(FlowRole::Perimeter, width, nozzle, c.initial_layer_print_height as f32)?)
 }
-fn brim_flow(print: &Print) -> Result<Flow> {
+pub(crate) fn brim_flow(print: &Print) -> Result<Flow> {
     let c = &print.settings.config;
     let object = &print.objects[0];
     let region = &object.regions.all[0].config;
@@ -157,7 +158,6 @@ fn check_ported(print: &Print) -> Result<()> {
             full.bool("support_object_skip_flush").unwrap_or(false) && c.exclude_object,
             "Skipping the flush of excluded objects",
         ),
-        (c.belt_printer, "Slicing for belt printers"),
         (c.is_imex, "Printing with several gantries"),
         (print.settings.is_bbl_printer, "G-code for Bambu Lab printers"),
         (full.has_bed_exclude_volumes(), "Bed exclusion volumes"),
@@ -218,19 +218,54 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
         }
         if o.has_support_material() {
             let annotations = Annotations::from_object(o, settings.scale);
-            o.support_layers = orca_supports::generate_with_contours(settings, o, &annotations, contours)?.into();
+            use enums::{SupportMaterialStyle, SupportType};
+            let tree = matches!(o.config.support_type, SupportType::Tree | SupportType::TreeAuto);
+            let organic = tree
+                && matches!(o.config.support_style, SupportMaterialStyle::Default | SupportMaterialStyle::TreeOrganic);
+            let dz = o.belt_global_z;
+            // The normal generator starts at zero. Tree supports read the global layers,
+            // except for organic supports which build an independent height grid.
+            let shift = |o: &mut PrintObject, amount: f64| {
+                for l in o.layers.iter_mut() {
+                    l.print_z += amount;
+                }
+                o.slicing.belt_floor_z_shift += amount;
+            };
+            let local = !tree && dz.abs() > EPSILON;
+            if local {
+                shift(o, -dz);
+            }
+            let supports = orca_supports::generate_with_contours(settings, o, &annotations, contours);
+            if local {
+                shift(o, dz);
+            }
+            o.support_layers = supports?.into();
+            if local || organic && dz.abs() > EPSILON {
+                for l in o.support_layers.iter_mut() {
+                    l.print_z += dz;
+                }
+            }
         }
         o.detect_overhangs_for_lift(settings);
     }
 
     print.share_layers();
+    if print.settings.config.belt_printer {
+        for i in 0..print.objects.len() {
+            crate::belt_brim::generate(print, i)?;
+        }
+    }
     let mut plate = Plate { needs_support: needs, ..Plate::default() };
     if print.settings.has_wipe_tower() {
         let kind = orca_wipetower::resolve_type(&print.settings.full_config);
         plate.tools = tools::of_print(print, kind == enums::WipeTowerType::Type2)?;
         plate.tower = tower_plan::make(print, &mut plate.tools, kind)?;
     } else if !by_object(&print.settings.config) {
+        let prism = tower_plan::align_belt(print);
         plate.tools = tools::of_print(print, false)?;
+        if let Some(prism) = prism {
+            plate.belt_wiping = tower_plan::belt_purge(print, &plate.tools, prism);
+        }
         if plate.tools.last.is_none() {
             return Err(fail("The print is empty. The model is not printable with current print settings."));
         }
@@ -290,6 +325,11 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
         o.simplify_extrusions(settings);
     }
     print.share_layers();
+    if print.settings.config.belt_printer {
+        for i in 0..print.objects.len() {
+            crate::belt_brim::generate(print, i)?;
+        }
+    }
     Ok(plate)
 }
 
@@ -363,7 +403,7 @@ impl Plate {
         let scale = print.settings.scale;
         let mut hull = vec![];
         let mut brim = brim::Brim::default();
-        if print.has_brim() {
+        if !c.belt_printer && print.has_brim() {
             brim = self.make_brim(print)?;
             for polygon in &mut brim.islands {
                 polygon.douglas_peucker(scale.scale(RESOLUTION));
@@ -373,13 +413,34 @@ impl Plate {
             hull.extend(union(&islands).into_iter().flat_map(|p| p.points));
         }
         for (i, o) in print.objects.iter().enumerate() {
-            let bounds = match brim.bounds.get(i) {
+            let mut bounds = match brim.bounds.get(i) {
                 Some(b) if o.has_brim() && b.defined => *b,
                 _ => first_layer_box(print, o),
             };
+            // All apron bands contribute to the object box. Bed levelling and
+            // priming use only the lowest band preceding the object.
+            if c.belt_printer {
+                let origin = Point::new_scale(scale, print.settings.origin[0], print.settings.origin[1]);
+                for (j, l) in o.belt_prologue.iter().chain(o.layers.iter()).enumerate() {
+                    for e in &l.belt_brim {
+                        let ExtrusionEntity::Path(path) = e else { continue };
+                        let width = scale.scaled(path.width.into()) as f32;
+                        let area =
+                            offset_lines(&path.polyline.to_polyline(), 0.5 * width, Join::SQUARE, EndType::Butt, 0.);
+                        let mut bb = area.extents();
+                        bb.translate(o.instances[0].shift - origin);
+                        bounds.merge_box(bb);
+                        if j == 0 && !o.belt_prologue.is_empty() {
+                            for inst in &o.instances {
+                                hull.extend(area.iter().flat_map(|p| p.points.iter().map(|&pt| pt + inst.shift)));
+                            }
+                        }
+                    }
+                }
+            }
             self.first_layer_boxes.push(bounds);
         }
-        if has_skirt(c) || has_infinite_skirt(c) || print.has_brim() {
+        if !c.belt_printer && (has_skirt(c) || has_infinite_skirt(c) || print.has_brim()) {
             let shared = self.make_skirt(print, &brim, &mut hull)?;
             if by_object(c) && c.skirt_type == SkirtType::PerObject && shared {
                 return Err(fail(

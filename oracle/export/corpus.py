@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS [tree|timelapse]]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
+"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS [tree|timelapse|belt]]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
 import shutil, json, os, random, subprocess, sys, time, glob
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import overrides
 from concurrent.futures import ThreadPoolExecutor
@@ -8,6 +8,7 @@ filaments = int(sys.argv[5]) if len(sys.argv) > 5 else 1; tower = sys.argv[6] if
 root = os.path.expanduser('~/.local/share/orcaslicer-rs'); prof = root + '/reference/resources/profiles'
 here = os.environ.get('ORCA_ORACLE_CACHE', os.path.expanduser('~/.cache/orcaslicer-rs')) + '/export'; rng = random.Random(seed); repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 models = [m for m in sorted(glob.glob(root + '/reference/tests/data/*.obj'))]
+belt = sys.argv[8:] == ['belt']
 trees = sys.argv[8:] == ['tree']
 if trees:
     models = [m for m in models if os.path.basename(m) in
@@ -25,6 +26,7 @@ def get(items, name, key):
         if key in j: return j[key]
         name = j.get('inherits')
 vendors = sorted(d for d in os.listdir(prof) if os.path.isdir(f'{prof}/{d}/machine') and d != 'BBL')
+if belt: vendors = ['IdeaFormer', 'Printcepts']
 cache = {}
 def case(n):
     while True:
@@ -37,7 +39,9 @@ def case(n):
         m = rng.choice(machines)
         if len(get(ms, m, 'nozzle_diameter') or [1]) > 1: continue
         fit = lambda items: [k for k in good(items) if m in (get(items, k, 'compatible_printers') or [])]
-        if (most or filaments > 1) and get(ms, m, 'belt_printer') == '1': continue
+        if belt:
+            if get(ms, m, 'belt_printer') != '1': continue
+        elif (most or filaments > 1) and get(ms, m, 'belt_printer') == '1': continue
         p, f = fit(ps), fit(fs)
         if not p or not f: continue
         c = dict(machine=ms[m][0], process=ps[rng.choice(p)][0], filament=fs[rng.choice(f)][0], model=rng.choice(models),
@@ -76,6 +80,15 @@ def case(n):
         if sys.argv[8:] == ['timelapse']:
             c['options'].update(timelapse_type=str(int(n % 3 == 1)), farthest_point_timelapse=str(int(n % 3 == 2)),
                 time_lapse_gcode='M117 TL {timelapse_pos_x} {timelapse_pos_y} {has_timelapse_safe_pos} {clear_to_x0} {timelapse_inline_photo} {farthest_point_timelapse_enabled}')
+        if belt:
+            axis, angle = [('x',45), ('x',-35), ('y',30), ('y',-45), ('none',0), ('z',15), ('x',60)][n % 7]
+            c['options'].update(belt_slice_rotation=axis, belt_slice_rotation_angle=str(angle),
+                belt_frame_tilt_decouple=str(n % 2), belt_frame_tilt_angle=rng.choice(['30', '45', '55']),
+                belt_printer_infinite_y=str(int(n % 3 != 0)), skirt_loops=str(n % 3),
+                brim_type=rng.choice(['outer_only', 'leading_edge_only', 'outer_and_inner']) if n % 4 == 1 else 'no_brim',
+                leading_brim_length="15" if n % 12 == 1 else "0", extra_brim_width="2" if n % 12 == 5 else "0",
+                enable_support=str(int(n % 4 == 2)), support_type=rng.choice(['normal(auto)', 'tree(auto)']),
+                raft_layers='2' if n % 17 == 3 else '0')
         return c
 def place(c, out):
     """The model, moved to a random place near the middle of the bed."""

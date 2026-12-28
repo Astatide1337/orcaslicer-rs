@@ -92,7 +92,9 @@ impl PrintObject {
         }
         let axes: [Vec3d; 3] = from_fn(|i| to_octree(from_fn(|j| if i == j { 1. } else { 0. })));
         let rotation = Transformation { matrix: from_fn(|i| [axes[0][i], axes[1][i], axes[2][i], 0.]) };
-        mesh.transform(rotation.compose(self.trafo_centered(scale)), true);
+        let mut sliced = self.trafo_sliced(scale);
+        sliced.matrix[2][3] += self.belt_global_z;
+        mesh.transform(rotation.compose(sliced), true);
         let bodies = if self.separated_body_bboxes.len() > 1 { self.split_mesh_by_body(&mesh, scale) } else { vec![] };
         let mut overhangs = vec![vec![]; bodies.len() + 1];
         for &(s, l) in bridges {

@@ -1080,6 +1080,21 @@ impl LayerTools {
     }
 }
 impl WipingExtrusions {
+    /// Removing unclaimed prism infill moves the remaining collections to new indices.
+    /// Carry their tool assignments with them, just as pointer identity does upstream.
+    pub fn retain_purge_fills(&mut self, object: usize, layer: &mut super::Layer) {
+        for (region, r) in layer.regions.iter_mut().enumerate() {
+            let mut kept = 0;
+            for (entity, e) in std::mem::take(&mut r.fills.entities).into_iter().enumerate() {
+                let key = WipeEntity { object, region, perimeter: false, entity };
+                if let Some(ids) = self.assignments.remove(&key).filter(|ids| ids.first().is_some_and(|&id| id >= 0)) {
+                    r.fills.entities.push(e);
+                    self.assignments.insert(WipeEntity { entity: kept, ..key }, ids);
+                    kept += 1;
+                }
+            }
+        }
+    }
     pub fn any(&self) -> bool {
         !(self.assignments.is_empty() && self.support.is_empty() && self.interface.is_empty())
     }

@@ -124,6 +124,11 @@ pub fn generate_with_contours(
         }
         let mut q = q;
         q.sheath = true;
+        // Organic generator layers, including the raft and intermediate infill,
+        // use a local Z grid until the completed support is placed on the belt.
+        if let Some(belt) = &mut q.belt {
+            belt.shift -= o.belt_global_z;
+        }
         let roofs = tree::organic_supports(print, o, &q, masks, &areas)?;
         let top: Vec<_> = roofs.contacts.into_values().collect();
         let mut mid = roofs.base;
@@ -409,7 +414,7 @@ impl Annotations {
         use orca_mesh::slicer::{MeshSlicingParams, MeshSlicingParamsEx, slice_mesh_ex, slice_mesh_slabs};
         use orca_model::{ModelVolumeType as Type, TriangleSelector};
         let zs: Vec<_> = o.layers.iter().map(|l| l.slice_z as f32).collect();
-        let trafo = o.trafo_centered(scale);
+        let trafo = o.trafo_sliced(scale);
         let mut vertical = vec![vec![]; zs.len()];
         let mut masks = |kind, state| {
             let mut result: Vec<Vec<Polygon>> = vec![vec![]; zs.len()];

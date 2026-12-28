@@ -26,11 +26,12 @@ use std::rc::Rc;
 pub struct LayerToPrint<'a> {
     pub object: usize,
     pub layer: Option<&'a Layer>,
+    pub band: Option<&'a Layer>,
     pub support: Option<&'a SupportLayer>,
 }
 impl<'a> LayerToPrint<'a> {
     pub fn print_z(&self) -> f64 {
-        let z = |z: Option<f64>| z.unwrap_or(0.);
+        let z = |z: Option<f64>| z.or_else(|| self.band.map(|l| l.print_z)).unwrap_or(0.);
         match (self.layer, self.support) {
             (Some(l), Some(s)) => 0.5 * (l.print_z + s.print_z),
             (l, s) => z(l.map(|l| l.print_z).or(s.map(|s| s.print_z))),
@@ -61,6 +62,10 @@ pub(crate) struct LayerState {
     pub max_layer_z: f32,
     pub last_layer_z: f32,
     pub second_layer_done: bool,
+    pub belt_in_band: bool,
+    pub belt_layer: Option<i32>,
+    pub uncut: Vec<f64>,
+    pub original_length: Option<f64>,
     pub accumulated_mass: f64,
     /// For each group, the heights where its skirt was printed.
     pub skirt_done: Vec<Vec<f64>>,
@@ -581,6 +586,43 @@ impl<'a> Exporter<'a> {
         Ok(())
     }
 
+    pub(crate) fn instance_origin(&mut self, shift: Point) {
+        self.set_origin([self.scale.unscaled(shift.x), self.scale.unscaled(shift.y)]);
+        if self.c.belt_printer {
+            let p = self.print.settings.origin;
+            let q = self.print.settings.belt().build_forward_transform().transform_point([
+                self.origin[0] - p[0],
+                self.origin[1] - p[1],
+                0.,
+            ]);
+            self.set_origin([p[0] + q[0], p[1] + q[1]]);
+        }
+    }
+    fn belt_tool(&self, at: &LayerToPrint<'a>) -> usize {
+        let o = &self.print.objects[at.object];
+        let owner =
+            o.regions.all.iter().map(|r| r.config.outer_wall_filament_id).filter(|&id| id > 0).min().unwrap_or(1);
+        owner as usize - 1
+    }
+    fn belt_brim(&mut self, out: &mut String, at: &LayerToPrint<'a>, filament: usize) -> Result<()> {
+        let Some(l) = at.band.or(at.layer).filter(|l| !l.belt_brim.is_empty()) else { return Ok(()) };
+        if self.belt_tool(at) != filament {
+            return Ok(());
+        }
+        let o = &self.print.objects[at.object];
+        self.current = Some(Current::of_object(at.object, l));
+        self.o = &o.config;
+        self.r = &self.print.settings.default_region_config;
+        self.instance_origin(o.instances[0].shift);
+        self.crossing.use_external = true;
+        for path in &l.belt_brim {
+            let speed = *get_at(&self.o.support_speed, self.ni());
+            self.extrude_entity(out, path, "brim", Some(speed), &[], None)?;
+        }
+        self.crossing.use_external = false;
+        self.crossing.disabled_once = true;
+        Ok(())
+    }
     fn brim(&mut self, out: &mut String, instance: Instance) -> Result<()> {
         let plate = self.plate;
         let Some(group) = plate.skirts.iter().find(|g| g.instances.contains(&instance)) else { return Ok(()) };
@@ -616,14 +658,18 @@ impl<'a> Exporter<'a> {
         let (print, plate, c) = (self.print, self.plate, self.c);
         let object_layer = layers.iter().find_map(|l| Some(Current::of_object(l.object, l.layer?)));
         let support_layer = layers.iter().find_map(|l| Some(Current::of_support(l.object, l.support?)));
-        let layer = object_layer.or(support_layer).ok_or_else(|| fail("A layer without content"))?;
+        let apron = object_layer.is_none() && support_layer.is_none();
+        let layer = object_layer
+            .or(support_layer)
+            .or_else(|| layers.iter().find_map(|l| Some(Current::of_object(l.object, l.band?))))
+            .ok_or_else(|| fail("A layer without content"))?;
         // The rest of the raft counts as long as the first support layer belongs to one.
         let raft = support_layer.is_some_and(|s| s.id < print.objects[s.object].slicing.raft_layers());
         let mut result = LayerResult { id: layer.id, flush: last, ..Default::default() };
         let used = filaments(&tools.extruders);
         let Some(&first_filament) = used.first() else { return Ok(result) };
         let print_z = layer.print_z;
-        let first_layer = layer.is_first();
+        let first_layer = !apron && layer.is_first();
         self.writer.first_layer = first_layer;
         self.o = &print.objects[layer.object].config;
         self.loop_clipping = true;
@@ -633,7 +679,14 @@ impl<'a> Exporter<'a> {
         }
 
         let mut out = String::new();
-        let height = print_z as f32 - if first_layer { 0. } else { self.state.last_layer_z };
+        if apron && self.writer.need_toolchange(first_filament) {
+            out += &self.set_extruder(first_filament, print_z, ChangeOptions::default())?;
+        }
+        let height = if apron {
+            layer.height as f32
+        } else {
+            print_z as f32 - if first_layer { 0. } else { self.state.last_layer_z }
+        };
         let _ = writeln!(out, ";{}", self.tag(Tag::LayerChange));
         let _ = writeln!(out, ";Z:{}", format_g(print_z, 6));
         let _ = writeln!(out, ";{}{}", self.tag(Tag::Height), format_g(f64::from(height), 6));
@@ -653,11 +706,26 @@ impl<'a> Exporter<'a> {
         let has_tower = tools.has_wipe_tower && self.tower_state.is_some();
         let on_tower = self.tower_state.is_some() && c.timelapse_type == enums::TimelapseType::Smooth;
         let mut timelapse_within = timelapse && !on_tower && (i3 && !self.spiral_vase || c.nozzle_diameter.len() > 1);
-        let wiping = plate.tower.as_ref().filter(|_| !by_object(c));
-        let wiping = wiping.zip(plate.tools.layer_index(print_z)).map(|(t, i)| &t.wiping[i]).filter(|w| w.any());
+        let wiping = plate.tower.as_ref().map_or(&plate.belt_wiping, |t| &t.wiping);
+        let wiping = plate.tools.layer_index(print_z).and_then(|i| wiping.get(i)).filter(|w| !by_object(c) && w.any());
         let hop = ZHopType::from_i32(*get_at(&c.z_hop_types, self.fi()));
         let lift = if hop == Some(ZHopType::Normal) { LiftType::Normal } else { LiftType::Spiral };
         self.change_layer(&mut out, print_z);
+        if apron {
+            if !c.layer_change_gcode.is_empty() {
+                out += &self.layer_change(print_z, has_tower);
+            }
+            for &filament in &used {
+                if self.writer.need_toolchange(filament) {
+                    out += &self.set_extruder(filament, print_z, ChangeOptions::default())?;
+                }
+                for at in layers {
+                    self.belt_brim(&mut out, at, filament)?;
+                }
+            }
+            result.gcode = out;
+            return Ok(result);
+        }
         self.update_filament_placeholders();
         self.enter(layer, false)?;
         if timelapse && !timelapse_within {
@@ -671,7 +739,24 @@ impl<'a> Exporter<'a> {
         out.push_str(";_SET_FAN_SPEED_CHANGING_LAYER\n");
         if first_layer {
             self.start_first_layer(&mut out);
-        } else if !self.state.second_layer_done {
+        }
+        let mut past = !first_layer;
+        if c.belt_printer
+            && let Some(l) = layer.layer
+            && !l.lslices_bboxes.is_empty()
+        {
+            let s = &print.objects[layer.object].slicing;
+            let shear = s.belt_floor_shear_factor;
+            if shear.abs() > EPSILON {
+                past = l.lslices_bboxes.iter().all(|b| {
+                    let p = if shear > 0. { b.max } else { b.min };
+                    let u = if s.belt_floor_from_axis == orca_slicer::slicing::BeltAxis::X { p.x } else { p.y };
+                    print_z - (shear * self.scale.unscaled(u) + s.belt_floor_z_shift)
+                        >= c.initial_layer_print_height - EPSILON
+                });
+            }
+        }
+        if past && !self.state.second_layer_done {
             self.after_first_layer(&mut out, first_filament);
             self.state.second_layer_done = true;
         }
@@ -701,6 +786,8 @@ impl<'a> Exporter<'a> {
             timelapse_within &= !self.state.photos.inline;
         }
         let empty = vec![];
+        // Belt instances are sliced separately, so each entry owns one apron.
+        let mut emitted = vec![false; if c.belt_printer { layers.len() } else { 0 }];
         self.state.skirt_done.resize_with(plate.skirts.len(), Vec::new);
         for &filament in &used {
             if c.skirt_type == SkirtType::Combined && filament == first_filament {
@@ -732,6 +819,13 @@ impl<'a> Exporter<'a> {
             }
             let paths = paths.get(&filament).unwrap_or(&empty);
             let visits = if paths.is_empty() { vec![] } else { self.plan(layers, paths, single) };
+            if c.belt_printer {
+                for at in layers {
+                    if at.band.is_some() {
+                        self.belt_brim(&mut out, at, filament)?;
+                    }
+                }
+            }
             // What cleans the nozzle prints before everything else.
             let passes = if wiping.is_some() { &[Some(true), Some(false)][..] } else { &[None] };
             for &cleaning in passes {
@@ -739,6 +833,11 @@ impl<'a> Exporter<'a> {
                     out.push_str("; PURGING FINISHED\n");
                 }
                 for visit in &visits {
+                    let at = &layers[visit.at];
+                    if c.belt_printer && !emitted[visit.at] && at.band.is_none() && self.belt_tool(at) == filament {
+                        self.belt_brim(&mut out, at, filament)?;
+                        emitted[visit.at] = true;
+                    }
                     let pass = Pass { tools, first_layer, filament, cleaning, wiping };
                     self.visit(&mut out, visit, &layers[visit.at], &paths[visit.at], pass, |e, out, fills| {
                         if timelapse_within && !has_tower && i3 && fills {
@@ -749,6 +848,21 @@ impl<'a> Exporter<'a> {
                     })?;
                 }
             }
+        }
+        // A coincident brim can have no printable object path on its own tool.
+        // Finish those bands after the ordinary passes and restore the origin.
+        if c.belt_printer {
+            let saved = self.origin;
+            for (at, done) in layers.iter().zip(emitted) {
+                if !done && at.layer.is_some_and(|l| !l.belt_brim.is_empty()) {
+                    let tool = self.belt_tool(at);
+                    if self.writer.need_toolchange(tool) {
+                        out += &self.set_extruder(tool, print_z, ChangeOptions::default())?;
+                    }
+                    self.belt_brim(&mut out, at, tool)?;
+                }
+            }
+            self.set_origin(saved);
         }
         if timelapse_within || self.state.photos.inline {
             if on(&c.retract_when_changing_layer, self.fi()) {
@@ -798,7 +912,7 @@ impl<'a> Exporter<'a> {
             if let Some(group) = group.filter(|_| c.skirt_type == SkirtType::PerObject) {
                 self.skirt(out, group, object.config.skirt_start_angle, tools, first_layer)?;
             }
-            if first_layer {
+            if !c.belt_printer && first_layer {
                 self.brim(out, visit.instance)?;
             }
         }
@@ -820,7 +934,7 @@ impl<'a> Exporter<'a> {
         }
         let shift = object.instances[visit.instance.1].shift;
         self.crossing.external_once |= self.state.last_copy.replace((at.object, shift)) != Some((at.object, shift));
-        self.set_origin([self.scale.unscaled(shift.x), self.scale.unscaled(shift.y)]);
+        self.instance_origin(shift);
         if let Some((fills, role)) = paths.support.filter(|_| visit.first) {
             let support = at.support.expect("paths of support come from a support layer");
             self.enter(Current::of_support(at.object, support), false)?;

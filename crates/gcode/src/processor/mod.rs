@@ -200,7 +200,7 @@ pub struct GCodeProcessor {
     pub plate_offset: [f64; 2],
     pub support_traditional_timelapse: bool,
     pub timelapse_warning: u8,
-    belt: crate::kinematics::BeltBackTransform,
+    belt: orca_geometry::Transformation,
     config: PrintConfig,
     pub result: ProcessorResult,
     pub machines: [TimeMachine; 2],
@@ -243,7 +243,7 @@ impl GCodeProcessor {
             plate_offset: [0.; 2],
             support_traditional_timelapse: true,
             timelapse_warning: 0,
-            belt: crate::kinematics::BeltBackTransform::new(&config),
+            belt: crate::kinematics::MachineFrameTransform::model_frame(&config),
             limits: std::array::from_fn(|i| Limits::new(&config, i)),
             tags: tags::Tags {
                 colors: (0..config.filament_diameter.len()).map(|i| i as u8).collect(),

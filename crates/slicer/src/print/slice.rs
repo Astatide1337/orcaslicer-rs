@@ -113,9 +113,15 @@ struct Slicer<'a> {
     model: &'a ModelObject,
     regions: &'a super::PrintObjectRegions,
     zs: &'a [f32],
+    rotated: bool,
 }
 impl Slicer<'_> {
-    fn slice(&self, settings: &PrintSettings, object: &PrintObject) -> Vec<VolumeSlices> {
+    fn slice(
+        &self,
+        settings: &PrintSettings,
+        object: &PrintObject,
+        trafo: orca_geometry::Transformation,
+    ) -> Vec<VolumeSlices> {
         let print = &settings.config;
         let mode = match object.config.slicing_mode {
             SlicingMode::Regular => slicer::SlicingMode::Regular,
@@ -123,13 +129,7 @@ impl Slicer<'_> {
             SlicingMode::CloseHoles => slicer::SlicingMode::Positive,
         };
         let params = MeshSlicingParamsEx {
-            base: MeshSlicingParams {
-                mode,
-                mode_below: mode,
-                trafo: object.trafo_centered(settings.scale),
-                scale: settings.scale,
-                ..Default::default()
-            },
+            base: MeshSlicingParams { mode, mode_below: mode, trafo, scale: settings.scale, ..Default::default() },
             closing_radius: object.config.slice_closing_radius as f32,
             extra_offset: 0.,
             resolution: if print.resolution <= 0.001 { 0. } else { 0.0025 },
@@ -175,8 +175,11 @@ impl Slicer<'_> {
     /// Whether volumes of the range may overlap at this height, so that they have to be clipped.
     /// Otherwise the volume regions that print there.
     fn separate_parts(&self, range: &LayerRangeRegions, z: f64) -> Option<Vec<usize>> {
-        let here = |v: &VolumeRegion| f64::from(v.bbox.min[2]) <= z && f64::from(v.bbox.max[2]) >= z;
+        let here = |v: &VolumeRegion| self.rotated || f64::from(v.bbox.min[2]) <= z && f64::from(v.bbox.max[2]) >= z;
         let is_part = |v: &VolumeRegion| self.model.volumes[v.volume].is_model_part();
+        if self.rotated && range.volumes.iter().filter(|v| is_part(v)).nth(1).is_some() {
+            return None;
+        }
         let mut parts = vec![];
         for (i, v) in range.volumes.iter().enumerate().filter(|(_, v)| here(v)) {
             if let Some(&first) = parts.first()
@@ -431,7 +434,45 @@ impl PrintObject {
         self.warnings.clear();
         let zs = generate_object_layers(&self.slicing, &profile, self.config.precise_z_height);
         self.layers = self.new_layers(&zs)?.into();
-        self.slice_volumes(settings)?;
+        let scale = settings.scale;
+        let mut trafo = self.trafo_centered(scale);
+        let mut global_z = 0.;
+        if settings.config.belt_printer {
+            let belt = settings.belt();
+            let volumes: Vec<_> = self
+                .model
+                .volumes
+                .iter()
+                .map(|v| orca_slices::belt::BeltVolume {
+                    vertices: v.mesh.vertices(),
+                    transform: v.transform,
+                    model_part: v.is_model_part(),
+                })
+                .collect();
+            let (rotated, min) = belt.apply_preslice_transforms(trafo, &volumes);
+            trafo = rotated;
+            let shift = min.unwrap_or_default().min(0.);
+            if self.slicing.belt_floor_shear_factor.abs() > EPSILON {
+                self.slicing.belt_floor_z_shift = -shift;
+            }
+            // Keep local slice Z for mesh operations. Only print Z includes the plate position.
+            let origin = settings.origin;
+            let d = self.instances[0].shift
+                - Point::new(scale.scaled(origin[0]), scale.scaled(origin[1]))
+                - self.center_offset;
+            let rotation = belt.build_forward_transform();
+            let z = |p: Point| rotation.transform_point([scale.unscaled(p.x), scale.unscaled(p.y), 0.])[2];
+            global_z = shift + z(self.center_offset) + z(d);
+        }
+        self.belt_trafo = settings.config.belt_printer.then_some(trafo);
+        self.belt_global_z = global_z;
+        self.slice_volumes(settings, trafo)?;
+        if global_z.abs() > EPSILON {
+            self.slicing.belt_floor_z_shift += global_z;
+            for layer in self.layers.iter_mut() {
+                layer.print_z += global_z;
+            }
+        }
         self.holes_to_polyholes(settings);
         self.group_first_layer(settings);
         self.layers.par_iter_mut().for_each(|layer| {
@@ -447,10 +488,15 @@ impl PrintObject {
         Ok(())
     }
 
-    fn slice_volumes(&mut self, settings: &PrintSettings) -> Result<()> {
+    fn slice_volumes(&mut self, settings: &PrintSettings, trafo: orca_geometry::Transformation) -> Result<()> {
         let zs: Vec<f32> = self.layers.iter().map(|l| l.slice_z as f32).collect();
-        let slicer = Slicer { model: &self.model, regions: &self.regions, zs: &zs };
-        let volumes = if zs.is_empty() { vec![] } else { slicer.slice(settings, self) };
+        let slicer = Slicer {
+            model: &self.model,
+            regions: &self.regions,
+            zs: &zs,
+            rotated: settings.config.belt_printer && settings.belt().has_rotation(),
+        };
+        let volumes = if zs.is_empty() { vec![] } else { slicer.slice(settings, self, trafo) };
         let by_region = slicer.sort_into_regions(volumes.clone());
         self.first_layer_slices = volumes;
         for (region, layers) in by_region.into_iter().enumerate() {

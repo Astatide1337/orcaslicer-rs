@@ -91,6 +91,21 @@ impl MachineFrameTransform {
     pub fn apply(&self, p: Point) -> Point {
         apply(self.forward, p)
     }
+    /// Extents in the model frame undo the output remap and gantry shear.
+    /// This acts on vectors, so an inverted axis has no translation here.
+    pub(crate) fn model_frame(c: &PrintConfig) -> orca_geometry::Transformation {
+        use orca_geometry::Transformation;
+        if !c.belt_printer {
+            return Transformation::default();
+        }
+        let remap = [c.gcode_remap_x, c.gcode_remap_y, c.gcode_remap_z].map(|r| {
+            let mut row = [0.; 3];
+            row[r as usize % 3] = if (r as usize) < 3 { 1. } else { -1. };
+            row
+        });
+        let inverse_frame = Self::new(c).back.unwrap_or(ID);
+        Transformation::from_linear(remap).inverse().compose(Transformation::from_linear(inverse_frame))
+    }
     pub fn apply_inverse(&self, p: Point) -> Point {
         apply(self.back, p)
     }
