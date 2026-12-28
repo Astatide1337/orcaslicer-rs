@@ -8,7 +8,7 @@ use orca_config::enums::{self, DraftShield, SkirtType};
 use orca_config::static_config::PrintConfig;
 use orca_geometry::{PrintOrder as Order, *};
 use orca_slicer::print::{Error, LayerRegion, Print, PrintObject, PrintSettings, Result};
-use orca_supports::Annotations;
+use orca_supports::{Annotations, Need};
 use orca_toolpath::{ExtrusionEntity, ExtrusionLoop, ExtrusionPath, ExtrusionRole, Flow, FlowRole};
 use std::collections::BTreeMap;
 
@@ -32,6 +32,10 @@ pub struct GroupBrim {
 /// What `Print` knows about the plate as a whole once everything is sliced.
 #[derive(Default)]
 pub struct Plate {
+    /// Warnings about objects that should have supports.
+    pub needs_support: Vec<String>,
+    /// Warnings about objects with empty layers in between.
+    pub empty_layers: Vec<String>,
     /// By layer; every object has its own order when they print one after another.
     pub tools: ToolOrdering,
     pub instances: Vec<Instance>,
@@ -180,6 +184,15 @@ pub fn process(print: &mut Print, seed: u32) -> Result<Plate> {
     process_valid(print, seed)
 }
 
+fn support_warning(o: &PrintObject, need: Need) -> String {
+    let what = match need {
+        Need::FloatingRegions => "floating regions",
+        Need::Cantilever => "a floating cantilever",
+    };
+    let name = &o.model.name;
+    format!("It seems object {name} has {what}. Please re-orient the object or enable support generation.")
+}
+
 /// `process` for a print that the caller has validated.
 pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
     check_ported(print)?;
@@ -203,7 +216,11 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
         }
     }
     let contours = orca_supports::contour_layers(settings, &print.objects);
+    let mut needs = vec![];
     for o in &mut print.objects {
+        if !o.has_support() && !settings.no_check {
+            needs.extend(orca_supports::support_need(settings, o).map(|need| support_warning(o, need)));
+        }
         if o.has_support_material() {
             let annotations = Annotations::from_object(o, settings.scale);
             o.support_layers = orca_supports::generate_with_contours(settings, o, &annotations, contours)?;
@@ -211,14 +228,18 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
         o.detect_overhangs_for_lift(settings);
     }
 
-    let mut plate = Plate::default();
+    let mut plate = Plate { needs_support: needs, ..Plate::default() };
     if print.settings.has_wipe_tower() {
         let kind = orca_wipetower::resolve_type(&print.settings.full_config);
         plate.tools = tools::of_print(print, kind == enums::WipeTowerType::Type2)?;
         plate.tower = tower_plan::make(print, &mut plate.tools, kind)?;
     } else if !by_object(&print.settings.config) {
         plate.tools = tools::of_print(print, false)?;
+        if plate.tools.last.is_none() {
+            return Err(fail("The print is empty. The model is not printable with current print settings."));
+        }
     }
+    crate::run::layers_of_all(print, &mut plate.empty_layers)?;
     tools::assign_nozzles(&mut print.settings);
     (plate.region_ids, plate.regions) = number_regions(print);
     let all: Vec<Instance> =
@@ -245,13 +266,6 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
         }
         plate.filaments = tools::filaments(&print.filaments(false));
     } else {
-        if plate.tools.last.is_none() {
-            if print.settings.has_wipe_tower() {
-                // The original looks for this only without a tower, and fails when it collects the layers.
-                crate::run::layers_of_all(print, &mut vec![])?;
-            }
-            return Err(fail("The print is empty. The model is not printable with current print settings."));
-        }
         plate.used_filaments = tools::filaments(&plate.tools.all);
         plate.filaments = plate.used_filaments.clone();
         // With priming the first one comes last.

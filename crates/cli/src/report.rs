@@ -20,10 +20,12 @@ codes! {
     FILE_NOT_FOUND = -3, "The input files to the slicer are not found.";
     CONFIG_FILE_ERROR = -5, "The input preset file is invalid and can not be parsed.";
     DATA_FILE_ERROR = -6, "The input model file to the slicer can not be parsed.";
+    INVALID_PRINTER_TECH = -7, "Unsupported printer technology (not FDM).";
     UNSUPPORTED_OPERATION = -8, "Unsupported CLI instruction.";
     SCALE_TO_FIT_ERROR = -10, "Failed scaling an object to fit the plate.";
     PROCESS_NOT_COMPATIBLE = -17, "The selected printer is not compatible with the process preset in the 3mf.";
     INVALID_VALUES = -18, "Invalid parameter value(s) included in the 3mf file.";
+    EXPORT_STL_ERROR = -11, "Failed exporting STL files.";
     EXPORT_STATISTICS_ERROR = -25, "Failed exporting the G-code statistics.";
     NO_SUITABLE_OBJECTS = -50, "The plate has nothing to slice: it is empty, or no object on it is both printable and fully inside the print volume.";
     VALIDATE_ERROR = -51, "There are some incorrect slicing parameters in the 3mf. Please verify the slicing of all plates in Orca Slicer before uploading.";

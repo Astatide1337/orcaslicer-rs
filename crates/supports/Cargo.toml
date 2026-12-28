@@ -16,6 +16,7 @@ orca-geometry.workspace = true
 orca-slicer.workspace = true
 orca-model.workspace = true
 orca-mesh.workspace = true
+rayon.workspace = true
 
 [dev-dependencies]
 miniz_oxide = "0.8"

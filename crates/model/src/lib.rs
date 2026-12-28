@@ -132,6 +132,8 @@ pub struct ModelVolume {
     pub name: String,
     pub kind: ModelVolumeType,
     pub mesh: Arc<IndexedTriangleSet>,
+    /// What was found when the mesh was read and repaired, before it was moved to its center.
+    pub loaded_stats: Option<orca_mesh::TriangleMeshStats>,
     pub transform: Transformation,
     pub source: Source,
     pub text_configuration: Option<TextConfiguration>,
@@ -162,6 +164,7 @@ impl ModelVolume {
             name: String::new(),
             kind,
             mesh: Arc::new(mesh),
+            loaded_stats: None,
             transform,
             source: Source { mesh_offset: shift, ..Default::default() },
             config: DynamicConfig::default(),

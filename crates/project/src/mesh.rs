@@ -16,6 +16,7 @@ fn add(model: &mut Model, path: &Path, name: Option<&str>, mesh: TriangleMesh) -
     object.config.insert("extruder", orca_config::Value::Int(1));
     let v = object.add_volume(mesh.its().clone(), Kind::ModelPart);
     v.name = name;
+    v.loaded_stats = Some(*mesh.stats());
     v.source.input_file = path.to_string_lossy().into_owned();
     v.source.object_idx = Some(index);
     v.source.volume_idx = Some(0);

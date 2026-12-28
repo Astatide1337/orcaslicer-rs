@@ -93,7 +93,8 @@ impl Candidate {
         }
         let a = self.penalty(mode, preferred);
         let b = b.penalty(mode, preferred);
-        a < b || relaxed && a - b < 0.3
+        // Above nothing at all both are infinite, and their difference is no number.
+        a < b || relaxed && (a <= b || a - b < 0.3)
     }
     pub fn not_much_worse(self, b: Self, mode: Mode, width: f32) -> bool {
         self.compare(b, mode, width, None)

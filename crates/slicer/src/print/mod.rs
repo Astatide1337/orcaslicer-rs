@@ -109,6 +109,8 @@ pub struct PrintSettings {
     /// Before the values of filaments were expanded.
     pub original_full_config: DynamicConfig,
     pub is_bbl_printer: bool,
+    /// Skips checks that only lead to warnings.
+    pub no_check: bool,
     pub scale: Scale,
     pub plate_index: usize,
     /// Where the plate lies in the scene.
@@ -138,6 +140,7 @@ impl Default for Print {
                 full_config: DynamicConfig::default(),
                 original_full_config: DynamicConfig::default(),
                 is_bbl_printer: false,
+                no_check: false,
                 scale: Scale::Standard,
                 plate_index: 0,
                 origin: [0.; 3],

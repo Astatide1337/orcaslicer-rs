@@ -1,5 +1,6 @@
 //! The command-line program (`OrcaSlicer.cpp`).
 
+mod export;
 mod models;
 mod presets;
 mod report;

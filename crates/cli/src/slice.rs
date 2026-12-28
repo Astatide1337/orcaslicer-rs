@@ -263,12 +263,16 @@ fn slice_plate(
     }
     let critical = |text| Warning { critical: true, stops: false, text };
     warnings.extend(print.objects.iter().flat_map(|o| o.warnings.clone()).map(critical));
+    let gentle = |text: &String| Warning { critical: false, stops: false, text: text.clone() };
+    warnings.extend(plate.needs_support.iter().map(gentle));
+    let empty = |text: &String| Warning { critical: true, stops: true, text: text.clone() };
+    warnings.extend(plate.empty_layers.iter().map(empty));
     report_warnings(run, warnings, &mut sliced, limits)?;
     sliced.triangles = triangles;
 
     let export = orca_export::export(print, &plate, seed).map_err(failed)?;
     // The original shows these with the next plate.
-    warnings.extend(export.warnings.iter().map(|w| Warning { critical: true, stops: true, text: w.clone() }));
+    warnings.extend(export.warnings.iter().map(empty));
     if !run.report.directory.is_empty() {
         let file = Path::new(&run.report.directory).join(format!("plate_{number}.gcode"));
         std::fs::write(&file, &export.gcode).map_err(|e| {
@@ -328,6 +332,7 @@ pub fn slice(run: &mut Run, project: &mut Project, model: &mut Model, chosen: us
             print.settings.origin = plate.origin;
             print.apply(model.clone(), config).map_err(|e| slicing_error(e, number))?;
             print.settings.is_bbl_printer = bambu;
+            print.settings.no_check = limits.no_check;
             validate(run, &print, limits, number)?;
             if print.objects.is_empty() {
                 return Err(stop(NO_SUITABLE_OBJECTS, number));

@@ -53,6 +53,7 @@ impl ModelObject {
                 let mut mesh = TriangleMesh::new((*v.mesh).clone());
                 mesh.scale([factor; 3]);
                 v.mesh = Arc::new(mesh.its().clone());
+                v.loaded_stats = None;
                 offset = offset.map(|x| factor as f64 * x);
                 match conversion {
                     ConversionType::ToInch | ConversionType::FromInch => {

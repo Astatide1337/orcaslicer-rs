@@ -4,6 +4,7 @@ use orca_config::enums::SupportType;
 use orca_geometry::*;
 use orca_slicer::print::{PrintObject, PrintSettings, Result};
 use orca_toolpath::FlowRole;
+use rayon::prelude::*;
 use std::slice::from_ref;
 
 #[derive(Default)]
@@ -71,25 +72,141 @@ struct Cluster {
     cantilever: bool,
 }
 
+/// Compares every layer with the one below it.
+struct Probe<'a> {
+    print: &'a PrintSettings,
+    o: &'a PrintObject,
+    belt: Option<crate::BeltFloor>,
+    /// Slices without the parts that are too thin to print.
+    slices: Vec<Vec<ExPolygon>>,
+    width: f64,
+    /// The width in units.
+    w: f32,
+}
+
+/// What holds a layer from below.
+struct Below {
+    /// The layer below, moved the way gravity pulls on a tilted bed.
+    shifted: Vec<ExPolygon>,
+    /// Grown by as much as the threshold angle allows, which is `reach` in mm.
+    supported: Vec<ExPolygon>,
+    reach: f64,
+}
+
+impl<'a> Probe<'a> {
+    fn new(print: &'a PrintSettings, o: &'a PrintObject) -> Self {
+        let width = o.config.line_width.abs_value(print.config.nozzle_diameter[0]);
+        let w = print.scale.scale(width) as f32;
+        let thick = |l: &Vec<ExPolygon>| intersection_ex(l, &offset2_ex(l, -w / 2., w, Join::MITER));
+        let slices = o.layers.par_iter().map(|l| thick(&l.lslices)).collect();
+        let belt = crate::BeltFloor::new(&o.slicing, print.config.belt_support_floor_offset);
+        Probe { print, o, belt, slices, width, w }
+    }
+
+    fn below(&self, i: usize) -> Below {
+        let (c, scale) = (&self.o.config, self.print.scale);
+        let (l, lower) = (&self.o.layers[i], &self.slices[i - 1]);
+        let h = self.o.layers[i - 1].height;
+        let angle = if c.support_threshold_angle > 0 { (c.support_threshold_angle + 1).min(89) } else { 30 };
+        let reach = if i < c.enforce_support_layers as usize {
+            -0.15 * self.width
+        } else {
+            h as f32 as f64 / (angle as f64).to_radians().tan()
+        };
+        let mut shifted = lower.clone();
+        let shift = if let Some(b) = self.belt {
+            let delta = -scale.scaled(h * b.shear);
+            if b.axis == orca_slicer::slicing::BeltAxis::X { Point::new(delta, 0) } else { Point::new(0, delta) }
+        } else {
+            let slope = |a: f64| a.clamp(-89., 89.).to_radians().tan() * h;
+            Point::new_scale(
+                scale,
+                slope(self.print.config.build_plate_tilt_y),
+                slope(self.print.config.build_plate_tilt_x),
+            )
+        };
+        for ex in &mut shifted {
+            ex.translate(shift)
+        }
+        if let Some(b) = self.belt {
+            let mut bounds = self.slices[i].extents();
+            bounds.merge_box(lower.extents());
+            bounds.offset(scale.scale(10.));
+            let surface = intersection(&[b.half_plane(l.print_z - l.height, true)][..], &[bounds.polygon()][..]);
+            if !surface.is_empty() {
+                shifted.extend(union_ex(&surface));
+                shifted = union_ex(&shifted);
+            }
+        }
+        let supported = offset_ex(&shifted, scale.scale(reach) as f32, Join::SQUARE);
+        Below { shifted, supported, reach }
+    }
+
+    /// Islands with nothing below them.
+    fn floating<'b>(&'b self, i: usize, below: &'b Below) -> impl Iterator<Item = &'b ExPolygon> {
+        let lower = if self.belt.is_some() { &below.shifted } else { &self.slices[i - 1] };
+        let grown = |ex: &ExPolygon, by| offset_ex(from_ref(ex), self.w * by, Join::MITER);
+        self.slices[i]
+            .iter()
+            .filter(move |ex| intersection_ex(&grown(ex, 0.1), lower).is_empty() && !grown(ex, -0.1).is_empty())
+    }
+
+    /// The rim of what holds the layer, wide enough to touch every overhang.
+    fn rim(&self, below: &Below) -> Vec<ExPolygon> {
+        let by = self.print.scale.scale((self.width - below.reach).max(0.) + 0.1) as f32;
+        offset_ex(&below.supported, by, Join::MITER)
+    }
+}
+
+/// How far an overhang reaches out from the rim of what holds it.
+fn reach_out(area: &ExPolygon, rim: &[ExPolygon]) -> f64 {
+    let boundary = intersection_ex(from_ref(area), rim);
+    if boundary.is_empty() {
+        return 0.;
+    }
+    let distance = |pt: Point| {
+        let sides = boundary.iter().flat_map(ExPolygon::contours);
+        sides.map(|p| p.point_projection(pt).distance_to(pt)).fold(f64::MAX, f64::min)
+    };
+    area.contour.points.iter().map(|p| distance(*p)).fold(0., f64::max)
+}
+
+/// The original stops looking at a layer with more overhangs than this.
+const CROWDED: usize = 100;
+
+/// Why an object that has no supports should have some.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Need {
+    FloatingRegions,
+    Cantilever,
+}
+
+/// `PrintObject::is_support_necessary`
+pub fn support_need(print: &PrintSettings, o: &PrintObject) -> Option<Need> {
+    let probe = Probe::new(print, o);
+    let look = |i: usize| {
+        let below = probe.below(i);
+        let areas = diff_ex(&probe.slices[i], &below.supported);
+        if areas.len() > CROWDED {
+            return (false, 0.);
+        }
+        let rim = if areas.is_empty() { vec![] } else { probe.rim(&below) };
+        (probe.floating(i, &below).next().is_some(), areas.iter().map(|a| reach_out(a, &rim)).fold(0., f64::max))
+    };
+    let worst = |a: (bool, f64), b: (bool, f64)| (a.0 || b.0, a.1.max(b.1));
+    let (floating, reach) = (1..o.layers.len()).into_par_iter().map(look).reduce(|| (false, 0.), worst);
+    if floating { Some(Need::FloatingRegions) } else { (reach > print.scale.scale(6.)).then_some(Need::Cantilever) }
+}
+
 pub fn tree_overhangs(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> Result<Vec<Overhangs>> {
     let c = &o.config;
     let auto = c.support_type == SupportType::TreeAuto;
-    let scale = print.scale;
-    let width = c.line_width.abs_value(print.config.nozzle_diameter[0]);
-    let w = scale.scale(width) as f32;
-    let angle = if c.support_threshold_angle > 0 { (c.support_threshold_angle + 1).min(89) } else { 30 };
-    let belt = crate::BeltFloor::new(&o.slicing, print.config.belt_support_floor_offset);
-    let slope = [print.config.build_plate_tilt_y, print.config.build_plate_tilt_x]
-        .map(|a| a.clamp(-89., 89.).to_radians().tan());
     let mut out: Vec<_> = o.layers.iter().map(|_| Overhangs::default()).collect();
     if !c.enable_support || !matches!(c.support_type, SupportType::Tree | SupportType::TreeAuto) {
         return Ok(out);
     }
-    let slices: Vec<_> = o
-        .layers
-        .iter()
-        .map(|l| intersection_ex(&l.lslices, &offset2_ex(&l.lslices, -w / 2., w, Join::MITER)))
-        .collect();
+    let probe = Probe::new(print, o);
+    let (slices, w) = (&probe.slices, probe.w);
     let mut groups = Vec::<Cluster>::new();
     let mut sharp = vec![vec![]; out.len()];
     let mut heights = vec![];
@@ -104,46 +221,13 @@ pub fn tree_overhangs(print: &PrintSettings, o: &PrintObject, masks: &Annotation
             out[i].tails = sharp[i].clone();
             continue;
         }
-        let h = o.layers[i - 1].height;
-        let d = if i < c.enforce_support_layers as usize {
-            -0.15 * width
-        } else {
-            h as f32 as f64 / (angle as f64).to_radians().tan()
-        };
         let lower = &slices[i - 1];
-        let mut shifted = lower.clone();
-        let shift = if let Some(b) = belt {
-            let delta = -scale.scaled(h * b.shear);
-            if b.axis == orca_slicer::slicing::BeltAxis::X { Point::new(delta, 0) } else { Point::new(0, delta) }
-        } else {
-            Point::new_scale(scale, slope[0] * h, slope[1] * h)
-        };
-        for ex in &mut shifted {
-            ex.translate(shift)
-        }
-        if let Some(b) = belt {
-            let mut bounds = slices[i].extents();
-            bounds.merge_box(lower.extents());
-            bounds.offset(scale.scale(10.));
-            let surface = intersection(&[b.half_plane(l.print_z - l.height, true)][..], &[bounds.polygon()][..]);
-            if !surface.is_empty() {
-                shifted.extend(union_ex(&surface));
-                shifted = union_ex(&shifted);
-            }
-        }
-        let supported = offset_ex(&shifted, scale.scale(d) as f32, Join::SQUARE);
-        let areas = diff_ex(&slices[i], &supported);
+        let below = probe.below(i);
+        let areas = diff_ex(&slices[i], &below.supported);
         let mut next = vec![];
         if auto {
-            let tail_lower = if belt.is_some() { &shifted } else { lower };
-            for ex in &slices[i] {
-                if intersection_ex(&offset_ex(from_ref(ex), w * 0.1, Join::MITER), tail_lower).is_empty()
-                    && !offset_ex(from_ref(ex), -w * 0.1, Join::MITER).is_empty()
-                {
-                    sharp[i].push(ex.clone());
-                    next.push(0.);
-                }
-            }
+            sharp[i].extend(probe.floating(i, &below).cloned());
+            next.resize(sharp[i].len(), 0.);
             for ex in &slices[i] {
                 let prev = &sharp[i - 1];
                 if prev.is_empty() {
@@ -176,16 +260,9 @@ pub fn tree_overhangs(print: &PrintSettings, o: &PrintObject, masks: &Annotation
         if areas.is_empty() {
             continue;
         }
-        let rim = offset_ex(&supported, scale.scale((width - d).max(0.) + 0.1) as f32, Join::MITER);
+        let rim = probe.rim(&below);
         for area in areas {
-            let boundary = intersection_ex(from_ref(&area), &rim);
-            let cantilever = !boundary.is_empty()
-                && area.contour.points.iter().any(|&pt| {
-                    boundary
-                        .iter()
-                        .flat_map(ExPolygon::contours)
-                        .all(|p| p.point_projection(pt).distance_to(pt) > 3_000_000.)
-                });
+            let cantilever = reach_out(&area, &rim) > 3_000_000.;
             if auto && c.support_critical_regions_only && cantilever {
                 out[i].detected.push(area.clone());
             }

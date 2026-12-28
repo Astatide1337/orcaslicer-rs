@@ -1,7 +1,9 @@
 //! Merges printer, process and filaments with the options of the command line into the settings of a project.
 
 use crate::presets::Loaded;
-use crate::report::{CONFIG_FILE_ERROR, INVALID_VALUES, MIXED_FILAMENT_INVALID, PROCESS_NOT_COMPATIBLE, Result};
+use crate::report::{
+    CONFIG_FILE_ERROR, INVALID_PRINTER_TECH, INVALID_VALUES, MIXED_FILAMENT_INVALID, PROCESS_NOT_COMPATIBLE, Result,
+};
 use crate::run::Run;
 use orca_config::enums::{BedType, ConfigEnum, ExtruderType, NozzleVolumeType, PrinterTechnology};
 use orca_config::escape::{escape_strings, unescape_strings};
@@ -51,10 +53,26 @@ pub struct Files {
     filament_count: usize,
 }
 
+/// Only printers that melt filament are supported.
+fn check_technology(run: &Run, loaded: Option<&DynamicConfig>) -> Result<()> {
+    let of = |c: &DynamicConfig| c.enumeration::<PrinterTechnology>("printer_technology");
+    let typed = of(&run.given).unwrap_or(PrinterTechnology::Fff);
+    let wrong = match loaded {
+        Some(config) => of(config).is_some_and(|t| t != typed),
+        None => typed != PrinterTechnology::Fff,
+    };
+    if wrong {
+        eprintln!("invalid printer_technology");
+        return Err(INVALID_PRINTER_TECH.into());
+    }
+    Ok(())
+}
+
 pub fn load_files(run: &mut Run) -> Result<Files> {
     let mut files = Files::default();
     for file in run.list("load_settings") {
         let mut loaded = run.presets.load(&file, &mut run.report)?;
+        check_technology(run, Some(&loaded.config))?;
         let (slot, id, kind) = match loaded.kind {
             Kind::Machine => (&mut files.machine, "printer_settings_id", "machine"),
             Kind::Process => (&mut files.process, "print_settings_id", "process"),
@@ -87,6 +105,7 @@ fn load_filament(run: &mut Run, file: &str) -> Result<Loaded> {
         eprintln!("run: unknown config type {} of file {file} in load-filaments", loaded.kind.name());
         return Err(CONFIG_FILE_ERROR.into());
     }
+    check_technology(run, Some(&loaded.config))?;
     Ok(loaded)
 }
 
@@ -340,6 +359,7 @@ pub fn merge(run: &mut Run, files: Files) -> Result<Project> {
     if count > 0 {
         config.resize_mixed_filament_metadata(count, count);
     }
+    check_technology(run, None)?;
     config.set("printer_technology", Value::Enum(PrinterTechnology::Fff.to_i32())).map_err(invalid)?;
     for (key, value) in DynamicConfig::full_print_config().iter() {
         if !config.has(key) {

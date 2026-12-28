@@ -1,10 +1,10 @@
 //! What the program does with its arguments (`CLI::setup` and `CLI::run`).
 
-use crate::models;
 use crate::presets::Presets;
 use crate::report::{Exit, INVALID_PARAMS, Report, Result, SUCCESS, UNSUPPORTED_OPERATION, message, unported};
 use crate::settings;
 use crate::slice::{self, Limits};
+use crate::{export, models};
 use orca_config::defs::{CLI_ACTIONS, CLI_MISC, CLI_TRANSFORM, PRINT_AND_CLI};
 use orca_config::{DynamicConfig, Value};
 use std::path::{Path, PathBuf};
@@ -203,7 +203,6 @@ impl Run {
 
     fn check_lists(&self) -> Result<()> {
         if self.list("metadata_name").len() != self.list("metadata_value").len() {
-            eprintln!("metadata_name should be the same size with metadata_value");
             return Err(INVALID_PARAMS.into());
         }
         for key in ["clone_objects", "load_filament_ids"] {
@@ -251,8 +250,8 @@ impl Run {
         let arrange = models::transform(self, &mut models)?;
         let slices = self.has_action("slice");
         let chosen = if slices { self.given.int("slice").unwrap_or(0) } else { 0 };
-        // Without an arrangement there is one plate.
-        if !(0..=1).contains(&chosen) {
+        // Slicing a plate that does not exist does nothing.
+        if chosen < 0 {
             return Err(INVALID_PARAMS.into());
         }
         if arrange && slices {
@@ -286,8 +285,11 @@ impl Run {
                         slice::slice(self, &mut project, model, chosen as usize, limits)?;
                     }
                 }
-                "export_3mf" | "export_stl" | "export_stls" | "export_obj" | "info" | "inspect_mesh"
-                | "inspect_paint" | "load_slicedata" | "export_slicedata" => {
+                "info" => models.iter().flat_map(|m| &m.objects).for_each(export::print_info),
+                "export_stl" => export::stl(&models, &self.report.directory, None)?,
+                "export_stls" => export::stl(&models, &self.report.directory, Some(self.text(action)))?,
+                "export_obj" => export::obj(&models, &self.report.directory)?,
+                "export_3mf" | "inspect_mesh" | "inspect_paint" | "load_slicedata" | "export_slicedata" => {
                     return Err(unported(&format!("--{}", action.replace('_', "-"))).into());
                 }
                 other => {
