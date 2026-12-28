@@ -153,11 +153,7 @@ impl Exporter<'_> {
                         let c = &r.config;
                         paths(&region.perimeters.entities, &mut |p| {
                             if p.role == ExternalPerimeter {
-                                wall.consider(
-                                    p,
-                                    shift,
-                                    self.extruder_id((c.outer_wall_filament_id - 1) as usize),
-                                );
+                                wall.consider(p, shift, self.extruder_id((c.outer_wall_filament_id - 1) as usize));
                             }
                         });
                         paths(&region.fills.entities, &mut |p| {

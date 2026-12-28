@@ -571,8 +571,8 @@ impl Packer<'_> {
             return;
         }
         let b = placed.iter().filter(|v| !v.meta.is_virt_object).map(|v| v.b).reduce(combined).unwrap_or_default();
-        let target = bin.min
-            + Point::new((bin.size().x as f64 * self.center[0]) as i64, (bin.size().y as f64 * self.center[1]) as i64);
+        let target =
+            bin.min + Point::rounded(bin.size().x as f64 * self.center[0], bin.size().y as f64 * self.center[1]);
         let mut d = target - b.nest_center();
         let on_bin = |lo: i64, hi: i64, bin_lo: i64, bin_hi: i64, shift: i64| {
             if hi - lo >= bin_hi - bin_lo {
@@ -734,7 +734,7 @@ pub fn arrange(
                 // The next bed gets the item as this one has turned it.
                 (a.translation, a.rotation) = (trial.translation, trial.rotation);
                 if let Some(score) = trial.score.filter(|s| *s < LARGE_COST_TO_REJECT) {
-                    first.get_or_insert_with(|| (at, trial));
+                    first.get_or_insert((at, trial));
                     let combined = plates.iter().fold(score, |sum, b| sum + b.score);
                     if choice.as_ref().is_none_or(|(_, _, best)| combined < *best) {
                         choice = Some((at, trial, combined));

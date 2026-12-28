@@ -9,9 +9,12 @@ use std::collections::BTreeSet;
 pub struct FilamentUse {
     /// The filaments of every printed layer in their order.
     layers: Vec<Vec<u32>>,
+    /// The mixed filaments that some layer needs.
+    pub mixed: BTreeSet<usize>,
 }
 impl FilamentUse {
     pub(crate) fn add(&mut self, order: &ToolOrdering) {
+        self.mixed.extend(order.used_mixed.iter().map(|&id| id as usize));
         self.layers.extend(order.layers.iter().map(|l| l.extruders.clone()));
     }
 

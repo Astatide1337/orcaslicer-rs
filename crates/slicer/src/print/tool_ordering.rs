@@ -684,8 +684,8 @@ impl ToolOrdering {
             })
             .collect();
         let groups = rules.group(&layers, c.filament_map_mode)?;
-        self.filament_map = groups.extruders();
-        rules.check(&groups.used, &self.filament_map)?;
+        rules.check(&groups.used, &groups.extruders())?;
+        self.filament_map = groups.extruders_of_used(&c.filament_map);
         let map: Vec<_> =
             (0..n).map(|x| (x, if bambu { (at(&self.filament_map, x) - 1) as usize } else { 0 })).collect();
         if map.iter().any(|&(_, g)| g >= count || g > 1) {

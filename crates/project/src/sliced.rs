@@ -22,6 +22,8 @@ pub struct Sliced {
     /// For each filament the nozzles that cannot print it, one bit each.
     pub limits: Vec<u64>,
     pub filaments: Vec<UsedFilament>,
+    /// The mixed filaments, which other ones print.
+    pub mixed: Vec<usize>,
     pub warnings: Vec<Warning>,
     /// Sets of filaments and the ranges of layers that print with them.
     pub layers: Vec<(Vec<u32>, Vec<[usize; 2]>)>,
@@ -155,6 +157,16 @@ impl Project {
                 f.nozzle.volume_name(),
                 f.for_object,
                 f.for_support
+            );
+        }
+        for &i in &sliced.mixed {
+            let own = |key: &str| c.strings(key).and_then(|list| list.get(i)).map_or("", String::as_str);
+            *out += &format!(
+                "    <mixed_filament id=\"{}\" type=\"{}\" color=\"{}\" components=\"{}\"/>\n",
+                i + 1,
+                own("filament_type"),
+                own("filament_colour"),
+                own("filament_mixed_components")
             );
         }
         for w in &sliced.warnings {

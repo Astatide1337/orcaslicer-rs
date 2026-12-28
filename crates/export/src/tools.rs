@@ -1,7 +1,7 @@
 //! What every layer prints with, from the tool ordering of the slicer.
 use crate::exporter::fail;
 use orca_config::enums::{FilamentMapMode, PrintSequence};
-use orca_config::mixer::expand_mixed_filaments;
+use orca_config::mixer::{expand_mixed_filaments, has_any_mixed_filament};
 use orca_config::static_config::PrintConfig;
 use orca_slicer::print::grouping::Rules;
 use orca_slicer::print::tool_ordering::{BeltBrim, SupportLayer};
@@ -45,7 +45,13 @@ pub(crate) fn before_objects(print: &Print, instances: &[(usize, usize)]) -> Vec
         let o = &print.objects[o];
         let order = ToolOrdering::unsorted(print, o, &support_layers(o), &bands(o), None);
         let c = &print.settings.config;
-        let expand = |ids: &[u32]| expand_mixed_filaments(ids, &c.filament_is_mixed, &c.filament_mixed_components);
+        let expand = |ids: &[u32]| {
+            // The result is sorted, and the order counts when there is nothing to expand.
+            if !has_any_mixed_filament(&c.filament_is_mixed) {
+                return ids.to_vec();
+            }
+            expand_mixed_filaments(ids, &c.filament_is_mixed, &c.filament_mixed_components)
+        };
         order.layers.iter().map(|l| filaments(&expand(&l.extruders))).collect()
     };
     instances.iter().map(layers).collect()
