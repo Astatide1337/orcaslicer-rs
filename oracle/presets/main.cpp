@@ -73,6 +73,47 @@ int main(int argc, char **argv) {
     dump("process", bundle.prints.default_preset());
     return 0;
   }
+  if (argc == 4 && std::string(argv[3]) == "physical") {
+    save_main_thread_id();
+    auto &printers = bundle.physical_printers;
+    PresetsConfigSubstitutions substitutions;
+    printers.load_printers(argv[1], "physical_printer", substitutions,
+                           ForwardCompatibilitySubstitutionRule::Enable);
+    std::string line;
+    while (std::getline(std::cin, line)) {
+      auto req = Json::parse(line);
+      std::string op = req.at(0), name = req.at(1);
+      if (op == "save") {
+        PhysicalPrinter printer(name, printers.default_config());
+        printer.preset_names = req.at(2).get<std::set<std::string>>();
+        printer.config.opt_string("print_host") = req.at(3).get<std::string>();
+        printers.save_printer(printer, req.size() > 4 ? req.at(4).get<std::string>() : "");
+      } else if (op == "select") {
+        printers.select_printer(name);
+      } else if (op == "delete") {
+        printers.select_printer(name);
+        if (!printers.delete_selected_printer())
+          return 6;
+      } else if (op == "unlink") {
+        printers.delete_preset_from_printers(name);
+      } else {
+        return 7;
+      }
+      Json state = Json::object();
+      for (auto &p : printers) {
+        std::ifstream file(p.file);
+        if (!file)
+          return 8;
+        std::string bytes((std::istreambuf_iterator<char>(file)), {});
+        Json config = Json::object();
+        for (auto &k : p.config.keys())
+          config[k] = exact(p.config.option(k));
+        state[p.name] = Json::array({p.preset_names, config, bytes});
+      }
+      out << Json::array({printers.get_selected_full_printer_name(), state}).dump() << '\n';
+    }
+    return 0;
+  }
   if (argc == 4) {
     std::string path = argv[3];
     if (path.find(".gcode") != std::string::npos) {
