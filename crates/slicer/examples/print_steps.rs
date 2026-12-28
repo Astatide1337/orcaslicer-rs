@@ -70,7 +70,7 @@ impl Dump {
         v.iter().for_each(|x| put!(self, " {x}"));
     }
 
-    fn print(&mut self, print: &mut Print, slice: bool) {
+    fn print(&mut self, print: &mut Print) {
         let s = &print.settings;
         self.fixed::<PrintConfig>("print", &s.config);
         self.fixed::<PrintObjectConfig>("object", &s.default_object_config);
@@ -131,9 +131,6 @@ impl Dump {
                 p.object_shrinkage_compensation_z,
             ];
             values.into_iter().for_each(|v| self.bits(v));
-            if !slice {
-                continue;
-            }
             put!(self, "\tslice");
             if let Err(e) = o.slice(&print.settings) {
                 put!(self, " error {}", serde_json::to_string(&e.to_string()).unwrap());
@@ -250,7 +247,7 @@ fn answer(line: &str, full: bool) -> String {
         }
         deserialize(&mut config, &pass["config"]);
         match print.apply(read_model(&pass["objects"]), config) {
-            Ok(()) => d.print(&mut print, pass["slice"].as_bool().unwrap()),
+            Ok(()) => d.print(&mut print),
             Err(e) => put!(d, "\terror {}", serde_json::to_string(&e.to_string()).unwrap()),
         }
     }

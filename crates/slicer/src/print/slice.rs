@@ -453,17 +453,28 @@ impl PrintObject {
         }
         self.make_overhangs_printable(settings.scale);
 
-        let filaments = settings.config.filament_diameter.len();
-        if filaments > 1 && self.is_mm_painted() {
-            return Err(Error::Unported("printing painted colors"));
+        // Paint splits the slices as they were cut, so the XY compensation does not go with it.
+        let has_compensation = self.config.xy_hole_compensation != 0. || self.config.xy_contour_compensation != 0.;
+        let colors = self.apply_color_painting(settings);
+        if colors && has_compensation {
+            self.warnings.push(
+                "An object's XY size compensation will not be used because it is also color-painted.\nXY Size \
+                 compensation cannot be combined with color-painting."
+                    .into(),
+            );
         }
-        if self.is_fuzzy_skin_painted() {
-            return Err(Error::Unported("painted fuzzy skin"));
+        let fuzzy = self.apply_fuzzy_skin_painting(settings)?;
+        if fuzzy && has_compensation {
+            self.warnings.push(format!(
+                "An object has enabled XY Size compensation which will not be used because it is also fuzzy skin \
+                 painted.\nXY Size compensation cannot be combined with fuzzy skin painting.\nObject name: {}",
+                self.model.name
+            ));
         }
-        if self.config.interlocking_beam && filaments > 1 {
+        if self.config.interlocking_beam && settings.config.filament_diameter.len() > 1 {
             return Err(Error::Unported("interlocking"));
         }
-        self.compensate_size(settings)
+        self.compensate_size(settings, !(colors || fuzzy))
     }
 
     /// Grows each layer by what the layer above needs under it.
@@ -514,12 +525,12 @@ impl PrintObject {
     }
 
     /// The compensation of contour, hole and elephant foot, then the islands of each layer.
-    fn compensate_size(&mut self, settings: &PrintSettings) -> Result<()> {
+    fn compensate_size(&mut self, settings: &PrintSettings, xy: bool) -> Result<()> {
         let scale = settings.scale;
         let scaled = |v: f64| scale.scale(v) as f32;
         let config = &self.config;
-        let hole = scaled(config.xy_hole_compensation);
-        let contour = scaled(config.xy_contour_compensation);
+        let hole = if xy { scaled(config.xy_hole_compensation) } else { 0. };
+        let contour = if xy { scaled(config.xy_contour_compensation) } else { 0. };
         let foot = if config.raft_layers == 0 { scaled(config.elefant_foot_compensation) } else { 0. };
         let foot_layers = config.elefant_foot_compensation_layers;
         let regions = &self.regions.all;
@@ -553,10 +564,10 @@ impl PrintObject {
                     let merged = union_ex(&layer.merged(regions, scale.scaled_epsilon() as f32));
                     let merged = shrink_contour_holes(contour.max(0.), hole.max(0.), &merged);
                     let mut done: Vec<Polygon> = vec![];
-                    for region in &mut layer.regions {
+                    for (i, region) in layer.regions.iter_mut().enumerate() {
                         let grown = offset_ex(&region.take_expolygons(), grow, Join::MITER);
                         let mut slices = intersection_ex(&grown, &merged);
-                        if !std::ptr::eq(region, region) || !done.is_empty() {
+                        if i > 0 {
                             slices = diff_ex(&slices, &done);
                         }
                         done.extend(slices.iter().flat_map(|e| e.contours().cloned()));

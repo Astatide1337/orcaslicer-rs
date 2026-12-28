@@ -4,8 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 work=${ORCA_ORACLE_CACHE:-"$HOME/.cache/orcaslicer-rs"}/print
-oracle/reference_program.sh oracle/print/main.cpp "$work/reference"
+oracle/reference_program.sh oracle/print/main.cpp "$work/reference" &
 cargo build -q --release -p orca-slicer --example print_steps
+wait $!
 replay=${CARGO_TARGET_DIR:-target}/release/examples/print_steps
 fixtures=
 if [[ ${1:-} == generate ]]; then fixtures=1; shift; fi

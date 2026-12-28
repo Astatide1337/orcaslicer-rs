@@ -28,7 +28,8 @@ OBJECT = {
     "line_width": ["0", "0.45", "110%"],
     "make_overhang_printable_angle": ["90", "55", "30"],
     "make_overhang_printable_hole_size": ["0", "4", "100"],
-    "interlocking_beam": ["0"],
+    "mmu_segmented_region_max_width": ["0", "1.2"],
+    "mmu_segmented_region_interlocking_depth": ["0", "0.4"],
     "wall_generator": ["classic", "arachne"],
     "support_type": ["normal(auto)", "tree(auto)", "tree(manual)"],
 }
@@ -51,6 +52,9 @@ REGION = {
     "hole_to_polyhole_threshold": ["0.01", "0.1", "5%"],
     "hole_to_polyhole_twisted": ["0", "1"],
     "hole_to_polyhole_max_edges": ["128", "6"],
+    "top_color_penetration_layers": ["0", "2", "5"],
+    "bottom_color_penetration_layers": ["0", "3"],
+    "gap_infill_speed": ["0", "30"],
     "zaa_enabled": ["0", "0", "0", "1"],
     "zaa_min_z": ["0.05", "0.06"],
     "seam_slope_type": ["none", "external"],
@@ -121,10 +125,16 @@ def place(x, y, z, turned):
     return [s * math.cos(a) * mirror, -s * math.sin(a), 0, x, s * math.sin(a) * mirror, s * math.cos(a), 0, y, 0, 0, s, z]
 
 
-def paint(faces):
-    # One child, or a split into four with children of their own.
-    leaf = lambda: pick("4", "8", "0C", "1C")
-    return {str(r.randrange(faces)): leaf() for _ in range(r.randrange(1, 5))}
+def paint(faces, colors):
+    """Whole triangles, or triangles split into two to four."""
+    leaf = lambda: pick("0", *["4", "8", "0C", "1C"][:colors])
+
+    def tree(depth):
+        if depth and chance(0.3):
+            n = r.randrange(1, 4)
+            return "".join(tree(depth - 1) for _ in range(n + 1)) + "%X" % (n | r.randrange(3) << 2)
+        return leaf()
+    return {str(i): tree(2) for i in r.sample(range(faces), min(faces, pick(1, 4, 12, faces // 2)))}
 
 
 def model_object(filaments, painted):
@@ -140,8 +150,8 @@ def model_object(filaments, painted):
         volumes.append({
             "vertices": v, "faces": f, "type": kind, "config": config,
             "matrix": place(x, y, 0 if i == 0 else pick(0, r.uniform(-0.5, 2)), chance(0.3)),
-            "colors": paint(len(f)) if painted and kind == 0 and chance(0.6) else {},
-            "fuzzy": paint(len(f)) if painted and kind == 0 and chance(0.3) else {},
+            "colors": paint(len(f), max(filaments, 2)) if painted and kind == 0 and chance(0.6) else {},
+            "fuzzy": paint(len(f), 1) if painted and kind == 0 and chance(0.3) else {},
         })
     ranges = []
     if chance(0.3):
@@ -175,8 +185,8 @@ def settings(filaments):
 
 for _ in range(int(sys.argv[2])):
     filaments = pick(1, 1, 2, 3, 4)
-    painted = chance(0.15)
-    first = {"config": settings(filaments), "objects": [model_object(filaments, painted) for _ in range(pick(1, 1, 1, 2))], "slice": not painted}
+    painted = chance(0.25)
+    first = {"config": settings(filaments), "objects": [model_object(filaments, painted) for _ in range(pick(1, 1, 1, 2))]}
     passes = [first]
     if chance(0.25):
         again = json.loads(json.dumps(first))

@@ -1,6 +1,7 @@
 //! Print.hpp: what is printed and with which settings, and the results of every step.
 mod apply;
 mod layer;
+mod paint;
 mod region;
 mod regions;
 mod slice;

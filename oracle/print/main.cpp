@@ -105,7 +105,7 @@ static Model read_model(const json &r) {
         model.plates_custom_gcodes[0].gcodes.push_back({x[0].get<double>(), CustomGCode::ToolChange, x[1].get<int>(), "", ""});
     return model;
 }
-static void dump(Print &print, const Model &model, bool slice) {
+static void dump(Print &print, const Model &model) {
     size_t base = model.id().id;
     config("print", print.m_config);
     config("object", print.m_default_object_config);
@@ -153,7 +153,6 @@ static void dump(Print &print, const Model &model, bool slice) {
         name("slicing");
         put(" %zu %zu", p.base_raft_layers, p.interface_raft_layers);
         for (double v : {p.layer_height, p.min_layer_height, p.max_layer_height, p.max_suport_layer_height, p.first_print_layer_height, p.first_object_layer_height, p.gap_raft_object, p.gap_object_support, p.gap_support_object, p.object_print_z_min, p.object_print_z_max, p.object_print_z_uncompensated_max, p.object_shrinkage_compensation_z}) bits(v);
-        if (!slice) continue;
         name("slice");
         try { o->slice(); } catch (const std::exception &e) { put(" error "); out += json(e.what()).dump(); continue; }
         for (Layer *l : o->m_layers) {
@@ -198,7 +197,7 @@ int main() {
                 deserialize(c, pass["config"]);
                 Model model = read_model(pass["objects"]);
                 print.apply(model, c);
-                dump(print, print.m_model, pass["slice"].get<bool>());
+                dump(print, print.m_model);
             } catch (const std::exception &e) { name("error "); out += json(e.what()).dump(); }
         }
         std::cout << out.substr(1) << '\n';
