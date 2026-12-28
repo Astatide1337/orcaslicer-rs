@@ -25,7 +25,7 @@ touch libslic3r_version.h
 flags=(-std=c++20 -O1 -DNDEBUG -ffunction-sections -fdata-sections -I. -I"$deps/eigen-5.0.1" -I"$deps/cereal-1.3.0/include" -I"$ref/src" -I"$lib" -I"$ref/deps_src")
 for dir in "$deps"/boost-1.84.0/libs/{*,numeric/*}/include; do flags+=("-I$dir"); done
 pids=()
-for unit in Point Line; do
+for unit in Point Line MultiPoint Polygon Polyline ExPolygon Circle; do
     g++ "${flags[@]}" -c "$lib/$unit.cpp" &
     pids+=("$!")
 done

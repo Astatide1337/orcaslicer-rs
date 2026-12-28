@@ -61,3 +61,5 @@ pub fn is_zero(x: f64) -> bool {
 pub fn is_approx(a: f64, b: f64, precision: f64) -> bool {
     (a - b).abs() < precision
 }
+mod path;
+pub use path::*;

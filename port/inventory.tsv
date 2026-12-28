@@ -148,8 +148,8 @@ src/libslic3r/ElephantFootCompensation.hpp	18	todo
 src/libslic3r/Emboss.cpp	2276	todo		
 src/libslic3r/Emboss.hpp	481	todo		
 src/libslic3r/EmbossShape.hpp	145	todo		
-src/libslic3r/ExPolygon.cpp	559	todo		
-src/libslic3r/ExPolygon.hpp	623	todo		
+src/libslic3r/ExPolygon.cpp	559	partial	crates/geometry	oracle/geometry/run.sh
+src/libslic3r/ExPolygon.hpp	623	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/ExPolygonCollection.cpp	136	todo		
 src/libslic3r/ExPolygonCollection.hpp	44	todo		
 src/libslic3r/ExPolygonSerialize.hpp	29	todo		
@@ -411,8 +411,8 @@ src/libslic3r/MultiMaterialSegmentation.cpp	2504	todo
 src/libslic3r/MultiMaterialSegmentation.hpp	89	todo		
 src/libslic3r/MultiNozzleUtils.cpp	980	todo		
 src/libslic3r/MultiNozzleUtils.hpp	298	todo		
-src/libslic3r/MultiPoint.cpp	662	todo		
-src/libslic3r/MultiPoint.hpp	200	todo		
+src/libslic3r/MultiPoint.cpp	662	partial	crates/geometry	oracle/geometry/run.sh
+src/libslic3r/MultiPoint.hpp	200	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/MutablePolygon.cpp	391	todo		
 src/libslic3r/MutablePolygon.hpp	379	todo		
 src/libslic3r/MutablePriorityQueue.hpp	457	todo		
@@ -444,12 +444,12 @@ src/libslic3r/Platform.cpp	177	todo
 src/libslic3r/Platform.hpp	46	todo		
 src/libslic3r/Point.cpp	356	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Point.hpp	850	partial	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/Polygon.cpp	807	todo		
-src/libslic3r/Polygon.hpp	398	todo		
+src/libslic3r/Polygon.cpp	807	partial	crates/geometry	oracle/geometry/run.sh
+src/libslic3r/Polygon.hpp	398	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/PolygonTrimmer.cpp	62	todo		
 src/libslic3r/PolygonTrimmer.hpp	29	todo		
-src/libslic3r/Polyline.cpp	1052	todo		
-src/libslic3r/Polyline.hpp	363	todo		
+src/libslic3r/Polyline.cpp	1052	partial	crates/geometry	oracle/geometry/run.sh
+src/libslic3r/Polyline.hpp	363	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Preset.cpp	5316	todo		
 src/libslic3r/Preset.hpp	1361	todo		
 src/libslic3r/PresetBundle.cpp	9695	todo		

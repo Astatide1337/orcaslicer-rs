@@ -1,3 +1,5 @@
+#include "ExPolygon.hpp"
+#include "Polyline.hpp"
 #include "Point.hpp"
 #include "Line.hpp"
 #include "Int128.hpp"
@@ -33,6 +35,29 @@ int main() {
         emit(l.intersection(m,&p),p); emit(l.intersection_infinite(m,&p),p);
         std::cout << l.parallel_to(m) << ' ' << l.perpendicular_to(m) << ' ';
         l.extend(angle); emit(l.a); emit(l.b);
+        // Bound differences to keep Polygon.cpp signed int64 products in range.
+        auto small=[](Point q){ return Point(q.x()%500000000, q.y()%500000000); };
+        Points ring{small(a),small(b),small(c),small(d)};
+        Point query=small(w.to_point()+Point(x.z(),y.z()));
+        Polygon poly(ring);
+        Polyline path(ring);
+        emit(path.length()); emit(poly.length()); emit(poly.area());
+        if (poly.area()!=0.) emit(poly.centroid());
+        emit(poly.point_projection(query)); emit(query.projection_onto(path));
+        std::cout << contains(poly,query,true) << ' ' << contains(poly,query,false) << ' ';
+        Line probe(query,Point(0,0));
+        emit(poly.intersection(probe,&p),p); emit(poly.first_intersection(probe,&p),p);
+        Points hits; poly.intersections(probe,&hits);
+        auto dump=[](const Points &ps){std::cout << ps.size() << ' '; for(auto pt:ps) emit(pt);};
+        dump(hits);
+        Polygon hole{Point(-1,-1),Point(-1,1),Point(1,1),Point(1,-1)};
+        ExPolygon ex(poly,hole);
+        emit(ex.area()); emit(ex.point_projection(query));
+        std::cout << ex.is_valid() << ' ' << ex.contains(query,true) << ' ' << ex.contains(query,false) << ' ';
+        poly.rotate(angle,query); dump(poly.points);
+        poly.douglas_peucker(std::abs(angle)); dump(poly.points);
+        path.simplify(std::abs(angle)); dump(path.points);
+        path.clip_end(std::abs(angle)); dump(path.points);
         std::cout << '\n';
     }
 }
