@@ -60,12 +60,18 @@ fn replay(row: &str) -> String {
     object.scale([1.25, 2.75, 0.75]);
     object.translate([3., -5., 7.]);
     object.rotate(0.315, Axis::Z);
-    object.transform(
-        Transformation { matrix: [[-1.3, 0.4, 0.1, 0.31], [0.2, 0.83, 0.11, -0.37], [0.33, 0.03, 1.7, 0.2]] },
-        true,
-    );
+    let tf = Transformation { matrix: [[-1.3, 0.4, 0.1, 0.31], [0.2, 0.83, 0.11, -0.37], [0.33, 0.03, 1.7, 0.2]] };
+    object.transform(tf, true);
     stats(&mut out, &object);
     dump(&mut out, object.its());
+    for hull in
+        [object.convex_hull(Default::default()), object.its().convex_hull_2d_above(tf, 0.25, Default::default())]
+    {
+        write!(out, "{} ", hull.points.len()).unwrap();
+        for p in hull.points {
+            write!(out, "{} {} ", p.x, p.y).unwrap()
+        }
+    }
     out.push_str("end");
     out
 }

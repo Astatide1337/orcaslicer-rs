@@ -14,3 +14,15 @@ orca-geometry.workspace = true
 [[example]]
 name = "mesh_replay"
 test = true
+
+[[example]]
+name = "stl_replay"
+test = true
+
+[[example]]
+name = "obj_replay"
+test = true
+
+[[example]]
+name = "slice_replay"
+test = true

@@ -253,3 +253,84 @@ impl Circle {
         if ccw { [y, -x, 0.] } else { [-y, x, 0.] }
     }
 }
+
+/// XY hull retaining the original elevation of each selected point.
+pub fn convex_hull_xy(mut points: Vec<Vec3d>, scale: Scale) -> Vec<Vec3d> {
+    if points.len() < 3 {
+        return Vec::new();
+    }
+    fn key(x: f64) -> u64 {
+        let b = if x == 0. { 0 } else { x.to_bits() };
+        if x < 0. { !b } else { b ^ (1 << 63) }
+    }
+    crate::libstdcxx_sort::sort(&mut points, |p| (key(p[0]), key(p[1])));
+    let to_point = |p: Vec3d| Point::new_scale(scale, p[0], p[1]);
+    let mut hull = Vec::with_capacity(2 * points.len());
+    let append = |h: &mut Vec<Vec3d>, p: Vec3d, min: usize| {
+        while h.len() >= min && !ccw(to_point(p), to_point(h[h.len() - 2]), to_point(h[h.len() - 1])) {
+            h.pop();
+        }
+        h.push(p)
+    };
+    for &p in &points {
+        append(&mut hull, p, 2)
+    }
+    let min = hull.len() + 1;
+    for &p in points.iter().rev().skip(1) {
+        append(&mut hull, p, min)
+    }
+    hull.pop();
+    hull
+}
+
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct ConvexChains {
+    bottom: Vec<[f64; 2]>,
+    top: Vec<[f64; 2]>,
+}
+impl ConvexChains {
+    pub fn new(src: &[[f64; 2]]) -> Self {
+        if src.len() < 2 {
+            return Self::default();
+        }
+        let mut left = 0;
+        let mut right = 0;
+        for i in 1..src.len() {
+            if src[i] < src[left] {
+                left = i
+            }
+            if src[i] > src[right] {
+                right = i
+            }
+        }
+        let chain = |a: usize, b: usize| {
+            let mut points: Vec<_> = (0..=(b + src.len() - a) % src.len()).map(|j| src[(a + j) % src.len()]).collect();
+            while points.len() > 1 && points[points.len() - 2][0] == src[b][0] {
+                points.pop();
+            }
+            points
+        };
+        let bottom = chain(left, right);
+        let mut top = chain(right, left);
+        top.reverse();
+        if bottom.len() < 2 || top.len() < 2 {
+            return Self::default();
+        }
+        Self { bottom, top }
+    }
+    pub fn contains(&self, [x, y]: [f64; 2]) -> bool {
+        let i = self.bottom.partition_point(|p| p[0] < x);
+        let j = self.top.partition_point(|p| p[0] < x);
+        if i == self.bottom.len() || j == self.top.len() {
+            return false;
+        }
+        if i == 0 || j == 0 {
+            return x == self.bottom[0][0] && self.bottom[0][1] <= y && y <= self.top[0][1];
+        }
+        let side = |p: &[[f64; 2]], i: usize| {
+            let [a, b] = p[i - 1];
+            (p[i][0] - a) * (y - b) - (p[i][1] - b) * (x - a)
+        };
+        side(&self.bottom, i) >= 0. && side(&self.top, j) <= 0.
+    }
+}

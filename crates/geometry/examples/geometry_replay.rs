@@ -3,7 +3,7 @@ use std::{
     fmt::Write,
     io::{self, BufRead},
 };
-fn replay(row: &str) -> String {
+fn replay(row: &str, extended: bool) -> String {
     let mut words = row.split_whitespace();
     let scale = if words.next() == Some("1") { Scale::Large } else { Scale::Standard };
     let angle: f64 = words.next().unwrap().parse().unwrap();
@@ -362,17 +362,42 @@ fn replay(row: &str) -> String {
     } else {
         emit!("-")
     }
+    if extended {
+        let hits = triangles.all_hits(origin3, dir, 1e-6);
+        emit!(hits.len());
+        for h in hits {
+            emit!(h.face);
+            bits!(h.t);
+            bits!(h.u);
+            bits!(h.v)
+        }
+        let hull = convex_hull_xy(vertices.map(|v| v.map(|x| x * 1e-6)).to_vec(), scale);
+        emit!(hull.len());
+        let mut xy = Vec::new();
+        for v in hull {
+            xy.push([v[0], v[1]]);
+            for x in v {
+                bits!(x)
+            }
+        }
+        emit!(u8::from(ConvexChains::new(&xy).contains([query.x as f64 * 1e-6, query.y as f64 * 1e-6])));
+    }
     out.push_str("end");
     out
 }
 fn main() {
     for row in io::stdin().lock().lines() {
-        println!("{}", replay(&row.unwrap()))
+        println!("{}", replay(&row.unwrap(), true))
     }
 }
 #[test]
 fn upstream() {
-    let result =
-        include_str!("../../../oracle/geometry/cases.txt").lines().map(replay).collect::<Vec<_>>().join("\n") + "\n";
+    let result = include_str!("../../../oracle/geometry/cases.txt")
+        .lines()
+        .enumerate()
+        .map(|(i, r)| replay(r, i < 16))
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
     assert_eq!(result, include_str!("../../../oracle/geometry/expected.txt"));
 }
