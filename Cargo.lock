@@ -498,6 +498,7 @@ dependencies = [
 name = "orca-presets"
 version = "2.5.5"
 dependencies = [
+ "crc32fast",
  "md5",
  "orca-config",
  "serde",

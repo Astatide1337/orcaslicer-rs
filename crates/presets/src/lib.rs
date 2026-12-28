@@ -3,7 +3,9 @@ mod app;
 pub use app::AppConfig;
 mod archive;
 mod bundle;
+mod cache;
 mod collection;
+use cache::{Entry, Vendor};
 mod folder;
 use orca_config::{
     DynamicConfig, SubstitutionContext, Value, escape::unescape_strings, keys::*, placeholder::PlaceholderParser,
@@ -279,6 +281,23 @@ impl PresetBundle {
         }
     }
     pub fn load_vendors(root: &Path, names: &[String], ctx: &mut SubstitutionContext) -> Result<Self> {
+        Self::load_sources(root, names, None, ctx)
+    }
+    /// Direct source-file resolution always parses this vendor's JSON. A library
+    /// installed only as a cache can still supply its inherited filaments.
+    pub fn load_source_vendor(root: &Path, id: &str, ctx: &mut SubstitutionContext) -> Result<Self> {
+        let mut names = vec![id.to_owned()];
+        if id != LIBRARY && ["json", "opc"].iter().any(|ext| root.join(format!("{LIBRARY}.{ext}")).is_file()) {
+            names.push(LIBRARY.into());
+        }
+        Self::load_sources(root, &names, Some(id), ctx)
+    }
+    fn load_sources(
+        root: &Path,
+        names: &[String],
+        source: Option<&str>,
+        ctx: &mut SubstitutionContext,
+    ) -> Result<Self> {
         let mut b = Self::default();
         let mut library = Bases::new();
         for id in names.iter().filter(|s| *s == LIBRARY).chain(names.iter().filter(|s| *s != LIBRARY)) {
@@ -291,7 +310,9 @@ impl PresetBundle {
                 orca_config::SubstitutionRule::EnableSilentDisableSystem => orca_config::SubstitutionRule::Disable,
                 rule => rule,
             });
-            match one.vendor(root, id, &library, &mut local) {
+            let allow_cache = source.is_none()
+                || (id == LIBRARY && source != Some(LIBRARY) && !root.join(format!("{id}.json")).exists());
+            match one.vendor(root, id, &library, &mut local, allow_cache) {
                 Ok(bases) => {
                     if id == LIBRARY {
                         library = bases
@@ -326,13 +347,14 @@ impl PresetBundle {
         let mut names = Vec::new();
         for entry in fs::read_dir(root)? {
             let path = entry?.path();
-            if path.extension().is_some_and(|s| s == "json")
+            if path.extension().is_some_and(|s| s == "json" || s == "opc")
                 && let Some(name) = path.file_stem().and_then(|s| s.to_str()).filter(|s| *s != "blacklist")
             {
                 names.push(name.to_owned())
             }
         }
         names.sort();
+        names.dedup();
         let mut b = Self::load_vendors(root, &names, ctx)?;
         b.update_system_maps();
         Ok(b)
@@ -363,13 +385,33 @@ impl PresetBundle {
             }
         }
     }
-    fn vendor(&mut self, root: &Path, id: &str, library: &Bases, ctx: &mut SubstitutionContext) -> Result<Bases> {
+    fn vendor(
+        &mut self,
+        root: &Path,
+        id: &str,
+        library: &Bases,
+        ctx: &mut SubstitutionContext,
+        allow_cache: bool,
+    ) -> Result<Bases> {
         if !valid_name(id) {
             return Err("invalid vendor name".into());
         }
+        let manifest = root.join(format!("{id}.json"));
+        let cache = root.join(format!("{id}.opc"));
+        if allow_cache && cache.is_file() {
+            let cached = cache::load(&cache, id, &manifest).and_then(|data| self.install(root, id, library, data));
+            if cached.is_ok() || !manifest.exists() {
+                return cached;
+            }
+            *self = Self::default();
+        }
+        self.install(root, id, library, Self::parse_vendor(root, id, ctx)?)
+    }
+
+    fn parse_vendor(root: &Path, id: &str, ctx: &mut SubstitutionContext) -> Result<Vendor> {
         let dir = root.join(id);
         let index = read(&root.join(format!("{id}.json")))?;
-        let mut vendor = VendorProfile {
+        let vendor = VendorProfile {
             name: field(&index, "name").into(),
             version: profile_version(field(&index, "version")).ok_or_else(|| {
                 format!(
@@ -381,19 +423,17 @@ impl PresetBundle {
             config_update_url: field(&index, "url").into(),
             models: BTreeMap::new(),
         };
+        let mut models = Vec::new();
         for entry in index["machine_model_list"].as_array().into_iter().flatten() {
             let model = read(&subpath(&dir, entry)?)?;
             let m = PrinterModel::parse(&model);
             let key = field(entry, "name");
             if !m.variants.is_empty() && !key.is_empty() {
-                vendor.models.insert(key.into(), m);
+                models.push((key.into(), m));
             }
         }
-        let mut retained = Bases::new();
-        for kind in [Kind::Process, Kind::Filament, Kind::Machine] {
-            let mut bases = Bases::new();
-            let default = kind.defaults();
-            let mut includes = BTreeMap::new();
+        let mut data = Vendor { vendor, models, entries: Default::default(), errors: 0 };
+        for (kind, entries) in cache::KINDS.into_iter().zip(&mut data.entries) {
             for entry in index[format!("{}_list", kind.name())].as_array().into_iter().flatten() {
                 let path = subpath(&dir, entry)?;
                 let mut src = DynamicConfig::default();
@@ -412,8 +452,78 @@ impl PresetBundle {
                 if name.is_empty() {
                     name = field(entry, "name")
                 }
-                let mut filament_id = get("filament_id").to_owned();
-                let base = if let Some(parent) = h.get("inherits") {
+
+                let instantiation = if hidden { "false" } else { get("instantiation") };
+                if !matches!(instantiation, "true" | "false") {
+                    data.errors += 1 + u64::from(!h.contains_key("instantiation"));
+                }
+                let mut includes = Vec::new();
+                if let Some(raw) = h.get("include") {
+                    let names: Json = serde_json::from_str(raw)?;
+                    for item in names.as_array().map_or(std::slice::from_ref(&names), Vec::as_slice) {
+                        if let Some(name) = item.as_str() {
+                            includes.push(name.to_owned());
+                        } else {
+                            data.errors += 1;
+                        }
+                    }
+                }
+                if h.get("inherits").is_some_and(String::is_empty) {
+                    return Err(failed().into());
+                }
+                entries.push(Entry {
+                    name: name.into(),
+                    path: field(entry, "sub_path").into(),
+                    src,
+                    inherits: get("inherits").into(),
+                    includes,
+                    description: get("description").into(),
+                    instantiation: instantiation.into(),
+                    setting_id: get("setting_id").into(),
+                    filament_id: get("filament_id").into(),
+                    renamed_from: list(get("renamed_from")),
+                });
+            }
+        }
+        Ok(data)
+    }
+
+    fn install(&mut self, root: &Path, id: &str, library: &Bases, data: Vendor) -> Result<Bases> {
+        let mut vendor = data.vendor;
+        vendor.models.extend(data.models);
+        if data.errors != 0 {
+            self.warnings.push(format!("{id}: {} vendor parse errors", data.errors));
+        }
+        let mut retained = Bases::new();
+        for (kind, entries) in cache::KINDS.into_iter().zip(data.entries) {
+            let mut bases = Bases::new();
+            let default = kind.defaults();
+            let mut includes = BTreeMap::new();
+            for entry in entries {
+                let Entry {
+                    name,
+                    path,
+                    src,
+                    inherits,
+                    includes: layers,
+                    description,
+                    instantiation,
+                    setting_id: mut sid,
+                    mut filament_id,
+                    mut renamed_from,
+                } = entry;
+                let name = name.as_str();
+                let hidden = instantiation == "false";
+                let failed = || {
+                    format!(
+                        "Failed loading configuration file {}/{}\nSuggest cleaning the directory {} first",
+                        root.join(id).display(),
+                        path,
+                        root.display()
+                    )
+                };
+                let base = if !inherits.is_empty() {
+                    let parent = &inherits;
                     let (cfg, fid) = bases.get(parent).or_else(|| library.get(parent)).ok_or_else(failed)?;
                     if kind == Kind::Filament && filament_id.is_empty() {
                         filament_id = fid.clone()
@@ -423,14 +533,11 @@ impl PresetBundle {
                     &default
                 };
                 let mut config = base.clone();
-                if let Some(raw) = h.get("include") {
-                    let names: Json = serde_json::from_str(raw)?;
-                    for item in names.as_array().map_or(std::slice::from_ref(&names), Vec::as_slice) {
-                        if let Some(delta) = item.as_str().and_then(|s| includes.get(s)) {
-                            config.merge(delta)
-                        } else {
-                            self.warnings.push(format!("can not find include {item} for {name}"))
-                        }
+                for item in layers {
+                    if let Some(delta) = includes.get(&item) {
+                        config.merge(delta)
+                    } else {
+                        self.warnings.push(format!("can not find include {item} for {name}"))
                     }
                 }
                 config.merge(&src);
@@ -463,7 +570,7 @@ impl PresetBundle {
                     if kind == Kind::Filament && filament_id.is_empty() && id != "Template" {
                         return Err(format!("Can not find filament_id for {name}").into());
                     }
-                    let mut renamed_from = list(get("renamed_from"));
+
                     let mut alias = config.string("alias").unwrap_or_default();
                     if alias.is_empty()
                         && let Some((prefix, suffix)) = name.split_once('@')
@@ -476,8 +583,8 @@ impl PresetBundle {
                     if alias.is_empty() {
                         alias = name
                     }
-                    let mut sid = get("setting_id").to_owned();
-                    if sid.is_empty() && get("instantiation") == "true" {
+
+                    if sid.is_empty() && instantiation == "true" {
                         sid = setting_id(id, kind, name)
                     }
                     let p = Preset {
@@ -488,7 +595,7 @@ impl PresetBundle {
                         renamed_from,
                         filament_id: filament_id.clone(),
                         setting_id: sid,
-                        description: get("description").into(),
+                        description,
                         config: config.clone(),
                         excluded_from: BTreeSet::new(),
                     };

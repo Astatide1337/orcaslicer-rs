@@ -29,20 +29,23 @@ pub struct Presets {
     vendors: BTreeMap<PathBuf, PresetBundle>,
     /// The data directory. Without one the original looks in the current directory.
     data: PathBuf,
+    profiles: PathBuf,
     installed: OnceCell<std::result::Result<PresetBundle, Reason>>,
 }
 
 type Reason = String;
 
 impl Presets {
-    pub fn new(data: PathBuf) -> Self {
-        Self { data, ..Self::default() }
+    pub fn new(data: PathBuf, profiles: PathBuf) -> Self {
+        Self { data, profiles, ..Self::default() }
     }
 
     /// Presets of the data directory: those installed and those of the user.
     pub fn installed(&self) -> std::result::Result<&PresetBundle, &Reason> {
         self.installed
-            .get_or_init(|| load_installed(&self.data).map_err(|e| format!("Failed to load presets: {e}")))
+            .get_or_init(|| {
+                load_installed(&self.data, &self.profiles).map_err(|e| format!("Failed to load presets: {e}"))
+            })
             .as_ref()
     }
 
@@ -190,9 +193,11 @@ fn user_folder(data: &Path) -> PathBuf {
     data.join("user").join(name)
 }
 
-fn load_installed(data: &Path) -> orca_presets::Result<PresetBundle> {
+fn load_installed(data: &Path, profiles: &Path) -> orca_presets::Result<PresetBundle> {
     let mut context = SubstitutionContext::new(SubstitutionRule::Enable);
-    let mut bundle = PresetBundle::load_system(&data.join("system"), &mut context)?;
+    let system = data.join("system");
+    let root = if system.exists() { &system } else { profiles };
+    let mut bundle = PresetBundle::load_system(root, &mut context)?;
     if let Some(error) = bundle.failed_vendors.values().chain(&bundle.warnings).next() {
         return Err(error.clone().into());
     }
@@ -204,12 +209,7 @@ fn load_installed(data: &Path) -> orca_presets::Result<PresetBundle> {
 
 /// A vendor with the common filaments that its own may build on.
 fn load_vendor(root: &Path, vendor: &str) -> std::result::Result<PresetBundle, Reason> {
-    let library = "OrcaFilamentLibrary";
-    let mut names = vec![vendor.to_string()];
-    if vendor != library && root.join(format!("{library}.json")).is_file() {
-        names.push(library.into());
-    }
     let mut context = SubstitutionContext::new(SubstitutionRule::Enable);
-    PresetBundle::load_vendors(root, &names, &mut context)
+    PresetBundle::load_source_vendor(root, vendor, &mut context)
         .map_err(|e| format!("Vendor bundle contains invalid presets: {e}"))
 }
