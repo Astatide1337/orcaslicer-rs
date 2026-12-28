@@ -716,6 +716,7 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
         volumes: groups.nozzles.iter().map(|n| n.volume).enumerate().collect(),
         first: (0..groups.map.len()).map(|f| groups.first_of(f).unwrap_or(0)).collect(),
         lowest: (0..groups.map.len()).map(|f| groups.all_of(f).first().copied().unwrap_or(0)).collect(),
+        layers: groups.layers.clone(),
         dynamic: groups.moves,
         simple: true,
         ..Default::default()

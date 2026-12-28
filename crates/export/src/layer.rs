@@ -757,6 +757,8 @@ impl<'a> Exporter<'a> {
         let raft = support_layer.is_some_and(|s| s.id < print.objects[s.object].slicing.raft_layers());
         let mut result = LayerResult { id: layer.id, flush: last, ..Default::default() };
         let used = filaments(&tools.extruders);
+        // Layers without filaments count as well: what follows the last layer is as on that one.
+        self.use_columns(if apron { 0 } else { layer.id });
         let Some(&first_filament) = used.first() else { return Ok(result) };
         let print_z = layer.print_z;
         let first_layer = !apron && layer.is_first();
@@ -768,7 +770,6 @@ impl<'a> Exporter<'a> {
             self.loop_clipping = !result.spiral_vase;
         }
 
-        self.use_columns(if apron { 0 } else { layer.id });
         let mut out = String::new();
         if apron && self.writer.need_toolchange(first_filament) {
             out += &self.set_extruder(first_filament, print_z, ChangeOptions::default())?;

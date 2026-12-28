@@ -423,7 +423,7 @@ impl LayerNozzles {
         let groups = print.settings.nozzle_groups.clone().unwrap_or_default();
         let config = |groups: &NozzleGroups| {
             let mut own = c.clone();
-            if !groups.map.is_empty() || groups.moves {
+            if !groups.map.is_empty() || !groups.layers.is_empty() {
                 (own.filament_map, own.filament_volume_map) = (groups.extruders(), groups.volumes());
                 own.filament_nozzle_map = groups.nozzle_map();
             }
@@ -431,7 +431,7 @@ impl LayerNozzles {
         };
         let mut kinds = vec![groups.clone()];
         let mut columns = Columns::default();
-        if groups.moves {
+        if !groups.layers.is_empty() {
             for i in 0..groups.layers.len() {
                 let known = kinds.iter().position(|k| k.map == groups.layers[i]);
                 columns.rows.push(known.unwrap_or_else(|| {
@@ -440,7 +440,6 @@ impl LayerNozzles {
                 }));
             }
             columns.filaments = kinds.iter().map(|k| filament_columns(c, k)).collect();
-            kinds.iter_mut().for_each(|k| k.moves = true);
         }
         Self {
             configs: kinds.iter().map(config).collect(),

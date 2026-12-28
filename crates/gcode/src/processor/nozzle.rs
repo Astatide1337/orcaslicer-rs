@@ -18,6 +18,8 @@ pub struct NozzleGroup {
     pub first: Vec<usize>,
     /// Among the nozzles of each filament the one with the lowest number, if it is not the first one.
     pub lowest: Vec<usize>,
+    /// The nozzle of each filament on each layer, when the filaments are planned layer by layer.
+    pub layers: Vec<Vec<usize>>,
     pub volumes: BTreeMap<usize, NozzleVolumeType>,
 }
 impl NozzleGroup {

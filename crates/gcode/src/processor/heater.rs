@@ -22,6 +22,13 @@ fn param(s: &str, key: &str) -> Option<i32> {
     let tail = s.split_once(key)?.1.trim_start();
     tail[..tail.bytes().take_while(u8::is_ascii_digit).count()].parse().ok()
 }
+/// A number as streams read it, and the text after it.
+fn integer(s: &str) -> Option<(i32, &str)> {
+    let s = s.trim_start();
+    let sign = usize::from(s.starts_with(['+', '-']));
+    let end = sign + s[sign..].bytes().take_while(u8::is_ascii_digit).count();
+    Some((s[..end].parse().ok()?, &s[end..]))
+}
 struct Pass<'a> {
     c: &'a PrintConfig,
     group: &'a NozzleGroup,
@@ -31,8 +38,11 @@ struct Pass<'a> {
     ops: BTreeMap<u32, String>,
 }
 impl Pass<'_> {
-    fn tool(&self, f: i32, h: Option<i32>) -> Tool {
-        (f, h.or_else(|| self.group.first.get(f as usize).map(|&n| n as i32)).unwrap_or(-1))
+    /// The nozzle of a filament that a change does not name is the one of this layer.
+    fn tool(&self, f: i32, h: Option<i32>, layer: usize) -> Tool {
+        let layers = &self.group.layers;
+        let row = layers.get(layer).or(layers.first()).unwrap_or(&self.group.first);
+        (f, h.or_else(|| row.get(f as usize).map(|&n| n as i32)).unwrap_or(-1))
     }
     fn extruder(&self, n: i32) -> Option<usize> {
         self.group.extruders.get(&(n as usize)).copied()
@@ -41,10 +51,13 @@ impl Pass<'_> {
         let (mut start, mut end) = (u32::MAX, u32::MAX);
         let mut changes: Vec<Usage> = Vec::new();
         let mut explicit = vec![Usage::new(0, EMPTY)];
+        let mut layer = 0;
         for (line, &id) in input.lines().zip(&ids[1..]) {
             match line {
                 "; MACHINE_START_GCODE_END" => start = id,
                 "; MACHINE_END_GCODE_START" => end = id,
+                // Counted from one, unlike the layers of the groups.
+                "; CHANGE_LAYER" | ";LAYER_CHANGE" => layer += 1,
                 "; SKIPPABLE_START" => self.skip.push((id, 0)),
                 "; SKIPPABLE_END" => {
                     if let Some(s) = self.skip.last_mut() {
@@ -54,19 +67,19 @@ impl Pass<'_> {
                 _ => {}
             }
             let s = line.trim_start();
-            let f = if s.starts_with("M1020") {
-                param(s, "S")
-            } else if s.starts_with('T') || s.starts_with(";VT") {
-                param(s, "T")
+            let text = if s.starts_with("M1020") {
+                s.split_once('S').map(|v| v.1)
             } else {
-                None
+                s.strip_prefix('T').or_else(|| s.strip_prefix(";VT"))
             };
-            if let Some(f) = f.filter(|&x| (0..255).contains(&x) && id >= start && id <= end) {
+            let f = text.and_then(integer);
+            if let Some((f, rest)) = f.filter(|&(x, _)| (0..255).contains(&x) && id >= start && id <= end) {
+                let nozzle = rest.split_once('H').map(|(_, v)| integer(v).map_or(0, |v| v.0)).filter(|&n| n != -1);
                 if let Some(v) = changes.last_mut() {
                     v.post = id;
                     v.end = id;
                 }
-                changes.push(Usage::new(id, self.tool(f, param(s, "H"))));
+                changes.push(Usage::new(id, self.tool(f, nozzle, layer)));
             } else if s.starts_with("; NOZZLE_CHANGE_START") {
                 explicit.last_mut().unwrap().post = id;
             } else if s.starts_with("; NOZZLE_CHANGE_END") {
@@ -87,7 +100,8 @@ impl Pass<'_> {
         let uses = if simple {
             changes
         } else {
-            explicit[0].first = self.tool(changes.first().map_or(0, |v| v.first.0), None);
+            let first = changes.first().map_or(0, |v| v.first.0);
+            explicit[0].first = (first, self.group.first.get(first as usize).map_or(-1, |&n| n as i32));
             explicit[0].start = start;
             let v = explicit.last_mut().unwrap();
             v.post = end;
