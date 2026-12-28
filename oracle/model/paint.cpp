@@ -27,6 +27,21 @@ int main() {
         }
         for (auto &f:mesh.indices) for (int i=0;i<3;++i) std::cout << f[i] << ' ';
         }
+        auto dump=[&](){
+            std::cout<<v->is_mm_painted_everywhere()<<' ';
+            for(auto id:v->get_extruders_from_multi_material_painting())std::cout<<id<<',';
+            std::cout<<' ';
+            for(int i=0;i<12;++i)std::cout<<paint.get_triangle_as_string(i)<<'/';
+        };
+        dump();
+        paint.shift_states_above(*v,EnforcerBlockerType(2),-1);
+        dump();
+        EnforcerBlockerStateMap map{};
+        for(size_t i=1;i<map.size();++i)map[i]=EnforcerBlockerType(33-i);
+        paint.remap_states(*v,map);
+        dump();
+        paint.set_enforcer_block_type_limit(*v,EnforcerBlockerType(20),EnforcerBlockerType(17),EnforcerBlockerType(3));
+        dump();
         std::cout << "end\n";
     }
 }

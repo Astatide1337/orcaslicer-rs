@@ -86,6 +86,7 @@ impl FacetsAnnotation {
 
 #[derive(Clone, Debug)]
 struct Triangle {
+    side: u8,
     face: Face,
     state: Option<u8>,
     children: std::ops::Range<usize>,
@@ -101,7 +102,7 @@ impl TriangleSelector {
     pub fn new(mesh: &IndexedTriangleSet, paint: &FacetsAnnotation) -> Self {
         let mut vertices = mesh.vertices().to_vec();
         let mut triangles: Vec<_> =
-            mesh.indices().iter().map(|&face| Triangle { face, state: Some(0), children: 0..0 }).collect();
+            mesh.indices().iter().map(|&face| Triangle { face, side: 0, state: Some(0), children: 0..0 }).collect();
         let mut edges = HashMap::new();
         let mut midpoint = |i: usize, j: usize| {
             *edges.entry((i.min(j), i.max(j))).or_insert_with(|| {
@@ -125,13 +126,14 @@ impl TriangleSelector {
                         let tr = &mut triangles[index];
                         tr.children = begin..begin + count + 1;
                         tr.state = None;
+                        tr.side = side as u8;
                         let mut p = tr.face;
                         p.rotate_left(side);
                         let [a, b, c] = p;
                         // Allocate in ascending order, then visit the last child first.
                         let mut push = |face| {
                             stack.push(triangles.len());
-                            triangles.push(Triangle { face, state: Some(0), children: 0..0 });
+                            triangles.push(Triangle { face, side: 0, state: Some(0), children: 0..0 });
                         };
                         match count {
                             1 => {
@@ -253,5 +255,100 @@ impl TriangleSelector {
                 _ => unreachable!(),
             }
         }
+    }
+}
+
+impl TriangleSelector {
+    pub fn serialize(&self) -> FacetsAnnotation {
+        let mut out = FacetsAnnotation::default();
+        let mut stack = Vec::new();
+        for i in 0..self.original {
+            if self.triangles[i].state == Some(0) {
+                continue;
+            }
+            let mut codes = Vec::new();
+            stack.push(i);
+            while let Some(index) = stack.pop() {
+                let tr = &self.triangles[index];
+                if let Some(n) = tr.state {
+                    out.used |= 1u64 << n;
+                    match n {
+                        0..=2 => codes.push(n * 4),
+                        3..=17 => codes.extend([12, n - 3]),
+                        _ => codes.extend([12, 15, n - 18]),
+                    }
+                } else {
+                    codes.push((tr.children.len() - 1) as u8 + 4 * tr.side);
+                    // Last child first, for compatibility with the 2.3.1 format.
+                    stack.extend(tr.children.clone());
+                }
+            }
+            out.trees.insert(i, codes);
+        }
+        out
+    }
+
+    fn map_states(&mut self, map: impl Fn(u8) -> u8) {
+        for tr in &mut self.triangles {
+            if let Some(s) = &mut tr.state {
+                *s = map(*s);
+            }
+        }
+    }
+    pub fn shift_states_above(&mut self, threshold: u8, delta: i32) {
+        self.map_states(|s| {
+            if s == 0 || s < threshold {
+                return s;
+            }
+            let n = i64::from(s) + i64::from(delta);
+            if n < 0 {
+                return s;
+            }
+            assert!(n <= 32);
+            n as u8
+        });
+    }
+    pub fn remap_triangle_state(&mut self, map: &[u8; 33]) {
+        assert!(map.iter().all(|&x| x <= 32));
+        self.map_states(|s| map[s as usize]);
+    }
+}
+impl FacetsAnnotation {
+    pub fn shift_states_above(&mut self, mesh: &IndexedTriangleSet, threshold: u8, delta: i32) {
+        let mut sel = TriangleSelector::new(mesh, self);
+        sel.shift_states_above(threshold, delta);
+        *self = sel.serialize();
+    }
+    pub fn remap_states(&mut self, mesh: &IndexedTriangleSet, map: &[u8; 33]) {
+        if !self.is_empty() {
+            let mut sel = TriangleSelector::new(mesh, self);
+            sel.remap_triangle_state(map);
+            *self = sel.serialize();
+        }
+    }
+    pub fn set_enforcer_block_type_limit(&mut self, mesh: &IndexedTriangleSet, max: u8, delete: u8, replace: u8) {
+        assert!(max <= 32);
+        let mut sel = TriangleSelector::new(mesh, self);
+        sel.map_states(|s| {
+            let n = if s == delete {
+                replace
+            } else if delete != 0 && s > delete {
+                s - 1
+            } else {
+                s
+            };
+            if n > max { 0 } else { n }
+        });
+        *self = sel.serialize();
+    }
+}
+impl crate::ModelVolume {
+    pub fn is_mm_painted_everywhere(&self) -> bool {
+        let paint = &self.mmu_segmentation_facets;
+        paint.trees.len() == self.mesh.indices().len() && !paint.uses_state(0)
+    }
+    pub fn get_extruders_from_multi_material_painting(&self) -> Vec<usize> {
+        let paint = &self.mmu_segmentation_facets;
+        (1..=32).filter(|&s| !paint.is_empty() && paint.uses_state(s)).map(|s| usize::from(s - 1)).collect()
     }
 }

@@ -28,6 +28,25 @@ fn replay(row: &str) -> String {
             write!(s, "{i} ").unwrap()
         }
     }
+    let mut dump = |volume: &orca_model::ModelVolume| {
+        write!(s, "{} ", volume.is_mm_painted_everywhere() as u8).unwrap();
+        for id in volume.get_extruders_from_multi_material_painting() {
+            write!(s, "{id},").unwrap();
+        }
+        s.push(' ');
+        for i in 0..12 {
+            write!(s, "{}/", volume.mmu_segmentation_facets.get_triangle_as_string(i)).unwrap();
+        }
+    };
+    dump(volume);
+    volume.mmu_segmentation_facets.shift_states_above(&volume.mesh, 2, -1);
+    dump(volume);
+    volume
+        .mmu_segmentation_facets
+        .remap_states(&volume.mesh, &std::array::from_fn(|i| if i == 0 { 0 } else { 33 - i as u8 }));
+    dump(volume);
+    volume.mmu_segmentation_facets.set_enforcer_block_type_limit(&volume.mesh, 20, 17, 3);
+    dump(volume);
     s.push_str("end");
     s
 }
