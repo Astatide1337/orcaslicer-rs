@@ -1,8 +1,9 @@
 """Prefix the medial-axis rings with independently sampled wall parameters."""
+import os
 import random
 import sys
 
-rng = random.Random(513)
+rng = random.Random(int(os.environ.get("ORCA_SEED", 513)))
 pick = rng.choice
 for i, line in enumerate(sys.stdin):
     outer = pick([350000, 405000, 600000])

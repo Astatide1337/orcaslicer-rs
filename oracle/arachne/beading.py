@@ -1,7 +1,8 @@
+import os
 import random
 import sys
 
-rng = random.Random(8821)
+rng = random.Random(int(os.environ.get("ORCA_SEED", 8821)))
 pick = rng.choice
 for i in range(int(sys.argv[1])):
     outer = pick([350001, 400000, 650000])

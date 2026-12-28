@@ -6,6 +6,7 @@ usage: cases.py defs.jsonl <reference>/src/libslic3r/PrintConfig.cpp > cases.jso
 A value of a lone space is left out for numbers: the reference then prints
 uninitialized memory.
 """
+import os
 import json, random, re, sys
 
 defs = [json.loads(l) for l in open(sys.argv[1])]
@@ -13,7 +14,7 @@ defs = [d for d in defs if d.get("set") == "print"]
 source = open(sys.argv[2]).read()
 body = source[source.index("void PrintConfigDef::handle_legacy("):source.index("void PrintConfigDef::handle_legacy_composite")]
 literals = sorted(set(re.findall(r'"([^"\n]*)"', body)))
-rng = random.Random(255)
+rng = random.Random(int(os.environ.get("ORCA_SEED", 255)))
 SCALARS = ["", " ", "0", "1", "-1", "2", "1.5", " 7 ", "3x", "x3", "50%", "12.5 %", "nil", "true", "True", "enabled", "1e3", "0x10",
            "nan", "inf", "99999999999", "1,2,3", "1;2", "a,b", "0x0,10x0,10x10", "1x2#3x4", "\"a;b\";c", "\"open", "a\\nb", "é\"\t", "nil,1", "1,nil,2"]
 LISTS = [[], [""], ["1"], ["1", "2.5"], ["nil", "3"], ["10%", "4"], ["a;b", "c\"d", "e\\n"], ["1x2", "3x4"], [["1x2", "3x4"], ["5x6"]], ["1", 2], [1, 2], ["x"], ["true", "0"], ["0,1", "2"]]

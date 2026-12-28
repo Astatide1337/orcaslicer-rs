@@ -1,15 +1,28 @@
 # Status
 
-Baseline: OrcaSlicer v2.5.5, `3c88cf76`. See [DECISIONS.md](DECISIONS.md).
+Baseline: OrcaSlicer v2.5.5, `3c88cf76`. See [DECISIONS.md](DECISIONS.md) for the rules and the known differences, and [inventory.tsv](../port/inventory.tsv) for the state of every upstream file.
+
+The program cannot slice yet: the units below are the parts it will be made of.
 
 ## Units
 
-| Unit | Crate | Owner | Reviewer | State |
+"Rechecked" means that the other of the two authors ran the comparison with new random seeds.
+
+| Unit | Crate | Author | Comparison with the C++ code | Rechecked |
 |---|---|---|---|---|
-| Clipper2 | `clipper2` | GPT-6.3 Astra | Claude | done; `oracle/clipper2/run.sh` agrees on 217,256 cases; about 1.4 times the C++ run time on large contours |
-| Boost Voronoi | `voronoi` | GPT-6.3 Astra | Claude | done; `oracle/voronoi/run.sh` agrees on 100,000 cases; the repair code still needs a differential test |
-| Option definitions, config, JSON/INI/G-code settings, command line | `config` | Claude | Astra | in review; `oracle/config/run.sh` agrees on 30,647 requests and all 15,641 shipped profiles |
-| Config normalization, nozzle variants, validation, presets, placeholders | `config` | Claude | Astra | todo |
-| Meshes, STL/OBJ, mesh slicing | `mesh` | GPT-6.3 Astra | Claude | in progress |
+| Clipper2 | `clipper2` | GPT-6.3 Astra | `oracle/clipper2/run.sh`: 217,256 cases; about 1.4 times the C++ run time on large contours | yes |
+| Boost Voronoi | `voronoi` | GPT-6.3 Astra | `oracle/voronoi/run.sh`: 100,000 cases; the repair code still needs a differential test | yes |
+| Options, files, command line | `config` | Claude | `oracle/config/run.sh`: 30,647 requests and all 15,641 shipped profiles | yes |
+| Config rules, variants, validation | `config` | GPT-6.3 Astra | same script: 2,640 requests | yes |
+| Macro language | `config` | both | `oracle/placeholder/run.sh`: 28,557 requests; regular expressions differ in rare cases, see section 7 of the decisions | yes |
+| Geometry | `geometry` | GPT-6.3 Astra | `oracle/geometry/run.sh`: 10,583 cases | yes |
+| ClipperUtils | `geometry` | Claude | `oracle/clip/run.sh`: 51,200 requests | yes |
+| Path ordering | `geometry` | GPT-6.3 Astra | `oracle/chain/run.sh`: 22,003 cases | yes |
+| Meshes, STL, OBJ, slicing, cutting | `mesh` | GPT-6.3 Astra | `oracle/mesh/run.sh` | yes |
+| Medial axis, Arachne | `arachne` | GPT-6.3 Astra | `oracle/arachne/run.sh`: 100,000 cases | yes |
+| Flow, extrusion entities | `toolpath` | GPT-6.3 Astra | `oracle/toolpath/run.sh`: 9,000 cases | yes |
+| Infill patterns | `fill` | GPT-6.3 Astra | `oracle/fill/run.sh`: 117,000 cases; Arachne walls and arc fitting are not connected yet | yes |
+
+Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts that take one.
 
 First end-to-end target: `tests/data/20mm_cube.obj` with the Creality Ender-3 0.4 profile gives the same G-code bytes as the official binary.

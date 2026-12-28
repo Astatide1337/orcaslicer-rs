@@ -120,8 +120,8 @@ src/libslic3r/CSGMesh/TriangleMeshAdapter.hpp	96	todo
 src/libslic3r/Channel.hpp	104	todo		
 src/libslic3r/Circle.cpp	633	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Circle.hpp	147	partial	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/ClipperUtils.cpp	1578	todo		
-src/libslic3r/ClipperUtils.hpp	618	todo		
+src/libslic3r/ClipperUtils.cpp	1578	ported	crates/geometry/src/clip.rs	oracle/clip/run.sh
+src/libslic3r/ClipperUtils.hpp	618	ported	crates/geometry/src/clip.rs	oracle/clip/run.sh
 src/libslic3r/ClipperZUtils.cpp	80	todo		
 src/libslic3r/ClipperZUtils.hpp	160	todo		
 src/libslic3r/Color.cpp	436	todo		

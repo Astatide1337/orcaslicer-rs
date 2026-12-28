@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 import random
 import struct
 import sys
@@ -8,7 +9,7 @@ for folder in ["tests/data/test_stl","resources/calib"]:
     for path in sorted((root/folder).rglob("*.[sS][tT][lL]")):
         print(path)
 
-rng=random.Random(255)
+rng=random.Random(int(os.environ.get("ORCA_SEED", 255)))
 for i in range(100):
     path=Path(f"generated-{i}.stl")
     vertices=[tuple(rng.uniform(-25,25) for _ in range(3)) for _ in range(4)]

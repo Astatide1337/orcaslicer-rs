@@ -1,10 +1,11 @@
 """Seeded PrintConfig requests and combinations of shipped presets."""
+import os
 import json
 import random
 import sys
 from pathlib import Path
 
-rng = random.Random(255)
+rng = random.Random(int(os.environ.get("ORCA_SEED", 255)))
 choice = rng.choice
 rand = rng.randrange
 root = Path(sys.argv[1]) / "resources/profiles/BBL"

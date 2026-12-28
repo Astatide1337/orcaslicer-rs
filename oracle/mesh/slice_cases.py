@@ -1,4 +1,5 @@
 """Run in the oracle workspace after generating indexed and repaired STL cases."""
+import os
 import random
 import struct
 from pathlib import Path
@@ -16,7 +17,7 @@ def sample(vertices,indices,mode):
     zs.update(lo+(hi-lo)*i/15 for i in range(1,15))
     emit(vertices,indices,mode,sorted(zs))
 
-rng=random.Random(255)
+rng=random.Random(int(os.environ.get("ORCA_SEED", 255)))
 for i in range(160):
     vertices=[rng.uniform(-20,20) for _ in range(12)]
     indices=[0,2,1,0,1,3,0,3,2,3,1,2]

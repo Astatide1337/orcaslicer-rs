@@ -851,15 +851,13 @@ fn scaled(mantissa: &str, exponent: i32) -> Option<f64> {
     let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
     let mut n = 0u64;
     let mut excess = 0;
-    let mut used = 0;
     for (i, d) in whole.bytes().enumerate() {
-        // Leading zeros count as no digit.
-        if used == 17 {
+        // Leading zeros use up digits too.
+        if i == 17 {
             excess = (whole.len() - i) as i32;
             break;
         }
         n = n * 10 + u64::from(d - b'0');
-        used += usize::from(n > 0)
     }
     let mut scale = excess;
     if excess == 0 {

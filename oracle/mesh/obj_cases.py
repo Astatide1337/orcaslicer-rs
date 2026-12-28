@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 import sys
 import random
 
@@ -19,7 +20,7 @@ newmtl green
 Ka 0.6 0.3 0.1
 Kd 0.9 1 0
 """)
-rng=random.Random(255)
+rng=random.Random(int(os.environ.get("ORCA_SEED", 255)))
 for i in range(80):
     path=Path(f"model{i}.obj")
     with path.open("w") as f:

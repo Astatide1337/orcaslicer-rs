@@ -1,5 +1,6 @@
 """Indexed mesh cases. OBJ conversion here is test input preparation only."""
 from pathlib import Path
+import os
 import random
 import struct
 import sys
@@ -12,7 +13,7 @@ def dump(vertices, faces):
 dump([],[])
 dump([(1,0,0),(0,0,0),(2,0,0),(0,0,0)],[(0,1,2),(0,1,3)])
 dump([(0,0,0),(1,0,0),(0,1,0),(0,0,1),(0,0,-1)],[(0,1,2),(1,0,3),(1,0,4)])
-rng=random.Random(255)
+rng=random.Random(int(os.environ.get("ORCA_SEED", 255)))
 for i in range(2000):
     n=rng.randrange(3,31)
     pts=[tuple(rng.uniform(-100,100) for _ in range(3)) for _ in range(n)]

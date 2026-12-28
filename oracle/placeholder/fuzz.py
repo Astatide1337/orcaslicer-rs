@@ -6,7 +6,13 @@ STR=['"abc"','"a\\"b\\\\"','"x\\ny"','filament_type[0]','filament_type[1]','prin
 BOOL=['true','false','flag','enable_support','is_extruder_used[1]','is_extruder_used[0]','spiral_mode','enable_pressure_advance[0]']
 VEC=['nozzle_temperature','nozzle_diameter','filament_type','v1','v2','position','is_extruder_used','filament_retraction_length','small_perimeter_speed','printable_area','overhang_1_4_speed']
 def ws(): return C(['']*6+[' ','  ','\n',' \t'])
+def digits(): return C(['','0'*r.randrange(20)])+''.join(C('0123456789') for _ in range(r.randrange(24)))
+def literal():
+    a=digits();b=digits()
+    if not a+b: a='7'
+    return a+C(['.','.',''] if a and not b else ['.'])+b+C(['','','e5','E-9','e+20'])
 def num(d):
+    if r.random()<.02: return literal()
     k=r.randrange(13) if d>0 else r.randrange(5)
     if k<3: return C(['1','2','0','-3','10','1.5','.25','2.','1e2','1E-3','007','2147483647','3000000000','0.1','100000','1234567.','1e-7','123456789.5'])
     if k<5: return C(NUMV)

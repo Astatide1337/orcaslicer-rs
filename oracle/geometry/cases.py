@@ -1,11 +1,12 @@
 """Sample scaled vertices without depending on the Rust mesh importer."""
 from pathlib import Path
+import os
 import itertools
 import random
 import struct
 import sys
 
-rng = random.Random(255)
+rng = random.Random(int(os.environ.get("ORCA_SEED", 255)))
 for i, case in enumerate([
     [0]*12, [1,2,3]*4, [1,0,0,-1,0,0,0,0,0,1,0,0],
     [0,0,0,0,12,0,0,6,5,0,7,9], [0,0,0,9,9,8,0,9,0,9,0,0],

@@ -1,9 +1,10 @@
 """Deterministic scaled contours for the medial axis oracle."""
+import os
 import math
 import random
 import sys
 
-rng = random.Random(7545)
+rng = random.Random(int(os.environ.get("ORCA_SEED", 7545)))
 rand = rng.randint
 
 

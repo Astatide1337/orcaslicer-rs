@@ -1,8 +1,9 @@
 """op count large_printer has_start sx sy followed by count (ax ay bx by reversible)."""
+import os
 import random
 import sys
 
-r = random.Random(255)
+r = random.Random(int(os.environ.get("ORCA_SEED", 255)))
 def case(t, op, n):
     step = r.choice([1, 50, 10000, 1000000])
     def point(i):

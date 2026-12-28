@@ -1,7 +1,8 @@
+import os
 import random
 import sys
 
-rng = random.Random(785)
+rng = random.Random(int(os.environ.get("ORCA_SEED", 785)))
 rand = rng.randint
 for i in range(int(sys.argv[1])):
     n = rand(2, 22)

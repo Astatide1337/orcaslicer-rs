@@ -55,4 +55,4 @@ Quirks with defined behavior are kept, for example `load_slicedata`, which is de
 
 ## 7. Known differences
 
-- The macro language and the preset conditions use Rust's `fancy-regex` where upstream uses Boost.Regex. Results are compared on the expressions of every bundled profile and on random ones. The wording that explains an invalid expression differs, except for the two most common mistakes.
+- The macro language and the preset conditions use Rust's `fancy-regex` where upstream uses Boost.Regex on bytes. The expressions of every bundled profile behave the same. Known to differ: `^` and `$` at line breaks inside a text, an empty match followed by a longer one at the same place (`a*?`), `$^N`, `.` against a character of several bytes, and the wording that explains an invalid expression. A port of Boost.Regex will replace it.
