@@ -283,14 +283,27 @@ impl PresetBundle {
     pub fn load_vendors(root: &Path, names: &[String], ctx: &mut SubstitutionContext) -> Result<Self> {
         Self::load_sources(root, names, None, ctx)
     }
-    /// Direct source-file resolution always parses this vendor's JSON. A library
-    /// installed only as a cache can still supply its inherited filaments.
-    pub fn load_source_vendor(root: &Path, id: &str, ctx: &mut SubstitutionContext) -> Result<Self> {
+    /// A vendor for one of its presets, with the library that its filaments may inherit from. The vendor
+    /// comes from its JSON files unless `cached`; a library that is installed only as a cache is read from it.
+    pub fn load_source_vendor(root: &Path, id: &str, cached: bool, ctx: &mut SubstitutionContext) -> Result<Self> {
         let mut names = vec![id.to_owned()];
         if id != LIBRARY && ["json", "opc"].iter().any(|ext| root.join(format!("{LIBRARY}.{ext}")).is_file()) {
             names.push(LIBRARY.into());
         }
-        Self::load_sources(root, &names, Some(id), ctx)
+        Self::load_sources(root, &names, (!cached).then_some(id), ctx)
+    }
+    /// `find_preset_vendor`: the first vendor in `root` that lists the preset, hidden ones included.
+    pub fn find_vendor(root: &Path, kind: Kind, name: &str) -> Option<String> {
+        let lists = |id: &String| {
+            let manifest = root.join(format!("{id}.json"));
+            if manifest.exists() {
+                let list = read(&manifest).map(|j| j[format!("{}_list", kind.name())].clone()).unwrap_or_default();
+                return list.as_array().is_some_and(|l| l.iter().any(|e| e["name"] == name));
+            }
+            let cache = cache::load(&root.join(format!("{id}.opc")), id, &manifest);
+            cache.is_ok_and(|v| cache::KINDS.iter().zip(&v.entries).any(|(k, l)| *k == kind && l.iter().any(|e| e.name == name)))
+        };
+        vendor_names(root).ok()?.into_iter().find(lists)
     }
     fn load_sources(
         root: &Path,
@@ -344,17 +357,7 @@ impl PresetBundle {
         Ok(b)
     }
     pub fn load_system(root: &Path, ctx: &mut SubstitutionContext) -> Result<Self> {
-        let mut names = Vec::new();
-        for entry in fs::read_dir(root)? {
-            let path = entry?.path();
-            if path.extension().is_some_and(|s| s == "json" || s == "opc")
-                && let Some(name) = path.file_stem().and_then(|s| s.to_str()).filter(|s| *s != "blacklist")
-            {
-                names.push(name.to_owned())
-            }
-        }
-        names.sort();
-        names.dedup();
+        let names = vendor_names(root)?;
         let mut b = Self::load_vendors(root, &names, ctx)?;
         b.update_system_maps();
         Ok(b)
@@ -626,6 +629,19 @@ fn profile_version(s: &str) -> Option<String> {
 #[test]
 fn re3d_version() {
     assert_eq!(profile_version("03.00.13").as_deref(), Some("3.0.0.13"));
+}
+/// Vendors with a profile or a cache, sorted.
+fn vendor_names(root: &Path) -> Result<Vec<String>> {
+    let mut names = BTreeSet::new();
+    for entry in fs::read_dir(root)? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|s| s == "json" || s == "opc")
+            && let Some(name) = path.file_stem().and_then(|s| s.to_str()).filter(|s| *s != "blacklist")
+        {
+            names.insert(name.to_owned());
+        }
+    }
+    Ok(names.into_iter().collect())
 }
 fn valid_name(s: &str) -> bool {
     !s.is_empty() && !matches!(s, "." | "..") && !s.contains(['/', '\\', '\0'])

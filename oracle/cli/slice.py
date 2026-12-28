@@ -16,7 +16,8 @@ def in_order(result):
     warnings = (result or {}).get('warnings', [])
     if len(warnings) > 1:
         warnings.sort(key=lambda w: json.dumps(w, sort_keys=True))
-        for p in result.get('sliced_plates', []): p['warning_message'] = sorted(w['text'] for w in warnings if w.get('plate_id') == p['id']).index(p['warning_message']) >= 0
+        for p in result.get('sliced_plates', []):
+            if any(w.get('plate_id') == p['id'] and w['text'] == p['warning_message'] for w in warnings): p['warning_message'] = 'one of the warnings'
     return result
 def compare(d):
     name = os.path.basename(d); out = f'{cache}/cli/{name}/slice'; os.makedirs(out, exist_ok=True)

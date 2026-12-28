@@ -29,6 +29,7 @@ pub struct Presets {
     vendors: BTreeMap<PathBuf, PresetBundle>,
     /// The data directory. Without one the original looks in the current directory.
     data: PathBuf,
+    /// The vendors that come with the program.
     profiles: PathBuf,
     installed: OnceCell<std::result::Result<PresetBundle, Reason>>,
 }
@@ -44,7 +45,7 @@ impl Presets {
     pub fn installed(&self) -> std::result::Result<&PresetBundle, &Reason> {
         self.installed
             .get_or_init(|| {
-                load_installed(&self.data, &self.profiles).map_err(|e| format!("Failed to load presets: {e}"))
+                load_installed(&self.data).map_err(|e| format!("Failed to load presets: {e}"))
             })
             .as_ref()
     }
@@ -129,6 +130,21 @@ impl Presets {
         }
     }
 
+    /// `resolve_system_preset`: the settings that a vendor gives the preset now. None if no vendor has it.
+    pub fn current(&mut self, kind: Kind, name: &str) -> Option<&DynamicConfig> {
+        let vendor = PresetBundle::find_vendor(&self.profiles, kind, name)?;
+        let file = |root: &Path, extension: &str| Some(root.join(format!("{vendor}.{extension}"))).filter(|f| f.is_file());
+        let system = self.data.join("system");
+        let installed = file(&system, "json").or_else(|| file(&system, "opc")).is_some();
+        let root = if installed { &system } else { &self.profiles };
+        let source = file(root, "json").or_else(|| file(root, "opc"))?;
+        if !self.vendors.contains_key(&source) {
+            let cached = source.extension().is_some_and(|e| e == "opc");
+            self.vendors.insert(source.clone(), load_vendor(root, &vendor, cached).ok()?);
+        }
+        self.vendors[&source].collection(kind).find(name).map(|p| &p.config)
+    }
+
     /// The preset that the data directory holds in `file`.
     fn user(&mut self, file: &Path, kind: Kind) -> std::result::Result<DynamicConfig, Reason> {
         let missing = "Preset was not found in the loaded bundle";
@@ -155,7 +171,7 @@ impl Presets {
                 continue;
             }
             if !self.vendors.contains_key(&manifest) {
-                self.vendors.insert(manifest.clone(), load_vendor(root, vendor)?);
+                self.vendors.insert(manifest.clone(), load_vendor(root, vendor, false)?);
             }
             let text = std::fs::read(&manifest).map_err(|e| e.to_string())?;
             let list: serde_json::Value = serde_json::from_slice(&text).map_err(|e| e.to_string())?;
@@ -193,11 +209,9 @@ fn user_folder(data: &Path) -> PathBuf {
     data.join("user").join(name)
 }
 
-fn load_installed(data: &Path, profiles: &Path) -> orca_presets::Result<PresetBundle> {
+fn load_installed(data: &Path) -> orca_presets::Result<PresetBundle> {
     let mut context = SubstitutionContext::new(SubstitutionRule::Enable);
-    let system = data.join("system");
-    let root = if system.exists() { &system } else { profiles };
-    let mut bundle = PresetBundle::load_system(root, &mut context)?;
+    let mut bundle = PresetBundle::load_system(&data.join("system"), &mut context)?;
     if let Some(error) = bundle.failed_vendors.values().chain(&bundle.warnings).next() {
         return Err(error.clone().into());
     }
@@ -208,8 +222,12 @@ fn load_installed(data: &Path, profiles: &Path) -> orca_presets::Result<PresetBu
 }
 
 /// A vendor with the common filaments that its own may build on.
-fn load_vendor(root: &Path, vendor: &str) -> std::result::Result<PresetBundle, Reason> {
+fn load_vendor(root: &Path, vendor: &str, cached: bool) -> std::result::Result<PresetBundle, Reason> {
     let mut context = SubstitutionContext::new(SubstitutionRule::Enable);
-    PresetBundle::load_source_vendor(root, vendor, &mut context)
-        .map_err(|e| format!("Vendor bundle contains invalid presets: {e}"))
+    let invalid = |e: &dyn std::fmt::Display| format!("Vendor bundle contains invalid presets: {e}");
+    let bundle = PresetBundle::load_source_vendor(root, vendor, cached, &mut context).map_err(|e| invalid(&e))?;
+    match bundle.failed_vendors.values().chain(&bundle.warnings).next() {
+        Some(error) => Err(invalid(error)),
+        None => Ok(bundle),
+    }
 }

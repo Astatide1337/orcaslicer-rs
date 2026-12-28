@@ -70,6 +70,10 @@ pub struct Project {
     pub plates: Vec<Plate>,
     pub presets: Vec<EmbeddedPreset>,
     pub warnings: Vec<String>,
+    /// OrcaSlicer or Bambu Studio wrote the file.
+    pub native: bool,
+    /// The version of the program that wrote it.
+    pub version: FileVersion,
     /// Original package parts, including thumbnails, G-code, slice data and embedded profiles.
     pub parts: BTreeMap<String, Vec<u8>>,
 }
@@ -83,8 +87,37 @@ impl Default for Project {
             plates: vec![],
             presets: vec![],
             warnings: vec![],
+            native: false,
+            version: FileVersion::default(),
             parts: BTreeMap::new(),
         }
+    }
+}
+/// `Semver`: major, minor and patch, and whether it comes before the release with these numbers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FileVersion {
+    pub numbers: [i32; 3],
+    pub prerelease: bool,
+}
+impl FileVersion {
+    /// `semver_parse`: a fourth number joins the third, as in `02.08.01.55`.
+    pub fn parse(text: &str) -> Option<Self> {
+        if text.is_empty() || !text.chars().all(|c| c.is_ascii_alphanumeric() || ".-+".contains(c)) {
+            return None;
+        }
+        let text = text.split('+').next().unwrap_or_default();
+        let (text, prerelease) = text.split_once('-').map_or((text, false), |t| (t.0, true));
+        let parts: Vec<i32> = text.split('.').map(|p| p.parse().ok()).collect::<Option<_>>()?;
+        let numbers = match parts[..] {
+            [a, b] => [a, b, 0],
+            [a, b, c] => [a, b, c],
+            [a, b, c, d, ..] => [a, b, c * 100 + d],
+            _ => return None,
+        };
+        Some(Self { numbers, prerelease })
+    }
+    pub fn is_before(&self, release: [i32; 3]) -> bool {
+        self.numbers < release || self.numbers == release && self.prerelease
     }
 }
 fn bad() -> Error {
@@ -164,14 +197,18 @@ const HEIGHTS: &str = "Metadata/layer_heights_profile.txt";
 const BRIM: &str = "Metadata/brim_ear_points.txt";
 
 pub fn load_bbs_3mf(path: &Path, flags: LoadStrategy) -> Result<Project> {
-    load(path, flags, false)
+    load(path, flags, false, 0)
+}
+/// Without the objects that are not on the plate with this number.
+pub fn load_plate(path: &Path, flags: LoadStrategy, plate: usize) -> Result<Project> {
+    load(path, flags, false, plate)
 }
 pub fn load_3mf(path: &Path, check_version: bool) -> Result<Project> {
     let mut flags = LoadStrategy::LOAD_MODEL | LoadStrategy::LOAD_CONFIG;
     flags.set(LoadStrategy::CHECK_VERSION, check_version);
-    load(path, flags, true)
+    load(path, flags, true, 0)
 }
-fn load(path: &Path, flags: LoadStrategy, prusa: bool) -> Result<Project> {
+fn load(path: &Path, flags: LoadStrategy, prusa: bool, only_plate: usize) -> Result<Project> {
     let mut p = Project::default();
     let mut parts =
         read_parts(path, |name| flags.contains(LoadStrategy::LOAD_AUXILIARY) || !name.starts_with("Auxiliaries/"))?;
@@ -230,6 +267,11 @@ fn load(path: &Path, flags: LoadStrategy, prusa: bool) -> Result<Project> {
             }
             p.metadata.insert(key.into(), value.into());
         }
+        let written_by = |program| p.metadata.get("Application").and_then(|v| v.strip_prefix(program));
+        let generator = written_by("BambuStudio-").or_else(|| written_by("OrcaSlicer-"));
+        let orca = p.metadata.get("OrcaSlicer").and_then(|v| FileVersion::parse(v));
+        p.native = generator.is_some() || orca.is_some();
+        p.version = orca.or_else(|| FileVersion::parse(generator?)).unwrap_or_default();
         let legacy = prusa && p.metadata.get("slic3rpe:Version3mf").is_none_or(|s| s == "0");
         let settings_text = parts
             .get(if prusa { "Metadata/Slic3r_PE_model.config" } else { SETTINGS })
@@ -519,6 +561,13 @@ fn load(path: &Path, flags: LoadStrategy, prusa: bool) -> Result<Project> {
         }
         profiles(&parts, &mut p)?;
         extras::load(&parts, &mut p, flags.contains(LoadStrategy::LOAD_CONFIG))?;
+        let number = |plate: &&Plate| plate.settings.get("plater_id").and_then(|id| id.parse().ok()) == Some(only_plate);
+        if let Some(plate) = p.plates.iter().find(number).filter(|_| only_plate <= p.plates.len()) {
+            let on_plate = |id: &&str| plate.instances.iter().any(|m| m.get("object_id").is_some_and(|o| o == id));
+            let kept: std::collections::BTreeSet<_> = ids.iter().filter(|(id, _)| on_plate(id)).map(|(_, i)| *i).collect();
+            let mut index = 0..;
+            p.model.objects.retain(|_| index.next().is_some_and(|i| kept.contains(&i)));
+        }
     }
     p.parts = parts;
     Ok(p)
