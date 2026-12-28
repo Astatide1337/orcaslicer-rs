@@ -243,11 +243,8 @@ impl Fill {
         skeleton: bool,
     ) -> Vec<Polyline> {
         let s = self.scale;
-        let consistent = matches!(l.pattern, ZigZag | CrossZag | LockedZag);
-        let a = (l.angle
-            + if l.pattern != AlignedRectilinear && l.layer % 2 == 1 { FRAC_PI_2 } else { 0. }
-            + FRAC_PI_2
-            + if skeleton { FRAC_PI_2 } else { 0. }) as f64;
+        let consistent = l.pattern.has_consistent_pattern();
+        let a = (l.pattern.direction(l.angle, l.layer) + if skeleton { FRAC_PI_2 } else { 0. }) as f64;
         let zero = Point::new(0, 0);
         let mut src = surface.clone();
         src.rotate(-a, zero);

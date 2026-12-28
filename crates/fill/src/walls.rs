@@ -1,6 +1,5 @@
 //! Arachne supplies walls in inset order. Surface fill owns their print order.
 use super::*;
-use orca_toolpath::ExtrusionEntity;
 pub struct Wall {
     pub inset: usize,
     pub closed: bool,
@@ -138,9 +137,7 @@ impl Fill {
                 || params.flow_calibration && params.role == ExtrusionRole::TopSolidInfill)
         {
             for e in &mut entities {
-                if let ExtrusionEntity::Path(p) = e {
-                    p.can_reverse = false
-                }
+                e.prevent_reversal();
             }
         }
         Ok(Some(ExtrusionEntityCollection { entities, no_sort: true, ..Default::default() }))

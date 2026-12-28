@@ -53,3 +53,23 @@ impl Fill {
         out
     }
 }
+
+/// One spacing per printing region. A zero entry skips octree construction.
+pub fn adaptive_fill_line_spacing(
+    config: &orca_config::static_config::PrintRegionConfig,
+    max_nozzle: f64,
+    has_fill: bool,
+) -> f64 {
+    use orca_config::enums::InfillPattern::{AdaptiveCubic, SupportCubic};
+    if !has_fill
+        || config.sparse_infill_density <= 0.
+        || !matches!(config.sparse_infill_pattern, AdaptiveCubic | SupportCubic)
+    {
+        return 0.;
+    }
+    let mut width = config.sparse_infill_line_width.abs_value(max_nozzle);
+    if width == 0. {
+        width = Flow::auto_extrusion_width(orca_toolpath::FlowRole::Infill, max_nozzle as f32) as f64
+    }
+    width / ((config.sparse_infill_density / 100.) * 0.333_333_34_f32 as f64) * config.fill_multiline as f64
+}

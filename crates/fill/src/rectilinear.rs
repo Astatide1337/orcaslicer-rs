@@ -153,7 +153,7 @@ impl Fill {
         }
         let mut lines = vec![];
         let margin = width + s.scaled_epsilon() as Coord;
-        let base = l.angle + if l.pattern == Rectilinear && l.layer % 2 == 1 { FRAC_PI_2 } else { 0. } + FRAC_PI_2;
+        let base = l.pattern.direction(l.angle, l.layer);
         for (delta, shift) in sweeps {
             let a = (base + delta) as f64;
             let mut rotated = src.contour.clone();

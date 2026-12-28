@@ -9,8 +9,7 @@ impl Fill {
         layer: usize,
         reference: Point,
     ) -> Vec<Polyline> {
-        let half_pi = std::f32::consts::FRAC_PI_2;
-        let angle = (angle + if layer % 2 == 1 { half_pi } else { 0. } + half_pi) as f64;
+        let angle = orca_config::enums::InfillPattern::Line.direction(angle, layer) as f64;
         let origin = Point::new(0, 0);
         let mut out: Vec<Polyline> = vec![];
         for mut region in self.regions(surface) {

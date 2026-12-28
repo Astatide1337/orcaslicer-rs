@@ -103,6 +103,9 @@ fn transform(grid: &mut [f32], dims: [usize; 3], axis: usize) {
     }
 }
 impl AdaptiveInfillField {
+    pub fn is_empty(&self) -> bool {
+        self.lobes.is_empty()
+    }
     pub fn new(slices: &[FieldSlice], bounds: BoundingBox, mode: Mode, s: Scale) -> Self {
         let axis = match mode {
             Mode::NormalX => Some(0),

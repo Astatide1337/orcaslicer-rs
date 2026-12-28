@@ -21,7 +21,7 @@ impl Fill {
         let dx = min / 2;
         let dy = (dx as f64 * sqrt3 / 3.) as Coord;
         let center = Point::new(distance, side);
-        let angle = (angle + std::f32::consts::FRAC_PI_3 * (layer % 3) as f32 + std::f32::consts::FRAC_PI_2) as f64;
+        let angle = orca_config::enums::InfillPattern::Honeycomb.direction(angle, layer) as f64;
         let mut out = vec![];
         for mut region in self.regions(surface) {
             region.translate(-origin);
