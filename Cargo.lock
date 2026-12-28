@@ -296,6 +296,7 @@ dependencies = [
  "orca-geometry",
  "orca-toolpath",
  "orca-voronoi",
+ "rayon",
 ]
 
 [[package]]

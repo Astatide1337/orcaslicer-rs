@@ -25,8 +25,11 @@ compare() {
     printf '%s %s matched, C++ %ss, Rust %ss\n' "$2" "$count" "$(cat "$base.cpp.time")" "$(cat "$base.rs.time")"
 }
 export -f compare
+# The gap skeletons share the worker pool. Run that comparison on its own.
+(RAYON_NUM_THREADS=3 compare 38 GapFill)
+export RAYON_NUM_THREADS=1
 printf '%s\n' '27 AdaptiveD' '29 AdaptiveFK' '3 TPMS-D' '28 AdaptiveGyroid' \
-    '8 Octagram' '9 Archimedean' '24 FischerKoch' '25 OptimizedGyroid' '7 Hilbert' '38 GapFill' \
+    '8 Octagram' '9 Archimedean' '24 FischerKoch' '25 OptimizedGyroid' '7 Hilbert' \
     '14 Cubic' '13 Stars' '1 Honeycomb' '6 Gyroid' '5 Honeycomb3D' '12 Triangles' '32 SupportCubic' \
     '11 Grid' '4 CrossHatch' '31 AdaptiveCubic' '2 Line' '15 QuarterCubic' '16 LateralHoneycomb' \
     '17 LateralLattice' '0 Concentric' '36 ConcentricInternal' '30 Lightning' '35 ConcentricWalls' \
