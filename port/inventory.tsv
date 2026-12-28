@@ -1883,7 +1883,7 @@ deps_src/Shiny/	2655	todo
 deps_src/admesh/	2684	todo		
 deps_src/agg/	13766	todo		
 deps_src/ankerl/	2101	todo		
-deps_src/clipper2/	10003	todo		
+deps_src/clipper2/	10003	verified	crates/clipper2	oracle/clipper2/run.sh
 deps_src/earcut/	814	todo		
 deps_src/fast_float/	2449	todo		
 deps_src/glu-libtess/	6336	todo		

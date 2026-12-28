@@ -9,3 +9,5 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+num-traits = "0.2"
+orca-clipper2-z = { path = "z" }
