@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 orca-slicer.workspace = true
+orca-slices = { path = "../slices" }
 orca-geometry.workspace = true
 orca-toolpath = { path = "../toolpath" }
 orca-fill = { path = "../fill" }

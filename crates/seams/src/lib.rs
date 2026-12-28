@@ -2,6 +2,7 @@
 pub mod contour;
 pub mod paint;
 pub mod precise;
+pub mod travel;
 pub mod visibility;
 pub mod wall;
 

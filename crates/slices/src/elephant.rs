@@ -124,7 +124,7 @@ impl Samples {
                     let u = self.arc[i];
                     let w = self.starts[j] + t * l2.sqrt();
                     let (lo, hi) = (u.min(w), u.max(w));
-                    let along = (hi - lo).min(lo + self.arc[n - 1] - hi);
+                    let along = (hi - lo).min(lo + self.arc.last().unwrap() - hi);
                     if along < reject || along <= 0.6 * PI * dist {
                         continue;
                     }
@@ -192,4 +192,22 @@ fn smooth(path: &[Point], band: f32, values: &mut Vec<f32>) {
         }
         std::mem::swap(values, &mut out);
     }
+}
+
+/// AvoidCrossingPerimeters.cpp uses the same opposing-wall test on pre-sampled vertices.
+/// Its arc lengths start at vertex zero and accumulate in single precision.
+pub fn contour_distances(paths: &[Vec<Point>], idx: usize, grid: &EdgeGrid, amount: f64, radius: f64) -> Vec<f32> {
+    let points = paths[idx].clone();
+    let n = points.len();
+    let mut length = 0f32;
+    let mut arc = Vec::with_capacity(n + 1);
+    arc.push(0.);
+    for i in 0..n {
+        length += points[i].distance_to(points[(i + 1) % n]) as f32;
+        arc.push(f64::from(length));
+    }
+    let mut starts = arc[..n].to_vec();
+    starts[n - 1] = 0.;
+    let samples = Samples { points, arc, starts };
+    (0..n).map(|i| samples.distance(i, idx, paths, grid, 0.5 * amount * PI, radius) as f32).collect()
 }

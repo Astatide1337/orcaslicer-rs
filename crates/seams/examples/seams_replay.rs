@@ -162,6 +162,42 @@ fn walls(w: f64, h: f64, inset: u8, flags: u8) -> String {
         o.slice(&print.settings).unwrap();
         o.make_perimeters(&print.settings, 1000).unwrap();
         for layer in &o.layers {
+            use orca_geometry::Line;
+            use orca_seams::travel::{Boundary, InternalIslands};
+            use orca_toolpath::FlowRole;
+            let scale = print.settings.scale;
+            let islands = InternalIslands::new(layer, scale);
+            let spacing = o.flow(&print.settings, layer, 0, FlowRole::Perimeter).unwrap().scaled_spacing(scale) as f32;
+            let inside = orca_seams::travel::internal(layer, spacing, scale).unwrap();
+            for contours in [layer.lslices.as_slice(), inside.as_slice()] {
+                let bounds = Boundary::new(
+                    contours.iter().flat_map(|e| e.contours().cloned()).collect(),
+                    &[Point::new(-16000000, -16000000), Point::new(16000000, 16000000)],
+                    scale,
+                )
+                .unwrap();
+                for j in 0..4 {
+                    let a = Point::new(
+                        -(w as i64) * 500000 + 170231 + j * 702113,
+                        (i64::from(flags) * 712387 + j * 1098373) % 8000000 - 4000000,
+                    );
+                    let b = Point::new(
+                        w as i64 * 500000 - 81327 - j * 713233,
+                        (h as i64 * 709931 + j * 729331) % 8000000 - 4000000,
+                    );
+                    let (count, path) = bounds.route(Line::new(a, b), spacing);
+                    write!(
+                        out,
+                        " T{count} {} {}",
+                        u8::from(islands.contains(&orca_geometry::Polyline::new(vec![a, b]))),
+                        u8::from(islands.contains(&path))
+                    )
+                    .unwrap();
+                    for p in path.points {
+                        write!(out, " {} {}", p.x, p.y).unwrap()
+                    }
+                }
+            }
             let walls = wall::extract(layer, flags & 32 != 0);
             write!(out, " L{}", walls.len()).unwrap();
             for w in walls {

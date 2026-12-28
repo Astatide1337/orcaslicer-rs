@@ -11,6 +11,8 @@
 #undef private
 #undef protected
 #include "GCode/SeamPlacer.cpp"
+#include "GCode/AvoidCrossingPerimeters.cpp"
+#include "GCode/RetractWhenCrossingPerimeters.hpp"
 using namespace Slic3r;
 using namespace Slic3r::SeamPlacerImpl;
 
@@ -50,6 +52,20 @@ static void walls(int width, int height, int inset, int flags) {
         for(auto l:o->layers()) l->anchor_bridges_in_neighbours();
         for(auto l:o->layers()) {
             l->make_perimeters();
+            for(bool inner:{false,true}) {
+            AvoidCrossingPerimeters::Boundary boundary;
+            init_boundary(&boundary,to_polygons(inner ? get_boundary(*l,get_perimeter_spacing(*l)) : l->lslices),{Point(-16000000,-16000000),Point(16000000,16000000)});
+            RetractWhenCrossingPerimeters retract{};
+            for(int j=0;j<4;++j) {
+                Point a(-width*500000+170231+j*702113,(flags*712387+j*1098373)%8000000-4000000);
+                Point b(width*500000-81327-j*713233,(height*709931+j*729331)%8000000-4000000);
+                Polyline path;
+                auto count=avoid_perimeters(boundary,a,b,*l,path);
+                std::cout << " T" << count << ' ' << retract.travel_inside_internal_regions(*l,Polyline({a,b}))
+                          << ' ' << retract.travel_inside_internal_regions(*l,path);
+                for(auto &p:path.points) std::cout << ' ' << p.x() << ' ' << p.y();
+            }
+            }
             std::vector<const LayerRegion*> regions;
             std::vector<std::optional<bool>> holes;
             auto polygons=extract_perimeter_polygons(l,regions,holes,flags&32);
