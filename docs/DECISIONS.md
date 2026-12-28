@@ -31,3 +31,14 @@ Each unit has a C++ oracle in `oracle/` and a Rust replay program that reads the
 ## 5. Unsafe code
 
 `unsafe_code` is denied for the workspace. A boundary that needs it (GPU, OS, vendor plug-ins) gets its own crate, an `#[allow]` with a reason, and an entry here. There are none so far.
+
+## 6. Reference defects that are not reproduced
+
+These depend on undefined behavior or hang, so there is nothing to match. Each entry says what the port does instead.
+
+- **Blank numbers** (`Config.hpp`, list parsing): an item without digits leaves the number uninitialized when the stream is already at its end. The port reads 0.
+- **Out-of-range restore indexes** (`Config.hpp`, `set_with_restore`): the reference reads past the list. The port keeps the new value.
+- **Commented INI that starts with a letter** (`load_from_ini_string_commented`): the reference never returns. The port reads the line.
+- **Text that is not UTF-8** in INI and G-code settings: the reference keeps the bytes. The port replaces them, since its strings are Unicode. JSON files with such text are rejected by both.
+
+Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text.
