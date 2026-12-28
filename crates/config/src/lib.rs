@@ -13,6 +13,7 @@ pub mod json;
 pub mod keys;
 pub mod legacy;
 pub mod option;
+pub mod placeholder;
 pub mod static_config;
 pub mod text;
 pub mod thumbnails;
