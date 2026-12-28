@@ -1,4 +1,5 @@
 //! Local OrcaSlicer preset collections and vendor profiles (Preset.cpp and PresetBundle.cpp).
+mod archive;
 mod bundle;
 mod collection;
 use orca_config::{

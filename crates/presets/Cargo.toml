@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 orca-config.workspace = true
 serde_json.workspace = true
-uuid = { version = "1", features = ["v5"] }
+serde.workspace = true
+uuid = { version = "1", features = ["v4","v5"] }
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 md5 = "0.8"
