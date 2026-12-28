@@ -76,8 +76,6 @@ macro_rules! static_config {
         }
 
         impl $name {
-            pub const KEYS: &'static [&'static str] = &[$(stringify!($key),)*];
-
             /// The value of an option; `None` when it is not a member.
             pub fn option(&self, key: &str) -> Option<$crate::ConfigOption> {
                 let mut option = $crate::defs::PRINT_CONFIG.get(key)?.default_option();
@@ -90,14 +88,11 @@ macro_rules! static_config {
 
             /// Sets one member. Returns false when the option is not a member.
             pub fn set(&mut self, key: &str, option: &$crate::ConfigOption) -> Result<bool, $crate::ConfigError> {
-                match key {
-                    $(stringify!($key) => match super::Field::read(&option.value) {
-                        Some(v) => self.$key = v,
-                        None => return Err(super::incompatible(key)),
-                    },)*
+                let member = match key {
+                    $(stringify!($key) => super::read(key, option).map(|v| self.$key = v),)*
                     _ => return Ok(false),
-                }
-                Ok(true)
+                };
+                member.map(|()| true)
             }
         }
 
@@ -108,7 +103,11 @@ macro_rules! static_config {
         }
 
         impl super::StaticConfig for $name {
-            const KEYS: &'static [&'static str] = Self::KEYS;
+            fn keys() -> Vec<&'static str> {
+                let mut keys = vec![$(stringify!($key),)*];
+                keys.sort_unstable();
+                keys
+            }
             fn option(&self, key: &str) -> Option<$crate::ConfigOption> {
                 self.option(key)
             }
@@ -120,8 +119,14 @@ macro_rules! static_config {
 }
 use static_config;
 
-fn incompatible(key: &str) -> crate::ConfigError {
-    crate::ConfigError::Configuration(format!("Assigning an incompatible type to {key}"))
+/// The value of an option for the member `key`. A percentage does not fit a
+/// plain number, although both are stored as one.
+fn read<T: Field>(key: &str, option: &ConfigOption) -> Result<T, crate::ConfigError> {
+    let def = crate::defs::PRINT_CONFIG.get(key).expect("members are generated from definitions");
+    (option.option_type() == def.option_type)
+        .then(|| T::read(&option.value))
+        .flatten()
+        .ok_or_else(|| crate::ConfigError::Configuration(format!("Assigning an incompatible type to {key}")))
 }
 
 fn default_of<T: Field>(key: &str) -> T {
@@ -131,7 +136,8 @@ fn default_of<T: Field>(key: &str) -> T {
 
 /// Behaviour shared by the typed configurations.
 pub trait StaticConfig: Default {
-    const KEYS: &'static [&'static str];
+    /// The option names in alphabetical order.
+    fn keys() -> Vec<&'static str>;
     fn option(&self, key: &str) -> Option<ConfigOption>;
     fn set(&mut self, key: &str, option: &ConfigOption) -> Result<bool, crate::ConfigError>;
 
@@ -153,7 +159,11 @@ pub struct FullPrintConfig {
 }
 
 impl StaticConfig for FullPrintConfig {
-    const KEYS: &'static [&'static str] = &[];
+    fn keys() -> Vec<&'static str> {
+        let mut keys = [PrintObjectConfig::keys(), PrintRegionConfig::keys(), PrintConfig::keys()].concat();
+        keys.sort_unstable();
+        keys
+    }
 
     fn option(&self, key: &str) -> Option<ConfigOption> {
         self.object.option(key).or_else(|| self.region.option(key)).or_else(|| self.print.option(key))
@@ -161,12 +171,6 @@ impl StaticConfig for FullPrintConfig {
 
     fn set(&mut self, key: &str, option: &ConfigOption) -> Result<bool, crate::ConfigError> {
         Ok(self.object.set(key, option)? || self.region.set(key, option)? || self.print.set(key, option)?)
-    }
-}
-
-impl FullPrintConfig {
-    pub fn keys() -> impl Iterator<Item = &'static str> {
-        PrintObjectConfig::KEYS.iter().chain(PrintRegionConfig::KEYS).chain(PrintConfig::KEYS).copied()
     }
 }
 
@@ -184,7 +188,15 @@ mod tests {
             assert_eq!(format!("{:?}", option.value), format!("{:?}", expected.value), "{key}");
             n += 1;
         }
-        // The count the reference reports for FullPrintConfig::defaults().keys().
-        assert_eq!(n, 728);
+        // What the reference reports for FullPrintConfig::defaults().keys().
+        assert_eq!((n, FullPrintConfig::keys()[0]), (728, "accel_to_decel_enable"));
+    }
+
+    #[test]
+    fn a_percentage_does_not_replace_a_number() {
+        let mut full = FullPrintConfig::default();
+        assert!(full.set("layer_height", &ConfigOption::from(Value::Percent(50.0))).is_err());
+        assert_eq!(full.object.layer_height, 0.2);
+        assert!(!full.set("no_such_option", &ConfigOption::from(Value::Percent(50.0))).unwrap());
     }
 }

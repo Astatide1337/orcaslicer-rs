@@ -389,8 +389,13 @@ impl ConfigOption {
 
     /// `set_at(rhs, i, j)`: element `i` becomes element `j` of a vector, or the
     /// value of a scalar.
+    ///
+    /// The destination grows even when the assignment then fails, as upstream.
     pub fn set_at(&mut self, rhs: &ConfigOption, i: usize, j: usize) -> Result<(), ConfigError> {
         let err = self.mismatch("ConfigOptionVector::set_at()");
+        if self.len().is_some_and(|n| n > 0 && n <= i) {
+            self.resize(i + 1, None)?;
+        }
         let rhs = rhs.as_vector_value().ok_or_else(|| self.mismatch("ConfigOptionVector::set_at()"))?;
         both_vectors!(&mut self.value, &rhs, a, b => {
             if b.is_empty() {
@@ -441,8 +446,14 @@ impl ConfigOption {
     }
 
     /// `set(rhs, start, len)`: a range of another vector.
+    ///
+    /// The destination takes its new length even when the assignment then
+    /// fails, as upstream.
     pub fn set_range(&mut self, rhs: &ConfigOption, start: usize, len: usize) -> Result<(), ConfigError> {
         let err = self.mismatch("ConfigOptionVector::set_with()");
+        if !self.is_empty() {
+            self.resize(len, None)?;
+        }
         both_vectors!(&mut self.value, &rhs.value, a, b => {
             if b.len() < start + len {
                 return Err(ConfigError::Configuration(
@@ -681,11 +692,9 @@ impl ConfigOption {
     /// the value named by `default_index` (0-based).
     pub fn apply_override(&mut self, rhs: &ConfigOption, default_index: &[i32]) -> Result<bool, ConfigError> {
         if !self.is_vector() {
-            if self.equals(rhs)? {
-                return Ok(false);
-            }
-            self.value = rhs.value.clone();
-            return Ok(true);
+            // Upstream assigns through the base class here, which reports the
+            // change but copies nothing. Only vectors are ever overridden.
+            return Ok(!self.equals(rhs)?);
         }
         if self.nullable {
             return Err(ConfigError::Configuration("Cannot override a nullable ConfigOption.".into()));
