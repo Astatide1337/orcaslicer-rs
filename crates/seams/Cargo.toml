@@ -14,8 +14,6 @@ orca-slices = { path = "../slices" }
 orca-geometry.workspace = true
 orca-toolpath = { path = "../toolpath" }
 orca-fill = { path = "../fill" }
-
-[dev-dependencies]
 orca-mesh.workspace = true
 orca-config.workspace = true
 orca-model.workspace = true
@@ -23,3 +21,6 @@ orca-model.workspace = true
 [[example]]
 name = "seams_replay"
 test = true
+
+[dev-dependencies]
+miniz_oxide = "0.8"

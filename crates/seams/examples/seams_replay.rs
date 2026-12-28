@@ -13,9 +13,48 @@ fn replay(line: &str) -> String {
             input.next().unwrap().parse::<$t>().unwrap()
         };
     }
-    if line.starts_with("-1 ") {
+    if line.starts_with("-4 ") {
         input.next();
-        return walls(read!(f64), read!(f64), read!(u8), read!(u8));
+        let mut mesh = orca_mesh::its_make_cube(read!(f64), read!(f64), read!(f64));
+        orca_seams::visibility::collapse(&mut mesh, read!(usize));
+        let mut out = String::from("M");
+        for x in mesh.vertices().iter().flatten() {
+            write!(out, " {}", x.to_bits()).unwrap()
+        }
+        out.push_str(" F");
+        for x in mesh.indices().iter().flatten() {
+            write!(out, " {x}").unwrap()
+        }
+        return out;
+    }
+    if line.starts_with("-2 ") {
+        input.next();
+        let n = read!(usize);
+        let segments = read!(usize);
+        input.next();
+        input.next();
+        let mut pts = vec![];
+        let mut weights = vec![];
+        for _ in 0..n {
+            pts.push([read!(f32), read!(f32), read!(f32)]);
+            weights.push(read!(f32))
+        }
+        let curve = orca_seams::spline::Curve::fit(&pts, &weights, segments);
+        let mut out = String::from("C");
+        for p in pts {
+            let [x, y] = curve.at(p[2]).map(f32::to_bits);
+            write!(out, " {x} {y}").unwrap()
+        }
+        return out;
+    }
+    if line.starts_with("-3 ") || line.starts_with("-5 ") {
+        input.next();
+        let (w, h, inset, flags) = (read!(f64), read!(f64), read!(u8), read!(usize));
+        return walls(w, h, inset, (flags % 64) as u8, Some(flags / 64 % 5), flags / 320, line.starts_with("-5 "));
+    }
+    if line.starts_with("-1 ") || line.starts_with("-6 ") {
+        input.next();
+        return walls(read!(f64), read!(f64), read!(u8), read!(u8), None, 0, line.starts_with("-6 "));
     }
     let mode = [Mode::Nearest, Mode::Aligned, Mode::AlignedBack, Mode::Rear, Mode::Random][read!(usize)];
     let vertex = read!(usize);
@@ -110,12 +149,14 @@ fn main() {
 }
 #[test]
 fn reference() {
-    for pair in include_str!("../tests/seams.txt").lines().collect::<Vec<_>>().chunks(2) {
-        assert_eq!(replay(pair[0]), pair[1], "{}", pair[0]);
+    let bytes = miniz_oxide::inflate::decompress_to_vec_zlib(include_bytes!("../tests/seams.zlib")).unwrap();
+    let mut lines = std::str::from_utf8(&bytes).unwrap().lines();
+    while let Some(input) = lines.next() {
+        assert_eq!(replay(input), lines.next().unwrap(), "{input}");
     }
 }
 
-fn walls(w: f64, h: f64, inset: u8, flags: u8) -> String {
+fn walls(w: f64, h: f64, inset: u8, flags: u8, mode: Option<usize>, modifier: usize, extended: bool) -> String {
     use orca_config::{
         DynamicConfig, SubstitutionContext, SubstitutionRule, defs,
         static_config::{FullPrintConfig, StaticConfig},
@@ -128,10 +169,40 @@ fn walls(w: f64, h: f64, inset: u8, flags: u8) -> String {
     let mut model = Model::default();
     for n in 0..=flags & 1 {
         let obj = model.add_object();
-        let part = obj.add_volume(its_make_cube(w + f64::from(n), h, 0.6), ModelVolumeType::ModelPart);
+        let part = obj.add_volume(
+            its_make_cube(w + f64::from(n), h, if mode.is_some() { 1.6 } else { 0.6 }),
+            ModelVolumeType::ModelPart,
+        );
         if flags & 2 != 0 {
             part.seam_facets.set_triangle_from_string(5, "4");
             part.seam_facets.set_triangle_from_string(8, "8");
+        }
+        if modifier > 0 {
+            use ModelVolumeType::*;
+            let kind = [
+                PreciseSeamCenter,
+                PreciseSeamLeft,
+                PreciseSeamRight,
+                PreciseSeamEnforced,
+                PreciseSeamBlocked,
+                PreciseSeamNeutral,
+            ][(modifier - 1) % 6];
+            let test = (modifier - 1) / 6;
+            if test > 0 {
+                obj.name = "plate".into();
+                let zone = obj.add_volume(
+                    its_make_cube(if test == 2 { 80. } else { 3.5 }, if test >= 2 { 80. } else { 4. }, 2.),
+                    kind,
+                );
+                zone.name = "zone".into();
+                zone.transform.set_offset([
+                    if test == 2 { -30. } else { w / 2. },
+                    if test == 1 { h / 2. } else { -30. },
+                    0.8,
+                ]);
+            } else {
+                obj.add_volume(its_make_cube(3.5, 4., 2.), kind).transform.set_offset([w / 2., h, 0.8]);
+            }
         }
         if inset != 0 {
             let cut = obj.add_volume(its_make_cube(4., 4., 2.), ModelVolumeType::NegativeVolume);
@@ -156,11 +227,82 @@ fn walls(w: f64, h: f64, inset: u8, flags: u8) -> String {
     ] {
         config.set_deserialize(key, value, &mut ctx).unwrap();
     }
+    if let Some(mode) = mode {
+        config
+            .set_deserialize("seam_position", ["nearest", "aligned", "aligned_back", "back", "random"][mode], &mut ctx)
+            .unwrap();
+        config.set_deserialize("staggered_inner_seams", if flags & 32 != 0 { "1" } else { "0" }, &mut ctx).unwrap();
+    }
     print.apply(model, config).unwrap();
     let mut out = String::from("W");
+    let mut placers = vec![];
     for o in &mut print.objects {
         o.slice(&print.settings).unwrap();
         o.make_perimeters(&print.settings, 1000).unwrap();
+        if mode.is_some() {
+            use orca_toolpath::ExtrusionEntity;
+            let placer = orca_seams::placer::Placer::new(o, &print.settings).unwrap();
+            if modifier > 6 {
+                placers.push(placer);
+                continue;
+            }
+            for (i, layer) in o.layers.iter().enumerate() {
+                let mut offset = 0;
+                for p in &placer.layers[i] {
+                    // Nearest defers selection to place_seam. Its raw layer index is still zero.
+                    let pending = mode == Some(0) && p.precise.is_none();
+                    let position = if pending { placer.layers[i][0].points[0].position } else { p.position };
+                    write!(
+                        out,
+                        " P{} {} {} {} {}",
+                        p.points.len(),
+                        if pending { 0 } else { offset + p.index },
+                        u8::from(p.finalized),
+                        position[0].to_bits(),
+                        position[1].to_bits()
+                    )
+                    .unwrap();
+                    offset += p.points.len();
+                }
+                for r in &layer.regions {
+                    for e in &r.perimeters.entities {
+                        if let ExtrusionEntity::Collection(c) = e {
+                            for a in &c.entities {
+                                if let ExtrusionEntity::Loop(path) = a {
+                                    let mut path = path.clone();
+                                    let overhang =
+                                        placer.place(i, &mut path, Point::new(3700000, -1210000)).unwrap_or(0.);
+                                    let q = path.paths[0].polyline.points[0];
+                                    write!(out, " X{} {} {}", q.x, q.y, path.paths.len()).unwrap();
+                                    if extended {
+                                        use orca_seams::wall::{Scarf, ScarfType};
+                                        let options = Scarf {
+                                            kind: if flags & 1 != 0 { ScarfType::All } else { ScarfType::External },
+                                            spiral: flags & 8 != 0,
+                                            belt: flags & 4 != 0,
+                                            inner: flags & 32 != 0,
+                                            conditional: flags & 2 != 0,
+                                            angle_degrees: if flags & 16 != 0 { 60. } else { 120. },
+                                            overhang_percent: 25.,
+                                        };
+                                        let enabled =
+                                            options.enabled(&path, i, 0.4, 0.42, overhang, print.settings.scale);
+                                        write!(out, " S{}", u8::from(enabled)).unwrap();
+                                        if i > 0 {
+                                            write!(out, " {}", overhang.to_bits()).unwrap()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+        if extended {
+            continue;
+        }
         for layer in &o.layers {
             use orca_geometry::Line;
             use orca_seams::travel::{Boundary, InternalIslands};
@@ -226,6 +368,44 @@ fn walls(w: f64, h: f64, inset: u8, flags: u8) -> String {
                 write!(out, " S{}{} {}", u8::from(e.valid), u8::from(e.full), e.discarded).unwrap();
                 for (a, b) in e.segments() {
                     write!(out, " {} {} {} {}", a.x, a.y, b.x, b.y).unwrap()
+                }
+            }
+        }
+    }
+    if modifier > 6 {
+        write!(out, " {}!", precise::warning(&print, &placers)).unwrap()
+    }
+    if mode.is_none() && extended {
+        use orca_geometry::Line;
+        use orca_seams::travel::{Detour, Dimensions, Planner, external};
+        for o in &print.objects {
+            for layer in &o.layers {
+                let scale = print.settings.scale;
+                let dims = Dimensions::for_layer(&print.settings, o, layer, 400000.).unwrap();
+                let mut planner = Planner::new(layer, dims, scale).unwrap();
+                let external = external(&print, layer.print_z, false, 400000.).unwrap();
+                for j in 0..5 {
+                    planner.use_external = j >= 3;
+                    let a = Point::new(
+                        -(w as i64) * 500000 + 170231 + j * 702113,
+                        (i64::from(flags) * 712387 + j * 1098373) % 8000000 - 4000000,
+                    );
+                    let b = Point::new(
+                        w as i64 * 500000 - 81327 - j * 713233,
+                        (h as i64 * 709931 + j * 729331) % 8000000 - 4000000,
+                    );
+                    let limit = match j {
+                        0 => Detour::Unlimited,
+                        1 => Detour::Millimeters(0.1),
+                        _ => Detour::Percent(50.),
+                    };
+                    let result = planner
+                        .travel_to(Line::new(a, b), o.instances[0].shift, &external, limit, flags & 1 != 0)
+                        .unwrap();
+                    write!(out, " D{}", u8::from(result.could_disable_wipe)).unwrap();
+                    for p in result.path.points {
+                        write!(out, " {} {}", p.x, p.y).unwrap()
+                    }
                 }
             }
         }

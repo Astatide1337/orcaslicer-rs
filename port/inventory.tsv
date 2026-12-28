@@ -307,10 +307,10 @@ src/libslic3r/GCode/PressureEqualizer.cpp	969	todo
 src/libslic3r/GCode/PressureEqualizer.hpp	218	todo		
 src/libslic3r/GCode/PrintExtents.cpp	204	todo		
 src/libslic3r/GCode/PrintExtents.hpp	30	todo		
-src/libslic3r/GCode/RetractWhenCrossingPerimeters.cpp	65	partial	crates/seams/src/travel.rs	oracle/seams/run.sh
-src/libslic3r/GCode/RetractWhenCrossingPerimeters.hpp	33	partial	crates/seams/src/travel.rs	oracle/seams/run.sh
-src/libslic3r/GCode/SeamContour.cpp	261	partial	crates/seams	oracle/seams/run.sh
-src/libslic3r/GCode/SeamContour.hpp	61	partial	crates/seams	oracle/seams/run.sh
+src/libslic3r/GCode/RetractWhenCrossingPerimeters.cpp	65	ported	crates/seams/src/travel.rs	oracle/seams/run.sh
+src/libslic3r/GCode/RetractWhenCrossingPerimeters.hpp	33	ported	crates/seams/src/travel.rs	oracle/seams/run.sh
+src/libslic3r/GCode/SeamContour.cpp	261	ported	crates/seams	oracle/seams/run.sh
+src/libslic3r/GCode/SeamContour.hpp	61	ported	crates/seams	oracle/seams/run.sh
 src/libslic3r/GCode/SeamPlacer.cpp	2459	partial	crates/seams	oracle/seams/run.sh
 src/libslic3r/GCode/SeamPlacer.hpp	197	partial	crates/seams	oracle/seams/run.sh
 src/libslic3r/GCode/SmallAreaInfillFlowCompensator.cpp	123	todo		
@@ -335,7 +335,7 @@ src/libslic3r/GCode/WipeTower2.cpp	2806	todo
 src/libslic3r/GCode/WipeTower2.hpp	462	todo		
 src/libslic3r/GCode/WipeTowerEstimate.cpp	285	todo		
 src/libslic3r/GCode/WipeTowerEstimate.hpp	73	todo		
-src/libslic3r/GCode.cpp	11845	todo		
+src/libslic3r/GCode.cpp	11845	partial	crates/seams/src/wall.rs	oracle/seams/run.sh
 src/libslic3r/GCode.hpp	1092	todo		
 src/libslic3r/GCodeReader.cpp	382	todo		
 src/libslic3r/GCodeReader.hpp	217	todo		
@@ -343,12 +343,12 @@ src/libslic3r/GCodeWriter.cpp	1751	todo
 src/libslic3r/GCodeWriter.hpp	434	todo		
 src/libslic3r/Geometry/ArcWelder.cpp	32	ported	crates/geometry	oracle/geometry/arcs.sh
 src/libslic3r/Geometry/ArcWelder.hpp	73	ported	crates/geometry	oracle/geometry/arcs.sh
-src/libslic3r/Geometry/Bicubic.hpp	293	todo		
+src/libslic3r/Geometry/Bicubic.hpp	293	partial	crates/seams/src/spline.rs	oracle/seams/run.sh
 src/libslic3r/Geometry/Circle.cpp	148	partial	crates/geometry	oracle/geometry/circles.sh
 src/libslic3r/Geometry/Circle.hpp	190	partial	crates/geometry	oracle/geometry/circles.sh
 src/libslic3r/Geometry/ConvexHull.cpp	433	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/boxes.sh
 src/libslic3r/Geometry/ConvexHull.hpp	38	partial	crates/geometry	oracle/geometry/boxes.sh
-src/libslic3r/Geometry/Curves.hpp	224	todo		
+src/libslic3r/Geometry/Curves.hpp	224	partial	crates/seams/src/spline.rs	oracle/seams/run.sh
 src/libslic3r/Geometry/MedialAxis.cpp	710	ported	crates/geometry/src/medial_axis.rs	oracle/arachne/run.sh
 src/libslic3r/Geometry/MedialAxis.hpp	53	ported	crates/geometry/src/medial_axis.rs	oracle/arachne/run.sh
 src/libslic3r/Geometry/Voronoi.cpp	370	ported	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi, oracle/arachne/run.sh (medial axis)
@@ -418,8 +418,8 @@ src/libslic3r/MutablePolygon.hpp	379	todo
 src/libslic3r/MutablePriorityQueue.hpp	457	partial	crates/geometry	oracle/chain/run.sh
 src/libslic3r/NSVGUtils.cpp	555	todo		
 src/libslic3r/NSVGUtils.hpp	85	todo		
-src/libslic3r/NormalUtils.cpp	147	todo		
-src/libslic3r/NormalUtils.hpp	70	todo		
+src/libslic3r/NormalUtils.cpp	147	partial	crates/seams/src/visibility.rs	oracle/seams/run.sh
+src/libslic3r/NormalUtils.hpp	70	partial	crates/seams/src/visibility.rs	oracle/seams/run.sh
 src/libslic3r/ObjColorUtils.cpp	17	todo		
 src/libslic3r/ObjColorUtils.hpp	275	todo		
 src/libslic3r/ObjectID.cpp	25	partial	crates/model	oracle/model/run.sh oracle/model/profile.sh
@@ -518,8 +518,8 @@ src/libslic3r/SVG.cpp	453	todo
 src/libslic3r/SVG.hpp	190	todo		
 src/libslic3r/Semver.cpp	8	todo		
 src/libslic3r/Semver.hpp	222	todo		
-src/libslic3r/ShortEdgeCollapse.cpp	191	todo		
-src/libslic3r/ShortEdgeCollapse.hpp	17	todo		
+src/libslic3r/ShortEdgeCollapse.cpp	191	ported	crates/seams/src/visibility.rs	oracle/seams/run.sh
+src/libslic3r/ShortEdgeCollapse.hpp	17	ported	crates/seams/src/visibility.rs	oracle/seams/run.sh
 src/libslic3r/ShortestPath.cpp	2618	partial	crates/geometry,crates/toolpath	oracle/chain/run.sh,oracle/toolpath/run.sh
 src/libslic3r/ShortestPath.hpp	70	partial	crates/geometry,crates/toolpath	oracle/chain/run.sh,oracle/toolpath/run.sh
 src/libslic3r/SlicesToTriangleMesh.cpp	146	todo		
@@ -603,8 +603,8 @@ src/libslic3r/TriangleMeshSlicer.cpp	2698	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/TriangleMeshSlicer.hpp	142	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/caps.sh
 src/libslic3r/TriangleSelector.cpp	2617	partial	crates/model	oracle/model/paint.sh oracle/model/remap.sh
 src/libslic3r/TriangleSelector.hpp	603	partial	crates/model	oracle/model/paint.sh oracle/model/remap.sh
-src/libslic3r/TriangleSetSampling.cpp	76	partial	crates/seams	oracle/seams/run.sh
-src/libslic3r/TriangleSetSampling.hpp	22	partial	crates/seams	oracle/seams/run.sh
+src/libslic3r/TriangleSetSampling.cpp	76	ported	crates/seams	oracle/seams/run.sh
+src/libslic3r/TriangleSetSampling.hpp	22	ported	crates/seams	oracle/seams/run.sh
 src/libslic3r/TriangulateWall.cpp	158	todo		
 src/libslic3r/TriangulateWall.hpp	156	todo		
 src/libslic3r/Triangulation.cpp	346	partial	crates/geometry	oracle/geometry/cdt.sh

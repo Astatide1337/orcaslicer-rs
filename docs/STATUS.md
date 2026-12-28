@@ -29,8 +29,8 @@ The program cannot slice yet: the units below are the parts it will be made of.
 | Layer heights | `slicer` | Claude | `oracle/slicing/run.sh`: 20,000 requests | no |
 | Objects, regions, slicing into layers | `slicer` | Claude | `oracle/print/run.sh`: 16,800 identical requests including painted objects (seeds 3781–3788, 4901–4908 and 6811–6818, 700 each); interlocking, belts and re-using earlier results are missing | no |
 | Flat-bed brim | `brim` | GPT-6.3 Astra | `oracle/brim/run.sh`: 1,500 identical plates (seeds 994, 1721 and 58372). Includes automatic widths, ears, inner brims, multiple groups and instances, normal and tree supports. Belt brim is separate and unported | pending |
-| Seam components | `seams` | GPT-6.3 Astra | `oracle/seams/run.sh` seeds 1126, 1193 and 1379 matched 15,000 candidate, contour and visibility requests and 750 plates for wall extraction, angles and modifier clipping. Full painted seam placement, spline alignment and G-code integration remain open. | pending |
-| Perimeter travel | `seams` | GPT-6.3 Astra | `oracle/seams/run.sh` seeds 987, 1603, 1729, 1730 and 3607 matched paths and internal island checks on slice and inset boundaries for 1,250 plates. Support layers and G-code wipe decisions are unverified. | pending |
+| Seam placement | `seams` | GPT-6.3 Astra | `oracle/seams/run.sh` seeds 40726, 43794 and 48109 matched 28,500 requests across both rows. On CPU 6, seed 48109 took 16.61 s in Rust and 18.43 s in C++. Includes all five modes, painted walls, precise modifiers and warnings, ray sampling, mesh reduction, spline fitting, scarf decisions and staggered starts. First-layer support distance is undefined upstream (see DECISIONS). Dense production meshes, support layers and G-code export remain unverified. | pending |
+| Perimeter travel | `seams` | GPT-6.3 Astra | The same runs matched 750 plates for wall extraction, boundary routing and retraction, plus 1,500 plates for internal and external travel, detour limits and wipe decisions. Includes holes, concavities, multiple objects and instances. | pending |
 
 Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts that take one.
 

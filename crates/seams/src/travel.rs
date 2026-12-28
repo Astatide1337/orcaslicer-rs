@@ -348,7 +348,22 @@ pub fn inner_offset(src: &[ExPolygon], amount: f64, s: Scale) -> Result<Vec<ExPo
     Ok(out)
 }
 pub fn internal(layer: &Layer, spacing: f32, s: Scale) -> Result<Vec<ExPolygon>, GridError> {
-    let boundary = union_ex(&inner_offset(&layer.lslices, 1.5 * f64::from(spacing), s)?);
+    layer_boundary(layer, spacing, s, None)
+}
+fn layer_boundary(
+    layer: &Layer,
+    spacing: f32,
+    s: Scale,
+    support: Option<&PrintObject>,
+) -> Result<Vec<ExPolygon>, GridError> {
+    let amount = 1.5 * f64::from(spacing);
+    let mut boundary = union_ex(&inner_offset(&layer.lslices, amount, s)?);
+    if let Some(object) = support {
+        if let Some(below) = object.layers.iter().rev().find(|l| l.print_z < layer.print_z - orca_geometry::EPSILON) {
+            boundary.extend(inner_offset(&below.lslices, amount, s)?);
+        }
+        boundary = union_ex(&boundary);
+    }
     let top: Vec<_> = layer
         .regions
         .iter()
@@ -449,6 +464,7 @@ pub struct Travel {
 }
 pub struct Planner<'a> {
     layer: &'a Layer,
+    support: Option<&'a PrintObject>,
     scale: Scale,
     dimensions: Dimensions,
     inset: Vec<ExPolygon>,
@@ -475,6 +491,7 @@ impl<'a> Planner<'a> {
         };
         Ok(Self {
             layer,
+            support: None,
             dimensions,
             scale,
             inset,
@@ -485,6 +502,17 @@ impl<'a> Planner<'a> {
             external_once: false,
             disabled_once: true,
         })
+    }
+    /// A support layer also uses the last object slice below its height.
+    pub fn for_support(
+        layer: &'a Layer,
+        object: &'a PrintObject,
+        dimensions: Dimensions,
+        scale: Scale,
+    ) -> Result<Self, GridError> {
+        let mut planner = Self::new(layer, dimensions, scale)?;
+        planner.support = Some(object);
+        Ok(planner)
     }
     pub fn reset_once(&mut self) {
         self.external_once = false;
@@ -516,13 +544,13 @@ impl<'a> Planner<'a> {
         let contained = !outside && self.contains(&direct);
         let mut path = direct.clone();
         let mut count = 0;
-        if outside || !self.inset.is_empty() && !contained {
+        if outside || self.support.is_some() || !self.inset.is_empty() && !contained {
             let cache = if outside { &mut self.outside } else { &mut self.inside };
             if cache.as_ref().is_none_or(|b| !b.grid.bounds().contains(line.a) || !b.grid.bounds().contains(line.b)) {
                 let polygons = if outside {
                     external.to_vec()
                 } else {
-                    internal(self.layer, self.dimensions.spacing, self.scale)?
+                    layer_boundary(self.layer, self.dimensions.spacing, self.scale, self.support)?
                         .iter()
                         .flat_map(|e| e.contours().cloned())
                         .collect()

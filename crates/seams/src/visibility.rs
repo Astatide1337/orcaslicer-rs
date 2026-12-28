@@ -36,7 +36,7 @@ pub struct Samples {
     pub radius: f32,
 }
 impl Samples {
-    pub fn apply(&self, points: &mut [Candidate]) {
+    pub fn apply<'a>(&self, points: impl IntoIterator<Item = &'a mut Candidate>) {
         let positions: Vec<_> = self.samples.iter().map(|s| s.position.map(f64::from)).collect();
         let tree = KDTreeIndirect::new(&positions);
         for p in points {
@@ -139,4 +139,132 @@ pub fn sample(
     }
     let area = 4. / (-0.9f32.ln() * (count as f32 / total));
     Some(Samples { samples, radius: (f64::from(area) / std::f64::consts::PI).sqrt() as f32 })
+}
+
+// libstdc++ draws two positions at a time for a forward shuffle.
+fn shuffle(ids: &mut [usize], rng: &mut Random) {
+    let mut i = 1;
+    if ids.len().is_multiple_of(2) {
+        ids.swap(i, rng.index(2));
+        i += 1;
+    }
+    while i < ids.len() {
+        let n = i + 2;
+        let x = rng.index((i + 1) * n);
+        ids.swap(i, x / n);
+        ids.swap(i + 1, x % n);
+        i += 2;
+    }
+}
+
+fn root(parent: &mut [usize], mut v: usize) -> usize {
+    while parent[v] != v {
+        parent[v] = parent[parent[v]];
+        v = parent[v];
+    }
+    v
+}
+
+fn remove(neighbors: &mut [orca_mesh::Neighbors], removed: &mut [bool], face: usize, other: Option<usize>) {
+    removed[face] = true;
+    let [a, b, c] = neighbors[face];
+    let left = if a == other { b } else { a };
+    let right = if c == other { b } else { c };
+    for (from, to) in [(left, right), (right, left)] {
+        // Upstream skips face zero when reconnecting neighbors.
+        if let Some(i) = from.filter(|&i| i > 0)
+            && let Some(slot) = neighbors[i].iter_mut().find(|x| **x == Some(face))
+        {
+            *slot = to;
+        }
+    }
+}
+
+fn scores(mesh: &orca_mesh::IndexedTriangleSet) -> Vec<f32> {
+    let mut normals = vec![[0.; 3]; mesh.vertices().len()];
+    let mut weights = vec![0.; normals.len()];
+    for (i, face) in mesh.indices().iter().enumerate() {
+        let [a, b, c] = mesh.triangle(i);
+        let n = unit(cross(sub(b, a), sub(c, a)));
+        let (x, y, z) = (norm(sub(a, b)), norm(sub(b, c)), norm(sub(c, a)));
+        for (&v, w) in face.iter().zip([x * z, x * y, y * z]) {
+            normals[v] = from_fn(|j| normals[v][j] + n[j] * w);
+            weights[v] += w;
+        }
+    }
+    let mut score = vec![1f32; normals.len()];
+    for (i, face) in mesh.indices().iter().enumerate() {
+        let n = mesh.face_normal(i);
+        for &v in face {
+            score[v] = score[v].min(dot(n, normals[v].map(|x| x / weights[v])));
+        }
+    }
+    score
+}
+
+/// ShortEdgeCollapse.cpp. Keep the sharper endpoint of each short edge.
+pub fn collapse(mesh: &mut orca_mesh::IndexedTriangleSet, target: usize) {
+    let vertices = mesh.vertices();
+    let faces = mesh.indices();
+    let mut ids: Vec<_> = (0..faces.len()).collect();
+    let mut parent: Vec<_> = (0..vertices.len()).collect();
+    if ids.len() > target {
+        let mut neighbors = mesh.face_neighbors();
+        let mut removed = vec![false; ids.len()];
+        let score = scores(mesh);
+        let mut rng = Random::new(27644437);
+        let mut ratio = 1f32;
+        let mut length = 0.2f32;
+        while ids.len() > target {
+            length = (f64::from(length) * (2. - f64::from(ratio))) as f32;
+            shuffle(&mut ids, &mut rng);
+            let mut remaining = ids.len() - target;
+            for &i in &ids {
+                if removed[i] {
+                    continue;
+                }
+                for j in 0..3 {
+                    let mut keep = root(&mut parent, faces[i][j]);
+                    let mut drop = root(&mut parent, faces[i][(j + 1) % 3]);
+                    let d = sub(vertices[keep], vertices[drop]);
+                    if dot(d, d) > length * length {
+                        continue;
+                    }
+                    if score[drop] < score[keep] {
+                        std::mem::swap(&mut keep, &mut drop)
+                    }
+                    parent[drop] = keep;
+                    let other = neighbors[i][j];
+                    remove(&mut neighbors, &mut removed, i, other);
+                    if let Some(next) = other {
+                        remove(&mut neighbors, &mut removed, next, Some(i))
+                    }
+                    remaining = remaining.saturating_sub(2);
+                    break;
+                }
+                if remaining == 0 {
+                    break;
+                }
+            }
+            let before = ids.len();
+            ids.retain(|&i| !removed[i]);
+            ratio = (before - ids.len()) as f32 / before as f32;
+        }
+    }
+    let mut index = vec![None; vertices.len()];
+    let mut points = vec![];
+    let mut triangles = vec![];
+    for i in ids {
+        let face = faces[i].map(|v| root(&mut parent, v));
+        let [a, b, c] = face;
+        if a != b && a != c && b != c {
+            triangles.push(face.map(|v| {
+                *index[v].get_or_insert_with(|| {
+                    points.push(vertices[v]);
+                    points.len() - 1
+                })
+            }));
+        }
+    }
+    *mesh = orca_mesh::IndexedTriangleSet::new(points, triangles).expect("mesh is a subset of the input");
 }

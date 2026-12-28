@@ -241,6 +241,9 @@ pub enum Strong {
 }
 pub fn insert_strong(polygon: &mut Polygon, regions: &[ExPolygon], mode: Strong) -> Option<Point> {
     let result = extract(polygon, regions);
+    place_strong(polygon, result, mode)
+}
+fn place_strong(polygon: &mut Polygon, result: Extraction, mode: Strong) -> Option<Point> {
     if result.full {
         return None;
     }
@@ -281,14 +284,233 @@ pub fn insert_strong(polygon: &mut Polygon, regions: &[ExPolygon], mode: Strong)
     let i = crate::paint::insert(polygon, edge, target);
     let p = &mut polygon.points;
     let q = p[i];
-    for forward in [true, false] {
-        let e = if forward { i } else { (i + p.len() - 1) % p.len() };
-        let d = p[(e + 1) % p.len()] - p[e];
-        let len = d.norm_squared().sqrt();
-        if len >= 2000. {
-            let off = Point::new((1000. * (d.x as f64 / len)) as i64, (1000. * (d.y as f64 / len)) as i64);
-            p.insert(e + 1, if forward { q + off } else { q - off });
+    refine(p, i, true);
+    refine(p, i, false);
+    Some(q)
+}
+fn refine(p: &mut Vec<Point>, i: usize, forward: bool) {
+    let q = p[i];
+    let e = if forward { i } else { (i + p.len() - 1) % p.len() };
+    let d = p[(e + 1) % p.len()] - p[e];
+    let len = d.norm_squared().sqrt();
+    if len >= 2000. {
+        let off = Point::new((1000. * (d.x as f64 / len)) as i64, (1000. * (d.y as f64 / len)) as i64);
+        p.insert(e + 1, if forward { q + off } else { q - off });
+    }
+}
+
+use crate::{Paint, paint::Segment};
+use orca_geometry::Scale;
+use orca_mesh::slicer::{MeshSlicingParamsEx, slice_mesh_ex};
+use orca_model::ModelVolumeType;
+use orca_slicer::print::PrintObject;
+
+/// Per-volume diagnostics for one object. A contact alone does not count as reaching a wall.
+#[derive(Default, Debug)]
+pub struct Usage {
+    pub checked: bool,
+    pub reached: bool,
+    pub fully_blocked: bool,
+    pub multiple_intersections: bool,
+    pub full_containment: bool,
+    pub discarded: usize,
+    pub recovered: usize,
+}
+impl Usage {
+    fn record(&mut self, result: &Extraction, strong: bool) {
+        if !result.valid {
+            return;
+        }
+        self.checked = true;
+        self.reached |= result.full || !result.runs.is_empty() || result.discarded > 0;
+        self.discarded += result.discarded;
+        self.recovered += result.recovered;
+        self.full_containment |= strong && result.full;
+        self.multiple_intersections |= strong && !result.full && result.runs.len() > 1;
+    }
+}
+
+pub(crate) struct Modifiers {
+    pub usage: std::collections::BTreeMap<usize, Usage>,
+    pub whole_blocker: Option<usize>,
+    strong: Vec<(usize, Strong, Vec<Vec<ExPolygon>>)>,
+    weak: Vec<(usize, Paint, Vec<Vec<ExPolygon>>)>,
+}
+impl Modifiers {
+    pub fn new(o: &PrintObject, s: Scale) -> Self {
+        use ModelVolumeType::*;
+        let mut strong = vec![];
+        let mut weak = vec![];
+        let zs: Vec<_> = o.layers.iter().map(|l| l.slice_z as f32).collect();
+        let mut usage = std::collections::BTreeMap::new();
+        for (id, v) in o.model.volumes.iter().enumerate() {
+            if !v.kind.is_precise_seam_strong() && !v.kind.is_precise_seam_weak() {
+                continue;
+            }
+            usage.insert(id, Usage::default());
+            let mut params = MeshSlicingParamsEx::default();
+            params.base.scale = s;
+            params.base.trafo = o.trafo_centered(s).compose(v.transform);
+            let slices = slice_mesh_ex(&v.mesh, &zs, params);
+            match v.kind {
+                PreciseSeamLeft => strong.push((id, Strong::Left, slices)),
+                PreciseSeamRight => strong.push((id, Strong::Right, slices)),
+                PreciseSeamCenter => strong.push((id, Strong::Center, slices)),
+                PreciseSeamEnforced => weak.push((id, Paint::Enforced, slices)),
+                PreciseSeamBlocked => weak.push((id, Paint::Blocked, slices)),
+                PreciseSeamNeutral => weak.push((id, Paint::Neutral, slices)),
+                _ => unreachable!(),
+            }
+        }
+        weak.reverse();
+        Self { strong, weak, usage, whole_blocker: None }
+    }
+    pub fn active(&self) -> bool {
+        !self.strong.is_empty() || !self.weak.is_empty()
+    }
+    pub fn apply(&mut self, l: usize, poly: &mut Polygon, s: Scale) -> (Option<Point>, Vec<Segment>) {
+        self.whole_blocker = None;
+        for (id, kind, slices) in &self.strong {
+            let Some(zones) = slices.get(l) else { continue };
+            let result = extract(poly, zones);
+            self.usage.get_mut(id).unwrap().record(&result, true);
+            if let Some(q) = place_strong(poly, result, *kind) {
+                return (Some(q), vec![]);
+            }
+        }
+        let mut segments = vec![];
+        let mut cuts = vec![];
+        for &(id, paint, ref slices) in &self.weak {
+            let Some(zones) = slices.get(l) else { continue };
+            let result = extract(poly, zones);
+            self.usage.get_mut(&id).unwrap().record(&result, false);
+            if result.full {
+                self.whole_blocker = (paint == Paint::Blocked).then_some(id);
+                segments.push(Segment { paint, ends: None });
+                continue;
+            }
+            for run in result.runs {
+                let a = run[0];
+                let b = *run.last().unwrap();
+                cuts.push((a.edge, a.begin, segments.len(), 0));
+                let (edge, t) = if b.end == 1. { ((b.edge + 1) % poly.points.len(), 0.) } else { (b.edge, b.end) };
+                cuts.push((edge, t, segments.len(), 1));
+                segments.push(Segment { paint, ends: Some([a.first, b.last]) })
+            }
+        }
+        if segments.is_empty() {
+            return (None, segments);
+        }
+        cuts.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)));
+        for (edge, _, i, side) in cuts {
+            let point = &mut segments[i].ends.as_mut().unwrap()[side];
+            let index = crate::paint::insert(poly, edge, *point);
+            *point = poly.points[index];
+        }
+        let p = &mut poly.points;
+        for i in (0..p.len()).rev() {
+            let before = segments.iter().any(|s| s.ends.is_some_and(|e| e[0] == p[i]));
+            let after = segments.iter().any(|s| s.ends.is_some_and(|e| e[1] == p[i]));
+            if after {
+                refine(p, i, true)
+            }
+            if before {
+                refine(p, i, false)
+            }
+        }
+        let mut types = vec![Paint::Neutral; p.len()];
+        for seg in &segments {
+            let Some([a, b]) = seg.ends else {
+                types.fill(seg.paint);
+                continue;
+            };
+            let Some(mut i) = p.iter().position(|&v| v == a) else { continue };
+            let Some(end) = p.iter().position(|&v| v == b) else { continue };
+            while i != end {
+                types[i] = seg.paint;
+                i = (i + 1) % p.len()
+            }
+        }
+        if types.contains(&Paint::Enforced) {
+            let mut out = vec![];
+            let step = s.scale(f64::from(0.2f32));
+            for (i, &a) in p.iter().enumerate() {
+                out.push(a);
+                if types[i] != Paint::Enforced {
+                    continue;
+                }
+                let d = p[(i + 1) % p.len()] - a;
+                let len = d.norm_squared().sqrt();
+                if len <= step {
+                    continue;
+                }
+                let count = (len / step).ceil() as usize;
+                let dl = len / count as f64;
+                let (mut x, mut y) = (a.x as f64, a.y as f64);
+                for _ in 1..count {
+                    x += d.x as f64 / len * dl;
+                    y += d.y as f64 / len * dl;
+                    out.push(Point::new(x as i64, y as i64))
+                }
+            }
+            *p = out;
+        }
+        (None, segments)
+    }
+}
+
+/// Combine warnings in print order. Instances can share a model volume.
+pub fn warning(print: &orca_slicer::print::Print, placers: &[crate::placer::Placer]) -> String {
+    const TYPES: [&str; 6] =
+        ["Seam Center", "Seam Left", "Seam Right", "Seam Enforced", "Seam Blocked", "Seam Neutral"];
+    let mut reasons = [[false; 6]; 3];
+    let mut seen = std::collections::HashMap::new();
+    let mut volumes = vec![];
+    assert_eq!(print.objects.len(), placers.len());
+    for (object, placer) in print.objects.iter().zip(placers) {
+        for (&id, u) in &placer.modifier_usage {
+            let v = &object.model.volumes[id];
+            let i = (v.kind as i32 - ModelVolumeType::PreciseSeamCenter as i32) as usize;
+            reasons[0][i] |= u.discarded != 0;
+            reasons[1][i] |= u.multiple_intersections;
+            reasons[2][i] |= u.full_containment;
+            let index = *seen.entry(v.id).or_insert_with(|| {
+                volumes.push((&v.name, &object.model.name, Usage::default()));
+                volumes.len() - 1
+            });
+            let entry = &mut volumes[index].2;
+            entry.checked |= u.checked;
+            entry.reached |= u.reached;
+            entry.fully_blocked |= u.fully_blocked;
         }
     }
-    Some(q)
+    let mut parts = vec![];
+    for (mask, text) in reasons.into_iter().zip([
+        "failed to process some intersections",
+        "multiple intersections with a perimeter, only one was used",
+        "a perimeter is fully inside a modifier, the modifier was not applied to it",
+    ]) {
+        let names = TYPES.into_iter().zip(mask).filter_map(|(name, used)| used.then_some(name)).collect::<Vec<_>>();
+        if !names.is_empty() {
+            parts.push(format!("{text} ({})", names.join(", ")))
+        }
+    }
+    for blocked in [true, false] {
+        let mut matches =
+            volumes.iter().filter(|(_, _, u)| if blocked { u.fully_blocked } else { u.checked && !u.reached });
+        let Some((name, object, _)) = matches.next() else { continue };
+        let count = matches.count() + 1;
+        let total = if count > 1 { format!(" ({count} in total)") } else { String::new() };
+        let who = format!("modifier \"{name}\" of \"{object}\"{total}");
+        parts.push(if blocked {
+            format!("Seam Blocked {who} covers an entire perimeter")
+        } else {
+            format!("{who} had no effect on the seam (it might not reach the centerline of the printed perimeter)")
+        });
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!("Precise Seam: {}. Seam placement may differ from expected.", parts.join("; "))
+    }
 }

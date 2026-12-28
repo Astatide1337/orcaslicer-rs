@@ -25,7 +25,7 @@ impl Random {
         x ^= (x << 37) & 0xfff7eee000000000;
         x ^ (x >> 43)
     }
-    pub(crate) fn index(&mut self, n: usize) -> usize {
+    pub fn index(&mut self, n: usize) -> usize {
         let n = n as u64;
         loop {
             let product = self.draw() as u128 * n as u128;

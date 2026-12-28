@@ -34,3 +34,35 @@ for _ in range(int(sys.argv[2])):
 
 for _ in range(max(1, int(sys.argv[2]) // 20)):
     print(-1, r.randint(10, 27), r.randint(10, 27), r.randrange(3), r.randrange(64))
+
+for _ in range(max(1, int(sys.argv[2]) // 5)):
+    count = r.randint(6, 48)
+    row = [-2, count, r.randint(1, min(6, count-1)), 0, 0]
+    for j in range(count):
+        row += [r.randint(-300,300)/100, r.randint(-300,300)/100, (j+1)/5, r.randint(1,50)/10]
+    print(*row)
+
+# The high bits select the seam mode and the modifier volume.
+for j in range(max(1, int(sys.argv[2]) // 5)):
+    mode = r.randrange(3) if j % 10 == 0 else r.randrange(3, 5)
+    modifier = pick([0, 0, 0, 1, 2, 3, 4, 5, 6])
+    flags = r.randrange(64) + 64 * mode + 320 * modifier
+    print(-5, r.randint(10, 27), r.randint(10, 27), r.randrange(3), flags)
+
+for _ in range(max(1, int(sys.argv[2]) // 10)):
+    print(-4, r.randint(1, 25), r.randint(1, 25), r.randint(1, 100)/10, r.randint(1, 12))
+
+# Exercise the triangular solve across Eigen's eight-row panel boundary.
+for _ in range(max(1, int(sys.argv[2]) // 5)):
+    count = r.randint(20, 130)
+    row = [-2, count, r.randint(1, min(20, count-1)), 0, 0]
+    for j in range(count):
+        row += [r.randint(-300,300)/100, r.randint(-300,300)/100, (j+1)/5, r.randint(1,50)/10]
+    print(*row)
+
+for _ in range(max(1, int(sys.argv[2]) // 10)):
+    print(-6, r.randint(10, 27), r.randint(10, 27), r.randrange(3), r.randrange(64))
+
+# Detached zones, full containment and multiple intersections.
+for _ in range(max(1, int(sys.argv[2]) // 20)):
+    print(-5, r.randint(10, 27), r.randint(10, 27), r.randrange(3), r.randrange(64)+192+320*r.randint(7,24))

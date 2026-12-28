@@ -1,7 +1,10 @@
 //! Candidate selection from GCode/SeamPlacer.cpp.
 pub mod contour;
 pub mod paint;
+mod painted;
+pub mod placer;
 pub mod precise;
+pub mod spline;
 pub mod travel;
 pub mod visibility;
 pub mod wall;
@@ -114,7 +117,7 @@ impl Perimeter<'_> {
     }
     fn random(&self, [x, y, z]: [f32; 3]) -> (usize, [f32; 3]) {
         let seed = x * 12.9898 + y * 78.233 + z * 133.3333;
-        let fraction = ((f64::from(seed).sin() * f64::from(43_758.547_f32)).abs() as f32).fract();
+        let fraction = (seed.sin() * 43_758.547_f32).abs().fract();
         let mut viable = Vec::new();
         let mut example = self.points[0];
         let mut total = 0.;

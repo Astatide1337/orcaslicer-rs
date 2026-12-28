@@ -195,7 +195,7 @@ impl Scarf {
 }
 
 /// Query the previous layer for support, and the current layer for buried walls.
-pub fn measure(points: &mut [Candidate], width: f32, layer: &Layer, previous: Option<&Layer>, s: Scale) -> Vec<f32> {
+pub(crate) fn measure(walls: &mut [crate::placer::Seam], layer: &Layer, previous: Option<&Layer>, s: Scale) {
     use orca_geometry::{AabbTreeLines, Linef};
     let lines = |l: &Layer| {
         l.lslices
@@ -209,19 +209,23 @@ pub fn measure(points: &mut [Candidate], width: f32, layer: &Layer, previous: Op
     let current =
         (layer.regions.iter().filter(|r| !r.perimeters.entities.is_empty()).count() > 1).then(|| lines(layer));
     let current = current.as_deref().map(AabbTreeLines::new);
-    let mut unsupported = vec![0.; points.len()];
-    for (i, c) in points.iter_mut().enumerate() {
-        let [x, y, _] = c.position;
-        let q = [f64::from(x), f64::from(y)];
-        if let Some(tree) = &prev {
-            let d = tree.distance_from_lines(q, true).0;
-            let angle = 45. * std::f32::consts::PI / 180.;
-            c.overhang = ((d + f64::from(0.65 * width) - f64::from(angle).tan() * layer.height) as f32).max(0.);
-            unsupported[i] = (d + f64::from(0.4 * width)) as f32;
-        }
-        if let Some(tree) = &current {
-            c.embedded = (tree.distance_from_lines(q, true).0 + f64::from(0.65 * width)) as f32
+    for wall in walls {
+        let width = wall.width;
+        let points = &mut wall.points;
+        let unsupported = &mut wall.unsupported;
+        unsupported.resize(points.len(), 0.);
+        for (i, c) in points.iter_mut().enumerate() {
+            let [x, y, _] = c.position;
+            let q = [f64::from(x), f64::from(y)];
+            if let Some(tree) = &prev {
+                let d = tree.distance_from_lines(q, true).0;
+                let angle = 45. * std::f32::consts::PI / 180.;
+                c.overhang = ((d + f64::from(0.65 * width) - f64::from(angle).tan() * layer.height) as f32).max(0.);
+                unsupported[i] = (d + f64::from(0.4 * width)) as f32;
+            }
+            if let Some(tree) = &current {
+                c.embedded = (tree.distance_from_lines(q, true).0 + f64::from(0.65 * width)) as f32
+            }
         }
     }
-    unsupported
 }
