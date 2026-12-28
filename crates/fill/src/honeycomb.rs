@@ -1,8 +1,8 @@
 //! FillHoneycomb.cpp.
 use super::*;
 impl Fill {
-    /// Anchor-free honeycomb. The object box center shifts the world grid.
-    pub fn honeycomb_unanchored(
+    /// Honeycomb. The object box center shifts the world grid.
+    pub fn honeycomb(
         &self,
         surface: &ExPolygon,
         params: FillParams,
@@ -67,9 +67,7 @@ impl Fill {
             if params.multiline > 1 {
                 join_close_ends(&mut cut, self.scale.scaled_epsilon(), true, self.scale)
             }
-            if cut.len() > 1 {
-                cut = chain_polylines(cut, None, self.scale)
-            }
+            cut = self.chain_or_connect(cut, &region, params);
             for l in &mut cut {
                 l.translate(origin)
             }

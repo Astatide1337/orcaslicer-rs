@@ -25,6 +25,9 @@ fn replay(line: &str) -> String {
         dont_adjust: input.next() == Some("0"),
         smooth_factor: read!(),
         resolution: read!(),
+        anchor_length: read!(),
+        anchor_length_max: read!(),
+        dont_sort: false,
     };
     let n: usize = read!();
     let mut rings = (0..n).map(|_| {
@@ -38,7 +41,7 @@ fn replay(line: &str) -> String {
     } else if pattern == 10 {
         f.spiral_inset(&surface, params)
     } else if (7..=9).contains(&pattern) {
-        f.plane_path_unanchored(
+        f.plane_path(
             &surface,
             params,
             [PlanePath::HilbertCurve, PlanePath::OctagramSpiral, PlanePath::ArchimedeanChords][pattern as usize - 7],
@@ -46,7 +49,7 @@ fn replay(line: &str) -> String {
             (layer % 2 == 1 && layer % 3 != 0).then(|| surface.extents()),
         )
     } else if pattern == 5 {
-        f.honeycomb_3d_unanchored(
+        f.honeycomb_3d(
             &surface,
             params,
             angle,
@@ -59,15 +62,15 @@ fn replay(line: &str) -> String {
             Point::new(0, 0),
         )
     } else if pattern == 6 {
-        f.gyroid_unanchored(&surface, params, angle, z, Point::new(0, 0))
+        f.gyroid(&surface, params, angle, z, Point::new(0, 0))
     } else if pattern == 4 {
-        f.cross_hatch_unanchored(&surface, params, angle, z, Point::new(0, 0))
+        f.cross_hatch(&surface, params, angle, z, Point::new(0, 0))
     } else if pattern == 3 {
-        f.tpms_d_unanchored(&surface, params, angle, z, Point::new(0, 0))
+        f.tpms_d(&surface, params, angle, z, Point::new(0, 0))
     } else if pattern == 2 {
         f.line(&surface, params, angle, layer, surface.extents().center())
     } else {
-        f.honeycomb_unanchored(&surface, params, angle, layer, Point::new(0, 0))
+        f.honeycomb(&surface, params, angle, layer, Point::new(0, 0))
     };
     if layer % 2 == 1 {
         let flow = Flow::new((spacing + 0.05) as f32, (0.1 + 0.01 * (layer % 14) as f64) as f32, 0.4).unwrap();

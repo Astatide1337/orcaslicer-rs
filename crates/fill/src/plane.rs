@@ -98,7 +98,7 @@ fn clip_run(points: Vec<Point>, bb: BoundingBox) -> Vec<Point> {
 
 impl Fill {
     /// A model box aligns sparse infill. Surface patterns use each region's own box.
-    pub fn plane_path_unanchored(
+    pub fn plane_path(
         &self,
         surface: &ExPolygon,
         params: FillParams,
@@ -160,7 +160,9 @@ impl Fill {
             if paths.is_empty() {
                 continue;
             }
-            if params.order != SurfaceFillOrder::Default {
+            if params.anchor_length_max >= 0.05 && params.density <= 0.5 {
+                paths = self.connect_infill(paths, &region, params)
+            } else if params.order != SurfaceFillOrder::Default {
                 restore_source_path_order(&source, &mut paths);
                 if params.order == SurfaceFillOrder::Inward {
                     paths.reverse();

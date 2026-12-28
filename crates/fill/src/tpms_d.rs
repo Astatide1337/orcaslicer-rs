@@ -49,14 +49,7 @@ fn waves(z: f64, factor: f64, tolerance: f64, w: f64, h: f64) -> Vec<Polyline> {
     paths
 }
 impl Fill {
-    pub fn tpms_d_unanchored(
-        &self,
-        surface: &ExPolygon,
-        params: FillParams,
-        angle: f32,
-        z: f64,
-        origin: Point,
-    ) -> Vec<Polyline> {
+    pub fn tpms_d(&self, surface: &ExPolygon, params: FillParams, angle: f32, z: f64, origin: Point) -> Vec<Polyline> {
         let angle = ((angle as f64 - 90. * PI / 360.) as f32) as f64;
         let density = params.density as f64 * 2.1 / params.multiline as f64;
         if density <= 0. {
@@ -90,7 +83,12 @@ impl Fill {
             if paths.is_empty() {
                 continue;
             }
-            for mut p in chain_polylines(paths, None, self.scale) {
+            let paths = if params.anchor_length_max < 0.05 {
+                chain_polylines(paths, None, self.scale)
+            } else {
+                self.connect_infill(paths, &region, params)
+            };
+            for mut p in paths {
                 if angle.abs() >= EPSILON {
                     p.rotate(angle, Point::new(0, 0))
                 }

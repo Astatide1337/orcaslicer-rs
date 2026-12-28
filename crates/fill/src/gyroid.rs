@@ -86,14 +86,7 @@ fn waves(z: f64, factor: f64, tolerance: f64, bb: BoundingBox, origin: Point) ->
 }
 
 impl Fill {
-    pub fn gyroid_unanchored(
-        &self,
-        surface: &ExPolygon,
-        params: FillParams,
-        angle: f32,
-        z: f64,
-        origin: Point,
-    ) -> Vec<Polyline> {
+    pub fn gyroid(&self, surface: &ExPolygon, params: FillParams, angle: f32, z: f64, origin: Point) -> Vec<Polyline> {
         let angle = ((angle as f64 - 90. * PI / 360.) as f32) as f64;
         let density = params.density as f64 * 2.44 / params.multiline as f64;
         if density <= 0. {
@@ -120,9 +113,7 @@ impl Fill {
             let mut paths = intersection_pl(&paths, &region);
             join_close_ends(&mut paths, self.scale.scaled_epsilon(), true, self.scale);
             paths.retain(|l| l.length() >= self.scale.scale(0.8 * self.spacing));
-            if paths.len() > 1 {
-                paths = chain_polylines(paths, None, self.scale)
-            }
+            paths = self.chain_or_connect(paths, &region, params);
             for mut p in paths {
                 if angle.abs() >= EPSILON {
                     p.rotate(angle, Point::new(0, 0))

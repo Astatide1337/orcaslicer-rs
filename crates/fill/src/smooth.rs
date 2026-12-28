@@ -7,7 +7,7 @@ use std::{
 };
 
 #[derive(Clone, Copy)]
-struct V(f64, f64);
+pub(super) struct V(pub(super) f64, pub(super) f64);
 impl Add for V {
     type Output = Self;
     fn add(self, b: Self) -> Self {
@@ -36,10 +36,10 @@ impl V {
     fn cross(self, b: Self) -> f64 {
         self.0 * b.1 - self.1 * b.0
     }
-    fn dot(self, b: Self) -> f64 {
+    pub(super) fn dot(self, b: Self) -> f64 {
         self.0 * b.0 + self.1 * b.1
     }
-    fn norm(self) -> f64 {
+    pub(super) fn norm(self) -> f64 {
         self.dot(self).sqrt()
     }
     fn point(self) -> Point {

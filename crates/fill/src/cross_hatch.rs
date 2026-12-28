@@ -55,7 +55,7 @@ fn layers(mut z: f64, ratio: f64, grid: f64, size: Point) -> Vec<Polyline> {
 }
 
 impl Fill {
-    pub fn cross_hatch_unanchored(
+    pub fn cross_hatch(
         &self,
         surface: &ExPolygon,
         params: FillParams,
@@ -103,9 +103,7 @@ impl Fill {
                 join_close_ends(&mut paths, self.scale.scaled_epsilon(), true, self.scale)
             }
             paths.retain(|l| l.length() >= self.scale.scale(0.8 * self.spacing));
-            if paths.len() > 1 {
-                paths = chain_polylines(paths, None, self.scale)
-            }
+            paths = self.chain_or_connect(paths, &region, params);
             for mut p in paths {
                 if angle.abs() >= EPSILON {
                     p.rotate(angle, Point::new(0, 0))

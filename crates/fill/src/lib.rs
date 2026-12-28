@@ -1,4 +1,5 @@
 //! FillBase.cpp and constant-width FillConcentric.cpp.
+mod connect;
 mod spiral;
 pub use orca_config::enums::SurfaceFillOrder;
 mod plane;
@@ -21,6 +22,9 @@ pub use smooth::smooth_corners;
 
 pub struct FillParams {
     pub density: f32,
+    pub anchor_length: f32,
+    pub anchor_length_max: f32,
+    pub dont_sort: bool,
     pub multiline: i32,
     pub order: SurfaceFillOrder,
     pub dont_adjust: bool,

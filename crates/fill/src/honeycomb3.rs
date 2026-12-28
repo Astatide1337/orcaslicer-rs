@@ -173,7 +173,7 @@ impl Grid {
 }
 
 impl Fill {
-    pub fn honeycomb_3d_unanchored(
+    pub fn honeycomb_3d(
         &self,
         surface: &ExPolygon,
         params: FillParams,
@@ -227,9 +227,7 @@ impl Fill {
             }
             let mut paths = intersection_pl(&paths, &region);
             paths.retain(|l| l.length() >= self.scale.scale(0.8 * self.spacing));
-            if paths.len() > 1 {
-                paths = chain_polylines(paths, None, self.scale)
-            }
+            paths = self.chain_or_connect(paths, &region, params);
             for mut p in paths {
                 if angle.abs() >= EPSILON {
                     p.rotate(angle, Point::new(0, 0))

@@ -23,7 +23,7 @@ int main() {
     double spacing, overlap, z;
     int clip, outward, adjust, n, pattern, layer; float angle;
     FillParams params;
-    while (std::cin >> pattern >> angle >> layer >> z >> spacing >> overlap >> clip >> params.density >> params.multiline >> outward >> adjust >> params.smooth_factor >> params.resolution >> n) {
+    while (std::cin >> pattern >> angle >> layer >> z >> spacing >> overlap >> clip >> params.density >> params.multiline >> outward >> adjust >> params.smooth_factor >> params.resolution >> params.anchor_length >> params.anchor_length_max >> n) {
         Surface s;
         params.extrusion_role = erNone;
         params.can_reverse = true;
@@ -47,7 +47,6 @@ int main() {
         params.layer_height = .1 + .01 * (layer % 14);
         params.infill_complete_top = layer % 3 == 0;
         if (pattern == 5) s.thickness_layers = 1 + layer % 4;
-        params.anchor_length_max = 0;
         f.layer_id = layer;
         if (pattern >= 7) f.bounding_box = s.expolygon.contour.bounding_box();
         f.spacing = spacing;
