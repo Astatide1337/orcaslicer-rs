@@ -1,17 +1,19 @@
 //! Layer::make_ironing, Fill/Fill.cpp.
 use super::{Layer, PrintObject, PrintSettings, Result, rotation::RotationRandom};
+use orca_clipper2::libstdcxx_sort::sort_by;
 use orca_config::{
     enums::{
         InfillPattern::{self, *},
         IroningType::*,
     },
+    option::get_at,
     static_config::PrintRegionConfig,
 };
 use orca_fill::{Fill, FillParams, SurfaceFillOrder, SweepLayer};
 use orca_geometry::*;
 use orca_toolpath::{ExtrusionAttributes, ExtrusionEntity, ExtrusionEntityCollection, ExtrusionRole, Flow};
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Ironing {
     filament: i32,
     spacing: f64,
@@ -46,7 +48,8 @@ impl Layer {
                 continue;
             };
             let value = |v: &[f64], fallback: f64| {
-                v.get((filament - 1) as usize).copied().filter(|x| !x.is_nan()).unwrap_or(fallback)
+                let own = if v.is_empty() { f64::NAN } else { *get_at(v, filament.wrapping_sub(1) as usize) };
+                if own.is_nan() { fallback } else { own }
             };
             let top = c.top_layer_direction >= 0.;
             let base = if top {
@@ -75,7 +78,8 @@ impl Layer {
             ));
         }
         let key = |a: &Ironing| (a.filament, a.spacing, a.height, a.speed, a.angle, a.fixed, a.inset);
-        by_extruder.sort_by(|a, b| key(&a.1).partial_cmp(&key(&b.1)).unwrap_or(std::cmp::Ordering::Equal));
+        // The first of several equal regions gets the paths.
+        sort_by(&mut by_extruder, |a, b| key(&a.1).partial_cmp(&key(&b.1)).unwrap_or(std::cmp::Ordering::Equal));
         let mut previous = Rectilinear;
         for batch in by_extruder.chunk_by(|a, b| a.1 == b.1) {
             let (id, ir) = &batch[0];

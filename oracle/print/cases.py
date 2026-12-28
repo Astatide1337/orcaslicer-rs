@@ -282,6 +282,24 @@ def variants(c, filaments):
         c["filament_volume_map"] = ",".join(pick("0", "1") for _ in range(filaments))
 
 
+def ironing(case, filaments):
+    """Settings lists shorter than the number of filaments, and enough regions with equal settings to lose their order."""
+    c = case["config"]
+    c.update(ironing_type=pick("top", "solid"), top_surface_filament_id=str(r.randrange(1, filaments + 1)))
+    for key, values in {"spacing": ["nil", "0.1", "0.3"], "flow": ["nil", "10", "20"], "inset": ["nil", "0", "0.2"], "speed": ["nil", "15"]}.items():
+        if chance(0.6):
+            c["filament_ironing_" + key] = ",".join(pick(*values) for _ in range(r.randrange(1, filaments + 1)))
+    if chance(0.5):
+        volumes = []
+        for i in range(r.randrange(15, 40)):
+            v, f = solid(4, [3, 3], [0, 1])
+            density = {"sparse_infill_density": f"{10 + i}%"}
+            if chance(0.2):
+                density["ironing_angle"] = "45"
+            volumes.append({"vertices": v, "faces": f, "type": 0, "config": density, "matrix": place(i % 7 * 7, i // 7 * 7, 0, False), "colors": {}, "fuzzy": {}})
+        case["objects"] = [{"config": {}, "volumes": volumes, "ranges": [], "instances": [place(0, 0, 0, False)], "tool_changes": []}]
+
+
 for _ in range(int(sys.argv[2])):
     filaments = pick(1, 1, 2, 3, 4)
     painted = chance(0.25) and not STEPS
@@ -302,4 +320,6 @@ for _ in range(int(sys.argv[2])):
         if chance(0.3):
             again["objects"] = [model_object(filaments, painted)]
         passes.append(again)
+    if STEPS and chance(0.2):
+        ironing(first, filaments)
     print(json.dumps({"bbl": chance(0.3), "passes": passes, **({"steps": 1} if STEPS else {})}, separators=(",", ":")))
