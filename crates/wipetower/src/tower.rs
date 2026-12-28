@@ -192,6 +192,7 @@ impl<'a> Planner<'a> {
         let max = float(self.c, "filament_max_volumetric_speed", self.tool);
         let origin = self.rot.apply(start);
         let mut w = Writer {
+            acceleration: Acceleration::default(),
             rot: self.rot,
             pos: start,
             feed: 0.,
@@ -586,7 +587,7 @@ fn generate_inner(
     let mut tool = arriving;
     let mut caps = vec![];
     for (i, (h, row)) in input.iter().enumerate() {
-        if *h <= 0. || *h >= pw {
+        if *h <= 0. || cross_section(*h, pw) <= 0. {
             return Err("invalid layer height");
         }
         p.height = whole.map_or(p.height + h, |(r, _)| r.layers[i].z);

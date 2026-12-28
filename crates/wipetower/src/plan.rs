@@ -77,7 +77,7 @@ pub struct TowerData {
 pub fn build(request: &TowerRequest<'_>) -> Result<TowerData, &'static str> {
     let mut data = match resolve_type(request.config) {
         WipeTowerType::Type2 => type_two(request)?,
-        _ => return Err("Type1 tower"),
+        _ => type_one(request)?,
     };
     data.footprint = bottom(request, &data);
     Ok(data)
