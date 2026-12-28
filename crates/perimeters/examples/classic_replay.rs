@@ -48,6 +48,7 @@ struct Replay {
     region: PrintRegionConfig,
     object: PrintObjectConfig,
     print: PrintConfig,
+    rng: Option<std::cell::RefCell<orca_config::placeholder::Mt19937>>,
 }
 impl Replay {
     fn replay(&mut self, line: &str, arachne: bool) -> String {
@@ -105,8 +106,49 @@ impl Replay {
         region.top_surface_expansion = it.next().map_or(0., |v| v.parse().unwrap());
         region.top_surface_density = 100.;
         region.infill_wall_overlap = 11.;
+        let mut compatible = vec![];
+        let (other, a, b);
+        let fuzzy = if let Some(kind) = it.next() {
+            region.fuzzy_skin = FuzzySkinType::from_i32(kind.parse().unwrap()).unwrap();
+            region.fuzzy_skin_noise_type = NoiseType::from_i32(read!()).unwrap();
+            region.fuzzy_skin_first_layer = true;
+            region.fuzzy_skin_thickness = 0.12;
+            region.fuzzy_skin_point_distance = 0.5;
+            let split: i32 = read!();
+            let mut second = region.clone();
+            match split {
+                1 => second.fuzzy_skin = FuzzySkinType::None,
+                2 => second.fuzzy_skin_thickness = 0.07,
+                3 => second.fuzzy_skin = FuzzySkinType::All,
+                _ => {}
+            }
+            other = second;
+            let mut left = expolygon.extents();
+            let mut right = left;
+            left.max.x = left.center().x;
+            right.min.x = left.max.x;
+            let surface = |bounds: BoundingBox| {
+                [Surface { expolygon: ExPolygon { contour: bounds.polygon(), holes: vec![] }, ..Default::default() }]
+            };
+            a = surface(left);
+            b = surface(right);
+            compatible.push((&*region, a.as_slice()));
+            if split > 0 {
+                compatible.push((&other, b.as_slice()))
+            }
+            Some(fuzzy::FuzzyInput {
+                slice_z: 0.1,
+                compatible_regions: &compatible,
+                rng: self
+                    .rng
+                    .get_or_insert_with(|| std::cell::RefCell::new(orca_config::placeholder::Mt19937::new(42))),
+            })
+        } else {
+            None
+        };
         let g = PerimeterGenerator {
-            lower: Some(&[lower]),
+            lower: (fuzzy.is_none() || layer > 0).then_some(std::slice::from_ref(&lower)),
+            fuzzy,
             upper: has_top.then_some(std::slice::from_ref(&upper)),
             upper_same_region: None,
             overhang: Flow::bridging_flow(0.4, 0.4),
@@ -141,7 +183,7 @@ impl Replay {
 }
 fn main() {
     let mut context = Replay::default();
-    let arachne = std::env::args().len() > 1;
+    let arachne = std::env::args().nth(1).as_deref() == Some("arachne");
     for line in io::stdin().lines() {
         println!("{}", context.replay(&line.unwrap(), arachne))
     }
@@ -158,5 +200,17 @@ fn arachne_reference() {
     for line in include_str!("../../../oracle/perimeters/arachne.tsv").lines() {
         let (input, out) = line.split_once('\t').unwrap();
         assert_eq!(Replay::default().replay(input, true), out);
+    }
+}
+
+#[test]
+fn painted() {
+    for arachne in [false, true] {
+        let mut context = Replay::default();
+        for line in include_str!("../../../oracle/perimeters/painted.tsv").lines() {
+            let mut fields = line.split('\t');
+            let input = fields.next().unwrap();
+            assert_eq!(context.replay(input, arachne), fields.nth(usize::from(arachne)).unwrap());
+        }
     }
 }

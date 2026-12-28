@@ -4,6 +4,7 @@ use orca_geometry::*;
 use orca_toolpath::*;
 
 pub(crate) struct Support<'a> {
+    pub fuzzy: crate::fuzzy::FuzzyLayer<'a>,
     pub lower: &'a [ExPolygon],
     pub grown: Option<Vec<Polygon>>,
     pub steep: [bool; 2],
@@ -19,7 +20,7 @@ impl PerimeterGenerator<'_> {
         } else {
             None
         };
-        Support { lower, grown, steep: [false; 2] }
+        Support { fuzzy: crate::fuzzy::FuzzyLayer::new(self), lower, grown, steep: [false; 2] }
     }
     pub(crate) fn segments(
         &self,
@@ -38,6 +39,9 @@ impl PerimeterGenerator<'_> {
         let mut bbox = BoundingBox::from_points(&polygon.points, false);
         bbox.offset(self.scale.scaled_epsilon());
         let subject = std::slice::from_ref(polygon);
+        if reverse && support.fuzzy.contour && (!hole || support.fuzzy.hole) {
+            support.steep[hole as usize] = true
+        }
         if reverse && !support.steep[hole as usize] {
             let threshold = self.region.overhang_reverse_threshold.abs_value(attr.width as f64);
             let lower = clip_all_to_bbox(support.lower, bbox, true);

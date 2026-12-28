@@ -1,7 +1,10 @@
 #include <boost/log/core.hpp>
+#include <oneapi/tbb/global_control.h>
 #include "libslic3r/PerimeterGenerator.hpp"
 #include "libslic3r/SurfaceCollection.hpp"
 #include "libslic3r/ExtrusionEntityCollection.hpp"
+#include "libslic3r/Print.hpp"
+#include "libslic3r/Layer.hpp"
 #include <iostream>
 #include <cstring>
 using namespace Slic3r;
@@ -21,7 +24,12 @@ static void emit(const ExtrusionEntityCollection &c){
         else {std::cout << " P";emit_path(*dynamic_cast<ExtrusionPath*>(e));}
     }
 }
-int main(int argc,char **){
+struct OracleRegion: LayerRegion {
+    OracleRegion(const PrintRegion *r):LayerRegion(nullptr,r){}
+};
+int main(int argc,char **argv){
+    tbb::global_control workers(tbb::global_control::max_allowed_parallelism,1);
+    bool fuzzy=argc>2;
     boost::log::core::get()->set_logging_enabled(false);
     int layer,walls,order,direction,precise,thin,gap,one,n;
     float outer,inner;
@@ -86,7 +94,35 @@ int main(int argc,char **){
         ExPolygons upper{ex}; upper.front().translate(-dx/2,-dy/2);
         if(top)g.upper_slices=&upper;
         g.overhang_flow=Flow::bridging_flow(.4f,.4f);
-        if(argc>1)g.process_arachne();else g.process_classic();
+        int split=0;
+        if(fuzzy){
+            int kind,noise;
+            std::cin>>kind>>noise>>split;
+            region.fuzzy_skin.value=FuzzySkinType(kind);
+            region.fuzzy_skin_noise_type.value=NoiseType(noise);
+            region.fuzzy_skin_first_layer.value=true;
+            region.fuzzy_skin_thickness.value=.12;
+            region.fuzzy_skin_point_distance.value=.5;
+        }
+        auto other=region;
+        if(split==1)other.fuzzy_skin.value=FuzzySkinType::None;
+        if(split==2)other.fuzzy_skin_thickness.value=.07;
+        if(split==3)other.fuzzy_skin.value=FuzzySkinType::All;
+        PrintRegion ra(region,0),rb(other,0);
+        OracleRegion a(&ra),b(&rb);
+        if(fuzzy){
+            compatible.push_back(&a);
+            if(split){
+                compatible.push_back(&b);
+                auto box=ex.contour.bounding_box();
+                auto left=box;left.max.x()=box.center().x();
+                auto right=box;right.min.x()=box.center().x();
+                a.slices.append(ExPolygons{ExPolygon(left.polygon())},stInternal);
+                b.slices.append(ExPolygons{ExPolygon(right.polygon())},stInternal);
+            }else a.slices=slices;
+            if(!layer)g.lower_slices=nullptr;
+        }
+        if(argc>1 && std::string(argv[1])=="arachne")g.process_arachne();else g.process_classic();
         emit(loops);emit(gaps);
         for(auto &polys:{to_polygons(fill.surfaces),to_polygons(rest)}){
             std::cout << " R " << polys.size();

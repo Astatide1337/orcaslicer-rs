@@ -8,6 +8,7 @@ use orca_geometry::*;
 use orca_toolpath::*;
 
 pub struct PerimeterGenerator<'a> {
+    pub fuzzy: Option<crate::fuzzy::FuzzyInput<'a>>,
     pub slices: &'a [Surface],
     pub layer: i32,
     pub layer_height: f64,
@@ -155,7 +156,11 @@ impl PerimeterGenerator<'_> {
                 height: self.layer_height as f32,
                 mm3_per_mm: flow.mm3_per_mm()?,
             };
-            let segments = self.segments(&ring.polygon, ring.hole, attr, support)?;
+            let mut polygon = std::borrow::Cow::Borrowed(&ring.polygon);
+            if support.fuzzy.contour || support.fuzzy.hole {
+                support.fuzzy.polygon(polygon.to_mut(), ring.depth as usize, !ring.hole);
+            }
+            let segments = self.segments(&polygon, ring.hole, attr, support)?;
             paths.push(ExtrusionEntity::Loop(ExtrusionLoop {
                 paths: segments,
                 inset_idx: ring.depth,
@@ -163,7 +168,27 @@ impl PerimeterGenerator<'_> {
                 ..Default::default()
             }));
         }
-        paths.extend(variable_width(thin, ExtrusionRole::ExternalPerimeter, self.outer, self.scale)?);
+        let thin: Vec<_> = thin
+            .iter()
+            .map(|path| {
+                // Upstream reads the first n segment widths as junction widths.
+                let mut line = orca_arachne::ExtrusionLine {
+                    closed: path.path.points.first() == path.path.points.last(),
+                    odd: true,
+                    junctions: path
+                        .path
+                        .points
+                        .iter()
+                        .zip(&path.width)
+                        .map(|(&p, &w)| orca_arachne::Junction { p, width: w as Coord, perimeter_index: 0 })
+                        .collect(),
+                    ..Default::default()
+                };
+                support.fuzzy.line(&mut line, true);
+                line.to_thick_polyline()
+            })
+            .collect();
+        paths.extend(variable_width(&thin, ExtrusionRole::ExternalPerimeter, self.outer, self.scale)?);
         let order = chain_extrusion_entities(&paths, Some(Point::new(0, 0)), false, self.scale);
         let mut paths: Vec<_> = paths.into_iter().map(Some).collect();
         let mut out = vec![];
@@ -217,8 +242,11 @@ impl PerimeterGenerator<'_> {
         let extruder = self.print.get_extruder_index((cfg.outer_wall_filament_id - 1) as usize);
         let gap = cfg.gap_infill_speed.get(extruder).or(cfg.gap_infill_speed.first()).is_some_and(|&v| v > 0.);
         let resolution = s.scale(self.print.resolution.max(EPSILON));
-        let tolerance =
-            if self.print.enable_arc_fitting == ArcFittingMode::Enabled { 0.2 * resolution } else { resolution };
+        let tolerance = if self.print.enable_arc_fitting == ArcFittingMode::Enabled && !support.fuzzy.contour {
+            0.2 * resolution
+        } else {
+            resolution
+        };
         let all = self.counterbores(&mut out.fill);
         let surfaces: Vec<_> = all.iter().map(|p| p.expolygon.clone()).collect();
         for idx in chain_expolygons(&surfaces) {
@@ -256,15 +284,7 @@ impl PerimeterGenerator<'_> {
                             let width = s.scaled((self.outer.nozzle_diameter / 3.) as f64);
                             let rest = diff_ex(&last, &offset(&offsets, ew as f32 / 2. + 10., Join::MITER));
                             for ex in opening_ex(&rest, width as f32 / 2., Join::MITER) {
-                                for mut path in ex.medial_axis(width as f64, (ew + first) as f64, s)? {
-                                    // VariableWidth receives a junction per vertex using the first n segment widths.
-                                    path.width = path.width[..path.path.points.len()]
-                                        .windows(2)
-                                        .flatten()
-                                        .map(|&w| w as Coord as f64)
-                                        .collect();
-                                    thin.push(path);
-                                }
+                                thin.extend(ex.medial_axis(width as f64, (ew + first) as f64, s)?);
                             }
                         } else {
                             for ex in &last {

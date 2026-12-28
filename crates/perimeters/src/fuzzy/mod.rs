@@ -1,4 +1,8 @@
 //! Feature/FuzzySkin/FuzzySkin.cpp. Keep the caller's generator across paths.
+mod regions;
+mod split;
+pub use regions::FuzzyInput;
+pub(crate) use regions::FuzzyLayer;
 mod noise;
 mod vectors;
 use orca_arachne::Junction;
@@ -9,6 +13,7 @@ use orca_config::{
 use orca_geometry::{Coord, EPSILON, Point, Scale};
 use std::f64::consts::{FRAC_PI_4, TAU};
 
+#[derive(Clone, Copy, PartialEq)]
 pub struct FuzzySkin {
     pub kind: FuzzySkinType,
     pub first_layer: bool,

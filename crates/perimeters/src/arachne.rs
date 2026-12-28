@@ -157,7 +157,12 @@ fn start_point(paths: &[ExtrusionPath], closed: bool) -> Point {
     start
 }
 impl PerimeterGenerator<'_> {
-    fn wall_paths(&self, line: &ExtrusionLine, support: &mut Support<'_>) -> Result<Vec<ExtrusionPath>, FlowError> {
+    fn wall_paths(
+        &self,
+        line: &ExtrusionLine,
+        contour: bool,
+        support: &mut Support<'_>,
+    ) -> Result<Vec<ExtrusionPath>, FlowError> {
         let (role, flow) = if line.inset == 0 {
             (ExtrusionRole::ExternalPerimeter, self.outer)
         } else {
@@ -180,7 +185,10 @@ impl PerimeterGenerator<'_> {
         for part in clip(line, &lower, z::ClipType::Intersection) {
             paths.extend(thick_polyline_to_multi_path(&part, role, flow, self.scale)?)
         }
-        let steep = &mut support.steep[usize::from(!line.is_contour())];
+        let steep = &mut support.steep[usize::from(!contour)];
+        if reverse && support.fuzzy.contour && (contour || support.fuzzy.hole) {
+            *steep = true
+        }
         if reverse && !*steep {
             let mut groups: Vec<_> = paths.iter().collect();
             groups.sort_by(|a, b| a.width.total_cmp(&b.width));
@@ -225,6 +233,7 @@ impl PerimeterGenerator<'_> {
         Ok(paths)
     }
     pub fn process_arachne(&self) -> Result<Perimeters, PerimeterError> {
+        let mut support = self.support();
         let s = self.scale;
         let cfg = self.region;
         let mut out = Perimeters::default();
@@ -238,12 +247,14 @@ impl PerimeterGenerator<'_> {
             || cfg.wall_sequence == WallSequence::OuterInner
             || self.layer > 0 && cfg.wall_sequence == WallSequence::InnerOuterInner;
         let resolution = s.scale(self.print.resolution.max(EPSILON));
-        let tolerance =
-            if self.print.enable_arc_fitting == ArcFittingMode::Enabled { 0.2 * resolution } else { resolution };
+        let tolerance = if self.print.enable_arc_fitting == ArcFittingMode::Enabled && !support.fuzzy.contour {
+            0.2 * resolution
+        } else {
+            resolution
+        };
         let mut params = WallParams::from_config(self.layer, self.object, self.print, s)
             .ok_or(FlowError::Missing("nozzle_diameter"))?;
         params.is_top_or_bottom_layer = self.upper.is_none() || self.layer == self.object.raft_layers;
-        let mut support = self.support();
         let all = self.counterbores(&mut out.fill);
         for surface in all.iter() {
             let mut count = cfg.wall_loops + i32::from(surface.extra_perimeters);
@@ -288,13 +299,18 @@ impl PerimeterGenerator<'_> {
             let mut entities = vec![];
             support.steep = [false; 2];
             for line in &ordered {
-                let mut paths = self.wall_paths(line, &mut support)?;
+                let contour = line.is_contour();
+                let mut line = std::borrow::Cow::Borrowed(*line);
+                if support.fuzzy.contour || support.fuzzy.hole {
+                    let apply = !line.closed || contour;
+                    support.fuzzy.line(line.to_mut(), apply);
+                }
+                let mut paths = self.wall_paths(&line, contour, &mut support)?;
                 if paths.is_empty() {
                     continue;
                 }
                 let inset_idx = line.inset as i32;
                 if line.closed {
-                    let contour = line.is_contour();
                     let l = ExtrusionLoop {
                         paths,
                         inset_idx,
