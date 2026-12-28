@@ -53,6 +53,80 @@ fn run(s: &str) -> Value {
     for (k, v) in q["config"].as_object().unwrap() {
         c.set_deserialize(k, v.as_str().unwrap(), &mut SubstitutionContext::new(SubstitutionRule::Disable)).unwrap();
     }
+    if let Some(v) = q.get("whole") {
+        let tools: Vec<usize> = serde_json::from_value(q["tools"].clone()).unwrap();
+        let used: Vec<usize> = serde_json::from_value(q["used"].clone()).unwrap();
+        let f = |v: &Value| v.as_f64().unwrap() as f32;
+        let u = |v: &Value| v.as_u64().unwrap() as usize;
+        let layers = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| PlannedLayer {
+                z: f(&l[0]),
+                height: f(&l[1]),
+                arriving: u(&l[2]),
+                changes: l[3]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|x| PlannedChange {
+                        old: u(&x[0]),
+                        new: u(&x[1]),
+                        wipe: f(&x[2]),
+                        wipe_nozzle_change: f(&x[3]),
+                        purge: f(&x[4]),
+                    })
+                    .collect(),
+            })
+            .collect::<Vec<_>>();
+        let t = build(&TowerRequest {
+            config: &c,
+            scale: if q["large"] == true { Scale::Large } else { Scale::Standard },
+            plate: 0,
+            origin: [0.; 3],
+            first: u(&q["first"]),
+            filaments: &tools,
+            used: &used,
+            prime_height: f(&q["prime_height"]),
+            layers: &layers,
+            top: q["top"].as_f64().unwrap(),
+            reaches_top: q["reaches"] == true,
+            layer_height: q["height"].as_f64().unwrap(),
+            has_tpu: q["tpu"] == true,
+            shared_bed: &[],
+        })
+        .unwrap();
+        let rows = |r: &Vec<ToolChangeResult>| r.iter().map(change).collect::<Vec<_>>();
+        let walls = t
+            .walls
+            .iter()
+            .map(|(z, paths)| {
+                json!([
+                    bits(*z),
+                    paths.iter().map(|p| p.iter().copied().map(xy).collect::<Vec<_>>()).collect::<Vec<_>>()
+                ])
+            })
+            .collect::<Vec<_>>();
+        return json!([
+            rows(&t.priming),
+            t.layers.iter().map(rows).collect::<Vec<_>>(),
+            t.final_purge.as_ref().map(change),
+            t.used.into_iter().map(bits).collect::<Vec<_>>(),
+            t.changes,
+            bits(t.width),
+            bits(t.depth),
+            bits(t.height),
+            bits(t.brim),
+            pos(t.rib_offset),
+            bits(t.rib_width),
+            bits(t.rib_length),
+            t.bounds.map(|p| p.map(f64::to_bits)),
+            t.footprint.points.into_iter().map(xy).collect::<Vec<_>>(),
+            t.depths.into_iter().map(|(z, d)| [bits(z), bits(d)]).collect::<Vec<_>>(),
+            walls
+        ]);
+    }
     if let Some(v) = q.get("bambu") {
         let plan: Vec<BambuLayer> = serde_json::from_value(v.clone()).unwrap();
         let b = generate_bambu(&c, Scale::Standard, &plan).unwrap();

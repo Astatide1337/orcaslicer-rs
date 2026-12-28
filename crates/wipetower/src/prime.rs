@@ -46,7 +46,11 @@ fn distance([x, y]: Pos, [a, b]: Pos) -> f32 {
 }
 impl ToolChangeResult {
     pub fn extrusion_length(&self) -> f32 {
-        self.extrusions.windows(2).filter(|w| w[1].width > 0.).map(|w| distance(w[0].pos, w[1].pos)).sum()
+        self.extrusions
+            .windows(2)
+            .filter(|w| w[1].width > 0.)
+            .map(|w| distance(w[0].pos, w[1].pos))
+            .fold(0., |a, b| a + b)
     }
 }
 #[derive(Default)]
@@ -56,6 +60,7 @@ pub struct Priming {
     pub rib_width: f32,
     pub rib_length: f32,
     pub changes: Vec<ToolChangeResult>,
+    forward: bool,
     pub used: Vec<f32>,
 }
 fn fmt(x: f32) -> String {
@@ -151,7 +156,7 @@ impl Writer {
         r.elapsed += (if len == 0. { e.abs() } else { len }) / self.feed * 60.;
     }
 }
-fn flag(c: &DynamicConfig, k: &str) -> bool {
+pub(crate) fn flag(c: &DynamicConfig, k: &str) -> bool {
     matches!(option(c, k), Some(Value::Bool(true)))
 }
 pub fn use_gap_wall(c: &DynamicConfig) -> bool {
@@ -278,7 +283,19 @@ impl Wipe {
 
 /// Front-edge priming. Empty tools need no priming.
 pub fn prime(c: &DynamicConfig, height: f32, tools: &[usize]) -> Result<Priming, &'static str> {
-    let matrix = wipe_volumes(c);
+    prime_matrix(c, height, tools, tools.first().copied().unwrap_or(0), &wipe_volumes(c))
+}
+fn extruder(c: &DynamicConfig, tool: usize) -> usize {
+    c.ints("filament_map").and_then(|v| v.get(tool)).copied().unwrap_or(1).max(1) as usize - 1
+}
+fn prime_matrix(
+    c: &DynamicConfig,
+    height: f32,
+    tools: &[usize],
+    first: usize,
+    matrix: &[Vec<f32>],
+) -> Result<Priming, &'static str> {
+    let column = extruder(c, first);
     let n = matrix.len();
     let mut output =
         Priming { rib_width: number(c, "wipe_tower_rib_width") as f32, used: vec![0.; n], ..Default::default() };
@@ -298,10 +315,10 @@ pub fn prime(c: &DynamicConfig, height: f32, tools: &[usize]) -> Result<Priming,
     let sync = if klipper { "M400\n" } else { "G4 S0\n" };
     let flush = if klipper { "" } else { sync };
     let single = flag(c, "single_extruder_multi_material");
-    let travel = floats("travel_speed", 0) as f32 * 60.;
+    let travel = floats("travel_speed", column) as f32 * 60.;
     let sparse = flag(c, "wipe_tower_no_sparse_layers") && !smooth(c) && !flag(c, "enable_wrapping_detection");
     let speed = |k, default| {
-        let v = floats(k, 0) as f32;
+        let v = floats(k, column) as f32;
         if v == 0. { default } else { v }
     };
     let first = speed("initial_layer_speed", 30.);
@@ -397,7 +414,7 @@ pub fn prime(c: &DynamicConfig, height: f32, tools: &[usize]) -> Result<Priming,
         } else {
             matrix[old][tool]
         };
-        wipe.rows(&mut w, left, right, y + 100., volume, None);
+        output.forward = wipe.rows(&mut w, left, right, y + 100., volume, None);
         if let Some(&next) = tools.get(i + 1) {
             let bottom = y + (w.pos[1] - y + pw);
             exchange.unload(&mut w, [left, right, bottom], dy, extra, [temp(tool), temp(next)], &mut last_temp);
