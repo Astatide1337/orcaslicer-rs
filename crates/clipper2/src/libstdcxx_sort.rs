@@ -1,0 +1,110 @@
+//! Reproduce libstdc++ stl_algo.h and stl_heap.h tie permutations.
+//! The comparator must give a strict weak ordering.
+use std::cmp::Ordering;
+type Compare<'a, T> = &'a mut dyn FnMut(&T, &T) -> Ordering;
+
+pub fn sort_by<T>(a: &mut [T], mut cmp: impl FnMut(&T, &T) -> Ordering) {
+    if a.len() < 2 {
+        return;
+    }
+    intro(a, 2 * a.len().ilog2(), &mut cmp);
+    for i in 1..a.len() {
+        let mut j = i;
+        while j > 0 && cmp(&a[j], &a[j - 1]).is_lt() {
+            a.swap(j, j - 1);
+            j -= 1;
+        }
+    }
+}
+fn intro<T>(mut a: &mut [T], mut depth: u32, cmp: Compare<T>) {
+    while a.len() > 16 {
+        if depth == 0 {
+            make_heap_by(a, &mut *cmp);
+            for n in (2..=a.len()).rev() {
+                pop_heap_by(&mut a[..n], &mut *cmp);
+            }
+            return;
+        }
+        depth -= 1;
+        let (x, y, z) = (1, a.len() / 2, a.len() - 1);
+        let mut lt = |i: usize, j: usize| cmp(&a[i], &a[j]).is_lt();
+        let median = if lt(x, y) {
+            if lt(y, z) {
+                y
+            } else if lt(x, z) {
+                z
+            } else {
+                x
+            }
+        } else if lt(x, z) {
+            x
+        } else if lt(y, z) {
+            z
+        } else {
+            y
+        };
+        a.swap(0, median);
+        let (mut i, mut j) = (1, a.len());
+        loop {
+            while cmp(&a[i], &a[0]).is_lt() {
+                i += 1
+            }
+            j -= 1;
+            while cmp(&a[0], &a[j]).is_lt() {
+                j -= 1
+            }
+            if i >= j {
+                break;
+            }
+            a.swap(i, j);
+            i += 1;
+        }
+        let (left, right) = a.split_at_mut(i);
+        intro(right, depth, cmp);
+        a = left;
+    }
+}
+fn up<T>(a: &mut [T], mut i: usize, top: usize, cmp: Compare<T>) {
+    while i > top {
+        let p = (i - 1) / 2;
+        if !cmp(&a[p], &a[i]).is_lt() {
+            break;
+        }
+        a.swap(p, i);
+        i = p;
+    }
+}
+fn adjust<T>(a: &mut [T], top: usize, cmp: Compare<T>) {
+    let mut i = top;
+    while 2 * i + 1 < a.len() {
+        let left = 2 * i + 1;
+        // Right child wins ties, including when the displaced key is equal.
+        let child = if left + 1 < a.len() && !cmp(&a[left + 1], &a[left]).is_lt() {
+            left + 1
+        } else {
+            left
+        };
+        a.swap(i, child);
+        i = child;
+    }
+    up(a, i, top, cmp)
+}
+pub fn make_heap_by<T>(a: &mut [T], mut cmp: impl FnMut(&T, &T) -> Ordering) {
+    for i in (0..a.len() / 2).rev() {
+        adjust(a, i, &mut cmp)
+    }
+}
+/// The last element is the newly appended key.
+pub fn push_heap_by<T>(a: &mut [T], mut cmp: impl FnMut(&T, &T) -> Ordering) {
+    if !a.is_empty() {
+        up(a, a.len() - 1, 0, &mut cmp)
+    }
+}
+/// Move the maximum to the last slot, keeping the prefix a heap.
+pub fn pop_heap_by<T>(a: &mut [T], mut cmp: impl FnMut(&T, &T) -> Ordering) {
+    if a.len() > 1 {
+        let last = a.len() - 1;
+        a.swap(0, last);
+        adjust(&mut a[..last], 0, &mut cmp)
+    }
+}
