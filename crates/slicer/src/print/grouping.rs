@@ -66,14 +66,23 @@ fn plain_nozzles(c: &PrintConfig) -> Vec<Nozzle> {
 fn repeat(diameter: f64, volume: NozzleVolumeType, extruder: usize, count: i32) -> impl Iterator<Item = Nozzle> {
     std::iter::repeat_n(Nozzle { diameter, volume, extruder }, count.max(0) as usize)
 }
-/// Every nozzle that the printer has, also those in its rack.
+/// No printer has more nozzles. Settings without a number say so with the largest one.
+const MOST_NOZZLES: i32 = 1000;
+/// Every nozzle that the printer has, also those in its rack. None if their number makes no sense.
 fn all_nozzles(c: &PrintConfig) -> Vec<Nozzle> {
     let stats = get_extruder_nozzle_stats(&c.extruder_nozzle_stats);
     let mut out = vec![];
     for (e, d) in c.nozzle_diameter.iter().enumerate() {
         let (d, volume) = (known_diameter(*d), volume_type(c, e));
-        match stats.get(e).filter(|s| !s.is_empty()) {
-            None => out.extend(repeat(d, volume, e, c.extruder_max_nozzle_count.get(e).copied().unwrap_or(1))),
+        let own = stats.get(e).filter(|s| !s.is_empty());
+        let counts = own.map_or(c.extruder_max_nozzle_count.get(e).copied().unwrap_or(1), |own| {
+            own.values().copied().max().unwrap_or(0)
+        });
+        if counts > MOST_NOZZLES {
+            return vec![];
+        }
+        match own {
+            None => out.extend(repeat(d, volume, e, counts)),
             Some(own) if volume == NozzleVolumeType::Hybrid => {
                 own.iter().for_each(|(v, count)| out.extend(repeat(d, *v, e, *count)));
             }
@@ -282,7 +291,11 @@ impl<'a> Rules<'a> {
         }
         let diameter = known_diameter(c.nozzle_diameter.first().copied().unwrap_or(0.4));
         let mut nozzles = vec![];
-        for (extruder, stats) in get_extruder_nozzle_stats(&c.extruder_nozzle_stats).iter().enumerate() {
+        let all = get_extruder_nozzle_stats(&c.extruder_nozzle_stats);
+        if all.iter().flat_map(|stats| stats.values()).any(|count| *count > MOST_NOZZLES) {
+            return None;
+        }
+        for (extruder, stats) in all.iter().enumerate() {
             stats.iter().for_each(|(v, count)| nozzles.extend(repeat(diameter, *v, extruder, *count)));
         }
         let mut names = std::collections::BTreeMap::new();

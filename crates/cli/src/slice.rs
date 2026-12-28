@@ -312,8 +312,7 @@ fn slice_plate(
             keep("filament_volume_map", c.filament_volume_map.clone())?;
         }
         if mode != FilamentMapMode::NozzleManual.to_i32() {
-            let groups = print.settings.nozzle_groups.as_ref();
-            keep("filament_nozzle_map", groups.map_or(vec![], |g| g.nozzle_map()))?;
+            keep("filament_nozzle_map", c.filament_nozzle_map.clone())?;
         }
     }
     let mut sliced = SlicedPlate { id: number, ..SlicedPlate::default() };

@@ -190,6 +190,11 @@ impl Block<'_> {
             },
         }
     }
+    /// The temperature to cool down to before a change, or 0 without one.
+    fn cooled(&self, key: &str, tool: usize) -> i32 {
+        let target = at(self.c.ints(key).unwrap_or_default(), tool, 0);
+        if target == i32::MAX { 0 } else { target }
+    }
     fn temperature(&self, w: &mut Writer, tool: usize, temp: i32) {
         w.result.gcode.push_str("M400\nM104");
         if let Some(id) = self.c.ints("physical_extruder_map").unwrap_or(&[0]).get(head(self.c, tool) as usize) {
@@ -213,7 +218,7 @@ impl Block<'_> {
         let extruder_change = head(self.c, old) != head(self.c, new);
         if !extruder_change {
             writeln!(w.result.gcode, "M632 S{new} M N").unwrap();
-            let target = at(self.c.ints("filament_pre_cooling_temperature_nc").unwrap_or_default(), old, 0);
+            let target = self.cooled("filament_pre_cooling_temperature_nc", old);
             if flag(self.c, "enable_pre_heating") && target != 0 {
                 self.temperature(&mut w, old, target);
                 w.result.gcode.push_str("M106 S255\n");
@@ -236,7 +241,7 @@ impl Block<'_> {
             lines = (EPSILON as f32 + (depth + (nc - self.pw) / 2.) / nc).floor() as usize;
         }
         if extruder_change && flag(self.c, "enable_pre_heating") {
-            let target = at(self.c.ints("filament_pre_cooling_temperature").unwrap_or_default(), old, 0);
+            let target = self.cooled("filament_pre_cooling_temperature", old);
             let rate = float(self.c, "hotend_cooling_rate", extruder(self.c, old));
             if target > 0 && rate > 0. {
                 let time = |key| (at(self.c.ints(key).unwrap_or_default(), old, 0) - target).max(0) as f32 / rate;
