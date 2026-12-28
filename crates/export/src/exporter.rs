@@ -279,10 +279,19 @@ impl<'a> Exporter<'a> {
     }
     /// The nozzle of the active filament.
     pub(crate) fn tool(&self) -> usize {
-        self.writer.filament().map_or(0, |f| self.extruder_id(f))
+        self.writer.filament().map_or(0, |f| self.written_extruder(f))
+    }
+    /// What the writer takes for the extruder of a filament. The grouping places filaments that nothing uses too, and
+    /// `extruder_id` does not follow it there.
+    pub(crate) fn written_extruder(&self, filament: usize) -> usize {
+        self.c.filament_map.get(filament).map_or(0, |id| (id - 1) as usize)
+    }
+    /// Whether the active filament is in the extruder that takes the photos.
+    pub(crate) fn photographs(&self) -> bool {
+        self.writer.filament().map_or(0, |f| self.extruder_id(f)) == self.most_used_extruder
     }
     pub fn extruder_id(&self, filament: usize) -> usize {
-        self.c.filament_map.get(filament).map_or(0, |id| (id - 1) as usize)
+        self.print.settings.config.filament_map.get(filament).map_or(0, |id| (id - 1) as usize)
     }
     /// Where the settings of the active filament are in lists with one value for each filament variant.
     pub(crate) fn fi(&self) -> usize {

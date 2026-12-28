@@ -495,8 +495,9 @@ impl Plate {
             return vec![];
         };
         let (_, place) = tower_plan::place(&print.settings);
-        let scaled = |v: f64| print.settings.scale.scale(f64::from(v as f32)).round() as Coord;
-        let shift = Point::new(scaled(place[0]), scaled(place[1]));
+        let rib = tower.data.rib_offset;
+        let scaled = |i: usize| print.settings.scale.scale(f64::from(place[i] as f32 + rib[i])).round() as Coord;
+        let shift = Point::new(scaled(0), scaled(1));
         let walls = tower.data.walls.first().map_or(&[][..], |w| &w.1);
         let outline = |wall: &Vec<Point>| {
             let mut points = wall.clone();

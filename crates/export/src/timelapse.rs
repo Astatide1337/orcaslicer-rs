@@ -123,7 +123,8 @@ impl Exporter<'_> {
         let ctx = Context {
             position: Point::new_scale(self.scale, x, y),
             print_z: layer.print_z,
-            layer_object: layer.object,
+            // The layers of equal objects still belong to the first one, so the others count as neighbours of themselves.
+            layer_object: self.print.objects[layer.object].shared.unwrap_or(layer.object),
             picture_tool: self.most_used_extruder,
             current_tool,
             printed: by_object(self.c).then_some(&photos.printed),
@@ -190,7 +191,7 @@ impl Exporter<'_> {
     }
 
     pub(crate) fn inline_photo(&mut self, out: &mut String, p: Point) {
-        if !self.state.photos.inline || self.tool() != self.most_used_extruder {
+        if !self.state.photos.inline || !self.photographs() {
             return;
         }
         let q = self.state.photos.farthest;

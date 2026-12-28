@@ -914,7 +914,7 @@ impl<'a> Exporter<'a> {
             let finishes = Some(&filament) == used.last() && tools.wipe_tower_layer_ends;
             let idle = has_tower && self.tower_is_idle(filament, finishes)?;
             let two = c.nozzle_diameter.len() == 2;
-            let photo = !two || (self.tool() == self.most_used_extruder) != farthest;
+            let photo = !two || self.photographs() != farthest;
             let leaves = if has_tower { !idle } else { two && self.writer.need_toolchange(filament) };
             if timelapse_within && leaves && photo {
                 self.retract(&mut out, false, false, lift, true, ExtrusionRole::None);
@@ -1025,7 +1025,7 @@ impl<'a> Exporter<'a> {
             self.flawed_photos |= i3
                 || c.nozzle_diameter.len() == 2
                     && self.writer.filament().is_some()
-                    && self.tool() != self.most_used_extruder;
+                    && !self.photographs();
         }
         if timelapse_within || self.state.photos.inline {
             if on(&c.retract_when_changing_layer, self.fi()) {
