@@ -28,8 +28,7 @@ impl crate::SupportParameters {
         &self,
         scale: Scale,
         mid: &mut G,
-        bottom: Vec<Polygon>,
-        top: Vec<Polygon>,
+        [bottom, top]: [Vec<Polygon>; 2],
         kind: Kind,
         subtract: Option<&G>,
         existing: Option<G>,
@@ -131,8 +130,8 @@ impl crate::SupportParameters {
             };
             let roof = take(&mut roofs);
             let transition = take(&mut transitions);
-            let interface = self.insert(scale, &mut mid[i], bd, td, kind, None, roof);
-            base.extend(self.insert(scale, &mut mid[i], bb, tb, Kind::Base, interface.as_ref(), transition));
+            let interface = self.insert(scale, &mut mid[i], [bd, td], kind, None, roof);
+            base.extend(self.insert(scale, &mut mid[i], [bb, tb], Kind::Base, interface.as_ref(), transition));
             dense.extend(interface);
         }
         for (output, extra) in [(&mut dense, roofs), (&mut base, transitions)] {

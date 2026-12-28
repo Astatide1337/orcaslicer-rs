@@ -660,13 +660,12 @@ pub(crate) fn organic_supports(
             if recovered.is_empty()
                 && depth > 0
                 && crate::toolpaths::organic_lines(q, &paths, true, layer - depth + 1, s.branch_distance).is_empty()
-            {
-                if let Some(idx) = levels.iter().enumerate().position(|(i, roof)| {
+                && let Some(idx) = levels.iter().enumerate().position(|(i, roof)| {
                     crate::toolpaths::organic_lines(q, roof, true, layer - i, s.branch_distance).is_empty()
-                }) {
-                    depth = idx;
-                    levels.truncate(idx)
-                }
+                })
+            {
+                depth = idx;
+                levels.truncate(idx)
             }
             placer.add_roofs(p, &s, &q.counts, layer, levels);
             if !recovered.is_empty() {
@@ -701,7 +700,7 @@ pub(crate) fn organic_supports(
             let mut depth = depth;
             let force = p.zero_gap_interface_top || (s.tip as f64).powi(2) * PI > 1e12;
             if force {
-                for d in depth..s.roof_layers {
+                while depth < s.roof_layers {
                     if layer == 0 || !volumes.can_descend(point, layer, status) {
                         break;
                     }
@@ -709,7 +708,7 @@ pub(crate) fn organic_supports(
                     for corner in &mut circle.points {
                         *corner = point + corner.mul_trunc((s.tip / 10000) as f64)
                     }
-                    placer.add_roof(p, &s, &q.counts, layer, d, vec![circle]);
+                    placer.add_roof(p, &s, &q.counts, layer, depth, vec![circle]);
                     layer -= 1;
                     depth += 1;
                 }

@@ -164,17 +164,21 @@ struct Link {
     removed: bool,
     processed: bool,
 }
+struct Landing {
+    position: Point,
+    model: bool,
+    radius_limit: Option<f64>,
+}
 fn descend(
     dst: &mut TreeLevel,
     parents: &mut [Link],
     links: &mut Vec<Link>,
     idx: usize,
     n: &Node,
-    p: Point,
     growth: f64,
-    model: bool,
-    cap: Option<f64>,
+    landing: Landing,
 ) {
+    let Landing { position: p, model, radius_limit: cap } = landing;
     let distance = n.distance_mm + n.height;
     let mut radius = n.radius + (distance - n.distance_mm) * growth;
     if let Some(max) = cap {
@@ -336,10 +340,12 @@ pub fn drop_nodes(print: &PrintSettings, o: &PrintObject, levels: &mut [TreeLeve
                         down,
                         parent,
                         &nodes[parent],
-                        pos,
                         growth,
-                        inside(&volumes.get(next, 0.).collision, pos),
-                        None,
+                        Landing {
+                            position: pos,
+                            model: inside(&volumes.get(next, 0.).collision, pos),
+                            radius_limit: None,
+                        },
                     );
                     valid[j] = false;
                     valid[k] = false;
@@ -372,7 +378,7 @@ pub fn drop_nodes(print: &PrintSettings, o: &PrintObject, levels: &mut [TreeLeve
                             continue;
                         }
                         let Some(p) = poly.contour.centroid() else { continue };
-                        descend(dst, up, down, j, n, p, growth, false, None);
+                        descend(dst, up, down, j, n, growth, Landing { position: p, model: false, radius_limit: None });
                         dst.contacts.last_mut().unwrap().overhang = Arc::new(poly)
                     }
                     continue;
@@ -405,7 +411,7 @@ pub fn drop_nodes(print: &PrintSettings, o: &PrintObject, levels: &mut [TreeLeve
                         if d as f64 > reach * reach || crosses(p, other.position) {
                             continue;
                         }
-                        sum = sum + if strong { v } else { v.mul_round((1. / d) as f64) };
+                        sum += if strong { v } else { v.mul_round((1. / d) as f64) };
                     }
                     if strong && dist2(sum) > step(n).powi(2) {
                         sum = normal(sum, step(n))
@@ -438,10 +444,12 @@ pub fn drop_nodes(print: &PrintSettings, o: &PrintObject, levels: &mut [TreeLeve
                     down,
                     j,
                     n,
-                    pos,
                     growth,
-                    inside(ps, pos),
-                    Some((project(ps, pos) - p).norm_squared().sqrt() * 1e-6),
+                    Landing {
+                        position: pos,
+                        model: inside(ps, pos),
+                        radius_limit: Some((project(ps, pos) - p).norm_squared().sqrt() * 1e-6),
+                    },
                 )
             }
         }
