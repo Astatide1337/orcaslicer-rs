@@ -9,6 +9,13 @@ pub enum PlanePath {
     ArchimedeanChords,
 }
 
+#[derive(Clone, Copy)]
+pub enum PlaneBounds {
+    Surface,
+    Model(BoundingBox),
+    Assembly(BoundingBox),
+    Sparse(BoundingBox),
+}
 fn hilbert(n: usize) -> Point {
     const NEXT: [usize; 16] = [4, 0, 0, 12, 0, 4, 4, 8, 12, 8, 8, 4, 8, 12, 12, 0];
     const X: [Coord; 16] = [0, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0, 0];
@@ -106,6 +113,24 @@ impl Fill {
         angle: f32,
         model: Option<BoundingBox>,
     ) -> Vec<Polyline> {
+        self.plane_path_centered(
+            surface,
+            params,
+            pattern,
+            angle,
+            model.map_or(PlaneBounds::Surface, PlaneBounds::Sparse),
+            false,
+        )
+    }
+    pub fn plane_path_centered(
+        &self,
+        surface: &ExPolygon,
+        params: FillParams,
+        pattern: PlanePath,
+        angle: f32,
+        bounds: PlaneBounds,
+        calibration: bool,
+    ) -> Vec<Polyline> {
         let angle = (angle + std::f32::consts::FRAC_PI_2) as f64;
         let mut out = vec![];
         let distance = self.scale.scale(self.spacing) * params.multiline as f64 / params.density as f64;
@@ -118,7 +143,19 @@ impl Fill {
             let mut snug = region.extents();
             snug.offset(self.scale.scaled_epsilon());
             snug.offset(self.scale.scale(self.spacing) * params.multiline as f64);
-            let mut bb = model.map_or(snug, |b| b.rotated(-angle, None));
+            let mut bb = match bounds {
+                PlaneBounds::Surface => snug,
+                PlaneBounds::Sparse(b) | PlaneBounds::Model(b) => b.rotated(-angle, None),
+                PlaneBounds::Assembly(mut b) => {
+                    let center = b.center();
+                    b.translate(-center);
+                    b.merge(Point::new(b.min.y, b.min.x));
+                    b.merge(Point::new(b.max.y, b.max.x));
+                    b = b.scaled(std::f64::consts::SQRT_2);
+                    b.translate(center);
+                    b
+                }
+            };
             let shift = if pattern == PlanePath::HilbertCurve { bb.min } else { bb.center() };
             region.translate(-shift);
             bb.translate(-shift);
@@ -147,7 +184,7 @@ impl Fill {
                     })
                     .collect()
             };
-            if model.is_some() {
+            if matches!(bounds, PlaneBounds::Sparse(_)) {
                 points = clip_run(points, snug)
             }
             let source = Polyline::new(points);
@@ -162,6 +199,17 @@ impl Fill {
             }
             if params.anchor_length_max >= 0.05 && params.density <= 0.5 {
                 paths = self.connect_infill(paths, &region, params)
+            } else if calibration
+                && params.order == SurfaceFillOrder::Default
+                && pattern == PlanePath::ArchimedeanChords
+            {
+                let i = paths.iter().enumerate().rev().max_by(|a, b| a.1.length().total_cmp(&b.1.length())).unwrap().0;
+                let mut center = paths.remove(i);
+                if center.points[0].norm_squared() > center.points.last().unwrap().norm_squared() {
+                    center.reverse()
+                }
+                paths = chain_polylines(paths, None, self.scale);
+                paths.push(center);
             } else if params.order != SurfaceFillOrder::Default {
                 restore_source_path_order(&source, &mut paths);
                 if params.order == SurfaceFillOrder::Inward {

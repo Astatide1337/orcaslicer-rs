@@ -28,6 +28,7 @@ The program cannot slice yet: the units below are the parts it will be made of.
 | Boost.Regex recursive repeats | `regex` | GPT-6.3 Astra | `oracle/regex/run.sh 55555 {82001..82010}` 2,310,000 random and 18,423 recursive cases identical | pending |
 | Layer heights | `slicer` | Claude | `oracle/slicing/run.sh`: 20,000 requests | no |
 | Objects, regions, slicing into layers | `slicer` | Claude | `oracle/print/run.sh`: unpainted objects are identical in about 11,000 requests; about 5% of the color-painted ones differ by a few points (`oracle/print/painted.txt`); interlocking, belts and re-using earlier results are missing | no |
+| Layer fills and ironing | `slicer`, `fill` | GPT-6.3 Astra | `oracle/layer_fill/run.sh 55555 580` matched 8,700 layers from reference-prepared surfaces at both scales, including all 29 sparse settings, 113 multi-region models, 119 models with multiple body boxes and both ironing patterns. Random rotation draws use a per-operation seed as described in DECISIONS.md. | no |
 
 Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts that take one.
 

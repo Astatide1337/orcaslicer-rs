@@ -68,7 +68,7 @@ impl PrintObject {
         p: &PrintSettings,
         bridges: &[(&Surface, &Layer)],
         data: &mut InfillData,
-    ) {
+    ) -> super::Result<()> {
         let scale = p.scale;
         let nozzle = p.config.nozzle_diameter.iter().copied().fold(0., f64::max);
         let settings: Vec<_> = self
@@ -84,11 +84,11 @@ impl PrintObject {
             .collect();
         data.octrees.clear();
         if self.layers.is_empty() || !settings.iter().any(|s| s.0 > 0.) {
-            return;
+            return Ok(());
         }
         let mut mesh = self.model.raw_mesh();
         if mesh.vertices().is_empty() {
-            return;
+            return Ok(());
         }
         let axes: [Vec3d; 3] = from_fn(|i| to_octree(from_fn(|j| if i == j { 1. } else { 0. })));
         let rotation = Transformation { matrix: from_fn(|i| [axes[0][i], axes[1][i], axes[2][i], 0.]) };
@@ -96,19 +96,19 @@ impl PrintObject {
         let bodies = if self.separated_body_bboxes.len() > 1 { self.split_mesh_by_body(&mesh, scale) } else { vec![] };
         let mut overhangs = vec![vec![]; bodies.len() + 1];
         for &(s, l) in bridges {
-            if let Ok(points) = triangulate_expolygons_3d(
+            let points = triangulate_expolygons_3d(
                 std::slice::from_ref(&s.expolygon),
                 (l.print_z - l.height) as f32 as f64,
                 false,
                 scale,
-            ) {
-                let body = l.separated_body_at(s.expolygon.contour.points[0], scale);
-                for tri in points.chunks_exact(3) {
-                    let t = from_fn(|i| to_octree(tri[i]));
-                    overhangs[bodies.len()].push(t);
-                    if let Some(i) = body.filter(|&i| i < bodies.len()) {
-                        overhangs[i].push(t)
-                    }
+            )
+            .map_err(|_| super::Error::Slicing("Could not triangulate a bridge for adaptive infill".into()))?;
+            let body = l.separated_body_at(s.expolygon.contour.points[0], scale);
+            for tri in points.chunks_exact(3) {
+                let t = from_fn(|i| to_octree(tri[i]));
+                overhangs[bodies.len()].push(t);
+                if let Some(i) = body.filter(|&i| i < bodies.len()) {
+                    overhangs[i].push(t)
                 }
             }
         }
@@ -124,8 +124,7 @@ impl PrintObject {
                     used[0] = true
                 } else {
                     for l in &self.layers {
-                        for (r, reg) in l.regions.iter().enumerate().filter(|(r, _)| settings[*r] == settings[id]) {
-                            let _ = r;
+                        for (_, reg) in l.regions.iter().enumerate().filter(|(r, _)| settings[*r] == settings[id]) {
                             for s in &reg.fill_surfaces.surfaces {
                                 let b = l
                                     .separated_body_at(s.expolygon.contour.points[0], scale)
@@ -146,5 +145,6 @@ impl PrintObject {
             }
             data.octrees.push(trees)
         }
+        Ok(())
     }
 }

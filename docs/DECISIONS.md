@@ -100,3 +100,16 @@ The following locations are relative to upstream `src/` and include declarations
 | std | `slic3r/Utils/ElegooLink.cpp` | 445, 446, 447, 554, 555, 556 |
 | std | `slic3r/Utils/MoonrakerPrinterAgent.cpp` | 170, 182 |
 | std | `slic3r/Utils/Serial.cpp` | 86, 87, 88 |
+
+### Rotation templates in layer fills
+
+The `~` and `^` forms in `Fill/Fill.cpp` call process-wide `rand()` while
+walking every layer up to the requested layer. Feeding the first model from
+`oracle/layer_fill/cases.py 317 1` twice to one reference process with the
+standalone rotation query set to `+45~3` gave first-layer double bits
+4604118907212762856 and 4590503280792202374 in decimal. A second process
+reproduced the pair. TBB can assign draws to layers in a different order
+on each run. Rust starts a local glibc sequence at seed 1 for each layer's
+grouping, anchoring, fill and ironing operations. Surfaces within an operation
+share its generator. The oracle calls `srand(1)` at the same boundaries,
+including before the standalone rotation query. No output is masked.

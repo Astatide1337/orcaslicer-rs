@@ -1,11 +1,19 @@
 //! Print.hpp: what is printed and with which settings, and the results of every step.
 mod apply;
+mod fills;
+mod group_fills;
+mod infill_data;
+mod ironing;
 mod layer;
+mod narrow;
 mod paint;
 mod region;
 mod regions;
+mod rotation;
 mod slice;
 
+pub use fills::InfillData;
+pub use group_fills::SurfaceFill;
 pub use layer::{Layer, LayerRegion};
 pub use region::{
     PrintRegion, collect_printing_filaments, object_config_from_model_object, region_config_from_model_volume,
@@ -14,6 +22,7 @@ pub use region::{
 pub use regions::{
     FuzzySkinParent, FuzzySkinRegion, LayerRangeRegions, PaintedRegion, PrintObjectRegions, VolumeRegion,
 };
+pub use rotation::calculate_infill_rotation_angle;
 pub use slice::{VolumeGroup, VolumeSlices};
 
 use crate::slicing::SlicingParameters;
@@ -179,12 +188,3 @@ impl PrintObject {
         self.model.volumes.iter().any(|v| !v.fuzzy_skin_facets.is_empty())
     }
 }
-
-mod rotation;
-pub use rotation::calculate_infill_rotation_angle;
-mod fills;
-pub use fills::InfillData;
-mod group_fills;
-pub use group_fills::SurfaceFill;
-mod infill_data;
-mod narrow;

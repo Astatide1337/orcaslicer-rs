@@ -96,7 +96,11 @@ impl Fill {
                 for w in walls {
                     let mut line = w.line;
                     if w.closed {
-                        line.start_at_index(pos.nearest_point_index(&line.path.points).unwrap())
+                        // FillConcentricInternal pops the duplicated closing point before
+                        // resolving nearest-point ties. Ordinary concentric keeps it.
+                        let points = &line.path.points;
+                        let n = points.len() - usize::from(internal && points.first() == points.last());
+                        line.start_at_index(pos.nearest_point_index(&points[..n]).unwrap())
                     }
                     // Internal concentric starts every loop nearest the origin.
                     if !internal {

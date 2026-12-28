@@ -121,8 +121,8 @@ fn trace(sections: Vec<Vec<Line>>, step: Coord) -> Vec<Polygon> {
     };
     for mut slice in sections {
         for l in &mut slice {
-            l.a = l.a - dy;
-            l.b = l.b + dy;
+            l.a -= dy;
+            l.b += dy;
         }
         let mut used = vec![false; slice.len()];
         let mut next = vec![];

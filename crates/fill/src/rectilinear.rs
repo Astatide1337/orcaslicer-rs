@@ -90,7 +90,19 @@ fn slice(rings: &[Polygon], x0: Coord, step: Coord, count: usize) -> Vec<Vec<Hit
 }
 
 impl Fill {
-    pub fn rectilinear(&mut self, surface: &ExPolygon, mut params: FillParams, l: SweepLayer) -> Vec<Polyline> {
+    pub fn rectilinear(&mut self, surface: &ExPolygon, params: FillParams, l: SweepLayer) -> Vec<Polyline> {
+        self.sweep(surface, params, l, false)
+    }
+
+    /// Layer::generate_sparse_infill_polylines_for_anchoring leaves FillParams::pattern
+    /// at Rectilinear. The virtual filler still knows the requested pattern.
+    pub fn rectilinear_anchors(&mut self, surface: &ExPolygon, params: FillParams, mut l: SweepLayer) -> Vec<Polyline> {
+        if params.multiline > 1 && params.density <= 0.9999 && matches!(l.pattern, ZigZag | CrossZag | LockedZag) {
+            l.pattern = Rectilinear
+        }
+        self.sweep(surface, params, l, true)
+    }
+    fn sweep(&mut self, surface: &ExPolygon, mut params: FillParams, l: SweepLayer, anchors: bool) -> Vec<Polyline> {
         let s = self.scale;
         let width = s.scale(self.spacing) as Coord;
         let m = params.multiline;
@@ -187,7 +199,7 @@ impl Fill {
             regions.push(surface.clone())
         }
         let mut lines = intersection_pl(&lines, &regions);
-        if lateral && m > 1 {
+        if lateral && m > 1 && !anchors {
             let tol = (0.75 * width as f64) as Coord;
             let mut midpoints = vec![];
             lines.retain(|line| {
