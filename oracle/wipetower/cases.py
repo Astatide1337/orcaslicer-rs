@@ -118,7 +118,14 @@ c = dict(
 )
 for plan in ([], [[0.2, []]], [[0.2, [[1, 10, 15]]]], [[0.2, [[1, 10, 15]]], [0.2, []], [0.2, [[0, 20, 30]]]]):
     print(json.dumps(dict(large=False, config=c, bambu=plan)))
-for _ in range(int(sys.argv[2]) // 3):
+for case in range(int(sys.argv[2]) // 3):
+    dual = case % 3 == 1
+    c.update(printer_model=["Bambu Lab X1","Bambu Lab H2D","Bambu Lab H2C"][case % 3],
+             filament_nozzle_map="1,2" if case % 3 else "1,1", filament_map="1,2" if dual else "1,1",
+             nozzle_diameter="0.4,0.4" if dual else "0.4", extruder_printable_height="250,250" if dual else "250",
+             single_extruder_multi_material="0" if dual else "1", physical_extruder_map="1,0" if dual else "0",
+             filament_change_length="10,5", filament_change_length_nc="4,8",enable_pre_heating=str(case % 2),
+             filament_pre_cooling_temperature_nc="175,180")
     c.update(
         wipe_tower_wall_type=r.choice(["rib", "rectangle"]), wipe_tower_fillet_wall=str(r.randrange(2)),
         wipe_tower_extra_rib_length=str(r.choice([0, 5, 15])), prime_tower_skip_points=str(r.randrange(2)),

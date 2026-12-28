@@ -128,13 +128,7 @@ struct Purge {
 }
 fn blocks(purges: &[Purge], width: f32, h: f32, nozzle: f32, spacing: f32) -> f32 {
     let pw = nozzle * 1.25;
-    let nc = match nozzle {
-        0.2 => 0.5,
-        0.4 => 1.,
-        0.6 => 1.2,
-        0.8 => 1.4,
-        _ => 2. * nozzle * 1.25,
-    };
+    let nc = nozzle_change_width(nozzle);
     let line = width - 2. * pw;
     if purges.is_empty() || (h as f64) < EPSILON || (nozzle as f64) < EPSILON || line as f64 <= EPSILON {
         return 0.;
@@ -367,3 +361,13 @@ pub fn nearest_clear_anchor(
 
 mod prime;
 pub use prime::*;
+
+fn nozzle_change_width(nozzle: f32) -> f32 {
+    match nozzle {
+        0.2 => 0.5,
+        0.4 => 1.,
+        0.6 => 1.2,
+        0.8 => 1.4,
+        _ => 2. * nozzle * 1.25,
+    }
+}

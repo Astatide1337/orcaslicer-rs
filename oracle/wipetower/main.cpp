@@ -98,6 +98,14 @@ json bambu(const DynamicPrintConfig &c,const json &q){
     std::vector<MultiNozzleUtils::NozzleInfo> nozzles;
     for(int i=0;i<cfg.nozzle_diameter.size();++i)
         nozzles.push_back({"0.4",nvtStandard,i,i});
+    if(c.has("filament_nozzle_map")){
+        nozzles.clear();
+        for(size_t i=0;i<map.size();++i){
+            int group=cfg.filament_nozzle_map.get_at(i)-1;
+            if(group==int(nozzles.size()))nozzles.push_back({"0.4",nvtStandard,map[i],group});
+            map[i]=group;
+        }
+    }
     auto groups=MultiNozzleUtils::LayeredNozzleGroupResult::create(map,nozzles,ids);
     if(!groups)throw std::runtime_error("invalid map");
     float height=0;
