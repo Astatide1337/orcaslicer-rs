@@ -27,7 +27,7 @@ The program cannot slice yet: the units below are the parts it will be made of.
 | Multi-material and fuzzy skin painting | `slices` | GPT-6.3 Astra | `oracle/painting/run.sh 912` 1,214 identical cases on convex and concave prisms, plus 8 reduced Print regressions | pending |
 | Boost.Regex recursive repeats | `regex` | GPT-6.3 Astra | `oracle/regex/run.sh 55555 {82001..82010}` 2,310,000 random and 18,423 recursive cases identical | pending |
 | Layer heights | `slicer` | Claude | `oracle/slicing/run.sh`: 20,000 requests | no |
-| Objects, regions, slicing into layers | `slicer` | Claude | `oracle/print/run.sh`: 5,600 identical requests including painted objects (seeds 6811–6818, 700 each). Seed 4903 case 645 still differs with paint removed; interlocking, belts and re-using earlier results are missing | no |
+| Objects, regions, slicing into layers | `slicer` | Claude | `oracle/print/run.sh`: 16,800 identical requests including painted objects (seeds 3781–3788, 4901–4908 and 6811–6818, 700 each); interlocking, belts and re-using earlier results are missing | no |
 
 Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts that take one.
 
