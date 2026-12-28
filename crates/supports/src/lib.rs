@@ -99,3 +99,65 @@ pub fn trim_top_contacts(bottom: &[GeneratorLayer], top: &mut [GeneratorLayer]) 
         }
     }
 }
+
+mod base;
+pub use base::*;
+
+/// SupportCommon.cpp. Each occupied print height gets one support layer.
+#[derive(Debug)]
+pub struct SupportLayer {
+    pub print_z: f64,
+    pub height: f64,
+    pub interface_id: usize,
+}
+
+/// Pass each layer once, with a flag for base material used as an interface.
+pub fn install_layers(layers: &mut [(&mut GeneratorLayer, bool)]) -> Vec<SupportLayer> {
+    layers.sort_by(|(a, _), (b, _)| {
+        a.print_z.total_cmp(&b.print_z).then(b.height.total_cmp(&a.height)).then(b.bridging.cmp(&a.bridging))
+    });
+    let mut out = Vec::<SupportLayer>::new();
+    let mut id = 0;
+    let mut rest = layers;
+    while !rest.is_empty() {
+        let max = rest[0].0.print_z + EPSILON;
+        let end = rest.partition_point(|(l, _)| l.print_z <= max);
+        let (group, tail) = rest.split_at_mut(end);
+        rest = tail;
+        let print_z = 0.5 * (group[0].0.print_z + group[end - 1].0.print_z);
+        let mut height = group[0].0.height;
+        let mut occupied = false;
+        let mut contact = None;
+        let mut other_interface = false;
+        for (l, base_interface) in group {
+            l.print_z = print_z;
+            height = height.min(l.height);
+            if l.polygons.is_empty() {
+                continue;
+            }
+            occupied = true;
+            if l.kind == Kind::TopContact {
+                contact = Some(l.bottom_z);
+            } else if *base_interface
+                || matches!(
+                    l.kind,
+                    Kind::RaftInterface | Kind::BottomContact | Kind::BottomInterface | Kind::TopInterface
+                )
+            {
+                other_interface = true;
+            }
+        }
+        if occupied {
+            let mut interface_id = id;
+            if other_interface {
+                id += 1;
+            } else if let Some(z) = contact
+                && let Some(prev) = out.iter().find(|l| (l.print_z - z).abs() < EPSILON)
+            {
+                interface_id = prev.interface_id + 1;
+            }
+            out.push(SupportLayer { print_z, height, interface_id });
+        }
+    }
+    out
+}
