@@ -41,10 +41,10 @@ fn has_area(points: &[Vec3d]) -> bool {
     for p in points.windows(2).skip(1) {
         let a = sub(p[0], points[0]);
         let b = sub(p[1], points[0]);
-        for i in 0..3 {
+        for (i, component) in normal.iter_mut().enumerate() {
             let j = (i + 1) % 3;
             let k = (i + 2) % 3;
-            normal[i] += a[j] * b[k] - a[k] * b[j]
+            *component += a[j] * b[k] - a[k] * b[j]
         }
     }
     norm_sq(normal).sqrt() > 1e-8
