@@ -9,7 +9,7 @@ pub struct Extrusion {
     pub width: f32,
     pub tool: usize,
 }
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct NozzleChange {
     pub gcode: String,
     pub positions: Option<[Pos; 3]>,

@@ -22,6 +22,7 @@ struct Block<'a> {
     forward: bool,
     tool: usize,
     index: usize,
+    first: usize,
     z: f32,
     h: f32,
     depth: f32,
@@ -29,10 +30,11 @@ struct Block<'a> {
     previous_fill: f32,
     height: f32,
     rib: bool,
+    separate_wall: bool,
+    first_depth: f32,
     nc: f32,
     nc_gap: f32,
-    last_wipe: Vec<Pos>,
-    last_extruder_change: bool,
+    last_nozzle: NozzleChange,
     skip: Vec<Pos>,
     brim: f32,
     out: BambuTower,
@@ -90,11 +92,7 @@ impl Block<'_> {
                 finish_first: !change,
                 tool_change: change,
                 unretract_on_arrival: true,
-                nozzle: NozzleChange {
-                    wipe_path: self.last_wipe.clone(),
-                    extruder_change: self.last_extruder_change,
-                    ..Default::default()
-                },
+                nozzle: self.last_nozzle.clone(),
                 ..Default::default()
             },
         }
@@ -138,7 +136,7 @@ impl Block<'_> {
         }
         let flow = cross_section(h, nc) / self.area;
         let speed = 60. * w.speed_limit / flow;
-        let dy = if self.index == 0 { nc } else { self.spacing * self.nc_gap };
+        let dy = if self.index == self.first { nc } else { self.spacing * self.nc_gap };
         let mut path = vec![];
         for i in 0..lines {
             let bridge = self.bridge(w.pos[1]);
@@ -166,9 +164,7 @@ impl Block<'_> {
         if !extruder_change && lines > 0 {
             writeln!(w.result.gcode, "M632 S{new} M N\nM633").unwrap()
         }
-        self.last_extruder_change = extruder_change;
         writeln!(w.result.gcode, "; NOZZLE_CHANGE_END OF{old} NF{new} ON{a} NN{b}").unwrap();
-        self.last_wipe.clone_from(&path);
         NozzleChange {
             gcode: w.result.gcode,
             positions: Some([w.rot.apply(start), w.rot.apply(w.pos), start]),
@@ -180,10 +176,10 @@ impl Block<'_> {
         let old = self.tool;
         self.tool = new;
         let p = self.pw;
-        let first = self.index == 0;
+        let first = self.index == self.first;
         let span = self.width - 2. * p;
         let right = p + span;
-        let length = if first { depth / p * span } else { volume / cross_section(self.h, p) };
+        let length = if self.index == 0 { depth / p * span } else { volume / cross_section(self.h, p) };
         let from_top = self.index % 2 == 1;
         self.forward = (self.index + 3) % 4 >= 2;
         let y = bottom + if from_top { (length / span).trunc() * (self.spacing * self.gap) } else { 0. };
@@ -279,13 +275,23 @@ impl Block<'_> {
         w.result.gcode.push_str("G92 E0\n; CP TOOLCHANGE END\n;------------------\n\n\n");
         w.result
     }
-    fn finish(&mut self, bottom: f32, wall: bool, fill: bool) -> ToolChangeResult {
+    fn finish(&mut self, bottom: f32, wall: bool, fill: bool, standalone: bool) -> ToolChangeResult {
         let p = self.pw;
         let right = p + (self.width - 2. * p);
-        let top = if wall { bottom + (self.depth - 2. * p) } else { bottom + (p + self.depth - bottom - p) };
+        let top = if standalone {
+            bottom + (self.depth - bottom)
+        } else if wall {
+            bottom + (self.depth - 2. * p)
+        } else {
+            bottom + (p + self.depth - bottom - p)
+        };
         let start = [if self.forward { right } else { p }, top];
+        if wall && !standalone {
+            self.last_nozzle.gcode.clear();
+            self.last_nozzle.positions = None;
+        }
         let mut w = self.writer(start, false);
-        let first = self.index == 0;
+        let first = self.index == self.first;
         let speed = if first { self.speed } else { self.max.min(60. * w.speed_limit / w.flow) };
         w.result.gcode.push_str("; WIPE_TOWER_START\n");
         let mut target = [0., 0.];
@@ -347,11 +353,13 @@ impl Block<'_> {
                 w.result.gcode.push_str("; CP EMPTY GRID END\n;------------------\n\n\n\n\n\n\n");
             }
         }
+        let mut need_target = !wall;
         if wall {
             let s = self.scale;
             let spacing = self.spacing * p;
-            let up = ((((self.depth + p - p) as f64 - EPSILON) as f32 / spacing).ceil() * spacing + p)
-                .min(self.out.result.depth);
+            let extent = if standalone { self.depth } else { self.depth + p };
+            let up =
+                ((((extent - p) as f64 - EPSILON) as f32 / spacing).ceil() * spacing + p).min(self.out.result.depth);
             let lower = ((((-p) as f64 + EPSILON) as f32 / spacing).floor() * spacing + p).max(-self.shift);
             let mut poly = Polygon::new(
                 [[0., lower], [self.width, lower], [self.width, up], [0., up]]
@@ -368,23 +376,29 @@ impl Block<'_> {
                 }
                 poly = union(&vec![poly, body]).remove(0)
             }
-            let (mut poly, mut lines) = gaps::paths(poly, &self.skip, self.width, 2.5 * p, s);
+            let perimeter = standalone || !self.separate_wall;
+            let (mut poly, mut lines) =
+                if perimeter { gaps::paths(poly, &self.skip, self.width, 2.5 * p, s) } else { (poly, vec![]) };
             let mut paths = vec![];
             let width = self.brim;
             let step = p - self.h * EDGE;
             let mut loops = ((width + step / 2.) / step) as usize;
             if !first {
-                loops = if self.depth + p == self.out.result.depth {
-                    loops.min((3. / step) as usize).saturating_sub(self.index)
+                loops = if self.depth == self.first_depth {
+                    (loops.min((3. / step) as usize) + self.first).saturating_sub(self.index)
                 } else {
                     0
                 }
             }
+            if standalone {
+                loops = 0
+            }
+            need_target = !perimeter && loops == 0;
             if first && loops > 0 {
                 self.out.result.brim = loops as f32 * step + step / 2.
             }
             let xy = |p: Point| [s.unscaled_f32(p.x), s.unscaled_f32(p.y)];
-            for j in 0..=loops {
+            for j in usize::from(!perimeter)..=loops {
                 if j > 0 {
                     poly = offset_polygon(&poly, s.scaled_f32(step) as f32, Join::MITER).remove(0)
                 }
@@ -409,7 +423,7 @@ impl Block<'_> {
                     line.simplify(s.scale(0.1));
                     *points = line.points;
                 }
-                if first && j == 0 {
+                if self.index == 0 && j == 0 {
                     // get_extents merges line bounds, ignoring later zero-area boxes.
                     let mut boxes = lines.iter().map(|points| BoundingBox::from_points(points, false));
                     let mut extent = boxes.next().unwrap_or_default();
@@ -445,7 +459,7 @@ impl Block<'_> {
         }
         w.result.gcode.push_str("; WIPE_TOWER_END\n");
         w.result.end = w.rot.apply(w.pos);
-        if !wall {
+        if need_target {
             w.result.wipe_path = vec![w.result.end, w.rot.apply(target)];
         }
         w.result
@@ -528,6 +542,16 @@ pub fn generate_bambu(c: &DynamicConfig, scale: Scale, input: &[BambuLayer]) -> 
     } else {
         width
     };
+    let wrap = flag(c, "enable_wrapping_detection");
+    let normal = !smooth(c) && !wrap;
+    let idle = if wrap {
+        10.
+    } else if smooth(c) {
+        limit_depth(height)
+    } else {
+        0.
+    };
+    let width = if rib && initial == 0. && !normal { idle } else { width };
     out.width = width;
     let mut depths = vec![];
     let mut freq = vec![0; n];
@@ -562,12 +586,38 @@ pub fn generate_bambu(c: &DynamicConfig, scale: Scale, input: &[BambuLayer]) -> 
         depths.fill(d)
     }
     let spacing = if !rib && d > 0. { (limit_depth(height) / d).max(1.) } else { 1. };
-    let total = if d > 0. { d * spacing + pw } else { 0. };
+    let total = if d > 0. { d * spacing + pw } else { idle };
     out.result.depth = total;
     let diag = (total * total + width * width).sqrt();
-    let min_length = if rib && d < limit_depth(height) { limit_depth(height) * std::f32::consts::SQRT_2 } else { 0. };
+    let min_length = if rib && (if d > 0. { d } else { idle }) < limit_depth(height) {
+        limit_depth(height) * std::f32::consts::SQRT_2
+    } else {
+        0.
+    };
     out.result.rib_length = diag.max(diag.max(min_length) + number(c, "wipe_tower_extra_rib_length") as f32);
     out.result.rib_width = out.result.rib_width.min(total.min(width) / 2.);
+    let sparse = input.iter().map(|l| l.1.is_empty()).collect::<Vec<_>>();
+
+    let skip = normal && flag(c, "wipe_tower_no_sparse_layers");
+    let first = if skip { sparse.iter().position(|&v| !v).unwrap_or(input.len()) } else { 0 };
+    let mut heights = input.iter().map(|l| l.0).collect::<Vec<_>>();
+    let away = if normal && !skip && flag(c, "wipe_tower_sparse_layers_combination") {
+        let mut tool = 0;
+        let caps = input
+            .iter()
+            .map(|(_, row)| {
+                let idx = head(c, tool) as usize;
+                let cap = float(c, "max_layer_height", idx);
+                if let Some(t) = row.last() {
+                    tool = t.0
+                }
+                if cap > 0. { cap } else { 0.75 * float(c, "nozzle_diameter", idx) }
+            })
+            .collect::<Vec<_>>();
+        combine(&mut heights, &sparse, &caps, first)
+    } else {
+        vec![false; input.len()]
+    };
     let mut b = Block {
         c,
         scale,
@@ -581,6 +631,7 @@ pub fn generate_bambu(c: &DynamicConfig, scale: Scale, input: &[BambuLayer]) -> 
         forward: true,
         tool: 0,
         index: 0,
+        first,
         z: 0.,
         h: 0.,
         depth: 0.,
@@ -588,10 +639,11 @@ pub fn generate_bambu(c: &DynamicConfig, scale: Scale, input: &[BambuLayer]) -> 
         previous_fill: 0.,
         height,
         rib,
+        separate_wall: smooth(c) || (wrap && n <= 1),
+        first_depth: if normal { d * spacing } else { total },
         nc,
         nc_gap,
-        last_wipe: vec![],
-        last_extruder_change: true,
+        last_nozzle: NozzleChange { extruder_change: true, ..Default::default() },
         skip: vec![],
         brim: {
             let v = number(c, "prime_tower_brim_width") as f32;
@@ -601,9 +653,10 @@ pub fn generate_bambu(c: &DynamicConfig, scale: Scale, input: &[BambuLayer]) -> 
     };
     for (i, ((h, row), depth)) in input.iter().zip(depths).enumerate() {
         b.z += h;
-        b.h = *h;
+        b.h = heights[i];
         b.index = i;
-        b.depth = depth * spacing;
+        let block_depth = depth * spacing;
+        b.depth = if normal { block_depth } else { total };
         if b.depth < pw {
             continue;
         }
@@ -625,15 +678,27 @@ pub fn generate_bambu(c: &DynamicConfig, scale: Scale, input: &[BambuLayer]) -> 
                 y += dy;
             }
         }
+        let standalone = if b.separate_wall {
+            let mut start = pw;
+            let mut old = b.tool;
+            for &(new, v, _) in row {
+                start += (ram(width, *h, old, new).0 + raw(width, v, *h)) * spacing;
+                old = new;
+            }
+            Some(b.finish(start, true, false, true))
+        } else {
+            None
+        };
         if row.is_empty() {
             b.previous_fill = pw;
-            let t = b.finish(pw, true, true);
-            b.out.result.layers.push(vec![t]);
+            let mut t = b.finish(pw, true, true, false);
+            t.combined_away = away[i];
+            b.out.result.layers.push(standalone.into_iter().chain([t]).collect());
             continue;
         }
         let mut after = None;
         let selected = if row.iter().any(|r| r.0 == wall) { wall } else { b.tool };
-        let mut perimeter = (selected == b.tool).then(|| b.finish(pw, true, false));
+        let mut perimeter = (selected == b.tool).then(|| b.finish(pw, true, false, false));
         let mut changes = vec![];
         let mut bottom = pw;
         for (j, &(new, v, purge)) in row.iter().enumerate() {
@@ -651,10 +716,13 @@ pub fn generate_bambu(c: &DynamicConfig, scale: Scale, input: &[BambuLayer]) -> 
                 None
             };
             bottom += nd * spacing;
-            let mut change = b.change(new, v, purge, bottom, dy);
             if let Some(n) = nozzle {
-                change.nozzle = n
+                b.last_nozzle = n
+            } else {
+                b.last_nozzle.gcode.clear();
+                b.last_nozzle.positions = None
             }
+            let change = b.change(new, v, purge, bottom, dy);
             changes.push(change);
             bottom += dy;
             if j + 1 < row.len() {
@@ -662,11 +730,12 @@ pub fn generate_bambu(c: &DynamicConfig, scale: Scale, input: &[BambuLayer]) -> 
             }
             if new == selected {
                 after = Some(j);
-                perimeter = Some(b.finish(pw, true, false))
+                perimeter = Some(b.finish(pw, true, false, false))
             }
         }
+        b.depth = block_depth;
         if bottom + (EPSILON as f32) < b.depth {
-            let fill = b.finish(bottom, false, true);
+            let fill = b.finish(bottom, false, true, false);
             b.previous_fill = bottom;
             let last = changes.pop().unwrap();
             changes.push(merge_result(last, fill, max))
@@ -676,7 +745,16 @@ pub fn generate_bambu(c: &DynamicConfig, scale: Scale, input: &[BambuLayer]) -> 
         let k = after.unwrap_or(0);
         let t = std::mem::take(&mut changes[k]);
         let p = perimeter.unwrap();
-        changes[k] = if after.is_some() { merge_result(t, p, max) } else { merge_result(p, t, max) };
+        changes[k] = if !p.gcode.lines().any(|l| !l.is_empty() && !l.starts_with(';')) {
+            t
+        } else if after.is_some() {
+            merge_result(t, p, max)
+        } else {
+            merge_result(p, t, max)
+        };
+        if let Some(t) = standalone {
+            changes.insert(0, t)
+        }
         b.out.result.layers.push(changes);
     }
     Ok(b.out)

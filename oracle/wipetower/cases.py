@@ -120,6 +120,9 @@ for plan in ([], [[0.2, []]], [[0.2, [[1, 10, 15]]]], [[0.2, [[1, 10, 15]]], [0.
     print(json.dumps(dict(large=False, config=c, bambu=plan)))
 for case in range(int(sys.argv[2]) // 3):
     dual = case % 3 == 1
+    c.update(wipe_tower_no_sparse_layers=str(int(case % 5 == 1)), max_layer_height="0.45",
+             wipe_tower_sparse_layers_combination=str(int(case % 5 == 2)),
+             timelapse_type=str(int(case % 5 == 3)), enable_wrapping_detection=str(int(case % 5 == 4)))
     c.update(printer_model=["Bambu Lab X1","Bambu Lab H2D","Bambu Lab H2C"][case % 3],
              filament_nozzle_map="1,2" if case % 3 else "1,1", filament_map="1,2" if dual else "1,1",
              nozzle_diameter="0.4,0.4" if dual else "0.4", extruder_printable_height="250,250" if dual else "250",
