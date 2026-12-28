@@ -321,10 +321,21 @@ impl<'a> TreeModelVolumes<'a> {
                         }
                     })
                     .collect();
-            let mut data = Vec::with_capacity(expanded.len());
+            let mut data: Vec<Paths> = Vec::with_capacity(expanded.len());
             let mut places = vec![vec![]; expanded.len()];
             for i in 0..expanded.len() {
-                let mut ps = expanded[i.saturating_sub(s.bottom)..=i].concat();
+                let start = i.saturating_sub(s.bottom);
+                let end = (i + s.top + 1).min(expanded.len());
+                if start > 0
+                    && i + s.top < expanded.len()
+                    && self.blockers.get(i) == self.blockers.get(i - 1)
+                    && self.outlines[start..end] == self.outlines[start - 1..end - 1]
+                    && (r != 0 || !s.on_model)
+                {
+                    data.push(data[i - 1].clone());
+                    continue;
+                }
+                let mut ps = expanded[start..=i].concat();
                 for (j, above) in self.outlines[i + 1..].iter().take(s.top).enumerate() {
                     let d = if s.top == 1 {
                         s.minimum / 2
@@ -430,6 +441,13 @@ impl<'a> TreeModelVolumes<'a> {
         let layers = self.walls.entry(key).or_insert_with(|| {
             let mut areas = vec![self.collisions[&zero][0].clone()];
             for j in 1..self.outlines.len() {
+                if j > 1
+                    && self.collisions[&zero][j] == self.collisions[&zero][j - 1]
+                    && self.collisions[&radius][j - 1] == self.collisions[&radius][j - 2]
+                {
+                    areas.push(areas[j - 1].clone());
+                    continue;
+                }
                 areas.push(polygons_simplify(
                     &intersection(&self.collisions[&zero][j], &self.collisions[&radius][j - 1]),
                     self.settings.resolution,
@@ -473,7 +491,16 @@ impl<'a> TreeModelVolumes<'a> {
                 last = step;
             }
             for i in 1..self.outlines.len() {
-                let current = if holefree { &self.holefree[&r][i] } else { &self.collisions[&r][i] };
+                let outlines = if holefree { &self.holefree[&r] } else { &self.collisions[&r] };
+                if i > 1
+                    && data[i - 1] == data[i - 2]
+                    && outlines[i] == outlines[i - 1]
+                    && (!to_model || !s.on_model || self.placeable[&r][i] == self.placeable[&r][i - 1])
+                {
+                    data.push(data[i - 1].clone());
+                    continue;
+                }
+                let current = &outlines[i];
                 let mut area = data.last().unwrap().clone();
                 for j in 0..count {
                     let mut ps = current.clone();

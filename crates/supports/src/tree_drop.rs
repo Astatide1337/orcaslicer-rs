@@ -106,6 +106,7 @@ fn spanning_tree(nodes: &[Node], ids: &[usize]) -> Vec<Vec<usize>> {
     }
     edges
 }
+#[derive(Clone)]
 struct Region {
     collision: Vec<ExPolygon>,
     avoid: Vec<ExPolygon>,
@@ -126,6 +127,14 @@ impl Volumes<'_> {
         if !self.cache.contains_key(&(layer, key)) {
             for i in 0..=layer {
                 if self.cache.contains_key(&(i, key)) {
+                    continue;
+                }
+                if i >= 2
+                    && self.outlines[i] == self.outlines[i - 1]
+                    && self.o.layers[i - 1].height == self.o.layers[i - 2].height
+                    && self.cache[&(i - 1, key)].avoid == self.cache[&(i - 2, key)].avoid
+                {
+                    self.cache.insert((i, key), self.cache[&(i - 1, key)].clone());
                     continue;
                 }
                 let offset = |ps: &[ExPolygon], d: f64| offset_ex(ps, SCALE.scale(d) as f32, Join::MITER);
