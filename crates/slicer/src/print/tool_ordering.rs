@@ -162,12 +162,7 @@ impl ToolOrdering {
             let before = row.extruders.len();
             for (r, region) in layer.regions.iter().zip(&o.regions.all) {
                 let c = &region.config;
-                let overridable = |e: &ExtrusionEntity| {
-                    let ExtrusionEntity::Collection(paths) = e else { return false };
-                    at(&config.filament_soluble, row.extruder(paths, c) as usize) == 0
-                        && (o.config.flush_into_objects
-                            || (o.config.flush_into_infill && e.role() == ExtrusionRole::InternalInfill))
-                };
+                let overridable = |e: &ExtrusionEntity| row.overridable(config, o, c, e);
                 let walls = &r.perimeters.entities;
                 let keep_walls = walls.iter().any(|e| !overridable(e));
                 let keep_fill = r.fills.entities.iter().any(|e| !overridable(e));
@@ -883,5 +878,192 @@ impl ToolOrdering {
         order.statistics(prime);
         order.assign_custom_gcodes(info, count, single);
         Ok(order)
+    }
+}
+
+/// An extrusion on the current layer, identified without pointers into the print.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct WipeEntity {
+    pub object: usize,
+    pub region: usize,
+    pub perimeter: bool,
+    pub entity: usize,
+}
+/// Per-entity volumes for the matching support layer of one object.
+#[derive(Default, Debug)]
+pub struct SupportVolumes {
+    pub body: Vec<f64>,
+    pub interface: Vec<f64>,
+}
+
+#[derive(Default, Debug)]
+pub struct WipingExtrusions {
+    assignments: BTreeMap<WipeEntity, Vec<i32>>,
+    pub support: BTreeMap<usize, u32>,
+    pub interface: BTreeMap<usize, u32>,
+}
+
+impl LayerTools {
+    fn material(&self, configured: i32) -> u32 {
+        let id = if self.extruder_override == 0 { configured as u32 } else { self.extruder_override }.saturating_sub(1);
+        self.resolution.get(&id).copied().unwrap_or(id)
+    }
+    fn overridable(&self, c: &PrintConfig, o: &PrintObject, r: &PrintRegionConfig, e: &ExtrusionEntity) -> bool {
+        let ExtrusionEntity::Collection(paths) = e else { return false };
+        at(&c.filament_soluble, self.extruder(paths, r) as usize) == 0
+            && (o.config.flush_into_objects
+                || (o.config.flush_into_infill && e.role() == ExtrusionRole::InternalInfill))
+    }
+}
+impl WipingExtrusions {
+    pub fn any(&self) -> bool {
+        !(self.assignments.is_empty() && self.support.is_empty() && self.interface.is_empty())
+    }
+    /// Negative values encode the original tool as -id-1, positive and zero are purge assignments.
+    pub fn overrides(&mut self, key: WipeEntity, original: i32, copies: usize) -> Option<&[i32]> {
+        let ids = self.assignments.get_mut(&key)?;
+        ids.resize(copies, -1);
+        for v in ids.iter_mut() {
+            if *v == -1 {
+                *v = -original - 1
+            }
+        }
+        Some(ids)
+    }
+    fn assign(&mut self, key: WipeEntity, copy: usize, copies: usize, id: i32) -> bool {
+        let ids = self.assignments.entry(key).or_insert_with(|| vec![-1; copies]);
+        if ids[copy] != -1 {
+            return false;
+        }
+        ids[copy] = id;
+        true
+    }
+    /// Assign complete collections, in print order. Return the volume still owed by the tower.
+    pub fn mark(
+        &mut self,
+        print: &Print,
+        lt: &LayerTools,
+        support: &BTreeMap<usize, SupportVolumes>,
+        old: u32,
+        new: u32,
+        mut volume: f32,
+    ) -> f32 {
+        let c = &print.settings.config;
+        if volume <= 0.
+            || [old, new]
+                .iter()
+                .any(|&id| at(&c.filament_soluble, id as usize) != 0 || at(&c.filament_is_support, id as usize) != 0)
+        {
+            return volume.max(0.);
+        }
+        let mut objects = print.objects.iter().enumerate().collect::<Vec<_>>();
+        objects.sort_by_key(|(_, o)| (!o.config.flush_into_objects, o.model.id.0));
+        for second in [false, true] {
+            for &(object, o) in &objects {
+                let cfg = &o.config;
+                if !second && !cfg.flush_into_objects {
+                    break;
+                }
+                let Some(layer) = o.layers.iter().find(|l| (l.print_z - lt.print_z).abs() < EPSILON) else { continue };
+                let copies = o.instances.len();
+                for copy in 0..copies {
+                    for (region, (lr, r)) in layer.regions.iter().zip(&o.regions.all).enumerate() {
+                        let rc = &r.config;
+                        let only = cfg.flush_into_infill && !cfg.flush_into_objects;
+                        let perimeter = rc.is_infill_first == second && !only;
+                        if perimeter && !cfg.flush_into_objects {
+                            continue;
+                        }
+                        if only
+                            && !rc.is_infill_first
+                            && !lt.is_extruder_order(lt.material(rc.outer_wall_filament_id), new)
+                        {
+                            continue;
+                        }
+                        let group = if perimeter { &lr.perimeters } else { &lr.fills };
+                        for (entity, e) in group.entities.iter().enumerate() {
+                            if !lt.overridable(c, o, rc, e) {
+                                continue;
+                            }
+                            let amount = e.total_volume(print.settings.scale);
+                            if amount > 0.
+                                && self.assign(
+                                    WipeEntity { object, region, perimeter, entity },
+                                    copy,
+                                    copies,
+                                    new as i32,
+                                )
+                            {
+                                volume -= amount as f32;
+                                if volume <= 0. {
+                                    return 0.;
+                                }
+                            }
+                        }
+                    }
+                    if cfg.flush_into_support
+                        && let Some(s) = support.get(&object)
+                    {
+                        let interface = cfg.support_interface_filament;
+                        let avoid = cfg.support_interface_not_for_body
+                            && interface != 0
+                            && [old, new].contains(&(interface as u32 - 1));
+                        for (eligible, map, amounts) in [
+                            (cfg.support_filament == 0 && !avoid, &mut self.support, &s.body),
+                            (interface == 0, &mut self.interface, &s.interface),
+                        ] {
+                            if eligible && let std::collections::btree_map::Entry::Vacant(slot) = map.entry(object) {
+                                slot.insert(new);
+                                for amount in amounts {
+                                    volume = (volume as f64 - amount) as f32;
+                                    if volume <= 0. {
+                                        return 0.;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        volume
+    }
+    pub fn ensure_order(&mut self, print: &Print, lt: &LayerTools) {
+        let c = &print.settings.config;
+        let mut ids =
+            lt.extruders.iter().copied().filter(|&id| {
+                at(&c.filament_soluble, id as usize) == 0 && at(&c.filament_is_support, id as usize) == 0
+            });
+        let first = ids.next().unwrap_or(u32::MAX);
+        let last = ids.next_back().unwrap_or(first);
+        for (object, o) in print.objects.iter().enumerate() {
+            let Some(l) = o.layers.iter().find(|l| (l.print_z - lt.print_z).abs() < EPSILON) else { continue };
+            for (region, (lr, r)) in l.regions.iter().zip(&o.regions.all).enumerate() {
+                let rc = &r.config;
+                // In ToolOrdering.cpp the logical OR is inside is_extruder_order's second argument.
+                let other = u32::from(last != 0 || !lt.extruders.contains(&lt.material(rc.sparse_infill_filament_id)));
+                for (perimeter, group) in [(false, &lr.fills), (true, &lr.perimeters)] {
+                    if !perimeter
+                        && !rc.is_infill_first
+                        && !lt.is_extruder_order(lt.material(rc.outer_wall_filament_id), other)
+                    {
+                        continue;
+                    }
+                    let id = if perimeter != rc.is_infill_first { first } else { last };
+                    for (entity, e) in group.entities.iter().enumerate() {
+                        if lt.overridable(c, o, rc, e) {
+                            for copy in 0..o.instances.len() {
+                                self.assign(
+                                    WipeEntity { object, region, perimeter, entity },
+                                    copy,
+                                    o.instances.len(),
+                                    id as i32,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

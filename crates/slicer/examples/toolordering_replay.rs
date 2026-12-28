@@ -25,12 +25,45 @@ fn run(s: &str) -> Value {
         let object = model.add_object();
         let [x, y, z]: [f64; 3] = serde_json::from_value(dims.clone()).unwrap();
         object.add_volume(orca_mesh::its_make_cube(x, y, z), ModelVolumeType::ModelPart);
-        object.add_instance(Default::default());
+        for _ in 0..q["copies"].as_u64().unwrap_or(1) {
+            object.add_instance(Default::default());
+        }
         let mut print = Print::default();
         print.apply(model, c).unwrap();
         for o in &mut print.objects {
             o.slice(&print.settings).unwrap();
             o.make_perimeters(&print.settings, 1000).unwrap();
+        }
+        if let Some(wipe) = q.get("wipe") {
+            let mut rows = vec![];
+            let o = &print.objects[0];
+            let changes: Vec<(u32, u32, f32)> = serde_json::from_value(wipe.clone()).unwrap();
+            for l in &o.layers {
+                let mut lt = LayerTools::new(l.print_z);
+                lt.extruders = serde_json::from_value(q["tools"].clone()).unwrap();
+                let mut w = WipingExtrusions::default();
+                let volumes = changes
+                    .iter()
+                    .map(|&(a, b, v)| (w.mark(&print, &lt, &Default::default(), a, b, v) as f64).to_bits())
+                    .collect::<Vec<_>>();
+                if q["ensure"].as_bool().unwrap() {
+                    w.ensure_order(&print, &lt)
+                }
+                let mut assignments = vec![];
+                for (region, lr) in l.regions.iter().enumerate() {
+                    for (perimeter, group) in [(false, &lr.fills), (true, &lr.perimeters)] {
+                        for entity in 0..group.entities.len() {
+                            assignments.push(json!(w.overrides(
+                                WipeEntity { object: 0, region, perimeter, entity },
+                                0,
+                                o.instances.len()
+                            )))
+                        }
+                    }
+                }
+                rows.push(json!([volumes, assignments, w.any()]));
+            }
+            return json!(rows);
         }
         let first = q["first"].as_u64().map(|x| x as u32).filter(|&x| x != u32::MAX);
         let order = ToolOrdering::for_print(&print, &[], first, q["prime"].as_bool().unwrap()).unwrap();

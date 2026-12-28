@@ -63,3 +63,12 @@ for i in range(int(sys.argv[2]) if len(sys.argv)>2 else 3000):
             config=dict(wall_loops=str(r.randint(1,4)),layer_height=pick(["0.12","0.2","0.28"]),
                         timelapse_type=str(r.randrange(2)),wall_generator=pick(["classic","arachne"])),
             first=pick([0,2**32-1]),prime=bool(r.randrange(2))),separators=(',',':')))
+
+r = random.Random(int(sys.argv[1]))
+for i in range(int(sys.argv[2]) // 50):
+    print(json.dumps(dict(cube=[r.randint(5, 20), r.randint(5, 20), 1], copies=r.randint(1, 4),
+        config=dict(wall_loops=str(r.randint(1, 4)), wall_generator=r.choice(["classic", "arachne"]),
+                    flush_into_objects=str(int(i % 5 != 0)), is_infill_first=str(i % 2),
+                    filament_soluble=r.choice(["0,0,0", "0,0,1"]), filament_is_support="0,0,0"),
+        tools=r.sample([0, 1, 2], 3), wipe=[[0, 1, r.choice([0, 1, 20, 100])], [1, 2, r.randint(1, 100)]],
+        ensure=bool(i % 3)), separators=(',', ':')))

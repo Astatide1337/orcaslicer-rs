@@ -31,13 +31,41 @@ json run(const json& q) {
         auto &dims=q.at("cube");
         auto obj=model.add_object();
         obj->add_volume(make_cube(dims[0],dims[1],dims[2]));
-        obj->add_instance();
+        for(int i=0;i<q.value("copies",1);++i)obj->add_instance();
         print.apply(model,c);
         for(auto object:print.objects()){
             object->slice();
             for(auto l:object->layers())l->restore_untyped_slices();
             for(auto l:object->layers())l->anchor_bridges_in_neighbours();
             for(auto l:object->layers())l->make_perimeters();
+        }
+        if(q.contains("wipe")){
+            json rows=json::array();
+            auto object=print.objects().front();
+            for(auto l:object->layers()){
+                LayerTools lt(l->print_z);
+                lt.extruders=q.at("tools").get<std::vector<unsigned>>();
+                auto &w=lt.wiping_extrusions();
+                std::vector<const ExtrusionEntity*> entities;
+                for(auto lr:l->regions()){
+                    for(auto collection:{&lr->fills,&lr->perimeters})
+                        for(auto e:collection->entities){
+                            entities.push_back(e);
+                            w.is_overriddable_and_mark(*dynamic_cast<const ExtrusionEntityCollection*>(e),print.config(),*object,lr->region());
+                        }
+                }
+                json volumes=json::array(),assignments=json::array();
+                for(auto &change:q.at("wipe"))
+                    volumes.push_back(bits(w.mark_wiping_extrusions(print,change[0],change[1],change[2])));
+                if(q.at("ensure").get<bool>())w.ensure_perimeters_infills_order(print);
+                for(auto e:entities){
+                    auto v=w.get_extruder_overrides(e,object,0,object->instances().size());
+                    if(v)assignments.push_back(std::vector<int>(v->begin(),v->end()));
+                    else assignments.push_back(nullptr);
+                }
+                rows.push_back({volumes,assignments,w.is_anything_overridden()});
+            }
+            return rows;
         }
         unsigned first=q.at("first");
         ToolOrdering order(print,first,q.at("prime"));
