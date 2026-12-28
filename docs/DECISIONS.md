@@ -50,6 +50,7 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 - **Empty contours** (`polygons_simplify`, `to_lines` in ClipperUtils): the reference reads past the end. The port gives nothing for them.
 - **Zero phase in 3D honeycomb** (`Fill3DHoneycomb.cpp`) leaves the critical-point vector empty and then indexes four elements. Rust evaluates the four positions at zero offset, giving 0, one grid step twice, and two grid steps.
 - **Lightning boundary intersection** (`Fill/Lightning/TreeNode.cpp`) scores the previous intersection before assigning the first hit. Rust initializes that point to the origin and retains the previous-point scoring order.
+- **Shared extruders** (`Extruder.hpp`) leave the local position and retracted length uninitialized on construction. Rust initializes both to zero and preserves them on subsequent shared resets.
 
 Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text.
 

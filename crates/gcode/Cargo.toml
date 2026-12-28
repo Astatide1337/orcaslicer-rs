@@ -1,0 +1,17 @@
+[package]
+name = "orca-gcode"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+orca-config.workspace = true
+
+[[example]]
+name = "gcode_replay"
+test = true
+
