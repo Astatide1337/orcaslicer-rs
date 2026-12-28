@@ -27,6 +27,9 @@ struct Block<'a> {
     depth: f32,
     shift: f32,
     previous_fill: f32,
+    height: f32,
+    rib: bool,
+    skip: Vec<Pos>,
     brim: f32,
     out: BambuTower,
 }
@@ -130,6 +133,23 @@ impl Block<'_> {
             let bridge = self.bridge(w.pos[1]);
             if bridge {
                 self.set_flow(&mut w, 0.2)
+            }
+            if j == 0 && flag(self.c, "prime_tower_skip_points") {
+                let length = span.min(3.) * if self.forward { 1. } else { -1. };
+                let retract = float(self.c, "retraction_length", new);
+                let rate = float(self.c, "retraction_speed", new) * 60.;
+                w.movement([w.pos[0] + length, w.pos[1]], speeds[0], true);
+                w.load(-retract, rate);
+                w.movement([w.pos[0] - 1.5 * length, w.pos[1]], 600., false);
+                if flag(self.c, "prime_tower_flat_ironing") {
+                    w.movement([w.pos[0] + 0.5 * length, w.pos[1]], 240., false);
+                    let end = [w.pos[0] + length, w.pos[1]];
+                    w.spiral(float(self.c, "filament_tower_ironing_area", new), p);
+                    w.movement(end, speeds[0], false)
+                } else {
+                    w.movement([w.pos[0] + 1.5 * length, w.pos[1]], 240., false)
+                }
+                w.load(retract, rate);
             }
             if j == 0 && !first && float(self.c, "filament_cooling_before_tower", new) > EPSILON as f32 {
                 let temp = at(self.c.ints("nozzle_temperature").unwrap_or_default(), new, 200);
@@ -247,6 +267,17 @@ impl Block<'_> {
                     .map(|[x, y]| Point::new(s.scaled_f32(x), s.scaled_f32(y)))
                     .to_vec(),
             );
+            let body = poly.clone();
+            if self.rib {
+                poly = self.out.result.rib(poly, self.z, s, w.rot, self.height);
+            }
+            if flag(self.c, "wipe_tower_fillet_wall") && (self.rib || self.shift as f64 <= EPSILON) {
+                if self.rib {
+                    poly = gaps::rounded(poly, s)
+                }
+                poly = union(&vec![poly, body]).remove(0)
+            }
+            let (mut poly, mut lines) = gaps::paths(poly, &self.skip, self.width, 2.5 * p, s);
             let mut paths = vec![];
             let width = self.brim;
             let step = p - self.h * EDGE;
@@ -274,17 +305,46 @@ impl Block<'_> {
                     }
                 }
                 paths.push(path);
-                let pts = &poly.points;
-                let d = |v: Point| {
-                    let [x, y] = xy(v);
-                    (x - w.pos[0]).powi(2) + (y - w.pos[1]).powi(2)
-                };
-                let k = (0..pts.len()).min_by(|&a, &b| d(pts[a]).total_cmp(&d(pts[b]))).unwrap();
-                w.movement(xy(pts[k]), 0., false);
-                for i in 1..=pts.len() {
-                    w.movement(xy(pts[(k + i) % pts.len()]), speed, true)
+                if j > 0 {
+                    let mut pts = poly.points.clone();
+                    pts.push(pts[0]);
+                    lines = vec![pts]
                 }
-                target = xy(pts[(k + pts.len() - 1) % pts.len()]);
+                for points in &mut lines {
+                    let mut line = Polyline::new(std::mem::take(points));
+                    if j > 0 {
+                        line.simplify(s.scale(0.001))
+                    }
+                    line.simplify(s.scale(0.1));
+                    *points = line.points;
+                }
+                if first && j == 0 {
+                    // get_extents merges line bounds, ignoring later zero-area boxes.
+                    let mut boxes = lines.iter().map(|points| BoundingBox::from_points(points, false));
+                    let mut extent = boxes.next().unwrap_or_default();
+                    for bbox in boxes {
+                        extent.merge_box(bbox)
+                    }
+                    let min = extent.min;
+                    self.out.result.rib_offset = [-s.unscaled_f32(min.x), -s.unscaled_f32(min.y)]
+                }
+                w.trace_wall(&lines, speed, self.c, self.tool, s);
+                if j == loops {
+                    let origin = Point::new(s.scaled_f32(w.pos[0]), s.scaled_f32(w.pos[1]));
+                    let pts = &poly.points;
+                    let k = (0..pts.len()).min_by_key(|&i| (pts[i] - origin).norm_squared() as i64).unwrap();
+                    let mut left = float(self.c, "wipe_distance", self.tool) as f64;
+                    for i in 0..=pts.len() {
+                        if left < EPSILON {
+                            break;
+                        }
+                        let idx = (k + pts.len() - i) % pts.len();
+                        w.result.wipe_path.push(w.rot.apply(xy(pts[idx])));
+                        if i != 0 {
+                            left -= (pts[idx] - pts[(idx + 1) % pts.len()]).norm_squared().sqrt() * s.factor()
+                        }
+                    }
+                }
             }
             if let Some((_, previous)) = self.out.walls.last_mut().filter(|(z, _)| *z == self.z) {
                 previous.extend(paths)
@@ -294,11 +354,13 @@ impl Block<'_> {
         }
         w.result.gcode.push_str("; WIPE_TOWER_END\n");
         w.result.end = w.rot.apply(w.pos);
-        w.result.wipe_path = vec![w.result.end, w.rot.apply(target)];
+        if !wall {
+            w.result.wipe_path = vec![w.result.end, w.rot.apply(target)];
+        }
         w.result
     }
 }
-/// Generate a Type1 tower with a single adhesion block and rectangular perimeter.
+/// Generate a Type1 tower with a single adhesion block and linear wall segments.
 pub fn generate_bambu(c: &DynamicConfig, scale: Scale, input: &[BambuLayer]) -> Result<BambuTower, &'static str> {
     let diam = c.floats("filament_diameter").unwrap_or_default();
     let n = diam.len();
@@ -316,6 +378,19 @@ pub fn generate_bambu(c: &DynamicConfig, scale: Scale, input: &[BambuLayer]) -> 
     if n == 0 || width <= 2. * pw || pw <= 0. || gap <= 0. {
         return Err("invalid tower dimensions or filament count");
     }
+    let rib = choice(c, "wipe_tower_wall_type", WipeTowerWallType::Rectangle) == WipeTowerWallType::Rib;
+    let width = if rib {
+        let max_depth = input
+            .iter()
+            .map(|(h, row)| {
+                row.iter().map(|&(_, v, _)| (v / cross_section(*h, pw) / (width - 2. * pw)).ceil() * gap).sum::<f32>()
+            })
+            .fold(0f32, f32::max);
+        (((max_depth + pw) * width).sqrt() / pw).ceil() * pw
+    } else {
+        width
+    };
+    out.width = width;
     let raw = |v: f32, h: f32| (v / cross_section(h, pw) / (width - 2. * pw)).ceil() * gap;
     let mut depths = vec![];
     let mut freq = vec![0; n];
@@ -351,11 +426,12 @@ pub fn generate_bambu(c: &DynamicConfig, scale: Scale, input: &[BambuLayer]) -> 
     if flag(c, "prime_tower_enable_framework") {
         depths.fill(d)
     }
-    let spacing = if d > 0. { (limit_depth(height) / d).max(1.) } else { 1. };
+    let spacing = if !rib && d > 0. { (limit_depth(height) / d).max(1.) } else { 1. };
     let total = if d > 0. { d * spacing + pw } else { 0. };
     out.result.depth = total;
     let diag = (total * total + width * width).sqrt();
-    out.result.rib_length = diag.max(diag + number(c, "wipe_tower_extra_rib_length") as f32);
+    let min_length = if rib && d < limit_depth(height) { limit_depth(height) * std::f32::consts::SQRT_2 } else { 0. };
+    out.result.rib_length = diag.max(diag.max(min_length) + number(c, "wipe_tower_extra_rib_length") as f32);
     out.result.rib_width = out.result.rib_width.min(total.min(width) / 2.);
     let mut b = Block {
         c,
@@ -375,6 +451,9 @@ pub fn generate_bambu(c: &DynamicConfig, scale: Scale, input: &[BambuLayer]) -> 
         depth: 0.,
         shift: 0.,
         previous_fill: 0.,
+        height,
+        rib,
+        skip: vec![],
         brim: {
             let v = number(c, "prime_tower_brim_width") as f32;
             if v < 0. { auto_brim(height) } else { v }
@@ -392,6 +471,16 @@ pub fn generate_bambu(c: &DynamicConfig, scale: Scale, input: &[BambuLayer]) -> 
         if b.depth < total - pw {
             let dy = spacing * pw;
             b.shift = ((total - b.depth) / 2. / dy).round() * dy
+        }
+        b.skip.clear();
+        if flag(c, "prime_tower_skip_points") {
+            let mut y = pw;
+            for &(_, v, _) in row {
+                let dy = raw(v, *h) * spacing;
+                let x = if matches!(i % 4, 1 | 2) { width } else { 0. };
+                b.skip.push([x, if i % 2 == 1 { y + dy - spacing * gap } else { y }]);
+                y += dy;
+            }
         }
         if row.is_empty() {
             b.previous_fill = pw;

@@ -443,7 +443,7 @@ impl<'a> Planner<'a> {
         } else {
             let mut poly = Polygon::new(vec![point(0., 0.), point(width, 0.), point(width, depth), point(0., depth)]);
             if self.wall_kind() == WipeTowerWallType::Rib {
-                poly = self.rib(poly, l.z);
+                poly = self.out.rib(poly, l.z, self.scale, self.rot, self.height);
             }
             if flag(self.c, "wipe_tower_fillet_wall")
                 && (self.wall_kind() == WipeTowerWallType::Rib || self.rot.shift as f64 <= EPSILON)
@@ -471,28 +471,7 @@ impl<'a> Planner<'a> {
                 let min = BoundingBox::from_points(&poly.points, false).min;
                 self.out.rib_offset = [-scale.unscaled_f32(min.x), -scale.unscaled_f32(min.y)];
             }
-            let unscale = |p: Point| [scale.unscaled_f32(p.x), scale.unscaled_f32(p.y)];
-            let segments = paths
-                .iter()
-                .flat_map(|path| path.windows(2))
-                .map(|s| (unscale(s[0]), unscale(s[1])))
-                .collect::<Vec<_>>();
-            if let Some((i, _)) = segments.iter().enumerate().min_by(|(_, a), (_, b)| {
-                let sq = |q: Pos| (q[0] - w.pos[0]).powi(2) + (q[1] - w.pos[1]).powi(2);
-                sq(a.0).total_cmp(&sq(b.0))
-            }) {
-                w.movement(segments[i].0, 0., false);
-                for &(a, b) in segments[i..].iter().chain(&segments[..i]) {
-                    if distance(a, w.pos) as f64 > EPSILON {
-                        let retract = float(self.c, "retraction_length", self.tool);
-                        let rate = float(self.c, "retraction_speed", self.tool) * 60.;
-                        w.load(-retract, rate);
-                        w.movement(a, 600., false);
-                        w.load(retract, rate);
-                    }
-                    w.movement(b, speed, true)
-                }
-            }
+            w.trace_wall(&paths, speed, self.c, self.tool, scale);
             poly
         };
         let closest = |poly: &Polygon, pos: Pos| {
@@ -740,30 +719,6 @@ impl Planner<'_> {
     fn wall_kind(&self) -> WipeTowerWallType {
         choice(self.c, "wipe_tower_wall_type", WipeTowerWallType::Rectangle)
     }
-    fn rib(&self, body: Polygon, z: f32) -> Polygon {
-        let s = self.scale;
-        let width = s.scaled_f32(self.out.rib_width) / 2;
-        let point = |x: f32, y: f32| Point::new_scale(s, x as f64, y as f64);
-        let (a, b) = (self.rot.width, self.rot.depth);
-        let first = Line::new(point(0., 0.), point(a, b));
-        let second = Line::new(point(a, 0.), point(0., b));
-        let extra = (self.out.rib_length - (first.length() * s.factor()) as f32).max(0.) / 2.;
-        let extension = s.scaled_f32((self.height - z).abs() / self.height * extra) as f32;
-        let offset = Point::new(0, s.scaled_f32(self.rot.shift));
-        let rectangle = |mut line: Line| {
-            line.extend(extension as f64);
-            let a = line.a - offset;
-            let b = line.b - offset;
-            let len = line.length();
-            let dx = -((b.y - a.y) as f64 / len) * width as f64;
-            let dy = (b.x - a.x) as f64 / len * width as f64;
-            let shift = |p: Point, sign: f64| {
-                Point::new((p.x as f64 + sign * dx).round() as i64, (p.y as f64 + sign * dy).round() as i64)
-            };
-            Polygon::new(vec![shift(a, 1.), shift(a, -1.), shift(b, -1.), shift(b, 1.)])
-        };
-        union(&vec![rectangle(first), rectangle(second), body]).remove(0)
-    }
     fn cone(&self, l: &Layer, w: &mut Writer, speed: f32, first: bool, spacing: f32) -> Polygon {
         let width = self.rot.width;
         let depth = l.depth + self.pw;
@@ -850,7 +805,8 @@ impl Planner<'_> {
                         .map(|[x, y]| Point::new_scale(s, x as f64, y as f64))
                         .to_vec(),
                 );
-                let bounds = BoundingBox::from_points(&self.rib(body, l.z).points, false);
+                let bounds =
+                    BoundingBox::from_points(&self.out.rib(body, l.z, self.scale, self.rot, self.height).points, false);
                 low = low.min(s.unscaled_f32(bounds.min.x));
                 high = high.max(s.unscaled_f32(bounds.max.x));
             }
@@ -952,4 +908,54 @@ fn cone_fill(scale: Scale, poly: &Polygon, rect: &Polygon, spacing: f32) -> Vec<
         }
     }
     lines
+}
+
+impl Tower {
+    fn rib(&self, body: Polygon, z: f32, s: Scale, rot: Rotation, height: f32) -> Polygon {
+        let width = s.scaled_f32(self.rib_width) / 2;
+        let point = |x: f32, y: f32| Point::new_scale(s, x as f64, y as f64);
+        let (a, b) = (rot.width, rot.depth);
+        let first = Line::new(point(0., 0.), point(a, b));
+        let second = Line::new(point(a, 0.), point(0., b));
+        let extra = (self.rib_length - (first.length() * s.factor()) as f32).max(0.) / 2.;
+        let extension = s.scaled_f32((height - z).abs() / height * extra) as f32;
+        let offset = Point::new(0, s.scaled_f32(rot.shift));
+        let rectangle = |mut line: Line| {
+            line.extend(extension as f64);
+            let a = line.a - offset;
+            let b = line.b - offset;
+            let len = line.length();
+            let dx = -((b.y - a.y) as f64 / len) * width as f64;
+            let dy = (b.x - a.x) as f64 / len * width as f64;
+            let shift = |p: Point, sign: f64| {
+                Point::new((p.x as f64 + sign * dx).round() as i64, (p.y as f64 + sign * dy).round() as i64)
+            };
+            Polygon::new(vec![shift(a, 1.), shift(a, -1.), shift(b, -1.), shift(b, 1.)])
+        };
+        union(&vec![rectangle(first), rectangle(second), body]).remove(0)
+    }
+}
+
+impl Writer {
+    fn trace_wall(&mut self, paths: &[Vec<Point>], speed: f32, c: &DynamicConfig, tool: usize, scale: Scale) {
+        let unscale = |p: Point| [scale.unscaled_f32(p.x), scale.unscaled_f32(p.y)];
+        let segments =
+            paths.iter().flat_map(|path| path.windows(2)).map(|s| (unscale(s[0]), unscale(s[1]))).collect::<Vec<_>>();
+        if let Some((i, _)) = segments.iter().enumerate().min_by(|(_, a), (_, b)| {
+            let sq = |q: Pos| (q[0] - self.pos[0]).powi(2) + (q[1] - self.pos[1]).powi(2);
+            sq(a.0).total_cmp(&sq(b.0))
+        }) {
+            self.movement(segments[i].0, 0., false);
+            for &(a, b) in segments[i..].iter().chain(&segments[..i]) {
+                if distance(a, self.pos) as f64 > EPSILON {
+                    let retract = float(c, "retraction_length", tool);
+                    let rate = float(c, "retraction_speed", tool) * 60.;
+                    self.load(-retract, rate);
+                    self.movement(a, 600., false);
+                    self.load(retract, rate);
+                }
+                self.movement(b, speed, true)
+            }
+        }
+    }
 }

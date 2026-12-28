@@ -240,16 +240,7 @@ impl Wipe {
                 w.movement([w.pos[0] - 1.5 * length, w.pos[1]], 600., false);
                 w.movement([w.pos[0] + 0.5 * length, w.pos[1]], 240., false);
                 let end = [w.pos[0] + length, w.pos[1]];
-                let mut max = w.pos.map(|x| x + pw);
-                let mut min = w.pos.map(|x| x - pw);
-                for _ in 0..(area.sqrt() / pw / 2.).ceil() as usize {
-                    w.movement([max[0], w.pos[1]], 600., false);
-                    w.movement(max, 600., false);
-                    w.movement([min[0], max[1]], 600., false);
-                    w.movement(min, 600., false);
-                    max = max.map(|x| x + pw);
-                    min = min.map(|x| x - pw);
-                }
+                w.spiral(area, pw);
                 w.movement(end, speed, false);
                 w.load(retract, rate);
             }
@@ -431,6 +422,18 @@ pub fn prime(c: &DynamicConfig, height: f32, tools: &[usize]) -> Result<Priming,
     Ok(output)
 }
 impl Writer {
+    fn spiral(&mut self, area: f32, pw: f32) {
+        let mut max = self.pos.map(|x| x + pw);
+        let mut min = self.pos.map(|x| x - pw);
+        for _ in 0..(area.sqrt() / pw / 2.).ceil() as usize {
+            self.movement([max[0], self.pos[1]], 600., false);
+            self.movement(max, 600., false);
+            self.movement([min[0], max[1]], 600., false);
+            self.movement(min, 600., false);
+            max = max.map(|x| x + pw);
+            min = min.map(|x| x - pw);
+        }
+    }
     fn load(&mut self, e: f32, f: f32) {
         if e == 0. && (f == 0. || f == self.feed) {
             return;

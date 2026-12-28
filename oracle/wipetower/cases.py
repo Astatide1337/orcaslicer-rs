@@ -120,6 +120,10 @@ for plan in ([], [[0.2, []]], [[0.2, [[1, 10, 15]]]], [[0.2, [[1, 10, 15]]], [0.
     print(json.dumps(dict(large=False, config=c, bambu=plan)))
 for _ in range(int(sys.argv[2]) // 3):
     c.update(
+        wipe_tower_wall_type=r.choice(["rib", "rectangle"]), wipe_tower_fillet_wall=str(r.randrange(2)),
+        wipe_tower_extra_rib_length=str(r.choice([0, 5, 15])), prime_tower_skip_points=str(r.randrange(2)),
+        retraction_length=r.choice(["0", "0.8"]), retraction_speed="32", wipe_distance=r.choice(["0", "1", "5"]),
+        prime_tower_flat_ironing=str(r.randrange(2)), filament_tower_ironing_area=r.choice(["0", "1", "4"]),
         prime_tower_infill_gap=r.choice(["100%", "125%", "150%"]), gcode_flavor=r.choice(["marlin2", "klipper"]),
         prime_tower_width=str(r.choice([30, 35, 60])), prime_tower_brim_width=str(r.choice([-1, 1, 3])),
         prime_tower_enable_framework=str(r.randrange(2)), initial_layer_speed=str(r.choice([20, 30, 45])),

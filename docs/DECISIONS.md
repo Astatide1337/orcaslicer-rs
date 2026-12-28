@@ -164,3 +164,6 @@ two paths in the stored wall list. Only the last perimeter survives in the merge
 The merge retains the first result's elapsed time, including positive infinity for a perimeter
 starting with travel at zero feed. Normal Type1 moves leave the recorded filament totals at zero.
 The oracle compares these values directly, including the infinity bits.
+The Bambu rib offset uses the simplified printable paths. Polyline.cpp merges their separate
+bounding boxes, so a later horizontal or vertical segment with zero bounding area cannot
+extend the first path's bounds. Seed 55555, Type1 case 247, exposes this even on a rectangle.

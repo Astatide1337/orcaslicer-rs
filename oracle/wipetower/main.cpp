@@ -138,7 +138,7 @@ json bambu(const DynamicPrintConfig &c,const json &q){
         }
         walls.push_back({bits(z),row});
     }
-    return {changes,used,tower.get_number_of_toolchanges(),bits(tower.width()),bits(tower.get_depth()),bits(tower.get_brim_width()),bits(tower.get_rib_width()),bits(tower.get_rib_length()),walls};
+    return {changes,used,tower.get_number_of_toolchanges(),bits(tower.width()),bits(tower.get_depth()),bits(tower.get_brim_width()),bits(tower.get_rib_width()),bits(tower.get_rib_length()),walls,xy(tower.get_rib_offset())};
 }
 json run(const json &q) {
     SCALING_FACTOR = q.at("large").get<bool>() ? SCALING_FACTOR_INTERNAL_LARGE_PRINTER : SCALING_FACTOR_INTERNAL;

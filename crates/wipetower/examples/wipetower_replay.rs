@@ -77,7 +77,8 @@ fn run(s: &str) -> Value {
             bits(t.brim),
             bits(t.rib_width),
             bits(t.rib_length),
-            walls
+            walls,
+            pos(t.rib_offset)
         ]);
     }
     if let Some(v) = q.get("plan") {
