@@ -188,7 +188,15 @@ impl PresetBundle {
                 out.insert(k, value);
             }
             if !apply_extruder {
-                out.set_filament_dev_options(&configs.iter().collect::<Vec<_>>(), &[])?;
+                let counts = FILAMENT_DEV_OPTIONS
+                    .iter()
+                    .filter_map(|k| {
+                        let lengths =
+                            configs.iter().map(|c| Some(c.get(k)?.len()?.to_string())).collect::<Option<Vec<_>>>()?;
+                        Some(format!("{k}:{}", lengths.join(",")))
+                    })
+                    .collect();
+                out.insert("filament_dev_value_count", Value::Strings(counts));
             }
         }
         if n == 1 || !apply_extruder {
@@ -375,6 +383,7 @@ impl Default for PresetBundle {
             prints: PresetCollection::default(),
             vendors: BTreeMap::new(),
             warnings: vec![],
+            failed_vendors: BTreeMap::new(),
             filament_names: vec![],
         }
     }
@@ -393,8 +402,7 @@ mod tests {
     }
     #[test]
     fn remove_middle_filament_and_add_nozzle() {
-        let mut b = PresetBundle::default();
-        b.filament_names = vec!["A".into(), "C".into()];
+        let mut b = PresetBundle { filament_names: vec!["A".into(), "C".into()], ..Default::default() };
         b.project_config.insert("flush_volumes_matrix", Value::Floats(vec![0., 1., 2., 3., 0., 4., 5., 6., 0.]));
         b.project_config.insert("flush_volumes_vector", Value::Floats(vec![20., 30., 40., 50.]));
         b.resize_flush(2, Some(1));
@@ -420,5 +428,32 @@ fn x2d_paired_limits_use_the_already_reduced_variant_table() -> Result<()> {
     )?;
     b.load_config(&c)?;
     assert_eq!(b.full_config(true)?.floats("machine_max_speed_e").unwrap(), [30.; 4]);
+    Ok(())
+}
+
+#[test]
+fn drying_lengths_include_single_values_and_alias_exclusions_follow_merge() -> Result<()> {
+    let mut b = PresetBundle::default();
+    let mut c = DynamicConfig::default();
+    c.insert("filament_settings_id", Value::Strings(vec!["Generic HIPS @System".into(), "Generic HIPS @X2D".into()]));
+    c.insert("printer_settings_id", Value::String("Bambu Lab X2D 0.6 nozzle".into()));
+    b.load_config(&c)?;
+    let counts = b.full_config_secure()?;
+    assert!(
+        counts.strings("filament_dev_value_count").unwrap().iter().any(|s| s == "filament_dev_ams_drying_time:1,1")
+    );
+    let printer = b.printers.selected()?;
+    for p in b.filaments.presets.values_mut() {
+        p.alias = "Generic HIPS".into();
+        if p.name.ends_with("@System") {
+            p.vendor = Some(LIBRARY.into());
+        } else {
+            p.vendor = Some("BBL".into());
+            p.config.insert("compatible_printers", Value::Strings(vec![printer.name.clone()]));
+        }
+    }
+    assert!(b.filaments.presets["Generic HIPS @System"].compatible_with(printer));
+    b.update_system_maps();
+    assert!(!b.filaments.presets["Generic HIPS @System"].compatible_with(b.printers.selected()?));
     Ok(())
 }

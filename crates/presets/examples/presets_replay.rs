@@ -5,12 +5,46 @@ fn main() -> Result<()> {
     let a: Vec<_> = std::env::args().collect();
     let mut out = std::io::BufWriter::new(std::fs::File::create(&a[2])?);
     let mut ctx = SubstitutionContext::new(SubstitutionRule::Enable);
+    if a.len() == 3 {
+        let path = Path::new(&a[1]).join("OrcaSlicer.conf");
+        return orca_presets::AppConfig::load(&path)?.save(&path);
+    }
     if a.len() == 4 {
         let mut c = orca_config::DynamicConfig::default();
         write!(out, "{}", if c.load_json_file(Path::new(&a[3]), &mut ctx, true).is_ok() { "ok" } else { "error" })?;
         return Ok(());
     }
     let mut b = PresetBundle::load_vendors(Path::new(&a[3]), &a[4..], &mut ctx)?;
+    for (id, v) in &b.vendors {
+        let models: BTreeMap<_, _> = v
+            .models
+            .iter()
+            .map(|(k, m)| {
+                (
+                    k,
+                    serde_json::json!([
+                        m.name,
+                        m.model_id,
+                        m.sla,
+                        m.family,
+                        m.variants,
+                        m.default_materials,
+                        m.unsupported_beds,
+                        m.bed_model,
+                        m.bed_texture,
+                        m.image_bed_type,
+                        m.bottom_texture_end_name,
+                        m.use_double_extruder_default_texture,
+                        m.bottom_texture_rect,
+                        m.bottom_texture_rect_longer,
+                        m.middle_texture_rect,
+                        m.hotend_model
+                    ]),
+                )
+            })
+            .collect();
+        writeln!(out, "{}", serde_json::json!([id, v.name, v.version, v.config_update_url, models]))?;
+    }
     for k in Kind::ALL {
         for p in b.collection(k).ordered() {
             let c: BTreeMap<_, _> = p.config.iter().map(|(k, v)| (k, exact(v))).collect();
@@ -29,6 +63,9 @@ fn main() -> Result<()> {
         b.filaments.select(s(1), true)?;
         b.prints.select(s(2), true)?;
         b.filament_names = vec![s(1).into()];
+        if let Some(extra) = req[5].as_array() {
+            b.filament_names.extend(extra.iter().map(|n| n.as_str().unwrap().to_string()));
+        }
         b.prints
             .edited
             .as_mut()
@@ -38,6 +75,15 @@ fn main() -> Result<()> {
         let p = b.printers.selected()?;
         let f = b.filaments.selected()?;
         let process = b.prints.selected()?;
+        let mut cond = f.clone();
+        for (k, expr) in [
+            ("compatible_printers", "num_extruders > 1 or nozzle_diameter[0] == 0.4"),
+            ("compatible_prints", "wall_loops > 5"),
+        ] {
+            cond.config.insert(k, orca_config::Value::Strings(vec![]));
+            cond.config.insert(&format!("{k}_condition"), orca_config::Value::String(expr.into()));
+        }
+        writeln!(out, "{}", serde_json::json!([cond.compatible_with(p), cond.compatible_with(process)]))?;
         writeln!(
             out,
             "{}",
@@ -53,9 +99,10 @@ fn main() -> Result<()> {
             serde_json::to_writer(&mut out, &values)?;
             writeln!(out)?;
         }
-        if req.get(4).is_some() {
+        if req[4].is_string() {
             let name = s(4);
-            b.prints.save_as(&home.join("rust"), name, "2.5.5", false)?;
+            let version = &b.vendors[process.vendor.as_ref().unwrap()].version;
+            b.prints.save_as(&home.join("rust"), name, version, false)?;
             if std::env::var_os("PREPARE").is_none() {
                 let u = b.prints.parse_user(
                     Kind::Process,
