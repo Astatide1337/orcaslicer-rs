@@ -182,3 +182,68 @@ pub fn install(processor: &mut GCodeProcessor, print: &Print) {
         nearest.map_or((None, None), location)
     }));
 }
+
+#[test]
+fn bodies_are_numbered_per_instance_and_modifiers_do_not_add_bodies() {
+    use orca_mesh::its_make_cube;
+    use orca_model::Model;
+    let mut model = Model::default();
+    let object = model.add_object();
+    object.name = "pair".into();
+    for (x, kind) in
+        [(0., ModelVolumeType::ModelPart), (20., ModelVolumeType::ModelPart), (1., ModelVolumeType::ParameterModifier)]
+    {
+        let mut mesh = its_make_cube(5., 5., 1.);
+        mesh.translate([x, 0., 0.]);
+        object.add_volume(mesh, kind);
+    }
+    for x in [0., 50.] {
+        object.add_instance(Default::default()).transform.set_offset([x, 0., 0.]);
+    }
+    let mut print = Print::default();
+    print.apply(model, orca_config::DynamicConfig::full_print_config()).unwrap();
+    for o in &mut print.objects {
+        o.slice(&print.settings).unwrap();
+    }
+    let mut processor = GCodeProcessor::new(print.settings.config.clone());
+    install(&mut processor, &print);
+    let locator = processor.mass_locator.as_mut().unwrap();
+    for i in 0..2 {
+        let mass = &processor.result.object_masses[i];
+        assert!(mass.assembly);
+        assert_eq!(mass.instance, Some(i as i32));
+        let x = i as f64 * 50.;
+        let (a, b) = (locator([x + 2., 2., 0.2], false), locator([x + 22., 2., 0.2], false));
+        assert_eq!((a.0, b.0), (Some(i), Some(i)));
+        let mut ids = [a.1.unwrap(), b.1.unwrap()];
+        ids.sort();
+        assert_eq!(ids, [2 * i, 2 * i + 1]);
+        assert_eq!(locator([x + 12., 2., 0.2], false), (None, None));
+        assert_eq!(locator([x + 12., 2., 0.2], true), (Some(i), None));
+        assert_eq!(locator([x + 2., 2., 1.01], false), (None, None));
+    }
+
+    processor.process_buffer("M83\n;LAYER_CHANGE\n;HEIGHT:0.2\n;TYPE:Outer wall\nG1 X1 Y2 Z0.2 F1200\n");
+    for x in [1, 21, 51, 71] {
+        processor.process_buffer(&format!("G1 X{x}\nG1 X{} E1\n", x + 2));
+    }
+    processor.process_buffer(";LAYER_CHANGE\nG1 Z0.4\n;TYPE:Support\nG1 X74 E1\n;TYPE:Brim\nG1 X75 E1\n");
+    let result = processor.finalize();
+    let bead = result.body_masses[0].total();
+    assert!(bead.mass > 0.);
+    assert_eq!(result.body_masses.len(), 4);
+    for body in &result.body_masses {
+        assert_eq!(body.total().mass, bead.mass);
+    }
+    for object in &result.object_masses {
+        assert_eq!(object.total().mass, 2. * bead.mass);
+    }
+    assert_eq!(result.support_masses[0].total().volume, 0.);
+    assert_eq!(result.support_masses[1].total().volume, bead.volume);
+    assert_eq!(result.plate_mass.layers[0].volume, 4. * bead.volume);
+    assert_eq!(result.plate_mass.total().volume, 6. * bead.volume);
+    let usage = &result.filament.usage.objects;
+    assert_eq!(usage[1].instance, 1);
+    assert_eq!(usage[1].support_mass, bead.mass);
+    assert_eq!(usage[0].mass, 2. * bead.mass);
+}
