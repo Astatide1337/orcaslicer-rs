@@ -59,7 +59,7 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 - **PressureEqualizer** indexes the diameter vector without checking tool IDs. Finished Bambu files contain T1000 and T1100. Rust returns an error for an unknown tool. The replay provides diameters through index 1100 to both implementations to make this comparison defined.
 - **ConflictChecker** races on the shared flag in its parallel loop and reports whichever layer publishes a conflict first. The port visits layers from the bottom up and returns the first conflict in raster order.
 
-Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text, and `diff_ex` with two single polygons (`ClipperUtils.cpp`), which ignores its safety offset. Code that nothing calls, such as `Layer::clip_fill_surfaces`' caller-less branches, is not ported.
+Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text, and `diff_ex` with two single polygons (`ClipperUtils.cpp`), which ignores its safety offset. `PrintObject::clip_fill_surfaces` is not ported: the constant `infill_only_where_needed` turns it off.
 
 ## 7. Known differences
 
