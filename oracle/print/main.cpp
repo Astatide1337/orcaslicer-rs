@@ -192,6 +192,15 @@ static void steps(PrintObject *o) {
     name("bodies");
     put(" %zu", bodies);
     for (auto &layer : ids) { out += " /"; for (size_t id : layer) put(" %zu", id); }
+    // What bridge_over_infill() builds on.
+    o->m_separated_body_bboxes.assign(bodies, BoundingBox());
+    for (size_t i = 0; i < o->m_layers.size(); ++i) {
+        Layer *l = o->m_layers[i];
+        for (size_t a = 0; a < l->lslices.size(); ++a) o->m_separated_body_bboxes[ids[i][a]].merge(l->lslices_bboxes[a]);
+        l->lslices_separated_component_ids = ids[i];
+    }
+    o->bridge_over_infill();
+    fill_surfaces("bridges", o);
     o->combine_infill();
     fill_surfaces("combined", o);
 }

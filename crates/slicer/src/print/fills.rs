@@ -16,9 +16,11 @@ pub struct InfillData {
 }
 
 impl PrintObject {
-    pub fn prepare_infill_data(&self, p: &PrintSettings) -> InfillData {
+    /// What the infill of a layer needs to know about the whole object, except for lightning infill. `bridges` are
+    /// solid surfaces with their layers that need more support from below.
+    pub fn prepare_infill_data(&self, p: &PrintSettings, bridges: &[(&Surface, &Layer)]) -> InfillData {
         let mut data = InfillData::default();
-        self.prepare_adaptive_infill_data(p, &[], &mut data);
+        self.prepare_adaptive_infill_data(p, bridges, &mut data);
         let scale = p.scale;
         for r in &self.regions.all {
             let c = &r.config;
@@ -48,6 +50,12 @@ impl PrintObject {
                 }
             }
         }
+        data
+    }
+
+    /// The trees below the sparse infill of all layers.
+    pub fn prepare_lightning_infill(&self, p: &PrintSettings) -> Vec<lightning::Layer> {
+        let scale = p.scale;
         if self
             .regions
             .all
@@ -86,9 +94,9 @@ impl PrintObject {
                         .collect()
                 })
                 .collect();
-            data.lightning = lightning::generate(&slices, settings);
+            return lightning::generate(&slices, settings);
         }
-        data
+        vec![]
     }
 }
 

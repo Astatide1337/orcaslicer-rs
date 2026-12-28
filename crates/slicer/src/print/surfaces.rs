@@ -16,13 +16,13 @@ use std::sync::Arc;
 pub(super) fn expolygons<'a>(src: impl IntoIterator<Item = &'a Surface>) -> Vec<ExPolygon> {
     src.into_iter().map(|s| s.expolygon.clone()).collect()
 }
-fn typed(src: impl IntoIterator<Item = ExPolygon>, kind: SurfaceType) -> Vec<Surface> {
+pub(super) fn typed(src: impl IntoIterator<Item = ExPolygon>, kind: SurfaceType) -> Vec<Surface> {
     src.into_iter().map(|expolygon| Surface { surface_type: kind, expolygon, ..Surface::default() }).collect()
 }
-fn of_type(src: &[Surface], kind: SurfaceType) -> impl Iterator<Item = &Surface> {
+pub(super) fn of_type(src: &[Surface], kind: SurfaceType) -> impl Iterator<Item = &Surface> {
     src.iter().filter(move |s| s.surface_type == kind)
 }
-fn inflated(mut bbox: BoundingBox, delta: f64) -> BoundingBox {
+pub(super) fn inflated(mut bbox: BoundingBox, delta: f64) -> BoundingBox {
     bbox.offset(delta);
     bbox
 }

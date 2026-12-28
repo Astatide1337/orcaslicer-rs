@@ -1,7 +1,7 @@
 //! Answers the requests of oracle/print/cases.py like the C++ program there.
 use orca_config::static_config::{FullPrintConfig, PrintConfig, PrintObjectConfig, PrintRegionConfig, StaticConfig};
 use orca_config::{ConfigOption, DynamicConfig, SubstitutionContext, SubstitutionRule, defs};
-use orca_geometry::{ExPolygon, Polygon, Surface, Transformation};
+use orca_geometry::{BoundingBox, ExPolygon, Polygon, Surface, Transformation};
 use orca_mesh::IndexedTriangleSet;
 use orca_model::custom_gcode::{Item, Type};
 use orca_model::{Model, ModelVolumeType, ObjectId};
@@ -241,10 +241,17 @@ impl Dump {
         let islands: Vec<_> = o.layers.iter().map(|l| &l.lslices[..]).collect();
         let (count, bodies) = connected_bodies(&islands);
         put!(self, "\tbodies {count}");
-        for layer in bodies {
+        o.separated_body_bboxes = vec![BoundingBox::default(); count];
+        for (layer, ids) in o.layers.iter_mut().zip(bodies) {
             put!(self, " /");
-            layer.iter().for_each(|id| put!(self, " {id}"));
+            for (&id, &bbox) in ids.iter().zip(&layer.lslices_bboxes) {
+                put!(self, " {id}");
+                o.separated_body_bboxes[id].merge_box(bbox);
+            }
+            layer.lslices_separated_component_ids = ids;
         }
+        o.bridge_over_infill(print)?;
+        self.fill("bridges", o);
         o.combine_infill(print)?;
         self.fill("combined", o);
         Ok(())

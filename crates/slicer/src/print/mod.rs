@@ -1,5 +1,6 @@
 //! Print.hpp: what is printed and with which settings, and the results of every step.
 mod apply;
+mod bridge_infill;
 mod combine;
 mod external;
 mod layer;

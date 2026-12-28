@@ -81,7 +81,11 @@ STEPS = len(sys.argv) > 3
 if STEPS:
     OBJECT |= {
         "interface_shells": ["0", "1"],
-        "enable_extra_bridge_layer": ["disabled", "external_bridge_only", "apply_to_all"],
+        "enable_extra_bridge_layer": ["disabled", "external_bridge_only", "internal_bridge_only", "apply_to_all"],
+        "dont_filter_internal_bridges": ["disabled", "limited", "nofilter"],
+        "internal_bridge_density": ["100%", "70%"],
+        "thick_internal_bridges": ["0", "1"],
+        "elefant_foot_layers_density": ["100%", "60%"],
         "thick_bridges": ["0", "1"],
         "bridge_no_support": ["0", "1"],
         "support_interface_top_layers": ["0", "2"],
@@ -103,7 +107,20 @@ if STEPS:
         "extra_solid_infills": ["", "5", "3#2", "2,4#2,9"],
         "infill_combination": ["0", "1"],
         "infill_combination_max_layer_height": ["100%", "0.25", "0"],
-        "sparse_infill_pattern": ["grid", "gyroid", "crosshatch", "line"],
+        "sparse_infill_pattern": """monotonic monotonicline rectilinear alignedrectilinear zigzag crosszag lockedzag line
+            grid triangles tri-hexagon cubic adaptivecubic quartercubic supportcubic lightning honeycomb 3dhoneycomb
+            lateral-honeycomb lateral-lattice crosshatch tpmsd tpmsfk gyroid concentric spiralinset hilbertcurve
+            archimedeanchords octagramspiral hilbertcurve octagramspiral lightning""".split(),
+        "infill_direction": ["45", "0", "100"],
+        "sparse_infill_rotate_template": ["", "", "0,30,90", "+15"],
+        "internal_bridge_angle": ["0", "0", "20", "100"],
+        "bridge_density": ["100%", "80%"],
+        "bottom_surface_density": ["100%", "60%"],
+        "separated_infills": ["0", "1"],
+        "adaptive_infill_mode": ["disabled", "disabled", "distance_warp", "smooth_blend", "stepped_shells", "lobes", "normal_z", "normal_y"],
+        "gyroid_optimized": ["0", "1"],
+        "fill_multiline": ["1", "1", "2"],
+        "lightning_overhang_angle": ["40", "20"],
         "minimum_sparse_infill_area": ["15", "0", "40"],
         "bridge_angle": ["0", "0", "30", "120"],
         "relative_bridge_angle": ["0", "1"],
@@ -255,6 +272,12 @@ for _ in range(int(sys.argv[2])):
     first = {"config": settings(filaments), "objects": [model_object(filaments, painted) for _ in range(pick(1, 1, 1, 2))]}
     if chance(0.01):
         first["objects"] = []
+    if STEPS and chance(0.5):
+        # Solid infill over sparse infill of every kind.
+        keys = ["sparse_infill_pattern", "dont_filter_internal_bridges", "enable_extra_bridge_layer", "internal_bridge_angle",
+                "adaptive_infill_mode", "infill_direction", "sparse_infill_rotate_template", "thick_internal_bridges"]
+        first["config"].update({k: r.choice({**OBJECT, **REGION}[k]) for k in keys})
+        first["config"].update(sparse_infill_density=pick("10%", "25%", "60%"), top_shell_layers=pick("1", "3"), spiral_mode="0")
     passes = [first]
     if chance(0.25):
         again = json.loads(json.dumps(first))
