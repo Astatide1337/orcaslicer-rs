@@ -339,8 +339,8 @@ src/libslic3r/GCode.cpp	11845	todo
 src/libslic3r/GCode.hpp	1092	todo		
 src/libslic3r/GCodeReader.cpp	382	todo		
 src/libslic3r/GCodeReader.hpp	217	todo		
-src/libslic3r/GCodeWriter.cpp	1751	partial	crates/gcode/src/lib.rs	oracle/gcode/run.sh
-src/libslic3r/GCodeWriter.hpp	434	partial	crates/gcode/src/lib.rs	oracle/gcode/run.sh
+src/libslic3r/GCodeWriter.cpp	1751	partial	crates/gcode/src/writer.rs	oracle/gcode/run.sh
+src/libslic3r/GCodeWriter.hpp	434	partial	crates/gcode/src/writer.rs	oracle/gcode/run.sh
 src/libslic3r/Geometry/ArcWelder.cpp	32	todo		
 src/libslic3r/Geometry/ArcWelder.hpp	73	todo		
 src/libslic3r/Geometry/Bicubic.hpp	293	todo		

@@ -44,3 +44,5 @@ pub fn emit_axis(out: &mut String, axis: char, v: f64, digits: usize) {
         }
     }
 }
+mod writer;
+pub use writer::GCodeWriter;

@@ -15,3 +15,6 @@ orca-config.workspace = true
 name = "gcode_replay"
 test = true
 
+[[example]]
+name = "writer_replay"
+test = true
