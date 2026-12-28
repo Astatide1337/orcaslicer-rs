@@ -74,6 +74,40 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (argc == 4) {
+    std::string path = argv[3];
+    if (path.find(".gcode") != std::string::npos) {
+      ConfigSubstitutions substitutions;
+      auto cfg = bundle.config_from_gcode(
+          path, ForwardCompatibilitySubstitutionRule::Enable, substitutions);
+      Json values = Json::object();
+      for (auto &k : cfg.keys())
+        values[k] = exact(cfg.option(k));
+      out << values.dump();
+      return 0;
+    }
+    if (path.find("interchange.") != std::string::npos) {
+      save_main_thread_id();
+      AppConfig app;
+      bundle.setup_directories();
+      std::vector<std::string> files{path};
+      bundle.import_presets(
+          files, [](const std::string &) { return 3; },
+          ForwardCompatibilitySubstitutionRule::Enable, app);
+      for (auto &p : bundle.filaments.get_presets()) {
+        if (!p.is_default) {
+          out << Json::array({p.config.opt_serialize("filament_cost"),
+                              p.config.opt_serialize("filament_type")})
+                     .dump();
+          auto copy = p;
+          copy.name = "Returned";
+          copy.file = std::string(argv[1]) + "/returned.json";
+          if (!copy.save(nullptr))
+            return 4;
+          return 0;
+        }
+      }
+      return 5;
+    }
     ConfigSubstitutionContext ctx{ForwardCompatibilitySubstitutionRule::Enable};
     DynamicPrintConfig delta;
     std::map<std::string, std::string> header;
@@ -166,6 +200,7 @@ int main(int argc, char **argv) {
       user.name = name;
       user.file = dir + "/cpp/" + name + ".json";
       user.config.opt_string("inherits") = process;
+      user.config.opt_string("print_settings_id") = name;
       if (!user.save(&bundle.prints.get_selected_preset().config))
         return 1;
       ConfigSubstitutionContext ctx{

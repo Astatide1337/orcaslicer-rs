@@ -79,6 +79,7 @@ impl PresetBundle {
     /// Read entries in memory. Archive paths are never extracted to disk.
     pub fn import_presets(&mut self, path: &Path, ctx: &mut SubstitutionContext) -> Result<Vec<(Kind, String)>> {
         let mut entries = vec![];
+        let mut bundle_id = None;
         if extension(path)? == "json" {
             entries.push(fs::read(path)?)
         } else {
@@ -95,9 +96,11 @@ impl PresetBundle {
                 remaining = remaining.checked_sub(bytes.len() as u64).ok_or("preset archive exceeds 64 MiB")?;
                 if file == Path::new("bundle_structure.json") {
                     let m: Json = serde_json::from_slice(&bytes)?;
-                    if !valid_name(field(&m, "bundle_id")) {
+                    let id = field(&m, "bundle_id");
+                    if !valid_name(id) {
                         return Err("invalid bundle id".into());
                     }
+                    bundle_id = Some(id.to_owned());
                 } else {
                     entries.push(bytes)
                 }
@@ -116,7 +119,10 @@ impl PresetBundle {
                 return Err("unknown preset type".into());
             };
             let coll = self.collection(kind);
-            let p = coll.parse_user(kind, &bytes, ctx)?;
+            let mut p = coll.parse_user(kind, &bytes, ctx)?;
+            if let Some(id) = &bundle_id {
+                p.name = format!("_local/{id}/{}", p.name);
+            }
             if coll.find(&p.name).is_some_and(|p| p.vendor.is_some()) {
                 return Err("protected system preset".into());
             }
@@ -145,9 +151,11 @@ fn local_bundle_formats() -> Result<()> {
         let path = std::env::temp_dir().join(format!("blue-{}.{ext}", std::process::id()));
         b.export_presets(&path, &[(Kind::Filament, "Blue")], "2.5.5")?;
         let mut loaded = PresetBundle::default();
-        loaded.import_presets(&path, &mut ctx)?;
+        let names = loaded.import_presets(&path, &mut ctx)?;
+        let name = &names[0].1;
+        assert_eq!(name.starts_with("_local/"), ext.starts_with("orca_"));
         fs::remove_file(path)?;
-        assert_eq!(loaded.filaments.presets["Blue"].config.floats("filament_cost").unwrap(), [17.25]);
+        assert_eq!(loaded.filaments.presets[name].config.floats("filament_cost").unwrap(), [17.25]);
     }
     Ok(())
 }

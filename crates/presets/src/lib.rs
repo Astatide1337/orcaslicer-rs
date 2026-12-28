@@ -559,3 +559,31 @@ mod tests {
         );
     }
 }
+
+#[test]
+fn invalid_inheritance_discards_only_the_failed_vendor() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("preset-vendor-{}", std::process::id()));
+    fs::create_dir(&dir)?;
+    for vendor in ["Bad", "Good"] {
+        let folder = dir.join(vendor);
+        fs::create_dir(&folder)?;
+        fs::write(
+            dir.join(format!("{vendor}.json")),
+            serde_json::to_vec(
+                &serde_json::json!({"name":vendor,"version":"2.5.5","process_list":[{"name":"Normal","sub_path":"normal.json"}]}),
+            )?,
+        )?;
+        let mut p = serde_json::json!({"name":"Normal","instantiation":"true","renamed_from":"Old","wall_loops":"5"});
+        if vendor == "Bad" {
+            p["inherits"] = "Unknown".into()
+        }
+        fs::write(folder.join("normal.json"), serde_json::to_vec(&p)?)?;
+    }
+    let b = PresetBundle::load_system(&dir, &mut SubstitutionContext::new(orca_config::SubstitutionRule::Enable))?;
+    fs::remove_dir_all(&dir)?;
+    assert_eq!(b.failed_vendors.len(), 1);
+    assert!(b.failed_vendors["Bad"].contains("Bad/normal.json"));
+    assert_eq!(b.prints.find("Old").unwrap().vendor.as_deref(), Some("Good"));
+    assert_eq!(b.prints.by_alias("Normal").count(), 1);
+    Ok(())
+}

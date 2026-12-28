@@ -10,6 +10,35 @@ fn main() -> Result<()> {
         return orca_presets::AppConfig::load(&path)?.save(&path);
     }
     if a.len() == 4 {
+        let path = Path::new(&a[3]);
+        let mut bundle = PresetBundle::default();
+        if a[3].ends_with(".gcode") {
+            let c = bundle.config_from_gcode(&std::fs::read(path)?, &mut ctx)?;
+            let values: BTreeMap<_, _> = c.iter().map(|(k, v)| (k, exact(v))).collect();
+            serde_json::to_writer(&mut out, &values)?;
+            return Ok(());
+        }
+        if a[3].contains("interchange.") {
+            let p = bundle.filaments.parse_user(
+                Kind::Filament,
+                br#"{"name":"Sample","version":"2.5.5","filament_cost":["17.25"],"filament_type":["PETG"]}"#,
+                &mut ctx,
+            )?;
+            bundle.filaments.presets.insert(p.name.clone(), p);
+            return bundle.export_presets(path, &[(Kind::Filament, "Sample")], "2.5.5");
+        }
+        if a[3].ends_with("returned.json") {
+            let p = bundle.filaments.parse_user(Kind::Filament, &std::fs::read(path)?, &mut ctx)?;
+            write!(
+                out,
+                "{}",
+                serde_json::json!([
+                    p.config.get("filament_cost").unwrap().serialize()?,
+                    p.config.get("filament_type").unwrap().serialize()?
+                ])
+            )?;
+            return Ok(());
+        }
         let mut c = orca_config::DynamicConfig::default();
         write!(out, "{}", if c.load_json_file(Path::new(&a[3]), &mut ctx, true).is_ok() { "ok" } else { "error" })?;
         return Ok(());

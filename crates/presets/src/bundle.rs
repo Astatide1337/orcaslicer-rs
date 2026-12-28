@@ -33,6 +33,57 @@ const PROJECT: &[&str] = &[
     "filament_mixed_gradient_per_part",
 ];
 
+// FilamentDevValueSplitter. Older projects lack counts, so use local lengths
+// when they add up, then try distributing the remaining values equally.
+fn slot_range(
+    c: &DynamicConfig,
+    coll: &PresetCollection,
+    names: &[String],
+    key: &str,
+    slot: usize,
+    total: usize,
+) -> Option<(usize, usize)> {
+    let n = names.len();
+    if FILAMENT_OPTIONS_WITH_VARIANT.contains(&key) {
+        let indices = c.ints("filament_self_index")?;
+        if indices.len() != total {
+            return None;
+        }
+        let start = indices.iter().position(|&id| id == slot as i32 + 1)?;
+        return Some((start, indices[start..].iter().take_while(|&&id| id == slot as i32 + 1).count()));
+    }
+    if !FILAMENT_DEV_OPTIONS.contains(&key) {
+        return None;
+    }
+    let saved = c
+        .strings("filament_dev_value_count")
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|s| s.split_once(':'))
+        .find(|(k, _)| *k == key)
+        .and_then(|(_, s)| s.split(',').map(|v| v.parse::<usize>().ok().filter(|&x| x > 0)).collect::<Option<Vec<_>>>())
+        .filter(|v| v.len() == n && v.iter().copied().try_fold(0usize, usize::checked_add) == Some(total));
+    let counts = saved.unwrap_or_else(|| {
+        let mut counts: Vec<_> =
+            names.iter().map(|name| coll.find(name).and_then(|p| p.config.get(key)?.len()).unwrap_or(0)).collect();
+        let known: usize = counts.iter().sum();
+        let unknown = counts.iter().filter(|&&x| x == 0).count();
+        if known < total && unknown > 0 && (total - known).is_multiple_of(unknown) {
+            for value in &mut counts {
+                if *value == 0 {
+                    *value = (total - known) / unknown;
+                }
+            }
+        }
+        if counts.iter().sum::<usize>() != total || counts.contains(&0) {
+            if total.is_multiple_of(n) { counts.fill(total / n) } else { counts.clear() }
+        }
+        counts
+    });
+    let size = *counts.get(slot)?;
+    Some((counts[..slot].iter().sum(), size))
+}
+
 fn group(out: &mut DynamicConfig, key: &str, values: Vec<String>) {
     if values.iter().any(|s| !s.is_empty()) {
         out.insert(key, Value::Strings(values))
@@ -290,11 +341,42 @@ impl PresetBundle {
         out.insert("extruder_ams_count", Value::Strings(vec![]));
         Ok(out)
     }
+    pub fn config_from_gcode(&self, bytes: &[u8], ctx: &mut SubstitutionContext) -> Result<DynamicConfig> {
+        let mut base = DynamicConfig::full_print_config();
+        base.merge(&self.project_config);
+        let mut c = base.clone();
+        c.load_gcode(bytes, ctx)?;
+        for (k, opt) in base.iter() {
+            if !opt.is_empty() && matches!(c.get(k).map(|o|&o.value),Some(Value::Enums(v)) if v.is_empty()) {
+                c.insert(k, opt.clone());
+            }
+        }
+        normalize(&mut c)?;
+        // The G-code table already includes the multiplier. Undo it once on import.
+        let fast = c.enumeration::<orca_config::enums::PrimeVolumeMode>("prime_volume_mode")
+            == Some(orca_config::enums::PrimeVolumeMode::Fast);
+        let mult =
+            c.floats(if fast { "flush_multiplier_fast" } else { "flush_multiplier" }).unwrap_or_default().to_vec();
+        let block = c.strings("filament_colour").unwrap_or_default().len().pow(2);
+        if block > 1
+            && let Some(Value::Floats(matrix)) = c.get_mut("flush_volumes_matrix").map(|o| &mut o.value)
+            && block.checked_mul(mult.len()) == Some(matrix.len())
+        {
+            for (chunk, m) in matrix.chunks_exact_mut(block).zip(mult) {
+                if m > 0. {
+                    for value in chunk {
+                        *value /= m;
+                    }
+                }
+            }
+        }
+        Ok(c)
+    }
     pub fn load_config_file(&mut self, path: &Path, ctx: &mut SubstitutionContext) -> Result<()> {
         let bytes = fs::read(path)?;
         let mut c = DynamicConfig::default();
         match path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase().as_str() {
-            "gcode" | "gco" | "g" => c.load_gcode(&bytes, ctx)?,
+            "gcode" | "gco" | "g" => c = self.config_from_gcode(&bytes, ctx)?,
             "ini" => c.load_ini(std::str::from_utf8(&bytes)?, ctx)?,
             _ => {
                 c.load_json(&bytes, ctx, true)?;
@@ -304,8 +386,14 @@ impl PresetBundle {
     }
     pub fn load_config(&mut self, c: &DynamicConfig) -> Result<()> {
         let mut names = c.strings("filament_settings_id").unwrap_or_default().to_vec();
-        if names.is_empty() {
-            names.push("External filament".into())
+        let slots = c.strings("filament_colour").map_or(1, <[String]>::len);
+        while names.len() < slots.max(1) {
+            names.push(format!("External filament {}", names.len() + 1))
+        }
+        for (i, name) in names.iter_mut().enumerate() {
+            if name.is_empty() {
+                *name = format!("External filament {}", i + 1);
+            }
         }
         for kind in Kind::ALL {
             let coll = self.collection_mut(kind);
@@ -336,13 +424,35 @@ impl PresetBundle {
                             && !opt.is_empty()
                         {
                             let mut v = opt.clone();
-                            v.resize(1, None)?;
-                            v.set_at(opt, 0, i)?;
+                            if let Some((start, len)) = slot_range(c, coll, &names, k, i, opt.len().unwrap_or_default())
+                            {
+                                v.set_range(opt, start, len)?;
+                            } else {
+                                v.resize(1, None)?;
+                                v.set_at(opt, 0, i)?;
+                            }
                             p.config.insert(k, v);
                         } else {
                             p.config.insert(k, opt.clone())
                         }
                     }
+                }
+                if kind == Kind::Process
+                    && let Some(printers) = c.strings("print_compatible_printers")
+                {
+                    p.config.insert("compatible_printers", Value::Strings(printers.to_vec()));
+                }
+                if kind != Kind::Machine
+                    && let Some(expr) = c
+                        .strings("compatible_machine_expression_group")
+                        .and_then(|v| v.get(if kind == Kind::Process { 0 } else { i + 1 }))
+                {
+                    p.config.insert("compatible_printers_condition", Value::String(expr.clone()));
+                }
+                if kind == Kind::Filament
+                    && let Some(expr) = c.strings("compatible_process_expression_group").and_then(|v| v.get(i))
+                {
+                    p.config.insert("compatible_prints_condition", Value::String(expr.clone()));
                 }
                 if let Some(s) = c.strings("inherits_group").and_then(|v| {
                     v.get(match kind {
@@ -455,5 +565,30 @@ fn drying_lengths_include_single_values_and_alias_exclusions_follow_merge() -> R
     assert!(b.filaments.presets["Generic HIPS @System"].compatible_with(printer));
     b.update_system_maps();
     assert!(!b.filaments.presets["Generic HIPS @System"].compatible_with(b.printers.selected()?));
+    Ok(())
+}
+
+#[test]
+fn project_columns_and_conditions() -> Result<()> {
+    let mut b = PresetBundle::default();
+    let mut c = DynamicConfig::default();
+    c.load_json(
+        br#"{
+ "filament_settings_id":["Blue","Green"],"filament_self_index":["1","1","2"],
+ "filament_extruder_variant":["Direct Drive Standard","Bowden Standard","Direct Drive Standard"],
+ "filament_dev_value_count":["filament_dev_ams_drying_time:2,1"],
+ "filament_dev_ams_drying_time":["1","2","3"],
+ "compatible_machine_expression_group":["num_extruders == 2","",""],
+ "compatible_process_expression_group":["","wall_loops > 2"]
+ }"#,
+        &mut SubstitutionContext::new(orca_config::SubstitutionRule::Enable),
+        true,
+    )?;
+    b.load_config(&c)?;
+    assert_eq!(b.filaments.presets["Blue"].config.strings("filament_extruder_variant").unwrap().len(), 2);
+    assert_eq!(b.filaments.presets["Green"].config.get("filament_dev_ams_drying_time").unwrap().serialize()?, "3");
+    assert_eq!(b.filaments.presets["Green"].config.string("compatible_prints_condition"), Some("wall_loops > 2"));
+    let joined = b.full_config_secure()?;
+    assert_eq!(joined.get("filament_dev_ams_drying_time").unwrap().serialize()?, "1,2,3");
     Ok(())
 }

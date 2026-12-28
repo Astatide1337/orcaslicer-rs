@@ -24,7 +24,31 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     }
     Ok(result?)
 }
+fn user_alias(kind: Kind, name: &str, config: &DynamicConfig) -> String {
+    if kind == Kind::Filament
+        && config.string("inherits") == Some("")
+        && let Some((prefix, _)) = name.split_once('@')
+        && !prefix.trim_end().is_empty()
+    {
+        return prefix.trim_end().to_owned();
+    }
+    name.into()
+}
+impl Preset {
+    fn set_user_name(&mut self, name: &str) {
+        self.name = name.into();
+        self.alias = user_alias(self.kind, name, &self.config);
+        match self.kind {
+            Kind::Machine => self.config.insert("printer_settings_id", Value::String(name.into())),
+            Kind::Process => self.config.insert("print_settings_id", Value::String(name.into())),
+            Kind::Filament => self.config.insert("filament_settings_id", Value::Strings(vec![name.into()])),
+        }
+    }
+}
 impl PresetCollection {
+    pub fn by_alias<'a>(&'a self, alias: &'a str) -> impl Iterator<Item = &'a Preset> {
+        self.ordered().filter(move |p| p.alias == alias)
+    }
     pub fn find(&self, name: &str) -> Option<&Preset> {
         let mut current = name;
         for _ in 0..=self.renamed.len() {
@@ -48,7 +72,17 @@ impl PresetCollection {
     pub fn dirty_options(&self) -> Vec<String> {
         self.edited
             .as_ref()
-            .and_then(|e| self.presets.get(&e.name).map(|p| e.config.diff(&p.config)))
+            .and_then(|e| {
+                self.presets.get(&e.name).map(|p| {
+                    let mut keys = p.config.diff(&e.config);
+                    for k in ["compatible_prints", "compatible_printers"] {
+                        if p.config.has(k) != e.config.has(k) {
+                            keys.push(k.into())
+                        }
+                    }
+                    keys
+                })
+            })
             .unwrap_or_default()
     }
     pub fn user_json(&self, p: &Preset, version: &str) -> Result<String> {
@@ -99,8 +133,7 @@ impl PresetCollection {
         };
         p.config.insert("inherits", Value::String(parent));
         p.vendor = None;
-        p.name = name.into();
-        p.alias = name.into();
+        p.set_user_name(name);
         p.renamed_from.clear();
         p.setting_id.clear();
         p.excluded_from.clear();
@@ -113,10 +146,7 @@ impl PresetCollection {
         let mut delta = DynamicConfig::default();
         let h = delta.load_json(bytes, ctx, true)?;
         let name = h.get("name").filter(|n| valid_name(n)).ok_or("invalid preset name")?.clone();
-        if !h
-            .get("version")
-            .is_some_and(|s| s.split('.').count() >= 3 && s.split('.').all(|v| v.parse::<u32>().is_ok()))
-        {
+        if h.get("version").and_then(|s| profile_version(s)).is_none() {
             return Err("invalid version".into());
         }
         let mut filament_id = h.get("filament_id").cloned().unwrap_or_default();
@@ -134,7 +164,7 @@ impl PresetCollection {
         }
         normalize(&mut config)?;
         Ok(Preset {
-            alias: name.clone(),
+            alias: user_alias(kind, &name, &config),
             name,
             kind,
             vendor: None,
@@ -180,8 +210,7 @@ impl PresetCollection {
             return Err("invalid or duplicate preset name".into());
         }
         let mut p = self.presets[old].clone();
-        p.name = new.into();
-        p.alias = new.into();
+        p.set_user_name(new);
         write_atomic(&path, self.user_json(&p, version)?.as_bytes())?;
         if let Err(e) = fs::remove_file(dir.join(format!("{old}.json"))) {
             let _ = fs::remove_file(path);
@@ -190,8 +219,7 @@ impl PresetCollection {
         self.presets.remove(old);
         self.presets.insert(new.into(), p);
         if let Some(e) = self.edited.as_mut().filter(|e| e.name == old) {
-            e.name = new.into();
-            e.alias = new.into();
+            e.set_user_name(new);
         }
         Ok(())
     }
