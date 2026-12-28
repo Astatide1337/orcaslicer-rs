@@ -1,0 +1,179 @@
+//! Print.hpp: what is printed and with which settings, and the results of every step.
+mod apply;
+mod layer;
+mod paint;
+mod region;
+mod regions;
+mod slice;
+
+pub use layer::{Layer, LayerRegion};
+pub use region::{
+    PrintRegion, collect_printing_filaments, object_config_from_model_object, region_config_from_model_volume,
+    volume_filaments,
+};
+pub use regions::{
+    FuzzySkinParent, FuzzySkinRegion, LayerRangeRegions, PaintedRegion, PrintObjectRegions, VolumeRegion,
+};
+pub use slice::{VolumeGroup, VolumeSlices};
+
+use crate::slicing::SlicingParameters;
+use orca_config::enums::BrimType;
+use orca_config::static_config::{PrintConfig, PrintObjectConfig, PrintRegionConfig};
+use orca_config::{ConfigError, DynamicConfig};
+use orca_geometry::{Coord, Point, Scale, Transformation, Vec3d};
+use orca_mesh::HullMergeRequired;
+use orca_model::{Model, ModelObject};
+use orca_toolpath::FlowError;
+use std::sync::Arc;
+
+#[derive(Debug)]
+pub enum Error {
+    Config(ConfigError),
+    Flow(FlowError),
+    Hull(HullMergeRequired),
+    /// A message for the user.
+    Slicing(String),
+    /// A part of the reference that is not ported yet.
+    Unported(&'static str),
+}
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Config(e) => write!(f, "{e}"),
+            Self::Flow(e) => write!(f, "{e:?}"),
+            Self::Hull(e) => write!(f, "{e:?}"),
+            Self::Slicing(e) => f.write_str(e),
+            Self::Unported(what) => write!(f, "{what} is not ported yet"),
+        }
+    }
+}
+impl std::error::Error for Error {}
+impl From<ConfigError> for Error {
+    fn from(e: ConfigError) -> Self {
+        Self::Config(e)
+    }
+}
+impl From<FlowError> for Error {
+    fn from(e: FlowError) -> Self {
+        Self::Flow(e)
+    }
+}
+impl From<HullMergeRequired> for Error {
+    fn from(e: HullMergeRequired) -> Self {
+        Self::Hull(e)
+    }
+}
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Everything that all objects of a plate share.
+#[derive(Clone, Debug)]
+pub struct PrintSettings {
+    pub config: PrintConfig,
+    pub default_object_config: PrintObjectConfig,
+    pub default_region_config: PrintRegionConfig,
+    /// With one value per printed variant of a filament, as it goes into the G-code.
+    pub full_config: DynamicConfig,
+    /// Before the values of filaments were expanded.
+    pub original_full_config: DynamicConfig,
+    pub is_bbl_printer: bool,
+    pub scale: Scale,
+    pub plate_index: usize,
+    /// Where the plate lies in the scene.
+    pub origin: Vec3d,
+    /// All filaments in use shrink alike.
+    pub same_shrinkage: bool,
+    pub shrinkage_compensation: Vec3d,
+    pub support_used: bool,
+}
+
+/// A plate that is being sliced.
+#[derive(Clone, Debug)]
+pub struct Print {
+    pub model: Model,
+    pub settings: PrintSettings,
+    pub objects: Vec<PrintObject>,
+}
+impl Default for Print {
+    fn default() -> Self {
+        Self {
+            model: Model::default(),
+            settings: PrintSettings {
+                config: PrintConfig::default(),
+                default_object_config: PrintObjectConfig::default(),
+                default_region_config: PrintRegionConfig::default(),
+                full_config: DynamicConfig::default(),
+                original_full_config: DynamicConfig::default(),
+                is_bbl_printer: false,
+                scale: Scale::Standard,
+                plate_index: 0,
+                origin: [0.; 3],
+                same_shrinkage: false,
+                shrinkage_compensation: [1.; 3],
+                support_used: false,
+            },
+            objects: vec![],
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PrintInstance {
+    /// The instance of the model object.
+    pub instance: usize,
+    /// From the centered object to its place in the scene.
+    pub shift: Point,
+}
+
+/// Instances of a model object that differ in their place on the plate only.
+#[derive(Clone, Debug)]
+pub struct PrintObject {
+    pub model: Arc<ModelObject>,
+    pub config: PrintObjectConfig,
+    /// Without the place on the plate.
+    pub trafo: Transformation,
+    pub instances: Vec<PrintInstance>,
+    /// The center of the bounding box, which slicing moves to the origin.
+    pub center_offset: Point,
+    pub size: [Coord; 3],
+    pub max_z: Coord,
+    /// Shared by all print objects of a model object.
+    pub regions: Arc<PrintObjectRegions>,
+    pub slicing: SlicingParameters,
+    pub layers: Vec<Layer>,
+    /// The slices of each volume, for the brim.
+    pub first_layer_slices: Vec<VolumeSlices>,
+    /// Volumes that touch each other on the first layer.
+    pub first_layer_groups: Vec<VolumeGroup>,
+    pub warnings: Vec<String>,
+}
+
+impl PrintObject {
+    pub fn trafo_centered(&self, scale: Scale) -> Transformation {
+        let mut t = self.trafo;
+        let [x, y, z] = t.offset();
+        t.set_offset([x + -scale.unscaled(self.center_offset.x), y + -scale.unscaled(self.center_offset.y), z + 0.]);
+        t
+    }
+    pub fn has_raft(&self) -> bool {
+        self.config.raft_layers > 0
+    }
+    pub fn has_support(&self) -> bool {
+        self.config.enable_support || self.config.enforce_support_layers > 0
+    }
+    pub fn has_support_material(&self) -> bool {
+        self.has_support() || self.has_raft()
+    }
+    pub fn has_brim(&self) -> bool {
+        let kind = self.config.brim_type;
+        (kind != BrimType::NoBrim && self.config.brim_width > 0.
+            || kind == BrimType::AutoBrim
+            || kind == BrimType::Painted && !self.model.brim_points.is_empty())
+            && !self.has_raft()
+    }
+    pub fn is_mm_painted(&self) -> bool {
+        self.model.volumes.iter().any(|v| !v.mmu_segmentation_facets.is_empty())
+    }
+    pub fn is_fuzzy_skin_painted(&self) -> bool {
+        self.model.volumes.iter().any(|v| !v.fuzzy_skin_facets.is_empty())
+    }
+}

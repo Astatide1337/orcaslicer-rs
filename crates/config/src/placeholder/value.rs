@@ -1,7 +1,7 @@
 //! Values of expressions and what operators do with them (`struct expr`).
-use super::{Parser, Result, replacement::replace_all};
+use super::{Parser, Result};
 use crate::cxx::ostream_f64;
-use fancy_regex::Regex;
+use orca_regex::Regex;
 use std::cmp::Ordering;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -325,25 +325,17 @@ impl Parser<'_> {
         Ok(Expr::new(Text(text), x.pos))
     }
 
-    pub(super) fn regex(&self, pattern: &str, pos: usize, whole: bool) -> Result<Regex> {
-        let anchored = if whole { format!(r"\A(?:{pattern})\z") } else { pattern.into() };
-        fancy_regex::RegexBuilder::new(&anchored).dot_matches_new_line(true).build().or_else(|e| {
-            use fancy_regex::{Error::ParseError, ParseError::{InvalidClass, UnclosedOpenParen}};
-            let reason = match &e {
-                ParseError(_, InvalidClass) => "Character set declaration starting with [ terminated prematurely - either no ] was found or the set had no content.",
-                ParseError(_, UnclosedOpenParen) => r"Unmatched marking parenthesis ( or \(.",
-                _ => return self.fail(pos, &format!("Regular expression compilation failed: {e}")),
-            };
-            self.fail(pos, &format!("Regular expression compilation failed: {reason}  The error occurred while parsing the regular expression: '{pattern}>>>HERE>>>'."))
-        })
+    pub(super) fn regex(&self, pattern: &str, pos: usize) -> Result<Regex> {
+        Regex::new(pattern.as_bytes())
+            .or_else(|e| self.fail(pos, &format!("Regular expression compilation failed: {e}")))
     }
     fn is_match(&self, regex: &Regex, s: &str, pos: usize) -> Result<bool> {
-        regex.is_match(s).or_else(|e| self.fail(pos, &e.to_string()))
+        regex.is_match(s.as_bytes()).or_else(|e| self.fail(pos, &e.to_string()))
     }
     pub(super) fn matches(&self, x: &Expr, (pattern, pos): (&str, usize)) -> Result<Val> {
         self.ready(x)?;
         let Text(s) = &x.v else { return self.reject(x, "Left hand side of a regex match must be a string.") };
-        Ok(Bool(self.is_match(&self.regex(pattern, pos, true)?, s, pos)?))
+        Ok(Bool(self.is_match(&self.regex(pattern, pos)?, s, pos)?))
     }
     pub(super) fn replace(&self, x: Expr, (pattern, pos): (&str, usize), with: &Expr) -> Result<Expr> {
         if x.is_empty() {
@@ -351,9 +343,10 @@ impl Parser<'_> {
         }
         self.ready(&x)?;
         let Text(s) = &x.v else { return self.reject(&x, "regex_replace() first parameter must be a string.") };
-        let regex = self.regex(pattern, pos, false)?;
-        let replaced = replace_all(&regex, s, &with.text()).or_else(|e| self.fail(pos, &e.to_string()))?;
-        Ok(self.mark_deferred(Expr::new(Text(replaced), x.pos)))
+        let regex = self.regex(pattern, pos)?;
+        let replaced =
+            regex.replace_all(s.as_bytes(), with.text().as_bytes()).or_else(|e| self.fail(pos, &e.to_string()))?;
+        Ok(self.mark_deferred(Expr::new(Text(String::from_utf8_lossy(&replaced).into_owned()), x.pos)))
     }
     /// One pattern of `one_of`: a string, a string holding a regular expression, or a `/literal/`.
     pub(super) fn one_of(&self, x: &Expr, pattern: Pattern, found: &mut Val) -> Result<()> {
@@ -377,7 +370,7 @@ impl Parser<'_> {
                 let Text(s) = &x.v else { return self.reject(x, SUBJECT) };
                 let Text(p) = &y.v else { return self.reject(x, "one_of(): Pattern has to be a string value") };
                 Bool(if regex {
-                    let Ok(regex) = self.regex(p, y.pos, true) else {
+                    let Ok(regex) = self.regex(p, y.pos) else {
                         return self.reject(&y, "Regular expression compilation failed");
                     };
                     self.is_match(&regex, s, y.pos)?

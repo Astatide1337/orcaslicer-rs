@@ -59,6 +59,11 @@ impl Transformation {
                 }
             }
         }
+        Self { matrix: m }.rotation_angles()
+    }
+    /// Matrix overload assumes its input is already a rotation.
+    pub fn rotation_angles(self) -> Vec3d {
+        let m = self.matrix;
         let mut z = m[1][0].atan2(m[0][0]);
         let (a, b) = (m[2][2].abs(), m[2][1].abs());
         let p = a.max(b);
@@ -87,20 +92,45 @@ fn product([x, y, z, w]: [f64; 4], [a, b, c, d]: [f64; 4]) -> [f64; 4] {
         (w * d - y * b) - (z * c + x * a),
     ]
 }
-pub fn assemble_transform(translation: Vec3d, rotation: Vec3d, scale: Vec3d, mirror: Vec3d) -> Transformation {
+pub(crate) fn axis_rotation(rotation: Vec3d, order: [usize; 3]) -> [Vec3d; 3] {
     let axis = |i: usize| {
         let (s, c) = (rotation[i] * 0.5).sin_cos();
         let mut q = [0. * s, 0. * s, 0. * s, c];
         q[i] = s;
         q
     };
-    let [x, y, z, w] = product(product(axis(2), axis(1)), axis(0));
+    let [x, y, z, w] = product(product(axis(order[0]), axis(order[1])), axis(order[2]));
     let (tx, ty, tz) = (2. * x, 2. * y, 2. * z);
-    let r = [
+    [
         [1. - (ty * y + tz * z), ty * x - tz * w, tz * x + ty * w],
         [ty * x + tz * w, 1. - (tx * x + tz * z), tz * y - tx * w],
         [tz * x - ty * w, tz * y + tx * w, 1. - (tx * x + ty * y)],
-    ];
+    ]
+}
+/// The angle about Z between two rotations that differ in nothing else.
+pub fn rotation_diff_z(from: Vec3d, to: Vec3d) -> f64 {
+    let axis = |i: usize, angle: f64| {
+        let (s, c) = (angle * 0.5).sin_cos();
+        let mut q = [0. * s, 0. * s, 0. * s, c];
+        q[i] = s;
+        q
+    };
+    let turns = [(1, to[1]), (0, to[0]), (0, -from[0]), (1, -from[1]), (2, -from[2])];
+    let [x, y, z, w] = turns.into_iter().fold(axis(2, to[2]), |q, (i, angle)| product(q, axis(i, angle)));
+    let n = (x * x + (y * y + z * z)).sqrt();
+    if n == 0. {
+        return 0.;
+    }
+    let angle = 2. * n.atan2(w.abs());
+    if z / (if w < 0. { -n } else { n }) < 0. { -angle } else { angle }
+}
+/// `AngleAxis` about Z as a matrix.
+pub fn rotation_z(angle: f64) -> Transformation {
+    let (s, c) = angle.sin_cos();
+    Transformation { matrix: [[c, 0. - s, 0., 0.], [0. + s, c, 0., 0.], [0., 0., (1. - c) + c, 0.]] }
+}
+pub fn assemble_transform(translation: Vec3d, rotation: Vec3d, scale: Vec3d, mirror: Vec3d) -> Transformation {
+    let r = axis_rotation(rotation, [2, 1, 0]);
     let mut t = Transformation::default();
     for (i, row) in t.matrix.iter_mut().enumerate() {
         for j in 0..3 {
@@ -289,6 +319,12 @@ pub struct ConvexChains {
     top: Vec<[f64; 2]>,
 }
 impl ConvexChains {
+    pub fn bottom(&self) -> &[[f64; 2]] {
+        &self.bottom
+    }
+    pub fn top(&self) -> &[[f64; 2]] {
+        &self.top
+    }
     pub fn new(src: &[[f64; 2]]) -> Self {
         if src.len() < 2 {
             return Self::default();

@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 orca-voronoi.workspace = true
+num-bigint = "0.4"
 orca-clipper2.workspace = true
 rayon.workspace = true
 
@@ -27,4 +28,28 @@ test = true
 
 [[example]]
 name = "medial_replay"
+test = true
+
+[[example]]
+name = "arcs"
+test = true
+
+[[example]]
+name = "circles"
+test = true
+
+[[example]]
+name = "boxes"
+test = true
+
+[[example]]
+name = "transforms"
+test = true
+
+[[example]]
+name = "tess"
+test = true
+
+[[example]]
+name = "cdt"
 test = true

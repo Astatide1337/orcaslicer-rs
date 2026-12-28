@@ -1,0 +1,30 @@
+[package]
+name = "orca-slices"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+orca-geometry.workspace = true
+orca-voronoi.workspace = true
+orca-mesh.workspace = true
+orca-model.workspace = true
+rayon.workspace = true
+
+orca-toolpath = { path = "../toolpath" }
+
+[[example]]
+name = "elephant_replay"
+test = true
+
+[[example]]
+name = "belt_replay"
+test = true
+
+[[example]]
+name = "painting_replay"
+test = true

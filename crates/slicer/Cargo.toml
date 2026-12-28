@@ -9,3 +9,22 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+orca-clipper2.workspace = true
+orca-config.workspace = true
+orca-geometry.workspace = true
+orca-mesh.workspace = true
+orca-model = { path = "../model" }
+orca-slices = { path = "../slices" }
+orca-toolpath = { path = "../toolpath" }
+rayon.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[[example]]
+name = "slicing"
+test = true
+
+[[example]]
+name = "print_steps"
+test = true

@@ -148,6 +148,34 @@ pub trait StaticConfig: Default {
         }
         Ok(())
     }
+    /// The options of `other` that differ from the ones here. Numbers that are almost equal do not differ.
+    fn diff(&self, other: &DynamicConfig) -> Result<Vec<&'static str>, crate::ConfigError> {
+        let mut diff = vec![];
+        for key in Self::keys() {
+            if let (Some(mine), Some(theirs)) = (self.option(key), other.get(key))
+                && !mine.equals(theirs)?
+            {
+                diff.push(key);
+            }
+        }
+        Ok(diff)
+    }
+    /// `apply_only(other, keys, true)`
+    fn apply_only(&mut self, other: &DynamicConfig, keys: &[&str]) -> Result<(), crate::ConfigError> {
+        for key in keys {
+            if let Some(option) = other.get(key) {
+                self.set(key, option)?;
+            }
+        }
+        Ok(())
+    }
+    /// `operator==`
+    fn same(&self, other: &Self) -> bool {
+        Self::keys().iter().all(|key| match (self.option(key), other.option(key)) {
+            (Some(a), Some(b)) => a.equals(&b).unwrap_or(false),
+            _ => false,
+        })
+    }
 }
 
 /// Object, region and print options together (`FullPrintConfig`).
