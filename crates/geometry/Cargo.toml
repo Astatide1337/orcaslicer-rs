@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+num-bigint = "0.4"
 orca-clipper2.workspace = true
 rayon.workspace = true
 
@@ -42,4 +43,8 @@ test = true
 
 [[example]]
 name = "tess"
+test = true
+
+[[example]]
+name = "cdt"
 test = true

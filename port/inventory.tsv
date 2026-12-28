@@ -607,8 +607,8 @@ src/libslic3r/TriangleSetSampling.cpp	76	todo
 src/libslic3r/TriangleSetSampling.hpp	22	todo		
 src/libslic3r/TriangulateWall.cpp	158	todo		
 src/libslic3r/TriangulateWall.hpp	156	todo		
-src/libslic3r/Triangulation.cpp	346	todo		
-src/libslic3r/Triangulation.hpp	74	todo		
+src/libslic3r/Triangulation.cpp	346	partial	crates/geometry	oracle/geometry/cdt.sh
+src/libslic3r/Triangulation.hpp	74	partial	crates/geometry	oracle/geometry/cdt.sh
 src/libslic3r/TryCatchSignal.cpp	5	todo		
 src/libslic3r/TryCatchSignal.hpp	20	todo		
 src/libslic3r/TryCatchSignalSEH.cpp	43	todo		

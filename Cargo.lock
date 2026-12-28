@@ -117,6 +117,7 @@ dependencies = [
 name = "orca-geometry"
 version = "2.5.5"
 dependencies = [
+ "num-bigint",
  "orca-clipper2",
  "rayon",
 ]
