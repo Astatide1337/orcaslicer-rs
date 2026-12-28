@@ -35,6 +35,7 @@ The program cannot slice yet: the units below are the parts it will be made of.
 | Flat-bed brim | `brim` | GPT-6.3 Astra | `oracle/brim/run.sh`: 1,500 identical plates (seeds 994, 1721 and 58372). Includes automatic widths, ears, inner brims, multiple groups and instances, normal and tree supports. Belt brim is separate and unported | yes |
 | Layer fills and ironing | `slicer`, `fill` | GPT-6.3 Astra | `oracle/layer_fill/run.sh 55555 580` matched 8,700 layers from reference-prepared surfaces at both scales, including all 29 sparse settings, 113 multi-region models, 119 models with multiple body boxes and both ironing patterns. Random rotation draws use a per-operation seed as described in DECISIONS.md. | yes |
 | Filament grouping and flush order | `toolorder` | GPT-6.3 Astra | `oracle/toolorder/run.sh` matched 2,000 cases (316 and 55555), including all six flow solvers, saved alternatives, AMS matching, clustering and layer sequences. Seed 55555 took 0.349 s in Rust and 8.276 s in C++ on one core including JSON. | no |
+| Wipe tower (partial) | `wipetower` | GPT-6.3 Astra | `oracle/wipetower/run.sh` matched seeds 316 and 55555, each with 3,000 estimates, 273 Type2 primes and 55 independent-tool plans. Seed 55555 took 0.314 s Rust and 0.938 s C++ including JSON. Type1 generation, belt tilt, Type2 interface layers, gap/fillet walls, cone infill, temperature waits and ramming during layer generation remain open. | no |
 
 Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts that take one.
 

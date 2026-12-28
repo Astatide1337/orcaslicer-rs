@@ -389,6 +389,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-wipetower"
+version = "2.5.5"
+dependencies = [
+ "orca-config",
+ "orca-geometry",
+ "serde_json",
+]
+
+[[package]]
 name = "ordered-float"
 version = "5.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -329,12 +329,12 @@ src/libslic3r/GCode/ToolOrdering.cpp	3756	todo
 src/libslic3r/GCode/ToolOrdering.hpp	451	todo		
 src/libslic3r/GCode/WipePathHelpers.cpp	962	todo		
 src/libslic3r/GCode/WipePathHelpers.hpp	101	todo		
-src/libslic3r/GCode/WipeTower.cpp	5567	todo		
-src/libslic3r/GCode/WipeTower.hpp	781	todo		
-src/libslic3r/GCode/WipeTower2.cpp	2806	todo		
-src/libslic3r/GCode/WipeTower2.hpp	462	todo		
-src/libslic3r/GCode/WipeTowerEstimate.cpp	285	todo		
-src/libslic3r/GCode/WipeTowerEstimate.hpp	73	todo		
+src/libslic3r/GCode/WipeTower.cpp	5567	partial	crates/wipetower	oracle/wipetower/run.sh
+src/libslic3r/GCode/WipeTower.hpp	781	partial	crates/wipetower	oracle/wipetower/run.sh
+src/libslic3r/GCode/WipeTower2.cpp	2806	partial	crates/wipetower	oracle/wipetower/run.sh
+src/libslic3r/GCode/WipeTower2.hpp	462	partial	crates/wipetower	oracle/wipetower/run.sh
+src/libslic3r/GCode/WipeTowerEstimate.cpp	285	ported	crates/wipetower	oracle/wipetower/run.sh
+src/libslic3r/GCode/WipeTowerEstimate.hpp	73	ported	crates/wipetower	oracle/wipetower/run.sh
 src/libslic3r/GCode.cpp	11845	todo		
 src/libslic3r/GCode.hpp	1092	todo		
 src/libslic3r/GCodeReader.cpp	382	ported	crates/gcode/src/reader.rs	oracle/gcode/run.sh

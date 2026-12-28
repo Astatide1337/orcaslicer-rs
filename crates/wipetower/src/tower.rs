@@ -1,0 +1,588 @@
+//! Non-Bambu tower planning and layer emission, GCode/WipeTower2.cpp.
+use super::*;
+pub type LayerPlan = (f32, Vec<(usize, f32)>);
+#[derive(Default)]
+pub struct Tower {
+    pub layers: Vec<Vec<ToolChangeResult>>,
+    pub used: Vec<f32>,
+    pub count: usize,
+    pub depth: f32,
+    pub brim: f32,
+    pub rib_width: f32,
+    pub rib_length: f32,
+    pub depths: Vec<(f32, f32)>,
+    pub history: Vec<(f32, Vec<f32>)>,
+}
+pub fn sparse(row: &[ToolChangeResult]) -> bool {
+    row.len() == 1 && row[0].initial_tool == row[0].new_tool
+}
+pub fn compact_z(layers: &[Vec<ToolChangeResult>], mut z: f32) -> Vec<f32> {
+    layers
+        .iter()
+        .map(|row| {
+            if !row.is_empty() && !sparse(row) {
+                z += row[0].layer_height;
+            }
+            z
+        })
+        .collect()
+}
+pub fn combine(heights: &mut [f32], sparse: &[bool], caps: &[f32], first: usize) -> Vec<bool> {
+    let mut away = vec![false; heights.len()];
+    let mut pending = 0.;
+    for i in 0..heights.len() {
+        if !sparse[i] || i <= first {
+            pending = 0.;
+            continue;
+        }
+        let merged = pending + heights[i];
+        if i + 1 < heights.len() && sparse[i + 1] && merged + heights[i + 1] <= caps[i + 1] + EPSILON as f32 {
+            away[i] = true;
+            pending = merged;
+        } else {
+            heights[i] = merged;
+            pending = 0.;
+        }
+    }
+    away
+}
+fn merge(mut a: ToolChangeResult, b: ToolChangeResult) -> ToolChangeResult {
+    if a.end != b.start {
+        writeln!(a.gcode, "G1 X{:.3} Y{:.3} F7200", b.start[0], b.start[1]).unwrap();
+    }
+    a.gcode.push_str(&b.gcode);
+    a.extrusions.extend(b.extrusions);
+    a.end = b.end;
+    a.wipe_path = b.wipe_path;
+    a.new_tool = b.new_tool;
+    a.contact |= b.contact;
+    a
+}
+
+struct Change {
+    old: usize,
+    new: usize,
+    total: f32,
+    volume: f32,
+    depth: f32,
+}
+struct Layer {
+    z: f32,
+    height: f32,
+    changes: Vec<Change>,
+    depth: f32,
+    away: bool,
+}
+impl Layer {
+    fn sum(&self) -> f32 {
+        self.changes.iter().map(|x| x.depth).sum()
+    }
+}
+struct Planner<'a> {
+    c: &'a DynamicConfig,
+    scale: Scale,
+    pw: f32,
+    extra: f32,
+    spacing: f32,
+    area: f32,
+    first_speed: f32,
+    infill: f32,
+    perimeter: f32,
+    travel: f32,
+    skip: bool,
+    flavor: GCodeFlavor,
+    rot: Rotation,
+    forward: bool,
+    tool: usize,
+    height: f32,
+    current_height: f32,
+    out: Tower,
+}
+fn float(c: &DynamicConfig, key: &str, i: usize) -> f32 {
+    match option(c, key) {
+        Some(Value::Floats(v)) => at(&v, i, 0.) as f32,
+        _ => 0.,
+    }
+}
+fn cross_section(h: f32, width: f32) -> f32 {
+    h * (width - h * (1. - std::f32::consts::PI / 4.))
+}
+impl Planner<'_> {
+    fn depth(&self, h: f32, vol: f32, first: bool) -> f32 {
+        let length = (vol / cross_section(h, self.pw)).max(0.) / self.extra;
+        ((length / (self.rot.width - 3. * self.pw)) as i32 + 1) as f32
+            * self.pw
+            * if first { self.extra } else { self.spacing }
+    }
+    fn plan(&mut self, layers: &mut [Layer]) {
+        self.rot.depth = 0.;
+        for l in &mut *layers {
+            l.depth = 0.;
+        }
+        for i in (0..layers.len()).rev() {
+            let d = layers[i].depth.max(layers[i].sum());
+            layers[i].depth = d;
+            if d > self.rot.depth - self.pw {
+                self.rot.depth = d + self.pw;
+            }
+            for prior in &mut layers[..i] {
+                if prior.depth - d < 2. * self.pw {
+                    prior.depth = d
+                }
+            }
+        }
+    }
+    fn writer(&self, l: &Layer, start: Pos, finish: bool) -> Writer {
+        let h = l.height;
+        let max = float(self.c, "filament_max_volumetric_speed", self.tool);
+        let origin = self.rot.apply(start);
+        let mut w = Writer {
+            rot: self.rot,
+            pos: start,
+            feed: 0.,
+            flow: cross_section(h, self.pw) / self.area,
+            area: self.area,
+            speed_limit: if max == 0. { f32::MAX } else { max / self.area },
+            used: 0.,
+            result: ToolChangeResult {
+                gcode: format!(";HEIGHT:{}\n;TYPE:Prime tower\n", fmt(h)),
+                print_z: l.z,
+                layer_height: h,
+                start: origin,
+                change_start: origin,
+                initial_tool: self.tool,
+                new_tool: self.tool,
+                finish_first: finish,
+                unretract_on_arrival: finish,
+                combined_away: l.away,
+                nozzle: NozzleChange { extruder_change: true, ..Default::default() },
+                ..Default::default()
+            },
+        };
+        w.width(self.pw);
+        w
+    }
+    fn change(&mut self, l: &Layer, index: usize, change: &Change, traversed: f32) -> ToolChangeResult {
+        let pw = self.pw;
+        let mut w = self.writer(l, [pw / 2., pw / 2. + traversed], false);
+        let flavor = self.flavor;
+        let marlin = matches!(flavor, GCodeFlavor::MarlinLegacy | GCodeFlavor::MarlinFirmware);
+        let sync = if flavor == GCodeFlavor::Klipper { "M400\n" } else { "G4 S0\n" };
+        let flush = if flavor == GCodeFlavor::Klipper { "" } else { sync };
+        let material = |i| {
+            self.c.strings("filament_type").and_then(|v| v.get(i).or_else(|| v.first())).map_or("PLA", String::as_str)
+        };
+        writeln!(w.result.gcode,";--------------------\n; CP TOOLCHANGE START\n; toolchange #{}\n; material : {} -> {}\n;--------------------\n; WIPE_TOWER_START",self.out.count+1,material(self.tool),material(change.new)).unwrap();
+        if marlin {
+            w.result.gcode.push_str("M220 B\n")
+        }
+        w.result.gcode.push_str("M220 S100\n");
+        let dy = if index == 0 { self.extra } else { self.spacing } * pw;
+        let left = pw / 2.;
+        let right = left + (self.rot.width - pw);
+        let top = left + (change.depth + traversed - 0.5 * pw);
+        let exchange = Exchange {
+            c: self.c,
+            tool: self.tool,
+            single: false,
+            enabled: flag(self.c, "enable_filament_ramming"),
+            mk4: false,
+            flavor,
+            sync,
+            pw,
+            travel: self.travel,
+        };
+        exchange.unload(&mut w, [left, right, left + traversed], dy, self.extra, [0, 0], &mut -1);
+        self.out.used[self.tool] += w.used;
+        w.used = 0.;
+        w.result.gcode.push_str("[restore_layer_z_before_toolchange]\n[change_filament_gcode]\n");
+        w.feedrate(self.travel);
+        let pos = self.rot.apply(w.pos);
+        writeln!(w.result.gcode, "G1 X{} Y{}_GCODE_WIPE_TOWER_NEVER_SKIP_TAG", fmt(pos[0]), fmt(pos[1])).unwrap();
+        w.result.gcode.push_str("[deretraction_from_wipe_tower_generator]\n");
+        w.result.gcode.push_str(flush);
+        self.tool = change.new;
+        w.result.new_tool = self.tool;
+        let max = float(self.c, "filament_max_volumetric_speed", self.tool);
+        w.speed_limit = if max == 0. { f32::MAX } else { max / self.area };
+        w.movement([w.pos[0], w.pos[1] - pw], 0., false);
+        let speed = if index == 0 || (self.skip && self.out.count <= 1) { self.first_speed } else { self.infill };
+        w.flow *= self.extra;
+        let wipe = Wipe { pw, height: l.height, extra: self.extra, dy, speed, tower_width: self.rot.width };
+        self.forward = wipe.rows(&mut w, left, right, top, f32::MAX);
+        if l.changes.last().unwrap().new != self.tool {
+            self.forward = !self.forward;
+        }
+        w.result.gcode.push_str("; WIPE_TOWER_END\n");
+        if marlin {
+            w.result.gcode.push_str("M220 R\n")
+        }
+        w.feedrate(self.travel);
+        w.result.gcode.push_str(flush);
+        w.result.gcode.push_str("G92 E0\n; CP TOOLCHANGE END\n;------------------\n\n\n");
+        self.out.count += 1;
+        self.out.used[self.tool] += w.used;
+        w.result.end = self.rot.apply(w.pos);
+        w.result
+    }
+    fn finish(&mut self, l: &Layer, index: usize) -> ToolChangeResult {
+        let p = self.pw;
+        let first = index == 0 || (self.out.count <= 1 && self.skip);
+        let feed = if first { self.first_speed } else { self.infill };
+        let width = self.rot.width;
+        let span = l.depth - l.sum() - p;
+        let bottom = l.depth - span;
+        let top = bottom + span;
+        let x = p + (width - 2. * p);
+        let mut w = self.writer(l, [if self.forward { x } else { p }, top], true);
+        if top - bottom > p - 0.001 {
+            let right = p + (x - p);
+            let upper = bottom + (top - bottom);
+            let corners = [[p, bottom], [right, bottom], [right, upper], [p, upper]];
+            let i = if self.forward { 2 } else { 3 };
+            w.movement([corners[i][0], w.pos[1]], 0., false);
+            w.movement(corners[i], 0., false);
+            for j in 1..=4 {
+                w.movement(corners[(i + j) % 4], feed, true)
+            }
+        }
+        if w.pos[0] as f64 > p as f64 + EPSILON {
+            w.movement([p, w.pos[1]], 0., false)
+        }
+        if w.pos[1] as f64 > bottom as f64 + EPSILON {
+            w.movement([w.pos[0], bottom], 0., false)
+        }
+        let dy = top - bottom - p;
+        let mut left = p + 2. * p;
+        let mut right = x - 2. * p;
+        if dy > p {
+            w.movement([left, bottom], 0., false);
+            writeln!(w.result.gcode, ";--------------------\n; CP EMPTY GRID START\n; layer #{}", index + 1).unwrap();
+            if first {
+                left -= p;
+                right += p;
+                let mut y = bottom + p;
+                let n = (dy / p) as i32;
+                let spacing = (dy - p) / (n - 1) as f32;
+                for j in 0..n {
+                    w.movement([w.pos[0], y], feed, true);
+                    w.movement([if j % 2 == 0 { right } else { left }, y], 0., true);
+                    y += spacing;
+                }
+                w.movement([w.pos[0], top], 0., true);
+            } else {
+                w.movement([left, top], feed, true);
+                let n = 1 + ((right - left) / number(self.c, "wipe_tower_bridging") as f32) as i32;
+                let dx = (right - left) / n as f32;
+                for i in 1..=n {
+                    let x = left + dx * i as f32;
+                    w.movement([x, w.pos[1]], 0., false);
+                    w.movement([x, if i % 2 == 1 { bottom } else { top }], 0., true);
+                }
+            }
+            w.result.gcode.push_str("; CP EMPTY GRID END\n;------------------\n\n\n\n\n\n\n");
+        }
+        let spacing = p - l.height * EDGE;
+        let speed = if first { self.first_speed } else { self.perimeter };
+        let scale = self.scale;
+        let depth = l.depth + p;
+        let point = |x: f32, y: f32| {
+            if self.wall_kind() == WipeTowerWallType::Rib {
+                Point::new_scale(scale, x as f64, y as f64)
+            } else {
+                Point::new(scale.scaled_f32(x), scale.scaled_f32(y))
+            }
+        };
+        let mut poly = if self.wall_kind() == WipeTowerWallType::Cone {
+            self.cone(l, &mut w, speed)
+        } else {
+            let mut poly = Polygon::new(vec![point(0., 0.), point(width, 0.), point(width, depth), point(0., depth)]);
+            if self.wall_kind() == WipeTowerWallType::Rib {
+                poly = self.rib(poly, l.z);
+            }
+            if flag(self.c, "wipe_tower_fillet_wall") && self.rot.shift as f64 <= EPSILON {
+                poly = union(&vec![poly.clone(), poly]).remove(0);
+            }
+            let unscale = |p: Point| [scale.unscaled_f32(p.x), scale.unscaled_f32(p.y)];
+            let pts: Vec<_> = poly.points.iter().copied().map(unscale).collect();
+            let nearest = pts
+                .iter()
+                .enumerate()
+                .min_by(|(_, a), (_, b)| {
+                    let sq = |q: Pos| (q[0] - w.pos[0]).powi(2) + (q[1] - w.pos[1]).powi(2);
+                    sq(**a).total_cmp(&sq(**b))
+                })
+                .unwrap()
+                .0;
+            w.movement(pts[nearest], 0., false);
+            for j in 1..=pts.len() {
+                w.movement(pts[(nearest + j) % pts.len()], speed, true)
+            }
+            poly
+        };
+        let closest = |poly: &Polygon, pos: Pos| {
+            let origin = Point::new_scale(scale, pos[0] as f64, pos[1] as f64);
+            poly.points.iter().enumerate().min_by_key(|(_, q)| (**q - origin).norm_squared() as i64).unwrap().0
+        };
+        let unscale_double = |p: Point| [scale.unscaled(p.x) as f32, scale.unscaled(p.y) as f32];
+        if first {
+            w.result.gcode.push_str("; WIPE_TOWER_BRIM_START\n");
+            let brim = number(self.c, "prime_tower_brim_width") as f32;
+            let brim = if brim < 0. { auto_brim(self.height) } else { brim };
+            let loops = ((brim + spacing / 2.) / spacing) as usize;
+            for _ in 0..loops {
+                poly = offset_polygon(&poly, scale.scale(spacing as f64) as f32, Join::MITER).remove(0);
+                let i = closest(&poly, w.pos);
+                w.movement(unscale_double(poly.points[i]), 0., false);
+                for j in 1..=poly.points.len() {
+                    w.movement(unscale_double(poly.points[(i + j) % poly.points.len()]), 0., true);
+                }
+            }
+            w.result.gcode.push_str("; WIPE_TOWER_BRIM_END\n");
+            self.out.brim = loops as f32 * spacing;
+        }
+        let i = closest(&poly, w.pos);
+        let prev = poly.points[(i + poly.points.len() - 1) % poly.points.len()];
+        w.result.end = self.rot.apply(w.pos);
+        w.result.wipe_path = vec![w.result.end, self.rot.apply(unscale_double(prev))];
+        if (!self.skip || l.sum() > 0.001 || first) && !l.away {
+            self.out.used[self.tool] += w.used;
+            self.current_height += l.height;
+        }
+        w.result
+    }
+}
+/// Type2 walls with independent tools, no ramming or interface layers.
+pub fn generate(c: &DynamicConfig, scale: Scale, input: &[LayerPlan]) -> Result<Tower, &'static str> {
+    if resolve_type(c) != WipeTowerType::Type2
+        || use_gap_wall(c)
+        || wait_for_temp(c)
+        || ["single_extruder_multi_material", "enable_tower_interface_features", "wipe_tower_fillet_wall"]
+            .iter()
+            .any(|k| flag(c, k))
+        || matches!(option(c,"filament_multitool_ramming"),Some(Value::Bools(v)) if v.iter().any(|&b| b!=0))
+    {
+        return Err("unsupported tower or tool exchange mode");
+    }
+    let n = wipe_volumes(c).len();
+    if n == 0 {
+        return Err("empty wipe matrix");
+    }
+    let out = Tower { used: vec![0.; n], rib_width: number(c, "wipe_tower_rib_width") as f32, ..Default::default() };
+    let width = number(c, "prime_tower_width") as f32;
+    let pw = float(c, "nozzle_diameter", n - 1) * 1.25;
+    let extra = number(c, "wipe_tower_extra_flow");
+    let area = (FRAC_PI_4 * at(c.floats("filament_diameter").unwrap_or_default(), 0, 1.75).powi(2)) as f32;
+    let max = number(c, "wipe_tower_max_purge_speed") as f32 * 60.;
+    let speed = |k, default| {
+        let v = float(c, k, 0);
+        (if v == 0. { default } else { v }) * 60.
+    };
+    let normal = !smooth(c) && !flag(c, "enable_wrapping_detection");
+    let skip = normal && flag(c, "wipe_tower_no_sparse_layers");
+    let mut p = Planner {
+        c,
+        scale,
+        pw,
+        area,
+        extra: (extra / 100.) as f32,
+        spacing: (number(c, "wipe_tower_extra_spacing") / 100. * extra / 100.) as f32,
+        first_speed: speed("initial_layer_speed", 30.),
+        infill: speed("sparse_infill_speed", 80.).min(max),
+        perimeter: speed("inner_wall_speed", 80.).min(max),
+        travel: float(c, "travel_speed", 0) * 60.,
+        skip,
+        flavor: choice(c, "gcode_flavor", GCodeFlavor::MarlinLegacy),
+        rot: Rotation { width, ..Default::default() },
+        forward: true,
+        tool: 0,
+        height: 0.,
+        current_height: 0.,
+        out,
+    };
+    if width <= 3. * pw || pw <= 0. || p.spacing <= 0. || extra <= 0. || number(c, "wipe_tower_bridging") <= 0. {
+        return Err("invalid tower dimensions");
+    }
+    let mut layers = vec![];
+    let mut tool = 0;
+    let mut caps = vec![];
+    for (i, (h, row)) in input.iter().enumerate() {
+        if *h <= 0. || *h >= pw {
+            return Err("invalid layer height");
+        }
+        p.height += h;
+        let nozzle = at(c.ints("filament_map").unwrap_or_default(), tool, 1).saturating_sub(1) as usize;
+        let cap = float(c, "max_layer_height", nozzle);
+        caps.push(if cap > 0. { cap } else { 0.75 * float(c, "nozzle_diameter", nozzle) });
+        let mut changes = vec![];
+        for &(new, volume) in row {
+            if new >= n {
+                return Err("unknown tool");
+            }
+            if new != tool {
+                changes.push(Change { old: tool, new, volume, total: volume, depth: p.depth(*h, volume, i == 0) });
+                tool = new;
+            }
+        }
+        layers.push(Layer { z: p.height, height: *h, changes, depth: 0., away: false });
+    }
+    if !layers.is_empty() {
+        if normal && !skip && flag(c, "wipe_tower_sparse_layers_combination") {
+            let mut heights = layers.iter().map(|l| l.height).collect::<Vec<_>>();
+            let sparse = layers.iter().map(|l| l.changes.is_empty()).collect::<Vec<_>>();
+            let away = combine(&mut heights, &sparse, &caps, 0);
+            for (i, l) in layers.iter_mut().enumerate() {
+                l.height = heights[i];
+                l.away = away[i];
+            }
+        }
+        p.plan(&mut layers);
+        for _ in 0..5 {
+            p.out.count = 0;
+            for (i, l) in layers.iter_mut().enumerate() {
+                let mut traversed = 0.;
+                for j in 0..l.changes.len() {
+                    let change = &l.changes[j];
+                    p.change(l, i, change, traversed);
+                    traversed += change.depth;
+                    let min = float(c, "filament_minimal_purge_on_wipe_tower", change.new);
+                    if j == 0 || change.volume < min {
+                        let saved = if j == 0 {
+                            p.finish(l, i).extrusion_length()
+                                * l.height
+                                * (pw - l.height * (1. - std::f32::consts::PI / 4.))
+                        } else {
+                            0.
+                        };
+                        let x = &mut l.changes[j];
+                        x.volume = min.max(x.total - saved);
+                        x.depth = p.depth(l.height, x.volume, i == 0);
+                    }
+                }
+            }
+            p.plan(&mut layers);
+        }
+        if p.wall_kind() == WipeTowerWallType::Rib {
+            let max = layers.iter().map(|l| l.depth).fold(0f32, f32::max);
+            if max as f64 > EPSILON {
+                p.rot.width = ((max * width).sqrt() / pw).ceil() * pw;
+                for (i, l) in layers.iter_mut().enumerate() {
+                    for x in &mut l.changes {
+                        x.depth = p.depth(l.height, x.volume, i == 0);
+                    }
+                }
+                p.plan(&mut layers);
+            }
+            let min = limit_depth(p.height);
+            if p.rot.depth as f64 + EPSILON < min as f64 {
+                p.out.rib_length = min * std::f32::consts::SQRT_2;
+            }
+        }
+        let width = p.rot.width;
+        p.current_height = 0.;
+        p.out.depth = p.rot.depth;
+        let diag = (p.rot.depth * p.rot.depth + width * width).sqrt();
+        p.out.rib_length = diag.max(p.out.rib_length.max(diag) + number(c, "wipe_tower_extra_rib_length") as f32);
+        p.out.rib_width = p.out.rib_width.min(p.rot.depth.min(width) / 2.);
+        p.out.used.fill(0.);
+        p.out.history.push((0., p.out.used.clone()));
+        p.out.count = 0;
+        p.tool = layers.iter().flat_map(|l| &l.changes).next().map_or(0, |x| x.old);
+        for (i, l) in layers.iter().enumerate() {
+            p.rot.angle += 180.;
+            if l.depth < p.rot.depth - pw {
+                p.rot.shift = (p.rot.depth - l.depth - pw) / 2.;
+            }
+            let mut row = vec![];
+            let mut traversed = 0.;
+            if l.changes.is_empty() {
+                row.push(p.finish(l, i));
+            }
+            for (j, x) in l.changes.iter().enumerate() {
+                let change = p.change(l, i, x, traversed);
+                traversed += x.depth;
+                row.push(if j == 0 { merge(change, p.finish(l, i)) } else { change });
+            }
+            p.out.layers.push(row);
+            p.out.history.push((l.z, p.out.used.clone()));
+        }
+    }
+    p.out.depths.push((0., p.out.depth));
+    for l in layers {
+        if l.depth < p.out.depths.last().unwrap().1 - 0.001 {
+            p.out.depths.push((l.z, l.depth));
+        }
+    }
+    if p.out.depths.last().unwrap().0 < p.height - 0.001 {
+        p.out.depths.push((p.height, 0.))
+    }
+    Ok(p.out)
+}
+impl Planner<'_> {
+    fn wall_kind(&self) -> WipeTowerWallType {
+        choice(self.c, "wipe_tower_wall_type", WipeTowerWallType::Rectangle)
+    }
+    fn rib(&self, body: Polygon, z: f32) -> Polygon {
+        let s = self.scale;
+        let width = s.scaled_f32(self.out.rib_width) / 2;
+        let point = |x: f32, y: f32| Point::new_scale(s, x as f64, y as f64);
+        let (a, b) = (self.rot.width, self.rot.depth);
+        let first = Line::new(point(0., 0.), point(a, b));
+        let second = Line::new(point(a, 0.), point(0., b));
+        let extra = (self.out.rib_length - (first.length() * s.factor()) as f32).max(0.) / 2.;
+        let extension = s.scaled_f32((self.height - z).abs() / self.height * extra) as f32;
+        let offset = Point::new(0, s.scaled_f32(self.rot.shift));
+        let rectangle = |mut line: Line| {
+            line.extend(extension as f64);
+            let a = line.a - offset;
+            let b = line.b - offset;
+            let len = line.length();
+            let dx = -((b.y - a.y) as f64 / len) * width as f64;
+            let dy = (b.x - a.x) as f64 / len * width as f64;
+            let shift = |p: Point, sign: f64| {
+                Point::new((p.x as f64 + sign * dx).round() as i64, (p.y as f64 + sign * dy).round() as i64)
+            };
+            Polygon::new(vec![shift(a, 1.), shift(a, -1.), shift(b, -1.), shift(b, 1.)])
+        };
+        union(&vec![rectangle(first), rectangle(second), body]).remove(0)
+    }
+    fn cone(&self, l: &Layer, w: &mut Writer, speed: f32) -> Polygon {
+        let width = self.rot.width;
+        let depth = l.depth + self.pw;
+        let angle = number(self.c, "wipe_tower_cone_angle") as f32;
+        let (_, scale) = cone_base(width as f64, self.height as f64, self.rot.depth as f64, angle as f64);
+        let z = if self.skip { self.current_height + l.height } else { l.z };
+        let radius = (std::f32::consts::PI * (angle / 2.) / 180.).tan() as f64 * (self.height as f64 - z as f64);
+        let mut pts = vec![[width, depth]];
+        let alpha = (0.5 * depth as f64 / radius).asin();
+        if !alpha.is_nan() && radius > 0.5 * depth as f64 + 0.01 {
+            let mut a = alpha;
+            while a < PI - alpha + 0.001 {
+                pts.push([
+                    (width as f64 / 2. + radius * a.cos() / scale) as f32,
+                    (depth as f64 / 2. + radius * a.sin()) as f32,
+                ]);
+                a += (PI - 2. * alpha) / 40.;
+            }
+        }
+        let upper = pts.len();
+        pts.push([0., depth]);
+        pts.push([0., 0.]);
+        for i in (1..upper).rev() {
+            pts.push([pts[i][0], depth - pts[i][1]])
+        }
+        pts.push([width, 0.]);
+        let start = [0, upper, upper + 1, pts.len() - 1]
+            .into_iter()
+            .min_by(|&i, &j| {
+                let sq = |i: usize| (pts[i][0] - w.pos[0]).powi(2) + (pts[i][1] - w.pos[1]).powi(2);
+                sq(i).total_cmp(&sq(j))
+            })
+            .unwrap();
+        w.movement(pts[start], 0., false);
+        for j in 1..=pts.len() {
+            w.movement(pts[(start + j) % pts.len()], speed, true)
+        }
+        Polygon::new(pts.iter().map(|p| Point::new_scale(self.scale, p[0] as f64, p[1] as f64)).collect())
+    }
+}

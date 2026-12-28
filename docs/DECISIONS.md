@@ -134,3 +134,11 @@ can therefore have fewer output filaments than input filaments.
 Clustering uses the same elapsed-time and restart limits. The comparisons
 exercise all 30 restarts on small layers. Results when the time limit cuts
 off a search are unverified.
+
+### Wipe tower results
+
+An inactive nozzle change has no G-code and its C++ Eigen position vectors are uninitialized.
+Rust represents these positions with None. The replay includes all three vectors for active changes.
+It compares the other result fields, preview positions and widths, layer totals and G-code bytes exactly.
+For cone walls the reference calls the float overload of tan and then promotes the result to double.
+Seed 55555, plan 247 of 500, distinguishes that order from evaluating tan in double precision.
