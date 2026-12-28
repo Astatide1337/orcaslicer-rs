@@ -189,7 +189,7 @@ pub fn orient_mesh(mesh: &IndexedTriangleSet, p: OrientParams) -> Result<Orienta
                     .then(|| (rotated.its().face_normal(i), mesh.facet_area(i) * (1. - projection)))
             })
             .collect::<Vec<_>>();
-        result.cooling_rotation = Some(orca_geometry::rotation_z(cooling_angle(&active, p.fan)));
+        result.cooling_rotation = Some(cooling_rotation(&active, p.fan));
     }
     Ok(result)
 }
@@ -256,6 +256,14 @@ pub fn orient(
         meshes.iter().enumerate().map(one).collect()
     }
 }
+fn quaternion_matrix(x: f64, y: f64, z: f64, w: f64) -> [[f64; 3]; 3] {
+    [
+        [1. - (2. * y * y + 2. * z * z), 2. * y * x - 2. * z * w, 2. * z * x + 2. * y * w],
+        [2. * y * x + 2. * z * w, 1. - (2. * x * x + 2. * z * z), 2. * z * y - 2. * x * w],
+        [2. * z * x - 2. * y * w, 2. * z * y + 2. * x * w, 1. - (2. * x * x + 2. * y * y)],
+    ]
+}
+
 // Geometry::rotation_from_two_vectors. Eigen extracts AngleAxis from the
 // rounded matrix, so using the original quaternion directly loses bits.
 fn rotation(orientation: Vec3d, parallel: bool) -> Orientation {
@@ -291,11 +299,7 @@ fn rotation(orientation: Vec3d, parallel: bool) -> Orientation {
     } else {
         ((b - c * 0.) * (1. / s), (c * 0. - a) * (1. / s), (a * 0. - b * 0.) * (1. / s), s * 0.5)
     };
-    let m = [
-        [1. - (2. * y * y + 2. * z * z), 2. * y * x - 2. * z * w, 2. * z * x + 2. * y * w],
-        [2. * y * x + 2. * z * w, 1. - (2. * x * x + 2. * z * z), 2. * z * y - 2. * x * w],
-        [2. * z * x - 2. * y * w, 2. * z * y + 2. * x * w, 1. - (2. * x * x + 2. * y * y)],
-    ];
+    let m = quaternion_matrix(x, y, z, w);
     let tr = m[0][0] + (m[1][1] + m[2][2]);
     let mut v = [0.; 3];
     let real = if tr > 0. {
@@ -397,14 +401,15 @@ pub fn orient_for_cooling(mesh: &mut IndexedTriangleSet, fan: FanDirection) {
             (n[2] < -0.6427 && n[2] > -0.97).then(|| (n, mesh.facet_area(i) * (1. - n[2])))
         })
         .collect();
-    let angle = cooling_angle(&active, fan);
+    let m = cooling_rotation(&active, fan).matrix;
+    let angle = m[1][0].atan2(m[0][0]);
     if angle != 0. {
         mesh.transform(orca_geometry::rotation_z(angle as f32 as f64), false);
     }
 }
-fn cooling_angle(active: &[(Vec3f, f32)], fan: FanDirection) -> f64 {
+fn cooling_rotation(active: &[(Vec3f, f32)], fan: FanDirection) -> Transformation {
     let x = match fan {
-        FanDirection::Undefined => return 0.,
+        FanDirection::Undefined => return Transformation::default(),
         FanDirection::Right => 1.,
         _ => -1.,
     };
@@ -427,5 +432,25 @@ fn cooling_angle(active: &[(Vec3f, f32)], fan: FanDirection) -> f64 {
             original = score;
         }
     }
-    if (original - best).abs() < 1. { 0. } else { (-(dir[1] as f64) * x as f64).atan2(dir[0] as f64 * x as f64) }
+    if (original - best).abs() < 1. {
+        return Transformation::default();
+    }
+    // Eigen setFromTwoVectors normalizes both vectors before converting
+    // their cross product to a quaternion. Keep zero signs in the product.
+    let [a, b, c] = dir.map(f64::from);
+    let norm = (a * a + b * b).sqrt();
+    let (a, b, x) = (a / norm, b / norm, f64::from(x));
+    let dot = a * x;
+    if dot < -1. + 1e-12 {
+        let w2 = (1. + dot.max(-1.)) * 0.5;
+        return Transformation::from_linear(quaternion_matrix(0., 0., (1. - w2).sqrt(), w2.sqrt()));
+    }
+    let s = ((1. + dot) * 2.).sqrt();
+    let inv = 1. / s;
+    Transformation::from_linear(quaternion_matrix(
+        (b * 0. - c * 0.) * inv,
+        (c * x - a * 0.) * inv,
+        (a * 0. - b * x) * inv,
+        s * 0.5,
+    ))
 }

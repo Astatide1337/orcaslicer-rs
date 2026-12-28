@@ -4,9 +4,78 @@ use orca_model::{Model, ModelVolumeType};
 use orca_plates::*;
 use std::io::BufRead;
 
+fn layout([mode, side, count, small, avoid, x, y]: [i32; 7]) -> String {
+    use orca_arrange::{FanDirection, OrientParams, orient_mesh};
+    if mode == -4 {
+        let mesh = orca_mesh::IndexedTriangleSet::new(
+            vec![[0.; 3], [side as f32, 0., 0.], [0., count as f32, 0.], [x as f32, y as f32, small as f32]],
+            vec![[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]],
+        )
+        .unwrap();
+        let fan = match avoid {
+            1 => FanDirection::Right,
+            2 => FanDirection::Both,
+            _ => FanDirection::Left,
+        };
+        let matrix = orient_mesh(&mesh, OrientParams { parallel: true, fan, ..Default::default() })
+            .unwrap()
+            .cooling_rotation
+            .unwrap()
+            .matrix;
+        let mut out = vec!["RESULT".to_string()];
+        for j in 0..3 {
+            out.extend(matrix.map(|r| r[j].to_bits().to_string()));
+        }
+        return out.join(" ");
+    }
+    let mut c = DynamicConfig::full_print_config();
+    let bed = vec![[0., 0.], [200., 0.], [200., 200.], [0., 200.]];
+    c.set("printable_area", Value::Points(bed.clone())).unwrap();
+    let mut list = PartPlateList::new([200., 200., 240.], Shapes { bed, ..Default::default() });
+    let mut m = Model::default();
+    let mut opts = ArrangeOptions { avoid_extrusion_cali_region: avoid != 0, ..Default::default() };
+    let n = count as usize;
+    if mode == -2 {
+        opts.plate_to_slice = 1;
+        opts.repetitions = n;
+    } else if mode == -3 {
+        list.create_plate(&mut m, false).unwrap();
+        opts.assemble = vec![
+            AssemblePlate { objects: (0..n).collect(), need_arrange: true, ..Default::default() },
+            AssemblePlate { objects: vec![n], ..Default::default() },
+        ];
+    }
+    for j in 0..if mode == -2 { 1 } else { n + 1 } {
+        let size = if j == n { small } else { side } as f64;
+        let obj = m.add_object();
+        obj.name = j.to_string();
+        obj.add_volume(orca_mesh::its_make_cube(size, size, 10.), ModelVolumeType::ModelPart);
+        let inst = obj.add_instance(Transformation::default());
+        if j == n {
+            if mode == -3 {
+                inst.translate([x.into(), y.into(), 0.]);
+            } else {
+                inst.printable = false;
+            }
+        }
+    }
+    list.reload_all_objects(&m).unwrap();
+    let exit = arrange_cli(&mut m, &mut list, &mut c, &opts).err().map_or(0, |e| e.code);
+    let mut out = vec!["RESULT".to_string(), exit.to_string(), list.plates.len().to_string()];
+    for (j, obj) in m.objects.iter().enumerate() {
+        out.push(list.find_instance((j, 0)).map_or(-1, |i| i as i32).to_string());
+        out.push(i32::from(list.unprintable.contains(&(j, 0))).to_string());
+        out.extend(obj.instances[0].transform.offset().map(|v| v.to_bits().to_string()));
+    }
+    out.join(" ")
+}
+
 fn replay(line: &str) -> String {
     let mut v = line.split_whitespace().map(|s| s.parse::<i32>().unwrap());
     let [w, h, seq, exclude, tools, n, rotate] = std::array::from_fn(|_| v.next().unwrap());
+    if w < 0 {
+        return layout([w, h, seq, exclude, tools, n, rotate]);
+    }
     let (w, h) = (w as f64, h as f64);
     let bed = vec![[0., 0.], [w, 0.], [w, h], [0., h]];
     let mut c = DynamicConfig::full_print_config();
