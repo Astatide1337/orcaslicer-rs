@@ -1103,10 +1103,16 @@ pub(crate) fn tree_columns(
                     };
                     organic_paths(&mut entities, &ex.contours().cloned().collect::<Vec<_>>(), flow, threshold)?;
                 } else {
-                    let walls = count.max(usize::from(
-                        offset_ex(std::slice::from_ref(&ex), -SCALE.scale(spacing * 1.5) as f32, Join::MITER)
-                            .is_empty(),
-                    ));
+                    let walls = if count > 0 {
+                        count
+                    } else {
+                        let d = SCALE.scale(spacing * 1.5) as f32;
+                        let size = ex.extents().size();
+                        usize::from(
+                            (size.x.min(size.y) as f32) < 2. * d
+                                || offset_ex(std::slice::from_ref(&ex), -d, Join::MITER).is_empty(),
+                        )
+                    };
                     tree_fill(&mut entities, &ex, walls, &filler, false)?;
                 }
             }
