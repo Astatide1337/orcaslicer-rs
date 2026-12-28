@@ -88,7 +88,7 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         use orca_config::enums::SupportMaterialStyle;
         use orca_slicer::print::Error;
         let areas = tree_overhangs(print, o, masks)?;
-        let highest = areas.iter().rposition(|l| l.areas().next().is_some());
+
         if q.style != SupportMaterialStyle::TreeOrganic {
             let levels = plan_tree_layers(o, q.independent, tree_contacts(o, &areas));
             if p.has_raft() || levels.iter().any(|l| !l.contacts.is_empty()) {
@@ -98,23 +98,19 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         }
         let mut q = q;
         q.sheath = true;
-        let settings = tree::TreeSettings::new(&print.config, c, p, q.base.scaled_width(scale), 0.);
-        if highest.is_some_and(|i| i + settings.raft.len() > settings.top + 1) {
-            return Err(Error::Unported("Organic tree branches"));
-        }
-        if !p.has_raft() {
-            return Ok(vec![]);
-        }
-        let i = settings.raft.partition_point(|&z| z <= p.raft_contact_top_z + EPSILON).saturating_sub(1);
-        let slices = &object[0].lslices;
-        let paths = if c.raft_expansion > 0. {
-            offset(slices, scale.scale(c.raft_expansion) as f32, Join::MITER)
-        } else {
-            slices.iter().flat_map(ExPolygon::contours).cloned().collect()
-        };
-        let mut placer = tree::InterfacePlacer::default();
-        placer.add_roof(p, &settings, &q.counts, i, 0, paths);
-        return finish(print, o, masks, &q, vec![], placer.contacts.into_values().collect(), vec![]);
+        let roofs = tree::organic_roofs(print, o, &q, masks, &areas)?;
+        return finish(
+            print,
+            o,
+            masks,
+            &q,
+            Generated {
+                top: roofs.contacts.into_values().collect(),
+                interfaces: roofs.interfaces.into_values().collect(),
+                transitions: roofs.transitions.into_values().collect(),
+                ..Default::default()
+            },
+        );
     }
     let nozzle = |id| {
         print.config.nozzle_diameter_for_filament(id, print.is_bbl_printer).ok_or(FlowError::Missing("nozzle_diameter"))
@@ -305,7 +301,17 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         belt.trim(&mut mid);
     }
     trim_top_contacts(&bottom, &mut top);
-    finish(print, o, masks, &q, bottom, top, mid)
+    let (interfaces, transitions) = q.generate_interfaces(scale, &bottom, &top, &mut mid);
+    finish(print, o, masks, &q, Generated { bottom, top, mid, interfaces, transitions })
+}
+
+#[derive(Default)]
+struct Generated {
+    bottom: Vec<GeneratorLayer>,
+    top: Vec<GeneratorLayer>,
+    mid: Vec<GeneratorLayer>,
+    interfaces: Vec<GeneratorLayer>,
+    transitions: Vec<GeneratorLayer>,
 }
 
 fn finish(
@@ -313,16 +319,14 @@ fn finish(
     o: &PrintObject,
     masks: &Annotations,
     q: &SupportParameters,
-    mut bottom: Vec<GeneratorLayer>,
-    mut top: Vec<GeneratorLayer>,
-    mut mid: Vec<GeneratorLayer>,
+    generated: Generated,
 ) -> Result<Vec<SupportLayer>> {
+    let Generated { mut bottom, mut top, mut mid, mut interfaces, mut transitions } = generated;
     let object = &o.layers;
     let c = &o.config;
     let p = &o.slicing;
     let scale = print.scale;
     let extruders = o.object_filaments(print.config.filament_diameter.len(), o.has_brim());
-    let (mut interfaces, mut transitions) = q.generate_interfaces(scale, &bottom, &top, &mut mid);
     let brim = if o.has_brim() && masks.brim.is_empty() {
         brim_mask(&object[0].lslices, c.brim_type, scale.scale(c.brim_object_gap) as f32)
     } else {
@@ -347,6 +351,25 @@ fn finish(
         .collect();
     crate::bed::trim_exclusions(print, o, &extruders, &mut all);
     let mut installed = install_layers(&mut all);
+    if q.style == orca_config::enums::SupportMaterialStyle::TreeOrganic
+        && let Some(instance) = o.instances.first()
+    {
+        let mut bed = if print.config.bed_exclude_area.is_empty() && !print.full_config.has_bed_exclude_volumes() {
+            Polygon::new(print.config.get_bed_shape(false))
+        } else {
+            print.config.get_bed_shape_with_excluded_area(false)
+        };
+        let shift = orca_geometry::Point::new_scale(scale, print.origin[0], print.origin[1]) - instance.shift;
+        for point in &mut bed.points {
+            *point += shift
+        }
+        for (layer, _) in all {
+            layer.polygons = orca_geometry::intersection(&layer.polygons, &bed);
+            if let Some(belt) = q.belt {
+                belt.trim(std::slice::from_mut(layer))
+            }
+        }
+    }
     q.toolpaths(
         p,
         &mut installed,

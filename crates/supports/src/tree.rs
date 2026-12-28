@@ -470,3 +470,125 @@ impl<'a> TreeModelVolumes<'a> {
         &self.avoidance[&key]
     }
 }
+
+/// Place continuous roofs down to the bed. A roof that ends in mid-air needs branch tips.
+pub(crate) fn organic_roofs(
+    print: &orca_slicer::print::PrintSettings,
+    o: &orca_slicer::print::PrintObject,
+    q: &crate::SupportParameters,
+    masks: &crate::Annotations,
+    areas: &[crate::Overhangs],
+) -> orca_slicer::print::Result<InterfacePlacer> {
+    use orca_geometry::{ExPolygon, Safety, diff_clipped};
+    use orca_slicer::print::Error;
+    use orca_toolpath::FlowRole;
+    let p = &o.slicing;
+    let c = &o.config;
+    let mut external = 0_f64;
+    for region in &o.regions.all {
+        external =
+            external.max(region.flow(print, c, FlowRole::ExternalPerimeter, c.layer_height, false)?.width as f64);
+    }
+    let scale = print.scale;
+    let s = TreeSettings::new(&print.config, c, p, q.base.scaled_width(scale), external);
+    let mut placer = InterfacePlacer::default();
+    if p.has_raft() {
+        let i = s.raft.partition_point(|&z| z <= p.raft_contact_top_z + EPSILON).saturating_sub(1);
+        let slices = &o.layers[0].lslices;
+        let paths = if c.raft_expansion > 0. {
+            offset(slices, scale.scale(c.raft_expansion) as f32, Join::MITER)
+        } else {
+            slices.iter().flat_map(ExPolygon::contours).cloned().collect()
+        };
+        placer.add_roof(p, &s, &q.counts, i, 0, paths);
+    }
+    let mut volumes = None;
+    for (i, area) in areas.iter().enumerate() {
+        let Some(layer) = (i + s.raft.len()).checked_sub(s.top + 1) else { continue };
+        if layer == 0 || area.areas().next().is_none() {
+            continue;
+        }
+        if p.has_raft() {
+            return Err(Error::Unported("Organic tree branches"));
+        }
+        let volumes = volumes.get_or_insert_with(|| {
+            let filaments = o.object_filaments(print.config.filament_diameter.len(), o.has_brim());
+            let extra = crate::bed::exclusions(
+                print,
+                o,
+                &filaments,
+                o.layers.iter().map(|l| (Kind::Unknown, l.print_z - l.height, l.print_z)),
+            );
+            TreeModelVolumes::new(&s, &o.layers, &masks.blockers, &extra)
+        });
+        let forbidden = |volumes: &mut TreeModelVolumes<'_>, index: usize| {
+            let min = s.xy > s.minimum;
+            let paths = if s.on_model {
+                volumes.collision(s.tip, min)
+            } else {
+                volumes.avoidance(s.tip, Avoidance::Fast, false, min)
+            };
+            offset(&union_ex(&paths[index]), 5000., MITER)
+        };
+        let mut raw: Paths =
+            area.detected.iter().chain(&area.enforced).flat_map(ExPolygon::contours).cloned().collect();
+        for tail in &area.tails {
+            raw.extend(offset(std::slice::from_ref(tail), 200_000., Join::MITER))
+        }
+        let blocked = forbidden(volumes, layer);
+        let roofs = diff_clipped(&union(&raw), &blocked, Safety::None, scale);
+        let remaining =
+            intersection(&diff(&raw, &offset(&union_ex(&roofs), s.line_width as f32 * 0.5, MITER)), &blocked);
+        if !remaining.is_empty() {
+            let collision = &volumes.collision(0, true)[layer];
+            let extra = (s.tip - s.line_width / 2).max(0) + if s.xy > s.minimum { s.line_width / 2 } else { 0 };
+            let mut distance = 0;
+            let mut remaining = remaining;
+            let mut regular = roofs.clone();
+            while !remaining.is_empty() && distance + s.line_width / 8 < extra {
+                let step = if distance + 2 * s.line_width > s.tip {
+                    s.line_width / 8
+                } else {
+                    ((s.tip as f64).powi(2) - ((s.tip - s.line_width / 2) as f64).powi(2)).sqrt() as i64
+                };
+                distance = (distance + step.max(1)).min(extra);
+                let grow = |paths: &[Polygon], amount: i64| {
+                    let mut paths = union(paths);
+                    let step = (s.minimum + s.line_width).max(1);
+                    let round = Join::new(JoinType::Round, 10_000.);
+                    for _ in 0..amount / step {
+                        paths = diff(&offset(&paths, step as f32, round), collision)
+                    }
+                    if amount % step > 100 {
+                        paths = offset(&paths, (amount % step) as f32, round)
+                    }
+                    diff(&polygons_simplify(&paths, 15000.), collision)
+                };
+                remaining = diff(&remaining, &grow(&regular, distance * 3 / 2));
+                regular.extend(diff(&grow(&remaining, distance), &blocked));
+                regular = union(&regular);
+            }
+            if !orca_geometry::diff_with(&regular, &roofs, Safety::Offset).is_empty() {
+                return Err(Error::Unported("Organic tree tips outside continuous roofs"));
+            }
+        }
+        for roof in union_ex(&roofs) {
+            if layer > s.roof_layers {
+                return Err(Error::Unported("Organic tree branches"));
+            }
+            let mut paths: Paths = roof.contours().cloned().collect();
+            let mut levels = vec![];
+            for j in (0..layer).rev() {
+                let next = diff(&paths, &forbidden(volumes, j));
+                if next.iter().map(Polygon::area).sum::<f64>() < 1e12 {
+                    return Err(Error::Unported("Organic tree roof tips"));
+                }
+                levels.push(paths);
+                paths = next;
+            }
+            placer.add_roofs(p, &s, &q.counts, layer, levels);
+            placer.add_roof_build_plate(p, &s, &q.counts, layer, paths);
+        }
+    }
+    Ok(placer)
+}

@@ -95,6 +95,11 @@ int main() {
         if (r.contains("paint")) v->supported_facets.set_triangle_from_string(0, r["paint"].get<std::string>());
         if (r.contains("bridge")) { auto pier = make_cube(2,8,h); pier.translate(r["w"].get<double>() - 2.,0.,0.); obj.add_volume(std::move(pier), ModelVolumeType::MODEL_PART, false); }
         if (r["ledge"].get<bool>()) obj.add_volume(make_cube(9, 8, 0.4), ModelVolumeType::MODEL_PART, false);
+        if (r.contains("hole")) {
+            auto hole = make_cube(1.5, 2., h + 2.);
+            hole.translate(6., 3., 0.);
+            obj.add_volume(std::move(hole), ModelVolumeType::NEGATIVE_VOLUME, false);
+        }
         if (r.contains("modifier")) {
             auto mesh = make_cube(2., 4., h + 1.);
             mesh.translate(6., 2., 0.);

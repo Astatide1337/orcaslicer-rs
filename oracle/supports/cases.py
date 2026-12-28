@@ -52,6 +52,8 @@ for i in range(int(sys.argv[2])):
     request["tree"] = [0, 200000, 450000, 1600000, 800000][i % 5]
     if len(sys.argv) > 3:
         request["tree_generation"] = sys.argv[3]
+        if i % 17 == 3:
+            request["hole"] = True
         config.update(support_type="tree(auto)",
                       support_style=["default", "organic", "tree_slim", "tree_strong", "tree_hybrid"][i % 5],
                       tree_support_branch_diameter_organic=extra.choice(["2", "2.5", "3"]),
@@ -64,6 +66,12 @@ for i in range(int(sys.argv[2])):
                           tree_support_branch_distance=extra.choice(["2", "3", "4"]),
                           tree_support_branch_diameter=extra.choice(["1.6", "2", "2.5"]))
             request["w"] += extra.choice([0, 7])
+        if sys.argv[3] == "roof":
+            request.update(tree_generation="full", ledge=False, h=extra.choice([0.8, 1.0, 1.2]))
+            for key in ("modifier", "paint", "bridge"):
+                request.pop(key, None)
+            config.update(support_style="organic", layer_height="0.2", support_top_z_distance="0.2",
+                          raft_layers="0", support_interface_top_layers="4")
         if sys.argv[3] == "raft":
             request.update(tree_generation="full", ledge=True)
             for key in ("modifier", "paint", "bridge"):

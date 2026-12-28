@@ -194,6 +194,11 @@ fn model_paths(
     if r["ledge"] == true {
         volume(obj, its_make_cube(9., 8., 0.4), ModelPart);
     }
+    if r["hole"] == true {
+        let mut hole = its_make_cube(1.5, 2., h + 2.);
+        hole.translate([6., 3., 0.]);
+        volume(obj, hole, NegativeVolume);
+    }
     if let Some(modifier) = r.get("modifier") {
         let mut m = its_make_cube(2., 4., h + 1.);
         m.translate([6., 2., 0.]);
@@ -260,7 +265,13 @@ fn model_paths(
                 .collect::<Vec<_>>()
         );
     }
-    let layers = generate(&print.settings, o, &masks).unwrap();
+    let layers = match generate(&print.settings, o, &masks) {
+        Ok(layers) => layers,
+        Err(orca_slicer::print::Error::Unported(stage)) if r["tree_generation"] == "full" => {
+            return json!({"unported":stage});
+        }
+        Err(e) => panic!("{e}"),
+    };
     *elapsed += started.elapsed();
     if r["tree_generation"] == "full" {
         return json!(
