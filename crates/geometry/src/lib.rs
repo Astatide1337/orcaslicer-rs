@@ -1,4 +1,12 @@
 //! Scaled geometry, paths, transformations and spatial queries.
+mod tessellate;
+pub use tessellate::*;
+mod calipers;
+pub use calipers::*;
+mod circle_fit;
+pub use circle_fit::*;
+mod arc;
+pub use arc::*;
 mod bounds;
 mod chain;
 mod clip;
@@ -82,3 +90,4 @@ pub fn is_zero(x: f64) -> bool {
 pub fn is_approx(a: f64, b: f64, precision: f64) -> bool {
     (a - b).abs() < precision
 }
+pub mod triangulation;

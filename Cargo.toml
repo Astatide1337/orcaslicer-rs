@@ -15,6 +15,7 @@ orca-voronoi = { path = "crates/voronoi" }
 orca-geometry = { path = "crates/geometry" }
 orca-config = { path = "crates/config" }
 orca-mesh = { path = "crates/mesh" }
+orca-model = { path = "crates/model" }
 orca-slicer = { path = "crates/slicer" }
 serde = "1"
 serde_json = "1"

@@ -59,6 +59,11 @@ impl Transformation {
                 }
             }
         }
+        Self { matrix: m }.rotation_angles()
+    }
+    /// Matrix overload assumes its input is already a rotation.
+    pub fn rotation_angles(self) -> Vec3d {
+        let m = self.matrix;
         let mut z = m[1][0].atan2(m[0][0]);
         let (a, b) = (m[2][2].abs(), m[2][1].abs());
         let p = a.max(b);
@@ -87,20 +92,23 @@ fn product([x, y, z, w]: [f64; 4], [a, b, c, d]: [f64; 4]) -> [f64; 4] {
         (w * d - y * b) - (z * c + x * a),
     ]
 }
-pub fn assemble_transform(translation: Vec3d, rotation: Vec3d, scale: Vec3d, mirror: Vec3d) -> Transformation {
+pub(crate) fn axis_rotation(rotation: Vec3d, order: [usize; 3]) -> [Vec3d; 3] {
     let axis = |i: usize| {
         let (s, c) = (rotation[i] * 0.5).sin_cos();
         let mut q = [0. * s, 0. * s, 0. * s, c];
         q[i] = s;
         q
     };
-    let [x, y, z, w] = product(product(axis(2), axis(1)), axis(0));
+    let [x, y, z, w] = product(product(axis(order[0]), axis(order[1])), axis(order[2]));
     let (tx, ty, tz) = (2. * x, 2. * y, 2. * z);
-    let r = [
+    [
         [1. - (ty * y + tz * z), ty * x - tz * w, tz * x + ty * w],
         [ty * x + tz * w, 1. - (tx * x + tz * z), tz * y - tx * w],
         [tz * x - ty * w, tz * y + tx * w, 1. - (tx * x + ty * y)],
-    ];
+    ]
+}
+pub fn assemble_transform(translation: Vec3d, rotation: Vec3d, scale: Vec3d, mirror: Vec3d) -> Transformation {
+    let r = axis_rotation(rotation, [2, 1, 0]);
     let mut t = Transformation::default();
     for (i, row) in t.matrix.iter_mut().enumerate() {
         for j in 0..3 {
@@ -289,6 +297,12 @@ pub struct ConvexChains {
     top: Vec<[f64; 2]>,
 }
 impl ConvexChains {
+    pub fn bottom(&self) -> &[[f64; 2]] {
+        &self.bottom
+    }
+    pub fn top(&self) -> &[[f64; 2]] {
+        &self.top
+    }
     pub fn new(src: &[[f64; 2]]) -> Self {
         if src.len() < 2 {
             return Self::default();

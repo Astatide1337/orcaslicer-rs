@@ -282,6 +282,7 @@ version = "2.5.5"
 dependencies = [
  "chrono",
  "fancy-regex",
+ "orca-geometry",
  "serde",
  "serde_json",
 ]
@@ -300,6 +301,7 @@ dependencies = [
 name = "orca-geometry"
 version = "2.5.5"
 dependencies = [
+ "num-bigint",
  "orca-clipper2",
  "orca-voronoi",
  "rayon",
@@ -310,6 +312,16 @@ name = "orca-mesh"
 version = "2.5.5"
 dependencies = [
  "orca-geometry",
+ "rayon",
+]
+
+[[package]]
+name = "orca-model"
+version = "2.5.5"
+dependencies = [
+ "orca-config",
+ "orca-geometry",
+ "orca-mesh",
 ]
 
 [[package]]

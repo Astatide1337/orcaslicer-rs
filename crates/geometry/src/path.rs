@@ -10,18 +10,7 @@ pub struct Polyline {
     pub points: Vec<Point>,
     pub fitting_result: Vec<PathFittingData>,
 }
-#[derive(Clone, Debug, PartialEq)]
-pub struct PathFittingData {
-    pub start: usize,
-    pub end: usize,
-    pub arc: Option<ArcMove>,
-}
-#[derive(Clone, Debug, PartialEq)]
-pub struct ArcMove {
-    pub center: Point,
-    pub radius: f64,
-    pub clockwise: bool,
-}
+use crate::PathFittingData;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Polyline3 {
     pub fitting_result: Vec<PathFittingData>,
@@ -325,14 +314,18 @@ impl Polyline {
         self.points = douglas_peucker(&self.points, tolerance);
         self.fitting_result.clear()
     }
-    /// Arc clipping needs ArcFitter. Invalidate fits after changing the vertices.
+    pub fn simplify_by_fitting_arc(&mut self, tolerance: f64, scale: Scale) {
+        self.fitting_result = crate::arc_fitting_and_simplify(&mut self.points, tolerance, scale);
+    }
     pub fn clip_end(&mut self, mut distance: f64) {
-        if distance > 0. {
-            self.fitting_result.clear()
-        }
+        let mut keep = self.points.len();
         while distance > 0. {
             let Some(p) = self.points.pop() else { return };
-            let Some(q) = self.points.last() else { return };
+            keep -= 1;
+            let Some(q) = self.points.last() else {
+                self.fitting_result.clear();
+                return;
+            };
             let (x, y) = (q.x as f64 - p.x as f64, q.y as f64 - p.y as f64);
             let l = x * x + y * y;
             if l > distance * distance {
@@ -341,6 +334,19 @@ impl Polyline {
                 break;
             }
             distance -= l.sqrt()
+        }
+        while self.fitting_result.last().is_some_and(|f| f.start >= keep) {
+            self.fitting_result.pop();
+        }
+        if let Some(f) = self.fitting_result.last_mut() {
+            f.end = self.points.len() - 1;
+            if let Some(arc) = &mut f.arc {
+                if arc.clip_end(self.points[f.end]) {
+                    self.points[f.end] = arc.end;
+                } else {
+                    f.arc = None;
+                }
+            }
         }
     }
     pub fn clip_start(&mut self, distance: f64) {
@@ -364,6 +370,11 @@ impl Polyline {
     }
 }
 impl Polyline3 {
+    pub fn simplify_by_fitting_arc(&mut self, tolerance: f64, scale: Scale) {
+        let mut xy = self.points.iter().map(|p| p.xy()).collect();
+        self.fitting_result = crate::arc_fitting_and_simplify(&mut xy, tolerance, scale);
+        self.points = xy.into_iter().map(|p| Point3::new(p.x, p.y, 0)).collect();
+    }
     pub fn lines(&self) -> impl Iterator<Item = Line3> + '_ {
         self.points.windows(2).map(|p| Line3::new(p[0], p[1]))
     }
@@ -470,7 +481,7 @@ macro_rules! split_path {
                 for f in &mut self.fitting_result {
                     (f.start, f.end) = (n - 1 - f.end, n - 1 - f.start);
                     if let Some(a) = &mut f.arc {
-                        a.clockwise = !a.clockwise
+                        a.reverse()
                     }
                 }
                 self.fitting_result.reverse()

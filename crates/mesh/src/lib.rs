@@ -1,4 +1,12 @@
 //! TriangleMesh.cpp, TriangleMesh.hpp and deps_src/admesh/stl.h.
+mod queries;
+pub use queries::*;
+mod hull;
+pub use hull::*;
+mod primitives;
+pub use primitives::*;
+mod mass;
+pub use mass::*;
 use orca_geometry::{Transformation, Vec3f};
 mod topology;
 pub type Face = [usize; 3];
@@ -52,12 +60,7 @@ pub struct TriangleMesh {
     its: IndexedTriangleSet,
     stats: TriangleMeshStats,
 }
-#[derive(Clone, Copy, Debug)]
-pub enum Axis {
-    X,
-    Y,
-    Z,
-}
+pub use orca_geometry::Axis;
 fn sub(a: Vec3f, b: Vec3f) -> Vec3f {
     std::array::from_fn(|i| a[i] - b[i])
 }
@@ -329,5 +332,59 @@ impl IndexedTriangleSet {
         scale: orca_geometry::Scale,
     ) -> orca_geometry::Polygon {
         orca_geometry::convex_hull(self.projection_points_above(tf, z, scale))
+    }
+}
+
+impl TriangleMesh {
+    pub fn slice(&self, heights: &[f64]) -> Vec<Vec<orca_geometry::ExPolygon>> {
+        let zs = heights.iter().map(|&z| z as f32).collect::<Vec<_>>();
+        slicer::slice_mesh_ex(
+            &self.its,
+            &zs,
+            slicer::MeshSlicingParamsEx { closing_radius: 0.0004, ..Default::default() },
+        )
+    }
+
+    pub fn transformed_bounding_box(&self, t: Transformation) -> orca_geometry::BoundingBoxf3 {
+        let mut bounds = orca_geometry::BoundingBoxf3::default();
+        for p in &self.its.vertices {
+            bounds.merge(t.transform_point(p.map(f64::from)));
+        }
+        bounds
+    }
+
+    /// The print-bed overload transforms in float but classifies against a double plane.
+    pub fn transformed_bounding_box_above(&self, t: Transformation, z: f64) -> orca_geometry::BoundingBoxf3 {
+        let mut bounds = orca_geometry::BoundingBoxf3::default();
+        let mut below = false;
+        let vertices = self
+            .its
+            .vertices
+            .iter()
+            .map(|&v| {
+                let p = t.transform_point_f32(v);
+                let side = if f64::from(p[2]) < z { -1 } else { i8::from(f64::from(p[2]) > z) };
+                if side >= 0 {
+                    bounds.merge(p.map(f64::from));
+                } else {
+                    below = true;
+                }
+                (p, side)
+            })
+            .collect::<Vec<_>>();
+        if below && bounds.defined {
+            for &[a, b, c] in &self.its.indices {
+                for (i, j) in [(c, a), (a, b), (b, c)] {
+                    let (p, s) = vertices[i];
+                    let (q, r) = vertices[j];
+                    if s * r == -1 {
+                        let fraction = ((z - f64::from(p[2])) / f64::from(q[2] - p[2])) as f32;
+                        let coord = |axis: usize| p[axis] + (q[axis] - p[axis]) * fraction;
+                        bounds.merge([coord(0), coord(1), z as f32].map(f64::from));
+                    }
+                }
+            }
+        }
+        bounds
     }
 }

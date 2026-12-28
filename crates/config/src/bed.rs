@@ -1,8 +1,10 @@
-//! Point-only bed exclusion rules (PrintConfig.cpp).
+//! Bed placement and exclusion rules (PrintConfig.cpp).
+use crate::static_config::PrintConfig;
 use crate::{
     DynamicConfig, Value,
     enums::{BedExcludeVolumeMode as Mode, BeltRotationAxis, FilamentMapMode},
 };
+use orca_geometry::{Point, Polygon, Scale, diff, intersection, make_counter_clockwise};
 #[derive(Debug, Clone, PartialEq)]
 pub struct BedExcludeRegion {
     pub polygon: Vec<[i32; 2]>,
@@ -228,5 +230,60 @@ impl DynamicConfig {
             .filter(|r| (!r.has_z_range || r.z_min <= 1e-4) && r.z_max > 1e-4)
             .map(|r| r.polygon)
             .collect()
+    }
+}
+
+fn to_points(points: &[[f64; 2]]) -> Vec<Point> {
+    points.iter().map(|&[x, y]| Point::new_scale(Scale::Standard, x, y)).collect()
+}
+
+pub fn get_shared_poly(areas: &[Vec<[f64; 2]>], bed: &[[f64; 2]]) -> Polygon {
+    let mut limited = areas.iter().filter(|a| a.len() >= 3).map(|a| Polygon::new(to_points(a)));
+    let Some(mut shared) = limited.next() else {
+        return Polygon::new(to_points(&make_counter_clockwise(bed, Scale::Standard)));
+    };
+    for area in limited {
+        let Some(first) = intersection(&area, &shared).into_iter().next() else {
+            return Polygon::default();
+        };
+        shared = first;
+    }
+    shared
+}
+
+pub fn placement_bed_shape(areas: &[Vec<[f64; 2]>], bed: &[[f64; 2]]) -> Vec<Point> {
+    let shared = get_shared_poly(areas, bed).points;
+    if shared.is_empty() { to_points(&make_counter_clockwise(bed, Scale::Standard)) } else { shared }
+}
+
+impl PrintConfig {
+    pub fn get_bed_shape(&self, use_share: bool) -> Vec<Point> {
+        if use_share {
+            placement_bed_shape(&self.extruder_printable_area, &self.printable_area)
+        } else {
+            to_points(&make_counter_clockwise(&self.printable_area, Scale::Standard))
+        }
+    }
+
+    pub fn get_bed_shape_with_excluded_area(&self, use_share: bool) -> Polygon {
+        let bed = Polygon::new(self.get_bed_shape(use_share));
+        let excluded: Vec<_> = DynamicConfig::from_static(self)
+            .get_bed_excluded_area()
+            .into_iter()
+            .map(|ring| Polygon::new(ring.into_iter().map(|[x, y]| Point::new(x.into(), y.into())).collect()))
+            .collect();
+        diff(&bed, &excluded).into_iter().next().unwrap_or(bed)
+    }
+}
+
+impl DynamicConfig {
+    pub fn get_bed_shape_with_share(&self, use_share: bool) -> Vec<Point> {
+        if use_share
+            && self.has("printable_area")
+            && let Some(Value::PointsGroups(areas)) = self.get("extruder_printable_area").map(|v| &v.value)
+        {
+            return placement_bed_shape(areas, self.points("printable_area"));
+        }
+        self.get_bed_shape().into_iter().map(|[x, y]| Point::new(x.into(), y.into())).collect()
     }
 }
