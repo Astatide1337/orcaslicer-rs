@@ -63,5 +63,6 @@ pub use cooling::{CoolingBuffer, arc_length};
 pub mod elegoo;
 pub mod extents;
 pub mod post;
+pub mod processor;
 pub mod statistics;
 pub mod thumbnail;

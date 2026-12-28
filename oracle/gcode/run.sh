@@ -7,9 +7,12 @@ oracle/reference_program.sh oracle/gcode/writer.cpp "$work/writer"
 oracle/reference_program.sh oracle/gcode/filters.cpp "$work/filters"
 oracle/reference_program.sh oracle/gcode/geometry.cpp "$work/geometry"
 oracle/reference_program.sh oracle/gcode/statistics.cpp "$work/stats"
+oracle/reference_program.sh oracle/gcode/planner.cpp "$work/planner"
 resources=${ORCA_ROOT:-"$HOME/.local/share/orcaslicer-rs"}/reference/resources
 cargo build -q -p orca-gcode --examples
 if [[ ${1:-} == generate ]]; then
+    python3 oracle/gcode/planner.py 8 >oracle/gcode/planner.txt
+    "$work/planner" <oracle/gcode/planner.txt >oracle/gcode/planner.out
     python3 oracle/gcode/pa.py 25 >oracle/gcode/pa.txt
     "$work/filters" pa 0 <oracle/gcode/pa.txt >oracle/gcode/pa.out
     "$work/filters" reader 1 <oracle/gcode/layers.txt >oracle/gcode/reader.txt
@@ -74,4 +77,8 @@ done
 python3 oracle/gcode/geometry.py 10000 >"$work/paths"
 "$work/geometry" <"$work/paths" >"$work/expected"
 "${CARGO_TARGET_DIR:-target}/debug/examples/filters_replay" geometry 0 <"$work/paths" >"$work/actual"
+cmp "$work/expected" "$work/actual"
+python3 oracle/gcode/planner.py 5000 >"$work/plans"
+"$work/planner" <"$work/plans" >"$work/expected"
+"${CARGO_TARGET_DIR:-target}/debug/examples/planner_replay" <"$work/plans" >"$work/actual"
 cmp "$work/expected" "$work/actual"

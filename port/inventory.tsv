@@ -288,8 +288,8 @@ src/libslic3r/GCode/ExclusionVolumeTravelAvoidance.hpp	78	todo
 src/libslic3r/GCode/ExtrusionProcessor.hpp	718	todo		
 src/libslic3r/GCode/FanMover.cpp	550	ported	crates/gcode/src/fan.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/FanMover.hpp	107	ported	crates/gcode/src/fan.rs	oracle/gcode/run.sh
-src/libslic3r/GCode/GCodeProcessor.cpp	8595	todo		
-src/libslic3r/GCode/GCodeProcessor.hpp	1818	todo		
+src/libslic3r/GCode/GCodeProcessor.cpp	8595	partial	crates/gcode/src/processor	oracle/gcode/run.sh
+src/libslic3r/GCode/GCodeProcessor.hpp	1818	partial	crates/gcode/src/processor	oracle/gcode/run.sh
 src/libslic3r/GCode/GCodeStatistics.cpp	200	ported	crates/gcode/src/statistics.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/GCodeStatistics.hpp	16	ported	crates/gcode/src/statistics.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/MachineFrameTransform.cpp	89	ported	crates/gcode/src/kinematics.rs	oracle/gcode/run.sh
