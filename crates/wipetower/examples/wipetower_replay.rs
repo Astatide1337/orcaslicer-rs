@@ -53,6 +53,33 @@ fn run(s: &str) -> Value {
     for (k, v) in q["config"].as_object().unwrap() {
         c.set_deserialize(k, v.as_str().unwrap(), &mut SubstitutionContext::new(SubstitutionRule::Disable)).unwrap();
     }
+    if let Some(v) = q.get("bambu") {
+        let plan: Vec<BambuLayer> = serde_json::from_value(v.clone()).unwrap();
+        let b = generate_bambu(&c, Scale::Standard, &plan).unwrap();
+        let t = b.result;
+        let changes = t.layers.iter().map(|row| row.iter().map(change).collect::<Vec<_>>()).collect::<Vec<_>>();
+        let walls = b
+            .walls
+            .iter()
+            .map(|(z, paths)| {
+                json!([
+                    bits(*z),
+                    paths.iter().map(|p| p.iter().copied().map(xy).collect::<Vec<_>>()).collect::<Vec<_>>()
+                ])
+            })
+            .collect::<Vec<_>>();
+        return json!([
+            changes,
+            t.used.into_iter().map(bits).collect::<Vec<_>>(),
+            t.count,
+            bits(b.width),
+            bits(t.depth),
+            bits(t.brim),
+            bits(t.rib_width),
+            bits(t.rib_length),
+            walls
+        ]);
+    }
     if let Some(v) = q.get("plan") {
         let plan: Vec<LayerPlan> = serde_json::from_value(v.clone()).unwrap();
         let t = generate(&c, Scale::Standard, &plan).unwrap();

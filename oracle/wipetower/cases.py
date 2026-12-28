@@ -91,3 +91,37 @@ for i in range(int(sys.argv[2])):
                 plan.append([pick([0.12, 0.18, 0.2]), changes])
             print(json.dumps(dict(large=False,config={k:str(v) for k,v in cfg.items()},
                              plan=plan),separators=(',',':')))
+
+# WipeTower::generate_new, independently seeded so either family can grow.
+r = random.Random(int(sys.argv[1]))
+c = dict(
+    printer_model="Bambu Lab X1", wipe_tower_type="type1", nozzle_diameter="0.4",
+    filament_diameter="1.75,1.75", extruder_printable_height="250",
+    filament_adhesiveness_category="0,0", filament_map="1,1", filament_type="PLA;PLA",
+    filament_colour="#123456;#999999", filament_change_length="0,0", filament_change_length_nc="0,0",
+    prime_tower_width="35", prime_tower_brim_width="0", prime_tower_infill_gap="100%",
+    wipe_tower_fillet_wall="0", wipe_tower_wall_type="rectangle", prime_tower_skip_points="0",
+    prime_tower_flat_ironing="0", enable_tower_interface_features="0", prime_tower_enable_framework="0",
+    enable_wrapping_detection="0", timelapse_type="0", single_extruder_multi_material="1",
+    initial_layer_speed="30", travel_speed="120", filament_max_volumetric_speed="12,12",
+    wipe_tower_max_purge_speed="80", wipe_tower_no_sparse_layers="0",
+    wipe_tower_sparse_layers_combination="0", gcode_flavor="marlin2", enable_arc_fitting="disabled",
+)
+for plan in ([], [[0.2, []]], [[0.2, [[1, 10, 15]]]], [[0.2, [[1, 10, 15]]], [0.2, []], [0.2, [[0, 20, 30]]]]):
+    print(json.dumps(dict(large=False, config=c, bambu=plan)))
+for _ in range(int(sys.argv[2]) // 3):
+    c.update(
+        prime_tower_infill_gap=r.choice(["100%", "125%", "150%"]), gcode_flavor=r.choice(["marlin2", "klipper"]),
+        prime_tower_width=str(r.choice([30, 35, 60])), prime_tower_brim_width=str(r.choice([-1, 1, 3])),
+        prime_tower_enable_framework=str(r.randrange(2)), initial_layer_speed=str(r.choice([20, 30, 45])),
+        wipe_tower_max_purge_speed=str(r.choice([60, 80, 90])), filament_cooling_before_tower=r.choice(["0,0", "5,10"]),
+    )
+    plan = []
+    tool = 0
+    for j in range(r.randint(1, 6)):
+        changes = []
+        for k in range(r.choice([0, 1, 1, 2])):
+            tool = 1 - tool
+            changes.append([tool, r.choice([5, 10, 15, 20, 40, 80]), r.randint(20, 100)])
+        plan.append([r.choice([0.16, 0.2, 0.25]), changes])
+    print(json.dumps(dict(large=False, config=c, bambu=plan)))

@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 #include <iostream>
 #include "PrintConfig.hpp"
+#include "MultiNozzleUtils.hpp"
 #include "GCode/WipeTower.hpp"
 #include "GCode/WipeTower2.hpp"
 #include "GCode/WipeTowerEstimate.hpp"
@@ -85,11 +86,66 @@ json generate(const DynamicPrintConfig &c,const json &q){
     return {changes,used,tower.get_number_of_toolchanges(),bits(tower.get_depth()),bits(tower.get_brim_width()),
             bits(tower.get_rib_width()),bits(tower.get_rib_length()),pairs,history,compact,xy(tower.get_rib_offset())};
 }
+json bambu(const DynamicPrintConfig &c,const json &q){
+    PrintConfig cfg;
+    cfg.apply(c,true);
+    std::vector<unsigned> ids;
+    std::vector<int> map;
+    for(int x:cfg.filament_map.values){
+        ids.push_back(ids.size());
+        map.push_back(x-1);
+    }
+    std::vector<MultiNozzleUtils::NozzleInfo> nozzles;
+    for(int i=0;i<cfg.nozzle_diameter.size();++i)
+        nozzles.push_back({"0.4",nvtStandard,i,i});
+    auto groups=MultiNozzleUtils::LayeredNozzleGroupResult::create(map,nozzles,ids);
+    if(!groups)throw std::runtime_error("invalid map");
+    float height=0;
+    for(auto &l:q.at("bambu"))height+=l[0].get<float>();
+    WipeTower tower(cfg,0,Vec3d::Zero(),0,height,ids);
+    tower.set_nozzle_group_result(*groups);
+    tower.set_first_layer_flow_ratio(1);
+    tower.set_accelerations({0},{0},{0},{0});
+    tower.set_used_filament_ids(std::vector<int>(ids.begin(),ids.end()));
+    tower.set_filament_categories(cfg.filament_adhesiveness_category.values);
+    for(auto id:ids)tower.set_extruder(id,cfg);
+    float z=0;
+    unsigned tool=0;
+    for(auto &l:q.at("bambu")){
+        float h=l[0];z+=h;
+        tower.plan_toolchange(z,h,tool,tool);
+        for(auto &x:l[1]){
+            unsigned next=x[0];
+            tower.plan_toolchange(z,h,tool,next,x[1],x[1],x[2]);
+            tool=next;
+        }
+    }
+    std::vector<std::vector<WipeTower::ToolChangeResult>> layers;
+    tower.generate_new(layers);
+    json changes=json::array(),used=json::array(),walls=json::array();
+    for(auto &layer:layers){
+        json row=json::array();
+        for(auto &t:layer)row.push_back(change(t));
+        changes.push_back(row);
+    }
+    for(float f:tower.get_used_filament())used.push_back(bits(f));
+    for(auto &[z,paths]:tower.get_outer_wall()){
+        json row=json::array();
+        for(auto &pl:paths){
+            json line=json::array();
+            for(auto &p:pl.points)line.push_back({p.x(),p.y()});
+            row.push_back(line);
+        }
+        walls.push_back({bits(z),row});
+    }
+    return {changes,used,tower.get_number_of_toolchanges(),bits(tower.width()),bits(tower.get_depth()),bits(tower.get_brim_width()),bits(tower.get_rib_width()),bits(tower.get_rib_length()),walls};
+}
 json run(const json &q) {
     SCALING_FACTOR = q.at("large").get<bool>() ? SCALING_FACTOR_INTERNAL_LARGE_PRINTER : SCALING_FACTOR_INTERNAL;
     DynamicPrintConfig c;
     for (auto &[key, v] : q.at("config").items())
         c.set_deserialize_strict(key, v.get<std::string>());
+    if(q.contains("bambu"))return bambu(c,q);
     if(q.contains("plan"))return generate(c,q);
     if(q.contains("tools"))return prime(c,q);
     auto type = resolve_wipe_tower_type(c);

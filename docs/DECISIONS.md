@@ -156,3 +156,11 @@ For Type2 waits the bed includes its boundary. Seed 55555 exposed an exact edge 
 X = 0 mm where an open boundary would have moved the nozzle by 0.00586 mm.
 The fillet calculation uses single-precision sine and division before promoting the
 distance to double. Both steps affect the rounded points in the preview.
+
+### Bambu tower generation
+
+Print.cpp uses WipeTower::generate_new. A layer returning to its starting wall filament can emit
+two paths in the stored wall list. Only the last perimeter survives in the merged G-code.
+The merge retains the first result's elapsed time, including positive infinity for a perimeter
+starting with travel at zero feed. Normal Type1 moves leave the recorded filament totals at zero.
+The oracle compares these values directly, including the infinity bits.

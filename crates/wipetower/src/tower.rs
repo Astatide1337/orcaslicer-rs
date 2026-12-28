@@ -873,3 +873,7 @@ impl Planner<'_> {
         Some(self.rot.apply([x, pos[1]]))
     }
 }
+
+#[path = "bambu.rs"]
+mod bambu;
+pub use bambu::*;
