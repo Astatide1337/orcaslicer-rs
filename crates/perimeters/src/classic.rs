@@ -484,10 +484,10 @@ impl PerimeterGenerator<'_> {
             let shrink = (-inset as f64 - min as f64 / 2.) as f32;
             let mut infill = offset2_ex(&rest, shrink, min as f32 / 2., Join::MITER);
             if has_top {
-                infill = union_ex_with(&infill, &offset_ex(&top, top_overlap as f32, Join::MITER))
+                infill = union_ex_pair(&infill, &offset_ex(&top, top_overlap as f32, Join::MITER))
             }
             if !reclaimed.is_empty() {
-                infill = union_ex_with(&infill, &reclaimed)
+                infill = union_ex_pair(&infill, &reclaimed)
             }
             self.append_fill(&mut out, infill, support.grown.as_deref())?;
             let mut without = if min / 2 > overlap {
@@ -496,10 +496,10 @@ impl PerimeterGenerator<'_> {
                 offset_ex(&rest, (-inset - overlap) as f32, Join::MITER)
             };
             if has_top {
-                without = union_ex_with(&without, &top)
+                without = union_ex_pair(&without, &top)
             }
             if !reclaimed.is_empty() {
-                without = union_ex_with(&without, &reclaimed)
+                without = union_ex_pair(&without, &reclaimed)
             }
             out.no_overlap.extend(without);
         }
@@ -558,7 +558,7 @@ impl PerimeterGenerator<'_> {
             &offset_ex(&exposed, (top_offset as f64 + min - es as f64 / 2.) as f32, Join::MITER),
             Safety::Offset,
         );
-        let top = union_ex_with(&Vec::<ExPolygon>::new(), &diff_ex_with(&clip, &inner, Safety::Offset));
+        let top = union_ex_pair(&Vec::<ExPolygon>::new(), &diff_ex_with(&clip, &inner, Safety::Offset));
         let mut line_width = cfg.sparse_infill_line_width.abs_value(nozzle);
         if line_width == 0. {
             line_width = Flow::auto_extrusion_width(FlowRole::Infill, nozzle as f32) as f64
@@ -566,7 +566,7 @@ impl PerimeterGenerator<'_> {
         let clip = offset_ex(orig, (es as f64 / 2. - s.scale(line_width / 2.)) as f32, Join::MITER);
         let mut other = intersection_ex(&inner, orig);
         if gap {
-            other = union_ex_with(&other, &narrow)
+            other = union_ex_pair(&other, &narrow)
         }
         (intersection_ex(&clip, &offset_ex(&top, (es / 2) as f32, Join::MITER)), other, !top.is_empty())
     }

@@ -146,16 +146,10 @@ fn rotate(polys: &mut [ExPolygon], angle: f64) {
 fn rect(x: Coord, y: Coord, w: Coord, h: Coord) -> Polygon {
     Polygon::new(vec![Point::new(x, y), Point::new(x + w, y), Point::new(x + w, y + h), Point::new(x, y + h)])
 }
-// The two-ExPolygons overload concatenates both inputs as subjects.
-fn combine(a: &[ExPolygon], b: &[ExPolygon]) -> Regions {
-    let mut both = a.to_vec();
-    both.extend_from_slice(b);
-    union_ex(&both)
-}
 fn thin_areas(pair: [&Regions; 2], near: &[Polygon], line: Coord, detect: Coord, expand: Coord) -> [Regions; 2] {
     let grow = |p: &Regions| offset_ex(p, line as f32, Join::MITER);
     let [a, b] = pair;
-    let shrunk = offset_ex(&combine(&grow(a), &grow(b)), (-2 * line) as f32, Join::MITER);
+    let shrunk = offset_ex(&union_ex_pair(&grow(a), &grow(b)), (-2 * line) as f32, Join::MITER);
     let mut border = pair.map(|p| diff_ex(p, &shrunk));
     for _ in 0..detect / line + 2 {
         let [x, y] = border.each_ref().map(grow);
@@ -168,7 +162,9 @@ fn thin_areas(pair: [&Regions; 2], near: &[Polygon], line: Coord, detect: Coord,
         offset_ex(&intersection_ex(&intersection_ex(&overlap, near), &border[i]), 5., Join::MITER)
     });
     let close = (line / 4) as f32;
-    [0, 1].map(|i| closing_ex(&diff_ex(&combine(pair[i], &expanded[i]), &expanded[1 - i]), close, close, Join::MITER))
+    [0, 1].map(|i| {
+        closing_ex(&diff_ex(&union_ex_pair(pair[i], &expanded[i]), &expanded[1 - i]), close, close, Join::MITER)
+    })
 }
 /// Layers are indexed by printing region. Affected slices become internal surfaces.
 pub fn interlock(layers: &mut [Vec<Regions>], regions: &[InterlockingRegion], cfg: &PrintObjectConfig, scale: Scale) {
@@ -267,7 +263,7 @@ pub fn interlock(layers: &mut [Vec<Regions>], regions: &[InterlockingRegion], cf
                     rotate(outline, -angle);
                     for (i, r) in [a, b].into_iter().enumerate() {
                         let here = intersection_ex(&structure[i], outline);
-                        l[r] = combine(&diff_ex(&l[r], &structure[1 - i]), &here);
+                        l[r] = union_ex_pair(&diff_ex(&l[r], &structure[1 - i]), &here);
                     }
                 }
             }

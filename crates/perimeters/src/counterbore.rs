@@ -47,7 +47,7 @@ impl PerimeterGenerator<'_> {
             if cfg.counterbore_hole_bridging == Mode::Filled {
                 areas = offset_ex(&areas, -(spacing as f32), Join::MITER);
                 let allowed =
-                    union_ex_with(&last, &offset_ex(&bridgeable, (margin + (spacing / 2) as f64) as f32, Join::MITER));
+                    union_ex_pair(&last, &offset_ex(&bridgeable, (margin + (spacing / 2) as f64) as f32, Join::MITER));
                 areas.retain(|p| {
                     let mut simplified = p.contour.clone();
                     simplified.douglas_peucker(spacing as f64);
@@ -119,13 +119,13 @@ impl PerimeterGenerator<'_> {
                 }
                 let step = spacing as f32;
                 filtered = opening_ex(&filtered, width as f32, Join::MITER);
-                filtered = union_ex_with(&offset_ex(&remaining, step, Join::MITER), &filtered);
+                filtered = union_ex_pair(&offset_ex(&remaining, step, Join::MITER), &filtered);
                 filtered = diff_ex_with(&offset_ex(&filtered, -step, Join::MITER), &remaining, Safety::Offset);
                 filtered = opening_ex(&filtered, (width / 2) as f32, Join::MITER);
                 filtered =
                     diff_ex(&offset_ex(&filtered, step, Join::MITER), &offset_ex(&remaining, -anchor, Join::MITER));
                 let anchors = intersection_ex(&remaining, &offset_ex(&areas, anchor, Join::MITER));
-                areas = opening_ex(&union_ex_with(&filtered, &anchors), anchor, Join::MITER);
+                areas = opening_ex(&union_ex_pair(&filtered, &anchors), anchor, Join::MITER);
                 if !areas.is_empty() {
                     last = remaining
                 }

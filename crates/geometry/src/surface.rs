@@ -154,3 +154,39 @@ impl SurfaceCollection {
         }
     }
 }
+
+impl crate::Extents for Surface {
+    fn extents(&self) -> crate::BoundingBox {
+        self.expolygon.extents()
+    }
+}
+impl SurfaceCollection {
+    /// Move the selected regions out, preserving both orders.
+    pub fn take_type(&mut self, kind: SurfaceType) -> Vec<ExPolygon> {
+        self.surfaces.extract_if(.., |s| s.surface_type == kind).map(|s| s.expolygon).collect()
+    }
+    pub fn set(&mut self, regions: impl IntoIterator<Item = ExPolygon>, kind: SurfaceType) {
+        self.surfaces.clear();
+        self.append(regions, kind)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Point, Polygon};
+    #[test]
+    fn take_type_preserves_order() {
+        let shape = |x| ExPolygon {
+            contour: Polygon::new(vec![Point::new(x, 0), Point::new(x + 1, 0), Point::new(x, 1)]),
+            holes: vec![],
+        };
+        let mut c = SurfaceCollection::default();
+        c.set([shape(0)], Top);
+        c.append([shape(2)], Internal);
+        c.append([shape(4)], Top);
+        c.append([shape(6)], Internal);
+        assert_eq!(c.take_type(Top), [shape(0), shape(4)]);
+        assert_eq!(c.surfaces.into_iter().map(|s| s.expolygon).collect::<Vec<_>>(), [shape(2), shape(6)]);
+    }
+}

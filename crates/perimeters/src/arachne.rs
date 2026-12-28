@@ -294,7 +294,7 @@ impl PerimeterGenerator<'_> {
             let lines: Vec<_> = walls.toolpaths.iter().flatten().collect();
             let mut ordered: Vec<_> = order(&lines, outer).into_iter().map(|i| lines[i]).collect();
             if cfg.wall_sequence == WallSequence::InnerOuterInner && self.layer > 0 && ordered.len() > 2 {
-                proximity(&mut ordered, between, inner)
+                proximity(&mut ordered, (es + inner) / 2, inner)
             }
             let mut entities = vec![];
             support.steep = [false; 2];
@@ -373,8 +373,8 @@ impl PerimeterGenerator<'_> {
             let mut infill = offset2_ex(&rest, -(min as f32 / 2.), overlap as f32 + min as f32 / 2., Join::MITER);
             let mut without = offset2_ex(&rest, -(min as f32 / 2.), min as f32 / 2., Join::MITER);
             if !top.is_empty() {
-                infill = union_ex_with(&infill, &offset_ex(&top, top_overlap as f32, Join::MITER));
-                without = union_ex_with(&without, &top)
+                infill = union_ex_pair(&infill, &offset_ex(&top, top_overlap as f32, Join::MITER));
+                without = union_ex_pair(&without, &top)
             }
             self.append_fill(&mut out, infill, support.grown.as_deref())?;
             out.no_overlap.extend(without);
@@ -412,8 +412,13 @@ fn proximity(lines: &mut Vec<&ExtrusionLine>, external: Coord, internal: Coord) 
         let mut first = vec![];
         let mut i = 0;
         while i < outer.len() {
-            for (id, l) in lines.iter().enumerate().rev() {
-                if l.inset == 1 && !first.contains(&id) && touches(lines[outer[i]], l, external) {
+            let neighbors = lines
+                .iter()
+                .enumerate()
+                .filter_map(|(id, l)| (l.inset == 1 && touches(lines[outer[i]], l, external)).then_some(id));
+            for id in hash_order(neighbors, |id| id) {
+                let l = lines[id];
+                if !first.contains(&id) {
                     first.push(id);
                     for (k, other) in lines.iter().enumerate() {
                         if other.inset == 0 && !used[k] && !outer.contains(&k) && touches(other, l, external) {
@@ -444,15 +449,15 @@ fn proximity(lines: &mut Vec<&ExtrusionLine>, external: Coord, internal: Coord) 
             }
             depth += 1;
             let mut next = vec![];
-            for &id in level.iter().rev() {
+            for id in hash_order(level, |id| id) {
                 for (k, l) in lines.iter().enumerate() {
-                    if l.inset == depth && !used[k] && !next.contains(&k) && touches(lines[id], l, internal) {
+                    if l.inset == depth && !next.contains(&k) && touches(lines[id], l, internal) {
                         next.push(k)
                     }
                 }
             }
-            next.reverse();
-            level = next;
+            level = hash_order(next, |id| id);
+            level.retain(|&id| !used[id]);
         }
     }
     result.extend(lines.iter().enumerate().filter_map(|(i, &l)| (!used[i]).then_some(l)));

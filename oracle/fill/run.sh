@@ -13,6 +13,7 @@ export work
 export replay="${CARGO_TARGET_DIR:-target}/release/examples/fill_replay"
 export seed=${1:-42}
 compare() {
+    ulimit -v 2097152
     set -e
     local base="$work/$1"
     python3 oracle/fill/cases.py "$seed" "$count" "$1" > "$base.in"

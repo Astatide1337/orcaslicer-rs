@@ -9,9 +9,9 @@ sed -e 's@#include "FuzzySkin.hpp"@#include "libslic3r/Feature/FuzzySkin/FuzzySk
     -e 's/thread_local std::mt19937 gen(.*);/thread_local std::mt19937 gen(42);/' "$source_file" > "$work/main.cpp"
 cat oracle/perimeters/fuzzy.cpp >> "$work/main.cpp"
 oracle/reference_program.sh "$work/main.cpp" "$work/ref"
-cargo build -j3 -p orca-perimeters --example fuzzy_replay
+cargo build --release -j3 -p orca-perimeters --example fuzzy_replay
 python3 oracle/perimeters/fuzzy.py "${1:-42}" "${2:-2000}" > "$work/in"
 ulimit -v 2097152
 time "$work/ref" < "$work/in" > "$work/out"
-time "${CARGO_TARGET_DIR:-target}/debug/examples/fuzzy_replay" < "$work/in" > "$work/rs"
+time "${CARGO_TARGET_DIR:-target}/release/examples/fuzzy_replay" < "$work/in" > "$work/rs"
 cmp "$work/out" "$work/rs"
