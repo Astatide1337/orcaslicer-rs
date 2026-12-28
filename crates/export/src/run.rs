@@ -430,7 +430,8 @@ impl<'a> Exporter<'a> {
             output.write("; MACHINE_START_GCODE_END\n");
         }
         self.writer.position_clear = false;
-        self.start_filament = last_filament(&(gcode + "\n")).map(usize::from);
+        // Scan the template itself. The newline added by output.line is not part of it.
+        self.start_filament = last_filament(&gcode).map(usize::from);
         if let Some(speed) =
             self.exhaust_fan(&c.activate_air_filtration_during_print, &c.during_print_exhaust_fan_speed)
         {
@@ -512,6 +513,7 @@ impl<'a> Exporter<'a> {
         // Which object the order is for, and the order.
         let mut plan: Option<(usize, ToolOrdering)> = None;
         for &(o, copy) in &self.plate.instances {
+            self.state.photos.printed.push(o);
             let last = plan.as_ref().and_then(|p| p.1.last);
             let known = plan.take_if(|p| p.0 == o && p.1.first == last);
             let order = match known {

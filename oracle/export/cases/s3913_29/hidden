@@ -1,0 +1,3 @@
+bed_temperature_formula = by_highest_temp
+prime_volume_mode = Default
+farthest_point_timelapse = 1

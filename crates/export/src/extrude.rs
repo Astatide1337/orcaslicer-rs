@@ -1052,6 +1052,7 @@ impl<'a> Exporter<'a> {
                 along += length;
                 let to = self.point_to_gcode(l.b.xy());
                 self.line_to(out, run, to, l.b.z, length, along / total, true)?;
+                self.inline_photo(out, l.b.xy());
             }
             return Ok(());
         }
@@ -1065,6 +1066,7 @@ impl<'a> Exporter<'a> {
                     }
                     let to = self.point_to_gcode(l.b);
                     self.line_to(out, run, to, 0, length, 0., true)?;
+                    self.inline_photo(out, l.b);
                 }
                 continue;
             };
@@ -1078,6 +1080,7 @@ impl<'a> Exporter<'a> {
             let to = self.point_to_gcode(arc.end);
             let e = (!path.no_extrusion).then_some(e);
             self.writer.extrude_arc_to_xy(out, to, [cx - x, cy - y], e, arc.ccw, &text);
+            self.inline_photo(out, arc.end);
         }
         Ok(())
     }
@@ -1122,6 +1125,7 @@ impl<'a> Exporter<'a> {
                 speed = whole;
             }
             self.line_to(out, run, [to[0], to[1]], pair[1].p.z, length, along / total, false)?;
+            self.inline_photo(out, pair[1].p.xy());
             from = to;
         }
         Ok(())
