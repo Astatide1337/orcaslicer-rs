@@ -561,10 +561,12 @@ fn load(path: &Path, flags: LoadStrategy, prusa: bool, only_plate: usize) -> Res
         }
         profiles(&parts, &mut p)?;
         extras::load(&parts, &mut p, flags.contains(LoadStrategy::LOAD_CONFIG))?;
-        let number = |plate: &&Plate| plate.settings.get("plater_id").and_then(|id| id.parse().ok()) == Some(only_plate);
+        let number =
+            |plate: &&Plate| plate.settings.get("plater_id").and_then(|id| id.parse().ok()) == Some(only_plate);
         if let Some(plate) = p.plates.iter().find(number).filter(|_| only_plate <= p.plates.len()) {
             let on_plate = |id: &&str| plate.instances.iter().any(|m| m.get("object_id").is_some_and(|o| o == id));
-            let kept: std::collections::BTreeSet<_> = ids.iter().filter(|(id, _)| on_plate(id)).map(|(_, i)| *i).collect();
+            let kept: std::collections::BTreeSet<_> =
+                ids.iter().filter(|(id, _)| on_plate(id)).map(|(_, i)| *i).collect();
             let mut index = 0..;
             p.model.objects.retain(|_| index.next().is_some_and(|i| kept.contains(&i)));
         }

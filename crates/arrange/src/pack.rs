@@ -540,9 +540,10 @@ pub fn arrange(
     let mut areas = vec![0.; items.len()];
     for &i in &order {
         let a = &mut items[i];
-        let poly = a.outline(a.inflation, a.rotation);
-        areas[i] = poly.area().abs();
+        // `_Item::area` measures the shape before it is turned, which rounds its corners.
+        areas[i] = a.outline(a.inflation, 0.).area().abs();
         if p.allow_rotations {
+            let poly = a.outline(a.inflation, a.rotation);
             let angle = MinAreaBoundingBox::from_convex(&poly.points).map_or(0., |b| b.angle_to_x());
             // _Item::rotation leaves equal angles untouched, including opposite zero signs.
             if a.rotation != angle {

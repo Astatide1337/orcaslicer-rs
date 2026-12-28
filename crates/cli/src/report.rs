@@ -18,13 +18,17 @@ codes! {
     SUCCESS = 0, "Success.";
     INVALID_PARAMS = -2, "Invalid parameters to the slicer.";
     FILE_NOT_FOUND = -3, "The input files to the slicer are not found.";
+    FILELIST_INVALID_ORDER = -4, "File list order to the slicer is invalid. Please make sure the 3mf in the first place.";
     CONFIG_FILE_ERROR = -5, "The input preset file is invalid and can not be parsed.";
     DATA_FILE_ERROR = -6, "The input model file to the slicer can not be parsed.";
     INVALID_PRINTER_TECH = -7, "Unsupported printer technology (not FDM).";
     UNSUPPORTED_OPERATION = -8, "Unsupported CLI instruction.";
     SCALE_TO_FIT_ERROR = -10, "Failed scaling an object to fit the plate.";
+    NEW_MACHINE_NOT_SUPPORTED = -16, "The selected printer is not compatible with the 3mf.";
     PROCESS_NOT_COMPATIBLE = -17, "The selected printer is not compatible with the process preset in the 3mf.";
     INVALID_VALUES = -18, "Invalid parameter value(s) included in the 3mf file.";
+    POSTPROCESS_NOT_SUPPORTED = -19, "post_process is not supported under CLI.";
+    FILE_VERSION_NOT_SUPPORTED = -24, "Unsupported 3MF version. Please make sure the 3MF file was created with the official version of Bambu Studio, not a beta version.";
     EXPORT_STL_ERROR = -11, "Failed exporting STL files.";
     EXPORT_STATISTICS_ERROR = -25, "Failed exporting the G-code statistics.";
     NO_SUITABLE_OBJECTS = -50, "The plate has nothing to slice: it is empty, or no object on it is both printable and fully inside the print volume.";
@@ -84,6 +88,8 @@ pub struct Report {
     pub sparse_infill_density: f32,
     pub wall_loops: i32,
     pub warnings: Vec<Value>,
+    /// Other printers that can print the project.
+    pub upward_machines: Vec<String>,
     pub strict: bool,
 }
 impl Report {
@@ -117,6 +123,9 @@ impl Report {
             ("strict_mode", json!(self.strict)),
         ] {
             root.insert(key.into(), value);
+        }
+        if !self.upward_machines.is_empty() {
+            root.insert("upward_compatible_machine".into(), json!(self.upward_machines));
         }
         if !self.plates.is_empty() {
             let plates = self.plates.iter().map(|p| {

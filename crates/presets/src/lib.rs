@@ -301,7 +301,9 @@ impl PresetBundle {
                 return list.as_array().is_some_and(|l| l.iter().any(|e| e["name"] == name));
             }
             let cache = cache::load(&root.join(format!("{id}.opc")), id, &manifest);
-            cache.is_ok_and(|v| cache::KINDS.iter().zip(&v.entries).any(|(k, l)| *k == kind && l.iter().any(|e| e.name == name)))
+            cache.is_ok_and(|v| {
+                cache::KINDS.iter().zip(&v.entries).any(|(k, l)| *k == kind && l.iter().any(|e| e.name == name))
+            })
         };
         vendor_names(root).ok()?.into_iter().find(lists)
     }

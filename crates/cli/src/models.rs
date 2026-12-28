@@ -1,10 +1,12 @@
 //! Input files and the transformations of the command line.
 
 use crate::inspect::Hulls;
+use crate::project::Source;
 use crate::report::{
     DATA_FILE_ERROR, FILE_NOT_FOUND, INVALID_PARAMS, Result, SCALE_TO_FIT_ERROR, UNSUPPORTED_OPERATION, unported,
 };
 use crate::run::{Run, Stop};
+use crate::settings::check_technology;
 use orca_config::Value;
 use orca_geometry::{BoundingBoxf3, EPSILON, Transformation, Vec3d};
 use orca_mesh::Axis;
@@ -55,21 +57,38 @@ fn add_default_instances(model: &mut Model) {
     }
 }
 
-pub fn load(run: &mut Run, mut hulls: Option<&mut Hulls>) -> Result<Vec<Model>> {
+/// The files in the order given and what the first one says if it is a project.
+pub fn load(run: &mut Run, mut hulls: Option<&mut Hulls>) -> Result<(Vec<Model>, Source)> {
     let mut models = vec![];
-    for (index, file) in run.inputs.iter().enumerate() {
+    let mut project = Source::default();
+    for (index, file) in run.inputs.clone().iter().enumerate() {
         if !Path::new(file).exists() {
             eprintln!("No such file: {file}");
             return Err(FILE_NOT_FOUND.into());
         }
         let extension = Path::new(file).extension().unwrap_or_default().to_ascii_lowercase();
-        if ["3mf", "amf", "svg", "drc", "glb", "gltf", "fbx", "step", "stp"].iter().any(|e| extension == *e) {
+        if ["amf", "svg", "drc", "glb", "gltf", "fbx", "step", "stp"].iter().any(|e| extension == *e) {
             return Err(unported(&format!("Loading .{} files", extension.to_string_lossy())));
         }
-        let mut model = read(file, hulls.as_deref_mut()).map_err(|e| {
-            eprintln!("{file}: {e}");
-            DATA_FILE_ERROR
-        })?;
+        let mut model = if file.to_ascii_lowercase().ends_with(".3mf") {
+            let (mut model, source) = crate::project::read(run, file, index == 0)?;
+            add_default_instances(&mut model);
+            let native = source.native;
+            if index == 0 {
+                check_technology(run, Some(&source.config))?;
+                project = source;
+            }
+            if native {
+                models.push(model);
+                continue;
+            }
+            model
+        } else {
+            read(file, hulls.as_deref_mut()).map_err(|e| {
+                eprintln!("{file}: {e}");
+                DATA_FILE_ERROR
+            })?
+        };
         let filament = run.numbers("load_filament_ids").get(index).copied().unwrap_or(0);
         let clones = run.numbers("clone_objects").get(index).copied().unwrap_or(0);
         if filament > run.list("load_filaments").len() as i32 || clones > MAX_CLONES {
@@ -86,7 +105,7 @@ pub fn load(run: &mut Run, mut hulls: Option<&mut Hulls>) -> Result<Vec<Model>> 
         }
         models.push(model);
     }
-    Ok(models)
+    Ok((models, project))
 }
 
 fn clone_objects(model: &mut Model, count: usize) {
@@ -105,13 +124,22 @@ fn clone_objects(model: &mut Model, count: usize) {
 pub fn merge(models: Vec<Model>) -> Option<Model> {
     models.into_iter().reduce(|mut all, model| {
         all.objects.extend(model.objects);
+        // The original makes a new model of the objects and forgets what belongs to plates.
+        all.plates_custom_gcodes.clear();
         all
     })
 }
 
-/// Applies the transformations in the order of the command line. Returns whether objects have to be arranged.
-pub fn transform(run: &Run, models: &mut Option<Model>) -> std::result::Result<bool, Stop> {
-    let mut arrange = true;
+/// Applies the transformations in the order of the command line. Returns whether objects have to be arranged and
+/// how often they are wanted.
+pub fn transform(
+    run: &Run,
+    models: &mut Option<Model>,
+    mut arrange: bool,
+    plates: usize,
+) -> std::result::Result<(bool, usize), Stop> {
+    let mut repetitions = 1;
+    let chosen = usize::try_from(run.chosen()).unwrap_or(0);
     let mut to_orient: Vec<ObjectId> = vec![];
     for &key in &run.transforms {
         let number = || run.given.float(key).unwrap_or_default();
@@ -131,8 +159,16 @@ pub fn transform(run: &Run, models: &mut Option<Model>) -> std::result::Result<b
                 };
                 assemble(model);
             }
-            "repetitions" if run.given.int(key).unwrap_or(0) > 1 => return Err(INVALID_PARAMS.into()),
-            "repetitions" | "ensure_on_bed" => {}
+            "repetitions" => {
+                let count = run.given.int(key).and_then(|n| usize::try_from(n).ok()).unwrap_or(1);
+                if count > 1 {
+                    if !(1..=plates).contains(&chosen) {
+                        return Err(INVALID_PARAMS.into());
+                    }
+                    repetitions = count;
+                }
+            }
+            "ensure_on_bed" => {}
             // Only the first of these options could count, and an option counts once.
             "orient" if run.given.int(key) == Some(1) => to_orient = objects.map(|o| o.id).collect(),
             "orient" => {}
@@ -193,7 +229,7 @@ pub fn transform(run: &Run, models: &mut Option<Model>) -> std::result::Result<b
     }
     let objects = models.iter_mut().flat_map(|m| &mut m.objects);
     objects.filter(|o| to_orient.contains(&o.id)).for_each(orca_arrange::orient_object);
-    Ok(arrange)
+    Ok((arrange, repetitions))
 }
 
 fn assemble(model: &mut Model) {

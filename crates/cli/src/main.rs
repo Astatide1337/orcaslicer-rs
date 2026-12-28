@@ -4,6 +4,7 @@ mod export;
 mod inspect;
 mod models;
 mod presets;
+mod project;
 mod report;
 mod run;
 mod settings;

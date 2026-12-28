@@ -44,9 +44,7 @@ impl Presets {
     /// Presets of the data directory: those installed and those of the user.
     pub fn installed(&self) -> std::result::Result<&PresetBundle, &Reason> {
         self.installed
-            .get_or_init(|| {
-                load_installed(&self.data).map_err(|e| format!("Failed to load presets: {e}"))
-            })
+            .get_or_init(|| load_installed(&self.data).map_err(|e| format!("Failed to load presets: {e}")))
             .as_ref()
     }
 
@@ -133,7 +131,8 @@ impl Presets {
     /// `resolve_system_preset`: the settings that a vendor gives the preset now. None if no vendor has it.
     pub fn current(&mut self, kind: Kind, name: &str) -> Option<&DynamicConfig> {
         let vendor = PresetBundle::find_vendor(&self.profiles, kind, name)?;
-        let file = |root: &Path, extension: &str| Some(root.join(format!("{vendor}.{extension}"))).filter(|f| f.is_file());
+        let file =
+            |root: &Path, extension: &str| Some(root.join(format!("{vendor}.{extension}"))).filter(|f| f.is_file());
         let system = self.data.join("system");
         let installed = file(&system, "json").or_else(|| file(&system, "opc")).is_some();
         let root = if installed { &system } else { &self.profiles };

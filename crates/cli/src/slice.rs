@@ -9,7 +9,7 @@ use orca_export::{check, plate};
 use orca_gcode::statistics::statistics_path;
 use orca_geometry::BoundingBoxf3;
 use orca_model::{Model, ModelObject, ModelVolume, ModelVolumeType, PrintVolumeState};
-use orca_plates::{BuildVolume, ObjectState, PartPlate, PartPlateList, Shapes};
+use orca_plates::{BuildVolume, ObjectState, PartPlate, PartPlateList};
 use orca_slicer::print::validate::Kind;
 use orca_slicer::print::{Error, Print};
 use serde_json::json;
@@ -46,42 +46,6 @@ fn stop(code: i32, plate: usize) -> Exit {
 fn internal(error: impl std::fmt::Display) -> Exit {
     eprintln!("{error}");
     SLICING_ERROR.into()
-}
-
-fn shapes(config: &DynamicConfig) -> Shapes {
-    let points = |key| match config.get(key).map(|o| &o.value) {
-        Some(Value::Points(p)) => p.clone(),
-        _ => vec![],
-    };
-    let groups = match config.get("extruder_printable_area").map(|o| &o.value) {
-        Some(Value::PointsGroups(g)) => g.clone(),
-        _ => vec![],
-    };
-    let mut bed = points("printable_area");
-    let next = |i: usize| (i + 1) % bed.len();
-    let area: f64 = (0..bed.len()).map(|i| bed[i][0] * bed[next(i)][1] - bed[i][1] * bed[next(i)][0]).sum();
-    if area < 0. {
-        bed.reverse();
-    }
-    Shapes {
-        bed,
-        excluded: points("bed_exclude_area"),
-        areas: groups,
-        heights: config.floats("extruder_printable_height").unwrap_or_default().to_vec(),
-        ..Shapes::default()
-    }
-}
-
-/// The plates of the project. Nothing is on them yet: the original only looks which plate an object is on
-/// when it arranges or reads a project, so without either no prime tower is moved to a better place.
-pub fn plates(config: &DynamicConfig) -> PartPlateList {
-    let shapes = shapes(config);
-    let size = |axis: usize| {
-        let values = || shapes.bed.iter().map(|p| p[axis]);
-        (values().fold(f64::MIN, f64::max) - values().fold(f64::MAX, f64::min)).trunc()
-    };
-    let height = config.float("printable_height").unwrap_or_default().trunc();
-    PartPlateList::new([size(0), size(1), height], shapes)
 }
 
 fn by_object(plate: &PartPlate, config: &DynamicConfig) -> bool {
@@ -396,6 +360,7 @@ pub fn slice(
             run.report.sparse_infill_density = c
                 .get("sparse_infill_density")
                 .map_or(0., |o| if let Value::Percent(p) = o.value { p as f32 } else { 0. });
+            model.custom_gcode = model.plates_custom_gcodes.get(&index).cloned().unwrap_or_default();
             let config = plate_config(run, project, plate)?;
             let bambu = is_bambu(&config, project);
             let mut print = Print::default();

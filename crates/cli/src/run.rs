@@ -1,12 +1,13 @@
 //! What the program does with its arguments (`CLI::setup` and `CLI::run`).
 
 use crate::presets::Presets;
+use crate::project::{self, is_smooth_timelapse};
 use crate::report::{Exit, INVALID_PARAMS, Report, Result, SUCCESS, UNSUPPORTED_OPERATION, message, unported};
 use crate::settings;
 use crate::slice::{self, Limits};
 use crate::{export, models};
 use orca_config::defs::{CLI_ACTIONS, CLI_MISC, CLI_TRANSFORM, PRINT_AND_CLI};
-use orca_config::enums::TimelapseType;
+use orca_config::enums::PrintSequence;
 use orca_config::{DynamicConfig, Value};
 use orca_model::Model;
 use orca_plates::{ArrangeOptions, PartPlateList, arrange_cli};
@@ -44,6 +45,10 @@ impl Run {
     }
     pub fn flag(&self, key: &str) -> bool {
         self.given.bool(key).unwrap_or(false)
+    }
+    /// The number of the plate to slice, 0 for all.
+    pub fn chosen(&self) -> i32 {
+        if self.typed.contains(&"slice") { self.given.int("slice").unwrap_or(0) } else { 0 }
     }
 }
 
@@ -238,14 +243,23 @@ impl Run {
         Ok(())
     }
 
-    /// Places the objects on as many plates as they need.
-    fn arrange(&self, model: &mut Model, plates: &mut PartPlateList, config: &mut DynamicConfig) -> Result<()> {
+    /// Places the objects of one plate, or all of them on as many plates as they need.
+    fn arrange(
+        &self,
+        model: &mut Model,
+        plates: &mut PartPlateList,
+        config: &mut DynamicConfig,
+        plate_to_slice: usize,
+        repetitions: usize,
+    ) -> Result<()> {
         let filaments: BTreeSet<i32> = self.numbers("load_filament_ids").iter().copied().filter(|f| *f > 0).collect();
-        let smooth = self.flag("enable_timelapse")
-            && config.enumeration::<TimelapseType>("timelapse_type") == Some(TimelapseType::Smooth);
         let wrapping = match config.get("wrapping_exclude_area").map(|o| &o.value) {
             Some(Value::Points(p)) if config.bool("enable_wrapping_detection") == Some(true) => p.clone(),
             _ => vec![],
+        };
+        let center = match config.get("best_object_pos").map(|o| &o.value) {
+            Some(Value::Point(p)) => *p,
+            _ => [0.5; 2],
         };
         let options = ArrangeOptions {
             allow_rotations: self.flag("allow_rotations"),
@@ -253,7 +267,10 @@ impl Run {
             avoid_extrusion_cali_region: self.flag("avoid_extrusion_cali_region"),
             align_to_y_axis: self.typed.contains(&"align_to_y_axis").then(|| self.flag("align_to_y_axis")),
             used_filament_count: filaments.len(),
-            smooth_timelapse: smooth,
+            smooth_timelapse: is_smooth_timelapse(self, config),
+            align_center: center,
+            plate_to_slice,
+            repetitions,
             wrapping_exclude_area: wrapping,
             ..ArrangeOptions::default()
         };
@@ -273,23 +290,34 @@ impl Run {
         self.refuse_unported()?;
         let mut hulls = crate::inspect::Hulls::default();
         let inspecting = self.has_action("inspect_mesh");
-        let models = models::load(self, inspecting.then_some(&mut hulls))?;
+        let (models, source) = models::load(self, inspecting.then_some(&mut hulls))?;
         let files = settings::load_files(self)?;
-        let mut project = settings::merge(self, files)?;
+        let mut project = settings::merge(self, files, &source)?;
+        // A project keeps its places unless loose files come with it.
+        let arrange = !source.native || models.len() > 1;
         let mut models = models::merge(models);
-        let arrange = models::transform(self, &mut models)?;
-        let slices = self.has_action("slice");
-        let chosen = if slices { self.given.int("slice").unwrap_or(0) } else { 0 };
-        // Slicing a plate that does not exist does nothing.
-        if chosen < 0 {
+        let mut beds = project::plates(self, &source, models.as_mut(), &mut project.config)?;
+        let count = beds.list.plates.len();
+        let (mut arrange, mut repetitions) = models::transform(self, &mut models, arrange, count)?;
+        let chosen = self.chosen();
+        if chosen < 0 || source.native && chosen as usize > count {
             return Err(INVALID_PARAMS.into());
         }
+        // Slicing a plate that does not exist does nothing if the plates are not those of a project.
+        let plate = if source.native { chosen as usize } else { 0 };
+        if let Some(plate) = plate.checked_sub(1).map(|i| &beds.list.plates[i]) {
+            let by_object = plate.get_real_print_seq(&project.config).0 == PrintSequence::ByObject;
+            if !by_object && project.config.bool("spiral_mode") == Some(true) {
+                repetitions = 1;
+            }
+            arrange |= repetitions > 1 || !beds.resized && by_object && source.clearances_changed(&project.config);
+        }
         let mut limits = Limits::default();
-        let mut plates = slice::plates(&project.config);
         if let Some(model) = models.as_mut().filter(|_| arrange) {
-            self.arrange(model, &mut plates, &mut project.config)?;
+            self.arrange(model, &mut beds.list, &mut project.config, plate, repetitions)?;
             limits.arranged_upright = !self.flag("allow_rotations");
         }
+        let plates = beds.list;
         if self.flag("ensure_on_bed") {
             models.iter_mut().flat_map(|m| &mut m.objects).for_each(|o| o.ensure_on_bed(false));
         }
