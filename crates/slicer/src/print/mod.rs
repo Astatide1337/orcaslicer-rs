@@ -2,6 +2,8 @@
 mod apply;
 mod bridge_infill;
 mod combine;
+pub mod contour_z;
+pub mod curled;
 mod external;
 mod fills;
 mod group_fills;

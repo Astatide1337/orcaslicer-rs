@@ -38,6 +38,9 @@ The program cannot slice yet: the units below are the parts it will be made of.
 | Perimeter travel | `seams` | GPT-6.3 Astra | The same runs matched 750 plates for wall extraction, boundary routing and retraction, plus 1,500 plates for internal and external travel, detour limits and wipe decisions. Includes holes, concavities, multiple objects and instances. | pending |
 | Normal supports | `supports` | GPT-6.3 Astra | `oracle/supports/run.sh` matched 5,000 models on seeds 7753, 390247, 880193, 411 and 692387. Both public generators started from real slices and walls. Includes grid, snug, rafts, bridges, paint, multiple filaments, ironing, interface loops, plate tilt and bed exclusions. Belt prints, large-printer scaling and per-layer nozzle mapping remain unverified. | pending |
 | Shared tree support geometry | `supports` | GPT-6.3 Astra | The same requests compare radii, heights, collision and avoidance areas, wall restrictions and placement on the model. The Rust cache fills whole columns. Tree branch generation is a later unit. | pending |
+| Wipe paths | `export` | GPT-6.3 Astra | `oracle/wipe_path/run.sh 88903 15000` matched 15,000 requests including arc fitting and zero gaps | no |
+| Curled external perimeters | `slicer` | GPT-6.3 Astra | `oracle/curled/run.sh 88903 15000` matched 15,000 layer stacks including tied intersections. PrintObject calls only estimate_malformations, which uses get_flow_width and estimate_curled_up_height. The support estimator is commented out. | no |
+| Z contouring | `slicer` | GPT-6.3 Astra | `oracle/contour_z/run.sh 88903 15000` matched 15,000 layer requests including sloped faces, misses, duplicate points and role filters | no |
 
 Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts that take one.
 

@@ -18,3 +18,8 @@ orca-model.workspace = true
 orca-seams = { path = "../seams" }
 orca-slicer.workspace = true
 orca-toolpath = { path = "../toolpath" }
+
+[[example]]
+name = "wipe_path"
+path = "../../oracle/wipe_path/replay.rs"
+test = true
