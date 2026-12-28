@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """arrange.py SEED COUNT [JOBS] [N]: places random models with the settings of random cases of e2e, slices all plates with both programs and compares every file. N runs only that case."""
 import glob, os, random, shutil, subprocess, sys
-from concurrent.futures import ThreadPoolExecutor
-from settings import arguments, cache, programs, report
-from options import hidden
-from slice import in_order, lines
+from settings import arguments, cache, hidden, main, programs, report
+from slice import in_order, lines, random as has_random
 models = [m for m in sorted(glob.glob(os.path.expanduser('~/.local/share/orcaslicer-rs/reference/tests/data/*.obj')))]
 def case(seed, n):
     rng = random.Random(f'{seed} {n}'); dirs = sorted(d for d in glob.glob(f'{cache}/export/e2e/s*') if os.path.exists(d + '/plate_1.gcode'))
@@ -26,20 +24,18 @@ def run(program, seed, n):
     return r.returncode, in_order(report(d + '/out/result.json')) or {}, {os.path.basename(f): lines(f) for f in glob.glob(d + '/out/*.gcode')}
 def compare(seed, n):
     try: a, b = run('theirs', seed, n), run('ours', seed, n)
-    except subprocess.TimeoutExpired as e: return n, None, 0, ['timeout ' + str(e.cmd[0])]
+    except subprocess.TimeoutExpired as e: return f's{seed}_{n}', None, ['timeout ' + str(e.cmd[0])]
     bad = [f'exit {a[0]} / {b[0]}'] if a[0] != b[0] else []
     bad += [f'{k}: {a[1].get(k)} / {b[1].get(k)}'[:500] for k in sorted({*a[1], *b[1]}) if a[1].get(k) != b[1].get(k)]
     if a[2].keys() != b[2].keys(): bad.append(f'files {sorted(a[2])} / {sorted(b[2])}')
+    unsure = False
     for f in sorted(a[2].keys() & b[2].keys()):
         x, y = a[2][f], b[2][f]
-        if x != y and not any('random' in l for l in x if l.startswith('; machine_start_gcode')):
-            bad.append(f'{f}: {len(x)} / {len(y)} lines, line ' + next((f'{i + 1}: {p[:90]} / {q[:90]}' for i, (p, q) in enumerate(zip(x, y)) if p != q), 'count'))
-    return n, a[0], len(a[2]), bad
+        if x == y: continue
+        if has_random(x): unsure = True; continue
+        bad.append(f'{f}: {len(x)} / {len(y)} lines, line ' + next((f'{i + 1}: {p[:90]} / {q[:90]}' for i, (p, q) in enumerate(zip(x, y)) if p != q), 'count'))
+    return f's{seed}_{n}', a[0], bad or (None if unsure else [])
 if __name__ == '__main__':
-    seed, count = int(sys.argv[1]), int(sys.argv[2]); same = 0; codes = {}; plates = {}
+    seed, count = int(sys.argv[1]), int(sys.argv[2])
     todo = [int(sys.argv[4])] if len(sys.argv) > 4 else range(count)
-    with ThreadPoolExecutor(int(sys.argv[3]) if len(sys.argv) > 3 else 6) as pool:
-        for n, code, files, bad in pool.map(lambda n: compare(seed, n), todo):
-            same += not bad; codes[code] = codes.get(code, 0) + 1; plates[files] = plates.get(files, 0) + 1
-            if bad: print(f's{seed}_{n}', *bad[:5], sep='\n  ', flush=True)
-    print(f'{same} of {len(todo)} identical, exit codes {codes}, plates {plates}')
+    main(todo, lambda n: compare(seed, n), int(sys.argv[3]) if len(sys.argv) > 3 else 6)

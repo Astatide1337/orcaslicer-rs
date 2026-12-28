@@ -14,6 +14,7 @@ use orca_slicer::print::validate::Kind;
 use orca_slicer::print::{Error, Print};
 use serde_json::json;
 use std::collections::BTreeSet;
+use std::io::Write;
 use std::path::Path;
 use std::time::Instant;
 
@@ -250,6 +251,64 @@ fn report_warnings(run: &mut Run, warnings: &mut Vec<Warning>, plate: &mut Slice
     Ok(())
 }
 
+/// A G-code file that gets its name only when it is complete. It is gone if it never gets there.
+struct NewFile {
+    path: String,
+    draft: String,
+    file: std::fs::File,
+}
+impl NewFile {
+    /// `GCode::do_export` until it writes: an old file goes away and a missing folder is made.
+    fn open(directory: &str, print: &Print) -> std::result::Result<Self, Error> {
+        let mut path = format!("{directory}/plate_{}.gcode", print.settings.plate_index + 1);
+        if Path::new(&path).is_dir() {
+            path = format!("{path}/{}", orca_export::output_filename(print)?);
+        }
+        let _ = std::fs::remove_file(&path);
+        let folder = Path::new(&path).parent().unwrap_or(Path::new(""));
+        if !folder.exists() {
+            std::fs::create_dir(folder).map_err(|e| {
+                let (text, code) = (system_text(&e), e.raw_os_error().unwrap_or_default());
+                Error::Slicing(format!("boost::filesystem::create_directory: {text} [system:{code}]: {folder:?}"))
+            })?;
+        }
+        let draft = format!("{path}.tmp");
+        let file = std::fs::File::create(&draft).map_err(|_| {
+            Error::Slicing(format!("G-code export to {path} failed.\nCannot open the file for writing.\n"))
+        })?;
+        Ok(Self { path, draft, file })
+    }
+
+    fn finish(mut self, gcode: &[u8]) -> std::result::Result<String, Error> {
+        self.file
+            .write_all(gcode)
+            .map_err(|_| Error::Slicing(format!("G-code export to {} failed.\nIs the disk full?\n", self.path)))?;
+        let (draft, path) = (&self.draft, &self.path);
+        std::fs::rename(draft, path)
+            // Some network folders do not replace a file in one step.
+            .or_else(|e| std::fs::remove_file(path).and_then(|()| std::fs::rename(draft, path)).map_err(|_| e))
+            .map_err(|e| {
+                let text = system_text(&e);
+                Error::Slicing(format!(
+                    "Failed to rename the output G-code file from {draft} to {path}.\nError: {text}\nIs {draft} locked?\n"
+                ))
+            })?;
+        Ok(std::mem::take(&mut self.path))
+    }
+}
+impl Drop for NewFile {
+    fn drop(&mut self) {
+        // After `finish` there is no file with this name any more.
+        let _ = std::fs::remove_file(&self.draft);
+    }
+}
+
+/// What the system calls an error, without the number that Rust adds.
+fn system_text(error: &std::io::Error) -> String {
+    let text = error.to_string();
+    text.split(" (os error").next().unwrap_or_default().into()
+}
+
 /// Slices a plate that passed all checks and writes its file.
 fn slice_plate(
     run: &mut Run,
@@ -276,24 +335,20 @@ fn slice_plate(
     report_warnings(run, warnings, &mut sliced, limits)?;
     sliced.triangles = triangles;
 
+    let file = match run.report.directory.as_str() {
+        "" => None,
+        directory => Some(NewFile::open(directory, print).map_err(failed)?),
+    };
     let export = orca_export::export(print, &plate, seed).map_err(failed)?;
     // The original shows these with the next plate.
     warnings.extend(export.warnings.iter().map(empty));
-    if !run.report.directory.is_empty() {
-        let file = Path::new(&run.report.directory).join(format!("plate_{number}.gcode"));
-        std::fs::write(&file, &export.gcode).map_err(|e| {
-            eprintln!("{}: {e}", file.display());
-            stop(SLICING_ERROR, number)
-        })?;
-        if check::outside_bed(print, &export) != 0 {
-            return Err(stop(GCODE_PATH_IN_UNPRINTABLE_AREA, number));
-        }
-        if run.flag("export_statistics") {
-            std::fs::write(statistics_path(&file), export.result.statistics_json())
-                .map_err(|_| stop(EXPORT_STATISTICS_ERROR, number))?;
-        }
-    } else if check::outside_bed(print, &export) != 0 {
+    let file = file.map(|f| f.finish(export.gcode.as_bytes())).transpose().map_err(failed)?;
+    if check::outside_bed(print, &export) != 0 {
         return Err(stop(GCODE_PATH_IN_UNPRINTABLE_AREA, number));
+    }
+    if let Some(file) = file.filter(|_| run.flag("export_statistics")) {
+        std::fs::write(statistics_path(Path::new(&file)), export.result.statistics_json())
+            .map_err(|_| stop(EXPORT_STATISTICS_ERROR, number))?;
     }
     sliced.time = start.elapsed().as_secs();
     let too_slow = limits.seconds != 0 && sliced.time > limits.seconds;

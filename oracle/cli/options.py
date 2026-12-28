@@ -2,7 +2,7 @@
 """options.py [JOBS]: runs hand-written command lines with both programs and compares exit codes, texts, reports and files."""
 import glob, os, re, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
-from settings import cache, programs, report
+from settings import cache, hidden, programs, report
 from slice import in_order, lines
 reference = os.path.expanduser('~/.local/share/orcaslicer-rs/reference'); vendor = reference + '/resources/profiles/Creality'
 machine = vendor + '/machine/Creality Ender-3 V3 SE 0.4 nozzle.json'
@@ -22,8 +22,7 @@ def boxes(name, zs):
 box = boxes('box', [(0, 5)]); gap = boxes('gap', [(0, 5), (9, 12)]); high = boxes('high', [(0, 260)])
 settings = ['--load-settings', f'{machine};{process}', '--load-filaments', filament]
 slicing = ['--arrange', '0', *settings]; out = ['--outputdir', 'out']
-# Without an action the original opens its window, so every case here has one, and no display is passed on.
-hidden = {k: v for k, v in os.environ.items() if k not in ('DISPLAY', 'WAYLAND_DISPLAY')}
+# Without an action the original opens its window, so every case here has one.
 cases = {
     'help': ['--help'], 'help_fff': ['--help-fff'], 'version': ['--version'], 'unknown': ['--nonsense'], 'unknown_value': ['--nonsense=3', box],
     'missing_value': ['--slice'], 'bad_number': ['--slice', 'x', box], 'missing_model': [*slicing, '--slice', '0', 'none.obj'], 'missing_settings': ['--load-settings', 'none.json', '--slice', '0', box],
@@ -43,11 +42,26 @@ cases = {
     'uptodate': [*slicing, *out, '--uptodate', '--slice', '0', box], 'stl': [*slicing, *out, '--export-stl', box],
     'stls': [*slicing, '--export-stls', 'here', box, gap], 'obj': [*slicing, *out, '--export-obj', box], 'obj_here': ['--export-obj', '--arrange', '0', '--scale', '2', 'box.obj'], 'info_open': ['--info', data + 'overhang.obj', data + 'simplification.obj'],
     'info_stl': ['--info', '--arrange', '0', *sorted(glob.glob(reference + '/resources/**/*.stl', recursive=True))[::25]], 'metadata': [*slicing, *out, '--metadata-name', 'a', '--slice', '0', box],
+    'old_link': [*slicing, *out, '--slice', '0', box], 'old_folder': [*slicing, *out, '--slice', '0', box], 'locked': [*slicing, *out, '--slice', '0', box], 'old_link_bad': [*slicing, *out, '--slice', '0', gap],
+    'folder_named': [*slicing, *out, '--filename-format={input_filename_base}_{plate_number}_{filament_name}_{layer_height}_{plate_name}{model_name}{num_extruders}', '--slice', '0', box, gap],
+    'folder_plain': [*slicing, *out, '--filename-format=a.b_{print_time}', '--export-statistics', '--slice', '0', box], 'folder_empty': [*slicing, *out, '--filename-format', '', '--slice', '0', box], 'folder_deep': [*slicing, *out, '--filename-format=new/{total_weight}', '--slice', '0', box],
+    'new_directory': [*slicing, '--outputdir', 'new', '--slice', '0', box], 'new_directories': [*slicing, '--outputdir', 'new/er', '--slice', '0', box], 'directory_is_file': [*slicing, '--outputdir', 'box.obj', '--slice', '0', box],
+    'new_data': ['--datadir', 'fresh/nested', '--info', box], 'new_data_bad': ['--datadir', 'box.obj/nested', '--info', box], 'data_is_file': ['--datadir', 'box.obj', '--info', box],
+    'stls_file': [*slicing, '--export-stls', 'box.obj', box], 'stls_bad': [*slicing, '--export-stls', 'box.obj/in', box], 'stl_new': [*slicing, '--outputdir', 'a/b', '--export-stl', box], 'obj_new': [*slicing, '--outputdir', 'a/b', '--export-obj', box],
 }
+# What is in the folder of a case before it runs, beside `out` and `box.obj`.
+def old_link(d): open(d + '/keep', 'w').write('keep'); os.symlink('../keep', d + '/out/plate_1.gcode')
+def old_folder(d): os.makedirs(d + '/out/plate_1.gcode/full')
+def locked(d): os.chmod(d + '/out', 0o500)
+before = {'old_link': old_link, **{k: old_folder for k in ('old_folder', 'folder_named', 'folder_plain', 'folder_empty', 'folder_deep')}, 'locked': locked, 'old_link_bad': old_link}
 def run(program, name):
-    d = f'{cache}/cli/options/{name}/{program}'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d + '/out'); shutil.copy(box, d + '/box.obj')
+    d = f'{cache}/cli/options/{name}/{program}'
+    if os.path.isdir(d + '/out'): os.chmod(d + '/out', 0o700)
+    shutil.rmtree(d, ignore_errors=True); os.makedirs(d + '/out'); shutil.copy(box, d + '/box.obj')
+    before.get(name, lambda d: None)(d)
     r = subprocess.run([programs[program], *cases[name]], capture_output=True, text=True, timeout=30, cwd=d, env=hidden)
-    clean = lambda t: re.sub(r'(?m)^\[\d{4}-.*?\] *', '', t).replace('Error: unable to open display \n', '').replace(d, '')
+    # Lines of the log of the original, which ours does not have, begin with a date or a thread.
+    clean = lambda t: re.sub(r'(?m)^\[0x.*\n', '', re.sub(r'(?m)^\[\d{4}-.*?\] *', '', t)).replace('Error: unable to open display \n', '').replace(d, '')
     files = {os.path.relpath(f, d) for f in glob.glob(d + '/**', recursive=True) if os.path.isfile(f) and not f.endswith('.log')}
     return {'exit': r.returncode, 'out': clean(r.stdout), 'err': clean(r.stderr), 'files': sorted(files), 'report': in_order(report(d + '/out/result.json')),
         'text': {f: [l for l in lines(d + '/' + f)] for f in files if not f.endswith('result.json')}}
