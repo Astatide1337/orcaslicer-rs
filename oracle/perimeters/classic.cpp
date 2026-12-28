@@ -16,10 +16,11 @@ static void emit(const ExtrusionEntityCollection &c){
             std::cout << " L " << l->inset_idx << ' ' << int(l->loop_role()) << ' ' << l->print_after_infill << ' ' << l->paths.size();
             for(auto &p:l->paths) emit_path(p);
         } else if(auto *child=dynamic_cast<ExtrusionEntityCollection*>(e))emit(*child);
+        else if(auto *m=dynamic_cast<ExtrusionMultiPath*>(e)){std::cout << " M " << m->inset_idx << " " << m->paths.size();for(auto &p:m->paths)emit_path(p);}
         else {std::cout << " P";emit_path(*dynamic_cast<ExtrusionPath*>(e));}
     }
 }
-int main(){
+int main(int argc,char **){
     int layer,walls,order,direction,precise,thin,gap,one,n;
     float outer,inner;
     PrintConfig print;
@@ -74,7 +75,7 @@ int main(){
         lower.front().translate(dx,dy);
         g.lower_slices=&lower;
         g.overhang_flow=Flow::bridging_flow(.4f,.4f);
-        g.process_classic();
+        if(argc>1)g.process_arachne();else g.process_classic();
         emit(loops);emit(gaps);
         for(auto &polys:{to_polygons(fill.surfaces),to_polygons(rest)}){
             std::cout << " R " << polys.size();

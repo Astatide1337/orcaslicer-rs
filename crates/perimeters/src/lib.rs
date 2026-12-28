@@ -86,4 +86,5 @@ pub use bridge::BridgeDetector;
 mod classic;
 pub mod fuzzy;
 pub use classic::*;
+mod arachne;
 mod overhang;

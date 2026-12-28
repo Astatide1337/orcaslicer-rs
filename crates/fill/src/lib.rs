@@ -33,7 +33,7 @@ mod line;
 mod smooth;
 mod variable;
 pub use gap::{GapFill, GapFillError};
-pub use variable::variable_width;
+pub use variable::{thick_polyline_to_multi_path, variable_width};
 mod tpms_d;
 use orca_geometry::*;
 pub use smooth::smooth_corners;
