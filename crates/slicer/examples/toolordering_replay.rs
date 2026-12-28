@@ -168,7 +168,12 @@ fn run(s: &str) -> Value {
             .collect(),
     };
     o.assign_custom_gcodes(&info, config.filament_diameter.len(), false);
-    let init = o.initial_filaments(&config);
+    // The original writes what it planned into its settings.
+    let mut assigned = config.clone();
+    if !o.filament_map.is_empty() {
+        assigned.filament_map.clone_from(&o.filament_map);
+    }
+    let init = o.initial_filaments(&assigned);
     let stats = &o.single_stats;
     let rows = o
         .layers
@@ -208,7 +213,7 @@ fn run(s: &str) -> Value {
         o.first.unwrap_or(u32::MAX),
         o.last.unwrap_or(u32::MAX),
         o.all,
-        o.most_used_extruder(&config),
+        o.most_used_extruder(&assigned),
         (o.max_additional_fan(&config) as f64).to_bits(),
         parse_cyclic_order(q["cycle"].as_str().unwrap(), config.filament_diameter.len()),
         o.used_mixed,

@@ -94,6 +94,9 @@ def case(n):
         if objects > 1:
             c['model'] = [rng.choice(models) for _ in range(rng.randint(2, objects))]
             c['options']['print_sequence'] = rng.choice(['by layer', 'by object'])
+            if mode == 'dynamic' and c['options']['print_sequence'] == 'by object':
+                # The tool heads of these printers leave no room for a second object.
+                c['options'].update(extruder_clearance_radius='20', extruder_clearance_height_to_rod='400', extruder_clearance_height_to_lid='400')
             c['options']['print_order'] = rng.choice(['default', 'as_obj_list', 'snake', 'best_of'])
             c['options']['skirt_type'] = rng.choice(['combined', 'perobject'])
         if trees:

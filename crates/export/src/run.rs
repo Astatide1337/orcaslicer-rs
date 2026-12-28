@@ -384,7 +384,7 @@ impl<'a> Exporter<'a> {
         let mut non_supports = nozzles.clone();
         let mut non_support = None;
         for order in orders.iter().filter(|t| t.first.is_some()) {
-            let found = order.initial_filaments(c);
+            let found = order.initial_filaments(&self.print.settings.config);
             for (all, own) in [(&mut nozzles, &found.initial), (&mut non_supports, &found.non_support)] {
                 all.iter_mut().zip(own).filter(|(f, _)| **f == -1).for_each(|(f, own)| *f = *own);
             }
@@ -596,7 +596,7 @@ impl<'a> Exporter<'a> {
             }
             (filters.cooling.tool, filters.cooling.nozzle) = (filament, self.extruder_id(filament));
             filters.cooling.reset(self.writer.position);
-            self.most_used_extruder = order.most_used_extruder(self.c);
+            self.most_used_extruder = order.most_used_extruder(&self.print.settings.config);
             let layers = layers_of(self.print, o, warnings)?;
             let layers: Vec<_> = layers.into_iter().map(|l| (l.print_z(), vec![l])).collect();
             self.stream(output, filters, &layers, &order, Some(copy))?;
@@ -763,7 +763,7 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     if single {
         exporter.print_objects(&mut output, &mut filters, &mut warnings)?;
     } else {
-        exporter.most_used_extruder = orders[0].most_used_extruder(c);
+        exporter.most_used_extruder = orders[0].most_used_extruder(&print.settings.config);
         exporter.stream(&mut output, &mut filters, &layers, &orders[0], None)?;
         exporter.filament_use.add(&orders[0]);
         exporter.disable_recovery(&mut output);

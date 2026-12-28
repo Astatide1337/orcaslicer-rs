@@ -421,9 +421,11 @@ impl LayerNozzles {
     pub(crate) fn new(print: &Print) -> Self {
         let c = &print.settings.config;
         let groups = print.settings.nozzle_groups.clone().unwrap_or_default();
+        let layered = !groups.layers.is_empty();
         let config = |groups: &NozzleGroups| {
             let mut own = c.clone();
-            if !groups.map.is_empty() || !groups.layers.is_empty() {
+            // Layers without filaments have empty maps.
+            if !groups.map.is_empty() || layered {
                 (own.filament_map, own.filament_volume_map) = (groups.extruders(), groups.volumes());
                 own.filament_nozzle_map = groups.nozzle_map();
             }
@@ -431,7 +433,7 @@ impl LayerNozzles {
         };
         let mut kinds = vec![groups.clone()];
         let mut columns = Columns::default();
-        if !groups.layers.is_empty() {
+        if layered {
             for i in 0..groups.layers.len() {
                 let known = kinds.iter().position(|k| k.map == groups.layers[i]);
                 columns.rows.push(known.unwrap_or_else(|| {

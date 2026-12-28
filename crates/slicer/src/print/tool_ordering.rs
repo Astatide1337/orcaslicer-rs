@@ -580,7 +580,7 @@ impl ToolOrdering {
         self.last_z.get(&id).is_none_or(|&last| z >= last - EPSILON)
     }
     pub fn most_used_extruder(&self, c: &PrintConfig) -> usize {
-        let map = if self.filament_map.is_empty() { &c.filament_map } else { &self.filament_map };
+        let map = &c.filament_map;
         let mut counts = vec![0; c.nozzle_diameter.len()];
         for l in &self.layers {
             let ids = l.extruders.iter().map(|&id| at(map, id as usize) - 1).collect::<BTreeSet<_>>();
@@ -1172,7 +1172,7 @@ impl ToolOrdering {
         let mut out =
             InitialFilaments { complete: false, first: u32::MAX, non_support: vec![-1; n], initial: vec![-1; n] };
         let has = self.all.iter().any(|&id| at(&c.filament_is_support, id as usize) == 0);
-        let own = if self.filament_map.is_empty() { &c.filament_map } else { &self.filament_map };
+        let own = &c.filament_map;
         let moves = self.groups.as_ref().filter(|g| g.moves);
         for (layer, id) in self.layers.iter().enumerate().flat_map(|(i, l)| l.extruders.iter().map(move |id| (i, *id)))
         {
