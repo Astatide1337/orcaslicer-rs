@@ -28,10 +28,7 @@ pub(crate) struct EndPointPair<I: InputType> {
 
 impl<I: InputType> EndPointPair<I> {
     pub(crate) fn new(first: Point<I>, second: vb::BeachLineIndex) -> Self {
-        Self {
-            site_: first,
-            beachline_index_: second,
-        }
+        Self { site_: first, beachline_index_: second }
     }
 
     /// Returns a reference to the site point

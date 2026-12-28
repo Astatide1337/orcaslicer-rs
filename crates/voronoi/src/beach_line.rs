@@ -48,12 +48,7 @@ pub struct BeachLine<I: InputType> {
 }
 impl<I: InputType> Default for BeachLine<I> {
     fn default() -> Self {
-        Self {
-            nodes: vec![],
-            root: END,
-            last: END,
-            free: END,
-        }
+        Self { nodes: vec![], root: END, last: END, free: END }
     }
 }
 impl<I: InputType> BeachLine<I> {
@@ -126,27 +121,9 @@ impl<I: InputType> BeachLine<I> {
             i = self.nodes[i].parent;
         }
     }
-    pub fn insert(
-        &mut self,
-        next: usize,
-        key: BeachLineNodeKey<I>,
-        edge: Option<EdgeIndex>,
-    ) -> usize {
-        let prev = if next == END {
-            self.last
-        } else {
-            self.nodes[next].prev
-        };
-        let node = Node {
-            key,
-            edge,
-            event: None,
-            prev,
-            next,
-            parent: END,
-            child: [END; 2],
-            height: 1,
-        };
+    pub fn insert(&mut self, next: usize, key: BeachLineNodeKey<I>, edge: Option<EdgeIndex>) -> usize {
+        let prev = if next == END { self.last } else { self.nodes[next].prev };
+        let node = Node { key, edge, event: None, prev, next, parent: END, child: [END; 2], height: 1 };
         let i = if self.free == END {
             self.nodes.push(node);
             self.nodes.len() - 1
@@ -164,23 +141,13 @@ impl<I: InputType> BeachLine<I> {
         } else {
             self.last = i
         }
-        let (p, d) = if next != END && self.nodes[next].child[0] == END {
-            (next, 0)
-        } else {
-            (prev, 1)
-        };
+        let (p, d) = if next != END && self.nodes[next].child[0] == END { (next, 0) } else { (prev, 1) };
         self.link(p, d, i);
         self.fix(p, true);
         i
     }
     pub fn remove(&mut self, i: usize) {
-        let Node {
-            prev,
-            next,
-            parent,
-            child: [l, r],
-            ..
-        } = self.nodes[i];
+        let Node { prev, next, parent, child: [l, r], .. } = self.nodes[i];
         if prev != END {
             self.nodes[prev].next = next
         }
@@ -234,11 +201,7 @@ mod tests {
             if j < 1000 && j % 3 != 2 {
                 let at = seed as usize % (sequence.len() + 1);
                 let site = SiteEvent::new(Site::Point(Point::new(j, 0)), j as u32);
-                let h = tree.insert(
-                    sequence.get(at).copied().unwrap_or(END),
-                    BeachLineNodeKey(site, site),
-                    None,
-                );
+                let h = tree.insert(sequence.get(at).copied().unwrap_or(END), BeachLineNodeKey(site, site), None);
                 sequence.insert(at, h);
             } else if !sequence.is_empty() {
                 let at = seed as usize % sequence.len();
@@ -252,10 +215,7 @@ mod tests {
             assert_eq!(tree.last, order.last().copied().unwrap_or(END));
             for (k, &id) in order.iter().enumerate() {
                 assert_eq!(tree.nodes[id].prev, if k == 0 { END } else { order[k - 1] });
-                assert_eq!(
-                    tree.nodes[id].next,
-                    order.get(k + 1).copied().unwrap_or(END)
-                );
+                assert_eq!(tree.nodes[id].next, order.get(k + 1).copied().unwrap_or(END));
             }
         }
         assert!(sequence.is_empty());

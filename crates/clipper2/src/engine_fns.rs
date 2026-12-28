@@ -93,11 +93,7 @@ pub fn set_dx(e: &mut Active) {
 /// Direct port from clipper.engine.cpp line 177
 #[inline]
 pub fn next_vertex(e: &Active, vertex_arena: &[Vertex]) -> usize {
-    if e.wind_dx > 0 {
-        vertex_arena[e.vertex_top].next
-    } else {
-        vertex_arena[e.vertex_top].prev
-    }
+    if e.wind_dx > 0 { vertex_arena[e.vertex_top].next } else { vertex_arena[e.vertex_top].prev }
 }
 
 /// Get the vertex two steps back (useful for alternate edge top)
@@ -156,11 +152,7 @@ pub fn area_triangle(pt1: Point64, pt2: Point64, pt3: Point64) -> f64 {
 /// Sort comparator for IntersectNodes
 /// Direct port from clipper.engine.cpp line 322
 pub fn intersect_list_sort(a: &IntersectNode, b: &IntersectNode) -> std::cmp::Ordering {
-    if a.pt.y == b.pt.y {
-        a.pt.x.cmp(&b.pt.x)
-    } else {
-        b.pt.y.cmp(&a.pt.y)
-    }
+    if a.pt.y == b.pt.y { a.pt.x.cmp(&b.pt.x) } else { b.pt.y.cmp(&a.pt.y) }
 }
 
 /// Get the maxima pair for an active edge
@@ -182,24 +174,18 @@ pub fn get_curr_y_maxima_vertex_open(e: &Active, vertex_arena: &[Vertex]) -> Opt
     let mut result = e.vertex_top;
     if e.wind_dx > 0 {
         while vertex_arena[vertex_arena[result].next].pt.y == vertex_arena[result].pt.y
-            && (vertex_arena[result].flags & (VertexFlags::OPEN_END | VertexFlags::LOCAL_MAX))
-                == VertexFlags::EMPTY
+            && (vertex_arena[result].flags & (VertexFlags::OPEN_END | VertexFlags::LOCAL_MAX)) == VertexFlags::EMPTY
         {
             result = vertex_arena[result].next;
         }
     } else {
         while vertex_arena[vertex_arena[result].prev].pt.y == vertex_arena[result].pt.y
-            && (vertex_arena[result].flags & (VertexFlags::OPEN_END | VertexFlags::LOCAL_MAX))
-                == VertexFlags::EMPTY
+            && (vertex_arena[result].flags & (VertexFlags::OPEN_END | VertexFlags::LOCAL_MAX)) == VertexFlags::EMPTY
         {
             result = vertex_arena[result].prev;
         }
     }
-    if is_maxima_vertex(&vertex_arena[result]) {
-        Some(result)
-    } else {
-        None
-    }
+    if is_maxima_vertex(&vertex_arena[result]) { Some(result) } else { None }
 }
 
 /// Get current Y maxima vertex for closed paths
@@ -215,11 +201,7 @@ pub fn get_curr_y_maxima_vertex(e: &Active, vertex_arena: &[Vertex]) -> Option<u
             result = vertex_arena[result].prev;
         }
     }
-    if is_maxima_vertex(&vertex_arena[result]) {
-        Some(result)
-    } else {
-        None
-    }
+    if is_maxima_vertex(&vertex_arena[result]) { Some(result) } else { None }
 }
 
 /// Check if the AEL ordering is valid between two active edges
@@ -235,11 +217,8 @@ pub fn is_valid_ael_order(
     }
 
     // get the turning direction: resident.top, newcomer.bot, newcomer.top
-    let i = cross_product_sign(
-        vertex_arena[resident.vertex_top].pt,
-        newcomer.bot,
-        vertex_arena[newcomer.vertex_top].pt,
-    );
+    let i =
+        cross_product_sign(vertex_arena[resident.vertex_top].pt, newcomer.bot, vertex_arena[newcomer.vertex_top].pt);
     if i != 0 {
         return i < 0;
     }
@@ -251,20 +230,12 @@ pub fn is_valid_ael_order(
         && vertex_arena[resident.vertex_top].pt.y > vertex_arena[newcomer.vertex_top].pt.y
     {
         let nv = next_vertex(resident, vertex_arena);
-        return cross_product_sign(
-            newcomer.bot,
-            vertex_arena[resident.vertex_top].pt,
-            vertex_arena[nv].pt,
-        ) <= 0;
+        return cross_product_sign(newcomer.bot, vertex_arena[resident.vertex_top].pt, vertex_arena[nv].pt) <= 0;
     } else if !is_maxima_active(newcomer, vertex_arena)
         && vertex_arena[newcomer.vertex_top].pt.y > vertex_arena[resident.vertex_top].pt.y
     {
         let nv = next_vertex(newcomer, vertex_arena);
-        return cross_product_sign(
-            newcomer.bot,
-            vertex_arena[newcomer.vertex_top].pt,
-            vertex_arena[nv].pt,
-        ) >= 0;
+        return cross_product_sign(newcomer.bot, vertex_arena[newcomer.vertex_top].pt, vertex_arena[nv].pt) >= 0;
     }
 
     let y = newcomer.bot.y;
@@ -284,8 +255,7 @@ pub fn is_valid_ael_order(
         // compare turning direction of the alternate bound
         let ppv_r = prev_prev_vertex(resident, vertex_arena);
         let ppv_n = prev_prev_vertex(newcomer, vertex_arena);
-        (cross_product_sign(vertex_arena[ppv_r].pt, newcomer.bot, vertex_arena[ppv_n].pt) > 0)
-            == newcomer_is_left
+        (cross_product_sign(vertex_arena[ppv_r].pt, newcomer.bot, vertex_arena[ppv_n].pt) > 0) == newcomer_is_left
     }
 }
 
@@ -393,11 +363,7 @@ pub fn is_valid_closed_path(op: Option<Id>, outpt_arena: &[OutPt]) -> bool {
 /// Check if the hot edge is ascending (front edge of its outrec)
 /// Direct port from clipper.engine.cpp OutrecIsAscending (line 455)
 #[inline]
-pub fn outrec_is_ascending(
-    hot_edge_idx: Id,
-    outrec_list: &[OutRec],
-    active_arena: &[Active],
-) -> bool {
+pub fn outrec_is_ascending(hot_edge_idx: Id, outrec_list: &[OutRec], active_arena: &[Active]) -> bool {
     if let Some(or_idx) = active_arena[hot_edge_idx].outrec {
         outrec_list[or_idx].front_edge == Some(hot_edge_idx)
     } else {
@@ -453,11 +419,7 @@ pub fn set_owner(outrec_list: &mut [OutRec], outrec_idx: Id, new_owner_idx: Id) 
 
 /// Point in polygon test for OutPt-based polygons
 /// Direct port from clipper.engine.cpp PointInOpPolygon (line 488)
-pub fn point_in_op_polygon(
-    pt: Point64,
-    op_start: Id,
-    outpt_arena: &[OutPt],
-) -> PointInPolygonResult {
+pub fn point_in_op_polygon(pt: Point64, op_start: Id, outpt_arena: &[OutPt]) -> PointInPolygonResult {
     let next = outpt_arena[op_start].next;
     if next == op_start || outpt_arena[op_start].prev == next {
         return PointInPolygonResult::IsOutside;
@@ -540,11 +502,7 @@ pub fn point_in_op_polygon(
         }
     }
 
-    if val == 0 {
-        PointInPolygonResult::IsOutside
-    } else {
-        PointInPolygonResult::IsInside
-    }
+    if val == 0 { PointInPolygonResult::IsOutside } else { PointInPolygonResult::IsInside }
 }
 
 /// Check if path1 (as OutPt list) is contained within path2 (as OutPt list)
@@ -611,12 +569,7 @@ pub fn path2_contains_path1(path1: &Path64, path2: &Path64) -> bool {
 
 /// Build a Path64 from OutPt circular list
 /// Direct port from clipper.engine.cpp BuildPath64 (line 2891)
-pub fn build_path64_from_outpt(
-    op_start: Id,
-    reverse: bool,
-    is_open: bool,
-    outpt_arena: &[OutPt],
-) -> Option<Path64> {
+pub fn build_path64_from_outpt(op_start: Id, reverse: bool, is_open: bool, outpt_arena: &[OutPt]) -> Option<Path64> {
     let next = outpt_arena[op_start].next;
     if next == op_start || (!is_open && next == outpt_arena[op_start].prev) {
         return None;
@@ -640,10 +593,7 @@ pub fn build_path64_from_outpt(
             }
             op2 = outpt_arena[op2].next;
         }
-        if !is_open
-            && path.len() == 3
-            && is_very_small_triangle(outpt_arena[op_start].next, outpt_arena)
-        {
+        if !is_open && path.len() == 3 && is_very_small_triangle(outpt_arena[op_start].next, outpt_arena) {
             return None;
         }
         return Some(path);
@@ -752,11 +702,7 @@ pub fn get_last_op(
 ) -> Option<Id> {
     if let Some(or_idx) = active_arena[hot_edge_idx].outrec {
         let result = outrec_list[or_idx].pts?;
-        if outrec_list[or_idx].front_edge != Some(hot_edge_idx) {
-            Some(outpt_arena[result].next)
-        } else {
-            Some(result)
-        }
+        if outrec_list[or_idx].front_edge != Some(hot_edge_idx) { Some(outpt_arena[result].next) } else { Some(result) }
     } else {
         None
     }

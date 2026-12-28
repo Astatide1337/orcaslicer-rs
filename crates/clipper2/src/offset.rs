@@ -18,8 +18,8 @@
 use crate::FillRule;
 use crate::core::{
     Path64, PathD, Paths64, Point64, PointD, Rect64, area, constants, cross_product_two_vectors,
-    dot_product_two_vectors, ellipse_point64, get_segment_intersect_pt_d, reflect_point,
-    strip_duplicates_path, translate_point,
+    dot_product_two_vectors, ellipse_point64, get_segment_intersect_pt_d, reflect_point, strip_duplicates_path,
+    translate_point,
 };
 use crate::engine::ClipType;
 #[cfg(using_z)]
@@ -229,13 +229,7 @@ impl Group {
             (None, false)
         };
 
-        Group {
-            paths_in,
-            lowest_path_idx,
-            is_reversed,
-            join_type,
-            end_type,
-        }
+        Group { paths_in, lowest_path_idx, is_reversed, join_type, end_type }
     }
 }
 
@@ -288,12 +282,7 @@ impl ClipperOffset {
 
     /// Create a new ClipperOffset with the given parameters.
     /// Direct port from ClipperOffset constructor (clipper.offset.h line 85-91).
-    pub fn new(
-        miter_limit: f64,
-        arc_tolerance: f64,
-        preserve_collinear: bool,
-        reverse_solution: bool,
-    ) -> Self {
+    pub fn new(miter_limit: f64, arc_tolerance: f64, preserve_collinear: bool, reverse_solution: bool) -> Self {
         ClipperOffset {
             error_code: 0,
             delta: 0.0,
@@ -392,8 +381,7 @@ impl ClipperOffset {
     /// Add a single path with the given join type and end type.
     /// Direct port from ClipperOffset::AddPath (clipper.offset.cpp line 168-171).
     pub fn add_path(&mut self, path: &Path64, jt: JoinType, et: EndType) {
-        self.groups
-            .push(Group::new(std::slice::from_ref(path), jt, et));
+        self.groups.push(Group::new(std::slice::from_ref(path), jt, et));
     }
 
     /// Add multiple paths with the given join type and end type.
@@ -453,11 +441,7 @@ impl ClipperOffset {
     fn calc_solution_capacity(&self) -> usize {
         let mut result = 0;
         for g in &self.groups {
-            result += if g.end_type == EndType::Joined {
-                g.paths_in.len() * 2
-            } else {
-                g.paths_in.len()
-            };
+            result += if g.end_type == EndType::Joined { g.paths_in.len() * 2 } else { g.paths_in.len() };
         }
         result
     }
@@ -494,11 +478,7 @@ impl ClipperOffset {
                 self.solution.extend(group.paths_in.iter().cloned());
             }
         } else {
-            self.temp_lim = if self.miter_limit <= 1.0 {
-                2.0
-            } else {
-                2.0 / (self.miter_limit * self.miter_limit)
-            };
+            self.temp_lim = if self.miter_limit <= 1.0 { 2.0 } else { 2.0 / (self.miter_limit * self.miter_limit) };
 
             self.delta = delta;
             // Process each group - we need indices because do_group_offset
@@ -541,11 +521,7 @@ impl ClipperOffset {
         }
         c.add_subject(&self.solution);
 
-        let fill_rule = if paths_reversed {
-            FillRule::Negative
-        } else {
-            FillRule::Positive
-        };
+        let fill_rule = if paths_reversed { FillRule::Negative } else { FillRule::Positive };
 
         if let Some(tree) = polytree {
             let mut open_paths = Paths64::new();
@@ -570,8 +546,7 @@ impl ClipperOffset {
         for i in 0..path.len() - 1 {
             self.norms.push(get_unit_normal(&path[i], &path[i + 1]));
         }
-        self.norms
-            .push(get_unit_normal(path.last().unwrap(), &path[0]));
+        self.norms.push(get_unit_normal(path.last().unwrap(), &path[0]));
     }
 
     // ------------------------------------------------------------------
@@ -646,10 +621,7 @@ impl ClipperOffset {
         let pt3 = get_perpendic_d(&path[k], &self.norms[k], self.group_delta);
 
         if j == k {
-            let pt4 = PointD::new(
-                pt3.x + vec.x * self.group_delta,
-                pt3.y + vec.y * self.group_delta,
-            );
+            let pt4 = PointD::new(pt3.x + vec.x * self.group_delta, pt3.y + vec.y * self.group_delta);
             let mut pt = pt_q;
             get_segment_intersect_pt_d(pt1, pt2, pt3, pt4, &mut pt);
             // Get the second intersect point through reflection
@@ -691,8 +663,7 @@ impl ClipperOffset {
             } else {
                 abs_delta * ARC_CONST
             };
-            let steps_per_360 =
-                (constants::PI / (1.0 - arc_tol / abs_delta).acos()).min(abs_delta * constants::PI);
+            let steps_per_360 = (constants::PI / (1.0 - arc_tol / abs_delta).acos()).min(abs_delta * constants::PI);
             self.step_sin = (2.0 * constants::PI / steps_per_360).sin();
             self.step_cos = (2.0 * constants::PI / steps_per_360).cos();
             if self.group_delta < 0.0 {
@@ -702,10 +673,7 @@ impl ClipperOffset {
         }
 
         let pt = path[j];
-        let mut offset_vec = PointD::new(
-            self.norms[k].x * self.group_delta,
-            self.norms[k].y * self.group_delta,
-        );
+        let mut offset_vec = PointD::new(self.norms[k].x * self.group_delta, self.norms[k].y * self.group_delta);
 
         if j == k {
             offset_vec = offset_vec.negate();
@@ -731,8 +699,7 @@ impl ClipperOffset {
                 z: pt.z,
             });
         }
-        self.path_out
-            .push(get_perpendic(&path[j], &self.norms[j], self.group_delta));
+        self.path_out.push(get_perpendic(&path[j], &self.norms[j], self.group_delta));
     }
 
     // ------------------------------------------------------------------
@@ -775,11 +742,9 @@ impl ClipperOffset {
             // regions. These regions will be removed later by the finishing union
             // operation. This is also the best way to ensure that path reversals
             // (ie over-shrunk paths) are removed.
-            self.path_out
-                .push(get_perpendic(&path[j], &self.norms[k], self.group_delta));
+            self.path_out.push(get_perpendic(&path[j], &self.norms[k], self.group_delta));
             self.path_out.push(path[j]); // (#405, #873, #916)
-            self.path_out
-                .push(get_perpendic(&path[j], &self.norms[j], self.group_delta));
+            self.path_out.push(get_perpendic(&path[j], &self.norms[j], self.group_delta));
         } else if cos_a > 0.999 && self.join_type != JoinType::Round {
             // Almost straight - less than 2.5 degree (#424, #482, #526 & #724)
             self.do_miter(path, j, k, cos_a);
@@ -925,11 +890,7 @@ impl ClipperOffset {
             if group_lowest.is_none() {
                 self.delta = self.delta.abs();
             }
-            self.group_delta = if group_is_reversed {
-                -self.delta
-            } else {
-                self.delta
-            };
+            self.group_delta = if group_is_reversed { -self.delta } else { self.delta };
         } else {
             self.group_delta = self.delta.abs();
         }
@@ -946,8 +907,7 @@ impl ClipperOffset {
                 abs_delta * ARC_CONST
             };
 
-            let steps_per_360 =
-                (constants::PI / (1.0 - arc_tol / abs_delta).acos()).min(abs_delta * constants::PI);
+            let steps_per_360 = (constants::PI / (1.0 - arc_tol / abs_delta).acos()).min(abs_delta * constants::PI);
             self.step_sin = (2.0 * constants::PI / steps_per_360).sin();
             self.step_cos = (2.0 * constants::PI / steps_per_360).cos();
             if self.group_delta < 0.0 {
@@ -1007,11 +967,7 @@ impl ClipperOffset {
             } // end of offsetting a single point
 
             if path_len == 2 && group_end_type == EndType::Joined {
-                self.end_type = if group_join_type == JoinType::Round {
-                    EndType::Round
-                } else {
-                    EndType::Square
-                };
+                self.end_type = if group_join_type == JoinType::Round { EndType::Round } else { EndType::Square };
             }
 
             self.build_normals(&path);

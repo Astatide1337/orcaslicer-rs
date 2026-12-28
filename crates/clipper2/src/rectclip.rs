@@ -29,13 +29,7 @@ struct OutPt2 {
 
 impl OutPt2 {
     fn new(pt: Point64) -> Self {
-        Self {
-            pt,
-            owner_idx: 0,
-            edge_idx: None,
-            next: 0,
-            prev: 0,
-        }
+        Self { pt, owner_idx: 0, edge_idx: None, next: 0, prev: 0 }
     }
 }
 
@@ -64,13 +58,7 @@ fn path1_contains_path2(path1: &Path64, path2: &Path64) -> bool {
 
 /// Get segment intersection with improved edge-case handling for rect clipping
 /// Direct port from clipper.rectclip.cpp line 73
-fn get_segment_intersection(
-    p1: Point64,
-    p2: Point64,
-    p3: Point64,
-    p4: Point64,
-    ip: &mut Point64,
-) -> bool {
+fn get_segment_intersection(p1: Point64, p2: Point64, p3: Point64, p4: Point64, ip: &mut Point64) -> bool {
     let res1 = cross_product_sign(p1, p3, p4);
     let res2 = cross_product_sign(p2, p3, p4);
     if res1 == 0 {
@@ -129,20 +117,12 @@ fn get_segment_intersection(
 
 /// Get intersection of a point-pair with the rect boundary closest to 'p'
 /// Direct port from clipper.rectclip.cpp line 118
-fn get_intersection(
-    rect_path: &Path64,
-    p: Point64,
-    p2: Point64,
-    loc: &mut Location,
-    ip: &mut Point64,
-) -> bool {
+fn get_intersection(rect_path: &Path64, p: Point64, p2: Point64, loc: &mut Location, ip: &mut Point64) -> bool {
     match *loc {
         Location::Left => {
             if get_segment_intersection(p, p2, rect_path[0], rect_path[3], ip) {
                 return true;
-            } else if p.y < rect_path[0].y
-                && get_segment_intersection(p, p2, rect_path[0], rect_path[1], ip)
-            {
+            } else if p.y < rect_path[0].y && get_segment_intersection(p, p2, rect_path[0], rect_path[1], ip) {
                 *loc = Location::Top;
                 return true;
             } else if get_segment_intersection(p, p2, rect_path[2], rect_path[3], ip) {
@@ -154,9 +134,7 @@ fn get_intersection(
         Location::Top => {
             if get_segment_intersection(p, p2, rect_path[0], rect_path[1], ip) {
                 return true;
-            } else if p.x < rect_path[0].x
-                && get_segment_intersection(p, p2, rect_path[0], rect_path[3], ip)
-            {
+            } else if p.x < rect_path[0].x && get_segment_intersection(p, p2, rect_path[0], rect_path[3], ip) {
                 *loc = Location::Left;
                 return true;
             } else if get_segment_intersection(p, p2, rect_path[1], rect_path[2], ip) {
@@ -168,9 +146,7 @@ fn get_intersection(
         Location::Right => {
             if get_segment_intersection(p, p2, rect_path[1], rect_path[2], ip) {
                 return true;
-            } else if p.y < rect_path[1].y
-                && get_segment_intersection(p, p2, rect_path[0], rect_path[1], ip)
-            {
+            } else if p.y < rect_path[1].y && get_segment_intersection(p, p2, rect_path[0], rect_path[1], ip) {
                 *loc = Location::Top;
                 return true;
             } else if get_segment_intersection(p, p2, rect_path[2], rect_path[3], ip) {
@@ -182,9 +158,7 @@ fn get_intersection(
         Location::Bottom => {
             if get_segment_intersection(p, p2, rect_path[2], rect_path[3], ip) {
                 return true;
-            } else if p.x < rect_path[3].x
-                && get_segment_intersection(p, p2, rect_path[0], rect_path[3], ip)
-            {
+            } else if p.x < rect_path[3].x && get_segment_intersection(p, p2, rect_path[0], rect_path[3], ip) {
                 *loc = Location::Left;
                 return true;
             } else if get_segment_intersection(p, p2, rect_path[1], rect_path[2], ip) {
@@ -244,13 +218,7 @@ fn are_opposites(prev: Location, curr: Location) -> bool {
 /// Determine if the path from prev to curr is clockwise
 /// Direct port from clipper.rectclip.cpp line 222
 #[inline]
-fn is_clockwise_dir(
-    prev: Location,
-    curr: Location,
-    prev_pt: &Point64,
-    curr_pt: &Point64,
-    rect_mp: &Point64,
-) -> bool {
+fn is_clockwise_dir(prev: Location, curr: Location, prev_pt: &Point64, curr_pt: &Point64, rect_mp: &Point64) -> bool {
     if are_opposites(prev, curr) {
         cross_product_three_points(*prev_pt, *rect_mp, *curr_pt) < 0.0
     } else {
@@ -427,13 +395,7 @@ impl RectClip64 {
 
     /// Get next location along the path
     /// Direct port from clipper.rectclip.cpp line 371
-    fn get_next_location(
-        &mut self,
-        path: &Path64,
-        loc: &mut Location,
-        i: &mut usize,
-        high_i: usize,
-    ) {
+    fn get_next_location(&mut self, path: &Path64, loc: &mut Location, i: &mut usize, high_i: usize) {
         match *loc {
             Location::Left => {
                 while *i <= high_i && path[*i].x <= self.rect.left {
@@ -634,13 +596,7 @@ impl RectClip64 {
             let prev_pt = if i > 0 { path[i - 1] } else { path[high_i] };
 
             crossing_loc = loc;
-            if !get_intersection(
-                &self.rect_as_path.clone(),
-                path[i],
-                prev_pt,
-                &mut crossing_loc,
-                &mut ip,
-            ) {
+            if !get_intersection(&self.rect_as_path.clone(), path[i], prev_pt, &mut crossing_loc, &mut ip) {
                 // ie remaining outside
                 if crossing_prev == Location::Inside {
                     let is_clockw = is_clockwise_dir(prev, loc, &prev_pt, &path[i], &self.rect_mp);
@@ -675,8 +631,7 @@ impl RectClip64 {
                     first_cross = crossing_loc;
                     self.start_locs.push(prev);
                 } else if prev != crossing_loc {
-                    let is_clockw =
-                        is_clockwise_dir(prev, crossing_loc, &prev_pt, &path[i], &self.rect_mp);
+                    let is_clockw = is_clockwise_dir(prev, crossing_loc, &prev_pt, &path[i], &self.rect_mp);
                     let mut p = prev;
                     loop {
                         self.add_corner_loc(&mut p, is_clockw);
@@ -724,9 +679,7 @@ impl RectClip64 {
             // path never intersects
             if starting_loc != Location::Inside {
                 // path is outside rect but may contain it
-                if self.path_bounds.contains_point(&self.rect_mp)
-                    && path1_contains_path2(path, &self.rect_as_path)
-                {
+                if self.path_bounds.contains_point(&self.rect_mp) && path1_contains_path2(path, &self.rect_as_path) {
                     let is_clockwise_path = start_locs_are_clockwise(&self.start_locs);
                     for j in 0..4usize {
                         let k = if is_clockwise_path { j } else { 3 - j };
@@ -965,17 +918,11 @@ impl RectClip64 {
             let (op_is_larger, op2_is_larger) = if is_horz {
                 let op_prev = self.arena[op].prev;
                 let op2_prev = self.arena[op2].prev;
-                (
-                    self.arena[op].pt.x > self.arena[op_prev].pt.x,
-                    self.arena[op2].pt.x > self.arena[op2_prev].pt.x,
-                )
+                (self.arena[op].pt.x > self.arena[op_prev].pt.x, self.arena[op2].pt.x > self.arena[op2_prev].pt.x)
             } else {
                 let op_prev = self.arena[op].prev;
                 let op2_prev = self.arena[op2].prev;
-                (
-                    self.arena[op].pt.y > self.arena[op_prev].pt.y,
-                    self.arena[op2].pt.y > self.arena[op2_prev].pt.y,
-                )
+                (self.arena[op].pt.y > self.arena[op_prev].pt.y, self.arena[op2].pt.y > self.arena[op2_prev].pt.y)
             };
 
             let op_next = self.arena[op].next;
@@ -1146,13 +1093,7 @@ impl RectClipLines64 {
     /// Direct port from clipper.rectclip.h line 75
     pub fn new(rect: Rect64) -> Self {
         let rect_as_path = rect.as_path();
-        Self {
-            rect,
-            rect_as_path,
-            arena: Vec::new(),
-            results: Vec::new(),
-            start_locs: Vec::new(),
-        }
+        Self { rect, rect_as_path, arena: Vec::new(), results: Vec::new(), start_locs: Vec::new() }
     }
 
     fn clear(&mut self) {
@@ -1196,13 +1137,7 @@ impl RectClipLines64 {
     }
 
     /// Get next location (same logic as RectClip64::GetNextLocation but without add for Inside)
-    fn get_next_location(
-        &mut self,
-        path: &Path64,
-        loc: &mut Location,
-        i: &mut usize,
-        high_i: usize,
-    ) {
+    fn get_next_location(&mut self, path: &Path64, loc: &mut Location, i: &mut usize, high_i: usize) {
         match *loc {
             Location::Left => {
                 while *i <= high_i && path[*i].x <= self.rect.left {
@@ -1339,13 +1274,7 @@ impl RectClipLines64 {
             let prev_pt = path[i - 1];
 
             let mut crossing_loc = loc;
-            if !get_intersection(
-                &self.rect_as_path.clone(),
-                path[i],
-                prev_pt,
-                &mut crossing_loc,
-                &mut ip,
-            ) {
+            if !get_intersection(&self.rect_as_path.clone(), path[i], prev_pt, &mut crossing_loc, &mut ip) {
                 i += 1;
                 continue;
             }

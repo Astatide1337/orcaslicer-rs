@@ -63,8 +63,7 @@ pub(crate) fn pss<I: InputType>(
             return false;
         }
         if site2.is_inverse() == site3.is_inverse()
-            && orientation_predicate::eval_p::<I>(site2.point0(), point1, site3.point1())
-                != Orientation::Right
+            && orientation_predicate::eval_p::<I>(site2.point0(), point1, site3.point1()) != Orientation::Right
         {
             return false;
         }

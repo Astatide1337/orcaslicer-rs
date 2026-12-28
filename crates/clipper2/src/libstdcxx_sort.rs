@@ -79,11 +79,7 @@ fn adjust<T>(a: &mut [T], top: usize, cmp: Compare<T>) {
     while 2 * i + 1 < a.len() {
         let left = 2 * i + 1;
         // Right child wins ties, including when the displaced key is equal.
-        let child = if left + 1 < a.len() && !cmp(&a[left + 1], &a[left]).is_lt() {
-            left + 1
-        } else {
-            left
-        };
+        let child = if left + 1 < a.len() && !cmp(&a[left + 1], &a[left]).is_lt() { left + 1 } else { left };
         a.swap(i, child);
         i = child;
     }

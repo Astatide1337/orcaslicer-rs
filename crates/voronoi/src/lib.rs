@@ -119,28 +119,21 @@ pub fn cast<T: NumCast, U: NumCast>(n: T) -> U {
 /// Will return an BvError::NumberConversion if the conversion fails
 pub fn try_cast<T: NumCast + fmt::Debug + Copy, U: NumCast>(n: T) -> Result<U, BvError> {
     NumCast::from(n).ok_or_else(|| {
-        BvError::NumberConversion(format!(
-            "Could not convert {:?} to {}",
-            n,
-            std::any::type_name::<U>()
-        ))
+        BvError::NumberConversion(format!("Could not convert {:?} to {}", n, std::any::type_name::<U>()))
     })
 }
 
 pub mod prelude {
     pub use crate::builder::Builder;
     pub use crate::diagram::{
-        Cell, CellIndex, ColorType, Diagram, Edge, EdgeIndex, SourceCategory, SourceIndex, Vertex,
-        VertexIndex,
+        Cell, CellIndex, ColorType, Diagram, Edge, EdgeIndex, SourceCategory, SourceIndex, Vertex, VertexIndex,
     };
     pub use crate::geometry::{Line, Point};
 
     pub use crate::{BvError, InputType};
 }
 mod site_sort;
-pub use diagram::{
-    CellIndex as CellId, Diagram, EdgeIndex as EdgeId, SourceCategory, VertexIndex as VertexId,
-};
+pub use diagram::{CellIndex as CellId, Diagram, EdgeIndex as EdgeId, SourceCategory, VertexIndex as VertexId};
 /// Orca stores i64 coordinates but passes them to Boost's default int32 builder.
 /// Segments may meet at endpoints only.
 pub fn construct_voronoi(points: &[[i64; 2]], segments: &[[i64; 4]]) -> Result<Diagram, BvError> {

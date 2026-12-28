@@ -18,10 +18,9 @@
 
 use crate::FillRule;
 use crate::core::{
-    FromF64, Path, Path64, PathD, Paths, Paths64, PathsD, Point, Point64, PointD,
-    PointInPolygonResult, Rect64, RectD, ToF64, check_precision_range, constants,
-    cross_product_three_points, distance_sqr, is_collinear, perpendic_dist_from_line_sqrd,
-    point_in_polygon, scale_path, scale_paths, scale_rect, sqr,
+    FromF64, Path, Path64, PathD, Paths, Paths64, PathsD, Point, Point64, PointD, PointInPolygonResult, Rect64, RectD,
+    ToF64, check_precision_range, constants, cross_product_three_points, distance_sqr, is_collinear,
+    perpendic_dist_from_line_sqrd, point_in_polygon, scale_path, scale_paths, scale_rect, sqr,
 };
 use crate::engine::ClipType;
 use crate::engine_public::{Clipper64, ClipperD, PolyTree64, PolyTreeD};
@@ -35,12 +34,7 @@ use num_traits::Num;
 
 /// Perform a boolean operation on Paths64.
 /// Direct port from clipper.h BooleanOp (Paths64 overload).
-pub fn boolean_op_64(
-    clip_type: ClipType,
-    fill_rule: FillRule,
-    subjects: &Paths64,
-    clips: &Paths64,
-) -> Paths64 {
+pub fn boolean_op_64(clip_type: ClipType, fill_rule: FillRule, subjects: &Paths64, clips: &Paths64) -> Paths64 {
     let mut result = Paths64::new();
     let mut clipper = Clipper64::new();
     clipper.add_subject(subjects);
@@ -124,19 +118,8 @@ pub fn intersect_64(subjects: &Paths64, clips: &Paths64, fill_rule: FillRule) ->
 
 /// Compute the intersection of subjects and clips (PathsD).
 /// Direct port from clipper.h Intersect (PathsD overload).
-pub fn intersect_d(
-    subjects: &PathsD,
-    clips: &PathsD,
-    fill_rule: FillRule,
-    precision: i32,
-) -> PathsD {
-    boolean_op_d(
-        ClipType::Intersection,
-        fill_rule,
-        subjects,
-        clips,
-        precision,
-    )
+pub fn intersect_d(subjects: &PathsD, clips: &PathsD, fill_rule: FillRule, precision: i32) -> PathsD {
+    boolean_op_d(ClipType::Intersection, fill_rule, subjects, clips, precision)
 }
 
 // ============================================================================
@@ -193,12 +176,7 @@ pub fn difference_64(subjects: &Paths64, clips: &Paths64, fill_rule: FillRule) -
 
 /// Compute the difference of subjects minus clips (PathsD).
 /// Direct port from clipper.h Difference (PathsD overload).
-pub fn difference_d(
-    subjects: &PathsD,
-    clips: &PathsD,
-    fill_rule: FillRule,
-    precision: i32,
-) -> PathsD {
+pub fn difference_d(subjects: &PathsD, clips: &PathsD, fill_rule: FillRule, precision: i32) -> PathsD {
     boolean_op_d(ClipType::Difference, fill_rule, subjects, clips, precision)
 }
 
@@ -522,9 +500,7 @@ pub fn poly_tree_to_paths_d(polytree: &PolyTreeD) -> PathsD {
 pub fn check_polytree_fully_contains_children(polytree: &PolyTree64) -> bool {
     let root = &polytree.nodes[0];
     for &child_idx in root.children() {
-        if polytree.nodes[child_idx].count() > 0
-            && !poly_path64_contains_children(polytree, child_idx)
-        {
+        if polytree.nodes[child_idx].count() > 0 && !poly_path64_contains_children(polytree, child_idx) {
             return false;
         }
     }
@@ -601,11 +577,7 @@ pub fn make_path_z(coords: &[i64]) -> Path64 {
     let size = coords.len() / 3;
     let mut result = Path64::with_capacity(size);
     for i in 0..size {
-        result.push(Point64 {
-            x: coords[i * 3],
-            y: coords[i * 3 + 1],
-            z: coords[i * 3 + 2],
-        });
+        result.push(Point64 { x: coords[i * 3], y: coords[i * 3 + 1], z: coords[i * 3 + 2] });
     }
     result
 }
@@ -617,11 +589,7 @@ pub fn make_path_zd(coords: &[f64]) -> PathD {
     let size = coords.len() / 3;
     let mut result = PathD::with_capacity(size);
     for i in 0..size {
-        result.push(PointD {
-            x: coords[i * 3],
-            y: coords[i * 3 + 1],
-            z: coords[i * 3 + 2] as i64,
-        });
+        result.push(PointD { x: coords[i * 3], y: coords[i * 3 + 1], z: coords[i * 3 + 2] as i64 });
     }
     result
 }
@@ -739,12 +707,7 @@ where
 
 /// Check if three points are nearly collinear within a tolerance.
 /// Direct port from clipper.h NearCollinear.
-pub fn near_collinear<T>(
-    pt1: Point<T>,
-    pt2: Point<T>,
-    pt3: Point<T>,
-    sin_sqrd_min_angle_rads: f64,
-) -> bool
+pub fn near_collinear<T>(pt1: Point<T>, pt2: Point<T>, pt3: Point<T>, sin_sqrd_min_angle_rads: f64) -> bool
 where
     T: Copy + ToF64,
 {
@@ -854,8 +817,7 @@ where
         next = get_next(next, high, &flags);
 
         if is_closed_path || (curr != high && curr != 0) {
-            dist_sqr[curr] =
-                perpendic_dist_from_line_sqrd(path[curr], path[prior_for_update], path[next]);
+            dist_sqr[curr] = perpendic_dist_from_line_sqrd(path[curr], path[prior_for_update], path[next]);
         }
         if is_closed_path || (prior_for_update != 0 && prior_for_update != high) {
             dist_sqr[prior_for_update] =

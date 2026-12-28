@@ -16,11 +16,7 @@ use std::cmp::Ordering;
 #[inline(always)]
 /// Debug utility function, formats an id string
 pub(crate) fn format_id(value: Option<u32>) -> String {
-    if let Some(value) = value {
-        value.to_string()
-    } else {
-        String::from("-")
-    }
+    if let Some(value) = value { value.to_string() } else { String::from("-") }
 }
 
 #[inline]
@@ -49,11 +45,7 @@ pub(crate) fn ulp_comparison(a: f64, b: f64, max_ulps: u64) -> Ordering {
     // Difference in 1 Ulp is equivalent to a relative error of between
     // 1/4,000,000,000,000,000 and 1/8,000,000,000,000,000.
     if ll_a > ll_b {
-        if ll_a - ll_b <= max_ulps {
-            Ordering::Equal
-        } else {
-            Ordering::Less
-        }
+        if ll_a - ll_b <= max_ulps { Ordering::Equal } else { Ordering::Less }
     } else if ll_b - ll_a <= max_ulps {
         Ordering::Equal
     } else {

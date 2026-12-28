@@ -41,10 +41,7 @@ impl<T: InputType> Point<T> {
     where
         T: AsPrimitive<T2>,
     {
-        Point::<T2> {
-            x: self.x.as_(),
-            y: self.y.as_(),
-        }
+        Point::<T2> { x: self.x.as_(), y: self.y.as_() }
     }
 }
 
@@ -107,10 +104,7 @@ impl<T: InputType, IT: Copy + Into<Point<T>>> From<[IT; 2]> for Line<T> {
     #[inline]
     /// Converts to `orca_voronoi::geometry::Line<T>` from `[Into<Point<T>>;2]`
     fn from(l: [IT; 2]) -> Self {
-        Self {
-            start: l[0].into(),
-            end: l[1].into(),
-        }
+        Self { start: l[0].into(), end: l[1].into() }
     }
 }
 
@@ -118,10 +112,7 @@ impl<T: InputType, IT: Copy + Into<Point<T>>> From<&[IT; 2]> for Line<T> {
     /// Converts to `orca_voronoi::geometry::Line<T>` from `&[Into<Point<T>>;2]`
     #[inline(always)]
     fn from(l: &[IT; 2]) -> Self {
-        Self {
-            start: l[0].into(),
-            end: l[1].into(),
-        }
+        Self { start: l[0].into(), end: l[1].into() }
     }
 }
 
@@ -138,10 +129,7 @@ impl<T: InputType> Line<T> {
     where
         T: AsPrimitive<T2>,
     {
-        Line {
-            start: self.start.cast::<T2>(),
-            end: self.end.cast::<T2>(),
-        }
+        Line { start: self.start.cast::<T2>(), end: self.end.cast::<T2>() }
     }
 }
 
@@ -149,10 +137,7 @@ impl<T: InputType> From<[T; 4]> for Line<T> {
     #[inline]
     /// Converts to `orca_voronoi::geometry::Line` from `[T;4]`
     fn from(l: [T; 4]) -> Self {
-        Self {
-            start: Point { x: l[0], y: l[1] },
-            end: Point { x: l[2], y: l[3] },
-        }
+        Self { start: Point { x: l[0], y: l[1] }, end: Point { x: l[2], y: l[3] } }
     }
 }
 
@@ -176,10 +161,7 @@ impl<T: InputType> From<&[T; 4]> for Line<T> {
     #[inline]
     /// Converts to `orca_voronoi::geometry::Line` from `&[T;4]`
     fn from(l: &[T; 4]) -> Self {
-        Self {
-            start: Point { x: l[0], y: l[1] },
-            end: Point { x: l[2], y: l[3] },
-        }
+        Self { start: Point { x: l[0], y: l[1] }, end: Point { x: l[2], y: l[3] } }
     }
 }
 

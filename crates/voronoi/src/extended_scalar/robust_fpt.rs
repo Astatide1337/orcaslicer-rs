@@ -92,19 +92,13 @@ impl From<f64> for RobustFpt {
     #[inline(always)]
     /// Creates a new RobustFpt from a `f64`
     fn from(value: f64) -> Self {
-        Self {
-            fpv_: value,
-            re_: 0_f64,
-        }
+        Self { fpv_: value, re_: 0_f64 }
     }
 }
 
 impl RobustFpt {
     pub fn new(fpv: f64, error: f64) -> Self {
-        Self {
-            fpv_: fpv,
-            re_: error,
-        }
+        Self { fpv_: fpv, re_: error }
     }
 
     #[inline(always)]
@@ -172,8 +166,7 @@ impl ops::Add<RobustFpt> for RobustFpt {
     fn add(self, rhs: RobustFpt) -> Self {
         let fpv: f64 = self.fpv_ + rhs.fpv_;
         let re = if (!self.is_neg() && !rhs.is_neg()) || (!self.is_pos() && !rhs.is_pos()) {
-            std::cmp::max(OrderedFloat(self.re_), OrderedFloat(rhs.re_)).into_inner()
-                + ROUNDING_ERROR
+            std::cmp::max(OrderedFloat(self.re_), OrderedFloat(rhs.re_)).into_inner() + ROUNDING_ERROR
         } else {
             let mut temp = (self.fpv_ * self.re_ - rhs.fpv_ * rhs.re_) / fpv;
             if is_neg_f(temp) {
@@ -198,8 +191,7 @@ impl ops::AddAssign<RobustFpt> for RobustFpt {
 
         let fpv: f64 = self.fpv_ + rhs.fpv_;
         let re = if (!self.is_neg() && !rhs.is_neg()) || (!self.is_pos() && !rhs.is_pos()) {
-            std::cmp::max(OrderedFloat(self.re_), OrderedFloat(rhs.re_)).into_inner()
-                + ROUNDING_ERROR
+            std::cmp::max(OrderedFloat(self.re_), OrderedFloat(rhs.re_)).into_inner() + ROUNDING_ERROR
         } else {
             let mut temp = (self.fpv_ * self.re_ - rhs.fpv_ * rhs.re_) / fpv;
             if is_neg_f(temp) {
@@ -250,8 +242,7 @@ impl ops::Sub<RobustFpt> for RobustFpt {
     fn sub(self, rhs: RobustFpt) -> Self {
         let fpv: f64 = self.fpv_ - rhs.fpv_;
         let re = if (!self.is_neg() && !rhs.is_pos()) || (!self.is_pos() && !rhs.is_neg()) {
-            std::cmp::max(OrderedFloat(self.re_), OrderedFloat(rhs.re_)).into_inner()
-                + ROUNDING_ERROR
+            std::cmp::max(OrderedFloat(self.re_), OrderedFloat(rhs.re_)).into_inner() + ROUNDING_ERROR
         } else {
             let mut temp = (self.fpv_ * self.re_ + rhs.fpv_ * rhs.re_) / fpv;
             if is_neg_f(temp) {
@@ -270,8 +261,7 @@ impl ops::SubAssign<RobustFpt> for RobustFpt {
     fn sub_assign(&mut self, rhs: RobustFpt) {
         let fpv = self.fpv_ - rhs.fpv_;
         if (!self.is_neg() && !rhs.is_pos()) || (!self.is_pos() && !rhs.is_neg()) {
-            self.re_ = std::cmp::max(OrderedFloat(self.re_), OrderedFloat(rhs.re_)).into_inner()
-                + ROUNDING_ERROR;
+            self.re_ = std::cmp::max(OrderedFloat(self.re_), OrderedFloat(rhs.re_)).into_inner() + ROUNDING_ERROR;
         } else {
             let mut temp: f64 = (self.fpv_ * self.re_ + rhs.fpv_ * rhs.re_) / fpv;
             if is_neg_f(temp) {
@@ -321,10 +311,7 @@ impl ops::Neg for RobustFpt {
     type Output = RobustFpt;
 
     fn neg(self) -> Self {
-        Self {
-            fpv_: -self.fpv_,
-            re_: self.re_,
-        }
+        Self { fpv_: -self.fpv_, re_: self.re_ }
     }
 }
 
@@ -344,15 +331,9 @@ impl From<f64> for RobustDif {
     /// Creates a new RobustDif from a `f64`
     fn from(value: f64) -> Self {
         if is_pos_f(value) {
-            Self {
-                positive_sum_: RobustFpt::from(value),
-                negative_sum_: RobustFpt::default(),
-            }
+            Self { positive_sum_: RobustFpt::from(value), negative_sum_: RobustFpt::default() }
         } else {
-            Self {
-                positive_sum_: RobustFpt::default(),
-                negative_sum_: RobustFpt::from(value),
-            }
+            Self { positive_sum_: RobustFpt::default(), negative_sum_: RobustFpt::from(value) }
         }
     }
 }
@@ -363,10 +344,7 @@ impl From<(RobustFpt, RobustFpt)> for RobustDif {
     fn from(value: (RobustFpt, RobustFpt)) -> Self {
         debug_assert!(!value.0.is_neg());
         debug_assert!(!value.1.is_neg());
-        Self {
-            positive_sum_: value.0,
-            negative_sum_: value.1,
-        }
+        Self { positive_sum_: value.0, negative_sum_: value.1 }
     }
 }
 
@@ -374,10 +352,7 @@ impl RobustDif {
     pub fn new(pos: f64, neg: f64) -> Self {
         debug_assert!(!pos.is_sign_negative());
         debug_assert!(!neg.is_sign_negative());
-        Self {
-            positive_sum_: RobustFpt::from(pos),
-            negative_sum_: RobustFpt::from(neg),
-        }
+        Self { positive_sum_: RobustFpt::from(pos), negative_sum_: RobustFpt::from(neg) }
     }
 
     pub fn dif(&self) -> RobustFpt {
@@ -405,10 +380,7 @@ impl ops::Neg for RobustDif {
     type Output = RobustDif;
 
     fn neg(self) -> Self {
-        Self {
-            positive_sum_: self.negative_sum_,
-            negative_sum_: self.positive_sum_,
-        }
+        Self { positive_sum_: self.negative_sum_, negative_sum_: self.positive_sum_ }
     }
 }
 
@@ -455,15 +427,9 @@ impl ops::Sub<RobustDif> for RobustDif {
 impl From<RobustFpt> for RobustDif {
     fn from(value: RobustFpt) -> RobustDif {
         if value.is_neg() {
-            RobustDif {
-                positive_sum_: RobustFpt::default(),
-                negative_sum_: -value,
-            }
+            RobustDif { positive_sum_: RobustFpt::default(), negative_sum_: -value }
         } else {
-            RobustDif {
-                positive_sum_: value,
-                negative_sum_: RobustFpt::default(),
-            }
+            RobustDif { positive_sum_: value, negative_sum_: RobustFpt::default() }
         }
     }
 }
@@ -515,15 +481,9 @@ impl ops::Mul<f64> for RobustDif {
     fn mul(self, rhs_: f64) -> Self {
         let rhs = RobustFpt::from(rhs_);
         if is_pos_f(rhs_) {
-            Self {
-                positive_sum_: self.positive_sum_ * rhs,
-                negative_sum_: self.negative_sum_ * rhs,
-            }
+            Self { positive_sum_: self.positive_sum_ * rhs, negative_sum_: self.negative_sum_ * rhs }
         } else {
-            Self {
-                positive_sum_: self.negative_sum_ * rhs,
-                negative_sum_: self.positive_sum_ * rhs,
-            }
+            Self { positive_sum_: self.negative_sum_ * rhs, negative_sum_: self.positive_sum_ * rhs }
         }
     }
 }
@@ -533,16 +493,10 @@ impl ops::Mul<RobustFpt> for RobustDif {
 
     fn mul(self, mut rhs: RobustFpt) -> Self {
         if !rhs.is_neg() {
-            Self {
-                positive_sum_: self.positive_sum_ * rhs,
-                negative_sum_: self.negative_sum_ * rhs,
-            }
+            Self { positive_sum_: self.positive_sum_ * rhs, negative_sum_: self.negative_sum_ * rhs }
         } else {
             rhs = -rhs;
-            Self {
-                positive_sum_: self.negative_sum_ * rhs,
-                negative_sum_: self.positive_sum_ * rhs,
-            }
+            Self { positive_sum_: self.negative_sum_ * rhs, negative_sum_: self.positive_sum_ * rhs }
         }
     }
 }
@@ -578,10 +532,7 @@ impl ops::MulAssign<RobustDif> for RobustDif {
 
 impl fmt::Debug for RobustDif {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_fmt(format_args!(
-            "({:?},{:?})",
-            self.positive_sum_, self.negative_sum_
-        ))
+        f.write_fmt(format_args!("({:?},{:?})", self.positive_sum_, self.negative_sum_))
     }
 }
 

@@ -70,10 +70,7 @@ impl ExtendedExponentFpt {
     /// The value of this number is 'val_' * 2^ 'exp_'
     pub fn new(val: f64, exp: i32) -> Self {
         let fr = libm::frexp(val);
-        Self {
-            val_: fr.0,
-            exp_: exp + fr.1,
-        }
+        Self { val_: fr.0, exp_: exp + fr.1 }
     }
 
     /// Is positive method.
@@ -127,10 +124,7 @@ impl ops::Neg for ExtendedExponentFpt {
     type Output = Self;
 
     fn neg(self) -> Self {
-        Self {
-            val_: -self.val_,
-            exp_: self.exp_,
-        }
+        Self { val_: -self.val_, exp_: self.exp_ }
     }
 }
 

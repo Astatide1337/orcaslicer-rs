@@ -36,9 +36,9 @@ impl Diagram {
     #[inline(always)]
     pub fn vertex(&self, vertex_id: VertexIndex) -> Result<&Vertex, BvError> {
         debug_assert_eq!(self.vertices_[vertex_id.usize()].id_, vertex_id);
-        self.vertices_.get(vertex_id.usize()).ok_or_else(|| {
-            BvError::IdError(format!("Vertex id {} does not exists.", vertex_id.u32()))
-        })
+        self.vertices_
+            .get(vertex_id.usize())
+            .ok_or_else(|| BvError::IdError(format!("Vertex id {} does not exists.", vertex_id.u32())))
     }
 
     #[inline(always)]
@@ -66,11 +66,7 @@ impl Diagram {
     }
 
     #[inline(always)]
-    pub(super) fn vertex_set_incident_edge_(
-        &mut self,
-        vertex_id: VertexIndex,
-        edge: Option<EdgeIndex>,
-    ) {
+    pub(super) fn vertex_set_incident_edge_(&mut self, vertex_id: VertexIndex, edge: Option<EdgeIndex>) {
         if let Some(vertex) = self.vertices_.get_mut(vertex_id.usize()) {
             vertex.incident_edge_ = edge;
         }
@@ -92,11 +88,7 @@ impl Diagram {
 
     /// Set the color of the vertex. This affects only the public bits, not the internal
     #[inline(always)]
-    pub fn vertex_set_color(
-        &mut self,
-        vertex_id: VertexIndex,
-        color: ColorType,
-    ) -> Result<(), BvError> {
+    pub fn vertex_set_color(&mut self, vertex_id: VertexIndex, color: ColorType) -> Result<(), BvError> {
         self.vertex_set_color_(vertex_id, color);
         Ok(())
     }
@@ -104,20 +96,14 @@ impl Diagram {
     /// returns true if this vertex coincides with a site point
     #[inline]
     pub(crate) fn vertex_is_site_point_(&self, vertex_id: VertexIndex) -> Option<bool> {
-        self.vertices_
-            .get(vertex_id.usize())
-            .map(|cell| cell.is_site_point())
+        self.vertices_.get(vertex_id.usize()).map(|cell| cell.is_site_point())
     }
 
     /// returns true if this vertex coincides with a site point
     #[inline]
     pub fn vertex_is_site_point(&self, vertex_id: VertexIndex) -> Result<bool, BvError> {
-        self.vertex_is_site_point_(vertex_id).ok_or_else(|| {
-            BvError::IdError(format!(
-                "Vertex id {} (probably) does not exists",
-                vertex_id.u32()
-            ))
-        })
+        self.vertex_is_site_point_(vertex_id)
+            .ok_or_else(|| BvError::IdError(format!("Vertex id {} (probably) does not exists", vertex_id.u32())))
     }
 
     pub(super) fn vertex_new_2_(&mut self, x: f64, y: f64, is_site_vertex: bool) -> VertexIndex {
