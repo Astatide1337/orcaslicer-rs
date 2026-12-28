@@ -4,8 +4,14 @@ cd "$(dirname "$0")/../.."
 work=${ORCA_ORACLE_CACHE:-"$HOME/.cache/orcaslicer-rs"}/gcode
 oracle/reference_program.sh oracle/gcode/main.cpp "$work/reference"
 oracle/reference_program.sh oracle/gcode/writer.cpp "$work/writer"
+oracle/reference_program.sh oracle/gcode/filters.cpp "$work/filters"
 cargo build -q -p orca-gcode --examples
 if [[ ${1:-} == generate ]]; then
+    python3 oracle/gcode/pa.py 25 >oracle/gcode/pa.txt
+    "$work/filters" pa 0 <oracle/gcode/pa.txt >oracle/gcode/pa.out
+    "$work/filters" reader 1 <oracle/gcode/layers.txt >oracle/gcode/reader.txt
+    "$work/filters" spiral 7 <oracle/gcode/layers.txt >oracle/gcode/spiral.txt
+    shift
     python3 oracle/gcode/writer.py 35 2 >oracle/gcode/writer.txt
     "$work/writer" <oracle/gcode/writer.txt >oracle/gcode/writer.gcode
     python3 oracle/gcode/cases.py 64 >oracle/gcode/input.txt
@@ -22,3 +28,20 @@ python3 oracle/gcode/writer.py 500 16 >"$work/calls"
 "${CARGO_TARGET_DIR:-target}/debug/examples/writer_replay" <"$work/calls" >"$work/rust.gcode"
 cmp "$work/cpp.gcode" "$work/rust.gcode"
 wc -c "$work/rust.gcode"
+compare_filter() {
+    "$work/filters" "$1" "$2" <"$3" >"$work/expected"
+    "${CARGO_TARGET_DIR:-target}/debug/examples/filters_replay" "$1" "$2" <"$3" >"$work/actual"
+    cmp "$work/expected" "$work/actual"
+}
+python3 oracle/gcode/pa.py 5000 >"$work/models"
+compare_filter pa 0 "$work/models"
+for file in oracle/gcode/layers.txt "$@"; do
+    echo "$file"
+    python3 oracle/gcode/mutate.py <"$file" >"$work/mutated"
+    for input in "$file" "$work/mutated"; do
+        for flags in 0 1 3 7; do
+            compare_filter reader "$flags" "$input"
+            compare_filter spiral "$flags" "$input"
+        done
+    done
+done

@@ -1,0 +1,84 @@
+use orca_config::static_config::PrintConfig;
+use orca_gcode::*;
+use orca_toolpath::ExtrusionRole;
+use std::{fmt::Write, io::Read};
+
+fn replay(mode: &str, flags: u32, input: &str) -> String {
+    let mut out = String::new();
+    let c = PrintConfig {
+        use_relative_e_distances: flags & 1 != 0,
+        spiral_mode_smooth: flags & 2 != 0,
+        high_precision_gcode: flags & 4 != 0,
+        ..Default::default()
+    };
+    match mode {
+        "reader" => {
+            GCodeReader::new(&c).parse_buffer(input, |r, l| {
+                write!(out, "{} {} ", l.cmd(), l.has_unknown_axis() as u8).unwrap();
+                for a in AXES {
+                    if l.has(a) {
+                        write!(out, "{}={:x} ", a as usize, l.precise_value(a).to_bits()).unwrap();
+                    }
+                }
+                for v in [l.dist_xy(r), l.dist(r, Axis::Z), l.dist(r, Axis::E)] {
+                    write!(out, "{:x} ", v.to_bits()).unwrap();
+                }
+                writeln!(out, "{}{}{}", l.travel() as u8, l.extruding(r) as u8, l.retracting(r) as u8).unwrap();
+            });
+        }
+        "spiral" => {
+            let mut vase = SpiralVase::new(&c);
+            vase.max_xy_smoothing = 0.8;
+            let mut start = 0;
+            let mut idx = 0;
+            while start < input.len() {
+                let end =
+                    input.match_indices(";LAYER_CHANGE").map(|(i, _)| i).find(|&i| i > start).unwrap_or(input.len());
+                vase.enable(idx > 0);
+                idx += 1;
+                out += &vase.process_layer(&input[start..end], end == input.len());
+                start = end;
+            }
+        }
+        "pa" => {
+            let comp =
+                SmallAreaInfillFlowCompensator::new(&["0,0.1", "1,0.3", "2,0.9", "3,1"].map(String::from)).unwrap();
+            let mut pa = AdaptivePAInterpolator::default();
+            let mut lines = input.lines();
+            while let Some(n) = lines.next() {
+                let mut model = String::new();
+                for line in lines.by_ref().take(n.parse().unwrap()) {
+                    writeln!(model, "{line}").unwrap();
+                }
+                let status = pa.parse_and_set_data(&model);
+                let mut args = lines.next().unwrap().split_whitespace().map(|s| s.parse().unwrap());
+                let (x, y) = (args.next().unwrap(), args.next().unwrap());
+                writeln!(
+                    out,
+                    "{status} {:x} {:x} P",
+                    pa.interpolate(x, y).to_bits(),
+                    comp.modify_flow(x, y, ExtrusionRole::SolidInfill).to_bits()
+                )
+                .unwrap();
+            }
+        }
+        _ => panic!(),
+    }
+    out
+}
+fn main() {
+    let mut input = String::new();
+    std::io::stdin().read_to_string(&mut input).unwrap();
+    let args: Vec<_> = std::env::args().collect();
+    print!("{}", replay(&args[1], args[2].parse().unwrap(), &input));
+}
+#[test]
+fn filters() {
+    let s = include_str!("../../../oracle/gcode/layers.txt");
+    assert_eq!(replay("reader", 1, s), include_str!("../../../oracle/gcode/reader.txt"));
+    assert_eq!(replay("spiral", 7, s), include_str!("../../../oracle/gcode/spiral.txt"));
+    assert_eq!(
+        replay("pa", 0, include_str!("../../../oracle/gcode/pa.txt")),
+        include_str!("../../../oracle/gcode/pa.out")
+    );
+}

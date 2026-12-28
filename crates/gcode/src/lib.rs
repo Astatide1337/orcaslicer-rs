@@ -46,3 +46,9 @@ pub fn emit_axis(out: &mut String, axis: char, v: f64, digits: usize) {
 }
 mod writer;
 pub use writer::{GCodeWriter, LiftType};
+mod reader;
+pub use reader::{AXES, Axis, GCodeLine, GCodeReader};
+mod spiral;
+pub use spiral::SpiralVase;
+mod interpolation;
+pub use interpolation::{AdaptivePAInterpolator, PchipInterpolator, SmallAreaInfillFlowCompensator};

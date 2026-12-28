@@ -11,6 +11,8 @@ workspace = true
 [dependencies]
 orca-config.workspace = true
 orca-geometry.workspace = true
+orca-clipper2.workspace = true
+orca-toolpath = {path = "../toolpath"}
 
 [[example]]
 name = "gcode_replay"
@@ -18,4 +20,8 @@ test = true
 
 [[example]]
 name = "writer_replay"
+test = true
+
+[[example]]
+name = "filters_replay"
 test = true

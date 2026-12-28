@@ -266,8 +266,8 @@ src/libslic3r/Format/objparser.hpp	143	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/Format/svg.cpp	408	todo		
 src/libslic3r/Format/svg.hpp	10	todo		
 src/libslic3r/FramePacer.hpp	64	todo		
-src/libslic3r/GCode/AdaptivePAInterpolator.cpp	120	todo		
-src/libslic3r/GCode/AdaptivePAInterpolator.hpp	54	todo		
+src/libslic3r/GCode/AdaptivePAInterpolator.cpp	120	ported	crates/gcode/src/interpolation.rs	oracle/gcode/run.sh
+src/libslic3r/GCode/AdaptivePAInterpolator.hpp	54	ported	crates/gcode/src/interpolation.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/AdaptivePAProcessor.cpp	442	todo		
 src/libslic3r/GCode/AdaptivePAProcessor.hpp	107	todo		
 src/libslic3r/GCode/AvoidCrossingPerimeters.cpp	1753	todo		
@@ -298,8 +298,8 @@ src/libslic3r/GCode/MachineKinematics.cpp	25	ported	crates/gcode/src/kinematics.
 src/libslic3r/GCode/MachineKinematics.hpp	92	ported	crates/gcode/src/kinematics.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/OrderingStrategies.cpp	550	partial	crates/geometry	oracle/chain/run.sh
 src/libslic3r/GCode/OrderingStrategies.hpp	153	partial	crates/geometry	oracle/chain/run.sh
-src/libslic3r/GCode/PchipInterpolatorHelper.cpp	104	todo		
-src/libslic3r/GCode/PchipInterpolatorHelper.hpp	76	todo		
+src/libslic3r/GCode/PchipInterpolatorHelper.cpp	104	ported	crates/gcode/src/interpolation.rs	oracle/gcode/run.sh
+src/libslic3r/GCode/PchipInterpolatorHelper.hpp	76	ported	crates/gcode/src/interpolation.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/PreciseSeam.cpp	1061	todo		
 src/libslic3r/GCode/PreciseSeam.hpp	200	todo		
 src/libslic3r/GCode/PreciseSeamInternal.hpp	42	todo		
@@ -313,10 +313,10 @@ src/libslic3r/GCode/SeamContour.cpp	261	todo
 src/libslic3r/GCode/SeamContour.hpp	61	todo		
 src/libslic3r/GCode/SeamPlacer.cpp	2459	todo		
 src/libslic3r/GCode/SeamPlacer.hpp	197	todo		
-src/libslic3r/GCode/SmallAreaInfillFlowCompensator.cpp	123	todo		
-src/libslic3r/GCode/SmallAreaInfillFlowCompensator.hpp	37	todo		
-src/libslic3r/GCode/SpiralVase.cpp	227	todo		
-src/libslic3r/GCode/SpiralVase.hpp	55	todo		
+src/libslic3r/GCode/SmallAreaInfillFlowCompensator.cpp	123	ported	crates/gcode/src/interpolation.rs	oracle/gcode/run.sh
+src/libslic3r/GCode/SmallAreaInfillFlowCompensator.hpp	37	ported	crates/gcode/src/interpolation.rs	oracle/gcode/run.sh
+src/libslic3r/GCode/SpiralVase.cpp	227	ported	crates/gcode/src/spiral.rs	oracle/gcode/run.sh
+src/libslic3r/GCode/SpiralVase.hpp	55	ported	crates/gcode/src/spiral.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/ThumbnailData.cpp	90	todo		
 src/libslic3r/GCode/ThumbnailData.hpp	84	todo		
 src/libslic3r/GCode/Thumbnails.cpp	623	partial	crates/config/src/thumbnails.rs	list parsing only
@@ -337,8 +337,8 @@ src/libslic3r/GCode/WipeTowerEstimate.cpp	285	todo
 src/libslic3r/GCode/WipeTowerEstimate.hpp	73	todo		
 src/libslic3r/GCode.cpp	11845	todo		
 src/libslic3r/GCode.hpp	1092	todo		
-src/libslic3r/GCodeReader.cpp	382	todo		
-src/libslic3r/GCodeReader.hpp	217	todo		
+src/libslic3r/GCodeReader.cpp	382	ported	crates/gcode/src/reader.rs	oracle/gcode/run.sh
+src/libslic3r/GCodeReader.hpp	217	ported	crates/gcode/src/reader.rs	oracle/gcode/run.sh
 src/libslic3r/GCodeWriter.cpp	1751	ported	crates/gcode/src/writer.rs	oracle/gcode/run.sh
 src/libslic3r/GCodeWriter.hpp	434	ported	crates/gcode/src/writer.rs	oracle/gcode/run.sh
 src/libslic3r/Geometry/ArcWelder.cpp	32	todo		
