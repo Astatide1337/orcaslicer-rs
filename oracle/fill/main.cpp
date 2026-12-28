@@ -1,3 +1,4 @@
+#include "libslic3r/Fill/FillHoneycomb.hpp"
 #include "libslic3r/Fill/FillConcentric.hpp"
 #include "libslic3r/Surface.hpp"
 #include <iostream>
@@ -7,9 +8,9 @@ int main() {
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
     double spacing, overlap;
-    int clip, outward, adjust, n;
+    int clip, outward, adjust, n, pattern, layer; float angle;
     FillParams params;
-    while (std::cin >> spacing >> overlap >> clip >> params.density >> params.multiline >> outward >> adjust >> params.smooth_factor >> params.resolution >> n) {
+    while (std::cin >> pattern >> angle >> layer >> spacing >> overlap >> clip >> params.density >> params.multiline >> outward >> adjust >> params.smooth_factor >> params.resolution >> n) {
         Surface s;
         for (int i=0; i<n; ++i) {
             int k; std::cin >> k;
@@ -21,10 +22,13 @@ int main() {
             if (!i) s.expolygon.contour = std::move(p);
             else s.expolygon.holes.emplace_back(std::move(p));
         }
-        FillConcentric f;
+        FillConcentric concentric; FillHoneycomb honeycomb;
+        Fill &f = pattern ? static_cast<Fill&>(honeycomb) : static_cast<Fill&>(concentric);
+        params.anchor_length_max = 0;
+        f.layer_id = layer;
         f.spacing = spacing;
         f.overlap = overlap;
-        f.angle = 0;
+        f.angle = angle;
         f.loop_clipping = clip;
         params.dont_adjust = !adjust;
         params.fill_order = outward ? SurfaceFillOrder::Outward : SurfaceFillOrder::Default;

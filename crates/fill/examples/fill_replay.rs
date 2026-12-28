@@ -8,6 +8,9 @@ fn replay(line: &str) -> String {
             input.next().unwrap().parse().unwrap()
         };
     }
+    let pattern: u8 = read!();
+    let angle = read!();
+    let layer = read!();
     let mut f = Fill { spacing: read!(), overlap: read!(), loop_clipping: read!(), scale: Scale::Standard };
     let params = FillParams {
         density: read!(),
@@ -23,7 +26,11 @@ fn replay(line: &str) -> String {
         Polygon::new((0..k).map(|_| Point::new(read!(), read!())).collect())
     });
     let surface = ExPolygon { contour: rings.next().unwrap(), holes: rings.collect() };
-    let paths = f.concentric(&surface, params);
+    let paths = if pattern == 0 {
+        f.concentric(&surface, params)
+    } else {
+        f.honeycomb_unanchored(&surface, params, angle, layer, Point::new(0, 0))
+    };
     let mut out = format!("{} {}", f.spacing.to_bits(), paths.len());
     for p in paths {
         write!(out, " {}", p.points.len()).unwrap();

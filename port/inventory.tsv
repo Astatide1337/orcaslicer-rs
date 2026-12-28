@@ -205,8 +205,8 @@ src/libslic3r/Fill/FillCrossHatch.cpp	246	todo
 src/libslic3r/Fill/FillCrossHatch.hpp	35	todo		
 src/libslic3r/Fill/FillGyroid.cpp	405	todo		
 src/libslic3r/Fill/FillGyroid.hpp	47	todo		
-src/libslic3r/Fill/FillHoneycomb.cpp	96	todo		
-src/libslic3r/Fill/FillHoneycomb.hpp	65	todo		
+src/libslic3r/Fill/FillHoneycomb.cpp	96	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/FillHoneycomb.hpp	65	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillLightning.cpp	59	todo		
 src/libslic3r/Fill/FillLightning.hpp	49	todo		
 src/libslic3r/Fill/FillLine.cpp	134	todo		
