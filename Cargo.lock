@@ -306,6 +306,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-slices"
+version = "2.5.5"
+dependencies = [
+ "orca-geometry",
+ "orca-toolpath",
+]
+
+[[package]]
 name = "orca-toolpath"
 version = "2.5.5"
 dependencies = [
