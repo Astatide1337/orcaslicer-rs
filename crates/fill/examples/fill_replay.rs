@@ -65,6 +65,9 @@ fn replay(line: &str) -> String {
                 bounds: surface.extents(),
                 lattice_angles: [(layer % 65) as f64, -((layer % 53) as f64)],
                 overhang_angle: 15. + (layer % 60) as f32,
+                link_max_length: if layer % 3 == 0 { 1500000 } else { 0 },
+                horizontal_move: if pattern == 23 { (layer % 7) as f32 * 131031.2 } else { 0. },
+                symmetry_axis: (layer % 7 == 0).then(|| surface.extents().center().x),
             },
         )
     } else if pattern == 10 {

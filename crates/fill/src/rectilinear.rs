@@ -1,4 +1,5 @@
 //! Vertical slicing and the shifted sweeps in FillRectilinear.cpp.
+mod graph;
 mod trapezoid;
 use super::*;
 use orca_config::enums::InfillPattern::{self, *};
@@ -13,10 +14,14 @@ pub struct SweepLayer {
     pub bounds: BoundingBox,
     pub lattice_angles: [f64; 2],
     pub overhang_angle: f32,
+    pub link_max_length: Coord,
+    pub horizontal_move: f32,
+    pub symmetry_axis: Option<Coord>,
 }
 
 #[derive(Clone, Copy)]
 struct Hit {
+    segment: usize,
     ring: usize,
     p: i64,
     q: i64,
@@ -57,7 +62,7 @@ fn slice(rings: &[Polygon], x0: Coord, step: Coord, count: usize) -> Vec<Vec<Hit
                     let q = dx.abs();
                     ((x - a.x).abs() * (b.y - a.y) + a.y * q, q)
                 };
-                hits.push(Hit { ring, p, q, low: dx > 0 })
+                hits.push(Hit { segment: i, ring, p, q, low: dx > 0 })
             }
         }
     }
@@ -85,10 +90,15 @@ fn slice(rings: &[Polygon], x0: Coord, step: Coord, count: usize) -> Vec<Vec<Hit
 }
 
 impl Fill {
-    pub fn rectilinear(&self, surface: &ExPolygon, mut params: FillParams, l: SweepLayer) -> Vec<Polyline> {
+    pub fn rectilinear(&mut self, surface: &ExPolygon, mut params: FillParams, l: SweepLayer) -> Vec<Polyline> {
         let s = self.scale;
         let width = s.scale(self.spacing) as Coord;
         let m = params.multiline;
+        if matches!(l.pattern, ZigZag | CrossZag)
+            || (matches!(l.pattern, Rectilinear | AlignedRectilinear) && (m == 1 || params.density > 0.9999))
+        {
+            return self.by_lines(surface, params, l);
+        }
         if m > 1 && matches!(l.pattern, Grid | Triangles | Stars | Cubic) {
             return self.trapezoids(surface, params, l);
         }

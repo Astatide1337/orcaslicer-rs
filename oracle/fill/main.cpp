@@ -50,6 +50,12 @@ int main() {
         InfillPattern ids[] = {ipGrid,ipTriangles,ipStars,ipCubic,ipQuarterCubic,ipLateralHoneycomb,ipLateralLattice,
             ipRectilinear,ipAlignedRectilinear,ipMonotonic,ipMonotonicLine,ipZigZag,ipCrossZag};
         if (pattern >= 11) params.pattern = ids[pattern-11];
+        if (pattern >= 18) {
+            patterns[pattern]->link_max_length = layer % 3 ? 0 : 1500000;
+            params.horiz_move = pattern == 23 ? float(layer % 7) * 131031.2f : 0.f;
+            params.symmetric_infill_y_axis = layer % 7 == 0;
+            params.symmetric_y_axis = s.expolygon.contour.bounding_box().center().x();
+        }
         params.lateral_lattice_angle_1 = layer % 65;
         params.lateral_lattice_angle_2 = -double(layer%53);
         params.infill_overhang_angle = 15 + layer%60;
