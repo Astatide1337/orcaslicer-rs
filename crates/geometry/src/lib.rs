@@ -21,6 +21,7 @@ pub use medial_axis::medial_axis;
 mod path;
 mod point;
 mod polygon;
+mod region_expansion;
 mod spatial;
 mod surface;
 
@@ -34,6 +35,7 @@ pub use line::*;
 pub use path::*;
 pub use point::*;
 pub use polygon::*;
+pub use region_expansion::*;
 pub use spatial::*;
 pub use surface::*;
 
