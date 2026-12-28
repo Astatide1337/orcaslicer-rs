@@ -102,16 +102,54 @@ impl Filler {
 
 pub struct LayerGroups<'a> {
     pub raft: &'a [G],
-    pub bottom: &'a [G],
-    pub top: &'a [G],
-    pub base: &'a [G],
-    pub interfaces: &'a [G],
-    pub transitions: &'a [G],
+    pub bottom: &'a mut [G],
+    pub top: &'a mut [G],
+    pub base: &'a mut [G],
+    pub interfaces: &'a mut [G],
+    pub transitions: &'a mut [G],
+}
+impl LayerGroups<'_> {
+    fn list(&mut self, group: usize) -> &mut [G] {
+        match group {
+            0 => self.bottom,
+            1 => self.top,
+            2 => self.interfaces,
+            3 => self.transitions,
+            _ => self.base,
+        }
+    }
+    /// Takes the layer of a group that prints at `z`. `put_back` returns it with the areas it was merged with.
+    fn take(&mut self, group: usize, z: f64) -> Part {
+        let layers = self.list(group);
+        let j = layers.partition_point(|l| l.print_z < z - EPSILON);
+        match layers.get_mut(j).filter(|l| l.print_z < z + EPSILON) {
+            Some(l) => Part { layer: std::mem::take(l), source: Some((group, j)) },
+            None => Part::default(),
+        }
+    }
+    fn put_back(&mut self, part: Part) {
+        if let Some((group, j)) = part.source {
+            self.list(group)[j] = part.layer;
+        }
+    }
 }
 
-fn take_at(layers: &[G], z: f64) -> G {
-    let j = layers.partition_point(|l| l.print_z < z - EPSILON);
-    layers.get(j).filter(|l| l.print_z < z + EPSILON).cloned().unwrap_or_default()
+#[derive(Default)]
+struct Part {
+    layer: G,
+    /// Its group and index there.
+    source: Option<(usize, usize)>,
+}
+impl std::ops::Deref for Part {
+    type Target = G;
+    fn deref(&self) -> &G {
+        &self.layer
+    }
+}
+impl std::ops::DerefMut for Part {
+    fn deref_mut(&mut self) -> &mut G {
+        &mut self.layer
+    }
 }
 fn compatible(a: &G, b: &G) -> bool {
     !a.polygons.is_empty()
@@ -123,11 +161,11 @@ fn merge(a: &mut G, b: &mut G) {
     a.polygons.append(&mut b.polygons);
     a.polygons = union_safety_offset(&a.polygons);
 }
-fn as_base(base: &mut G, other: &mut G) {
+fn as_base(base: &mut Part, other: &mut Part) {
     if compatible(base, other) {
         merge(base, other);
     } else if base.polygons.is_empty() && !other.bridging {
-        *base = std::mem::take(other);
+        std::mem::swap(base, other);
     }
 }
 
@@ -174,9 +212,10 @@ impl Params {
         &self,
         p: &SlicingParameters,
         layers: &mut [SupportLayer],
-        groups: LayerGroups,
+        mut groups: LayerGroups,
     ) -> Result<(), FlowError> {
         let mut iron = vec![];
+        let mut unfinished = vec![];
         let top_enabled = self.counts.top > 0;
         let bottom_enabled = self.counts.bottom > 0;
         let transition_density = if top_enabled || !bottom_enabled { self.top_density } else { self.bottom_density };
@@ -186,11 +225,11 @@ impl Params {
                 continue;
             }
             let z = l.print_z;
-            let mut top = take_at(groups.top, z);
-            let mut bottom = take_at(groups.bottom, z);
-            let mut base = take_at(groups.base, z);
-            let mut dense = take_at(groups.interfaces, z);
-            let mut transition = take_at(groups.transitions, z);
+            let mut top = groups.take(1, z);
+            let mut bottom = groups.take(0, z);
+            let mut base = groups.take(4, z);
+            let mut dense = groups.take(2, z);
+            let mut transition = groups.take(3, z);
             let raft = p.interface_raft_layers > 0
                 && top.kind == Kind::TopContact
                 && (top.print_z - p.raft_contact_top_z).abs() < EPSILON;
@@ -335,10 +374,20 @@ impl Params {
             let mut polygons = Vec::new();
             for j in order {
                 polygons.extend_from_slice(&parts[j].polygons);
-                modulate(&mut paths[j], &parts[j], &groups)?;
-                l.fills.entities.append(&mut paths[j]);
+                if let Some(source) = parts[j].source {
+                    unfinished.push((i, source, std::mem::take(&mut paths[j])));
+                }
             }
             l.islands = union_ex(&polygons);
+            for part in parts {
+                groups.put_back(part);
+            }
+        }
+        // The overlaps below a layer include what those layers were merged with.
+        for (i, (group, j), mut paths) in unfinished {
+            let part = &[&*groups.bottom, groups.top, groups.interfaces, groups.transitions, groups.base][group][j];
+            modulate(&mut paths, part, &groups)?;
+            layers[i].fills.entities.append(&mut paths);
         }
         for (i, angle, paths) in iron {
             let mut regions = union_safety_offset_ex(&paths);
@@ -364,20 +413,20 @@ impl Params {
     }
 }
 
-fn modulate<'a>(paths: &mut Vec<Entity>, part: &G, groups: &LayerGroups<'a>) -> Result<(), FlowError> {
+fn modulate(paths: &mut Vec<Entity>, part: &G, groups: &LayerGroups) -> Result<(), FlowError> {
     let Some(Entity::Path(first)) = paths.first() else {
         return Ok(());
     };
-    let mut overlaps = Vec::new();
-    let mut collect = |layers: &'a [G]| {
+    fn below<'a>(layers: &'a [G], part: &G) -> impl Iterator<Item = &'a G> {
         let end = layers.partition_point(|l| l.print_z < part.print_z - EPSILON);
-        overlaps.extend(layers[..end].iter().rev().take_while(|l| l.print_z > part.bottom_print_z() + EPSILON));
-    };
-    collect(groups.top);
+        let bottom = part.bottom_print_z() + EPSILON;
+        layers[..end].iter().rev().take_while(move |l| l.print_z > bottom)
+    }
+    let mut overlaps: Vec<_> = below(groups.top, part).collect();
     if part.kind == Kind::BottomContact {
-        collect(groups.base);
-        collect(groups.interfaces);
-        collect(groups.transitions);
+        for layers in [&*groups.base, &*groups.interfaces, &*groups.transitions] {
+            overlaps.extend(below(layers, part));
+        }
     }
     if overlaps.is_empty() {
         return Ok(());

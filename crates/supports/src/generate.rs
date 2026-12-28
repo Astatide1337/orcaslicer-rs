@@ -306,11 +306,11 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         &mut installed,
         LayerGroups {
             raft: &raft,
-            bottom: &bottom,
-            top: &top,
-            base: &mid,
-            interfaces: &interfaces,
-            transitions: &transitions,
+            bottom: &mut bottom,
+            top: &mut top,
+            base: &mut mid,
+            interfaces: &mut interfaces,
+            transitions: &mut transitions,
         },
     )?;
     Ok(installed)

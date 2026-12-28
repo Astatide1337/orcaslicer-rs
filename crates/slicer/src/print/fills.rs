@@ -256,6 +256,15 @@ impl Layer {
                     },
                     symmetry_axis: symmetry,
                 };
+                let gaps = || GapFill {
+                    target: o.config.gap_fill_target,
+                    internal_solid: first.surface_type == SurfaceType::InternalSolid,
+                    no_overlap: &no_overlap,
+                    filter_length: c.filter_out_gap_fill,
+                    density: params.density,
+                    role,
+                    flow,
+                };
                 if !anchors && matches!(pattern, Concentric | ConcentricInternal | SpiralInset) {
                     let internal = pattern == ConcentricInternal;
                     let walls = if internal {
@@ -275,7 +284,10 @@ impl Layer {
                             [nozzle, self.height],
                         )
                         .map_err(|e| super::Error::Slicing(format!("{e:?}")))?;
-                    if let Some(paths) = f.wall_extrusion(&thick, extrusion, internal)? {
+                    if let Some(mut paths) = f.wall_extrusion(&thick, extrusion, internal)? {
+                        if !internal {
+                            f.fill_gaps(&mut paths, gaps()).map_err(|e| super::Error::Slicing(format!("{e:?}")))?;
+                        }
                         fills[id].entities.push(Entity::Collection(paths))
                     }
                     continue;
@@ -369,19 +381,7 @@ impl Layer {
                 if anchors {
                     out.extend(lines)
                 } else if let Some(mut paths) = f.extrusion(lines, extrusion)? {
-                    f.fill_gaps(
-                        &mut paths,
-                        GapFill {
-                            target: o.config.gap_fill_target,
-                            internal_solid: first.surface_type == SurfaceType::InternalSolid,
-                            no_overlap: &no_overlap,
-                            filter_length: c.filter_out_gap_fill,
-                            density: params.density,
-                            role,
-                            flow,
-                        },
-                    )
-                    .map_err(|e| super::Error::Slicing(format!("{e:?}")))?;
+                    f.fill_gaps(&mut paths, gaps()).map_err(|e| super::Error::Slicing(format!("{e:?}")))?;
                     fills[id].entities.push(Entity::Collection(paths))
                 }
             }

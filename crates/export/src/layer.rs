@@ -497,7 +497,7 @@ impl<'a> Exporter<'a> {
         let layer = object_layer.or(support_layer).ok_or_else(|| fail("A layer without content"))?;
         // The rest of the raft counts as long as the first support layer belongs to one.
         let raft = support_layer.is_some_and(|s| s.id < print.objects[s.object].slicing.raft_layers());
-        let mut result = LayerResult { id: layer.id, ..Default::default() };
+        let mut result = LayerResult { id: layer.id, flush: last, ..Default::default() };
         let Some(&first_filament) = tools.extruders.first() else { return Ok(result) };
         let print_z = layer.print_z;
         let first_layer = layer.is_first();
