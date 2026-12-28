@@ -1,8 +1,25 @@
-//! Scaled-integer 2D geometry (`Point`, `Polygon`, `ExPolygon`, `ClipperUtils`).
+//! Scaled geometry, paths, transformations and spatial queries.
+mod bounds;
+mod decomposition;
+mod geometry;
+mod grid;
 mod line;
+mod path;
 mod point;
+mod polygon;
+mod spatial;
+mod surface;
+
+pub use bounds::*;
+pub use decomposition::*;
+pub use geometry::*;
+pub use grid::*;
 pub use line::*;
+pub use path::*;
 pub use point::*;
+pub use polygon::*;
+pub use spatial::*;
+pub use surface::*;
 
 // libslic3r.h and Point.hpp. Keep the per-printer scale explicit.
 pub type Coord = i64;
@@ -61,19 +78,3 @@ pub fn is_zero(x: f64) -> bool {
 pub fn is_approx(a: f64, b: f64, precision: f64) -> bool {
     (a - b).abs() < precision
 }
-mod path;
-pub use path::*;
-mod bounds;
-mod geometry;
-mod surface;
-pub use bounds::*;
-pub use geometry::*;
-pub use surface::*;
-mod spatial;
-pub use spatial::*;
-mod grid;
-pub use grid::*;
-mod decomposition;
-pub use decomposition::*;
-mod polygon;
-pub use polygon::*;

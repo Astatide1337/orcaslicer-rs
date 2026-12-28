@@ -10,6 +10,10 @@ trap 'rm -rf "$work"' EXIT
 cd "$work"
 # Optional directory containing extracted upstream archives for offline runs.
 deps=${GEOMETRY_DEPS:-$work}
+prefix=${ORCA_DEPS:-$ref/../refbuild/deps/build/OrcaSlicer_dep/usr/local}
+if [[ -z ${GEOMETRY_DEPS:-} && -f "$prefix/include/eigen3/Eigen/Core" && -f "$prefix/lib/libtbbmalloc.a" ]]; then
+    deps=$prefix
+fi
 if [[ $deps == "$work" ]]; then
     for name in Eigen Boost Cereal; do
         recipe=("$ref/deps/$name/"*.cmake)
@@ -24,6 +28,11 @@ fi
 touch libslic3r_version.h
 flags=(-std=c++20 -O1 -DNDEBUG -ffunction-sections -fdata-sections -I. -I"$deps/eigen-5.0.1" -I"$deps/cereal-1.3.0/include" -I"$ref/src" -I"$lib" -I"$ref/deps_src" -I"$ref/deps_src/libigl")
 for dir in "$deps"/boost-1.84.0/libs/{*,numeric/*}/include; do flags+=("-I$dir"); done
+link=(-ltbbmalloc)
+if [[ $deps == "$prefix" ]]; then
+    flags+=(-I"$deps/include/eigen3" -I"$deps/include")
+    link=("$deps/lib/libtbbmalloc.a" -ldl -pthread)
+fi
 pids=()
 for unit in Point Line MultiPoint Polygon Polyline ExPolygon Circle Geometry Geometry/ConvexHull BoundingBox EdgeGrid; do
     g++ "${flags[@]}" -c "$lib/$unit.cpp" &
@@ -31,7 +40,7 @@ for unit in Point Line MultiPoint Polygon Polyline ExPolygon Circle Geometry Geo
     if (( ${#pids[@]} == 6 )); then wait "${pids[0]}"; pids=("${pids[@]:1}"); fi
 done
 for pid in "${pids[@]}"; do wait "$pid"; done
-g++ "${flags[@]}" "$oracle/main.cpp" "$lib/libslic3r.cpp" ./*.o -Wl,--gc-sections -ltbbmalloc -o reference
+g++ "${flags[@]}" "$oracle/main.cpp" "$lib/libslic3r.cpp" ./*.o -Wl,--gc-sections "${link[@]}" -o reference
 python3 "$oracle/cases.py" "$ref" >input
 ./reference <input >expected
 cargo run --manifest-path "$root/Cargo.toml" -j6 --release -p orca-geometry --example geometry_replay <input >actual
