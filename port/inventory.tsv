@@ -1,5 +1,5 @@
 path	loc	status	rust	evidence
-src/OrcaSlicer.cpp	8677	partial	crates/cli	oracle/cli/slice.py,oracle/cli/options.py
+src/OrcaSlicer.cpp	8677	partial	crates/cli,crates/plates/src/arrangement.rs	oracle/cli/slice.py,oracle/cli/options.py,oracle/arrange/step.sh
 src/OrcaSlicer.hpp	99	todo		
 src/OrcaSlicer_app_msvc.cpp	321	todo		
 src/dev-utils/BaseException.cpp	412	todo		
@@ -73,8 +73,8 @@ src/libslic3r/Arachne/utils/SquareGrid.hpp	113	ported	crates/arachne/src/outline
 src/libslic3r/Arachne/utils/linearAlg2D.hpp	68	ported	crates/arachne/src/outline.rs	oracle/arachne/run.sh
 src/libslic3r/ArcFitter.cpp	159	ported	crates/geometry	oracle/geometry/arcs.sh
 src/libslic3r/ArcFitter.hpp	56	ported	crates/geometry	oracle/geometry/arcs.sh
-src/libslic3r/Arrange.cpp	1468	todo		
-src/libslic3r/Arrange.hpp	266	todo		
+src/libslic3r/Arrange.cpp	1468	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh
+src/libslic3r/Arrange.hpp	266	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh
 src/libslic3r/BeltBrim.cpp	602	todo		
 src/libslic3r/BeltBrim.hpp	178	todo		
 src/libslic3r/BeltGCode.cpp	51	todo		
@@ -405,8 +405,8 @@ src/libslic3r/MinimumSpanningTree.cpp	146	partial	crates/supports/src/tree_drop.
 src/libslic3r/MinimumSpanningTree.hpp	79	partial	crates/supports/src/tree_drop.rs	oracle/supports/run.sh; Prim adjacency and tie order, no separate leaves query
 src/libslic3r/Model.cpp	4469	partial	crates/model	oracle/model/run.sh oracle/model/place.sh oracle/model/parts.sh oracle/model/profile.sh oracle/plates/run.sh
 src/libslic3r/Model.hpp	1986	partial	crates/model	oracle/model/run.sh oracle/model/place.sh oracle/model/parts.sh oracle/model/profile.sh oracle/plates/run.sh
-src/libslic3r/ModelArrange.cpp	204	todo		
-src/libslic3r/ModelArrange.hpp	103	todo		
+src/libslic3r/ModelArrange.cpp	204	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh
+src/libslic3r/ModelArrange.hpp	103	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh
 src/libslic3r/MultiMaterialSegmentation.cpp	2504	ported	crates/slices/src/painting	oracle/painting/run.sh
 src/libslic3r/MultiMaterialSegmentation.hpp	89	ported	crates/slices/src/painting	oracle/painting/run.sh
 src/libslic3r/MultiNozzleUtils.cpp	980	todo		
@@ -429,8 +429,8 @@ src/libslic3r/OpenVDBUtils.hpp	51	todo
 src/libslic3r/Optimize/BruteforceOptimizer.hpp	145	todo		
 src/libslic3r/Optimize/NLoptOptimizer.hpp	239	todo		
 src/libslic3r/Optimize/Optimizer.hpp	184	todo		
-src/libslic3r/Orient.cpp	740	todo		
-src/libslic3r/Orient.hpp	129	todo		
+src/libslic3r/Orient.cpp	740	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh
+src/libslic3r/Orient.hpp	129	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh
 src/libslic3r/PNGReadWrite.cpp	416	todo		
 src/libslic3r/PNGReadWrite.hpp	112	todo		
 src/libslic3r/ParallelResolve.hpp	65	todo		
@@ -1193,7 +1193,7 @@ src/slic3r/GUI/ParamsDialog.cpp	137	todo
 src/slic3r/GUI/ParamsDialog.hpp	54	todo		
 src/slic3r/GUI/ParamsPanel.cpp	907	todo		
 src/slic3r/GUI/ParamsPanel.hpp	198	todo		
-src/slic3r/GUI/PartPlate.cpp	9337	partial	crates/plates	oracle/plates/run.sh
+src/slic3r/GUI/PartPlate.cpp	9337	partial	crates/plates	oracle/plates/run.sh oracle/arrange/step.sh
 src/slic3r/GUI/PartPlate.hpp	1204	partial	crates/plates	oracle/plates/run.sh
 src/slic3r/GUI/PartSkipCommon.hpp	20	todo		
 src/slic3r/GUI/PartSkipDialog.cpp	1035	todo		

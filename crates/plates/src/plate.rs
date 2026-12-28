@@ -11,6 +11,7 @@ pub struct Shapes {
     pub heights: Vec<f64>,
     pub scale: Scale,
 }
+#[derive(Clone)]
 pub struct PartPlate {
     pub index: usize,
     pub origin: [f64; 3],

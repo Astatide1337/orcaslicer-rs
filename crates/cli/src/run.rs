@@ -6,7 +6,11 @@ use crate::settings;
 use crate::slice::{self, Limits};
 use crate::{export, models};
 use orca_config::defs::{CLI_ACTIONS, CLI_MISC, CLI_TRANSFORM, PRINT_AND_CLI};
+use orca_config::enums::TimelapseType;
 use orca_config::{DynamicConfig, Value};
+use orca_model::Model;
+use orca_plates::{ArrangeOptions, PartPlateList, arrange_cli};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -17,6 +21,8 @@ const VERSION: &str = "2.5.5";
 pub struct Run {
     /// Options as typed, with defaults for those that are not settings.
     pub given: DynamicConfig,
+    /// The names of the typed options.
+    pub typed: Vec<&'static str>,
     pub inputs: Vec<String>,
     pub actions: Vec<&'static str>,
     pub transforms: Vec<&'static str>,
@@ -115,6 +121,7 @@ fn setup(args: &[String]) -> Option<Run> {
     let presets = Presets::new(given.string("datadir").unwrap_or_default().into());
     Some(Run {
         inputs: found.extra.iter().map(|p| absolute(p)).collect(),
+        typed: found.keys.to_vec(),
         actions: found.keys.iter().copied().filter(|k| CLI_ACTIONS.has(k)).collect(),
         transforms: found.keys.iter().copied().filter(|k| !CLI_ACTIONS.has(k) && CLI_TRANSFORM.has(k)).collect(),
         given,
@@ -232,6 +239,28 @@ impl Run {
         Ok(())
     }
 
+    /// Places the objects on as many plates as they need.
+    fn arrange(&self, model: &mut Model, plates: &mut PartPlateList, config: &mut DynamicConfig) -> Result<()> {
+        let filaments: BTreeSet<i32> = self.numbers("load_filament_ids").iter().copied().filter(|f| *f > 0).collect();
+        let smooth = self.flag("enable_timelapse")
+            && config.enumeration::<TimelapseType>("timelapse_type") == Some(TimelapseType::Smooth);
+        let wrapping = match config.get("wrapping_exclude_area").map(|o| &o.value) {
+            Some(Value::Points(p)) if config.bool("enable_wrapping_detection") == Some(true) => p.clone(),
+            _ => vec![],
+        };
+        let options = ArrangeOptions {
+            allow_rotations: self.flag("allow_rotations"),
+            allow_multicolor_oneplate: self.flag("allow_multicolor_oneplate"),
+            avoid_extrusion_cali_region: self.flag("avoid_extrusion_cali_region"),
+            align_to_y_axis: self.typed.contains(&"align_to_y_axis").then(|| self.flag("align_to_y_axis")),
+            used_filament_count: filaments.len(),
+            smooth_timelapse: smooth,
+            wrapping_exclude_area: wrapping,
+            ..ArrangeOptions::default()
+        };
+        arrange_cli(model, plates, config, &options).map_err(|e| Exit { code: e.code, plate: 0, message: e.message })
+    }
+
     /// Returns the number of the sliced plate, 0 for all.
     fn execute(&mut self) -> std::result::Result<i32, Stop> {
         self.check_arguments()?;
@@ -254,13 +283,15 @@ impl Run {
         if chosen < 0 {
             return Err(INVALID_PARAMS.into());
         }
-        if arrange && slices {
-            return Err(unported("Arranging objects (use --arrange 0)").into());
+        let mut limits = Limits::default();
+        let mut plates = slice::plates(&project.config);
+        if let Some(model) = models.as_mut().filter(|_| arrange) {
+            self.arrange(model, &mut plates, &mut project.config)?;
+            limits.arranged_upright = !self.flag("allow_rotations");
         }
         if self.flag("ensure_on_bed") {
             models.iter_mut().flat_map(|m| &mut m.objects).for_each(|o| o.ensure_on_bed(false));
         }
-        let mut limits = Limits::default();
         self.report.prepare_time = start.elapsed().as_secs();
 
         for action in self.actions.clone() {
@@ -282,7 +313,7 @@ impl Run {
                 "strict" | "uptodate" | "min_save" | "load_defaultfila" | "normative_check" | "pipe" => {}
                 "slice" => {
                     if let Some(model) = &mut models {
-                        slice::slice(self, &mut project, model, chosen as usize, limits)?;
+                        slice::slice(self, &mut project, model, &plates, chosen as usize, limits)?;
                     }
                 }
                 "info" => models.iter().flat_map(|m| &m.objects).for_each(export::print_info),

@@ -25,6 +25,7 @@ pub struct OrientParams {
     pub use_low_angle_face: bool,
     pub overhang_angle: f64,
     pub first_layer_height: f32,
+    pub fan: FanDirection,
 }
 impl Default for OrientParams {
     fn default() -> Self {
@@ -48,6 +49,7 @@ impl Default for OrientParams {
             use_low_angle_face: true,
             overhang_angle: 30.,
             first_layer_height: 0.2,
+            fan: FanDirection::Undefined,
         }
     }
 }
@@ -58,6 +60,8 @@ pub struct Orientation {
     pub angle: f64,
     pub rotation: Transformation,
     pub euler_angles: Vec3d,
+    /// Additional rotation around Z, applied after the primary orientation.
+    pub cooling_rotation: Option<Transformation>,
 }
 fn dot(a: Vec3f, b: Vec3f) -> f32 {
     a[0] * b[0] + (a[1] * b[1] + a[2] * b[2])
@@ -165,7 +169,29 @@ fn score(n: Vec3f, mesh: &[Face], hull: &[Face], p: OrientParams) -> f32 {
 }
 pub fn orient_mesh(mesh: &IndexedTriangleSet, p: OrientParams) -> Result<Orientation, HullMergeRequired> {
     let hull = its_convex_hull(mesh.vertices())?;
-    Ok(evaluate(mesh, &hull, p))
+    let mut result = evaluate(mesh, &hull, p);
+    // Orient.cpp computes vertical alignment only on the parallel path.
+    if p.parallel && p.fan != FanDirection::Undefined {
+        let n = result.orientation.map(|v| v as f32);
+        let min = mesh.vertices().iter().map(|&v| dot(v, n)).fold(f32::INFINITY, f32::min);
+        let limit = (f64::from(min + p.first_layer_height / 2.) - 1e-4) as f32;
+        let mut rotated = orca_mesh::TriangleMesh::new(mesh.clone());
+        use orca_geometry::Axis;
+        for (angle, axis) in result.euler_angles.into_iter().zip([Axis::X, Axis::Y, Axis::Z]) {
+            rotated.rotate(angle as f32, axis);
+        }
+        let (lo, hi) = rotated.its().bounds();
+        rotated.translate([-(lo[0] + hi[0]) / 2., -(lo[1] + hi[1]) / 2., -lo[2]]);
+        let active = (0..mesh.indices().len())
+            .filter_map(|i| {
+                let projection = dot(mesh.face_normal(i), n);
+                (projection < -0.6427 && projection > -0.97 && mesh.triangle(i).iter().any(|&v| dot(v, n) >= limit))
+                    .then(|| (rotated.its().face_normal(i), mesh.facet_area(i) * (1. - projection)))
+            })
+            .collect::<Vec<_>>();
+        result.cooling_rotation = Some(cooling_rotation(&active, p.fan));
+    }
+    Ok(result)
 }
 fn evaluate(mesh: &IndexedTriangleSet, hull: &IndexedTriangleSet, p: OrientParams) -> Orientation {
     let hull = faces(hull);
@@ -230,6 +256,14 @@ pub fn orient(
         meshes.iter().enumerate().map(one).collect()
     }
 }
+fn quaternion_matrix(x: f64, y: f64, z: f64, w: f64) -> [[f64; 3]; 3] {
+    [
+        [1. - (2. * y * y + 2. * z * z), 2. * y * x - 2. * z * w, 2. * z * x + 2. * y * w],
+        [2. * y * x + 2. * z * w, 1. - (2. * x * x + 2. * z * z), 2. * z * y - 2. * x * w],
+        [2. * z * x - 2. * y * w, 2. * z * y + 2. * x * w, 1. - (2. * x * x + 2. * y * y)],
+    ]
+}
+
 // Geometry::rotation_from_two_vectors. Eigen extracts AngleAxis from the
 // rounded matrix, so using the original quaternion directly loses bits.
 fn rotation(orientation: Vec3d, parallel: bool) -> Orientation {
@@ -265,11 +299,7 @@ fn rotation(orientation: Vec3d, parallel: bool) -> Orientation {
     } else {
         ((b - c * 0.) * (1. / s), (c * 0. - a) * (1. / s), (a * 0. - b * 0.) * (1. / s), s * 0.5)
     };
-    let m = [
-        [1. - (2. * y * y + 2. * z * z), 2. * y * x - 2. * z * w, 2. * z * x + 2. * y * w],
-        [2. * y * x + 2. * z * w, 1. - (2. * x * x + 2. * z * z), 2. * z * y - 2. * x * w],
-        [2. * z * x - 2. * y * w, 2. * z * y + 2. * x * w, 1. - (2. * x * x + 2. * y * y)],
-    ];
+    let m = quaternion_matrix(x, y, z, w);
     let tr = m[0][0] + (m[1][1] + m[2][2]);
     let mut v = [0.; 3];
     let real = if tr > 0. {
@@ -298,6 +328,7 @@ fn rotation(orientation: Vec3d, parallel: bool) -> Orientation {
         axis,
         angle,
         rotation,
+        cooling_rotation: None,
         euler_angles: if parallel { rotation.rotation_angles() } else { [0.; 3] },
     }
 }
@@ -361,23 +392,33 @@ pub enum FanDirection {
 }
 /// Orient.cpp orient_for_cooling. Sample the horizontal airflow every two degrees.
 pub fn orient_for_cooling(mesh: &mut IndexedTriangleSet, fan: FanDirection) {
-    let x = match fan {
-        FanDirection::Undefined => return,
-        FanDirection::Right => 1.,
-        _ => -1.,
-    };
+    if fan == FanDirection::Undefined {
+        return;
+    }
     let active: Vec<_> = (0..mesh.indices().len())
         .filter_map(|i| {
             let n = mesh.face_normal(i);
             (n[2] < -0.6427 && n[2] > -0.97).then(|| (n, mesh.facet_area(i) * (1. - n[2])))
         })
         .collect();
+    let m = cooling_rotation(&active, fan).matrix;
+    let angle = m[1][0].atan2(m[0][0]);
+    if angle != 0. {
+        mesh.transform(orca_geometry::rotation_z(angle as f32 as f64), false);
+    }
+}
+fn cooling_rotation(active: &[(Vec3f, f32)], fan: FanDirection) -> Transformation {
+    let x = match fan {
+        FanDirection::Undefined => return Transformation::default(),
+        FanDirection::Right => 1.,
+        _ => -1.,
+    };
     let (mut best, mut original, mut dir) = (0., 0., [0f32; 3]);
     for i in 0..180 {
         let angle = (i as f64 * 2. * (std::f64::consts::PI / 180.)) as f32;
         let d = [angle.cos(), angle.sin(), 0.];
         let mut score = 0.;
-        for &(n, w) in &active {
+        for &(n, w) in active {
             let projection = dot(n, d);
             if projection > 0. {
                 score += w * projection;
@@ -391,8 +432,25 @@ pub fn orient_for_cooling(mesh: &mut IndexedTriangleSet, fan: FanDirection) {
             original = score;
         }
     }
-    if (original - best).abs() >= 1. {
-        let angle = (-(dir[1] as f64) * x as f64).atan2(dir[0] as f64 * x as f64);
-        mesh.transform(orca_geometry::rotation_z(angle as f32 as f64), false);
+    if (original - best).abs() < 1. {
+        return Transformation::default();
     }
+    // Eigen setFromTwoVectors normalizes both vectors before converting
+    // their cross product to a quaternion. Keep zero signs in the product.
+    let [a, b, c] = dir.map(f64::from);
+    let norm = (a * a + b * b).sqrt();
+    let (a, b, x) = (a / norm, b / norm, f64::from(x));
+    let dot = a * x;
+    if dot < -1. + 1e-12 {
+        let w2 = (1. + dot.max(-1.)) * 0.5;
+        return Transformation::from_linear(quaternion_matrix(0., 0., (1. - w2).sqrt(), w2.sqrt()));
+    }
+    let s = ((1. + dot) * 2.).sqrt();
+    let inv = 1. / s;
+    Transformation::from_linear(quaternion_matrix(
+        (b * 0. - c * 0.) * inv,
+        (c * x - a * 0.) * inv,
+        (a * 0. - b * x) * inv,
+        s * 0.5,
+    ))
 }

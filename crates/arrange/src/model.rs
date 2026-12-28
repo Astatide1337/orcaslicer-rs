@@ -45,6 +45,14 @@ pub fn get_arrange_polys(model: &Model, s: Scale) -> Result<Vec<ArrangePolygon>,
         .flat_map(|obj| obj.instances.iter().map(move |i| get_instance_arrange_poly(obj, i, s)))
         .collect()
 }
+/// ModelInstance::apply_arrange_result, leaving rejected instances untouched.
+pub fn apply_arrange_result(i: &mut ModelInstance, a: &ArrangePolygon, s: Scale) {
+    if a.bed_idx >= 0 {
+        let t = &mut i.transform;
+        t.set_rotation_axis(Axis::Z, a.rotation);
+        t.set_offset([s.unscaled(a.translation.x), s.unscaled(a.translation.y), t.offset()[2]]);
+    }
+}
 pub fn apply_arrange_polys(
     model: &mut Model,
     items: &mut [ArrangePolygon],
@@ -58,11 +66,7 @@ pub fn apply_arrange_polys(
             all = false;
             virtual_bed(a);
         }
-        if a.bed_idx >= 0 {
-            let t = &mut i.transform;
-            t.set_rotation_axis(Axis::Z, a.rotation);
-            t.set_offset([s.unscaled(a.translation.x), s.unscaled(a.translation.y), t.offset()[2]]);
-        }
+        apply_arrange_result(i, a, s);
     }
     all
 }
@@ -147,6 +151,10 @@ pub fn configured_instance(
         }
         a.has_tree_support = !matches!(setting("support_type"), 0 | 2);
         a.brim_width = if a.has_tree_support { 24. } else { 6. };
+    }
+    a.extrude_ids.dedup();
+    if a.extrude_ids.is_empty() {
+        a.extrude_ids.push(1);
     }
     let index = (a.extrude_ids.first().copied().unwrap_or(1) - 1) as usize;
     let at = |key: &str| cfg.ints(key).and_then(|v| v.get(index).or_else(|| v.first())).copied().unwrap_or_default();

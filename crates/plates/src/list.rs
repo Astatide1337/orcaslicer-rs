@@ -4,6 +4,7 @@ use orca_project::Plate;
 use std::collections::BTreeSet;
 
 pub const MAX_PLATES: usize = 36;
+#[derive(Clone)]
 pub struct PartPlateList {
     pub plates: Vec<PartPlate>,
     pub unprintable: BTreeSet<Key>,

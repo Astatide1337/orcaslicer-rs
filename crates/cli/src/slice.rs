@@ -17,12 +17,18 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Instant;
 
+const UPRIGHT: &str = "No object is fully inside the print volume. Arrange ran without rotations. \
+                       If an object only fits the bed when rotated, pass --allow-rotations. \
+                       Otherwise the plate is empty or an object is larger than the printable area or height.";
+
 /// Limits and exceptions that actions before `--slice` set.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Limits {
     pub no_check: bool,
     pub triangles: usize,
     pub seconds: u64,
+    /// Objects were arranged without turning them.
+    pub arranged_upright: bool,
 }
 
 /// A warning of the slicer. `critical` ones about missing layers stop the program.
@@ -300,10 +306,16 @@ fn slice_plate(
 }
 
 /// `--slice N` for the plate `chosen`, or for all if it is 0.
-pub fn slice(run: &mut Run, project: &mut Project, model: &mut Model, chosen: usize, limits: Limits) -> Result<()> {
-    let list = plates(&project.config);
+pub fn slice(
+    run: &mut Run,
+    project: &mut Project,
+    model: &mut Model,
+    list: &PartPlateList,
+    chosen: usize,
+    limits: Limits,
+) -> Result<()> {
     let wanted = |index: usize| chosen == 0 || chosen == index + 1;
-    fit_towers(&list, model, &mut project.config, &wanted)?;
+    fit_towers(list, model, &mut project.config, &wanted)?;
     let mut triangles = vec![0; list.plates.len()];
     let mut warnings = vec![];
     // Several plates are all checked before the first one is sliced.
@@ -312,6 +324,10 @@ pub fn slice(run: &mut Run, project: &mut Project, model: &mut Model, chosen: us
         for (index, plate) in list.plates.iter().enumerate().filter(|p| wanted(p.0)) {
             let number = index + 1;
             if plate.volume.update_print_volume_state(model).map_err(internal)? == 0 {
+                if limits.arranged_upright {
+                    eprintln!("plate {number}: {UPRIGHT}");
+                    return Err(Exit { message: UPRIGHT.into(), ..stop(NO_SUITABLE_OBJECTS, number) });
+                }
                 return Err(stop(NO_SUITABLE_OBJECTS, number));
             }
             if chosen != 0 || only_check || passes.len() == 1 {
