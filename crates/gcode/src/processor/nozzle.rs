@@ -5,6 +5,9 @@ use std::collections::BTreeMap;
 /// for changes without an explicit H argument.
 #[derive(Default)]
 pub struct NozzleGroup {
+    pub switcher: bool,
+    pub dynamic: bool,
+    pub hotend_as_extruder: bool,
     pub extruders: BTreeMap<usize, usize>,
     pub first: Vec<usize>,
 }

@@ -49,6 +49,7 @@ impl GCodeProcessor {
             p.result.nozzle_group = Some(NozzleGroup {
                 extruders: (0..=first.iter().copied().max().unwrap_or(0)).map(|n| (n, n)).collect(),
                 first,
+                ..Default::default()
             });
         }
         p.result.filename = path.to_owned();

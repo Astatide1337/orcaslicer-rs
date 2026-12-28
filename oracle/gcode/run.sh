@@ -24,6 +24,8 @@ if [[ ${1:-} == generate ]]; then
     "$work/processor" 1 "$resources" bbl multi elegoo <oracle/gcode/elegoo.txt >oracle/gcode/elegoo.out
     "$work/processor" 1 "$resources" bbl multi rack <oracle/gcode/nozzles.txt >oracle/gcode/nozzles.out
     "$work/export" "$resources" "$work/post.gcode" 0 <oracle/gcode/export.txt >oracle/gcode/export.out
+    "$work/export" "$resources" "$work/post.gcode" 8 <oracle/gcode/heaters.txt >oracle/gcode/heaters.out
+    "$work/export" "$resources" "$work/post.gcode" 16 <oracle/gcode/preheat.txt >oracle/gcode/preheat.out
     python3 oracle/gcode/planner.py 8 >oracle/gcode/planner.txt
     "$work/planner" <oracle/gcode/planner.txt >oracle/gcode/planner.out
     python3 oracle/gcode/pa.py 25 >oracle/gcode/pa.txt
@@ -128,6 +130,13 @@ for flavor in {0..12}; do
         if [[ $mode == nozzles ]]; then args=(bbl multi rack); fi
         "$work/processor" "$flavor" "$resources" "${args[@]}" <"oracle/gcode/$mode.txt" >"$work/expected"
         "${CARGO_TARGET_DIR:-target}/debug/examples/processor_replay" "$flavor" "${args[@]}" <"oracle/gcode/$mode.txt" >"$work/actual"
+        cmp "$work/expected" "$work/actual"
+    done
+done
+for file in oracle/gcode/{heaters,preheat,export}.txt; do
+    for flags in 8 9 10 12 16; do
+        "$work/export" "$resources" "$work/post.gcode" "$flags" <"$file" >"$work/expected"
+        "${CARGO_TARGET_DIR:-target}/debug/examples/export_replay" "$flags" <"$file" >"$work/actual"
         cmp "$work/expected" "$work/actual"
     done
 done

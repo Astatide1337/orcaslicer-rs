@@ -134,6 +134,9 @@ impl<'a> Output<'a> {
             while j > 0 {
                 let (line, t) = &mut self.lines[j - 1];
                 let token = command(line);
+                if t[0] < self.times[0] - 1.1 * (c.preheat_time as f32).max(120.) {
+                    return;
+                }
                 if token == cmd
                     || ["G28", "G29", "PRINT_START", "START_PRINT"].iter().any(|s| token.eq_ignore_ascii_case(s))
                 {
@@ -367,6 +370,9 @@ impl GCodeProcessor {
             if cursor == v.gcode_id as usize && cursor < out.ids.len() {
                 v.gcode_id = out.ids[cursor];
             }
+        }
+        if self.config.enable_pre_heating {
+            self.inject_heaters(input, &out.ids, &mut text);
         }
         (self.result, text)
     }

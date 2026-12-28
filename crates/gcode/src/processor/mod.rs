@@ -2,6 +2,7 @@
 mod validate;
 pub use validate::{PrintCheck, PrintLimits};
 mod arc;
+mod heater;
 mod nozzle;
 pub use nozzle::NozzleGroup;
 mod export;

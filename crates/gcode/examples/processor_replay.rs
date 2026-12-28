@@ -32,8 +32,11 @@ fn replay(input: &str, flavor: i32, bbl: bool, multi: bool, mode: &str) -> Strin
     }
     let mut p = GCodeProcessor::with_printer(c.clone(), bbl);
     if mode == "rack" {
-        p.result.nozzle_group =
-            Some(orca_gcode::processor::NozzleGroup { first: vec![0, 1], extruders: [(0, 0), (1, 1), (2, 1)].into() });
+        p.result.nozzle_group = Some(orca_gcode::processor::NozzleGroup {
+            first: vec![0, 1],
+            extruders: [(0, 0), (1, 1), (2, 1)].into(),
+            ..Default::default()
+        });
     }
     p.process_buffer(input);
     let r = p.finalize();
