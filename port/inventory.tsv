@@ -1901,7 +1901,7 @@ deps_src/miniz/	9467	todo
 deps_src/nanosvg/	4603	todo		
 deps_src/nlohmann/	26634	todo		
 deps_src/pybind11/	24403	todo		
-deps_src/qhull/	76058	partial	crates/mesh	oracle/geometry/hulls.sh (linked 2020.2 Qt, simplicial)
+deps_src/qhull/	76058	partial	crates/mesh	oracle/geometry/hulls.sh (linked 2020.2 Qt, 3D)
 deps_src/qoi/	677	todo		
 deps_src/semver/	768	todo		
 deps_src/stb_dxt/	1049	todo		
