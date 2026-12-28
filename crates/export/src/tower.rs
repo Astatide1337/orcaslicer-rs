@@ -244,7 +244,8 @@ impl Frame {
             add(turn(self.angle, p), add(self.place, self.rib))
         }
     }
-    fn shift(&self) -> Place {
+    /// Where the tower with its ribs starts.
+    pub fn shift(&self) -> Place {
         if self.type2 { add(self.place, turn(self.angle, self.rib)) } else { add(self.place, self.rib) }
     }
 }

@@ -133,7 +133,7 @@ impl Exporter<'_> {
     /// Next to the prime tower on the side of the middle of the bed.
     fn place_to_wait(&self) -> [f32; 2] {
         let [min, max] = self.tower().data.bounds;
-        let place = self.frame().place.map(f64::from);
+        let place = self.frame().shift().map(f64::from);
         let (min, max) = ([min[0] + place[0], min[1] + place[1]], [max[0] + place[0], max[1] + place[1]]);
         let middle = |min: [f64; 2], max: [f64; 2]| [(min[0] + max[0]) / 2., (min[1] + max[1]) / 2.];
         let bed = bounds(self.c.printable_area.iter().copied());

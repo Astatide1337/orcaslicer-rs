@@ -553,12 +553,7 @@ impl Exchange<'_> {
             let Some(Value::Strings(rows)) = option(self.c, "filament_ramming_parameters") else {
                 return (pw, 1., vec![], 0., false);
             };
-            let mut parts = rows
-                .get(self.tool)
-                .or_else(|| rows.first())
-                .map_or("", String::as_str)
-                .split_whitespace()
-                .map_while(|s| s.parse::<f32>().ok());
+            let mut parts = floats(rows.get(self.tool).or_else(|| rows.first()).map_or("", String::as_str));
             (
                 pw * (parts.next().unwrap_or(1.) / 100.),
                 parts.next().unwrap_or(1.) / 100.,
@@ -755,3 +750,42 @@ impl Exchange<'_> {
 #[path = "tower.rs"]
 mod tower;
 pub use tower::*;
+
+/// The numbers at the start of `text`, as a C++ stream reads them: a number ends at the first character that
+/// cannot belong to it, with or without a blank between them.
+fn floats(mut text: &str) -> impl Iterator<Item = f32> + '_ {
+    std::iter::from_fn(move || {
+        text = text.trim_ascii_start();
+        let (mut dot, mut exponent, mut digits) = (false, false, false);
+        let mut last = ' ';
+        let end = text.find(|c: char| {
+            let goes_on = match c {
+                '0'..='9' => {
+                    digits = true;
+                    true
+                }
+                '+' | '-' => matches!(last, ' ' | 'e' | 'E'),
+                '.' => !std::mem::replace(&mut dot, true) && !exponent,
+                'e' | 'E' => digits && !std::mem::replace(&mut exponent, true),
+                _ => false,
+            };
+            last = c;
+            !goes_on
+        });
+        let (number, rest) = text.split_at(end.unwrap_or(text.len()));
+        text = rest;
+        number.parse().ok()
+    })
+    .fuse()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn numbers_end_where_a_stream_stops() {
+        let read = |text| super::floats(text).collect::<Vec<_>>();
+        assert_eq!(read("120 100 6.6 10.0| 0.05 6.6"), [120., 100., 6.6, 10.]);
+        assert_eq!(read(" -1e1 2.5.5x 3"), [-10., 2.5, 0.5]);
+        assert!(read("|1").is_empty());
+    }
+}

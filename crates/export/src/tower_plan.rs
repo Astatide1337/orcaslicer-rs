@@ -185,8 +185,10 @@ pub(crate) fn make(print: &mut Print, order: &mut tools::ToolOrdering, kind: Wip
     let shared_bed = shared_bed(settings);
     let top = &order.layers[order.layers.len() - 1];
     let origin = settings.origin;
+    let mut config = settings.full_config.clone();
+    config.merge(&settings.filament_overrides);
     let request = TowerRequest {
-        config: &settings.full_config,
+        config: &config,
         scale: settings.scale,
         plate: settings.plate_index,
         origin: [origin[0], origin[1], origin[2]],

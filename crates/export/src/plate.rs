@@ -255,6 +255,8 @@ pub fn process_validated(print: &mut Print, seed: u32) -> Result<Plate> {
         }
         plate.used_filaments = tools::filaments(&plate.tools.all);
         plate.filaments = plate.used_filaments.clone();
+        // With priming the first one comes last.
+        plate.filaments.sort_unstable();
         plate.first_layer_filaments = tools::filaments(&plate.tools.layers[0].extruders);
         plate.brim_filaments = tools::filaments(&nearest(&plate.tools, lowest_print_z(print)).extruders);
         plate.instances = chain(print, &all, Order::Default);
