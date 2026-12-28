@@ -93,8 +93,8 @@ src/libslic3r/BridgeDetector.hpp	138	ported	crates/perimeters	oracle/bridge/run.
 src/libslic3r/Brim.cpp	1016	partial	crates/brim	oracle/brim/run.sh
 src/libslic3r/Brim.hpp	36	partial	crates/brim	oracle/brim/run.sh
 src/libslic3r/BrimEarsPoint.hpp	71	partial	crates/model	oracle/model/profile.sh
-src/libslic3r/BuildVolume.cpp	622	todo		
-src/libslic3r/BuildVolume.hpp	198	todo		
+src/libslic3r/BuildVolume.cpp	622	ported	crates/plates	oracle/plates/run.sh
+src/libslic3r/BuildVolume.hpp	198	ported	crates/plates	oracle/plates/run.sh
 src/libslic3r/CAD/CadDocument.cpp	4764	todo		
 src/libslic3r/CAD/CadDocument.hpp	920	todo		
 src/libslic3r/CAD/GeometryEngine.cpp	734	todo		
@@ -403,8 +403,8 @@ src/libslic3r/MinAreaBoundingBox.cpp	114	partial	crates/geometry	oracle/geometry
 src/libslic3r/MinAreaBoundingBox.hpp	55	partial	crates/geometry	oracle/geometry/boxes.sh
 src/libslic3r/MinimumSpanningTree.cpp	146	todo		
 src/libslic3r/MinimumSpanningTree.hpp	79	todo		
-src/libslic3r/Model.cpp	4469	partial	crates/model	oracle/model/run.sh oracle/model/place.sh oracle/model/parts.sh oracle/model/profile.sh
-src/libslic3r/Model.hpp	1986	partial	crates/model	oracle/model/run.sh oracle/model/place.sh oracle/model/parts.sh oracle/model/profile.sh
+src/libslic3r/Model.cpp	4469	partial	crates/model	oracle/model/run.sh oracle/model/place.sh oracle/model/parts.sh oracle/model/profile.sh oracle/plates/run.sh
+src/libslic3r/Model.hpp	1986	partial	crates/model	oracle/model/run.sh oracle/model/place.sh oracle/model/parts.sh oracle/model/profile.sh oracle/plates/run.sh
 src/libslic3r/ModelArrange.cpp	204	todo		
 src/libslic3r/ModelArrange.hpp	103	todo		
 src/libslic3r/MultiMaterialSegmentation.cpp	2504	ported	crates/slices/src/painting	oracle/painting/run.sh
@@ -1193,8 +1193,8 @@ src/slic3r/GUI/ParamsDialog.cpp	137	todo
 src/slic3r/GUI/ParamsDialog.hpp	54	todo		
 src/slic3r/GUI/ParamsPanel.cpp	907	todo		
 src/slic3r/GUI/ParamsPanel.hpp	198	todo		
-src/slic3r/GUI/PartPlate.cpp	9337	todo		
-src/slic3r/GUI/PartPlate.hpp	1204	todo		
+src/slic3r/GUI/PartPlate.cpp	9337	partial	crates/plates	oracle/plates/run.sh
+src/slic3r/GUI/PartPlate.hpp	1204	partial	crates/plates	oracle/plates/run.sh
 src/slic3r/GUI/PartSkipCommon.hpp	20	todo		
 src/slic3r/GUI/PartSkipDialog.cpp	1035	todo		
 src/slic3r/GUI/PartSkipDialog.hpp	173	todo		
