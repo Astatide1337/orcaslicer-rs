@@ -46,7 +46,11 @@ fn main() -> io::Result<()> {
 
 #[test]
 fn reference_cube() {
-    let ascii = include_bytes!("../../../oracle/mesh/0.ascii");
+    let hex = include_str!("../../../oracle/mesh/0.ascii.hex").trim();
+    let ascii: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+        .collect();
     let binary = include_bytes!("../../../oracle/mesh/0.bin");
     for input in [ascii.as_slice(), binary.as_slice()] {
         let mesh = TriangleMesh::from_stl_bytes(input, true, 80).unwrap();
@@ -58,7 +62,7 @@ fn reference_cube() {
         let mut b = Vec::new();
         mesh.write_ascii(&mut a).unwrap();
         mesh.write_binary(&mut b).unwrap();
-        assert_eq!(&a, ascii);
+        assert_eq!(a, ascii);
         assert_eq!(&b, binary);
     }
 }

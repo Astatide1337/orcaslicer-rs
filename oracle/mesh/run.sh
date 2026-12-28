@@ -38,7 +38,9 @@ cmp stlexp stlactual
 for f in stlout/*; do cmp "$f" "stlrs/${f##*/}"; done
 echo "cmp passed for $(wc -l <stlin) STL inputs and $(ls -1 stlout | wc -l) exports"
 if [[ ${1:-} == --fixtures ]]; then
-    cp stlout/0.ascii stlout/0.bin "$oracle/"
+    # Preserve spaces at the ends of the STL header and footer across text editors.
+    python3 -c 'from pathlib import Path;print(Path("stlout/0.ascii").read_bytes().hex())' >"$oracle/0.ascii.hex"
+    cp stlout/0.bin "$oracle/"
     sed -n '2p' stlexp >"$oracle/stl.txt"
 fi
 g++ "${flags[@]}" -I"$prefix/include/occt" -c "$lib/Format/OBJ.cpp" "$lib/Format/objparser.cpp"
