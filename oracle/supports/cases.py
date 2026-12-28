@@ -78,9 +78,11 @@ for i in range(int(sys.argv[2])):
                           tree_support_branch_distance=extra.choice(["2", "3", "4"]),
                           tree_support_branch_diameter=extra.choice(["1.6", "2", "2.5"]))
             request["w"] += extra.choice([0, 7])
-        if sys.argv[3] in ("vertical", "vertical_paths"):
+        if sys.argv[3] in ("vertical", "vertical_paths", "vertical_organic"):
             request.update(tree_generation="contacts" if sys.argv[3] == "vertical" else "full", paint="4", face=4 + i % 8)
             config.update(support_type="tree(manual)", support_style="tree_slim")
+        if sys.argv[3] == "vertical_organic":
+            config["support_style"] = "organic"
         if sys.argv[3] == "general":
             request["tree_generation"] = "full"
             config["support_style"] = ["tree_slim", "tree_strong", "tree_hybrid"][i % 3]

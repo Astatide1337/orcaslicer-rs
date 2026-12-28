@@ -42,6 +42,18 @@ impl Filler {
         dont_sort: bool,
     ) -> Result<(), FlowError> {
         let attrs = self.attributes()?;
+        let layer = self.ironing.map_or(usize::from(self.pattern == Pattern::Grid), |v| v.0);
+        self.lines(regions, local, dont_sort, layer, |lines| attrs.append_paths(out, &lines, true));
+        Ok(())
+    }
+    fn lines(
+        &self,
+        regions: Vec<ExPolygon>,
+        local: bool,
+        dont_sort: bool,
+        layer: usize,
+        mut emit: impl FnMut(Vec<Polyline>),
+    ) {
         let mut f = Fill { spacing: self.spacing, overlap: 0., loop_clipping: 0, scale: SCALE };
         let params = FillParams {
             density: self.density,
@@ -54,7 +66,7 @@ impl Filler {
             smooth_factor: 0.,
             resolution: 0.0125,
         };
-        let (layer, z) = self.ironing.unwrap_or((usize::from(self.pattern == Pattern::Grid), 0.));
+        let z = self.ironing.map_or(0., |v| v.1);
         let mut sweep = SweepLayer {
             pattern: self.pattern,
             angle: self.angle,
@@ -75,12 +87,11 @@ impl Filler {
                 Pattern::Concentric => f.concentric(&ex, params),
                 Pattern::SpiralInset => f.spiral_inset(&ex, params),
                 Pattern::Honeycomb => f.honeycomb(&ex, params, self.angle, layer, Point::default()),
-                Pattern::SupportBase => f.support_base(&ex, params, self.angle, Point::default()),
+                Pattern::SupportBase => f.support_base(&ex, params, self.angle, sweep.bounds.center()),
                 _ => f.rectilinear(&ex, params, sweep),
             };
-            attrs.append_paths(out, &lines, true);
+            emit(lines);
         }
-        Ok(())
     }
     fn sheath(&self, out: &mut Vec<Entity>, paths: &[Polygon], wall: bool, group: bool) -> Result<(), FlowError> {
         if paths.is_empty() {
@@ -147,9 +158,21 @@ fn as_base(base: &mut G, other: &mut G) {
 }
 
 impl Params {
-    fn raft_paths(&self, p: &SlicingParameters, i: usize, l: &mut SupportLayer, raft: &G) -> Result<(), FlowError> {
+    fn raft_paths(
+        &self,
+        p: &SlicingParameters,
+        i: usize,
+        l: &mut SupportLayer,
+        raft: &G,
+        intermediate: &[G],
+    ) -> Result<(), FlowError> {
         let out = &mut l.fills.entities;
         let base = i < p.base_raft_layers;
+        let trees = intermediate
+            .get(i)
+            .filter(|g| i > 0 && (g.print_z - l.print_z).abs() < EPSILON)
+            .map_or(&[][..], |g| &g.polygons[..]);
+        let trim = |ps: &[Polygon]| if trees.is_empty() { ps.to_vec() } else { diff(ps, trees) };
         if i > 0 {
             let paths = if base { &raft.polygons[..] } else { raft.contact.as_deref().unwrap_or_default() };
             let flow = Flow::new(self.base.width, raft.height as f32, self.base.nozzle_diameter)?;
@@ -162,7 +185,10 @@ impl Params {
                 role: Role::SupportMaterial,
                 ironing: None,
             }
-            .sheath(out, paths, self.sheath, false)?;
+            .sheath(out, &trim(paths), self.sheath, false)?;
+            if !trees.is_empty() {
+                organic_paths(out, trees, flow, self.double_wall_area)?
+            }
         }
         if i == 0 || !base {
             let (flow, spacing, density, angle) = if i == 0 {
@@ -177,7 +203,7 @@ impl Params {
             };
             let role = if base { Role::SupportMaterial } else { Role::SupportMaterialInterface };
             Filler { pattern: self.raft_pattern, flow, spacing: spacing as f64, density, angle, role, ironing: None }
-                .sheath(out, &raft.polygons, i == 0, i == 0)?;
+                .sheath(out, &trim(&raft.polygons), i == 0, i == 0)?;
         }
         Ok(())
     }
@@ -193,7 +219,7 @@ impl Params {
         let transition_density = if top_enabled || !bottom_enabled { self.top_density } else { self.bottom_density };
         for (i, l) in layers.iter_mut().enumerate() {
             if i < p.raft_layers().saturating_sub(1) {
-                self.raft_paths(p, i, l, &groups.raft[i])?;
+                self.raft_paths(p, i, l, &groups.raft[i], groups.base)?;
                 continue;
             }
             let z = l.print_z;
@@ -228,7 +254,10 @@ impl Params {
             }
             let mut bottom_clip = None;
 
-            if !bottom_enabled && self.can_merge {
+            let organic = self.style == orca_config::enums::SupportMaterialStyle::TreeOrganic;
+            if organic {
+                bottom_clip = Some(Vec::new())
+            } else if !bottom_enabled && self.can_merge {
                 as_base(&mut base, &mut bottom);
             } else if !raft && compatible(&bottom, &top) {
                 if top_enabled && bottom_enabled {
@@ -250,6 +279,22 @@ impl Params {
                 }
             }
 
+            let keepout = if organic
+                && p.zero_gap_interface_top
+                && !self.can_merge
+                && (!base.polygons.is_empty() || !transition.polygons.is_empty())
+            {
+                let mut ps = top_clip.as_ref().unwrap_or(&top.polygons).clone();
+                ps.extend_from_slice(&dense.polygons);
+                let margin = self.base.scaled_width(SCALE).max(self.interface.scaled_width(SCALE));
+                offset(&ps, margin as f32, Join::MITER)
+            } else {
+                vec![]
+            };
+            let clipped_base = (!keepout.is_empty()).then(|| diff(&base.polygons, &keepout));
+            let clipped_transition = (!keepout.is_empty()).then(|| diff(&transition.polygons, &keepout));
+            let base_paths = clipped_base.as_ref().unwrap_or(&base.polygons);
+            let transition_paths = clipped_transition.as_ref().unwrap_or(&transition.polygons);
             for (j, part) in [&bottom, &top, &dense].into_iter().enumerate() {
                 let polys = match j {
                     0 => bottom_clip.as_ref(),
@@ -301,7 +346,7 @@ impl Params {
                 }
                 .fill(&mut paths[j], union_safety_offset_ex(polys))?;
             }
-            if !transition.polygons.is_empty() {
+            if !transition_paths.is_empty() {
                 let pattern =
                     if transition_density > 0.95 || self.sheath { Pattern::Rectilinear } else { Pattern::SupportBase };
                 Filler {
@@ -313,9 +358,9 @@ impl Params {
                     role: Role::SupportMaterial,
                     ironing: None,
                 }
-                .fill(&mut paths[3], union_safety_offset_ex(&transition.polygons))?;
+                .fill(&mut paths[3], union_safety_offset_ex(transition_paths))?;
             }
-            if !base.polygons.is_empty() {
+            if !base_paths.is_empty() {
                 let first = base.bottom_z < EPSILON;
                 let (pattern, flow, spacing, density, angle) = if first {
                     (Pattern::Rectilinear, self.first, self.first.spacing, self.first_density, self.interface_angle)
@@ -329,7 +374,7 @@ impl Params {
                     )
                 };
                 if !first && self.organic_walls {
-                    organic_paths(&mut paths[4], &base.polygons, flow, self.double_wall_area)?
+                    organic_paths(&mut paths[4], base_paths, flow, self.double_wall_area)?
                 } else {
                     Filler {
                         pattern,
@@ -340,10 +385,10 @@ impl Params {
                         role: Role::SupportMaterial,
                         ironing: None,
                     }
-                    .sheath(&mut paths[4], &base.polygons, first || self.sheath, first)?;
+                    .sheath(&mut paths[4], base_paths, first || self.sheath, first)?;
                 }
             }
-            if compatible(&base, &transition) {
+            if !base_paths.is_empty() && !transition_paths.is_empty() && compatible(&base, &transition) {
                 merge(&mut base, &mut transition);
                 let extra = std::mem::take(&mut paths[3]);
                 paths[4].extend(extra);
@@ -1414,4 +1459,25 @@ fn propagate_holes(layers: &mut [BranchAreas], width: f32) {
             }
         }
     }
+}
+
+pub(crate) fn organic_lines(q: &Params, region: &[Polygon], roof: bool, layer: usize, distance: i64) -> Vec<Polyline> {
+    let flow = if roof { q.interface } else { q.base };
+    let width = flow.spacing * 1e6;
+    let filler = Filler {
+        pattern: if roof { q.interface_pattern } else { q.base_pattern },
+        flow,
+        spacing: flow.spacing as f64,
+        density: if roof { q.top_density as f32 } else { width / (width + distance as f32) },
+        angle: if roof {
+            q.interface_angle + if layer % 2 == 1 { -std::f32::consts::FRAC_PI_4 } else { std::f32::consts::FRAC_PI_4 }
+        } else {
+            q.base_angle
+        },
+        role: Role::SupportMaterial,
+        ironing: None,
+    };
+    let mut lines = vec![];
+    filler.lines(union_ex(region), true, false, layer, |ls| lines.extend(ls));
+    lines
 }

@@ -20,26 +20,32 @@ fn single(p: V) -> V {
     p.map(|x| x as f32 as f64)
 }
 
-pub(super) fn smooth(
-    s: &TreeSettings,
-    p: &SlicingParameters,
-    collision: &[Paths],
-    tip: Point,
-    layer: usize,
-) -> Vec<(Point, i64)> {
-    let mut centers = vec![[tip.x, tip.y].map(|v| (v as f32 * 1e-6) as f64); layer + 1];
-    let radius = |i| s.radius(layer - i, 0.);
+pub(super) fn smooth(s: &TreeSettings, p: &SlicingParameters, collision: &[Paths], nodes: &mut [route::Node]) {
+    let mut centers: Vec<_> = nodes.iter().map(|n| [n.point.x, n.point.y].map(|v| (v as f32 * 1e-6) as f64)).collect();
+    let radius = |i: usize| nodes[i].radius;
+    let mut tops = Vec::<f32>::new();
+    let mut ends = vec![];
+    for (i, n) in nodes.iter().enumerate() {
+        let z = s.layer_z(p, n.layer) as f32;
+        let top = n.parents.iter().map(|&j| tops[j]).reduce(f32::min).unwrap_or(z);
+        tops.push(top);
+        let top = top.min(z + radius(i) as f32 * 1e-6);
+        ends.push(s.layer_index(p, top as f64, false).max(n.layer));
+    }
     let mut prev = centers.clone();
     for _ in 0..100 {
         prev.copy_from_slice(&centers);
         let mut moved = false;
-        for i in 0..layer {
+        for (i, n) in nodes.iter().enumerate() {
+            if n.parents.is_empty() || (n.child.is_none() && n.layer > 0) {
+                continue;
+            }
             let r = radius(i) as f32 * 1e-6;
             let mut depth = 0.;
             let mut hit = [0.; 2];
             let mut center = prev[i];
-            for (j, paths) in collision.iter().enumerate().take(layer + 1).skip(i) {
-                let r2 = (r * r) as f64 - ((j - i) as f64 * p.layer_height).powi(2);
+            for (j, paths) in collision.iter().enumerate().take(ends[i] + 1).skip(n.layer) {
+                let r2 = (r * r) as f64 - ((j - n.layer) as f64 * p.layer_height).powi(2);
                 if r2 <= 0. {
                     break;
                 }
@@ -58,8 +64,11 @@ pub(super) fn smooth(
                 }
             }
             let limit = |current: V, mut candidate: V| {
-                for j in i.checked_sub(1).into_iter().chain([i + 1]) {
-                    let allowed = ((radius(j) - radius(i)).abs() + s.slow) as f64 * 1e-6;
+                for j in n.child.into_iter().chain(n.parents.iter().copied()) {
+                    let allowed = ((if n.child == Some(j) { radius(j) - radius(i) } else { radius(i) - radius(j) })
+                        .max(0)
+                        + s.slow) as f64
+                        * 1e-6;
                     let allowed = allowed.max(len(sub(current, prev[j])));
                     let delta = sub(candidate, prev[j]);
                     let dist = len(delta);
@@ -80,7 +89,17 @@ pub(super) fn smooth(
             }
             let w = r as f64;
             let avg = std::array::from_fn(|k| {
-                if i > 0 { (w * prev[i + 1][k] + w * prev[i - 1][k]) / (2. * w) } else { w * prev[i + 1][k] / w }
+                let mut accum = 0.;
+                let mut weight = 0.;
+                for &j in &n.parents {
+                    accum += w * prev[j][k];
+                    weight += w;
+                }
+                if let Some(j) = n.child {
+                    accum += weight * prev[j][k];
+                    weight += weight
+                }
+                accum / weight
             });
             let d = sub(shift(center.map(|x| x * 0.5), avg, 0.5), center);
             let length = len(d);
@@ -90,14 +109,10 @@ pub(super) fn smooth(
             break;
         }
     }
-    centers
-        .into_iter()
-        .enumerate()
-        .map(|(i, c)| {
-            let [x, y] = c.map(|v| (v as f32 / 1e-6) as i64);
-            (Point::new(x, y), radius(i))
-        })
-        .collect()
+    for (node, c) in nodes.iter_mut().zip(centers) {
+        let [x, y] = c.map(|v| (v as f32 / 1e-6) as i64);
+        node.point = Point::new(x, y);
+    }
 }
 
 use orca_mesh::{
@@ -177,19 +192,43 @@ impl Tube {
     }
 }
 
-pub(super) fn slices(s: &TreeSettings, p: &SlicingParameters, path: &[(Point, i64)]) -> Vec<Paths> {
+pub(super) fn slices(
+    s: &TreeSettings,
+    p: &SlicingParameters,
+    path: &[(Point, i64)],
+    start: usize,
+    root: bool,
+    tip: bool,
+) -> (usize, Vec<Paths>) {
     let pos = |i: usize| {
         let [x, y] = mm(path[i].0);
-        [x, y, s.layer_z(p, i)]
+        [x, y, s.layer_z(p, start + i)]
     };
     let r = |i: usize| path[i].1 as f32 * 1e-6;
     let dir = |i| unit(from_fn(|k| pos(i + 1)[k] - pos(i)[k]));
     let mut tube = Tube::default();
-    let mut bottom = pos(0).map(|x| x as f32);
-    bottom[2] = 0.;
-    tube.vertices.push(bottom);
-    tube.add_ring(bottom, [0., 0., 1.], r(0));
-    tube.add_ring(pos(0).map(|x| x as f32), [0., 0., 1.], r(0));
+    let mut first = start;
+    if start == 0 && root {
+        let mut bottom = pos(0).map(|x| x as f32);
+        bottom[2] = 0.;
+        tube.vertices.push(bottom);
+        tube.add_ring(bottom, [0., 0., 1.], r(0));
+        tube.add_ring(pos(0).map(|x| x as f32), [0., 0., 1.], r(0));
+    } else {
+        let n = dir(0);
+        let count = steps(r(0), FRAC_PI_2);
+        let step = (FRAC_PI_2 / count as f64) as f32;
+        let at = |cos: f32| from_fn(|k| (pos(0)[k] - n[k] * r(0) as f64 * cos as f64) as f32);
+        tube.vertices.push(at(1.));
+        if !root {
+            first = first.min(s.layer_index(p, at(1.)[2] as f64, true))
+        }
+        let mut angle = step;
+        for _ in 1..count {
+            tube.add_ring(at(angle.cos()), n.map(|v| v as f32), r(0) * angle.sin());
+            angle += step;
+        }
+    }
     let end = path.len() - 1;
     for i in 1..end {
         let (prev, next) = (dir(i - 1), dir(i));
@@ -206,6 +245,12 @@ pub(super) fn slices(s: &TreeSettings, p: &SlicingParameters, path: &[(Point, i6
         angle -= step;
     }
     let mesh = tube.cap(at(1.));
-    let z: Vec<_> = (0..=end).map(|i| ((pos(i)[2] + if i > 0 { pos(i - 1)[2] } else { 0. }) * 0.5) as f32).collect();
-    slice_mesh(&mesh, &z, MeshSlicingParams { mode: SlicingMode::Positive, ..Default::default() })
+    let mut last = start + end;
+    if !tip {
+        last = last.max(s.layer_index(p, at(1.)[2] as f64, false))
+    }
+    let z: Vec<_> = (first..=last)
+        .map(|i| ((s.layer_z(p, i) + if i > 0 { s.layer_z(p, i - 1) } else { 0. }) * 0.5) as f32)
+        .collect();
+    (first, slice_mesh(&mesh, &z, MeshSlicingParams { mode: SlicingMode::Positive, ..Default::default() }))
 }
