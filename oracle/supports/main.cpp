@@ -31,7 +31,9 @@ void operator delete(void *p) noexcept { free(p); }
 void operator delete(void *p, size_t) noexcept { free(p); }
 #include "Support/SupportCommon.hpp"
 #include "Support/TreeModelVolumes.hpp"
+#define private public
 #include "Support/TreeSupport.hpp"
+#undef private
 #include "BuildVolume.hpp"
 #include <cstring>
 #include <chrono>
@@ -113,6 +115,26 @@ int main() {
         auto &p = o->slicing_parameters();
         if (r.contains("tree_generation")) {
             auto start = Clock::now();
+            if (r.at("tree_generation") == "contacts") {
+                TreeSupport tree(*o, p);
+                tree.detect_overhangs();
+                tree.create_tree_support_layers();
+                tree.m_ts_data = o->alloc_tree_support_preview_cache();
+                tree.generate_contact_points();
+                auto heights = tree.plan_layer_heights();
+                elapsed += Clock::now() - start;
+                json levels = json::array();
+                for (auto h : heights)
+                    levels.push_back({bits(h.print_z), bits(h.height), h.obj_layer_nr});
+                json nodes = json::array();
+                for (size_t i = 0; i < tree.contact_nodes.size(); ++i)
+                    for (auto n : tree.contact_nodes[i])
+                        nodes.push_back({i, n->position.x(), n->position.y(),
+                            bits(n->print_z), bits(n->height), bits(n->radius), n->distance_to_top,
+                            n->support_roof_layers_below, n->is_corner, n->is_sharp_tail, n->type == ePolygon});
+                std::cout << r.dump() << '\n' << json::array({levels,nodes}).dump() << '\n';
+                continue;
+            }
             if (r.at("tree_generation") == "overhangs") TreeSupport(*o, p).detect_overhangs();
             else o->_generate_support_material();
             elapsed += Clock::now() - start;

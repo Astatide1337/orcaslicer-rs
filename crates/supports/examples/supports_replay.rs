@@ -217,6 +217,34 @@ fn model_paths(
     o.detect_surfaces_type(&print.settings).unwrap();
     let started = std::time::Instant::now();
     let masks = Annotations::from_object(o, print.settings.scale);
+    if r["tree_generation"] == "contacts" {
+        let areas = tree_overhangs(&print.settings, o, &masks).unwrap();
+        let levels =
+            plan_tree_layers(o, print.settings.config.independent_support_layer_height, tree_contacts(o, &areas));
+        *elapsed += started.elapsed();
+        let mut result = vec![];
+        for (i, layer) in levels.iter().enumerate() {
+            for n in &layer.contacts {
+                result.push(json!([
+                    i,
+                    n.position.x,
+                    n.position.y,
+                    n.print_z.to_bits(),
+                    n.height.to_bits(),
+                    n.radius.to_bits(),
+                    n.distance_to_top,
+                    n.roof_layers,
+                    n.corner,
+                    n.sharp,
+                    n.polygon
+                ]));
+            }
+        }
+        return json!([
+            levels.iter().map(|l| json!([l.print_z.to_bits(), l.height.to_bits(), l.object_layer])).collect::<Vec<_>>(),
+            result
+        ]);
+    }
     if r["tree_generation"] == "overhangs" {
         let areas = tree_overhangs(&print.settings, o, &masks).unwrap();
         *elapsed += started.elapsed();

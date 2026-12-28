@@ -59,6 +59,11 @@ for i in range(int(sys.argv[2])):
                       tree_support_tip_diameter=extra.choice(["0.6", "0.8", "1"]),
                       tree_support_wall_count=str(extra.randrange(3)),
                       nozzle_diameter=extra.choice(["0.4", "0.5", "0.6"]))
+        if sys.argv[3] == "contacts":
+            config.update(support_style=["tree_slim", "tree_strong", "tree_hybrid"][i % 3],
+                          tree_support_branch_distance=extra.choice(["2", "3", "4"]),
+                          tree_support_branch_diameter=extra.choice(["1.6", "2", "2.5"]))
+            request["w"] += extra.choice([0, 7])
         if sys.argv[3] == "raft":
             request.update(tree_generation="full", ledge=True)
             for key in ("modifier", "paint", "bridge"):

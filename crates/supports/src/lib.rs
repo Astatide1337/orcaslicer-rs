@@ -184,3 +184,5 @@ mod bed;
 pub use bed::BeltFloor;
 mod tree_overhang;
 pub use tree_overhang::*;
+mod tree_contacts;
+pub use tree_contacts::*;

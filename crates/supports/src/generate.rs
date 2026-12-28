@@ -90,7 +90,8 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         let areas = tree_overhangs(print, o, masks)?;
         let highest = areas.iter().rposition(|l| l.areas().next().is_some());
         if q.style != SupportMaterialStyle::TreeOrganic {
-            if p.has_raft() || highest.is_some_and(|i| i > 0) {
+            let levels = plan_tree_layers(o, q.independent, tree_contacts(o, &areas));
+            if p.has_raft() || levels.iter().any(|l| !l.contacts.is_empty()) {
                 return Err(Error::Unported("Conventional tree branches and rafts"));
             }
             return Ok(vec![]);
