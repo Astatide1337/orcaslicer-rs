@@ -83,7 +83,7 @@ json generate(const DynamicPrintConfig &c,const json &q){
     }
     for(float x:compute_compacted_wipe_tower_z(layers,0.1f))compact.push_back(bits(x));
     return {changes,used,tower.get_number_of_toolchanges(),bits(tower.get_depth()),bits(tower.get_brim_width()),
-            bits(tower.get_rib_width()),bits(tower.get_rib_length()),pairs,history,compact};
+            bits(tower.get_rib_width()),bits(tower.get_rib_length()),pairs,history,compact,xy(tower.get_rib_offset())};
 }
 json run(const json &q) {
     SCALING_FACTOR = q.at("large").get<bool>() ? SCALING_FACTOR_INTERNAL_LARGE_PRINTER : SCALING_FACTOR_INTERNAL;

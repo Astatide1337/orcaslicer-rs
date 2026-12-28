@@ -70,7 +70,8 @@ fn run(s: &str) -> Value {
             bits(t.rib_length),
             pairs,
             history,
-            floats(&compact_z(&t.layers, 0.1))
+            floats(&compact_z(&t.layers, 0.1)),
+            pos(t.rib_offset)
         ]);
     }
     if let Some(v) = q.get("tools") {

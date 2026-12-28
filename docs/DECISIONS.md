@@ -152,3 +152,7 @@ layer three, the release reference crashed in reorder_filaments_for_minimum_flus
 repeats. ToolOrderUtils.cpp asserts that the first custom sequence is nonempty and calls front() on it.
 Rust keeps empty layers and uses the first nonempty custom sequence to choose the starting group.
 The generator tests empty layers independently of explicit ranges. It still tests cyclic ordering on empty layers.
+For Type2 waits the bed includes its boundary. Seed 55555 exposed an exact edge at
+X = 0 mm where an open boundary would have moved the nozzle by 0.00586 mm.
+The fillet calculation uses single-precision sine and division before promoting the
+distance to double. Both steps affect the rounded points in the preview.

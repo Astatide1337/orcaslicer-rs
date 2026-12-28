@@ -190,11 +190,13 @@ struct Wipe {
     tower_width: f32,
 }
 impl Wipe {
-    fn rows(&self, w: &mut Writer, left: f32, right: f32, top: f32, volume: f32) -> bool {
+    fn rows(&self, w: &mut Writer, left: f32, right: f32, top: f32, volume: f32, started: bool) -> bool {
         let Self { pw, height, extra, dy, speed: target, tower_width } = *self;
         let line = pw * extra;
-        w.result.gcode.push_str("; CP TOOLCHANGE WIPE\n");
-        w.width(line);
+        if !started {
+            w.result.gcode.push_str("; CP TOOLCHANGE WIPE\n");
+            w.width(line);
+        }
         let mut remaining = (volume / (height * (pw - height * (1. - std::f32::consts::PI / 4.)))).max(0.) / extra;
         let mut speed = 0.33 * target;
         let mut forward = true;
@@ -356,7 +358,7 @@ pub fn prime(c: &DynamicConfig, height: f32, tools: &[usize]) -> Result<Priming,
         } else {
             matrix[old][tool]
         };
-        wipe.rows(&mut w, left, right, y + 100., volume);
+        wipe.rows(&mut w, left, right, y + 100., volume, false);
         if let Some(&next) = tools.get(i + 1) {
             let bottom = y + (w.pos[1] - y + pw);
             exchange.unload(&mut w, [left, right, bottom], dy, extra, [temp(tool), temp(next)], &mut last_temp);
