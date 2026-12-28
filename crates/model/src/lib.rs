@@ -228,22 +228,6 @@ fn merged(boxes: impl Iterator<Item = BoundingBoxf3>) -> BoundingBoxf3 {
     result
 }
 
-fn compose(a: Transformation, b: Transformation) -> Transformation {
-    let m = a.matrix;
-    let n = b.matrix;
-    Transformation {
-        matrix: std::array::from_fn(|i| {
-            std::array::from_fn(|j| {
-                let x = m[i][0] * n[0][j];
-                let y = m[i][1] * n[1][j];
-                let z = m[i][2] * n[2][j];
-                let v = if i == 2 { x + (y + z) } else { x + y + z };
-                if j == 3 { v + m[i][3] } else { v }
-            })
-        }),
-    }
-}
-
 impl ModelObject {
     pub fn add_volume(&mut self, mesh: IndexedTriangleSet, kind: ModelVolumeType) -> &mut ModelVolume {
         self.volumes.push(ModelVolume::new(mesh, kind));
@@ -256,7 +240,7 @@ impl ModelObject {
     fn bounds(&self, instance: Option<Transformation>, all: bool) -> BoundingBoxf3 {
         let mut b = BoundingBoxf3::default();
         for v in self.volumes.iter().filter(|v| all || v.is_model_part()) {
-            let t = instance.map_or(v.transform, |m| compose(m, v.transform));
+            let t = instance.map_or(v.transform, |m| m.compose(v.transform));
             for p in v.mesh.vertices() {
                 b.merge(t.transform_point(p.map(f64::from)));
             }

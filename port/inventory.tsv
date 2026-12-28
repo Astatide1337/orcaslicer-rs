@@ -360,7 +360,7 @@ src/libslic3r/Geometry/VoronoiUtils.hpp	164	partial	crates/voronoi/src/slicer.rs
 src/libslic3r/Geometry/VoronoiUtilsCgal.cpp	343	ported	crates/voronoi/src/slicer/exact.rs	cargo test -p orca-voronoi (Rust only)
 src/libslic3r/Geometry/VoronoiUtilsCgal.hpp	27	ported	crates/voronoi/src/slicer/exact.rs	cargo test -p orca-voronoi (Rust only)
 src/libslic3r/Geometry/VoronoiVisualUtils.hpp	470	todo		
-src/libslic3r/Geometry.cpp	910	partial	crates/geometry	oracle/geometry/run.sh
+src/libslic3r/Geometry.cpp	910	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/transforms.sh
 src/libslic3r/Geometry.hpp	580	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/I18N.hpp	37	todo		
 src/libslic3r/IMEXArrange.cpp	220	todo		

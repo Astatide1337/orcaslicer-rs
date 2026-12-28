@@ -35,3 +35,7 @@ test = true
 [[example]]
 name = "boxes"
 test = true
+
+[[example]]
+name = "transforms"
+test = true

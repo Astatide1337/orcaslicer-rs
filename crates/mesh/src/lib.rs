@@ -56,12 +56,7 @@ pub struct TriangleMesh {
     its: IndexedTriangleSet,
     stats: TriangleMeshStats,
 }
-#[derive(Clone, Copy, Debug)]
-pub enum Axis {
-    X,
-    Y,
-    Z,
-}
+pub use orca_geometry::Axis;
 fn sub(a: Vec3f, b: Vec3f) -> Vec3f {
     std::array::from_fn(|i| a[i] - b[i])
 }
