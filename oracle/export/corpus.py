@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS [tree|timelapse|belt|nozzles|bambu|bambu-nozzles|mixed|mixed-bambu|mixed-nozzles]]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
+"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS [tree|timelapse|belt|nozzles|bambu|bambu-nozzles|mixed|mixed-bambu|mixed-nozzles|dynamic]]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
 import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import shutil, json, os, random, subprocess, sys, time, glob
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import overrides
@@ -11,8 +11,8 @@ here = os.environ.get('ORCA_ORACLE_CACHE', os.path.expanduser('~/.cache/orcaslic
 models = [m for m in sorted(glob.glob(root + '/reference/tests/data/*.obj'))]
 belt = sys.argv[8:] == ['belt']
 mode = sys.argv[8] if len(sys.argv) > 8 else ''; mixed = mode.startswith('mixed')
-nozzles = mode in ('nozzles', 'bambu-nozzles', 'mixed-nozzles')
-bambu = mode in ('bambu', 'bambu-nozzles', 'mixed-bambu', 'mixed-nozzles')
+nozzles = mode in ('nozzles', 'bambu-nozzles', 'mixed-nozzles', 'dynamic')
+bambu = mode in ('bambu', 'bambu-nozzles', 'mixed-bambu', 'mixed-nozzles', 'dynamic')
 trees = sys.argv[8:] == ['tree']
 if trees:
     models = [m for m in models if os.path.basename(m) in
@@ -86,12 +86,17 @@ def case(n):
                 count = len(get(ms, m, 'nozzle_diameter')); size = range(filaments)
                 c['options']['flush_volumes_matrix'] = ','.join('0' if i == j else str(rng.choice([80, 150, 280])) for _ in range(count) for i in size for j in size)
                 c['options']['flush_multiplier'] = ','.join(rng.choice(['1', '1.5', '2']) for _ in range(count))
-                if rng.random() < .4:
+                if mode == 'dynamic':
+                    c['options'].update(enable_filament_dynamic_map='1', has_filament_switcher=rng.choice('011'), filament_map_mode='Auto For Flush')
+                elif rng.random() < .4:
                     c['options']['filament_map_mode'] = 'Manual'
                     c['options']['filament_map'] = ','.join(str(rng.randint(1, count)) for _ in size)
         if objects > 1:
             c['model'] = [rng.choice(models) for _ in range(rng.randint(2, objects))]
             c['options']['print_sequence'] = rng.choice(['by layer', 'by object'])
+            if mode == 'dynamic' and c['options']['print_sequence'] == 'by object':
+                # The tool heads of these printers leave no room for a second object.
+                c['options'].update(extruder_clearance_radius='20', extruder_clearance_height_to_rod='400', extruder_clearance_height_to_lid='400')
             c['options']['print_order'] = rng.choice(['default', 'as_obj_list', 'snake', 'best_of'])
             c['options']['skirt_type'] = rng.choice(['combined', 'perobject'])
         if trees:
@@ -151,7 +156,9 @@ def hidden(c):
     own = json.load(open(name))['name']; out = {key: get(ms, own, key) or 'by_highest_temp', 'prime_volume_mode': 'Default'}
     for k in ('farthest_point_timelapse', 'support_fast_purge_mode', 'deretract_speed_extruder_change', 'flush_multiplier_fast'):
         if (v := get(ms, own, k)) is not None: out[k] = ','.join(v) if isinstance(v, list) else v
-    out.update({k: v for k, v in c['options'].items() if k in out or k == 'farthest_point_timelapse'})
+    out.update({k: v for k, v in c['options'].items() if k in out or k in ('farthest_point_timelapse', 'enable_filament_dynamic_map', 'has_filament_switcher')})
+    # The file has the nozzles after the plan, the settings before it had all filaments in the first one.
+    if c['options'].get('enable_filament_dynamic_map') == '1': out['filament_map'] = ','.join('1' for _ in c['filament'].split(';'))
     return '\n'.join(f'{k} = {v}' for k, v in out.items())
 def run(args):
     n, c = args; d = f'{here}/e2e/s{seed}_{n}'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d)

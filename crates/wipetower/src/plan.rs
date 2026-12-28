@@ -27,6 +27,8 @@ pub struct PlannedLayer {
 
 pub struct TowerRequest<'a> {
     pub config: &'a DynamicConfig,
+    /// The settings on each layer if filaments move to other nozzles during the print, otherwise nothing.
+    pub layer_configs: &'a [&'a DynamicConfig],
     pub scale: Scale,
     pub plate: usize,
     pub origin: [f64; 3],

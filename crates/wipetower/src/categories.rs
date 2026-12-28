@@ -37,13 +37,14 @@ impl Layout {
         for (i, (h, row)) in input.iter().enumerate() {
             let mut ids = BTreeSet::from([old]);
             let mut current: Vec<(i32, f32)> = vec![];
+            let c = plan.on(i);
             for &(id, v, _) in row {
                 ids.insert(id);
                 let mut add = |cat: i32, d: f32| match current.iter_mut().find(|x| x.0 == cat) {
                     Some(entry) => entry.1 += d,
                     None => current.push((cat, d)),
                 };
-                let (ram, wipe) = plan.parts(width, *h, old, id, v);
+                let (ram, wipe) = plan.parts(i, width, *h, old, id, v);
                 if nozzle(c, old) != nozzle(c, id) {
                     add(category(c, old), ram);
                 }
@@ -125,6 +126,7 @@ impl Layout {
         let mut old = b.tool;
         for (i, (h, row)) in input.iter().enumerate() {
             (b.index, b.z) = (i, heights[i]);
+            b.c = b.plan.on(i);
             let mut y = self.bands.iter().map(|a| a.start).collect::<Vec<_>>();
             let x = if matches!(i % 4, 1 | 2) { b.width } else { 0. };
             let mut add = |at: f32, contact: bool| {

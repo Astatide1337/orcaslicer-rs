@@ -123,24 +123,34 @@ pub fn describe(
     let groups = settings.nozzle_groups.clone().unwrap_or_default();
     // Extruders with one nozzle tell its exact size.
     let several = settings.config.extruder_max_nozzle_count.iter().any(|n| *n > 1);
-    let nozzle = |filament: usize| -> Option<UsedNozzle> {
-        let own = groups.nozzle(filament)?;
+    let nozzle = |id: usize| -> Option<UsedNozzle> {
+        let own = groups.nozzles.get(id)?;
         let exact = settings.config.nozzle_diameter.get(own.extruder).filter(|_| !several);
         let diameter = exact.copied().unwrap_or(own.diameter);
-        Some(UsedNozzle { id: groups.map[filament], extruder: own.extruder, diameter, volume: own.volume })
+        Some(UsedNozzle { id, extruder: own.extruder, diameter, volume: own.volume })
+    };
+    // A filament that moves names all its nozzles, but one diameter and one volume.
+    let nozzles_of = |filament: usize| {
+        let own: Vec<_> = groups.all_of(filament).into_iter().filter_map(nozzle).collect();
+        let mut one = groups.map.get(filament).and_then(|n| nozzle(*n)).or(own.first().cloned())?;
+        if several {
+            one.diameter = own.iter().map(|n| n.diameter).fold(f64::INFINITY, f64::min);
+        }
+        if own.iter().any(|n| n.volume != own[0].volume) {
+            one.volume = NozzleVolumeType::Hybrid;
+        }
+        Some((one, own.iter().map(|n| n.id).collect()))
     };
     let used = |(&id, &volume): (&usize, &f64)| {
         let (diameter, density) = (f64::from(usage.diameters[id]), f64::from(usage.densities[id]));
         let area = std::f64::consts::PI * (0.5 * diameter * (0.5 * diameter));
         let some = |of: &BTreeMap<usize, f64>| of.get(&id).is_some_and(|v| *v > EPSILON);
+        let standard = UsedNozzle { id: 0, extruder: 0, diameter: 0.4, volume: NozzleVolumeType::Standard };
+        let (nozzle, nozzles) = nozzles_of(id).unwrap_or((standard, vec![0]));
         UsedFilament {
             id,
-            nozzle: nozzle(id).unwrap_or(UsedNozzle {
-                id: 0,
-                extruder: 0,
-                diameter: 0.4,
-                volume: NozzleVolumeType::Standard,
-            }),
+            nozzle,
+            nozzles,
             meters: if area < EPSILON { 0. } else { (0.001 * volume / area) as f32 },
             grams: (volume * density * 0.001) as f32,
             for_object: some(&usage.model),
@@ -153,8 +163,9 @@ pub fn describe(
     first_layer.filament_ids = filaments.iter().map(|f| f.id as i32).collect();
     let colour = |f: &UsedFilament| colours.map_or("#FFFFFF".into(), |c| get_at(c, f.id).clone());
     first_layer.filament_colors = filaments.iter().map(colour).collect();
-    let map = groups.extruders();
-    let nozzles: BTreeMap<_, _> = groups.used.iter().filter_map(|f| nozzle(*f)).map(|n| (n.id, n)).collect();
+    let map = &export.filament_map;
+    let nozzles: BTreeMap<_, _> =
+        groups.used.iter().flat_map(|f| groups.all_of(*f)).filter_map(|n| Some((n, nozzle(n)?))).collect();
     // Without what the start and end code say about it.
     // The original also leaves out filaments that the settings of objects printed in turn do not name.
     let named = usage.total.iter().filter(|(id, _)| sliced.filaments.contains(id));
@@ -180,9 +191,10 @@ pub fn describe(
         mixed: export.filaments.mixed.iter().copied().collect(),
         warnings: export.result.warnings.iter().map(warning).collect(),
         layers: export.filaments.ranges(),
-        changes: export.filaments.changes(&map),
+        changes: export.filaments.changes(map),
         extruders: map.iter().map(|m| (m - 1).max(0)).collect(),
         nozzles: nozzles.into_values().collect(),
+        moves: groups.moves,
         gcode: export.gcode.into_bytes(),
     }
 }

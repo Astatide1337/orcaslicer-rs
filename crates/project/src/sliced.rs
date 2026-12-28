@@ -33,6 +33,8 @@ pub struct Sliced {
     pub extruders: Vec<i32>,
     /// The nozzles in use.
     pub nozzles: Vec<UsedNozzle>,
+    /// Whether filaments change their nozzles between layers.
+    pub moves: bool,
 }
 #[derive(Clone, Debug)]
 pub struct UsedNozzle {
@@ -52,6 +54,8 @@ pub struct UsedFilament {
     /// Counted from 0.
     pub id: usize,
     pub nozzle: UsedNozzle,
+    /// All nozzles that print it, counted from 0.
+    pub nozzles: Vec<usize>,
     pub meters: f32,
     pub grams: f32,
     pub for_object: bool,
@@ -126,7 +130,7 @@ impl Project {
             ("outside", "false".into()),
             ("support_used", sliced.support_used.to_string()),
             ("label_object_enabled", sliced.objects_labeled.to_string()),
-            ("enable_filament_dynamic_map", "false".into()),
+            ("enable_filament_dynamic_map", sliced.moves.to_string()),
             ("has_filament_switcher", flag("has_filament_switcher")),
             ("filament_maps", joined(&maps, " ")),
             ("limit_filament_maps", joined(&sliced.limits, " ")),
@@ -152,7 +156,7 @@ impl Project {
                 texts("filament_colour", f.id).unwrap_or_else(|| "#FFFFFF".into()),
                 f.meters,
                 f.grams,
-                f.nozzle.id,
+                joined(&f.nozzles, ","),
                 f.nozzle.diameter,
                 f.nozzle.volume_name(),
                 f.for_object,
@@ -228,8 +232,13 @@ impl Project {
             let own: Vec<_> = changes.iter().map(|c| c[1]).collect();
             let list = [joined(&own, ","), joined(extruders, ","), joined(&filaments, ",")];
             let [own, best, filaments] = list;
-            let text =
-                format!(r#"{{"nozzle_sequence":[{own}],"optimal_assignment":[{best}],"sequence":[{filaments}]}}"#);
+            let text = if plate.sliced.as_ref().is_some_and(|s| s.moves) {
+                format!(
+                    r#"{{"filament_sequence":[{filaments}],"nozzle_sequence":[{own}],"optimal_assignment":[{best}]}}"#
+                )
+            } else {
+                format!(r#"{{"nozzle_sequence":[{own}],"optimal_assignment":[{best}],"sequence":[{filaments}]}}"#)
+            };
             (format!("plate_{}", i + 1), text)
         });
         // JSON sorts the names, so the tenth plate comes before the second.

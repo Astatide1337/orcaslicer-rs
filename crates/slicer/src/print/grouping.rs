@@ -5,11 +5,15 @@ use orca_config::enums::{ConfigEnum, ExtruderType, FilamentMapMode, NozzleVolume
 use orca_config::mixer::expand_mixed_filaments;
 use orca_config::option::get_at;
 use orca_config::static_config::PrintConfig;
-use orca_config::variants::{convert_to_nvt_type, get_extruder_ams_count, get_extruder_nozzle_stats};
+use orca_config::variants::{
+    FilamentVariantUse, convert_to_nvt_type, get_extruder_ams_count, get_extruder_nozzle_stats,
+};
 use orca_geometry::{BoundingBox, MultiPoint, Point, Polygon, diff, intersection};
 use orca_toolorder::filament::{Set, max_group_size, remove_intersection, unprintable_limits, update_used};
+use orca_toolorder::flow::Assignment;
 use orca_toolorder::grouping::{Budget, ChangeTimes, Grouping, used_filaments};
 use orca_toolorder::{FlushMatrix, Layers, Sequence, Status};
+use std::collections::BTreeMap;
 
 /// One nozzle that filaments can print with. An extruder may change between several.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,20 +22,106 @@ pub struct Nozzle {
     pub volume: NozzleVolumeType,
     pub extruder: usize,
 }
-/// `LayeredNozzleGroupResult` for a print on which every filament stays with its nozzle.
+/// `LayeredNozzleGroupResult`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NozzleGroups {
     pub nozzles: Vec<Nozzle>,
     /// For each filament its place in `nozzles`.
     pub map: Vec<usize>,
     pub used: Vec<usize>,
+    /// When filaments may move to other nozzles, the same for each layer. Layers without filaments have none.
+    pub layers: Vec<Vec<usize>>,
+    /// The filaments of each of these layers in order.
+    pub sequences: Layers,
+    /// Whether a filament that prints really has several nozzles.
+    pub moves: bool,
 }
 impl NozzleGroups {
+    fn layered(nozzles: Vec<Nozzle>, used: Vec<usize>, layers: Vec<Vec<usize>>, sequences: Layers) -> Self {
+        let several = |f: &usize| {
+            let mut own = layers.iter().filter_map(|l| l.get(*f));
+            own.next().is_some_and(|first| own.any(|n| n != first))
+        };
+        let moves = used.iter().any(several);
+        Self { nozzles, map: layers.first().cloned().unwrap_or_default(), used, layers, sequences, moves }
+    }
+    /// `build_sequential_group_result`: the plans of objects that print one after another. Between its layers a
+    /// filament keeps the nozzle that it had last.
+    pub fn stitched(c: &PrintConfig, mut layers: Vec<Vec<usize>>, sequences: Layers) -> Self {
+        let mut last: BTreeMap<usize, usize> = BTreeMap::new();
+        let mut first: BTreeMap<usize, (usize, usize)> = BTreeMap::new();
+        for (i, (row, used)) in layers.iter_mut().zip(&sequences).enumerate() {
+            for (f, nozzle) in row.iter_mut().enumerate() {
+                if used.contains(&f) {
+                    last.insert(f, *nozzle);
+                    first.entry(f).or_insert((i, *nozzle));
+                } else if let Some(last) = last.get(&f) {
+                    *nozzle = *last;
+                }
+            }
+        }
+        for (i, row) in layers.iter_mut().enumerate() {
+            for (f, nozzle) in row.iter_mut().enumerate() {
+                if let Some((_, first)) = first.get(&f).filter(|(layer, _)| i < *layer) {
+                    *nozzle = *first;
+                }
+            }
+        }
+        Self::layered(all_nozzles(c), used_filaments(&sequences), layers, sequences)
+    }
+    /// The nozzles of all filaments on a layer.
+    pub fn row(&self, layer: usize) -> &[usize] {
+        self.layers.get(layer).unwrap_or(&self.map)
+    }
+    /// With the nozzles of one layer, for all layers.
+    pub fn on_layer(&self, layer: usize) -> Self {
+        Self {
+            nozzles: self.nozzles.clone(),
+            map: self.row(layer).to_vec(),
+            used: self.used.clone(),
+            ..Self::default()
+        }
+    }
+    /// All nozzles of a filament.
+    pub fn all_of(&self, filament: usize) -> Set {
+        let rows = if self.moves { &self.layers[..] } else { std::slice::from_ref(&self.map) };
+        rows.iter().filter_map(|l| l.get(filament)).copied().filter(|n| *n < self.nozzles.len()).collect()
+    }
+    /// The nozzle that a filament prints with first.
+    pub fn first_of(&self, filament: usize) -> Option<usize> {
+        if !self.moves {
+            return self.map.get(filament).copied();
+        }
+        let prints = |(_, s): &(&Vec<usize>, &Vec<usize>)| s.contains(&filament);
+        self.layers.iter().zip(&self.sequences).filter(prints).find_map(|(l, _)| l.get(filament).copied())
+    }
     pub fn nozzle(&self, filament: usize) -> Option<&Nozzle> {
         self.nozzles.get(*self.map.get(filament)?)
     }
     fn each(&self, value: impl Fn(&Nozzle) -> i32) -> Vec<i32> {
         self.map.iter().map(|&n| self.nozzles.get(n).map_or(-1, &value)).collect()
+    }
+    /// `collect_filament_variant_uses`.
+    fn variants(&self, c: &PrintConfig) -> BTreeMap<usize, Vec<FilamentVariantUse>> {
+        let uses = |f: usize| {
+            // The same kind of nozzle in two extruders counts once.
+            let mut own = BTreeMap::new();
+            for nozzle in self.all_of(f).into_iter().filter_map(|n| self.nozzles.get(n)) {
+                if let Some(drive) = c.extruder_type.get(nozzle.extruder) {
+                    own.entry((*drive, nozzle.volume as i32)).or_insert(nozzle.extruder);
+                }
+            }
+            let variant = |((drive, volume), extruder_id)| {
+                Some(FilamentVariantUse {
+                    extruder_id,
+                    drive: ExtruderType::from_i32(drive)?,
+                    volume: NozzleVolumeType::from_i32(volume)?,
+                })
+            };
+            (f, own.into_iter().filter_map(variant).collect::<Vec<_>>())
+        };
+        // The original counts the filaments by their types.
+        (0..c.filament_type.len()).map(uses).filter(|(_, own)| !own.is_empty()).collect()
     }
     /// The extruder of each filament, counted from 1. Those that nothing uses keep what the settings say.
     pub fn extruders_of_used(&self, map: &[i32]) -> Vec<i32> {
@@ -217,6 +307,8 @@ pub struct Rules<'a> {
     /// Kinds of nozzles that a filament does not go through.
     volumes: Vec<Set>,
     switcher: bool,
+    /// `is_dynamic_group_reorder`: filaments may move to other nozzles from one layer to the next.
+    pub moves: bool,
 }
 impl<'a> Rules<'a> {
     /// Without a print: every filament can go to every nozzle.
@@ -230,6 +322,7 @@ impl<'a> Rules<'a> {
             support_only: vec![false; n],
             volumes: vec![Set::new(); n],
             switcher: false,
+            moves: false,
         }
     }
     pub fn of(print: &'a Print) -> Result<Self> {
@@ -242,11 +335,13 @@ impl<'a> Rules<'a> {
         let settings = &print.settings;
         let mut rules = Self::of_config(&settings.config, settings.is_bbl_printer);
         let c = rules.c;
-        if !rules.groups() {
+        let mixed = |f: &u32| c.filament_is_mixed.get(*f as usize).is_some_and(|v| *v != 0);
+        rules.moves = settings.full_config.bool("enable_filament_dynamic_map") == Some(true)
+            && c.filament_map_mode == FilamentMapMode::AutoForFlush
+            && c.nozzle_diameter.len() > 1
+            && !print.filaments(false).iter().any(mixed);
+        if !rules.groups() && !rules.moves {
             return Ok(rules);
-        }
-        if settings.full_config.bool("enable_filament_dynamic_map") == Some(true) {
-            return Err(Error::Unported("Moving filaments to other nozzles during a print"));
         }
         rules.switcher = settings.full_config.bool("has_filament_switcher") == Some(true);
         let expand = |ids: &[u32]| expand_mixed_filaments(ids, &c.filament_is_mixed, &c.filament_mixed_components);
@@ -285,7 +380,7 @@ impl<'a> Rules<'a> {
     fn configured(&self, used: Vec<usize>) -> Option<NozzleGroups> {
         let c = self.c;
         let map: Vec<usize> = c.filament_map.iter().map(|m| (m - 1).max(0) as usize).collect();
-        Some(NozzleGroups { nozzles: plain_nozzles(c), map, used })
+        Some(NozzleGroups { nozzles: plain_nozzles(c), map, used, ..Default::default() })
     }
     /// The nozzle of every filament comes from the settings, which number the nozzles in their own way.
     fn chosen(&self, used: Vec<usize>) -> Option<NozzleGroups> {
@@ -318,7 +413,7 @@ impl<'a> Rules<'a> {
             }
             map[f] = names[&name];
         }
-        Some(NozzleGroups { nozzles, map, used })
+        Some(NozzleGroups { nozzles, map, used, ..Default::default() })
     }
 
     pub fn group(&self, layers: &Layers, mode: FilamentMapMode) -> Result<NozzleGroups> {
@@ -342,9 +437,10 @@ impl<'a> Rules<'a> {
             // Every filament has an extruder of its own.
             (0..n.min(extruders)).for_each(|f| map[f] = f);
         } else if extruders > 1 || several {
-            return self.free(layers, mode, used, master);
+            let physical = self.physical(&used);
+            return self.free(layers, mode, used, master, &physical, &Status::default());
         }
-        Ok(NozzleGroups { nozzles: plain_nozzles(c), map, used })
+        Ok(NozzleGroups { nozzles: plain_nozzles(c), map, used, ..Default::default() })
     }
 
     fn physical(&self, used: &[usize]) -> Vec<Set> {
@@ -361,18 +457,162 @@ impl<'a> Rules<'a> {
         out
     }
 
-    fn free(&self, layers: &Layers, mode: FilamentMapMode, used: Vec<usize>, master: usize) -> Result<NozzleGroups> {
+    /// Filaments that cannot go to each of the two extruders.
+    fn forbidden(&self, physical: &[Set], used: &[usize], nozzles: &[Nozzle]) -> [Set; 2] {
+        let (_, mut forbidden) = unprintable_limits(physical, &self.geometric);
+        if !self.several() {
+            for nozzle in nozzles {
+                forbidden[nozzle.extruder]
+                    .extend(used.iter().filter(|f| self.volumes[**f].contains(&(nozzle.volume as usize))));
+            }
+            let [a, b] = &mut forbidden;
+            let both: Set = used.iter().copied().filter(|f| a.contains(f) && b.contains(f)).collect();
+            [a, b].into_iter().for_each(|set| set.retain(|f| !both.contains(f)));
+        }
+        forbidden
+    }
+
+    /// `plan_filament_mapping_and_order_by_combo_ranges`: groups the filaments anew whenever other ones print, with
+    /// what the nozzles hold by then. `custom` has the orders that the settings give, counted from 1.
+    pub(super) fn plan(&self, layers: &Layers, custom: &Layers, status: &mut Status) -> Result<NozzleGroups> {
+        let c = self.c;
+        if c.nozzle_diameter.len() > 2 {
+            return Err(Error::Unported(
+                "Moving filaments between more than two extruders, which crashes the original,",
+            ));
+        }
+        let master = (c.master_extruder_id - 1).max(0) as usize;
+        let used = used_filaments(layers);
+        let physical = self.physical(&used);
+        let nozzles = all_nozzles(c);
+        // The original uses such a number as it is and reads beyond its lists.
+        if nozzles.is_empty() || master >= nozzles.len() {
+            return Err(Error::Slicing("No valid nozzle found. Please check nozzle count.".into()));
+        }
+        let forbidden = self.forbidden(&physical, &used, &nozzles);
+        let heads: Vec<usize> = nozzles.iter().map(|n| n.extruder).collect();
+        let matrices = flush_matrices(c, true)?;
+        let sets: Vec<Set> = layers.iter().map(|l| l.iter().copied().collect()).collect();
+        let mut held = vec![None; c.filament_colour.len()];
+        let mut first = held.clone();
+        let mut rows = vec![vec![]; layers.len()];
+        let mut sequences = vec![vec![]; layers.len()];
+        let mut start = 0;
+        while start < layers.len() {
+            let end = (start..layers.len()).find(|i| sets[*i] != sets[start]).unwrap_or(layers.len());
+            let range = start..end;
+            start = end;
+            if sets[range.start].is_empty() {
+                continue;
+            }
+            let own = layers[range.clone()].to_vec();
+            let before = Status {
+                loaded: status.loaded.clone(),
+                // The original goes through its hash map from the last nozzle to the first, which remains.
+                nozzle: status.begun.iter().rev().map(|n| (heads[*n], *n)).collect(),
+                ..Default::default()
+            };
+            let ids: Vec<usize> = sets[range.start].iter().copied().collect();
+            let mut map = if self.groups() {
+                self.free(&own, FilamentMapMode::AutoForFlush, ids.clone(), master, &physical, &before)?.map
+            } else {
+                // Other printers have a filament for each extruder.
+                (0..c.filament_colour.len()).map(|f| if f < nozzles.len() { f } else { master }).collect()
+            };
+            self.keep_nozzles(&mut map, &ids, &nozzles, &forbidden, &matrices, status);
+            let pairs: Vec<_> = own[0].iter().map(|f| (*f, map[*f])).collect();
+            let sequence = Sequence { layers: &own, custom: &custom[range.clone()], matrices: &matrices, status };
+            let (_, ordered) = sequence.multi_nozzle(&pairs, &heads);
+            for &f in ordered.last().into_iter().flatten() {
+                let nozzle = map[f];
+                held[f] = Some(nozzle);
+                first[f] = first[f].or(held[f]);
+                if status.loaded.insert(nozzle, f).is_none() {
+                    status.begun.push(nozzle);
+                }
+                status.nozzle.insert(heads[nozzle], nozzle);
+                status.extruder = Some(heads[nozzle]);
+            }
+            for (layer, order) in range.zip(ordered) {
+                rows[layer].clone_from(&held);
+                sequences[layer] = order;
+            }
+        }
+        let fill = |row: Vec<Option<usize>>| -> Vec<usize> {
+            row.into_iter().enumerate().map(|(f, n)| n.or(first[f]).unwrap_or(0)).collect()
+        };
+        Ok(NozzleGroups::layered(nozzles, used, rows.into_iter().map(fill).collect(), sequences))
+    }
+
+    /// `refine_groups_by_Nozzle_State`: swaps nozzles of the same extruder where that flushes less.
+    fn keep_nozzles(
+        &self,
+        map: &mut [usize],
+        used: &[usize],
+        nozzles: &[Nozzle],
+        forbidden: &[Set; 2],
+        matrices: &[FlushMatrix],
+        status: &Status,
+    ) {
+        let own = |n: usize| used.iter().copied().filter(|f| map[*f] == n).collect::<Vec<_>>();
+        let mut target: Vec<usize> = (0..nozzles.len()).collect();
+        for extruder in 0..2 {
+            let list: Vec<usize> = (0..nozzles.len()).filter(|n| nozzles[*n].extruder == extruder).collect();
+            let mut exclusions = std::collections::BTreeMap::new();
+            let mut costs = vec![vec![f32::MAX; list.len()]; list.len()];
+            for (i, &from) in list.iter().enumerate() {
+                let filaments = own(from);
+                let fits = |to: &usize| {
+                    filaments.iter().all(|f| {
+                        !forbidden[extruder].contains(f) && !self.volumes[*f].contains(&(nozzles[*to].volume as usize))
+                    })
+                };
+                exclusions.insert(i, (0..list.len()).filter(|j| !fits(&list[*j])).collect::<Vec<_>>());
+                for (j, &to) in list.iter().enumerate().filter(|(_, to)| fits(to)) {
+                    costs[i][j] = match status.loaded.get(&to) {
+                        Some(held) if filaments.contains(held) => -1.,
+                        Some(&held) if !filaments.is_empty() => {
+                            let volumes = filaments.iter().map(|f| matrices[extruder][*f][held]);
+                            volumes.fold(0., |sum: f32, v| sum + v) / filaments.len() as f32
+                        }
+                        _ => 0.,
+                    };
+                }
+            }
+            let places: Vec<i32> = (0..list.len() as i32).collect();
+            let matched =
+                Assignment { left: &places, right: &places, exclusions, ..Default::default() }.solve(Some(&costs));
+            for (i, to) in matched.into_iter().enumerate() {
+                if let Some(to) = usize::try_from(to).ok().and_then(|to| list.get(to)) {
+                    target[list[i]] = *to;
+                }
+            }
+        }
+        for &f in used {
+            map[f] = target[map[f]];
+        }
+    }
+
+    fn free(
+        &self,
+        layers: &Layers,
+        mode: FilamentMapMode,
+        used: Vec<usize>,
+        master: usize,
+        physical: &[Set],
+        status: &Status,
+    ) -> Result<NozzleGroups> {
         let c = self.c;
         let n = c.filament_colour.len();
         let several = self.several();
         if c.nozzle_diameter.len() > 2 {
-            return Err(Error::Unported("Assigning filaments to more than two extruders"));
+            return Err(Error::Unported("Assigning filaments to more than two extruders, which crashes the original,"));
         }
         let nozzles = all_nozzles(c);
         if nozzles.is_empty() {
             return Err(Error::Slicing("No valid nozzle found. Please check nozzle count.".into()));
         }
-        let (_, mut forbidden) = unprintable_limits(&self.physical(&used), &self.geometric);
+        let forbidden = self.forbidden(physical, &used, &nozzles);
         let changers = get_extruder_ams_count(&c.extruder_ams_count).unwrap_or_default();
         let mut capacity = max_group_size(&changers, false).map(|x| x as usize);
         if self.switcher {
@@ -384,15 +624,6 @@ impl<'a> Rules<'a> {
         } else {
             vec![hybrid; n]
         };
-        if !several {
-            for nozzle in &nozzles {
-                forbidden[nozzle.extruder]
-                    .extend(used.iter().filter(|f| self.volumes[**f].contains(&(nozzle.volume as usize))));
-            }
-            let [a, b] = &mut forbidden;
-            let both: Set = used.iter().copied().filter(|f| a.contains(f) && b.contains(f)).collect();
-            [a, b].into_iter().for_each(|set| set.retain(|f| !both.contains(f)));
-        }
         let heads: Vec<usize> = nozzles.iter().map(|n| n.extruder).collect();
         let kinds: Vec<usize> = nozzles.iter().map(|n| n.volume as usize).collect();
         let bowden = |e: usize| c.extruder_type.get(e) == Some(&(ExtruderType::Bowden as i32));
@@ -400,14 +631,8 @@ impl<'a> Rules<'a> {
         let (load, unload) = (c.machine_load_filament_time, c.machine_unload_filament_time);
         let matrices = flush_matrices(c, true)?;
         let custom: Layers = (0..layers.len()).map(|i| custom_order(c, i).unwrap_or_default()).collect();
-        let status = Status::default();
         let grouping = Grouping {
-            sequence: Sequence {
-                layers,
-                custom: if several { &[] } else { &custom },
-                matrices: &matrices,
-                status: &status,
-            },
+            sequence: Sequence { layers, custom: if several { &[] } else { &custom }, matrices: &matrices, status },
             extruders: &heads,
             volumes: &kinds,
             expected: &expected,
@@ -453,7 +678,7 @@ impl<'a> Rules<'a> {
             if mode == FilamentMapMode::AutoForMatch { map } else { self.prefer_master(&grouping, &used, map) }
         };
         let nozzles = if several { nozzles } else { plain_nozzles(c) };
-        Ok(NozzleGroups { nozzles, map, used })
+        Ok(NozzleGroups { nozzles, map, used, ..Default::default() })
     }
 
     /// Swaps the extruders when the master has fewer filaments than the other one.
@@ -527,6 +752,11 @@ fn unprintable_volumes(settings: &PrintSettings) -> Vec<Set> {
 impl PrintSettings {
     /// Writes down where the filaments go, so that everything after it uses the settings for their nozzles.
     pub fn assign_nozzles(&mut self, groups: NozzleGroups) -> Result<()> {
+        if groups.moves {
+            self.update_filament_variants(groups.extruders(), &groups.variants(&self.config))?;
+            self.nozzle_groups = Some(groups);
+            return Ok(());
+        }
         let sized = |map: &[i32], default| {
             if map.len() == groups.map.len() { map.to_vec() } else { vec![default; groups.map.len()] }
         };

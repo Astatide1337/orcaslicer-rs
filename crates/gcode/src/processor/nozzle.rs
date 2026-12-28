@@ -16,7 +16,16 @@ pub struct NozzleGroup {
     pub hotend_as_extruder: bool,
     pub extruders: BTreeMap<usize, usize>,
     pub first: Vec<usize>,
+    /// Among the nozzles of each filament the one with the lowest number, if it is not the first one.
+    pub lowest: Vec<usize>,
+    /// The nozzle of each filament on each layer, when the filaments are planned layer by layer.
+    pub layers: Vec<Vec<usize>>,
     pub volumes: BTreeMap<usize, NozzleVolumeType>,
+}
+impl NozzleGroup {
+    fn fallback(&self, filament: usize) -> Option<usize> {
+        self.lowest.get(filament).or(self.first.get(filament)).copied()
+    }
 }
 #[derive(Default)]
 pub(super) struct Rack {
@@ -34,7 +43,7 @@ impl GCodeProcessor {
         let Ok(id) = text[..text.bytes().take_while(u8::is_ascii_digit).count()].parse::<usize>() else { return };
         let nozzle = h.map(|v| v as i32).filter(|&v| v >= 0).map(|v| v as usize);
         if group.simple {
-            let target = nozzle.filter(|n| group.extruders.contains_key(n)).or_else(|| group.first.get(id).copied());
+            let target = nozzle.filter(|n| group.extruders.contains_key(n)).or_else(|| group.fallback(id));
             if let Some((target, &extruder)) = target.and_then(|t| Some((t, group.extruders.get(&t)?))) {
                 self.tags.rack.installed.insert(extruder, target);
             }
@@ -49,8 +58,7 @@ impl GCodeProcessor {
         if id >= self.tags.colors.len() || id >= 255 || (self.tags.tool == Some(id) && nozzle.is_none()) {
             return;
         }
-        let Some(target) = nozzle.filter(|n| group.extruders.contains_key(n)).or_else(|| group.first.get(id).copied())
-        else {
+        let Some(target) = nozzle.filter(|n| group.extruders.contains_key(n)).or_else(|| group.fallback(id)) else {
             return;
         };
         let Some(&next) = group.extruders.get(&target) else { return };

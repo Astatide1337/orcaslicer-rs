@@ -5,6 +5,7 @@ use orca_config::{
 use orca_model::custom_gcode::{Info, Item, Mode, Type};
 use orca_slicer::print::grouping::Rules;
 use orca_slicer::print::tool_ordering::*;
+use orca_toolpath::ExtrusionRole;
 use serde_json::{Value, json};
 use std::io::{self, BufRead};
 fn run(s: &str) -> Value {
@@ -73,10 +74,15 @@ fn run(s: &str) -> Value {
             .as_array()
             .into_iter()
             .flatten()
-            .map(|v| SupportLayer {
-                print_z: v[0].as_f64().unwrap(),
-                body: v[1].as_bool().unwrap(),
-                interface: v[2].as_bool().unwrap(),
+            .map(|v| {
+                let (body, interface) = (v[1].as_bool().unwrap(), v[2].as_bool().unwrap());
+                let role = match (body, interface) {
+                    (true, true) => ExtrusionRole::Mixed,
+                    (true, false) => ExtrusionRole::SupportMaterial,
+                    (false, true) => ExtrusionRole::SupportMaterialInterface,
+                    (false, false) => ExtrusionRole::None,
+                };
+                SupportLayer { print_z: v[0].as_f64().unwrap(), body, interface, role }
             })
             .collect();
         let mut bands = BeltBrim::default();
@@ -168,7 +174,12 @@ fn run(s: &str) -> Value {
             .collect(),
     };
     o.assign_custom_gcodes(&info, config.filament_diameter.len(), false);
-    let init = o.initial_filaments(&config);
+    // The original writes what it planned into its settings.
+    let mut assigned = config.clone();
+    if !o.filament_map.is_empty() {
+        assigned.filament_map.clone_from(&o.filament_map);
+    }
+    let init = o.initial_filaments(&assigned);
     let stats = &o.single_stats;
     let rows = o
         .layers
@@ -208,7 +219,7 @@ fn run(s: &str) -> Value {
         o.first.unwrap_or(u32::MAX),
         o.last.unwrap_or(u32::MAX),
         o.all,
-        o.most_used_extruder(&config),
+        o.most_used_extruder(&assigned),
         (o.max_additional_fan(&config) as f64).to_bits(),
         parse_cyclic_order(q["cycle"].as_str().unwrap(), config.filament_diameter.len()),
         o.used_mixed,

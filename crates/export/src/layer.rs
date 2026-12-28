@@ -757,6 +757,8 @@ impl<'a> Exporter<'a> {
         let raft = support_layer.is_some_and(|s| s.id < print.objects[s.object].slicing.raft_layers());
         let mut result = LayerResult { id: layer.id, flush: last, ..Default::default() };
         let used = filaments(&tools.extruders);
+        // Layers without filaments count as well: what follows the last layer is as on that one.
+        self.use_columns(if apron { 0 } else { layer.id });
         let Some(&first_filament) = used.first() else { return Ok(result) };
         let print_z = layer.print_z;
         let first_layer = !apron && layer.is_first();
@@ -802,6 +804,7 @@ impl<'a> Exporter<'a> {
         let hop = ZHopType::from_i32(*get_at(&c.z_hop_types, self.fi()));
         let lift = if hop == Some(ZHopType::Normal) { LiftType::Normal } else { LiftType::Spiral };
         self.change_layer(&mut out, print_z);
+        self.use_nozzles();
         if apron {
             if !c.layer_change_gcode.is_empty() {
                 out += &self.layer_change(print_z, has_tower);

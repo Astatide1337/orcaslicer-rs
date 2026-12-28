@@ -140,11 +140,14 @@ pub fn extruders_order(
     (path, cost)
 }
 
-#[derive(Default)]
+/// `NozzleStatusRecorder`: the filament in each nozzle, the nozzle on each extruder, and the extruder in use.
+#[derive(Clone, Debug, Default)]
 pub struct Status {
     pub loaded: BTreeMap<usize, usize>,
     pub nozzle: BTreeMap<usize, usize>,
     pub extruder: Option<usize>,
+    /// The nozzles in the order in which they got their first filament.
+    pub begun: Vec<usize>,
 }
 
 #[derive(Clone)]
