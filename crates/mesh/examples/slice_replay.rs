@@ -64,9 +64,13 @@ fn replay(row: &str, action: &str) -> String {
         line.push_str("end");
         return line;
     }
-    if action == "cut" {
+    if matches!(action, "cut" | "caps") {
         for z in zs {
-            let (upper, lower) = orca_mesh::slicer::cut_mesh(&mesh, z, Default::default());
+            let (upper, lower) = if action == "caps" {
+                orca_mesh::slicer::cut_mesh_capped(&mesh, z, Default::default()).unwrap()
+            } else {
+                orca_mesh::slicer::cut_mesh(&mesh, z, Default::default())
+            };
             for part in [upper, lower] {
                 write!(line, "{} {} ", part.vertices().len(), part.indices().len()).unwrap();
                 for x in part.vertices().iter().flatten() {
@@ -146,4 +150,13 @@ fn reference_projection() {
         .collect::<Vec<_>>()
         .join("\n");
     assert_eq!(actual, include_str!("../../../oracle/geometry/projection.txt").trim());
+}
+#[test]
+fn reference_caps() {
+    let actual = include_str!("../../../oracle/geometry/caps.txt")
+        .lines()
+        .map(|r| replay(r, "caps"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(actual, include_str!("../../../oracle/geometry/caps_expected.txt").trim());
 }

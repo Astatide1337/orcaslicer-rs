@@ -1,4 +1,6 @@
 //! Scaled geometry, paths, transformations and spatial queries.
+mod tessellate;
+pub use tessellate::*;
 mod calipers;
 pub use calipers::*;
 mod circle_fit;

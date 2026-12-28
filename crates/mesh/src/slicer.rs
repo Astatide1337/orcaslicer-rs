@@ -308,7 +308,7 @@ fn transform_vertices(mesh: &IndexedTriangleSet, params: MeshSlicingParams, sing
     vertices
 }
 mod cut;
-pub use cut::cut_mesh;
+pub use cut::{cut_mesh, cut_mesh_capped};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MeshSlicingParamsEx {

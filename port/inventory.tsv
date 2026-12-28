@@ -552,8 +552,8 @@ src/libslic3r/SurfaceCollection.cpp	174	todo
 src/libslic3r/SurfaceCollection.hpp	92	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/SurfaceMesh.hpp	168	todo		
 src/libslic3r/Technologies.hpp	54	todo		
-src/libslic3r/Tesselate.cpp	260	todo		
-src/libslic3r/Tesselate.hpp	26	todo		
+src/libslic3r/Tesselate.cpp	260	partial	crates/geometry	oracle/geometry/caps.sh (GLU cache)
+src/libslic3r/Tesselate.hpp	26	partial	crates/geometry	oracle/geometry/caps.sh (GLU cache)
 src/libslic3r/TextConfiguration.hpp	189	partial	crates/model	metadata only
 src/libslic3r/TextureBake/TextureBakeDebug.cpp	227	todo		
 src/libslic3r/TextureBake/TextureBakeDebug.hpp	126	todo		
@@ -599,8 +599,8 @@ src/libslic3r/TriangleMesh.cpp	1829	partial	crates/mesh	oracle/mesh/run.sh oracl
 src/libslic3r/TriangleMesh.hpp	423	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/solids.sh
 src/libslic3r/TriangleMeshDeal.cpp	43	todo		
 src/libslic3r/TriangleMeshDeal.hpp	11	todo		
-src/libslic3r/TriangleMeshSlicer.cpp	2698	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh
-src/libslic3r/TriangleMeshSlicer.hpp	142	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh
+src/libslic3r/TriangleMeshSlicer.cpp	2698	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/caps.sh
+src/libslic3r/TriangleMeshSlicer.hpp	142	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/caps.sh
 src/libslic3r/TriangleSelector.cpp	2617	partial	crates/model	oracle/model/paint.sh
 src/libslic3r/TriangleSelector.hpp	603	partial	crates/model	oracle/model/paint.sh
 src/libslic3r/TriangleSetSampling.cpp	76	todo		

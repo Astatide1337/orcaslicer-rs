@@ -1,12 +1,14 @@
-//! Uncapped cut_mesh. The cut variant uses a wider vertex tolerance than
+//! TriangleMeshSlicer.cpp cut_mesh. The cut variant uses a wider vertex tolerance than
 //! normal slicing, and scales XY via a double division followed by a float cast.
-use super::{Face, IndexedTriangleSet, Scale, Vec3f, slice_facet};
+use super::{Face, Hit, IndexedTriangleSet, Scale, Segment, Vec3f, slice_facet};
+use orca_geometry::{ExPolygon, SweepRequired, triangulate_expolygons_3d};
 fn equal(a: f32, b: f32) -> bool {
     (a - b).abs() <= 1e-3
 }
 #[derive(Default)]
 struct Half {
     faces: Vec<Face>,
+    lines: Vec<Segment>,
     section: Vec<usize>,
 }
 impl Half {
@@ -15,7 +17,14 @@ impl Half {
             self.faces.push([a, b, c])
         }
     }
-    fn finish(mut self, vertices: &[Vec3f], n: usize) -> IndexedTriangleSet {
+    fn finish(
+        mut self,
+        vertices: &[Vec3f],
+        n: usize,
+        z: f32,
+        scale: Scale,
+        flip: bool,
+    ) -> Result<IndexedTriangleSet, SweepRequired> {
         self.section.sort_unstable();
         self.section.dedup();
         self.section.extend(n..vertices.len());
@@ -28,11 +37,15 @@ impl Half {
         });
         let mut map = vec![0; vertices.len() - n];
         let mut current = None;
+        let mut unique = vec![];
         for i in self.section {
             let j = *current.get_or_insert(i);
             let [x, y, _] = vertices[j];
             if !equal(x, vertices[i][0]) || !equal(y, vertices[i][1]) {
                 current = Some(i)
+            }
+            if current == Some(i) {
+                unique.push(i);
             }
             if i >= n {
                 map[i - n] = current.unwrap()
@@ -52,17 +65,72 @@ impl Half {
                 i += 1
             }
         }
+        let mut points = vertices.to_vec();
+        if !self.lines.is_empty() {
+            let (mut loops, mut open) = super::connect(&self.lines, &[]);
+            super::chain::finish(&mut open, &mut loops, scale);
+            let (contours, holes): (Vec<_>, Vec<_>) = loops.into_iter().partition(|p| p.area() >= 0.);
+            let mut slices: Vec<_> = contours.into_iter().map(|contour| ExPolygon { contour, holes: vec![] }).collect();
+            for hole in holes {
+                if let Some(parent) = slices
+                    .iter_mut()
+                    .filter(|s| s.contour.contains(hole.points[0], true))
+                    .min_by(|a, b| a.contour.area().total_cmp(&b.contour.area()))
+                {
+                    parent.holes.push(hole);
+                }
+            }
+            let triangles = triangulate_expolygons_3d(&slices, z as f64, flip, scale)?;
+            let mut index = |p: [f64; 3]| {
+                let v = p.map(|x| x as f32);
+                let same = |i: usize| equal(vertices[i][0], v[0]) && equal(vertices[i][1], v[1]);
+                if let Some(i) = (0..n).find(|&i| equal(vertices[i][2], z) && same(i)) {
+                    return i;
+                }
+                let k = unique.partition_point(|&i| {
+                    vertices[i][0] < v[0] || ((vertices[i][0] - v[0]).abs() <= 1e-8 && vertices[i][1] < v[1])
+                });
+                // The backwards scan stops before the first entry.
+                if let Some(&i) = unique[k..].iter().chain(unique[..k].iter().skip(1).rev()).find(|&&i| same(i)) {
+                    return i;
+                }
+                if let Some(i) = (vertices.len()..points.len()).find(|&i| points[i] == v) {
+                    return i;
+                }
+                points.push(v);
+                points.len() - 1
+            };
+            for t in triangles.chunks_exact(3) {
+                self.faces.push([index(t[0]), index(t[1]), index(t[2])]);
+            }
+            self.faces.retain(|&[a, b, c]| a != b && a != c && b != c);
+        }
         let mut part = IndexedTriangleSet {
-            vertices: vertices.to_vec(),
+            vertices: points,
             properties: vec![Default::default(); self.faces.len()],
             indices: self.faces,
         };
         part.compactify_vertices();
-        part
+        Ok(part)
     }
 }
 /// Return (upper, lower), without triangulating the caps.
 pub fn cut_mesh(mesh: &IndexedTriangleSet, z: f32, scale: Scale) -> (IndexedTriangleSet, IndexedTriangleSet) {
+    cut(mesh, z, scale, false).expect("no tessellation for open cuts")
+}
+pub fn cut_mesh_capped(
+    mesh: &IndexedTriangleSet,
+    z: f32,
+    scale: Scale,
+) -> Result<(IndexedTriangleSet, IndexedTriangleSet), SweepRequired> {
+    cut(mesh, z, scale, true)
+}
+fn cut(
+    mesh: &IndexedTriangleSet,
+    z: f32,
+    scale: Scale,
+    caps: bool,
+) -> Result<(IndexedTriangleSet, IndexedTriangleSet), SweepRequired> {
     let mut vertices = mesh.vertices.clone();
     let n = vertices.len();
     let mut upper = Half::default();
@@ -79,6 +147,15 @@ pub fn cut_mesh(mesh: &IndexedTriangleSet, z: f32, scale: Scale) -> (IndexedTria
                 if equal(h[j], z) && equal(h[k], z) {
                     let half = if h[(j + 2) % 3] < z { &mut lower } else { &mut upper };
                     half.section.extend([f[j], f[k]]);
+                    if caps {
+                        let hit = |i: usize| {
+                            Hit::vertex(
+                                f[i],
+                                [scale.scale(v[i][0] as f64) as f32, scale.scale(v[i][1] as f64) as f32, z],
+                            )
+                        };
+                        half.lines.push(if h[(j + 2) % 3] < z { [hit(k), hit(j)] } else { [hit(j), hit(k)] });
+                    }
                     break;
                 }
             }
@@ -107,6 +184,10 @@ pub fn cut_mesh(mesh: &IndexedTriangleSet, z: f32, scale: Scale) -> (IndexedTria
         let Some(mut line) = slice_facet(z, scaled, f, edges, low) else {
             continue;
         };
+        if caps {
+            upper.lines.push(line);
+            lower.lines.push(line);
+        }
         let mut iv = if let Some(j) = h.iter().position(|&v| equal(v, z)) {
             let k = (j + 1) % 3;
             let l = (j + 2) % 3;
@@ -157,5 +238,5 @@ pub fn cut_mesh(mesh: &IndexedTriangleSet, z: f32, scale: Scale) -> (IndexedTria
             _ => (),
         }
     }
-    (upper.finish(&vertices, n), lower.finish(&vertices, n))
+    Ok((upper.finish(&vertices, n, z, scale, true)?, lower.finish(&vertices, n, z, scale, false)?))
 }
