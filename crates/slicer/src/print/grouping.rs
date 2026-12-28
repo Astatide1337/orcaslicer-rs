@@ -335,7 +335,12 @@ impl<'a> Rules<'a> {
         let settings = &print.settings;
         let mut rules = Self::of_config(&settings.config, settings.is_bbl_printer);
         let c = rules.c;
-        if !rules.groups() {
+        let mixed = |f: &u32| c.filament_is_mixed.get(*f as usize).is_some_and(|v| *v != 0);
+        rules.moves = settings.full_config.bool("enable_filament_dynamic_map") == Some(true)
+            && c.filament_map_mode == FilamentMapMode::AutoForFlush
+            && c.nozzle_diameter.len() > 1
+            && !print.filaments(false).iter().any(mixed);
+        if !rules.groups() && !rules.moves {
             return Ok(rules);
         }
         rules.switcher = settings.full_config.bool("has_filament_switcher") == Some(true);
@@ -361,11 +366,6 @@ impl<'a> Rules<'a> {
         rules.support_only =
             (0..c.filament_colour.len()).map(|f| support.contains(&f) && !model.contains(&f)).collect();
         rules.volumes = unprintable_volumes(settings);
-        let mixed = |f: &u32| c.filament_is_mixed.get(*f as usize).is_some_and(|v| *v != 0);
-        rules.moves = settings.full_config.bool("enable_filament_dynamic_map") == Some(true)
-            && c.filament_map_mode == FilamentMapMode::AutoForFlush
-            && c.nozzle_diameter.len() > 1
-            && !print.filaments(false).iter().any(mixed);
         Ok(rules)
     }
     fn several(&self) -> bool {
@@ -476,10 +476,19 @@ impl<'a> Rules<'a> {
     /// what the nozzles hold by then. `custom` has the orders that the settings give, counted from 1.
     pub(super) fn plan(&self, layers: &Layers, custom: &Layers, status: &mut Status) -> Result<NozzleGroups> {
         let c = self.c;
+        if c.nozzle_diameter.len() > 2 {
+            return Err(Error::Unported(
+                "Moving filaments between more than two extruders, which crashes the original,",
+            ));
+        }
         let master = (c.master_extruder_id - 1).max(0) as usize;
         let used = used_filaments(layers);
         let physical = self.physical(&used);
         let nozzles = all_nozzles(c);
+        // The original uses such a number as it is and reads beyond its lists.
+        if nozzles.is_empty() || master >= nozzles.len() {
+            return Err(Error::Slicing("No valid nozzle found. Please check nozzle count.".into()));
+        }
         let forbidden = self.forbidden(&physical, &used, &nozzles);
         let heads: Vec<usize> = nozzles.iter().map(|n| n.extruder).collect();
         let matrices = flush_matrices(c, true)?;
@@ -504,7 +513,12 @@ impl<'a> Rules<'a> {
                 ..Default::default()
             };
             let ids: Vec<usize> = sets[range.start].iter().copied().collect();
-            let mut map = self.free(&own, FilamentMapMode::AutoForFlush, ids.clone(), master, &physical, &before)?.map;
+            let mut map = if self.groups() {
+                self.free(&own, FilamentMapMode::AutoForFlush, ids.clone(), master, &physical, &before)?.map
+            } else {
+                // Other printers have a filament for each extruder.
+                (0..c.filament_colour.len()).map(|f| if f < nozzles.len() { f } else { master }).collect()
+            };
             self.keep_nozzles(&mut map, &ids, &nozzles, &forbidden, &matrices, status);
             let pairs: Vec<_> = own[0].iter().map(|f| (*f, map[*f])).collect();
             let sequence = Sequence { layers: &own, custom: &custom[range.clone()], matrices: &matrices, status };
@@ -592,7 +606,7 @@ impl<'a> Rules<'a> {
         let n = c.filament_colour.len();
         let several = self.several();
         if c.nozzle_diameter.len() > 2 {
-            return Err(Error::Unported("Assigning filaments to more than two extruders"));
+            return Err(Error::Unported("Assigning filaments to more than two extruders, which crashes the original,"));
         }
         let nozzles = all_nozzles(c);
         if nozzles.is_empty() {
