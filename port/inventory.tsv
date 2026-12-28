@@ -595,7 +595,7 @@ src/libslic3r/Time.cpp	313	todo
 src/libslic3r/Time.hpp	80	todo		
 src/libslic3r/Timer.cpp	23	todo		
 src/libslic3r/Timer.hpp	94	todo		
-src/libslic3r/TriangleMesh.cpp	1829	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/solids.sh
+src/libslic3r/TriangleMesh.cpp	1829	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/solids.sh oracle/geometry/hulls.sh
 src/libslic3r/TriangleMesh.hpp	423	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/solids.sh
 src/libslic3r/TriangleMeshDeal.cpp	43	todo		
 src/libslic3r/TriangleMeshDeal.hpp	11	todo		
@@ -1901,7 +1901,7 @@ deps_src/miniz/	9467	todo
 deps_src/nanosvg/	4603	todo		
 deps_src/nlohmann/	26634	todo		
 deps_src/pybind11/	24403	todo		
-deps_src/qhull/	76058	todo		
+deps_src/qhull/	76058	partial	crates/mesh	oracle/geometry/hulls.sh (linked 2020.2 Qt, simplicial)
 deps_src/qoi/	677	todo		
 deps_src/semver/	768	todo		
 deps_src/stb_dxt/	1049	todo		

@@ -1,4 +1,6 @@
 //! TriangleMesh.cpp, TriangleMesh.hpp and deps_src/admesh/stl.h.
+mod hull;
+pub use hull::*;
 mod primitives;
 pub use primitives::*;
 mod mass;

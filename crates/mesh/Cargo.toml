@@ -31,3 +31,7 @@ test = true
 [[example]]
 name = "solids"
 test = true
+
+[[example]]
+name = "hulls"
+test = true
