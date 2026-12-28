@@ -229,3 +229,83 @@ pub fn discretize_parabola(focus: Point, line: Segment, start: Point, end: Point
     out.push(end);
     out
 }
+
+/// VoronoiUtils.cpp. The caller supplies successors within each ring, including wraparound.
+pub fn source_point_index(cell: &Cell, successors: &[usize]) -> Option<usize> {
+    let i = cell.source_index().usize();
+    let &next = successors.get(i)?;
+    if cell.contains_segment_startpoint() { Some(i) } else { cell.contains_segment_endpoint().then_some(next) }
+}
+
+/// Vertex portion of Geometry/VoronoiOffset.cpp annotate_inside_outside.
+/// A segment site provides orientation. Point-only edges inherit it from their cells.
+pub fn inside_vertices(d: &Diagram, segments: &[Segment]) -> Vec<bool> {
+    use crate::utils::ctypes::ulp_comparison;
+    let matches = |id: VertexId, p: Point| {
+        let v = d.vertex(id).unwrap();
+        ulp_comparison(v.x(), p[0] as f64, 128).is_eq() && ulp_comparison(v.y(), p[1] as f64, 128).is_eq()
+    };
+    let mut contour = vec![false; d.num_vertices()];
+    let mut inside = vec![None; d.num_vertices()];
+    let mut cells = vec![None; d.num_cells()];
+    let sites = |id: EdgeId| {
+        let e = d.edge(id).unwrap();
+        [e, d.edge(e.twin().unwrap()).unwrap()].map(|h| d.cell(h.cell().unwrap()).unwrap())
+    };
+    for e in d.edges() {
+        let Some(a) = e.vertex0() else { continue };
+        let [l, r] = sites(e.id());
+        let on_site = source_point(l, segments)
+            .map_or_else(|| ends(segments[l.source_index().usize()]).iter().any(|&p| matches(a, p)), |p| matches(a, p));
+        contour[a.usize()] |= on_site;
+        if e.is_secondary() {
+            let b = d.edge_get_vertex1(e.id()).unwrap();
+            let p = source_point(l, segments).or_else(|| source_point(r, segments)).unwrap();
+            let endpoint = if matches(a, p) { a } else { b.unwrap_or(a) };
+            contour[endpoint.usize()] = true;
+        }
+    }
+    let mut unresolved = Vec::new();
+    for e in d.edges() {
+        let Some(a) = e.vertex0() else { continue };
+        let pair = sites(e.id());
+        let Some(b) = d.edge_get_vertex1(e.id()).unwrap() else {
+            if e.is_primary() {
+                inside[a.usize()] = Some(false)
+            }
+            for c in pair {
+                if c.contains_point() {
+                    cells[c.id().usize()] = Some(false)
+                }
+            }
+            continue;
+        };
+        let Some([x, y, u, v]) = pair.iter().find_map(|c| source_segment(c, segments)) else {
+            unresolved.push((a.usize(), b.usize(), pair.map(|c| c.id().usize())));
+            continue;
+        };
+        if contour[b.usize()] {
+            continue;
+        }
+        let q = d.vertex(b).unwrap();
+        let value = (q.x() - x as f64) * (v - y) as f64 <= (q.y() - y as f64) * (u - x) as f64;
+        inside[b.usize()] = Some(value);
+        if !contour[a.usize()] {
+            inside[a.usize()] = Some(value)
+        }
+        for c in pair {
+            if c.contains_point() {
+                cells[c.id().usize()] = Some(value)
+            }
+        }
+    }
+    for (a, b, [i, j]) in unresolved {
+        if let Some(value) = cells[i].or(cells[j]).or(inside[a]) {
+            inside[a] = Some(value);
+            inside[b] = Some(value);
+            cells[i] = Some(value);
+            cells[j] = Some(value);
+        }
+    }
+    inside.into_iter().map(|v| v == Some(true)).collect()
+}

@@ -117,6 +117,7 @@ name = "orca-geometry"
 version = "2.5.5"
 dependencies = [
  "orca-clipper2",
+ "orca-voronoi",
  "rayon",
 ]
 

@@ -8,6 +8,8 @@ mod grid;
 #[doc(hidden)]
 pub mod libstdcxx_sort;
 mod line;
+mod medial_axis;
+pub use medial_axis::medial_axis;
 mod path;
 mod point;
 mod polygon;

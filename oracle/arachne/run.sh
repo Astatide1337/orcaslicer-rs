@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+work=$(mktemp -d "${TMPDIR:-/tmp}/agent-arachne.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+oracle/reference_program.sh oracle/arachne/main.cpp "$work/ref"
+cargo build -j4 --release -p orca-geometry --example medial_replay
+python3 oracle/arachne/cases.py "${1:-3000}" >"$work/in"
+time "$work/ref" <"$work/in" >"$work/out"
+time "${CARGO_TARGET_DIR:-target}/release/examples/medial_replay" <"$work/in" >"$work/rust"
+cmp "$work/out" "$work/rust"
+wc -l "$work/rust"

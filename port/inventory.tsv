@@ -349,16 +349,16 @@ src/libslic3r/Geometry/Circle.hpp	190	todo
 src/libslic3r/Geometry/ConvexHull.cpp	433	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Geometry/ConvexHull.hpp	38	todo		
 src/libslic3r/Geometry/Curves.hpp	224	todo		
-src/libslic3r/Geometry/MedialAxis.cpp	710	todo		
-src/libslic3r/Geometry/MedialAxis.hpp	53	todo		
-src/libslic3r/Geometry/Voronoi.cpp	370	partial	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi (Rust only)
-src/libslic3r/Geometry/Voronoi.hpp	210	partial	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi (Rust only)
-src/libslic3r/Geometry/VoronoiOffset.cpp	1646	todo		
-src/libslic3r/Geometry/VoronoiOffset.hpp	150	todo		
-src/libslic3r/Geometry/VoronoiUtils.cpp	354	partial	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi (Rust only)
-src/libslic3r/Geometry/VoronoiUtils.hpp	164	partial	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi (Rust only)
-src/libslic3r/Geometry/VoronoiUtilsCgal.cpp	343	ported	crates/voronoi/src/slicer/exact.rs	cargo test -p orca-voronoi (Rust only)
-src/libslic3r/Geometry/VoronoiUtilsCgal.hpp	27	ported	crates/voronoi/src/slicer/exact.rs	cargo test -p orca-voronoi (Rust only)
+src/libslic3r/Geometry/MedialAxis.cpp	710	ported	crates/geometry/src/medial_axis.rs	oracle/arachne/run.sh
+src/libslic3r/Geometry/MedialAxis.hpp	53	ported	crates/geometry/src/medial_axis.rs	oracle/arachne/run.sh
+src/libslic3r/Geometry/Voronoi.cpp	370	ported	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi, oracle/arachne/run.sh (medial axis)
+src/libslic3r/Geometry/Voronoi.hpp	210	ported	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi, oracle/arachne/run.sh (medial axis)
+src/libslic3r/Geometry/VoronoiOffset.cpp	1646	partial	crates/voronoi/src/slicer.rs	oracle/arachne/run.sh (vertex classification)
+src/libslic3r/Geometry/VoronoiOffset.hpp	150	partial	crates/voronoi/src/slicer.rs	oracle/arachne/run.sh (vertex classification)
+src/libslic3r/Geometry/VoronoiUtils.cpp	354	ported	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi, oracle/arachne/run.sh (medial axis)
+src/libslic3r/Geometry/VoronoiUtils.hpp	164	ported	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi, oracle/arachne/run.sh (medial axis)
+src/libslic3r/Geometry/VoronoiUtilsCgal.cpp	343	ported	crates/voronoi/src/slicer/exact.rs	cargo test -p orca-voronoi, oracle/arachne/run.sh (medial axis)
+src/libslic3r/Geometry/VoronoiUtilsCgal.hpp	27	ported	crates/voronoi/src/slicer/exact.rs	cargo test -p orca-voronoi, oracle/arachne/run.sh (medial axis)
 src/libslic3r/Geometry/VoronoiVisualUtils.hpp	470	todo		
 src/libslic3r/Geometry.cpp	910	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Geometry.hpp	580	partial	crates/geometry	oracle/geometry/run.sh
