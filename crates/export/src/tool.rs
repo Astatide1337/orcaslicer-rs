@@ -2,9 +2,13 @@
 use crate::exporter::{Exporter, fail, on};
 use orca_config::DynamicConfig;
 use orca_config::option::{Value, get_at};
+use orca_gcode::LiftType;
 use orca_gcode::extents::InternalRegions;
+use orca_gcode::processor::scan::last_z;
+use orca_geometry::EPSILON;
 use orca_seams::travel::{Around, Dimensions};
-use orca_slicer::print::{Error, Result};
+use orca_slicer::print::{Print, Result};
+use orca_toolpath::ExtrusionRole;
 
 impl Exporter<'_> {
     /// The mean nozzle of the filaments of an object, for layers without walls.
@@ -113,16 +117,9 @@ impl Exporter<'_> {
         config.insert("flush_temperatures", Value::Ints(flush_temperature));
     }
 
-    /// Selects the first filament of a print with one filament.
-    pub(crate) fn set_extruder(&mut self, filament: usize, _print_z: f64, _by_object: bool) -> Result<String> {
-        if !self.writer.need_toolchange(filament) {
-            return Ok(String::new());
-        }
-        if self.writer.filament().is_some() {
-            return Err(Error::Unported("Changing filaments"));
-        }
-        let (c, i) = (self.c, self.filament_index(filament));
-        let extruder = self.extruder_id(filament) as i32;
+    /// Tells templates which filament and nozzle are active from now on.
+    fn announce(&mut self, filament: usize) {
+        let (c, i, extruder) = (self.c, self.filament_index(filament), self.extruder_id(filament) as i32);
         let config = &mut self.parser.parser.config;
         for (key, value) in [
             ("current_extruder", filament as i32),
@@ -130,35 +127,363 @@ impl Exporter<'_> {
             ("current_extruder_id", extruder),
             ("current_nozzle_id", extruder),
             ("current_hotend", extruder),
+            ("long_retraction_when_ec", (*get_at(&c.long_retractions_when_ec, i)).into()),
         ] {
             config.insert(key, Value::Int(value));
         }
         config.insert("retraction_distance_when_ec", Value::Float(*get_at(&c.retraction_distances_when_ec, i)));
-        config.insert("long_retraction_when_ec", Value::Int((*get_at(&c.long_retractions_when_ec, i)).into()));
-        let mut out = self.writer.toolchange(filament, extruder);
-        if !out.is_empty() && c.single_extruder_multi_material && !c.enable_prime_tower {
+    }
+
+    /// The temperature again, because the firmware may change it with the tool.
+    fn restore_temperature(&self, out: &mut String, filament: usize) {
+        let c = self.c;
+        if c.single_extruder_multi_material && !c.enable_prime_tower {
             let temperatures =
                 if self.layer_index <= 0 { &c.nozzle_temperature_initial_layer } else { &c.nozzle_temperature };
-            out.push_str(&self.writer.set_temperature(*get_at(temperatures, i) as u32, false, -1));
+            let temperature = *get_at(temperatures, self.filament_index(filament));
+            out.push_str(&self.writer.set_temperature(temperature as u32, false, -1));
         }
+    }
+
+    fn start_filament(&mut self, out: &mut String, filament: usize, single: bool) {
+        let (c, i) = (self.c, self.filament_index(filament));
         let template = get_at(&c.filament_start_gcode, filament);
-        if !template.is_empty() {
-            let mut config: DynamicConfig =
-                self.layer_placeholders(self.layer_index, self.writer.position[2] - c.z_offset);
-            config.insert("filament_extruder_id", Value::Int(filament as i32));
+        if template.is_empty() {
+            return;
+        }
+        let mut config: DynamicConfig = self.layer_placeholders(self.layer_index, self.writer.position[2] - c.z_offset);
+        config.insert("filament_extruder_id", Value::Int(filament as i32));
+        if single {
             let distance = *get_at(&c.retraction_distances_when_cut, i);
             config.insert("retraction_distance_when_cut", Value::Float(distance));
             config.insert("long_retraction_when_cut", Value::Bool(on(&c.long_retractions_when_cut, i)));
-            out.push_str(&self.custom_gcode("filament_start_gcode", template, filament, Some(&config)));
-            if !out.is_empty() && !out.ends_with('\n') {
-                out.push('\n');
-            }
         }
+        out.push_str(&self.custom_gcode("filament_start_gcode", template, filament, Some(&config)));
+        end_line(out);
+    }
+
+    fn filament_pressure_advance(&mut self, out: &mut String, filament: usize) {
+        let (c, i) = (self.c, self.filament_index(filament));
         if on(&c.enable_pressure_advance, i) {
             let value = *get_at(&c.pressure_advance, i);
             self.pa_reset = Some(value);
             out.push_str(&self.writer.set_pressure_advance(value, -1));
         }
+    }
+
+    /// `GCode::set_extruder`. `between_objects` means that no layer is being printed.
+    pub(crate) fn set_extruder(&mut self, filament: usize, print_z: f64, between_objects: bool) -> Result<String> {
+        if !self.writer.need_toolchange(filament) {
+            return Ok(String::new());
+        }
+        let nozzle = self.extruder_id(filament) as i32;
+        let mut out = String::new();
+        if self.writer.multiple() {
+            out = self.change_filament(filament, print_z, between_objects)?;
+        } else {
+            self.announce(filament);
+            out.push_str(&self.writer.toolchange(filament, nozzle));
+            if !out.is_empty() {
+                self.restore_temperature(&mut out, filament);
+            }
+            self.start_filament(&mut out, filament, true);
+            self.filament_pressure_advance(&mut out, filament);
+        }
+        if let Some(slot) = self.loaded.get_mut(nozzle as usize) {
+            *slot = Some(filament);
+        }
         Ok(out)
+    }
+
+    /// `OozePrevention`: the temperature that a filament prints with.
+    fn active_temperature(&self, filament: usize) -> i32 {
+        let (c, i) = (self.c, self.filament_index(filament));
+        let normal = *get_at(&c.nozzle_temperature, i);
+        let first = self.current.is_none_or(|l| l.id == 0) || normal == 0;
+        if first { *get_at(&c.nozzle_temperature_initial_layer, i) } else { normal }
+    }
+    /// Lets the filament that is about to rest cool down, completely when it is not needed again.
+    fn cool_down(&self, out: &mut String, filament: usize) {
+        let (c, order) = (self.c, &self.plate.tools);
+        let z = self.current.map_or(self.writer.position[2], |l| l.print_z);
+        let mut temperature = 0;
+        if order.layers.is_empty() || !order.is_last_extrusion_layer(z, filament as u32) {
+            temperature = *get_at(&c.idle_temperature, filament);
+            if temperature == 0 {
+                if c.standby_temperature_delta == 0 {
+                    return;
+                }
+                temperature = self.active_temperature(filament) + c.standby_temperature_delta;
+            }
+        }
+        let gcode = self.writer.set_temperature(temperature as u32, false, filament as i32);
+        out.push_str(&gcode[..gcode.len().saturating_sub(1)]);
+        out.push_str(" ;cooldown\n");
+    }
+
+    fn change_filament(&mut self, filament: usize, print_z: f64, between_objects: bool) -> Result<String> {
+        let c = self.c;
+        self.toolchange_count += 1;
+        let mut out = String::new();
+        self.retract(&mut out, true, false, LiftType::Normal, false, ExtrusionRole::None);
+        self.wipe.path.points.clear();
+        if between_objects {
+            self.writer.add_object_change_labels(&mut out);
+        }
+        if let Some(old) = self.writer.filament() {
+            let template = get_at(&c.filament_end_gcode, old);
+            if !template.is_empty() {
+                let mut config = self.layer_placeholders(self.layer_index, self.writer.position[2] - c.z_offset);
+                config.insert("filament_extruder_id", Value::Int(self.extruder_id(old) as i32));
+                out.push_str(&self.custom_gcode("filament_end_gcode", template, old, Some(&config)));
+                end_line(&mut out);
+            }
+            if self.ooze_prevention {
+                self.cool_down(&mut out, old);
+            }
+        }
+        let config = self.change_placeholders(filament, print_z)?;
+        let mut template = String::new();
+        self.retract(&mut template, false, false, LiftType::Spiral, true, ExtrusionRole::None);
+        template.push_str(&c.change_filament_gcode);
+        let mut change = String::new();
+        if !(template.is_empty() || c.manual_filament_change && self.toolchange_count == 1) {
+            change = self.custom_gcode("change_filament_gcode", &template, filament, Some(&config));
+            end_line(&mut change);
+            let guarded = c.fan_speedup_time != 0. || c.fan_kickstart > 0.;
+            let [before, after] =
+                if guarded { [";_FAN_MOVER_SKIP_START\n", ";_FAN_MOVER_SKIP_END\n"] } else { [""; 2] };
+            for text in [before, &change, after, ";_FORCE_RESUME_FAN_SPEED\n"] {
+                out.push_str(text);
+            }
+            self.writer.position_clear = false;
+            if let Some(z) = last_z(&change) {
+                self.writer.position[2] = z;
+            }
+        }
+        if c.single_extruder_multi_material {
+            self.writer.reset_e(false);
+        }
+        let command = self.writer.toolchange(filament, self.extruder_id(filament) as i32);
+        if !changes_tool(&change, self.writer.toolchange_prefix(), filament) {
+            out.push_str(&command);
+        }
+        self.restore_temperature(&mut out, filament);
+        self.announce(filament);
+        let i = self.filament_index(filament);
+        let config = &mut self.parser.parser.config;
+        let distance = *get_at(&c.retraction_distances_when_cut, i);
+        config.insert("retraction_distance_when_cut", Value::Float(distance));
+        config.insert("long_retraction_when_cut", Value::Int((*get_at(&c.long_retractions_when_cut, i)).into()));
+        self.start_filament(&mut out, filament, false);
+        if self.ooze_prevention && c.standby_temperature_delta != 0 {
+            let temperature = self.active_temperature(filament) as u32;
+            out.push_str(&self.writer.set_temperature(temperature, true, filament as i32));
+        }
+        self.filament_pressure_advance(&mut out, filament);
+        // The firmware may have moved the nozzle.
+        self.last_pos_defined = false;
+        Ok(out)
+    }
+
+    /// The volume to push through the nozzle before a filament is clean, after the one that was there.
+    fn purge_volume(&self, old: usize, filament: usize) -> f32 {
+        let c = self.c;
+        let extruder = self.extruder_id(filament);
+        let nozzles = c.nozzle_diameter.len();
+        let matrix = &c.flush_volumes_matrix;
+        let part = |i: usize| ((matrix.len() / nozzles * i) as f64 + EPSILON) as usize;
+        let matrix = if nozzles == 1 { &matrix[..] } else { &matrix[part(extruder)..part(extruder + 1)] };
+        let before = if self.extruder_id(old) == extruder { Some(old) } else { self.loaded[extruder] };
+        let volume = before.map_or(0., |before| {
+            let volume = matrix.get(before * c.filament_colour.len() + filament).map_or(0., |v| *v as f32);
+            (f64::from(volume) * get_at(&c.flush_multiplier, extruder)) as f32
+        });
+        // The printer extrudes this much itself to see whether the filament arrived.
+        (volume - (*get_at(&c.grab_length, extruder) * 2.4) as f32).max(0.)
+    }
+
+    fn change_placeholders(&mut self, filament: usize, print_z: f64) -> Result<DynamicConfig> {
+        let c = self.c;
+        let (i, extruder) = (self.filament_index(filament), self.extruder_id(filament));
+        let first = self.is_first_layer();
+        let temperature = |first: bool, i: usize| {
+            *get_at(if first { &c.nozzle_temperature_initial_layer } else { &c.nozzle_temperature }, i)
+        };
+        let area = (std::f64::consts::PI / 4. * get_at(&c.filament_diameter, filament).powi(2)) as f32;
+        let speed = |i: usize| match (60. * get_at(&c.filament_max_volumetric_speed, i) / f64::from(area)) as i32 {
+            0 => 100,
+            speed => speed,
+        };
+        let old = self.writer.filament().or(self.start_filament.take());
+        let volume = old.map_or(0., |old| self.purge_volume(old, filament));
+        let length = volume / area;
+        let old_i = old.map(|old| self.filament_index(old));
+        let old_extruder = old.map(|old| self.extruder_id(old));
+        let retraction = |v: &[f64], i: Option<usize>| i.map_or(0., |i| f64::from(*get_at(v, i) as f32));
+        let id = |v: Option<usize>| v.map_or(-1, |v| v as i32);
+
+        let mut config = self.layer_placeholders(self.layer_index, print_z);
+        let interface_temperature = match *get_at(&c.filament_tower_interface_print_temp, filament) {
+            -1 => *get_at(&c.nozzle_temperature_range_high, i),
+            temperature => temperature,
+        };
+        for (key, value) in [
+            ("previous_extruder", id(old)),
+            ("next_extruder", filament as i32),
+            ("current_hotend", id(old_extruder)),
+            ("next_hotend", extruder as i32),
+            ("current_nozzle_id", id(old_extruder)),
+            ("next_nozzle_id", extruder as i32),
+            ("current_filament_id", id(old)),
+            ("next_filament_id", filament as i32),
+            ("toolchange_count", self.toolchange_count),
+            ("fan_speed", 0),
+            ("old_filament_temp", old_i.map_or(0, |i| temperature(first, i))),
+            ("new_filament_temp", temperature(first || print_z.abs() < EPSILON, i)),
+            ("old_filament_e_feedrate", old_i.map_or(200, speed)),
+            ("new_filament_e_feedrate", speed(i)),
+            ("filament_tower_interface_print_temp", interface_temperature),
+        ] {
+            config.insert(key, Value::Int(value));
+        }
+        let [x, y, z] = self.writer.position;
+        let points = travel_points(self.print).map(|p| p.map(|v| f64::from(v as f32)));
+        let purge = f64::from(length / 2.);
+        let speed = f64::from(self.outer_wall_volumetric_speed(filament)?);
+        for (key, value) in [
+            ("outer_wall_volumetric_speed", speed),
+            ("filament_retract_length_nc", retraction(&c.filament_retract_length_nc, old_i)),
+            ("new_extruder_retracted_length", self.writer.tools.retracted_length(filament)),
+            ("old_retract_length", retraction(&c.retraction_length, old_i)),
+            ("new_retract_length", retraction(&c.retraction_length, Some(i))),
+            ("old_retract_length_toolchange", retraction(&c.retract_length_toolchange, old_i)),
+            ("new_retract_length_toolchange", retraction(&c.retract_length_toolchange, Some(i))),
+            ("x_after_toolchange", x),
+            ("y_after_toolchange", y),
+            ("z_after_toolchange", z),
+            ("first_flush_volume", purge),
+            ("second_flush_volume", purge),
+            ("travel_point_1_x", points[0][0]),
+            ("travel_point_1_y", points[0][1]),
+            ("travel_point_2_x", points[1][0]),
+            ("travel_point_2_y", points[1][1]),
+            ("travel_point_3_x", points[2][0]),
+            ("travel_point_3_y", points[2][1]),
+            ("wipe_avoid_pos_x", 110.),
+            ("filament_tower_interface_purge_volume", *get_at(&c.filament_tower_interface_purge_volume, filament)),
+            ("flush_length", f64::from(length)),
+            ("toolchange_z", print_z),
+        ] {
+            config.insert(key, Value::Float(value));
+        }
+        let parts = ((volume / 135.).round() as i32).min(4);
+        for n in 1..=4 {
+            let part = if n <= parts { f64::from(length / parts as f32) } else { 0. };
+            config.insert(&format!("flush_length_{n}"), Value::Float(part));
+        }
+        for (key, value) in [
+            ("relative_e_axis", c.use_relative_e_distances),
+            ("wipe_avoid_perimeter", false),
+            ("is_prime_tower_interface", false),
+        ] {
+            config.insert(key, Value::Bool(value));
+        }
+        let variant = |i: Option<usize>| i.and_then(|i| c.printer_extruder_variant.get(i)).cloned().unwrap_or_default();
+        config.insert("old_extruder_variant", Value::String(variant(old_extruder)));
+        config.insert("new_extruder_variant", Value::String(variant(Some(extruder))));
+        config.insert("nozzle_diameter_at_nozzle_id", Value::Floats(c.nozzle_diameter.clone()));
+        config.insert("nozzle_volume_types", Value::Strings(self.nozzle_volume_types()));
+        config.insert("filament_cooling_before_tower", Value::Floats(vec![0.; c.filament_type.len()]));
+        for key in ["flush_volumetric_speeds", "flush_temperatures"] {
+            if let Some(option) = self.parser.parser.config.get(key) {
+                config.insert(key, option.clone());
+            }
+        }
+        Ok(config)
+    }
+}
+
+fn end_line(text: &mut String) {
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+}
+
+/// `custom_gcode_changes_tool`: whether the last tool that a template selects is this one.
+fn changes_tool(gcode: &str, prefix: &str, filament: usize) -> bool {
+    let mut found = false;
+    // Later matches begin after the first letter of the one before.
+    for (at, _) in gcode.char_indices().filter(|(at, _)| gcode[*at..].starts_with(prefix)) {
+        if at + 1 == gcode.len() {
+            break;
+        }
+        let line = &gcode[gcode[..at].rfind('\n').map_or(0, |i| i + 1)..at];
+        if !line.bytes().all(|b| b.is_ascii_whitespace() || b == 0x0b) {
+            continue;
+        }
+        // Upstream reads the number behind the first letter, not behind the whole prefix.
+        let number = gcode[at + 1..].trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '\u{b}');
+        let digits = number.len() - number.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        if let Ok(id) = number[..digits].parse::<u32>() {
+            found = id as usize == filament;
+        }
+    }
+    found
+}
+
+/// `get_path_of_change_filament`: the way from the cutter to the chute, around the objects.
+fn travel_points(print: &Print) -> [[f64; 2]; 3] {
+    let c = &print.settings.config;
+    let (&[start, end], &[_, _, corner, _]) = (&c.start_end_points[..], &c.bed_exclude_area[..]) else {
+        return [[54., 0.], [54., 0.], [54., 245.]];
+    };
+    let cutter = corner[1] + 2.;
+    let mut left = true;
+    let mut taken: Vec<[f64; 2]> = vec![];
+    for object in &print.objects {
+        let bounds = object.model.bounding_box_exact();
+        left &= !(bounds.min[0] < start[0] && bounds.min[1] < cutter);
+        let mut own = [bounds.min[0] - 2., bounds.max[0] + 2.];
+        let place = own;
+        taken.retain(|other| {
+            let meets = other[1] >= place[0] && other[0] <= place[1];
+            if meets {
+                own = [own[0].min(other[0]), own[1].max(other[1])];
+            }
+            !meets
+        });
+        taken.push(own);
+    }
+    taken.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let mut free = vec![];
+    let mut from = 0.;
+    for [min, max] in taken {
+        if min > from {
+            free.push([from, min]);
+        }
+        from = max;
+    }
+    free.push([from, 255.]);
+    let mut path = 255.;
+    for [min, max] in free {
+        if min > end[0] {
+            if (end[0] - path).abs() >= min - end[0] {
+                path = min;
+            }
+            break;
+        }
+        if max >= end[0] {
+            path = end[0];
+            break;
+        }
+        if left || max >= start[0] {
+            path = max;
+        }
+    }
+    if path < start[0] {
+        [[start[0], cutter], [path, cutter], [path, end[1]]]
+    } else {
+        [[path, 0.], [path, 0.], [path, end[1]]]
     }
 }

@@ -1,7 +1,7 @@
 //! `Print::process`: all steps from the model to the paths, and what surrounds the objects on the plate.
 use crate::exporter::fail;
 use crate::material;
-use crate::tools::{ToolOrdering, by_object};
+use crate::tools::{self, LayerTools, ToolOrdering, by_object};
 use orca_brim as brim;
 use orca_config::enums::SupportType;
 use orca_config::enums::{self, DraftShield, SkirtType};
@@ -45,8 +45,12 @@ pub struct Plate {
     pub region_ids: Vec<Vec<usize>>,
     /// Where the numbers begin: an object and its region.
     pub regions: Vec<(usize, usize)>,
+    /// The filaments that the settings of the print name. Printing by layer it is what really prints.
+    pub filaments: Vec<usize>,
     pub used_filaments: Vec<usize>,
     pub first_layer_filaments: Vec<usize>,
+    /// Those of the first layer of each object in turn, which decide when brims get their outlines.
+    pub(crate) brim_filaments: Vec<usize>,
 }
 
 pub(crate) fn has_extrusions(region: &LayerRegion) -> bool {
@@ -208,22 +212,34 @@ pub fn process_validated(print: &mut Print, seed: u32) -> Result<Plate> {
         print.objects.iter().enumerate().flat_map(|(i, o)| (0..o.instances.len()).map(move |j| (i, j))).collect();
     if by_object(&print.settings.config) {
         plate.instances = in_model_order(print, all.clone());
-        let mut first = vec![];
-        for o in 0..print.objects.len() {
-            let tools = ToolOrdering::of_object(print, o)?;
-            plate.used_filaments.extend(&tools.all);
-            first.extend(tools.layers.first().map_or(&[][..], |l| &l.extruders));
+        let bottom = lowest_print_z(print);
+        let mut last = None;
+        for &(o, _) in &plate.instances {
+            let alone = tools::of_object(print, o, None)?;
+            plate.used_filaments.extend(tools::filaments(&alone.all));
+            plate
+                .first_layer_filaments
+                .extend(alone.layers.first().iter().flat_map(|l| tools::filaments(&l.extruders)));
+            let order = tools::of_object(print, o, last)?;
+            last = order.first.map(|f| f as usize);
+            if last.is_some() {
+                plate.brim_filaments.extend(tools::filaments(&nearest(&order, bottom).extruders));
+            }
         }
-        plate.first_layer_filaments = first;
-        plate.first_layer_filaments.dedup();
-        plate.used_filaments.dedup();
+        for list in [&mut plate.used_filaments, &mut plate.first_layer_filaments] {
+            list.sort_unstable();
+            list.dedup();
+        }
+        plate.filaments = tools::filaments(&print.filaments(false));
     } else {
-        plate.tools = ToolOrdering::of_print(print)?;
+        plate.tools = tools::of_print(print)?;
         if plate.tools.last.is_none() {
             return Err(fail("The print is empty. The model is not printable with current print settings."));
         }
-        plate.used_filaments = plate.tools.all.clone();
-        plate.first_layer_filaments = plate.tools.layers[0].extruders.clone();
+        plate.used_filaments = tools::filaments(&plate.tools.all);
+        plate.filaments = plate.used_filaments.clone();
+        plate.first_layer_filaments = tools::filaments(&plate.tools.layers[0].extruders);
+        plate.brim_filaments = tools::filaments(&nearest(&plate.tools, lowest_print_z(print)).extruders);
         plate.instances = chain(print, &all, Order::Default);
     }
     // The export asks for its own order. The brim goes by the shortest path whatever the setting is.
@@ -241,6 +257,22 @@ pub fn process_validated(print: &mut Print, seed: u32) -> Result<Plate> {
         o.simplify_extrusions(settings);
     }
     Ok(plate)
+}
+
+/// Where the first layer to print is.
+fn lowest_print_z(print: &Print) -> f64 {
+    let layers = print.objects.iter().flat_map(|o| {
+        let support = o.support_layers.first().map(|l| l.print_z);
+        o.layers.first().map(|l| l.print_z).into_iter().chain(support)
+    });
+    layers.fold(f64::MAX, f64::min)
+}
+/// The layer that is closest to a height, also when none is at it.
+fn nearest(order: &ToolOrdering, z: f64) -> &LayerTools {
+    let first = order.layers.partition_point(|l| l.print_z < z - EPSILON).min(order.layers.len() - 1);
+    let distance = |l: &LayerTools| (l.print_z - z).abs();
+    let closer = order.layers[first..].windows(2).take_while(|w| distance(&w[1]) < distance(&w[0]));
+    &order.layers[first + closer.count()]
 }
 
 fn chain(print: &Print, instances: &[Instance], order: Order) -> Vec<Instance> {
@@ -385,10 +417,9 @@ impl Plate {
                 exclusions: &[],
             })
             .collect();
-        let extruders = if by_object(c) { self.used_filaments.clone() } else { self.first_layer_filaments.clone() };
         let plate = brim::Plate {
             objects: &objects,
-            extruders: &extruders,
+            extruders: &self.brim_filaments,
             by_object: by_object(c),
             combine: c.combine_brims,
             flow: brim_flow(print)?,

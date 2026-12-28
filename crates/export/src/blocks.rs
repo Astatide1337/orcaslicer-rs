@@ -118,7 +118,7 @@ impl Exporter<'_> {
         }
         // Each extruder has a normal and a silent value.
         let max = |v: &[f64]| {
-            let used = self.plate.used_filaments.iter().map(|f| v[2 * self.extruder_id(*f)]);
+            let used = self.plate.filaments.iter().map(|f| v[2 * self.extruder_id(*f)]);
             used.fold(f64::MIN, f64::max)
         };
         let round = |v: f64| (v + 0.5) as i32;
@@ -230,7 +230,7 @@ impl Exporter<'_> {
             list.resize(filament.max(list.len()), "0".into());
             list.push(format!("{value:.2}"));
         };
-        for &f in &self.plate.used_filaments {
+        for &f in &self.plate.filaments {
             let (length, volume) = (tools.used_filament(f), tools.extruded_volume(f));
             let weight = volume * tools.filament_density(f) * 0.001;
             let cost = weight * tools.filament_cost(f) * 0.001;

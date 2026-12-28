@@ -4,10 +4,11 @@ use crate::exporter::{Exporter, fail, on};
 use crate::layer::{LayerResult, LayerToPrint};
 use crate::placeholders::{Start, parser_of};
 use crate::plate::{Plate, has_extrusions};
-use crate::tools::{ToolOrdering, by_object};
+use crate::tools::{self, ToolOrdering, by_object};
 use orca_config::enums::{GCodeFlavor, PowerLossRecoveryMode};
 use orca_config::option::{Value, get_at};
 use orca_config::static_config::PrintConfig;
+use orca_gcode::processor::scan::last_filament;
 use orca_gcode::processor::{ExportValues, GCodeProcessor, NozzleGroup, ProcessorResult};
 use orca_gcode::{AdaptivePAProcessor, CoolingBuffer, FanMover, GCodeWriter, LiftType, PressureEqualizer, SpiralVase};
 use orca_geometry::{EPSILON, Point};
@@ -64,7 +65,7 @@ impl<'a> Filters<'a> {
         let moves_fan = c.fan_speedup_time != 0. || c.fan_kickstart > 0.;
         let fan = moves_fan.then(|| {
             let (time, kick) = (c.fan_speedup_time, c.fan_kickstart as f32);
-            FanMover::new(writer, (time as f32).abs(), time > 0., c.fan_speedup_overhangs, kick)
+            FanMover::new(writer, (time as f32).abs(), c.use_relative_e_distances, c.fan_speedup_overhangs, kick)
         });
         Self {
             writer,
@@ -276,7 +277,7 @@ impl<'a> Exporter<'a> {
                 for (i, (z, own)) in layers.iter().enumerate() {
                     self.check_templates()?;
                     let alone = own.len() == 1 && (single.is_some() || self.print.objects.len() == 1);
-                    let layer = self.process_layer(own, tools.at(*z), i + 1 == count, alone, single)?;
+                    let layer = self.process_layer(own, tools::at(tools, *z)?, i + 1 == count, alone, single)?;
                     if planned.send(Some(layer)).is_err() {
                         return Ok(());
                     }
@@ -306,9 +307,15 @@ impl<'a> Exporter<'a> {
         if sets_temperature(template, [104, 109], c.gcode_flavor == GCodeFlavor::RepRapFirmware).0 {
             return;
         }
-        let all = &self.plate.used_filaments;
-        for f in if c.single_extruder_multi_material { vec![filament] } else { all.clone() } {
-            let temperature = *get_at(&c.nozzle_temperature_initial_layer, self.filament_index(f));
+        let all = tools::filaments(&self.print.filaments(false));
+        for f in if c.single_extruder_multi_material { vec![filament] } else { all } {
+            let mut temperature = *get_at(&c.nozzle_temperature_initial_layer, self.filament_index(f));
+            if self.ooze_prevention && f != filament {
+                temperature = match *get_at(&c.idle_temperature, f) {
+                    0 => temperature + c.standby_temperature_delta,
+                    idle => idle,
+                };
+            }
             if temperature > 0 {
                 output.write(&self.writer.set_temperature(temperature as u32, wait, f as i32));
             }
@@ -318,14 +325,20 @@ impl<'a> Exporter<'a> {
     fn start(&self, orders: &[ToolOrdering]) -> Result<Start> {
         let c = self.c;
         let first = orders.iter().find_map(|t| t.first);
-        let filament = first.ok_or_else(|| fail("No object can be printed. It may be too small."))?;
-        let extruder = self.extruder_id(filament);
+        let filament = first.ok_or_else(|| fail("No object can be printed. It may be too small."))? as usize;
         let mut nozzles = vec![-1; c.nozzle_diameter.len()];
-        if let Some(own) = nozzles.get_mut(extruder).filter(|_| !c.filament_map.is_empty()) {
-            *own = filament as i32;
+        let mut non_supports = nozzles.clone();
+        let mut non_support = None;
+        for order in orders.iter().filter(|t| t.first.is_some()) {
+            let found = order.initial_filaments(c);
+            for (all, own) in [(&mut nozzles, &found.initial), (&mut non_supports, &found.non_support)] {
+                all.iter_mut().zip(own).filter(|(f, _)| **f == -1).for_each(|(f, own)| *f = *own);
+            }
+            non_support = non_support.or(Some(found.first as usize).filter(|_| found.first != u32::MAX));
+            if found.complete {
+                break;
+            }
         }
-        let support = on(&c.filament_is_support, filament);
-        let non_support = if support { vec![-1; nozzles.len()] } else { nozzles.clone() };
         // A physical nozzle may have another number.
         let physical = |filaments: Vec<i32>| {
             let mut out = vec![0; filaments.len()];
@@ -338,9 +351,10 @@ impl<'a> Exporter<'a> {
         };
         Ok(Start {
             filament,
-            non_support: filament,
+            non_support: non_support.unwrap_or(filament),
             first: physical(nozzles),
-            first_non_support: physical(non_support),
+            first_non_support: physical(non_supports),
+            used: orders.last().map(|t| tools::filaments(&t.all)).unwrap_or_default(),
             max_additional_fan: orders.iter().map(|t| t.max_additional_fan(c)).fold(0., f32::max),
             bed_temperature: self.first_bed_temperature(filament),
             nozzle_temperature: *get_at(&c.nozzle_temperature_initial_layer, self.filament_index(filament)),
@@ -350,7 +364,7 @@ impl<'a> Exporter<'a> {
 
     fn exhaust_fan(&self, when: &[u8], speeds: &[i32]) -> Option<i32> {
         let c = self.c;
-        let used = self.plate.used_filaments.iter().map(|f| self.filament_index(*f));
+        let used = self.plate.filaments.iter().map(|f| self.filament_index(*f));
         let active = used.filter(|&i| on(&c.activate_air_filtration, i) && on(when, i));
         active.map(|i| *get_at(speeds, i)).max().map(|s| s.max(0)).filter(|_| c.support_air_filtration)
     }
@@ -395,6 +409,7 @@ impl<'a> Exporter<'a> {
             output.write("; MACHINE_START_GCODE_END\n");
         }
         self.writer.position_clear = false;
+        self.start_filament = last_filament(&(gcode + "\n")).map(usize::from);
         if let Some(speed) =
             self.exhaust_fan(&c.activate_air_filtration_during_print, &c.during_print_exhaust_fan_speed)
         {
@@ -414,10 +429,17 @@ impl<'a> Exporter<'a> {
         self.cooling_markers = false;
         self.crossing.external_once = true;
         let mut gcode = String::new();
-        self.retract(&mut gcode, false, false, LiftType::Normal, false, ExtrusionRole::None);
+        let mut z = f64::from(self.state.max_layer_z) + get_at(&self.c.z_hop, self.filament_index(filament));
+        let change = self.writer.need_toolchange(filament);
+        if change {
+            gcode = self.set_extruder(filament, self.c.initial_layer_print_height, true)?;
+            // The template may have left the nozzle higher.
+            z = z.max(self.writer.position[2]);
+        } else {
+            self.retract(&mut gcode, false, false, LiftType::Normal, false, ExtrusionRole::None);
+        }
         output.write(&gcode);
-        let z = f64::from(self.state.max_layer_z) + get_at(&self.c.z_hop, self.filament_index(filament));
-        output.write(&self.writer.travel_to_z(z, "", false));
+        output.write(&self.writer.travel_to_z(z, "", change));
         let mut gcode = String::new();
         let text = "move to origin position for next object";
         self.travel_to(&mut gcode, Point::default(), ExtrusionRole::None, text, None)?;
@@ -433,27 +455,33 @@ impl<'a> Exporter<'a> {
         Ok(())
     }
 
-    fn print_objects(
-        &mut self,
-        output: &mut Output,
-        filters: &mut Filters,
-        orders: &[ToolOrdering],
-        filament: usize,
-        warnings: &mut Vec<String>,
-    ) -> Result<()> {
-        let printable = self.plate.instances.iter().filter(|i| orders[i.0].first.is_some());
-        for (finished, &(o, copy)) in printable.enumerate() {
+    fn print_objects(&mut self, output: &mut Output, filters: &mut Filters, warnings: &mut Vec<String>) -> Result<()> {
+        let mut finished = 0;
+        // Which object the order is for, and the order.
+        let mut plan: Option<(usize, ToolOrdering)> = None;
+        for &(o, copy) in &self.plate.instances {
+            let last = plan.as_ref().and_then(|p| p.1.last);
+            let known = plan.take_if(|p| p.0 == o && p.1.first == last);
+            let order = match known {
+                Some((_, order)) => order,
+                None => tools::of_object(self.print, o, last.map(|f| f as usize))?,
+            };
+            let Some(filament) = order.first.map(|f| f as usize) else { continue };
             let shift = self.print.objects[o].instances[copy].shift;
             self.set_origin([self.scale.unscaled(shift.x), self.scale.unscaled(shift.y)]);
             if finished > 0 {
                 self.next_object(output, finished, filament)?;
             }
+            (filters.cooling.tool, filters.cooling.nozzle) = (filament, self.extruder_id(filament));
             filters.cooling.reset(self.writer.position);
+            self.most_used_extruder = order.most_used_extruder(self.c);
             let layers = layers_of(self.print, o, warnings)?;
             let layers: Vec<_> = layers.into_iter().map(|l| (l.print_z(), vec![l])).collect();
-            self.stream(output, filters, &layers, &orders[o], Some(copy))?;
+            self.stream(output, filters, &layers, &order, Some(copy))?;
             self.disable_recovery(output);
             self.state.second_layer_done = false;
+            finished += 1;
+            plan = Some((o, order));
         }
         Ok(())
     }
@@ -521,6 +549,10 @@ impl<'a> Exporter<'a> {
         output.write(&text);
         output.write(&format!("; total filament used [g] = {:.2}\n", usage.weight));
         output.write(&format!("; total filament cost = {:.2}\n", usage.cost));
+        let changes = tools::count_changes(&self.plate.tools);
+        if changes > 0 {
+            output.write(&format!("; total filament change = {changes}\n"));
+        }
         output.write(&format!("; total layers count = {}\n", self.layer_count));
         output.write(";_GP_ESTIMATED_PRINTING_TIME_PLACEHOLDER\n");
         output.write("\n");
@@ -545,23 +577,30 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     let mut exporter = Exporter::new(print, plate, parser_of(print))?;
     exporter.parser.context.seed(seed);
     let orders = if single {
-        (0..print.objects.len()).map(|o| ToolOrdering::of_object(print, o)).collect::<Result<_>>()?
+        let mut first = None;
+        let mut orders = vec![];
+        for &(o, _) in &plate.instances {
+            let order = tools::of_object(print, o, first)?;
+            first = first.or(order.first.map(|f| f as usize));
+            orders.push(order);
+        }
+        orders
     } else {
-        vec![plate.tools.clone()]
+        vec![]
     };
+    let orders = if single { &orders[..] } else { std::slice::from_ref(&plate.tools) };
     exporter.layer_count = if single {
         print.objects.iter().map(|o| count_heights([o]) * o.instances.len()).sum::<usize>()
     } else {
         count_heights(&print.objects)
     } as u32;
-    let start = exporter.start(&orders)?;
-    let mut writer = GCodeWriter::new(c.clone(), plate.used_filaments.clone());
+    let start = exporter.start(orders)?;
+    let mut writer = GCodeWriter::new(c.clone(), plate.filaments.clone());
     writer.full_gcode_comment = c.gcode_comments;
     writer.bbl = print.settings.is_bbl_printer;
     writer.position = exporter.writer.position;
-    let mut filters = Filters::new(&writer, &plate.used_filaments);
+    let mut filters = Filters::new(&writer, &plate.filaments);
     (filters.cooling.tool, filters.cooling.nozzle) = (start.filament, exporter.extruder_id(start.filament));
-    exporter.most_used_extruder = exporter.extruder_id(start.filament);
 
     let mut warnings = vec![];
     exporter.begin(&mut output, &start)?;
@@ -569,9 +608,10 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
         filters.advance.previous_pa = value;
     }
     if single {
-        exporter.print_objects(&mut output, &mut filters, &orders, start.filament, &mut warnings)?;
+        exporter.print_objects(&mut output, &mut filters, &mut warnings)?;
     } else {
         let layers = layers_of_all(print, &mut warnings)?;
+        exporter.most_used_extruder = plate.tools.most_used_extruder(c);
         exporter.stream(&mut output, &mut filters, &layers, &orders[0], None)?;
         exporter.disable_recovery(&mut output);
     }

@@ -41,26 +41,36 @@ The engine slices an OBJ file to the same G-code bytes as the official program f
 | Wipe paths | `export` | GPT-6.3 Astra | `oracle/wipe_path/run.sh 88903 15000` matched 15,000 requests including arc fitting and zero gaps | no |
 | Curled external perimeters | `slicer` | GPT-6.3 Astra | `oracle/curled/run.sh 88903 15000` matched 15,000 layer stacks including tied intersections. PrintObject calls only estimate_malformations, which uses get_flow_width and estimate_curled_up_height. The support estimator is commented out. | no |
 | Z contouring | `slicer` | GPT-6.3 Astra | `oracle/contour_z/run.sh 88903 15000` matched 15,000 layer requests including sloped faces, misses, duplicate points and role filters | no |
-| Filament grouping and flush order | `toolorder` | GPT-6.3 Astra | `oracle/toolorder/run.sh` matched 2,000 cases (316 and 55555), including all six flow solvers, saved alternatives, AMS matching, clustering and layer sequences. Seed 55555 took 0.329 s in Rust and 8.278 s in C++ on one core including JSON. | no |
-| Wipe tower (partial) | `wipetower` | GPT-6.3 Astra | `oracle/wipetower/run.sh` matched seeds 316 and 55555, each with 3,000 estimates, 273 Type2 primes, 65 Type2 plans with ramming, soluble tools, interface and gap walls, and 1,004 Type1 single-block plans with rectangle and rib walls, fillets, ironing and gaps. Seed 55555 took 1.286 s Rust and 2.312 s C++ including JSON. Single-head, dual-extruder and same-extruder nozzle change results matched. Type1 sparse, wrapping and timelapse modes matched. Multiple adhesion blocks, TPU reverse travel and Bambu arc fitting remain open. Belt coordinate transforms are outside these files. | no |
-| Layer tool ordering (partial) | `slicer` | GPT-6.3 Astra | `oracle/toolordering/run.sh` matched 3,000 schedules, 100 Bambu dual-extruder schedules, 30 sliced cubes, 30 support schedules including belt bands and 60 per-copy wipe plans per seed (316 and 55555). Seed 55555 took 0.549 s Rust and 1.353 s C++ on one core. Manual and automatic dual-head maps, by-object scheduling, initial tools, single and dual-head change statistics, custom ticks, mixed splits, skirt and tower layers. Dynamic selector grouping, machine inventory integration and per-volume gradients remain open. | no |
-| Project and model files (partial) | `project` | GPT-6.3 Astra | `oracle/project/run.py` seeds 9517 and 9518, 1,200 per seed. Matched 2,400 BBS reads including 360 rejections, 2,040 saves, 4,080 cross-reads, 1,200 Prusa reads and 1,200 plain or zipped AMF reads. Real multi-object saves differ in XML order. See below. | no |
+| Filament grouping and flush order | `toolorder` | GPT-6.3 Astra | `oracle/toolorder/run.sh` matched 2,000 cases (316 and 55555), including all six flow solvers, saved alternatives, AMS matching, clustering and layer sequences. Seed 55555 took 0.329 s in Rust and 8.278 s in C++ on one core including JSON. | yes, seed 771 |
+| Wipe tower (partial) | `wipetower` | GPT-6.3 Astra | `oracle/wipetower/run.sh` matched seeds 316 and 55555, each with 3,000 estimates, 273 Type2 primes, 65 Type2 plans with ramming, soluble tools, interface and gap walls, and 1,004 Type1 single-block plans with rectangle and rib walls, fillets, ironing and gaps. Seed 55555 took 1.286 s Rust and 2.312 s C++ including JSON. Single-head, dual-extruder and same-extruder nozzle change results matched. Type1 sparse, wrapping and timelapse modes matched. Multiple adhesion blocks, TPU reverse travel and Bambu arc fitting remain open. Belt coordinate transforms are outside these files. | yes, seed 771 |
+| Layer tool ordering (partial) | `slicer` | GPT-6.3 Astra | `oracle/toolordering/run.sh` matched 3,000 schedules, 100 Bambu dual-extruder schedules, 30 sliced cubes, 30 support schedules including belt bands and 60 per-copy wipe plans per seed (316 and 55555). Seed 55555 took 0.549 s Rust and 1.353 s C++ on one core. Manual and automatic dual-head maps, by-object scheduling, initial tools, single and dual-head change statistics, custom ticks, mixed splits, skirt and tower layers. Dynamic selector grouping, machine inventory integration and per-volume gradients remain open. | yes, seed 771 |
+| Project and model files (partial) | `project` | GPT-6.3 Astra | `oracle/project/run.py` seeds 9517 and 9518, 1,200 per seed. Matched 2,400 BBS reads including 360 rejections, 2,040 saves, 4,080 cross-reads, 1,200 Prusa reads and 1,200 plain or zipped AMF reads. Real multi-object saves differ in XML order. See below. | yes, seeds 771 and 772 |
 
 Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts that take one.
 
 ## Whole slices
 
-`oracle/export/corpus.py SEED COUNT JOBS OPTIONS` slices upstream's test models with random shipped profiles, each with up to OPTIONS random changed settings, using the official binary. `oracle/export/compare.py PREFIX` slices the same models in Rust and compares every line except the one with the time of the export.
+`oracle/export/corpus.py SEED COUNT JOBS OPTIONS FILAMENTS TOWER OBJECTS` slices upstream's test models with random shipped profiles, each with up to OPTIONS random changed settings, using the official binary. `oracle/export/compare.py PREFIX` slices the same models in Rust and compares every line except the one with the time of the export.
 
 | Seeds | Changed settings | Slices of the official program | Identical |
 |---|---|---|---|
 | 11, 12, 13 | up to 40 | 704 | 704, after repairs |
 | 14 | up to 12 | 454 | 453 at the first try, 454 after a repair |
 | 15 | up to 25 | 335 | 335 at the first try |
+| 21, 22 | up to 11, 3 or 4 filaments | 116 | 115 |
+| 23, 24 | up to 11, up to 3 objects, 1 or 4 filaments | 47 | 47 at the first try |
+| 25, 27 | up to 7 and tool change settings, 3 or 5 filaments | 101 | 100, after a repair |
+| 26, 28 | the same with up to 3 objects | 46 | 44, after a repair |
 
-The generator leaves out Bambu Lab printers, belt printers and printers with more than one nozzle, and every plate has one object and one filament. Fuzzy skin is not compared because upstream seeds it from the clock. Ten slices are stored in `oracle/export/cases` and run with `cargo test`.
+Four of the slices with several filaments differ or are refused:
 
-The exporter refuses what is not ported, with an error: Bambu Lab, belt and independent dual extruder (IMEX) printers, more than one filament, prime towers (also those of a smooth timelapse), tree supports, bed exclusion volumes, wrapping detection, the farthest-point timelapse, timelapse templates that ask for a waiting position, and pipeline plug-ins. It also refuses to print several copies one after another, because `Print::validate` with its collision checks is not ported. `process_validated` skips that refusal for the comparison with slices that the official program accepted. No other check of `Print::validate` runs yet either, so settings that the official program rejects may produce G-code.
+- In one of seed 21, `flush_multiplier` is below 1. The file holds the rounded product with the purge volumes, so the comparison cannot recover the volumes. Later seeds use 1 or more.
+- Two of seeds 25 and 26 have a prime tower although the settings turned it off, and towers are not ported.
+- In one of seed 28, two objects lie beside the bed. The official command line leaves them out, which is not ported. The generator now skips such plates.
+
+The generator leaves out Bambu Lab printers, belt printers and printers with more than one nozzle, and the filaments of a plate share their type. The file leaves out `bed_temperature_formula`, so the generator writes it to `hidden` beside the file. Fuzzy skin is not compared because upstream seeds it from the clock. Fifteen slices are stored in `oracle/export/cases` and run with `cargo test`.
+
+The exporter refuses what is not ported, with an error: Bambu Lab, belt and independent dual extruder (IMEX) printers, mixed filaments, several filaments on a printer with several nozzles, prime towers (also those of a smooth timelapse), tree supports, bed exclusion volumes, wrapping detection, the farthest-point timelapse, timelapse templates that ask for a waiting position, and pipeline plug-ins. It also refuses to print several copies one after another, because `Print::validate` with its collision checks is not ported. `process_validated` skips that refusal for the comparison with slices that the official program accepted. No other check of `Print::validate` runs yet either, so settings that the official program rejects may produce G-code.
 
 ## Fuzzy skin reproducibility
 

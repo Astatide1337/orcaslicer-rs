@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>."""
+"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>."""
 import shutil, json, os, random, subprocess, sys, time, glob
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import overrides
 from concurrent.futures import ThreadPoolExecutor
 seed, count = int(sys.argv[1]), int(sys.argv[2]); jobs = int(sys.argv[3]) if len(sys.argv) > 3 else 6; most = int(sys.argv[4]) if len(sys.argv) > 4 else 0
-filaments = int(sys.argv[5]) if len(sys.argv) > 5 else 1; tower = sys.argv[6] if len(sys.argv) > 6 else '0'
+filaments = int(sys.argv[5]) if len(sys.argv) > 5 else 1; tower = sys.argv[6] if len(sys.argv) > 6 else '0'; objects = int(sys.argv[7]) if len(sys.argv) > 7 else 1
 root = os.path.expanduser('~/.local/share/orcaslicer-rs'); prof = root + '/reference/resources/profiles'
 here = os.environ.get('ORCA_ORACLE_CACHE', os.path.expanduser('~/.cache/orcaslicer-rs')) + '/export'; rng = random.Random(seed); repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 models = [m for m in sorted(glob.glob(root + '/reference/tests/data/*.obj'))]
@@ -39,26 +39,55 @@ def case(n):
         c = dict(machine=ms[m][0], process=ps[rng.choice(p)][0], filament=fs[rng.choice(f)][0], model=rng.choice(models),
             bed=get(ms, m, 'printable_area') or ['0x0', '200x200'], options=overrides.pick(rng, most) if most else {}, jitter=[round(rng.uniform(-9, 9), 3) for _ in range(2)])
         if filaments > 1:
+            # The program refuses filaments whose temperatures are too far apart.
+            kind = lambda k: get(fs, k, 'filament_type')
+            first = rng.choice(f); f = [k for k in f if kind(k) == kind(first)]
             c['filament'] = ';'.join(fs[rng.choice(f)][0] for _ in range(filaments))
             for key in rng.sample(overrides.FILAMENTS, rng.randint(1, len(overrides.FILAMENTS))): c['options'][key] = str(rng.randint(1, filaments))
-            c['options']['enable_prime_tower'] = tower
+            c['options'].update(overrides.tools(rng, filaments)); c['options']['enable_prime_tower'] = tower
+            # From 1 on, replay.rs can tell from the file what was multiplied.
+            c['options']['flush_multiplier'] = rng.choice(['1', '1.5', '2'])
+        if objects > 1:
+            c['model'] = [rng.choice(models) for _ in range(rng.randint(2, objects))]
+            c['options']['print_sequence'] = rng.choice(['by layer', 'by object'])
+            c['options']['print_order'] = rng.choice(['default', 'as_obj_list', 'snake', 'best_of'])
+            c['options']['skirt_type'] = rng.choice(['combined', 'perobject'])
         return c
 def place(c, out):
     """The model, moved to a random place near the middle of the bed."""
-    vs = [list(map(float, l.split()[1:4])) for l in open(c['model']) if l.startswith('v ')]
+    files = c['model'] if isinstance(c['model'], list) else [c['model']]
+    read = lambda f: [list(map(float, l.split()[1:4])) for l in open(f) if l.startswith('v ')]
+    size = lambda vs: max(v[0] for v in vs) - min(v[0] for v in vs)
+    sizes = [size(read(f)) for f in files]; gap = 45 if c['options'].get('print_sequence') == 'by object' else 12; left = -(sum(sizes) + gap * (len(files) - 1)) / 2
+    # The command line leaves out objects beside the bed, which replay.rs does not do.
+    xs = [float(q.split('x')[0]) for q in (c['bed'] if isinstance(c['bed'], list) else c['bed'].split(','))]
+    if len(files) > 1 and -2 * left > max(xs) - min(xs) - 20: return []
+    outs = []
+    for n, (f, width) in enumerate(zip(files, sizes)):
+        outs.append(out + (f'/{n}_' if len(files) > 1 else '/') + os.path.basename(f))
+        place_one(c, f, outs[-1], left + width / 2); left += width + gap
+    return outs
+def place_one(c, model, out, right):
+    vs = [list(map(float, l.split()[1:4])) for l in open(model) if l.startswith('v ')]
     bed = [tuple(map(float, q.split('x'))) for q in (c['bed'] if isinstance(c['bed'], list) else c['bed'].split(','))]
     mid = lambda ps, i: (min(q[i] for q in ps) + max(q[i] for q in ps)) / 2
-    d = [round(mid(bed, i) - mid(vs, i), 2) + c['jitter'][i] for i in range(2)]
+    d = [round(mid(bed, i) - mid(vs, i), 2) + c['jitter'][i] + right * (i == 0) for i in range(2)]
     with open(out, 'w') as o:
-        for l in open(c['model']):
+        for l in open(model):
             if l.startswith('v '): v = list(map(float, l.split()[1:4])); l = f'v {v[0]+d[0]:.6f} {v[1]+d[1]:.6f} {v[2]:.6f}\n'
             o.write(l)
+def hidden(c):
+    """The program leaves this setting out of the file unless a Bambu printer made it."""
+    key = 'bed_temperature_formula'; name = c['machine']; ms = load(name[len(prof) + 1:].split('/')[0], 'machine')
+    return key + ' = ' + (c['options'].get(key) or get(ms, json.load(open(name))['name'], key) or 'by_highest_temp')
 def run(args):
     n, c = args; d = f'{here}/e2e/s{seed}_{n}'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
-    json.dump(c, open(d + '/case.json', 'w')); m = d + '/' + os.path.basename(c['model']); place(c, m); open(d + '/model', 'w').write(m)
+    json.dump(c, open(d + '/case.json', 'w')); ms = place(c, d)
+    if not ms: return False
+    open(d + '/model', 'w').write(';'.join(ms)); open(d + '/hidden', 'w').write(hidden(c))
     try:
         r = subprocess.run([repo + '/scripts/reference_slice.sh', '--arrange', '0', '--slice', '0', '--outputdir', d, '--load-settings', c['machine'] + ';' + c['process'],
-            '--load-filaments', c['filament'], *(f'--{k.replace("_", "-")}={v}' for k, v in c['options'].items()), m], capture_output=True, text=True, timeout=50, cwd=d)
+            '--load-filaments', c['filament'], *(f'--{k.replace("_", "-")}={v}' for k, v in c['options'].items()), *ms], capture_output=True, text=True, timeout=50, cwd=d)
         out = (r.stdout + r.stderr)[-300:]
     except subprocess.TimeoutExpired: out = 'timeout'
     ok = os.path.exists(d + '/plate_1.gcode')
