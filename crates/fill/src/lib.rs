@@ -1,4 +1,5 @@
 //! FillBase.cpp and constant-width FillConcentric.cpp.
+pub mod adaptive;
 mod adaptive_tpms;
 pub mod lightning;
 mod random;

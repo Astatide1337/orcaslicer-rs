@@ -33,7 +33,7 @@ impl Div<f64> for V {
     }
 }
 impl V {
-    fn cross(self, b: Self) -> f64 {
+    pub(super) fn cross(self, b: Self) -> f64 {
         self.0 * b.1 - self.1 * b.0
     }
     pub(super) fn dot(self, b: Self) -> f64 {

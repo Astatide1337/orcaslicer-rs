@@ -1,3 +1,5 @@
+#include "libslic3r/TriangleMesh.hpp"
+#include "libslic3r/Fill/FillAdaptive.hpp"
 #include "libslic3r/Fill/FillLightning.hpp"
 #include "libslic3r/Fill/Lightning/Layer.hpp"
 #include "libslic3r/Fill/Lightning/TreeNode.hpp"
@@ -79,13 +81,13 @@ int main() {
         FillConcentric concentric; FillHoneycomb honeycomb; FillLine line; FillTpmsD tpms;
         FillCrossHatch cross; Fill3DHoneycomb honey3; FillGyroid gyroid;
         FillHilbertCurve hilbert; FillOctagramSpiral octagram; FillArchimedeanChords arch; FillSpiralInset spiral;
-        LightningReplay lightning; FillSupportBase support; FillTpmsFK fk; FillGrid grid; FillTriangles triangles; FillStars stars; FillCubic cubic; FillQuarterCubic quarter;
+        FillAdaptive::Filler adaptive; LightningReplay lightning; FillSupportBase support; FillTpmsFK fk; FillGrid grid; FillTriangles triangles; FillStars stars; FillCubic cubic; FillQuarterCubic quarter;
         FillLateralHoneycomb lateral; FillLateralLattice lattice; FillRectilinear rect; FillAlignedRectilinear aligned;
         FillMonotonic monotonic; FillMonotonicLines mono_lines; FillZigZag zig; FillCrossZag zag;
         Fill *patterns[] = {&concentric, &honeycomb, &line, &tpms, &cross, &honey3, &gyroid, &hilbert, &octagram, &arch, &spiral,
-            &grid, &triangles, &stars, &cubic, &quarter, &lateral, &lattice, &rect, &aligned, &monotonic, &mono_lines, &zig, &zag, &fk, &gyroid, &support, &tpms, &gyroid, &fk, &lightning};
+            &grid, &triangles, &stars, &cubic, &quarter, &lateral, &lattice, &rect, &aligned, &monotonic, &mono_lines, &zig, &zag, &fk, &gyroid, &support, &tpms, &gyroid, &fk, &lightning, &adaptive, &adaptive};
         InfillPattern ids[] = {ipGrid,ipTriangles,ipStars,ipCubic,ipQuarterCubic,ipLateralHoneycomb,ipLateralLattice,
-            ipRectilinear,ipAlignedRectilinear,ipMonotonic,ipMonotonicLine,ipZigZag,ipCrossZag,ipTpmsFK,ipGyroid,ipSupportBase,ipTpmsD,ipGyroid,ipTpmsFK,ipLightning};
+            ipRectilinear,ipAlignedRectilinear,ipMonotonic,ipMonotonicLine,ipZigZag,ipCrossZag,ipTpmsFK,ipGyroid,ipSupportBase,ipTpmsD,ipGyroid,ipTpmsFK,ipLightning,ipAdaptiveCubic,ipSupportCubic};
         if (pattern >= 11) params.pattern = ids[pattern-11];
         params.gyroid_optimized = pattern == 25;
         if (pattern >= 18 && pattern <= 23) {
@@ -98,6 +100,19 @@ int main() {
         params.lateral_lattice_angle_2 = -double(layer%53);
         params.infill_overhang_angle = 15 + layer%60;
         Fill &f = *patterns[pattern];
+        FillAdaptive::OctreePtr octree;
+        if (pattern == 31 || pattern == 32) {
+            indexed_triangle_set mesh;
+            auto box=s.expolygon.contour.bounding_box();
+            auto rot=FillAdaptive::transform_to_octree();
+            for(int i=0;i<8;++i) {
+                Vec3d pt(unscaled((i&1?box.max:box.min).x()),unscaled((i&2?box.max:box.min).y()),z+(i&4?2.5:-3.));
+                mesh.vertices.emplace_back((rot*pt).cast<float>());
+            }
+            mesh.indices={{0,2,3},{0,3,1},{4,5,7},{4,7,6},{0,1,5},{0,5,4},{2,6,7},{2,7,3},{0,4,6},{0,6,2},{1,3,7},{1,7,5}};
+            octree=FillAdaptive::build_octree(mesh,{},spacing/(params.density*0.333333333f)*params.multiline,pattern==32);
+            f.adapt_fill_octree=octree.get();
+        }
         if (pattern==30) lightning.build(s,params,layer,spacing);
         f.z = z;
         std::unique_ptr<AdaptiveInfillField> field;

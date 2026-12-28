@@ -38,6 +38,39 @@ fn replay(line: &str) -> String {
     let spacing = f.spacing;
     let paths = if pattern == 0 {
         f.concentric(&surface, params)
+    } else if pattern == 31 || pattern == 32 {
+        let b = surface.extents();
+        let vertices: Vec<_> = (0..8)
+            .map(|i| {
+                adaptive::to_octree([
+                    f.scale.unscaled(if i & 1 == 0 { b.min.x } else { b.max.x }),
+                    f.scale.unscaled(if i & 2 == 0 { b.min.y } else { b.max.y }),
+                    z + if i & 4 == 0 { -3. } else { 2.5 },
+                ])
+                .map(|v| v as f32)
+            })
+            .collect();
+        let tree = adaptive::Octree::build(
+            &vertices,
+            &[
+                [0, 2, 3],
+                [0, 3, 1],
+                [4, 5, 7],
+                [4, 7, 6],
+                [0, 1, 5],
+                [0, 5, 4],
+                [2, 6, 7],
+                [2, 7, 3],
+                [0, 4, 6],
+                [0, 6, 2],
+                [1, 3, 7],
+                [1, 7, 5],
+            ],
+            &[],
+            spacing / (params.density * (1. / 3.)) as f64 * params.multiline as f64,
+            pattern == 32,
+        );
+        f.adaptive_cubic(&surface, params, &tree, z, layer, 1)
     } else if pattern == 30 {
         let outlines: Vec<_> = surface.paths().map(|p| Polygon::new(p.to_vec())).collect();
         let wall = f.scale.scaled(0.1 + 0.01 * (layer % 14) as f64);
