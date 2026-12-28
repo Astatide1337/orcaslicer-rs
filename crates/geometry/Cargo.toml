@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+orca-clipper2.workspace = true
 
 [[example]]
 name = "geometry_replay"

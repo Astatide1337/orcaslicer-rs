@@ -84,6 +84,9 @@ dependencies = [
 [[package]]
 name = "orca-geometry"
 version = "2.5.5"
+dependencies = [
+ "orca-clipper2",
+]
 
 [[package]]
 name = "orca-mesh"
