@@ -3,7 +3,7 @@ use super::*;
 
 // For cut outlines all gaps are at most epsilon. Neither trailing-end
 // preference nor the crossing test applies at that distance.
-fn join_cut_outlines(lines: &mut Vec<Polyline>, eps: f64) {
+pub(super) fn join_cut_outlines(lines: &mut Vec<Polyline>, eps: f64) {
     let ends: Vec<_> = lines.iter().flat_map(|l| [l.points[0], *l.points.last().unwrap()]).collect();
     let mut gaps = vec![];
     for (i, &a) in ends.iter().enumerate() {

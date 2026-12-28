@@ -11,6 +11,7 @@ fn replay(line: &str) -> String {
     let pattern: u8 = read!();
     let angle = read!();
     let layer = read!();
+    let z = read!();
     let mut f = Fill { spacing: read!(), overlap: read!(), loop_clipping: read!(), scale: Scale::Standard };
     let params = FillParams {
         density: read!(),
@@ -28,6 +29,8 @@ fn replay(line: &str) -> String {
     let surface = ExPolygon { contour: rings.next().unwrap(), holes: rings.collect() };
     let paths = if pattern == 0 {
         f.concentric(&surface, params)
+    } else if pattern == 3 {
+        f.tpms_d_unanchored(&surface, params, angle, z, Point::new(0, 0))
     } else if pattern == 2 {
         f.line(&surface, params, angle, layer, surface.extents().center())
     } else {

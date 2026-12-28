@@ -1,3 +1,4 @@
+#include "libslic3r/Fill/FillTpmsD.hpp"
 #include "libslic3r/Fill/FillLine.hpp"
 #include "libslic3r/Fill/FillHoneycomb.hpp"
 #include "libslic3r/Fill/FillConcentric.hpp"
@@ -8,10 +9,10 @@ using namespace Slic3r;
 int main() {
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
-    double spacing, overlap;
+    double spacing, overlap, z;
     int clip, outward, adjust, n, pattern, layer; float angle;
     FillParams params;
-    while (std::cin >> pattern >> angle >> layer >> spacing >> overlap >> clip >> params.density >> params.multiline >> outward >> adjust >> params.smooth_factor >> params.resolution >> n) {
+    while (std::cin >> pattern >> angle >> layer >> z >> spacing >> overlap >> clip >> params.density >> params.multiline >> outward >> adjust >> params.smooth_factor >> params.resolution >> n) {
         Surface s;
         for (int i=0; i<n; ++i) {
             int k; std::cin >> k;
@@ -23,8 +24,10 @@ int main() {
             if (!i) s.expolygon.contour = std::move(p);
             else s.expolygon.holes.emplace_back(std::move(p));
         }
-        FillConcentric concentric; FillHoneycomb honeycomb; FillLine line;
-        Fill &f = pattern == 2 ? static_cast<Fill&>(line) : pattern ? static_cast<Fill&>(honeycomb) : static_cast<Fill&>(concentric);
+        FillConcentric concentric; FillHoneycomb honeycomb; FillLine line; FillTpmsD tpms;
+        Fill *patterns[] = {&concentric, &honeycomb, &line, &tpms};
+        Fill &f = *patterns[pattern];
+        f.z = z;
         params.anchor_length_max = 0;
         f.layer_id = layer;
         f.spacing = spacing;

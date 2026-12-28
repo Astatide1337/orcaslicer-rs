@@ -2,6 +2,7 @@
 mod honeycomb;
 mod line;
 mod smooth;
+mod tpms_d;
 use orca_geometry::*;
 pub use smooth::smooth_corners;
 

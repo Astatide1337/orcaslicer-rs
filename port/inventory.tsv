@@ -217,8 +217,8 @@ src/libslic3r/Fill/FillRectilinear.cpp	4089	todo
 src/libslic3r/Fill/FillRectilinear.hpp	241	todo		
 src/libslic3r/Fill/FillSpiralInset.cpp	495	todo		
 src/libslic3r/Fill/FillSpiralInset.hpp	42	todo		
-src/libslic3r/Fill/FillTpmsD.cpp	195	todo		
-src/libslic3r/Fill/FillTpmsD.hpp	46	todo		
+src/libslic3r/Fill/FillTpmsD.cpp	195	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/FillTpmsD.hpp	46	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillTpmsFK.cpp	197	todo		
 src/libslic3r/Fill/FillTpmsFK.hpp	40	todo		
 src/libslic3r/Fill/Lightning/DistanceField.cpp	191	todo		
