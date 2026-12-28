@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """compare.py PREFIX [JOBS]: replays every case e2e/PREFIX* and groups the results."""
+import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import json, glob, os, subprocess, sys, collections
 from concurrent.futures import ThreadPoolExecutor
 here = os.environ.get('ORCA_ORACLE_CACHE', os.path.expanduser('~/.cache/orcaslicer-rs')) + '/export'; exe = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) + '/target/release/examples/plate_replay'

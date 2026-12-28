@@ -73,6 +73,11 @@ pub(crate) struct LayerState {
     pub brims: BTreeSet<Instance>,
     pub last_copy: Option<(usize, Point)>,
     pub exclude_objects: bool,
+    /// The numbers of all instances for a Bambu Lab printer, and of those that the layer prints.
+    pub label_ids: Vec<usize>,
+    pub layer_labels: BTreeSet<usize>,
+    /// Which instances the next filament change is for.
+    pub change_mask: Option<String>,
 }
 
 #[derive(Default)]
@@ -217,10 +222,47 @@ impl<'a> Exporter<'a> {
     }
     /// The nozzle may be anywhere after this.
     pub(crate) fn insert_timelapse(&mut self, out: &mut String, print_z: f64, inline: bool) {
-        if self.c.time_lapse_gcode.is_empty() {
+        if self.writer.filament().is_none() {
             return;
         }
-        let gcode = self.timelapse(print_z, inline);
+        let mut gcode = String::new();
+        if !self.c.time_lapse_gcode.is_empty() {
+            gcode = self.timelapse(print_z, inline);
+            self.writer.position_clear = false;
+            if let Some(z) = last_z(&gcode) {
+                self.writer.position[2] = z;
+            }
+        }
+        // A mask has 64 bits, and nobody skips the only object.
+        let ids = &self.state.layer_labels;
+        if (2..=64).contains(&self.state.label_ids.len())
+            && let Ok(mask) = self.label_mask(ids.iter().copied())
+            && !ids.is_empty()
+        {
+            let list = ids.iter().map(ToString::to_string).collect::<Vec<_>>().join(",");
+            let n = self.layer_index + 1;
+            let _ = write!(
+                out,
+                "; object ids of layer {n} start: {list}\nM624 {mask}\n{gcode}; object ids of this layer{n} end: {list}\nM625\n"
+            );
+        } else {
+            out.push_str(&gcode);
+        }
+    }
+
+    /// Looks for filament around the nozzle.
+    fn detect_wrapping(&mut self, out: &mut String, print_z: f64) {
+        let c = self.c;
+        let mut gcode = String::new();
+        if !c.wrapping_detection_gcode.is_empty() {
+            let mut config = self.layer_placeholders(self.layer_index, print_z);
+            let used = *get_at(&c.physical_extruder_map, self.most_used_extruder);
+            config.insert("most_used_physical_extruder_id", Value::Int(used));
+            let current = *get_at(&c.physical_extruder_map, self.tool());
+            config.insert("curr_physical_extruder_id", Value::Int(current));
+            let (template, filament) = (&c.wrapping_detection_gcode, self.filament());
+            gcode = self.custom_gcode("wrapping_detection_gcode", template, filament, Some(&config)) + "\n";
+        }
         self.writer.position_clear = false;
         if let Some(z) = last_z(&gcode) {
             self.writer.position[2] = z;
@@ -261,6 +303,11 @@ impl<'a> Exporter<'a> {
     fn after_first_layer(&mut self, out: &mut String, first_filament: usize) {
         let (c, o, ni) = (self.c, self.o, self.ni());
         out.push_str(&self.writer.enable_power_loss_recovery(c.enable_power_loss_recovery));
+        if self.bbl() && c.scan_first_layer {
+            self.retract(out, false, false, LiftType::Normal, false, ExtrusionRole::None);
+            out.push_str("M976 S1 P1 ; scan model before printing 2nd layer\nM400 P100\n");
+            self.unretract(out);
+        }
         let acceleration = *get_at(&o.default_acceleration, ni);
         if acceleration > 0. && *get_at(&o.initial_layer_acceleration, ni) > 0. {
             out.push_str(&self.writer.set_acceleration((acceleration + 0.5).floor() as u32, false));
@@ -688,7 +735,7 @@ impl<'a> Exporter<'a> {
             print_z as f32 - if first_layer { 0. } else { self.state.last_layer_z }
         };
         let _ = writeln!(out, ";{}", self.tag(Tag::LayerChange));
-        let _ = writeln!(out, ";Z:{}", format_g(print_z, 6));
+        let _ = writeln!(out, ";{}{}", if self.bbl() { " Z_HEIGHT: " } else { "Z:" }, format_g(print_z, 6));
         let _ = writeln!(out, ";{}{}", self.tag(Tag::Height), format_g(f64::from(height), 6));
         self.state.last_layer_z = print_z as f32;
         self.state.max_layer_z = self.state.max_layer_z.max(self.state.last_layer_z);
@@ -705,7 +752,8 @@ impl<'a> Exporter<'a> {
         let timelapse = !c.time_lapse_gcode.is_empty();
         let has_tower = tools.has_wipe_tower && self.tower_state.is_some();
         let on_tower = self.tower_state.is_some() && c.timelapse_type == enums::TimelapseType::Smooth;
-        let mut timelapse_within = timelapse && !on_tower && (i3 && !self.spiral_vase || c.nozzle_diameter.len() > 1);
+        let mut timelapse_within =
+            (timelapse || self.bbl()) && !on_tower && (i3 && !self.spiral_vase || c.nozzle_diameter.len() > 1);
         let wiping = plate.tower.as_ref().map_or(&plate.belt_wiping, |t| &t.wiping);
         let wiping = plate.tools.layer_index(print_z).and_then(|i| wiping.get(i)).filter(|w| !by_object(c) && w.any());
         let hop = ZHopType::from_i32(*get_at(&c.z_hop_types, self.fi()));
@@ -728,7 +776,8 @@ impl<'a> Exporter<'a> {
         }
         self.update_filament_placeholders();
         self.enter(layer, false)?;
-        if timelapse && !timelapse_within {
+        let photo_first = self.bbl() && !timelapse_within;
+        if timelapse && !timelapse_within && !self.bbl() {
             let gcode = self.timelapse(print_z, false);
             out.push_str(&gcode);
         }
@@ -786,15 +835,35 @@ impl<'a> Exporter<'a> {
             timelapse_within &= !self.state.photos.inline;
         }
         let empty = vec![];
+        let mut plans: BTreeMap<usize, Vec<Visit>> = BTreeMap::new();
+        for &filament in &used {
+            let paths = paths.get(&filament).filter(|p| !p.is_empty());
+            plans.insert(filament, paths.map_or(vec![], |p| self.plan(layers, p, single)));
+        }
+        if self.bbl() {
+            self.state.layer_labels = plans.values().flatten().map(|v| self.label_id(v.instance)).collect();
+        }
+        if photo_first && !(farthest && self.state.photos.inline) {
+            if on(&c.retract_when_changing_layer, self.fi()) {
+                self.retract(&mut out, false, false, lift, true, ExtrusionRole::None);
+            }
+            self.insert_timelapse(&mut out, print_z, false);
+        }
         // Belt instances are sliced separately, so each entry owns one apron.
         let mut emitted = vec![false; if c.belt_printer { layers.len() } else { 0 }];
         self.state.skirt_done.resize_with(plate.skirts.len(), Vec::new);
+        let mut detects = c.enable_wrapping_detection;
         for &filament in &used {
             if c.skirt_type == SkirtType::Combined && filament == first_filament {
                 let angle = print.objects[layer.object].config.skirt_start_angle;
                 for group in 0..plate.skirts.len() {
                     self.skirt(&mut out, group, angle, tools, first_layer)?;
                 }
+            }
+            let visits = &plans[&filament];
+            if !by_object(c) && self.state.exclude_objects && c.support_object_skip_flush {
+                let ids: BTreeSet<_> = visits.iter().map(|v| self.label_id(v.instance)).collect();
+                self.state.change_mask = (!ids.is_empty()).then(|| self.label_mask(ids)).transpose()?;
             }
             let finishes = Some(&filament) == used.last() && tools.wipe_tower_layer_ends;
             let idle = has_tower && self.tower_is_idle(filament, finishes)?;
@@ -807,6 +876,11 @@ impl<'a> Exporter<'a> {
                 self.insert_timelapse(&mut out, print_z, false);
                 timelapse_within = false;
             }
+            if detects && !(has_tower && idle) {
+                self.retract(&mut out, false, false, lift, true, ExtrusionRole::None);
+                self.detect_wrapping(&mut out, print_z);
+                detects = false;
+            }
             let change = match (has_tower, idle) {
                 (false, _) => self.set_extruder(filament, print_z, ChangeOptions::default())?,
                 (true, true) => String::new(),
@@ -818,7 +892,6 @@ impl<'a> Exporter<'a> {
                 self.last_tag_role = ExtrusionRole::WipeTower;
             }
             let paths = paths.get(&filament).unwrap_or(&empty);
-            let visits = if paths.is_empty() { vec![] } else { self.plan(layers, paths, single) };
             if c.belt_printer {
                 for at in layers {
                     if at.band.is_some() {
@@ -832,7 +905,7 @@ impl<'a> Exporter<'a> {
                 if cleaning == Some(false) {
                     out.push_str("; PURGING FINISHED\n");
                 }
-                for visit in &visits {
+                for visit in visits {
                     let at = &layers[visit.at];
                     if c.belt_printer && !emitted[visit.at] && at.band.is_none() && self.belt_tool(at) == filament {
                         self.belt_brim(&mut out, at, filament)?;
@@ -935,7 +1008,7 @@ impl<'a> Exporter<'a> {
             let _ = writeln!(out, "; {note}");
         }
         let [start, end] =
-            if self.state.exclude_objects { self.exclude_labels(visit.instance) } else { Default::default() };
+            if self.state.exclude_objects { self.exclude_labels(visit.instance)? } else { Default::default() };
         if self.state.exclude_objects && !start.is_empty() {
             self.writer.start_label = start;
         }

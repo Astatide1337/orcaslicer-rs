@@ -154,14 +154,8 @@ fn check_ported(print: &Print) -> Result<()> {
                 && print.objects.iter().map(|o| o.instances.len()).sum::<usize>() > 1,
             "Prime towers for objects that print one after another",
         ),
-        (
-            full.bool("support_object_skip_flush").unwrap_or(false) && c.exclude_object,
-            "Skipping the flush of excluded objects",
-        ),
         (c.is_imex, "Printing with several gantries"),
-        (print.settings.is_bbl_printer, "G-code for Bambu Lab printers"),
         (full.has_bed_exclude_volumes(), "Bed exclusion volumes"),
-        (c.enable_wrapping_detection, "Wrapping detection"),
         (!c.slicing_pipeline_plugin.is_empty(), "Slicing pipeline plugins"),
     ];
     missing.iter().find(|m| m.0).map_or(Ok(()), |m| Err(Error::Unported(m.1)))

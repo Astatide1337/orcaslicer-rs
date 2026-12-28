@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS [tree|timelapse|belt|nozzles]]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
+"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS [tree|timelapse|belt|nozzles|bambu|bambu-nozzles]]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
+import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import shutil, json, os, random, subprocess, sys, time, glob
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import overrides
 from concurrent.futures import ThreadPoolExecutor
@@ -9,7 +10,8 @@ root = os.path.expanduser('~/.local/share/orcaslicer-rs'); prof = root + '/refer
 here = os.environ.get('ORCA_ORACLE_CACHE', os.path.expanduser('~/.cache/orcaslicer-rs')) + '/export'; rng = random.Random(seed); repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 models = [m for m in sorted(glob.glob(root + '/reference/tests/data/*.obj'))]
 belt = sys.argv[8:] == ['belt']
-nozzles = sys.argv[8:] == ['nozzles']
+nozzles = sys.argv[8:] in (['nozzles'], ['bambu-nozzles'])
+bambu = sys.argv[8:] in (['bambu'], ['bambu-nozzles'])
 trees = sys.argv[8:] == ['tree']
 if trees:
     models = [m for m in models if os.path.basename(m) in
@@ -27,6 +29,7 @@ def get(items, name, key):
         if key in j: return j[key]
         name = j.get('inherits')
 vendors = sorted(d for d in os.listdir(prof) if os.path.isdir(f'{prof}/{d}/machine') and d != 'BBL')
+if bambu: vendors = ['BBL']
 if belt: vendors = ['IdeaFormer', 'Printcepts']
 cache = {}
 def case(n):
@@ -78,6 +81,9 @@ def case(n):
                 tree_support_wall_count=rng.choice(['0', '1', '2']),
                 tree_support_auto_brim=rng.choice(['0', '1']),
                 tree_support_brim_width=rng.choice(['1', '3', '5']))
+        if bambu:
+            # Many filaments may not print on the cool plate, which is the default.
+            c['options'].setdefault('curr_bed_type', rng.choice(['Textured PEI Plate', 'Textured PEI Plate', 'High Temp Plate']))
         if sys.argv[8:] == ['timelapse']:
             c['options'].update(timelapse_type=str(int(n % 3 == 1)), farthest_point_timelapse=str(int(n % 3 == 2)),
                 time_lapse_gcode='M117 TL {timelapse_pos_x} {timelapse_pos_y} {has_timelapse_safe_pos} {clear_to_x0} {timelapse_inline_photo} {farthest_point_timelapse_enabled}')
@@ -117,8 +123,11 @@ def place_one(c, model, out, right):
 def hidden(c):
     """The program leaves these settings out of the file, the first one unless a Bambu printer made it."""
     key = 'bed_temperature_formula'; name = c['machine']; ms = load(name[len(prof) + 1:].split('/')[0], 'machine')
-    extra = '\nfarthest_point_timelapse = 1' if c['options'].get('farthest_point_timelapse') == '1' else ''
-    return key + ' = ' + (c['options'].get(key) or get(ms, json.load(open(name))['name'], key) or 'by_highest_temp') + '\nprime_volume_mode = ' + c['options'].get('prime_volume_mode', 'Default') + extra
+    own = json.load(open(name))['name']; out = {key: get(ms, own, key) or 'by_highest_temp', 'prime_volume_mode': 'Default'}
+    for k in ('farthest_point_timelapse', 'support_fast_purge_mode', 'deretract_speed_extruder_change', 'flush_multiplier_fast'):
+        if (v := get(ms, own, k)) is not None: out[k] = ','.join(v) if isinstance(v, list) else v
+    out.update({k: v for k, v in c['options'].items() if k in out or k == 'farthest_point_timelapse'})
+    return '\n'.join(f'{k} = {v}' for k, v in out.items())
 def run(args):
     n, c = args; d = f'{here}/e2e/s{seed}_{n}'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
     json.dump(c, open(d + '/case.json', 'w')); ms = place(c, d)

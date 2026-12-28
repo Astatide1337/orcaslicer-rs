@@ -330,10 +330,15 @@ impl Exporter<'_> {
         let below = skips && z >= 0. && f64::from(change.print_z) - z > EPSILON || joined_below;
 
         let mut ending = String::new();
+        let mut masked = false;
         let template = get_at(&c.filament_end_gcode, old);
         if !template.is_empty() {
             let config = self.tower_placeholders(change, old);
-            ending = self.custom_gcode("filament_end_gcode", template, old, Some(&config));
+            if let Some(mask) = self.state.change_mask.take() {
+                ending = format!("M624 {mask}\n");
+                masked = true;
+            }
+            ending += &self.custom_gcode("filament_end_gcode", template, old, Some(&config));
             end_line(&mut ending);
         }
         let hop = ZHopType::from_i32(*get_at(&c.z_hop_types, self.fi()));
@@ -407,6 +412,9 @@ impl Exporter<'_> {
         if !template.is_empty() {
             let config = self.tower_placeholders(change, filament);
             starting = self.custom_gcode("filament_start_gcode", template, filament, Some(&config));
+            if masked {
+                starting.push_str("M625\n");
+            }
             end_line(&mut starting);
         }
         starting.push_str(&arrival);

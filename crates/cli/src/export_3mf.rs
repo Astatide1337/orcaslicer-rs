@@ -154,7 +154,8 @@ pub fn describe(
         weight,
         first_layer_time: export.result.initial_layer_time,
         support_used: settings.support_used,
-        objects_labeled: settings.config.exclude_object && !(run.flag("skip_useless_pick") && objects == 1),
+        objects_labeled: (settings.config.exclude_object || settings.is_bbl_printer)
+            && !(run.flag("skip_useless_pick") && objects == 1),
         is_bbl_printer: settings.is_bbl_printer,
         limits,
         filaments,

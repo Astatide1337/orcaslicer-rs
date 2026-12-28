@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """options.py [JOBS] [case ... | seed=N ...]: runs hand-written command lines with both programs and compares exit codes, texts, reports and files."""
+import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import glob, os, random, re, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from settings import cache, hidden, programs, report

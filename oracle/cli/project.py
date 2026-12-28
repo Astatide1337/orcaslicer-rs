@@ -2,6 +2,7 @@
 """project.py SEED COUNT [JOBS [WAYS]]: projects that the original exports from the command lines of arrange.py, sliced by both programs.
 
 WAYS says what else happens to each: `presets` brings other printers, processes and filaments, `options` sets single settings, `old` changes the file as if another version had written it."""
+import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import json, os, random as chance, re, shutil, subprocess, sys, zipfile
 import arrange
 from settings import arguments, cache, hidden, main, programs, report

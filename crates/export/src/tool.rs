@@ -72,6 +72,11 @@ impl Exporter<'_> {
         self.extruder_id(filament) as i32
     }
 
+    /// The same for templates. Bambu Lab printers take a number as a wish for a hotend of their choice.
+    pub(crate) fn hotend_id(&self, filament: usize) -> i32 {
+        if self.bbl() { -1 } else { self.nozzle_id(filament) }
+    }
+
     /// Lists with one value for each filament, whatever nozzle it is on.
     pub(crate) fn update_filament_placeholders(&mut self) {
         let c = self.c;
@@ -138,17 +143,18 @@ impl Exporter<'_> {
     /// Tells templates which filament and nozzle are active from now on.
     pub(crate) fn announce(&mut self, filament: usize) {
         let (c, i, extruder) = (self.c, self.filament_index(filament), self.extruder_id(filament) as i32);
+        let hotend = self.hotend_id(filament);
         let config = &mut self.parser.parser.config;
         for (key, value) in [
             ("current_extruder", filament as i32),
             ("current_filament_id", filament as i32),
             ("current_extruder_id", extruder),
             ("current_nozzle_id", extruder),
-            ("current_hotend", extruder),
-            ("long_retraction_when_ec", (*get_at(&c.long_retractions_when_ec, i)).into()),
+            ("current_hotend", hotend),
         ] {
             config.insert(key, Value::Int(value));
         }
+        config.insert("long_retraction_when_ec", Value::Bool(on(&c.long_retractions_when_ec, i)));
         config.insert("retraction_distance_when_ec", Value::Float(*get_at(&c.retraction_distances_when_ec, i)));
     }
 
@@ -157,7 +163,7 @@ impl Exporter<'_> {
         let config = &mut self.parser.parser.config;
         let distance = *get_at(&c.retraction_distances_when_cut, i);
         config.insert("retraction_distance_when_cut", Value::Float(distance));
-        config.insert("long_retraction_when_cut", Value::Int((*get_at(&c.long_retractions_when_cut, i)).into()));
+        config.insert("long_retraction_when_cut", Value::Bool(on(&c.long_retractions_when_cut, i)));
     }
 
     /// Keeps the filter for fans away from a template.
@@ -180,7 +186,14 @@ impl Exporter<'_> {
         }
     }
 
-    fn start_filament(&mut self, out: &mut String, filament: usize, single: bool, temperature: Option<i32>) {
+    fn start_filament(
+        &mut self,
+        out: &mut String,
+        filament: usize,
+        single: bool,
+        temperature: Option<i32>,
+        masked: bool,
+    ) {
         let (c, i) = (self.c, self.filament_index(filament));
         let template = get_at(&c.filament_start_gcode, filament);
         if template.is_empty() {
@@ -205,6 +218,9 @@ impl Exporter<'_> {
             );
         }
         out.push_str(&self.custom_gcode("filament_start_gcode", template, filament, Some(&config)));
+        if masked {
+            out.push_str("M625\n");
+        }
         end_line(out);
     }
 
@@ -251,7 +267,7 @@ impl Exporter<'_> {
             if !out.is_empty() {
                 self.restore_temperature(&mut out, filament);
             }
-            self.start_filament(&mut out, filament, true, None);
+            self.start_filament(&mut out, filament, true, None, false);
             self.filament_pressure_advance(&mut out, filament);
         }
         if let Some(slot) = self.loaded.get_mut(nozzle as usize) {
@@ -296,11 +312,16 @@ impl Exporter<'_> {
         if between_objects {
             self.writer.add_object_change_labels(&mut out);
         }
+        let mut masked = false;
         if let Some(old) = self.writer.filament() {
             let template = get_at(&c.filament_end_gcode, old);
             if !template.is_empty() {
                 let mut config = self.layer_placeholders(self.layer_index, self.writer.position[2] - c.z_offset);
                 config.insert("filament_extruder_id", Value::Int(self.extruder_id(old) as i32));
+                if let Some(mask) = self.state.change_mask.take() {
+                    out.push_str(&format!("M624 {mask}\n"));
+                    masked = true;
+                }
                 out.push_str(&self.custom_gcode("filament_end_gcode", template, old, Some(&config)));
                 end_line(&mut out);
             }
@@ -357,7 +378,7 @@ impl Exporter<'_> {
         self.restore_temperature(&mut out, filament);
         self.announce(filament);
         self.announce_cutter(filament);
-        self.start_filament(&mut out, filament, false, temperature_override);
+        self.start_filament(&mut out, filament, false, temperature_override, masked);
         if self.ooze_prevention && !defer_wait && c.standby_temperature_delta != 0 {
             let temperature = self.active_temperature(filament) as u32;
             out.push_str(&self.writer.set_temperature(temperature, true, filament as i32));
@@ -429,8 +450,8 @@ impl Exporter<'_> {
         for (key, value) in [
             ("previous_extruder", id(old)),
             ("next_extruder", filament as i32),
-            ("current_hotend", id(old_extruder)),
-            ("next_hotend", extruder as i32),
+            ("current_hotend", old.map_or(-1, |old| self.hotend_id(old))),
+            ("next_hotend", self.hotend_id(filament)),
             ("current_nozzle_id", id(old_extruder)),
             ("next_nozzle_id", extruder as i32),
             ("current_filament_id", id(old)),

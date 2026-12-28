@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """user_presets.py [JOBS]: settings that users saved in a data directory, with parents, old names and mistakes, by both programs."""
+import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import json, os, shutil, sys
 from concurrent.futures import ThreadPoolExecutor
 import settings

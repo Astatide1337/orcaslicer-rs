@@ -1,4 +1,5 @@
 """Run with taskset -c 0-2 and ulimit -v 8000000. Arguments: scratch directory, seed, count."""
+import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import io
 import os
 import random
