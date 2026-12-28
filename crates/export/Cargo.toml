@@ -1,0 +1,20 @@
+[package]
+name = "orca-export"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+orca-brim = { path = "../brim" }
+orca-clipper2.workspace = true
+orca-config.workspace = true
+orca-gcode = { path = "../gcode" }
+orca-geometry.workspace = true
+orca-model.workspace = true
+orca-seams = { path = "../seams" }
+orca-slicer.workspace = true
+orca-toolpath = { path = "../toolpath" }

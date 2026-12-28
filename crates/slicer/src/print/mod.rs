@@ -22,7 +22,7 @@ mod surfaces;
 pub use combine::connected_bodies;
 pub use fills::InfillData;
 pub use group_fills::SurfaceFill;
-pub use layer::{Layer, LayerRegion};
+pub use layer::{CurledLine, Layer, LayerRegion};
 pub use region::{
     PrintRegion, collect_printing_filaments, object_config_from_model_object, region_config_from_model_volume,
     volume_filaments,

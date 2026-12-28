@@ -279,6 +279,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-export"
+version = "2.5.5"
+dependencies = [
+ "orca-brim",
+ "orca-clipper2",
+ "orca-config",
+ "orca-gcode",
+ "orca-geometry",
+ "orca-model",
+ "orca-seams",
+ "orca-slicer",
+ "orca-toolpath",
+]
+
+[[package]]
 name = "orca-fill"
 version = "2.5.5"
 dependencies = [

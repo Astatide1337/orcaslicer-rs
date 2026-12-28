@@ -220,29 +220,39 @@ impl<const D: usize> AabbTreeIndirect<D> {
 pub type Linef = Segment<[f64; 2]>;
 impl Linef {
     pub fn closest_point(self, q: [f64; 2]) -> (f64, [f64; 2]) {
+        let ([x, y], p) = self.closest_offset(q);
+        (x * x + y * y, p)
+    }
+    /// The way between `q` and the closest point, in either direction.
+    fn closest_offset(self, q: [f64; 2]) -> ([f64; 2], [f64; 2]) {
         let sub = |a: [f64; 2], b: [f64; 2]| [a[0] - b[0], a[1] - b[1]];
-        let norm = |[x, y]: [f64; 2]| x * x + y * y;
         let v = sub(self.b, self.a);
         let w = sub(q, self.a);
-        let len = norm(v);
+        let len = v[0] * v[0] + v[1] * v[1];
         if len == 0. {
-            return (norm(w), self.a);
+            return (w, self.a);
         }
         let t = (w[0] * v[0] + w[1] * v[1]) / len;
         if t <= 0. {
-            return (norm(w), self.a);
+            return (w, self.a);
         }
         if t >= 1. {
-            return (norm(sub(q, self.b)), self.b);
+            return (sub(q, self.b), self.b);
         }
         let s = v.map(|x| t * x);
-        (norm(sub(s, w)), [self.a[0] + s[0], self.a[1] + s[1]])
+        (sub(s, w), [self.a[0] + s[0], self.a[1] + s[1]])
     }
 }
 #[derive(Debug)]
 pub struct AabbTreeLines<'a> {
     lines: std::borrow::Cow<'a, [Linef]>,
     tree: AabbTreeIndirect<2>,
+}
+impl From<Vec<Linef>> for AabbTreeLines<'static> {
+    fn from(lines: Vec<Linef>) -> Self {
+        let tree = AabbTreeLines::new(&lines).tree;
+        Self { lines: lines.into(), tree }
+    }
 }
 impl<'a> AabbTreeLines<'a> {
     pub fn new(lines: &'a [Linef]) -> Self {
@@ -312,6 +322,10 @@ impl<const D: usize> AabbTreeIndirect<D> {
 
 impl Linef {
     pub fn intersection(self, b: Self) -> Option<[f64; 2]> {
+        self.intersection_parameter(b)
+            .map(|t| [self.a[0] + t * (self.b[0] - self.a[0]), self.a[1] + t * (self.b[1] - self.a[1])])
+    }
+    fn intersection_parameter(self, b: Self) -> Option<f64> {
         let sub = |a: [f64; 2], b: [f64; 2]| [a[0] - b[0], a[1] - b[1]];
         let cross = |[x, y]: [f64; 2], [u, v]: [f64; 2]| x * v - y * u;
         let u = sub(self.b, self.a);
@@ -323,21 +337,36 @@ impl Linef {
         let w = sub(self.a, b.a);
         let t = cross(v, w) / denom;
         let s = cross(u, w) / denom;
-        ((0. ..=1.).contains(&t) && (0. ..=1.).contains(&s)).then(|| [self.a[0] + t * u[0], self.a[1] + t * u[1]])
+        ((0. ..=1.).contains(&t) && (0. ..=1.).contains(&s)).then_some(t)
     }
 }
 impl AabbTreeLines<'_> {
     pub fn intersections(&self, l: Linef) -> Vec<([f64; 2], usize)> {
+        let at = |t: f64| [l.a[0] + t * (l.b[0] - l.a[0]), l.a[1] + t * (l.b[1] - l.a[1])];
+        self.intersection_parameters(l).into_iter().map(|(t, i)| (at(t), i)).collect()
+    }
+    /// Where `l` crosses the lines, as a part of its length.
+    pub fn intersection_parameters(&self, l: Linef) -> Vec<(f64, usize)> {
         let mut hits = Vec::new();
         self.tree.visit(
             |b| (0..2).all(|i| b.min[i] <= l.a[i].max(l.b[i]) && b.max[i] >= l.a[i].min(l.b[i])),
             |i| {
-                if let Some(p) = l.intersection(self.lines[i]) {
-                    hits.push((p, i))
+                if let Some(t) = l.intersection_parameter(self.lines[i]) {
+                    hits.push((t, i))
                 }
             },
         );
         hits
+    }
+    /// The distance of a point at some height to the lines, which lie at height zero. Negative inside.
+    pub fn signed_distance_at_height(&self, q: [f64; 2], z: f64) -> f64 {
+        let measure = |i: usize| {
+            let ([x, y], p) = self.lines[i].closest_offset(q);
+            (x * x + (y * y + z * z), p)
+        };
+        self.tree
+            .closest_by(q, f64::INFINITY, measure)
+            .map_or(f64::INFINITY, |(_, d, _)| d.sqrt() * f64::from(self.point_outside_closed_contours(q)))
     }
     pub fn sorted_intersections(&self, l: Linef) -> Vec<([f64; 2], usize)> {
         let mut hits = self.intersections(l);
@@ -613,6 +642,9 @@ impl ScaledLines {
     /// The index of the closest line.
     pub fn closest(&self, q: Point) -> Option<usize> {
         self.0.closest([q.x as f64, q.y as f64], f64::INFINITY).map(|(i, ..)| i)
+    }
+    pub fn all_in_radius_squared(&self, q: Point, limit: f64) -> Vec<usize> {
+        self.0.all_in_radius_squared([q.x as f64, q.y as f64], limit)
     }
     /// The points where a line crosses these lines, from its start to its end.
     pub fn intersections(&self, l: Line) -> Vec<Point> {

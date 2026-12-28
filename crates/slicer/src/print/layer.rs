@@ -1,8 +1,8 @@
 //! Layer.cpp and Layer.hpp
 use super::region::PrintRegion;
 use orca_geometry::{
-    BoundingBox, ExPolygon, Join, Polygon, Surface, SurfaceCollection, SurfaceType, chain_points, offset, offset_ex,
-    union_ex, union_safety_offset_ex,
+    BoundingBox, ExPolygon, Join, Line, Polygon, Surface, SurfaceCollection, SurfaceType, chain_points, offset,
+    offset_ex, union_ex, union_safety_offset_ex,
 };
 use orca_toolpath::ExtrusionEntityCollection;
 
@@ -46,6 +46,14 @@ pub struct Layer {
     pub lslices_separated_component_ids: Vec<usize>,
     /// What hangs over the layer below, for lifting the nozzle only where that helps.
     pub overhangs_for_lift: Vec<ExPolygon>,
+    /// Extrusions that are likely to curl up, which slows down what crosses them on the next layer.
+    pub curled_lines: Vec<CurledLine>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct CurledLine {
+    pub line: Line,
+    pub height: f32,
 }
 
 pub(super) fn surfaces(src: Vec<ExPolygon>, surface_type: SurfaceType) -> Vec<Surface> {
