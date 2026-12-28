@@ -33,7 +33,7 @@ struct Block<'a> {
     area: f32,
     max: f32,
     speed: f32,
-    gap: f32,
+    plan: Spacing<'a>,
     spacing: f32,
     forward: bool,
     tool: usize,
@@ -48,8 +48,6 @@ struct Block<'a> {
     rib: bool,
     separate_wall: bool,
     first_depth: f32,
-    nc: f32,
-    nc_gap: f32,
     last_nozzle: NozzleChange,
     skip: Vec<Pos>,
     brim: f32,
@@ -77,7 +75,73 @@ fn merge_result(mut a: ToolChangeResult, b: ToolChangeResult, speed: f32) -> Too
     a.purge_volume += b.purge_volume;
     a
 }
+/// `calc_block_infill_gap` and `set_toolchange`: how far lines are apart and how much depth a change needs.
+pub(crate) struct Spacing<'a> {
+    c: &'a DynamicConfig,
+    pw: f32,
+    /// The width of the lines that empty a nozzle before another one is used.
+    nc: f32,
+    area: f32,
+    /// For each filament, from one line to the next while it purges and while it empties its nozzle.
+    wipe: Vec<f32>,
+    ram: Vec<f32>,
+}
+/// A change on a layer.
+struct Room {
+    ram: f32,
+    ram_lines: usize,
+    wipe: f32,
+}
+impl Spacing<'_> {
+    fn ram_length(&self, h: f32, old: usize, new: usize) -> f64 {
+        let same = head(self.c, old) == head(self.c, new);
+        let key = if same { "filament_change_length_nc" } else { "filament_change_length" };
+        float(self.c, key, old) as f64 / (cross_section(h, self.nc) / self.area) as f64
+    }
+    /// The depth and the length of the lines that empty the nozzle.
+    fn ram(&self, width: f32, h: f32, old: usize, new: usize) -> (f32, f32) {
+        if nozzle(self.c, old) == nozzle(self.c, new) {
+            return (0., 0.);
+        }
+        let length = self.ram_length(h, old, new);
+        let count = (length / (width - (self.nc + self.pw)) as f64).ceil() as f32;
+        (count * self.ram[old], length as f32)
+    }
+    fn wipe(&self, width: f32, h: f32, new: usize, v: f32) -> f32 {
+        (v / cross_section(h, self.pw) / (width - 2. * self.pw)).ceil() * self.wipe[new]
+    }
+    /// The depth of the two parts, before all is stretched.
+    fn parts(&self, width: f32, h: f32, old: usize, new: usize, v: f32) -> (f32, f32) {
+        let ram = self.ram(width, h, old, new).0;
+        (ram, (self.wipe(width, h, new, v) + ram) - ram)
+    }
+}
 impl Block<'_> {
+    fn room(&self, h: f32, old: usize, new: usize, v: f32) -> Room {
+        let (width, spacing, nc, pw) = (self.width, self.spacing, self.plan.nc, self.pw);
+        let (ram, len) = self.plan.ram(width, h, old, new);
+        let wipe = self.plan.wipe(width, h, new, v);
+        // The first layer expands to whole lines, then the writer rounds again.
+        let (wipe, len) = if self.index == 0 {
+            let len = ((ram * spacing + 0.001) / nc).trunc() * (width - (nc + pw));
+            (((wipe + ram - ram) * spacing + ram * spacing) - ram * spacing, len)
+        } else {
+            ((wipe + ram) * spacing - ram * spacing, len)
+        };
+        let offset = pw + (nc - pw) / 2.;
+        Room { ram: ram * spacing, ram_lines: (len / (width - 2. * offset)).ceil() as usize, wipe }
+    }
+    /// Empties the nozzle before a change to another one. Returns the depth that this took.
+    fn change_nozzle(&mut self, new: usize, bottom: f32, room: &Room, solid: bool) -> f32 {
+        // Above the height that an extruder reaches it no longer does so.
+        if nozzle(self.c, self.tool) != nozzle(self.c, new) && self.finishes(self.tool) {
+            self.last_nozzle = self.ram(new, bottom, room.ram, room.ram_lines, solid);
+            return room.ram;
+        }
+        self.last_nozzle.gcode.clear();
+        self.last_nozzle.positions = None;
+        0.
+    }
     /// `is_valid_last_layer`: whether `tool` may print the wall and the fill of this layer. On the last layer that
     /// an extruder has part in, it may not above its printable height, which many printers leave at 0.
     pub(crate) fn finishes(&self, tool: usize) -> bool {
@@ -133,11 +197,11 @@ impl Block<'_> {
         }
         writeln!(w.result.gcode, " S{temp} N0").unwrap()
     }
-    fn ram(&mut self, new: usize, bottom: f32, depth: f32, lines: usize) -> NozzleChange {
+    fn ram(&mut self, new: usize, bottom: f32, depth: f32, lines: usize, solid: bool) -> NozzleChange {
         let old = self.tool;
         let a = nozzle(self.c, old);
         let b = nozzle(self.c, new);
-        let nc = self.nc;
+        let nc = self.plan.nc;
         let h = self.h;
         let offset = self.pw + (nc - self.pw) / 2.;
         let right_x = offset + (self.width - 2. * offset);
@@ -166,6 +230,11 @@ impl Block<'_> {
         }
         let flow = cross_section(h, nc) / self.area;
         let mut speed = 60. * w.speed_limit / flow;
+        let mut lines = lines;
+        if solid && lines > 0 {
+            speed = speed.min(2400.);
+            lines = (EPSILON as f32 + (depth + (nc - self.pw) / 2.) / nc).floor() as usize;
+        }
         if extruder_change && flag(self.c, "enable_pre_heating") {
             let target = at(self.c.ints("filament_pre_cooling_temperature").unwrap_or_default(), old, 0);
             let rate = float(self.c, "hotend_cooling_rate", extruder(self.c, old));
@@ -179,7 +248,7 @@ impl Block<'_> {
                 }
             }
         }
-        let dy = if self.index == self.first { nc } else { self.spacing * self.nc_gap };
+        let dy = if solid || self.index == self.first { nc } else { self.spacing * self.plan.ram[old] };
         let mut path = vec![];
         for i in 0..lines {
             let bridge = self.bridge(w.pos[1]);
@@ -260,7 +329,7 @@ impl Block<'_> {
         let length = if self.index == 0 { depth / p * span } else { volume / cross_section(self.h, p) };
         let from_top = self.index % 2 == 1;
         self.forward = (self.index + 3) % 4 >= 2;
-        let y = bottom + if from_top { (length / span).trunc() * (self.spacing * self.gap) } else { 0. };
+        let y = bottom + if from_top { (length / span).trunc() * (self.spacing * self.plan.wipe[new]) } else { 0. };
         let mut x = if self.forward { p } else { right };
         if self.contact && flag(self.c, "enable_tower_interface_features")
             || flag(self.c, "has_filament_switcher")
@@ -292,7 +361,7 @@ impl Block<'_> {
             w.result.gcode.push_str("G4 S0\n")
         }
         writeln!(w.result.gcode, "; CP_TOOLCHANGE_WIPE CT{} FL{}", u8::from(self.contact), u8::from(first)).unwrap();
-        if nozzle(self.c, old) != nozzle(self.c, new) {
+        if !self.last_nozzle.gcode.is_empty() {
             writeln!(w.result.gcode, "; LINE_WIDTH: {p:.6}").unwrap()
         }
         if first {
@@ -311,7 +380,7 @@ impl Block<'_> {
         } else {
             self.max
         };
-        let dy = if first || self.contact { p } else { self.spacing * self.gap };
+        let dy = if first || self.contact { p } else { self.spacing * self.plan.wipe[new] };
         let mut left = if self.contact { f32::MAX } else { length };
         let speeds = [0.33 * speed, 0.375 * speed, 0.458 * speed, 0.875 * speed, speed.min(0.875 * speed + 50.)];
         for j in 0.. {
@@ -661,52 +730,42 @@ fn generate_inner(
     }
     let rib = choice(c, "wipe_tower_wall_type", WipeTowerWallType::Rectangle) == WipeTowerWallType::Rib;
     let nc = nozzle_change_width(diameter);
-    let mut prev = initial;
-    let reverse = input.iter().flat_map(|l| &l.1).any(|&(next, _, _)| {
-        let active = nozzle(c, prev) != nozzle(c, next) && reverse_time(c, prev, next) > EPSILON as f32;
-        prev = next;
-        active
-    });
-    let nc_gap = nc + if reverse { pw.max(gap - pw) } else { gap - pw };
-    let ram_length = |h: f32, old: usize, new: usize| {
-        float(c, if head(c, old) == head(c, new) { "filament_change_length_nc" } else { "filament_change_length" }, old)
-            as f64
-            / (cross_section(h, nc) / area) as f64
-    };
-    let ram = |width: f32, h: f32, old: usize, new: usize| {
-        if nozzle(c, old) == nozzle(c, new) {
-            return (0., 0.);
-        }
-        let length = ram_length(h, old, new);
-        let count = (length / (width - (nc + pw)) as f64).ceil() as f32;
-        (count * nc_gap, length as f32)
-    };
+    let mut plan = Spacing { c, pw, nc, area, wipe: vec![gap; n], ram: vec![gap; n] };
     // Preliminary depths use the unexpanded spacings and two full nozzle-change widths.
-    let mut preliminary = 0f32;
-    let mut active = false;
+    let mut depth = BTreeMap::<i32, f32>::new();
+    // The categories that empty a nozzle, and whether they go back over it.
+    let mut rams = BTreeMap::<i32, bool>::new();
     let mut old = initial;
     for (h, row) in input {
-        let mut d = 0.;
+        let mut here = BTreeMap::<i32, f32>::new();
         for &(new, v, _) in row {
-            d += (v / cross_section(*h, pw) / (width - 2. * pw)).ceil() * pw;
+            *here.entry(category(c, new)).or_default() += (v / cross_section(*h, pw) / (width - 2. * pw)).ceil() * pw;
             if nozzle(c, old) != nozzle(c, new) {
-                active = true;
-                d += (ram_length(*h, old, new) / (width - 2. * nc) as f64).ceil() as f32 * nc;
+                *rams.entry(category(c, old)).or_default() |= reverse_time(c, old, new) > EPSILON as f32;
+                let count = (plan.ram_length(*h, old, new) / (width - 2. * nc) as f64).ceil() as f32;
+                *here.entry(category(c, old)).or_default() += count * nc;
             }
             old = new;
         }
-        preliminary = preliminary.max(d);
+        for (category, d) in here {
+            let deepest = depth.entry(category).or_default();
+            *deepest = deepest.max(d);
+        }
     }
+    let preliminary = depth.values().fold(0f32, |a, b| a + b);
     let height =
         request.map_or_else(|| input.iter().fold(0f32, |total, l| total + l.0), |r| r.layers.last().unwrap().z);
     let ratio = if rib { 1. } else { (limit_depth(height) / preliminary).max(1.) };
-    let gap = if active && nc_gap * ratio >= 2. * nc { nc_gap } else { gap };
-    let raw = |width: f32, v: f32, h: f32| (v / cross_section(h, pw) / (width - 2. * pw)).ceil() * gap;
-    let categories = (0..n).any(|id| category(c, id) != category(c, 0));
-    if categories && active {
-        return Err("multiple adhesion categories with nozzle changes");
+    for f in 0..n {
+        let Some(reverse) = rams.get(&category(c, f)) else { continue };
+        plan.ram[f] = nc + if *reverse { pw.max(gap - pw) } else { gap - pw };
+        // Far lines of both kinds are aligned.
+        if plan.ram[f] * ratio >= 2. * nc {
+            plan.wipe[f] = plan.ram[f];
+        }
     }
-    let layout = |w| Layout::new(c, input, initial, w, pw, gap);
+    let categories = (0..n).any(|id| category(c, id) != category(c, 0));
+    let layout = |w| Layout::new(&plan, input, initial, w);
     let width = if rib {
         let mut old = initial;
         let max_depth = input
@@ -714,9 +773,9 @@ fn generate_inner(
             .map(|(h, row)| {
                 let mut depth = 0.;
                 for &(new, v, _) in row {
-                    let nd = ram(width, *h, old, new).0;
-                    depth += nd;
-                    depth += (raw(width, v, *h) + nd) - nd;
+                    let (ram, wipe) = plan.parts(width, *h, old, new, v);
+                    depth += ram;
+                    depth += wipe;
                     old = new;
                 }
                 depth
@@ -753,9 +812,9 @@ fn generate_inner(
                 return Err("invalid filament change");
             }
             used[new] = true;
-            let nd = ram(width, *h, tool, new).0;
-            d += nd;
-            d += (raw(width, v, *h) + nd) - nd;
+            let (ram, wipe) = plan.parts(width, *h, tool, new, v);
+            d += ram;
+            d += wipe;
             tool = new;
         }
         for (f, u) in freq.iter_mut().zip(used) {
@@ -840,7 +899,7 @@ fn generate_inner(
         area,
         max,
         speed,
-        gap,
+        plan,
         spacing,
         forward: true,
         tool: initial,
@@ -869,8 +928,6 @@ fn generate_inner(
         rib,
         separate_wall: smooth(c) || (wrap && request.map_or(n, |r| r.filaments.len()) <= 1),
         first_depth: if normal { d * spacing } else { total },
-        nc,
-        nc_gap,
         last_nozzle: NozzleChange { extruder_change: true, ..Default::default() },
         skip: vec![],
         brim: {
@@ -881,7 +938,15 @@ fn generate_inner(
         out,
     };
     if let Some(l) = &mut layout {
-        l.prepare(&b, input);
+        let mut z = 0.;
+        let tops: Vec<f32> = (0..input.len())
+            .map(|i| {
+                z = request.map_or(z + input[i].0, |r| r.layers[i].z);
+                z
+            })
+            .collect();
+        l.prepare(&mut b, input, &tops);
+        (b.index, b.z) = (0, 0.);
         // update_all_layer_depth multiplies the plan depth once per block.
         for _ in 1..l.bands.len() {
             for d in &mut depths {
@@ -927,10 +992,13 @@ fn generate_inner(
             let mut y = pw;
             let mut old = b.tool;
             for &(new, v, _) in row {
-                let nd = ram(width, *h, old, new).0;
+                let (nd, _) = b.plan.ram(width, *h, old, new);
+                if b.finishes(old) {
+                    y += nd * spacing;
+                }
+                let dy = (b.plan.wipe(width, *h, new, v) + nd) * spacing - nd * spacing;
+                let gap = b.plan.wipe[new];
                 old = new;
-                y += nd * spacing;
-                let dy = (raw(width, v, *h) + nd) * spacing - nd * spacing;
                 let x = if matches!(i % 4, 1 | 2) { width } else { 0. };
                 b.skip.push([x, if i % 2 == 1 { y + dy - spacing * gap } else { y }]);
                 y += dy;
@@ -940,7 +1008,7 @@ fn generate_inner(
             let mut start = pw;
             let mut old = b.tool;
             for &(new, v, _) in row {
-                start += (ram(width, *h, old, new).0 + raw(width, v, *h)) * spacing;
+                start += (b.plan.ram(width, *h, old, new).0 + b.plan.wipe(width, *h, new, v)) * spacing;
                 old = new;
             }
             Some(b.finish(start, true, false, true))
@@ -971,29 +1039,9 @@ fn generate_inner(
         let mut changes = vec![];
         let mut bottom = pw;
         for (j, &(new, v, purge)) in row.iter().enumerate() {
-            let (nd, len) = ram(width, *h, b.tool, new);
-            let wipe = raw(width, v, *h);
-            let dy = if i == 0 {
-                ((wipe + nd - nd) * spacing + nd * spacing) - nd * spacing
-            } else {
-                (wipe + nd) * spacing - nd * spacing
-            };
-            let nozzle = if nozzle(c, b.tool) != nozzle(c, new) {
-                // The first layer expands to whole lines, then the writer rounds again.
-                let len = if i == 0 { ((nd * spacing + 0.001) / nc).trunc() * (width - (nc + pw)) } else { len };
-                let offset = pw + (nc - pw) / 2.;
-                let lines = (len / (width - 2. * offset)).ceil() as usize;
-                Some(b.ram(new, bottom, nd * spacing, lines))
-            } else {
-                None
-            };
-            bottom += nd * spacing;
-            if let Some(n) = nozzle {
-                b.last_nozzle = n
-            } else {
-                b.last_nozzle.gcode.clear();
-                b.last_nozzle.positions = None
-            }
+            let room = b.room(*h, b.tool, new, v);
+            bottom += b.change_nozzle(new, bottom, &room, false);
+            let dy = room.wipe;
             let change = b.change(new, v, purge, bottom, dy);
             changes.push(change);
             bottom += dy;
@@ -1117,20 +1165,6 @@ pub(crate) fn type_one(r: &TowerRequest<'_>) -> Result<TowerData, &'static str> 
             || groups.insert(group, extruder).is_some_and(|prev| prev != extruder)
         {
             return Err("invalid static nozzle grouping");
-        }
-    }
-    if groups.len() > 1 {
-        // Above an extruder's limit the original skips the last ramming pass
-        // and may choose a different wall filament.
-        let limits = c.floats("extruder_printable_height").unwrap_or_default();
-        for layer in r.layers {
-            for id in
-                std::iter::once(layer.arriving).chain(layer.changes.iter().filter(|x| x.old != x.new).map(|x| x.new))
-            {
-                if limits.get(head(c, id) as usize).is_some_and(|&h| f64::from(layer.z) > h) {
-                    return Err("tower exceeds an extruder's printable height");
-                }
-            }
         }
     }
     let input = r

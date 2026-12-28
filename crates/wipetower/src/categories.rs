@@ -26,7 +26,8 @@ pub(super) fn category(c: &DynamicConfig, id: usize) -> i32 {
     c.ints("filament_adhesiveness_category").and_then(|v| v.get(id)).copied().unwrap_or(0)
 }
 impl Layout {
-    pub fn new(c: &DynamicConfig, input: &[BambuLayer], initial: usize, width: f32, pw: f32, gap: f32) -> Self {
+    pub fn new(plan: &Spacing<'_>, input: &[BambuLayer], initial: usize, width: f32) -> Self {
+        let (c, pw) = (plan.c, plan.pw);
         let n = input.len();
         let mut bands: Vec<Band> = vec![];
         let mut old = initial;
@@ -37,14 +38,16 @@ impl Layout {
             let mut ids = BTreeSet::from([old]);
             let mut current: Vec<(i32, f32)> = vec![];
             for &(id, v, _) in row {
-                let cat = category(c, id);
                 ids.insert(id);
-                let d = (v / cross_section(*h, pw) / (width - 2. * pw)).ceil() * gap;
-                if let Some(entry) = current.iter_mut().find(|x| x.0 == cat) {
-                    entry.1 += d;
-                } else {
-                    current.push((cat, d));
+                let mut add = |cat: i32, d: f32| match current.iter_mut().find(|x| x.0 == cat) {
+                    Some(entry) => entry.1 += d,
+                    None => current.push((cat, d)),
+                };
+                let (ram, wipe) = plan.parts(width, *h, old, id, v);
+                if nozzle(c, old) != nozzle(c, id) {
+                    add(category(c, old), ram);
                 }
+                add(category(c, id), wipe);
                 old = id;
             }
             let cats = ids.iter().map(|&id| category(c, id)).collect::<BTreeSet<_>>();
@@ -105,7 +108,7 @@ impl Layout {
     pub fn depth(&self) -> f32 {
         self.bands.iter().map(|b| b.depth[0]).fold(0., |a, b| a + b)
     }
-    pub fn prepare(&mut self, b: &Block<'_>, input: &[BambuLayer]) {
+    pub fn prepare(&mut self, b: &mut Block<'_>, input: &[BambuLayer], heights: &[f32]) {
         let p = b.pw;
         let mut start = p;
         for band in &mut self.bands {
@@ -119,7 +122,9 @@ impl Layout {
             return;
         }
         let interface = flag(b.c, "enable_tower_interface_features");
+        let mut old = b.tool;
         for (i, (h, row)) in input.iter().enumerate() {
+            (b.index, b.z) = (i, heights[i]);
             let mut y = self.bands.iter().map(|a| a.start).collect::<Vec<_>>();
             let x = if matches!(i % 4, 1 | 2) { b.width } else { 0. };
             let mut add = |at: f32, contact: bool| {
@@ -131,10 +136,16 @@ impl Layout {
                 }
             };
             for &(id, v, _) in row {
-                let k = self.bands.iter().position(|a| a.category == category(b.c, id)).unwrap();
-                let d = (v / cross_section(*h, p) / (b.width - 2. * p)).ceil() * b.gap * b.spacing;
+                let band = |f| self.bands.iter().position(|a| a.category == category(b.c, f)).unwrap();
+                let k = band(id);
+                let room = b.room(*h, old, id, v);
+                if nozzle(b.c, old) != nozzle(b.c, id) && b.finishes(old) {
+                    y[band(old)] += room.ram;
+                }
+                old = id;
+                let d = room.wipe;
                 add(
-                    if i % 2 == 1 { y[k] + d - b.spacing * b.gap } else { y[k] },
+                    if i % 2 == 1 { y[k] + d - b.spacing * b.plan.wipe[id] } else { y[k] },
                     self.bands[k].kind[i] == Kind::Contact,
                 );
                 y[k] += d;
@@ -200,7 +211,7 @@ impl Block<'_> {
                 writeln!(
                     w.result.gcode,
                     "M109 T{} S{heat} N0",
-                    at(self.c.ints("physical_extruder_map").unwrap_or_default(), 0, 0)
+                    at(self.c.ints("physical_extruder_map").unwrap_or_default(), head(self.c, current) as usize, 0)
                 )
                 .unwrap();
             }
@@ -267,16 +278,30 @@ impl Layout {
             let mut after = None;
             let mut bottoms = self.bands.iter().map(|a| a.start).collect::<Vec<_>>();
             let mut last = vec![None; self.bands.len()];
+            let mut rammed = last.clone();
             for (j, &(id, v, purge)) in row.iter().enumerate() {
                 let k = self.bands.iter().position(|a| a.category == cat(id)).unwrap();
                 let a = &self.bands[k];
+                let room = b.room(b.h, b.tool, id, v);
+                let from = self.bands.iter().position(|a| a.category == cat(b.tool));
+                if let Some(from) = from.filter(|_| nozzle(b.c, b.tool) != nozzle(b.c, id)) {
+                    let a = &self.bands[from];
+                    b.previous_fill = a.previous;
+                    b.bridge_end = a.start + a.depth[0] - p;
+                    let depth = b.change_nozzle(id, bottoms[from], &room, a.kind[i] == Kind::Contact);
+                    bottoms[from] += depth;
+                    if depth > 0. {
+                        rammed[from] = Some(b.tool);
+                    }
+                } else {
+                    b.change_nozzle(id, 0., &Room { ram_lines: 0, ..room }, false);
+                }
                 self.active = Some(k);
                 b.contact = a.kind[i] == Kind::Contact;
                 b.previous_fill = a.previous;
                 b.bridge_end = a.start + a.depth[0] - p;
-                let d = (v / cross_section(b.h, p) / (b.width - 2. * p)).ceil() * b.gap * b.spacing;
-                results.push(b.change(id, v, purge, bottoms[k], d));
-                bottoms[k] += d;
+                results.push(b.change(id, v, purge, bottoms[k], room.wipe));
+                bottoms[k] += room.wipe;
                 last[k] = Some(id);
                 if j + 1 < row.len() {
                     b.forward = !b.forward;
@@ -295,18 +320,20 @@ impl Layout {
                 if bottom + EPSILON as f32 >= a.start + a.depth[i] - p {
                     continue;
                 }
-                let tool = last[k].unwrap_or(if cat(first) == a.category { first } else { selected });
+                let tool = last[k].or(rammed[k]).unwrap_or(if cat(first) == a.category { first } else { selected });
                 if !b.finishes(tool) {
                     continue;
                 }
                 b.tool = tool;
-                let fill = if a.kind[i] == Kind::Normal {
+                let mut fill = if a.kind[i] == Kind::Normal {
                     a.previous = bottom;
                     b.depth = a.start + a.depth[i] - p;
                     b.finish(bottom, false, true, false)
                 } else {
                     b.dense_fill(a, bottom, current)
                 };
+                // `construct_block_tcr` leaves this out.
+                fill.nozzle = NozzleChange::default();
                 if let Some(item) = results.iter_mut().find(|x| x.new_tool == tool) {
                     *item = merge_result(std::mem::take(item), fill, b.max);
                 } else if let Some(item) = results.iter_mut().find(|x| x.initial_tool == tool) {

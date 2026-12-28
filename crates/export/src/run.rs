@@ -709,6 +709,7 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
         extruders: groups.nozzles.iter().map(|n| n.extruder).enumerate().collect(),
         volumes: groups.nozzles.iter().map(|n| n.volume).enumerate().collect(),
         first: groups.map,
+        simple: true,
         ..Default::default()
     });
     let mut output = Output { text: String::new(), processor };
