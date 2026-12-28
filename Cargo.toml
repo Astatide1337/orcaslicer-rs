@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "2.5.5"
+edition = "2024"
+license = "AGPL-3.0-only"
+repository = "https://github.com/Astatide1337/orcaslicer-rs"
+publish = false
+
+[workspace.dependencies]
+orca-clipper2 = { path = "crates/clipper2" }
+orca-voronoi = { path = "crates/voronoi" }
+orca-geometry = { path = "crates/geometry" }
+orca-config = { path = "crates/config" }
+orca-mesh = { path = "crates/mesh" }
+orca-slicer = { path = "crates/slicer" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+debug = 1
+
+[profile.dev]
+opt-level = 1
