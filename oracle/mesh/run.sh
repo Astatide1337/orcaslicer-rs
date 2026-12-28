@@ -69,3 +69,11 @@ echo "cmp passed for $(wc -l <slicein) slab cases"
 if [[ ${1:-} == --fixtures ]]; then
     ./sliceref slabs <"$oracle/slices.txt" >"$oracle/slabs.txt"
 fi
+g++ "${flags[@]}" "$oracle/cut.cpp" TriangleMeshSlicer.o Polygon.o TriangleMesh.o "$admesh" LocalesUtils.o "${libs[@]}" -o cutref
+./cutref <slicein >cutexp
+cargo run --manifest-path "$root/Cargo.toml" -j6 --release -p orca-mesh --example slice_replay -- cut <slicein >cutactual
+cmp cutexp cutactual
+echo "cmp passed for $(awk '{n+=$3} END{print n}' slicein) uncapped cuts"
+if [[ ${1:-} == --fixtures ]]; then
+    head -1 cutexp >"$oracle/cut.txt"
+fi

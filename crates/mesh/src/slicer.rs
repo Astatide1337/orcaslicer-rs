@@ -331,3 +331,5 @@ fn transform_vertices(
         .collect();
     vertices
 }
+mod cut;
+pub use cut::cut_mesh;

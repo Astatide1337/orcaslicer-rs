@@ -6,7 +6,7 @@ use std::{
     fmt::Write,
     io::{self, BufRead},
 };
-fn replay(row: &str, slabs: bool) -> String {
+fn replay(row: &str, action: &str) -> String {
     let mut t = row.split_ascii_whitespace();
     let mut int = || t.next().unwrap().parse::<usize>().unwrap();
     let (n, m, k, choice) = (int(), int(), int(), int());
@@ -31,7 +31,23 @@ fn replay(row: &str, slabs: bool) -> String {
     assert_eq!(zs.len(), k);
     let mesh = IndexedTriangleSet::new(v, f).unwrap();
     let mut line = String::new();
-    let layers = if slabs {
+    if action == "cut" {
+        for z in zs {
+            let (upper, lower) = orca_mesh::slicer::cut_mesh(&mesh, z, Default::default());
+            for part in [upper, lower] {
+                write!(line, "{} {} ", part.vertices().len(), part.indices().len()).unwrap();
+                for x in part.vertices().iter().flatten() {
+                    write!(line, "{:x} ", x.to_bits()).unwrap()
+                }
+                for x in part.indices().iter().flatten() {
+                    write!(line, "{x} ").unwrap()
+                }
+            }
+        }
+        line.push_str("end");
+        return line;
+    }
+    let layers = if action == "slabs" {
         let s = orca_mesh::slicer::slice_mesh_slabs(
             &mesh,
             &zs,
@@ -72,7 +88,10 @@ fn replay(row: &str, slabs: bool) -> String {
 }
 fn main() -> io::Result<()> {
     for row in io::stdin().lock().lines() {
-        println!("{}", replay(&row?, std::env::args().len() > 1))
+        println!(
+            "{}",
+            replay(&row?, &std::env::args().nth(1).unwrap_or_default())
+        )
     }
     Ok(())
 }
@@ -80,7 +99,7 @@ fn main() -> io::Result<()> {
 fn reference_layers() {
     let actual = include_str!("../../../oracle/mesh/slices.txt")
         .lines()
-        .map(|r| replay(r, false))
+        .map(|r| replay(r, ""))
         .collect::<Vec<_>>()
         .join("\n");
     assert_eq!(
@@ -92,11 +111,22 @@ fn reference_layers() {
 fn reference_slabs() {
     let actual = include_str!("../../../oracle/mesh/slices.txt")
         .lines()
-        .map(|r| replay(r, true))
+        .map(|r| replay(r, "slabs"))
         .collect::<Vec<_>>()
         .join("\n");
     assert_eq!(
         actual,
         include_str!("../../../oracle/mesh/slabs.txt").trim()
+    );
+}
+#[test]
+fn reference_cut() {
+    let row = include_str!("../../../oracle/mesh/slices.txt")
+        .lines()
+        .next()
+        .unwrap();
+    assert_eq!(
+        replay(row, "cut"),
+        include_str!("../../../oracle/mesh/cut.txt").trim()
     );
 }
