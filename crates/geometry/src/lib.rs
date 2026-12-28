@@ -1,5 +1,6 @@
 //! Scaled geometry, paths, transformations and spatial queries.
 mod bounds;
+mod clip;
 mod decomposition;
 mod geometry;
 mod grid;
@@ -11,6 +12,7 @@ mod spatial;
 mod surface;
 
 pub use bounds::*;
+pub use clip::*;
 pub use decomposition::*;
 pub use geometry::*;
 pub use grid::*;

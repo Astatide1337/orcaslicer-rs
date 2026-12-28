@@ -1,5 +1,5 @@
 //! BoundingBox.hpp and BoundingBox.cpp
-use crate::{Coord, Line, Point, Polygon, align_to_grid};
+use crate::{Coord, ExPolygon, Line, Point, Polygon, align_to_grid};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BoundingBox {
@@ -13,6 +13,27 @@ impl PartialEq for BoundingBox {
     }
 }
 impl Eq for BoundingBox {}
+
+/// `get_extents`. Contours without an area do not count, except that the corners
+/// of an undefined box are those of the first polygon.
+pub trait Extents {
+    fn extents(&self) -> BoundingBox;
+}
+impl Extents for [Polygon] {
+    fn extents(&self) -> BoundingBox {
+        let mut boxes = self.iter().map(|p| BoundingBox::from_points(&p.points, false));
+        let mut out = boxes.next().unwrap_or_default();
+        boxes.for_each(|b| out.merge_box(b));
+        out
+    }
+}
+impl Extents for [ExPolygon] {
+    fn extents(&self) -> BoundingBox {
+        let mut out = BoundingBox::default();
+        self.iter().for_each(|e| out.merge_box(BoundingBox::from_points(&e.contour.points, false)));
+        out
+    }
+}
 impl BoundingBox {
     pub fn new(min: Point, max: Point) -> Self {
         Self { min, max, defined: min.x < max.x && min.y < max.y }

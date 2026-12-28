@@ -10,7 +10,12 @@ workspace = true
 
 [dependencies]
 orca-clipper2.workspace = true
+rayon.workspace = true
 
 [[example]]
 name = "geometry_replay"
+test = true
+
+[[example]]
+name = "clip_replay"
 test = true
