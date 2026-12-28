@@ -97,27 +97,36 @@ fn clip(line: &ExtrusionLine, lower: &z::Paths64, kind: z::ClipType) -> Vec<Thic
 
 // libstdc++ inserts at the front of the bucket, or the whole list for a new bucket.
 pub(crate) fn hash_order<T: Copy>(items: impl IntoIterator<Item = T>, hash: impl Fn(T) -> usize) -> Vec<T> {
-    let mut list = Vec::new();
     let mut primes = [
         13, 29, 59, 127, 257, 541, 1109, 2357, 5087, 10273, 20753, 42043, 85229, 172933, 351061, 712697, 1447153,
         2938679, 5967347, 12117689, 24607243, 49969847, 101473717, 206062531, 418451333, 849749479, 1725587117,
         3504151727,
     ]
     .into_iter();
-    let mut size = 0;
-    let insert = |list: &mut Vec<T>, x: T, size: usize| {
-        let bucket = hash(x) % size;
-        let pos = list.iter().position(|&v| hash(v) % size == bucket).unwrap_or(0);
-        list.insert(pos, x)
-    };
-    for item in items {
-        if list.len() == size {
-            size = primes.next().unwrap();
-            for old in std::mem::take(&mut list) {
-                insert(&mut list, old, size)
+    // libstdc++ prepends each new bucket and prepends within a bucket.
+    let mut items = items.into_iter().peekable();
+    let mut list = vec![];
+    while items.peek().is_some() {
+        let size = primes.next().unwrap();
+        let count = size - list.len();
+        let mut heads = vec![usize::MAX; size];
+        let mut buckets = Vec::new();
+        let mut nodes = Vec::new();
+        for item in list.drain(..).chain(items.by_ref().take(count)) {
+            let bucket = hash(item) % size;
+            if heads[bucket] == usize::MAX {
+                buckets.push(bucket)
+            }
+            nodes.push((item, heads[bucket]));
+            heads[bucket] = nodes.len() - 1;
+        }
+        for bucket in buckets.into_iter().rev() {
+            let mut pos = heads[bucket];
+            while pos != usize::MAX {
+                list.push(nodes[pos].0);
+                pos = nodes[pos].1;
             }
         }
-        insert(&mut list, item, size)
     }
     list
 }

@@ -173,10 +173,10 @@ src/libslic3r/FaceDetector.cpp	94	todo
 src/libslic3r/FaceDetector.hpp	26	todo		
 src/libslic3r/Feature/FuzzySkin/FuzzySkin.cpp	866	partial	crates/perimeters/src/fuzzy	oracle/perimeters/fuzzy.sh
 src/libslic3r/Feature/FuzzySkin/FuzzySkin.hpp	29	partial	crates/perimeters/src/fuzzy	oracle/perimeters/fuzzy.sh
-src/libslic3r/Feature/Interlocking/InterlockingGenerator.cpp	357	todo		
-src/libslic3r/Feature/Interlocking/InterlockingGenerator.hpp	185	todo		
-src/libslic3r/Feature/Interlocking/VoxelUtils.cpp	231	todo		
-src/libslic3r/Feature/Interlocking/VoxelUtils.hpp	217	todo		
+src/libslic3r/Feature/Interlocking/InterlockingGenerator.cpp	357	ported	crates/perimeters	oracle/perimeters/interlock.sh
+src/libslic3r/Feature/Interlocking/InterlockingGenerator.hpp	185	ported	crates/perimeters	oracle/perimeters/interlock.sh
+src/libslic3r/Feature/Interlocking/VoxelUtils.cpp	231	ported	crates/perimeters	oracle/perimeters/interlock.sh
+src/libslic3r/Feature/Interlocking/VoxelUtils.hpp	217	ported	crates/perimeters	oracle/perimeters/interlock.sh
 src/libslic3r/FilamentGroup.cpp	1571	todo		
 src/libslic3r/FilamentGroup.hpp	278	todo		
 src/libslic3r/FilamentGroupUtils.cpp	361	todo		

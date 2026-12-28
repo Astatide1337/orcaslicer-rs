@@ -32,3 +32,7 @@ test = true
 [[example]]
 name = "classic_replay"
 test = true
+
+[[example]]
+name = "interlock_replay"
+test = true
