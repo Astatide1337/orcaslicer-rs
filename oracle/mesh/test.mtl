@@ -1,0 +1,15 @@
+newmtl blue
+Ka 0.2 0.1 0.3
+Kd 0.3 0.2 0.1
+Ks 1 2 3
+Ke 0.1 0.2 0.3
+Tf 0.4 0.5 0.6
+Tr 0.35
+illum 2
+Ns 12
+Ni 1.5
+d 0.3
+map_Kd -s 1 2 3 -clamp on blue sky.png
+newmtl green
+Ka 0.6 0.3 0.1
+Kd 0.9 1 0

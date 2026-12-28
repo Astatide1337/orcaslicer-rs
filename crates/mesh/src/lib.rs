@@ -292,3 +292,4 @@ impl TriangleMesh {
 }
 mod stl;
 pub use stl::StlError;
+pub mod obj;

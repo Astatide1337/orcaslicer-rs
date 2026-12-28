@@ -40,3 +40,14 @@ if [[ ${1:-} == --fixtures ]]; then
     cp stlout/0.ascii stlout/0.bin "$oracle/"
     sed -n '2p' stlexp >"$oracle/stl.txt"
 fi
+g++ "${flags[@]}" -I"$prefix/include/occt" -c "$lib/Format/OBJ.cpp" "$lib/Format/objparser.cpp"
+g++ "${flags[@]}" "$oracle/obj.cpp" OBJ.o objparser.o TriangleMesh.o "$admesh" LocalesUtils.o "${libs[@]}" -o objref
+python3 "$oracle/obj_cases.py" "$ref" >objin
+./objref <objin >objexp
+cargo run --manifest-path "$root/Cargo.toml" -j6 --release -p orca-mesh --example obj_replay <objin >objactual
+cmp objexp objactual
+echo "cmp passed for $(wc -l <objin) OBJ inputs"
+if [[ ${1:-} == --fixtures ]]; then
+    cp model1.obj test.mtl "$oracle/"
+    sed -n '2p' objexp >"$oracle/obj.txt"
+fi

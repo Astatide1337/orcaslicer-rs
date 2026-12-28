@@ -18,3 +18,7 @@ test = true
 [[example]]
 name = "stl_replay"
 test = true
+
+[[example]]
+name = "obj_replay"
+test = true
