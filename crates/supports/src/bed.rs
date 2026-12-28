@@ -1,0 +1,132 @@
+//! Support clearance at a tilted build plate, a moving belt or a bed collision volume.
+use crate::{GeneratorLayer, Kind};
+use orca_geometry::*;
+use orca_slicer::{
+    print::{PrintObject, PrintSettings},
+    slicing::{BeltAxis, SlicingParameters},
+};
+
+#[derive(Clone, Copy)]
+pub struct BeltFloor {
+    pub shear: f64,
+    pub axis: BeltAxis,
+    pub shift: f64,
+    pub offset: f64,
+}
+impl BeltFloor {
+    pub fn new(p: &SlicingParameters, offset: f64) -> Option<Self> {
+        (p.belt_floor_shear_factor.abs() >= EPSILON).then_some(Self {
+            shear: p.belt_floor_shear_factor,
+            axis: p.belt_floor_from_axis,
+            shift: p.belt_floor_z_shift,
+            offset,
+        })
+    }
+    pub fn floor_z(self, point: Point) -> f64 {
+        self.shear * Scale::Standard.unscaled(if self.axis == BeltAxis::X { point.x } else { point.y })
+            + self.offset
+            + self.shift
+    }
+    pub fn half_plane(self, z: f64, surface: bool) -> Polygon {
+        let cut = Scale::Standard.scaled((z - self.shift - self.offset) / self.shear);
+        let bound = Scale::Standard.scaled(1000.);
+        let mut lo = [-bound; 2];
+        let mut hi = [bound; 2];
+        let axis = usize::from(self.axis == BeltAxis::Y);
+        if (self.shear > 0.) == surface {
+            lo[axis] = cut;
+        } else {
+            hi[axis] = cut;
+        }
+        Polygon {
+            points: vec![
+                Point::new(lo[0], lo[1]),
+                Point::new(hi[0], lo[1]),
+                Point::new(hi[0], hi[1]),
+                Point::new(lo[0], hi[1]),
+            ],
+        }
+    }
+    pub fn trim(self, layers: &mut [GeneratorLayer]) {
+        for l in layers {
+            l.polygons = diff(&l.polygons, &[self.half_plane(l.print_z, true)][..]);
+        }
+    }
+}
+
+pub(crate) fn trim_exclusions(
+    print: &PrintSettings,
+    o: &PrintObject,
+    filaments: &[u32],
+    layers: &mut [(&mut GeneratorLayer, bool)],
+) {
+    use orca_config::{bed::bed_exclusion_extruder_for_filament, mixer::expand_mixed_filaments};
+    if !print.full_config.has_bed_exclude_volumes() {
+        return;
+    }
+    let regions = print.full_config.get_bed_excluded_regions_by_extruder();
+    let c = &print.config;
+    let selected = |configured: i32| {
+        let ids = if configured > 0 { vec![(configured - 1) as u32] } else { filaments.to_vec() };
+        let expanded = expand_mixed_filaments(&ids, &c.filament_is_mixed, &c.filament_mixed_components);
+        let result: Option<Vec<_>> = expanded
+            .iter()
+            .map(|&id| {
+                bed_exclusion_extruder_for_filament(
+                    id as usize,
+                    &c.filament_map,
+                    c.filament_map_mode,
+                    print.is_bbl_printer,
+                    false,
+                    regions.len(),
+                )
+            })
+            .collect();
+        let mut result = result.filter(|v| !v.is_empty()).unwrap_or_else(|| (0..regions.len()).collect());
+        result.sort_unstable();
+        result.dedup();
+        result
+    };
+    let base = selected(o.config.support_filament);
+    let interface = selected(o.config.support_interface_filament);
+    let origin = Point::new_scale(print.scale, print.origin[0], print.origin[1]);
+    for (layer, _) in layers {
+        let ids = match layer.kind {
+            Kind::RaftInterface
+            | Kind::BottomContact
+            | Kind::BottomInterface
+            | Kind::TopContact
+            | Kind::TopInterface => &interface,
+            _ => &base,
+        };
+        let mut areas = vec![];
+        for instance in &o.instances {
+            let shift = origin - instance.shift;
+            let mut footprints = vec![];
+            for r in ids.iter().flat_map(|&i| &regions[i]) {
+                if r.collision
+                    && r.z_max >= r.z_min
+                    && layer.print_z >= r.z_min - 1e-6
+                    && layer.bottom_print_z() <= r.z_max + 1e-6
+                {
+                    footprints.push(Polygon {
+                        points: r.polygon.iter().map(|&[x, y]| Point::new(x as i64, y as i64) + shift).collect(),
+                    });
+                }
+            }
+            areas.extend(offset_ex(&union_ex(&footprints), print.scale.scaled_epsilon() as f32, Join::MITER));
+        }
+        if !areas.is_empty() {
+            let mask = union_ex(&areas);
+            for ps in
+                [Some(&mut layer.polygons), layer.contact.as_mut(), layer.overhang.as_mut(), layer.enforcer.as_mut()]
+                    .into_iter()
+                    .flatten()
+            {
+                if !ps.is_empty() {
+                    *ps = diff_with(ps, &mask, Safety::Offset);
+                }
+            }
+        }
+    }
+}

@@ -407,6 +407,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-supports"
+version = "2.5.5"
+dependencies = [
+ "miniz_oxide",
+ "orca-config",
+ "orca-fill",
+ "orca-geometry",
+ "orca-mesh",
+ "orca-model",
+ "orca-slicer",
+ "orca-toolpath",
+ "serde_json",
+]
+
+[[package]]
 name = "orca-toolpath"
 version = "2.5.5"
 dependencies = [
