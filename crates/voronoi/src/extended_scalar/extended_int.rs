@@ -282,45 +282,27 @@ impl ExtendedInt {
             self.count_ = 0;
             return;
         }
-        self.mul_slice(&e1.chunks_, e1.size(), &e2.chunks_, e2.size());
-        if (e1.count_ > 0) ^ (e2.count_ > 0) {
-            self.count_ = -self.count_;
-        }
-    }
-
-    fn mul_slice(&mut self, c1: &[Wrapping<u32>], sz1: usize, c2: &[Wrapping<u32>], sz2: usize) {
-        let mut cur: u64 = 0;
-        let mut nxt: u64;
-        let mut tmp: u64;
-
-        self.count_ = (sz1 + sz2 - 1_usize) as i32;
-
-        for _i in self.chunks_.len()..(self.count_ as usize) {
-            self.chunks_.push(Wrapping(0));
-        }
-
-        for shift in 0..(self.count_ as usize) {
-            nxt = 0;
-            for (first, c1_first) in c1.iter().enumerate().take(shift + 1) {
-                if first >= sz1 {
-                    break;
-                }
-                let second = shift - first;
-                if second >= sz2 {
-                    continue;
-                }
-
-                tmp = (c1_first.0 as u64) * (c2[second].0 as u64);
-                cur += tmp & 0xFFFF_FFFF;
-                nxt += tmp >> 32;
+        // One row per multiplier limb. The product, incoming carry and
+        // accumulated limb together fit in a u64 even for all-ones inputs.
+        let (a, b) = if e1.size() < e2.size() { (e1, e2) } else { (e2, e1) };
+        let len = a.size() + b.size();
+        self.chunks_.resize(len, Wrapping(0));
+        let result = self.chunks_.as_mut_slice();
+        for (i, x) in a.chunks_.iter().enumerate() {
+            let mut carry = 0u64;
+            for (dst, y) in result[i..].iter_mut().zip(&b.chunks_) {
+                let v = x.0 as u64 * y.0 as u64 + dst.0 as u64 + carry;
+                *dst = Wrapping(v as u32);
+                carry = v >> 32;
             }
-
-            self.chunks_[shift] = Wrapping((cur & 0xFFFF_FFFF) as u32);
-            cur = nxt + (cur >> 32);
+            result[i + b.size()] = Wrapping(carry as u32);
         }
-        if cur != 0 {
-            self.chunks_.push(Wrapping(cur as u32));
-            self.count_ += 1;
+        if result[len - 1].0 == 0 {
+            self.chunks_.pop();
+        }
+        self.count_ = self.size() as i32;
+        if (e1.count_ > 0) ^ (e2.count_ > 0) {
+            self.count_ = -self.count_
         }
     }
 }

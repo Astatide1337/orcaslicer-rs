@@ -3,6 +3,17 @@ use super::*;
 use orca_config::enums::GapFillTarget;
 use orca_toolpath::ExtrusionEntity;
 
+#[derive(Debug)]
+pub enum GapFillError {
+    Flow(FlowError),
+    Geometry(orca_voronoi::BvError),
+}
+impl From<FlowError> for GapFillError {
+    fn from(e: FlowError) -> Self {
+        Self::Flow(e)
+    }
+}
+
 pub struct GapFill<'a> {
     pub target: GapFillTarget,
     pub internal_solid: bool,
@@ -14,12 +25,7 @@ pub struct GapFill<'a> {
 }
 impl Fill {
     /// Geometry provides one medial axis per simplified gap polygon, in scaled units.
-    pub fn fill_gaps(
-        &self,
-        out: &mut ExtrusionEntityCollection,
-        g: GapFill<'_>,
-        mut medial_axis: impl FnMut(&ExPolygon, f64, f64) -> Vec<ThickPolyline>,
-    ) -> Result<(), FlowError> {
+    pub fn fill_gaps(&self, out: &mut ExtrusionEntityCollection, g: GapFill<'_>) -> Result<(), GapFillError> {
         if g.target == GapFillTarget::Nowhere
             || g.internal_solid && g.target != GapFillTarget::Everywhere
             || g.density < 1.
@@ -43,7 +49,7 @@ impl Fill {
         let mut lines = vec![];
         for i in chain_points(&points, None) {
             gaps[i].douglas_peucker(self.scale.scale(RESOLUTION) * 0.1);
-            lines.extend(medial_axis(&gaps[i], min, max))
+            lines.extend(gaps[i].medial_axis(min, max, self.scale).map_err(GapFillError::Geometry)?)
         }
         lines.retain(|p| p.path.length() >= self.scale.scale(g.filter_length));
         if !out.no_sort || out.entities.is_empty() {

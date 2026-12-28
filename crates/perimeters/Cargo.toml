@@ -1,0 +1,38 @@
+[package]
+name = "orca-perimeters"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+orca-geometry.workspace = true
+orca-clipper2.workspace = true
+orca-config.workspace = true
+orca-arachne = { path = "../arachne" }
+orca-toolpath = { path = "../toolpath" }
+orca-fill = { path = "../fill" }
+orca-voronoi.workspace = true
+
+[[example]]
+name = "perimeters_replay"
+test = true
+
+[[example]]
+name = "bridge_replay"
+test = true
+
+[[example]]
+name = "fuzzy_replay"
+test = true
+
+[[example]]
+name = "classic_replay"
+test = true
+
+[[example]]
+name = "interlock_replay"
+test = true

@@ -26,8 +26,8 @@ src/libslic3r/AABBMesh.hpp	146	done	crates/mesh	oracle/geometry/queries.sh
 src/libslic3r/AABBTreeIndirect.hpp	997	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/queries.sh
 src/libslic3r/AABBTreeLines.hpp	379	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/queries.sh
 src/libslic3r/AStar.hpp	161	todo		
-src/libslic3r/Algorithm/LineSplit.cpp	322	todo		
-src/libslic3r/Algorithm/LineSplit.hpp	76	todo		
+src/libslic3r/Algorithm/LineSplit.cpp	322	ported	crates/perimeters/src/fuzzy/split.rs	oracle/perimeters/classic.sh
+src/libslic3r/Algorithm/LineSplit.hpp	76	ported	crates/perimeters/src/fuzzy/split.rs	oracle/perimeters/classic.sh
 src/libslic3r/Algorithm/RegionExpansion.cpp	575	todo		
 src/libslic3r/Algorithm/RegionExpansion.hpp	119	todo		
 src/libslic3r/AnyPtr.hpp	131	todo		
@@ -88,8 +88,8 @@ src/libslic3r/BlacklistedLibraryCheck.cpp	88	todo
 src/libslic3r/BlacklistedLibraryCheck.hpp	46	todo		
 src/libslic3r/BoundingBox.cpp	292	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/BoundingBox.hpp	322	partial	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/BridgeDetector.cpp	485	todo		
-src/libslic3r/BridgeDetector.hpp	138	todo		
+src/libslic3r/BridgeDetector.cpp	485	ported	crates/perimeters	oracle/bridge/run.sh
+src/libslic3r/BridgeDetector.hpp	138	ported	crates/perimeters	oracle/bridge/run.sh
 src/libslic3r/Brim.cpp	1016	todo		
 src/libslic3r/Brim.hpp	36	todo		
 src/libslic3r/BrimEarsPoint.hpp	71	partial	crates/model	oracle/model/profile.sh
@@ -171,12 +171,12 @@ src/libslic3r/ExtrusionSimulator.cpp	1041	todo
 src/libslic3r/ExtrusionSimulator.hpp	59	todo		
 src/libslic3r/FaceDetector.cpp	94	todo		
 src/libslic3r/FaceDetector.hpp	26	todo		
-src/libslic3r/Feature/FuzzySkin/FuzzySkin.cpp	866	todo		
-src/libslic3r/Feature/FuzzySkin/FuzzySkin.hpp	29	todo		
-src/libslic3r/Feature/Interlocking/InterlockingGenerator.cpp	357	todo		
-src/libslic3r/Feature/Interlocking/InterlockingGenerator.hpp	185	todo		
-src/libslic3r/Feature/Interlocking/VoxelUtils.cpp	231	todo		
-src/libslic3r/Feature/Interlocking/VoxelUtils.hpp	217	todo		
+src/libslic3r/Feature/FuzzySkin/FuzzySkin.cpp	866	ported	crates/perimeters/src/fuzzy	oracle/perimeters/fuzzy.sh,oracle/perimeters/classic.sh
+src/libslic3r/Feature/FuzzySkin/FuzzySkin.hpp	29	ported	crates/perimeters/src/fuzzy	oracle/perimeters/fuzzy.sh,oracle/perimeters/classic.sh
+src/libslic3r/Feature/Interlocking/InterlockingGenerator.cpp	357	ported	crates/perimeters	oracle/perimeters/interlock.sh
+src/libslic3r/Feature/Interlocking/InterlockingGenerator.hpp	185	ported	crates/perimeters	oracle/perimeters/interlock.sh
+src/libslic3r/Feature/Interlocking/VoxelUtils.cpp	231	ported	crates/perimeters	oracle/perimeters/interlock.sh
+src/libslic3r/Feature/Interlocking/VoxelUtils.hpp	217	ported	crates/perimeters	oracle/perimeters/interlock.sh
 src/libslic3r/FilamentGroup.cpp	1571	todo		
 src/libslic3r/FilamentGroup.hpp	278	todo		
 src/libslic3r/FilamentGroupUtils.cpp	361	todo		
@@ -195,10 +195,10 @@ src/libslic3r/Fill/FillAdaptive.cpp	2105	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillAdaptive.hpp	126	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillBase.cpp	3161	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillBase.hpp	273	partial	crates/fill	oracle/fill/run.sh
-src/libslic3r/Fill/FillConcentric.cpp	203	partial	crates/fill	oracle/fill/run.sh
-src/libslic3r/Fill/FillConcentric.hpp	39	partial	crates/fill	oracle/fill/run.sh
-src/libslic3r/Fill/FillConcentricInternal.cpp	120	partial	crates/fill	oracle/fill/run.sh
-src/libslic3r/Fill/FillConcentricInternal.hpp	27	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/FillConcentric.cpp	203	ported	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/FillConcentric.hpp	39	ported	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/FillConcentricInternal.cpp	120	ported	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/FillConcentricInternal.hpp	27	ported	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillCornerSmoothing.cpp	331	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillCornerSmoothing.hpp	140	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillCrossHatch.cpp	246	partial	crates/fill	oracle/fill/run.sh
@@ -215,8 +215,8 @@ src/libslic3r/Fill/FillPlanePath.cpp	427	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillPlanePath.hpp	109	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillRectilinear.cpp	4089	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillRectilinear.hpp	241	partial	crates/fill	oracle/fill/run.sh
-src/libslic3r/Fill/FillSpiralInset.cpp	495	partial	crates/fill	oracle/fill/run.sh
-src/libslic3r/Fill/FillSpiralInset.hpp	42	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/FillSpiralInset.cpp	495	ported	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/FillSpiralInset.hpp	42	ported	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillTpmsD.cpp	195	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillTpmsD.hpp	46	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillTpmsFK.cpp	197	partial	crates/fill	oracle/fill/run.sh
@@ -436,8 +436,8 @@ src/libslic3r/PNGReadWrite.hpp	112	todo
 src/libslic3r/ParallelResolve.hpp	65	todo		
 src/libslic3r/ParameterUtils.cpp	143	todo		
 src/libslic3r/ParameterUtils.hpp	22	todo		
-src/libslic3r/PerimeterGenerator.cpp	3231	todo		
-src/libslic3r/PerimeterGenerator.hpp	194	todo		
+src/libslic3r/PerimeterGenerator.cpp	3231	ported	crates/perimeters	oracle/perimeters/run.sh,oracle/perimeters/classic.sh
+src/libslic3r/PerimeterGenerator.hpp	194	ported	crates/perimeters	oracle/perimeters/run.sh,oracle/perimeters/classic.sh
 src/libslic3r/PlaceholderParser.cpp	2713	ported	crates/config/src/placeholder.rs	oracle/placeholder/run.sh
 src/libslic3r/PlaceholderParser.hpp	99	ported	crates/config/src/placeholder.rs	oracle/placeholder/run.sh
 src/libslic3r/Platform.cpp	177	todo		
@@ -456,8 +456,8 @@ src/libslic3r/PresetBundle.cpp	9695	todo
 src/libslic3r/PresetBundle.hpp	985	todo		
 src/libslic3r/PresetCacheFormat.cpp	666	todo		
 src/libslic3r/PresetCacheFormat.hpp	213	todo		
-src/libslic3r/PrincipalComponents2D.cpp	146	todo		
-src/libslic3r/PrincipalComponents2D.hpp	23	todo		
+src/libslic3r/PrincipalComponents2D.cpp	146	partial	crates/perimeters	oracle/bridge/run.sh
+src/libslic3r/PrincipalComponents2D.hpp	23	partial	crates/perimeters	oracle/bridge/run.sh
 src/libslic3r/Print.cpp	7343	todo		
 src/libslic3r/Print.hpp	1701	todo		
 src/libslic3r/PrintApply.cpp	2341	todo		
@@ -546,10 +546,10 @@ src/libslic3r/Support/TreeSupport.hpp	555	todo
 src/libslic3r/Support/TreeSupport3D.cpp	4358	todo		
 src/libslic3r/Support/TreeSupport3D.hpp	344	todo		
 src/libslic3r/Support/TreeSupportCommon.hpp	810	todo		
-src/libslic3r/Surface.cpp	100	todo		
-src/libslic3r/Surface.hpp	319	partial	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/SurfaceCollection.cpp	174	todo		
-src/libslic3r/SurfaceCollection.hpp	92	partial	crates/geometry	oracle/geometry/run.sh
+src/libslic3r/Surface.cpp	100	ported	crates/geometry/src/surface.rs	oracle/bridge/run.sh
+src/libslic3r/Surface.hpp	319	ported	crates/geometry	oracle/geometry/run.sh
+src/libslic3r/SurfaceCollection.cpp	174	ported	crates/geometry/src/surface.rs	oracle/bridge/run.sh
+src/libslic3r/SurfaceCollection.hpp	92	ported	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/SurfaceMesh.hpp	168	todo		
 src/libslic3r/Technologies.hpp	54	todo		
 src/libslic3r/Tesselate.cpp	260	partial	crates/geometry	oracle/geometry/caps.sh oracle/geometry/tess.sh
@@ -614,8 +614,8 @@ src/libslic3r/TryCatchSignal.hpp	20	todo
 src/libslic3r/TryCatchSignalSEH.cpp	43	todo		
 src/libslic3r/TryCatchSignalSEH.hpp	27	todo		
 src/libslic3r/Utils.hpp	866	todo		
-src/libslic3r/VariableWidth.cpp	248	partial	crates/fill	oracle/fill/run.sh
-src/libslic3r/VariableWidth.hpp	15	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/VariableWidth.cpp	248	ported	crates/fill	oracle/fill/run.sh,oracle/perimeters/classic.sh
+src/libslic3r/VariableWidth.hpp	15	ported	crates/fill	oracle/fill/run.sh,oracle/perimeters/classic.sh
 src/libslic3r/Zipper.cpp	155	todo		
 src/libslic3r/Zipper.hpp	95	todo		
 src/libslic3r/calib.cpp	1008	todo		

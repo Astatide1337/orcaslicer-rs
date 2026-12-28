@@ -56,6 +56,8 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 
 Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text.
 
+- **Voronoi fuzzy skin** (libnoise `IntValueNoise3D`) overflows signed integers. Clang removes the final sign mask in the reference binary. Rust uses wrapping arithmetic and converts the result as a signed 32-bit integer to reproduce that build.
+
 ## 7. Known differences
 
 The macro language and preset conditions use `orca-regex` on bytes, including empty matches between the bytes of a UTF-8 character. When converting a replacement back to a config string, invalid UTF-8 becomes U+FFFD. Boost keeps those bytes. The matcher uses Boost's complexity estimate but counts visits in its own instruction set. The exact failure threshold can differ. It also bounds the memory used by saved alternatives.

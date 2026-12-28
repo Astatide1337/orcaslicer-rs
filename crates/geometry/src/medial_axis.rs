@@ -1,5 +1,5 @@
 //! Geometry/MedialAxis.cpp
-use crate::{ExPolygon, Join, Line, Point, Scale, ThickPolyline, closing_ex};
+use crate::{Coord, ExPolygon, Join, Line, MultiPoint, Point, Scale, ThickPolyline, closing_ex};
 use orca_voronoi::{
     BvError, Diagram, EdgeId,
     slicer::{Segment, construct_checked, inside_vertices, source_point},
@@ -121,4 +121,83 @@ pub fn medial_axis(poly: &ExPolygon, min: f64, max: f64, scale: Scale) -> Result
         result.push(path);
     }
     Ok(result)
+}
+
+impl ExPolygon {
+    /// ExPolygon.cpp extends and prunes the raw Geometry::MedialAxis paths.
+    pub fn medial_axis(&self, min: f64, max: f64, scale: Scale) -> Result<Vec<ThickPolyline>, BvError> {
+        let mut paths = medial_axis(self, min, max, scale)?;
+        let max_width = paths.iter().flat_map(|p| p.width.iter()).fold(0f32, |w, &v| w.max(v as f32)) as f64;
+        let count = paths.len();
+        paths.retain_mut(|p| {
+            let pts = &mut p.path.points;
+            let last = pts.len() - 1;
+            // Compute both intersections before changing either endpoint.
+            let extend_end = |i: usize, j: usize, front: bool| {
+                let end = pts[i];
+                if self.on_boundary(end, scale.scaled_epsilon()) {
+                    return end;
+                }
+                let [x, y] = [end.x as f64, end.y as f64];
+                let mut a = pts[j].x as f64;
+                let mut b = pts[j].y as f64;
+                if last == 1 {
+                    a = (x + a) * 0.5;
+                    b = (y + b) * 0.5
+                }
+                let dx = x - a;
+                let dy = y - b;
+                let len = (dx * dx + dy * dy).sqrt();
+                if len == 0. {
+                    return end;
+                }
+                let outer = Point::new((x + dx / len * max) as Coord, (y + dy / len * max) as Coord);
+                let inner = Point::new(a as Coord, b as Coord);
+                let line = if front { Line::new(outer, inner) } else { Line::new(inner, outer) };
+                self.contour.intersection(line).unwrap_or(end)
+            };
+            let a = if p.endpoints[0] { extend_end(0, 1, true) } else { pts[0] };
+            let b = if p.endpoints[1] { extend_end(last, last - 1, false) } else { pts[last] };
+            pts[0] = a;
+            pts[last] = b;
+            p.endpoints == [false; 2] || p.path.length() >= max_width * 2.
+        });
+        if paths.len() != count {
+            reconnect(&mut paths)
+        }
+        Ok(paths)
+    }
+}
+
+fn reconnect(paths: &mut Vec<ThickPolyline>) {
+    let mut i = 0;
+    while i < paths.len() {
+        if paths[i].endpoints != [true; 2] {
+            let mut j = i + 1;
+            while j < paths.len() {
+                let (left, right) = paths.split_at_mut(j);
+                let a = &mut left[i];
+                let b = &mut right[0];
+                let p = &a.path.points;
+                let q = &b.path.points;
+                if p.last() == q.last() {
+                    b.reverse()
+                } else if p.first() == q.last() {
+                    a.reverse();
+                    b.reverse()
+                } else if p.first() == q.first() {
+                    a.reverse()
+                } else if p.last() != q.first() {
+                    j += 1;
+                    continue;
+                }
+                a.path.points.extend_from_slice(&b.path.points[1..]);
+                a.width.append(&mut b.width);
+                a.endpoints[1] = b.endpoints[1];
+                paths.remove(j);
+                j = i + 1;
+            }
+        }
+        i += 1;
+    }
 }

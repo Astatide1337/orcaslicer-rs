@@ -1,4 +1,5 @@
 //! Layer fill generators, boundary connections and extrusion assembly.
+//! Paths retain linear segments here. ArcFitter runs at the toolpath simplification boundary.
 mod pattern;
 pub use pattern::{Pattern, infill_direction, pattern_from_name};
 pub mod adaptive;
@@ -15,7 +16,8 @@ mod connect;
 mod spiral;
 mod walls;
 pub use orca_config::enums::SurfaceFillOrder;
-pub use walls::{Wall, WallPattern, WallRequest};
+use walls::Wall;
+pub use walls::WallPattern;
 mod plane;
 pub use plane::PlanePath;
 mod honeycomb3;
@@ -30,8 +32,8 @@ mod honeycomb;
 mod line;
 mod smooth;
 mod variable;
-pub use gap::GapFill;
-pub use variable::variable_width;
+pub use gap::{GapFill, GapFillError};
+pub use variable::{thick_polyline_to_multi_path, variable_width};
 mod tpms_d;
 use orca_geometry::*;
 pub use smooth::smooth_corners;
