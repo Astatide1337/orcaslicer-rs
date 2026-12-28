@@ -1,5 +1,6 @@
 //! Connect adjacent scan lines in contour order. A vertical link turns
 //! around a hole or a narrow neck without crossing the next stroke.
+mod monotonic;
 use super::*;
 type Id = (usize, usize);
 #[derive(Clone, Copy, PartialEq)]
@@ -311,8 +312,12 @@ impl Fill {
             })
             .collect();
         let mut graph = Graph { rings, cols };
-        graph.connect(l.link_max_length, params.anchor_length_max < 0.05);
-        let mut out = graph.trace(consistent, s.scaled_epsilon());
+        graph.connect(l.link_max_length, params.anchor_length_max < 0.05 || l.pattern == MonotonicLine);
+        let mut out = if matches!(l.pattern, Monotonic | MonotonicLine) {
+            graph.monotonic(s)
+        } else {
+            graph.trace(consistent, s.scaled_epsilon())
+        };
         for p in &mut out {
             p.rotate(a, zero);
             p.remove_duplicate_points();

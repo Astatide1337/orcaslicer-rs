@@ -94,7 +94,7 @@ impl Fill {
         let s = self.scale;
         let width = s.scale(self.spacing) as Coord;
         let m = params.multiline;
-        if matches!(l.pattern, ZigZag | CrossZag)
+        if matches!(l.pattern, ZigZag | CrossZag | Monotonic | MonotonicLine)
             || (matches!(l.pattern, Rectilinear | AlignedRectilinear) && (m == 1 || params.density > 0.9999))
         {
             return self.by_lines(surface, params, l);

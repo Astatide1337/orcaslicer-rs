@@ -114,7 +114,7 @@ fn replay(line: &str) -> String {
                     role: if layer % 3 != 0 { ExtrusionRole::InternalInfill } else { ExtrusionRole::SolidInfill },
                     can_reverse: layer % 5 != 0,
                     using_internal_flow: layer % 7 == 0,
-                    no_sort: pattern == 0 || pattern == 10,
+                    no_sort: matches!(pattern, 0 | 10 | 20 | 21),
                     keep_fill_order: params.order != SurfaceFillOrder::Default,
                     flow_calibration: false,
                 },
