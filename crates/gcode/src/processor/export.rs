@@ -115,10 +115,10 @@ impl<'a> Output<'a> {
         }
     }
     fn preheat(&mut self, cmd: &str, layer: u32, c: &PrintConfig, xl: bool, stealth: bool) {
-        // Unlike this parser, the program takes no plus sign. It warms up the last filament for one that is missing.
-        let Some(tool) = cmd[1..].parse::<i32>().ok().filter(|t| *t != -1 && !cmd.starts_with("T+")) else { return };
-        let last = c.filament_diameter.len() - 1;
-        let tool = usize::try_from(tool).map_or(last, |t| t.min(last));
+        // Unlike this parser, the program takes no plus sign. It warms up the last filament for one that is missing,
+        // and reads memory before the temperatures for a negative one (see the decisions), which heats nothing here.
+        let Some(tool) = cmd[1..].parse::<usize>().ok().filter(|_| !cmd.starts_with("T+")) else { return };
+        let tool = tool.min(c.filament_diameter.len() - 1);
         let physical = c.physical_extruder_map.get(tool).copied().unwrap_or(tool as i32);
         let first = *get_at(&c.nozzle_temperature_initial_layer, tool);
         let normal = *get_at(&c.nozzle_temperature, tool);
@@ -390,4 +390,16 @@ impl GCodeProcessor {
         r.filename = path.to_owned();
         Ok(r)
     }
+}
+
+#[test]
+fn a_negative_tool_heats_nothing() {
+    let config = PrintConfig { preheat_time: 20., preheat_steps: 1, ..Default::default() };
+    let run = |cmd: &str| {
+        let lines = vec![(Cow::Borrowed("G1 X1\n"), [5.; 2]), (Cow::Borrowed("G1 X2\n"), [50.; 2])];
+        let mut out = Output { lines, ids: vec![], times: [60.; 2] };
+        out.preheat(cmd, 2, &config, false, false);
+        out.lines.len()
+    };
+    assert_eq!(["T0", "T9", "T-1", "T-2", "T+0"].map(run), [3, 3, 2, 2, 2]);
 }

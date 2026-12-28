@@ -82,9 +82,9 @@ def place_one(c, model, out, right):
             if l.startswith('v '): v = list(map(float, l.split()[1:4])); l = f'v {v[0]+d[0]:.6f} {v[1]+d[1]:.6f} {v[2]:.6f}\n'
             o.write(l)
 def hidden(c):
-    """The program leaves this setting out of the file unless a Bambu printer made it."""
+    """The program leaves these settings out of the file, the first one unless a Bambu printer made it."""
     key = 'bed_temperature_formula'; name = c['machine']; ms = load(name[len(prof) + 1:].split('/')[0], 'machine')
-    return key + ' = ' + (c['options'].get(key) or get(ms, json.load(open(name))['name'], key) or 'by_highest_temp')
+    return key + ' = ' + (c['options'].get(key) or get(ms, json.load(open(name))['name'], key) or 'by_highest_temp') + '\nprime_volume_mode = ' + c['options'].get('prime_volume_mode', 'Default')
 def run(args):
     n, c = args; d = f'{here}/e2e/s{seed}_{n}'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
     json.dump(c, open(d + '/case.json', 'w')); ms = place(c, d)
