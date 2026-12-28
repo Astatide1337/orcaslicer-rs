@@ -1,0 +1,25 @@
+[package]
+name = "orca-project"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+orca-config.workspace = true
+orca-geometry.workspace = true
+orca-mesh.workspace = true
+orca-model.workspace = true
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+roxmltree = "0.20"
+bitflags = "2"
+md5 = "0.8"
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
+[[example]]
+name = "project_replay"
+test = true
