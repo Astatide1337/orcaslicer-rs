@@ -103,15 +103,7 @@ pub fn trim_top_contacts(bottom: &[GeneratorLayer], top: &mut [GeneratorLayer]) 
 mod base;
 pub use base::*;
 
-/// SupportCommon.cpp. Each occupied print height gets one support layer.
-#[derive(Debug)]
-pub struct SupportLayer {
-    pub islands: Vec<orca_geometry::ExPolygon>,
-    pub fills: orca_toolpath::ExtrusionEntityCollection,
-    pub print_z: f64,
-    pub height: f64,
-    pub interface_id: usize,
-}
+pub use orca_slicer::print::SupportLayer;
 
 /// Pass each layer once, with a flag for base material used as an interface.
 pub fn install_layers(layers: &mut [(&mut GeneratorLayer, bool)]) -> Vec<SupportLayer> {

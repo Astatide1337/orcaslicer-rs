@@ -24,7 +24,7 @@ mod surfaces;
 pub use combine::connected_bodies;
 pub use fills::InfillData;
 pub use group_fills::SurfaceFill;
-pub use layer::{CurledLine, Layer, LayerRegion};
+pub use layer::{CurledLine, Layer, LayerRegion, SupportLayer};
 pub use region::{
     PrintRegion, collect_printing_filaments, object_config_from_model_object, region_config_from_model_volume,
     volume_filaments,
@@ -167,6 +167,7 @@ pub struct PrintObject {
     pub regions: Arc<PrintObjectRegions>,
     pub slicing: SlicingParameters,
     pub layers: Vec<Layer>,
+    pub support_layers: Vec<SupportLayer>,
     /// The slices of each volume, for the brim.
     pub first_layer_slices: Vec<VolumeSlices>,
     /// Volumes that touch each other on the first layer.

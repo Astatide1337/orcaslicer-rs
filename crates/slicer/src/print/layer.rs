@@ -50,6 +50,16 @@ pub struct Layer {
     pub curled_lines: Vec<CurledLine>,
 }
 
+/// The support of an object at one height, `SupportLayer` in Layer.hpp.
+#[derive(Clone, Debug, Default)]
+pub struct SupportLayer {
+    pub islands: Vec<ExPolygon>,
+    pub fills: ExtrusionEntityCollection,
+    pub print_z: f64,
+    pub height: f64,
+    pub interface_id: usize,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct CurledLine {
     pub line: Line,

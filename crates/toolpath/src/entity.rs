@@ -352,10 +352,16 @@ impl ExtrusionEntity {
         }
     }
 }
-pub fn chain_extrusion_entities(entities: &[ExtrusionEntity], start: Option<Point>, improve: bool, s: Scale) -> Chain {
+pub fn chain_extrusion_entities<E: std::borrow::Borrow<ExtrusionEntity>>(
+    entities: &[E],
+    start: Option<Point>,
+    improve: bool,
+    s: Scale,
+) -> Chain {
     let segments: Vec<_> = entities
         .iter()
         .map(|e| {
+            let e = e.borrow();
             let (first, last) = e.endpoints().expect("missing extrusion endpoints");
             ChainSegment { first, last, can_reverse: e.can_reverse() || matches!(e, ExtrusionEntity::Loop(_)) }
         })
@@ -363,7 +369,7 @@ pub fn chain_extrusion_entities(entities: &[ExtrusionEntity], start: Option<Poin
     let mut chain = chain_segments(&segments, start, improve, s);
     // A loop is reversible during search, but changing winding would affect printing.
     for (i, r) in &mut chain {
-        if matches!(entities[*i], ExtrusionEntity::Loop(_)) {
+        if matches!(entities[*i].borrow(), ExtrusionEntity::Loop(_)) {
             *r = false
         }
     }
@@ -376,7 +382,7 @@ pub fn chain_and_reorder_extrusion_entities(
     s: Scale,
 ) {
     entities.retain(|e| e.endpoints().is_some());
-    let chain = chain_extrusion_entities(entities, start, improve, s);
+    let chain = chain_extrusion_entities::<ExtrusionEntity>(entities, start, improve, s);
     let mut old: Vec<_> = entities.drain(..).map(Some).collect();
     for (i, r) in chain {
         let mut e = old[i].take().unwrap();
