@@ -702,7 +702,9 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     let c = &own;
     // A prime tower among objects that print one after another means that there is only one.
     let single = by_object(c) && plate.tower.is_none();
-    let mut processor = GCodeProcessor::with_printer(c.clone(), print.settings.is_bbl_printer);
+    // The estimate of the time knows nothing of the nozzles that filaments without use would get.
+    let known = print.settings.config.clone();
+    let mut processor = GCodeProcessor::with_printer(known, print.settings.is_bbl_printer);
     processor.plate_offset = [print.settings.origin[0], print.settings.origin[1]];
     crate::masses::install(&mut processor, print);
     processor.result.nozzle_group = Some(NozzleGroup {

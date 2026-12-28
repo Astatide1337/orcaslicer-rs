@@ -24,6 +24,8 @@ pub struct LayerTools {
     pub custom_gcode: Option<usize>,
     pub resolution: BTreeMap<u32, u32>,
     pub groups: Vec<MixedGroup>,
+    /// Something on the layer may print with another filament to clean the nozzle.
+    pub cleans: bool,
 }
 impl LayerTools {
     pub fn new(print_z: f64) -> Self {
@@ -196,6 +198,8 @@ impl ToolOrdering {
                 let walls = &r.perimeters.entities;
                 let keep_walls = walls.iter().any(|e| !overridable(e));
                 let keep_fill = r.fills.entities.iter().any(|e| !overridable(e));
+                let cleans = walls.iter().chain(&r.fills.entities).any(overridable);
+                row.cleans |= cleans;
                 row.has_object |= !walls.is_empty();
                 if keep_walls {
                     row.extruders.push(if id != 0 { id } else { c.outer_wall_filament_id as u32 });
@@ -229,6 +233,9 @@ impl ToolOrdering {
             let i = self.layer_index(s.print_z).unwrap();
             let l = &mut self.layers[i];
             l.has_support |= s.body || s.interface;
+            let free = [(s.body, o.config.support_filament), (s.interface, o.config.support_interface_filament)];
+            l.cleans |=
+                o.config.flush_into_support && free.into_iter().any(|(prints, filament)| prints && filament == 0);
             if s.body {
                 let mut body = o.config.support_filament as u32;
                 let interface = o.config.support_interface_filament as u32;
@@ -1093,6 +1100,9 @@ impl WipingExtrusions {
         {
             return volume.max(0.);
         }
+        if !lt.cleans {
+            return volume;
+        }
         let mut objects = print.objects.iter().enumerate().collect::<Vec<_>>();
         objects.sort_by_key(|(_, o)| (!o.config.flush_into_objects, o.model.id.0));
         for second in [false, true] {
@@ -1166,6 +1176,9 @@ impl WipingExtrusions {
         volume
     }
     pub fn ensure_order(&mut self, print: &Print, lt: &LayerTools) {
+        if !lt.cleans {
+            return;
+        }
         let c = &print.settings.config;
         let mut ids =
             lt.extruders.iter().copied().filter(|&id| {

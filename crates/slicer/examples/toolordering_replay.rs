@@ -42,6 +42,7 @@ fn run(s: &str) -> Value {
             for l in &o.layers {
                 let mut lt = LayerTools::new(l.print_z);
                 lt.extruders = serde_json::from_value(q["tools"].clone()).unwrap();
+                lt.cleans = true;
                 let mut w = WipingExtrusions::default();
                 let volumes = changes
                     .iter()

@@ -333,7 +333,7 @@ impl Layout {
                     b.dense_fill(a, bottom, current)
                 };
                 // `construct_block_tcr` leaves this out.
-                fill.nozzle = NozzleChange::default();
+                fill.nozzle = NozzleChange { extruder_change: true, ..Default::default() };
                 if let Some(item) = results.iter_mut().find(|x| x.new_tool == tool) {
                     *item = merge_result(std::mem::take(item), fill, b.max);
                 } else if let Some(item) = results.iter_mut().find(|x| x.initial_tool == tool) {
