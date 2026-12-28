@@ -233,6 +233,9 @@ pub fn drop_nodes(print: &PrintSettings, o: &PrintObject, levels: &mut [TreeLeve
         let (down, up) = (&mut low[i - 1], &mut high[0]);
         let (cur, next) = (src.object_layer, dst.object_layer);
         let nodes = &mut src.contacts;
+        for node in nodes.iter_mut().filter(|n| n.radius == 0.) {
+            node.radius = radius(node.distance_mm)
+        }
         let mut groups = vec![vec![]];
         let mut parts = vec![];
         for (idx, l) in up.iter().enumerate() {
@@ -402,7 +405,7 @@ pub fn drop_nodes(print: &PrintSettings, o: &PrintObject, levels: &mut [TreeLeve
                     outside(&region.collision, &region.margin, p, max + RES + EPSILON).unwrap_or(p) - p
                 };
                 let movement = if n.sharp && n.distance_mm < 3. {
-                    Point::default()
+                    normal(n.skin_direction, step(n))
                 } else {
                     normal(if v == Point::default() { sum } else { v }, step(n))
                 };

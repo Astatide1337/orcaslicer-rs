@@ -184,7 +184,7 @@ fn model_paths(
         v.config.set_deserialize("extruder", "2", &mut ctx).unwrap();
     }
     if let Some(paint) = r["paint"].as_str() {
-        assert!(v.supported_facets.set_triangle_from_string(0, paint));
+        assert!(v.supported_facets.set_triangle_from_string(r["face"].as_u64().unwrap_or(0) as usize, paint));
     }
     if r["bridge"] == true {
         let mut pier = its_make_cube(2., 8., h);

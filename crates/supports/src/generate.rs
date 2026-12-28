@@ -10,6 +10,7 @@ use orca_toolpath::{ExtrusionEntity as Entity, ExtrusionRole as Role, FlowError,
 pub struct Annotations {
     pub blockers: Vec<Vec<Polygon>>,
     pub enforcers: Vec<Vec<Polygon>>,
+    pub vertical: Vec<Vec<(orca_geometry::Point, orca_geometry::Point)>>,
     pub unsupported_edges: Vec<Vec<Vec<Polyline>>>,
     pub brim: Vec<Polygon>,
 }
@@ -389,7 +390,8 @@ impl Annotations {
         use orca_model::{ModelVolumeType as Type, TriangleSelector};
         let zs: Vec<_> = o.layers.iter().map(|l| l.slice_z as f32).collect();
         let trafo = o.trafo_centered(scale);
-        let masks = |kind, state| {
+        let mut vertical = vec![vec![]; zs.len()];
+        let mut masks = |kind, state| {
             let mut result: Vec<Vec<Polygon>> = vec![vec![]; zs.len()];
             let mut merge = vec![false; zs.len()];
             for v in o.model.volumes.iter().filter(|v| v.kind == kind) {
@@ -413,7 +415,20 @@ impl Annotations {
                     continue;
                 }
                 let params = MeshSlicingParams { scale, trafo: trafo.compose(v.transform), ..Default::default() };
-                for (layer, paint) in result.iter_mut().zip(slice_mesh_slabs(&mesh, &zs, params).bottom) {
+                let slabs = slice_mesh_slabs(&mesh, &zs, params);
+                if state == 1 {
+                    use orca_geometry::Point;
+                    for ([x, y, z], normal) in slabs.vertical_points {
+                        let i = zs.partition_point(|&h| h < z);
+                        if i > 0 && i < zs.len() {
+                            vertical[i].push((
+                                Point::new(x as i64, y as i64),
+                                Point::new(scale.scaled(normal[0] as f64), scale.scaled(normal[1] as f64)),
+                            ));
+                        }
+                    }
+                }
+                for (layer, paint) in result.iter_mut().zip(slabs.bottom) {
                     layer.extend(paint);
                 }
             }
@@ -421,7 +436,7 @@ impl Annotations {
         };
         let mut blockers = masks(Type::SupportBlocker, 2);
         if matches!(o.config.support_type, SupportType::Tree | SupportType::TreeAuto) {
-            return Self { blockers, enforcers: masks(Type::SupportEnforcer, 1), ..Default::default() };
+            return Self { blockers, enforcers: masks(Type::SupportEnforcer, 1), vertical, ..Default::default() };
         }
         for ps in &mut blockers {
             if !ps.is_empty() {

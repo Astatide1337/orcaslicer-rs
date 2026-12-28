@@ -96,7 +96,7 @@ int main() {
         roof.translate(0., 0., h);
         auto v = obj.add_volume(std::move(roof), ModelVolumeType::MODEL_PART, false);
         if (r["multi"].get<bool>()) v->config.set("extruder", 2);
-        if (r.contains("paint")) v->supported_facets.set_triangle_from_string(0, r["paint"].get<std::string>());
+        if (r.contains("paint")) v->supported_facets.set_triangle_from_string(r.value("face", 0), r["paint"].get<std::string>());
         if (r.contains("bridge")) { auto pier = make_cube(2,8,h); pier.translate(r["w"].get<double>() - 2.,0.,0.); obj.add_volume(std::move(pier), ModelVolumeType::MODEL_PART, false); }
         if (r["ledge"].get<bool>()) obj.add_volume(make_cube(9, 8, 0.4), ModelVolumeType::MODEL_PART, false);
         if (r.contains("hole")) {

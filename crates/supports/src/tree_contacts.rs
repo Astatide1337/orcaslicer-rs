@@ -9,6 +9,7 @@ use std::{collections::HashSet, slice::from_ref, sync::Arc};
 pub struct TreeContact {
     pub position: Point,
     pub movement: Point,
+    pub skin_direction: Point,
     pub smoothed: bool,
     pub print_z: f64,
     pub height: f64,
@@ -101,6 +102,7 @@ pub fn tree_contacts(o: &PrintObject, areas: &[Overhangs]) -> Vec<Vec<TreeContac
                 let radius = ex.extents().radius() * scale.factor();
                 let node = TreeContact {
                     movement: Point::default(),
+                    skin_direction: Point::default(),
                     smoothed: false,
                     position: p,
                     print_z: z,
@@ -157,6 +159,28 @@ pub fn tree_contacts(o: &PrintObject, areas: &[Overhangs]) -> Vec<Vec<TreeContac
                     }
                 }
             }
+        }
+        for &(position, skin_direction) in &layer.vertical {
+            let key = Point::new(position.x / (r + 1), position.y / (r + 1));
+            if belt.is_some_and(|b| z <= b.floor_z(position)) || !seen.insert(key) {
+                continue;
+            }
+            nodes.push(TreeContact {
+                position,
+                skin_direction,
+                movement: Point::default(),
+                smoothed: false,
+                print_z: z,
+                height: gap,
+                radius: 0.,
+                distance_mm: 0.,
+                distance_to_top: -i32::from(gap != 0.),
+                roof_layers: c.support_interface_top_layers,
+                corner: false,
+                sharp: true,
+                polygon: false,
+                overhang: Arc::new(ExPolygon::default()),
+            })
         }
     }
     layers
@@ -274,6 +298,7 @@ pub fn drop_polygon_nodes(o: &PrintObject, levels: &mut [TreeLevel]) -> orca_sli
                 let distance = parent.distance_mm + parent.height;
                 dst.contacts.push(TreeContact {
                     movement: position - parent.position,
+                    skin_direction: Point::default(),
                     smoothed: false,
                     position,
                     print_z: dst.print_z,

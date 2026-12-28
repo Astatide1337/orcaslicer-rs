@@ -733,13 +733,22 @@ pub(crate) fn tree_columns(
         } else {
             0.
         };
+        let mut sharp_collision = level
+            .contacts
+            .iter()
+            .any(|n| n.sharp && n.distance_to_top <= 0)
+            .then(|| offset_ex(&outlines[obj], SCALE.scale(z_gap as f64) as f32, Join::MITER));
         let mut accumulated = 0_f32;
         for (l, above) in o.layers.iter().zip(&outlines).skip(obj + 1) {
             accumulated = (accumulated as f64 + l.height) as f32;
             if accumulated > z_gap {
                 break;
             }
-            collision = union_ex_pair(&collision, &offset_ex(above, SCALE.scale(z_gap as f64) as f32, Join::MITER));
+            let expanded = offset_ex(above, SCALE.scale(z_gap as f64) as f32, Join::MITER);
+            collision = union_ex_pair(&collision, &expanded);
+            if let Some(sc) = &mut sharp_collision {
+                *sc = union_ex_pair(sc, &expanded);
+            }
         }
         let mut base = vec![];
         let mut roofs = vec![];
@@ -805,10 +814,16 @@ pub(crate) fn tree_columns(
                     }
                 }
                 let region = ExPolygon { contour: ring, holes: vec![] };
-                let mut areas: Vec<_> = if !region.extents().overlap(collision_box) {
+                let (clip, bounds) = if n.sharp && n.distance_to_top <= 0 {
+                    let sc = sharp_collision.as_ref().unwrap();
+                    (sc, sc.extents())
+                } else {
+                    (&collision, collision_box)
+                };
+                let mut areas: Vec<_> = if !region.extents().overlap(bounds) {
                     vec![region]
                 } else {
-                    diff_ex_clipped(std::slice::from_ref(&region), &collision, Safety::None, SCALE)
+                    diff_ex_clipped(std::slice::from_ref(&region), clip, Safety::None, SCALE)
                         .into_iter()
                         .max_by(|a, b| a.area().partial_cmp(&b.area()).unwrap())
                         .into_iter()
@@ -949,15 +964,19 @@ pub(crate) fn tree_columns(
         for ex in base {
             let mut entities = vec![];
             let filler = Filler {
-                pattern: if i == 0 && !o.slicing.has_raft() { Pattern::Rectilinear } else { q.base_pattern },
-                flow: if i == 0 && !o.slicing.has_raft() { q.first } else { flow },
+                pattern: if out.is_empty() && !o.slicing.has_raft() { Pattern::Rectilinear } else { q.base_pattern },
+                flow: if out.is_empty() && !o.slicing.has_raft() { q.first } else { flow },
                 angle: c.support_angle.to_radians() as f32,
-                spacing: if i == 0 && !o.slicing.has_raft() { q.first.spacing as f64 } else { spacing * density },
-                density: if i == 0 && !o.slicing.has_raft() { q.first_density } else { density as f32 },
+                spacing: if out.is_empty() && !o.slicing.has_raft() {
+                    q.first.spacing as f64
+                } else {
+                    spacing * density
+                },
+                density: if out.is_empty() && !o.slicing.has_raft() { q.first_density } else { density as f32 },
                 role: Role::SupportMaterial,
                 ironing: None,
             };
-            if i == 0 && !o.slicing.has_raft() {
+            if out.is_empty() && !o.slicing.has_raft() {
                 filler.sheath(&mut entities, &ex.contours().cloned().collect::<Vec<_>>(), true, false)?;
             } else {
                 let column = !columns.is_empty() && !intersection_ex(std::slice::from_ref(&ex), &columns).is_empty();

@@ -11,6 +11,7 @@ pub struct Overhangs {
     pub detected: Vec<ExPolygon>,
     pub enforced: Vec<ExPolygon>,
     pub tails: Vec<ExPolygon>,
+    pub vertical: Vec<(Point, Point)>,
     pub sharp_slices: Vec<ExPolygon>,
 }
 impl Overhangs {
@@ -216,6 +217,9 @@ pub fn tree_overhangs(print: &PrintSettings, o: &PrintObject, masks: &Annotation
         }
         if c.max_bridge_length > 0. && !layer.detected.is_empty() {
             layer.detected = diff_ex_with(&layer.detected, &bridges(print, o, masks, i, w)?, Safety::Offset);
+        }
+        if let Some(points) = masks.vertical.get(i) {
+            layer.vertical.clone_from(points)
         }
         if let Some(mask) = masks.enforcers.get(i).filter(|m| !m.is_empty()) {
             let lower = &slices[i - 1];
