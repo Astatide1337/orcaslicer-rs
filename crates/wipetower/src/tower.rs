@@ -63,6 +63,8 @@ fn merge(mut a: ToolChangeResult, b: ToolChangeResult) -> ToolChangeResult {
 }
 
 struct Change {
+    ram: f32,
+    lead: f32,
     old: usize,
     new: usize,
     total: f32,
@@ -75,6 +77,8 @@ struct Layer {
     changes: Vec<Change>,
     depth: f32,
     away: bool,
+    finish_after: Option<usize>,
+    next_soluble: bool,
 }
 impl Layer {
     fn sum(&self) -> f32 {
@@ -97,6 +101,8 @@ struct Planner<'a> {
     rot: Rotation,
     bed: Polygon,
     emitting: bool,
+    last_temp: i32,
+    previous: f32,
     forward: bool,
     tool: usize,
     height: f32,
@@ -112,7 +118,46 @@ fn float(c: &DynamicConfig, key: &str, i: usize) -> f32 {
 fn cross_section(h: f32, width: f32) -> f32 {
     h * (width - h * (1. - std::f32::consts::PI / 4.))
 }
-impl Planner<'_> {
+impl<'a> Planner<'a> {
+    fn exchange(&self, tool: usize) -> Exchange<'a> {
+        let notes = self.c.string("printer_notes").unwrap_or_default().to_ascii_uppercase();
+        Exchange {
+            c: self.c,
+            tool,
+            single: flag(self.c, "single_extruder_multi_material"),
+            enabled: flag(self.c, "enable_filament_ramming"),
+            mk4: notes.contains("PRINTER_MODEL_MK4") && notes.contains("MMU"),
+            flavor: self.flavor,
+            sync: if self.flavor == GCodeFlavor::Klipper { "M400\n" } else { "G4 S0\n" },
+            pw: self.pw,
+            travel: self.travel,
+            ram_depth: 0.,
+            lead: 0.,
+        }
+    }
+    fn prepare(&self, old: usize, new: usize, volume: f32, h: f32, first: bool) -> Change {
+        let e = self.exchange(old);
+        let (line, step, speeds, time, active) = e.ramming();
+        let width = self.rot.width - 3. * self.pw;
+        let rows = (time * speeds.iter().sum::<f32>() / cross_section(h, line)).max(0.) / width;
+        let ram = if active {
+            (rows as i32 + 1) as f32 * (line * step) * (number(self.c, "wipe_tower_extra_spacing") / 100.) as f32
+        } else {
+            0.
+        };
+        let lead =
+            if active && (e.single || !use_gap_wall(self.c)) { -(width * (rows - rows.trunc()) - width) } else { 0. };
+        let depth = ram + self.depth(h, volume - lead * h * (self.pw * self.extra - h * EDGE), first);
+        Change { old, new, volume, total: volume, depth, ram, lead }
+    }
+    fn entry(&self, x: &Change, traversed: f32, first: bool) -> Pos {
+        let mut y = self.pw / 2. + traversed;
+        if x.ram > 0. && !flag(self.c, "single_extruder_multi_material") && use_gap_wall(self.c) {
+            y += x.ram + (if first { self.extra } else { self.spacing }) * self.pw
+                - (self.pw + self.pw * self.extra) / 2.;
+        }
+        [self.pw / 2., y]
+    }
     fn depth(&self, h: f32, vol: f32, first: bool) -> f32 {
         let length = (vol / cross_section(h, self.pw)).max(0.) / self.extra;
         ((length / (self.rot.width - 3. * self.pw)) as i32 + 1) as f32
@@ -169,7 +214,7 @@ impl Planner<'_> {
     }
     fn change(&mut self, l: &Layer, index: usize, change: &Change, traversed: f32) -> ToolChangeResult {
         let pw = self.pw;
-        let mut w = self.writer(l, [pw / 2., pw / 2. + traversed], false);
+        let mut w = self.writer(l, self.entry(change, traversed, index == 0), false);
         let flavor = self.flavor;
         let marlin = matches!(flavor, GCodeFlavor::MarlinLegacy | GCodeFlavor::MarlinFirmware);
         let sync = if flavor == GCodeFlavor::Klipper { "M400\n" } else { "G4 S0\n" };
@@ -186,29 +231,69 @@ impl Planner<'_> {
         let left = pw / 2.;
         let right = left + (self.rot.width - pw);
         let top = left + (change.depth + traversed - 0.5 * pw);
-        let exchange = Exchange {
-            c: self.c,
-            tool: self.tool,
-            single: false,
-            enabled: flag(self.c, "enable_filament_ramming"),
-            mk4: false,
-            flavor,
-            sync,
-            pw,
-            travel: self.travel,
+        let mut exchange = self.exchange(self.tool);
+        let gap = use_gap_wall(self.c);
+        let boundary = gap && !exchange.single;
+        if boundary {
+            exchange.ram_depth = l.changes.iter().find(|x| x.old == self.tool).map_or(0., |x| x.ram)
+        }
+        let ram = change.ram > 0.;
+        if ram && !boundary && index > 1 && self.tool == change.old {
+            let (line, step, _, _, _) = exchange.ramming();
+            let spacing = (number(self.c, "wipe_tower_extra_spacing") / 100.) as f32;
+            let end = traversed + change.ram - (line * step * spacing / spacing - pw) / 2.;
+            if end > self.previous + pw + 0.5 * pw {
+                exchange.lead = change.lead
+            }
+        }
+        exchange.current(&mut w, 750);
+        let temp = |tool| match option(
+            self.c,
+            if index == 0 { "nozzle_temperature_initial_layer" } else { "nozzle_temperature" },
+        ) {
+            Some(Value::Ints(v)) => at(&v, tool, 0),
+            _ => 0,
         };
-        exchange.unload(&mut w, [left, right, left + traversed], dy, self.extra, [0, 0], &mut -1);
+        if index == 0 {
+            self.last_temp = -1
+        }
+        let forward = exchange.unload(
+            &mut w,
+            [left, right, left + traversed],
+            dy,
+            self.extra,
+            [temp(self.tool), temp(change.new)],
+            &mut self.last_temp,
+        );
+        w.result.unretract_on_arrival = ram;
         self.out.used[self.tool] += w.used;
         w.used = 0.;
         w.result.gcode.push_str("[restore_layer_z_before_toolchange]\n[change_filament_gcode]\n");
+        if exchange.mk4 {
+            writeln!(w.result.gcode, "{sync}M591 R").unwrap()
+        }
+        let interface = flag(self.c, "enable_tower_interface_features");
+        w.result.contact = interface;
+        let mut boost = at(self.c.ints("filament_tower_interface_print_temp").unwrap_or_default(), change.new, 0);
+        if boost == -1 {
+            boost = at(self.c.ints("nozzle_temperature_range_high").unwrap_or_default(), change.new, 0)
+        }
+        let base = temp(change.new);
+        let adjust = interface && boost > 0 && boost != base;
+        let cool = flag(self.c, "enable_tower_interface_cooldown_during_tower");
         if wait_for_temp(self.c) {
             let temperature = |key| match option(self.c, key) {
                 Some(Value::Ints(v)) => at(&v, change.new, 0),
                 _ => 0,
             };
             let normal = temperature("nozzle_temperature");
-            let target =
-                if index == 0 || normal == 0 { temperature("nozzle_temperature_initial_layer") } else { normal };
+            let target = if interface && boost > 0 {
+                boost
+            } else if index == 0 || normal == 0 {
+                temperature("nozzle_temperature_initial_layer")
+            } else {
+                normal
+            };
             if target > 0 {
                 if let Some(stop) = self.park(l, index, w.pos) {
                     w.feedrate(self.travel);
@@ -227,46 +312,48 @@ impl Planner<'_> {
         w.result.new_tool = self.tool;
         let max = float(self.c, "filament_max_volumetric_speed", self.tool);
         w.speed_limit = if max == 0. { f32::MAX } else { max / self.area };
+        self.exchange(self.tool).load(&mut w, left, right);
         w.movement([w.pos[0], w.pos[1] - pw], 0., false);
-        let speed = if index == 0 || (self.skip && self.out.count <= 1) { self.first_speed } else { self.infill };
-        w.flow *= self.extra;
-        let wipe = Wipe { pw, height: l.height, extra: self.extra, dy, speed, tower_width: self.rot.width };
-        let mut wipe_started = false;
-        if use_gap_wall(self.c) {
-            let line = pw * self.extra;
-            let speed = 0.33 * speed;
-            if w.pos[0] - left < 2.5 * line && right - w.pos[0] >= 2.5 * line {
-                let length = (right - w.pos[0]).clamp(0., 3.);
-                let retract = float(self.c, "retraction_length", self.tool);
-                let rate = float(self.c, "retraction_speed", self.tool) * 60.;
-                let area = float(self.c, "filament_tower_ironing_area", self.tool);
-                w.result.gcode.push_str("; CP TOOLCHANGE WIPE\n");
-                w.width(line);
-                w.movement([w.pos[0] + length, w.pos[1]], speed, true);
-                w.load(-retract, rate);
-                w.movement([w.pos[0] - 1.5 * length, w.pos[1]], 600., false);
-                w.movement([w.pos[0] + 0.5 * length, w.pos[1]], 240., false);
-                let end = [w.pos[0] + length, w.pos[1]];
-                let mut max = w.pos.map(|x| x + pw);
-                let mut min = w.pos.map(|x| x - pw);
-                for _ in 0..(area.sqrt() / pw / 2.).ceil() as usize {
-                    w.movement([max[0], w.pos[1]], 600., false);
-                    w.movement(max, 600., false);
-                    w.movement([min[0], max[1]], 600., false);
-                    w.movement(min, 600., false);
-                    max = max.map(|x| x + pw);
-                    min = min.map(|x| x - pw);
-                }
-                w.movement(end, speed, false);
-                w.load(retract, rate);
-                wipe_started = true;
+        let mut volume = change.volume;
+        if interface {
+            if adjust && !wait_for_temp(self.c) {
+                writeln!(w.result.gcode, "{sync}M109 S{boost}").unwrap()
+            }
+            if adjust && cool {
+                writeln!(w.result.gcode, "{flush}M104 S{base}").unwrap()
+            }
+            let dist = float(self.c, "filament_tower_interface_pre_extrusion_dist", self.tool);
+            let length = float(self.c, "filament_tower_interface_pre_extrusion_length", self.tool);
+            if dist > 0. && length > 0. {
+                let used = w.used;
+                w.explicit([(w.pos[0] + dist).clamp(left, right), w.pos[1]], length, 600., true, true);
+                w.used = used;
+            }
+            let extra = float(self.c, "filament_tower_interface_purge_volume", self.tool);
+            if extra > 0. {
+                let diameter = at(self.c.floats("filament_diameter").unwrap_or_default(), self.tool, 1.75);
+                volume += extra * (FRAC_PI_4 * diameter.powi(2)) as f32;
             }
         }
-        self.forward = wipe.rows(&mut w, left, right, top, f32::MAX, wipe_started);
+        let speed = if index == 0 || (self.skip && self.out.count <= 1) { self.first_speed } else { self.infill };
+        w.flow *= self.extra;
+        let wipe = Wipe { forward, pw, height: l.height, extra: self.extra, dy, speed, tower_width: self.rot.width };
+        self.forward = wipe.rows(
+            &mut w,
+            left,
+            right,
+            top,
+            if ram && !boundary { volume } else { f32::MAX },
+            (gap && !interface).then_some((self.c, self.tool)),
+        );
         if l.changes.last().unwrap().new != self.tool {
             self.forward = !self.forward;
         }
+        if adjust && !cool {
+            writeln!(w.result.gcode, "{flush}M104 S{base}").unwrap()
+        }
         w.result.gcode.push_str("; WIPE_TOWER_END\n");
+        exchange.current(&mut w, 550);
         if marlin {
             w.result.gcode.push_str("M220 R\n")
         }
@@ -281,7 +368,10 @@ impl Planner<'_> {
     fn finish(&mut self, l: &Layer, index: usize) -> ToolChangeResult {
         let p = self.pw;
         let first = index == 0 || (self.out.count <= 1 && self.skip);
-        let feed = if first { self.first_speed } else { self.infill };
+        let mut feed = if first { self.first_speed } else { self.infill };
+        if flag(self.c, "enable_tower_interface_features") && self.previous > 0.001 {
+            feed = feed.min(1200.)
+        }
         let width = self.rot.width;
         let span = l.depth - l.sum() - p;
         let bottom = l.depth - span;
@@ -311,11 +401,13 @@ impl Planner<'_> {
         if dy > p {
             w.movement([left, bottom], 0., false);
             writeln!(w.result.gcode, ";--------------------\n; CP EMPTY GRID START\n; layer #{}", index + 1).unwrap();
-            if first {
-                left -= p;
-                right += p;
+            if first || l.next_soluble {
+                if first {
+                    left -= p;
+                    right += p;
+                }
                 let mut y = bottom + p;
-                let n = (dy / p) as i32;
+                let n = (dy / (p * if first { 1. } else { 1.5 })) as i32;
                 let spacing = (dy - p) / (n - 1) as f32;
                 for j in 0..n {
                     w.movement([w.pos[0], y], feed, true);
@@ -370,7 +462,7 @@ impl Planner<'_> {
             if self.emitting && use_gap_wall(self.c) {
                 let mut traversed = 0.;
                 for change in &l.changes {
-                    skip.push([p / 2., p / 2. + traversed]);
+                    skip.push(self.entry(change, traversed, index == 0));
                     traversed += change.depth;
                 }
             }
@@ -435,12 +527,9 @@ impl Planner<'_> {
         w.result
     }
 }
-/// Type2 walls with independent tools, no ramming or interface layers.
+/// Type2 layer generation without interface layers.
 pub fn generate(c: &DynamicConfig, scale: Scale, input: &[LayerPlan]) -> Result<Tower, &'static str> {
-    if resolve_type(c) != WipeTowerType::Type2
-        || ["single_extruder_multi_material", "enable_tower_interface_features"].iter().any(|k| flag(c, k))
-        || matches!(option(c,"filament_multitool_ramming"),Some(Value::Bools(v)) if v.iter().any(|&b| b!=0))
-    {
+    if resolve_type(c) != WipeTowerType::Type2 {
         return Err("unsupported tower or tool exchange mode");
     }
     let n = wipe_volumes(c).len();
@@ -474,6 +563,8 @@ pub fn generate(c: &DynamicConfig, scale: Scale, input: &[LayerPlan]) -> Result<
         flavor: choice(c, "gcode_flavor", GCodeFlavor::MarlinLegacy),
         rot: Rotation { width, ..Default::default() },
         emitting: false,
+        last_temp: -1,
+        previous: 0.,
         bed: match option(c, "printable_area") {
             Some(Value::Points(points)) => {
                 Polygon::new(points.iter().map(|p| Point::new_scale(scale, p[0], p[1])).collect())
@@ -489,7 +580,11 @@ pub fn generate(c: &DynamicConfig, scale: Scale, input: &[LayerPlan]) -> Result<
     if width <= 3. * pw || pw <= 0. || p.spacing <= 0. || extra <= 0. || number(c, "wipe_tower_bridging") <= 0. {
         return Err("invalid tower dimensions");
     }
-    let mut layers = vec![];
+    let dedicated = c.int("wipe_tower_filament").unwrap_or(0);
+    let property = |key, i| matches!(option(c,key),Some(Value::Bools(v)) if at(&v,i,0)!=0);
+    let soluble = |i: usize| if dedicated > 0 { i + 1 != dedicated as usize } else { property("filament_soluble", i) };
+    let wall = |i| !soluble(i) && (dedicated > 0 || !property("filament_is_support", i));
+    let mut layers: Vec<Layer> = vec![];
     let mut tool = 0;
     let mut caps = vec![];
     for (i, (h, row)) in input.iter().enumerate() {
@@ -506,11 +601,26 @@ pub fn generate(c: &DynamicConfig, scale: Scale, input: &[LayerPlan]) -> Result<
                 return Err("unknown tool");
             }
             if new != tool {
-                changes.push(Change { old: tool, new, volume, total: volume, depth: p.depth(*h, volume, i == 0) });
+                changes.push(p.prepare(tool, new, volume, *h, i == 0));
                 tool = new;
             }
         }
-        layers.push(Layer { z: p.height, height: *h, changes, depth: 0., away: false });
+        let finish_after = changes
+            .iter()
+            .position(|x| wall(x.new))
+            .or_else(|| (dedicated == 0 && changes.first().is_some_and(|x| !wall(x.old))).then_some(0));
+        if let Some(prev) = layers.last_mut() {
+            prev.next_soluble = changes.iter().any(|x| soluble(x.new) || soluble(x.old))
+        }
+        layers.push(Layer {
+            finish_after,
+            next_soluble: false,
+            z: p.height,
+            height: *h,
+            changes,
+            depth: 0.,
+            away: false,
+        });
     }
     if !layers.is_empty() {
         if normal && !skip && flag(c, "wipe_tower_sparse_layers_combination") {
@@ -525,15 +635,19 @@ pub fn generate(c: &DynamicConfig, scale: Scale, input: &[LayerPlan]) -> Result<
         p.plan(&mut layers);
         for _ in 0..5 {
             p.out.count = 0;
+            p.previous = 0.;
             for (i, l) in layers.iter_mut().enumerate() {
                 let mut traversed = 0.;
+                if !l.changes.is_empty() && l.finish_after.is_none() {
+                    p.finish(l, i);
+                }
                 for j in 0..l.changes.len() {
                     let change = &l.changes[j];
                     p.change(l, i, change, traversed);
                     traversed += change.depth;
                     let min = float(c, "filament_minimal_purge_on_wipe_tower", change.new);
-                    if j == 0 || change.volume < min {
-                        let saved = if j == 0 {
+                    if l.finish_after == Some(j) || change.volume < min {
+                        let saved = if l.finish_after == Some(j) {
                             p.finish(l, i).extrusion_length()
                                 * l.height
                                 * (pw - l.height * (1. - std::f32::consts::PI / 4.))
@@ -542,9 +656,15 @@ pub fn generate(c: &DynamicConfig, scale: Scale, input: &[LayerPlan]) -> Result<
                         };
                         let x = &mut l.changes[j];
                         x.volume = min.max(x.total - saved);
-                        x.depth = p.depth(l.height, x.volume, i == 0);
+                        x.depth = x.ram
+                            + p.depth(
+                                l.height,
+                                x.volume - x.lead * l.height * (pw * p.extra - l.height * EDGE),
+                                i == 0,
+                            );
                     }
                 }
+                p.previous = l.sum();
             }
             p.plan(&mut layers);
         }
@@ -554,7 +674,7 @@ pub fn generate(c: &DynamicConfig, scale: Scale, input: &[LayerPlan]) -> Result<
                 p.rot.width = ((max * width).sqrt() / pw).ceil() * pw;
                 for (i, l) in layers.iter_mut().enumerate() {
                     for x in &mut l.changes {
-                        x.depth = p.depth(l.height, x.volume, i == 0);
+                        *x = p.prepare(x.old, x.new, x.volume, l.height, i == 0);
                     }
                 }
                 p.plan(&mut layers);
@@ -572,24 +692,35 @@ pub fn generate(c: &DynamicConfig, scale: Scale, input: &[LayerPlan]) -> Result<
         p.out.rib_width = p.out.rib_width.min(p.rot.depth.min(width) / 2.);
         p.out.used.fill(0.);
         p.emitting = true;
+        p.last_temp = -1;
         p.out.history.push((0., p.out.used.clone()));
         p.out.count = 0;
         p.tool = layers.iter().flat_map(|l| &l.changes).next().map_or(0, |x| x.old);
         for (i, l) in layers.iter().enumerate() {
+            if i > 0 {
+                p.previous = layers[i - 1].sum()
+            }
             p.rot.angle += 180.;
             if l.depth < p.rot.depth - pw {
                 p.rot.shift = (p.rot.depth - l.depth - pw) / 2.;
             }
             let mut row = vec![];
             let mut traversed = 0.;
-            if l.changes.is_empty() {
-                row.push(p.finish(l, i));
-            }
+            let mut finish = l.finish_after.is_none().then(|| p.finish(l, i));
             for (j, x) in l.changes.iter().enumerate() {
                 let change = p.change(l, i, x, traversed);
                 traversed += x.depth;
-                row.push(if j == 0 { merge(change, p.finish(l, i)) } else { change });
+                if let Some(before) = finish.take() {
+                    let mut merged = merge(before, change);
+                    merged.force_travel = true;
+                    row.push(merged);
+                } else if l.finish_after == Some(j) {
+                    row.push(merge(change, p.finish(l, i)))
+                } else {
+                    row.push(change)
+                }
             }
+            row.extend(finish);
             p.out.layers.push(row);
             p.out.history.push((l.z, p.out.used.clone()));
         }

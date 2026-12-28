@@ -188,21 +188,29 @@ struct Wipe {
     dy: f32,
     speed: f32,
     tower_width: f32,
+    forward: bool,
 }
 impl Wipe {
-    fn rows(&self, w: &mut Writer, left: f32, right: f32, top: f32, volume: f32, started: bool) -> bool {
-        let Self { pw, height, extra, dy, speed: target, tower_width } = *self;
+    fn rows(
+        &self,
+        w: &mut Writer,
+        left: f32,
+        right: f32,
+        top: f32,
+        volume: f32,
+        iron: Option<(&DynamicConfig, usize)>,
+    ) -> bool {
+        let Self { pw, height, extra, dy, speed: target, tower_width, mut forward } = *self;
         let line = pw * extra;
-        if !started {
+        {
             w.result.gcode.push_str("; CP TOOLCHANGE WIPE\n");
             w.width(line);
         }
         let mut remaining = (volume / (height * (pw - height * (1. - std::f32::consts::PI / 4.)))).max(0.) / extra;
         let mut speed = 0.33 * target;
-        let mut forward = true;
-        if right - w.pos[0] < 2.5 * line {
-            w.movement([right - line, w.pos[1] + dy], 0., false);
-            forward = false;
+        if (if forward { right - w.pos[0] } else { w.pos[0] - left }) < 2.5 * line {
+            w.movement([if forward { right - line } else { left + line }, w.pos[1] + dy], 0., false);
+            forward = !forward;
         }
         for i in 0.. {
             if i != 0 {
@@ -217,6 +225,34 @@ impl Wipe {
                 };
             }
             let x = w.pos[0];
+            if i == 0
+                && forward
+                && x - left < 2.5 * line
+                && let Some((c, tool)) = iron
+            {
+                let float = |c: &DynamicConfig, key: &str, i| at(c.floats(key).unwrap_or_default(), i, 0.) as f32;
+                let length = (right - w.pos[0]).clamp(0., 3.);
+                let retract = float(c, "retraction_length", tool);
+                let rate = float(c, "retraction_speed", tool) * 60.;
+                let area = float(c, "filament_tower_ironing_area", tool);
+                w.movement([w.pos[0] + length, w.pos[1]], speed, true);
+                w.load(-retract, rate);
+                w.movement([w.pos[0] - 1.5 * length, w.pos[1]], 600., false);
+                w.movement([w.pos[0] + 0.5 * length, w.pos[1]], 240., false);
+                let end = [w.pos[0] + length, w.pos[1]];
+                let mut max = w.pos.map(|x| x + pw);
+                let mut min = w.pos.map(|x| x - pw);
+                for _ in 0..(area.sqrt() / pw / 2.).ceil() as usize {
+                    w.movement([max[0], w.pos[1]], 600., false);
+                    w.movement(max, 600., false);
+                    w.movement([min[0], max[1]], 600., false);
+                    w.movement(min, 600., false);
+                    max = max.map(|x| x + pw);
+                    min = min.map(|x| x - pw);
+                }
+                w.movement(end, speed, false);
+                w.load(retract, rate);
+            }
             let dest = if forward {
                 right - if i % 4 == 0 { 0. } else { 1.5 * line }
             } else {
@@ -301,8 +337,19 @@ pub fn prime(c: &DynamicConfig, height: f32, tools: &[usize]) -> Result<Priming,
     for (i, &tool) in tools.iter().enumerate() {
         let notes = c.string("printer_notes").unwrap_or_default().to_ascii_uppercase();
         let mk4 = notes.contains("PRINTER_MODEL_MK4") && notes.contains("MMU");
-        let exchange =
-            Exchange { c, tool, single, enabled: flag(c, "enable_filament_ramming"), flavor, mk4, sync, pw, travel };
+        let exchange = Exchange {
+            ram_depth: 0.,
+            lead: 0.,
+            c,
+            tool,
+            single,
+            enabled: flag(c, "enable_filament_ramming"),
+            flavor,
+            mk4,
+            sync,
+            pw,
+            travel,
+        };
         let max = floats("filament_max_volumetric_speed", tool) as f32;
         let mut w = Writer {
             rot: Rotation::default(),
@@ -350,7 +397,8 @@ pub fn prime(c: &DynamicConfig, height: f32, tools: &[usize]) -> Result<Priming,
         w.result.gcode.push_str(flush);
         exchange.load(&mut w, left, right);
         let speed = if sparse && i <= 1 { first * 60. } else { (infill * 60.).min(purge * 60.) };
-        let wipe = Wipe { pw, height, extra, dy, speed, tower_width: number(c, "prime_tower_width") as f32 };
+        let wipe =
+            Wipe { forward: true, pw, height, extra, dy, speed, tower_width: number(c, "prime_tower_width") as f32 };
         let volume = if i + 1 < tools.len() {
             20.
         } else if i == 0 {
@@ -358,7 +406,7 @@ pub fn prime(c: &DynamicConfig, height: f32, tools: &[usize]) -> Result<Priming,
         } else {
             matrix[old][tool]
         };
-        wipe.rows(&mut w, left, right, y + 100., volume, false);
+        wipe.rows(&mut w, left, right, y + 100., volume, None);
         if let Some(&next) = tools.get(i + 1) {
             let bottom = y + (w.pos[1] - y + pw);
             exchange.unload(&mut w, [left, right, bottom], dy, extra, [temp(tool), temp(next)], &mut last_temp);
@@ -419,6 +467,7 @@ impl Writer {
         }
     }
 }
+#[derive(Clone, Copy)]
 struct Exchange<'a> {
     c: &'a DynamicConfig,
     tool: usize,
@@ -427,6 +476,8 @@ struct Exchange<'a> {
     mk4: bool,
     flavor: GCodeFlavor,
     sync: &'static str,
+    ram_depth: f32,
+    lead: f32,
     pw: f32,
     travel: f32,
 }
@@ -476,16 +527,12 @@ impl Exchange<'_> {
         w.movement([old, w.pos[1]], 0., false);
         self.current(w, 550)
     }
-    fn unload(&self, w: &mut Writer, bounds: [f32; 3], dy: f32, extra: f32, temps: [i32; 2], last: &mut i32) {
-        let [left, right, bottom] = bounds;
+    fn ramming(&self) -> (f32, f32, Vec<f32>, f32, bool) {
         let pw = self.pw;
-        let xl = left + pw;
-        let xr = right - pw;
-        let sync = self.sync;
-        let klipper = self.flavor == GCodeFlavor::Klipper;
-        let spacing = (number(self.c, "wipe_tower_extra_spacing") / 100.) as f32;
-        let (width, step, speeds, dt, ram) = if self.single {
-            let Some(Value::Strings(rows)) = option(self.c, "filament_ramming_parameters") else { return };
+        if self.single {
+            let Some(Value::Strings(rows)) = option(self.c, "filament_ramming_parameters") else {
+                return (pw, 1., vec![], 0., false);
+            };
             let mut parts = rows
                 .get(self.tool)
                 .or_else(|| rows.first())
@@ -504,8 +551,18 @@ impl Exchange<'_> {
             let volume = self.value("filament_multitool_ramming_volume");
             let active =
                 matches!(option(self.c,"filament_multitool_ramming"),Some(Value::Bools(v)) if at(&v,self.tool,0)!=0);
-            (pw * 2., 1., vec![flow], volume / flow, active && volume > 0. && flow > 0.)
-        };
+            (pw * 2., 1., vec![flow], if flow > 0. { volume / flow } else { 0. }, active && volume > 0. && flow > 0.)
+        }
+    }
+    fn unload(&self, w: &mut Writer, bounds: [f32; 3], dy: f32, extra: f32, temps: [i32; 2], last: &mut i32) -> bool {
+        let [left, right, bottom] = bounds;
+        let pw = self.pw;
+        let xl = left + pw;
+        let xr = right - pw;
+        let sync = self.sync;
+        let klipper = self.flavor == GCodeFlavor::Klipper;
+        let spacing = (number(self.c, "wipe_tower_extra_spacing") / 100.) as f32;
+        let (width, step, speeds, dt, ram) = self.ramming();
         let pitch = width * step * spacing;
         let start = [xl, bottom + pitch / 2.];
         w.result.gcode.push_str("; CP TOOLCHANGE UNLOAD\n");
@@ -523,6 +580,9 @@ impl Exchange<'_> {
         } else {
             w.pos = start
         }
+        if self.lead != 0. {
+            w.movement([xl + self.lead - pw, w.pos[1]], 0., true)
+        }
         if self.mk4 {
             writeln!(w.result.gcode, "{sync}M591 S0").unwrap();
             w.wait(1.5, klipper);
@@ -530,8 +590,11 @@ impl Exchange<'_> {
         let mut forward = true;
         if ram {
             let mut remaining = xr - xl;
+            if self.lead != 0. {
+                remaining -= self.lead - pw;
+            }
             let h = w.result.layer_height;
-            for speed in speeds {
+            for &speed in &speeds {
                 let length = (speed * dt / (h * (width - h * (1. - std::f32::consts::PI / 4.)))).max(0.);
                 let e = speed * dt / w.area;
                 let mut done = 0.;
@@ -552,6 +615,26 @@ impl Exchange<'_> {
                         break;
                     }
                 }
+            }
+        }
+        if self.ram_depth > 0. {
+            let h = w.result.layer_height;
+            let last_y = start[1] + ((self.ram_depth / pitch).round().max(1.) - 1.) * pitch;
+            let section = h * (width - h * (1. - std::f32::consts::PI / 4.));
+            let e_per_mm = 1. / ((1. / section) * w.area);
+            let feed = speeds.last().map_or(3000., |v| 60. * (*v / section));
+            loop {
+                let x = if forward { xr } else { xl };
+                let dist = (x - w.pos[0]).abs();
+                if dist > 0.001 {
+                    w.explicit(w.pos, 0., feed, true, false);
+                    w.explicit([x, w.pos[1]], e_per_mm * dist, 0., true, false);
+                }
+                if w.pos[1] + 0.5 * pitch > last_y {
+                    break;
+                }
+                w.movement([w.pos[0], w.pos[1] + pitch], 7200., false);
+                forward = !forward;
             }
         }
         let end = w.pos;
@@ -636,12 +719,16 @@ impl Exchange<'_> {
         if self.enabled {
             w.result.gcode.push_str("; Ramming end\n")
         }
-        if ram {
+        if self.ram_depth > 0. {
+            w.movement([xl, bottom + (self.ram_depth + dy - (pw + pw * extra) / 2.) + pw], 2400., false);
+            forward = true;
+        } else if ram {
             w.movement([end[0], end[1] + (pitch / spacing - pw) / 2. + pw], 2400., false)
         } else {
             w.pos = [end[0], bottom + (dy - (pw + pw * extra) / 2.) + pw]
         }
-        w.result.gcode.push_str(sync)
+        w.result.gcode.push_str(sync);
+        forward
     }
 }
 

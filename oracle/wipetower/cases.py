@@ -66,17 +66,21 @@ for i in range(int(sys.argv[2])):
         print(json.dumps(dict(large=False,config={k:str(v) for k,v in cfg.items()},
                          tools=r.sample(range(n), r.randint(1,n)), prime_height=pick([0.12,0.2,0.28])),separators=(',',':')))
         if i % 55 == 0:
-            cfg.update(enable_filament_ramming=0, filament_multitool_ramming=0,
+            cfg.update(enable_filament_ramming=r.randrange(2), filament_multitool_ramming=r.randrange(2),
                        wait_for_temp_on_wipe_tower=r.randrange(2), prime_tower_skip_points=r.randrange(2),
                        retraction_speed=32,retraction_length=pick([0,0.8,1.5]),filament_tower_ironing_area=pick([0,1,4]),
                        wipe_tower_x=pick([0,1,2,8,40,150,200]),wipe_tower_y=pick([0,20,70,195]),
                        wipe_tower_rotation_angle=pick([0,30,90,180]),nozzle_temperature=series(n,[0,210,230]),
                        wipe_tower_wall_type=pick(["rectangle","rib","cone"]), wipe_tower_fillet_wall=r.randrange(2), printer_notes="",
-                       enable_tower_interface_features=0, wipe_tower_sparse_layers_combination=r.randrange(2),
+                       enable_tower_interface_features=r.randrange(2),
+                       enable_tower_interface_cooldown_during_tower=r.randrange(2),
+                       filament_tower_interface_print_temp=series(n,[-1,0,230,250]),nozzle_temperature_range_high=260,
+                       filament_tower_interface_pre_extrusion_dist=pick([0,1,5]),filament_tower_interface_pre_extrusion_length=pick([0,2]),
+                       filament_tower_interface_purge_volume=pick([0,10]), wipe_tower_sparse_layers_combination=r.randrange(2),
                        inner_wall_speed=60, wipe_tower_bridging=10, max_layer_height=0.45,
-                       filament_type="PLA", filament_soluble=0, filament_is_support=0,
-                       wipe_tower_filament=0, prime_tower_brim_width=pick([-1, 0, 1.2]),
-                       nozzle_diameter=0.4, single_extruder_multi_material=0)
+                       filament_type="PLA", filament_soluble=series(n,[0,0,1]), filament_is_support=series(n,[0,0,1]),
+                       wipe_tower_filament=pick([0,0,r.randint(1,n)]), prime_tower_brim_width=pick([-1, 0, 1.2]),
+                       nozzle_diameter=0.4, single_extruder_multi_material=r.randrange(2))
             plan = []
             tool = 0
             for j in range(r.randrange(7)):
