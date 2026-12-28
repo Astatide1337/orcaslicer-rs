@@ -225,6 +225,22 @@ fn replay(row: &str) -> String {
             emit!(segment)
         }
     }
+    let mut object = t;
+    if scale == Scale::Large {
+        object.matrix[0][1] += 0.125
+    }
+    let decomposition = object.decompose().unwrap();
+    let angles = decomposition.angles();
+    let mirror = decomposition.mirror();
+    for i in 0..3 {
+        for j in 0..3 {
+            bits!(decomposition.rotation[i][j]);
+            let s = decomposition.scale[i][j];
+            bits!(if i == j { s.abs() } else { s });
+        }
+        bits!(mirror[i]);
+        bits!(angles[i]);
+    }
     out.push_str("end");
     out
 }

@@ -110,6 +110,14 @@ int main() {
             return true;
         };
         grid.visit_cells_intersecting_line(ring[0],ring[2],visit);
+        if(large) transform(0,1)+=0.125;
+        Geometry::Transformation object(transform);
+        Transform3d rotation=object.get_rotation_matrix(), scaling=object.get_scaling_factor_matrix();
+        auto mirror=object.get_mirror(), angles_out=object.get_rotation();
+        for(int i=0;i<3;i++){
+            for(int j=0;j<3;j++){emit(rotation(i,j));emit(scaling(i,j));}
+            emit(mirror[i]);emit(angles_out[i]);
+        }
         std::cout << "end";
         std::cout << '\n';
     }

@@ -73,3 +73,5 @@ mod spatial;
 pub use spatial::*;
 mod grid;
 pub use grid::*;
+mod decomposition;
+pub use decomposition::*;
