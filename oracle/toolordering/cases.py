@@ -3,12 +3,14 @@ import json
 import random
 import sys
 
+count = int(sys.argv[2]) if len(sys.argv) > 2 else 3000
+
 r = random.Random(int(sys.argv[1]))
 pick = r.choice
 def csv(values):
     return ",".join(map(str, values))
 
-for i in range(int(sys.argv[2]) if len(sys.argv)>2 else 3000):
+for i in range(count):
     heads = [1,2,4,1,2,5][i%6]
     n = r.randint(heads,8)
     ids = list(range(1,n+1))
@@ -71,7 +73,7 @@ for i in range(int(sys.argv[2]) if len(sys.argv)>2 else 3000):
             first=pick([0,2**32-1]),prime=bool(r.randrange(2))),separators=(',',':')))
 
 r = random.Random(int(sys.argv[1]))
-for i in range(int(sys.argv[2]) // 50):
+for i in range(count // 50):
     print(json.dumps(dict(cube=[r.randint(5, 20), r.randint(5, 20), 1], copies=r.randint(1, 4),
         config=dict(wall_loops=str(r.randint(1, 4)), wall_generator=r.choice(["classic", "arachne"]),
                     flush_into_objects=str(int(i % 5 != 0)), is_infill_first=str(i % 2),
@@ -79,7 +81,7 @@ for i in range(int(sys.argv[2]) // 50):
         tools=r.sample([0, 1, 2], 3), wipe=[[0, 1, r.choice([0, 1, 20, 100])], [1, 2, r.randint(1, 100)]],
         ensure=bool(i % 3)), separators=(',', ':')))
 
-for i in range(int(sys.argv[2]) // 100):
+for i in range(count // 100):
     q = dict(cube=[10, 10, 1], config=dict(support_filament=str(i % 2),
              support_interface_filament=str(int(i % 3 == 1)), brim_width="2", brim_type="outer_only"),
              support=[[z, bool(r.randrange(2)), bool(r.randrange(2))] for z in (0.1, 0.2, 0.3, 0.6, 1.2)],

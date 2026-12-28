@@ -2,9 +2,11 @@ import json
 import random
 import sys
 
+count = int(sys.argv[2]) if len(sys.argv) > 2 else 3000
+
 r = random.Random(int(sys.argv[1]))
 pick = r.choice
-for i in range(int(sys.argv[2])):
+for i in range(count):
     n = r.randint(2, 7)
     model, nozzles, semm = [
         ("Bambu Lab X1", 1, 0), ("Bambu Lab H2D", 2, 0), ("Bambu Lab H2C", 4, 0),
@@ -118,7 +120,7 @@ c = dict(
 )
 for plan in ([], [[0.2, []]], [[0.2, [[1, 10, 15]]]], [[0.2, [[1, 10, 15]]], [0.2, []], [0.2, [[0, 20, 30]]]]):
     print(json.dumps(dict(large=False, config=c, bambu=plan)))
-for case in range(int(sys.argv[2]) // 3):
+for case in range(count // 3):
     dual = case % 3 == 1
     c.update(wipe_tower_no_sparse_layers=str(int(case % 5 == 1)), max_layer_height="0.45",
              wipe_tower_sparse_layers_combination=str(int(case % 5 == 2)),

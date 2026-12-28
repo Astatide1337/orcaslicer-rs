@@ -2,9 +2,11 @@ import json
 import random
 import sys
 
+count = int(sys.argv[2]) if len(sys.argv) > 2 else 1000
+
 rng = random.Random(int(sys.argv[1]))
 pick = rng.randrange
-for index in range(int(sys.argv[2])):
+for index in range(count):
     n = pick(1, 10)
     cluster = index % 100 == 3
     if cluster:
