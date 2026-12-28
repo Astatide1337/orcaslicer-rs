@@ -552,8 +552,8 @@ src/libslic3r/SurfaceCollection.cpp	174	todo
 src/libslic3r/SurfaceCollection.hpp	92	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/SurfaceMesh.hpp	168	todo		
 src/libslic3r/Technologies.hpp	54	todo		
-src/libslic3r/Tesselate.cpp	260	partial	crates/geometry	oracle/geometry/caps.sh (GLU cache)
-src/libslic3r/Tesselate.hpp	26	partial	crates/geometry	oracle/geometry/caps.sh (GLU cache)
+src/libslic3r/Tesselate.cpp	260	partial	crates/geometry	oracle/geometry/caps.sh oracle/geometry/tess.sh
+src/libslic3r/Tesselate.hpp	26	partial	crates/geometry	oracle/geometry/caps.sh oracle/geometry/tess.sh
 src/libslic3r/TextConfiguration.hpp	189	partial	crates/model	metadata only
 src/libslic3r/TextureBake/TextureBakeDebug.cpp	227	todo		
 src/libslic3r/TextureBake/TextureBakeDebug.hpp	126	todo		
@@ -1886,7 +1886,7 @@ deps_src/ankerl/	2101	todo
 deps_src/clipper2/	10003	verified	crates/clipper2	oracle/clipper2/run.sh
 deps_src/earcut/	814	todo		
 deps_src/fast_float/	2449	todo		
-deps_src/glu-libtess/	6336	todo		
+deps_src/glu-libtess/	6336	partial	crates/geometry	oracle/geometry/tess.sh oracle/geometry/caps.sh
 deps_src/hidapi/	3397	todo		
 deps_src/hints/	84	todo		
 deps_src/imgui/	49975	todo		

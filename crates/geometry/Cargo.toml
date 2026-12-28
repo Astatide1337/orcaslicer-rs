@@ -39,3 +39,7 @@ test = true
 [[example]]
 name = "transforms"
 test = true
+
+[[example]]
+name = "tess"
+test = true
