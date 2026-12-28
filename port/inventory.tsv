@@ -296,8 +296,8 @@ src/libslic3r/GCode/MachineFrameTransform.cpp	89	todo
 src/libslic3r/GCode/MachineFrameTransform.hpp	54	todo		
 src/libslic3r/GCode/MachineKinematics.cpp	25	todo		
 src/libslic3r/GCode/MachineKinematics.hpp	92	todo		
-src/libslic3r/GCode/OrderingStrategies.cpp	550	todo		
-src/libslic3r/GCode/OrderingStrategies.hpp	153	todo		
+src/libslic3r/GCode/OrderingStrategies.cpp	550	partial	crates/geometry	oracle/chain/run.sh
+src/libslic3r/GCode/OrderingStrategies.hpp	153	partial	crates/geometry	oracle/chain/run.sh
 src/libslic3r/GCode/PchipInterpolatorHelper.cpp	104	todo		
 src/libslic3r/GCode/PchipInterpolatorHelper.hpp	76	todo		
 src/libslic3r/GCode/PreciseSeam.cpp	1061	todo		
@@ -415,7 +415,7 @@ src/libslic3r/MultiPoint.cpp	662	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/MultiPoint.hpp	200	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/MutablePolygon.cpp	391	todo		
 src/libslic3r/MutablePolygon.hpp	379	todo		
-src/libslic3r/MutablePriorityQueue.hpp	457	todo		
+src/libslic3r/MutablePriorityQueue.hpp	457	partial	crates/geometry	oracle/chain/run.sh
 src/libslic3r/NSVGUtils.cpp	555	todo		
 src/libslic3r/NSVGUtils.hpp	85	todo		
 src/libslic3r/NormalUtils.cpp	147	todo		
@@ -520,8 +520,8 @@ src/libslic3r/Semver.cpp	8	todo
 src/libslic3r/Semver.hpp	222	todo		
 src/libslic3r/ShortEdgeCollapse.cpp	191	todo		
 src/libslic3r/ShortEdgeCollapse.hpp	17	todo		
-src/libslic3r/ShortestPath.cpp	2618	todo		
-src/libslic3r/ShortestPath.hpp	70	todo		
+src/libslic3r/ShortestPath.cpp	2618	partial	crates/geometry	oracle/chain/run.sh
+src/libslic3r/ShortestPath.hpp	70	partial	crates/geometry	oracle/chain/run.sh
 src/libslic3r/SlicesToTriangleMesh.cpp	146	todo		
 src/libslic3r/SlicesToTriangleMesh.hpp	27	todo		
 src/libslic3r/Slicing.cpp	1028	todo		
