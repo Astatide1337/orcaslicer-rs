@@ -410,6 +410,15 @@ fn end_line(text: &mut String) {
     }
 }
 
+/// Reads a number as a C++ stream reads an `unsigned int`: a minus sign wraps around.
+fn read_unsigned(text: &str) -> Option<u32> {
+    let text = text.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '\u{b}');
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let end = digits.find(|c: char| !c.is_ascii_digit()).unwrap_or(digits.len());
+    let value: u32 = digits[..end].parse().ok()?;
+    Some(if text.starts_with('-') { value.wrapping_neg() } else { value })
+}
+
 /// `custom_gcode_changes_tool`: whether the last tool that a template selects is this one.
 fn changes_tool(gcode: &str, prefix: &str, filament: usize) -> bool {
     let mut found = false;
@@ -423,9 +432,7 @@ fn changes_tool(gcode: &str, prefix: &str, filament: usize) -> bool {
             continue;
         }
         // Upstream reads the number behind the first letter, not behind the whole prefix.
-        let number = gcode[at + 1..].trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '\u{b}');
-        let digits = number.len() - number.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-        if let Ok(id) = number[..digits].parse::<u32>() {
+        if let Some(id) = read_unsigned(&gcode[at + 1..]) {
             found = id as usize == filament;
         }
     }

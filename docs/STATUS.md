@@ -61,14 +61,15 @@ Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts
 | 23, 24 | up to 11, up to 3 objects, 1 or 4 filaments | 47 | 47 at the first try |
 | 25, 27 | up to 7 and tool change settings, 3 or 5 filaments | 101 | 100, after a repair |
 | 26, 28 | the same with up to 3 objects | 46 | 44, after a repair |
+| 30, 31 | the same, with tool selections in the templates, 3 filaments or 2 with 2 objects | 37 | 36, after a repair |
 
-Four of the slices with several filaments differ or are refused:
+Five of the slices with several filaments differ or are refused:
 
 - In one of seed 21, `flush_multiplier` is below 1. The file holds the rounded product with the purge volumes, so the comparison cannot recover the volumes. Later seeds use 1 or more.
-- Two of seeds 25 and 26 have a prime tower although the settings turned it off, and towers are not ported.
+- Three of seeds 25, 26 and 30 have a prime tower although the settings turned it off, and towers are not ported.
 - In one of seed 28, two objects lie beside the bed. The official command line leaves them out, which is not ported. The generator now skips such plates.
 
-The generator leaves out Bambu Lab printers, belt printers and printers with more than one nozzle, and the filaments of a plate share their type. The file leaves out `bed_temperature_formula`, so the generator writes it to `hidden` beside the file. Fuzzy skin is not compared because upstream seeds it from the clock. Fifteen slices are stored in `oracle/export/cases` and run with `cargo test`.
+The generator leaves out Bambu Lab printers, belt printers and printers with more than one nozzle, and the filaments of a plate share their type. The file leaves out `bed_temperature_formula`, so the generator writes it to `hidden` beside the file. Fuzzy skin is not compared because upstream seeds it from the clock. Seventeen slices are stored in `oracle/export/cases` and run with `cargo test`.
 
 The exporter refuses what is not ported, with an error: Bambu Lab, belt and independent dual extruder (IMEX) printers, mixed filaments, several filaments on a printer with several nozzles, prime towers (also those of a smooth timelapse), tree supports, bed exclusion volumes, wrapping detection, the farthest-point timelapse, timelapse templates that ask for a waiting position, and pipeline plug-ins. It also refuses to print several copies one after another, because `Print::validate` with its collision checks is not ported. `process_validated` skips that refusal for the comparison with slices that the official program accepted. No other check of `Print::validate` runs yet either, so settings that the official program rejects may produce G-code.
 
