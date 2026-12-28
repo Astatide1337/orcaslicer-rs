@@ -17,30 +17,46 @@ struct Choice {
 
 fn choose(edges: &[usize], p: &[Pos], spans: [Span; 3], best: &mut f64) -> Option<Choice> {
     let mut pick = None;
-    // Two bits per output span: reverse traversal, flip connection costs.
-    for bits in 0..64 {
-        'perm: for perm in PERMS {
-            if bits == 0 && perm == PERMS[0] {
+    // Reuse the first connection across all four orientations of the last
+    // span. Equal costs still take the first (bits, permutation) upstream.
+    let mut rank = None;
+    let links = spans.map(|part| {
+        let a = edges[part.lo];
+        let b = edges[part.hi - 1] ^ 1;
+        [(p[a], p[b]), (p[b], p[a]), (p[a ^ 1], p[b ^ 1]), (p[b ^ 1], p[a ^ 1])]
+    });
+    for (index, perm) in PERMS.into_iter().enumerate() {
+        let parts = perm.map(|i| spans[i]);
+        let [a, b, c] = perm;
+        let allowed = |i: usize, k: usize| k & 1 == 0 || spans[i].lo + 1 != spans[i].hi;
+        for x in 0..4 {
+            if !allowed(a, x) {
                 continue;
             }
-            let parts = perm.map(|i| spans[i]);
-            let mut cost = 0.;
-            let mut links = [[0; 2]; 3];
-            for (k, part) in parts.iter().enumerate() {
-                let rev = (bits >> (2 * k)) & 1;
-                let flip = (bits >> (2 * k + 1)) & 1;
-                if rev != 0 && part.lo + 1 == part.hi {
-                    continue 'perm;
+            for y in 0..4 {
+                if !allowed(b, y) {
+                    continue;
                 }
-                cost += part.cost[flip];
-                links[k][rev] = edges[part.lo] ^ flip;
-                links[k][1 - rev] = edges[part.hi - 1] ^ 1 ^ flip;
-            }
-            cost += dist(p[links[1][0]], p[links[0][1]]);
-            cost += dist(p[links[2][0]], p[links[1][1]]);
-            if cost < *best {
-                *best = cost;
-                pick = Some(Choice { spans: parts, bits })
+                let subtotal = parts[0].cost[x >> 1] + parts[1].cost[y >> 1];
+                if subtotal > *best {
+                    continue;
+                }
+                let first = dist(links[b][y].0, links[a][x].1);
+                if subtotal + first > *best {
+                    continue;
+                }
+                for z in 0..4 {
+                    let bits = x + 4 * y + 16 * z;
+                    if (index == 0 && bits == 0) || !allowed(c, z) {
+                        continue;
+                    }
+                    let cost = subtotal + parts[2].cost[z >> 1] + first + dist(links[c][z].0, links[b][y].1);
+                    if cost < *best || (cost == *best && rank.is_some_and(|r| (bits, index) < r)) {
+                        *best = cost;
+                        rank = Some((bits, index));
+                        pick = Some(Choice { spans: parts, bits });
+                    }
+                }
             }
         }
     }

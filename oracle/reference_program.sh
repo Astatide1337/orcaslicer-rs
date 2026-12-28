@@ -30,7 +30,7 @@ for i, arg in enumerate(args):
         skip = 1
     elif arg not in ("-MD", "-Werror", "-Winvalid-pch", "-fpch-instantiate-templates"):
         flags.append(arg)
-subprocess.run(flags + ["-w", "-c", "/oracle/" + source, "-o", output + ".o"], check=True)
+subprocess.run(flags + ["-iquote", "../src/libslic3r", "-w", "-c", "/oracle/" + source, "-o", output + ".o"], check=True)
 link = shlex.split(next(c for c in reversed(commands) if " -o tests/libslic3r/Release/libslic3r_tests " in c).split("&&")[1])
 own = [a for a in link if a.startswith("tests/libslic3r/CMakeFiles/")]
 drop = set(own) | {a for a in link if "Catch2" in a or "dependency-file" in a or a == "-Xlinker"}

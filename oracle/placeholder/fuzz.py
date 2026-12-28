@@ -55,7 +55,8 @@ def txt(d):
     return o
 S=dict(small_perimeter_speed='50%,20',inner_wall_line_width='110%',scarf_joint_speed='50%',nozzle_diameter='0.4,0.6',nozzle_temperature='210,220,230',filament_type='PLA;"PET G"',printer_notes='HF note\\nline2',filament_retraction_length='nil,1.5',bridge_acceleration='50%',sparse_infill_acceleration='75%',overhang_1_4_speed='50%,30',overhang_2_4_speed='0,20%',filament_colour='#FF0000;#00FF00',retraction_length='0.8,0.6',z_hop='0.2,0.4')
 def mutate(t):
-    if t and r.random()<.12:
+    # Upstream reads past the end of an interpolation table without points.
+    if t and 'interpolate_table' not in t and r.random()<.12:
         i=r.randrange(len(t)); t=C([t[:i]+t[i+1:],t[:i]+C('{}[](),;="/\\ +-1a?:!~')+t[i:],t[:i],t[:i]+t[i+1:]])
     return t
 for i in range(int(sys.argv[2])):

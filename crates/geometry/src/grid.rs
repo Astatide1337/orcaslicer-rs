@@ -19,10 +19,19 @@ pub struct EdgeGrid {
 impl EdgeGrid {
     /// Each stored pair is the contour and segment index after skipping short inputs.
     pub fn new(paths: &[Vec<Point>], resolution: Coord, open: bool) -> Result<Self, GridError> {
+        Self::with_bounds(paths, resolution, open, BoundingBox::default())
+    }
+    /// Include the caller-supplied grid extent before adding the edge margin.
+    pub fn with_bounds(
+        paths: &[Vec<Point>],
+        resolution: Coord,
+        open: bool,
+        mut bounds: BoundingBox,
+    ) -> Result<Self, GridError> {
         if resolution <= 0 {
             return Err(GridError::InvalidResolution);
         }
-        let mut bounds = BoundingBox::default();
+
         let paths = paths.iter().filter(|p| p.len() > 1);
         for path in paths.clone() {
             for &p in path {

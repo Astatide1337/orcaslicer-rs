@@ -43,11 +43,13 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 - **Missing print options** (`PrintConfig.cpp`): a missing print sequence does not trigger by-object rules. Missing skirt settings contribute zero. Extruder resizing creates missing printer ID and variant columns. SLA correction axes without a source value remain unset.
 - **Short variant vectors** (`PrintConfig.cpp`, `Config.hpp`): a missing member in a child pair leaves that parent member intact. A missing variant or an empty restore source that would require reading its first element returns an error. An absent nozzle or offset yields no selection or translation.
 - **Zero bead limit** (`LimitedBeadingStrategy.cpp`): calling the strategy directly with zero beads and a zero limit indexes the element before the first border marker. Rust omits the marker. Both wall generators bypass the strategy for zero walls and return the original outline.
-
 - **Empty random ranges** (`random(10, 1)` in the macro language): the reference recurses until its stack overflows. The port reports an error.
 - **`filament_change` with a text or boolean**: the reference reads an unrelated value. The port changes to the first filament.
 - **Empty matches inside a character** (`regex_replace("é", /b*/, "x")`): the reference splits the bytes of the character. The port keeps it whole.
+- **Interpolation tables without points** (`interpolate_table(1, )`): the reference reads past the end. The port reports a value outside the table.
 - **Empty contours** (`polygons_simplify`, `to_lines` in ClipperUtils): the reference reads past the end. The port gives nothing for them.
+- **Zero phase in 3D honeycomb** (`Fill3DHoneycomb.cpp`) leaves the critical-point vector empty and then indexes four elements. Rust evaluates the four positions at zero offset, giving 0, one grid step twice, and two grid steps.
+- **Lightning boundary intersection** (`Fill/Lightning/TreeNode.cpp`) scores the previous intersection before assigning the first hit. Rust initializes that point to the origin and retains the previous-point scoring order.
 
 Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text.
 

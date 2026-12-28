@@ -287,6 +287,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-fill"
+version = "2.5.5"
+dependencies = [
+ "orca-clipper2",
+ "orca-config",
+ "orca-geometry",
+ "orca-toolpath",
+]
+
+[[package]]
 name = "orca-geometry"
 version = "2.5.5"
 dependencies = [
@@ -305,6 +315,14 @@ dependencies = [
 [[package]]
 name = "orca-slicer"
 version = "2.5.5"
+
+[[package]]
+name = "orca-toolpath"
+version = "2.5.5"
+dependencies = [
+ "orca-config",
+ "orca-geometry",
+]
 
 [[package]]
 name = "orca-voronoi"
