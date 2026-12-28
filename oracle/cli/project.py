@@ -42,7 +42,24 @@ def age(source, target, rng):
                 if rng.random() < .1: c['extruder_clearance_radius'] = '30'
                 data = json.dumps(c, indent=4).encode()
             new.writestr(item, data)
-def others(rng, ways, slicing):
+def scripts(file, rng):
+    """Gives a project scripts of its own, and custom G-code between its layers."""
+    with zipfile.ZipFile(file) as z: parts = {i.filename: z.read(i) for i in z.infolist()}
+    c = json.loads(parts['Metadata/project_settings.config']); columns = c.get('different_settings_to_system') or [''] * (len(c['filament_settings_id']) + 2)
+    def changed(column, key):
+        if rng.random() < .8: columns[column] = ';'.join(sorted({*filter(None, columns[column].split(';')), key}))
+    for key in ['machine_start_gcode', 'layer_change_gcode', 'machine_end_gcode', 'before_layer_change_gcode']:
+        if rng.random() < .6: c[key] = c.get(key, '') + f'\n; my {key}'; changed(-1, key)
+    for key in ['filament_start_gcode', 'filament_end_gcode']:
+        for i in range(len(c.get(key, []))):
+            if rng.random() < .5: c[key][i] += f'\n; my {key} {i}'; changed(1 + i if len(c[key]) == len(columns) - 2 else 1, key)
+    c['different_settings_to_system'] = columns; parts['Metadata/project_settings.config'] = json.dumps(c, indent=4).encode()
+    kinds = [(4, '; mine'), (1, ''), (4, 'M117 mine')]
+    layers = ''.join(f'<layer top_z="{z}" type="{t}" extruder="1" color="" extra="{e}" gcode="{e or "M601"}"/>\n' for z, (t, e) in zip([.6, 1.2, 1.8], kinds))
+    parts['Metadata/custom_gcode_per_layer.xml'] = f'<?xml version="1.0" encoding="utf-8"?>\n<custom_gcodes_per_layer>\n<plate>\n<plate_info id="1"/>\n{layers}<mode value="SingleExtruder"/>\n</plate>\n</custom_gcodes_per_layer>\n'.encode()
+    with zipfile.ZipFile(file, 'w', zipfile.ZIP_DEFLATED) as z:
+        for name, data in parts.items(): z.writestr(name, data)
+def others(rng, ways, slicing, case):
     """Options that change a project."""
     out = []
     if 'presets' in ways:
@@ -52,6 +69,15 @@ def others(rng, ways, slicing):
         kind = rng.choice(['machine', 'process', 'both', 'both', 'filament', 'filament', 'filaments', 'all'])
         if kind in ('machine', 'process', 'both', 'all'): out += ['--load-settings', ';'.join({'machine': [machine], 'process': [process]}.get(kind, [machine, process]))]
         if kind in ('filament', 'filaments', 'all'): out += ['--load-filaments', ';'.join(at('--load-filaments').split(';')[:1 if kind == 'filament' else 9])]
+    if 'update' in ways:
+        # The presets that the project was made with, and now and then one that it does not know.
+        own = arrange.case(*case); at = lambda k: own[own.index(k) + 1].split(';')
+        out.append('--uptodate'); settings = [f for f in at('--load-settings') if rng.random() < .7]; filaments = at('--load-filaments')
+        if rng.random() < .1: settings.append(filaments[0])
+        if settings: out += ['--uptodate-settings', ';'.join(settings)]
+        if rng.random() < .1: filaments.append(filaments[0])
+        if rng.random() < .6: out += ['--uptodate-filaments', ';'.join(filaments)]
+    if 'scripts' in ways and rng.random() < .7 or 'update' in ways and rng.random() < .4: out.append('--skip-modified-gcodes')
     if 'options' in ways:
         for key, values in {'layer-height': ['0.18'], 'print-sequence': ['by object', 'by layer'], 'wall-loops': ['4'], 'filament-colour': ['#FF0000', '#FF0000;#00FF00'], 'enable-prime-tower': ['1', '0'],
             'sparse-infill-density': ['31%'], 'nozzle-temperature': ['201'], 'spiral-mode': ['1'], 'extruder-clearance-radius': ['20', '80'], 'curr-bed-type': ['Cool Plate']}.items():
@@ -68,11 +94,12 @@ def prepare(seed, n, ways=()):
     """The folder of a case with its project, and what the command lines say besides it."""
     d = make(seed, n); rng = chance.Random(f'{seed} {n} {ways}')
     if not os.path.exists(d + '/x.3mf'): return None, []
-    args = [['--slice', '0'], ['--slice', '1'], ['--slice', '0', '--export-settings', 'all.json'], ['--slice', '2'], ['--slice', '0', '--arrange', '1']][n % 5] + others(rng, ways, n % 5)
+    args = [['--slice', '0'], ['--slice', '1'], ['--slice', '0', '--export-settings', 'all.json'], ['--slice', '2'], ['--slice', '0', '--arrange', '1']][n % 5] + others(rng, ways, n % 5, (seed, n))
     if ways:
         whole, d = d, f'{d}/{"_".join(ways)}'; os.makedirs(d, exist_ok=True)
         if 'old' in ways: age(whole + '/x.3mf', d + '/x.3mf', rng)
         else: shutil.copy(whole + '/x.3mf', d + '/x.3mf')
+        if 'scripts' in ways: scripts(d + '/x.3mf', rng)
     return d, args
 def compare(seed, n, ways=()):
     name = f's{seed}_{n}'; d, args = prepare(seed, n, ways)
