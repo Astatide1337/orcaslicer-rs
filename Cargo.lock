@@ -301,6 +301,7 @@ name = "orca-gcode"
 version = "2.5.5"
 dependencies = [
  "orca-config",
+ "orca-geometry",
 ]
 
 [[package]]

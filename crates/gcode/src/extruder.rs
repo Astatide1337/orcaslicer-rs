@@ -145,10 +145,10 @@ impl Extruders {
     }
     pub fn set_retracted(&mut self, i: usize, length: f64, extra: f64) -> Result<(), GCodeError> {
         if length < -EPSILON {
-            return Err(GCodeError("Custom G-code reports negative z_retracted."));
+            return Err(GCodeError("Custom G-code reports negative z_retracted.".into()));
         }
         if extra < -EPSILON {
-            return Err(GCodeError("Custom G-code reports negative z_restart_extra."));
+            return Err(GCodeError("Custom G-code reports negative z_restart_extra.".into()));
         }
         let f = &mut self.tools[i];
         f.local.retracted = if length > EPSILON { length } else { 0. };

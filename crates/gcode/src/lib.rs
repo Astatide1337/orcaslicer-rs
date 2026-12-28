@@ -5,11 +5,11 @@ pub use extruder::Extruders;
 
 const EPSILON: f64 = 1e-4;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GCodeError(pub &'static str);
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GCodeError(pub String);
 impl std::fmt::Display for GCodeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.0)
+        f.write_str(&self.0)
     }
 }
 impl std::error::Error for GCodeError {}
@@ -45,4 +45,4 @@ pub fn emit_axis(out: &mut String, axis: char, v: f64, digits: usize) {
     }
 }
 mod writer;
-pub use writer::GCodeWriter;
+pub use writer::{GCodeWriter, LiftType};

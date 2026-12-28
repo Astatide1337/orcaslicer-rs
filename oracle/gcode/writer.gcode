@@ -4,1106 +4,842 @@ M82 ; use absolute distances for extrusion
 G92 E0 ; reset extrusion distance
 ; MANUAL_TOOL_CHANGE T0 ; change extruder
 G92 E0 ; reset extrusion distance
-G1 X6.4124 Y16.0719 E.000001 ; move
-M900 K0; Override pressure advance value
-G1 F1023.868 ; speed;marker
-G1 F1057.117 ; speed;marker
-M106 S48 ; enable fan
-M106 P2 S25 ; enable additional fan 
-M106 P3 S25 ; enable exhaust fan 
-G1 X-80.62 Y188.619 Z.129 E-80.62037
+G1 Z.504 F7200 ; z
+G1 X-46.313 Y-82.966 F7200 ; xyz
+G1 Z0 F7200 ; xyz
+G1 X-32.845 Y-173.313 F7200 ; xy
+M205 X0.848756 Y0.848756 ; adjust jerk
+Input shaping is not supported by Marlin < 2.1.2.
+Check your firmware version and update your G-code flavor to ´Marlin 2´.
+M104 S200 T0 ; set nozzle temperature
+M140 S60 ; set bed temperature
+M141 S40;set chamber_temperature
+G1 X-93.95 Y-10.874
+G1 Z.4 F7200 ; normal lift Z
+G1 Z0 F7200 ; restore layer Z
+G1 X22.768 Y189.881 Z0 F7200 ; xyz
+G1 X-17.382 Y-119.277 Z0 F7200 ; xyz
+G1 X-169.252 Y97.13 ; move
+G1 X70.526 Y44.657 F7200
+G1 F1002.986 ; speed;marker
+M204 S1500 ; adjust acceleration
+M104 S201 T1 ; set nozzle temperature
+M140 S61 ; set bed temperature
+M141 S41;set chamber_temperature
+G10 ; retract
+G1 X96.995 Y9.649 Z.001 E95.99492
+G1 X-75.014 Y-44.536 E96.47009 ; move
+G1 X189.699 Y-185.03 Z0 F7200 ; xyz
+G1 X194.626 Y176.378 Z0 F7200 ; xyz
+G1 Z.4 F7200 ; normal lift Z
+M204 S23606 ; adjust acceleration
+M204 S22132 ; adjust acceleration
 M109 S202 T2 ; set nozzle temperature and wait for it to be reached
 M190 S62 ; set bed temperature and wait for it to be reached
+M106 P2 S255 
 M191 S42 ;set chamber_temperature and wait for it to be reached
-M106 S48 ; enable fan
-M106 P2 S25 ; enable additional fan 
-M106 P3 S25 ; enable exhaust fan 
-M109 S200 T0 ; set nozzle temperature and wait for it to be reached
-M190 S60 ; set bed temperature and wait for it to be reached
-M191 S40 ;set chamber_temperature and wait for it to be reached
-G92 E0 ; reset extrusion distance
-G1 F1176.615 ; speed;marker
-G2 X-96.812 Y118.637 I.1 J-.2 E.38862 ; arc
-G2 X121.309 Y-34.565 I.1 J-.2 E.38862 ; arc
-G1 X-73.095 Y136.644 E.31551 ; move
-; MANUAL_TOOL_CHANGE T1 ; change extruder
-G92 E0 ; reset extrusion distance
-G1 X-75.014 Y-44.536 E.47517 ; move
-G1 F1189.699 ; speed;marker
-G1 X-86.535 Y71.45 ; move
-G1 X-146.322 Y89.488 E.47517 ; move
+M106 P2 S0 
+G1 Z0 F7200 ; restore layer Z
+G1 X101.983 Y194.243 Z.94 F7200 ; xyz
+G90
+G21
+M82 ; use absolute distances for extrusion
+G92 E0
+M1020 S0 H-1
+G92 E0
+Input shaping is not supported by Marlin < 2.1.2.
+Check your firmware version and update your G-code flavor to ´Marlin 2´.
 G10 ; retract
-G1 X.583 Y-182.144 ; move
-G1 X45.834 Y193.204 ; move
-G1 X153.979 Y-61.475 Z0
-G1 F1108.406 ; speed;marker
-M900 K0.9402; Override pressure advance value
-G92 E0 ; reset extrusion distance
-G1 F959.71 ; speed;marker
-M900 K5e-07; Override pressure advance value
+G1 Z.4 F7200
+G1 X70.7061 Y-8.129 F7200
+G1 Z0 F7200
+M900 K0.2074 L1000 M10 ; Override pressure advance value
+M106 S48
+M106 P2 S25
+M106 P3 S25
+G1 X-128.7898 Y117.1054 E-.961334
+G1 X-103.726 Y-109.7278
+M204 S39361
+G1 F870.533;marker
+G1 F838.809;marker
+G1 X-162.2677 Y128.145
+G1 X-97.3411 Y-93.5583 Z.0476
+G1 X-8.2107 Y94.3666 Z-.6811 F7200
 G11 ; unretract
-G92 E0 ; reset extrusion distance
-G1 F868.489 ; speed;marker
-G90
-G21
-M82 ; use absolute distances for extrusion
-G92 E0 ; reset extrusion distance
-T0 ; change extruder
-G92 E0 ; reset extrusion distance
-M900 K5e-07; Override pressure advance value
-G1 X41.4765 Y-166.1243 Z.4292
-G1 X-188.9819 Y102.4114 Z.4292 E-.969531 ; move
-G1 X-109.7278 Y103.726 Z.4292 ; move
-G1 E0 F1800 ;  ; unretract
-G1 X-124.656 Y-.7863 Z.4292 ; move
-G1 X-124.66 Y-.7786 Z.4292
-G1 X19.3864 Y85.7801 Z.4292 ; arc
-G1 X-185.1857 Y-152.0521 Z0
-M106 S0 ; disable fan
-M106 P2 S0 ; disable additional fan 
-M106 P3 S0 ; disable exhaust fan 
-M106 S48 ; enable fan
-M106 P2 S25 ; enable additional fan 
-M106 P3 S25 ; enable exhaust fan 
-M900 K0.336; Override pressure advance value
-M900 K0; Override pressure advance value
-G1 E-.7 F1800 ; retract
-G1 E.999338 F1800 ;  ; unretract
-M106 S48 ; enable fan
-M106 P2 S12 ; enable additional fan 
-M106 P3 S12 ; enable exhaust fan 
-G1 F1108.102 ; speed;marker
-G1 F1114.882 ; speed;marker
-M900 K0; Override pressure advance value
-M106 S0 ; disable fan
-M106 P2 S0 ; disable additional fan 
-M106 P3 S0 ; disable exhaust fan 
-M104 S202 ; set nozzle temperature
-M140 S62 ; set bed temperature
-M141 S42;set chamber_temperature
-G1 X72.1251 Y16.6448 Z0 ; move
-T2 ; change extruder
-G92 E0 ; reset extrusion distance
-G1 X-32.557 Y117.6559 Z0 ; move
-G1 X118.9777 Y-118.8977 Z0
-T1 ; change extruder
-G92 E0 ; reset extrusion distance
-G1 X-143.9641 Y-94.9135 Z0 ; move
-G1 X123.4007 Y88.5425 Z0 ; move
-G90
-G21
-M82 ; use absolute distances for extrusion
-G92 E0 ; reset extrusion distance
-T0 ; change extruder
-G92 E0 ; reset extrusion distance
-G1 X95.7566 Y-17.9015 Z0 ; move
-G1 X-82.796 Y-141.765 Z0 E0 ; move
-G1 F996.031 ; speed;marker
-M106 S48 ; enable fan
-M106 P2 S12 ; enable additional fan 
-M106 P3 S12 ; enable exhaust fan 
-G1 X178.61 Y-190.006 Z0 ; move
-SET_PRESSURE_ADVANCE ADVANCE=5e-07 EXTRUDER=extruder1 ; Override pressure advance value
-M106 S0 ; disable fan
-M106 P2 S0 ; disable additional fan 
-M106 P3 S0 ; disable exhaust fan 
-M106 S48 ; enable fan
-M106 P2 S25 ; enable additional fan 
-M106 P3 S25 ; enable exhaust fan 
-M109 S200 T0 ; set nozzle temperature and wait for it to be reached
-M190 S60 ; set bed temperature and wait for it to be reached
-M191 S40 ;set chamber_temperature and wait for it to be reached
-G10 ; retract
-G1 F821.371 ; speed;marker
-SET_PRESSURE_ADVANCE ADVANCE=0 EXTRUDER=extruder1 ; Override pressure advance value
-SET_PRESSURE_ADVANCE ADVANCE=0 ; Override pressure advance value
-T1 ; change extruder
-G92 E0 ; reset extrusion distance
-T2 ; change extruder
-G92 E0 ; reset extrusion distance
-G1 X146.364 Y1.147 Z0 ; move
-G1 F1005.626 ; speed;marker
-G1 F874.888 ; speed;marker
-G1 F1045.678 ; speed;marker
-G1 F846.713 ; speed;marker
-G10 ; retract
-T2 ; change extruder
-G92 E0 ; reset extrusion distance
-G1 F1016.545 ; speed;marker
-M106 S48 ; enable fan
-M106 P2 S25 ; enable additional fan 
-M106 P3 S25 ; enable exhaust fan 
-G1 X58.844 Y-51.703 Z0 ; move
-G1 X9.726 Y-110.96 Z0 ; move
+G92 E0
+M900 K0.336 L1000 M10 ; Override pressure advance value
+G1 X192.2485 Y-56.9502 Z0 F7200
+G1 F1006.898;marker
+M104 S200 T0 ; set nozzle temperature
+M140 S60 ; set bed temperature
+M141 S40;set chamber_temperature
+M204 S1500
+G1 X-98.0234 Y-137.3739 F7200
+M205 X10 Y10 Z0.2 E2.5
+G1 Z.8856 F7200
+G1 X.4169 Y131.2817 Z0 F7200
+G1 X177.2784 Y-191.0491
+M1020 S0 H-1
+G92 E0
+G1 X142.5069 Y-146.5602 Z-.485 E142.506889
 G90
 G21
 M82 ; use absolute distances for extrusion
 G92 E0 ; reset extrusion distance
 ; MANUAL_TOOL_CHANGE T0 ; change extruder
 G92 E0 ; reset extrusion distance
-G1 X-101.824 Y3.62 Z.449
+SET_PRESSURE_ADVANCE ADVANCE=5e-07 ; Override pressure advance value
+M106 S48 ; enable fan
+M106 P2 S25 ; enable additional fan 
+M106 P3 S25 ; enable exhaust fan 
+SET_VELOCITY_LIMIT SQUARE_CORNER_VELOCITY=10 ; adjust jerk
+G1 Z.4 F7200 ; lift Z
+G1 X-130.199 Y-81.27 F7200 ; xy
+G1 F914.788 ; speed;marker
+G1 X42.205 Y97.579 F7200
+M106 S48 ; enable fan
+M106 P2 S25 ; enable additional fan 
+M106 P3 S25 ; enable exhaust fan 
+G17 ; XY plane for arc
+G3 Z.8 I.132 J0 P1  F7200 ; spiral lift Z
+G1 X76.908 Y185.745 F7200 ; xyz
+G1 Z0 F7200 ; xyz
+G1 F1008.994 ; speed;marker
+SET_VELOCITY_LIMIT SQUARE_CORNER_VELOCITY=10 ; adjust jerk
+G1 X-154.169 Y105.859 Z0 F7200 ; xyz
+SET_VELOCITY_LIMIT ACCEL=5148 ; adjust acceleration
+G1 X190.006 Y178.61 ; move
+SET_INPUT_SHAPER SHAPER_FREQ_X=0.00 SHAPER_FREQ_Y=0.00 DAMPING_RATIO_X=0.000 DAMPING_RATIO_Y=0.000 ; Override input shaping
+G1 X-61.896 Y13.941 F7200
+M106 S48 ; enable fan
+M106 P2 S25 ; enable additional fan 
+M106 P3 S25 ; enable exhaust fan 
+M109 S200 ; set nozzle temperature and wait for it to be reached
+M190 S60 ; set bed temperature and wait for it to be reached
+M191 S40 ;set chamber_temperature and wait for it to be reached
 G10 ; retract
-; MANUAL_TOOL_CHANGE T2 ; change extruder
+SET_VELOCITY_LIMIT ACCEL=1000 ; adjust VELOCITY_LIMIT(accel/jerk)
 G92 E0 ; reset extrusion distance
-G1 X-101.882 Y3.693 Z.449 E0
-G1 X-101.964 Y3.736 Z.449 E0
-G1 X-102.056 Y3.742 Z.449 E0
-G1 X-102.143 Y3.71 Z.449 E0
-G1 X-102.209 Y3.645 Z.449 E0
-G1 X-102.244 Y3.559 Z.449 E0
-G1 X-102.241 Y3.467 Z.449 E0
-G1 X-102.201 Y3.384 Z.449 E0
-G1 X-102.13 Y3.324 Z.449 E0
-G1 X-102.041 Y3.298 Z.449 E0
-G1 X-101.95 Y3.31 Z.449 E0
-G1 X-101.871 Y3.358 Z.449 E0
-G1 X-101.818 Y3.434 Z.449 E0
-G1 X-101.8 Y3.525 Z.449 E0
-G1 X112.413 Y103.614 Z.449 E0 ; arc
-G1 F1126.929 ; speed;marker
-G1 F991.613 ; speed;marker
-; MANUAL_TOOL_CHANGE T1 ; change extruder
+G1 X1.393 Y189.559 F7200
+G1 F1104.038 ; speed;marker
+G11 ; unretract
 G92 E0 ; reset extrusion distance
-G1 X112.436 Y103.534 Z.449 E.05106
-G1 X112.428 Y103.451 Z.449 E.10212
-G1 X112.39 Y103.377 Z.449 E.15318
-G1 X112.327 Y103.321 Z.449 E.20424
-G1 X112.249 Y103.293 Z.449 E.2553
-G1 X112.166 Y103.295 Z.449 E.30636
-G1 X112.089 Y103.328 Z.449 E.35742
-G1 X-85.342 Y-34.033 Z.449 E.40849 ; arc
-G1 X-129.543 Y191.003 Z.449 ; move
-G10 ; retract
-G1 F1003.174 ; speed;marker
-G1 X138.086 Y-6.079 Z0 E5.48708
-G1 X138.029 Y-6.007 Z0 E5.50715
-G1 X137.95 Y-5.964 Z0 E5.52722
-G1 X137.859 Y-5.957 Z0 E5.5473
-G1 X137.773 Y-5.985 Z0 E5.56737
-G1 X63.055 Y49.041 Z0 E5.58744 ; arc
-G1 X63.002 Y49.11 Z0 E5.58744
-G1 X62.927 Y49.153 Z0 E5.58744
-G1 X62.842 Y49.165 Z0 E5.58744
-G1 X62.758 Y49.143 Z0 E5.58744
-G1 X62.689 Y49.09 Z0 E5.58744
-G1 X62.645 Y49.016 Z0 E5.58744
-G1 X62.632 Y48.93 Z0 E5.58744
-G1 X62.653 Y48.846 Z0 E5.58744
-G1 X62.704 Y48.777 Z0 E5.58744
-G1 X62.778 Y48.732 Z0 E5.58744
-G1 X62.864 Y48.718 Z0 E5.58744
-G1 X144.581 Y-130.161 Z0 E5.58744 ; arc
-M106 S0 ; disable fan
-M106 P2 S0 ; disable additional fan 
-M106 P3 S0 ; disable exhaust fan 
-G1 X144.532 Y-130.096 Z0
-G1 X144.462 Y-130.053 Z0
-G1 X144.382 Y-130.038 Z0
-G1 X144.302 Y-130.052 Z0
-G1 X144.232 Y-130.095 Z0
-G1 X144.182 Y-130.16 Z0
-G1 X-73.506 Y-107.742 Z0 ; arc
-M900 K5e-07 L1000 M10 ; Override pressure advance value
-M900 K0 L1000 M10 ; Override pressure advance value
-G1 X-113.931 Y-157.555 Z0 ; move
-G1 X152.01 Y-131.717 Z0 E6.0162 ; move
-G1 X-3.41 Y-182.141 Z0 ; move
-G1 X-188.657 Y31.764 Z0 E6.0162 ; move
-G1 X131.651 Y-145.141 Z0 ; move
-M109 S201 T1 ; set nozzle temperature and wait for it to be reached
-M190 S61 ; set bed temperature and wait for it to be reached
-M191 S41 ;set chamber_temperature and wait for it to be reached
-G1 X131.674 Y-145.224 Z0
-G1 X131.663 Y-145.31 Z0
-G1 X131.621 Y-145.385 Z0
-G1 X131.553 Y-145.439 Z0
-G1 X131.47 Y-145.463 Z0
-G1 X131.384 Y-145.454 Z0
-G1 X131.308 Y-145.413 Z0
-G1 X131.253 Y-145.346 Z0
-G1 X131.228 Y-145.263 Z0
-G1 X131.236 Y-145.177 Z0
-G1 X131.277 Y-145.1 Z0
-G1 X20.958 Y55.923 Z0 ; arc
-M900 K5e-07 L1000 M10 ; Override pressure advance value
-G1 X-193.763 Y144.721 Z0 E6.0162 ; move
-G1 X-193.739 Y144.632 Z0 E6.0162
-G1 X-193.753 Y144.542 Z0 E6.0162
-G1 X-193.802 Y144.465 Z0 E6.0162
-G1 X-193.878 Y144.414 Z0 E6.0162
-G1 X-198.307 Y-18.935 Z0 E6.0162 ; arc
+G1 Z.4 F7200 ; normal lift Z
+G1 X125.162 Y-121.01 Z.786 E125.16229
+G1 X-52.168 Y4.327 Z0
+G1 F1136.349 ; speed;marker
+G2 X113.265 Y-31.083 I.1 J-.2 E125.16229 ; arc
 G90
 G21
 M83 ; use relative distances for extrusion
-; MANUAL_TOOL_CHANGE T0 ; change extruder
-G1 X-100.758 Y-135.405
-G1 F1001.785 ; speed;marker
-G1 F875.437 ; speed;marker
-G1 X75.524 Y-20.867 ; move
-G2 X165.063 Y-70.569 I.1 J-.2 E.53254 ; arc
-G10 S202 ; set nozzle temperature
-M116 ; wait for temperature to be reached
-M190 S62 ; set bed temperature and wait for it to be reached
-M191 S42 ;set chamber_temperature and wait for it to be reached
-G1 X28.209 Y26.865 ; move
-M106 S48 ; enable fan
-M106 P2 S25 ; enable additional fan 
-M106 P3 S25 ; enable exhaust fan 
+; MANUAL_TOOL_CHANGE T0
+M106 S0
+M106 P2 S0
+M106 P3 S0
+SET_VELOCITY_LIMIT ACCEL=1000 ACCEL_TO_DECEL=425.7 MINIMUM_CRUISE_RATIO=0.5743
+G1 F1016.545;marker
+M106 S48
+M106 P2 S25
+M106 P3 S25
+G1 Z.4 F7200
+G1 Z.674 F7200
+G1 X58.8444 Y35.8114 F7200
+G1 X22.8309 Y154.7374
+G1 Z0 F7200
+G1 F1037.745;marker
+SET_VELOCITY_LIMIT ACCEL=26627 ACCEL_TO_DECEL=11335.1 MINIMUM_CRUISE_RATIO=0.5743
+SET_VELOCITY_LIMIT ACCEL=1000 ACCEL_TO_DECEL=425.7 MINIMUM_CRUISE_RATIO=0.5743
+SET_VELOCITY_LIMIT ACCEL=14445 ACCEL_TO_DECEL=6149.24 MINIMUM_CRUISE_RATIO=0.5743
+G1 X-77.9214 Y3.4061 F7200
+G1 X-38.7167 Y193.763 Z.1112 F7200
+G1 X137.7409 Y186.2219 Z0 F7200
+G1 X-21.5341 Y-190.5697 E.000001
+G1 X36.8803 Y-34.5763 F7200
+SET_VELOCITY_LIMIT ACCEL=1000 ACCEL_TO_DECEL=425.7 MINIMUM_CRUISE_RATIO=0.5743 SQUARE_CORNER_VELOCITY=9.54458
+G1 X6.0786 Y138.0857 E6.078593
+SET_VELOCITY_LIMIT ACCEL=4860 ACCEL_TO_DECEL=2068.9 MINIMUM_CRUISE_RATIO=0.5743
+SET_VELOCITY_LIMIT ACCEL=1000 ACCEL_TO_DECEL=425.7 MINIMUM_CRUISE_RATIO=0.5743 SQUARE_CORNER_VELOCITY=3.03727
+G1 X-94.9899 Y-58.3089 Z0 F7200
+SET_VELOCITY_LIMIT SQUARE_CORNER_VELOCITY=10
+G1 X-58.6906 Y-72.7793
+G90
+G21
+M82 ; use absolute distances for extrusion
+G92 E0
+; MANUAL_TOOL_CHANGE T0
+G92 E0
+G1 X-113.931 Y155.108 F7200
+G1 Z.4 F7200
+G10 ; retract
+G1 X182.141 Y-3.41
+G1 Z.8 F7200
 G10 S201 ; set nozzle temperature
 M116 ; wait for temperature to be reached
 M190 S61 ; set bed temperature and wait for it to be reached
 M191 S41 ;set chamber_temperature and wait for it to be reached
+M572 D0 S5e-07; Override pressure advance value
+G1 X125.319 Y-144.721 F7200
+G1 Z0 F7200
+M204 P1500
+G1 Z.4 F7200
+G1 X-100.758 Y-135.405 Z0
+M204 T18984
+G2 X165.063 Y-70.569 I.1 J-.2 E-.46746
+G11 ; unretract
+G92 E0
+G1 X76.024 Y103.777 Z.858 F7200
+G1 F1043.685;marker
+G1 F1156.884;marker
+G1 X147.435 Y-28.297 Z-.136
+G1 X54.364 Y88.908 Z0 F7200
+M205 X4.41818 Y4.41818
 G10 S200 ; set nozzle temperature
-M116 ; wait for temperature to be reached
-M190 S60 ; set bed temperature and wait for it to be reached
-M191 S40 ;set chamber_temperature and wait for it to be reached
-G1 X6.545 Y-82.086 E.75883 ; move
-G1 E-.28 F1800 ; retract
-G1 X-44.41 Y-191.659
-G1 F928.253 ; speed;marker
-M106 S48 ; enable fan
-M106 P2 S12 ; enable additional fan 
-M106 P3 S12 ; enable exhaust fan 
-G1 E-.32221 F1800 ;  ; unretract
-M106 S0 ; disable fan
-M106 P2 S0 ; disable additional fan 
-M106 P3 S0 ; disable exhaust fan 
-G1 X-101.603 Y188.466
-G2 X66.017 Y172.526 I.1 J-.2 E0 ; arc
-G1 E-.7 F1800 ; retract
-G1 E.713 F1800 ;  ; unretract
-G1 X-115.302 Y-19.481 E0 ; move
-G1 F1074.603 ; speed;marker
-G1 X194.139 Y11.179 ; move
-G1 X-161.114 Y127.532 ; move
-; MANUAL_TOOL_CHANGE T1 ; change extruder
-G1 F1058.773 ; speed;marker
+M140 S60 ; set bed temperature
+M141 S40;set chamber_temperature
+M593 F0.00 S0.000
+G1 X-168.987 Y160.363 Z-.52 F7200
+M204 T1259
 G90
 G21
-M83 ; use relative distances for extrusion
-; MANUAL_TOOL_CHANGE T0 ; change extruder
-M900 K0.1032 L1000 M10 ; Override pressure advance value
-G1 X-102.641 Y-155.218 Z0
-G1 X185.692 Y-191.188 Z0 ; move
-G1 F985.423 ; speed;marker
-G1 X49.707 Y-73.838 Z0 ; move
-G1 F832.518 ; speed;marker
-; MANUAL_TOOL_CHANGE T0 ; change extruder
-M106 S0 ; disable fan
-M106 P2 S0 ; disable additional fan 
-M106 P3 S0 ; disable exhaust fan 
-G1 F1173.173 ; speed;marker
-M900 K5e-07 L1000 M10 ; Override pressure advance value
-G1 F1095.366 ; speed;marker
+M82 ; use absolute distances for extrusion
+G92 E0
+T0
+G92 E0
+G10 ; retract
+G2 X166.15 Y-148.877 I.1 J-.2 E-1
+G1 X-115.302 Y-19.481 E-1
+G1 X-163.244 Y132.416 F7200
+G1 F1074.603;marker
+M204 T39413
+G1 X68.36 Y-44.357 F7200
+G1 F874.36;marker
+G1 Z-.941 F7200
+G1 X-138.9 Y191.188 Z0 F7200
+G1 X-177.173 Y-31.544 Z-.372 E-178.17288
+G1 X-37.837 Y-30.993
+G1 F1042.58;marker
+G1 X-75.954 Y115.198 Z0 F7200
+M593 P"mzv" F188.06
+M204 T17790
+G11 ; unretract
+G92 E0
+G10 ; retract
+G1 X176.328 Y-77.696 E-1
+M204 T29536
 G10 S202 ; set nozzle temperature
 M116 ; wait for temperature to be reached
 M190 S62 ; set bed temperature and wait for it to be reached
+M106 P2 S255 
 M191 S42 ;set chamber_temperature and wait for it to be reached
-G1 X184.524 Y-114.087 Z0 ; move
-G1 X184.547 Y-114.172 Z0 E0
-G1 X184.536 Y-114.259 Z0 E0
-G1 X184.492 Y-114.335 Z0 E0
-G1 X184.422 Y-114.388 Z0 E0
-G1 X184.337 Y-114.41 Z0 E0
-G1 X184.25 Y-114.398 Z0 E0
-G1 X184.175 Y-114.354 Z0 E0
-G1 X184.122 Y-114.283 Z0 E0
-G1 X184.1 Y-114.198 Z0 E0
-G1 X184.113 Y-114.111 Z0 E0
-G1 X55.672 Y3.151 Z0 E0 ; arc
-G1 X77.236 Y121.044 Z0 ; move
-G1 X31.773 Y-15.909 Z0 E15.90934
-G1 F1089.059 ; speed;marker
-G1 X112.686 Y-180.842 Z0 E180.84208
-G1 F1126.395 ; speed;marker
-M106 S48 ; enable fan
-M106 P2 S12 ; enable additional fan 
-M106 P3 S12 ; enable exhaust fan 
-M900 K5e-07 L1000 M10 ; Override pressure advance value
-M900 K5e-07 L1000 M10 ; Override pressure advance value
-M106 S48 ; enable fan
-M106 P2 S12 ; enable additional fan 
-M106 P3 S12 ; enable exhaust fan 
-G1 X-136.031 Y151.978 Z-.673 E-151.97806
-M900 K5e-07 L1000 M10 ; Override pressure advance value
-G1 X172.955 Y189.015 Z-.673 E.39394 ; move
-G90
-G21
-M82 ; use absolute distances for extrusion
-G92 E0 ; reset extrusion distance
-T0 ; change extruder
-G92 E0 ; reset extrusion distance
-G1 X67.459 Y14.692 Z.307
-T0 ; change extruder
-G92 E0 ; reset extrusion distance
-M109 S200 T0 ; set nozzle temperature and wait for it to be reached
-M190 S60 ; set bed temperature and wait for it to be reached
-M106 P2 S255 
-M191 S40 ;set chamber_temperature and wait for it to be reached
 M106 P2 S0 
-G10 ; retract
+G1 Z.4 F7200
 G11 ; unretract
-G92 E0 ; reset extrusion distance
-M106 S0 ; disable fan
-M106 P2 S0 ; disable additional fan 
-M106 P3 S0 ; disable exhaust fan 
-G1 X-191.555 Y153.774 Z0
-G1 F993.417 ; speed;marker
-G1 X179.634 Y-43.427 Z0
-T2 ; change extruder
-G92 E0 ; reset extrusion distance
-G1 X179.657 Y-43.508 Z0 E-.05449
-G1 X179.648 Y-43.592 Z0 E-.10898
-G1 X179.609 Y-43.667 Z0 E-.16348
-G1 X179.545 Y-43.721 Z0 E-.21797
-G1 X179.465 Y-43.748 Z0 E-.27246
-G1 X179.381 Y-43.744 Z0 E-.32695
-G1 X179.305 Y-43.709 Z0 E-.38145
-G1 X40.155 Y-133.336 Z0 E-.43594 ; arc
-G1 X-140.195 Y-28.79 Z0 ; move
-G1 X-57.15 Y99.577 Z0 E-.43594 ; move
-G1 X9.486 Y171.82 Z0 E-.42753 ; move
-G92 E0 ; reset extrusion distance
-M233 X0 Y0 ; Override pressure advance value
-G10 ; retract
-M106 S0 ; disable fan
-M106 P2 S0 ; disable additional fan 
-M106 P3 S0 ; disable exhaust fan 
-M106 S48 ; enable fan
-M106 P2 S25 ; enable additional fan 
-M106 P3 S25 ; enable exhaust fan 
-G1 X-61.373 Y-40.74 Z0 E-.36077 ; move
-G92 E0 ; reset extrusion distance
-G11 ; unretract
-G92 E0 ; reset extrusion distance
-G1 X134.91 Y27.463 Z0 E0 ; move
-M106 S48 ; enable fan
-M106 P2 S25 ; enable additional fan 
-M106 P3 S25 ; enable exhaust fan 
-G1 X180.901 Y181.146 Z0 E0 ; move
-G1 X-161.866 Y166.987 Z0
-G1 F1094.126 ; speed;marker
-G1 X-156.647 Y178.91 Z0 E0 ; move
-G1 F1070.066 ; speed;marker
-G1 F1012.996 ; speed;marker
-G1 X26.153 Y116.466 Z0 E0 ; move
+G92 E0
 G90
 G21
 M83 ; use relative distances for extrusion
-M1020 S0 H-1 ; change extruder
-G3 X73.297 Y-.7279 I.1 J-.2 E-.108251 ; arc
-M106 S48 ; enable fan
-M106 P2 S12 ; enable additional fan 
-M106 P3 S12 ; enable exhaust fan 
-M900 K0 L1000 M10 ; Override pressure advance value
-G1 X-98.8827 Y45.2294 ; move
-M900 K0.2269 L1000 M10 ; Override pressure advance value
-G1 X-83.433 Y12.5441 ; move
-G1 F1023.194 ; speed;marker
-M1020 S0 H-1 ; change extruder
-G1 X115.6796 Y80.9099 ; move
-M106 S0 ; disable fan
-M106 P2 S0 ; disable additional fan 
-M106 P3 S0 ; disable exhaust fan 
-G10 ; retract
-G1 F1026.503 ; speed;marker
-M106 S0 ; disable fan
-M106 P2 S0 ; disable additional fan 
-M106 P3 S0 ; disable exhaust fan 
-G1 F964.067 ; speed;marker
-G1 X-35.336 Y165.923 ; move
-G3 X177.803 Y164.379 I.1 J-.2 E0 ; arc
-M106 S0 ; disable fan
-M106 P2 S0 ; disable additional fan 
-M106 P3 S0 ; disable exhaust fan 
-G1 X5.383 Y-98.1 ; move
-G1 X-130.664 Y-11.264 E-.47812 ; move
-M106 S48 ; enable fan
-M106 P2 S12 ; enable additional fan 
-M106 P3 S12 ; enable exhaust fan 
-G1 X173.39 Y-123.06 ; move
-M1020 S2 H-1 ; change extruder
-G1 F923.47 ; speed;marker
-G3 X-195.46 Y-154.675 I.1 J-.2 E0 ; arc
-G1 X-142.427 Y-176.051 E0 ; move
-M1020 S2 H-1 ; change extruder
-G1 F1001.887 ; speed;marker
-G10 ; retract
-G1 X127.745 Y-174.426 ; move
-G1 X-74.074 Y-43.403 ; move
-G90
-G21
-M82 ; use absolute distances for extrusion
-G92 E0 ; reset extrusion distance
 T0 ; change extruder
-G92 E0 ; reset extrusion distance
-G1 X17.1871 Y149.0323 Z0 ; move
-G1 F1037.402 ; speed;marker
-M106 S48 ; enable fan
-M106 P2 S12 ; enable additional fan 
-M106 P3 S12 ; enable exhaust fan 
-G1 X26.966 Y163.328 Z0 ; move
-G1 X26.9101 Y163.3989 Z0 E0
-G1 X26.8307 Y163.442 Z0 E0
-G1 X26.7408 Y163.4502 Z0 E0
-G1 X26.655 Y163.4221 Z0 E0
-G1 X26.5872 Y163.3624 Z0 E0
-G1 X26.5487 Y163.2807 Z0 E0
-G1 X26.5455 Y163.1904 Z0 E0
-G1 X26.5784 Y163.1063 Z0 E0
-G1 X26.6418 Y163.042 Z0 E0
-G1 X-2.5806 Y3.8472 Z0 E.000001 ; arc
-G1 F865.58 ; speed;marker
-G1 F1194.174 ; speed;marker
-G1 X-3.0711 Y132.0526 Z0 ; move
-G1 F1130.868 ; speed;marker
-T2 ; change extruder
-G92 E0 ; reset extrusion distance
-G1 F955.268 ; speed;marker
-G1 X54.1872 Y99.6599 Z0 ; move
-G1 F917.601 ; speed;marker
-G1 X54.2089 Y99.5887 Z0 E0
-G1 X54.2061 Y99.5143 Z0 E0
-G1 X54.179 Y99.445 Z0 E0
-G1 X194.0499 Y-67.8942 Z0 E.000001 ; arc
-G10 ; retract
-M104 S200 T0 ; set nozzle temperature
-M140 S60 ; set bed temperature
-M141 S40;set chamber_temperature
-G1 F1117.945 ; speed;marker
-G1 X109.3363 Y-153.9604 Z0
-G11 ; unretract
-G92 E0 ; reset extrusion distance
-G1 X178.2797 Y-169.154 Z0 E.011377 ; move
-G1 F1119.429 ; speed;marker
-T0 ; change extruder
-G92 E0 ; reset extrusion distance
-T0 ; change extruder
-G92 E0 ; reset extrusion distance
-G1 X70.3837 Y-178.4796 Z0 ; move
-M109 S201 T1 ; set nozzle temperature and wait for it to be reached
-M190 S61 ; set bed temperature and wait for it to be reached
-M106 P2 S255 
-M191 S41 ;set chamber_temperature and wait for it to be reached
-M106 P2 S0 
-G1 F907.386 ; speed;marker
-G10 ; retract
-G1 X70.4067 Y-178.5635 Z0 E-.915664
-G1 X70.396 Y-178.6499 Z0 E-.831328
-G1 X70.3531 Y-178.7256 Z0 E-.746992
-G1 X70.2846 Y-178.7792 Z0 E-.662656
-G1 X70.2008 Y-178.8026 Z0 E-.578321
-G1 X70.1144 Y-178.7922 Z0 E-.493985
-G1 X70.0385 Y-178.7496 Z0 E-.409649
-G1 X69.9846 Y-178.6813 Z0 E-.325313
-G1 X69.9608 Y-178.5976 Z0 E-.240977
-G1 X69.9708 Y-178.5112 Z0 E-.156641
-G1 X-177.7777 Y31.4044 Z0 E-.072305 ; arc
-G90
-G21
-M83 ; use relative distances for extrusion
-; MANUAL_TOOL_CHANGE T0 ; change extruder
-G1 X38.9606 Y160.2282
-M106 S48 ; enable fan
-M106 P2 S12 ; enable additional fan 
-M106 P3 S12 ; enable exhaust fan 
-M104 S200 T0 ; set nozzle temperature
-M140 S60 ; set bed temperature
-M141 S40;set chamber_temperature
-M900 K0 L1000 M10 ; Override pressure advance value
-G1 F1049.811 ; speed;marker
-M104 S202 T2 ; set nozzle temperature
-M140 S62 ; set bed temperature
-M141 S42;set chamber_temperature
-M900 K0.6583 L1000 M10 ; Override pressure advance value
-; MANUAL_TOOL_CHANGE T0 ; change extruder
-G3 X-33.25 Y47.331 I.1 J-.2 E0 ; arc
-; MANUAL_TOOL_CHANGE T2 ; change extruder
-M900 K0.3684 L1000 M10 ; Override pressure advance value
-G1 X-188.356 Y165.033 ; move
-; MANUAL_TOOL_CHANGE T1 ; change extruder
-G1 X69.613 Y103.81 ; move
-G1 F1039.918 ; speed;marker
-G1 F841.898 ; speed;marker
-G1 E-.4 F1800 ; retract
-M900 K0.009465 L1000 M10 ; Override pressure advance value
-M109 S200 T0 ; set nozzle temperature and wait for it to be reached
-M190 S60 ; set bed temperature and wait for it to be reached
-M191 S40 ;set chamber_temperature and wait for it to be reached
-M104 S201 T1 ; set nozzle temperature
+G1 X-155.8049 Y-143.1318 F7200 ; xyz
+G1 Z0 F7200 ; xyz
+G2 X104.2837 Y10.0163 I.1 J-.2 E.445295 ; arc
+M207 X17.1326 ; adjust jerk
+G1 E-.28 F1800 ; retract
+M202 X19645 Y19645 ; adjust acceleration
+G1 F1143.837 ; speed;marker
+G1 X19.6191 Y117.436 F7200
+G1 E.285201 F1800 ;  ; unretract
+M104 S201 ; set nozzle temperature
 M140 S61 ; set bed temperature
 M141 S41;set chamber_temperature
-G1 X-58.3749 Y170.9288 ; move
-G1 F948.831 ; speed;marker
-G1 X64.2641 Y36.9505 ; move
-G1 F958.81 ; speed;marker
-G1 X104.0645 Y-178.8596 E104.064522
-G1 E.405201 F1800 ;  ; unretract
-M104 S200 T0 ; set nozzle temperature
-M140 S60 ; set bed temperature
-M141 S40;set chamber_temperature
-; MANUAL_TOOL_CHANGE T0 ; change extruder
+G1 F1110.299 ; speed;marker
+G1 Z0 F7200 ; z
+M106 S48 ; enable fan
+M106 P2 S12 ; enable additional fan 
+M106 P3 S12 ; enable exhaust fan 
+G1 X-151.9781 Y-136.0315 Z-.6729 E-151.978062
+M233 X5e-07 Y5e-07 ; Override pressure advance value
+G1 Z-.0735 F7200 ; normal lift Z
+G1 X-161.469 Y-184.78 Z-.0735 F7200 ; xyz
+M233 X5e-07 Y5e-07 ; Override pressure advance value
+M201 X16283 Y16283 ; adjust acceleration
+G1 X-68.026 Y-141.791 ; move
+G1 Z0 F7200 ; z
+G1 X7.501 Y-56.836 E0 ; move
+M202 X23065 Y23065 ; adjust acceleration
+T2 ; change extruder
+G1 X-140.195 Y101.39 ; move
+G1 X57.6324 Y-154.9628 Z-.1741 F7200 ; xyz
+G1 X199.415 Y161.333 F7200 ; xy
+G1 X22.471 Y105.799 Z0
 G90
 G21
-M82 ; use absolute distances for extrusion
-G92 E0 ; reset extrusion distance
+M83 ; use relative distances for extrusion
 ; MANUAL_TOOL_CHANGE T0 ; change extruder
-G92 E0 ; reset extrusion distance
+M900 K0 L1000 M10 ; Override pressure advance value
+M900 K0.7951 L1000 M10 ; Override pressure advance value
+G10 ; retract
+G1 X-88.1295 Y-195.0732 Z0 F7200 ; xyz
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+G1 X-168.0815 Y184.7993 Z0 E.648667 ; move
+G1 X127.5606 Y-185.0127 Z0 F7200 ; xy
+G1 X127.5839 Y-185.1009 Z0 E0
+G1 X127.57 Y-185.191 Z0 E0
+G1 X127.5214 Y-185.2681 Z0 E0
+G1 X127.446 Y-185.3194 Z0 E0
+G1 X127.3564 Y-185.3363 Z0 E0
+G1 X127.2675 Y-185.316 Z0 E0
+G1 X127.194 Y-185.262 Z0 E0
+G1 X127.1483 Y-185.1831 Z0 E0
+G1 X127.1379 Y-185.0925 Z0 E0
+G1 X127.1644 Y-185.0053 Z0 E0
+G1 X-58.8002 Y55.2435 Z0 E0 ; arc
+M201 X28998 Y28998 ; adjust acceleration
 M109 S200 ; set nozzle temperature and wait for it to be reached
 M190 S60 ; set bed temperature and wait for it to be reached
 M106 P2 S255 
 M191 S40 ;set chamber_temperature and wait for it to be reached
 M106 P2 S0 
-G1 X-88.2618 Y63.6515 Z.2493
-G1 X-147.3128 Y-40.0703 ; move
-M109 S202 ; set nozzle temperature and wait for it to be reached
-M190 S62 ; set bed temperature and wait for it to be reached
-M106 P2 S255 
-M191 S42 ;set chamber_temperature and wait for it to be reached
-M106 P2 S0 
-G1 X29.0724 Y110.1263 E.000001 ; move
-G1 X-53.6858 Y-54.7241 E-.174949 ; move
-G92 E0 ; reset extrusion distance
-G1 X-151.3028 Y151.7102 ; move
-G1 F885.1 ; speed;marker
-M106 S0 ; disable fan
-M106 P2 S0 ; disable additional fan 
-M106 P3 S0 ; disable exhaust fan 
-G1 F846.196 ; speed;marker
-G2 X-154.18 Y131.725 I.1 J-.2 E0 ; arc
-G1 F1182.163 ; speed;marker
-G1 X126.592 Y193.941 E0 ; move
-G10 ; retract
-M900 K0.1246; Override pressure advance value
-G1 X48.077 Y49.969 ; move
-G1 F956.907 ; speed;marker
-M104 S201 ; set nozzle temperature
-M140 S61 ; set bed temperature
-M141 S41;set chamber_temperature
-G1 X52.034 Y57.03 ; move
-G3 X86.221 Y-159.091 I.1 J-.2 E-.82505 ; arc
-G1 F1122.61 ; speed;marker
-G1 X-198.534 Y-192.55 ; move
+G1 F1070.066 ; speed;marker
+G1 F1012.996 ; speed;marker
+G1 X26.153 Y116.466 Z0 E0 ; move
+G1 X-.7279 Y-73.297 Z-.1083 F7200 ; xyz
 M106 S48 ; enable fan
 M106 P2 S12 ; enable additional fan 
 M106 P3 S12 ; enable exhaust fan 
-G11 ; unretract
-G92 E0 ; reset extrusion distance
-G3 X31.857 Y-130.397 I.1 J-.2 E-.05238 ; arc
-; MANUAL_TOOL_CHANGE T1 ; change extruder
-G92 E0 ; reset extrusion distance
-G1 F811.752 ; speed;marker
-; MANUAL_TOOL_CHANGE T2 ; change extruder
-G92 E0 ; reset extrusion distance
+G1 X78.1847 Y-116.6895 Z-.5511 F7200 ; xyz
+G1 X-98.8827 Y-65.4918 Z0 F7200 ; xyz
+G1 X-139.022 Y127.796 Z0 ; move
+G1 X-83.433 Y-12.095 Z0 F7200 ; xy
+G1 X-83.433 Y-12.0946 Z.5699 F7200 ; z
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+M201 X37417 Y37417 ; adjust acceleration
+G1 X138.424 Y126.183 Z.57 F7200 ; xy
+G1 X-182.937 Y-114.948 Z.57 ; move
+G1 F1016.651 ; speed;marker
+G1 X-182.9375 Y-114.948 Z0 F7200 ; z
+M900 K0.1242 L1000 M10 ; Override pressure advance value
+G90
+G21
+M83 ; use relative distances for extrusion
+; MANUAL_TOOL_CHANGE T0
+G1 X-35.336 Y165.923
+G1 Z-.368 F7200
+G1 X5.383 Y-98.1
+G1 X-130.664 Y-11.264 E-.47812
+M106 S48
+M106 P2 S12
+M106 P3 S12
+G1 X-80.731 Y173.39 F7200
+G1 Z0 F7200
+; MANUAL_TOOL_CHANGE T2
+M104 S202 ; set nozzle temperature
+M140 S62 ; set bed temperature
+M141 S42;set chamber_temperature
+M593 F0.00 D0.000
+M593 F170.89 D0.000
+G1 X99.175 Y-5.902
+G2 X133.416 Y6.526 I.1 J-.2 E0
+G1 Z.4 F7200
+M205 X0.188668 Y0.188668
+G10 ; retract
+G1 X127.745 Y-174.426
+G1 X-124.729 Y-110.533 F7200
+G1 Z0 F7200
+G1 X-44.366 Y50.137 F7200
+M900 K0; Override pressure advance value
+G1 X-149.032 Y17.187
+G2 X-151.424 Y-163.328 I.1 J-.2 E0
+; MANUAL_TOOL_CHANGE T1
+G1 X-47.118 Y196.472 F7200
+G1 X194.174 Y-189.852
+G90
+G21
+M82 ; use absolute distances for extrusion
+G92 E0
+; MANUAL_TOOL_CHANGE T0
+G92 E0
+G1 X-187.627 Y-111.803
+G92 E0
+G92 E0
+G1 E-.7 F1800
+M204 P329
+M204 P1500
+M900 K0 L1000 M10 ; Override pressure advance value
+G92 E0
+G1 X117.945 Y11.573 F7200
+G1 Z0 F7200
+G1 X9.559 Y153.96 Z.547 F7200
+G1 X-25.779 Y-149.845 Z0 F7200
+G1 X105.85 Y-118.875
+M205 X10 Y10 Z0.2 E2.5
+M205 J0.000
+M900 K0 L1000 M10 ; Override pressure advance value
+G1 X-136.487 Y22.045 E-136.48683
+G1 F907.386;marker
+M204 T10848
+G2 X-31.404 Y-177.778 I.1 J-.2 E-135.55913
+G1 X38.961 Y160.228
+M106 S48
+M106 P2 S12
+M106 P3 S12
+G1 X-16.779 Y-30.07 F7200
+G1 X22.826 Y-173.082 F7200
+G1 X-126.184 Y81.939 Z0 F7200
+G1 X-162.004 Y88.223
+G1 X-20.017 Y49.811 E-135.55913
+G1 X102.019 Y171.575 F7200
+G90
+G21
+M82 ; use absolute distances for extrusion
+G92 E0
+; MANUAL_TOOL_CHANGE T0
+G92 E0
+G1 Z.4 F7200
+G1 Z-.166 F7200
+G1 X70.939 Y188.264 F7200
+G1 Z0 F7200
+G2 X-168.149 Y5.043 I.1 J-.2 E0
+M205 X10.497 Y10.497
+G1 E-.7 F1800
+M109 S200 ; set nozzle temperature and wait for it to be reached
+M190 S60 ; set bed temperature and wait for it to be reached
+M106 P2 S255 
+M191 S40 ;set chamber_temperature and wait for it to be reached
+M106 P2 S0 
+G1 Z.4 F7200
+M204 S13361
+G1 F868.617;marker
+G1 Z0 F7200
+G1 Z.4 F7200
+G1 Z-.222 F7200
+G1 F897.652;marker
+G1 X-3.833 Y40.095 E-.7
+M205 X2.15921 Y2.15921
+G1 X-51.464 Y-136.881 Z0 F7200
+G1 Z0 F7200
+M104 S202 ; set nozzle temperature
+M140 S62 ; set bed temperature
+M141 S42;set chamber_temperature
+G1 E.013 F1800
+G1 X-33.98 Y44.412
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
 G90
 G21
 M82 ; use absolute distances for extrusion
 G92 E0 ; reset extrusion distance
 ; MANUAL_TOOL_CHANGE T0 ; change extruder
 G92 E0 ; reset extrusion distance
-G1 X-46.691 Y82.0748 Z0 ; move
-G10 ; retract
-G1 X102.3275 Y-123.2377 Z0 ; move
-G1 X42.2204 Y109.7276 Z0 ; move
-M900 K5e-07 L1000 M10 ; Override pressure advance value
-G1 X173.0966 Y130.8339 Z-.1275
-M900 K5e-07 L1000 M10 ; Override pressure advance value
-G1 X173.1198 Y130.7475 Z-.1275
-G1 X173.1073 Y130.6589 Z-.1275
-G1 X173.061 Y130.5823 Z-.1275
-G1 X172.9884 Y130.53 Z-.1275
-G1 X172.9011 Y130.5103 Z-.1275
-G1 X172.8131 Y130.5265 Z-.1275
-G1 X172.7385 Y130.5758 Z-.1275
-G1 X172.6892 Y130.6505 Z-.1275
-G1 X-73.9926 Y135.7818 Z-.1275 ; arc
-; MANUAL_TOOL_CHANGE T0 ; change extruder
-G92 E0 ; reset extrusion distance
+G1 Z0 F7200 ; z
 ; MANUAL_TOOL_CHANGE T2 ; change extruder
 G92 E0 ; reset extrusion distance
-G10 ; retract
+G3 X-163.6401 Y31.9585 I.1 J-.2 E.000001 ; arc
+G1 F1165.893 ; speed;marker
+G1 F846.196 ; speed;marker
+G1 X-194.1229 Y16.0394 F7200 ; xyz
+G1 Z-.9365 F7200 ; xyz
+M104 S200 T0 ; set nozzle temperature
+M140 S60 ; set bed temperature
+M141 S40;set chamber_temperature
+G1 F1161.269 ; speed;marker
 M106 S48 ; enable fan
 M106 P2 S12 ; enable additional fan 
 M106 P3 S12 ; enable exhaust fan 
-G1 X158.5113 Y-72.5602 Z-.1275 ; move
-G1 X158.4977 Y-72.5367 Z-.1275
-G1 X170.2112 Y-62.4978 Z-.1275 ; arc
-G1 X4.1591 Y2.5074 Z-.1275 E-1 ; move
+G1 F886.143 ; speed;marker
+G1 F890.357 ; speed;marker
+G1 X-49.5318 Y50.2817 Z0 F7200 ; xyz
+M104 S201 T1 ; set nozzle temperature
+M140 S61 ; set bed temperature
+M141 S41;set chamber_temperature
+M204 S24372 ; adjust acceleration
+M205 X5.38555 Y5.38555 Z0 E0 ; adjust jerk
+; MANUAL_TOOL_CHANGE T0 ; change extruder
+G92 E0 ; reset extrusion distance
+G1 X-198.5343 Y-192.5504 Z0 F7200 ; xyz
+M106 S48 ; enable fan
+M106 P2 S12 ; enable additional fan 
+M106 P3 S12 ; enable exhaust fan 
+G1 Z.4 F7200 ; lift Z
+G3 X31.857 Y-130.397 I.1 J-.2 E-.05238 ; arc
+; MANUAL_TOOL_CHANGE T1 ; change extruder
+G92 E0 ; reset extrusion distance
+; MANUAL_TOOL_CHANGE T0 ; change extruder
+G92 E0 ; reset extrusion distance
+G1 X-82.075 Y-46.691 ; move
+G1 E-.83528 F1800 ; retract
+G1 Z0 F7200 ; restore layer Z
+G90
+G21
+M82 ; use absolute distances for extrusion
+G92 E0 ; reset extrusion distance
+; MANUAL_TOOL_CHANGE T0 ; change extruder
+G92 E0 ; reset extrusion distance
+M900 K5e-07 L1000 M10 ; Override pressure advance value
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+G1 X-144.028 Y-131.176 F7200 ; xyz
+G1 Z0 F7200 ; xyz
+; MANUAL_TOOL_CHANGE T1 ; change extruder
+G92 E0 ; reset extrusion distance
+G1 Z.4 F7200 ; lift Z
+G1 Z.8 F7200 ; normal lift Z
+G1 F1019.057 ; speed;marker
+G1 Z1.2 F7200 ; normal lift Z
+G1 F983.855 ; speed;marker
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+G1 X-49.102 Y-.225 Z0 E-49.10178
+G1 X50.946 Y-7.336 ; move
 ; MANUAL_TOOL_CHANGE T2 ; change extruder
 G92 E0 ; reset extrusion distance
-G1 X195.3004 Y31.4187 Z-.9487
+G1 X-31.419 Y195.3 Z-.949
 G1 F945.765 ; speed;marker
 ; MANUAL_TOOL_CHANGE T2 ; change extruder
 G92 E0 ; reset extrusion distance
-G1 X-52.9474 Y31.8786 Z-.9487 E.000001 ; move
+G1 X-31.879 Y-52.947 E0 ; move
 M106 S48 ; enable fan
 M106 P2 S25 ; enable additional fan 
 M106 P3 S25 ; enable exhaust fan 
 G1 F1198.015 ; speed;marker
-G1 X-189.7542 Y-23.9073 Z-.9487 ; move
-G1 X-178.5035 Y99.137 Z-.9487 ; move
-M109 S202 ; set nozzle temperature and wait for it to be reached
-M190 S62 ; set bed temperature and wait for it to be reached
-M106 P2 S255 
-M191 S42 ;set chamber_temperature and wait for it to be reached
-M106 P2 S0 
-M106 S48 ; enable fan
-M106 P2 S25 ; enable additional fan 
-M106 P3 S25 ; enable exhaust fan 
+G1 X23.907 Y-189.754 Z0 F7200 ; xyz
+G1 X-23.902 Y-9.019 F7200 ; xy
+G1 X-35.34 Y-69.36 Z.462 F7200 ; xyz
 G1 F1190.668 ; speed;marker
-G1 X139.0878 Y107.435 Z-.9487 ; move
-G1 X-178.9459 Y197.8293 Z.9859
+M204 S9065 ; adjust acceleration
+G1 X164.486 Y-90.631 E.51363 ; move
+M204 S16421 ; adjust acceleration
 ; MANUAL_TOOL_CHANGE T1 ; change extruder
 G92 E0 ; reset extrusion distance
+G1 X-167.699 Y102.506 F7200 ; xy
 G90
 G21
 M83 ; use relative distances for extrusion
-T0 ; change extruder
-T2 ; change extruder
-G1 X-.0422 Y.0585 Z0 E.021023
-G1 X-.1009 Y.1004 Z0 E.021023
-G1 X-.1699 Y.1216 Z0 E.021023
-G1 X-36.8853 Y191.9406 Z0 E.021023 ; arc
+; MANUAL_TOOL_CHANGE T0 ; change extruder
+G3 X-191.9406 Y-36.8853 I.1 J-.2 E.084092 ; arc
+; MANUAL_TOOL_CHANGE T2 ; change extruder
+M204 S39109 ; adjust acceleration
+G1 Z0 F7200 ; z
+G1 Z-.7327 F7200 ; z
+G1 X-61.1944 Y134.2155 F7200 ; xyz
+G1 Z-.0723 F7200 ; xyz
+G1 X87.0223 Y-135.6896 Z0 F7200 ; xyz
 M900 K0; Override pressure advance value
-M106 S48 ; enable fan
-M106 P2 S25 ; enable additional fan 
-M106 P3 S25 ; enable exhaust fan 
-M106 S48 ; enable fan
-M106 P2 S12 ; enable additional fan 
-M106 P3 S12 ; enable exhaust fan 
-M104 S202 ; set nozzle temperature
-M140 S62 ; set bed temperature
-M141 S42;set chamber_temperature
-T2 ; change extruder
-G10 ; retract
-G11 ; unretract
-M106 S48 ; enable fan
-M106 P2 S25 ; enable additional fan 
-M106 P3 S25 ; enable exhaust fan 
+M204 S2317 ; adjust acceleration
+M205 X16.8829 Y16.8829 ; adjust jerk
 M900 K0; Override pressure advance value
-G1 X-95.2522 Y-11.7464 Z0 E.000001 ; move
-M900 K5e-07; Override pressure advance value
-G1 F1059.928 ; speed;marker
-M900 K0; Override pressure advance value
-G10 ; retract
-G1 X100.7477 Y-90.2805 Z0
-M104 S200 ; set nozzle temperature
-M140 S60 ; set bed temperature
-M141 S40;set chamber_temperature
-G1 X-33.6878 Y108.1802 Z0
-G1 X104.3934 Y-134.4968 Z0 E134.496841
-T0 ; change extruder
-G1 X101.8447 Y14.7736 Z0 ; move
-G10 ; retract
-M900 K0; Override pressure advance value
-G1 X79.2625 Y-177.4912 Z0 E177.491184
-T1 ; change extruder
-G1 X148.3481 Y6.8698 Z0 E-6.869806
-G1 F825.229 ; speed;marker
-G11 ; unretract
-G1 F1113.164 ; speed;marker
-G10 ; retract
-G90
-G21
-M82 ; use absolute distances for extrusion
-G92 E0 ; reset extrusion distance
-T0 ; change extruder
-G92 E0 ; reset extrusion distance
-G1 E-.72179 F1800 ; retract
-G1 E.013 F1800 ;  ; unretract
-M104 S200 ; set nozzle temperature
+G1 F1175.13 ; speed;marker
+M900 K0.9008; Override pressure advance value
+G3 X-189.4028 Y48.6434 I.1 J-.2 E.000001 ; arc
+M104 S200 T0 ; set nozzle temperature
 M116 ; wait for temperature to be reached
 M190 S60 ; set bed temperature and wait for it to be reached
 M106 P2 S255 
 M191 S40 ;set chamber_temperature and wait for it to be reached
 M106 P2 S0 
-G1 E-.267 F1800 ; retract
-G1 X-119.94 Y-68.066 Z0 ; move
-M104 S202 ; set nozzle temperature
-M116 ; wait for temperature to be reached
+G1 X137.7144 Y119.8111 Z0 F7200 ; xyz
+M204 S24157 ; adjust acceleration
+G1 F899.506 ; speed;marker
+G1 Z.4 F7200 ; lift Z
+G1 Z0 F7200 ; restore layer Z
+G1 X127.0143 Y185.6836 F7200 ; xy
+M204 S13439 ; adjust acceleration
+G17 ; XY plane for arc
+G3 Z.4 I.132 J0 P1  F7200 ; spiral lift Z
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+G1 X-3.663 Y106.9551 Z.685 F7200 ; xyz
+G1 X-128.7455 Y-47.9652 Z0 F7200 ; xyz
+G1 X71.974 Y177.9931 ; move
+G1 X-135.891 Y-54.6992 E.845173 ; move
+M1020 S0 H-1
+G1 X113.164 Y-30.637 F7200
+G1 E-.8908 F1800
+M103 ; extruder off
+G1 Z.4 F7200
+G1 X122.735 Y-35.845 F7200
+G1 Z0 F7200
+G1 F820.804;marker
+G1 X31.254 Y75.698
+M126
+M106 P2 S25
+M106 P3 S25
+M101 ; extruder on
+G1 E.013 F1800
+M73 P100
+M204 S24313
+G1 F1099.412;marker
+M204 S31086
+M127
+M106 P2 S0
+M106 P3 S0
+G1 X43.734 Y-61.9 F7200
+M204 S21610
+G1 F932.997;marker
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+G1 X-181.729 Y-199.204 Z-.814 F7200
+G3 X37.081 Y-188.738 I.1 J-.2 E.013
+M1020 S1 H-1
+G1 X-120.299 Y164.24 Z0 F7200
+M205 X17.7764 Y17.7764 Z0.2 E2.5
+G1 X79.908 Y-102.725 F7200
+M204 S11440
+M900 K0.4987 L1000 M10 ; Override pressure advance value
+M204 S19882
+G1 X77.603 Y26.262 F7200
+G1 X-194.967 Y-45.174
+G1 X144.488 Y54.061 E.26522
+M135 T0 ; change extruder
+G1 X-112.1958 Y-109.8809 F7200 ; xyz
+G1 Z0 F7200 ; xyz
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+G1 Z.4 F7200 ; normal lift Z
+G1 X137.6117 Y54.0505 ; move
+G1 X199.757 Y64.044 F7200
+M205 X0.781319 Y0.781319 ; adjust jerk
+G1 E-.28 F1800 ; retract
+M103 ; extruder off
+M204 S33391 ; adjust acceleration
+G1 Z0 F7200 ; restore layer Z
+G1 F1013.211 ; speed;marker
+M900 K0; Override pressure advance value
+M204 S24333 ; adjust acceleration
+G1 E-.42 F1800 ; retract
+M103 ; extruder off
+G1 Z.2241 F7200 ; z
+G1 X-70.029 Y-76.914 ; move
+G1 X-116.1501 Y-20.8621 Z0 F7200 ; xyz
+G1 X-100.4435 Y-127.2404 Z.543 F7200 ; xyz
+G1 X-79.1727 Y-5.4368 Z-.1036 F7200 ; xyz
+M205 X13.7389 Y13.7389 ; adjust jerk
+M73 P99 ; update progress
+M101 ; extruder on
+G1 E.713 F1800 ;  ; unretract
+G1 X-56.133 Y-167.6765 Z0 F7200 ; xyz
+M204 S16171 ; adjust acceleration
+G1 X152.2162 Y-34.5852 ; move
+M135 T2 ; change extruder
+G1 X-32.4397 Y94.6969 Z.7513 F7200 ; xyz
 M190 S62 ; set bed temperature and wait for it to be reached
 M106 P2 S255 
 M191 S42 ;set chamber_temperature and wait for it to be reached
 M106 P2 S0 
-M900 K0; Override pressure advance value
-G1 X-59.077 Y97.251 Z0 ; move
-M106 S48 ; enable fan
+G90
+G21
+; MANUAL_TOOL_CHANGE T0 ; change extruder
+G1 X-14.877 Y111.092 Z0
+G1 X43.65 Y50.676 Z0 ; move
+G1 X35.304 Y-106.413 Z0 ; move
+G1 X-166.244 Y102.738 Z0 F7200
+G1 X-179.881 Y128.909 Z0 ; move
+G1 X-10.842 Y-184.324 Z0 E184.32359
+G1 X-10.842 Y-184.324 Z.4 F7200 ; normal lift Z
+G1 X-23.207 Y-14.103 Z0
+G1 X-23.207 Y-14.103 Z0 F7200 ; z
+G1 X-23.184 Y-14.194 Z0
+G1 X-23.199 Y-14.286 Z0
+G1 X-23.251 Y-14.363 Z0
+G1 X-23.33 Y-14.413 Z0
+G1 X-23.422 Y-14.426 Z0
+G1 X-23.512 Y-14.401 Z0
+G1 X-23.583 Y-14.341 Z0
+G1 X-23.624 Y-14.257 Z0
+G1 X-23.627 Y-14.164 Z0
+G1 X-23.592 Y-14.077 Z0
+G1 X-23.524 Y-14.013 Z0
+G1 X-23.436 Y-13.982 Z0
+G1 X-23.343 Y-13.989 Z0
+G1 X151.149 Y189.585 Z0 ; arc
+M204 S6709 ; adjust acceleration
+G1 X151.097 Y189.652 Z0 E.01254
+G1 X151.025 Y189.695 Z0 E.01254
+G1 X150.942 Y189.708 Z0 E.01254
+G1 X150.86 Y189.69 Z0 E.01254
+G1 X150.791 Y189.643 Z0 E.01254
+G1 X150.743 Y189.574 Z0 E.01254
+G1 X150.725 Y189.491 Z0 E.01254
+G1 X150.738 Y189.408 Z0 E.01254
+G1 X-186.513 Y-110.953 Z0 E.01254 ; arc
+G1 X-186.513 Y-110.953 Z.4 F7200 ; normal lift Z
+G1 X-160.055 Y169.584 Z.4 ; move
+G1 X12.759 Y-22.199 Z.4 F7200 ; xyz
+G1 X12.759 Y-22.199 Z-.945 F7200 ; xyz
+G1 X-184.595 Y188.597 Z0 E-188.59737
+G1 X-129.793 Y62.679 Z-.378 F7200 ; xyz
+; MANUAL_TOOL_CHANGE T1 ; change extruder
+G1 X-58.93 Y-193.074 Z-.54 F7200 ; xyz
+G1 X-152.453 Y-92.747 Z0 F7200 ; xyz
+G1 X-146.258 Y40.588 Z0 ; move
+G90
+G21
+M108 T0
+G1 X68.186 Y185.583 F7200
+G1 Z0 F7200
+G1 X34.083 Y97.157 F7200
+M900 K0.6373; Override pressure advance value
+G1 X134.89 Y-175.394 F7200
+G1 X196.025 Y-144.563
+G1 X-186.923 Y-43.464 F7200
+G1 E-.7 F1800
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+M204 S6445
+M108 T0
+G1 X144.995 Y-127.169
+G1 X133.177 Y68.884 Z-.216
+G1 X-142.577 Y41.407 E0
+G1 X136.302 Y65.722 Z0 F7200
+G1 F963.679;marker
+G1 X-9.831 Y72.888 F7200
+G1 Z.4 F7200
+G1 X99.519 Y-160.255 Z.4 F7200
+G1 F1019.161;marker
+G1 X-131.743 Y191.562 F7200
+G1 X-25.221 Y35.83 Z0 E-25.22114
+G2 X-18.604 Y-23.249 I.1 J-.2 E0
+G1 X-128.853 Y-70.77 Z-.814 E-128.85349
+G90
+G21
+; MANUAL_TOOL_CHANGE T0 ; change extruder
+M106 P48 ; enable fan
 M106 P2 S12 ; enable additional fan 
 M106 P3 S12 ; enable exhaust fan 
-G1 X150.81 Y-183.208 Z0 E182.94112
-G1 E183.22632 F1800 ;  ; unretract
-G1 X13.337 Y-121.917 Z0 ; move
-T0 ; change extruder
-G92 E0 ; reset extrusion distance
-M900 K0; Override pressure advance value
-G1 F874.463 ; speed;marker
-G1 F1050.894 ; speed;marker
-G1 X125.315 Y-170.613 Z0 ; move
-M104 S202 ; set nozzle temperature
-M116 ; wait for temperature to be reached
-M106 P2 S255 
-M191 S42 ;set chamber_temperature and wait for it to be reached
-M106 P2 S0 
-G1 F877.263 ; speed;marker
-G1 F879.045 ; speed;marker
-G1 X8.208 Y173.639 Z0 E.36186 ; move
-M104 S200 ; set nozzle temperature
-M116 ; wait for temperature to be reached
-M190 S60 ; set bed temperature and wait for it to be reached
-M106 P2 S255 
-M191 S40 ;set chamber_temperature and wait for it to be reached
-M106 P2 S0 
-G1 E.08186 F1800 ; retract
-G1 X125.804 Y-110.341 Z0 ; move
-G1 E.36706 F1800 ;  ; unretract
-M900 K0; Override pressure advance value
-G92 E0 ; reset extrusion distance
-G1 F1081.499 ; speed;marker
-G1 E-.97809 F1800 ; retract
-G1 X125.827 Y-110.432 Z0 E-.97809
-G1 X125.811 Y-110.524 Z0 E-.97809
-G1 X125.759 Y-110.602 Z0 E-.97809
-G1 X125.679 Y-110.651 Z0 E-.97809
-G1 X125.586 Y-110.664 Z0 E-.97809
-G1 X125.496 Y-110.636 Z0 E-.97809
-G1 X125.425 Y-110.575 Z0 E-.97809
-G1 X125.386 Y-110.489 Z0 E-.97809
-G1 X125.385 Y-110.395 Z0 E-.97809
-G1 X125.423 Y-110.309 Z0 E-.97809
-G1 X-17.806 Y140.2 Z0 E-.97809 ; arc
+G1 F1150.363 ; speed;marker
 M106 S0 ; disable fan
 M106 P2 S0 ; disable additional fan 
 M106 P3 S0 ; disable exhaust fan 
-G1 F1095.231 ; speed;marker
-; MANUAL_TOOL_CHANGE T0 ; change extruder
-M101 ; extruder on
-G1 X-66.45 Y171.871 Z0 ; move
-G1 X158.654 Y35.719 Z0 E0 ; move
-G1 X158.606 Y35.783 Z0 E-.17472
-G1 X158.537 Y35.826 Z0 E-.17472
-G1 X158.458 Y35.842 Z0 E-.17472
-G1 X158.378 Y35.829 Z0 E-.17472
-G1 X59.801 Y149.791 Z0 E-.17472 ; arc
-G1 X59.743 Y149.864 Z0 E0
-G1 X59.66 Y149.907 Z0 E0
-G1 X59.566 Y149.912 Z0 E0
-G1 X59.479 Y149.878 Z0 E0
-G1 X59.413 Y149.812 Z0 E0
-G1 X59.38 Y149.724 Z0 E0
-G1 X59.386 Y149.631 Z0 E0
-G1 X59.43 Y149.548 Z0 E0
-G1 X-89.941 Y-156.592 Z0 E0 ; arc
-G10 ; retract
-M103 ; extruder off
-G1 X-190.917 Y-107.176 Z0 ; move
-M73 P98 ; update progress
-M190 S62 ; set bed temperature and wait for it to be reached
-M106 P2 S255 
-M191 S42 ;set chamber_temperature and wait for it to be reached
-M106 P2 S0 
-G1 F1161.075 ; speed;marker
-M127 ; disable fan
-M106 P2 S0 ; disable additional fan 
-M106 P3 S0 ; disable exhaust fan 
-M103 ; extruder off
-; MANUAL_TOOL_CHANGE T0 ; change extruder
-G1 F1005.911 ; speed;marker
-M190 S61 ; set bed temperature and wait for it to be reached
-M106 P2 S255 
-M191 S41 ;set chamber_temperature and wait for it to be reached
-M106 P2 S0 
-M73 P99 ; update progress
-M900 K0; Override pressure advance value
-M73 P99 ; update progress
-M103 ; extruder off
-G1 X-34.585 Y-152.216 Z0 ; move
-; MANUAL_TOOL_CHANGE T2 ; change extruder
-M101 ; extruder on
-M101 ; extruder on
-M127 ; disable fan
-M106 P2 S0 ; disable additional fan 
-M106 P3 S0 ; disable exhaust fan 
-G1 F1171.341 ; speed;marker
-M104 S200 ; set nozzle temperature
-M140 S60 ; set bed temperature
-M141 S40;set chamber_temperature
-M900 K0; Override pressure advance value
-M104 S202 ; set nozzle temperature
+M104 P202 ; set nozzle temperature
 M140 S62 ; set bed temperature
 M141 S42;set chamber_temperature
-G1 X35.304 Y-106.413 Z0 ; move
-G1 F925.731 ; speed;marker
-M101 ; extruder on
-; MANUAL_TOOL_CHANGE T0 ; change extruder
-G1 X115.739 Y-175.764
-M104 S201 ; set nozzle temperature
-M140 S61 ; set bed temperature
-M141 S41;set chamber_temperature
-M127 ; disable fan
-M106 P2 S0 ; disable additional fan 
-M106 P3 S0 ; disable exhaust fan 
-G1 X158.377 Y100.751 E-.72743 ; move
-G1 F1151.149 ; speed;marker
-M73 P99 ; update progress
-G1 X96.79 Y-63.792 E.04528 ; move
-G3 X110.953 Y-186.513 I.1 J-.2 E.15817 ; arc
-G1 F1071.288 ; speed;marker
-G1 F976.86 ; speed;marker
-G1 X-121.695 Y121.454 ; move
-M73 P99 ; update progress
-M103 ; extruder off
-G1 X-69.873 Y-6.024 ; move
-M127 ; disable fan
-M106 P2 S0 ; disable additional fan 
-M106 P3 S0 ; disable exhaust fan 
-M126 ; enable fan
-M106 P2 S25 ; enable additional fan 
-M106 P3 S25 ; enable exhaust fan 
-M103 ; extruder off
-G1 X31.063 Y81.238 ; move
-G1 X-20.095 Y-62.375 ; move
-G1 X53.91 Y137.937 ; move
-G3 X-63.08 Y-36.525 I.1 J-.2 E.23792 ; arc
-G2 X185.583 Y-52.73 I.1 J-.2 E.23793 ; arc
-M103 ; extruder off
-M190 S60 ; set bed temperature and wait for it to be reached
-M106 P2 S255 
-M191 S40 ;set chamber_temperature and wait for it to be reached
-M106 P2 S0 
-M103 ; extruder off
-M73 P100 ; update progress
-G1 X97.157 Y111.519 ; move
-G1 F1198.915 ; speed;marker
-G1 X196.025 Y-144.563
-G90
-G21
-M1020 S0 H-1 ; change extruder
-G1 X112.2693 Y-119.7615 Z0 ; move
-M104 S201 T1 ; set nozzle temperature
-M140 S61 ; set bed temperature
-M141 S41;set chamber_temperature
-G1 X-66.716 Y-48.4927 Z0 ; move
-G1 X-123.581 Y-143.4974 Z0
-M126 ; enable fan
-M106 P2 S12 ; enable additional fan 
-M106 P3 S12 ; enable exhaust fan 
-G10 ; retract
-G1 X114.5686 Y141.626 Z0 ; move
-M900 K0 L1000 M10 ; Override pressure advance value
-G1 X68.8836 Y-133.1772 Z-.2161
-G1 X41.4066 Y142.5773 Z-.2161 E-1 ; move
-G1 X-90.3349 Y-65.7221 Z-.2161 E-1.598276 ; move
-G1 X-108.6551 Y-165.573 Z-.2161 E-1.598276 ; move
-M104 S200 T0 ; set nozzle temperature
-M140 S60 ; set bed temperature
-M141 S40;set chamber_temperature
-M190 S61 ; set bed temperature and wait for it to be reached
-M191 S41 ;set chamber_temperature and wait for it to be reached
-M73 P99 ; update progress
-M104 S200 T0 ; set nozzle temperature
-M140 S60 ; set bed temperature
-M141 S40;set chamber_temperature
-G1 X48.5764 Y152.4115 Z-.2161 ; move
-G1 F974.779 ; speed;marker
-G1 X48.5998 Y152.321 Z-.2161 E-1.598275
-G1 X48.5842 Y152.2289 Z-.2161 E-1.598275
-G1 X48.5323 Y152.1511 Z-.2161 E-1.598275
-G1 X48.4532 Y152.1014 Z-.2161 E-1.598275
-G1 X48.3606 Y152.0884 Z-.2161 E-1.598275
-G1 X-23.2486 Y18.6035 Z-.2161 E-1.598275 ; arc
-G1 X-70.7698 Y128.8535 Z-.8138 E-130.451762
-G1 X-58.9867 Y-126.6729 Z-.8138 ; move
-M73 P99 ; update progress
-G1 X-167.0322 Y87.7827 Z-.8138 E-130.560348 ; move
-M104 S202 T2 ; set nozzle temperature
-M140 S62 ; set bed temperature
+M204 S33532 ; adjust acceleration
+M104 P202 ; set nozzle temperature
 M141 S42;set chamber_temperature
-M104 S202 T2 ; set nozzle temperature
-M141 S42;set chamber_temperature
+G1 X-51.511 Y-38.009 E0 ; move
+G1 X-56.6614 Y66.9437 F7200 ; xyz
+G1 Z.0545 F7200 ; xyz
+M109 P200 ; set nozzle temperature and wait for it to be reached
 M190 S60 ; set bed temperature and wait for it to be reached
 M191 S40 ;set chamber_temperature and wait for it to be reached
-G1 X180.4232 Y38.0088 Z-.8138 ; move
-G1 X10.8902 Y-66.9437 Z-.8138 E-130.560347 ; move
-G90
-G21
-; MANUAL_TOOL_CHANGE T0 ; change extruder
-M73 P99 ; update progress
-G1 X-50.347 Y47.929 ; move
+G1 X36.91 Y122.773 E0 ; move
+G1 X-77.583 Y-180.054 Z0
+G1 X-81.621 Y-182.057 ; move
 G1 X87.694 Y33.55 ; move
 G1 X-50.563 Y-131.067 E.95591 ; move
-G1 F869.755 ; speed;marker
-G1 F1026.61 ; speed;marker
-G2 X26.433 Y114.845 I.1 J-.2 E.95591 ; arc
-G1 X158.229 Y102.016 ; move
+G1 Z.4 F7200 ; normal lift Z
+G1 F892.249 ; speed;marker
+G1 X41.187 Y-199.463 E.95591 ; move
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+G1 X21.695 Y144.289 F7200 ; xy
 ; MANUAL_TOOL_CHANGE T1 ; change extruder
-G1 X27.446 Y74.152 ; move
-G1 E.55591 F1800 ; retract
-M190 S62 ; set bed temperature and wait for it to be reached
-M106 P2 S255 
-M191 S42 ;set chamber_temperature and wait for it to be reached
-M106 P2 S0 
-M104 S200 ; set nozzle temperature
-M140 S60 ; set bed temperature
-M141 S40;set chamber_temperature
-G2 X4.693 Y28.58 I.1 J-.2 E1.26292 ; arc
-G1 E1.66812 F1800 ;  ; unretract
-G1 X-1.142 Y-183.182 ; move
-G1 X49.74 Y-21.551 ; move
-M73 P99 ; update progress
-G1 X189.135 Y-146.282 ; move
-G1 E1.26812 F1800 ; retract
-G1 X-3.922 Y-89.031 ; move
-G1 F801.459 ; speed;marker
-M900 K0 L1000 M10 ; Override pressure advance value
-; MANUAL_TOOL_CHANGE T0 ; change extruder
+M204 S22744 ; adjust acceleration
+G1 Z0 F7200 ; restore layer Z
+G10 ; retract
+G1 X1.842 Y166.909 F7200 ; xy
+G17 ; XY plane for arc
+G3 Z.4 I.132 J0 P1  F7200 ; spiral lift Z
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+G1 Z.8 F7200 ; normal lift Z
 G90
 G21
-T0 ; change extruder
-M900 K0; Override pressure advance value
-G1 X-140.539 Y189.855 E-140.53916
-T2 ; change extruder
+M1020 S0 H-1
+G1 X-1.142 Y-183.182
+G1 X49.74 Y-21.551
+G1 X189.135 Y-146.282
+G1 F801.459;marker
+G1 X30.668 Y65.826 F7200
+G1 Z0 F7200
+M1020 S1 H-1
+G1 F1159.69;marker
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+G10 ; retract
+G1 Z.4 F7200
+G1 Z0 F7200
+M900 K5e-07 L1000 M10 ; Override pressure advance value
+G1 X53.838 Y-198.243
+G1 X20.981 Y11.287 E0
+M106 S0
+M106 P2 S0
+M106 P3 S0
+G1 Z-.615 F7200
+G1 Z0 F7200
+G1 X-42.359 Y141.97 E-.89719
+G1 Z0 F7200
+M900 K0 L1000 M10 ; Override pressure advance value
+G1 F987.151;marker
+G90
+G21
+; MANUAL_TOOL_CHANGE T0 ; change extruder
+G92 E0 ; reset extrusion distance
 M104 P201 ; set nozzle temperature
 M140 S61 ; set bed temperature
 M141 S41;set chamber_temperature
-G1 X-17.996 Y189.725 E.74614 ; move
-T2 ; change extruder
-G1 X11.287 Y5.34 ; move
-G1 X-35.751 Y-119.755 Z.823 E-35.00484
-G1 X164.691 Y-170.586 Z0 E129.68584
-G1 X-73.793 Y-17.795 E129.68584 ; move
-G1 E165.44982 F1800 ;  ; unretract
-G1 F987.151 ; speed;marker
-T0 ; change extruder
-G1 F961.089 ; speed;marker
-M106 P48 ; enable fan
-M106 P2 S12 ; enable additional fan 
-M106 P3 S12 ; enable exhaust fan 
-G1 X-140.258 Y47.218 E-140.53916 ; move
 M106 S0 ; disable fan
 M106 P2 S0 ; disable additional fan 
 M106 P3 S0 ; disable exhaust fan 
-G1 X-16.024 Y-36.605
-T2 ; change extruder
-G1 F847.962 ; speed;marker
-G1 E164.74982 F1800 ; retract
-G1 X-127.074 Y82.049
-T1 ; change extruder
-G1 F944.466 ; speed;marker
-M109 P201 ; set nozzle temperature and wait for it to be reached
-M190 S61 ; set bed temperature and wait for it to be reached
-M191 S41 ;set chamber_temperature and wait for it to be reached
-G90
-G21
-M1020 S0 H-1 ; change extruder
-G1 F1166.388 ; speed;marker
-M106 P48 ; enable fan
-M106 P2 S12 ; enable additional fan 
-M106 P3 S12 ; enable exhaust fan 
-G1 X137.1208 Y39.5106
-G3 X64.7769 Y1.9418 I.1 J-.2 E-.522884 ; arc
-G1 X187.1772 Y35.6155 ; move
-G1 X-109.3894 Y85.6437
-G1 F801.457 ; speed;marker
-G1 X-157.6971 Y-37.4513 ; move
-G1 X-18.3943 Y-116.2316 ; move
-G1 F1189.251 ; speed;marker
-M109 P202 T2 ; set nozzle temperature and wait for it to be reached
+M204 S16108 ; adjust acceleration
+G1 X-150.0158 Y129.0605 Z0 E.182284 ; move
+G1 X-153.5592 Y-192.8329 Z0 F7200
+M109 P202 ; set nozzle temperature and wait for it to be reached
 M190 S62 ; set bed temperature and wait for it to be reached
 M106 P2 S255 
 M191 S42 ;set chamber_temperature and wait for it to be reached
 M106 P2 S0 
-M900 K5e-07 L1000 M10 ; Override pressure advance value
-G1 X30.3084 Y-27.4256 E-.522884 ; move
-M1020 S1 H-1 ; change extruder
-M1020 S1 H-1 ; change extruder
-G1 X38.944 Y170.975 ; move
-M109 P202 T2 ; set nozzle temperature and wait for it to be reached
-M106 P2 S255 
-M191 S42 ;set chamber_temperature and wait for it to be reached
-M106 P2 S0 
-G1 X-8.624 Y-47.795 ; move
-M106 P48 ; enable fan
-M106 P2 S12 ; enable additional fan 
-M106 P3 S12 ; enable exhaust fan 
-M109 P201 T1 ; set nozzle temperature and wait for it to be reached
+; MANUAL_TOOL_CHANGE T1 ; change extruder
+G92 E0 ; reset extrusion distance
+G1 X11.8033 Y170.5941 Z-.568 F7200 ; xyz
+; MANUAL_TOOL_CHANGE T0 ; change extruder
+G92 E0 ; reset extrusion distance
+G1 X169.2237 Y-198.2162 Z-.568 F7200 ; xy
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+; MANUAL_TOOL_CHANGE T1 ; change extruder
+G92 E0 ; reset extrusion distance
+G1 F944.466 ; speed;marker
+M109 P201 ; set nozzle temperature and wait for it to be reached
 M190 S61 ; set bed temperature and wait for it to be reached
 M106 P2 S255 
 M191 S41 ;set chamber_temperature and wait for it to be reached
 M106 P2 S0 
-G1 F972.21 ; speed;marker
-G1 X-84.916 Y77.436 ; move
-G1 X185.741 Y-188.316 E0 ; move
-G3 X152.561 Y162.098 I.1 J-.2 E.05408 ; arc
-G2 X95.962 Y115.889 I.1 J-.2 E.05408 ; arc
-G1 E-.10592 F1800 ; retract
-G1 F1140.804 ; speed;marker
-G1 F849.905 ; speed;marker
-G1 X94.053 Y-78.91 ; move
-G90
-G21
-M1020 S0 H-1 ; change extruder
-G1 X-34.0183 Y137.0715 Z0 ; move
-G1 X43.0778 Y186.797 Z0 ; move
-M900 K0.2388 L1000 M10 ; Override pressure advance value
-G1 F929.851 ; speed;marker
-G1 F1131.999 ; speed;marker
-G1 F909.091 ; speed;marker
-G1 X-126.538 Y-5.678 Z0
-M109 P200 ; set nozzle temperature and wait for it to be reached
-M190 S60 ; set bed temperature and wait for it to be reached
-M191 S40 ;set chamber_temperature and wait for it to be reached
-M109 P200 ; set nozzle temperature and wait for it to be reached
-M191 S40 ;set chamber_temperature and wait for it to be reached
-G1 F973.452 ; speed;marker
-M900 K0 L1000 M10 ; Override pressure advance value
-M1020 S2 H-1 ; change extruder
-G1 F1145.395 ; speed;marker
-G1 F998.526 ; speed;marker
-G1 X137.249 Y111.145 Z0 E0 ; move
-M1020 S0 H-1 ; change extruder
-G1 X96.7733 Y-157.013 Z-.1474 E157.012962
-G1 X-46.9933 Y-169.365 Z-.1474 E.57202 ; move
-G1 X-104.655 Y-66.4955 Z-.1474 E.015427 ; move
-G1 F1006.482 ; speed;marker
+G1 X5.5078 Y110.1451 Z.6856 F7200 ; xyz
+G1 F1152.147 ; speed;marker
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+G1 X35.616 Y-187.177 Z.686 ; move
+G1 X85.644 Y109.389 Z0
+G1 F801.457 ; speed;marker
+M204 S36415 ; adjust acceleration
+; MANUAL_TOOL_CHANGE T0 ; change extruder
+G92 E0 ; reset extrusion distance
 M2 ; end of program
 G90
 G21
-M1020 S0 H-1 ; change extruder
-G22 ; retract
-M106 P48 ; enable fan
-M106 P2 S25 ; enable additional fan 
-M106 P3 S25 ; enable exhaust fan 
-M1020 S0 H-1 ; change extruder
+; MANUAL_TOOL_CHANGE T0 ; change extruder
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+; MANUAL_TOOL_CHANGE T0 ; change extruder
+M204 S4341 ; adjust acceleration
+G1 Z-.1371 F7200 ; z
+G1 X-82.4729 Y115.914 E.000001 ; move
 M900 K5e-07 L1000 M10 ; Override pressure advance value
-G23 ; unretract
-G1 F965.824 ; speed;marker
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+G1 X195.8668 Y-29.2936 Z0 E195.866772
+M900 K5e-07 L1000 M10 ; Override pressure advance value
+M104 P202 ; set nozzle temperature
+M140 S62 ; set bed temperature
+M141 S42;set chamber_temperature
+G1 F949.154 ; speed;marker
+M104 P202 ; set nozzle temperature
+M141 S42;set chamber_temperature
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+G2 X95.9617 Y115.8894 I.1 J-.2 E0 ; arc
 G22 ; retract
-G1 X-4.44 Y82.372 E.75805 ; move
-M106 P48 ; enable fan
-M106 P2 S25 ; enable additional fan 
-M106 P3 S25 ; enable exhaust fan 
-M106 P48 ; enable fan
-M106 P2 S25 ; enable additional fan 
-M106 P3 S25 ; enable exhaust fan 
-G1 X103.468 Y-41.383 ; move
-M900 K0 L1000 M10 ; Override pressure advance value
-M104 P200 T0 ; set nozzle temperature
+G1 F1140.804 ; speed;marker
+G1 F849.905 ; speed;marker
+G1 X94.0531 Y-78.9099 ; move
+M205 X19.5961 Y19.5961 Z0.2 E2.5 ; adjust jerk
+M104 P200 ; set nozzle temperature
 M140 S60 ; set bed temperature
 M141 S40;set chamber_temperature
-G23 ; unretract
-G1 F877.974 ; speed;marker
-G22 ; retract
-M900 K0 L1000 M10 ; Override pressure advance value
-G1 X121.745 Y38.643 ; move
-M1020 S1 H-1 ; change extruder
-M900 K0 L1000 M10 ; Override pressure advance value
-G1 F859.358 ; speed;marker
-G1 F930.701 ; speed;marker
-G22 ; retract
-G1 F1003.198 ; speed;marker
-G23 ; unretract
-G1 X15.385 Y-181.679 E0 ; move
-G1 F982.537 ; speed;marker
+G1 X41.982 Y-4.084 F7200
+; MANUAL_TOOL_CHANGE T0 ; change extruder
+G1 X-14.808 Y47.757 ; move
+G1 X-80.77 Y-54.1274 Z0 F7200 ; xyz
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+M900 K5e-07 L1000 M10 ; Override pressure advance value
+G1 X181.799 Y-5.373 F7200
+G1 X27.882 Y-36.801 Z-.201 E27.88197
 M2 ; end of program
 G90
 G21
@@ -1111,176 +847,174 @@ M82 ; use absolute distances for extrusion
 G92 E0 ; reset extrusion distance
 T0 ; change extruder
 G92 E0 ; reset extrusion distance
-G10 ; retract
-G1 X190.391 Y-32.5184 ; move
-G1 X153.2027 Y-176.2887 E152.202698
-G3 X-169.0462 Y-152.672 I.1 J-.2 E151.658437 ; arc
-G2 X10.8251 Y129.133 I.1 J-.2 E151.658437 ; arc
+G1 X-126.5382 Y-5.6775 Z0
 G92 E0 ; reset extrusion distance
-T0 ; change extruder
-G92 E0 ; reset extrusion distance
-M900 K0.01968; Override pressure advance value
-G3 X69.7215 Y133.1177 I.1 J-.2 E0 ; arc
-M104 S202 ; set nozzle temperature
-M140 S62 ; set bed temperature
-M141 S42;set chamber_temperature
-M900 K5e-07; Override pressure advance value
-G1 X-139.138 Y196.0069 E-139.137999
-M106 S48 ; enable fan
-M106 P2 S12 ; enable additional fan 
-M106 P3 S12 ; enable exhaust fan 
-G1 X-160.8686 Y-158.5654 ; move
-G11 ; unretract
-G92 E0 ; reset extrusion distance
-M106 S48 ; enable fan
-M106 P2 S25 ; enable additional fan 
-M106 P3 S25 ; enable exhaust fan 
-G1 X-40.669 Y78.348 ; move
-T2 ; change extruder
-G92 E0 ; reset extrusion distance
-G1 X-61.456 Y-183.93 Z-.592
-G1 F848.18 ; speed;marker
-G1 X57.123 Y-158.927 ; move
-T2 ; change extruder
-G92 E0 ; reset extrusion distance
-G1 X144.391 Y60.161 ; move
-G1 X191.601 Y-93.009 Z0
-G90
-G21
-M83 ; use relative distances for extrusion
-; MANUAL_TOOL_CHANGE T0 ; change extruder
-M104 S202 T2 ; set nozzle temperature
-M140 S62 ; set bed temperature
-M141 S42;set chamber_temperature
-G10 ; retract
-M106 S48 ; enable fan
-M106 P2 S12 ; enable additional fan 
-M106 P3 S12 ; enable exhaust fan 
-G11 ; unretract
-G1 X.023 Y-.09 Z0 E0
-G1 X.008 Y-.181 Z0 E0
-G1 X-.042 Y-.258 Z0 E0
-G1 X-.12 Y-.309 Z0 E0
-G1 X-.211 Y-.323 Z0 E0
-G1 X-.301 Y-.3 Z0 E0
-G1 X-.373 Y-.242 Z0 E0
-G1 X-.415 Y-.16 Z0 E0
-G1 X-.421 Y-.067 Z0 E0
-G1 X-105.832 Y66.577 Z0 E0 ; arc
-; MANUAL_TOOL_CHANGE T0 ; change extruder
-G1 X48.364 Y81.774 Z0 E.9037 ; move
-G1 X15.952 Y-141.106 Z0 ; move
-G1 F1073.181 ; speed;marker
 M109 S200 T0 ; set nozzle temperature and wait for it to be reached
 M190 S60 ; set bed temperature and wait for it to be reached
+M106 P2 S255 
 M191 S40 ;set chamber_temperature and wait for it to be reached
-G1 F840.031 ; speed;marker
-G1 F1031.083 ; speed;marker
-G10 ; retract
-M104 S200 T0 ; set nozzle temperature
-M141 S40;set chamber_temperature
-M106 S48 ; enable fan
-M106 P2 S25 ; enable additional fan 
-M106 P3 S25 ; enable exhaust fan 
-G1 X48.951 Y-65.001 Z0 E0 ; move
-G1 X-128.795 Y-147.925 Z0 ; move
-G1 X-98.118 Y-172.146 Z0 ; move
-G1 X79.985 Y-27.793 Z0 ; move
-G1 X73.222 Y123.939 Z0 E-.93573 ; move
-M900 K0; Override pressure advance value
-G1 F915.42 ; speed;marker
-M900 K5e-07; Override pressure advance value
+M106 P2 S0 
+G1 X-73.5321 Y70.904 Z0 F7200 ; xy
+G1 X-151.9615 Y50.6817 Z0 E-50.681668
+G1 F854.039 ; speed;marker
+T2 ; change extruder
+G92 E0 ; reset extrusion distance
+G1 X-129.4523 Y-113.2957 Z.1862 F7200 ; xyz
+M204 S28970 ; adjust acceleration
+G1 X-129.4523 Y-113.2957 Z.5862 F7200 ; normal lift Z
+G1 X-129.4523 Y-113.2957 Z.9862 F7200 ; normal lift Z
+M204 S539 ; adjust acceleration
+G1 X-129.429 Y-113.381 Z.986 E.03956
+G1 X-129.441 Y-113.469 Z.986 E.07913
+G1 X-129.486 Y-113.545 Z.986 E.11869
+G1 X-129.557 Y-113.598 Z.986 E.15825
+G1 X-129.644 Y-113.619 Z.986 E.19781
+G1 X-129.731 Y-113.605 Z.986 E.23738
+G1 X-129.806 Y-113.558 Z.986 E.27694
+G1 X-129.857 Y-113.485 Z.986 E.3165
+G1 X-129.876 Y-113.399 Z.986 E.35606
+G1 X-129.859 Y-113.312 Z.986 E.39563
+G1 X-129.81 Y-113.238 Z.986 E.43519
+G1 X-129.737 Y-113.189 Z.986 E.47475
+G1 X-128.328 Y-5.259 Z.986 E.51431 ; arc
+G1 F804.905 ; speed;marker
+G1 X96.7733 Y-157.013 Z-.1474 E157.527275
+G1 X96.7964 Y-157.0979 Z-.1474 E157.501505
+G1 X96.785 Y-157.1852 Z-.1474 E157.475736
+G1 X96.7407 Y-157.2612 Z-.1474 E157.449966
+G1 X96.6705 Y-157.3143 Z-.1474 E157.424196
+G1 X96.5853 Y-157.3362 Z-.1474 E157.398427
+G1 X96.4982 Y-157.3236 Z-.1474 E157.372657
+G1 X96.4227 Y-157.2783 Z-.1474 E157.346888
+G1 X96.3706 Y-157.2073 Z-.1474 E157.321118
+G1 X96.3499 Y-157.1218 Z-.1474 E157.295349
+G1 X96.3638 Y-157.0349 Z-.1474 E157.269579
+G1 X96.4101 Y-156.9601 Z-.1474 E157.243809
+G1 X96.4818 Y-156.909 Z-.1474 E157.21804
+G1 X96.5676 Y-156.8894 Z-.1474 E157.19227
+G1 X172.5453 Y38.406 Z-.1474 E157.166501 ; arc
+G1 X-130.2098 Y70.8213 Z.7505 E86.34524
+G1 X-130.2098 Y70.8213 Z1.1505 F7200 ; lift Z
+G1 X-90.3134 Y-148.8904 Z1.1505 F7200 ; xyz
+G1 X-90.3134 Y-148.8904 Z0 F7200 ; xyz
+G1 X-143.3879 Y97.236 Z0 F7200
+M106 S0 ; disable fan
+M106 P2 S0 ; disable additional fan 
+M106 P3 S0 ; disable exhaust fan 
+T2 ; change extruder
+G92 E0 ; reset extrusion distance
+G1 E70.895897 F1800 ;  ; unretract
 G90
 G21
-; MANUAL_TOOL_CHANGE T0 ; change extruder
-G92 E0 ; reset extrusion distance
+M82 ; use absolute distances for extrusion
+G92 E0
+; MANUAL_TOOL_CHANGE T0
+G92 E0
+M205 X0.844842 Y0.844842
+M106 S48
+M106 P2 S25
+M106 P3 S25
+M204 S32834
+; MANUAL_TOOL_CHANGE T1
+G92 E0
+G92 E0
+M204 S38832
 M104 S200 ; set nozzle temperature
 M140 S60 ; set bed temperature
 M141 S40;set chamber_temperature
-G1 E-.697314 F1800 ; retract
-G1 X-194.3334 Y39.7527 Z0 ; move
-M106 S48 ; enable fan
-M106 P2 S12 ; enable additional fan 
-M106 P3 S12 ; enable exhaust fan 
-G1 X-194.3131 Y39.6912 Z0
-G1 X-73.8345 Y25.4766 Z0 ; arc
-G1 X80.2725 Y69.8367 Z0 E-70.533992
-G1 F954.948 ; speed;marker
-G92 E0 ; reset extrusion distance
-G1 X-74.0756 Y49.9455 Z0 ; move
-M106 S48 ; enable fan
-M106 P2 S25 ; enable additional fan 
-M106 P3 S25 ; enable exhaust fan 
-G1 E70.546992 F1800 ;  ; unretract
-; MANUAL_TOOL_CHANGE T2 ; change extruder
-G92 E0 ; reset extrusion distance
-G1 X107.6538 Y-24.8918 Z0 E.000001 ; move
-; MANUAL_TOOL_CHANGE T1 ; change extruder
-G92 E0 ; reset extrusion distance
-G1 F1045.334 ; speed;marker
-M900 K0.1149; Override pressure advance value
-M109 S201 ; set nozzle temperature and wait for it to be reached
-M190 S61 ; set bed temperature and wait for it to be reached
-M106 P2 S255 
-M191 S41 ;set chamber_temperature and wait for it to be reached
-M106 P2 S0 
-; MANUAL_TOOL_CHANGE T1 ; change extruder
-G92 E0 ; reset extrusion distance
-G1 F1133.301 ; speed;marker
-G1 F918.118 ; speed;marker
-G1 X107.6032 Y-24.8255 Z0
-G1 X107.5319 Y-24.7823 Z0
-G1 X107.4496 Y-24.7683 Z0
-G1 X107.368 Y-24.7853 Z0
-G1 X107.2983 Y-24.8312 Z0
-G1 X107.2502 Y-24.8993 Z0
-G1 X-133.1841 Y-12.6391 Z0 ; arc
-G1 X-195.9108 Y110.7229 Z0 ; move
-G1 E-.4 F1800 ; retract
-G1 E.013 F1800 ;  ; unretract
+G1 F810.355;marker
+G1 X.023 Y-.083 Z0 E-.08574
+G1 X.013 Y-.169 Z0 E-.17148
+G1 X-.029 Y-.244 Z0 E-.25721
+G1 X-.096 Y-.298 Z0 E-.34295
+G1 X-.179 Y-.323 Z0 E-.42869
+G1 X-.265 Y-.314 Z0 E-.51443
+G1 X-.341 Y-.274 Z0 E-.60016
+G1 X-.396 Y-.208 Z0 E-.6859
+G1 X-.422 Y-.126 Z0 E-.77164
+G1 X-.415 Y-.04 Z0 E-.85738
+G1 X-104.436 Y80.979 Z0 E-.94311
+; MANUAL_TOOL_CHANGE T0
+G92 E0
+G1 X64.96 Y-141.092 Z0
+G1 F1117.78;marker
+G1 X48.914 Y12.428 Z.086 F7200
 M900 K0; Override pressure advance value
-G1 E-.387 F1800 ; retract
-; MANUAL_TOOL_CHANGE T0 ; change extruder
-G92 E0 ; reset extrusion distance
-; MANUAL_TOOL_CHANGE T0 ; change extruder
-G92 E0 ; reset extrusion distance
-G1 X-71.8273 Y195.4512 Z0 ; move
-G1 X106.1398 Y34.3111 Z0
-G1 X59.7879 Y105.695 Z0 ; move
+G1 F859.358;marker
+G1 F930.701;marker
+G1 X-176.668 Y42.667 Z.086 E-.92628
+G1 X81.902 Y59.901 Z.173
+G1 X81.902 Y59.901 Z.573 F7200
+G1 F1045.535;marker
+G1 X81.902 Y59.901 Z0 F7200
+M204 S24067
+G1 X186.32 Y-91.687 Z0
+G1 E1.63094 F1800
 G90
 G21
-M1020 S0 H-1 ; change extruder
-G1 X58.416 Y-197.138 ; move
-G2 X142.475 Y-188.706 I.1 J-.2 E0 ; arc
-G1 X53.476 Y-134.987 E53.47649
-G1 X24.284 Y120.4 ; move
-M109 S202 T2 ; set nozzle temperature and wait for it to be reached
-M190 S62 ; set bed temperature and wait for it to be reached
-M106 P2 S255 
-M191 S42 ;set chamber_temperature and wait for it to be reached
-M106 P2 S0 
+M1020 S0 H-1
+M106 S48
+M106 P2 S12
+M106 P3 S12
+G1 X-100.691 Y-123.2 F7200
+G1 X-82.945 Y-35.675 Z.028 F7200
 G10 ; retract
-M106 S48 ; enable fan
-M106 P2 S25 ; enable additional fan 
-M106 P3 S25 ; enable exhaust fan 
-G1 X6.629 Y-53.756 E6.62896
-M104 S200 T0 ; set nozzle temperature
-M140 S60 ; set bed temperature
-M141 S40;set chamber_temperature
+G1 X-68.394 Y107.48 Z0 F7200
+G1 Z.4 F7200
+G1 Z0 F7200
+G1 Z0 F7200
+G1 X-30.369 Y150.437 F7200
+G1 Z.4 F7200
+G1 X-40.669 Y78.348
+M1020 S2 H-1
+M204 S13854
+G1 X57.123 Y-158.927
+M1020 S2 H-1
+M204 S34439
+G1 X192.151 Y155.873 F7200
+M204 S2412
+M1020 S2 H-1
+M106 S0
+M106 P2 S0
+M106 P3 S0
+G90
+G21
+M1020 S0 H-1
+G92 E0
+G1 X58.3715 Y-50.3615
+G1 X160.2786 Y-179.6325
+G1 X157.4019 Y148.8413
+M1020 S0 H-1
+G92 E0
+G1 X-81.7741 Y48.3637 E.903703
+G1 X-117.6758 Y17.763 E.903703
+M106 S48
+M106 P2 S12
+M106 P3 S12
+G1 X-18.9022 Y-32.1638 F7200
+G1 Z0 F7200
+M204 S24177
+G1 Z-.1197 F7200
+G1 X90.697 Y27.9976 Z0
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+M204 S17743
+M1020 S2 H-1
+G92 E0
+G1 X8.9221 Y82.7281 Z.325 F7200
+G1 X-44.7456 Y-150.03 Z0 F7200
+G1 X-133.705 Y147.925 E-.64397
+G1 X181.637 Y-79.741 F7200
+G1 X-100.08 Y-144.568
+G1 X88.666 Y27.793 E-.24405
 G11 ; unretract
+G92 E0
+G1 X65.222 Y199.856
+M106 S48
+M106 P2 S25
+M106 P3 S25
+G17
+G3 Z.4 I.132 J0 P1  F7200
+G1 F915.42;marker
+Input shaping is only supported by Klipper, RepRapFirmware and Marlin 2.
+M205 X3.30756 Y3.30756 Z0 E0
 G10 ; retract
-M109 S202 T2 ; set nozzle temperature and wait for it to be reached
-M190 S62 ; set bed temperature and wait for it to be reached
-M106 P2 S255 
-M191 S42 ;set chamber_temperature and wait for it to be reached
-M106 P2 S0 
-M900 K0.3044 L1000 M10 ; Override pressure advance value
-G1 X-28.354 Y-108.368 E.23735 ; move
-G11 ; unretract
-G1 X127.291 Y-168.006 ; move
-G1 F1188.544 ; speed;marker
-G1 X60.349 Y33.746 ; move
-G1 X188.804 Y162.398 ; move
-M106 S48 ; enable fan
-M106 P2 S12 ; enable additional fan 
-M106 P3 S12 ; enable exhaust fan 

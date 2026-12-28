@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 orca-config.workspace = true
+orca-geometry.workspace = true
 
 [[example]]
 name = "gcode_replay"

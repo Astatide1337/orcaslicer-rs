@@ -11,6 +11,15 @@ use std::{
 };
 
 pub struct GCodeWriter {
+    last_accel: [u32; 2],
+    last_jerk: f64,
+    pending: f64,
+    lift_type: LiftType,
+    pub first_layer: bool,
+    pub position_clear: bool,
+    pub force_normal_lift: bool,
+    pub first_layer_test: Option<Box<dyn Fn([f64; 3]) -> bool>>,
+    pub scale: orca_geometry::Scale,
     pub tools: Extruders,
     pub kinematics: MachineKinematics,
     pub position: [f64; 3],
@@ -18,6 +27,7 @@ pub struct GCodeWriter {
     pub lifted: f64,
     pub current_speed: f64,
     pub bbl: bool,
+    pub full_gcode_comment: bool,
     pub force_standard_precision: bool,
     pub start_label: String,
     pub end_label: String,
@@ -37,6 +47,15 @@ impl GCodeWriter {
     pub fn new(config: PrintConfig, mut ids: Vec<usize>) -> Self {
         ids.sort_unstable();
         Self {
+            last_accel: [0; 2],
+            last_jerk: 0.,
+            pending: 0.,
+            lift_type: LiftType::Normal,
+            first_layer: true,
+            position_clear: false,
+            force_normal_lift: false,
+            first_layer_test: None,
+            scale: Default::default(),
             tools: Extruders::new(config, ids.last().map_or(0, |i| i + 1)),
             kinematics: Default::default(),
             position: [0.; 3],
@@ -44,6 +63,7 @@ impl GCodeWriter {
             lifted: 0.,
             current_speed: 3600.,
             bbl: false,
+            full_gcode_comment: true,
             force_standard_precision: false,
             start_label: String::new(),
             end_label: String::new(),
@@ -51,6 +71,9 @@ impl GCodeWriter {
             current: None,
             bed: (0, true),
         }
+    }
+    fn note<'a>(&self, s: &'a str) -> &'a str {
+        if self.full_gcode_comment { s } else { "" }
     }
     pub fn config(&self) -> &PrintConfig {
         &self.tools.config
@@ -107,7 +130,7 @@ impl GCodeWriter {
         if self.config().use_relative_e_distances {
             String::new()
         } else {
-            "G92 E0 ; reset extrusion distance\n".into()
+            format!("G92 E0{}\n", self.note(" ; reset extrusion distance"))
         }
     }
     pub fn toolchange_prefix(&self) -> &'static str {
@@ -142,7 +165,7 @@ impl GCodeWriter {
         } else {
             format!("{}{i}", self.toolchange_prefix())
         };
-        format!("{code} ; change extruder\n{}", self.reset_e(true))
+        format!("{code}{}\n{}", self.note(" ; change extruder"), self.reset_e(true))
     }
     pub fn add_object_change_labels(&mut self, out: &mut String) {
         out.push_str(&self.end_label);
@@ -154,7 +177,7 @@ impl GCodeWriter {
         self.current_speed = f;
         out.push_str("G1");
         emit_axis(out, 'F', f, 3);
-        comment(out, text);
+        comment(out, self.note(text));
         out.push_str(marker);
         out.push('\n');
     }
@@ -178,7 +201,7 @@ impl GCodeWriter {
             self.tools.extrude(i, de);
             emit_axis(out, 'E', self.tools.e_to_emit(i, high, 0.), 5 + usize::from(high));
         }
-        comment(out, text);
+        comment(out, self.note(text));
         out.push('\n');
     }
     /// None corresponds to force_no_extrusion.
@@ -250,7 +273,7 @@ impl GCodeWriter {
         let e = self.tools.e_to_emit(self.active(), high, extra);
         emit_axis(&mut out, 'E', e, 5 + usize::from(high));
         emit_axis(&mut out, 'F', speed as f64 * 60., 3);
-        comment(&mut out, text);
+        comment(&mut out, self.note(text));
         out.push('\n');
         out
     }
@@ -330,36 +353,31 @@ impl GCodeWriter {
             return String::new();
         }
         let p = (100. * num as f64 / total as f64 + 0.5).floor() as u32;
-        format!("M73 P{} ; update progress\n", if allow_100 { p } else { p.min(99) })
+        format!("M73 P{}{}\n", if allow_100 { p } else { p.min(99) }, self.note(" ; update progress"))
     }
     pub fn set_fan(&self, speed: u32) -> String {
-        Self::fan(self.flavor(), speed, self.config().part_cooling_fan_min_pwm.max(0) as u32)
+        self.fan(self.flavor(), speed, self.config().part_cooling_fan_min_pwm.max(0) as u32)
     }
-    pub fn fan(flavor: GCodeFlavor, speed: u32, min_pwm: u32) -> String {
+    pub fn fan(&self, flavor: GCodeFlavor, speed: u32, min_pwm: u32) -> String {
         let maker = matches!(flavor, MakerWare | Sailfish);
         if speed == 0 {
-            return format!("{} ; disable fan\n", if maker { "M127" } else { "M106 S0" });
+            return format!("{}{}\n", if maker { "M127" } else { "M106 S0" }, self.note(" ; disable fan"));
         }
+        let note = self.note(" ; enable fan");
         if maker {
-            return "M126 ; enable fan\n".into();
+            return format!("M126{note}\n");
         }
         let axis = if matches!(flavor, Mach3 | Machinekit) { 'P' } else { 'S' };
         let pwm = (255.5 * speed.max(min_pwm) as f64 / 100.) as u32;
-        format!("M106 {axis}{pwm} ; enable fan\n")
+        format!("M106 {axis}{pwm}{note}\n")
     }
-    pub fn set_additional_fan(speed: u32) -> String {
-        format!(
-            "M106 P2 S{} ; {} additional fan \n",
-            (255. * speed as f64 / 100.) as i32,
-            if speed == 0 { "disable" } else { "enable" }
-        )
+    pub fn set_additional_fan(&self, speed: u32) -> String {
+        let note = self.note(if speed == 0 { " ; disable additional fan " } else { " ; enable additional fan " });
+        format!("M106 P2 S{}{note}\n", (255. * speed as f64 / 100.) as i32)
     }
-    pub fn set_exhaust_fan(speed: i32) -> String {
-        format!(
-            "M106 P3 S{} ; {} exhaust fan \n",
-            (speed as f64 / 100. * 255.) as i32,
-            if speed == 0 { "disable" } else { "enable" }
-        )
+    pub fn set_exhaust_fan(&self, speed: i32) -> String {
+        let note = self.note(if speed == 0 { " ; disable exhaust fan " } else { " ; enable exhaust fan " });
+        format!("M106 P3 S{}{note}\n", (speed as f64 / 100. * 255.) as i32)
     }
     pub fn set_temperature(&self, temp: u32, wait: bool, tool: i32) -> String {
         let c = self.config();
@@ -424,3 +442,6 @@ impl GCodeWriter {
         if self.config().auxiliary_fan { format!("M106 P2 S255 \n{code}M106 P2 S0 \n") } else { code }
     }
 }
+mod limits;
+mod travel;
+pub use travel::LiftType;
