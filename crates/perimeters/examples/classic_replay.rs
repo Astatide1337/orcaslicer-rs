@@ -23,7 +23,8 @@ fn emit(s: &mut String, c: &ExtrusionEntityCollection) {
     for e in &c.entities {
         match e {
             ExtrusionEntity::Loop(l) => {
-                write!(s, " L {} {} {}", l.inset_idx, l.loop_role, l.paths.len()).unwrap();
+                write!(s, " L {} {} {} {}", l.inset_idx, l.loop_role, l.print_after_infill as u8, l.paths.len())
+                    .unwrap();
                 for p in &l.paths {
                     emit_path(s, p)
                 }
@@ -67,7 +68,16 @@ fn replay(line: &str) -> String {
     let inner = Flow::new(read!(), 0.2, 0.4).unwrap();
     let mut rings = (0..read!()).map(|_| Polygon::new((0..read!()).map(|_| Point::new(read!(), read!())).collect()));
     let expolygon = ExPolygon { contour: rings.next().unwrap(), holes: rings.collect() };
+    region.detect_overhang_wall = it.next() == Some("1");
+    region.overhang_reverse = it.next() == Some("1");
+    region.overhang_reverse_internal_only = it.next() == Some("1");
+    region.unsupported_wall_last = it.next() == Some("1");
+    region.overhang_reverse_threshold = orca_config::FloatOrPercent::new(50., true);
+    let mut lower = expolygon.clone();
+    lower.translate(Point::new(read!(), read!()));
     let g = PerimeterGenerator {
+        lower: Some(&[lower]),
+        overhang: Flow::bridging_flow(0.4, 0.4),
         slices: &[Surface { expolygon, ..Default::default() }],
         layer,
         layer_height: 0.2,

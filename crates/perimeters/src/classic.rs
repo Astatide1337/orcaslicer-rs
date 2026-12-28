@@ -15,6 +15,8 @@ pub struct PerimeterGenerator<'a> {
     pub outer: Flow,
     pub inner: Flow,
     pub solid: Flow,
+    pub overhang: Flow,
+    pub lower: Option<&'a [ExPolygon]>,
     pub region: &'a PrintRegionConfig,
     pub object: &'a PrintObjectConfig,
     pub print: &'a PrintConfig,
@@ -123,7 +125,13 @@ fn sandwich(entities: &mut [ExtrusionEntity]) {
     }
 }
 impl PerimeterGenerator<'_> {
-    fn traverse(&self, rings: &[Ring], thin: &[ThickPolyline], small: Flow) -> Result<Vec<ExtrusionEntity>, FlowError> {
+    fn traverse(
+        &self,
+        rings: &[Ring],
+        thin: &[ThickPolyline],
+        small: Flow,
+        support: &mut crate::overhang::Support,
+    ) -> Result<Vec<ExtrusionEntity>, FlowError> {
         let mut paths = vec![];
         for ring in rings {
             let (role, flow) = if ring.depth > 0 {
@@ -144,9 +152,9 @@ impl PerimeterGenerator<'_> {
                 height: self.layer_height as f32,
                 mm3_per_mm: flow.mm3_per_mm()?,
             };
-            let path = attr.path(&ring.polygon.split_at_index(0).unwrap());
+            let segments = self.segments(&ring.polygon, ring.hole, attr, support)?;
             paths.push(ExtrusionEntity::Loop(ExtrusionLoop {
-                paths: vec![path],
+                paths: segments,
                 inset_idx: ring.depth,
                 loop_role,
                 ..Default::default()
@@ -165,9 +173,11 @@ impl PerimeterGenerator<'_> {
                 out.push(path);
                 continue;
             };
-            let mut children = self.traverse(&r.children, &[], small)?;
+            let mut children = self.traverse(&r.children, &[], small, support)?;
             let ccw = (self.region.wall_direction == WallDirection::CounterClockwise) == (!r.hole || r.thin);
-            if r.polygon.is_counter_clockwise() != ccw {
+            if let ExtrusionEntity::Loop(l) = &path
+                && l.polygon().is_counter_clockwise() != ccw
+            {
                 path.reverse()
             }
             if !r.hole {
@@ -178,11 +188,12 @@ impl PerimeterGenerator<'_> {
         }
         Ok(out)
     }
-    /// Classic islands without adjacent-layer clipping.
+    /// Classic islands with optional lower-layer support.
     pub fn process_classic(&self) -> Result<Perimeters, PerimeterError> {
         let s = self.scale;
         let cfg = self.region;
         let mut out = Perimeters::default();
+        let mut support = self.support();
         let ew = self.outer.scaled_width(s);
         let es = self.outer.scaled_spacing(s);
         let iw = self.inner.scaled_width(s);
@@ -226,7 +237,8 @@ impl PerimeterGenerator<'_> {
             let mut contours = vec![];
             let mut holes = vec![];
             if count > 0 {
-                for i in 0..=count {
+                let requested = count;
+                for i in 0..=requested {
                     let mut offsets = vec![];
                     let mut smaller = vec![];
                     if i == 0 {
@@ -322,7 +334,9 @@ impl PerimeterGenerator<'_> {
                 }
                 let rings = nest(contours, holes);
                 let single = rings.len() == 1 && rings[0].children.len() == 1 && rings[0].children[0].narrow;
-                let entities = self.traverse(&rings, &thin, small)?;
+                support.steep = [false; 2];
+                let mut entities = self.traverse(&rings, &thin, small, &mut support)?;
+                self.reorient(&mut entities, support.steep);
                 if !entities.is_empty() {
                     let mut island =
                         ExtrusionEntity::Collection(ExtrusionEntityCollection { entities, ..Default::default() });
@@ -338,6 +352,9 @@ impl PerimeterGenerator<'_> {
                         {
                             sandwich(&mut c.entities)
                         }
+                    }
+                    if let ExtrusionEntity::Collection(c) = &mut island {
+                        self.defer(&mut c.entities)
                     }
                     out.loops.entities.push(island)
                 }

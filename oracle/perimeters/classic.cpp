@@ -13,7 +13,7 @@ static void emit(const ExtrusionEntityCollection &c){
     std::cout << " C " << c.size();
     for(auto *e:c.entities){
         if(auto *l=dynamic_cast<ExtrusionLoop*>(e)){
-            std::cout << " L " << l->inset_idx << ' ' << int(l->loop_role()) << ' ' << l->paths.size();
+            std::cout << " L " << l->inset_idx << ' ' << int(l->loop_role()) << ' ' << l->print_after_infill << ' ' << l->paths.size();
             for(auto &p:l->paths) emit_path(p);
         } else if(auto *child=dynamic_cast<ExtrusionEntityCollection*>(e))emit(*child);
         else {std::cout << " P";emit_path(*dynamic_cast<ExtrusionPath*>(e));}
@@ -59,6 +59,21 @@ int main(){
         g.ext_perimeter_flow=Flow(outer,.2f,.4f);
         g.layer_id=layer;
         g.upper_slices_same_region=nullptr;
+        int detect,reverse,internal,defer;
+        coord_t dx,dy;
+        std::cin >> detect >> reverse >> internal >> defer >> dx >> dy;
+        region.detect_overhang_wall.value=detect;
+        region.overhang_reverse.value=reverse;
+        region.overhang_reverse_internal_only.value=internal;
+        region.unsupported_wall_last.value=defer;
+        region.extra_perimeters_on_overhangs.value=false;
+        region.counterbore_hole_bridging.value=chbNone;
+        region.overhang_reverse_threshold.value=50;
+        region.overhang_reverse_threshold.percent=true;
+        ExPolygons lower{ex};
+        lower.front().translate(dx,dy);
+        g.lower_slices=&lower;
+        g.overhang_flow=Flow::bridging_flow(.4f,.4f);
         g.process_classic();
         emit(loops);emit(gaps);
         for(auto &polys:{to_polygons(fill.surfaces),to_polygons(rest)}){
