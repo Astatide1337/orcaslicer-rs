@@ -539,13 +539,13 @@ src/libslic3r/Support/SupportMaterial.hpp	102	partial	crates/supports	oracle/sup
 src/libslic3r/Support/SupportParameters.hpp	341	ported	crates/supports/src/parameters.rs	oracle/supports/run.sh
 src/libslic3r/Support/SupportSpotsGenerator.cpp	1295	todo		
 src/libslic3r/Support/SupportSpotsGenerator.hpp	160	todo		
-src/libslic3r/Support/TreeModelVolumes.cpp	945	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; whole columns cached per radius
-src/libslic3r/Support/TreeModelVolumes.hpp	567	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; whole columns cached per radius
-src/libslic3r/Support/TreeSupport.cpp	4101	partial	crates/supports/src/tree_contacts.rs	oracle/supports/run.sh; circular and polygon branch dropping, smoothing, walls, infill and ironing, no belt or lightning
-src/libslic3r/Support/TreeSupport.hpp	555	partial	crates/supports/src/tree_contacts.rs	oracle/supports/run.sh; circular and polygon branch dropping, smoothing, walls, infill and ironing, no belt or lightning
-src/libslic3r/Support/TreeSupport3D.cpp	4358	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; organic tips, influence areas, merging, smoothing, mesh slicing, model contacts and paths. Belt pending
-src/libslic3r/Support/TreeSupport3D.hpp	344	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; organic tips, influence areas, merging, smoothing, mesh slicing, model contacts and paths. Belt pending
-src/libslic3r/Support/TreeSupportCommon.hpp	810	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; branch geometry, layer heights and roof placement
+src/libslic3r/Support/TreeModelVolumes.cpp	945	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; collision, avoidance, placement and walls cached by radius and layer
+src/libslic3r/Support/TreeModelVolumes.hpp	567	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; collision, avoidance, placement and walls cached by radius and layer
+src/libslic3r/Support/TreeSupport.cpp	4101	ported	crates/supports/src/tree_contacts.rs	oracle/supports/run.sh; tree_drop.rs and toolpaths.rs cover branch dropping, smoothing, walls, ironing, lightning and belt landings
+src/libslic3r/Support/TreeSupport.hpp	555	ported	crates/supports/src/tree_contacts.rs	oracle/supports/run.sh; tree_drop.rs and toolpaths.rs cover branch dropping, smoothing, walls, ironing, lightning and belt landings
+src/libslic3r/Support/TreeSupport3D.cpp	4358	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; tree/ covers sampling, routing, merging, smoothing, mesh slicing, model contacts, vertical paint and belt clipping
+src/libslic3r/Support/TreeSupport3D.hpp	344	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; tree/ covers sampling, routing, merging, smoothing, mesh slicing, model contacts, vertical paint and belt clipping
+src/libslic3r/Support/TreeSupportCommon.hpp	810	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; branch geometry, layer heights, roof placement and support infill
 src/libslic3r/Surface.cpp	100	ported	crates/geometry/src/surface.rs	oracle/bridge/run.sh
 src/libslic3r/Surface.hpp	319	ported	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/SurfaceCollection.cpp	174	ported	crates/geometry/src/surface.rs	oracle/bridge/run.sh
