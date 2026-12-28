@@ -359,7 +359,9 @@ pub fn nearest_clear_anchor(
     best
 }
 
+mod plan;
 mod prime;
+pub use plan::*;
 pub use prime::*;
 
 fn nozzle_change_width(nozzle: f32) -> f32 {
