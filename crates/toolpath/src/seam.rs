@@ -215,7 +215,8 @@ pub struct ExtrusionLoopSloped {
 impl ExtrusionLoopSloped {
     /// Length is in mm, gap and maximum segment length are scaled.
     pub fn new(paths: &mut Vec<ExtrusionPath>, gap: f64, length: f64, segment: f64, start: f64, s: Scale) -> Self {
-        assert!(segment >= 2.);
+        // The original halves shorter lines without end.
+        let segment = segment.max(2.);
         trim(paths, s.scale(0.05));
         let length = length.min(paths.iter().fold(0., |a, p| a + p.length() * s.factor()));
         let mut out = Self::default();

@@ -2,7 +2,7 @@
 
 Baseline: OrcaSlicer v2.5.5, `3c88cf76`. See [DECISIONS.md](DECISIONS.md) for the rules and the known differences, and [inventory.tsv](../port/inventory.tsv) for the state of every upstream file.
 
-The program cannot slice yet: the units below are the parts it will be made of.
+The engine slices an OBJ file to the same G-code bytes as the official program for the printers and settings listed under "Whole slices". There is no command line program or user interface yet.
 
 ## Units
 
@@ -44,7 +44,19 @@ The program cannot slice yet: the units below are the parts it will be made of.
 
 Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts that take one.
 
-First end-to-end target, not reached yet: `tests/data/20mm_cube.obj` with the Creality Ender-3 0.4 profile must give the same G-code bytes as the official binary.
+## Whole slices
+
+`oracle/export/corpus.py SEED COUNT JOBS OPTIONS` slices upstream's test models with random shipped profiles, each with up to OPTIONS random changed settings, using the official binary. `oracle/export/compare.py PREFIX` slices the same models in Rust and compares every line except the one with the time of the export.
+
+| Seeds | Changed settings | Slices of the official program | Identical |
+|---|---|---|---|
+| 11, 12, 13 | up to 40 | 704 | 704, after repairs |
+| 14 | up to 12 | 454 | 453 at the first try, 454 after a repair |
+| 15 | up to 25 | 335 | 335 at the first try |
+
+The generator leaves out Bambu Lab printers, belt printers and printers with more than one nozzle, and every plate has one object and one filament. Fuzzy skin is not compared because upstream seeds it from the clock. Ten slices are stored in `oracle/export/cases` and run with `cargo test`.
+
+The exporter refuses what is not ported, with an error: Bambu Lab, belt and independent dual extruder (IMEX) printers, more than one filament, tree supports, bed exclusion volumes, wrapping detection, the farthest-point timelapse and pipeline plug-ins.
 
 ## Fuzzy skin reproducibility
 
