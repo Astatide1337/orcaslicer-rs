@@ -1,4 +1,5 @@
 //! FillBase.cpp and constant-width FillConcentric.cpp.
+mod cross_hatch;
 mod join;
 pub use join::join_close_ends;
 use orca_toolpath::{ExtrusionAttributes, ExtrusionEntityCollection, ExtrusionRole, Flow, FlowError};

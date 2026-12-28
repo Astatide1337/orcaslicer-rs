@@ -1,3 +1,8 @@
+#include "libslic3r/Fill/FillCrossHatch.hpp"
+#include "libslic3r/Fill/Fill3DHoneycomb.hpp"
+#include "libslic3r/Fill/FillGyroid.hpp"
+#include "libslic3r/Fill/FillPlanePath.hpp"
+#include "libslic3r/Fill/FillSpiralInset.hpp"
 #include "libslic3r/Fill/FillTpmsD.hpp"
 #include "libslic3r/Fill/FillLine.hpp"
 #include "libslic3r/Fill/FillHoneycomb.hpp"
@@ -31,9 +36,12 @@ int main() {
             else s.expolygon.holes.emplace_back(std::move(p));
         }
         FillConcentric concentric; FillHoneycomb honeycomb; FillLine line; FillTpmsD tpms;
-        Fill *patterns[] = {&concentric, &honeycomb, &line, &tpms};
+        FillCrossHatch cross; Fill3DHoneycomb honey3; FillGyroid gyroid;
+        FillHilbertCurve hilbert; FillOctagramSpiral octagram; FillArchimedeanChords arch; FillSpiralInset spiral;
+        Fill *patterns[] = {&concentric, &honeycomb, &line, &tpms, &cross, &honey3, &gyroid, &hilbert, &octagram, &arch, &spiral};
         Fill &f = *patterns[pattern];
         f.z = z;
+        params.layer_height = .1 + .01 * (layer % 14);
         params.anchor_length_max = 0;
         f.layer_id = layer;
         f.spacing = spacing;
