@@ -130,7 +130,7 @@ pub struct Curve {
 }
 impl Curve {
     pub fn fit(points: &[[f32; 3]], weights: &[f32], segments: usize) -> Self {
-        assert!(segments > 0 && segments <= points.len() && points.len() == weights.len());
+        assert!(segments > 0 && !points.is_empty() && points.len() == weights.len());
         let start = points[0][2];
         let step = (points.last().unwrap()[2] - start) / segments as f32;
         let cols = segments + 1;

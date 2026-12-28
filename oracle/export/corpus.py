@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS [tree|timelapse|belt]]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
+"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS [tree|timelapse|belt|nozzles]]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
 import shutil, json, os, random, subprocess, sys, time, glob
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import overrides
 from concurrent.futures import ThreadPoolExecutor
@@ -9,6 +9,7 @@ root = os.path.expanduser('~/.local/share/orcaslicer-rs'); prof = root + '/refer
 here = os.environ.get('ORCA_ORACLE_CACHE', os.path.expanduser('~/.cache/orcaslicer-rs')) + '/export'; rng = random.Random(seed); repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 models = [m for m in sorted(glob.glob(root + '/reference/tests/data/*.obj'))]
 belt = sys.argv[8:] == ['belt']
+nozzles = sys.argv[8:] == ['nozzles']
 trees = sys.argv[8:] == ['tree']
 if trees:
     models = [m for m in models if os.path.basename(m) in
@@ -37,7 +38,7 @@ def case(n):
         machines = good(ms)
         if not machines: continue
         m = rng.choice(machines)
-        if len(get(ms, m, 'nozzle_diameter') or [1]) > 1: continue
+        if (len(get(ms, m, 'nozzle_diameter') or [1]) > 1) != nozzles: continue
         fit = lambda items: [k for k in good(items) if m in (get(items, k, 'compatible_printers') or [])]
         if belt:
             if get(ms, m, 'belt_printer') != '1': continue
