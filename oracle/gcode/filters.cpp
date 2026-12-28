@@ -1,3 +1,4 @@
+#include <boost/log/core.hpp>
 #define NANOSVG_IMPLEMENTATION
 #include "nanosvg/nanosvg.h"
 #include "GCodeReader.hpp"
@@ -20,6 +21,7 @@ template<class T> void bits(T x) {
     std::cout << std::hex << u << ' ' << std::dec;
 }
 int main(int argc,char **argv) {
+    boost::log::core::get()->set_logging_enabled(false);
     std::ios::sync_with_stdio(false);
     PrintConfig c;
     std::string mode=argv[1];
@@ -56,6 +58,8 @@ int main(int argc,char **argv) {
         c.fan_max_speed.values={85};
         c.auxiliary_fan.value=bool(flags&2);
         c.filament_diameter.values={1.75,1.75};
+        // The filter indexes even Bambu firmware commands T1000 and T1100 as tools.
+        if(mode=="pressure")c.filament_diameter.values.resize(1101,1.75);
         GCode g;
         g.apply_print_config(c);
         g.writer().set_extruders({0,1});g.writer().init_extruder(0);

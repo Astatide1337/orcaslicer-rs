@@ -35,7 +35,7 @@ fn replay(mode: &str, flags: u32, input: &str) -> String {
                 max_volumetric_extrusion_rate_slope: 2.5,
                 max_volumetric_extrusion_rate_slope_segment_length: 2.,
                 extrusion_rate_smoothing_external_perimeter_only: flags & 2 != 0,
-                filament_diameter: vec![1.75, 1.75],
+                filament_diameter: vec![1.75; 1101],
                 ..c
             };
             let mut pe = PressureEqualizer::new(&c);

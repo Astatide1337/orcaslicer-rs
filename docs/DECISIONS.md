@@ -54,6 +54,8 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 
 Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text.
 
+- PressureEqualizer indexes the diameter vector without checking tool IDs. Finished Bambu files contain T1000 and T1100. Rust returns an error for an unknown tool. The replay provides diameters through index 1100 to both implementations to make this comparison defined.
+
 ## 7. Known differences
 
 - The macro language and the preset conditions use Rust's `fancy-regex` where upstream uses Boost.Regex. Results are compared on the expressions of every bundled profile and on random ones. The wording that explains an invalid expression differs, except for the two most common mistakes.
