@@ -69,26 +69,6 @@ fn replay(line: &str) -> String {
                     role: ExtrusionRole::SolidInfill,
                     flow,
                 },
-                |region, _, _| {
-                    let n: usize = read!();
-                    assert_eq!(region.holes.len() + 1, n);
-                    for ring in region.contours() {
-                        let k: usize = read!();
-                        let points: Vec<_> = (0..k).map(|_| Point::new(read!(), read!())).collect();
-                        assert_eq!(ring.points, points)
-                    }
-                    let count: usize = read!();
-                    (0..count)
-                        .map(|_| {
-                            let n: usize = read!();
-                            let path = Polyline::new((0..n).map(|_| Point::new(read!(), read!())).collect());
-                            let width = (0..2 * (n - 1))
-                                .map(|_| f64::from_bits(u64::from_str_radix(input.next().unwrap(), 16).unwrap()))
-                                .collect();
-                            ThickPolyline { path, width, endpoints: [false; 2] }
-                        })
-                        .collect()
-                },
             )
             .unwrap();
             assert!(input.next().is_none());
@@ -98,28 +78,15 @@ fn replay(line: &str) -> String {
             let flow = Flow::new((spacing + 0.05) as f32, 0.2, 0.4).unwrap();
             let mode = [WallPattern::Concentric, WallPattern::ConcentricInternal, WallPattern::SpiralInset]
                 [pattern as usize - 35];
-            let lines = f.concentric_arachne(
-                &[surface],
-                mode,
-                FillParams { density: 1., dont_adjust: false, ..params },
-                flow,
-                [0.4, 0.2],
-                |_| {
-                    let n: usize = read!();
-                    (0..n)
-                        .map(|_| {
-                            let inset = read!();
-                            let closed = input.next() == Some("1");
-                            let n: usize = read!();
-                            let path = Polyline::new((0..n).map(|_| Point::new(read!(), read!())).collect());
-                            let width = (0..2 * (n - 1))
-                                .map(|_| f64::from_bits(u64::from_str_radix(input.next().unwrap(), 16).unwrap()))
-                                .collect();
-                            Wall { inset, closed, line: ThickPolyline { path, width, endpoints: [false; 2] } }
-                        })
-                        .collect()
-                },
-            );
+            let lines = f
+                .concentric_arachne(
+                    &[surface],
+                    mode,
+                    FillParams { density: 1., dont_adjust: false, ..params },
+                    flow,
+                    [0.4, 0.2],
+                )
+                .unwrap();
             assert!(input.next().is_none());
             let Some(c) = f
                 .wall_extrusion(

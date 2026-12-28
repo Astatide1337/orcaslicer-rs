@@ -148,7 +148,7 @@ src/libslic3r/ElephantFootCompensation.hpp	18	todo
 src/libslic3r/Emboss.cpp	2276	todo		
 src/libslic3r/Emboss.hpp	481	todo		
 src/libslic3r/EmbossShape.hpp	145	todo		
-src/libslic3r/ExPolygon.cpp	559	partial	crates/geometry	oracle/geometry/run.sh
+src/libslic3r/ExPolygon.cpp	559	partial	crates/geometry	oracle/geometry/run.sh,oracle/fill/run.sh
 src/libslic3r/ExPolygon.hpp	623	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/ExPolygonCollection.cpp	136	todo		
 src/libslic3r/ExPolygonCollection.hpp	44	todo		
@@ -195,10 +195,10 @@ src/libslic3r/Fill/FillAdaptive.cpp	2105	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillAdaptive.hpp	126	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillBase.cpp	3161	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillBase.hpp	273	partial	crates/fill	oracle/fill/run.sh
-src/libslic3r/Fill/FillConcentric.cpp	203	partial	crates/fill	oracle/fill/run.sh
-src/libslic3r/Fill/FillConcentric.hpp	39	partial	crates/fill	oracle/fill/run.sh
-src/libslic3r/Fill/FillConcentricInternal.cpp	120	partial	crates/fill	oracle/fill/run.sh
-src/libslic3r/Fill/FillConcentricInternal.hpp	27	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/FillConcentric.cpp	203	ported	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/FillConcentric.hpp	39	ported	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/FillConcentricInternal.cpp	120	ported	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/FillConcentricInternal.hpp	27	ported	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillCornerSmoothing.cpp	331	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillCornerSmoothing.hpp	140	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillCrossHatch.cpp	246	partial	crates/fill	oracle/fill/run.sh
@@ -215,8 +215,8 @@ src/libslic3r/Fill/FillPlanePath.cpp	427	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillPlanePath.hpp	109	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillRectilinear.cpp	4089	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillRectilinear.hpp	241	partial	crates/fill	oracle/fill/run.sh
-src/libslic3r/Fill/FillSpiralInset.cpp	495	partial	crates/fill	oracle/fill/run.sh
-src/libslic3r/Fill/FillSpiralInset.hpp	42	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/FillSpiralInset.cpp	495	ported	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/FillSpiralInset.hpp	42	ported	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillTpmsD.cpp	195	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillTpmsD.hpp	46	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillTpmsFK.cpp	197	partial	crates/fill	oracle/fill/run.sh
