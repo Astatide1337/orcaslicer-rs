@@ -2,7 +2,7 @@
 
 Baseline: OrcaSlicer v2.5.5, `3c88cf76`. See [DECISIONS.md](DECISIONS.md) for the rules and the known differences, and [inventory.tsv](../port/inventory.tsv) for the state of every upstream file.
 
-The engine slices an OBJ file to the same G-code bytes as the official program for the printers and settings listed under "Whole slices". There is no command line program or user interface yet.
+The engine slices an OBJ file to the same G-code bytes as the official program for the printers and settings listed under "Whole slices". The command line is partially implemented. There is no graphical interface yet.
 
 ## Units
 
@@ -32,6 +32,8 @@ The engine slices an OBJ file to the same G-code bytes as the official program f
 | Layers up to finished fills | `slicer` | Claude | `STEPS=1 oracle/print/run.sh`: walls, surfaces, shells, bridges, fills, ironing, simplification and overhangs of whole objects, starting from the model; 6,000 identical requests (seeds 9500–9507, 9600–9607, 9700–9707, 9800–9807, and 30200–30207 with short filament lists and many equal ironing regions) | no |
 | Walls, fuzzy skin, bridges, interlocking | `perimeters` | GPT-6.3 Astra | `oracle/perimeters/*.sh`, `oracle/bridge/run.sh`; 18,000 wall cases in the recheck | yes |
 | Polygon triangulation (GLU) | `geometry` | Claude | `oracle/geometry/tess.sh`: 48,000 polygons, half of them degenerate, and 2,021 capped cuts | no |
+| Object and support masses | `export`, `gcode` | GPT-6.3 Astra | `oracle/cli/options.py 3` matched 75/75 command lines including statistics for two objects, an assembly, supports, brim, raft and sequential printing. A Rust test checks two instances with a modifier, separate bodies, support and plate totals. Belt slicing is refused. | no |
+| Mesh and paint inspection | `cli` | GPT-6.3 Astra | The same CLI comparison plus `oracle/cli/options.py 3 seed=73421 seed=98217` matched 60/60 additional mesh, paint and statistics commands. All 20 upstream OBJ files under 1 MB matched with `--inspect-mesh --arrange 0`. The project reader's `split.3mf` paint report matched the official CLI. General 3MF input and multi-bed placement are missing. | no |
 | G-code writer, reader, filters, time estimate | `gcode` | GPT-6.3 Astra | `oracle/gcode/run.sh`: 104,000 writer calls, 50,000 extruder states, 416 filter runs and 390 processor runs. Rechecked with new seeds and three other sliced files. Windows and plug-in post-processing and part of the processor's result are missing; forced ooze prevention with T1000 crashes the reference and is not compared | yes |
 | Flat-bed brim | `brim` | GPT-6.3 Astra | `oracle/brim/run.sh`: 1,500 identical plates (seeds 994, 1721 and 58372). Includes automatic widths, ears, inner brims, multiple groups and instances, normal and tree supports. Belt brim is separate and unported | yes |
 | Layer fills and ironing | `slicer`, `fill` | GPT-6.3 Astra | `oracle/layer_fill/run.sh 55555 580` matched 8,700 layers from reference-prepared surfaces at both scales, including all 29 sparse settings, 113 multi-region models, 119 models with multiple body boxes and both ironing patterns. Random rotation draws use a per-operation seed as described in DECISIONS.md. | yes |
