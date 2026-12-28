@@ -127,8 +127,12 @@ fn minkowski_difference(mut fixed: Polygon, moving: &Polygon) -> Polygon {
                 .filter(|d| *d != Point::default()),
         );
     }
-    let half = |d: &Point| d.y < 0 || (d.y == 0 && d.x < 0);
-    edges.sort_unstable_by(|a, b| half(a).cmp(&half(b)).then_with(|| cross_sign(*b, *a).cmp(&0)));
+    // libnest2d sorts both sets of edges together. Collinear edges
+    // can have different lengths, so their order affects the optimizer.
+    libstdcxx_sort::sort_by(&mut edges, |&a, &b| {
+        let half = |d: Point| d.y < 0 || (d.y == 0 && d.x < 0);
+        half(a).cmp(&half(b)).then_with(|| cross_sign(b, a).cmp(&0)).is_lt()
+    });
     let mut pts = vec![pos];
     for d in edges {
         pos += d;
@@ -177,6 +181,9 @@ fn search(poly: &Polygon, p: &ArrangeParams, score: impl Fn(Point) -> f64 + Sync
     };
     values.into_iter().min_by(|a, b| a.1.total_cmp(&b.1))
 }
+// Arrange.cpp rejects a trial at this score. FirstFit still carries the
+// trial rotation into its next plate.
+const LARGE_COST_TO_REJECT: f64 = 10_000_000.;
 struct Plate<'a> {
     score: f64,
     bed: &'a Bed,
@@ -254,7 +261,7 @@ impl Plate<'_> {
                         }
                         continue;
                     }
-                    return Some((v, angle, 0.2));
+                    return Some((v, if turn == 0 { a.rotation } else { angle }, 0.2));
                 }
             }
             let regions = feasible(bin, &poly, obstacles.iter().map(|o| o.poly.clone()));
@@ -302,7 +309,7 @@ impl Plate<'_> {
                         corner_distance
                     }
                 } else if large && remaining == 0 {
-                    0.5 * (c.distance_to(pile.unwrap_or(bin).nest_center()) / norm)
+                    0.5 * (c.distance_to(pile.map_or(origin, |b| b.nest_center())) / norm)
                 } else if !large {
                     0.8 * (c.distance_to(big.unwrap().nest_center()) / norm) + 0.2 * (c.distance_to(origin) / norm)
                 } else {
@@ -348,6 +355,17 @@ impl Plate<'_> {
                     cost += miss * miss;
                 }
                 if !preloaded
+                    && (p.is_seq_print || p.is_belt)
+                    && let Bed::Irregular(shape) = self.bed
+                    && !poly
+                        .points
+                        .iter()
+                        .map(|&v| v + d)
+                        .chain(real.iter().flat_map(|v| v.poly.points.iter().copied()))
+                        .all(|v| shape.contains(v, true))
+                {
+                    cost += LARGE_COST_TO_REJECT;
+                } else if !preloaded
                     && matches!(self.bed, Bed::Irregular(_))
                     && !self.bed.fits(
                         full,
@@ -525,7 +543,11 @@ pub fn arrange(
         let poly = a.outline(a.inflation, a.rotation);
         areas[i] = poly.area().abs();
         if p.allow_rotations {
-            a.rotation = MinAreaBoundingBox::from_convex(&poly.points).map_or(0., |b| b.angle_to_x());
+            let angle = MinAreaBoundingBox::from_convex(&poly.points).map_or(0., |b| b.angle_to_x());
+            // _Item::rotation leaves equal angles untouched, including opposite zero signs.
+            if a.rotation != angle {
+                a.rotation = angle;
+            }
             if matches!(bed, Bed::Box(_) | Bed::Infinite(_)) {
                 let size = a.outline(a.inflation, a.rotation).extents().size();
                 let bin = bed.bounds().size();
@@ -535,21 +557,25 @@ pub fn arrange(
             }
         }
     }
-    order.sort_by(|&i, &j| {
+    libstdcxx_sort::sort_by(&mut order, |&i, &j| {
         let (a, b) = (&items[i], &items[j]);
-        b.priority.cmp(&a.priority).then(b.first_bed_temp.cmp(&a.first_bed_temp)).then_with(|| {
-            if p.is_seq_print {
-                a.height.total_cmp(&b.height).then_with(|| {
-                    if (areas[i] / areas[j] - 1.).abs() > 0.2 {
-                        areas[j].total_cmp(&areas[i])
-                    } else {
-                        a.extrude_ids.first().cmp(&b.extrude_ids.first())
-                    }
-                })
-            } else {
-                a.extrude_ids.first().cmp(&b.extrude_ids.first()).then(areas[j].total_cmp(&areas[i]))
+        if a.priority != b.priority {
+            return a.priority > b.priority;
+        }
+        if a.first_bed_temp != b.first_bed_temp {
+            return a.first_bed_temp > b.first_bed_temp;
+        }
+        if p.is_seq_print {
+            if a.height != b.height {
+                return a.height < b.height;
             }
-        })
+            if (areas[i] / areas[j] - 1.).abs() > 0.2 {
+                return areas[i] > areas[j];
+            }
+        } else if a.extrude_ids == b.extrude_ids {
+            return areas[i] > areas[j];
+        }
+        a.extrude_ids.first() < b.extrude_ids.first()
     });
     let mut plates = Vec::new();
     let mut count = 0;
@@ -564,7 +590,8 @@ pub fn arrange(
         }
         let mut choice = None;
         let mut retried = false;
-        for idx in 0..36 {
+        const MAX_PLATES: usize = 36;
+        for idx in 0..=MAX_PLATES {
             if idx == plates.len() {
                 if choice.is_some() {
                     break;
@@ -583,8 +610,11 @@ pub fn arrange(
             // FirstFit retries an empty plate once with only the tower and
             // exclusion volumes. Restore the original preload before alignment.
             if result.is_none() && choice.is_none() && plate.placed.iter().all(|v| v.index.is_none()) {
-                if retried || plate.placed.is_empty() {
+                if plate.placed.is_empty() {
                     break;
+                }
+                if retried {
+                    continue;
                 }
                 retried = true;
                 let original = std::mem::take(&mut plate.placed);
@@ -600,6 +630,17 @@ pub fn arrange(
             if let Some((d, r, score)) = result {
                 // FirstFit passes the same item to the next placer after each trial.
                 a.rotation = r;
+                if score >= LARGE_COST_TO_REJECT {
+                    continue;
+                }
+                // FirstFit tries one empty bed beyond the plate limit. It
+                // retains the trial offset but marks the item unfit.
+                if idx == MAX_PLATES {
+                    if choice.is_none() {
+                        a.translation = d;
+                    }
+                    break;
+                }
                 let combined = plates.iter().fold(score, |sum, b| sum + b.score);
                 if choice.is_none_or(|(_, _, _, _, best)| combined < best) {
                     choice = Some((idx, d, r, score, combined));

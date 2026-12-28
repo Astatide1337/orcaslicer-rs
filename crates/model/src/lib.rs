@@ -132,6 +132,7 @@ pub struct ModelVolume {
     pub name: String,
     pub kind: ModelVolumeType,
     pub mesh: Arc<IndexedTriangleSet>,
+    centered_hull: Option<(std::sync::Weak<IndexedTriangleSet>, Arc<IndexedTriangleSet>)>,
     /// What was found when the mesh was read and repaired, before it was moved to its center.
     pub loaded_stats: Option<orca_mesh::TriangleMeshStats>,
     pub transform: Transformation,
@@ -150,9 +151,18 @@ impl ModelVolume {
     fn new(mut mesh: IndexedTriangleSet, kind: ModelVolumeType) -> Self {
         let (lo, hi) = mesh.bounds();
         let shift = std::array::from_fn(|i| (lo[i] as f64 + hi[i] as f64) / 2.);
+        // ModelVolume constructs its hull before center_geometry_after_creation.
+        // Rounding the translated f32 vertices first changes coplanar membership.
+        let mut hull = None;
         if shift != [0.; 3] {
-            mesh.translate(shift.map(|x| -(x as f32)));
+            let delta = shift.map(|x| -(x as f32));
+            hull = orca_mesh::its_convex_hull(mesh.vertices()).ok().map(|mut h| {
+                h.translate(delta);
+                Arc::new(h)
+            });
+            mesh.translate(delta);
         }
+        let mesh = Arc::new(mesh);
         let mut transform = Transformation::default();
         transform.set_offset(shift);
         // Volume, config, four paint channels and eight displacement channels.
@@ -163,7 +173,8 @@ impl ModelVolume {
             emboss_shape: None,
             name: String::new(),
             kind,
-            mesh: Arc::new(mesh),
+            centered_hull: hull.map(|h| (Arc::downgrade(&mesh), h)),
+            mesh,
             loaded_stats: None,
             transform,
             source: Source { mesh_offset: shift, ..Default::default() },

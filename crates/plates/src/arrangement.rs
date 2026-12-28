@@ -87,7 +87,7 @@ fn set_tower(c: &mut DynamicConfig, i: usize, [x, y]: [f64; 2]) -> Result<()> {
 
 fn default_tower(c: &DynamicConfig, with_brim: bool) -> [f64; 2] {
     let brim = c.float("prime_tower_brim_width").unwrap_or_default() as f32;
-    let margin = 15.
+    let margin = 1.
         + if !with_brim {
             0.
         } else if brim < 0. {
@@ -229,7 +229,8 @@ impl PartPlateList {
             }
             let mut a = obstacle(tower.polygon, if o.assemble.is_empty() { bed } else { i }, "WipeTower");
             a.is_wipe_tower = true;
-            a.priority = 1;
+            a.priority = i32::from(single);
+            a.height = 0.;
             if single {
                 a.rotation = c.float("wipe_tower_rotation_angle").unwrap_or_default() as f32 as f64;
             }

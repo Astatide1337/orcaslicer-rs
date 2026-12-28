@@ -34,6 +34,10 @@ Each unit has a C++ oracle in `oracle/` and a Rust replay program that reads the
 
 The arrangement oracle compares exact offsets, rotation matrices, object order and plate membership where applicable. Its headless C++ driver uses libslic3r directly and mirrors the plate grid and membership tests from the GUI. A virtual bed is a placement index. It maps to a stride offset using the current grid width. The unprintable plate has a separately computed origin, so an overflow copy can belong to neither a real plate nor the unprintable plate after rebuilding. Loose files start with no plate assignments. Skipping arrangement preserves that state and the saved tower coordinates.
 
+Build a volume's convex hull before translating its float vertices to the origin. Centering first can change which near-coplanar vertices survive. Keep the translated hull only while the source mesh is unchanged. During packing, match the clockwise input to the offsetter and the libstdc++ ordering of equal-angle edges. Moving a join by one scaled unit can change the winning placement. A zero-area wipe tower still sets the search origin. The CLI leaves tower coordinates alone on newly created plates because the default-position callback requires a GUI plater.
+
+FirstFit uses libstdc++ introsort. Its sequential comparison checks the area ratio against 20% before comparing filament IDs. This can violate the strict weak ordering required by C++ sort. For example, increasing areas of 100, 115 and 130 with increasing filament IDs put the first before the second and the second before the third, but the third before the first. Reproduce the reference partition and insertion decisions, including the first-element probe for the first 16 items, with explicit bounds on scans. The step oracle covers three sequential items, 18 mixed copies and 32 equal copies.
+
 ## 5. Unsafe code
 
 `unsafe_code` is denied for the workspace. A boundary that needs it (GPU, OS, vendor plug-ins) gets its own crate, an `#[allow]` with a reason, and an entry here. There are none so far.

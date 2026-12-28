@@ -70,7 +70,59 @@ fn layout([mode, side, count, small, avoid, x, y]: [i32; 7]) -> String {
     out.join(" ")
 }
 
+fn contours(line: &str) -> String {
+    use orca_arrange::{ArrangeParams, ArrangePolygon, Bed, arrange};
+    use orca_geometry::{Point, Scale};
+    let mut words = line.split_whitespace().skip(1);
+    macro_rules! next {
+        () => {
+            words.next().unwrap().parse().unwrap()
+        };
+    }
+    let nb: usize = next!();
+    let count: usize = next!();
+    let fixed: usize = next!();
+    let p = ArrangeParams {
+        is_seq_print: words.next() == Some("1"),
+        allow_rotations: words.next() == Some("1"),
+        printable_height: next!(),
+        clearance_height_to_rod: next!(),
+        clearance_height_to_lid: next!(),
+        allow_multi_materials_on_same_plate: words.next() == Some("1"),
+        ..Default::default()
+    };
+    let bed = Bed::from_points((0..nb).map(|_| Point::new(next!(), next!())).collect(), Scale::Standard);
+    let mut items: Vec<_> = (0..count + fixed)
+        .map(|i| {
+            let mut a = ArrangePolygon {
+                bed_idx: next!(),
+                inflation: next!(),
+                height: next!(),
+                rotation: next!(),
+                is_wipe_tower: words.next() == Some("1"),
+                first_bed_temp: next!(),
+                extrude_ids: vec![next!()],
+                is_virt_object: i >= count,
+                ..Default::default()
+            };
+            let n: usize = next!();
+            a.poly.contour.points = (0..n).map(|_| Point::new(next!(), next!())).collect();
+            a
+        })
+        .collect();
+    let fixed = items.split_off(count);
+    arrange(&mut items, &fixed, &bed, &p, &mut ());
+    let mut out = "RESULT".to_string();
+    for a in items {
+        out += &format!(" {} {} {} {}", a.bed_idx, a.translation.x, a.translation.y, a.rotation.to_bits());
+    }
+    out
+}
+
 fn replay(line: &str) -> String {
+    if line.starts_with("-5 ") {
+        return contours(line);
+    }
     let mut v = line.split_whitespace().map(|s| s.parse::<i32>().unwrap());
     let [w, h, seq, exclude, tools, n, rotate] = std::array::from_fn(|_| v.next().unwrap());
     if w < 0 {

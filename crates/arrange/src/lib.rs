@@ -78,7 +78,11 @@ impl ArrangePolygon {
     }
     fn outline(&self, inflation: i64, angle: f64) -> Polygon {
         let mut outline = if inflation != 0 {
-            offset_ex(&self.poly, inflation as f32, Join::SQUARE).into_iter().next().map(|p| p.contour)
+            // process_arrangeable reverses CCW input before offsetting. The
+            // direction affects short-edge removal and square joins.
+            let mut poly = self.poly.clone();
+            poly.contour.set_counter_clockwise(false);
+            offset_ex(&poly, inflation as f32, Join::SQUARE).into_iter().next().map(|p| p.contour)
         } else {
             None
         }
