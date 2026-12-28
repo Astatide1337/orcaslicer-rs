@@ -13,6 +13,8 @@ orca-config.workspace = true
 orca-geometry.workspace = true
 orca-clipper2.workspace = true
 orca-toolpath = {path = "../toolpath"}
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
 
 [[example]]
 name = "gcode_replay"
@@ -24,4 +26,8 @@ test = true
 
 [[example]]
 name = "filters_replay"
+test = true
+
+[[example]]
+name = "statistics_replay"
 test = true

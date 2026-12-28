@@ -6,6 +6,8 @@ oracle/reference_program.sh oracle/gcode/main.cpp "$work/reference"
 oracle/reference_program.sh oracle/gcode/writer.cpp "$work/writer"
 oracle/reference_program.sh oracle/gcode/filters.cpp "$work/filters"
 oracle/reference_program.sh oracle/gcode/geometry.cpp "$work/geometry"
+oracle/reference_program.sh oracle/gcode/statistics.cpp "$work/stats"
+resources=${ORCA_ROOT:-"$HOME/.local/share/orcaslicer-rs"}/reference/resources
 cargo build -q -p orca-gcode --examples
 if [[ ${1:-} == generate ]]; then
     python3 oracle/gcode/pa.py 25 >oracle/gcode/pa.txt
@@ -20,6 +22,7 @@ if [[ ${1:-} == generate ]]; then
     "$work/filters" cooling 3 <oracle/gcode/speed.txt >oracle/gcode/cooling.txt
     python3 oracle/gcode/geometry.py 20 >oracle/gcode/geometry.txt
     "$work/geometry" <oracle/gcode/geometry.txt >oracle/gcode/geometry.out
+    "$work/stats" oracle/gcode/layers.txt oracle/gcode/stats.txt oracle/gcode/stats.json "$resources" oracle/gcode/thumbnail.json
     shift
     python3 oracle/gcode/writer.py 35 2 >oracle/gcode/writer.txt
     "$work/writer" <oracle/gcode/writer.txt >oracle/gcode/writer.gcode
@@ -46,6 +49,9 @@ python3 oracle/gcode/pa.py 5000 >"$work/models"
 compare_filter pa 0 "$work/models"
 for file in oracle/gcode/layers.txt "$@"; do
     echo "$file"
+    "$work/stats" "$file" "$work/stats.in" "$work/stats.json" "$resources"
+    "${CARGO_TARGET_DIR:-target}/debug/examples/statistics_replay" <"$work/stats.in" >"$work/actual"
+    cmp "$work/stats.json" "$work/actual"
     python3 oracle/gcode/mutate.py <"$file" >"$work/mutated"
     for input in "$file" "$work/mutated"; do
         python3 oracle/gcode/speed.py <"$input" >"$work/speed"

@@ -290,8 +290,8 @@ src/libslic3r/GCode/FanMover.cpp	550	ported	crates/gcode/src/fan.rs	oracle/gcode
 src/libslic3r/GCode/FanMover.hpp	107	ported	crates/gcode/src/fan.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/GCodeProcessor.cpp	8595	todo		
 src/libslic3r/GCode/GCodeProcessor.hpp	1818	todo		
-src/libslic3r/GCode/GCodeStatistics.cpp	200	todo		
-src/libslic3r/GCode/GCodeStatistics.hpp	16	todo		
+src/libslic3r/GCode/GCodeStatistics.cpp	200	ported	crates/gcode/src/statistics.rs	oracle/gcode/run.sh
+src/libslic3r/GCode/GCodeStatistics.hpp	16	ported	crates/gcode/src/statistics.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/MachineFrameTransform.cpp	89	ported	crates/gcode/src/kinematics.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/MachineFrameTransform.hpp	54	ported	crates/gcode/src/kinematics.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/MachineKinematics.cpp	25	ported	crates/gcode/src/kinematics.rs	oracle/gcode/run.sh
@@ -317,8 +317,8 @@ src/libslic3r/GCode/SmallAreaInfillFlowCompensator.cpp	123	ported	crates/gcode/s
 src/libslic3r/GCode/SmallAreaInfillFlowCompensator.hpp	37	ported	crates/gcode/src/interpolation.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/SpiralVase.cpp	227	ported	crates/gcode/src/spiral.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/SpiralVase.hpp	55	ported	crates/gcode/src/spiral.rs	oracle/gcode/run.sh
-src/libslic3r/GCode/ThumbnailData.cpp	90	todo		
-src/libslic3r/GCode/ThumbnailData.hpp	84	todo		
+src/libslic3r/GCode/ThumbnailData.cpp	90	ported	crates/gcode/src/thumbnail.rs	oracle/gcode/run.sh
+src/libslic3r/GCode/ThumbnailData.hpp	84	ported	crates/gcode/src/thumbnail.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/Thumbnails.cpp	623	partial	crates/config/src/thumbnails.rs	list parsing only
 src/libslic3r/GCode/Thumbnails.hpp	112	todo		
 src/libslic3r/GCode/TimelapsePosPicker.cpp	685	todo		
