@@ -17,6 +17,7 @@ fn support_layers(o: &PrintObject) -> Vec<SupportLayer> {
         print_z: l.print_z,
         body: has(&l.fills.entities, &[ExtrusionRole::SupportMaterial, ExtrusionRole::SupportTransition]),
         interface: has(&l.fills.entities, &[ExtrusionRole::SupportMaterialInterface]),
+        role: l.fills.role(),
     });
     layers.collect()
 }

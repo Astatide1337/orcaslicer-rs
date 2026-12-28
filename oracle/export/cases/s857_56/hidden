@@ -1,0 +1,8 @@
+bed_temperature_formula = by_highest_temp
+prime_volume_mode = Default
+farthest_point_timelapse = 1
+support_fast_purge_mode = 0
+deretract_speed_extruder_change = 15,15,15,15
+enable_filament_dynamic_map = 1
+has_filament_switcher = 1
+filament_map = 1,1,1,1

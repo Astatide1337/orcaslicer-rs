@@ -5,6 +5,7 @@ use orca_config::{
 use orca_model::custom_gcode::{Info, Item, Mode, Type};
 use orca_slicer::print::grouping::Rules;
 use orca_slicer::print::tool_ordering::*;
+use orca_toolpath::ExtrusionRole;
 use serde_json::{Value, json};
 use std::io::{self, BufRead};
 fn run(s: &str) -> Value {
@@ -73,10 +74,15 @@ fn run(s: &str) -> Value {
             .as_array()
             .into_iter()
             .flatten()
-            .map(|v| SupportLayer {
-                print_z: v[0].as_f64().unwrap(),
-                body: v[1].as_bool().unwrap(),
-                interface: v[2].as_bool().unwrap(),
+            .map(|v| {
+                let (body, interface) = (v[1].as_bool().unwrap(), v[2].as_bool().unwrap());
+                let role = match (body, interface) {
+                    (true, true) => ExtrusionRole::Mixed,
+                    (true, false) => ExtrusionRole::SupportMaterial,
+                    (false, true) => ExtrusionRole::SupportMaterialInterface,
+                    (false, false) => ExtrusionRole::None,
+                };
+                SupportLayer { print_z: v[0].as_f64().unwrap(), body, interface, role }
             })
             .collect();
         let mut bands = BeltBrim::default();

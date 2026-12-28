@@ -215,6 +215,13 @@ impl Default for ExtrusionEntityCollection {
     }
 }
 impl ExtrusionEntityCollection {
+    /// The role that all entities share, or `Mixed`.
+    pub fn role(&self) -> ExtrusionRole {
+        self.entities.iter().fold(ExtrusionRole::None, |r, e| {
+            let next = e.role();
+            if r == ExtrusionRole::None || r == next { next } else { ExtrusionRole::Mixed }
+        })
+    }
     pub fn has_perimeters(&self) -> bool {
         self.entities.iter().any(|e| e.role().is_perimeter())
     }
@@ -292,10 +299,7 @@ impl ExtrusionEntity {
     }
     pub fn role(&self) -> ExtrusionRole {
         if let Self::Collection(c) = self {
-            c.entities.iter().fold(ExtrusionRole::None, |r, e| {
-                let next = e.role();
-                if r == ExtrusionRole::None || r == next { next } else { ExtrusionRole::Mixed }
-            })
+            c.role()
         } else {
             self.paths().first().map_or(ExtrusionRole::None, |p| p.role)
         }
