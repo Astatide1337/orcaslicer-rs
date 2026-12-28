@@ -20,8 +20,8 @@ impl GCodeProcessor {
             s.trim_start().strip_prefix(';').is_some_and(|c| c.contains("OrcaSlicer") || c.contains("BambuStudio"))
         });
         let mut config = PrintConfig::default();
+        let mut dynamic = DynamicConfig::default();
         if orca {
-            let mut dynamic = DynamicConfig::default();
             dynamic
                 .load_gcode(&bytes, &mut SubstitutionContext::new(SubstitutionRule::EnableSilent))
                 .and_then(|()| config.apply(&dynamic))
@@ -43,6 +43,7 @@ impl GCodeProcessor {
         let bbl = config.printer_model.is_empty() || config.printer_model.starts_with("Bambu Lab");
         let mut p = Self::with_printer(config, bbl);
         if orca {
+            p.result.settings.load(&dynamic);
             let map = &p.config.filament_map;
             let base = i32::from(map.iter().all(|&x| x >= 1));
             let first: Vec<_> = map.iter().map(|&n| (n - base).max(0) as usize).collect();
@@ -51,6 +52,9 @@ impl GCodeProcessor {
                 first,
                 ..Default::default()
             });
+        }
+        if !orca {
+            p.result.settings = PreviewSettings { required_nozzle_hrc: vec![0; 5], ..Default::default() };
         }
         p.result.filename = path.to_owned();
         p.status.unknown_file = !orca;

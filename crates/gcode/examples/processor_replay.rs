@@ -80,6 +80,58 @@ fn replay(input: &str, flavor: i32, bbl: bool, multi: bool, mode: &str) -> Strin
 fn extra(r: &orca_gcode::processor::ProcessorResult) -> String {
     use orca_gcode::processor::MoveType;
     let mut s = String::new();
+    let m = &r.settings;
+    for v in [m.printable_height, m.z_offset, r.belt_tilt, r.belt_z_origin] {
+        write!(s, "{:x} ", v.to_bits()).unwrap();
+    }
+    write!(
+        s,
+        "{:x} {:x} {:x} {:x} {:x} ",
+        m.machine_frame_transform_active as u8,
+        m.spiral_vase as u8,
+        m.filaments_count,
+        m.backtrace_enabled as u8,
+        m.bed_type.map_or(7, |x| x as u8)
+    )
+    .unwrap();
+    for x in r.skippable_time {
+        write!(s, "{:x} ", x.to_bits()).unwrap();
+    }
+    s.push_str("D\n");
+    for v in [&m.printable_area, &m.bed_exclude_area, &m.wrapping_exclude_area] {
+        for p in v.iter().flatten() {
+            write!(s, "{:x} ", p.to_bits()).unwrap();
+        }
+        s.push_str("A\n");
+    }
+    write!(s, "{}|{}|", m.ids.print, m.ids.printer).unwrap();
+    for x in m.ids.filament.iter().chain(&m.extruder_colors) {
+        write!(s, "{x}|").unwrap();
+    }
+    s.push('\n');
+    let f = &r.filament.usage;
+    for v in [&f.diameters, &f.densities, &f.costs] {
+        for x in v {
+            write!(s, "{:x} ", x.to_bits()).unwrap();
+        }
+        s.push_str("F\n");
+    }
+    for (v, k) in [
+        (&m.required_nozzle_hrc, "I"),
+        (&m.vitrification, "I"),
+        (&m.printer_extruder_id, "I"),
+        (&m.nozzle_type, "N"),
+        (&m.extruder_type, "X"),
+    ] {
+        for x in v {
+            write!(s, "{x:x} ").unwrap();
+        }
+        writeln!(s, "{k}").unwrap();
+    }
+    for x in &m.printer_extruder_variant {
+        write!(s, "{x}|").unwrap();
+    }
+    s.push('\n');
     for (x, b) in r.position.position.into_iter().zip(r.position.axis_known) {
         write!(s, "{:x} {:x} ", x.to_bits(), b as u8).unwrap();
     }
@@ -99,12 +151,9 @@ fn extra(r: &orca_gcode::processor::ProcessorResult) -> String {
         MoveType::ToolChange => 2,
         _ => 4,
     };
-    for (i, list) in r.custom_times.iter().enumerate() {
-        let mut total = 0f32;
-        for &(kind, t) in list {
-            write!(s, "{:x} {:x} {:x} ", code(kind), t.to_bits(), ((r.times[i] - total as f64) as f32).to_bits())
-                .unwrap();
-            total += t;
+    for i in 0..2 {
+        for (kind, t, left) in r.custom_gcode_times(i, true) {
+            write!(s, "{:x} {:x} {:x} ", code(kind), t.to_bits(), left.to_bits()).unwrap();
         }
         s.push_str("K\n");
     }

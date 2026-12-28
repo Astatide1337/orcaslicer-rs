@@ -11,7 +11,7 @@ mod export;
 mod file;
 pub use export::{ExportValues, short_time, time_dhms};
 mod results;
-pub use results::{MassLocator, ObjectMass, SliceWarning, Sum};
+pub use results::{MassLocator, ObjectMass, PreviewSettings, SettingsIds, SliceWarning, Sum};
 mod tags;
 pub use tags::CustomCode;
 type SavedState = ([f64; 4], [f64; 4], bool, bool, f32, [bool; 3], [bool; 3]);
@@ -76,6 +76,8 @@ pub struct MoveVertex {
 }
 #[derive(Default)]
 pub struct ProcessorResult {
+    pub settings: PreviewSettings,
+    pub belt_z_origin: f32,
     pub position: PositionState,
     pub exclusion_checked: bool,
     pub exclusion_hit: Option<ExclusionHit>,
@@ -216,7 +218,7 @@ impl GCodeProcessor {
         Self::with_printer(config, bbl)
     }
     pub fn with_printer(config: PrintConfig, bbl: bool) -> Self {
-        let mut result = ProcessorResult::default();
+        let mut result = ProcessorResult { settings: PreviewSettings::new(&config), ..Default::default() };
         result.moves.push(MoveVertex::default());
         let s = &mut result.filament.usage;
         for (i, &d) in config.filament_diameter.iter().enumerate() {
@@ -301,7 +303,10 @@ impl GCodeProcessor {
                             self.pos.end[i] = v
                         } else {
                             self.pos.origin_known[i] = self.pos.known[i];
-                            self.pos.origin[i] = self.pos.end[i] - v
+                            self.pos.origin[i] = self.pos.end[i] - v;
+                            if i == 2 && self.result.belt_tilt != 0. {
+                                self.result.belt_z_origin = self.pos.origin[i] as f32;
+                            }
                         }
                     }
                 }

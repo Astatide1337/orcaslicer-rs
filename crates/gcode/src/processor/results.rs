@@ -191,3 +191,88 @@ impl ProcessorResult {
         }))
     }
 }
+
+#[derive(Default)]
+pub struct SettingsIds {
+    pub print: String,
+    pub printer: String,
+    pub filament: Vec<String>,
+}
+#[derive(Default)]
+pub struct PreviewSettings {
+    pub ids: SettingsIds,
+    pub printable_area: Vec<[f64; 2]>,
+    pub bed_exclude_area: Vec<[f64; 2]>,
+    pub wrapping_exclude_area: Vec<[f64; 2]>,
+    pub printable_height: f32,
+    pub z_offset: f32,
+    pub machine_frame_transform_active: bool,
+    pub spiral_vase: bool,
+    pub filaments_count: usize,
+    pub backtrace_enabled: bool,
+    pub bed_type: Option<orca_config::enums::BedType>,
+    pub extruder_colors: Vec<String>,
+    pub nozzle_hrc: i32,
+    pub required_nozzle_hrc: Vec<i32>,
+    pub vitrification: Vec<i32>,
+    pub printer_extruder_id: Vec<i32>,
+    pub nozzle_type: Vec<i32>,
+    pub extruder_type: Vec<i32>,
+    pub printer_extruder_variant: Vec<String>,
+}
+impl PreviewSettings {
+    pub(super) fn new(c: &PrintConfig) -> Self {
+        let n = c.filament_diameter.len();
+        let xl = c.printer_notes.contains("PRINTER_VENDOR_PRUSA3D") && c.printer_notes.contains("PRINTER_MODEL_XL");
+        Self {
+            printable_height: c.printable_height as f32,
+            z_offset: c.z_offset as f32,
+            machine_frame_transform_active: crate::kinematics::MachineFrameTransform::new(c).is_active(),
+            spiral_vase: c.spiral_mode,
+            filaments_count: n,
+            backtrace_enabled: c.ooze_prevention
+                && c.preheat_time > 0.
+                && (xl || (!c.single_extruder_multi_material && n > 1)),
+            nozzle_hrc: c.nozzle_hrc,
+            required_nozzle_hrc: (0..n).map(|i| *get_at(&c.required_nozzle_HRC, i)).collect(),
+            vitrification: (0..n).map(|i| *get_at(&c.temperature_vitrification, i)).collect(),
+            printer_extruder_id: c.printer_extruder_id.clone(),
+            nozzle_type: c.nozzle_type.clone(),
+            extruder_type: c.extruder_type.clone(),
+            printer_extruder_variant: c.printer_extruder_variant.clone(),
+            ..Default::default()
+        }
+    }
+    pub(super) fn load(&mut self, d: &orca_config::DynamicConfig) {
+        self.ids = SettingsIds {
+            print: d.string("print_settings_id").unwrap_or_default().into(),
+            printer: d.string("printer_settings_id").unwrap_or_default().into(),
+            filament: d.strings("filament_settings_id").unwrap_or_default().to_vec(),
+        };
+        self.printable_area = d.points("printable_area").to_vec();
+        let p = &mut self.printable_area;
+        if p.iter().zip(p.iter().cycle().skip(1)).map(|(a, b)| a[0] * b[1] - a[1] * b[0]).sum::<f64>() < 0. {
+            p.reverse();
+        }
+        self.bed_exclude_area = d.points("bed_exclude_area").to_vec();
+        self.wrapping_exclude_area = d.points("wrapping_exclude_area").to_vec();
+        self.bed_type = d.enumeration("curr_bed_type");
+        self.extruder_colors = vec!["#FF8000".into(); self.filaments_count];
+        self.machine_frame_transform_active = false;
+        self.backtrace_enabled = false;
+    }
+}
+impl ProcessorResult {
+    pub fn custom_gcode_times(&self, mode: usize, remaining: bool) -> Vec<(MoveType, f32, f32)> {
+        let Some(items) = self.custom_times.get(mode) else { return vec![] };
+        let mut total = 0f32;
+        items
+            .iter()
+            .map(|&(kind, t)| {
+                let left = if remaining { (self.times[mode] - total as f64) as f32 } else { 0. };
+                total += t;
+                (kind, t, left)
+            })
+            .collect()
+    }
+}

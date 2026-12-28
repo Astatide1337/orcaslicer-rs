@@ -56,6 +56,31 @@ int main(int argc,char**argv){
     }
     const auto &r=p.get_result();
     if(std::string(argv[1])=="bench"){bits(r.moves.size());bits(r.print_statistics.modes[0].time);return 0;}
+    bits(r.printable_height);bits(r.z_offset);bits(r.belt_tilt_angle);bits(r.belt_z_origin);bits(r.machine_frame_transform_active);
+    bits(r.spiral_vase_mode);bits(r.filaments_count);bits(r.backtrace_enabled);bits(uint32_t(r.bed_type));
+    for(int i=0;i<3;++i){
+        auto it=r.skippable_part_time.find(SkipType(i));bits(it==r.skippable_part_time.end()?0.f:it->second);
+    }
+    std::cout<<"D\n";
+    for(auto *v:{&r.printable_area,&r.bed_exclude_area,&r.wrapping_exclude_area}){
+        for(auto &pt:*v){bits(pt.x());bits(pt.y());}std::cout<<"A\n";
+    }
+    std::cout<<r.settings_ids.print<<"|"<<r.settings_ids.printer<<"|";
+    for(auto &v:r.settings_ids.filament)std::cout<<v<<"|";
+    for(auto &v:r.extruder_colors)std::cout<<v<<"|";
+    std::cout<<"\n";
+    for(auto *v:{&r.filament_diameters,&r.filament_densities,&r.filament_costs}){
+        for(float x:*v)bits(x);std::cout<<"F\n";
+    }
+    for(auto *v:{&r.required_nozzle_HRC,&r.filament_vitrification_temperature,&r.printer_extruder_id}){
+        for(int x:*v)bits(x);std::cout<<"I\n";
+    }
+    for(auto x:r.nozzle_type)bits(uint32_t(x));
+    std::cout<<"N\n";
+    for(auto x:r.extruder_types)bits(uint32_t(x));
+    std::cout<<"X\n";
+    for(auto &x:r.printer_extruder_variant)std::cout<<x<<"|";
+    std::cout<<"\n";
     auto pos=p.get_current_position();
     for(int i=0;i<3;i++){bits(pos.position[i]);bits(pos.axis_known[i]);}
     bits(r.exclusion_volume_path_checked);
