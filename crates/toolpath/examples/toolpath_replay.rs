@@ -45,12 +45,16 @@ fn replay(line: &str) -> String {
         f.scaled_elephant_foot_spacing(s)
     );
     let mut entities = Vec::new();
+    let mut paths = vec![];
+    let mut lines = vec![];
     for _ in 0..n {
         let a = Point::new(read!(), read!()).with_z(0);
         let b = Point::new(read!(), read!()).with_z(0);
         let k: u8 = read!();
         let mut p =
             ExtrusionPath::new(Polyline3::new(vec![a, b]), ExtrusionRole::InternalInfill, area, f.width, f.height);
+        paths.push(p.clone());
+        lines.push(p.polyline.to_polyline());
         p.can_reverse = k != 1;
         entities.push(if k == 2 {
             p.polyline.points.push(a);
@@ -60,11 +64,28 @@ fn replay(line: &str) -> String {
         });
     }
     let start = Some(Point::new(0, 0));
+    for (i, r) in chain_extrusion_paths(&paths, start, s) {
+        write!(out, " {i:x}{}", r as u8).unwrap()
+    }
+    let mut wipes = vec![];
+    ExtrusionAttributes { role: ExtrusionRole::InternalInfill, mm3_per_mm: area, width: f.width, height: f.height }
+        .append_paths_with_wipe(&mut wipes, &lines, s);
+    for e in wipes {
+        write!(out, " {:x}", e.paths().len()).unwrap();
+        for p in e.paths() {
+            write!(out, "{}", p.no_extrusion as u8).unwrap()
+        }
+    }
     for (i, r) in chain_extrusion_entities(&entities, start, false, s) {
         write!(out, " {i:x}{}", r as u8).unwrap()
     }
     chain_and_reorder_extrusion_entities(&mut entities, start, true, s);
     for e in entities {
+        write!(out, " {:x}{}{}", e.role() as u8, e.can_reverse() as u8, matches!(e, ExtrusionEntity::Loop(_)) as u8)
+            .unwrap();
+        for p in e.as_polyline().unwrap().points {
+            write!(out, " {:x} {:x}", p.x, p.y).unwrap()
+        }
         let (a, b) = e.endpoints().unwrap();
         write!(out, " {:x} {:x} {:x}", a.x, b.y, e.total_volume(s).to_bits()).unwrap()
     }
