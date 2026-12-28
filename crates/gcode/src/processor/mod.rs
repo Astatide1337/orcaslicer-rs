@@ -1,6 +1,8 @@
 //! GCode/GCodeProcessor.cpp
 mod arc;
+mod export;
 mod file;
+pub use export::{ExportValues, short_time, time_dhms};
 mod results;
 pub use results::{MassLocator, ObjectMass, SliceWarning, Sum};
 mod tags;
@@ -507,6 +509,10 @@ impl GCodeProcessor {
         }
     }
     pub fn finalize(mut self) -> ProcessorResult {
+        self.finish();
+        self.result
+    }
+    fn finish(&mut self) {
         for v in &mut self.result.moves {
             if v.kind == MoveType::Wipe {
                 v.width = 0.05;
@@ -526,6 +532,5 @@ impl GCodeProcessor {
         }
         self.result.filament.usage.time = self.result.times[0];
         self.result.filament.usage.prepare_time = self.result.prepare[0];
-        self.result
     }
 }

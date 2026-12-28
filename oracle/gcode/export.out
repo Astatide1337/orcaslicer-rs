@@ -1,0 +1,49 @@
+M73 P0 R17
+M73 C1
+; estimated printing time (normal mode) = 17m 14s
+; estimated first layer printing time (normal mode) = 2m 14s
+; total layer number: 2
+; filament used [mm] = 22.50, 2.00
+; filament used [cm3] = 0.05, 0.00
+; filament used [g] = 0.07, 0.01
+; total filament used [g] = 0.07
+; filament cost = 0.00, 0.00
+; total filament cost = 0.00
+; 1034.91 0 0 17 14
+; 0.02 17m14s 0s 0.07 0.00 0.00 0.00
+;TYPE:Custom
+T0
+G28
+G1 Z1 F3600
+M83
+;LAYER_CHANGE
+;TYPE:Inner wall
+G1 X1 Y1 Z0.2
+G1 X25 Y25 E1 F60
+G1 X100 Y100 E4 F90
+M73 P3 R16
+G3 X110 Y110 I0 J10 E0.5 F3600
+M73 P10 R15
+M73 C0.00
+;PAUSE_PRINT
+G1 X5 Y5 E1 F300
+;LAYER_CHANGE
+G1 Z0.4
+M73 P13 R15
+;COLOR_CHANGE,T0,#112233
+G1 X230 E4 F60
+G1 Y230 E4 F60
+M73 P34 R11
+G1 X5 E4
+M73 P56 R7
+G1 Y5 E4
+M73 P78 R3
+T1
+G1 X30 Y40 E2 F40
+M73 P100 R0
+M73 P100 R0
+
+ENDS
+11 18 68 129 153 188 223 256 289 318 347 367 404 417 420 424 436 440 454 471 485 503 523 534 565 577 587 600 617 631 639 651 676 691 706 718 727 738 747 758 761 779 791 803 
+IDS
+0 15 17 21 21 21 22 23 23 25 25 25 25 25 25 25 25 25 25 25 25 25 25 25 29 29 29 29 31 31 31 34 34 34 35 37 39 39 41 42 

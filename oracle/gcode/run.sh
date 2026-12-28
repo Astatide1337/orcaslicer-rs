@@ -9,10 +9,12 @@ oracle/reference_program.sh oracle/gcode/geometry.cpp "$work/geometry"
 oracle/reference_program.sh oracle/gcode/statistics.cpp "$work/stats"
 oracle/reference_program.sh oracle/gcode/planner.cpp "$work/planner"
 oracle/reference_program.sh oracle/gcode/processor.cpp "$work/processor"
+oracle/reference_program.sh oracle/gcode/export.cpp "$work/export"
 resources=${ORCA_ROOT:-"$HOME/.local/share/orcaslicer-rs"}/reference/resources
 cargo build -q -p orca-gcode --examples
 if [[ ${1:-} == generate ]]; then
     "$work/processor" 1 "$resources" <oracle/gcode/motion.txt >oracle/gcode/motion.out
+    "$work/export" "$resources" "$work/post.gcode" 0 <oracle/gcode/export.txt >oracle/gcode/export.out
     python3 oracle/gcode/planner.py 8 >oracle/gcode/planner.txt
     "$work/planner" <oracle/gcode/planner.txt >oracle/gcode/planner.out
     python3 oracle/gcode/pa.py 25 >oracle/gcode/pa.txt
@@ -67,6 +69,11 @@ for file in oracle/gcode/layers.txt "$@"; do
         "$work/processor" file "$resources" "$input" >"$work/expected"
         "${CARGO_TARGET_DIR:-target}/debug/examples/processor_replay" file "$input" >"$work/actual"
         cmp "$work/expected" "$work/actual"
+        for flags in 0 1 2 3 4; do
+            "$work/export" "$resources" "$work/post.gcode" "$flags" <"$input" >"$work/expected"
+            "${CARGO_TARGET_DIR:-target}/debug/examples/export_replay" "$flags" <"$input" >"$work/actual"
+            cmp "$work/expected" "$work/actual"
+        done
         for flavor in {0..12}; do
             "$work/processor" "$flavor" "$resources" "${printer[@]}" <"$input" >"$work/expected"
             "${CARGO_TARGET_DIR:-target}/debug/examples/processor_replay" "$flavor" "${printer[@]}" <"$input" >"$work/actual"
