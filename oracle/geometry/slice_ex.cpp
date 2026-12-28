@@ -1,11 +1,12 @@
 #include "libslic3r/TriangleMeshSlicer.hpp"
 #include "libslic3r/TriangleMesh.hpp"
 #include "libslic3r/ExPolygon.hpp"
+#include "libslic3r/ClipperUtils.hpp"
 #include <boost/log/core.hpp>
 #include <chrono>
 #include <iostream>
 using namespace Slic3r;
-int main() {
+int main(int argc, char **) {
     boost::log::core::get()->set_logging_enabled(false);
     size_t n, m, k, mode;
     while (std::cin >> n >> m >> k >> mode) {
@@ -25,7 +26,14 @@ int main() {
         }
         std::cin >> params.closing_radius >> params.extra_offset >> params.resolution;
         auto start = std::chrono::steady_clock::now();
-        auto layers = slice_mesh_ex(mesh, zs, params);
+        std::vector<ExPolygons> layers;
+        if (argc == 1) {
+            layers = slice_mesh_ex(mesh, zs, params);
+        } else {
+            auto projected = project_mesh(mesh, params.trafo, []{});
+            layers.push_back(union_ex(projected));
+            layers.push_back(TriangleMesh(mesh).horizontal_projection());
+        }
         if (std::getenv("BENCH"))
             std::cerr << std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count() << '\n';
         for (auto &layer : layers) {

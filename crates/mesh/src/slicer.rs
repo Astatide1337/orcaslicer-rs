@@ -363,3 +363,17 @@ pub fn slice_mesh_ex(mesh: &IndexedTriangleSet, zs: &[f32], params: MeshSlicingP
         })
         .collect()
 }
+
+/// TriangleMeshSlicer.cpp projects both sides of one slab spanning the mesh.
+pub fn project_mesh(mesh: &IndexedTriangleSet, trafo: Transformation, scale: Scale) -> Vec<Polygon> {
+    let mut slabs = slice_mesh_slabs(mesh, &[-1e10, 1e10], MeshSlicingParams { trafo, scale, ..Default::default() });
+    let mut rings = std::mem::take(&mut slabs.top[0]);
+    rings.append(slabs.bottom.last_mut().unwrap());
+    orca_geometry::union(&rings)
+}
+
+impl crate::TriangleMesh {
+    pub fn horizontal_projection(&self, scale: Scale) -> Vec<ExPolygon> {
+        orca_geometry::union_ex(&project_mesh(self.its(), Transformation::default(), scale))
+    }
+}

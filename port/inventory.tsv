@@ -595,7 +595,7 @@ src/libslic3r/Time.cpp	313	todo
 src/libslic3r/Time.hpp	80	todo		
 src/libslic3r/Timer.cpp	23	todo		
 src/libslic3r/Timer.hpp	94	todo		
-src/libslic3r/TriangleMesh.cpp	1829	partial	crates/mesh	oracle/mesh/run.sh
+src/libslic3r/TriangleMesh.cpp	1829	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh
 src/libslic3r/TriangleMesh.hpp	423	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/TriangleMeshDeal.cpp	43	todo		
 src/libslic3r/TriangleMeshDeal.hpp	11	todo		

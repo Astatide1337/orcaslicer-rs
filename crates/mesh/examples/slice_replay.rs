@@ -29,7 +29,7 @@ fn replay(row: &str, action: &str) -> String {
         slicing_mode_normal_below_layer: if choice >= 4 { 3 } else { 0 },
         ..Default::default()
     };
-    if action == "ex" {
+    if matches!(action, "ex" | "projection") {
         let params = orca_mesh::slicer::MeshSlicingParamsEx {
             base,
             closing_radius: t.next().unwrap().parse().unwrap(),
@@ -37,7 +37,15 @@ fn replay(row: &str, action: &str) -> String {
             resolution: t.next().unwrap().parse().unwrap(),
         };
         let start = std::time::Instant::now();
-        let layers = orca_mesh::slicer::slice_mesh_ex(&mesh, &zs, params);
+        let layers = if action == "ex" {
+            orca_mesh::slicer::slice_mesh_ex(&mesh, &zs, params)
+        } else {
+            let projected = orca_mesh::slicer::project_mesh(&mesh, trafo, base.scale);
+            vec![
+                orca_geometry::union_ex(&projected),
+                orca_mesh::TriangleMesh::new(mesh).horizontal_projection(base.scale),
+            ]
+        };
         if std::env::var_os("BENCH").is_some() {
             eprintln!("{}", start.elapsed().as_secs_f64());
         }
@@ -129,4 +137,13 @@ fn reference_filled() {
         .collect::<Vec<_>>()
         .join("\n");
     assert_eq!(actual, include_str!("../../../oracle/geometry/filled.txt").trim());
+}
+#[test]
+fn reference_projection() {
+    let actual = include_str!("../../../oracle/geometry/slice_ex.txt")
+        .lines()
+        .map(|r| replay(r, "projection"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(actual, include_str!("../../../oracle/geometry/projection.txt").trim());
 }
