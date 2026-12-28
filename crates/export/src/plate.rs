@@ -5,9 +5,9 @@ use crate::tools::{ToolOrdering, by_object};
 use orca_brim as brim;
 use orca_config::enums::SupportType;
 use orca_config::enums::{self, DraftShield, SkirtType};
-use orca_config::static_config::{PrintConfig, StaticConfig};
+use orca_config::static_config::PrintConfig;
 use orca_geometry::{PrintOrder as Order, *};
-use orca_slicer::print::{Error, LayerRegion, Print, PrintObject, PrintRegion, PrintSettings, Result};
+use orca_slicer::print::{Error, LayerRegion, Print, PrintObject, PrintSettings, Result};
 use orca_supports::Annotations;
 use orca_toolpath::{ExtrusionEntity, ExtrusionLoop, ExtrusionPath, ExtrusionRole, Flow, FlowRole};
 use std::collections::BTreeMap;
@@ -62,25 +62,21 @@ fn arc(scale: Scale, tolerance: f64) -> Join {
     Join::new(JoinType::Round, scale.scale(tolerance))
 }
 
-/// The regions of all objects, without those that repeat an earlier one.
-fn number_regions<'a>(print: &'a Print) -> (Vec<Vec<usize>>, Vec<(usize, usize)>) {
-    let mut distinct: Vec<(usize, usize, &'a PrintRegion)> = vec![];
-    let ids = print
-        .objects
-        .iter()
-        .enumerate()
-        .map(|(o, object)| {
-            let number = |(r, region): (usize, &'a PrintRegion)| {
-                let same = distinct.iter().position(|(_, _, d): &(_, _, &PrintRegion)| d.config.same(&region.config));
-                same.unwrap_or_else(|| {
-                    distinct.push((o, r, region));
-                    distinct.len() - 1
-                })
-            };
-            object.regions.all.iter().enumerate().map(number).collect()
-        })
-        .collect();
-    (ids, distinct.iter().map(|d| (d.0, d.1)).collect())
+/// Numbers the regions of all objects. Only objects that come from the same one in the model share theirs: upstream
+/// means to merge equal regions of different objects too, but never fills the set in which it looks for them.
+fn number_regions(print: &Print) -> (Vec<Vec<usize>>, Vec<(usize, usize)>) {
+    let mut ids: Vec<Vec<usize>> = vec![];
+    let mut regions = vec![];
+    for (o, object) in print.objects.iter().enumerate() {
+        if o > 0 && print.objects[o - 1].model.id == object.model.id {
+            ids.push(ids[o - 1].clone());
+            continue;
+        }
+        let first = regions.len();
+        regions.extend((0..object.regions.all.len()).map(|r| (o, r)));
+        ids.push((first..regions.len()).collect());
+    }
+    (ids, regions)
 }
 
 pub(crate) fn skirt_flow(print: &Print) -> Result<Flow> {
@@ -137,7 +133,13 @@ fn first_layer_islands(print: &Print) -> Result<Vec<Polygon>> {
 fn check_ported(print: &Print) -> Result<()> {
     let c = &print.settings.config;
     let full = &print.settings.full_config;
+    let templated = ["timelapse_pos", "has_timelapse_safe_pos", "clear_to_x0"];
     let missing = [
+        (print.settings.has_wipe_tower(), "Prime towers"),
+        (
+            templated.iter().any(|key| c.time_lapse_gcode.contains(key)),
+            "Choosing where the nozzle waits for a timelapse",
+        ),
         (c.belt_printer, "Slicing for belt printers"),
         (c.is_imex, "Printing with several gantries"),
         (print.settings.is_bbl_printer, "G-code for Bambu Lab printers"),
@@ -156,7 +158,22 @@ fn check_ported(print: &Print) -> Result<()> {
 }
 
 /// Runs all steps that need no G-code. `seed` starts the random numbers of fuzzy skin.
+///
+/// Refuses to print several copies one after another, because it cannot tell yet whether the print head would hit
+/// one that is finished.
 pub fn process(print: &mut Print, seed: u32) -> Result<Plate> {
+    let copies: usize = print.objects.iter().map(|o| o.instances.len()).sum();
+    if by_object(&print.settings.config) && copies > 1 {
+        return Err(Error::Unported("Checking the clearance between objects that print one after another"));
+    }
+    process_validated(print, seed)
+}
+
+/// `process` for a print that `Print::validate` of the official program accepted.
+pub fn process_validated(print: &mut Print, seed: u32) -> Result<Plate> {
+    if print.objects.is_empty() {
+        return Err(fail("No object can be printed. It may be too small."));
+    }
     check_ported(print)?;
     let settings = &print.settings;
     for o in &mut print.objects {

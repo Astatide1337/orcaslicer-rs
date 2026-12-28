@@ -1,6 +1,6 @@
 //! Slices a model with the settings of a G-code file and compares the result with that file.
 //!
-//! `plate_replay <official.gcode> <model.obj> <out.gcode> [paths.txt]`
+//! `plate_replay <official.gcode> <model.obj[;more.obj]> <out.gcode> [paths.txt]`
 //!
 //! `cases` holds results of the program for profiles and settings that corpus.py picked at random.
 //!
@@ -14,15 +14,18 @@ use rayon::prelude::*;
 use std::fmt::Write;
 use std::path::Path;
 
-fn read_model(path: &Path) -> Model {
-    let (mesh, _) = orca_mesh::obj::load_obj(path).unwrap();
+/// The path names one file for each object, separated by semicolons.
+fn read_model(paths: &str) -> Model {
     let mut model = Model::default();
-    let object = model.add_object();
-    object.name = path.file_name().unwrap().to_string_lossy().into();
-    object.input_file = path.to_string_lossy().into();
-    object.add_volume(mesh.its().clone(), ModelVolumeType::ModelPart);
-    object.add_instance(Transformation::default());
-    object.ensure_on_bed(false);
+    for path in paths.split(';').map(Path::new) {
+        let (mesh, _) = orca_mesh::obj::load_obj(path).unwrap();
+        let object = model.add_object();
+        object.name = path.file_name().unwrap().to_string_lossy().into();
+        object.input_file = path.to_string_lossy().into();
+        object.add_volume(mesh.its().clone(), ModelVolumeType::ModelPart);
+        object.add_instance(Transformation::default());
+        object.ensure_on_bed(false);
+    }
     model
 }
 
@@ -97,7 +100,7 @@ fn paths(print: &Print, plate: &orca_export::plate::Plate) -> String {
 fn slice(config: DynamicConfig, model: Model, official: &str, dump: Option<&String>) -> orca_export::Export {
     let mut print = Print::default();
     print.apply(model, config).unwrap();
-    let plate = orca_export::plate::process(&mut print, 0).unwrap();
+    let plate = orca_export::plate::process_validated(&mut print, 0).unwrap();
     if let Some(file) = dump {
         std::fs::write(file, paths(&print, &plate)).unwrap();
     }
@@ -122,7 +125,7 @@ fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let official = std::fs::read_to_string(&args[0]).unwrap();
     let config = settings(&official);
-    let model = read_model(Path::new(&args[1]));
+    let model = read_model(&args[1]);
     let start = std::time::Instant::now();
     let export = slice(config, model, &official, args.get(3));
     eprintln!("sliced in {:?}", start.elapsed());
@@ -138,6 +141,15 @@ fn main() {
     }
 }
 
+#[cfg(test)]
+fn models(dir: &Path) -> String {
+    let files = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path());
+    let files = files.filter(|f| f.extension().is_some_and(|e| e == "obj"));
+    let mut files: Vec<_> = files.map(|f| f.to_str().unwrap().to_string()).collect();
+    files.sort();
+    files.join(";")
+}
+
 #[test]
 fn stored_cases_are_identical() {
     let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../oracle/export/cases");
@@ -145,9 +157,38 @@ fn stored_cases_are_identical() {
     assert!(!cases.is_empty());
     cases.par_iter().for_each(|dir| {
         let official = std::fs::read_to_string(dir.join("plate_1.gcode")).unwrap();
-        let files = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path());
-        let model = files.into_iter().find(|f| f.extension().is_some_and(|e| e == "obj")).unwrap();
-        let export = slice(settings(&official), read_model(&model), &official, None);
+        let export = slice(settings(&official), read_model(&models(dir)), &official, None);
         assert!(same(&export.gcode, &official), "{} differs", dir.display());
     });
+}
+
+/// Whatever the official program does with these settings, none of it may come out silently different.
+#[test]
+fn unported_plates_are_refused() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../oracle/export/cases/s11_15");
+    let config = settings(&std::fs::read_to_string(dir.join("plate_1.gcode")).unwrap());
+    let refusal = |changes: &[(&str, &str)], change: &dyn Fn(&mut Model)| {
+        let mut config = config.clone();
+        let mut context = SubstitutionContext::new(SubstitutionRule::Disable);
+        for (key, value) in changes {
+            config.set_deserialize(key, value, &mut context).unwrap();
+        }
+        let mut model = read_model(&models(&dir));
+        change(&mut model);
+        let mut print = Print::default();
+        print.apply(model, config).unwrap();
+        orca_export::plate::process(&mut print, 0).err().map(|e| e.to_string()).unwrap_or_default()
+    };
+    let tower = [("timelapse_type", "1"), ("enable_prime_tower", "1")];
+    assert!(refusal(&tower, &|_| {}).contains("Prime towers"));
+    let template = [("time_lapse_gcode", "M117 X{timelapse_pos_x}")];
+    assert!(refusal(&template, &|_| {}).contains("timelapse"));
+    let by_object = [("print_sequence", "by object")];
+    let copy = |m: &mut Model| {
+        m.objects[0].add_instance(Transformation::default());
+    };
+    assert!(refusal(&by_object, &copy).contains("clearance"));
+    let hide = |m: &mut Model| m.objects[0].instances[0].printable = false;
+    assert!(refusal(&by_object, &hide).contains("No object can be printed"));
+    assert!(refusal(&[], &hide).contains("No object can be printed"));
 }
