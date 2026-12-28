@@ -12,7 +12,7 @@ static void walls(std::ostream &out, int pattern, Surface &s, FillParams &params
     FillConcentricInternal internal;
     FillSpiralInset spiral;
     Fill *fills[]={&concentric,&internal,&spiral};
-    Fill &fill=*fills[pattern-35];
+    Fill &fill=*fills[pattern==38?0:pattern-35];
     fill.print_config=&print;
     fill.print_object_config=&object;
     fill.spacing=spacing;
@@ -27,7 +27,45 @@ static void walls(std::ostream &out, int pattern, Surface &s, FillParams &params
     params.flow=Flow(float(spacing+.05),.2f,.4f);
     params.extrusion_role=erSolidInfill;
     auto regions=pattern==36?fill.no_overlap_expolygons:offset_ex(s.expolygon,float(scale_(overlap-.5*spacing)));
-    for(auto &r:regions) {
+    static PrintRegionConfig region;
+    if(pattern==38) {
+        params.use_arachne=false;
+        params.multiline=1;
+        params.config=&region;
+        region.filter_out_gap_fill.value=.15;
+        ExtrusionEntityCollection base;
+        fill.fill_surface_extrusion(&s,params,base.entities);
+        if(!base.empty()) {
+            auto &c=*static_cast<ExtrusionEntityCollection*>(base.entities.front());
+            auto rest=union_ex(diff_ex(fill.no_overlap_expolygons,union_ex(c.polygons_covered_by_spacing(10))));
+            auto areas=intersection_ex(rest,fill.no_overlap_expolygons);
+            double lo=.2*params.flow.scaled_spacing()*(1-INSET_OVERLAP_TOLERANCE);
+            double hi=2.*params.flow.scaled_spacing();
+            auto gaps=diff_ex(opening_ex(areas,float(lo/2.)),offset2_ex(areas,-float(hi/2.),float(hi/2.+ClipperSafetyOffset)));
+            Points starts;
+            for(auto &g:gaps) starts.push_back(g.contour.first_point());
+            for(size_t i:chain_points(starts)){
+                auto &g=gaps[i];
+                g.douglas_peucker(SCALED_RESOLUTION*.1);
+                auto rings=to_polygons(g);
+                out << ' ' << rings.size();
+                for(auto &ring:rings){
+                    out << ' ' << ring.size();
+                    for(auto &q:ring.points) out << ' ' << q.x() << ' ' << q.y();
+                }
+                ThickPolylines paths;
+                g.medial_axis(lo,hi,&paths);
+                out << ' ' << paths.size();
+                for(auto &p:paths) {
+                    out << ' ' << p.size();
+                    for(auto &q:p.points) out << ' ' << q.x() << ' ' << q.y();
+                    for(auto w:p.width) out << ' ' << bits(w);
+                }
+            }
+        }
+        fill.spacing=spacing;
+        object.gap_fill_target.value=gftEverywhere;
+    } else for(auto &r:regions) {
         coord_t step=pattern==36?params.flow.scaled_spacing():scaled<coord_t>(spacing);
         auto box=r.contour.bounding_box().size().eval();
         auto polygons=pattern==36?to_polygons(r):offset(r,float(step)/2);

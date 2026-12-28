@@ -38,7 +38,61 @@ fn replay(line: &str) -> String {
     let spacing = f.spacing;
     if pattern >= 34 {
         let mut out = String::new();
-        let entities = if pattern >= 35 {
+        let entities = if pattern == 38 {
+            let flow = Flow::new((spacing + 0.05) as f32, 0.2, 0.4).unwrap();
+            let lines = f.concentric(&surface, FillParams { density: 1., dont_adjust: false, multiline: 1, ..params });
+            let Some(mut c) = f
+                .extrusion(
+                    lines,
+                    FillExtrusion {
+                        flow,
+                        role: ExtrusionRole::SolidInfill,
+                        can_reverse: true,
+                        no_sort: true,
+                        keep_fill_order: params.order != SurfaceFillOrder::Default,
+                        flow_calibration: false,
+                        using_internal_flow: false,
+                    },
+                )
+                .unwrap()
+            else {
+                return "0".into();
+            };
+            f.fill_gaps(
+                &mut c,
+                GapFill {
+                    target: orca_config::enums::GapFillTarget::Everywhere,
+                    internal_solid: false,
+                    no_overlap: &[surface],
+                    filter_length: 0.15,
+                    density: 1.,
+                    role: ExtrusionRole::SolidInfill,
+                    flow,
+                },
+                |region, _, _| {
+                    let n: usize = read!();
+                    assert_eq!(region.holes.len() + 1, n);
+                    for ring in region.contours() {
+                        let k: usize = read!();
+                        let points: Vec<_> = (0..k).map(|_| Point::new(read!(), read!())).collect();
+                        assert_eq!(ring.points, points)
+                    }
+                    let count: usize = read!();
+                    (0..count)
+                        .map(|_| {
+                            let n: usize = read!();
+                            let path = Polyline::new((0..n).map(|_| Point::new(read!(), read!())).collect());
+                            let width = (0..2 * (n - 1)).map(|_| f64::from_bits(read!())).collect();
+                            ThickPolyline { path, width, endpoints: [false; 2] }
+                        })
+                        .collect()
+                },
+            )
+            .unwrap();
+            assert!(input.next().is_none());
+            write!(out, "1 {} ", c.no_sort as u8).unwrap();
+            c.entities
+        } else if pattern >= 35 {
             let flow = Flow::new((spacing + 0.05) as f32, 0.2, 0.4).unwrap();
             let mode = [WallPattern::Concentric, WallPattern::ConcentricInternal, WallPattern::SpiralInset]
                 [pattern as usize - 35];

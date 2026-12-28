@@ -1,3 +1,4 @@
+#include "libslic3r/ShortestPath.hpp"
 #include "libslic3r/VariableWidth.hpp"
 #include "libslic3r/TriangleMesh.hpp"
 #include "libslic3r/Fill/FillAdaptive.hpp"
