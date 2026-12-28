@@ -193,9 +193,9 @@ fn slice_facet(z: f32, v: [Vec3f; 3], ids: Face, edges: Face, low: usize) -> Opt
 mod chain;
 mod slabs;
 pub use slabs::{Slabs, slice_mesh_slabs};
-fn loops(lines: Vec<Segment>, flat: &[bool], scale: Scale, mode: SlicingMode) -> Vec<Polygon> {
+fn loops(lines: Vec<Segment>, flat: &[bool], scale: Scale, mode: SlicingMode, canonical: bool) -> Vec<Polygon> {
     // Total ordering makes the parallel reference insertion order irrelevant.
-    let (mut result, mut open) = connect(&lines, flat);
+    let (mut result, mut open) = connect(&lines, flat, canonical);
     chain::finish(&mut open, &mut result, scale);
     if mode == SlicingMode::PositiveLargestContour {
         let mut best = None;
@@ -218,6 +218,21 @@ fn loops(lines: Vec<Segment>, flat: &[bool], scale: Scale, mode: SlicingMode) ->
 }
 /// Heights must be sorted in ascending order. One polygon set per height.
 pub fn slice_mesh(mesh: &IndexedTriangleSet, zs: &[f32], params: MeshSlicingParams) -> Vec<Vec<Polygon>> {
+    slice_planes(mesh, zs, params, true)
+}
+
+/// The scalar TriangleMeshSlicer overload seeds open chains in face order.
+/// Sorting even one plane changes the endpoints used to close painted patches.
+pub fn slice_mesh_plane(mesh: &IndexedTriangleSet, z: f32, params: MeshSlicingParams) -> Vec<Polygon> {
+    slice_planes(mesh, &[z], params, false).pop().unwrap()
+}
+
+fn slice_planes(
+    mesh: &IndexedTriangleSet,
+    zs: &[f32],
+    params: MeshSlicingParams,
+    canonical: bool,
+) -> Vec<Vec<Polygon>> {
     let ids = mesh.face_edge_ids();
     let flat = coplanar(mesh, &ids, params);
     let vertices = transform_vertices(mesh, params, zs.len() <= 1);
@@ -261,6 +276,7 @@ pub fn slice_mesh(mesh: &IndexedTriangleSet, zs: &[f32], params: MeshSlicingPara
                 &flat,
                 params.scale,
                 if i < params.slicing_mode_normal_below_layer { params.mode_below } else { params.mode },
+                canonical,
             )
         })
         .collect()
@@ -277,7 +293,7 @@ pub fn slice_mesh_ex_raw(mesh: &IndexedTriangleSet, zs: &[f32], mut params: Mesh
     slice_mesh(mesh, zs, params)
 }
 
-fn connect(lines: &[Segment], flat: &[bool]) -> (Vec<Polygon>, Vec<chain::Chain>) {
+fn connect(lines: &[Segment], flat: &[bool], canonical: bool) -> (Vec<Polygon>, Vec<chain::Chain>) {
     // On regular layers each edge starts at most one segment. Direct lookup
     // avoids two sorts and a binary search per point. Keep the sorted path
     // for vertex hits, ambiguous starts and sparse layers of very large meshes.
@@ -297,7 +313,7 @@ fn connect(lines: &[Segment], flat: &[bool]) -> (Vec<Polygon>, Vec<chain::Chain>
     }
     // Sort small indices rather than moving both endpoint records on every comparison.
     let mut order: Vec<_> = (0..lines.len()).collect();
-    if !flat.is_empty() {
+    if canonical {
         if direct.is_empty() {
             order.sort_unstable_by_key(|&i| {
                 let [a, b] = lines[i];

@@ -202,10 +202,9 @@ fn read_model(objects: &Value) -> Model {
             for (facets, texts) in
                 [(&mut volume.mmu_segmentation_facets, &r["colors"]), (&mut volume.fuzzy_skin_facets, &r["fuzzy"])]
             {
-                let texts: BTreeMap<usize, &str> =
-                    texts.as_object().unwrap().iter().map(|(k, v)| (k.parse().unwrap(), v.as_str().unwrap())).collect();
-                for (face, text) in texts {
-                    facets.set_triangle_from_string(face, text);
+                // nlohmann::json visits face keys lexicographically in the reference.
+                for (face, text) in texts.as_object().unwrap() {
+                    facets.set_triangle_from_string(face.parse().unwrap(), text.as_str().unwrap());
                 }
             }
         }

@@ -1,5 +1,5 @@
 use super::*;
-use orca_mesh::slicer::{MeshSlicingParams, slice_mesh, slice_mesh_slabs};
+use orca_mesh::slicer::{MeshSlicingParams, slice_mesh_plane, slice_mesh_slabs};
 use orca_toolpath::Flow;
 
 #[derive(Default)]
@@ -102,7 +102,7 @@ pub(super) fn surfaces(
             if sinking {
                 slabs.top.remove(0);
                 slabs.bottom.remove(0);
-                slabs.bottom[0].extend(slice_mesh(&mesh, &zs[..1], params).remove(0));
+                slabs.bottom[0].extend(slice_mesh_plane(&mesh, zs[0], params));
                 slabs.bottom[0] = union(&slabs.bottom[0]);
             }
             for (dst, src) in raw.iter_mut().zip([slabs.bottom, slabs.top]) {

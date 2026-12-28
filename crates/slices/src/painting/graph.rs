@@ -8,6 +8,9 @@ type Pos = [f64; 2];
 fn unit([x, y]: Pos, [u, v]: Pos) -> Pos {
     let (x, y) = (x - u, y - v);
     let l = (x * x + y * y).sqrt();
+    if l == 0. {
+        return [0., 0.];
+    }
     [x / l, y / l]
 }
 fn angle(a: Pos, b: Pos, c: Pos) -> f64 {
@@ -188,6 +191,9 @@ pub(super) fn partition(rings: &[Vec<Colored>], states: usize, scale: Scale) -> 
         let b = lines[i].line;
         let normal = |v: Point| {
             let len = v.norm_squared().sqrt();
+            if len == 0. {
+                return [0., 0.];
+            }
             [-v.y as f64 / len, v.x as f64 / len]
         };
         let [x, y] = normal(a.vector());
@@ -283,15 +289,24 @@ pub(super) fn partition(rings: &[Vec<Colored>], states: usize, scale: Scale) -> 
         graph.add(a, b)
     }
     graph.prune();
-    for i in 0..border {
-        if graph.edges[i].len() < 3 {
-            continue;
+    // get_segments starts at the first change and visits the wraparound last.
+    // For a single-color ring it returns just the segment starting at zero.
+    let mut base = 0;
+    for ring in rings {
+        let mut changes = (1..ring.len()).filter(|&i| ring[i].color != ring[i - 1].color).peekable();
+        let wrap = changes.peek().is_none() || ring[0].color != ring.last().unwrap().color;
+        for local in changes.chain(wrap.then_some(0)) {
+            let i = base + local;
+            if graph.edges[i].len() < 3 {
+                continue;
+            }
+            let mut lengths: Vec<_> = graph.edges[i][1..].iter().map(|e| (e.to, graph.chain_length(i, e.to))).collect();
+            lengths.sort_by(|a, b| b.1.total_cmp(&a.1));
+            for &(j, _) in &lengths[1..] {
+                graph.remove(i, j)
+            }
         }
-        let mut lengths: Vec<_> = graph.edges[i][1..].iter().map(|e| (e.to, graph.chain_length(i, e.to))).collect();
-        lengths.sort_by(|a, b| b.1.total_cmp(&a.1));
-        for &(j, _) in &lengths[1..] {
-            graph.remove(i, j)
-        }
+        base += ring.len();
     }
     graph.prune();
     let mut faces = graph.faces(states);

@@ -67,7 +67,7 @@ impl Half {
         }
         let mut points = vertices.to_vec();
         if !self.lines.is_empty() {
-            let (mut loops, mut open) = super::connect(&self.lines, &[]);
+            let (mut loops, mut open) = super::connect(&self.lines, &[], false);
             super::chain::finish(&mut open, &mut loops, scale);
             let (contours, holes): (Vec<_>, Vec<_>) = loops.into_iter().partition(|p| p.area() >= 0.);
             let mut slices: Vec<_> = contours.into_iter().map(|contour| ExPolygon { contour, holes: vec![] }).collect();

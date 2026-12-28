@@ -169,7 +169,7 @@ impl Projection<'_> {
                         }
                     }
                 }
-                connect(&lines, &[]).0
+                connect(&lines, &[], false).0
             })
             .collect()
     }
