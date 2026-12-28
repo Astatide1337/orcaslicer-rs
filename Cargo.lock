@@ -302,6 +302,9 @@ dependencies = [
  "orca-geometry",
  "orca-mesh",
  "orca-model",
+ "orca-slices",
+ "orca-toolpath",
+ "rayon",
  "serde_json",
 ]
 

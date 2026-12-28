@@ -107,6 +107,28 @@ pub(crate) fn axis_rotation(rotation: Vec3d, order: [usize; 3]) -> [Vec3d; 3] {
         [tz * x - ty * w, tz * y + tx * w, 1. - (tx * x + ty * y)],
     ]
 }
+/// The angle about Z between two rotations that differ in nothing else.
+pub fn rotation_diff_z(from: Vec3d, to: Vec3d) -> f64 {
+    let axis = |i: usize, angle: f64| {
+        let (s, c) = (angle * 0.5).sin_cos();
+        let mut q = [0. * s, 0. * s, 0. * s, c];
+        q[i] = s;
+        q
+    };
+    let turns = [(1, to[1]), (0, to[0]), (0, -from[0]), (1, -from[1]), (2, -from[2])];
+    let [x, y, z, w] = turns.into_iter().fold(axis(2, to[2]), |q, (i, angle)| product(q, axis(i, angle)));
+    let n = (x * x + (y * y + z * z)).sqrt();
+    if n == 0. {
+        return 0.;
+    }
+    let angle = 2. * n.atan2(w.abs());
+    if z / (if w < 0. { -n } else { n }) < 0. { -angle } else { angle }
+}
+/// `AngleAxis` about Z as a matrix.
+pub fn rotation_z(angle: f64) -> Transformation {
+    let (s, c) = angle.sin_cos();
+    Transformation { matrix: [[c, 0. - s, 0., 0.], [0. + s, c, 0., 0.], [0., 0., (1. - c) + c, 0.]] }
+}
 pub fn assemble_transform(translation: Vec3d, rotation: Vec3d, scale: Vec3d, mirror: Vec3d) -> Transformation {
     let r = axis_rotation(rotation, [2, 1, 0]);
     let mut t = Transformation::default();
