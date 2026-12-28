@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+root=$PWD
+ref=${ORCA_REFERENCE:-$HOME/.local/share/orcaslicer-rs/reference}
+lib=$ref/src/libslic3r
+oracle=$root/oracle/geometry
+work=$(mktemp -d "${TMPDIR:-/tmp}/geometry.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+# Optional directory containing extracted upstream archives for offline runs.
+deps=${GEOMETRY_DEPS:-$work}
+if [[ $deps == "$work" ]]; then
+    for name in Eigen Boost Cereal; do
+        recipe=("$ref/deps/$name/"*.cmake)
+        url=$(awk '$1=="URL"{gsub(/"/,"");print $2}' "${recipe[@]}")
+        hash=$(awk -F= '/URL_HASH SHA256=/{print $2}' "${recipe[@]}")
+        curl -fsSL "$url" -o "$name"
+        echo "$hash  $name" | sha256sum -c -
+        python3 -c 'import shutil,sys; shutil.unpack_archive(sys.argv[1],".","gztar" if sys.argv[1]=="Boost" else "zip")' "$name"
+    done
+fi
+# No version strings are used by these translation units.
+touch libslic3r_version.h
+flags=(-std=c++20 -O1 -DNDEBUG -ffunction-sections -fdata-sections -I. -I"$deps/eigen-5.0.1" -I"$deps/cereal-1.3.0/include" -I"$ref/src" -I"$lib" -I"$ref/deps_src")
+for dir in "$deps"/boost-1.84.0/libs/{*,numeric/*}/include; do flags+=("-I$dir"); done
+pids=()
+for unit in Point Line; do
+    g++ "${flags[@]}" -c "$lib/$unit.cpp" &
+    pids+=("$!")
+done
+for pid in "${pids[@]}"; do wait "$pid"; done
+g++ "${flags[@]}" "$oracle/main.cpp" "$lib/libslic3r.cpp" ./*.o -Wl,--gc-sections -ltbbmalloc -o reference
+python3 "$oracle/cases.py" "$ref" >input
+./reference <input >expected
+cargo run --manifest-path "$root/Cargo.toml" -j6 --release -p orca-geometry --example geometry_replay <input >actual
+cmp expected actual
+echo "cmp passed for $(wc -l <input) cases"
+if [[ ${1:-} == --fixtures ]]; then
+    head -128 input >"$oracle/cases.txt"
+    ./reference <"$oracle/cases.txt" >"$oracle/expected.txt"
+fi

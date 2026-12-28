@@ -371,7 +371,7 @@ src/libslic3r/IMEXZones.cpp	379	todo
 src/libslic3r/IMEXZones.hpp	94	todo		
 src/libslic3r/InstanceLock.cpp	170	todo		
 src/libslic3r/InstanceLock.hpp	60	todo		
-src/libslic3r/Int128.hpp	301	todo		
+src/libslic3r/Int128.hpp	301	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/IntersectionPoints.cpp	51	todo		
 src/libslic3r/IntersectionPoints.hpp	28	todo		
 src/libslic3r/KDTreeIndirect.hpp	409	todo		
@@ -381,8 +381,8 @@ src/libslic3r/Layer.cpp	718	todo
 src/libslic3r/Layer.hpp	373	todo		
 src/libslic3r/LayerRegion.cpp	1139	todo		
 src/libslic3r/LifecycleEvents.hpp	249	todo		
-src/libslic3r/Line.cpp	150	todo		
-src/libslic3r/Line.hpp	342	todo		
+src/libslic3r/Line.cpp	150	partial	crates/geometry	oracle/geometry/run.sh
+src/libslic3r/Line.hpp	342	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/LocalesUtils.cpp	157	todo		
 src/libslic3r/LocalesUtils.hpp	60	todo		
 src/libslic3r/MTUtils.hpp	143	todo		
@@ -442,8 +442,8 @@ src/libslic3r/PlaceholderParser.cpp	2713	todo
 src/libslic3r/PlaceholderParser.hpp	99	todo		
 src/libslic3r/Platform.cpp	177	todo		
 src/libslic3r/Platform.hpp	46	todo		
-src/libslic3r/Point.cpp	356	todo		
-src/libslic3r/Point.hpp	850	todo		
+src/libslic3r/Point.cpp	356	partial	crates/geometry	oracle/geometry/run.sh
+src/libslic3r/Point.hpp	850	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Polygon.cpp	807	todo		
 src/libslic3r/Polygon.hpp	398	todo		
 src/libslic3r/PolygonTrimmer.cpp	62	todo		
@@ -623,8 +623,8 @@ src/libslic3r/calib.hpp	398	todo
 src/libslic3r/clonable_ptr.hpp	170	todo		
 src/libslic3r/enum_bitmask.hpp	91	todo		
 src/libslic3r/format.hpp	58	todo		
-src/libslic3r/libslic3r.cpp	3	todo		
-src/libslic3r/libslic3r.h	437	todo		
+src/libslic3r/libslic3r.cpp	3	partial	crates/geometry	oracle/geometry/run.sh
+src/libslic3r/libslic3r.h	437	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/libslic3r_version.h.in	13	todo		
 src/libslic3r/miniz_extension.cpp	314	todo		
 src/libslic3r/miniz_extension.hpp	43	todo		
