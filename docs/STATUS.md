@@ -57,7 +57,7 @@ Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts
 
 ## Whole slices
 
-`oracle/export/corpus.py SEED COUNT JOBS OPTIONS FILAMENTS TOWER OBJECTS` slices upstream's test models with random shipped profiles, each with up to OPTIONS random changed settings, using the official binary. `oracle/export/compare.py PREFIX` slices the same models in Rust and compares every line except the one with the time of the export.
+`oracle/export/corpus.py SEED COUNT JOBS OPTIONS FILAMENTS TOWER OBJECTS [tree]` slices upstream's test models with random shipped profiles, each with up to OPTIONS random changed settings, using the official binary. `oracle/export/compare.py PREFIX` slices the same models in Rust and compares every line except the one with the time of the export.
 
 | Seeds | Changed settings | Slices of the official program | Identical |
 |---|---|---|---|
@@ -69,19 +69,23 @@ Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts
 | 25, 27 | up to 7 and tool change settings, 3 or 5 filaments | 101 | 101, after a repair |
 | 26, 28 | the same with up to 3 objects | 46 | 45, after a repair |
 | 30, 31 | the same, with tool selections in the templates, 3 filaments or 2 with 2 objects | 37 | 37, after a repair |
-| 40, 41, 51, 53 | random settings of a prime tower of the second type, 2 or 3 filaments, up to 3 objects | 58 | 57, after a repair |
-| 50, 52, 56 | the same with towers of the first type | 92 | 89, after a repair |
-| 54, 55, 57 | the same with towers of both types, 2 or 4 filaments | 54 | 53, after a repair |
+| 40, 41, 51, 53 | random settings of a prime tower of the second type, 2 or 3 filaments, up to 3 objects | 58 | 58, after repairs |
+| 50, 52, 56 | the same with towers of the first type | 92 | 92, after repairs |
+| 54, 55, 57 | the same with towers of both types, 2 or 4 filaments | 54 | 54, after repairs |
+| 70–79 | tree supports, 1 or 2 filaments, with and without rafts and towers | 106 | 106, after repairs |
 
-Seven of the slices with several filaments differ or are refused:
+The final `tree` argument selects overhanging models and forces automatic or manual trees with default, slim, strong, hybrid and organic styles. Seeds 70–79 sliced 30, 12, 10, 9, 11, 11, 6, 5, 6 and 6 plates respectively. The first comparison matched 94. Repairs covered travel around support contours, percentage line widths, branches on avoidance boundaries and narrow holes in organic supports. The five earlier trees (`s41_50`, `s50_14`, `s50_24`, `s54_14`, `s56_83`) also matched. Manual OBJ cases have no painted facets. The stored tree cases `s71_8`, `s75_2` and `s75_7` matched with glibc 2.39 and 2.44.
+
+To repeat, use 38 attempts for seed 70 and 13 for each later seed, 3 jobs and 1 random option. Use 2 filaments for 77–79, tower 1 for 78 and 2 objects for 76 and 79. Otherwise use 1 filament, tower 0 and 1 object. Compare with `python3 oracle/export/compare.py s7 4`.
+
+Two of the slices with several filaments differ or are refused:
 
 - In one of seed 21, `flush_multiplier` is below 1. The file holds the rounded product with the purge volumes, so the comparison cannot recover the volumes. Later seeds use 1 or more.
-- Five of seeds 41, 50, 54 and 56 have tree supports, which are not ported.
 - In one of seed 28, two objects lie beside the bed. The official command line leaves them out, which is not ported. The generator now skips such plates.
 
-The generator leaves out Bambu Lab printers, belt printers and printers with more than one nozzle, and the filaments of a plate share their type. The file leaves out `bed_temperature_formula`, so the generator writes it to `hidden` beside the file. Fuzzy skin is not compared because upstream seeds it from the clock. Twenty-one slices are stored in `oracle/export/cases` and run with `cargo test`.
+The generator leaves out Bambu Lab printers, belt printers and printers with more than one nozzle, and the filaments of a plate share their type. The file leaves out `bed_temperature_formula`, so the generator writes it to `hidden` beside the file. Fuzzy skin is not compared because upstream seeds it from the clock. Twenty-four slices are stored in `oracle/export/cases` and run with `cargo test`.
 
-The exporter refuses what is not ported, with an error: Bambu Lab, belt and independent dual extruder (IMEX) printers, mixed filaments, several filaments on a printer with several nozzles, nozzle changes on a prime tower, prime towers for several copies that print one after another, tree supports, bed exclusion volumes, wrapping detection, the farthest-point timelapse, timelapse templates that ask for a waiting position, and pipeline plug-ins. Before that, it runs `Print::validate` and reports its error.
+The exporter refuses what is not ported, with an error: Bambu Lab, belt and independent dual extruder (IMEX) printers, mixed filaments, several filaments on a printer with several nozzles, nozzle changes on a prime tower, prime towers for several copies that print one after another, bed exclusion volumes, wrapping detection, the farthest-point timelapse, timelapse templates that ask for a waiting position, and pipeline plug-ins. Before that, it runs `Print::validate` and reports its error.
 
 ## Fuzzy skin reproducibility
 
