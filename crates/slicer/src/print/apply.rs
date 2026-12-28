@@ -7,7 +7,7 @@ use super::region::{
     volume_filaments,
 };
 use super::regions::RegionInput;
-use super::{Error, Print, PrintInstance, PrintObject, PrintObjectRegions, PrintSettings, Result};
+use super::{Error, Print, PrintInstance, PrintObject, PrintObjectRegions, PrintSettings, Result, Shared};
 use crate::slicing::SlicingParameters;
 use orca_config::enums::ConfigEnum;
 use orca_config::enums::{ExtruderType, FilamentMapMode, NozzleVolumeType, SeamScarfType, TimelapseType};
@@ -41,7 +41,7 @@ fn compare_transforms(a: &Transformation, b: &Transformation) -> Ordering {
 fn group_instances(object: &ModelObject, settings: &PrintSettings) -> Vec<(Transformation, Vec<PrintInstance>)> {
     let mut groups: Vec<(Transformation, Vec<PrintInstance>)> = vec![];
     let mut separate = 0;
-    for (i, instance) in object.instances.iter().enumerate().filter(|(_, i)| object.printable && i.printable) {
+    for (i, instance) in object.instances.iter().enumerate().filter(|(_, i)| i.is_printable(object)) {
         let mut trafo = instance.transform.with_shrinkage_compensation(settings.shrinkage_compensation);
         let [x, y, mut z] = trafo.offset();
         if settings.config.belt_printer {
@@ -92,8 +92,9 @@ impl PrintObject {
             max_z: scale.scaled(max_z),
             regions: Arc::default(),
             slicing: SlicingParameters::default(),
-            layers: vec![],
-            support_layers: vec![],
+            layers: Shared::default(),
+            support_layers: Shared::default(),
+            shared: None,
             first_layer_slices: vec![],
             first_layer_groups: vec![],
             separated_body_bboxes: vec![],
@@ -378,7 +379,7 @@ impl Print {
         }
         let mut used = vec![];
         for object in &self.model.objects {
-            if !object.printable || !object.instances.iter().any(|i| i.printable) {
+            if !object.instances.iter().any(|i| i.is_printable(object)) {
                 continue;
             }
             let config = object_config_from_model_object(&settings.default_object_config, object, count, variants)?;

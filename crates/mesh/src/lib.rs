@@ -236,6 +236,35 @@ impl TriangleMesh {
         };
         Self { its, stats }
     }
+    /// A mesh whose counts and volume are known already. Only its bounds are looked up.
+    pub fn with_stats(its: IndexedTriangleSet, stats: TriangleMeshStats) -> Self {
+        let mut mesh = Self { its, stats };
+        mesh.update_bounds();
+        mesh
+    }
+    /// Appends another mesh. Like the original, this forgets the repairs of the first one.
+    pub fn merge(&mut self, other: &Self) {
+        self.its.merge(&other.its);
+        let (a, b) = (self.stats, other.stats);
+        self.stats = if a.number_of_facets == 0 {
+            b
+        } else if b.number_of_facets == 0 {
+            a
+        } else {
+            let min = std::array::from_fn(|i| a.min[i].min(b.min[i]));
+            let max = std::array::from_fn(|i| a.max[i].max(b.max[i]));
+            TriangleMeshStats {
+                number_of_facets: a.number_of_facets + b.number_of_facets,
+                min,
+                max,
+                size: sub(max, min),
+                volume: a.volume + b.volume,
+                number_of_parts: a.number_of_parts + b.number_of_parts,
+                open_edges: a.open_edges + b.open_edges,
+                repaired_errors: b.repaired_errors,
+            }
+        };
+    }
     pub fn stats(&self) -> &TriangleMeshStats {
         &self.stats
     }

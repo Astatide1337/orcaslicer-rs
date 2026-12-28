@@ -3,7 +3,7 @@ use super::*;
 use orca_mesh::{TriangleMesh, obj};
 use std::io::Write;
 
-fn add(model: &mut Model, path: &Path, name: Option<&str>, mesh: TriangleMesh) -> Result<()> {
+pub fn add_imported_mesh(model: &mut Model, path: &Path, name: Option<&str>, mesh: TriangleMesh) -> Result<()> {
     if mesh.its().indices().is_empty() {
         return Err(bad());
     }
@@ -16,6 +16,7 @@ fn add(model: &mut Model, path: &Path, name: Option<&str>, mesh: TriangleMesh) -
     object.config.insert("extruder", orca_config::Value::Int(1));
     let v = object.add_volume(mesh.its().clone(), Kind::ModelPart);
     v.name = name;
+    v.loaded_stats = Some(*mesh.stats());
     v.source.input_file = path.to_string_lossy().into_owned();
     v.source.object_idx = Some(index);
     v.source.volume_idx = Some(0);
@@ -26,13 +27,13 @@ pub fn load_obj(model: &mut Model, path: &Path, name: Option<&str>) -> Result<ob
         obj::ObjError::Io(e) => e,
         _ => bad(),
     })?;
-    add(model, path, name, mesh)?;
+    add_imported_mesh(model, path, name, mesh)?;
     Ok(info)
 }
 pub fn load_stl(model: &mut Model, path: &Path, name: Option<&str>, header_length: usize) -> Result<()> {
     let bytes = std::fs::read(path)?;
     let mesh = TriangleMesh::from_stl_bytes(&bytes, true, header_length).map_err(|_| bad())?;
-    add(model, path, name, mesh)
+    add_imported_mesh(model, path, name, mesh)
 }
 /// Apply every instance of every object, as Model::mesh does.
 pub fn model_mesh(model: &Model) -> IndexedTriangleSet {

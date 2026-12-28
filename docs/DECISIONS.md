@@ -30,6 +30,10 @@ Rounding also depends on the C library, whose sine and power functions change be
 
 Each unit has a C++ oracle in `oracle/` and a Rust replay program that reads the same input and prints the same format. Generated cases that matter are stored as fixtures so `cargo test` works without upstream. Large random runs use the live oracle.
 
+### Arrangement and plate membership
+
+The arrangement oracle compares exact offsets, rotation matrices, object order and plate membership where applicable. Its headless C++ driver uses libslic3r directly and mirrors the plate grid and membership tests from the GUI. A virtual bed is a placement index. It maps to a stride offset using the current grid width. The unprintable plate has a separately computed origin, so an overflow copy can belong to neither a real plate nor the unprintable plate after rebuilding. Loose files start with no plate assignments. Skipping arrangement preserves that state and the saved tower coordinates.
+
 ## 5. Unsafe code
 
 `unsafe_code` is denied for the workspace. A boundary that needs it (GPU, OS, vendor plug-ins) gets its own crate, an `#[allow]` with a reason, and an entry here. There are none so far.
@@ -56,6 +60,7 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 - **Empty contours** (`polygons_simplify`, `to_lines` in ClipperUtils): the reference reads past the end. The port gives nothing for them.
 - **Zero phase in 3D honeycomb** (`Fill3DHoneycomb.cpp`) leaves the critical-point vector empty and then indexes four elements. Rust evaluates the four positions at zero offset, giving 0, one grid step twice, and two grid steps.
 - **Lightning boundary intersection** (`Fill/Lightning/TreeNode.cpp`) scores the previous intersection before assigning the first hit. Rust initializes that point to the origin and retains the previous-point scoring order.
+- **Zero-length lightning junctions** (`Fill/Lightning/TreeNode.cpp`). With zero overlap the reference divides zero by zero at a coincident endpoint. On the reference x86-64 build the conversion produces the minimum signed 64-bit integer. Preserve that displacement and wrapping edge arithmetic through open-path clipping. Five support models in seed 22871 distinguish this behavior from leaving the endpoint unchanged.
 - **Modifiers without slices** (`PrintObjectSlice.cpp`, `volume_slices_find_by_id`): the search finds the next volume when the modifier has no slice planes, because only a debug build checks the result. The port does the same. When there is no next volume the reference reads past the end of the list, which sometimes crashes it; the port treats the modifier as empty.
 - **Layer height editor** (`Slicing.cpp`) reads in front of the profile when the edited band reaches the bottom of an object on a raft; the port starts at the first point. Its half-size texture is written past the end when the full one is well filled; the port drops those pixels.
 - **Voronoi fuzzy skin** (libnoise `IntValueNoise3D`) overflows signed integers. Clang removes the final sign mask in the reference binary. Rust uses wrapping arithmetic and converts the result as a signed 32-bit integer to reproduce that build.
@@ -68,9 +73,25 @@ Quirks with defined behavior are kept, for example `load_slicedata`, which is de
 
 ## 7. Known differences
 
+Object mass follows nozzle midpoints in the sliced islands. The plate includes brim and support, each copy has separate support totals, and only assemblies with several connected bodies get body totals. Belt slicing remains an explicit export error. The CLI cannot yet load multiple instances or modifiers from 3MF, so the exporter test constructs them directly.
+
+For `--inspect-mesh`, compute each input hull before centering its float vertices. Reversing those operations changes the first face normal on `extruder_idler.obj`. The third row of the dynamic point transform in `Point.cpp` sums from the right, observable on `V.obj`. Inspection uses Grisu2 for the same decimal tie choices as nlohmann JSON. The normals go through the inverse of a block of run-time size, for which Eigen uses LU decomposition, and a face that points down gets its frame from a singular value decomposition; `inspect.rs` rounds like both. Hull merges unsupported by the mesh crate return errors. Ground-face transforms remain separate work. The paint inspector takes a model from the project reader, including its split facets. General CLI 3MF loading remains separate.
+
 The macro language and preset conditions use `orca-regex` on bytes, including empty matches between the bytes of a UTF-8 character. When converting a replacement back to a config string, invalid UTF-8 becomes U+FFFD. Boost keeps those bytes. The matcher uses Boost's complexity estimate but counts visits in its own instruction set. The exact failure threshold can differ. It also bounds the memory used by saved alternatives.
 
 `expand_expolygons` and `expand_merge_expolygons` of `RegionExpansion.cpp` are not ported: v2.5.5 never calls them.
+
+### Warnings of the command line
+
+The check for missing supports stops after 30 seconds in the official program, and one thread can then switch it off for the others, so its answer depends on the speed of the computer. The port has no time limit. Threads check several objects at once, so the order of their warnings and which one is stored as the last message depend on chance. The port uses the order of the objects, and `oracle/cli/slice.py` sorts these warnings before it compares.
+
+### Equal objects
+
+The original slices equal objects once and lets the others point to the same layers. `Print::find_shared_objects` does the same, with a list that is copied when somebody changes it. This is visible in the results: warnings appear only for the first of the equal objects. Meshes count as equal only when they are the same in memory, so clones share and a file that is loaded twice does not.
+
+### Log of the original
+
+The original writes log lines to the terminal, more of them with `--debug`. The port does not write them, and `oracle/cli/options.py` leaves them out. Messages that the original prints itself are the same. Like the original, `--export-stls` succeeds without a message when it cannot write a file.
 
 ### Regex use in v2.5.5
 
@@ -174,3 +195,11 @@ The oracle compares these values directly, including the infinity bits.
 The Bambu rib offset uses the simplified printable paths. Polyline.cpp merges their separate
 bounding boxes, so a later horizontal or vertical segment with zero bounding area cannot
 extend the first path's bounds. Seed 55555, Type1 case 247, exposes this even on a rectangle.
+
+### Local preset archives
+
+The reference importer in PresetBundle.cpp stages archive entries on disk.
+The Rust importer reads preset JSON directly from the archive and rejects
+paths that escape its root. It limits the combined decompressed JSON to
+64 MiB so a small compressed file cannot exhaust memory through expansion.
+This is a Rust limit. Bed textures and models are not imported yet.

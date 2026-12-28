@@ -13,6 +13,7 @@ orca-config.workspace = true
 orca-geometry.workspace = true
 orca-clipper2.workspace = true
 orca-toolpath = {path = "../toolpath"}
+rayon.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 

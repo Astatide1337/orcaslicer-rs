@@ -81,6 +81,55 @@ fn object_placeholders(print: &Print, config: &mut DynamicConfig) {
     }
 }
 
+/// `Print::output_filename` before the print is exported: the file name that the settings ask for.
+/// Numbers that the export finds are not known yet, so a template with them fails or keeps their names.
+pub fn output_filename(print: &Print) -> Result<String> {
+    let parser = parser_of(print);
+    let mut known = DynamicConfig::default();
+    for key in [
+        "print_time",
+        "normal_print_time",
+        "silent_print_time",
+        "used_filament",
+        "extruded_volume",
+        "extruded_volume_total",
+        "total_cost",
+        "total_weight",
+        "extruded_weight_total",
+        "initial_tool",
+        "initial_extruder",
+        "initial_no_support_extruder",
+        "total_toolchanges",
+        "total_wipe_tower_cost",
+        "total_wipe_tower_filament",
+    ] {
+        known.insert(key, Value::String(format!("{{{key}}}")));
+    }
+    let nozzles = print.settings.config.nozzle_diameter.len() as i32;
+    known.insert("num_filaments", Value::Int(nozzles));
+    known.insert("num_extruders", Value::Int(nozzles));
+    known.insert("plate_name", Value::String(String::new()));
+    known.insert("plate_number", Value::String(format!("{:02}", print.settings.plate_index + 1)));
+    known.insert("model_name", Value::String(String::new()));
+    let names = print.settings.full_config.strings("filament_settings_id").unwrap_or_default();
+    let first = print.filaments(true).first().and_then(|&f| names.get(f as usize));
+    let name = first.map_or("", |n| n.split('@').next().unwrap_or_default());
+    known.insert("filament_name", Value::String(name.into()));
+
+    let format = &print.settings.config.filename_format;
+    let mut name = if format.is_empty() {
+        parser.config.string("input_filename_base").unwrap_or_default().to_owned() + ".gcode"
+    } else {
+        parser.process(format, 0, Some(&known), None, None).map_err(|e| {
+            orca_slicer::print::Error::Slicing(format!("Processing of the filename_format template failed.\n{e}"))
+        })?
+    };
+    if !name.rsplit('/').next().is_some_and(|n| n.contains('.')) {
+        name += ".gcode";
+    }
+    Ok(name)
+}
+
 /// The smallest box around some points, in millimeters.
 fn bounds(points: impl IntoIterator<Item = [f64; 2]>) -> [[f64; 2]; 2] {
     let mut points = points.into_iter();

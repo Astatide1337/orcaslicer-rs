@@ -9,6 +9,19 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+orca-arrange = { path = "../arrange" }
+orca-config.workspace = true
+orca-export = { path = "../export" }
+orca-gcode = { path = "../gcode" }
+orca-geometry.workspace = true
+orca-mesh.workspace = true
+orca-model.workspace = true
+orca-plates = { path = "../plates" }
+orca-presets = { path = "../presets" }
+orca-project = { path = "../project" }
+orca-slicer.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [[bin]]
 name = "orca-slicer"

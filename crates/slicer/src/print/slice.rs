@@ -429,8 +429,8 @@ impl PrintObject {
     pub fn slice(&mut self, settings: &PrintSettings) -> Result<()> {
         let profile = layer_height_profile(&self.model, &self.slicing);
         self.warnings.clear();
-        self.layers =
-            self.new_layers(&generate_object_layers(&self.slicing, &profile, self.config.precise_z_height))?;
+        let zs = generate_object_layers(&self.slicing, &profile, self.config.precise_z_height);
+        self.layers = self.new_layers(&zs)?.into();
         self.slice_volumes(settings)?;
         self.holes_to_polyholes(settings);
         self.group_first_layer(settings);

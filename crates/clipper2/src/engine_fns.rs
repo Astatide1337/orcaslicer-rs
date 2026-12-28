@@ -45,9 +45,9 @@ pub fn is_open_end_vertex(v: &Vertex) -> bool {
 /// Direct port from clipper.engine.cpp line 116
 #[inline]
 pub fn get_dx(pt1: Point64, pt2: Point64) -> f64 {
-    let dy = (pt2.y - pt1.y) as f64;
+    let dy = pt2.y.wrapping_sub(pt1.y) as f64;
     if dy != 0.0 {
-        (pt2.x - pt1.x) as f64 / dy
+        pt2.x.wrapping_sub(pt1.x) as f64 / dy
     } else if pt2.x > pt1.x {
         -f64::MAX
     } else {
@@ -64,7 +64,7 @@ pub fn top_x(ae: &Active, current_y: i64) -> i64 {
     } else if current_y == ae.bot.y {
         ae.bot.x
     } else {
-        ae.bot.x + crate::core::nearbyint_f64(ae.dx * (current_y - ae.bot.y) as f64) as i64
+        ae.bot.x.wrapping_add(crate::core::nearbyint_f64(ae.dx * current_y.wrapping_sub(ae.bot.y) as f64) as i64)
     }
 }
 

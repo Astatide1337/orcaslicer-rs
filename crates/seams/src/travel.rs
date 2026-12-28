@@ -357,19 +357,20 @@ pub fn internal(layer: &Layer, spacing: f32, s: Scale) -> Result<Vec<ExPolygon>,
 pub enum Around<'a> {
     Nothing,
     Layer(&'a Layer),
-    Support(&'a PrintObject, f64),
+    Support(&'a PrintObject, f64, &'a [ExPolygon]),
 }
 fn boundary_of(around: Around, spacing: f32, s: Scale) -> Result<Vec<ExPolygon>, GridError> {
     let amount = 1.5 * f64::from(spacing);
     let layer = match around {
         Around::Nothing => return Ok(vec![]),
         Around::Layer(layer) => layer,
-        Around::Support(object, z) => {
+        Around::Support(object, z, slices) => {
             let below = object.layers.iter().rev().find(|l| l.print_z < z + orca_geometry::EPSILON);
-            return Ok(match below {
-                Some(below) => union_ex(&inner_offset(&below.lslices, amount, s)?),
-                None => vec![],
-            });
+            let mut boundary = union_ex(&inner_offset(slices, amount, s)?);
+            if let Some(layer) = below {
+                boundary.extend(inner_offset(&layer.lslices, amount, s)?);
+            }
+            return Ok(union_ex(&boundary));
         }
     };
     let boundary = union_ex(&inner_offset(&layer.lslices, amount, s)?);
@@ -509,12 +510,16 @@ impl<'a> Planner<'a> {
         self.move_to(around, dimensions);
         (self.inside, self.outside, self.grid) = (None, None, None);
         self.inset.clear();
-        let Around::Layer(layer) = around else { return Ok(()) };
+        let slices = match around {
+            Around::Layer(layer) => layer.lslices.as_slice(),
+            Around::Support(_, _, slices) => slices,
+            Around::Nothing => return Ok(()),
+        };
         for coeff in [0.6, 0.5, 0.45] {
-            self.inset = offset_ex(&layer.lslices, -dimensions.outer_width * coeff, Join::default());
+            self.inset = offset_ex(slices, -dimensions.outer_width * coeff, Join::default());
             if !self.inset.is_empty() {
                 let contours = self.inset.iter().flat_map(|e| e.contours().cloned()).collect();
-                let mut bounds = layer.lslices.extents();
+                let mut bounds = slices.extents();
                 bounds.offset(self.scale.scaled_epsilon().trunc());
                 self.grid = Some(Boundary::within(contours, bounds, self.scale)?);
                 break;

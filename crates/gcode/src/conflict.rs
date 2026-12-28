@@ -1,6 +1,7 @@
 //! GCode/ConflictChecker.cpp
 use orca_geometry::{Line, Point, Scale};
 use orca_toolpath::{ExtrusionEntity, ExtrusionRole};
+use rayon::prelude::*;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy)]
@@ -101,15 +102,17 @@ fn collect(lines: &mut Vec<Segment>, bucket: &Bucket<'_>, entities: &[ExtrusionE
         }
     }
 }
+/// The first height at which paths of two instances meet.
 pub fn check(buckets: &[Bucket<'_>], scale: Scale) -> Option<(Pair, f32)> {
     let mut cursors = vec![(0, 0f32); buckets.len()];
-    let mut lines = vec![];
+    // What prints at the same time: a bucket and its layers.
+    let mut steps = vec![];
     loop {
         let z = cursors.iter().map(|&(_, z)| z).min_by(f32::total_cmp)?;
         if !z.is_finite() {
-            return None;
+            break;
         }
-        lines.clear();
+        let mut step = vec![];
         for (b, (i, h)) in buckets.iter().zip(&mut cursors) {
             let Some(layer) = b.layers.get(*i) else {
                 *h = f32::INFINITY;
@@ -117,16 +120,22 @@ pub fn check(buckets: &[Bucket<'_>], scale: Scale) -> Option<(Pair, f32)> {
             };
             let mut j = *i;
             while j < b.layers.len() && b.layers[j].bottom_z == layer.bottom_z {
-                collect(&mut lines, b, b.layers[j].entities);
                 j += 1;
             }
+            step.push((b, *i..j));
             if ((*h - z).abs() as f64) < crate::EPSILON {
                 *i = j;
                 *h = b.layers.get(j).map_or(f32::INFINITY, |l| l.bottom_z);
             }
         }
-        if let Some((a, b)) = first_intersection(&lines, scale) {
-            return Some((if b.is_none() { (b, a) } else { (a, b) }, z));
-        }
+        steps.push((z, step));
     }
+    steps.into_par_iter().find_map_first(|(z, step)| {
+        let mut lines = vec![];
+        for (b, layers) in step {
+            b.layers[layers].iter().for_each(|l| collect(&mut lines, b, l.entities));
+        }
+        let (a, b) = first_intersection(&lines, scale)?;
+        Some((if b.is_none() { (b, a) } else { (a, b) }, z))
+    })
 }

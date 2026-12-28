@@ -16,6 +16,7 @@ mod perimeters;
 mod region;
 mod regions;
 mod rotation;
+mod shared;
 mod shells;
 mod simplify;
 mod slice;
@@ -26,7 +27,7 @@ pub mod validate;
 pub use combine::connected_bodies;
 pub use fills::InfillData;
 pub use group_fills::SurfaceFill;
-pub use layer::{CurledLine, Layer, LayerRegion, SupportLayer};
+pub use layer::{CurledLine, Layer, LayerRegion, SupportLayer, TreeSupport};
 pub use region::{
     PrintRegion, collect_printing_filaments, object_config_from_model_object, region_config_from_model_volume,
     volume_filaments,
@@ -35,6 +36,7 @@ pub use regions::{
     FuzzySkinParent, FuzzySkinRegion, LayerRangeRegions, PaintedRegion, PrintObjectRegions, VolumeRegion,
 };
 pub use rotation::calculate_infill_rotation_angle;
+pub use shared::Shared;
 pub use slice::{VolumeGroup, VolumeSlices};
 
 use crate::slicing::SlicingParameters;
@@ -56,6 +58,8 @@ pub enum Error {
     Perimeters(PerimeterError),
     /// A message for the user.
     Slicing(String),
+    /// Messages about single objects, each with the name of its object.
+    Objects(String),
     /// A part of the reference that is not ported yet.
     Unported(&'static str),
 }
@@ -66,7 +70,7 @@ impl std::fmt::Display for Error {
             Self::Flow(e) => write!(f, "{e}"),
             Self::Hull(e) => write!(f, "{e:?}"),
             Self::Perimeters(e) => write!(f, "{e:?}"),
-            Self::Slicing(e) => f.write_str(e),
+            Self::Slicing(e) | Self::Objects(e) => f.write_str(e),
             Self::Unported(what) => write!(f, "{what} is not ported yet"),
         }
     }
@@ -107,6 +111,8 @@ pub struct PrintSettings {
     /// Before the values of filaments were expanded.
     pub original_full_config: DynamicConfig,
     pub is_bbl_printer: bool,
+    /// Skips checks that only lead to warnings.
+    pub no_check: bool,
     pub scale: Scale,
     pub plate_index: usize,
     /// Where the plate lies in the scene.
@@ -136,6 +142,7 @@ impl Default for Print {
                 full_config: DynamicConfig::default(),
                 original_full_config: DynamicConfig::default(),
                 is_bbl_printer: false,
+                no_check: false,
                 scale: Scale::Standard,
                 plate_index: 0,
                 origin: [0.; 3],
@@ -171,8 +178,11 @@ pub struct PrintObject {
     /// Shared by all print objects of a model object.
     pub regions: Arc<PrintObjectRegions>,
     pub slicing: SlicingParameters,
-    pub layers: Vec<Layer>,
-    pub support_layers: Vec<SupportLayer>,
+    /// Equal objects share their layers, see `Print::share_layers`.
+    pub layers: Shared<Layer>,
+    pub support_layers: Shared<SupportLayer>,
+    /// The earlier object whose layers this one uses.
+    pub shared: Option<usize>,
     /// The slices of each volume, for the brim.
     pub first_layer_slices: Vec<VolumeSlices>,
     /// Volumes that touch each other on the first layer.

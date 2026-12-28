@@ -273,11 +273,27 @@ impl Layer {
     }
 }
 pub fn generate(slices: &[Vec<Polygon>], settings: Settings) -> Vec<Layer> {
+    generate_layers(slices, None, settings)
+}
+
+/// Tree supports supply their own contact regions between successive layers.
+pub fn generate_with_overhangs(slices: &[Vec<Polygon>], overhangs: &[Vec<Polygon>], settings: Settings) -> Vec<Layer> {
+    assert_eq!(slices.len(), overhangs.len());
+    generate_layers(slices, Some(overhangs), settings)
+}
+
+fn generate_layers(slices: &[Vec<Polygon>], overhangs: Option<&[Vec<Polygon>]>, settings: Settings) -> Vec<Layer> {
     let mut layers: Vec<Layer> = Vec::with_capacity(slices.len());
     let mut bounds = BoundingBox::default();
     for (i, outline) in slices.iter().enumerate().rev() {
-        let above = slices.get(i + 1).map_or(&[][..], Vec::as_slice);
-        let overhang = diff(&offset(outline, -(settings.wall as f32), Join::MITER), above);
+        let computed;
+        let overhang = if let Some(areas) = overhangs {
+            &areas[i]
+        } else {
+            let above = slices.get(i + 1).map_or(&[][..], Vec::as_slice);
+            computed = diff(&offset(outline, -(settings.wall as f32), Join::MITER), above);
+            &computed
+        };
         // The bounds of the layers above stay part of the grid.
         if let Some(trees) = layers.last().map(Layer::extents) {
             bounds.merge_box(inflated(trees, settings.scale));
@@ -285,10 +301,10 @@ pub fn generate(slices: &[Vec<Polygon>], settings: Settings) -> Vec<Layer> {
         let boundary = Boundary::new(outline, bounds, settings.scale);
         bounds = boundary.grid.bounds();
         let next = if let Some(layer) = layers.last() {
-            layer.below(&boundary, &overhang, settings)
+            layer.below(&boundary, overhang, settings)
         } else {
             let mut layer = Layer::default();
-            layer.grow(&boundary, &overhang, settings);
+            layer.grow(&boundary, overhang, settings);
             layer
         };
         layers.push(next)

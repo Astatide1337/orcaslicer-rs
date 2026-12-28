@@ -1,0 +1,20 @@
+[package]
+name = "orca-arrange"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+orca-model.workspace = true
+orca-geometry.workspace = true
+orca-mesh.workspace = true
+orca-config.workspace = true
+rayon.workspace = true
+
+[[example]]
+name = "arrange_replay"
+test = true

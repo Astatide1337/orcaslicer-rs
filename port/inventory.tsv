@@ -1,5 +1,5 @@
 path	loc	status	rust	evidence
-src/OrcaSlicer.cpp	8677	todo		
+src/OrcaSlicer.cpp	8677	partial	crates/cli,crates/plates/src/arrangement.rs	oracle/cli/slice.py,oracle/cli/options.py,oracle/arrange/step.sh
 src/OrcaSlicer.hpp	99	todo		
 src/OrcaSlicer_app_msvc.cpp	321	todo		
 src/dev-utils/BaseException.cpp	412	todo		
@@ -73,8 +73,8 @@ src/libslic3r/Arachne/utils/SquareGrid.hpp	113	ported	crates/arachne/src/outline
 src/libslic3r/Arachne/utils/linearAlg2D.hpp	68	ported	crates/arachne/src/outline.rs	oracle/arachne/run.sh
 src/libslic3r/ArcFitter.cpp	159	ported	crates/geometry	oracle/geometry/arcs.sh
 src/libslic3r/ArcFitter.hpp	56	ported	crates/geometry	oracle/geometry/arcs.sh
-src/libslic3r/Arrange.cpp	1468	todo		
-src/libslic3r/Arrange.hpp	266	todo		
+src/libslic3r/Arrange.cpp	1468	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh
+src/libslic3r/Arrange.hpp	266	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh
 src/libslic3r/BeltBrim.cpp	602	todo		
 src/libslic3r/BeltBrim.hpp	178	todo		
 src/libslic3r/BeltGCode.cpp	51	todo		
@@ -93,8 +93,8 @@ src/libslic3r/BridgeDetector.hpp	138	ported	crates/perimeters	oracle/bridge/run.
 src/libslic3r/Brim.cpp	1016	partial	crates/brim	oracle/brim/run.sh
 src/libslic3r/Brim.hpp	36	partial	crates/brim	oracle/brim/run.sh
 src/libslic3r/BrimEarsPoint.hpp	71	partial	crates/model	oracle/model/profile.sh
-src/libslic3r/BuildVolume.cpp	622	todo		
-src/libslic3r/BuildVolume.hpp	198	todo		
+src/libslic3r/BuildVolume.cpp	622	ported	crates/plates	oracle/plates/run.sh
+src/libslic3r/BuildVolume.hpp	198	ported	crates/plates	oracle/plates/run.sh
 src/libslic3r/CAD/CadDocument.cpp	4764	todo		
 src/libslic3r/CAD/CadDocument.hpp	920	todo		
 src/libslic3r/CAD/GeometryEngine.cpp	734	todo		
@@ -131,8 +131,8 @@ src/libslic3r/ColorDecomposeRecipe.hpp	64	partial	crates/config/src/mixer/color.
 src/libslic3r/CommonDefs.hpp	22	todo		
 src/libslic3r/Config.cpp	2204	partial	crates/config	oracle/config/run.sh; plugin manifest and diff report missing
 src/libslic3r/Config.hpp	3154	partial	crates/config	oracle/config/run.sh; includes set_with_restore_2
-src/libslic3r/ConnectedBodies.cpp	325	partial	crates/slicer/src/print	oracle/print/run.sh
-src/libslic3r/ConnectedBodies.hpp	63	partial	crates/slicer/src/print	oracle/print/run.sh
+src/libslic3r/ConnectedBodies.cpp	325	partial	crates/slicer/src/print	oracle/print/run.sh; crates/export/src/masses.rs oracle/cli/options.py 3
+src/libslic3r/ConnectedBodies.hpp	63	partial	crates/slicer/src/print	oracle/print/run.sh; crates/export/src/masses.rs oracle/cli/options.py 3
 src/libslic3r/ContourZ.cpp	252	ported	crates/slicer/src/print/contour_z.rs	oracle/contour_z/run.sh
 src/libslic3r/CustomGCode.cpp	117	partial	crates/model	oracle/model/run.sh
 src/libslic3r/CustomGCode.hpp	103	partial	crates/model	oracle/model/run.sh
@@ -270,7 +270,7 @@ src/libslic3r/GCode/AdaptivePAInterpolator.cpp	120	ported	crates/gcode/src/inter
 src/libslic3r/GCode/AdaptivePAInterpolator.hpp	54	ported	crates/gcode/src/interpolation.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/AdaptivePAProcessor.cpp	442	ported	crates/gcode/src/adaptive.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/AdaptivePAProcessor.hpp	107	ported	crates/gcode/src/adaptive.rs	oracle/gcode/run.sh
-src/libslic3r/GCode/AvoidCrossingPerimeters.cpp	1753	partial	crates/seams/src/travel.rs	oracle/seams/run.sh
+src/libslic3r/GCode/AvoidCrossingPerimeters.cpp	1753	partial	crates/seams/src/travel.rs	oracle/seams/run.sh oracle/export/compare.py s75_7
 src/libslic3r/GCode/AvoidCrossingPerimeters.hpp	79	partial	crates/seams/src/travel.rs	oracle/seams/run.sh
 src/libslic3r/GCode/BeltBackTransform.cpp	33	ported	crates/gcode/src/kinematics.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/BeltBackTransform.hpp	38	ported	crates/gcode/src/kinematics.rs	oracle/gcode/run.sh
@@ -288,10 +288,10 @@ src/libslic3r/GCode/ExclusionVolumeTravelAvoidance.hpp	78	todo
 src/libslic3r/GCode/ExtrusionProcessor.hpp	718	partial	crates/slicer/src/print/curled.rs	oracle/curled/run.sh
 src/libslic3r/GCode/FanMover.cpp	550	ported	crates/gcode/src/fan.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/FanMover.hpp	107	ported	crates/gcode/src/fan.rs	oracle/gcode/run.sh
-src/libslic3r/GCode/GCodeProcessor.cpp	8595	partial	crates/gcode/src/processor	oracle/gcode/run.sh
-src/libslic3r/GCode/GCodeProcessor.hpp	1818	partial	crates/gcode/src/processor	oracle/gcode/run.sh
-src/libslic3r/GCode/GCodeStatistics.cpp	200	ported	crates/gcode/src/statistics.rs	oracle/gcode/run.sh
-src/libslic3r/GCode/GCodeStatistics.hpp	16	ported	crates/gcode/src/statistics.rs	oracle/gcode/run.sh
+src/libslic3r/GCode/GCodeProcessor.cpp	8595	partial	crates/gcode/src/processor	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics
+src/libslic3r/GCode/GCodeProcessor.hpp	1818	partial	crates/gcode/src/processor	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics
+src/libslic3r/GCode/GCodeStatistics.cpp	200	ported	crates/gcode/src/statistics.rs	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics
+src/libslic3r/GCode/GCodeStatistics.hpp	16	ported	crates/gcode/src/statistics.rs	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics
 src/libslic3r/GCode/MachineFrameTransform.cpp	89	ported	crates/gcode/src/kinematics.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/MachineFrameTransform.hpp	54	ported	crates/gcode/src/kinematics.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/MachineKinematics.cpp	25	ported	crates/gcode/src/kinematics.rs	oracle/gcode/run.sh
@@ -335,7 +335,7 @@ src/libslic3r/GCode/WipeTower2.cpp	2806	partial	crates/wipetower	oracle/wipetowe
 src/libslic3r/GCode/WipeTower2.hpp	462	partial	crates/wipetower	oracle/wipetower/run.sh
 src/libslic3r/GCode/WipeTowerEstimate.cpp	285	ported	crates/wipetower	oracle/wipetower/run.sh
 src/libslic3r/GCode/WipeTowerEstimate.hpp	73	ported	crates/wipetower	oracle/wipetower/run.sh
-src/libslic3r/GCode.cpp	11845	partial	crates/seams/src/wall.rs	oracle/seams/run.sh
+src/libslic3r/GCode.cpp	11845	partial	crates/seams/src/wall.rs	oracle/seams/run.sh oracle/export/compare.py s7; crates/export/src/travel.rs tree retraction; crates/export/src/masses.rs oracle/cli/options.py 3
 src/libslic3r/GCode.hpp	1092	todo		
 src/libslic3r/GCodeReader.cpp	382	ported	crates/gcode/src/reader.rs	oracle/gcode/run.sh
 src/libslic3r/GCodeReader.hpp	217	ported	crates/gcode/src/reader.rs	oracle/gcode/run.sh
@@ -375,10 +375,10 @@ src/libslic3r/Int128.hpp	301	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/IntersectionPoints.cpp	51	todo		
 src/libslic3r/IntersectionPoints.hpp	28	todo		
 src/libslic3r/KDTreeIndirect.hpp	409	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/queries.sh
-src/libslic3r/LayOnFace.cpp	244	todo		
-src/libslic3r/LayOnFace.hpp	55	todo		
+src/libslic3r/LayOnFace.cpp	244	partial	crates/cli/src/inspect.rs	oracle/cli/options.py 3
+src/libslic3r/LayOnFace.hpp	55	partial	crates/cli/src/inspect.rs	oracle/cli/options.py 3
 src/libslic3r/Layer.cpp	718	partial	crates/slicer/src/print	oracle/print/run.sh
-src/libslic3r/Layer.hpp	373	todo		
+src/libslic3r/Layer.hpp	373	partial	crates/slicer/src/print/layer.rs	oracle/export/compare.py s7; SupportLayer tree contours and branch bases
 src/libslic3r/LayerRegion.cpp	1139	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/LifecycleEvents.hpp	249	todo		
 src/libslic3r/Line.cpp	150	partial	crates/geometry	oracle/geometry/run.sh
@@ -401,19 +401,19 @@ src/libslic3r/MeshRepair.hpp	28	todo
 src/libslic3r/MeshSplitImpl.hpp	290	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/MinAreaBoundingBox.cpp	114	partial	crates/geometry	oracle/geometry/boxes.sh
 src/libslic3r/MinAreaBoundingBox.hpp	55	partial	crates/geometry	oracle/geometry/boxes.sh
-src/libslic3r/MinimumSpanningTree.cpp	146	todo		
-src/libslic3r/MinimumSpanningTree.hpp	79	todo		
-src/libslic3r/Model.cpp	4469	partial	crates/model	oracle/model/run.sh oracle/model/place.sh oracle/model/parts.sh oracle/model/profile.sh
-src/libslic3r/Model.hpp	1986	partial	crates/model	oracle/model/run.sh oracle/model/place.sh oracle/model/parts.sh oracle/model/profile.sh
-src/libslic3r/ModelArrange.cpp	204	todo		
-src/libslic3r/ModelArrange.hpp	103	todo		
+src/libslic3r/MinimumSpanningTree.cpp	146	partial	crates/supports/src/tree_drop.rs	oracle/supports/run.sh; Prim adjacency and tie order, no separate leaves query
+src/libslic3r/MinimumSpanningTree.hpp	79	partial	crates/supports/src/tree_drop.rs	oracle/supports/run.sh; Prim adjacency and tie order, no separate leaves query
+src/libslic3r/Model.cpp	4469	partial	crates/model	oracle/model/run.sh oracle/model/place.sh oracle/model/parts.sh oracle/model/profile.sh oracle/plates/run.sh
+src/libslic3r/Model.hpp	1986	partial	crates/model	oracle/model/run.sh oracle/model/place.sh oracle/model/parts.sh oracle/model/profile.sh oracle/plates/run.sh
+src/libslic3r/ModelArrange.cpp	204	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh
+src/libslic3r/ModelArrange.hpp	103	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh
 src/libslic3r/MultiMaterialSegmentation.cpp	2504	ported	crates/slices/src/painting	oracle/painting/run.sh
 src/libslic3r/MultiMaterialSegmentation.hpp	89	ported	crates/slices/src/painting	oracle/painting/run.sh
 src/libslic3r/MultiNozzleUtils.cpp	980	todo		
 src/libslic3r/MultiNozzleUtils.hpp	298	todo		
 src/libslic3r/MultiPoint.cpp	662	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/MultiPoint.hpp	200	partial	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/MutablePolygon.cpp	391	todo		
+src/libslic3r/MutablePolygon.cpp	391	partial	crates/supports/src/smooth.rs	oracle/export/compare.py s72_4; smooth_outward
 src/libslic3r/MutablePolygon.hpp	379	todo		
 src/libslic3r/MutablePriorityQueue.hpp	457	partial	crates/geometry	oracle/chain/run.sh
 src/libslic3r/NSVGUtils.cpp	555	todo		
@@ -429,8 +429,8 @@ src/libslic3r/OpenVDBUtils.hpp	51	todo
 src/libslic3r/Optimize/BruteforceOptimizer.hpp	145	todo		
 src/libslic3r/Optimize/NLoptOptimizer.hpp	239	todo		
 src/libslic3r/Optimize/Optimizer.hpp	184	todo		
-src/libslic3r/Orient.cpp	740	todo		
-src/libslic3r/Orient.hpp	129	todo		
+src/libslic3r/Orient.cpp	740	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh
+src/libslic3r/Orient.hpp	129	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh
 src/libslic3r/PNGReadWrite.cpp	416	todo		
 src/libslic3r/PNGReadWrite.hpp	112	todo		
 src/libslic3r/ParallelResolve.hpp	65	todo		
@@ -450,15 +450,15 @@ src/libslic3r/PolygonTrimmer.cpp	62	todo
 src/libslic3r/PolygonTrimmer.hpp	29	todo		
 src/libslic3r/Polyline.cpp	1052	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Polyline.hpp	363	partial	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/Preset.cpp	5316	todo		
+src/libslic3r/Preset.cpp	5316	partial	crates/presets	oracle/presets
 src/libslic3r/Preset.hpp	1361	todo		
-src/libslic3r/PresetBundle.cpp	9695	todo		
+src/libslic3r/PresetBundle.cpp	9695	partial	crates/presets	oracle/presets
 src/libslic3r/PresetBundle.hpp	985	todo		
 src/libslic3r/PresetCacheFormat.cpp	666	todo		
 src/libslic3r/PresetCacheFormat.hpp	213	todo		
 src/libslic3r/PrincipalComponents2D.cpp	146	partial	crates/perimeters	oracle/bridge/run.sh
 src/libslic3r/PrincipalComponents2D.hpp	23	partial	crates/perimeters	oracle/bridge/run.sh
-src/libslic3r/Print.cpp	7343	todo		
+src/libslic3r/Print.cpp	7343	partial	crates/export/src/plate.rs	oracle/export/compare.py s7; first-layer islands, brims and skirts
 src/libslic3r/Print.hpp	1701	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/PrintApply.cpp	2341	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/PrintBase.cpp	171	todo		
@@ -466,7 +466,7 @@ src/libslic3r/PrintBase.hpp	699	todo
 src/libslic3r/PrintConfig.cpp	14506	partial	crates/config	oracle/config/run.sh oracle/geometry/regions.sh
 src/libslic3r/PrintConfig.hpp	2836	partial	crates/config	oracle/config/run.sh
 src/libslic3r/PrintConfigConstants.hpp	7	done	crates/config/src/defs/table.rs	generated from the reference
-src/libslic3r/PrintObject.cpp	5620	partial	crates/slicer/src/print	oracle/print/run.sh oracle/layer_fill/run.sh oracle/curled/run.sh oracle/contour_z/run.sh
+src/libslic3r/PrintObject.cpp	5620	partial	crates/slicer/src/print	oracle/print/run.sh oracle/layer_fill/run.sh oracle/curled/run.sh oracle/contour_z/run.sh oracle/export/compare.py s7; crates/supports/src/generate.rs
 src/libslic3r/PrintObjectSlice.cpp	1821	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/PrintRegion.cpp	120	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/PrinterBedAssets.hpp	20	todo		
@@ -539,13 +539,13 @@ src/libslic3r/Support/SupportMaterial.hpp	102	partial	crates/supports	oracle/sup
 src/libslic3r/Support/SupportParameters.hpp	341	ported	crates/supports/src/parameters.rs	oracle/supports/run.sh
 src/libslic3r/Support/SupportSpotsGenerator.cpp	1295	partial	crates/slicer/src/print/curled.rs	oracle/curled/run.sh
 src/libslic3r/Support/SupportSpotsGenerator.hpp	160	partial	crates/slicer/src/print/curled.rs	oracle/curled/run.sh
-src/libslic3r/Support/TreeModelVolumes.cpp	945	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; whole columns cached per radius
-src/libslic3r/Support/TreeModelVolumes.hpp	567	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; whole columns cached per radius
-src/libslic3r/Support/TreeSupport.cpp	4101	todo		
-src/libslic3r/Support/TreeSupport.hpp	555	todo		
-src/libslic3r/Support/TreeSupport3D.cpp	4358	todo		
-src/libslic3r/Support/TreeSupport3D.hpp	344	todo		
-src/libslic3r/Support/TreeSupportCommon.hpp	810	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; branch geometry, layer heights and roof placement
+src/libslic3r/Support/TreeModelVolumes.cpp	945	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; collision, avoidance, placement and walls cached by radius and layer
+src/libslic3r/Support/TreeModelVolumes.hpp	567	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; collision, avoidance, placement and walls cached by radius and layer
+src/libslic3r/Support/TreeSupport.cpp	4101	ported	crates/supports/src/tree_contacts.rs	oracle/supports/run.sh; tree_drop.rs and toolpaths.rs cover branch dropping, smoothing, walls, ironing, lightning and belt landings oracle/export/compare.py s7
+src/libslic3r/Support/TreeSupport.hpp	555	ported	crates/supports/src/tree_contacts.rs	oracle/supports/run.sh; tree_drop.rs and toolpaths.rs cover branch dropping, smoothing, walls, ironing, lightning and belt landings
+src/libslic3r/Support/TreeSupport3D.cpp	4358	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; tree/ covers sampling, routing, merging, smoothing, mesh slicing, model contacts, vertical paint and belt clipping
+src/libslic3r/Support/TreeSupport3D.hpp	344	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; tree/ covers sampling, routing, merging, smoothing, mesh slicing, model contacts, vertical paint and belt clipping
+src/libslic3r/Support/TreeSupportCommon.hpp	810	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; branch geometry, layer heights, roof placement and support infill
 src/libslic3r/Surface.cpp	100	ported	crates/geometry/src/surface.rs	oracle/bridge/run.sh
 src/libslic3r/Surface.hpp	319	ported	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/SurfaceCollection.cpp	174	ported	crates/geometry/src/surface.rs	oracle/bridge/run.sh
@@ -1193,8 +1193,8 @@ src/slic3r/GUI/ParamsDialog.cpp	137	todo
 src/slic3r/GUI/ParamsDialog.hpp	54	todo		
 src/slic3r/GUI/ParamsPanel.cpp	907	todo		
 src/slic3r/GUI/ParamsPanel.hpp	198	todo		
-src/slic3r/GUI/PartPlate.cpp	9337	todo		
-src/slic3r/GUI/PartPlate.hpp	1204	todo		
+src/slic3r/GUI/PartPlate.cpp	9337	partial	crates/plates	oracle/plates/run.sh oracle/arrange/step.sh
+src/slic3r/GUI/PartPlate.hpp	1204	partial	crates/plates	oracle/plates/run.sh
 src/slic3r/GUI/PartSkipCommon.hpp	20	todo		
 src/slic3r/GUI/PartSkipDialog.cpp	1035	todo		
 src/slic3r/GUI/PartSkipDialog.hpp	173	todo		
@@ -1532,8 +1532,8 @@ src/slic3r/Utils/MKS.cpp	141	todo
 src/slic3r/Utils/MKS.hpp	40	todo		
 src/slic3r/Utils/MacDarkMode.hpp	31	todo		
 src/slic3r/Utils/MacDarkMode.mm	496	todo		
-src/slic3r/Utils/MeshInspect.cpp	67	todo		
-src/slic3r/Utils/MeshInspect.hpp	21	todo		
+src/slic3r/Utils/MeshInspect.cpp	67	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
+src/slic3r/Utils/MeshInspect.hpp	21	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
 src/slic3r/Utils/Moonraker.cpp	338	todo		
 src/slic3r/Utils/Moonraker.hpp	67	todo		
 src/slic3r/Utils/MoonrakerFilamentSources.hpp	44	todo		
@@ -1551,8 +1551,8 @@ src/slic3r/Utils/OrcaCloudServiceAgent.cpp	3982	todo
 src/slic3r/Utils/OrcaCloudServiceAgent.hpp	515	todo		
 src/slic3r/Utils/OrcaPrinterAgent.cpp	190	todo		
 src/slic3r/Utils/OrcaPrinterAgent.hpp	94	todo		
-src/slic3r/Utils/PaintCLI.cpp	208	todo		
-src/slic3r/Utils/PaintCLI.hpp	31	todo		
+src/slic3r/Utils/PaintCLI.cpp	208	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
+src/slic3r/Utils/PaintCLI.hpp	31	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
 src/slic3r/Utils/PresetUpdater.cpp	1927	todo		
 src/slic3r/Utils/PresetUpdater.hpp	87	todo		
 src/slic3r/Utils/PrintHost.cpp	514	todo		

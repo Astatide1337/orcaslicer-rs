@@ -1,4 +1,15 @@
+//! The command-line program (`OrcaSlicer.cpp`).
+
+mod export;
+mod inspect;
+mod models;
+mod presets;
+mod report;
+mod run;
+mod settings;
+mod slice;
+
 fn main() {
-    eprintln!("orca-slicer: not implemented yet; see docs/STATUS.md");
-    std::process::exit(1);
+    let args = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    std::process::exit(run::main(args));
 }

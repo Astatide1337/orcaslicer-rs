@@ -1,3 +1,5 @@
 /target
 /.orca
 __pycache__/
+/result.json
+/00000.log

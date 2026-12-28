@@ -1,4 +1,8 @@
 //! Shared layer geometry and collision queries for tree branches.
+mod branch;
+mod draw;
+mod route;
+mod sample;
 use crate::{GeneratorLayer, InterfaceCounts, Kind};
 use orca_config::static_config::{PrintConfig, PrintObjectConfig};
 use orca_geometry::{
@@ -26,6 +30,7 @@ pub enum LineStatus {
 }
 
 pub struct TreeSettings {
+    pub belt: Option<crate::BeltFloor>,
     pub line_width: i64,
     pub layer_height: i64,
     pub wall_count: i32,
@@ -95,6 +100,7 @@ impl TreeSettings {
         }
         let layers = |gap| (scale(gap) as f64 / h as f64).round() as usize;
         Self {
+            belt: crate::BeltFloor::new(p, print.belt_support_floor_offset),
             line_width: width,
             layer_height: h,
             wall_count: c.tree_support_wall_count.max(1),
@@ -170,6 +176,8 @@ impl TreeSettings {
 
 #[derive(Default)]
 pub struct InterfacePlacer {
+    pub base: Vec<GeneratorLayer>,
+    pub bottom: Vec<GeneratorLayer>,
     pub contacts: BTreeMap<usize, GeneratorLayer>,
     pub interfaces: BTreeMap<usize, GeneratorLayer>,
     pub transitions: BTreeMap<usize, GeneratorLayer>,
@@ -232,6 +240,7 @@ pub enum Avoidance {
 pub struct TreeModelVolumes<'a> {
     settings: &'a TreeSettings,
     outlines: Vec<Paths>,
+    floors: Paths,
     blockers: Vec<Paths>,
     collisions: BTreeMap<i64, Vec<Paths>>,
     walls: BTreeMap<(i64, i64), Vec<Paths>>,
@@ -256,6 +265,17 @@ impl<'a> TreeModelVolumes<'a> {
         Self {
             settings: s,
             outlines,
+            floors: s
+                .belt
+                .map(|b| {
+                    s.raft
+                        .iter()
+                        .copied()
+                        .chain(layers.iter().map(|l| l.print_z))
+                        .map(|z| b.half_plane(z, true))
+                        .collect()
+                })
+                .unwrap_or_default(),
             blockers: masks,
             collisions: BTreeMap::new(),
             walls: BTreeMap::new(),
@@ -301,10 +321,21 @@ impl<'a> TreeModelVolumes<'a> {
                         }
                     })
                     .collect();
-            let mut data = Vec::with_capacity(expanded.len());
+            let mut data: Vec<Paths> = Vec::with_capacity(expanded.len());
             let mut places = vec![vec![]; expanded.len()];
             for i in 0..expanded.len() {
-                let mut ps = expanded[i.saturating_sub(s.bottom)..=i].concat();
+                let start = i.saturating_sub(s.bottom);
+                let end = (i + s.top + 1).min(expanded.len());
+                if start > 0
+                    && i + s.top < expanded.len()
+                    && self.blockers.get(i) == self.blockers.get(i - 1)
+                    && self.outlines[start..end] == self.outlines[start - 1..end - 1]
+                    && (r != 0 || !s.on_model)
+                {
+                    data.push(data[i - 1].clone());
+                    continue;
+                }
+                let mut ps = expanded[start..=i].concat();
                 for (j, above) in self.outlines[i + 1..].iter().take(s.top).enumerate() {
                     let d = if s.top == 1 {
                         s.minimum / 2
@@ -410,6 +441,13 @@ impl<'a> TreeModelVolumes<'a> {
         let layers = self.walls.entry(key).or_insert_with(|| {
             let mut areas = vec![self.collisions[&zero][0].clone()];
             for j in 1..self.outlines.len() {
+                if j > 1
+                    && self.collisions[&zero][j] == self.collisions[&zero][j - 1]
+                    && self.collisions[&radius][j - 1] == self.collisions[&radius][j - 2]
+                {
+                    areas.push(areas[j - 1].clone());
+                    continue;
+                }
                 areas.push(polygons_simplify(
                     &intersection(&self.collisions[&zero][j], &self.collisions[&radius][j - 1]),
                     self.settings.resolution,
@@ -453,7 +491,16 @@ impl<'a> TreeModelVolumes<'a> {
                 last = step;
             }
             for i in 1..self.outlines.len() {
-                let current = if holefree { &self.holefree[&r][i] } else { &self.collisions[&r][i] };
+                let outlines = if holefree { &self.holefree[&r] } else { &self.collisions[&r] };
+                if i > 1
+                    && data[i - 1] == data[i - 2]
+                    && outlines[i] == outlines[i - 1]
+                    && (!to_model || !s.on_model || self.placeable[&r][i] == self.placeable[&r][i - 1])
+                {
+                    data.push(data[i - 1].clone());
+                    continue;
+                }
+                let current = &outlines[i];
                 let mut area = data.last().unwrap().clone();
                 for j in 0..count {
                     let mut ps = current.clone();
@@ -469,4 +516,241 @@ impl<'a> TreeModelVolumes<'a> {
         }
         &self.avoidance[&key]
     }
+}
+
+/// Grow organic supports from projected roofs and isolated contact points.
+pub(crate) fn organic_supports(
+    print: &orca_slicer::print::PrintSettings,
+    o: &orca_slicer::print::PrintObject,
+    q: &crate::SupportParameters,
+    masks: &crate::Annotations,
+    areas: &[crate::Overhangs],
+) -> orca_slicer::print::Result<InterfacePlacer> {
+    use orca_geometry::{ExPolygon, Safety, diff_clipped};
+
+    use orca_toolpath::FlowRole;
+    let p = &o.slicing;
+    let c = &o.config;
+    let mut external = 0_f64;
+    for region in &o.regions.all {
+        external =
+            external.max(region.flow(print, c, FlowRole::ExternalPerimeter, c.layer_height, false)?.width as f64);
+    }
+    let scale = print.scale;
+    let s = TreeSettings::new(&print.config, c, p, q.base.scaled_width(scale), external);
+    let mut placer = InterfacePlacer::default();
+    if p.has_raft() {
+        let i = s.raft.partition_point(|&z| z <= p.raft_contact_top_z + EPSILON).saturating_sub(1);
+        let slices = &o.layers[0].lslices;
+        let paths = if c.raft_expansion > 0. {
+            offset(slices, scale.scale(c.raft_expansion) as f32, Join::MITER)
+        } else {
+            slices.iter().flat_map(ExPolygon::contours).cloned().collect()
+        };
+        placer.add_roof(p, &s, &q.counts, i, 0, paths);
+    }
+    let mut volumes = None;
+
+    let mut tips = vec![];
+    let mut support_count = s.raft.len();
+    let connect = (s.line_width as f64 * 100. / s.top_rate + (2 * s.tip - s.line_width).max(0) as f64).trunc();
+    let bed = crate::bed::tree_bed(print, o.instances[0].shift);
+    for (i, area) in areas.iter().enumerate() {
+        let Some(layer) = (i + s.raft.len()).checked_sub(s.top + 1) else { continue };
+        if layer == 0 || (area.areas().next().is_none() && area.vertical.is_empty()) {
+            continue;
+        }
+
+        support_count = support_count.max(layer + 1);
+        let volumes = volumes.get_or_insert_with(|| {
+            let filaments = o.object_filaments(print.config.filament_diameter.len(), o.has_brim());
+            let extra = crate::bed::exclusions(
+                print,
+                o,
+                &filaments,
+                s.raft
+                    .iter()
+                    .scan(0., |prev, &z| Some((Kind::Unknown, std::mem::replace(prev, z), z)))
+                    .chain(o.layers.iter().map(|l| (Kind::Unknown, l.print_z - l.height, l.print_z))),
+            );
+            TreeModelVolumes::new(&s, &o.layers, &masks.blockers, &extra)
+        });
+        let forbidden = |volumes: &mut TreeModelVolumes<'_>, index: usize| {
+            let min = s.xy > s.minimum;
+            let paths = if s.on_model {
+                volumes.collision(s.tip, min)
+            } else {
+                volumes.avoidance(s.tip, Avoidance::Fast, false, min)
+            };
+            offset(&union_ex(&paths[index]), 5000., MITER)
+        };
+        let mut raw: Paths =
+            area.detected.iter().chain(&area.enforced).flat_map(ExPolygon::contours).cloned().collect();
+        for tail in &area.tails {
+            raw.extend(offset(std::slice::from_ref(tail), 200_000., Join::MITER))
+        }
+        raw.extend(area.vertical.iter().map(|&(p, _)| route::circle(p, 500000.)));
+        let blocked = forbidden(volumes, layer);
+        let mut roofs = diff_clipped(&union(&raw), &blocked, Safety::None, scale);
+        let remaining =
+            intersection(&diff(&raw, &offset(&union_ex(&roofs), s.line_width as f32 * 0.5, MITER)), &blocked);
+        let mut regular_tips = vec![];
+        if !remaining.is_empty() {
+            let collision_column = volumes.collision(0, true);
+            let collision = &collision_column[layer];
+            let extra = (s.tip - s.line_width / 2).max(0) + if s.xy > s.minimum { s.line_width / 2 } else { 0 };
+            let mut distance = 0;
+            let mut remaining = remaining;
+            let mut regular = roofs.clone();
+            while !remaining.is_empty() && distance + s.line_width / 8 < extra {
+                let step = if distance + 2 * s.line_width > s.tip {
+                    s.line_width / 8
+                } else {
+                    ((s.tip as f64).powi(2) - ((s.tip - s.line_width / 2) as f64).powi(2)).sqrt() as i64
+                };
+                distance = (distance + step.max(1)).min(extra);
+                let grow = |paths: &[Polygon], amount: i64| {
+                    let mut paths = union(paths);
+                    let step = (s.minimum + s.line_width).max(1);
+                    let round = Join::new(JoinType::Round, 10_000.);
+                    for _ in 0..amount / step {
+                        paths = diff(&offset(&paths, step as f32, round), collision)
+                    }
+                    if amount % step > 100 {
+                        paths = offset(&paths, (amount % step) as f32, round)
+                    }
+                    diff(&polygons_simplify(&paths, 15000.), collision)
+                };
+                remaining = diff(&remaining, &grow(&regular, distance * 3 / 2));
+                regular.extend(diff(&grow(&remaining, distance), &blocked));
+                regular = union(&regular);
+            }
+            if s.roof_layers == 0 {
+                roofs = regular;
+            } else {
+                for part in union_ex(&orca_geometry::diff_with(&regular, &roofs, Safety::Offset)) {
+                    for point in sample::overhang(
+                        &s,
+                        q,
+                        &part.contours().cloned().collect::<Vec<_>>(),
+                        layer,
+                        false,
+                        connect,
+                        false,
+                    ) {
+                        regular_tips.push((point, layer, 0))
+                    }
+                }
+            }
+        }
+        for roof in union_ex(&roofs) {
+            let mut paths: Paths = roof.contours().cloned().collect();
+            let mut levels = vec![];
+            for j in (0..layer).rev().take(s.roof_layers) {
+                let next = diff(&paths, &forbidden(volumes, j));
+                if next.iter().map(Polygon::area).sum::<f64>() < 1e12 {
+                    break;
+                }
+                levels.push(paths);
+                paths = next;
+            }
+            let mut depth = levels.len();
+            let mut recovered = vec![];
+            if depth > 0 && depth < s.roof_layers && depth < layer {
+                let i = layer - depth + 1;
+                for l in crate::toolpaths::organic_lines(q, &levels[depth - 1], true, i, s.branch_distance) {
+                    for point in sample::tips(l.points, connect, 1) {
+                        let status = volumes.status(point, i);
+                        if status != LineStatus::Invalid && volumes.can_descend(point, i, status) {
+                            recovered.push(point)
+                        }
+                    }
+                }
+            }
+            if recovered.is_empty()
+                && depth > 0
+                && crate::toolpaths::organic_lines(q, &paths, true, layer - depth + 1, s.branch_distance).is_empty()
+                && let Some(idx) = levels.iter().enumerate().position(|(i, roof)| {
+                    crate::toolpaths::organic_lines(q, roof, true, layer - i, s.branch_distance).is_empty()
+                })
+            {
+                depth = idx;
+                levels.truncate(idx)
+            }
+            placer.add_roofs(p, &s, &q.counts, layer, levels);
+            if !recovered.is_empty() {
+                tips.extend(recovered.into_iter().map(|point| (point, layer - depth, depth)))
+            } else if depth == layer {
+                placer.add_roof_build_plate(p, &s, &q.counts, layer, paths);
+            } else {
+                for point in sample::overhang(
+                    &s,
+                    q,
+                    &paths,
+                    layer - depth.saturating_sub(1),
+                    depth > 0,
+                    connect,
+                    depth == 0 && s.roof_layers > 0,
+                ) {
+                    tips.push((point, layer - depth, depth))
+                }
+            }
+        }
+        tips.extend(regular_tips);
+    }
+    if let Some(volumes) = volumes.as_mut() {
+        let mut seen = std::collections::HashSet::new();
+        let mut ready = vec![];
+
+        for (point, mut layer, depth) in tips {
+            let status = volumes.status(point, layer);
+            if status == LineStatus::Invalid {
+                continue;
+            }
+            let mut depth = depth;
+            let force = p.zero_gap_interface_top || (s.tip as f64).powi(2) * PI > 1e12;
+            if force {
+                while depth < s.roof_layers {
+                    if layer == 0 || !volumes.can_descend(point, layer, status) {
+                        break;
+                    }
+                    let mut circle = route::circle(orca_geometry::Point::default(), 10000.);
+                    for corner in &mut circle.points {
+                        *corner = point + corner.mul_trunc((s.tip / 10000) as f64)
+                    }
+                    placer.add_roof(p, &s, &q.counts, layer, depth, vec![circle]);
+                    layer -= 1;
+                    depth += 1;
+                }
+            }
+            let grid = ((s.tip + 1) / 10).max(1);
+            if !seen.insert((point.x / grid, point.y / grid, layer)) {
+                continue;
+            }
+            ready.push((point, layer, status, depth, s.roof_layers.saturating_sub(depth), force))
+        }
+        if p.has_raft() {
+            use orca_geometry::EdgeGrid;
+            let first = p.raft_layers() - 1;
+            placer.contacts.retain(|&i, _| i >= first);
+            ready.retain(|&(_, i, ..)| i >= first);
+            if c.raft_expansion > 0.
+                && let Some(raft) = placer.contacts.get_mut(&first)
+            {
+                let paths = raft.polygons.iter().map(|p| p.points.clone()).collect::<Vec<_>>();
+                let threshold = scale.scaled(2. * c.raft_expansion);
+                if let Ok(grid) = EdgeGrid::new(&paths, 10_000_000, false) {
+                    ready.retain(|&(pos, i, ..)| {
+                        i != first || !grid.signed_distance(pos, threshold).is_some_and(|d| d < 0.)
+                    });
+                }
+            }
+        }
+
+        let mut nodes = route::route(volumes, ready);
+        let collision = volumes.collision(0, true);
+        branch::smooth(&s, p, collision, &mut nodes);
+        draw::draw(volumes, p, &bed, &nodes, &mut placer, &q.counts, support_count);
+    }
+    Ok(placer)
 }

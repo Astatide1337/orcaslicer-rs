@@ -1,0 +1,165 @@
+use orca_config::{SubstitutionContext, SubstitutionRule};
+use orca_presets::{Kind, PresetBundle, Result};
+use std::{collections::BTreeMap, io::Write, path::Path};
+fn main() -> Result<()> {
+    let a: Vec<_> = std::env::args().collect();
+    let mut out = std::io::BufWriter::new(std::fs::File::create(&a[2])?);
+    let mut ctx = SubstitutionContext::new(SubstitutionRule::Enable);
+    if a.len() == 3 {
+        let path = Path::new(&a[1]).join("OrcaSlicer.conf");
+        return orca_presets::AppConfig::load(&path)?.save(&path);
+    }
+    if a.len() == 4 {
+        let path = Path::new(&a[3]);
+        let mut bundle = PresetBundle::default();
+        if a[3].ends_with(".gcode") {
+            let c = bundle.config_from_gcode(&std::fs::read(path)?, &mut ctx)?;
+            let values: BTreeMap<_, _> = c.iter().map(|(k, v)| (k, exact(v))).collect();
+            serde_json::to_writer(&mut out, &values)?;
+            return Ok(());
+        }
+        if a[3].contains("interchange.") {
+            let p = bundle.filaments.parse_user(
+                Kind::Filament,
+                br#"{"name":"Sample","version":"2.5.5","filament_cost":["17.25"],"filament_type":["PETG"]}"#,
+                &mut ctx,
+            )?;
+            bundle.filaments.presets.insert(p.name.clone(), p);
+            return bundle.export_presets(path, &[(Kind::Filament, "Sample")], "2.5.5");
+        }
+        if a[3].ends_with("returned.json") {
+            let p = bundle.filaments.parse_user(Kind::Filament, &std::fs::read(path)?, &mut ctx)?;
+            write!(
+                out,
+                "{}",
+                serde_json::json!([
+                    p.config.get("filament_cost").unwrap().serialize()?,
+                    p.config.get("filament_type").unwrap().serialize()?
+                ])
+            )?;
+            return Ok(());
+        }
+        let mut c = orca_config::DynamicConfig::default();
+        write!(out, "{}", if c.load_json_file(Path::new(&a[3]), &mut ctx, true).is_ok() { "ok" } else { "error" })?;
+        return Ok(());
+    }
+    let mut b = PresetBundle::load_vendors(Path::new(&a[3]), &a[4..], &mut ctx)?;
+    for (id, v) in &b.vendors {
+        let models: BTreeMap<_, _> = v
+            .models
+            .iter()
+            .map(|(k, m)| {
+                (
+                    k,
+                    serde_json::json!([
+                        m.name,
+                        m.model_id,
+                        m.sla,
+                        m.family,
+                        m.variants,
+                        m.default_materials,
+                        m.unsupported_beds,
+                        m.bed_model,
+                        m.bed_texture,
+                        m.image_bed_type,
+                        m.bottom_texture_end_name,
+                        m.use_double_extruder_default_texture,
+                        m.bottom_texture_rect,
+                        m.bottom_texture_rect_longer,
+                        m.middle_texture_rect,
+                        m.hotend_model
+                    ]),
+                )
+            })
+            .collect();
+        writeln!(out, "{}", serde_json::json!([id, v.name, v.version, v.config_update_url, models]))?;
+    }
+    for k in Kind::ALL {
+        for p in b.collection(k).ordered() {
+            let c: BTreeMap<_, _> = p.config.iter().map(|(k, v)| (k, exact(v))).collect();
+            serde_json::to_writer(
+                &mut out,
+                &(k.name(), &p.name, &p.alias, &p.renamed_from, &p.filament_id, &p.setting_id, c),
+            )?;
+            writeln!(out)?;
+        }
+    }
+    let home = Path::new(&a[1]);
+    for line in std::io::stdin().lines() {
+        let req: serde_json::Value = serde_json::from_str(&line?)?;
+        let s = |i: usize| req[i].as_str().unwrap();
+        b.printers.select(s(0), true)?;
+        b.filaments.select(s(1), true)?;
+        b.prints.select(s(2), true)?;
+        b.filament_names = vec![s(1).into()];
+        if let Some(extra) = req[5].as_array() {
+            b.filament_names.extend(extra.iter().map(|n| n.as_str().unwrap().to_string()));
+        }
+        b.prints
+            .edited
+            .as_mut()
+            .unwrap()
+            .config
+            .insert("wall_loops", orca_config::Value::Int(req[3].as_i64().unwrap() as i32));
+        let p = b.printers.selected()?;
+        let f = b.filaments.selected()?;
+        let process = b.prints.selected()?;
+        let mut cond = f.clone();
+        for (k, expr) in [
+            ("compatible_printers", "num_extruders > 1 or nozzle_diameter[0] == 0.4"),
+            ("compatible_prints", "wall_loops > 5"),
+        ] {
+            cond.config.insert(k, orca_config::Value::Strings(vec![]));
+            cond.config.insert(&format!("{k}_condition"), orca_config::Value::String(expr.into()));
+        }
+        writeln!(out, "{}", serde_json::json!([cond.compatible_with(p), cond.compatible_with(process)]))?;
+        writeln!(
+            out,
+            "{}",
+            serde_json::json!([
+                b.prints.dirty_options(),
+                process.compatible_with(p),
+                f.compatible_with(p),
+                f.compatible_with(process)
+            ])
+        )?;
+        for c in [b.full_config(true)?, b.full_config_secure()?] {
+            let values: BTreeMap<_, _> = c.iter().map(|(k, v)| (k, exact(v))).collect();
+            serde_json::to_writer(&mut out, &values)?;
+            writeln!(out)?;
+        }
+        if req[4].is_string() {
+            let name = s(4);
+            let version = &b.vendors[process.vendor.as_ref().unwrap()].version;
+            b.prints.save_as(&home.join("rust"), name, version, false)?;
+            if std::env::var_os("PREPARE").is_none() {
+                let u = b.prints.parse_user(
+                    Kind::Process,
+                    &std::fs::read(home.join(format!("cpp/{name}.json")))?,
+                    &mut ctx,
+                )?;
+                writeln!(out, "{}", serde_json::json!([u.name, u.inherits(), u.config.int("wall_loops")]))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn exact(opt: &orca_config::ConfigOption) -> String {
+    use orca_config::Value::*;
+    use std::fmt::Write;
+    let mut s = opt.serialize().unwrap();
+    let mut add = |x: &f64| write!(s, "#{:016x}", x.to_bits()).unwrap();
+    match &opt.value {
+        Float(d) | Percent(d) => add(d),
+        FloatOrPercent(d) => add(&d.value),
+        Floats(ds) | Percents(ds) => ds.iter().for_each(add),
+        FloatsOrPercents(ds) => ds.iter().for_each(|d| add(&d.value)),
+        Point(p) => p.iter().for_each(add),
+        Point3(p) => p.iter().for_each(add),
+        Points(ps) => ps.iter().flatten().for_each(add),
+        PointsGroups(gs) => gs.iter().flatten().flatten().for_each(add),
+        _ => {}
+    }
+    s
+}

@@ -320,7 +320,10 @@ impl<'a> Exporter<'a> {
         out
     }
 
-    pub(crate) fn support_islands(&self) -> &'a [ExPolygon] {
-        self.current.and_then(|l| l.support).map_or(&[], |s| &s.islands)
+    pub(crate) fn support_islands(&self) -> impl Iterator<Item = &'a ExPolygon> {
+        self.current
+            .and_then(|l| l.support)
+            .into_iter()
+            .flat_map(|s| s.islands.iter().chain(s.tree.iter().flat_map(|t| &t.base_areas)))
     }
 }
