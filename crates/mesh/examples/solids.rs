@@ -32,6 +32,19 @@ fn replay(row: &str) -> String {
             write!(s, "{:x} ", x.to_bits()).unwrap();
         }
     }
+    let solid = TriangleMesh::new(m);
+    for bb in [
+        solid.transformed_bounding_box(transform),
+        solid.transformed_bounding_box_above(transform, 13. + h * 0.25),
+        solid.transformed_bounding_box_above(transform, 1e6),
+    ] {
+        write!(s, "{} ", u8::from(bb.defined)).unwrap();
+        if bb.defined {
+            for x in bb.min.into_iter().chain(bb.max) {
+                write!(s, "{:x} ", x.to_bits()).unwrap();
+            }
+        }
+    }
     s.push_str("end");
     s
 }

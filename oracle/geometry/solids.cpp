@@ -33,6 +33,11 @@ int main() {
             for (int i=0;i<3;++i) bits(p.center[i]);
             for (int i=0;i<3;++i) for (int j=0;j<3;++j) bits(p.spread(i,j));
         }
+        TriangleMesh solid(mesh);
+        for (auto box:{solid.transformed_bounding_box(t),solid.transformed_bounding_box(t,13.+h*.25),solid.transformed_bounding_box(t,1e6)}) {
+            std::cout << box.defined << ' ';
+            if (box.defined) for(auto point:{box.min,box.max}) for(int j=0;j<3;++j) bits(point[j]);
+        }
         std::cout << "end\n";
     }
 }
