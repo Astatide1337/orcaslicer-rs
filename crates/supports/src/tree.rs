@@ -591,7 +591,7 @@ pub(crate) fn organic_supports(
         }
         raw.extend(area.vertical.iter().map(|&(p, _)| route::circle(p, 500000.)));
         let blocked = forbidden(volumes, layer);
-        let roofs = diff_clipped(&union(&raw), &blocked, Safety::None, scale);
+        let mut roofs = diff_clipped(&union(&raw), &blocked, Safety::None, scale);
         let remaining =
             intersection(&diff(&raw, &offset(&union_ex(&roofs), s.line_width as f32 * 0.5, MITER)), &blocked);
         let mut regular_tips = vec![];
@@ -625,11 +625,21 @@ pub(crate) fn organic_supports(
                 regular.extend(diff(&grow(&remaining, distance), &blocked));
                 regular = union(&regular);
             }
-            for part in union_ex(&orca_geometry::diff_with(&regular, &roofs, Safety::Offset)) {
-                for point in
-                    sample::overhang(&s, q, &part.contours().cloned().collect::<Vec<_>>(), layer, false, connect, false)
-                {
-                    regular_tips.push((point, layer, 0))
+            if s.roof_layers == 0 {
+                roofs = regular;
+            } else {
+                for part in union_ex(&orca_geometry::diff_with(&regular, &roofs, Safety::Offset)) {
+                    for point in sample::overhang(
+                        &s,
+                        q,
+                        &part.contours().cloned().collect::<Vec<_>>(),
+                        layer,
+                        false,
+                        connect,
+                        false,
+                    ) {
+                        regular_tips.push((point, layer, 0))
+                    }
                 }
             }
         }
