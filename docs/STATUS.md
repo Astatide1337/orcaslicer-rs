@@ -32,3 +32,13 @@ The program cannot slice yet: the units below are the parts it will be made of.
 Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts that take one.
 
 First end-to-end target: `tests/data/20mm_cube.obj` with the Creality Ender-3 0.4 profile gives the same G-code bytes as the official binary.
+
+## Fuzzy skin reproducibility
+
+On x86-64, two runs of the unmodified C++ fuzzy skin sampler on the first input from
+`python3 oracle/perimeters/fuzzy.py 42 1` produced 47 and 48 polygon vertices.
+`random_value()` seeds a thread-local MT19937 from the random device or a thread ID hash.
+Arachne also schedules islands on TBB workers, so fixing the seed alone leaves worker assignment observable.
+The fuzzy oracles seed the original sampler with 42 in a temporary translation unit.
+The wall oracle limits TBB to one worker. Rust keeps one caller-provided MT19937 across the same input sequence.
+Both compare the complete output without a tolerance.

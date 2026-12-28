@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export RAYON_NUM_THREADS=${RAYON_NUM_THREADS:-3}
 cd "$(dirname "$0")/../.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/orca-bridge.XXXXXXXX")
 trap 'rm -r "$work"' EXIT

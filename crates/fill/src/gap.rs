@@ -2,6 +2,7 @@
 use super::*;
 use orca_config::enums::GapFillTarget;
 use orca_toolpath::ExtrusionEntity;
+use rayon::prelude::*;
 
 #[derive(Debug)]
 pub enum GapFillError {
@@ -45,12 +46,24 @@ impl Fill {
             &opening_ex(&areas, (min / 2.) as f32, Join::MITER),
             &offset2_ex(&areas, -((max / 2.) as f32), (max / 2. + 10.) as f32, Join::MITER),
         );
-        let points: Vec<_> = gaps.iter().map(|p| p.contour.points[0]).collect();
-        let mut lines = vec![];
-        for i in chain_points(&points, None) {
-            gaps[i].douglas_peucker(self.scale.scale(RESOLUTION) * 0.1);
-            lines.extend(gaps[i].medial_axis(min, max, self.scale).map_err(GapFillError::Geometry)?)
-        }
+
+        // Skeletons are independent. Consume the results in travel order so
+        // that ties, the first error and the final extrusion order stay stable.
+        let skeleton = |gap: &mut ExPolygon| {
+            gap.douglas_peucker(self.scale.scale(RESOLUTION) * 0.1);
+            gap.medial_axis(min, max, self.scale).map_err(GapFillError::Geometry)
+        };
+        let mut lines = if gaps.len() == 1 {
+            skeleton(&mut gaps[0])?
+        } else {
+            let points: Vec<_> = gaps.iter().map(|p| p.contour.points[0]).collect();
+            let mut paths: Vec<_> = gaps.par_iter_mut().map(|p| Some(skeleton(p))).collect();
+            let mut lines = vec![];
+            for i in chain_points(&points, None) {
+                lines.extend(paths[i].take().unwrap()?);
+            }
+            lines
+        };
         lines.retain(|p| p.path.length() >= self.scale.scale(g.filter_length));
         if !out.no_sort || out.entities.is_empty() {
             out.entities.extend(variable_width(&lines, ExtrusionRole::GapFill, g.flow, self.scale)?);

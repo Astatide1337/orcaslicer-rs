@@ -6,7 +6,13 @@ use std::{fmt::Write, io};
 fn emit_path(s: &mut String, p: &ExtrusionPath) {
     write!(
         s,
-        " {} {} {} {} {}",
+        " {}{}{} {} {:x} {} {} {:x} {:x} {:x} {}",
+        p.can_reverse as u8,
+        p.no_extrusion as u8,
+        p.z_contoured as u8,
+        p.inset_idx,
+        p.overhang_degree.to_bits(),
+        p.curve_degree,
         p.role as u8,
         p.width.to_bits(),
         p.height.to_bits(),
@@ -19,7 +25,8 @@ fn emit_path(s: &mut String, p: &ExtrusionPath) {
     }
 }
 fn emit(s: &mut String, c: &ExtrusionEntityCollection) {
-    write!(s, " C {}", c.entities.len()).unwrap();
+    write!(s, " C {} {} {}{}", c.entities.len(), c.inset_idx, c.no_sort as u8, (!c.no_sort && c.is_reverse) as u8)
+        .unwrap();
     for e in &c.entities {
         match e {
             ExtrusionEntity::Loop(l) => {
@@ -34,8 +41,8 @@ fn emit(s: &mut String, c: &ExtrusionEntityCollection) {
                 emit_path(s, p)
             }
             ExtrusionEntity::Collection(c) => emit(s, c),
-            ExtrusionEntity::MultiPath { inset_idx, paths, .. } => {
-                write!(s, " M {} {}", inset_idx, paths.len()).unwrap();
+            ExtrusionEntity::MultiPath { inset_idx, paths, can_reverse } => {
+                write!(s, " M {} {} {}", inset_idx, *can_reverse as u8, paths.len()).unwrap();
                 for p in paths {
                     emit_path(s, p)
                 }
@@ -78,8 +85,23 @@ impl Replay {
         region.only_one_wall_first_layer = one == 2;
         let outer = Flow::new(read!(), 0.2, 0.4).unwrap();
         let inner = Flow::new(read!(), 0.2, 0.4).unwrap();
+        let n: i32 = read!();
+        let (mut spiral, mut extra_perimeters) = (false, 0);
+        if n < 0 {
+            spiral = it.next() == Some("1");
+            extra_perimeters = read!();
+            region.alternate_extra_wall = it.next() == Some("1");
+            self.object.brim_type = BrimType::OuterOnly;
+            self.object.brim_width = read!();
+            self.object.raft_layers = read!();
+            region.sparse_infill_density = read!();
+            region.bridge_angle = read!();
+            region.align_infill_direction_to_model = it.next() == Some("1");
+            region.top_shell_layers = read!();
+            region.bottom_shell_layers = read!();
+        }
         let mut rings =
-            (0..read!()).map(|_| Polygon::new((0..read!()).map(|_| Point::new(read!(), read!())).collect()));
+            (0..n.abs()).map(|_| Polygon::new((0..read!()).map(|_| Point::new(read!(), read!())).collect()));
         let expolygon = ExPolygon { contour: rings.next().unwrap(), holes: rings.collect() };
         region.detect_overhang_wall = it.next() == Some("1");
         region.overhang_reverse = it.next() == Some("1");
@@ -112,6 +134,7 @@ impl Replay {
             region.fuzzy_skin = FuzzySkinType::from_i32(kind.parse().unwrap()).unwrap();
             region.fuzzy_skin_noise_type = NoiseType::from_i32(read!()).unwrap();
             region.fuzzy_skin_first_layer = true;
+            region.fuzzy_skin_mode = FuzzySkinMode::from_i32(layer % 3).unwrap();
             region.fuzzy_skin_thickness = 0.12;
             region.fuzzy_skin_point_distance = 0.5;
             let split: i32 = read!();
@@ -152,10 +175,10 @@ impl Replay {
             upper: has_top.then_some(std::slice::from_ref(&upper)),
             upper_same_region: None,
             overhang: Flow::bridging_flow(0.4, 0.4),
-            slices: &[Surface { expolygon, ..Default::default() }],
+            slices: &[Surface { expolygon, extra_perimeters, ..Default::default() }],
             layer,
             layer_height: 0.2,
-            model_rotation_rad: 0.,
+            model_rotation_rad: 0.3,
             scale: Scale::Standard,
             outer,
             inner,
@@ -163,12 +186,25 @@ impl Replay {
             region,
             object: &self.object,
             print: &self.print,
-            spiral: false,
+            spiral,
         };
         let out = if arachne { g.process_arachne() } else { g.process_classic() }.unwrap();
         let mut s = String::new();
         emit(&mut s, &out.loops);
         emit(&mut s, &out.gaps);
+        write!(s, " S {}", out.fill.surfaces.len()).unwrap();
+        for surface in &out.fill.surfaces {
+            write!(
+                s,
+                " {} {} {:x} {:x} {}",
+                surface.surface_type as u8,
+                surface.extra_perimeters,
+                surface.bridge_angle.to_bits(),
+                surface.thickness.to_bits(),
+                surface.thickness_layers
+            )
+            .unwrap();
+        }
         for polys in [out.fill.surfaces.paths().collect::<Vec<_>>(), out.no_overlap.paths().collect()] {
             write!(s, " R {}", polys.len()).unwrap();
             for p in polys {

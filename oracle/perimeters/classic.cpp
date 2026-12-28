@@ -8,19 +8,27 @@
 #include <iostream>
 #include <cstring>
 using namespace Slic3r;
-template<class F> static uint64_t bits(F x){uint64_t y=0;std::memcpy(&y,&x,sizeof x);return y;}
+struct FloatBits { uint64_t value; };
+static std::ostream &operator<<(std::ostream &out, FloatBits v) {
+    return out << std::hex << v.value << std::dec;
+}
+template<class T> static FloatBits bits(T x) {
+    uint64_t b=0;
+    memcpy(&b,&x,sizeof(x));
+    return {b};
+}
 static void emit_path(const ExtrusionPath &p) {
-    std::cout << ' ' << int(p.role()) << ' ' << bits(p.width) << ' ' << bits(p.height) << ' ' << bits(p.mm3_per_mm) << ' ' << p.polyline.size();
+    std::cout << ' ' << p.can_reverse()<<p.is_force_no_extrusion()<<p.z_contoured<<' '<<p.inset_idx<<' '<<bits(p.overhang_degree)<<' '<<p.curve_degree<<' '<< int(p.role()) << ' ' << bits(p.width) << ' ' << bits(p.height) << ' ' << bits(p.mm3_per_mm) << ' ' << p.polyline.size();
     for(auto &q:p.polyline.points) std::cout << ' ' << q.x() << ' ' << q.y();
 }
 static void emit(const ExtrusionEntityCollection &c){
-    std::cout << " C " << c.size();
+    std::cout << " C " << c.size()<<' '<<c.inset_idx<<' '<<c.no_sort<<c.can_reverse();
     for(auto *e:c.entities){
         if(auto *l=dynamic_cast<ExtrusionLoop*>(e)){
             std::cout << " L " << l->inset_idx << ' ' << int(l->loop_role()) << ' ' << l->print_after_infill << ' ' << l->paths.size();
             for(auto &p:l->paths) emit_path(p);
         } else if(auto *child=dynamic_cast<ExtrusionEntityCollection*>(e))emit(*child);
-        else if(auto *m=dynamic_cast<ExtrusionMultiPath*>(e)){std::cout << " M " << m->inset_idx << " " << m->paths.size();for(auto &p:m->paths)emit_path(p);}
+        else if(auto *m=dynamic_cast<ExtrusionMultiPath*>(e)){std::cout << " M " << m->inset_idx << " " << m->can_reverse()<<" "<< m->paths.size();for(auto &p:m->paths)emit_path(p);}
         else {std::cout << " P";emit_path(*dynamic_cast<ExtrusionPath*>(e));}
     }
 }
@@ -29,6 +37,8 @@ struct OracleRegion: LayerRegion {
 };
 int main(int argc,char **argv){
     tbb::global_control workers(tbb::global_control::max_allowed_parallelism,1);
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
     bool fuzzy=argc>2;
     boost::log::core::get()->set_logging_enabled(false);
     int layer,walls,order,direction,precise,thin,gap,one,n;
@@ -54,6 +64,16 @@ int main(int argc,char **argv){
         region.gap_infill_speed.values={double(gap)};
         region.only_one_wall_top.value=one==1;
         region.only_one_wall_first_layer.value=one==2;
+        int spiral=0,extra_walls=0;
+        if(n<0){
+            n=-n;
+            int alternate,brim,align;
+            std::cin>>spiral>>extra_walls>>alternate>>brim>>object.raft_layers.value>>region.sparse_infill_density.value>>region.bridge_angle.value>>align>>region.top_shell_layers.value>>region.bottom_shell_layers.value;
+            region.alternate_extra_wall.value=alternate;
+            region.align_infill_direction_to_model.value=align;
+            object.brim_type.value=btOuterOnly;
+            object.brim_width.value=brim;
+        }
         ExPolygon ex;
         for(int i=0;i<n;i++){
             int k;std::cin>>k;
@@ -63,10 +83,11 @@ int main(int argc,char **argv){
         }
         SurfaceCollection slices,fill;
         slices.append(ExPolygons{ex},stInternal);
+        slices.surfaces[0].extra_perimeters=extra_walls;
         LayerRegionPtrs compatible;
         ExtrusionEntityCollection loops,gaps;
         ExPolygons rest;
-        PerimeterGenerator g(&slices,&compatible,.2,.1,Flow(inner,.2f,.4f),&region,&object,&print,false,0,&loops,&gaps,&fill,&rest);
+        PerimeterGenerator g(&slices,&compatible,.2,.1,Flow(inner,.2f,.4f),&region,&object,&print,spiral,.3,&loops,&gaps,&fill,&rest);
         g.ext_perimeter_flow=Flow(outer,.2f,.4f);
         g.layer_id=layer;
         g.upper_slices_same_region=nullptr;
@@ -101,6 +122,7 @@ int main(int argc,char **argv){
             region.fuzzy_skin.value=FuzzySkinType(kind);
             region.fuzzy_skin_noise_type.value=NoiseType(noise);
             region.fuzzy_skin_first_layer.value=true;
+            region.fuzzy_skin_mode.value=FuzzySkinMode(layer%3);
             region.fuzzy_skin_thickness.value=.12;
             region.fuzzy_skin_point_distance.value=.5;
         }
@@ -124,6 +146,8 @@ int main(int argc,char **argv){
         }
         if(argc>1 && std::string(argv[1])=="arachne")g.process_arachne();else g.process_classic();
         emit(loops);emit(gaps);
+        std::cout<<" S "<<fill.size();
+        for(auto &s:fill.surfaces)std::cout<<' '<<int(s.surface_type)<<' '<<s.extra_perimeters<<' '<<bits(s.bridge_angle)<<' '<<bits(s.thickness)<<' '<<s.thickness_layers;
         for(auto &polys:{to_polygons(fill.surfaces),to_polygons(rest)}){
             std::cout << " R " << polys.size();
             for(auto &p:polys){
