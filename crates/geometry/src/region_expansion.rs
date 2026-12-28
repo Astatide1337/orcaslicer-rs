@@ -307,7 +307,8 @@ pub fn merge_expansions_into_expolygons(
         all.extend(expolygon.holes);
         let mut merged = union_safety_offset_ex(&all);
         // Growing should keep one piece. If not, the piece around the source counts.
-        let keep = if merged.len() > 1 { Locator::new(&merged).find(sample) } else { (!merged.is_empty()).then_some(0) };
+        let keep =
+            if merged.len() > 1 { Locator::new(&merged).find(sample) } else { (!merged.is_empty()).then_some(0) };
         out.extend(keep.map(|i| merged.swap_remove(i)));
     }
     out

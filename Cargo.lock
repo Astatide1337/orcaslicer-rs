@@ -315,9 +315,11 @@ version = "2.5.5"
 dependencies = [
  "orca-clipper2",
  "orca-config",
+ "orca-fill",
  "orca-geometry",
  "orca-mesh",
  "orca-model",
+ "orca-perimeters",
  "orca-slices",
  "orca-toolpath",
  "rayon",

@@ -20,7 +20,7 @@ use crate::slicing::SlicingParameters;
 use orca_config::enums::BrimType;
 use orca_config::static_config::{PrintConfig, PrintObjectConfig, PrintRegionConfig};
 use orca_config::{ConfigError, DynamicConfig};
-use orca_geometry::{Coord, Point, Scale, Transformation, Vec3d};
+use orca_geometry::{BoundingBox, Coord, Point, Scale, Transformation, Vec3d};
 use orca_mesh::HullMergeRequired;
 use orca_model::{Model, ModelObject};
 use orca_toolpath::FlowError;
@@ -144,6 +144,8 @@ pub struct PrintObject {
     pub first_layer_slices: Vec<VolumeSlices>,
     /// Volumes that touch each other on the first layer.
     pub first_layer_groups: Vec<VolumeGroup>,
+    /// The bounding box of each connected body, for infills that are centered on bodies.
+    pub separated_body_bboxes: Vec<BoundingBox>,
     pub warnings: Vec<String>,
 }
 

@@ -4,6 +4,7 @@ use orca_geometry::{
     BoundingBox, ExPolygon, Join, Polygon, Surface, SurfaceCollection, SurfaceType, chain_points, offset, offset_ex,
     union_ex, union_safety_offset_ex,
 };
+use orca_toolpath::ExtrusionEntityCollection;
 
 /// The part of a layer that prints with the settings of one region.
 #[derive(Clone, Debug, Default)]
@@ -12,6 +13,18 @@ pub struct LayerRegion {
     pub slices: SurfaceCollection,
     /// The slices before anything split them by type.
     pub raw_slices: Vec<ExPolygon>,
+    /// One collection for each island.
+    pub perimeters: ExtrusionEntityCollection,
+    /// What fills the gaps between perimeters.
+    pub thin_fills: ExtrusionEntityCollection,
+    /// One collection for each infilled surface.
+    pub fills: ExtrusionEntityCollection,
+    /// What the perimeters leave for the infill, split by type.
+    pub fill_surfaces: SurfaceCollection,
+    /// `fill_surfaces` as the perimeters left it.
+    pub fill_expolygons: Vec<ExPolygon>,
+    /// The part of the infill that does not overlap with the perimeters.
+    pub fill_no_overlap_expolygons: Vec<ExPolygon>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -28,6 +41,9 @@ pub struct Layer {
     /// The islands of all regions together.
     pub lslices: Vec<ExPolygon>,
     pub lslices_bboxes: Vec<BoundingBox>,
+    /// The connected body that each island belongs to, an index into `PrintObject::separated_body_bboxes`.
+    /// Empty unless an infill needs it.
+    pub lslices_separated_component_ids: Vec<usize>,
 }
 
 pub(super) fn surfaces(src: Vec<ExPolygon>, surface_type: SurfaceType) -> Vec<Surface> {

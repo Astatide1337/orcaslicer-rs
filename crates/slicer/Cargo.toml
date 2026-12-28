@@ -11,9 +11,11 @@ workspace = true
 [dependencies]
 orca-clipper2.workspace = true
 orca-config.workspace = true
+orca-fill = { path = "../fill" }
 orca-geometry.workspace = true
 orca-mesh.workspace = true
 orca-model = { path = "../model" }
+orca-perimeters = { path = "../perimeters" }
 orca-slices = { path = "../slices" }
 orca-toolpath = { path = "../toolpath" }
 rayon.workspace = true

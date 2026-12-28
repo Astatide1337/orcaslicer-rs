@@ -95,6 +95,7 @@ impl PrintObject {
             layers: vec![],
             first_layer_slices: vec![],
             first_layer_groups: vec![],
+            separated_body_bboxes: vec![],
             warnings: vec![],
             model,
         }
