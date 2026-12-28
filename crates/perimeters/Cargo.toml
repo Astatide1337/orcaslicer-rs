@@ -21,3 +21,7 @@ test = true
 [[example]]
 name = "bridge_replay"
 test = true
+
+[[example]]
+name = "fuzzy_replay"
+test = true

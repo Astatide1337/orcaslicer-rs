@@ -53,6 +53,8 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 
 Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text.
 
+- **Voronoi fuzzy skin** (libnoise `IntValueNoise3D`) overflows signed integers. Clang removes the final sign mask in the reference binary. Rust uses wrapping arithmetic and converts the result as a signed 32-bit integer to reproduce that build.
+
 ## 7. Known differences
 
 - The macro language and the preset conditions use Rust's `fancy-regex` where upstream uses Boost.Regex. Results are compared on the expressions of every bundled profile and on random ones. The wording that explains an invalid expression differs, except for the two most common mistakes.
