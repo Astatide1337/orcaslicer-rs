@@ -173,21 +173,12 @@ fn check_ported(print: &Print) -> Result<()> {
 }
 
 /// Runs all steps that need no G-code. `seed` starts the random numbers of fuzzy skin.
-///
-/// Refuses to print several copies one after another, because it cannot tell yet whether the print head would hit
-/// one that is finished.
 pub fn process(print: &mut Print, seed: u32) -> Result<Plate> {
-    let copies: usize = print.objects.iter().map(|o| o.instances.len()).sum();
-    if by_object(&print.settings.config) && copies > 1 {
-        return Err(Error::Unported("Checking the clearance between objects that print one after another"));
-    }
-    process_validated(print, seed)
-}
-
-/// `process` for a print that `Print::validate` of the official program accepted.
-pub fn process_validated(print: &mut Print, seed: u32) -> Result<Plate> {
     if print.objects.is_empty() {
         return Err(fail("No object can be printed. It may be too small."));
+    }
+    if let Some(issue) = print.validate().error {
+        return Err(fail(issue.message));
     }
     check_ported(print)?;
     let settings = &print.settings;

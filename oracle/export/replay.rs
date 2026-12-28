@@ -124,7 +124,7 @@ fn paths(print: &Print, plate: &orca_export::plate::Plate) -> String {
 fn slice(config: DynamicConfig, model: Model, official: &str, dump: Option<&String>) -> orca_export::Export {
     let mut print = Print::default();
     print.apply(model, config).unwrap();
-    let plate = orca_export::plate::process_validated(&mut print, 0).unwrap();
+    let plate = orca_export::plate::process(&mut print, 0).unwrap();
     if let Some(file) = dump {
         std::fs::write(file, paths(&print, &plate)).unwrap();
     }
@@ -205,15 +205,15 @@ fn unported_plates_are_refused() {
         print.apply(model, config).unwrap();
         orca_export::plate::process(&mut print, 0).err().map(|e| e.to_string()).unwrap_or_default()
     };
-    let tower = [("timelapse_type", "1"), ("enable_prime_tower", "1")];
-    assert!(refusal(&tower, &|_| {}).contains("Prime towers"));
+    let farthest = [("farthest_point_timelapse", "1")];
+    assert!(refusal(&farthest, &|_| {}).contains("Farthest point"));
     let template = [("time_lapse_gcode", "M117 X{timelapse_pos_x}")];
     assert!(refusal(&template, &|_| {}).contains("timelapse"));
     let by_object = [("print_sequence", "by object")];
     let copy = |m: &mut Model| {
         m.objects[0].add_instance(Transformation::default());
     };
-    assert!(refusal(&by_object, &copy).contains("clearance"));
+    assert!(refusal(&by_object, &copy).contains("too close to others"));
     let hide = |m: &mut Model| m.objects[0].instances[0].printable = false;
     assert!(refusal(&by_object, &hide).contains("No object can be printed"));
     assert!(refusal(&[], &hide).contains("No object can be printed"));
