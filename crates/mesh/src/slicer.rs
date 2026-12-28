@@ -23,6 +23,15 @@ pub struct MeshSlicingParams {
 
 impl IndexedTriangleSet {
     pub fn face_edge_ids(&self) -> Vec<Face> {
+        if self.indices.len() > 1024
+            && self.vertices.len() <= self.indices.len() * 3
+            && let Some(ids) = self.manifold_edge_ids()
+        {
+            return ids;
+        }
+        self.sorted_edge_ids()
+    }
+    fn sorted_edge_ids(&self) -> Vec<Face> {
         let mut edges = Vec::with_capacity(3 * self.indices.len());
         for (i, f) in self.indices.iter().enumerate() {
             for j in 0..3 {
@@ -47,6 +56,50 @@ impl IndexedTriangleSet {
             }
         }
         ids
+    }
+    // On a manifold mesh the rank of (min vertex, max vertex) is the
+    // edge ID. Bucket by the first vertex so only short runs need sorting.
+    fn manifold_edge_ids(&self) -> Option<Vec<Face>> {
+        let mut offsets = vec![0; self.vertices.len() + 1];
+        let edges = || {
+            self.indices.iter().flat_map(|f| {
+                (0..3).map(move |i| {
+                    let (a, b) = (f[i], f[(i + 1) % 3]);
+                    (a.min(b), a.max(b))
+                })
+            })
+        };
+        for (a, _) in edges() {
+            offsets[a] += 1;
+        }
+        let mut end = 0;
+        for offset in &mut offsets {
+            end += *offset;
+            *offset = end;
+        }
+        let mut entries = vec![(0, 0); end];
+        for (i, (a, b)) in edges().enumerate() {
+            offsets[a] -= 1;
+            entries[offsets[a]] = (b, i);
+        }
+        let mut ids = vec![[0; 3]; self.indices.len()];
+        let mut id = 0;
+        for w in offsets.windows(2) {
+            let bucket = &mut entries[w[0]..w[1]];
+            bucket.sort_unstable_by_key(|e| e.0);
+            for group in bucket.chunk_by(|a, b| a.0 == b.0) {
+                // With more than two faces, pairing depends on the global
+                // libstdc++ sort permutation. Defer to the full path.
+                if group.len() > 2 {
+                    return None;
+                }
+                for &(_, i) in group {
+                    ids[i / 3][i % 3] = id;
+                }
+                id += 1;
+            }
+        }
+        Some(ids)
     }
 }
 fn diff(a: Vec3d, b: Vec3d) -> Vec3d {
@@ -140,9 +193,8 @@ fn slice_facet(z: f32, v: [Vec3f; 3], ids: Face, edges: Face, low: usize) -> Opt
 mod chain;
 mod slabs;
 pub use slabs::{Slabs, slice_mesh_slabs};
-fn loops(mut lines: Vec<Segment>, flat: &[bool], scale: Scale, mode: SlicingMode) -> Vec<Polygon> {
+fn loops(lines: Vec<Segment>, flat: &[bool], scale: Scale, mode: SlicingMode) -> Vec<Polygon> {
     // Total ordering makes the parallel reference insertion order irrelevant.
-    lines.sort_unstable_by_key(|&[a, b]| (a.edge, b.edge, a.vertex, b.vertex, a.p, b.p));
     let (mut result, mut open) = connect(&lines, flat);
     chain::finish(&mut open, &mut result, scale);
     if mode == SlicingMode::PositiveLargestContour {
@@ -169,8 +221,10 @@ pub fn slice_mesh(mesh: &IndexedTriangleSet, zs: &[f32], params: MeshSlicingPara
     let ids = mesh.face_edge_ids();
     let flat = coplanar(mesh, &ids, params);
     let vertices = transform_vertices(mesh, params, zs.len() <= 1);
+    // Queue only the face and its lowest corner. Each worker constructs
+    // intersections for its own layer so the full segments stay local.
     let mut layers = vec![Vec::new(); zs.len()];
-    for (&f, edges) in mesh.indices.iter().zip(ids) {
+    for (index, &f) in mesh.indices.iter().enumerate() {
         let v = f.map(|i| vertices[i]);
         let [x, y, z] = v.map(|p| p[2]);
         let min = x.min(y.min(z));
@@ -185,16 +239,23 @@ pub fn slice_mesh(mesh: &IndexedTriangleSet, zs: &[f32], params: MeshSlicingPara
         } else {
             0
         };
-        for i in zs.partition_point(|&h| h < min)..zs.partition_point(|&h| h <= max) {
-            if let Some(line) = slice_facet(zs[i], v, f, edges, low) {
-                layers[i].push(line)
-            }
+        let range = zs.partition_point(|&h| h < min)..zs.partition_point(|&h| h <= max);
+        for layer in &mut layers[range] {
+            layer.push(index * 3 + low);
         }
     }
     layers
         .into_par_iter()
         .enumerate()
-        .map(|(i, lines)| {
+        .map(|(i, faces)| {
+            let mut lines = Vec::with_capacity(faces.len());
+            for id in faces {
+                let index = id / 3;
+                let f = mesh.indices[index];
+                if let Some(line) = slice_facet(zs[i], f.map(|j| vertices[j]), f, ids[index], id % 3) {
+                    lines.push(line);
+                }
+            }
             loops(
                 lines,
                 &flat,
@@ -234,11 +295,23 @@ fn connect(lines: &[Segment], flat: &[bool]) -> (Vec<Polygon>, Vec<chain::Chain>
             }
         }
     }
+    // Sort small indices rather than moving both endpoint records on every comparison.
+    let mut order: Vec<_> = (0..lines.len()).collect();
+    if !flat.is_empty() {
+        if direct.is_empty() {
+            order.sort_unstable_by_key(|&i| {
+                let [a, b] = lines[i];
+                (a.edge, b.edge, a.vertex, b.vertex, a.p, b.p)
+            });
+        } else {
+            order.sort_unstable_by_key(|&i| lines[i][0].edge);
+        }
+    }
     let mut starts = Vec::new();
     if direct.is_empty() {
-        starts.extend((0..lines.len()).filter(|&i| lines[i][0].edge.is_none()));
+        starts.extend(order.iter().copied().filter(|&i| lines[i][0].edge.is_none()));
         let n = starts.len();
-        starts.extend((0..lines.len()).filter(|&i| lines[i][0].edge.is_some()));
+        starts.extend(order.iter().copied().filter(|&i| lines[i][0].edge.is_some()));
 
         sort(&mut starts[..n], |&i| lines[i][0].vertex);
         sort(&mut starts[n..], |&i| lines[i][0].edge);
@@ -246,7 +319,7 @@ fn connect(lines: &[Segment], flat: &[bool]) -> (Vec<Polygon>, Vec<chain::Chain>
     let mut used = vec![false; lines.len()];
     let mut result = Vec::new();
     let mut open = Vec::new();
-    for seed in 0..lines.len() {
+    for seed in order {
         if used[seed] {
             continue;
         }
@@ -376,4 +449,20 @@ impl crate::TriangleMesh {
     pub fn horizontal_projection(&self, scale: Scale) -> Vec<ExPolygon> {
         orca_geometry::union_ex(&project_mesh(self.its(), Transformation::default(), scale))
     }
+}
+
+#[test]
+fn edge_buckets_preserve_global_ids() {
+    let cube = crate::its_make_cube(1., 2., 3.);
+    let mut mesh = IndexedTriangleSet::default();
+    for _ in 0..100 {
+        mesh.merge(&cube);
+    }
+    mesh.indices.rotate_left(17);
+    assert_eq!(mesh.manifold_edge_ids().unwrap(), mesh.sorted_edge_ids());
+    mesh.indices.pop();
+    assert_eq!(mesh.manifold_edge_ids().unwrap(), mesh.sorted_edge_ids());
+    mesh.indices.push(mesh.indices[7]);
+    assert!(mesh.manifold_edge_ids().is_none());
+    assert_eq!(mesh.face_edge_ids(), mesh.sorted_edge_ids());
 }
