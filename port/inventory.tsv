@@ -33,20 +33,20 @@ src/libslic3r/Algorithm/RegionExpansion.hpp	119	todo
 src/libslic3r/AnyPtr.hpp	131	todo		
 src/libslic3r/AppConfig.cpp	1987	todo		
 src/libslic3r/AppConfig.hpp	516	todo		
-src/libslic3r/Arachne/BeadingStrategy/BeadingStrategy.cpp	79	todo		
-src/libslic3r/Arachne/BeadingStrategy/BeadingStrategy.hpp	121	todo		
-src/libslic3r/Arachne/BeadingStrategy/BeadingStrategyFactory.cpp	59	todo		
-src/libslic3r/Arachne/BeadingStrategy/BeadingStrategyFactory.hpp	39	todo		
-src/libslic3r/Arachne/BeadingStrategy/DistributedBeadingStrategy.cpp	101	todo		
-src/libslic3r/Arachne/BeadingStrategy/DistributedBeadingStrategy.hpp	41	todo		
-src/libslic3r/Arachne/BeadingStrategy/LimitedBeadingStrategy.cpp	131	todo		
-src/libslic3r/Arachne/BeadingStrategy/LimitedBeadingStrategy.hpp	52	todo		
-src/libslic3r/Arachne/BeadingStrategy/OuterWallInsetBeadingStrategy.cpp	63	todo		
-src/libslic3r/Arachne/BeadingStrategy/OuterWallInsetBeadingStrategy.hpp	38	todo		
-src/libslic3r/Arachne/BeadingStrategy/RedistributeBeadingStrategy.cpp	101	todo		
-src/libslic3r/Arachne/BeadingStrategy/RedistributeBeadingStrategy.hpp	59	todo		
-src/libslic3r/Arachne/BeadingStrategy/WideningBeadingStrategy.cpp	101	todo		
-src/libslic3r/Arachne/BeadingStrategy/WideningBeadingStrategy.hpp	50	todo		
+src/libslic3r/Arachne/BeadingStrategy/BeadingStrategy.cpp	79	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/BeadingStrategy.hpp	121	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/BeadingStrategyFactory.cpp	59	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/BeadingStrategyFactory.hpp	39	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/DistributedBeadingStrategy.cpp	101	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/DistributedBeadingStrategy.hpp	41	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/LimitedBeadingStrategy.cpp	131	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/LimitedBeadingStrategy.hpp	52	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/OuterWallInsetBeadingStrategy.cpp	63	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/OuterWallInsetBeadingStrategy.hpp	38	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/RedistributeBeadingStrategy.cpp	101	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/RedistributeBeadingStrategy.hpp	59	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/WideningBeadingStrategy.cpp	101	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/WideningBeadingStrategy.hpp	50	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
 src/libslic3r/Arachne/SkeletalTrapezoidation.cpp	2116	todo		
 src/libslic3r/Arachne/SkeletalTrapezoidation.hpp	557	todo		
 src/libslic3r/Arachne/SkeletalTrapezoidationEdge.hpp	124	todo		

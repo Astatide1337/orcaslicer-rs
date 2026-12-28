@@ -86,6 +86,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-arachne"
+version = "2.5.5"
+dependencies = [
+ "orca-geometry",
+]
+
+[[package]]
 name = "orca-cli"
 version = "2.5.5"
 

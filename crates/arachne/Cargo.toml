@@ -1,0 +1,16 @@
+[package]
+name = "orca-arachne"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+orca-geometry.workspace = true
+
+[[example]]
+name = "beading_replay"
+test = true
