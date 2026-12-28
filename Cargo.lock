@@ -392,6 +392,7 @@ dependencies = [
  "orca-model",
  "orca-perimeters",
  "orca-slices",
+ "orca-toolorder",
  "orca-toolpath",
  "rayon",
  "serde_json",
@@ -425,6 +426,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-toolorder"
+version = "2.5.5"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "orca-toolpath"
 version = "2.5.5"
 dependencies = [
@@ -442,6 +450,16 @@ dependencies = [
  "ordered-float",
  "smallvec",
  "thiserror",
+]
+
+[[package]]
+name = "orca-wipetower"
+version = "2.5.5"
+dependencies = [
+ "orca-config",
+ "orca-fill",
+ "orca-geometry",
+ "serde_json",
 ]
 
 [[package]]
