@@ -1,5 +1,5 @@
 path	loc	status	rust	evidence
-src/OrcaSlicer.cpp	8677	todo		
+src/OrcaSlicer.cpp	8677	partial	crates/cli	oracle/cli/slice.py,oracle/cli/options.py
 src/OrcaSlicer.hpp	99	todo		
 src/OrcaSlicer_app_msvc.cpp	321	todo		
 src/dev-utils/BaseException.cpp	412	todo		
@@ -450,9 +450,9 @@ src/libslic3r/PolygonTrimmer.cpp	62	todo
 src/libslic3r/PolygonTrimmer.hpp	29	todo		
 src/libslic3r/Polyline.cpp	1052	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Polyline.hpp	363	partial	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/Preset.cpp	5316	todo		
+src/libslic3r/Preset.cpp	5316	partial	crates/presets	oracle/presets
 src/libslic3r/Preset.hpp	1361	todo		
-src/libslic3r/PresetBundle.cpp	9695	todo		
+src/libslic3r/PresetBundle.cpp	9695	partial	crates/presets	oracle/presets
 src/libslic3r/PresetBundle.hpp	985	todo		
 src/libslic3r/PresetCacheFormat.cpp	666	todo		
 src/libslic3r/PresetCacheFormat.hpp	213	todo		

@@ -2,7 +2,7 @@
 
 Baseline: OrcaSlicer v2.5.5, `3c88cf76`. See [DECISIONS.md](DECISIONS.md) for the rules and the known differences, and [inventory.tsv](../port/inventory.tsv) for the state of every upstream file.
 
-The engine slices an OBJ file to the same G-code bytes as the official program for the printers and settings listed under "Whole slices". There is no command line program or user interface yet.
+The engine slices an OBJ file to the same G-code bytes as the official program for the printers and settings listed under "Whole slices". The command line program slices STL and OBJ files with preset files, checks the settings, and writes the same reports and exit codes; see "Command line". There is no user interface yet.
 
 ## Units
 
@@ -52,6 +52,8 @@ The engine slices an OBJ file to the same G-code bytes as the official program f
 | Tree support layers | `supports` | GPT-6.3 Astra | `full` matched 1,000/1,000 each on 72531 and 925337. Pinned to CPU 2, support generation on 72531 took 3.756 s in Rust vs 6.318 s in C++ for 600 conventional trees and 10.921 s vs 13.520 s for 400 organic trees. `general` matched 1,000/1,000 each on 11907 and 867530 including ironing. On 11907, `vertical_paths`, `vertical_organic` and `organic` matched 1,000/1,000 each. `organic_settings` matched 500/500 on 654391 with varied spacing, slow angle, top density and taper. | pending |
 | Organic roofs | `supports` | GPT-6.3 Astra | `roof` matched 4,000/4,000 on 72531, 11907, 867530 and 501931 (1.732 s Rust, 3.363 s C++). Nine former failures first diverged at tip placement along thin strips at the bed exclusion margin. Replay also covers smoothing, slicing tapered meshes and projecting interfaces. | pending |
 | Tree lightning and belt | `supports` | GPT-6.3 Astra | `lightning` matched 1,000/1,000 on 22871. `belt` matched 1,000/1,000 each on 22871 and 395221. These comparisons set the shear, axis and shift on sliced objects and check support layers. Printer transforms, a separate global object Z offset and belt G-code are unverified. | pending |
+| Command line (partial) | `cli` | Claude | `oracle/cli/*.py`, see "Command line" | no |
+| Presets (partial) | `presets` | GPT-6.3 Astra | `oracle/presets`: 73 vendors, 12,795 presets and 1,000 edits, seeds 1741 and 5931 | no |
 
 Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts that take one.
 
@@ -86,6 +88,21 @@ Two of the slices with several filaments differ or are refused:
 The generator leaves out Bambu Lab printers, belt printers and printers with more than one nozzle, and the filaments of a plate share their type. The file leaves out `bed_temperature_formula`, so the generator writes it to `hidden` beside the file. Fuzzy skin is not compared because upstream seeds it from the clock. Twenty-four slices are stored in `oracle/export/cases` and run with `cargo test`.
 
 The exporter refuses what is not ported, with an error: Bambu Lab, belt and independent dual extruder (IMEX) printers, mixed filaments, several filaments on a printer with several nozzles, nozzle changes on a prime tower, prime towers for several copies that print one after another, bed exclusion volumes, wrapping detection, the farthest-point timelapse, timelapse templates that ask for a waiting position, and pipeline plug-ins. Before that, it runs `Print::validate` and reports its error.
+
+## Command line
+
+`crates/cli` builds the program. The scripts compare it with the official program. They need the slices that `oracle/export/corpus.py` stored, and `target/resources` must point to the resources of the official release.
+
+| Script | Compares | Result |
+|---|---|---|
+| `python3 oracle/cli/slice.py s 5 13` | G-code, `result.json` and exit code of every 13th stored slice | 294 of 296; the 2 others are belt printers |
+| `python3 oracle/cli/options.py 3` | output, exit code and files of 57 hand-written command lines | 56; the statistics lack the masses of objects |
+| `python3 oracle/cli/settings.py s58_` | the merged settings | 14 of 14 |
+| `python3 oracle/cli/user_presets.py` | presets of the user | 21 of 21 |
+
+The official program opens its window when a command line names no action. The scripts always name one and hide the display.
+
+The program refuses what is missing, with "Unsupported CLI instruction.": arranging, 3MF inputs and outputs, `--inspect-mesh`, `--inspect-paint`, `--pipe`, stored slicing data, `load_custom_gcodes`, `skip_objects` and assembly lists. The warning about precise seams is missing too.
 
 ## Fuzzy skin reproducibility
 
