@@ -47,12 +47,12 @@ src/libslic3r/Arachne/BeadingStrategy/RedistributeBeadingStrategy.cpp	101	ported
 src/libslic3r/Arachne/BeadingStrategy/RedistributeBeadingStrategy.hpp	59	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
 src/libslic3r/Arachne/BeadingStrategy/WideningBeadingStrategy.cpp	101	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
 src/libslic3r/Arachne/BeadingStrategy/WideningBeadingStrategy.hpp	50	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
-src/libslic3r/Arachne/SkeletalTrapezoidation.cpp	2116	partial	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction)
-src/libslic3r/Arachne/SkeletalTrapezoidation.hpp	557	partial	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction)
-src/libslic3r/Arachne/SkeletalTrapezoidationEdge.hpp	124	partial	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction)
-src/libslic3r/Arachne/SkeletalTrapezoidationGraph.cpp	478	partial	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction)
-src/libslic3r/Arachne/SkeletalTrapezoidationGraph.hpp	115	partial	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction)
-src/libslic3r/Arachne/SkeletalTrapezoidationJoint.hpp	61	partial	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction)
+src/libslic3r/Arachne/SkeletalTrapezoidation.cpp	2116	partial	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction and transitions)
+src/libslic3r/Arachne/SkeletalTrapezoidation.hpp	557	partial	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction and transitions)
+src/libslic3r/Arachne/SkeletalTrapezoidationEdge.hpp	124	partial	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction and transitions)
+src/libslic3r/Arachne/SkeletalTrapezoidationGraph.cpp	478	partial	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction and transitions)
+src/libslic3r/Arachne/SkeletalTrapezoidationGraph.hpp	115	partial	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction and transitions)
+src/libslic3r/Arachne/SkeletalTrapezoidationJoint.hpp	61	partial	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction and transitions)
 src/libslic3r/Arachne/WallToolPaths.cpp	902	partial	crates/arachne/src/extrusion.rs	oracle/arachne/run.sh (stitchToolPaths)
 src/libslic3r/Arachne/WallToolPaths.hpp	153	todo		
 src/libslic3r/Arachne/utils/ExtrusionJunction.hpp	69	partial	crates/arachne/src/extrusion.rs	oracle/arachne/run.sh (extrusion lines)

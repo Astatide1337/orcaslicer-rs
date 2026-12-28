@@ -12,6 +12,8 @@ pub struct Node {
     pub p: Point,
     pub radius: i64,
     pub incident: usize,
+    pub count: i64,
+    pub ratio: f32,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Edge {
@@ -21,6 +23,8 @@ pub struct Edge {
     pub next: Option<usize>,
     pub twin: usize,
     pub rib: bool,
+    pub central: bool,
+    pub transition: bool,
 }
 #[derive(Default, Debug)]
 pub struct Graph {
@@ -205,12 +209,12 @@ impl Graph {
         Ok(build.graph)
     }
     fn add_node(&mut self, p: Point) -> usize {
-        self.nodes.push(Node { p, radius: -1, incident: usize::MAX });
+        self.nodes.push(Node { p, count: -1, ratio: 0., radius: -1, incident: usize::MAX });
         self.nodes.len() - 1
     }
     fn add_edge(&mut self, from: usize, to: usize, prev: Option<usize>, rib: bool) -> usize {
         let i = self.edges.len();
-        self.edges.push(Edge { from, to, prev, next: None, twin: usize::MAX, rib });
+        self.edges.push(Edge { from, to, prev, next: None, twin: usize::MAX, rib, central: false, transition: false });
         if let Some(p) = prev {
             self.edges[p].next = Some(i)
         }
@@ -338,3 +342,4 @@ impl Graph {
         }
     }
 }
+mod transitions;

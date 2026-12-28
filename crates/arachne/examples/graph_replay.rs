@@ -1,16 +1,35 @@
 use orca_arachne::graph::Graph;
 use orca_geometry::{Point, Polygon};
 use std::fmt::Write;
-fn answer(row: &str) -> String {
+fn answer(row: &str, trans: bool) -> String {
     let mut input = row.split_whitespace().map(|x| x.parse::<i64>().unwrap());
     let mut read = || input.next().unwrap();
     let (step, angle, n) = (read(), read(), read());
     let polys = (0..n)
         .map(|_| Polygon { points: (0..read()).map(|_| Point::new(read(), read())).collect() })
         .collect::<Vec<_>>();
-    let g = Graph::construct(&polys, step, angle as f64 / 1000.).unwrap();
+    let mut g = Graph::construct(&polys, step, angle as f64 / 1000.).unwrap();
+    if trans {
+        let s = orca_arachne::Strategy {
+            scale: orca_geometry::Scale::Standard,
+            outer: 400000,
+            inner: 450000,
+            transition_length: 400000,
+            angle: (angle as f64 / 1000.) as f32,
+            thin_walls: true,
+            min_bead: 200000,
+            min_feature: 100000,
+            split: 0.5,
+            add: 0.5,
+            limit: 6,
+            offset: 0,
+            radius: 2,
+            min_ratio: 0.5,
+        };
+        g.transition(&s, angle == 600, 100000, 25000);
+    }
     let mut out = format!("{} {}", g.nodes.len(), g.edges.len());
-    for v in g.nodes {
+    for v in &g.nodes {
         write!(out, " {} {} {} {}", v.p.x, v.p.y, v.radius, v.incident + 1).unwrap()
     }
     for (i, e) in g.edges.iter().enumerate() {
@@ -24,15 +43,23 @@ fn answer(row: &str) -> String {
             e.prev.map_or(0, |v| v + 1),
             e.next.map_or(0, |v| v + 1),
             e.twin + 1,
-            e.rib as u8
+            e.rib as u8 + e.transition as u8
         )
         .unwrap()
+    }
+    if trans {
+        for v in &g.nodes {
+            write!(out, " {} {}", v.count, v.ratio.to_bits()).unwrap()
+        }
+        for e in &g.edges {
+            write!(out, " {}", e.central as u8).unwrap()
+        }
     }
     out
 }
 fn main() {
     for row in std::io::stdin().lines() {
-        println!("{}", answer(&row.unwrap()))
+        println!("{}", answer(&row.unwrap(), std::env::args().len() > 1))
     }
 }
 #[test]
@@ -41,6 +68,15 @@ fn matches_reference() {
     let expected = include_str!("../tests/graph_answers.txt");
     assert_eq!(cases.lines().count(), expected.lines().count());
     for (case, result) in cases.lines().zip(expected.lines()) {
-        assert_eq!(answer(case), result, "{case}")
+        assert_eq!(answer(case, false), result, "{case}")
+    }
+}
+#[test]
+fn transitions_match() {
+    let cases = include_str!("../tests/graph_requests.txt");
+    let expected = include_str!("../tests/transition_answers.txt");
+    assert_eq!(cases.lines().count(), expected.lines().count());
+    for (case, result) in cases.lines().zip(expected.lines()) {
+        assert_eq!(answer(case, true), result, "{case}")
     }
 }
