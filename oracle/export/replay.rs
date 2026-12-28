@@ -1,6 +1,8 @@
 //! Slices a model with the settings of a G-code file and compares the result with that file.
 //!
-//! `export_replay <official.gcode> <model.obj> <out.gcode> [paths.txt]`
+//! `plate_replay <official.gcode> <model.obj> <out.gcode> [paths.txt]`
+//!
+//! `cases` holds results of the program for profiles and settings that corpus.py picked at random.
 //!
 //! The model stays where its file puts it, which the program does with `--arrange 0`.
 use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule, Value};
@@ -134,4 +136,18 @@ fn main() {
         println!("line {same} differs: {:?} instead of {:?}", ours.get(same), theirs.get(same));
         std::process::exit(1);
     }
+}
+
+#[test]
+fn stored_cases_are_identical() {
+    let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../oracle/export/cases");
+    let cases: Vec<_> = std::fs::read_dir(cases).unwrap().map(|d| d.unwrap().path()).collect();
+    assert!(!cases.is_empty());
+    cases.par_iter().for_each(|dir| {
+        let official = std::fs::read_to_string(dir.join("plate_1.gcode")).unwrap();
+        let files = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path());
+        let model = files.into_iter().find(|f| f.extension().is_some_and(|e| e == "obj")).unwrap();
+        let export = slice(settings(&official), read_model(&model), &official, None);
+        assert!(same(&export.gcode, &official), "{} differs", dir.display());
+    });
 }
