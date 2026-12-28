@@ -17,9 +17,40 @@ fn replay(input: &str, flavor: i32, bbl: bool, multi: bool) -> String {
         c.filament_diameter = vec![1.75, 1.75];
         c.filament_map = vec![1, 1];
     }
-    let mut p = GCodeProcessor::with_printer(c, bbl);
+    let mut p = GCodeProcessor::with_printer(c.clone(), bbl);
     p.process_buffer(input);
-    dump(p.finalize())
+    let r = p.finalize();
+    if std::env::args().nth(1).as_deref() == Some("bench") {
+        return format!("{:x} {:x} ", r.moves.len(), r.times[0].to_bits());
+    }
+    use orca_geometry::{BoundingBox, Point, Scale};
+    let l = r.check_multi_extruder_gcode_valid(
+        &c,
+        &orca_gcode::processor::PrintLimits {
+            extruders: 2,
+            plate: &[[0., 0.], [120., 0.], [120., 120.], [0., 120.]],
+            height: 3.,
+            offset: [0.; 2],
+            exclusions: &[vec![BoundingBox::new(Point::default(), Point::new(200000000, 200000000)).polygon()], vec![]],
+            heights: &[1., 2.],
+            filament_map: &[1, 2],
+            forbidden: &[vec![1], vec![0]],
+            scale: Scale::Standard,
+        },
+    );
+    let mut out = format!("{:x} ", l.error_code);
+    for m in l.limit_filament_maps {
+        write!(out, "{m:x} ").unwrap();
+    }
+    for map in [l.area, l.height] {
+        for (e, pairs) in map {
+            for (f, o) in pairs {
+                write!(out, "{e:x} {f:x} {o:x} ").unwrap();
+            }
+        }
+        out.push_str("L\n");
+    }
+    out + &dump(r)
 }
 fn dump(r: orca_gcode::processor::ProcessorResult) -> String {
     let mut s = String::new();
@@ -133,7 +164,7 @@ fn main() {
         "{}",
         replay(
             &std::io::read_to_string(std::io::stdin()).unwrap(),
-            std::env::args().nth(1).unwrap().parse().unwrap(),
+            std::env::args().nth(1).unwrap().parse().unwrap_or(0),
             std::env::args().len() > 2,
             std::env::args().len() > 3
         )

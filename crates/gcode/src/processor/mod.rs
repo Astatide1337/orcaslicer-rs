@@ -1,4 +1,6 @@
 //! GCode/GCodeProcessor.cpp
+mod validate;
+pub use validate::{PrintCheck, PrintLimits};
 mod arc;
 mod export;
 mod file;

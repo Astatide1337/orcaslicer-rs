@@ -32,9 +32,19 @@ int main(int argc,char**argv){
     p.finalize(false);
     }
     const auto &r=p.get_result();
+    if(std::string(argv[1])=="bench"){bits(r.moves.size());bits(r.print_statistics.modes[0].time);return 0;}
     if(!r.lines_ends.empty()){
         for(auto n:r.lines_ends)bits(n);
         std::cout<<"E\n";
+    }
+    if(std::string(argv[1])!="file"){
+        p.check_multi_extruder_gcode_valid(2,{{0,0},{120,0},{120,120},{0,120}},3,{},{{Polygon({Point(0,0),Point(200000000,0),Point(200000000,200000000),Point(0,200000000)})},{}},{1,2},{1,2},{{1},{0}});
+        bits(r.gcode_check_result.error_code);
+        for(auto m:r.limit_filament_maps)bits(m);
+        for(auto map:{r.gcode_check_result.print_area_error_infos,r.gcode_check_result.print_height_error_infos}){
+            for(auto &[e,pairs]:map)for(auto &[f,o]:pairs){bits(e);bits(f);bits(o);}
+            std::cout<<"L\n";
+        }
     }
     for(auto &v:r.moves){
         bits(v.gcode_id);bits(uint32_t(v.type));bits(uint32_t(v.extrusion_role));bits(v.extruder_id);bits(v.cp_color_id);
