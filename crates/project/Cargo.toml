@@ -16,7 +16,10 @@ orca-model.workspace = true
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 roxmltree = "0.20"
 bitflags = "2"
+crc32fast = "1"
 md5 = "0.8"
+miniz_oxide = "0.8"
+png = "0.18"
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 

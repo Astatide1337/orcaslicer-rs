@@ -15,6 +15,7 @@ use orca_config::option::get_at;
 use orca_config::variants::{MACHINE, PROCESS, get_extruder_variant_string, normalize_filament_values};
 use orca_config::{ConfigError, ConfigOption, DynamicConfig, Value};
 use orca_presets::{Kind, Preset, PresetBundle};
+use orca_project::{EmbeddedPreset, PresetKind};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -316,6 +317,10 @@ pub struct Project {
     pub printer_name: String,
     pub filament_count: usize,
     pub nozzles: usize,
+    /// The command line gives a filament another colour than the project has.
+    pub recolored: bool,
+    /// The process of the project for its new printer.
+    pub process: Option<EmbeddedPreset>,
 }
 
 /// Adds a setting to those that differ from a preset.
@@ -358,9 +363,11 @@ pub fn merge(run: &mut Run, mut files: Files, source: &Source) -> Result<Project
     }
     let switched = check_compatible(machine.as_ref(), process.as_ref(), source)?;
     run.report.upward_machines.clone_from(&source.upward);
+    let mut embedded = None;
     if source.native && switched {
-        let name = Value::String(format!("{}(auto)", source.process.name));
-        config.set("print_settings_id", name).map_err(invalid)?;
+        let preset = process_for(source, &config, machine.as_ref().map_or("", |m| system_name(m)))?;
+        config.set("print_settings_id", Value::String(preset.name.clone())).map_err(invalid)?;
+        embedded = Some(preset);
     }
     if !has_files[0] {
         source.refresh(&mut run.presets, &mut config, Kind::Machine, count + 1, keep)?;
@@ -459,7 +466,7 @@ pub fn merge(run: &mut Run, mut files: Files, source: &Source) -> Result<Project
     if let Some(colours) = run.extra.strings("filament_colour") {
         one_filament &= colours.iter().filter(|c| !c.is_empty()).collect::<BTreeSet<_>>().len() <= 1;
     }
-    flush_volumes(run, &mut config, count, &source.volumes, &drives, &volumes)?;
+    let recolored = flush_volumes(run, &mut config, count, &source.volumes, &drives, &volumes)?;
     override_settings(run, &mut config)?;
     config.normalize_fdm(0);
 
@@ -494,7 +501,36 @@ pub fn merge(run: &mut Run, mut files: Files, source: &Source) -> Result<Project
         config.set("enable_prime_tower", Value::Bool(false)).map_err(invalid)?;
         add_key(&mut strings(&mut config, "different_settings_to_system")[0], "enable_prime_tower");
     }
-    Ok(Project { config, printer_name, filament_count: count, nozzles })
+    Ok(Project { config, printer_name, filament_count: count, nozzles, recolored, process: embedded })
+}
+
+/// The process of the project as a preset that works with another printer too.
+fn process_for(source: &Source, config: &DynamicConfig, printer: &str) -> Result<EmbeddedPreset> {
+    let name = &source.process.name;
+    let own = source.presets.iter().find(|p| p.name == *name).cloned();
+    let known = own.is_some();
+    let mut preset = own.unwrap_or_else(|| EmbeddedPreset {
+        kind: PresetKind::Process,
+        name: name.clone(),
+        version: "0.0.0".into(),
+        config: DynamicConfig::default(),
+    });
+    if !known {
+        let keys: Vec<_> = Kind::Process.keys().filter(|k| config.has(k)).collect();
+        preset.config.apply_only(config, keys, false).map_err(invalid)?;
+        *strings(&mut preset.config, "compatible_printers") = source.printers.clone();
+        if source.process.system != *name {
+            let parent = Value::String(source.process.system.clone());
+            preset.config.set("inherits", parent).map_err(invalid)?;
+        }
+    }
+    let printers = strings(&mut preset.config, "compatible_printers");
+    if !known || !printers.iter().any(|p| p == printer) {
+        printers.push(printer.into());
+    }
+    preset.name += "(auto)";
+    preset.config.set("print_settings_id", Value::String(preset.name.clone())).map_err(invalid)?;
+    Ok(preset)
 }
 
 /// Whether a project needs its prime tower even if all its filaments become the same.
@@ -686,7 +722,7 @@ fn merge_filaments(
     Ok(())
 }
 
-/// Colours of the filaments and the volumes to purge between them.
+/// Colours of the filaments and the volumes to purge between them. Returns whether a colour changes.
 fn flush_volumes(
     run: &mut Run,
     config: &mut DynamicConfig,
@@ -694,7 +730,7 @@ fn flush_volumes(
     old_volumes: &[NozzleVolumeType],
     drives: &[ExtruderType],
     volumes: &[NozzleVolumeType],
-) -> Result<()> {
+) -> Result<bool> {
     let nozzles = volumes.len();
     let grown = count > 0 && config.strings("filament_colour").is_none_or(|c| c.len() < count);
     if grown {
@@ -703,11 +739,13 @@ fn flush_volumes(
     let typed = run.extra.has("filament_colour");
     let changed = grown || typed || !config.has("flush_volumes_matrix") || volumes != old_volumes;
     if !config.has("filament_colour") || !changed {
-        return Ok(());
+        return Ok(false);
     }
+    let mut recolored = false;
     if let Some(Value::Strings(colours)) = run.extra.remove("filament_colour").map(|o| o.value) {
         for (old, new) in strings(config, "filament_colour").iter_mut().zip(colours) {
             if !new.is_empty() {
+                recolored |= parse_color4(old) != parse_color4(&new);
                 *old = new;
             }
         }
@@ -715,7 +753,7 @@ fn flush_volumes(
     let colours: Vec<_> = strings(config, "filament_colour").iter().map(|c| parse_color4(c)).collect();
     let count = colours.len();
     if count == 0 {
-        return Ok(());
+        return Ok(recolored);
     }
     let diameters = option(config, "filament_diameter");
     if diameters.len().unwrap_or(0) < count {
@@ -755,7 +793,7 @@ fn flush_volumes(
         }
     }
     *floats(config, "flush_volumes_matrix") = matrix;
-    Ok(())
+    Ok(recolored)
 }
 
 /// Puts the options of the command line over the presets and records which of them make a difference.

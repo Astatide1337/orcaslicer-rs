@@ -1,7 +1,7 @@
 //! Exit codes and `result.json`.
 
 use orca_config::dynamic::Substitution;
-use serde::Serialize;
+use orca_config::nlohmann;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
@@ -30,6 +30,7 @@ codes! {
     POSTPROCESS_NOT_SUPPORTED = -19, "post_process is not supported under CLI.";
     FILE_VERSION_NOT_SUPPORTED = -24, "Unsupported 3MF version. Please make sure the 3MF file was created with the official version of Bambu Studio, not a beta version.";
     EXPORT_STL_ERROR = -11, "Failed exporting STL files.";
+    EXPORT_3MF_ERROR = -13, "Failed exporting 3mf files.";
     EXPORT_STATISTICS_ERROR = -25, "Failed exporting the G-code statistics.";
     NO_SUITABLE_OBJECTS = -50, "The plate has nothing to slice: it is empty, or no object on it is both printable and fully inside the print volume.";
     VALIDATE_ERROR = -51, "There are some incorrect slicing parameters in the 3mf. Please verify the slicing of all plates in Orca Slicer before uploading.";
@@ -91,6 +92,8 @@ pub struct Report {
     /// Other printers that can print the project.
     pub upward_machines: Vec<String>,
     pub strict: bool,
+    /// How many copies of the plate's objects `--repetitions` added.
+    pub copies: usize,
 }
 impl Report {
     pub fn warn(&mut self, class: &str, mut details: Value) {
@@ -134,12 +137,10 @@ impl Report {
             });
             root.insert("sliced_plates".into(), plates.collect());
         }
-        let mut out = vec![];
-        let format = serde_json::ser::PrettyFormatter::with_indent(b"\t");
-        Value::Object(root)
-            .serialize(&mut serde_json::Serializer::with_formatter(&mut out, format))
-            .expect("writing JSON to memory cannot fail");
-        String::from_utf8(out).expect("serde_json writes UTF-8") + "\n"
+        if self.copies > 0 && code == 0 {
+            root.insert("sliced_count".into(), json!((self.copies + 1).to_string()));
+        }
+        nlohmann::to_string_pretty(&root, "\t") + "\n"
     }
 
     /// `record_exit_reson`. Upstream writes the file on Linux only and does not mind when it cannot.

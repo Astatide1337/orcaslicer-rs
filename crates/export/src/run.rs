@@ -4,10 +4,13 @@ use crate::exporter::{Exporter, fail, on};
 use crate::layer::{LayerResult, LayerToPrint};
 use crate::placeholders::{Start, parser_of};
 use crate::plate::{Plate, has_extrusions};
+use crate::summary::FilamentUse;
 use crate::tool::ChangeOptions;
 use crate::tools::{self, ToolOrdering, by_object};
 use crate::tower::TowerState;
-use orca_config::enums::{GCodeFlavor, PowerLossRecoveryMode, WipeTowerType};
+use orca_config::enums::{
+    GCodeFlavor, PowerLossRecoveryMode, PrintSequence, PrinterStructure, TimelapseType, WipeTowerType,
+};
 use orca_config::option::{Value, get_at};
 use orca_config::static_config::PrintConfig;
 use orca_gcode::processor::scan::last_filament;
@@ -28,6 +31,7 @@ pub struct Export {
     pub result: ProcessorResult,
     pub usage: Usage,
     pub warnings: Vec<String>,
+    pub filaments: FilamentUse,
 }
 
 /// The file, and the processor that reads along to find out how long it takes.
@@ -532,6 +536,7 @@ impl<'a> Exporter<'a> {
             let layers = layers_of(self.print, o, warnings)?;
             let layers: Vec<_> = layers.into_iter().map(|l| (l.print_z(), vec![l])).collect();
             self.stream(output, filters, &layers, &order, Some(copy))?;
+            self.filament_use.add(&order);
             self.disable_recovery(output);
             self.state.second_layer_done = false;
             finished += 1;
@@ -672,6 +677,7 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     } else {
         exporter.most_used_extruder = orders[0].most_used_extruder(c);
         exporter.stream(&mut output, &mut filters, &layers, &orders[0], None)?;
+        exporter.filament_use.add(&orders[0]);
         exporter.disable_recovery(&mut output);
         if exporter.tower_state.is_some() {
             output.write(&exporter.finish_tower()?);
@@ -682,7 +688,12 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     let Output { text, mut processor } = output;
     processor.result.seam_gap = exporter.seam_totals.gap;
     processor.result.seam_scarf = exporter.seam_totals.scarf;
+    processor.support_traditional_timelapse = !exporter.flawed_photos;
+    let i3 = c.printer_structure == PrinterStructure::I3;
+    processor.timelapse_warning = u8::from(i3 && c.spiral_mode)
+        | u8::from(i3 && c.print_sequence == PrintSequence::ByObject) << 1
+        | u8::from(c.timelapse_type == TimelapseType::Smooth && !c.enable_prime_tower) << 2;
     let values = ExportValues { tower_cost: usage.tower_cost, tower_filament: usage.tower };
     let (result, gcode) = processor.finalize_export(&text, &values);
-    Ok(Export { gcode, result, usage, warnings })
+    Ok(Export { gcode, result, usage, warnings, filaments: exporter.filament_use })
 }

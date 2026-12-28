@@ -40,16 +40,20 @@ impl Bed {
             }
         }
     }
-    fn fits(&self, b: BoundingBox, mut points: impl Iterator<Item = Point>) -> bool {
+    /// `NfpPlacer::overfit`: how much too large the outline is, at most 0 if it fits somewhere.
+    fn overfit(&self, points: &[Point]) -> f64 {
         let bin = self.bounds();
-        if b.size().x > bin.size().x || b.size().y > bin.size().y {
-            return false;
-        }
-        let shift = bin.nest_center() - b.nest_center();
+        let b = BoundingBox::from_points(points, true);
         match self {
-            Self::Circle(_, r) => subplex::circle(&points.collect::<Vec<_>>()).1 <= *r,
-            Self::Irregular(poly) => points.all(|v| poly.contains(v + shift, true)),
-            _ => true,
+            Self::Circle(_, r) => subplex::circle(points).1 - r,
+            Self::Irregular(poly) => {
+                let shift = bin.nest_center() - b.nest_center();
+                if points.iter().all(|&v| poly.contains(v + shift, true)) { -1. } else { 1. }
+            }
+            _ => {
+                let excess = b.size() - bin.size();
+                excess.x.max(0) as f64 + excess.y.max(0) as f64
+            }
         }
     }
 }
@@ -61,10 +65,10 @@ pub trait Callbacks {
     fn on_packed(&mut self, _item: &ArrangePolygon) {}
 }
 impl Callbacks for () {}
-#[derive(Clone)]
 struct Placed {
     poly: Polygon,
     b: BoundingBox,
+    /// The item, none for what was there before.
     index: Option<usize>,
     meta: ArrangePolygon,
     area: f64,
@@ -75,6 +79,19 @@ impl Placed {
             *v += a.translation;
         }
         Self { b: poly.extents(), area: a.outline(a.inflation, 0.).area().abs(), poly, index, meta: a.clone() }
+    }
+    fn translate(&mut self, d: Point) {
+        for v in &mut self.poly.points {
+            *v += d;
+        }
+        self.b.translate(d);
+        self.meta.translation += d;
+    }
+}
+/// `_Item::rotation` leaves equal angles untouched, including opposite zero signs.
+fn turn_to(angle: &mut f64, to: f64) {
+    if *angle != to {
+        *angle = to;
     }
 }
 fn combined(a: BoundingBox, b: BoundingBox) -> BoundingBox {
@@ -114,11 +131,12 @@ fn minkowski_difference(mut fixed: Polygon, moving: &Polygon) -> Polygon {
     fixed.set_counter_clockwise(true);
     let mut neg = Polygon::new(moving.points.iter().map(|&v| -v).collect());
     neg.set_counter_clockwise(true);
-    let mut pos = Point::default();
+    let top = |poly: &Polygon| poly.points.iter().copied().max_by_key(|v| (v.y, v.x));
     let mut edges = Vec::new();
+    let mut goal = Point::default();
     for poly in [&fixed, &neg] {
-        let Some(&start) = poly.points.iter().min_by_key(|v| (v.y, v.x)) else { return Polygon::default() };
-        pos += start;
+        let Some(highest) = top(poly) else { return Polygon::default() };
+        goal += highest;
         edges.extend(
             poly.points
                 .iter()
@@ -133,12 +151,20 @@ fn minkowski_difference(mut fixed: Polygon, moving: &Polygon) -> Polygon {
         let half = |d: Point| d.y < 0 || (d.y == 0 && d.x < 0);
         half(a).cmp(&half(b)).then_with(|| cross_sign(b, a).cmp(&0)).is_lt()
     });
+    let mut pos = Point::default();
     let mut pts = vec![pos];
     for d in edges {
         pos += d;
         pts.push(pos);
     }
-    Polygon::new(pts)
+    // Rounded outlines are not quite convex, so with almost level edges it matters that the original lines up
+    // the highest points and not others.
+    let mut out = Polygon::new(pts);
+    let shift = goal - top(&out).unwrap_or_default();
+    for p in &mut out.points {
+        *p += shift;
+    }
+    out
 }
 fn search(poly: &Polygon, p: &ArrangeParams, score: impl Fn(Point) -> f64 + Sync) -> Option<(Point, f64)> {
     let mut length = 0.;
@@ -184,87 +210,121 @@ fn search(poly: &Polygon, p: &ArrangeParams, score: impl Fn(Point) -> f64 + Sync
 // Arrange.cpp rejects a trial at this score. FirstFit still carries the
 // trial rotation into its next plate.
 const LARGE_COST_TO_REJECT: f64 = 10_000_000.;
-struct Plate<'a> {
+/// What the original keeps for each bed (`_NofitPolyPlacer`). Its items are shared between beds and move with them.
+#[derive(Default)]
+struct Plate {
     score: f64,
+    items: Vec<usize>,
+    /// The outlines of the accepted items where they were accepted.
+    pile: Vec<Point>,
+    /// Where items gather once something was there before.
+    origin: Option<Point>,
+}
+struct Trial {
+    translation: Point,
+    rotation: f64,
+    /// None if there is no room at all.
+    score: Option<f64>,
+}
+struct Packer<'a> {
     bed: &'a Bed,
     p: &'a ArrangeParams,
-    placed: Vec<Placed>,
+    /// Whether the finished pile moves to the middle.
+    aligns: bool,
+    items: Vec<Placed>,
 }
-impl Plate<'_> {
-    fn candidate(&self, a: &ArrangePolygon, remaining: usize, total: usize) -> Option<(Point, f64, f64)> {
+impl Packer<'_> {
+    fn preload(&self, plate: &mut Plate, ids: &[usize]) {
+        plate.items.extend(ids);
+        if !ids.is_empty() {
+            let bin = self.bed.bounds();
+            let tower = ids.iter().map(|&i| &self.items[i]).find(|v| v.meta.is_wipe_tower);
+            plate.origin = Some(match tower {
+                Some(v) => v.b.nest_center(),
+                None if self.p.is_seq_print || self.p.is_belt => bin.min,
+                None => bin.nest_center(),
+            });
+        }
+    }
+    /// `clearItems` for everything that was there before except prime towers.
+    fn clear(&mut self, plate: &mut Plate) {
+        self.align(plate);
+        plate.items.retain(|&i| self.items[i].index.is_some() || self.items[i].meta.is_wipe_tower);
+    }
+    fn trial(&self, plate: &Plate, a: &ArrangePolygon, remaining: usize, total: usize) -> Trial {
         let p = self.p;
         let bin = self.bed.bounds();
-        let real: Vec<_> = self.placed.iter().filter(|v| !v.meta.is_virt_object).collect();
+        let placed: Vec<&Placed> = plate.items.iter().map(|&i| &self.items[i]).collect();
+        let real: Vec<_> = placed.iter().copied().filter(|v| !v.meta.is_virt_object).collect();
         let obstacles: Vec<_> =
-            self.placed.iter().filter(|v| !v.meta.is_bed_exclusion || bed_exclusion_applies(a, &v.meta)).collect();
-        let pile = self.placed.iter().filter(|v| v.index.is_some()).map(|v| v.b).reduce(combined);
+            placed.iter().copied().filter(|v| !v.meta.is_bed_exclusion || bed_exclusion_applies(a, &v.meta)).collect();
+        let pile = (!plate.pile.is_empty()).then(|| BoundingBox::from_points(&plate.pile, true));
         let bed_area = match self.bed {
             Bed::Circle(_, r) => std::f64::consts::TAU * r * r,
             Bed::Irregular(poly) => poly.area().abs(),
             _ => bin.area(),
         };
         let norm = bed_area.sqrt();
-        let preloaded = self.placed.iter().any(|v| v.index.is_none());
-        let origin = if preloaded {
-            self.placed
-                .iter()
-                .find(|v| v.meta.is_wipe_tower)
-                .map_or(if p.is_seq_print { bin.min } else { bin.nest_center() }, |v| v.b.nest_center())
-        } else if p.is_seq_print || matches!(self.bed, Bed::Circle(..) | Bed::Irregular(_)) {
-            bin.min
-        } else {
-            bin.max
-        };
+        let preloaded = plate.origin.is_some();
+        let origin = plate.origin.unwrap_or_else(|| {
+            if p.is_seq_print || matches!(self.bed, Bed::Circle(..) | Bed::Irregular(_)) { bin.min } else { bin.max }
+        });
         let big = real.iter().filter(|v| v.area / bed_area > 0.02).map(|v| v.b).reduce(combined);
-        let mut best = None;
-        let mut initial_best = None;
-        if real.iter().any(|v| {
+        let clashes = |v: &Placed| {
             matches!(
                 (a.filament_temp_type, v.meta.filament_temp_type),
                 (Temperature::Low, Temperature::High) | (Temperature::High, Temperature::Low)
             )
-        }) {
-            return None;
-        }
+        };
         let mut ids = std::collections::BTreeSet::new();
         for v in &real {
             ids.extend(v.meta.extrude_ids.iter().copied());
         }
         let colors: std::collections::BTreeSet<_> = a.extrude_ids.iter().copied().collect();
-        if !p.allow_multi_materials_on_same_plate && !ids.is_subset(&colors) && !colors.is_subset(&ids) {
-            return None;
-        }
+        let mixed = !(p.allow_multi_materials_on_same_plate || ids.is_subset(&colors) || colors.is_subset(&ids));
         let extra = colors.difference(&ids).count();
-        for turn in 0..if p.allow_rotations { 4 } else { 1 } {
-            let angle = a.rotation + turn as f64 * PI / 4.;
-            let poly = a.outline(a.inflation, angle);
-            let b = poly.extents();
-            let area = a.outline(a.inflation, 0.).area().abs();
-            if !self.bed.fits(b, poly.points.iter().copied()) {
-                continue;
-            }
-            if real.is_empty() && !self.placed.iter().any(|v| v.meta.is_wipe_tower) {
+        let area = a.outline(a.inflation, 0.).area().abs();
+        let turns = if p.allow_rotations { 4 } else { 1 };
+        let angle_of = |turn: usize| a.rotation + [0., PI / 4., PI / 2., 3. * PI / 4.][turn];
+        let mut rotation = a.rotation;
+        let regions_of = |poly: &Polygon| feasible(bin, poly, obstacles.iter().map(|o| o.poly.clone()));
+        if placed.iter().all(|v| v.meta.is_virt_object && !v.meta.is_wipe_tower) {
+            let initial = |angle: f64| {
+                let poly = a.outline(a.inflation, angle);
+                let b = poly.extents();
                 let low = bin.min + Point::new(10, 10) - b.min;
                 let high = bin.max - Point::new(10, 10) - b.max;
                 let mut v = if p.is_seq_print || p.is_belt { low } else { high };
                 if p.is_belt && p.belt_reversed {
                     if p.belt_axis == 1 { v.y = high.y } else { v.x = high.x }
                 }
-                let mut initial = b;
-                initial.translate(v);
-                if obstacles.iter().all(|o| !o.b.overlap(initial)) {
-                    if let Bed::Circle(_, r) = self.bed {
-                        let pts: Vec<_> = poly.points.iter().map(|&q| q + v).collect();
-                        let miss = subplex::circle(&pts).1 - r;
-                        if initial_best.is_none_or(|(_, _, old)| miss < old) {
-                            initial_best = Some((v, angle, miss));
-                        }
-                        continue;
-                    }
-                    return Some((v, if turn == 0 { a.rotation } else { angle }, 0.2));
+                let blocked = !placed.is_empty() && !regions_of(&poly).iter().any(|r| r.contains(v, true));
+                let points: Vec<_> = poly.points.iter().map(|&q| q + v).collect();
+                (v, self.bed.overfit(&points), f64::from(blocked))
+            };
+            let (mut to, miss, blocked) = initial(rotation);
+            let (mut angle, mut least) = (rotation, miss + blocked);
+            for turn in 0..turns {
+                turn_to(&mut rotation, angle_of(turn));
+                let (v, miss, blocked) = initial(rotation);
+                if miss + blocked < least {
+                    (to, angle, least) = (v, rotation, miss);
                 }
             }
-            let regions = feasible(bin, &poly, obstacles.iter().map(|o| o.poly.clone()));
+            turn_to(&mut rotation, angle);
+            if least <= 0. {
+                return Trial { translation: to, rotation, score: Some(0.2) };
+            }
+        }
+        let mut best = None;
+        for turn in 0..turns {
+            turn_to(&mut rotation, angle_of(turn));
+            let poly = a.outline(a.inflation, rotation);
+            let b = poly.extents();
+            let regions = regions_of(&poly);
+            let with_pile = |d: Point| -> Vec<Point> {
+                poly.points.iter().map(|&v| v + d).chain(plate.pile.iter().copied()).collect()
+            };
             let score = |d: Point| {
                 let mut bb = b;
                 bb.translate(d);
@@ -341,76 +401,53 @@ impl Plate<'_> {
                         0.5 * dist + 0.5 * density
                     }
                 };
-                if !preloaded
-                    && let Bed::Circle(_, r) = self.bed
-                    && area / bed_area > 0.02
-                {
-                    let pts: Vec<_> = poly
-                        .points
-                        .iter()
-                        .map(|&v| v + d)
-                        .chain(real.iter().flat_map(|v| v.poly.points.iter().copied()))
-                        .collect();
-                    let miss = (subplex::circle(&pts).1 - r).max(0.);
-                    cost += miss * miss;
-                }
-                if !preloaded
-                    && (p.is_seq_print || p.is_belt)
-                    && let Bed::Irregular(shape) = self.bed
-                    && !poly
-                        .points
-                        .iter()
-                        .map(|&v| v + d)
-                        .chain(real.iter().flat_map(|v| v.poly.points.iter().copied()))
-                        .all(|v| shape.contains(v, true))
-                {
-                    cost += LARGE_COST_TO_REJECT;
-                } else if !preloaded
-                    && matches!(self.bed, Bed::Irregular(_))
-                    && !self.bed.fits(
-                        full,
-                        poly.points
-                            .iter()
-                            .map(|&v| v + d)
-                            .chain(real.iter().flat_map(|v| v.poly.points.iter().copied())),
-                    )
-                {
-                    cost += 1.;
-                }
-                if p.compacted_tower_growth >= 0 && a.height > p.clearance_height_to_rod as f64 {
-                    for v in &self.placed {
-                        if v.meta.is_wipe_tower {
-                            let grow = v.meta.inflation + p.compacted_tower_growth;
-                            if (bb.min.y + a.inflation).max(v.b.min.y + grow)
-                                - (bb.max.y - a.inflation).min(v.b.max.y - grow)
-                                < p.scale.scaled_f32(p.clearance_dist_to_rod)
-                            {
-                                return f64::INFINITY;
-                            }
-                        }
-                    }
-                }
-                let mut heights = 0.;
-                for v in &real {
-                    if p.is_seq_print {
-                        let rod = p.clearance_height_to_rod as f64;
-                        let row = if bb.max.y < v.b.min.y {
+                // These are only large, not infinite, so that the search still finds its way out.
+                if p.is_seq_print {
+                    let rod = p.clearance_height_to_rod as f64;
+                    let blocks_row = |v: &&Placed| {
+                        if bb.max.y < v.b.min.y {
                             a.height > rod
                         } else if bb.max.y.min(v.b.max.y) > bb.min.y.max(v.b.min.y) {
                             (if bb.min.x < v.b.min.x { a.height } else { v.meta.height }) > rod
                         } else {
                             false
-                        };
-                        if row || v.meta.height > p.clearance_height_to_lid as f64 {
-                            return f64::INFINITY;
                         }
-                    } else {
+                    };
+                    for _ in real.iter().filter(|v| clashes(v)) {
+                        cost += LARGE_COST_TO_REJECT * 1.1;
+                    }
+                    let row = f64::from(real.iter().any(|v| blocks_row(&v)));
+                    let lid = f64::from(real.iter().any(|v| v.meta.height > p.clearance_height_to_lid as f64));
+                    cost += LARGE_COST_TO_REJECT * 1.2 * row + LARGE_COST_TO_REJECT * 1.2 * lid;
+                } else {
+                    let mut heights = 0.;
+                    let mut count = 0.;
+                    for v in &real {
+                        count += 1.;
                         heights += (1. - (a.height - v.meta.height).abs() / p.printable_height as f64)
                             * (c.distance_to(v.b.nest_center()) / norm);
+                        if clashes(v) {
+                            cost += LARGE_COST_TO_REJECT;
+                            break;
+                        }
+                    }
+                    if count > 0. {
+                        cost += heights / count;
                     }
                 }
-                if !real.is_empty() {
-                    cost += heights / real.len() as f64;
+                if p.compacted_tower_growth >= 0 && a.height > p.clearance_height_to_rod as f64 {
+                    for v in placed.iter().filter(|v| v.meta.is_wipe_tower) {
+                        let grow = v.meta.inflation + p.compacted_tower_growth;
+                        if (bb.min.y + a.inflation).max(v.b.min.y + grow)
+                            - (bb.max.y - a.inflation).min(v.b.max.y - grow)
+                            < p.scale.scaled_f32(p.clearance_dist_to_rod)
+                        {
+                            cost += LARGE_COST_TO_REJECT * 1.2;
+                        }
+                    }
+                }
+                if mixed {
+                    cost += LARGE_COST_TO_REJECT * 1.3;
                 }
                 if !p.is_seq_print {
                     cost += extra as f64;
@@ -432,71 +469,106 @@ impl Plate<'_> {
                         }
                     }
                 }
+                if !preloaded
+                    && let Bed::Circle(_, r) = self.bed
+                    && area / bed_area > 0.02
+                {
+                    let pts: Vec<_> = poly.points.iter().map(|&v| v + d).chain(plate.pile.iter().copied()).collect();
+                    let miss = (subplex::circle(&pts).1 - r).max(0.);
+                    cost += miss * miss;
+                }
+                if !preloaded
+                    && (p.is_seq_print || p.is_belt)
+                    && let Bed::Irregular(shape) = self.bed
+                    && !poly
+                        .points
+                        .iter()
+                        .map(|&v| v + d)
+                        .chain(plate.pile.iter().copied())
+                        .all(|v| shape.contains(v, true))
+                {
+                    cost += LARGE_COST_TO_REJECT;
+                } else if !preloaded && matches!(self.bed, Bed::Irregular(_)) && self.bed.overfit(&with_pile(d)) > 0. {
+                    cost += 1.;
+                }
                 // NfpPlacer::overfit applies during optimization. At infinite-bed
                 // scale a rounded edge sample can miss the envelope by one unit.
                 if !preloaded && matches!(self.bed, Bed::Box(_) | Bed::Infinite(_)) {
                     let excess = full.size() - bin.size();
                     let miss = (excess.x.max(0) + excess.y.max(0)) as f64;
                     cost += miss * miss;
+                    if cost > LARGE_COST_TO_REJECT {
+                        cost = 1.5 * LARGE_COST_TO_REJECT;
+                    }
+                }
+                if preloaded {
+                    let excess = combined(full, bin).area() - bin.area();
+                    if excess > 0. {
+                        cost += excess;
+                    }
                 }
                 cost
             };
+            let mut own = None;
             for path in regions.iter().flat_map(|r| r.contours()) {
                 if let Some((d, s)) = search(path, p, score)
-                    && s.is_finite()
-                    && best.is_none_or(|(_, _, old)| s < old)
+                    && own.is_none_or(|(_, old)| s < old)
+                    && self.bed.overfit(&with_pile(d)) <= 0.
                 {
-                    let mut bb = b;
-                    bb.translate(d);
-                    let full = pile.map_or(bb, |pb| combined(pb, bb));
-                    if self.bed.fits(
-                        full,
-                        poly.points
-                            .iter()
-                            .map(|&v| v + d)
-                            .chain(real.iter().flat_map(|v| v.poly.points.iter().copied())),
-                    ) {
-                        best = Some((d, angle, s));
-                    }
+                    own = Some((d, s));
                 }
             }
+            if let Some((d, s)) = own
+                && best.is_none_or(|(_, _, old)| s < old)
+            {
+                best = Some((d, angle_of(turn), s));
+            }
         }
-        initial_best.map(|(v, r, _)| (v, r, 0.2)).or(best)
+        let (translation, angle, score) =
+            best.map_or((Point::default(), a.rotation, None), |(d, r, s)| (d, r, Some(s)));
+        turn_to(&mut rotation, angle);
+        Trial { translation, rotation, score }
     }
-    fn align(&self, items: &mut [ArrangePolygon]) {
+    /// `NfpPlacer::finalAlign`
+    fn align(&mut self, plate: &Plate) {
         let p = self.p;
         let bin = self.bed.bounds();
-        let moving: Vec<_> = self.placed.iter().filter(|v| v.index.is_some()).collect();
-        if moving.is_empty()
-            || (!p.do_final_align && p.align_center == [0.5; 2])
-            || self.placed.iter().any(|v| v.index.is_none() && !v.meta.is_virt_object)
-        {
+        if plate.items.is_empty() || !self.aligns {
             return;
         }
+        let placed: Vec<&Placed> = plate.items.iter().map(|&i| &self.items[i]).collect();
         if let Bed::Circle(c, _) = self.bed {
-            let pts: Vec<_> = self.placed.iter().flat_map(|v| v.poly.points.iter().copied()).collect();
-            let d = *c - subplex::circle(&pts).0;
-            for v in moving {
-                items[v.index.unwrap()].translation += d;
+            let pts: Vec<_> = placed.iter().flat_map(|v| v.poly.points.iter().copied()).collect();
+            // The hull of a single triangle comes out empty.
+            let d = *c - if pts.len() <= 3 { Point::default() } else { subplex::circle(&pts).0 };
+            for &i in &plate.items {
+                self.items[i].translate(d);
             }
             return;
         }
-        let b = moving.iter().map(|v| v.b).reduce(combined).unwrap();
+        if placed.iter().all(|v| v.index.is_none()) {
+            return;
+        }
+        let b = placed.iter().filter(|v| !v.meta.is_virt_object).map(|v| v.b).reduce(combined).unwrap_or_default();
         let target = bin.min
             + Point::new(
                 (bin.size().x as f64 * p.align_center[0]) as i64,
                 (bin.size().y as f64 * p.align_center[1]) as i64,
             );
         let mut d = target - b.nest_center();
-        d.x = d.x.clamp(bin.min.x - b.min.x, bin.max.x - b.max.x);
-        d.y = d.y.clamp(bin.min.y - b.min.y, bin.max.y - b.max.y);
-        let fixed: Vec<_> = self
-            .placed
-            .iter()
-            .filter(|v| {
-                v.index.is_none()
-                    && moving.iter().any(|m| !v.meta.is_bed_exclusion || bed_exclusion_applies(&m.meta, &v.meta))
-            })
+        let on_bin = |lo: i64, hi: i64, bin_lo: i64, bin_hi: i64, shift: i64| {
+            if hi - lo >= bin_hi - bin_lo {
+                (bin_lo + bin_hi) / 2 - (lo + hi) / 2
+            } else {
+                shift.max(bin_lo - lo).min(bin_hi - hi)
+            }
+        };
+        d.x = on_bin(b.min.x, b.max.x, bin.min.x, bin.max.x, d.x);
+        d.y = on_bin(b.min.y, b.max.y, bin.min.y, bin.max.y, d.y);
+        let (moving, fixed): (Vec<_>, Vec<_>) = placed.iter().copied().partition(|v| v.index.is_some());
+        let fixed: Vec<_> = fixed
+            .into_iter()
+            .filter(|v| !v.meta.is_bed_exclusion || moving.iter().any(|m| bed_exclusion_applies(&m.meta, &v.meta)))
             .collect();
         if !fixed.is_empty() {
             let origin = b.min;
@@ -523,8 +595,10 @@ impl Plate<'_> {
             }
             d -= reference;
         }
-        for v in moving {
-            items[v.index.unwrap()].translation += d;
+        for &i in &plate.items {
+            if !self.items[i].meta.is_virt_object {
+                self.items[i].translate(d);
+            }
         }
     }
 }
@@ -578,94 +652,117 @@ pub fn arrange(
         }
         a.extrude_ids.first() < b.extrude_ids.first()
     });
-    let mut plates = Vec::new();
+    let aligns = (p.do_final_align || p.align_center != [0.5; 2])
+        && (p.compacted_tower_growth < 0 || !items.iter().any(|a| a.height > p.clearance_height_to_rod as f64));
+    let mut packer = Packer { bed, p, aligns, items: vec![] };
+    let mut add = |v: &ArrangePolygon| {
+        let v = Placed::new(v, None, v.outline(v.inflation - p.scale.scaled(2. * EPSILON), v.rotation));
+        let inside = v.meta.is_virt_object || v.b.overlap(bed.bounds());
+        packer.items.push(v);
+        (packer.items.len() - 1, inside)
+    };
+    let mut fixed_on: Vec<Vec<usize>> = vec![];
+    for v in fixed.iter().filter(|v| v.poly.contour.points.len() >= 3) {
+        let (id, inside) = add(v);
+        if inside {
+            let bed = v.bed_idx.max(0) as usize;
+            fixed_on.resize_with(fixed_on.len().max(bed + 1), Vec::new);
+            fixed_on[bed].push(id);
+        }
+    }
+    let excluded: Vec<usize> =
+        p.excluded_regions.iter().filter(|v| v.poly.contour.points.len() >= 3).map(|v| add(v).0).collect();
+    let on_bed = |number: usize| fixed_on.get(number).map_or(&[][..], Vec::as_slice);
+
+    // Some do not even fit on an empty bed.
+    let mut empty = Plate::default();
+    packer.preload(&mut empty, &excluded);
+    for &i in &order {
+        if callbacks.stopped() {
+            break;
+        }
+        if areas[i] <= 0. || packer.trial(&empty, &items[i], 0, 1).score.is_none() {
+            items[i].bed_idx = -1;
+        }
+    }
+    packer.align(&empty);
+
+    let total = order.len() + 2 * fixed.len();
+    let mut plates: Vec<Plate> = vec![];
     let mut count = 0;
     for (rank, &i) in order.iter().enumerate() {
         if callbacks.stopped() {
             break;
         }
         let a = &mut items[i];
-        if a.bed_idx < 0 || areas[i] <= 0. {
-            a.bed_idx = -1;
+        if a.bed_idx < 0 {
             continue;
         }
-        let mut choice = None;
-        let mut retried = false;
         const MAX_PLATES: usize = 36;
-        for idx in 0..=MAX_PLATES {
-            if idx == plates.len() {
-                if choice.is_some() {
-                    break;
-                }
-                let obstacles = fixed
-                    .iter()
-                    .filter(|v| v.bed_idx.max(0) as usize == idx)
-                    .map(|v| Placed::new(v, None, v.outline(v.inflation - p.scale.scaled(2. * EPSILON), v.rotation)))
-                    .filter(|v| v.meta.is_virt_object || v.b.overlap(bed.bounds()))
-                    .collect();
-                plates.push(Plate { bed, p, placed: obstacles, score: 0. });
-            }
-            let plate = &mut plates[idx];
-            let attempt = |plate: &Plate<'_>| plate.candidate(a, order.len() - rank - 1, order.len() + 2 * fixed.len());
-            let mut result = attempt(plate);
-            // FirstFit retries an empty plate once with only the tower and
-            // exclusion volumes. Restore the original preload before alignment.
-            if result.is_none() && choice.is_none() && plate.placed.iter().all(|v| v.index.is_none()) {
-                if plate.placed.is_empty() {
-                    break;
-                }
-                if retried {
-                    continue;
-                }
-                retried = true;
-                let original = std::mem::take(&mut plate.placed);
-                plate.placed.extend(original.iter().filter(|v| v.meta.is_wipe_tower).cloned());
-                plate.placed.extend(
-                    p.excluded_regions.iter().map(|v| {
-                        Placed::new(v, None, v.outline(v.inflation - p.scale.scaled(2. * EPSILON), v.rotation))
-                    }),
-                );
-                result = attempt(plate);
-                plate.placed = original;
-            }
-            if let Some((d, r, score)) = result {
-                // FirstFit passes the same item to the next placer after each trial.
-                a.rotation = r;
-                if score >= LARGE_COST_TO_REJECT {
-                    continue;
-                }
-                // FirstFit tries one empty bed beyond the plate limit. It
-                // retains the trial offset but marks the item unfit.
-                if idx == MAX_PLATES {
-                    if choice.is_none() {
-                        a.translation = d;
+        let mut first = None;
+        let mut choice: Option<(usize, Trial, f64)> = None;
+        // Whether it was tried again with only the excluded parts of the bed in the way.
+        let mut retried = false;
+        let mut at = 0;
+        loop {
+            while at < plates.len() && !callbacks.stopped() {
+                let trial = packer.trial(&plates[at], a, order.len() - rank - 1, total);
+                // The next bed gets the item as this one has turned it.
+                (a.translation, a.rotation) = (trial.translation, trial.rotation);
+                if let Some(score) = trial.score.filter(|s| *s < LARGE_COST_TO_REJECT) {
+                    first.get_or_insert(at);
+                    let combined = plates.iter().fold(score, |sum, b| sum + b.score);
+                    if choice.as_ref().is_none_or(|(_, _, best)| combined < *best) {
+                        choice = Some((at, trial, combined));
                     }
-                    break;
                 }
-                let combined = plates.iter().fold(score, |sum, b| sum + b.score);
-                if choice.is_none_or(|(_, _, _, _, best)| combined < best) {
-                    choice = Some((idx, d, r, score, combined));
-                }
+                at += 1;
             }
-        }
-        if let Some((idx, d, r, score, _)) = choice {
-            let plate = &mut plates[idx];
-            plate.score += score;
-            a.bed_idx = idx as i32;
-            a.translation = d;
-            a.rotation = r;
-            a.itemid = count;
-            count += 1;
-            plate.placed.push(Placed::new(a, Some(i), a.outline(a.inflation, r)));
-            callbacks.progress(count, &a.name);
-            callbacks.on_packed(&ArrangePolygon { priority: a.priority, bed_idx: a.bed_idx, ..Default::default() });
-        } else {
-            a.bed_idx = -1;
+            // The original would go on for ever with an item that no bed takes.
+            if callbacks.stopped() || first == Some(MAX_PLATES) || choice.is_none() && at > MAX_PLATES {
+                a.bed_idx = -1;
+                break;
+            }
+            if let Some((idx, trial, _)) = choice.take() {
+                (a.bed_idx, a.itemid) = (idx as i32, count);
+                (a.translation, a.rotation) = (trial.translation, trial.rotation);
+                count += 1;
+                let new = Placed::new(a, Some(i), a.outline(a.inflation, a.rotation));
+                plates[idx].score += trial.score.unwrap_or_default();
+                plates[idx].pile.extend(&new.poly.points);
+                plates[idx].items.push(packer.items.len());
+                packer.items.push(new);
+                callbacks.progress(count, &a.name);
+                callbacks.on_packed(&ArrangePolygon { priority: a.priority, bed_idx: a.bed_idx, ..Default::default() });
+                if retried {
+                    let last = plates.len() - 1;
+                    packer.clear(&mut plates[idx]);
+                    packer.preload(&mut plates[idx], on_bed(last));
+                }
+                break;
+            }
+            if let Some(last) = plates.last_mut().filter(|v| v.items.iter().all(|&i| packer.items[i].index.is_none())) {
+                packer.clear(last);
+                if !retried {
+                    retried = true;
+                    packer.preload(last, &excluded);
+                    at -= 1;
+                    continue;
+                }
+                packer.preload(last, on_bed(at - 1));
+            }
+            let mut new = Plate::default();
+            packer.preload(&mut new, on_bed(plates.len()));
+            plates.push(new);
+            at = plates.len() - 1;
         }
     }
-    if p.compacted_tower_growth < 0 || !items.iter().any(|a| a.height > p.clearance_height_to_rod as f64) {
-        for plate in plates {
-            plate.align(items);
+    for plate in &plates {
+        packer.align(plate);
+    }
+    for v in &packer.items {
+        if let Some(i) = v.index {
+            items[i].translation = v.meta.translation;
         }
     }
 }

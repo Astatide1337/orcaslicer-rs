@@ -399,7 +399,7 @@ impl Plate {
     }
 
     /// `Print::first_layer_wipe_tower_corners`
-    fn tower_corners(&self, print: &Print) -> Vec<Point> {
+    pub(crate) fn tower_corners(&self, print: &Print) -> Vec<Point> {
         let Some(Tower { data, kind, .. }) = self.tower.as_ref().filter(|t| !t.data.layers.is_empty()) else {
             return vec![];
         };

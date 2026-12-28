@@ -1,7 +1,5 @@
 //! Machine-readable model inspection (MeshInspect.cpp and PaintCLI.cpp).
-mod numbers;
 use crate::report::{Result, unported};
-pub use numbers::pretty;
 use orca_geometry::{BoundingBoxf3, Scale, Transformation, Vec3d, convex_hull_xy, libstdcxx_sort};
 use orca_mesh::{IndexedTriangleSet, its_convex_hull};
 use orca_model::{FacetsAnnotation, Model, ModelObject, TriangleSelector};

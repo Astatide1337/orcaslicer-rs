@@ -1,0 +1,272 @@
+//! `--export-3mf`: the plates, their objects, settings, pictures and G-code as a project file.
+
+use crate::project::Source;
+use crate::report::{EXPORT_3MF_ERROR, Result};
+use crate::run::Run;
+use orca_config::enums::{BedType, PrintSequence};
+use orca_config::option::get_at;
+use orca_config::{DynamicConfig, nlohmann};
+use orca_export::{Export, plate, summary};
+use orca_gcode::thumbnail::{BBoxData, PlateBBoxData};
+use orca_geometry::EPSILON;
+use orca_model::{Model, ObjectId};
+use orca_plates::{PartPlate, PartPlateList};
+use orca_project::{Picture, Plate, Project, SaveStrategy, Sliced, UsedFilament, Warning, store_bbs_3mf};
+use orca_slicer::print::Print;
+use std::collections::BTreeMap;
+
+/// What happened to the objects since the pictures of the project were made.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Changes {
+    /// The plate that this happened on, 0 for all.
+    pub plate: usize,
+    pub oriented: bool,
+    pub arranged: bool,
+    pub recolored: bool,
+}
+
+/// The settings of a plate that the original knows how to save.
+const PLATE_KEYS: [&str; 15] = [
+    "plater_id",
+    "plater_name",
+    "locked",
+    "bed_type",
+    "print_sequence",
+    "first_layer_print_sequence",
+    "other_layers_print_sequence",
+    "other_layers_print_sequence_nums",
+    "spiral_mode",
+    "skirt_start_angle",
+    "imex_parallel_mode",
+    "imex_head_filament_map",
+    "filament_map_mode",
+    "filament_maps",
+    "filament_volume_maps",
+];
+/// Where a plate names its pictures and what a saved file calls them.
+const PICTURES: [(&str, &str); 4] = [
+    ("thumbnail_file", "plate"),
+    ("thumbnail_no_light_file", "plate_no_light"),
+    ("top_file", "top"),
+    ("pick_file", "pick"),
+];
+
+/// `bed_type_to_gcode_string`
+fn bed_name(bed: BedType) -> &'static str {
+    match bed {
+        BedType::SuperTack => "supertack_plate",
+        BedType::Pc => "cool_plate",
+        BedType::Pct => "textured_cool_plate",
+        BedType::Ep => "eng_plate",
+        BedType::Pei => "hot_plate",
+        BedType::Pte => "textured_plate",
+        _ => "unknown",
+    }
+}
+
+/// The first layer of everything on a plate.
+fn first_layer(print: &Print, sliced: &plate::Plate, plate: &PartPlate, config: &DynamicConfig) -> PlateBBoxData {
+    let by_object = plate.get_real_print_seq(config).0 == PrintSequence::ByObject;
+    let first = if by_object { None } else { sliced.tools.first };
+    let bed = match plate.get_bed_type() {
+        BedType::Default => config.enumeration("curr_bed_type").unwrap_or(BedType::Default),
+        own => own,
+    };
+    let id = ObjectId::allocate(print.objects.len());
+    let mut objects: Vec<_> = summary::footprints(print, sliced)
+        .into_iter()
+        .enumerate()
+        .map(|(i, f)| BBoxData {
+            area: f.area,
+            bbox: f.bounds.to_vec(),
+            id: (id.0 + i) as i32,
+            layer_height: f.layer_height,
+            name: f.name,
+        })
+        .collect();
+    if let Some(bounds) = summary::tower_footprint(print, sliced) {
+        // The original leaves the area and the height undefined, and always means the plate that is open: the first.
+        let name = "wipe_tower".into();
+        objects.push(BBoxData { bbox: bounds.to_vec(), id: 1000, name, ..BBoxData::default() });
+    }
+    // The corners of a turned tower can be the wrong way around, and then it does not count.
+    let proper = || objects.iter().map(|o| &o.bbox).filter(|b| b[0] < b[2] && b[1] < b[3]);
+    let edge = |i: usize, pick: fn(f64, f64) -> f64| proper().map(|b| b[i]).reduce(pick).unwrap_or_default();
+    PlateBBoxData {
+        bbox_all: vec![edge(0, f64::min), edge(1, f64::min), edge(2, f64::max), edge(3, f64::max)],
+        bbox_objects: objects,
+        bed_type: bed_name(bed).into(),
+        first_extruder: first.map_or(-1, |f| f as i32),
+        is_seq_print: by_object,
+        nozzle_diameter: config
+            .floats("nozzle_diameter")
+            .filter(|d| !d.is_empty())
+            .map_or(0.4, |d| *get_at(d, first.map_or(usize::MAX, |f| f as usize)) as f32),
+        ..PlateBBoxData::default()
+    }
+}
+
+/// What a project tells about a plate that has just been sliced.
+pub fn describe(
+    run: &Run,
+    config: &DynamicConfig,
+    print: &Print,
+    sliced: &plate::Plate,
+    plate: &PartPlate,
+    export: Export,
+    limits: Vec<u64>,
+    objects: usize,
+) -> Sliced {
+    let settings = &print.settings;
+    let usage = &export.result.filament.usage;
+    let used = |(&id, &volume): (&usize, &f64)| {
+        let (diameter, density) = (f64::from(usage.diameters[id]), f64::from(usage.densities[id]));
+        let area = std::f64::consts::PI * (0.5 * diameter * (0.5 * diameter));
+        let some = |of: &BTreeMap<usize, f64>| of.get(&id).is_some_and(|v| *v > EPSILON);
+        UsedFilament {
+            id,
+            meters: if area < EPSILON { 0. } else { (0.001 * volume / area) as f32 },
+            grams: (volume * density * 0.001) as f32,
+            for_object: some(&usage.model),
+            for_support: some(&usage.support),
+        }
+    };
+    let filaments: Vec<_> = usage.total.iter().map(used).collect();
+    let mut first_layer = first_layer(print, sliced, plate, config);
+    let colours = config.strings("filament_colour").filter(|c| !c.is_empty());
+    first_layer.filament_ids = filaments.iter().map(|f| f.id as i32).collect();
+    let colour = |f: &UsedFilament| colours.map_or("#FFFFFF".into(), |c| get_at(c, f.id).clone());
+    first_layer.filament_colors = filaments.iter().map(colour).collect();
+    let map = &settings.config.filament_map;
+    // Without what the start and end code say about it.
+    let weight = usage.total.iter().map(|(&id, volume)| volume * get_at(&settings.config.filament_density, id) * 0.001);
+    let weight = weight.fold(0., |a, b| a + b);
+    let warning = |w: &orca_gcode::processor::SliceWarning| Warning {
+        message: w.message.into(),
+        level: w.level,
+        code: w.code.into(),
+    };
+    Sliced {
+        statistics: run.flag("export_statistics").then(|| export.result.statistics_json()),
+        first_layer: if first_layer.is_valid() { nlohmann::to_string(&first_layer) } else { String::new() },
+        time: export.result.times[0] as i32,
+        weight,
+        first_layer_time: export.result.initial_layer_time,
+        support_used: settings.support_used,
+        objects_labeled: settings.config.exclude_object && !(run.flag("skip_useless_pick") && objects == 1),
+        is_bbl_printer: settings.is_bbl_printer,
+        limits,
+        filaments,
+        warnings: export.result.warnings.iter().map(warning).collect(),
+        layers: export.filaments.ranges(),
+        changes: export.filaments.changes(map),
+        nozzles: map.iter().map(|m| m - 1).collect(),
+        gcode: export.gcode.into_bytes(),
+    }
+}
+
+/// Takes over the pictures of the project as far as they still show what is on the plates. New ones need OpenGL,
+/// which the original does without if there is no display.
+fn pictures(source: &Source, changes: Changes, chosen: usize, plates: &mut [Plate]) -> BTreeMap<String, Vec<u8>> {
+    let mut parts = BTreeMap::new();
+    let wanted = |i: usize| chosen == 0 || chosen == i + 1;
+    let outdated = source.has_old_pictures();
+    let find = |name: &str| source.parts.get(name).filter(|_| !name.is_empty());
+    let mut complete = !outdated && !changes.oriented && !changes.arranged;
+    let mut names: Vec<[&str; 4]> = vec![];
+    for i in 0..plates.len() {
+        let own = source.plates.get(i).filter(|_| !outdated);
+        let cleared = (changes.plate == 0 || changes.plate == i + 1) && (changes.arranged || changes.recolored);
+        let of = |key| own.filter(|_| !cleared).and_then(|p| p.settings.get(key)).map_or("", String::as_str);
+        let mut own = PICTURES.map(|(key, _)| of(key));
+        if changes.arranged || changes.oriented {
+            own[0] = "";
+        }
+        complete &= !wanted(i) || own.iter().all(|name| find(name).is_some());
+        names.push(own);
+    }
+    for (i, plate) in plates.iter_mut().enumerate().filter(|(i, _)| !complete || wanted(*i)) {
+        for (own, (key, prefix)) in names[i].iter().zip(PICTURES) {
+            let target = format!("Metadata/{prefix}_{}.png", i + 1);
+            let mut data = find(own).cloned();
+            if key == "thumbnail_file" {
+                if data.is_none() {
+                    continue;
+                }
+                if let Some(picture) = data.as_deref().filter(|_| complete).and_then(Picture::from_png) {
+                    data = Some(picture.to_png());
+                    plate.small_thumbnail = Some(picture.small().to_png());
+                }
+            } else if own.is_empty() {
+                continue;
+            }
+            // The original names a missing picture too.
+            plate.settings.insert(key.into(), target.clone());
+            parts.extend(data.map(|data| (target, data)));
+        }
+    }
+    parts
+}
+
+pub fn write(
+    run: &Run,
+    source: Source,
+    model: Option<Model>,
+    config: DynamicConfig,
+    list: &PartPlateList,
+    sliced: Vec<Option<Sliced>>,
+    changes: Changes,
+) -> Result<()> {
+    let failed = |error: &dyn std::fmt::Display| {
+        eprintln!("{error}");
+        EXPORT_3MF_ERROR
+    };
+    let model = model.ok_or_else(|| failed(&"There is no model to export."))?;
+    let mut plates = list.store_to_3mf_structure().map_err(|e| failed(&e))?;
+    for plate in &mut plates {
+        plate.settings.retain(|key, _| PLATE_KEYS.contains(&key.as_str()));
+        plate.settings.insert("gcode_file".into(), String::new());
+    }
+    for (i, (plate, sliced)) in plates.iter_mut().zip(sliced).enumerate().filter(|(_, p)| p.1.is_some()) {
+        plate.sliced = sliced;
+        plate.settings.insert("gcode_file".into(), format!("Metadata/plate_{}.gcode", i + 1));
+    }
+    let chosen = run.chosen() as usize;
+    let mut parts = pictures(&source, changes, chosen, &mut plates);
+    parts.extend(source.parts.into_iter().filter(|(name, _)| name.starts_with("Auxiliaries/")));
+
+    let mut new_metadata = vec![];
+    let program = run.text("makerlab_name");
+    if !program.is_empty() {
+        new_metadata.push(("MakerLab".into(), program.into()));
+        let version = run.text("makerlab_version");
+        new_metadata.extend((!version.is_empty()).then(|| ("MakerLabVersion".into(), version.into())));
+    }
+    new_metadata.extend(run.list("metadata_name").into_iter().zip(run.list("metadata_value")));
+    let project = Project {
+        model,
+        config,
+        metadata: source.metadata,
+        new_metadata,
+        plates,
+        presets: source.presets,
+        parts,
+        export_plate: chosen.checked_sub(1),
+        ..Project::default()
+    };
+    let mut flags = SaveStrategy::SILENCE
+        | SaveStrategy::WITH_GCODE
+        | SaveStrategy::SPLIT_MODEL
+        | SaveStrategy::USE_LOADED_ID
+        | SaveStrategy::SHARE_MESH;
+    if run.flag("min_save") {
+        flags |= SaveStrategy::SKIP_MODEL;
+    }
+    let mut path = run.text("export_3mf").to_string();
+    if !run.report.directory.is_empty() {
+        path = format!("{}/{path}", run.report.directory);
+    }
+    store_bbs_3mf(&project, flags)
+        .and_then(|data| std::fs::write(&path, data))
+        .map_err(|e| failed(&format!("Project export to {path} failed: {e}")).into())
+}

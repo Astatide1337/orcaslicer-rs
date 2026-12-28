@@ -21,7 +21,8 @@ use std::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectId(pub usize);
 impl ObjectId {
-    fn allocate(count: usize) -> Self {
+    /// Numbers for `count` things of which this is the first.
+    pub fn allocate(count: usize) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(1);
         Self(NEXT.fetch_add(count, Ordering::Relaxed))
     }
@@ -242,6 +243,8 @@ pub struct BrimPoint {
 #[derive(Debug, Clone)]
 pub struct ModelObject {
     pub cut_id: Option<CutId>,
+    /// The number of the object in the names of files, if the project that it comes from says one.
+    pub backup_id: Option<u32>,
     pub id: ObjectId,
     pub name: String,
     pub input_file: String,
@@ -263,6 +266,7 @@ impl Default for ModelObject {
             name: String::new(),
             input_file: String::new(),
             cut_id: None,
+            backup_id: None,
             volumes: vec![],
             instances: vec![],
             config: DynamicConfig::default(),
@@ -376,6 +380,7 @@ impl ModelObject {
     pub fn duplicate(&self) -> Self {
         let mut copy = self.clone();
         copy.id = ObjectId::allocate(3);
+        copy.backup_id = None;
         copy.layer_height_profile.id = ObjectId(copy.id.0 + 2);
         for volume in &mut copy.volumes {
             volume.id = ObjectId::allocate(14);

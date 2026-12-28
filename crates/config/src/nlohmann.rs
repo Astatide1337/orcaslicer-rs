@@ -1,7 +1,9 @@
-//! Grisu2 as used by nlohmann JSON. The shortest decimal is not unique,
+//! JSON as nlohmann writes it, with its Grisu2. The shortest decimal is not unique,
 //! notably for float mesh coordinates widened to double.
-use serde_json::Value;
+use serde::Serialize;
+use serde_json::ser::{CompactFormatter, Formatter, PrettyFormatter};
 use std::fmt::Write;
+use std::io;
 
 // Nearest 64-bit significand and binary exponent of 10^(-300 + 8*i).
 const POWERS: [(u64, i32); 79] = [
@@ -172,52 +174,47 @@ fn number(out: &mut String, v: f64) {
     }
 }
 
-pub fn pretty(value: &Value) -> String {
-    fn emit(v: &Value, out: &mut String, depth: usize) {
-        let indent = |out: &mut String, n| {
-            out.push('\n');
-            out.extend(std::iter::repeat_n(' ', n));
-        };
-        let brackets = match v {
-            Value::Array(a) if !a.is_empty() => Some(('[', ']')),
-            Value::Object(m) if !m.is_empty() => Some(('{', '}')),
-            _ => None,
-        };
-        if let Some((open, _)) = brackets {
-            out.push(open);
-        }
-        let mut entry = |i, key: Option<&str>, child: &Value| {
-            if i != 0 {
-                out.push(',');
-            }
-            indent(out, depth + 2);
-            if let Some(k) = key {
-                out.push_str(&serde_json::to_string(k).unwrap());
-                out.push_str(": ");
-            }
-            emit(child, out, depth + 2);
-        };
-        match v {
-            Value::Number(n) if n.is_f64() => number(out, n.as_f64().unwrap()),
-            Value::Array(a) if !a.is_empty() => {
-                for (i, x) in a.iter().enumerate() {
-                    entry(i, None, x);
-                }
-                indent(out, depth);
-            }
-            Value::Object(m) if !m.is_empty() => {
-                for (i, (k, x)) in m.iter().enumerate() {
-                    entry(i, Some(k), x);
-                }
-                indent(out, depth);
-            }
-            _ => write!(out, "{v}").unwrap(),
-        }
-        if let Some((_, close)) = brackets {
-            out.push(close);
-        }
+/// Writes numbers in its own way and leaves everything else to another formatter.
+struct Numbers<F>(F);
+macro_rules! same {
+    ($($name:ident($($arg:ident: $kind:ty),*);)*) => {
+        $(fn $name<W: ?Sized + io::Write>(&mut self, out: &mut W $(, $arg: $kind)*) -> io::Result<()> {
+            self.0.$name(out $(, $arg)*)
+        })*
+    };
+}
+impl<F: Formatter> Formatter for Numbers<F> {
+    fn write_f64<W: ?Sized + io::Write>(&mut self, out: &mut W, value: f64) -> io::Result<()> {
+        let mut text = String::new();
+        number(&mut text, value);
+        out.write_all(text.as_bytes())
     }
-    let mut out = String::new();
-    emit(value, &mut out, 0);
-    out
+    fn write_f32<W: ?Sized + io::Write>(&mut self, out: &mut W, value: f32) -> io::Result<()> {
+        self.write_f64(out, value.into())
+    }
+    same! {
+        begin_array();
+        end_array();
+        begin_array_value(first: bool);
+        end_array_value();
+        begin_object();
+        end_object();
+        begin_object_key(first: bool);
+        end_object_key();
+        begin_object_value();
+        end_object_value();
+    }
+}
+
+fn write(value: &impl Serialize, format: impl Formatter) -> String {
+    let mut out = vec![];
+    let mut serializer = serde_json::Serializer::with_formatter(&mut out, Numbers(format));
+    value.serialize(&mut serializer).expect("writing JSON to memory cannot fail");
+    String::from_utf8(out).expect("serde_json writes UTF-8")
+}
+pub fn to_string(value: &impl Serialize) -> String {
+    write(value, CompactFormatter)
+}
+pub fn to_string_pretty(value: &impl Serialize, indent: &str) -> String {
+    write(value, PrettyFormatter::with_indent(indent.as_bytes()))
 }

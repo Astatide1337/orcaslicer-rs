@@ -31,6 +31,7 @@ fn layout([mode, side, count, small, avoid, x, y]: [i32; 7]) -> String {
     let mut c = DynamicConfig::full_print_config();
     let bed = vec![[0., 0.], [200., 0.], [200., 200.], [0., 200.]];
     c.set("printable_area", Value::Points(bed.clone())).unwrap();
+    c.set("printable_height", Value::Float(240.)).unwrap();
     let mut list = PartPlateList::new([200., 200., 240.], Shapes { bed, ..Default::default() });
     let mut m = Model::default();
     let mut opts = ArrangeOptions { avoid_extrusion_cali_region: avoid != 0, ..Default::default() };
@@ -132,6 +133,7 @@ fn replay(line: &str) -> String {
     let bed = vec![[0., 0.], [w, 0.], [w, h], [0., h]];
     let mut c = DynamicConfig::full_print_config();
     c.set("printable_area", Value::Points(bed.clone())).unwrap();
+    c.set("printable_height", Value::Float(240.)).unwrap();
     c.set("filament_colour", Value::Strings(vec!["#FFFFFF".into(); tools as usize])).unwrap();
     c.set("print_sequence", Value::Enum(seq)).unwrap();
     c.set("purge_in_prime_tower", Value::Bool(false)).unwrap();

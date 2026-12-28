@@ -190,6 +190,7 @@ impl PresetKind {
         }
     }
 }
+#[derive(Clone, Debug)]
 pub struct EmbeddedPreset {
     pub kind: PresetKind,
     pub name: String,

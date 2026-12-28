@@ -251,8 +251,8 @@ impl PartPlateList {
             .map(|p| {
                 Ok(Plate {
                     settings: p.store_settings()?,
-                    instances: vec![],
                     objects_and_instances: p.instances().collect(),
+                    ..Plate::default()
                 })
             })
             .collect()

@@ -14,8 +14,8 @@ use orca_config::{DynamicConfig, Value};
 use orca_model::Model;
 use orca_plates::{PartPlate, PartPlateList, Shapes};
 use orca_presets::Kind;
-use orca_project::{FileVersion, LoadStrategy, Plate};
-use std::collections::BTreeSet;
+use orca_project::{EmbeddedPreset, FileVersion, LoadStrategy, Plate, Project};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// The version of file formats that the original compares with.
@@ -33,8 +33,10 @@ pub struct Named {
 /// The first input file if it is a project, or what is assumed without one.
 #[derive(Debug)]
 pub struct Source {
-    /// A slicer of this family wrote it, so that its places and settings count.
+    /// A slicer of this family wrote it and no other files follow, so that its places and settings count.
     pub native: bool,
+    /// Its places and pictures are those of a version before 1.5.9.
+    old: bool,
     pub config: DynamicConfig,
     pub printer: Named,
     pub process: Named,
@@ -46,6 +48,11 @@ pub struct Source {
     /// The changed settings of the process, of each filament and of the printer.
     pub different: Vec<String>,
     pub plates: Vec<Plate>,
+    /// Title, author and so on.
+    pub metadata: BTreeMap<String, String>,
+    pub presets: Vec<EmbeddedPreset>,
+    /// The files in the project, for its pictures and attachments.
+    pub parts: BTreeMap<String, Vec<u8>>,
     version: FileVersion,
     size: [f64; 3],
     clearances: [Option<f32>; 3],
@@ -54,6 +61,7 @@ impl Default for Source {
     fn default() -> Self {
         Self {
             native: false,
+            old: false,
             config: DynamicConfig::default(),
             printer: Named::default(),
             process: Named::default(),
@@ -63,6 +71,9 @@ impl Default for Source {
             printers: vec![],
             different: vec![],
             plates: vec![],
+            metadata: BTreeMap::new(),
+            presets: vec![],
+            parts: BTreeMap::new(),
             version: FileVersion::default(),
             size: [0.; 3],
             clearances: [None; 3],
@@ -110,8 +121,10 @@ pub fn read(run: &mut Run, file: &str, first: bool) -> Result<(Model, Source)> {
     for object in &mut project.model.objects {
         object.input_file = file.into();
     }
+    let Project { metadata, presets, parts, .. } = project;
     if !project.native {
-        let source = Source { config: project.config, plates: project.plates, ..Source::default() };
+        let (config, plates) = (project.config, project.plates);
+        let source = Source { config, plates, metadata, presets, parts, ..Source::default() };
         run.report.substitutions(file, &project.substitutions.substitutions);
         return Ok((project.model, source));
     }
@@ -126,7 +139,7 @@ pub fn read(run: &mut Run, file: &str, first: bool) -> Result<(Model, Source)> {
     if run.given.bool("normative_check").unwrap_or(true) && scripts {
         return Err(POSTPROCESS_NOT_SUPPORTED.into());
     }
-    let source = Source::new(project.config, project.plates, project.version);
+    let source = Source { metadata, presets, parts, ..Source::new(project.config, project.plates, project.version) };
     run.report.substitutions(file, &project.substitutions.substitutions);
     Ok((project.model, source))
 }
@@ -176,6 +189,7 @@ impl Source {
         let clearances = CLEARANCES.map(|key| config.float(key).map(|v| v as f32).filter(|v| *v != 0.));
         Self {
             native: true,
+            old: version.is_before([1, 5, 9]) && !config.is_empty(),
             printer,
             process,
             filaments,
@@ -188,6 +202,7 @@ impl Source {
             size: [width, depth, height],
             clearances,
             config,
+            ..Self::default()
         }
     }
 
@@ -196,8 +211,9 @@ impl Source {
         self.native && self.version.is_before([2, 2, 0])
     }
 
-    fn has_old_places(&self) -> bool {
-        self.native && self.version.is_before([1, 5, 9]) && !self.config.is_empty()
+    /// Whether the pictures come from a version that made other ones.
+    pub fn has_old_pictures(&self) -> bool {
+        self.old
     }
 
     /// Whether the printer needs other distances between objects printed one after another than it did.
@@ -383,7 +399,7 @@ pub fn plates(run: &Run, source: &Source, model: Option<&mut Model>, config: &mu
         Move::No
     };
     let resized = change != Move::No;
-    let translate = source.has_old_places();
+    let translate = source.old;
     let first = if translate { [(old[0] + OLD_MARGIN).trunc(), (old[1] + OLD_MARGIN).trunc(), old[2]] } else { old };
     let mut list = PartPlateList::new(first, shapes.clone());
     let Some(model) = model.filter(|_| !source.plates.is_empty()) else { return Ok(Beds { list, resized }) };

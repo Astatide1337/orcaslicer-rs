@@ -11,7 +11,8 @@ export RAYON_NUM_THREADS=3
 ulimit -v 8000000
 if (($# == 0)); then set -- 831 989; fi
 python3 oracle/arrange/step.py "$@" >"$work/input"
-# Real CLI contours from seed 1 cases 3, 4, 11, 21, 32, 38, plus 712/20, 712/23 and 714/22.
+# Real CLI contours from seed 1 cases 3, 4, 11, 21, 32, 38, plus 712/20, 712/23 and 714/22, and `export_3mf.py project 5` case 34.
+# The last nine are reduced from `contours.py 1 300`.
 awk -F '\t' '/^-5 / {print $1}' oracle/arrange/step.txt >>"$work/input"
 taskset -c "$cores" "$work/step" <"$work/input" | grep '^RESULT' >"$work/ref"
 docker run --rm --label agent.task=orcaslicer-rs --cpuset-cpus="$cores" -v "$work:/work:ro" "$image" \

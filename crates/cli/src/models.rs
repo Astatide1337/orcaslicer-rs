@@ -124,20 +124,29 @@ fn clone_objects(model: &mut Model, count: usize) {
 pub fn merge(models: Vec<Model>) -> Option<Model> {
     models.into_iter().reduce(|mut all, model| {
         all.objects.extend(model.objects);
+        all.objects.iter_mut().for_each(|o| o.backup_id = None);
         // The original makes a new model of the objects and forgets what belongs to plates.
         all.plates_custom_gcodes.clear();
         all
     })
 }
 
-/// Applies the transformations in the order of the command line. Returns whether objects have to be arranged and
-/// how often they are wanted.
+/// How the objects get their places.
+pub struct Placing {
+    pub arrange: bool,
+    /// How often they are wanted.
+    pub repetitions: usize,
+    /// They have been turned to stand better.
+    pub oriented: bool,
+}
+
+/// Applies the transformations in the order of the command line.
 pub fn transform(
     run: &Run,
     models: &mut Option<Model>,
     mut arrange: bool,
     plates: usize,
-) -> std::result::Result<(bool, usize), Stop> {
+) -> std::result::Result<Placing, Stop> {
     let mut repetitions = 1;
     let chosen = usize::try_from(run.chosen()).unwrap_or(0);
     let mut to_orient: Vec<ObjectId> = vec![];
@@ -229,7 +238,7 @@ pub fn transform(
     }
     let objects = models.iter_mut().flat_map(|m| &mut m.objects);
     objects.filter(|o| to_orient.contains(&o.id)).for_each(orca_arrange::orient_object);
-    Ok((arrange, repetitions))
+    Ok(Placing { arrange, repetitions, oriented: !to_orient.is_empty() })
 }
 
 fn assemble(model: &mut Model) {

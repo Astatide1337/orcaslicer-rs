@@ -1,0 +1,219 @@
+//! What a project tells about the G-code in it: `Metadata/slice_info.config` and what belongs to it.
+use super::*;
+use orca_config::cxx::format_g;
+use orca_config::enums::{ConfigEnum, GCodeFlavor, NozzleVolumeType, TimelapseType};
+use save::{SLICE, XML, escape};
+
+/// The G-code of a plate and what its slicing found out.
+#[derive(Debug, Default)]
+pub struct Sliced {
+    pub gcode: Vec<u8>,
+    /// Statistics as JSON.
+    pub statistics: Option<String>,
+    /// The size of everything on the first layer as JSON.
+    pub first_layer: String,
+    /// The printing time in seconds.
+    pub time: i32,
+    pub weight: f64,
+    pub first_layer_time: f32,
+    pub support_used: bool,
+    pub objects_labeled: bool,
+    pub is_bbl_printer: bool,
+    /// For each filament the nozzles that cannot print it, one bit each.
+    pub limits: Vec<u64>,
+    pub filaments: Vec<UsedFilament>,
+    pub warnings: Vec<Warning>,
+    /// Sets of filaments and the ranges of layers that print with them.
+    pub layers: Vec<(Vec<u32>, Vec<[usize; 2]>)>,
+    /// The filament and nozzle after each change.
+    pub changes: Vec<[u32; 2]>,
+    /// The nozzle of each filament.
+    pub nozzles: Vec<i32>,
+}
+#[derive(Debug, Default)]
+pub struct UsedFilament {
+    /// Counted from 0.
+    pub id: usize,
+    pub meters: f32,
+    pub grams: f32,
+    pub for_object: bool,
+    pub for_support: bool,
+}
+#[derive(Debug)]
+pub struct Warning {
+    pub message: String,
+    pub level: u8,
+    pub code: String,
+}
+
+fn joined<T: ToString>(list: &[T], separator: &str) -> String {
+    list.iter().map(ToString::to_string).collect::<Vec<_>>().join(separator)
+}
+
+/// `sanitize_object_label`
+fn label(name: &str) -> String {
+    let mut out = String::new();
+    let mut inside = false;
+    for ch in name.chars() {
+        let bad = " !@#$%^&*()=+[]{};:\",'".contains(ch);
+        if !bad || !inside {
+            out.push(if bad { '_' } else { ch });
+        }
+        inside = bad;
+    }
+    let out = out.strip_prefix('_').unwrap_or(&out);
+    out.strip_suffix('_').unwrap_or(out).into()
+}
+
+impl Project {
+    pub(crate) fn identify(&self, object: usize, instance: usize, loaded: bool) -> Option<usize> {
+        let instance = self.model.objects.get(object)?.instances.get(instance)?;
+        Some(instance.loaded_id.filter(|_| loaded).unwrap_or(instance.id.0))
+    }
+
+    /// `_add_slice_info_config_file_to_archive`
+    pub(crate) fn slice_info_text(&self, loaded: bool) -> String {
+        let mut out = SLICE.trim_end().trim_end_matches("</config>").to_string();
+        for (index, plate) in self.plates.iter().enumerate() {
+            if let Some(sliced) = &plate.sliced {
+                self.describe(&mut out, index, plate, sliced, loaded);
+            }
+        }
+        debug_assert!(out.starts_with(XML));
+        out + "</config>\n"
+    }
+
+    fn describe(&self, out: &mut String, index: usize, plate: &Plate, sliced: &Sliced, loaded: bool) {
+        let c = &self.config;
+        let numbers = |key: &str| c.enums(key).unwrap_or_default().to_vec();
+        let diameters = c.floats("nozzle_diameter").unwrap_or_default();
+        let volumes = numbers("nozzle_volume_type");
+        let maps: Vec<i32> = match plate.settings.get("filament_maps") {
+            Some(text) if !text.is_empty() => text.split(' ').filter_map(|n| n.parse().ok()).collect(),
+            _ => c.ints("filament_map").unwrap_or_default().to_vec(),
+        };
+        let flag = |key: &str| c.bool(key).unwrap_or(false).to_string();
+        let skipped = sliced.warnings.iter().any(|w| w.message == "not_generate_timelapse");
+        let timelapse = if skipped { -1 } else { c.enumeration("timelapse_type").map_or(0, TimelapseType::to_i32) };
+        *out += "  <plate>\n";
+        for (key, value) in [
+            ("index", (index + 1).to_string()),
+            ("extruder_type", joined(&numbers("extruder_type"), " ")),
+            ("nozzle_volume_type", joined(&volumes, " ")),
+            ("printer_model_id", String::new()),
+            ("nozzle_diameters", c.get("nozzle_diameter").and_then(|o| o.serialize().ok()).unwrap_or_default()),
+            ("timelapse_type", timelapse.to_string()),
+            ("prediction", sliced.time.to_string()),
+            ("weight", if sliced.weight == 0. { String::new() } else { format!("{:.2}", sliced.weight) }),
+            ("first_layer_time", format!("{:.6}", sliced.first_layer_time)),
+            ("outside", "false".into()),
+            ("support_used", sliced.support_used.to_string()),
+            ("label_object_enabled", sliced.objects_labeled.to_string()),
+            ("enable_filament_dynamic_map", "false".into()),
+            ("has_filament_switcher", flag("has_filament_switcher")),
+            ("filament_maps", joined(&maps, " ")),
+            ("limit_filament_maps", joined(&sliced.limits, " ")),
+        ] {
+            if key != "limit_filament_maps" || !value.is_empty() {
+                *out += &format!("    <metadata key=\"{key}\" value=\"{value}\"/>\n");
+            }
+        }
+        self.name_objects(out, plate, sliced, loaded);
+
+        let nozzle_of = |f: usize| maps.get(f).filter(|m| **m > 0).map_or(0, |m| *m as usize - 1);
+        let at = |list: &[f64], i: usize| list.get(i).or(list.first()).copied().unwrap_or_default();
+        let volume = |nozzle: usize| {
+            let known = volumes.get(nozzle).or(volumes.first()).and_then(|v| NozzleVolumeType::from_i32(*v));
+            NozzleVolumeType::MAP.name(known.unwrap_or(NozzleVolumeType::Standard).to_i32()).unwrap_or_default()
+        };
+        let texts = |key: &str, i: usize| {
+            let list = c.strings(key).unwrap_or_default();
+            list.get(i).or(list.first()).cloned()
+        };
+        let mut used = std::collections::BTreeSet::new();
+        for f in &sliced.filaments {
+            let nozzle = nozzle_of(f.id);
+            used.insert(nozzle);
+            *out += &format!(
+                "    <filament id=\"{}\" tray_info_idx=\"{}\" type=\"{}\" color=\"{}\" used_m=\"{:.2}\" used_g=\"{:.2}\" \
+                 group_id=\"{nozzle}\" nozzle_diameter=\"{:.2}\" volume_type=\"{}\" used_for_object=\"{}\" \
+                 used_for_support=\"{}\"/>\n",
+                f.id + 1,
+                texts("filament_ids", f.id).unwrap_or_default(),
+                c.get_filament_type(f.id).0,
+                texts("filament_colour", f.id).unwrap_or_else(|| "#FFFFFF".into()),
+                f.meters,
+                f.grams,
+                at(diameters, nozzle),
+                volume(nozzle),
+                f.for_object,
+                f.for_support
+            );
+        }
+        for w in &sliced.warnings {
+            let Warning { message, level, code } = w;
+            *out += &format!("    <warning msg=\"{message}\" level=\"{level}\" error_code =\"{code}\"  />\n");
+        }
+        for nozzle in used {
+            *out += &format!(
+                "    <nozzle id=\"{nozzle}\" extruder_id=\"{}\" nozzle_diameter=\"{}\" volume_type=\"{}\"/>\n",
+                nozzle + 1,
+                format_g(at(diameters, nozzle), 6),
+                volume(nozzle)
+            );
+        }
+        if !sliced.layers.is_empty() {
+            *out += "    <layer_filament_lists>\n";
+            for (filaments, ranges) in &sliced.layers {
+                let ranges: Vec<_> = ranges.iter().map(|r| joined(r, " ")).collect();
+                *out += &format!(
+                    "      <layer_filament_list filament_list=\"{}\" layer_ranges=\"{}\" />\n",
+                    joined(filaments, " "),
+                    ranges.join(",")
+                );
+            }
+            *out += "    </layer_filament_lists>\n";
+        }
+        *out += "  </plate>\n";
+    }
+
+    fn name_objects(&self, out: &mut String, plate: &Plate, sliced: &Sliced, loaded: bool) {
+        let labeling =
+            [GCodeFlavor::Klipper, GCodeFlavor::MarlinLegacy, GCodeFlavor::MarlinFirmware, GCodeFlavor::RepRapFirmware];
+        let as_in_gcode =
+            !sliced.is_bbl_printer && self.config.enumeration("gcode_flavor").is_some_and(|f| labeling.contains(&f));
+        let (mut number, mut copy, mut last) = (0, 0, None);
+        for &(o, i) in &plate.objects_and_instances {
+            let Some(id) = self.identify(o, i, loaded) else { continue };
+            match last {
+                Some(last) if last == o => copy += 1,
+                Some(_) => (number, copy) = (number + 1, 0),
+                None => {}
+            }
+            last = Some(o);
+            let mut name = self.model.objects[o].name.clone();
+            if as_in_gcode {
+                name = label(&format!("{}_id_{number}_copy_{copy}", label(&name)));
+            }
+            *out += &format!("    <object identify_id=\"{id}\" name=\"{}\" skipped=\"false\" />\n", escape(&name));
+        }
+    }
+
+    /// `_add_filament_sequence_file_to_archive`
+    pub(crate) fn sequence_text(&self) -> String {
+        let plates = self.plates.iter().enumerate().map(|(i, plate)| {
+            let (changes, nozzles) = plate.sliced.as_ref().map_or((&[][..], &[][..]), |s| (&s.changes, &s.nozzles));
+            let filaments: Vec<_> = changes.iter().map(|c| c[0] + 1).collect();
+            let own: Vec<_> = changes.iter().map(|c| c[1]).collect();
+            let list = [joined(&own, ","), joined(nozzles, ","), joined(&filaments, ",")];
+            let [own, best, filaments] = list;
+            let text =
+                format!(r#"{{"nozzle_sequence":[{own}],"optimal_assignment":[{best}],"sequence":[{filaments}]}}"#);
+            (format!("plate_{}", i + 1), text)
+        });
+        // JSON sorts the names, so the tenth plate comes before the second.
+        let sorted: BTreeMap<_, _> = plates.collect();
+        let list: Vec<_> = sorted.into_iter().map(|(name, text)| format!(r#""{name}":{text}"#)).collect();
+        format!("{{{}}}", list.join(","))
+    }
+}

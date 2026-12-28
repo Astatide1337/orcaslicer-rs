@@ -750,6 +750,13 @@ impl<'a> Exporter<'a> {
                 }
             }
         }
+        if timelapse_within && c.timelapse_type == enums::TimelapseType::Traditional {
+            // The photo shows a part or a nozzle change, or leaves a mark on thin walls.
+            self.flawed_photos |= i3
+                || c.nozzle_diameter.len() == 2
+                    && self.writer.filament().is_some()
+                    && self.tool() != self.most_used_extruder;
+        }
         if timelapse_within || self.state.photos.inline {
             if on(&c.retract_when_changing_layer, self.fi()) {
                 self.retract(&mut out, false, false, lift, true, ExtrusionRole::None);

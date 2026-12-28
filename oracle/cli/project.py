@@ -64,14 +64,19 @@ def run(program, d, args):
     r = subprocess.run([programs[program], '--outputdir', out, *args, d + '/x.3mf'], capture_output=True, text=True, env=hidden, cwd=out, timeout=200)
     open(out + '/log', 'w').write(r.stdout + r.stderr)
     return r.returncode, in_order(report(out + '/result.json')), {f: lines(f'{out}/{f}') for f in os.listdir(out) if f.endswith('.gcode')}, r.stderr[-200:]
-def compare(seed, n, ways=()):
-    d = make(seed, n); rng = chance.Random(f'{seed} {n} {ways}'); name = f's{seed}_{n}'
-    if not os.path.exists(d + '/x.3mf'): return name, 'no project', None
+def prepare(seed, n, ways=()):
+    """The folder of a case with its project, and what the command lines say besides it."""
+    d = make(seed, n); rng = chance.Random(f'{seed} {n} {ways}')
+    if not os.path.exists(d + '/x.3mf'): return None, []
     args = [['--slice', '0'], ['--slice', '1'], ['--slice', '0', '--export-settings', 'all.json'], ['--slice', '2'], ['--slice', '0', '--arrange', '1']][n % 5] + others(rng, ways, n % 5)
     if ways:
         whole, d = d, f'{d}/{"_".join(ways)}'; os.makedirs(d, exist_ok=True)
         if 'old' in ways: age(whole + '/x.3mf', d + '/x.3mf', rng)
         else: shutil.copy(whole + '/x.3mf', d + '/x.3mf')
+    return d, args
+def compare(seed, n, ways=()):
+    name = f's{seed}_{n}'; d, args = prepare(seed, n, ways)
+    if not d: return name, 'no project', None
     a, b = run('theirs', d, args), run('ours', d, args); bad = []
     if a[0] != b[0]: bad.append(f'exit: {a[0]} / {b[0]}')
     if a[1] != b[1]: bad += [f'{k}: {(a[1] or {}).get(k)} / {(b[1] or {}).get(k)}'[:500] for k in {*(a[1] or {}), *(b[1] or {})} if (a[1] or {}).get(k) != (b[1] or {}).get(k)]

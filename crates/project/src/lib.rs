@@ -10,7 +10,7 @@ use std::{
     path::Path,
 };
 mod save;
-pub use save::{save_object_mesh, store_bbs_3mf};
+pub use save::{backup_ids, save_object_mesh, store_bbs_3mf};
 mod archive;
 pub use archive::*;
 mod amf;
@@ -18,8 +18,12 @@ pub mod assemble;
 mod extras;
 pub use extras::{EmbeddedPreset, PresetKind};
 mod mesh;
+mod picture;
+mod sliced;
 pub use amf::load_amf;
 pub use mesh::*;
+pub use picture::Picture;
+pub use sliced::{Sliced, UsedFilament, Warning};
 
 bitflags::bitflags! {
     #[derive(Clone, Copy, Debug, Default)]
@@ -61,12 +65,18 @@ pub struct Plate {
     pub instances: Vec<BTreeMap<String, String>>,
     /// Current plate assignments (model object index, instance index) supplied by the plater on save.
     pub objects_and_instances: Vec<(usize, usize)>,
+    /// The new G-code of the plate. Without it a file keeps what it had in `Project::parts`.
+    pub sliced: Option<Sliced>,
+    /// A smaller copy of the picture of the plate, as PNG.
+    pub small_thumbnail: Option<Vec<u8>>,
 }
 pub struct Project {
     pub model: Model,
     pub config: DynamicConfig,
     pub substitutions: SubstitutionContext,
     pub metadata: BTreeMap<String, String>,
+    /// Added when saving, over everything else with the same name.
+    pub new_metadata: Vec<(String, String)>,
     pub plates: Vec<Plate>,
     pub presets: Vec<EmbeddedPreset>,
     pub warnings: Vec<String>,
@@ -76,6 +86,8 @@ pub struct Project {
     pub version: FileVersion,
     /// Original package parts, including thumbnails, G-code, slice data and embedded profiles.
     pub parts: BTreeMap<String, Vec<u8>>,
+    /// The only plate that a file is saved for (from 0 up). Its picture stands for the whole file.
+    pub export_plate: Option<usize>,
 }
 impl Default for Project {
     fn default() -> Self {
@@ -84,12 +96,14 @@ impl Default for Project {
             config: DynamicConfig::default(),
             substitutions: SubstitutionContext::new(SubstitutionRule::Enable),
             metadata: BTreeMap::new(),
+            new_metadata: vec![],
             plates: vec![],
             presets: vec![],
             warnings: vec![],
             native: false,
             version: FileVersion::default(),
             parts: BTreeMap::new(),
+            export_plate: None,
         }
     }
 }
@@ -306,9 +320,9 @@ fn load(path: &Path, flags: LoadStrategy, prusa: bool, only_plate: usize) -> Res
         if let Some(c) = config {
             for n in children(c, "plate") {
                 p.plates.push(Plate {
-                    objects_and_instances: vec![],
                     settings: metadata(n),
                     instances: children(n, "model_instance").map(metadata).collect(),
+                    ..Plate::default()
                 })
             }
         }
@@ -345,6 +359,11 @@ fn load(path: &Path, flags: LoadStrategy, prusa: bool, only_plate: usize) -> Res
             let resource = objects.get(&(main, id)).ok_or_else(bad)?;
             let settings = config.and_then(|c| children(c, "object").find(|n| attr(*n, "id") == id));
             obj.name = attr(*resource, "name").into();
+            if p.native
+                && let Some(number) = attr(*resource, "UUID").strip_suffix("-61cb-4c03-9d28-80fed5dfa1dc")
+            {
+                obj.backup_id = u32::from_str_radix(number, 16).ok().filter(|n| *n <= i32::MAX as u32);
+            }
             if prusa {
                 let stem = path.file_stem().unwrap_or_default().to_string_lossy();
                 if legacy && build_ids.len() == 1 {

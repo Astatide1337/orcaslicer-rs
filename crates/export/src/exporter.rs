@@ -137,6 +137,8 @@ pub struct Exporter<'a> {
     pub(crate) plate: &'a Plate,
     pub(crate) state: LayerState,
     pub(crate) most_used_extruder: usize,
+    /// A photo was taken where it spoils a traditional time lapse.
+    pub(crate) flawed_photos: bool,
     pub(crate) ooze_prevention: bool,
     /// The filament that the start G-code left in the nozzle.
     pub(crate) start_filament: Option<usize>,
@@ -145,6 +147,7 @@ pub struct Exporter<'a> {
     pub(crate) toolchange_count: i32,
     /// The prime tower, once the layers begin.
     pub(crate) tower_state: Option<TowerState>,
+    pub(crate) filament_use: crate::summary::FilamentUse,
     /// The pressure advance that the last filament began with.
     pub(crate) pa_reset: Option<f64>,
 }
@@ -239,12 +242,14 @@ impl<'a> Exporter<'a> {
             plate,
             state: LayerState { exclude_objects: c.exclude_object, ..Default::default() },
             most_used_extruder: 0,
+            flawed_photos: false,
             ooze_prevention: false,
             start_filament: None,
             loaded: vec![None; c.nozzle_diameter.len()],
             toolchange_count: 0,
             tower_state: None,
             pa_reset: None,
+            filament_use: Default::default(),
             writer,
         })
     }

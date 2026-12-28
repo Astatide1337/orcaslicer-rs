@@ -5,7 +5,7 @@ use crate::project::{self, is_smooth_timelapse};
 use crate::report::{Exit, INVALID_PARAMS, Report, Result, SUCCESS, UNSUPPORTED_OPERATION, message, unported};
 use crate::settings;
 use crate::slice::{self, Limits};
-use crate::{export, models};
+use crate::{export, export_3mf, models};
 use orca_config::defs::{CLI_ACTIONS, CLI_MISC, CLI_TRANSFORM, PRINT_AND_CLI};
 use orca_config::enums::PrintSequence;
 use orca_config::{DynamicConfig, Value};
@@ -179,7 +179,7 @@ const SILENT: &[&str] =
     &["uptodate", "load_defaultfila", "min_save", "mtcpp", "mstpp", "no_check", "normative_check", "pipe"];
 
 impl Run {
-    fn has_action(&self, key: &str) -> bool {
+    pub fn has_action(&self, key: &str) -> bool {
         self.actions.contains(&key)
     }
 
@@ -251,7 +251,7 @@ impl Run {
         config: &mut DynamicConfig,
         plate_to_slice: usize,
         repetitions: usize,
-    ) -> Result<()> {
+    ) -> Result<usize> {
         let filaments: BTreeSet<i32> = self.numbers("load_filament_ids").iter().copied().filter(|f| *f > 0).collect();
         let wrapping = match config.get("wrapping_exclude_area").map(|o| &o.value) {
             Some(Value::Points(p)) if config.bool("enable_wrapping_detection") == Some(true) => p.clone(),
@@ -290,15 +290,23 @@ impl Run {
         self.refuse_unported()?;
         let mut hulls = crate::inspect::Hulls::default();
         let inspecting = self.has_action("inspect_mesh");
-        let (models, source) = models::load(self, inspecting.then_some(&mut hulls))?;
+        let (models, mut source) = models::load(self, inspecting.then_some(&mut hulls))?;
         let files = settings::load_files(self)?;
+        // With loose files after it a project counts as one of them.
+        source.native &= models.len() == 1;
         let mut project = settings::merge(self, files, &source)?;
-        // A project keeps its places unless loose files come with it.
-        let arrange = !source.native || models.len() > 1;
+        let arrange = !source.native;
+        if models.len() > 1 {
+            // The original makes a new model of the objects, which has neither a title nor attachments.
+            source.metadata.clear();
+            source.parts.retain(|name, _| !name.starts_with("Auxiliaries/"));
+        }
+        source.presets.extend(project.process.take());
         let mut models = models::merge(models);
         let mut beds = project::plates(self, &source, models.as_mut(), &mut project.config)?;
         let count = beds.list.plates.len();
-        let (mut arrange, mut repetitions) = models::transform(self, &mut models, arrange, count)?;
+        let models::Placing { mut arrange, mut repetitions, oriented } =
+            models::transform(self, &mut models, arrange, count)?;
         let chosen = self.chosen();
         if chosen < 0 || source.native && chosen as usize > count {
             return Err(INVALID_PARAMS.into());
@@ -314,15 +322,17 @@ impl Run {
         }
         let mut limits = Limits::default();
         if let Some(model) = models.as_mut().filter(|_| arrange) {
-            self.arrange(model, &mut beds.list, &mut project.config, plate, repetitions)?;
+            self.report.copies = self.arrange(model, &mut beds.list, &mut project.config, plate, repetitions)?;
             limits.arranged_upright = !self.flag("allow_rotations");
         }
-        let plates = beds.list;
+        let changes = export_3mf::Changes { plate, oriented, arranged: arrange, recolored: project.recolored };
+        let mut plates = beds.list;
         if self.flag("ensure_on_bed") {
             models.iter_mut().flat_map(|m| &mut m.objects).for_each(|o| o.ensure_on_bed(false));
         }
         self.report.prepare_time = start.elapsed().as_secs();
 
+        let mut sliced = vec![];
         for action in self.actions.clone() {
             match action {
                 "help" | "help_fff" | "help_sla" => help(),
@@ -342,7 +352,7 @@ impl Run {
                 "strict" | "uptodate" | "min_save" | "load_defaultfila" | "normative_check" | "pipe" => {}
                 "slice" => {
                     if let Some(model) = &mut models {
-                        slice::slice(self, &mut project, model, &plates, chosen as usize, limits)?;
+                        sliced = slice::slice(self, &mut project, model, &mut plates, chosen as usize, limits)?;
                     }
                 }
                 "info" => models.iter().flat_map(|m| &m.objects).for_each(export::print_info),
@@ -356,11 +366,13 @@ impl Run {
                         } else {
                             crate::inspect::paint(model, &self.inputs)
                         };
-                        println!("{}", crate::inspect::pretty(&report));
+                        println!("{}", orca_config::nlohmann::to_string_pretty(&report, "  "));
                     }
                     return Ok(chosen);
                 }
-                "export_3mf" | "load_slicedata" | "export_slicedata" => {
+                // Last, whatever comes after it.
+                "export_3mf" => {}
+                "load_slicedata" | "export_slicedata" => {
                     return Err(unported(&format!("--{}", action.replace('_', "-"))).into());
                 }
                 other => {
@@ -369,6 +381,11 @@ impl Run {
                 }
             }
         }
+        if self.has_action("export_3mf") {
+            export_3mf::write(self, source, models, project.config, &plates, sliced, changes)?;
+        }
+        // As in the original this is the time for everything.
+        self.report.export_time = start.elapsed().as_secs();
         Ok(chosen)
     }
 }
