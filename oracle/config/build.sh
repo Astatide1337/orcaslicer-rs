@@ -19,7 +19,7 @@ export -f compile
 units=("$src"/{Config,ColorDecomposeRecipe,FilamentMixer,PrintConfig,libslic3r,LocalesUtils,MaterialType,MultiPoint,Platform,Point,Polygon,Semver,Time,utils,GCode/Thumbnails}.cpp
     "$deps"/semver/semver.c "$deps"/miniz/miniz.c)
 common=(Config ColorDecomposeRecipe FilamentMixer PrintConfig libslic3r LocalesUtils MaterialType MultiPoint Platform Point Polygon Semver Time utils Thumbnails semver miniz)
-printf '%s\n' "${units[@]}" /oracle/{dump_defs,replay,operations,rules}.cpp | xargs -P5 -I{} bash -c 'compile {}'
+printf '%s\n' "${units[@]}" /oracle/{dump_defs,replay,operations,rules}.cpp | xargs -P"${ORCA_JOBS:-5}" -I{} bash -c 'compile {}'
 libs=(-l:libboost_{log,log_setup,thread,filesystem,nowide,locale,iostreams,system}.a -ltbb -ltbbmalloc -lcrypto -lpthread)
 for program in dump_defs replay operations rules; do
     # Geometry that the configuration code links to but never calls stays unresolved.

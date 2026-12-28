@@ -15,6 +15,7 @@ pub mod keys;
 pub mod legacy;
 pub mod mixer;
 pub mod option;
+pub mod placeholder;
 pub mod rules;
 pub mod static_config;
 pub mod text;
