@@ -65,6 +65,7 @@ pub enum Issue {
     IntersectingInput,
     NonFinite,
     MissingFocus,
+    SourceOutOfRange,
 }
 pub fn detect_known_issues(d: &Diagram, segments: &[Segment]) -> Option<Issue> {
     for e in d.edges() {
@@ -82,6 +83,9 @@ pub fn detect_known_issues(d: &Diagram, segments: &[Segment]) -> Option<Issue> {
         }
     }
     for cell in d.cells().iter().filter(|c| c.contains_segment() && !c.is_degenerate()) {
+        if cell.source_index().usize() >= segments.len() {
+            return Some(Issue::SourceOutOfRange);
+        }
         let Some((mut e, end)) = segment_cell_range(d, cell, segments) else {
             return Some(Issue::MissingVertex);
         };
@@ -109,8 +113,16 @@ fn rotate([x, y]: Point, c: f64, s: f64) -> Point {
 }
 /// Keep the last rotated diagram on failure, as Orca does.
 pub fn construct_checked(segments: &[Segment]) -> Result<CheckedDiagram, BvError> {
-    let mut diagram = construct_voronoi(&[], segments)?;
+    validate_and_repair(construct_voronoi(&[], segments)?, segments)
+}
+
+/// MedialAxis retries on the same VoronoiDiagram. After rotation its
+/// accessors still select the local copy until the next rotation.
+pub fn validate_and_repair(mut diagram: Diagram, segments: &[Segment]) -> Result<CheckedDiagram, BvError> {
     let initial_issue = detect_known_issues(&diagram, segments);
+    if initial_issue == Some(Issue::SourceOutOfRange) {
+        return Err(BvError::IndexError("Voronoi cell source index is out of range!".into()));
+    }
     let mut issue = initial_issue;
     let mut rotation = None;
     for divisor in [6., 5., 7., 11.] {

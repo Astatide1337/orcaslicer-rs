@@ -64,27 +64,78 @@ fn common_shift(d: &Diagram) -> usize {
         .map(|x| (((x.to_bits() >> 52) & 2047) as usize).saturating_sub(1))
         .fold(1022, usize::min)
 }
+// A linear fan usually fits in machine integers after aligning its binary
+// exponents. Fall back to BigInt if any coordinate would lose bits.
+fn linear_fan(d: &Diagram, ids: &[EdgeId]) -> Option<bool> {
+    let mut shift = usize::MAX;
+    for &id in ids {
+        if !d.edge(id).ok()?.is_linear() {
+            return None;
+        }
+        for v in points(d, id)? {
+            for x in [v.x(), v.y()] {
+                if x != 0. {
+                    shift = shift.min((((x.to_bits() >> 52) & 2047) as usize).saturating_sub(1))
+                }
+            }
+        }
+    }
+    let scaled = |x: f64| -> Option<i64> {
+        if x == 0. {
+            return Some(0);
+        }
+        let bits = x.to_bits();
+        let exp = ((bits >> 52) & 2047) as usize;
+        let delta = exp.saturating_sub(1) - shift;
+        if exp == 2047 || delta > 9 {
+            return None;
+        }
+        let m = (((bits & ((1 << 52) - 1)) | (((exp != 0) as u64) << 52)) << delta) as i64;
+        Some(if bits >> 63 == 0 { m } else { -m })
+    };
+    let mut dirs = smallvec::SmallVec::<[[i64; 2]; 6]>::new();
+    for &id in ids {
+        let [a, b] = points(d, id)?;
+        dirs.push([scaled(b.x())? - scaled(a.x())?, scaled(b.y())? - scaled(a.y())?]);
+    }
+    Some(cyclic(&dirs, |a, b| match (a[0] as i128 * b[1] as i128).cmp(&(a[1] as i128 * b[0] as i128)) {
+        std::cmp::Ordering::Less => Minus,
+        std::cmp::Ordering::Equal => NoSign,
+        std::cmp::Ordering::Greater => Plus,
+    }))
+}
+fn cyclic<T>(dirs: &[T], turn: impl Fn(&T, &T) -> Sign) -> bool {
+    let n = dirs.len();
+    if n < 3 {
+        return true;
+    }
+    for i in 0..n {
+        let (a, b, c) = (&dirs[(i + n - 1) % n], &dirs[i], &dirs[(i + 1) % n]);
+        let ok = match turn(a, b) {
+            NoSign => turn(a, c) == Minus,
+            Plus => turn(a, c) != Plus || turn(b, c) != Minus,
+            Minus => turn(a, c) == Minus || turn(b, c) == Plus,
+        };
+        if !ok {
+            return false;
+        }
+    }
+    true
+}
 pub fn planar_angle(d: &Diagram, segments: &[Segment]) -> bool {
     let shift = common_shift(d);
     for v in d.vertices() {
-        let Ok(start) = v.get_incident_edge() else {
-            continue;
-        };
-        let dirs: Vec<_> = d.edge_rot_next_iterator(start).filter_map(|id| direction(d, id, segments, shift)).collect();
-        let n = dirs.len();
-        if n < 3 {
+        let Ok(start) = v.get_incident_edge() else { continue };
+        let ids: smallvec::SmallVec<[_; 6]> =
+            d.edge_rot_next_iterator(start).filter(|&id| vertices(d, id).is_some()).collect();
+        if ids.len() < 3 {
             continue;
         }
-        for i in 0..n {
-            let (a, b, c) = (&dirs[(i + n - 1) % n], &dirs[i], &dirs[(i + 1) % n]);
-            let ok = match turn(a, b) {
-                NoSign => turn(a, c) == Minus,
-                Plus => turn(a, c) != Plus || turn(b, c) != Minus,
-                Minus => turn(a, c) == Minus || turn(b, c) == Plus,
-            };
-            if !ok {
-                return false;
-            }
+        if !linear_fan(d, &ids).unwrap_or_else(|| {
+            let dirs: Vec<_> = ids.iter().filter_map(|&id| direction(d, id, segments, shift)).collect();
+            cyclic(&dirs, turn)
+        }) {
+            return false;
         }
     }
     true

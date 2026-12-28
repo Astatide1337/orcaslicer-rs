@@ -9,7 +9,11 @@ fn answer(row: &str) -> String {
         let points = (0..read()).map(|_| Point::new(read(), read())).collect();
         if i == 0 { poly.contour = Polygon { points } } else { poly.holes.push(Polygon { points }) }
     }
-    let paths = medial_axis(&poly, min as f64, max as f64, Scale::Standard).unwrap();
+    let paths = match medial_axis(&poly, min as f64, max as f64, Scale::Standard) {
+        Ok(paths) => paths,
+        Err(orca_voronoi::BvError::IndexError(message)) => return message,
+        Err(err) => panic!("{err}"),
+    };
     let mut out = paths.len().to_string();
     for p in paths {
         write!(out, " {} {} {}", p.endpoints[0] as u8, p.endpoints[1] as u8, p.path.points.len()).unwrap();
@@ -23,8 +27,13 @@ fn answer(row: &str) -> String {
     out
 }
 fn main() {
-    for row in std::io::stdin().lines() {
-        println!("{}", answer(&row.unwrap()))
+    use rayon::prelude::*;
+    use std::io::Read;
+    let mut input = String::new();
+    std::io::stdin().read_to_string(&mut input).unwrap();
+    let rows = input.lines().collect::<Vec<_>>();
+    for line in rows.par_iter().map(|row| answer(row)).collect::<Vec<_>>() {
+        println!("{line}")
     }
 }
 #[test]

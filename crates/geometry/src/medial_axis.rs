@@ -80,7 +80,7 @@ pub fn medial_axis(poly: &ExPolygon, min: f64, max: f64, scale: Scale) -> Result
             .flat_map(ExPolygon::lines)
             .collect();
         segments = segments_for(&lines);
-        checked = construct_checked(&segments)?;
+        checked = orca_voronoi::slicer::validate_and_repair(checked.diagram, &segments)?;
     }
     let d = &checked.diagram;
     let inside = inside_vertices(d, &segments);
