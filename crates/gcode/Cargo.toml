@@ -43,3 +43,7 @@ test = true
 [[example]]
 name = "export_replay"
 test = true
+
+[[example]]
+name = "conflict_replay"
+test = true

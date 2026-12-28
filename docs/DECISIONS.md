@@ -51,10 +51,10 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 - **Zero phase in 3D honeycomb** (`Fill3DHoneycomb.cpp`) leaves the critical-point vector empty and then indexes four elements. Rust evaluates the four positions at zero offset, giving 0, one grid step twice, and two grid steps.
 - **Lightning boundary intersection** (`Fill/Lightning/TreeNode.cpp`) scores the previous intersection before assigning the first hit. Rust initializes that point to the origin and retains the previous-point scoring order.
 - **Shared extruders** (`Extruder.hpp`) leave the local position and retracted length uninitialized on construction. Rust initializes both to zero and preserves them on subsequent shared resets.
+- **PressureEqualizer** indexes the diameter vector without checking tool IDs. Finished Bambu files contain T1000 and T1100. Rust returns an error for an unknown tool. The replay provides diameters through index 1100 to both implementations to make this comparison defined.
+- **ConflictChecker** races on the shared flag in its parallel loop and reports whichever layer publishes a conflict first. The port visits layers from the bottom up and returns the first conflict in raster order.
 
 Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text.
-
-- PressureEqualizer indexes the diameter vector without checking tool IDs. Finished Bambu files contain T1000 and T1100. Rust returns an error for an unknown tool. The replay provides diameters through index 1100 to both implementations to make this comparison defined.
 
 ## 7. Known differences
 

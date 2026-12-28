@@ -534,3 +534,4 @@ impl GCodeProcessor {
         self.result.filament.usage.prepare_time = self.result.prepare[0];
     }
 }
+pub mod scan;

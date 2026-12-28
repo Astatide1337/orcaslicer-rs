@@ -60,6 +60,7 @@ mod pressure;
 pub use pressure::PressureEqualizer;
 mod cooling;
 pub use cooling::{CoolingBuffer, arc_length};
+pub mod conflict;
 pub mod elegoo;
 pub mod extents;
 pub mod post;
