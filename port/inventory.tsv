@@ -614,8 +614,8 @@ src/libslic3r/TryCatchSignal.hpp	20	todo
 src/libslic3r/TryCatchSignalSEH.cpp	43	todo		
 src/libslic3r/TryCatchSignalSEH.hpp	27	todo		
 src/libslic3r/Utils.hpp	866	todo		
-src/libslic3r/VariableWidth.cpp	248	todo		
-src/libslic3r/VariableWidth.hpp	15	todo		
+src/libslic3r/VariableWidth.cpp	248	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/VariableWidth.hpp	15	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Zipper.cpp	155	todo		
 src/libslic3r/Zipper.hpp	95	todo		
 src/libslic3r/calib.cpp	1008	todo		

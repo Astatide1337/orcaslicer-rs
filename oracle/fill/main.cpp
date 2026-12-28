@@ -1,3 +1,4 @@
+#include "libslic3r/VariableWidth.hpp"
 #include "libslic3r/TriangleMesh.hpp"
 #include "libslic3r/Fill/FillAdaptive.hpp"
 #include "libslic3r/Fill/FillLightning.hpp"
@@ -77,6 +78,32 @@ int main() {
             }
             if (!i) s.expolygon.contour = std::move(p);
             else s.expolygon.holes.emplace_back(std::move(p));
+        }
+        if(pattern==34) {
+            ThickPolyline p;
+            p.points=s.expolygon.contour.points;
+            if(layer%2) p.points.push_back(p.points.front());
+            for(size_t i=0;i+1<p.points.size();++i) {
+                for(size_t j=i;j<=i+1;++j)
+                    p.width.push_back(180000.+((j+layer)*71237)%310000);
+            }
+            ExtrusionEntityCollection c;
+            variable_width({p},erGapFill,Flow(float(spacing+.05),.2f,.4f),c.entities);
+            std::cout << c.size();
+            auto emit=[](const ExtrusionPath& e) {
+                std::cout << ' ' << bits(e.width) << ' ' << bits(e.height) << ' ' << bits(e.mm3_per_mm) << ' ' << e.polyline.size();
+                for(auto &q:e.polyline.points) std::cout << ' ' << q.x() << ' ' << q.y();
+            };
+            for(auto *e:c.entities) {
+                if(auto *loop=dynamic_cast<ExtrusionLoop*>(e)) {
+                    std::cout << ' ' << loop->paths.size();
+                    for(auto &part:loop->paths) emit(part);
+                } else {
+                    std::cout << " 1"; emit(*static_cast<ExtrusionPath*>(e));
+                }
+            }
+            std::cout << '\n';
+            continue;
         }
         FillConcentric concentric; FillHoneycomb honeycomb; FillLine line; FillTpmsD tpms;
         FillCrossHatch cross; Fill3DHoneycomb honey3; FillGyroid gyroid;

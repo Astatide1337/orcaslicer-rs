@@ -36,6 +36,42 @@ fn replay(line: &str) -> String {
     });
     let surface = ExPolygon { contour: rings.next().unwrap(), holes: rings.collect() };
     let spacing = f.spacing;
+    if pattern == 34 {
+        let mut path = surface.contour.points;
+        if layer % 2 == 1 {
+            path.push(path[0])
+        }
+        let width = (0..path.len() - 1)
+            .flat_map(|i| [i, i + 1])
+            .map(|j| 180000. + (((j + layer) * 71237) % 310000) as f64)
+            .collect();
+        let entities = variable_width(
+            &[ThickPolyline { path: Polyline::new(path), width, endpoints: [false; 2] }],
+            ExtrusionRole::GapFill,
+            Flow::new((spacing + 0.05) as f32, 0.2, 0.4).unwrap(),
+            f.scale,
+        )
+        .unwrap();
+        let mut out = entities.len().to_string();
+        for e in entities {
+            write!(out, " {}", e.paths().len()).unwrap();
+            for p in e.paths() {
+                write!(
+                    out,
+                    " {} {} {} {}",
+                    p.width.to_bits(),
+                    p.height.to_bits(),
+                    p.mm3_per_mm.to_bits(),
+                    p.polyline.points.len()
+                )
+                .unwrap();
+                for q in &p.polyline.points {
+                    write!(out, " {} {}", q.x, q.y).unwrap()
+                }
+            }
+        }
+        return out;
+    }
     let mut locked = vec![];
     let paths = if pattern == 0 {
         f.concentric(&surface, params)

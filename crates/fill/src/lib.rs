@@ -24,6 +24,8 @@ use orca_toolpath::{ExtrusionAttributes, ExtrusionEntityCollection, ExtrusionRol
 mod honeycomb;
 mod line;
 mod smooth;
+mod variable;
+pub use variable::variable_width;
 mod tpms_d;
 use orca_geometry::*;
 pub use smooth::smooth_corners;
