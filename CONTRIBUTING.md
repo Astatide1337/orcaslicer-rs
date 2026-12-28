@@ -95,6 +95,10 @@ Before you hand over
 - Open or update one pull request for this piece only. When the check job passes, the comparisons match and the
   review findings are settled, merge it yourself, delete the branch and take the next piece in the same area.
 
+Proof is required. Put into the pull request: the tested commit, every command with its seeds and the last line of its
+output, the comparison with the original through the way a user reaches the feature, and what was not compared. Run
+them again after your last change. Without this proof, do not merge.
+
 Be honest. Never claim a test you did not run, and say plainly what differs or is untested. Many passing cases are
 evidence, not proof that both programs are always equal. Do not call the rewrite complete.
 
@@ -107,7 +111,17 @@ Say what now works, which commands you ran with which seeds, how many cases matc
 
 > `slice.py s86`: 190 of 190 identical, including 74 error results.
 
-Merge it yourself when:
+**No proof, no merge.** Every pull request must show, in its description:
+
+- the commit that was tested, and that it is the last one of the branch;
+- each command as it was run, with its seed and count, and the last line it printed;
+- the comparison with the *original program or its C++ code* through the way a user reaches the feature. The port's own tests alone prove nothing about equality;
+- for something without a comparable file, such as a window, pictures of both programs in the same state and the steps to get there;
+- what was not compared.
+
+"It should work", "the tests pass" without output, or results from an earlier commit are not proof. Somebody else must be able to repeat every command and get the same result.
+
+Merge it yourself when this proof is there and:
 
 - the `check` job passes;
 - the comparisons for your piece match, or each remaining difference is explained;
