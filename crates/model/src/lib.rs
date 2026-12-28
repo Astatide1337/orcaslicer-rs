@@ -39,6 +39,7 @@ pub struct Model {
     pub id: ObjectId,
     pub objects: Vec<ModelObject>,
     pub materials: BTreeMap<String, ModelMaterial>,
+    pub plates_custom_gcodes: BTreeMap<usize, custom_gcode::Info>,
     pub custom_gcode: custom_gcode::Info,
 }
 impl Default for Model {
@@ -48,6 +49,7 @@ impl Default for Model {
             id: ObjectId::allocate(2),
             objects: vec![],
             materials: BTreeMap::new(),
+            plates_custom_gcodes: BTreeMap::new(),
             custom_gcode: Default::default(),
         }
     }
@@ -99,6 +101,7 @@ impl ModelVolumeType {
 
 #[derive(Debug, Clone, Default)]
 pub struct Source {
+    pub transform: Transformation,
     pub input_file: String,
     pub mesh_offset: Vec3d,
     pub object_idx: Option<usize>,
@@ -109,7 +112,22 @@ pub struct Source {
 }
 
 #[derive(Debug, Clone)]
+pub struct CutInfo {
+    pub connector_type: i32,
+    pub radius_tolerance: f32,
+    pub height_tolerance: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct CutId {
+    pub id: usize,
+    pub check_sum: usize,
+    pub connectors_cnt: usize,
+}
+
+#[derive(Debug, Clone)]
 pub struct ModelVolume {
+    pub cut_info: Option<CutInfo>,
     pub id: ObjectId,
     pub name: String,
     pub kind: ModelVolumeType,
@@ -138,6 +156,7 @@ impl ModelVolume {
         // Volume, config, four paint channels and eight displacement channels.
         Self {
             id: ObjectId::allocate(14),
+            cut_info: None,
             text_configuration: None,
             emboss_shape: None,
             name: String::new(),
@@ -161,6 +180,8 @@ impl ModelVolume {
 
 #[derive(Debug, Clone)]
 pub struct ModelInstance {
+    pub loaded_id: Option<usize>,
+    pub assemble: Option<(Transformation, Vec3d)>,
     pub id: ObjectId,
     pub transform: Transformation,
     pub printable: bool,
@@ -192,6 +213,7 @@ pub struct BrimPoint {
 
 #[derive(Debug, Clone)]
 pub struct ModelObject {
+    pub cut_id: Option<CutId>,
     pub id: ObjectId,
     pub name: String,
     pub input_file: String,
@@ -212,6 +234,7 @@ impl Default for ModelObject {
             id,
             name: String::new(),
             input_file: String::new(),
+            cut_id: None,
             volumes: vec![],
             instances: vec![],
             config: DynamicConfig::default(),
@@ -240,7 +263,13 @@ impl ModelObject {
         self.volumes.last_mut().unwrap()
     }
     pub fn add_instance(&mut self, transform: Transformation) -> &mut ModelInstance {
-        self.instances.push(ModelInstance { id: ObjectId::allocate(1), transform, printable: true });
+        self.instances.push(ModelInstance {
+            loaded_id: None,
+            assemble: None,
+            id: ObjectId::allocate(1),
+            transform,
+            printable: true,
+        });
         self.instances.last_mut().unwrap()
     }
     fn bounds(&self, instance: Option<Transformation>, all: bool) -> BoundingBoxf3 {

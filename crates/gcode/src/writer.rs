@@ -84,7 +84,7 @@ impl GCodeWriter {
     pub fn high_precision(&self) -> bool {
         self.config().high_precision_gcode && !self.force_standard_precision
     }
-    fn multiple(&self) -> bool {
+    pub fn multiple(&self) -> bool {
         self.ids.last().is_some_and(|&i| i > 0)
     }
     pub fn filament(&self) -> Option<usize> {

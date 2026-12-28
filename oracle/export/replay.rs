@@ -29,12 +29,17 @@ fn read_model(paths: &str) -> Model {
     model
 }
 
-fn settings(official: &str) -> DynamicConfig {
+/// The settings in the file at `path`, and those that `hidden` beside it has because the program leaves them out.
+fn settings(path: &Path, official: &str) -> DynamicConfig {
     let mut config = DynamicConfig::full_print_config();
     // The file leaves out what is not set.
     config.null_nullables().unwrap();
     let mut context = SubstitutionContext::new(SubstitutionRule::Disable);
     config.load_gcode(official.as_bytes(), &mut context).unwrap();
+    let hidden = std::fs::read_to_string(path.with_file_name("hidden")).unwrap_or_default();
+    for (key, value) in hidden.lines().filter_map(|l| l.split_once(" = ")) {
+        config.set_deserialize(key, value, &mut context).unwrap();
+    }
     // The program keeps the blanks around a text from a profile.
     for (key, text) in official.lines().filter_map(|l| l.strip_prefix("; ")?.split_once(" = ")) {
         if let Some(Value::String(old)) = config.get(key).map(|o| &o.value)
@@ -48,6 +53,17 @@ fn settings(official: &str) -> DynamicConfig {
     // Loading a file tidies this text, which the program does not do with a profile.
     if let Some(thumbnails) = official.lines().find_map(|l| l.strip_prefix("; thumbnails = ")) {
         config.set("thumbnails", Value::String(thumbnails.into())).unwrap();
+    }
+    // The file shows the purge volumes with their factor. A factor of 1 or more leaves no doubt what they were.
+    let numbers = |key: &str| match config.get(key).map(|o| &o.value) {
+        Some(Value::Floats(v)) => v.clone(),
+        _ => vec![],
+    };
+    let (mut volumes, factors) = (numbers("flush_volumes_matrix"), numbers("flush_multiplier"));
+    let count = volumes.len().div_ceil(factors.len().max(1)).max(1);
+    volumes.iter_mut().enumerate().for_each(|(i, v)| *v = (*v / factors[i / count]).round());
+    if volumes.len() > 1 {
+        config.set("flush_volumes_matrix", Value::Floats(volumes)).unwrap();
     }
     config
 }
@@ -124,7 +140,7 @@ fn lines(gcode: &str) -> Vec<&str> {
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let official = std::fs::read_to_string(&args[0]).unwrap();
-    let config = settings(&official);
+    let config = settings(Path::new(&args[0]), &official);
     let model = read_model(&args[1]);
     let start = std::time::Instant::now();
     let export = slice(config, model, &official, args.get(3));
@@ -156,8 +172,9 @@ fn stored_cases_are_identical() {
     let cases: Vec<_> = std::fs::read_dir(cases).unwrap().map(|d| d.unwrap().path()).collect();
     assert!(!cases.is_empty());
     cases.par_iter().for_each(|dir| {
-        let official = std::fs::read_to_string(dir.join("plate_1.gcode")).unwrap();
-        let export = slice(settings(&official), read_model(&models(dir)), &official, None);
+        let file = dir.join("plate_1.gcode");
+        let official = std::fs::read_to_string(&file).unwrap();
+        let export = slice(settings(&file, &official), read_model(&models(dir)), &official, None);
         assert!(same(&export.gcode, &official), "{} differs", dir.display());
     });
 }
@@ -166,7 +183,8 @@ fn stored_cases_are_identical() {
 #[test]
 fn unported_plates_are_refused() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../oracle/export/cases/s11_15");
-    let config = settings(&std::fs::read_to_string(dir.join("plate_1.gcode")).unwrap());
+    let file = dir.join("plate_1.gcode");
+    let config = settings(&file, &std::fs::read_to_string(&file).unwrap());
     let refusal = |changes: &[(&str, &str)], change: &dyn Fn(&mut Model)| {
         let mut config = config.clone();
         let mut context = SubstitutionContext::new(SubstitutionRule::Disable);

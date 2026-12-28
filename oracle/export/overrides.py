@@ -41,6 +41,25 @@ OPTIONS = {
  'z_offset': (-.1, .1), 'slice_closing_radius': E('0|0.049|0.2'), 'print_flow_ratio': (.9, 1.1), 'min_width_top_surface': E('0|300%'),
  'filter_out_gap_fill': E('0|1'), 'zaa_enabled': B, 'symmetric_infill_y_axis': B, 'infill_shift_step': E('0|0.4'),
 }
+FILAMENTS = E('outer_wall_filament_id|inner_wall_filament_id|sparse_infill_filament_id|internal_solid_filament_id|top_surface_filament_id|bottom_surface_filament_id|support_filament|support_interface_filament')
+def tools(rng, count):
+    """Options that matter when the filament changes."""
+    each = lambda values: ','.join(rng.choice(values) for _ in range(count))
+    keys = 'current_extruder|previous_extruder|next_extruder|old_filament_temp|new_filament_temp|toolchange_count|layer_num|layer_z|toolchange_z|max_layer_z|x_after_toolchange|y_after_toolchange|z_after_toolchange|first_flush_volume|flush_length|flush_length_1|flush_length_2|flush_length_4|old_filament_e_feedrate|new_filament_e_feedrate|old_retract_length|new_retract_length|old_retract_length_toolchange|new_retract_length_toolchange|travel_point_1_x|travel_point_3_y|outer_wall_volumetric_speed|new_extruder_retracted_length|filament_retract_length_nc|relative_e_axis|total_toolchanges|initial_tool|initial_no_support_tool|filament_tower_interface_print_temp|extruded_volume_total|is_extruder_used[1]|current_hotend|next_hotend|old_extruder_variant'.split('|')
+    # Real line ends: the command line takes the letters \\n for what they are.
+    template = lambda: '; ' + ' '.join('{%s}' % k for k in rng.sample(keys, 12))
+    out = {
+        'single_extruder_multi_material': rng.choice(B), 'ooze_prevention': rng.choice(B), 'standby_temperature_delta': rng.choice(['0', '-5', '-30']),
+        'idle_temperature': each(['0', '0', '150']), 'filament_soluble': each(B), 'filament_is_support': each(['0', '0', '1']), 'support_interface_not_for_body': rng.choice(B),
+        'manual_filament_change': rng.choice(['0', '0', '1']), 'fan_kickstart': rng.choice(['0', '0.5']), 'fan_speedup_time': rng.choice(['0', '0.7', '-0.4']),
+        'change_filament_gcode': rng.choice(['', template(), template() + '\nT{next_extruder}', template() + '\nT{next_extruder}\nT-1', template() + '\nT+{next_extruder}', template() + '\nG1 Z{max_layer_z + 3} F600']),
+        'use_relative_e_distances': rng.choice(B), 'enable_pressure_advance': each(B), 'pressure_advance': each(['0.02', '0.045']),
+        'retract_length_toolchange': rng.choice(['0', '2', '10']), 'retract_restart_extra_toolchange': rng.choice(['0', '0', '0.3']), 'nozzle_temperature': each(['205', '215', '210']),
+        'filament_end_gcode': None, 'first_layer_print_sequence': rng.choice(['0', ','.join(map(str, rng.sample(range(1, count + 1), count)))]), 'bed_temperature_formula': rng.choice(['by_first_filament', 'by_highest_temp']),
+        'activate_chamber_temp_control': each(B), 'support_chamber_temp_control': rng.choice(B), 'chamber_temperature': each(['0', '40', '50']), 'slow_down_layer_time': each(['4', '12']),
+        'wipe': rng.choice(B), 'enable_support': rng.choice(B), 'time_lapse_gcode': rng.choice(['', '; photo {layer_num} {most_used_physical_extruder_id}']),
+    }
+    return {k: out[k] for k in rng.sample(sorted(out), rng.randint(3, 14)) if out[k] is not None}
 def pick(rng, most):
     out = {}
     for key in rng.sample(sorted(OPTIONS), rng.randint(1, most)):

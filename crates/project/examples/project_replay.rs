@@ -1,0 +1,267 @@
+use orca_geometry::Transformation;
+use orca_project::*;
+use std::{fmt::Write, io::BufRead, path::Path};
+fn matrix(s: &mut String, t: Transformation) {
+    for x in t.matrix.into_iter().flatten() {
+        write!(s, " {:016x}", x.to_bits()).unwrap()
+    }
+    s.push('\n')
+}
+fn config(s: &mut String, c: &orca_config::DynamicConfig) {
+    for (key, value) in c.iter() {
+        write!(s, "@c {key} ").unwrap();
+        for b in value.serialize().unwrap().bytes() {
+            write!(s, "{b:02x}").unwrap()
+        }
+        s.push('\n')
+    }
+}
+fn dump(p: &Project) -> String {
+    let mut s = format!("@model {}\n", p.model.objects.len());
+    config(&mut s, &p.config);
+    for plate in &p.plates {
+        let field = |k| plate.settings.get(k).map_or("", String::as_str);
+        writeln!(
+            s,
+            "@plate {} {} {}",
+            field("plater_id").parse::<i32>().unwrap_or_default() - 1,
+            u8::from(field("locked") == "true"),
+            field("plater_name")
+        )
+        .unwrap();
+    }
+    for (id, c) in &p.model.plates_custom_gcodes {
+        writeln!(s, "@codes {id} {}", c.mode as u8).unwrap();
+        for g in &c.gcodes {
+            write!(s, "@code {:016x} {} {} {} ", g.print_z.to_bits(), g.kind as u8, g.extruder as i32, g.color)
+                .unwrap();
+            for b in g.extra.bytes() {
+                write!(s, "{b:02x}").unwrap()
+            }
+            s.push('\n');
+        }
+    }
+    for o in &p.model.objects {
+        writeln!(s, "@object {} {} {}", o.instances.len(), o.volumes.len(), o.name).unwrap();
+        config(&mut s, &o.config);
+        writeln!(s, "@drop {}", o.auto_drop as u8).unwrap();
+        for x in o.layer_height_profile.get() {
+            writeln!(s, "@h {:016x}", x.to_bits()).unwrap()
+        }
+        for ([a, b], c) in o.layer_config_ranges.iter() {
+            writeln!(s, "@range {:016x} {:016x}", a.to_bits(), b.to_bits()).unwrap();
+            config(&mut s, c)
+        }
+        for p in &o.brim_points {
+            let [x, y, z] = p.pos.map(f32::to_bits);
+            writeln!(s, "@brim {x:08x} {y:08x} {z:08x} {:08x}", p.head_front_radius.to_bits()).unwrap()
+        }
+        if let Some(id) = &o.cut_id
+            && id.id != 0
+        {
+            writeln!(s, "@cut {} {} {}", id.id, id.check_sum, id.connectors_cnt).unwrap()
+        }
+        for i in &o.instances {
+            write!(s, "@i {}", i.printable as u8).unwrap();
+            matrix(&mut s, i.transform);
+            if let Some((t, d)) = i.assemble {
+                let [x, y, z] = d.map(f64::to_bits);
+                write!(s, "@assembly {x:016x} {y:016x} {z:016x}").unwrap();
+                matrix(&mut s, t)
+            }
+        }
+        for v in &o.volumes {
+            write!(s, "@volume {} {}\n@t", v.kind as i32, v.name).unwrap();
+            matrix(&mut s, v.transform);
+            config(&mut s, &v.config);
+            let src = &v.source;
+            let [x, y, z] = src.mesh_offset.map(f64::to_bits);
+            writeln!(
+                s,
+                "@src {} {} {x:016x} {y:016x} {z:016x} {} {} {}",
+                src.object_idx.map_or(-1, |x| x as i64),
+                src.volume_idx.map_or(-1, |x| x as i64),
+                src.from_inches as u8,
+                src.from_meters as u8,
+                src.input_file
+            )
+            .unwrap();
+            s.push_str("@matrix");
+            matrix(&mut s, src.transform);
+            if let Some(c) = &v.cut_info {
+                writeln!(
+                    s,
+                    "@connector {} {:08x} {:08x}",
+                    c.connector_type,
+                    c.radius_tolerance.to_bits(),
+                    c.height_tolerance.to_bits()
+                )
+                .unwrap()
+            }
+            for j in 0..v.mesh.indices().len() {
+                let prop = v.mesh.properties()[j];
+                if prop.kind != orca_mesh::FaceType::Normal {
+                    writeln!(s, "@property {j} {} {:016x}", prop.kind as u8, prop.area.to_bits()).unwrap()
+                }
+                for (k, a) in [&v.supported_facets, &v.seam_facets, &v.mmu_segmentation_facets, &v.fuzzy_skin_facets]
+                    .into_iter()
+                    .chain(&v.texture_displacement_facets)
+                    .enumerate()
+                {
+                    let x = a.get_triangle_as_string(j);
+                    if !x.is_empty() {
+                        writeln!(s, "@paint {j} {k} {x}").unwrap()
+                    }
+                }
+            }
+            for &[x, y, z] in v.mesh.vertices() {
+                writeln!(s, "@v {:08x} {:08x} {:08x}", x.to_bits(), y.to_bits(), z.to_bits()).unwrap()
+            }
+            for &[a, b, c] in v.mesh.indices() {
+                writeln!(s, "@f {a} {b} {c}").unwrap()
+            }
+        }
+    }
+    s
+}
+fn load(mode: &str, path: &Path) -> std::io::Result<Project> {
+    match mode {
+        "obj" | "stl" => {
+            let mut p = Project::default();
+            if mode == "obj" {
+                load_obj(&mut p.model, path, None)?;
+            } else {
+                load_stl(&mut p.model, path, None, 80)?;
+            }
+            Ok(p)
+        }
+        "amf" => load_amf(path).map(|v| v.0),
+        "prusa" => load_3mf(path, true),
+        _ => load_bbs_3mf(
+            path,
+            LoadStrategy::LOAD_MODEL | LoadStrategy::LOAD_CONFIG | LoadStrategy::CHECK_VERSION | LoadStrategy::SILENCE,
+        ),
+    }
+}
+fn main() {
+    let args: Vec<_> = std::env::args().collect();
+    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+        match load(&args[1], Path::new(&line)) {
+            Ok(p) => {
+                print!("{}", dump(&p));
+                if let Some(path) = args.get(2) {
+                    if matches!(args[1].as_str(), "obj" | "stl") {
+                        let mesh = &p.model.objects[0].volumes[0].mesh;
+                        store_obj(mesh, std::fs::File::create(format!("{path}.obj")).unwrap()).unwrap();
+                        let mesh = orca_mesh::TriangleMesh::new(mesh.as_ref().clone());
+                        for (ext, binary) in [("ascii.stl", false), ("stl", true)] {
+                            store_stl(&mesh, std::fs::File::create(format!("{path}.{ext}")).unwrap(), binary).unwrap()
+                        }
+                        continue;
+                    }
+                    let mut path = std::path::PathBuf::from(path);
+                    if path.is_dir() {
+                        path.push(Path::new(&line).file_name().unwrap())
+                    }
+                    std::fs::write(
+                        path,
+                        store_bbs_3mf(
+                            &p,
+                            SaveStrategy::from_bits_retain(args.get(3).and_then(|s| s.parse().ok()).unwrap_or(2)),
+                        )
+                        .unwrap(),
+                    )
+                    .unwrap()
+                }
+            }
+            Err(e) => {
+                eprintln!("{line} {e}");
+                println!("@error")
+            }
+        }
+    }
+}
+
+#[test]
+fn reference_split_project() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/split.3mf");
+    let p = load("bbs", &path).unwrap();
+    assert_eq!(dump(&p), include_str!("fixtures/split.txt"));
+    let bytes = store_bbs_3mf(&p, SaveStrategy::ZIP64).unwrap();
+    fn entries(data: &[u8]) -> Vec<(String, Vec<u8>)> {
+        use std::io::Read;
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(data)).unwrap();
+        (0..z.len())
+            .map(|i| {
+                let mut f = z.by_index(i).unwrap();
+                let mut b = Vec::new();
+                f.read_to_end(&mut b).unwrap();
+                (f.name().unwrap().into_owned(), b)
+            })
+            .collect()
+    }
+    assert_eq!(entries(&bytes), entries(include_bytes!("fixtures/saved.3mf")));
+}
+
+#[test]
+fn refuses_unsafe_package_paths() {
+    for path in ["../outside", "Metadata/../../x", "/abs", "C:/root", "..\\bad"] {
+        let mut p = Project::default();
+        p.parts.insert(path.into(), vec![]);
+        assert!(store_bbs_3mf(&p, SaveStrategy::default()).is_err());
+    }
+}
+
+#[test]
+fn backup_and_archive_filters() {
+    let p = load("bbs", &Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/split.3mf")).unwrap();
+    let dir = std::env::temp_dir().join(format!("project-replay-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("backup.3mf");
+    std::fs::write(&path, store_bbs_3mf(&p, SaveStrategy::BACKUP).unwrap()).unwrap();
+    let (name, bytes) = save_object_mesh(&p.model.objects[0], 1).unwrap();
+    let mesh = dir.join("backup").join(name);
+    std::fs::create_dir_all(mesh.parent().unwrap()).unwrap();
+    std::fs::write(&mesh, bytes).unwrap();
+    let restored = load_bbs_3mf(&path, LoadStrategy::RESTORE).unwrap();
+    assert_eq!(dump(&restored), dump(&p));
+    let z = read_zipper_archive(&path, &["metadata/"], &["config"]).unwrap();
+    assert!(z.entries.contains_key("metadata/brim_ear_points.txt"));
+    assert!(z.entries.keys().all(|k| !k.contains("config")));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+#[test]
+fn gcode_checksum() {
+    let mut p = Project::default();
+    p.parts.insert("Metadata/plate_1.gcode".into(), b"abc".to_vec());
+    let data = store_bbs_3mf(&p, SaveStrategy::WITH_GCODE).unwrap();
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(data)).unwrap();
+    let mut file = z.by_name("Metadata/plate_1.gcode.md5").unwrap();
+    let mut s = String::new();
+    std::io::Read::read_to_string(&mut file, &mut s).unwrap();
+    assert_eq!(s, "900150983CD24FB0D6963F7D28E17F72");
+}
+
+#[test]
+fn malicious_member_and_cyclic_components() {
+    use std::io::{Cursor, Write};
+    let dir = std::env::temp_dir().join(format!("project-invalid-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("bad.3mf");
+    let mut package = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    package.start_file("../outside", options).unwrap();
+    package.write_all(b"forbidden").unwrap();
+    std::fs::write(&path, package.finish().unwrap().into_inner()).unwrap();
+    assert!(read_zipper_archive(&path, &[""], &[]).is_err());
+    let mut package = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    package.start_file("_rels/.rels", options).unwrap();
+    package
+        .write_all(br#"<Relationships><Relationship Type="/3dmodel" Target="/3D/3dmodel.model"/></Relationships>"#)
+        .unwrap();
+    package.start_file("3D/3dmodel.model", options).unwrap();
+    package.write_all(br#"<model><resources><object id="1"><components><component objectid="1"/></components></object></resources><build><item objectid="1"/></build></model>"#).unwrap();
+    std::fs::write(&path, package.finish().unwrap().into_inner()).unwrap();
+    assert!(load("bbs", &path).is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}

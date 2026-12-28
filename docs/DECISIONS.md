@@ -121,3 +121,53 @@ on each run. Rust starts a local glibc sequence at seed 1 for each layer's
 grouping, anchoring, fill and ironing operations. Surfaces within an operation
 share its generator. The oracle calls `srand(1)` at the same boundaries,
 including before the standalone rotation query. No output is masked.
+
+### Filament grouping and flush order
+
+The two fixed ECMAScript expressions in FilamentGroupUtils use byte tests.
+The separator after `Sup` consumes one byte except CR and LF. Word characters
+are ASCII letters, digits and underscore. The order of the two matches matters.
+
+For grouping, supply the initial nozzle state in the order in which the C++
+status map is visited. With consecutive IDs 0 through 3 inserted in ascending
+order, libstdc++ visits 3 through 0. This determines which loaded nozzle on
+each extruder goes first. The layer planner also retains the upstream use of
+a matched filament value as an index into the reduced nozzle list. A layer
+can therefore have fewer output filaments than input filaments.
+
+Clustering uses the same elapsed-time and restart limits. The comparisons
+exercise all 30 restarts on small layers. Results when the time limit cuts
+off a search are unverified.
+
+### Wipe tower results
+
+An inactive nozzle change has no G-code and its C++ Eigen position vectors are uninitialized.
+Rust represents these positions with None. The replay includes all three vectors for active changes.
+It compares the other result fields, preview positions and widths, layer totals and G-code bytes exactly.
+For cone walls the reference calls the float overload of tan and then promotes the result to double.
+Seed 55555, plan 247 of 500, distinguishes that order from evaluating tan in double precision.
+
+### Layer tool scheduling
+
+Support input contains a print height and flags for support body and interface, indexed by print object.
+Custom G-code is stored as an index into the model's tick list, avoiding a pointer into a mutable static list.
+The first custom range can select an empty layer. With an empty third layer and a range starting at
+layer three, the release reference crashed in reorder_filaments_for_minimum_flush_volume on all three
+repeats. ToolOrderUtils.cpp asserts that the first custom sequence is nonempty and calls front() on it.
+Rust keeps empty layers and uses the first nonempty custom sequence to choose the starting group.
+The generator tests empty layers independently of explicit ranges. It still tests cyclic ordering on empty layers.
+For Type2 waits the bed includes its boundary. Seed 55555 exposed an exact edge at
+X = 0 mm where an open boundary would have moved the nozzle by 0.00586 mm.
+The fillet calculation uses single-precision sine and division before promoting the
+distance to double. Both steps affect the rounded points in the preview.
+
+### Bambu tower generation
+
+Print.cpp uses WipeTower::generate_new. A layer returning to its starting wall filament can emit
+two paths in the stored wall list. Only the last perimeter survives in the merged G-code.
+The merge retains the first result's elapsed time, including positive infinity for a perimeter
+starting with travel at zero feed. Normal Type1 moves leave the recorded filament totals at zero.
+The oracle compares these values directly, including the infinity bits.
+The Bambu rib offset uses the simplified printable paths. Polyline.cpp merges their separate
+bounding boxes, so a later horizontal or vertical segment with zero bounding area cannot
+extend the first path's bounds. Seed 55555, Type1 case 247, exposes this even on a rectangle.

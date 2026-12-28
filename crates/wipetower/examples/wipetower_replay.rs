@@ -1,0 +1,177 @@
+use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule, enums::PrintSequence};
+use orca_geometry::*;
+use orca_wipetower::*;
+use serde_json::{Value, json};
+use std::io::{self, BufRead};
+fn bits(x: f32) -> u64 {
+    (x as f64).to_bits()
+}
+fn pos(p: [f32; 2]) -> [u64; 2] {
+    p.map(bits)
+}
+fn change(t: &ToolChangeResult) -> Value {
+    let ex: Vec<_> = t.extrusions.iter().map(|e| json!([pos(e.pos), bits(e.width), e.tool])).collect();
+    let path = |v: &[[f32; 2]]| v.iter().copied().map(pos).collect::<Vec<_>>();
+    let n = &t.nozzle;
+    let mut nozzle = vec![json!(n.gcode), json!(path(&n.wipe_path)), json!(n.extruder_change)];
+    if let Some(p) = n.positions {
+        nozzle.push(json!(p.map(pos)))
+    }
+    json!([
+        bits(t.print_z),
+        bits(t.layer_height),
+        t.gcode,
+        ex,
+        pos(t.start),
+        pos(t.end),
+        bits(t.elapsed),
+        t.priming,
+        t.tool_change,
+        pos(t.change_start),
+        path(&t.wipe_path),
+        bits(t.purge_volume),
+        t.initial_tool,
+        t.new_tool,
+        t.finish_first,
+        t.contact,
+        nozzle,
+        t.combined_away,
+        t.force_travel,
+        t.unretract_on_arrival,
+        bits(t.extrusion_length())
+    ])
+}
+fn point(v: &Value) -> Point {
+    Point::new(v[0].as_i64().unwrap(), v[1].as_i64().unwrap())
+}
+fn xy(p: Point) -> [i64; 2] {
+    [p.x, p.y]
+}
+fn run(s: &str) -> Value {
+    let q: Value = serde_json::from_str(s).unwrap();
+    let mut c = DynamicConfig::default();
+    for (k, v) in q["config"].as_object().unwrap() {
+        c.set_deserialize(k, v.as_str().unwrap(), &mut SubstitutionContext::new(SubstitutionRule::Disable)).unwrap();
+    }
+    if let Some(v) = q.get("bambu") {
+        let plan: Vec<BambuLayer> = serde_json::from_value(v.clone()).unwrap();
+        let b = generate_bambu(&c, Scale::Standard, &plan).unwrap();
+        let t = b.result;
+        let changes = t.layers.iter().map(|row| row.iter().map(change).collect::<Vec<_>>()).collect::<Vec<_>>();
+        let walls = b
+            .walls
+            .iter()
+            .map(|(z, paths)| {
+                json!([
+                    bits(*z),
+                    paths.iter().map(|p| p.iter().copied().map(xy).collect::<Vec<_>>()).collect::<Vec<_>>()
+                ])
+            })
+            .collect::<Vec<_>>();
+        return json!([
+            changes,
+            t.used.into_iter().map(bits).collect::<Vec<_>>(),
+            t.count,
+            bits(b.width),
+            bits(t.depth),
+            bits(t.brim),
+            bits(t.rib_width),
+            bits(t.rib_length),
+            walls,
+            pos(t.rib_offset)
+        ]);
+    }
+    if let Some(v) = q.get("plan") {
+        let plan: Vec<LayerPlan> = serde_json::from_value(v.clone()).unwrap();
+        let t = generate(&c, Scale::Standard, &plan).unwrap();
+        let changes = t.layers.iter().map(|row| row.iter().map(change).collect::<Vec<_>>()).collect::<Vec<_>>();
+        let floats = |v: &[f32]| v.iter().copied().map(bits).collect::<Vec<_>>();
+        let pairs = t.depths.iter().map(|&(z, d)| [bits(z), bits(d)]).collect::<Vec<_>>();
+        let history = t.history.iter().map(|(z, v)| json!([bits(*z), floats(v)])).collect::<Vec<_>>();
+        return json!([
+            changes,
+            floats(&t.used),
+            t.count,
+            bits(t.depth),
+            bits(t.brim),
+            bits(t.rib_width),
+            bits(t.rib_length),
+            pairs,
+            history,
+            floats(&compact_z(&t.layers, 0.1)),
+            pos(t.rib_offset)
+        ]);
+    }
+    if let Some(v) = q.get("tools") {
+        let tools: Vec<usize> = serde_json::from_value(v.clone()).unwrap();
+        let p = prime(&c, q["prime_height"].as_f64().unwrap() as f32, &tools).unwrap();
+        return json!([
+            p.changes.iter().map(change).collect::<Vec<_>>(),
+            p.used.iter().copied().map(bits).collect::<Vec<_>>(),
+            p.changes.len(),
+            bits(p.depth),
+            bits(p.brim),
+            bits(p.rib_width),
+            bits(p.rib_length),
+            use_gap_wall(&c),
+            wait_for_temp(&c)
+        ]);
+    }
+    let kind = resolve_type(&c);
+    let ids: Vec<u32> = serde_json::from_value(q["ids"].clone()).unwrap();
+    let f = footprint(&c, kind, &ids, q["layer"].as_f64().unwrap(), q["height"].as_f64().unwrap());
+    let sequence = if q["by_object"].as_bool().unwrap() { PrintSequence::ByObject } else { PrintSequence::ByLayer };
+    let printed = prime_tower_is_printed(
+        &c,
+        sequence,
+        ids.len(),
+        q["instances"].as_u64().unwrap() as usize,
+        q["mixed"].as_bool().unwrap(),
+    );
+    let scale = if q["large"].as_bool().unwrap() { Scale::Large } else { Scale::Standard };
+    let body = outline(&c, kind, f, scale);
+    let points = body.points.iter().copied().map(xy).collect::<Vec<_>>();
+    let obstacles: Vec<_> = q["obstacles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| Polygon::new(row.as_array().unwrap().iter().map(point).collect()))
+        .collect();
+    let anchor = if f.depth > 0. {
+        nearest_clear_anchor(
+            BoundingBox::new(Point::new(0, 0), Point::new(120000000, 120000000)),
+            &body,
+            &obstacles,
+            point(&q["target"]),
+            scale,
+        )
+        .map(xy)
+    } else {
+        None
+    };
+    let volumes = wipe_volumes(&c).into_iter().flatten().map(|x| (x as f64).to_bits()).collect::<Vec<_>>();
+    json!([
+        kind as i32,
+        printed,
+        f.width.to_bits(),
+        f.depth.to_bits(),
+        f.height.to_bits(),
+        f.brim_width.to_bits(),
+        points,
+        anchor,
+        volumes
+    ])
+}
+fn main() {
+    for line in io::stdin().lock().lines() {
+        println!("{}", run(&line.unwrap()))
+    }
+}
+#[test]
+fn reference() {
+    let mut expected = include_str!("../../../oracle/wipetower/output.txt").lines();
+    for case in include_str!("../../../oracle/wipetower/input.txt").lines() {
+        assert_eq!(run(case).to_string(), expected.next().unwrap(), "{case}");
+    }
+    assert_eq!(expected.next(), None)
+}

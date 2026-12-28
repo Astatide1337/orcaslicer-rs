@@ -1,0 +1,117 @@
+//! Format/ZipperArchiveImport.cpp. Never extract member paths to disk.
+use super::*;
+pub(crate) const LIMIT: u64 = 256 << 20;
+pub(crate) fn safe(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('/')
+        && !name.contains(['\\', ':', '\0'])
+        && !name.split('/').any(|p| matches!(p, "." | ".."))
+}
+pub(crate) fn read_parts(path: &Path, include: impl Fn(&str) -> bool) -> Result<BTreeMap<String, Vec<u8>>> {
+    let f = std::fs::File::open(path)?;
+    if f.metadata()?.len() > LIMIT {
+        return Err(bad());
+    }
+    let mut z = zip::ZipArchive::new(io::BufReader::new(f))?;
+    if z.len() > 16384 {
+        return Err(bad());
+    }
+    let mut left = LIMIT;
+    let mut parts = BTreeMap::new();
+    for i in 0..z.len() {
+        let entry = z.by_index(i)?;
+        let name = entry.name()?.into_owned();
+        if !safe(&name) {
+            return Err(bad());
+        }
+        if entry.is_dir() || !include(&name) {
+            continue;
+        }
+        let size = entry.size();
+        left = left.checked_sub(size).ok_or_else(bad)?;
+        let mut data = Vec::new();
+        entry.take(size + 1).read_to_end(&mut data)?;
+        if data.len() as u64 != size {
+            return Err(bad());
+        }
+        parts.insert(name, data);
+    }
+    Ok(parts)
+}
+#[derive(Default)]
+pub struct ZipperArchive {
+    pub config: String,
+    pub profile: String,
+    pub entries: BTreeMap<String, Vec<u8>>,
+}
+pub fn read_zipper_archive(path: &Path, includes: &[&str], excludes: &[&str]) -> Result<ZipperArchive> {
+    let mut a = ZipperArchive::default();
+    for (name, data) in read_parts(path, |name| {
+        let n = name.to_ascii_lowercase();
+        includes.iter().any(|s| n.contains(s)) && !excludes.iter().any(|s| n.contains(s))
+    })? {
+        let name = name.to_ascii_lowercase();
+        match name.as_str() {
+            "config.ini" => a.config = String::from_utf8(data).map_err(|_| bad())?,
+            "prusaslicer.ini" => a.profile = String::from_utf8(data).map_err(|_| bad())?,
+            _ => {
+                a.entries.insert(name, data);
+            }
+        }
+    }
+    Ok(a)
+}
+pub fn extract_profile(
+    a: &ZipperArchive,
+    fallback: &mut DynamicConfig,
+) -> Result<(DynamicConfig, SubstitutionContext)> {
+    let mut ctx = SubstitutionContext::new(SubstitutionRule::Enable);
+    let mut profile = DynamicConfig::default();
+    profile.load_ini(&a.profile, &mut ctx).map_err(|_| bad())?;
+    if profile.is_empty() {
+        for line in a.config.lines() {
+            if let Some((key, value)) = line.split_once('=')
+                && key.trim() == "layerHeight"
+                && value.trim().parse::<f64>().is_ok()
+            {
+                for k in ["layer_height", "initial_layer_height"] {
+                    option(fallback, k, value.trim(), &mut ctx)?
+                }
+            }
+        }
+        return Ok((std::mem::take(fallback), ctx));
+    }
+    *fallback = profile.clone();
+    Ok((profile, ctx))
+}
+
+/// Backup packages reference separate, individually zipped objects under the
+/// package's sibling directory. Never follow origin.txt to an arbitrary file.
+pub(super) fn restore(path: &Path, parts: &mut BTreeMap<String, Vec<u8>>) -> Result<()> {
+    let Some(rels) = parts.get("3D/_rels/3dmodel.model.rels") else { return Ok(()) };
+    let doc = xml(rels)?;
+    let missing = children(doc.root_element(), "Relationship")
+        .map(|r| attr(r, "Target").trim_start_matches('/'))
+        .filter(|name| !parts.contains_key(*name))
+        .map(str::to_owned)
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut left = LIMIT - parts.values().map(|d| d.len() as u64).sum::<u64>();
+    for name in missing {
+        if !safe(&name) || !name.starts_with("3D/Objects/") || !name.ends_with(".model") {
+            return Err(bad());
+        }
+        let dir = path.with_extension("");
+        if dir.is_symlink() {
+            return Err(bad());
+        }
+        let base = dir.canonicalize()?;
+        let file = base.join(&name).canonicalize()?;
+        if !file.starts_with(&base) || !file.is_file() {
+            return Err(bad());
+        }
+        let data = read_parts(&file, |n| n == name)?.remove(&name).ok_or_else(bad)?;
+        left = left.checked_sub(data.len() as u64).ok_or_else(bad)?;
+        parts.insert(name, data);
+    }
+    Ok(())
+}

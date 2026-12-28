@@ -137,6 +137,11 @@ pub struct Exporter<'a> {
     pub(crate) state: LayerState,
     pub(crate) most_used_extruder: usize,
     pub(crate) ooze_prevention: bool,
+    /// The filament that the start G-code left in the nozzle.
+    pub(crate) start_filament: Option<usize>,
+    /// The last filament of each extruder.
+    pub(crate) loaded: Vec<Option<usize>>,
+    pub(crate) toolchange_count: i32,
     /// The pressure advance that the last filament began with.
     pub(crate) pa_reset: Option<f64>,
 }
@@ -182,7 +187,7 @@ impl<'a> Exporter<'a> {
     pub fn new(print: &'a Print, plate: &'a Plate, parser: PlaceholderParser) -> Result<Self> {
         let settings = &print.settings;
         let c = &settings.config;
-        let mut writer = GCodeWriter::new(c.clone(), plate.used_filaments.clone());
+        let mut writer = GCodeWriter::new(c.clone(), plate.filaments.clone());
         writer.offset = [settings.origin[0], settings.origin[1]];
         writer.full_gcode_comment = c.gcode_comments;
         writer.bbl = settings.is_bbl_printer;
@@ -205,7 +210,7 @@ impl<'a> Exporter<'a> {
             layer_index: -1,
             nominal_z: 0.,
             need_layer_lift: false,
-            wipe: Wipe { enable: plate.used_filaments.iter().any(|f| on(&c.wipe, *f)), ..Default::default() },
+            wipe: Wipe { enable: plate.filaments.iter().any(|f| on(&c.wipe, *f)), ..Default::default() },
             crossing: Crossing { use_external: false, external_once: false, disabled_once: true },
             planner: Planner::idle(settings.scale),
             external: None,
@@ -227,11 +232,14 @@ impl<'a> Exporter<'a> {
             last_mm3_per_mm: 0.,
             fans: RoleFans { on: [false; 20], layer: [-1; 20] },
             seam_totals: SeamTotals::default(),
-            parser: Parser::new(parser, plate.used_filaments.clone()),
+            parser: Parser::new(parser, plate.filaments.clone()),
             plate,
             state: LayerState { exclude_objects: c.exclude_object, ..Default::default() },
             most_used_extruder: 0,
             ooze_prevention: false,
+            start_filament: None,
+            loaded: vec![None; c.nozzle_diameter.len()],
+            toolchange_count: 0,
             pa_reset: None,
             writer,
         })

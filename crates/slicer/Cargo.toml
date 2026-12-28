@@ -18,6 +18,7 @@ orca-model = { path = "../model" }
 orca-perimeters = { path = "../perimeters" }
 orca-slices = { path = "../slices" }
 orca-toolpath = { path = "../toolpath" }
+orca-toolorder = { path = "../toolorder" }
 rayon.workspace = true
 
 [dev-dependencies]
@@ -43,4 +44,8 @@ test = true
 [[example]]
 name = "contour_z"
 path = "../../oracle/contour_z/replay.rs"
+test = true
+
+[[example]]
+name = "toolordering_replay"
 test = true

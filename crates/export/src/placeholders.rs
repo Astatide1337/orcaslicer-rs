@@ -19,6 +19,7 @@ pub(crate) struct Start {
     /// For each nozzle the first filament that it prints with, or -1.
     pub first: Vec<i32>,
     pub first_non_support: Vec<i32>,
+    pub used: Vec<usize>,
     pub max_additional_fan: f32,
     pub bed_temperature: i32,
     pub nozzle_temperature: i32,
@@ -105,7 +106,7 @@ impl Exporter<'_> {
         }
     }
 
-    fn outer_wall_volumetric_speed(&self, filament: usize) -> Result<f32> {
+    pub(crate) fn outer_wall_volumetric_speed(&self, filament: usize) -> Result<f32> {
         let settings = &self.print.settings;
         let (c, o, r) = (self.c, &settings.default_object_config, &settings.default_region_config);
         let limit = *get_at(&c.filament_max_volumetric_speed, self.filament_index(filament)) as f32;
@@ -201,7 +202,7 @@ impl Exporter<'_> {
             ("long_retraction_when_ec", (*get_at(&c.long_retractions_when_ec, fi)).into()),
             ("total_layer_count", self.layer_count as i32),
             ("current_object_idx", 0),
-            ("total_toolchanges", 0),
+            ("total_toolchanges", crate::tools::count_changes(&plate.tools)),
             ("num_extruders", c.nozzle_diameter.len() as i32),
             ("bed_temperature_initial_layer_single", start.bed_temperature),
             ("max_print_height", c.printable_height as i32),
@@ -278,11 +279,11 @@ impl Exporter<'_> {
         set.insert("nozzle_diameter_at_nozzle_id", Value::Floats(c.nozzle_diameter.clone()));
         set.insert("nozzle_volume_types", Value::Strings(nozzle_types));
         let mut used = vec![0; SLOTS.max(c.filament_diameter.len())];
-        plate.used_filaments.iter().for_each(|f| used[*f] = 1);
+        start.used.iter().for_each(|f| used[*f] = 1);
         set.insert("is_extruder_used", Value::Bools(used));
-        let highest = |v: &[i32]| plate.used_filaments.iter().map(|f| *get_at(v, *f)).max();
+        let highest = |v: &[i32]| plate.filaments.iter().map(|f| *get_at(v, *f)).max();
         set.insert("overall_chamber_temperature", Value::Int(highest(&c.chamber_temperature).unwrap_or(0).max(0)));
-        let vitrification = plate.used_filaments.iter().map(|f| *get_at(&c.temperature_vitrification, *f)).min();
+        let vitrification = plate.filaments.iter().map(|f| *get_at(&c.temperature_vitrification, *f)).min();
         set.insert("min_vitrification_temperature", Value::Int(vitrification.unwrap_or(i32::MAX)));
         let exhaust = c.during_print_exhaust_fan_speed.iter().map(|v| (f64::from(*v) / 100. * 255.) as i32);
         set.insert("during_print_exhaust_fan_speed_num", Value::Ints(exhaust.collect()));
@@ -365,7 +366,7 @@ impl Exporter<'_> {
 
     pub(crate) fn chamber_temperature(&self) -> Option<i32> {
         let c = self.c;
-        let used = &self.plate.used_filaments;
+        let used = &self.plate.filaments;
         let active = c.support_chamber_temp_control && used.iter().any(|f| on(&c.activate_chamber_temp_control, *f));
         used.iter().map(|f| *get_at(&c.chamber_temperature, *f)).max().filter(|t| active && *t > 0)
     }
