@@ -1,4 +1,6 @@
 //! Model.hpp and Model.cpp. Objects own volumes and instances in insertion order.
+mod edit;
+pub use edit::*;
 pub mod custom_gcode;
 mod selector;
 use orca_config::DynamicConfig;

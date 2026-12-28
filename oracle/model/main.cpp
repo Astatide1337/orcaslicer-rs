@@ -25,7 +25,7 @@ static Transform3d read_matrix() {
     for (int i=0;i<3;++i) for (int j=0;j<4;++j) std::cin >> t(i,j);
     return t;
 }
-int main() {
+int main(int argc, char **) {
     boost::log::core::get()->set_logging_enabled(false);
     int n,k,op;
     while (std::cin >> n >> k >> op) {
@@ -42,7 +42,7 @@ int main() {
             auto *v=obj->add_volume(TriangleMesh(its_make_cube(x,y,z)),ModelVolumeType(i%3==2));
             id(v);
             for (auto x:v->get_offset()) bits(x);
-            v->set_material_id("PLA");
+            if (argc==1) v->set_material_id("PLA");
             v->set_transformation(read_matrix());
         }
         for (int i=0;i<k;++i) {
@@ -56,6 +56,16 @@ int main() {
         box(obj->bounding_box_exact());
         box(obj->bounding_box_approx());
         mesh(obj->mesh());
+        if (argc>1) {
+            ModelObjectPtrs converted;
+            obj->convert_units(converted,ConversionType(op%4),op%2 ? std::vector<int>{0} : std::vector<int>{});
+            mesh(converted.front()->mesh());
+            model.objects.push_back(converted.front());
+            ModelObjectPtrs parts;
+            obj->split(&parts,false);
+            std::cout << parts.size() << ' ';
+            for (auto part:parts) mesh(part->mesh());
+        }
         if (op==4) {
             obj->merge();
             mesh(obj->raw_mesh());

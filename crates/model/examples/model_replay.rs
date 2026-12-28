@@ -18,7 +18,7 @@ fn mesh(s: &mut String, m: IndexedTriangleSet) {
         write!(s, "{i} ").unwrap()
     }
 }
-fn replay(row: &str) -> String {
+fn replay(row: &str, edit: bool) -> String {
     let mut t = row.split_ascii_whitespace();
     let [n, k, op]: [usize; 3] = std::array::from_fn(|_| t.next().unwrap().parse().unwrap());
     let mut s = String::new();
@@ -57,6 +57,17 @@ fn replay(row: &str) -> String {
         }
     }
     mesh(&mut s, o.mesh());
+    if edit {
+        use orca_model::ConversionType::*;
+        let conversion = [ToInch, FromInch, ToMeter, FromMeter][op % 4];
+        let converted = o.convert_units(conversion, if op % 2 == 1 { &[0] } else { &[] }, 0);
+        mesh(&mut s, converted.mesh());
+        let parts = o.split().unwrap();
+        write!(s, "{} ", parts.len()).unwrap();
+        for part in parts {
+            mesh(&mut s, part.mesh());
+        }
+    }
     if op == 4 {
         o.merge();
         mesh(&mut s, o.raw_mesh());
@@ -78,12 +89,19 @@ fn replay(row: &str) -> String {
 }
 fn main() -> io::Result<()> {
     for row in io::stdin().lock().lines() {
-        println!("{}", replay(&row?));
+        println!("{}", replay(&row?, std::env::args().nth(1).is_some()));
     }
     Ok(())
 }
 #[test]
 fn model() {
-    let actual = include_str!("../../../oracle/model/cases.txt").lines().map(replay).collect::<Vec<_>>().join("\n");
+    let actual = include_str!("../../../oracle/model/cases.txt")
+        .lines()
+        .map(|r| replay(r, false))
+        .collect::<Vec<_>>()
+        .join("\n");
     assert_eq!(actual, include_str!("../../../oracle/model/expected.txt").trim());
+    let edited =
+        include_str!("../../../oracle/model/cases.txt").lines().map(|r| replay(r, true)).collect::<Vec<_>>().join("\n");
+    assert_eq!(edited, include_str!("../../../oracle/model/edited.txt").trim());
 }
