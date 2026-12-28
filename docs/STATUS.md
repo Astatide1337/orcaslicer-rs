@@ -34,6 +34,7 @@ The program cannot slice yet: the units below are the parts it will be made of.
 | G-code writer, reader, filters, time estimate | `gcode` | GPT-6.3 Astra | `oracle/gcode/run.sh`: 104,000 writer calls, 50,000 extruder states, 416 filter runs and 390 processor runs. Rechecked with new seeds and three other sliced files. Windows and plug-in post-processing and part of the processor's result are missing; forced ooze prevention with T1000 crashes the reference and is not compared | yes |
 | Flat-bed brim | `brim` | GPT-6.3 Astra | `oracle/brim/run.sh`: 1,500 identical plates (seeds 994, 1721 and 58372). Includes automatic widths, ears, inner brims, multiple groups and instances, normal and tree supports. Belt brim is separate and unported | yes |
 | Layer fills and ironing | `slicer`, `fill` | GPT-6.3 Astra | `oracle/layer_fill/run.sh 55555 580` matched 8,700 layers from reference-prepared surfaces at both scales, including all 29 sparse settings, 113 multi-region models, 119 models with multiple body boxes and both ironing patterns. Random rotation draws use a per-operation seed as described in DECISIONS.md. | yes |
+| Filament grouping and flush order | `toolorder` | GPT-6.3 Astra | `oracle/toolorder/run.sh` matched 2,000 cases (316 and 55555), including all six flow solvers, saved alternatives, AMS matching, clustering and layer sequences. Seed 55555 took 0.349 s in Rust and 8.276 s in C++ on one core including JSON. | no |
 
 Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts that take one.
 

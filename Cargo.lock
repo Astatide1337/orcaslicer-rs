@@ -362,6 +362,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-toolorder"
+version = "2.5.5"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "orca-toolpath"
 version = "2.5.5"
 dependencies = [

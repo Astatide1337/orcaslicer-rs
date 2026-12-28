@@ -117,3 +117,20 @@ on each run. Rust starts a local glibc sequence at seed 1 for each layer's
 grouping, anchoring, fill and ironing operations. Surfaces within an operation
 share its generator. The oracle calls `srand(1)` at the same boundaries,
 including before the standalone rotation query. No output is masked.
+
+### Filament grouping and flush order
+
+The two fixed ECMAScript expressions in FilamentGroupUtils use byte tests.
+The separator after `Sup` consumes one byte except CR and LF. Word characters
+are ASCII letters, digits and underscore. The order of the two matches matters.
+
+For grouping, supply the initial nozzle state in the order in which the C++
+status map is visited. With consecutive IDs 0 through 3 inserted in ascending
+order, libstdc++ visits 3 through 0. This determines which loaded nozzle on
+each extruder goes first. The layer planner also retains the upstream use of
+a matched filament value as an index into the reduced nozzle list. A layer
+can therefore have fewer output filaments than input filaments.
+
+Clustering uses the same elapsed-time and restart limits. The comparisons
+exercise all 30 restarts on small layers. Results when the time limit cuts
+off a search are unverified.

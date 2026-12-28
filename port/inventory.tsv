@@ -177,10 +177,10 @@ src/libslic3r/Feature/Interlocking/InterlockingGenerator.cpp	357	ported	crates/p
 src/libslic3r/Feature/Interlocking/InterlockingGenerator.hpp	185	ported	crates/perimeters	oracle/perimeters/interlock.sh
 src/libslic3r/Feature/Interlocking/VoxelUtils.cpp	231	ported	crates/perimeters	oracle/perimeters/interlock.sh
 src/libslic3r/Feature/Interlocking/VoxelUtils.hpp	217	ported	crates/perimeters	oracle/perimeters/interlock.sh
-src/libslic3r/FilamentGroup.cpp	1571	todo		
-src/libslic3r/FilamentGroup.hpp	278	todo		
-src/libslic3r/FilamentGroupUtils.cpp	361	todo		
-src/libslic3r/FilamentGroupUtils.hpp	116	todo		
+src/libslic3r/FilamentGroup.cpp	1571	ported	crates/toolorder	oracle/toolorder/run.sh
+src/libslic3r/FilamentGroup.hpp	278	ported	crates/toolorder	oracle/toolorder/run.sh
+src/libslic3r/FilamentGroupUtils.cpp	361	ported	crates/toolorder	oracle/toolorder/run.sh
+src/libslic3r/FilamentGroupUtils.hpp	116	ported	crates/toolorder	oracle/toolorder/run.sh
 src/libslic3r/FilamentMixer.cpp	908	done	crates/config/src/mixer	oracle/config/run.sh
 src/libslic3r/FilamentMixer.hpp	187	done	crates/config/src/mixer	oracle/config/run.sh
 src/libslic3r/FilamentMixerModel.hpp	819	done	crates/config/src/mixer	oracle/config/run.sh
@@ -323,8 +323,8 @@ src/libslic3r/GCode/Thumbnails.cpp	623	partial	crates/config/src/thumbnails.rs	l
 src/libslic3r/GCode/Thumbnails.hpp	112	todo		
 src/libslic3r/GCode/TimelapsePosPicker.cpp	685	ported	crates/gcode/src/timelapse.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/TimelapsePosPicker.hpp	93	ported	crates/gcode/src/timelapse.rs	oracle/gcode/run.sh
-src/libslic3r/GCode/ToolOrderUtils.cpp	1493	todo		
-src/libslic3r/GCode/ToolOrderUtils.hpp	216	todo		
+src/libslic3r/GCode/ToolOrderUtils.cpp	1493	ported	crates/toolorder	oracle/toolorder/run.sh
+src/libslic3r/GCode/ToolOrderUtils.hpp	216	ported	crates/toolorder	oracle/toolorder/run.sh
 src/libslic3r/GCode/ToolOrdering.cpp	3756	todo		
 src/libslic3r/GCode/ToolOrdering.hpp	451	todo		
 src/libslic3r/GCode/WipePathHelpers.cpp	962	todo		
