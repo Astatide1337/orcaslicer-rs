@@ -5,7 +5,7 @@ pub use pattern::{Pattern, infill_direction, pattern_from_name};
 pub mod adaptive;
 mod adaptive_tpms;
 pub mod lightning;
-mod random;
+pub mod random;
 pub use adaptive_tpms::{AdaptiveTpms, Equation};
 mod field;
 pub use field::{AdaptiveInfillField, FieldSlice};

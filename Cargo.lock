@@ -321,6 +321,19 @@ name = "orca-regex"
 version = "2.5.5"
 
 [[package]]
+name = "orca-seams"
+version = "2.5.5"
+dependencies = [
+ "orca-config",
+ "orca-fill",
+ "orca-geometry",
+ "orca-mesh",
+ "orca-model",
+ "orca-slicer",
+ "orca-toolpath",
+]
+
+[[package]]
 name = "orca-slicer"
 version = "2.5.5"
 dependencies = [

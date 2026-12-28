@@ -300,19 +300,19 @@ src/libslic3r/GCode/OrderingStrategies.cpp	550	partial	crates/geometry	oracle/ch
 src/libslic3r/GCode/OrderingStrategies.hpp	153	partial	crates/geometry	oracle/chain/run.sh
 src/libslic3r/GCode/PchipInterpolatorHelper.cpp	104	todo		
 src/libslic3r/GCode/PchipInterpolatorHelper.hpp	76	todo		
-src/libslic3r/GCode/PreciseSeam.cpp	1061	todo		
-src/libslic3r/GCode/PreciseSeam.hpp	200	todo		
-src/libslic3r/GCode/PreciseSeamInternal.hpp	42	todo		
+src/libslic3r/GCode/PreciseSeam.cpp	1061	partial	crates/seams	oracle/seams/run.sh
+src/libslic3r/GCode/PreciseSeam.hpp	200	partial	crates/seams	oracle/seams/run.sh
+src/libslic3r/GCode/PreciseSeamInternal.hpp	42	partial	crates/seams	oracle/seams/run.sh
 src/libslic3r/GCode/PressureEqualizer.cpp	969	todo		
 src/libslic3r/GCode/PressureEqualizer.hpp	218	todo		
 src/libslic3r/GCode/PrintExtents.cpp	204	todo		
 src/libslic3r/GCode/PrintExtents.hpp	30	todo		
 src/libslic3r/GCode/RetractWhenCrossingPerimeters.cpp	65	todo		
 src/libslic3r/GCode/RetractWhenCrossingPerimeters.hpp	33	todo		
-src/libslic3r/GCode/SeamContour.cpp	261	todo		
-src/libslic3r/GCode/SeamContour.hpp	61	todo		
-src/libslic3r/GCode/SeamPlacer.cpp	2459	todo		
-src/libslic3r/GCode/SeamPlacer.hpp	197	todo		
+src/libslic3r/GCode/SeamContour.cpp	261	partial	crates/seams	oracle/seams/run.sh
+src/libslic3r/GCode/SeamContour.hpp	61	partial	crates/seams	oracle/seams/run.sh
+src/libslic3r/GCode/SeamPlacer.cpp	2459	partial	crates/seams	oracle/seams/run.sh
+src/libslic3r/GCode/SeamPlacer.hpp	197	partial	crates/seams	oracle/seams/run.sh
 src/libslic3r/GCode/SmallAreaInfillFlowCompensator.cpp	123	todo		
 src/libslic3r/GCode/SmallAreaInfillFlowCompensator.hpp	37	todo		
 src/libslic3r/GCode/SpiralVase.cpp	227	todo		
@@ -603,8 +603,8 @@ src/libslic3r/TriangleMeshSlicer.cpp	2698	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/TriangleMeshSlicer.hpp	142	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/caps.sh
 src/libslic3r/TriangleSelector.cpp	2617	partial	crates/model	oracle/model/paint.sh oracle/model/remap.sh
 src/libslic3r/TriangleSelector.hpp	603	partial	crates/model	oracle/model/paint.sh oracle/model/remap.sh
-src/libslic3r/TriangleSetSampling.cpp	76	todo		
-src/libslic3r/TriangleSetSampling.hpp	22	todo		
+src/libslic3r/TriangleSetSampling.cpp	76	partial	crates/seams	oracle/seams/run.sh
+src/libslic3r/TriangleSetSampling.hpp	22	partial	crates/seams	oracle/seams/run.sh
 src/libslic3r/TriangulateWall.cpp	158	todo		
 src/libslic3r/TriangulateWall.hpp	156	todo		
 src/libslic3r/Triangulation.cpp	346	partial	crates/geometry	oracle/geometry/cdt.sh

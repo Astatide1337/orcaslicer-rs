@@ -29,6 +29,7 @@ The program cannot slice yet: the units below are the parts it will be made of.
 | Layer heights | `slicer` | Claude | `oracle/slicing/run.sh`: 20,000 requests | no |
 | Objects, regions, slicing into layers | `slicer` | Claude | `oracle/print/run.sh`: 16,800 identical requests including painted objects (seeds 3781–3788, 4901–4908 and 6811–6818, 700 each); interlocking, belts and re-using earlier results are missing | no |
 | Flat-bed brim | `brim` | GPT-6.3 Astra | `oracle/brim/run.sh`: 1,500 identical plates (seeds 994, 1721 and 58372). Includes automatic widths, ears, inner brims, multiple groups and instances, normal and tree supports. Belt brim is separate and unported | pending |
+| Seam components | `seams` | GPT-6.3 Astra | `oracle/seams/run.sh` seeds 1126, 1193 and 1379 matched 15,000 candidate, contour and visibility requests and 750 plates for wall extraction, angles and modifier clipping. Full painted seam placement, spline alignment and G-code integration remain open. | pending |
 
 Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts that take one.
 
