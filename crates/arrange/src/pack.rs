@@ -40,6 +40,14 @@ impl Bed {
             }
         }
     }
+    /// The same for the hull of a pile, which the original leaves empty for up to three points.
+    fn overfit_pile(&self, points: Vec<Point>) -> f64 {
+        match self {
+            Self::Irregular(_) if points.len() <= 3 => 1.,
+            Self::Irregular(_) => self.overfit(&convex_hull(points).points),
+            _ => self.overfit(&points),
+        }
+    }
     /// `NfpPlacer::overfit`: how much too large the outline is, at most 0 if it fits somewhere.
     fn overfit(&self, points: &[Point]) -> f64 {
         let bin = self.bounds();
@@ -48,7 +56,8 @@ impl Bed {
             Self::Circle(_, r) => subplex::circle(points).1 - r,
             Self::Irregular(poly) => {
                 let shift = bin.nest_center() - b.nest_center();
-                if points.iter().all(|&v| poly.contains(v + shift, true)) { -1. } else { 1. }
+                let moved: Vec<_> = points.iter().map(|&v| v + shift).collect();
+                if covers(poly, &moved) { -1. } else { 1. }
             }
             _ => {
                 let excess = b.size() - bin.size();
@@ -87,6 +96,22 @@ impl Placed {
         self.b.translate(d);
         self.meta.translation += d;
     }
+}
+/// Whether the bed holds the whole convex outline, not just its corners (`boost::geometry::within`).
+fn covers(bed: &Polygon, outline: &[Point]) -> bool {
+    let edges = |points: &[Point]| -> Vec<(Point, Point)> {
+        points.iter().copied().zip(points.iter().copied().cycle().skip(1)).collect()
+    };
+    if outline.is_empty() || !outline.iter().all(|&v| bed.contains(v, true)) {
+        return false;
+    }
+    let own = edges(outline);
+    // A corner of the bed inside the outline, or an edge of the bed all the way through it.
+    let turn = |(a, b): (Point, Point), v: Point| cross_sign(b - a, v - a);
+    let within = |v: Point| own.iter().all(|&e| turn(e, v) > 0) || own.iter().all(|&e| turn(e, v) < 0);
+    let crosses =
+        |a: (Point, Point), b: (Point, Point)| turn(a, b.0) * turn(a, b.1) < 0 && turn(b, a.0) * turn(b, a.1) < 0;
+    edges(&bed.points).iter().all(|&e| !within(e.0) && !own.iter().any(|&o| crosses(e, o)))
 }
 /// `_Item::rotation` leaves equal angles untouched, including opposite zero signs.
 fn turn_to(angle: &mut f64, to: f64) {
@@ -231,6 +256,8 @@ struct Packer<'a> {
     p: &'a ArrangeParams,
     /// Whether the finished pile moves to the middle.
     aligns: bool,
+    /// Where on the bed, from 0 to 1.
+    center: [f64; 2],
     items: Vec<Placed>,
 }
 impl Packer<'_> {
@@ -477,19 +504,13 @@ impl Packer<'_> {
                     let miss = (subplex::circle(&pts).1 - r).max(0.);
                     cost += miss * miss;
                 }
-                if !preloaded
-                    && (p.is_seq_print || p.is_belt)
-                    && let Bed::Irregular(shape) = self.bed
-                    && !poly
-                        .points
-                        .iter()
-                        .map(|&v| v + d)
-                        .chain(plate.pile.iter().copied())
-                        .all(|v| shape.contains(v, true))
-                {
-                    cost += LARGE_COST_TO_REJECT;
-                } else if !preloaded && matches!(self.bed, Bed::Irregular(_)) && self.bed.overfit(&with_pile(d)) > 0. {
-                    cost += 1.;
+                if !preloaded && let Bed::Irregular(shape) = self.bed {
+                    let points = with_pile(d);
+                    if !(p.is_seq_print || p.is_belt) {
+                        cost += self.bed.overfit_pile(points).max(0.);
+                    } else if points.len() <= 3 || !covers(shape, &convex_hull(points).points) {
+                        cost += LARGE_COST_TO_REJECT;
+                    }
                 }
                 // NfpPlacer::overfit applies during optimization. At infinite-bed
                 // scale a rounded edge sample can miss the envelope by one unit.
@@ -513,7 +534,7 @@ impl Packer<'_> {
             for path in regions.iter().flat_map(|r| r.contours()) {
                 if let Some((d, s)) = search(path, p, score)
                     && own.is_none_or(|(_, old)| s < old)
-                    && self.bed.overfit(&with_pile(d)) <= 0.
+                    && self.bed.overfit_pile(with_pile(d)) <= 0.
                 {
                     own = Some((d, s));
                 }
@@ -531,7 +552,6 @@ impl Packer<'_> {
     }
     /// `NfpPlacer::finalAlign`
     fn align(&mut self, plate: &Plate) {
-        let p = self.p;
         let bin = self.bed.bounds();
         if plate.items.is_empty() || !self.aligns {
             return;
@@ -551,10 +571,7 @@ impl Packer<'_> {
         }
         let b = placed.iter().filter(|v| !v.meta.is_virt_object).map(|v| v.b).reduce(combined).unwrap_or_default();
         let target = bin.min
-            + Point::new(
-                (bin.size().x as f64 * p.align_center[0]) as i64,
-                (bin.size().y as f64 * p.align_center[1]) as i64,
-            );
+            + Point::new((bin.size().x as f64 * self.center[0]) as i64, (bin.size().y as f64 * self.center[1]) as i64);
         let mut d = target - b.nest_center();
         let on_bin = |lo: i64, hi: i64, bin_lo: i64, bin_hi: i64, shift: i64| {
             if hi - lo >= bin_hi - bin_lo {
@@ -652,11 +669,15 @@ pub fn arrange(
         }
         a.extrude_ids.first() < b.extrude_ids.first()
     });
-    let aligns = (p.do_final_align || p.align_center != [0.5; 2])
+    // A place this close to the middle is the middle.
+    let center = if p.align_center.iter().any(|c| (c - 0.5).abs() > 0.001) { p.align_center } else { [0.5; 2] };
+    let aligns = (p.do_final_align || center != [0.5; 2])
         && (p.compacted_tower_growth < 0 || !items.iter().any(|a| a.height > p.clearance_height_to_rod as f64));
-    let mut packer = Packer { bed, p, aligns, items: vec![] };
+    let mut packer = Packer { bed, p, aligns, center, items: vec![] };
     let mut add = |v: &ArrangePolygon| {
-        let v = Placed::new(v, None, v.outline(v.inflation - p.scale.scaled(2. * EPSILON), v.rotation));
+        let mut v = v.clone();
+        v.inflation -= p.scale.scaled(2. * EPSILON);
+        let v = Placed::new(&v, None, v.outline(v.inflation, v.rotation));
         let inside = v.meta.is_virt_object || v.b.overlap(bed.bounds());
         packer.items.push(v);
         (packer.items.len() - 1, inside)
@@ -800,5 +821,44 @@ pub(super) trait NestCenter {
 impl NestCenter for BoundingBox {
     fn nest_center(self) -> Point {
         Point::new(self.min.x / 2 + self.max.x / 2, self.min.y / 2 + self.max.y / 2)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn square(x: i64, y: i64, w: i64, h: i64) -> Vec<Point> {
+        [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| Point::new(x, y)).to_vec()
+    }
+    fn item(points: Vec<Point>) -> ArrangePolygon {
+        ArrangePolygon {
+            poly: ExPolygon { contour: Polygon::new(points), holes: vec![] },
+            bed_idx: 0,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_notch_in_the_bed_is_not_part_of_it() {
+        let corners = [(0, 0), (100, 0), (100, 100), (60, 100), (60, 40), (40, 40), (40, 100), (0, 100)];
+        let bed = Polygon::new(corners.map(|(x, y)| Point::new(x, y)).to_vec());
+        assert!(!covers(&bed, &square(20, 60, 60, 20)));
+        assert!(!covers(&bed, &square(20, 20, 60, 60)));
+        assert!(covers(&bed, &square(0, 0, 100, 40)));
+        assert!(covers(&bed, &square(60, 0, 40, 100)));
+        assert!(!covers(&bed, &[]));
+    }
+
+    #[test]
+    fn a_target_next_to_the_middle_is_the_middle() {
+        let mm = 1_000_000;
+        let bed = Bed::from_points(square(0, 0, 200 * mm, 200 * mm), Scale::Standard);
+        for (at, expected) in [(0.5005, 100 * mm), (0.502, 100 * mm + mm * 2 / 5)] {
+            let mut items = [item(square(-5 * mm, -5 * mm, 10 * mm, 10 * mm))];
+            let p = ArrangeParams { align_center: [at, 0.5], do_final_align: true, ..Default::default() };
+            arrange(&mut items, &[], &bed, &p, &mut ());
+            assert_eq!(items[0].translation.x, expected);
+        }
     }
 }

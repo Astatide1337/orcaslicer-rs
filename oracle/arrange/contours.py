@@ -9,14 +9,18 @@ def items(line):
         n = int(w[i + 7]); out.append(w[i:i + 8 + 2 * n]); i += 8 + 2 * n
     return out[:count], out[count:]
 def request(rng, pool, fixed):
-    size = rng.choice([180, 220, 256, 300, 350, 420]) * 1000000; kind = rng.choice(['box', 'box', 'box', 'circle', 'irregular'])
+    size = rng.choice([180, 220, 256, 300, 350, 420]) * 1000000; kind = rng.choice(['box', 'box', 'box', 'circle', 'irregular', 'notch'])
     if kind == 'box': bed = [(0, 0), (size, 0), (size, size), (0, size)]
     elif kind == 'circle': bed = [(round(size / 2 * math.cos(a * math.tau / 72)), round(size / 2 * math.sin(a * math.tau / 72))) for a in range(72)]
     else: bed = [(0, 0), (size, 0), (size, size * 3 // 4), (size * 3 // 4, size), (0, size)]
+    if kind == 'notch':
+        a, b, h = sorted([rng.uniform(.2, .8), rng.uniform(.2, .8)]) + [rng.uniform(.3, .9)]
+        bed = [(0, 0), (size, 0), (size, size), (int(size * b), size), (int(size * b), int(size * h)), (int(size * a), int(size * h)), (int(size * a), size), (0, size)]
     seq = rng.random() < .5; chosen = []
     for _ in range(rng.randint(1, 7)):
         a = list(rng.choice(pool)); a[0] = '0'; a[1] = str(rng.choice([1000000, 4500000, 20000500, 32500500]) if rng.random() < .5 else int(a[1]))
         a[2] = str(rng.choice([float(a[2]), rng.uniform(1, 200)])); a[6] = str(rng.choice([1, 1, 1, 2, 3]))
+        if rng.random() < .1: r = rng.randint(5, 60) * 1000000; a[7:] = ['3', *map(str, [-r, -r, r, -r, 0, r])] + a[8 + 2 * int(a[7]):]
         chosen += [a] * rng.choice([1, 1, 1, 2, 4])
     more = [f for f in fixed if rng.random() < .1][:1] if kind == 'box' else []
     head = ['-5', len(bed), len(chosen), len(more), int(seq), int(rng.random() < .6), rng.choice([200, 250, 350]), rng.choice([20, 36, 60]), rng.choice([90, 140]), int(rng.random() < .8)]
