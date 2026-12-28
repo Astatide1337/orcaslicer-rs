@@ -68,7 +68,7 @@ impl PrintObject {
         p: &PrintSettings,
         bridges: &[(&Surface, &Layer)],
         data: &mut InfillData,
-    ) -> super::Result<()> {
+    ) {
         let scale = p.scale;
         let nozzle = p.config.nozzle_diameter.iter().copied().fold(0., f64::max);
         let settings: Vec<_> = self
@@ -84,11 +84,11 @@ impl PrintObject {
             .collect();
         data.octrees.clear();
         if self.layers.is_empty() || !settings.iter().any(|s| s.0 > 0.) {
-            return Ok(());
+            return;
         }
         let mut mesh = self.model.raw_indexed_triangle_set();
         if mesh.vertices().is_empty() {
-            return Ok(());
+            return;
         }
         let axes: [Vec3d; 3] = from_fn(|i| to_octree(from_fn(|j| if i == j { 1. } else { 0. })));
         let rotation = Transformation { matrix: from_fn(|i| [axes[0][i], axes[1][i], axes[2][i], 0.]) };
@@ -101,8 +101,7 @@ impl PrintObject {
                 (l.print_z - l.height) as f32 as f64,
                 false,
                 scale,
-            )
-            .map_err(|_| super::Error::Slicing("Could not triangulate a bridge for adaptive infill".into()))?;
+            );
             let body = l.separated_body_at(s.expolygon.contour.points[0], scale);
             for tri in points.chunks_exact(3) {
                 let t = from_fn(|i| to_octree(tri[i]));
@@ -145,6 +144,5 @@ impl PrintObject {
             }
             data.octrees.push(trees)
         }
-        Ok(())
     }
 }

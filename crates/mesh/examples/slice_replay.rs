@@ -67,7 +67,7 @@ fn replay(row: &str, action: &str) -> String {
     if matches!(action, "cut" | "caps") {
         for z in zs {
             let (upper, lower) = if action == "caps" {
-                orca_mesh::slicer::cut_mesh_capped(&mesh, z, Default::default()).unwrap()
+                orca_mesh::slicer::cut_mesh_capped(&mesh, z, Default::default())
             } else {
                 orca_mesh::slicer::cut_mesh(&mesh, z, Default::default())
             };

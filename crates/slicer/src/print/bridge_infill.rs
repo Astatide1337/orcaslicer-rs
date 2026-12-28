@@ -92,7 +92,7 @@ impl PrintObject {
             .collect();
         let fields = this.prepare_adaptive_infill_fields(print);
         let mut data = InfillData { fields, lightning, ..Default::default() };
-        this.prepare_adaptive_infill_data(print, &surfaces, &mut data)?;
+        this.prepare_adaptive_infill_data(print, &surfaces, &mut data);
         let layers: Vec<_> = candidates.keys().copied().collect();
         let infill: BTreeMap<_, _> = layers
             .par_iter()

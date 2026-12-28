@@ -134,7 +134,7 @@ fn answer(input: &str) -> String {
                 .map(move |s| (s, l))
         })
         .collect();
-    o.prepare_adaptive_infill_data(p, &bridges, &mut data).unwrap();
+    o.prepare_adaptive_infill_data(p, &bridges, &mut data);
     data.fields = o.prepare_adaptive_infill_fields(p);
     data.lightning = o.prepare_lightning_infill_data(p);
     let mut out = vec![];

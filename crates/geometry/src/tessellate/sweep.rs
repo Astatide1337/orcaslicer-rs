@@ -31,547 +31,799 @@
 ** Author: Eric Veach, July 1994.
 **
 */
-// GLU mesh.c, sweep.c, tessmono.c and render.c for planar contours.
-// Twin halfedges occupy consecutive slots. Faces retain GLU insertion order.
-use super::*;
-type Edge = usize;
-#[derive(Clone, Copy)]
-struct Half {
-    org: usize,
-    on: Edge,
-    next: Edge,
-    face: usize,
-}
-#[derive(Clone, Copy)]
-struct Face {
-    edge: Edge,
-    inside: bool,
-}
-#[derive(Default)]
-struct Mesh {
-    pts: Vec<Vec3d>,
-    data: Vec<Vec3d>,
-    edges: Vec<Half>,
-    faces: Vec<Face>,
-    order: Vec<usize>,
-}
-
-fn sign(u: Vec3d, v: Vec3d, w: Vec3d) -> f64 {
-    let l = v[0] - u[0];
-    let r = w[0] - v[0];
-    if l + r > 0. { (v[1] - w[1]) * l + (v[1] - u[1]) * r } else { 0. }
-}
-
-impl Mesh {
-    fn next(&self, e: Edge) -> Edge {
-        self.edges[e].next
-    }
-    fn on(&self, e: Edge) -> Edge {
-        self.edges[e].on
-    }
-    fn prev(&self, e: Edge) -> Edge {
-        self.on(e) ^ 1
-    }
-    fn op(&self, e: Edge) -> Edge {
-        self.next(e ^ 1)
-    }
-    fn dn(&self, e: Edge) -> Edge {
-        self.on(e ^ 1) ^ 1
-    }
-    fn org(&self, e: Edge) -> Vec3d {
-        self.pts[self.edges[e].org]
-    }
-    fn dst(&self, e: Edge) -> Vec3d {
-        self.org(e ^ 1)
-    }
-    fn left(&self, e: Edge) -> usize {
-        self.edges[e].face
-    }
-    fn ring(&mut self, pts: Vec<Vec3d>) {
-        let n = pts.len();
-        let base = self.edges.len();
-        let f = self.faces.len();
-        for i in 0..n {
-            let e = base + 2 * i;
-            let next = base + 2 * ((i + 1) % n);
-            let prev = base + 2 * ((i + n - 1) % n);
-            self.edges.push(Half { org: self.pts.len() + i, on: prev ^ 1, next, face: f });
-            self.edges.push(Half { org: self.pts.len() + (i + 1) % n, on: next, next: prev ^ 1, face: f + 1 });
-            debug_assert_eq!(self.edges.len(), e + 2);
-        }
-        self.pts.extend(pts);
-        self.faces.push(Face { edge: base, inside: false });
-        self.faces.push(Face { edge: base ^ 1, inside: false });
-        self.order.extend([f + 1, f]);
-    }
-    fn splice(&mut self, a: Edge, b: Edge) {
-        let (x, y) = (self.on(a), self.on(b));
-        self.edges[x ^ 1].next = b;
-        self.edges[y ^ 1].next = a;
-        self.edges[a].on = y;
-        self.edges[b].on = x;
-    }
-    fn splice_loops(&mut self, a: Edge, b: Edge) {
-        if a == b {
-            return;
-        }
-        let f = self.left(a);
-        let split = f == self.left(b);
-        if !split {
-            self.join(b, f);
-        }
-        self.splice(b, a);
-        if split {
-            self.split(b, f);
-            self.faces[f].edge = a;
-        }
-    }
-    fn relabel(&mut self, start: Edge, f: usize) {
-        let mut e = start;
-        loop {
-            self.edges[e].face = f;
-            e = self.next(e);
-            if e == start {
-                break;
-            }
-        }
-    }
-    fn split(&mut self, e: Edge, f: usize) {
-        let new = self.faces.len();
-        self.faces.push(Face { edge: e, inside: self.faces[f].inside });
-        let i = self.order.iter().position(|&x| x == f).unwrap();
-        self.order.insert(i, new);
-        self.relabel(e, new);
-    }
-    fn join(&mut self, e: Edge, f: usize) {
-        let old = self.left(e);
-        self.order.retain(|&i| i != old);
-        self.relabel(e, f);
-    }
-    fn connect(&mut self, a: Edge, b: Edge) -> Edge {
-        let f = self.left(a);
-        let split = f == self.left(b);
-        if !split {
-            self.join(b, f);
-        }
-        let e = self.edges.len();
-        self.edges.push(Half { org: self.edges[a ^ 1].org, on: e, next: e ^ 1, face: f });
-        self.edges.push(Half { org: self.edges[b].org, on: e ^ 1, next: e, face: f });
-        self.splice(e, self.next(a));
-        self.splice(e ^ 1, b);
-        self.faces[f].edge = e ^ 1;
-        if split {
-            self.split(e, f);
-        }
-        e
-    }
-    fn delete(&mut self, e: Edge) {
-        let f = self.left(e ^ 1);
-        let split = f == self.left(e);
-        if !split {
-            self.join(e, f);
-        }
-        self.faces[f].edge = self.op(e);
-        self.splice(e, self.op(e));
-        if split {
-            self.split(e, f);
-        }
-        let f = self.left(e);
-        self.faces[f].edge = self.op(e ^ 1);
-        self.splice(e ^ 1, self.op(e ^ 1));
-    }
-
-    fn monotone(&mut self, face: usize) {
-        let mut up = self.faces[face].edge;
-        while self.dst(up) <= self.org(up) {
-            up = self.prev(up);
-        }
-        while self.org(up) <= self.dst(up) {
-            up = self.next(up);
-        }
-        let mut lo = self.prev(up);
-        while self.next(up) != lo {
-            if self.dst(up) <= self.org(lo) {
-                while self.next(lo) != up
-                    && (self.dst(self.next(lo)) <= self.dst(lo)
-                        || sign(self.org(lo), self.dst(lo), self.dst(self.next(lo))) <= 0.)
-                {
-                    lo = self.connect(self.next(lo), lo) ^ 1;
-                }
-                lo = self.prev(lo);
-            } else {
-                while self.next(lo) != up
-                    && (self.org(self.prev(up)) <= self.org(up)
-                        || sign(self.dst(up), self.org(up), self.org(self.prev(up))) >= 0.)
-                {
-                    up = self.connect(up, self.prev(up)) ^ 1;
-                }
-                up = self.next(up);
-            }
-        }
-        while self.next(self.next(lo)) != up {
-            lo = self.connect(self.next(lo), lo) ^ 1;
-        }
-    }
-    fn render(&self, flip: bool, out: &mut Vec<Vec3d>) {
-        let mut used: Vec<_> = self.faces.iter().map(|f| !f.inside).collect();
-        let mut singles = vec![];
-        for &f in &self.order {
-            if used[f] {
-                continue;
-            }
-            let start = self.faces[f].edge;
-            let mut best = (1, start, false);
-            for strip in [false, true] {
-                for base in [start, self.next(start), self.prev(start)] {
-                    let mut trail = vec![];
-                    let mut e = base;
-                    while !used[self.left(e)] {
-                        used[self.left(e)] = true;
-                        trail.push(self.left(e));
-                        e = if strip && trail.len() % 2 == 1 { self.next(e) ^ 1 } else { self.on(e) };
-                    }
-                    let tail = trail.len();
-                    let end = e;
-                    e = base;
-                    while !used[self.left(e ^ 1)] {
-                        used[self.left(e ^ 1)] = true;
-                        trail.push(self.left(e ^ 1));
-                        e = if strip && (trail.len() - tail) % 2 == 0 { self.dn(e) } else { self.op(e) };
-                    }
-                    let mut size = trail.len();
-                    if strip {
-                        if tail % 2 == 0 {
-                            e = end ^ 1;
-                        } else if (size - tail) % 2 == 1 {
-                            size -= 1;
-                            e = self.on(e);
-                        }
-                    }
-                    if size > best.0 {
-                        best = (size, e, strip);
-                    }
-                    for id in trail {
-                        used[id] = false;
-                    }
-                }
-            }
-            let (size, mut e, strip) = best;
-            if size == 1 {
-                singles.push(start);
-                used[f] = true;
-                continue;
-            }
-            let mut a = self.org(e);
-            let mut b = self.dst(e);
-            for i in 0..size {
-                used[self.left(e)] = true;
-                let c = if strip && i % 2 == 0 {
-                    e = self.next(e) ^ 1;
-                    self.org(e)
-                } else {
-                    e = self.on(e);
-                    self.dst(e)
-                };
-                out.extend(if flip ^ (strip && i % 2 == 1) { [a, c, b] } else { [a, b, c] });
-                if strip {
-                    a = b;
-                }
-                b = c;
-            }
-        }
-        for e in singles.into_iter().rev() {
-            let [a, b, c] = [self.org(e), self.dst(e), self.dst(self.next(e))];
-            out.extend(if flip { [a, c, b] } else { [a, b, c] });
-        }
-    }
-}
+//! sweep.c, priorityq.c and dict.c of the GLU tessellator: cuts the plane into monotone faces.
+//!
+//! The regions between the edges at the sweep line form a list from bottom to top.
+//! Each region knows the edge above it, which is directed from right to left.
+use super::geometry::{edge_eval, edge_intersect, edge_sign, vert_eq, vert_leq};
+use super::mesh::{Edge, Mesh, NONE};
 
 #[derive(Clone, Copy)]
 struct Region {
     edge: Edge,
-    temporary: bool,
+    winding: i32,
     inside: bool,
+    /// The edge or the one below it changed, so their order has to be checked.
+    dirty: bool,
+    /// The edge is temporary. It only marks where a vertex without edges to the right is.
+    fix_upper_edge: bool,
+    above: usize,
+    below: usize,
+}
+const REGION: Region =
+    Region { edge: NONE, winding: 0, inside: false, dirty: false, fix_upper_edge: false, above: 0, below: 0 };
+
+/// The vertices in front of the sweep line: a sorted array for the input and a heap for intersections.
+#[derive(Default)]
+struct Queue {
+    keys: Vec<Option<usize>>,
+    order: Vec<usize>,
+    heap: Heap,
+}
+#[derive(Default)]
+struct Heap {
+    size: usize,
+    /// Handles in heap order, from index 1.
+    nodes: Vec<usize>,
+    /// The vertex and the place in the heap of each handle, or the next free handle.
+    handles: Vec<(Option<usize>, usize)>,
+    free: usize,
+}
+impl Heap {
+    fn leq(&self, mesh: &Mesh, a: usize, b: usize) -> bool {
+        let key = |h: usize| self.handles[h].0.unwrap();
+        vert_leq(mesh, key(a), key(b))
+    }
+    fn float_down(&mut self, mesh: &Mesh, mut at: usize) {
+        let handle = self.nodes[at];
+        loop {
+            let mut child = at << 1;
+            if child < self.size && self.leq(mesh, self.nodes[child + 1], self.nodes[child]) {
+                child += 1;
+            }
+            if child > self.size || self.leq(mesh, handle, self.nodes[child]) {
+                self.nodes[at] = handle;
+                self.handles[handle].1 = at;
+                return;
+            }
+            self.nodes[at] = self.nodes[child];
+            self.handles[self.nodes[at]].1 = at;
+            at = child;
+        }
+    }
+    fn float_up(&mut self, mesh: &Mesh, mut at: usize) {
+        let handle = self.nodes[at];
+        loop {
+            let parent = at >> 1;
+            if parent == 0 || self.leq(mesh, self.nodes[parent], handle) {
+                self.nodes[at] = handle;
+                self.handles[handle].1 = at;
+                return;
+            }
+            self.nodes[at] = self.nodes[parent];
+            self.handles[self.nodes[at]].1 = at;
+            at = parent;
+        }
+    }
+    fn minimum(&self) -> Option<usize> {
+        if self.size == 0 { None } else { self.handles[self.nodes[1]].0 }
+    }
+    fn insert(&mut self, mesh: &Mesh, v: usize) -> usize {
+        self.size += 1;
+        if self.nodes.len() <= self.size {
+            self.nodes.resize(self.size + 1, 0);
+            self.handles.resize(self.size + 1, (None, 0));
+        }
+        let handle = if self.free == 0 { self.size } else { self.free };
+        if self.free != 0 {
+            self.free = self.handles[handle].1;
+        }
+        self.nodes[self.size] = handle;
+        self.handles[handle] = (Some(v), self.size);
+        self.float_up(mesh, self.size);
+        handle
+    }
+    fn release(&mut self, handle: usize) {
+        self.handles[handle] = (None, self.free);
+        self.free = handle;
+    }
+    fn extract(&mut self, mesh: &Mesh) -> Option<usize> {
+        let min = self.minimum()?;
+        let handle = self.nodes[1];
+        self.nodes[1] = self.nodes[self.size];
+        self.handles[self.nodes[1]].1 = 1;
+        self.release(handle);
+        self.size -= 1;
+        if self.size > 0 {
+            self.float_down(mesh, 1);
+        }
+        Some(min)
+    }
+    fn delete(&mut self, mesh: &Mesh, handle: usize) {
+        let at = self.handles[handle].1;
+        self.nodes[at] = self.nodes[self.size];
+        self.handles[self.nodes[at]].1 = at;
+        self.size -= 1;
+        if at <= self.size {
+            if at <= 1 || self.leq(mesh, self.nodes[at >> 1], self.nodes[at]) {
+                self.float_down(mesh, at);
+            } else {
+                self.float_up(mesh, at);
+            }
+        }
+        self.release(handle);
+    }
+}
+impl Queue {
+    fn new(mesh: &mut Mesh) -> Self {
+        let vertices = mesh.vertex_order();
+        for (i, &v) in vertices.iter().enumerate() {
+            mesh.vertices[v].handle = -(i as isize + 1);
+        }
+        let mut order: Vec<usize> = (0..vertices.len()).collect();
+        // Equal vertices keep the order that this very quicksort gives them.
+        let leq = |a: usize, b: usize| vert_leq(mesh, vertices[a], vertices[b]);
+        let mut seed: u64 = 2_016_473_283;
+        let mut stack = vec![(0isize, vertices.len() as isize - 1)];
+        while let Some((mut p, mut r)) = stack.pop() {
+            while r > p + 10 {
+                seed = seed.wrapping_mul(1_539_415_821).wrapping_add(1);
+                let pivot_at = p + (seed % (r - p + 1) as u64) as isize;
+                order.swap(pivot_at as usize, p as usize);
+                let pivot = order[p as usize];
+                let (mut i, mut j) = (p - 1, r + 1);
+                loop {
+                    loop {
+                        i += 1;
+                        if leq(order[i as usize], pivot) {
+                            break;
+                        }
+                    }
+                    loop {
+                        j -= 1;
+                        if leq(pivot, order[j as usize]) {
+                            break;
+                        }
+                    }
+                    // The reference swaps once more after the last pass and takes it back.
+                    if i >= j {
+                        break;
+                    }
+                    order.swap(i as usize, j as usize);
+                }
+                if i - p < r - j {
+                    stack.push((j + 1, r));
+                    r = i - 1;
+                } else {
+                    stack.push((p, i - 1));
+                    p = j + 1;
+                }
+            }
+            for i in p + 1..=r {
+                let v = order[i as usize];
+                let mut j = i;
+                while j > p && !leq(v, order[j as usize - 1]) {
+                    order[j as usize] = order[j as usize - 1];
+                    j -= 1;
+                }
+                order[j as usize] = v;
+            }
+        }
+        Self { keys: vertices.into_iter().map(Some).collect(), order, heap: Heap::default() }
+    }
+    /// The next vertex, and whether it is from the heap.
+    fn peek(&self, mesh: &Mesh) -> Option<(usize, bool)> {
+        let sorted = self.order.last().map(|&i| self.keys[i].unwrap());
+        match (sorted, self.heap.minimum()) {
+            (Some(a), Some(b)) => Some(if vert_leq(mesh, b, a) { (b, true) } else { (a, false) }),
+            (Some(a), None) => Some((a, false)),
+            (None, b) => Some((b?, true)),
+        }
+    }
+    fn drop_deleted(&mut self) {
+        while self.order.last().is_some_and(|&i| self.keys[i].is_none()) {
+            self.order.pop();
+        }
+    }
+    fn extract(&mut self, mesh: &Mesh) -> Option<usize> {
+        let (v, heap) = self.peek(mesh)?;
+        if heap {
+            return self.heap.extract(mesh);
+        }
+        self.order.pop();
+        self.drop_deleted();
+        Some(v)
+    }
+    fn delete(&mut self, mesh: &Mesh, handle: isize) {
+        if handle >= 0 {
+            return self.heap.delete(mesh, handle as usize);
+        }
+        self.keys[(-(handle + 1)) as usize] = None;
+        self.drop_deleted();
+    }
 }
 
-fn eval(u: Vec3d, v: Vec3d, w: Vec3d) -> f64 {
-    let l = v[0] - u[0];
-    let r = w[0] - v[0];
-    if l + r <= 0. {
-        0.
-    } else if l < r {
-        (v[1] - u[1]) + (u[1] - w[1]) * (l / (l + r))
-    } else {
-        (v[1] - w[1]) + (w[1] - u[1]) * (r / (l + r))
+struct Sweep<'a> {
+    mesh: &'a mut Mesh,
+    queue: Queue,
+    /// Index 0 is the head of the list of regions, without an edge.
+    regions: Vec<Region>,
+    event: usize,
+}
+
+/// Marks the faces inside the polygon by the odd-even rule and makes all of them monotone.
+pub(super) fn compute_interior(mesh: &mut Mesh) {
+    remove_degenerate_edges(mesh);
+    let queue = Queue::new(mesh);
+    let mut sweep = Sweep { mesh, queue, regions: vec![REGION], event: NONE };
+    sweep.run();
+    remove_degenerate_faces(mesh);
+}
+
+/// Combines two vertices at the same place. That of `a` stays.
+fn merge_vertices(mesh: &mut Mesh, a: Edge, b: Edge) {
+    let v = mesh.org(a);
+    mesh.vertices[v].output = Some(mesh.vertices[v].coords);
+    mesh.splice(a, b);
+}
+fn add_winding(mesh: &mut Mesh, to: Edge, from: Edge) {
+    mesh.edges[to].winding += mesh.edges[from].winding;
+    mesh.edges[to ^ 1].winding += mesh.edges[from ^ 1].winding;
+}
+/// Removes edges without length and contours with less than three vertices.
+fn remove_degenerate_edges(mesh: &mut Mesh) {
+    let mut e = mesh.next_edge(0);
+    while e != 0 {
+        let mut next = mesh.next_edge(e);
+        let mut lnext = mesh.lnext(e);
+        if vert_eq(mesh, mesh.org(e), mesh.dst(e)) && mesh.lnext(lnext) != e {
+            merge_vertices(mesh, lnext, e);
+            mesh.delete(e);
+            e = lnext;
+            lnext = mesh.lnext(e);
+        }
+        if mesh.lnext(lnext) == e {
+            if lnext != e {
+                if lnext == next || lnext == next ^ 1 {
+                    next = mesh.next_edge(next);
+                }
+                mesh.delete(lnext);
+            }
+            if e == next || e == next ^ 1 {
+                next = mesh.next_edge(next);
+            }
+            mesh.delete(e);
+        }
+        e = next;
     }
 }
-fn intersection_axis(mut a: Vec3d, mut b: Vec3d, mut c: Vec3d, mut d: Vec3d) -> f64 {
-    if a > b {
-        std::mem::swap(&mut a, &mut b);
-    }
-    if c > d {
-        std::mem::swap(&mut c, &mut d);
-    }
-    if a > c {
-        std::mem::swap(&mut a, &mut c);
-        std::mem::swap(&mut b, &mut d);
-    }
-    let (mut u, mut v, y) =
-        if b <= d { (eval(a, c, b), eval(c, b, d), b[0]) } else { (sign(a, c, b), -sign(a, d, b), d[0]) };
-    let x = c[0];
-    if u + v < 0. {
-        u = -u;
-        v = -v;
-    }
-    u = u.max(0.);
-    v = v.max(0.);
-    if u <= v { if v == 0. { (x + y) / 2. } else { x + (y - x) * (u / (u + v)) } } else { y + (x - y) * (v / (u + v)) }
-}
-impl Mesh {
-    fn split_at(&mut self, e: Edge, id: usize) -> Edge {
-        let new = self.edges.len();
-        let back = self.op(e);
-        let old = self.edges[e];
-        let right = self.left(e ^ 1);
-        self.edges.push(Half { org: id, on: e, next: self.next(e ^ 1), face: right });
-        self.edges.push(Half { org: old.org, on: old.on, next: e, face: old.face });
-        self.edges[back].on = new ^ 1;
-        self.edges[old.on ^ 1].next = new ^ 1;
-        self.edges[e].org = id;
-        self.edges[e].on = new;
-        self.edges[e ^ 1].next = new;
-        new
-    }
-    fn intersection(&mut self, lo: Edge, hi: Edge, event: Vec3d) -> Option<[Edge; 2]> {
-        let (a, b, c, d) = (self.dst(lo), self.org(lo), self.dst(hi), self.org(hi));
-        if a == c || b == d || a >= d || c >= b {
-            return None;
+/// Removes faces with only two edges.
+fn remove_degenerate_faces(mesh: &mut Mesh) {
+    let mut f = mesh.next_face(0);
+    while f != 0 {
+        let next = mesh.next_face(f);
+        let e = mesh.faces[f].edge;
+        if mesh.lnext(mesh.lnext(e)) == e {
+            add_winding(mesh, mesh.onext(e), e);
+            mesh.delete(e);
         }
-        if if b < d { sign(c, b, d) <= 0. } else { sign(a, d, b) >= 0. } {
-            return None;
-        }
-        if if a < c { sign(a, c, b) <= 0. } else { sign(c, a, d) >= 0. } {
-            return None;
-        }
-        let xy = |[x, y, z]: Vec3d| [y, x, z];
-        let p = [intersection_axis(a, b, c, d), intersection_axis(xy(a), xy(b), xy(c), xy(d)), event[2]];
-        if p <= event || p >= b || p >= d {
-            return None;
-        }
-        // GLU passes the weighted original coordinates to its combine callback.
-        // The sweep uses the unrounded intersection for all geometric decisions.
-        let weighted = |e: Edge| {
-            let dist = |q: Vec3d| (p[0] - q[0]).abs() + (p[1] - q[1]).abs();
-            let (r, s) = (dist(self.org(e)), dist(self.dst(e)));
-            let x = (0.5 * s / (r + s)) as f32 as f64;
-            let y = (0.5 * r / (r + s)) as f32 as f64;
-            let a = self.data[self.edges[e].org];
-            let b = self.data[self.edges[e ^ 1].org];
-            [a[0] * x + b[0] * y, a[1] * x + b[1] * y]
-        };
-        let u = weighted(hi);
-        let v = weighted(lo);
-        let id = self.pts.len();
-        self.pts.push(p);
-        self.data.push([u[0] + v[0], u[1] + v[1], event[2]]);
-        let up = self.split_at(hi, id);
-        let down = self.split_at(lo, id);
-        self.splice_loops(self.op(lo), hi);
-        Some([up, down])
+        f = next;
     }
 }
-impl Mesh {
-    fn sweep(&mut self) -> Result<(), SweepRequired> {
-        let mut events: Vec<_> = (0..self.pts.len()).collect();
-        events.sort_unstable_by(|&a, &b| self.pts[a].partial_cmp(&self.pts[b]).unwrap());
-        let mut skip = vec![false; events.len()];
-        for w in events.windows(2) {
-            if self.pts[w[0]] == self.pts[w[1]] && w[0].abs_diff(w[1]) != 2 {
-                return Err(SweepRequired);
-            }
-        }
-        let mut reverse: Vec<_> = (0..self.pts.len()).map(|v| self.on(2 * v)).collect();
-        let mut active: Vec<Region> = vec![];
-        events.reverse();
-        let mut extra = vec![];
-        while let Some(v) = events.pop() {
-            if skip.get(v) == Some(&true) {
-                continue;
-            }
-            let point = self.pts[v];
-            let mut outgoing = vec![];
-            let orig = v * 2;
-            for e in if v < reverse.len() { [orig, reverse[v]] } else { extra[v - reverse.len()] } {
-                if point < self.dst(e) {
-                    outgoing.push(e);
-                }
-            }
-            if outgoing.len() == 2 && self.dst(outgoing[0]) == self.dst(outgoing[1]) {
-                let (a, b) = (self.edges[reverse[v] ^ 1].org, self.edges[orig ^ 1].org);
-                if b != a + 2 {
-                    return Err(SweepRequired);
-                }
-                self.splice_loops(self.op(orig ^ 1), reverse[v] ^ 1);
-                self.delete(reverse[v]);
-                let e = orig ^ 1;
-                let f = self.left(e);
-                if f != self.left(e ^ 1) {
-                    return Err(SweepRequired);
-                }
-                self.faces[f].edge = self.op(e);
-                self.splice(e, self.op(e));
-                skip[a] = true;
-                reverse[b] = reverse[a];
-                self.edges[reverse[a]].org = b;
-                continue;
-            }
-            let mut at = active
-                .iter()
-                .position(|r| self.edges[r.edge].org == v)
-                .unwrap_or_else(|| active.partition_point(|r| sign(self.dst(r.edge), point, self.org(r.edge)) > 0.));
-            let mut end = at;
-            while end < active.len() && self.edges[active[end].edge].org == v {
-                end += 1;
-            }
-            if at == end
-                && at < active.len()
-                && active[at].temporary
-                && sign(self.dst(active[at].edge), point, self.org(active[at].edge)) == 0.
+
+const SENTINEL: f64 = 4. * super::MAX_COORD;
+
+impl Sweep<'_> {
+    fn run(&mut self) {
+        self.add_sentinel(-SENTINEL);
+        self.add_sentinel(SENTINEL);
+        while let Some(v) = self.queue.extract(self.mesh) {
+            while let Some((next, _)) = self.queue.peek(self.mesh)
+                && vert_eq(self.mesh, next, v)
             {
-                let edge = active[at].edge;
-                let rest = self.split_at(edge, v);
-                self.delete(rest);
-                active[at].temporary = false;
-                self.splice_loops(if reverse[v] > orig { reverse[v] } else { orig }, edge);
-                end += 1;
-            } else if at == end {
-                if at > 0 && at < active.len() {
-                    let (low, high) = (active[at - 1], active[at]);
-                    let above = self.dst(low.edge) <= self.dst(high.edge);
-                    let index = if above { at } else { at - 1 };
-                    if high.inside || active[index].temporary {
-                        let event = if reverse[v] > orig { reverse[v] } else { orig };
-                        let e = if above {
-                            self.connect(event ^ 1, self.next(high.edge))
-                        } else {
-                            self.connect(self.dn(low.edge), event) ^ 1
-                        };
-                        if active[index].temporary {
-                            self.delete(active[index].edge);
-                            active[index].edge = e;
-                            at = index;
-                        } else {
-                            active.insert(at, Region { edge: e, inside: true, temporary: false });
-                        }
-                        end = at + 1;
-                    }
-                }
-            } else {
-                if end < active.len() && active[end].temporary {
-                    let old = active[end].edge;
-                    let e = self.connect(active[end - 1].edge ^ 1, self.next(old));
-                    self.delete(old);
-                    active[end].edge = e;
-                    end += 1;
-                }
-                if at > 0 && active[at - 1].temporary {
-                    let old = active[at - 1].edge;
-                    let e = self.connect(self.prev(active[at].edge), old ^ 1);
-                    self.delete(old);
-                    at -= 1;
-                    active[at].edge = e;
-                }
+                self.queue.extract(self.mesh);
+                merge_vertices(self.mesh, self.mesh.vertices[v].edge, self.mesh.vertices[next].edge);
             }
-            let mut inside = active.get(at).is_some_and(|r| r.inside);
-            let bottom = active.get(at).map(|r| r.edge);
-            let top = active[at..end].last().map(|r| r.edge);
-            for r in active.drain(at..end).rev() {
-                let f = self.left(r.edge);
-                self.faces[f] = Face { edge: r.edge, inside: r.inside };
+            self.sweep_event(v);
+        }
+        let mut r = self.regions[0].above;
+        while r != 0 {
+            let next = self.above(r);
+            self.delete_region(r);
+            r = next;
+        }
+    }
+    fn add_sentinel(&mut self, t: f64) {
+        let e = self.mesh.make_edge();
+        for (v, s) in [(self.mesh.org(e), SENTINEL), (self.mesh.dst(e), -SENTINEL)] {
+            self.mesh.vertices[v].s = s;
+            self.mesh.vertices[v].t = t;
+        }
+        self.event = self.mesh.dst(e);
+        // Unlike other edges, a sentinel is not marked with its region.
+        self.insert_region(0, Region { edge: e, ..REGION });
+    }
+
+    fn above(&self, r: usize) -> usize {
+        self.regions[r].above
+    }
+    fn below(&self, r: usize) -> usize {
+        self.regions[r].below
+    }
+    fn up(&self, r: usize) -> Edge {
+        self.regions[r].edge
+    }
+    fn sign(&self, u: usize, v: usize, w: usize) -> f64 {
+        edge_sign(self.mesh, u, v, w)
+    }
+    fn leq(&self, a: usize, b: usize) -> bool {
+        vert_leq(self.mesh, a, b)
+    }
+    fn eq(&self, a: usize, b: usize) -> bool {
+        vert_eq(self.mesh, a, b)
+    }
+    fn set_dirty(&mut self, regions: &[usize]) {
+        regions.iter().for_each(|&r| self.regions[r].dirty = true);
+    }
+    /// Whether one edge is at or below another one at the sweep line. Both are directed to the left.
+    fn edge_leq(&self, a: Edge, b: Edge) -> bool {
+        let m = &*self.mesh;
+        let event = self.event;
+        let ((org1, dst1), (org2, dst2)) = ((m.org(a), m.dst(a)), (m.org(b), m.dst(b)));
+        if dst1 == event {
+            if dst2 == event {
+                if self.leq(org1, org2) {
+                    return self.sign(dst2, org1, org2) <= 0.;
+                }
+                return self.sign(dst1, org2, org1) >= 0.;
             }
-            if outgoing.is_empty() {
-                if at > 0 && at < active.len() && active[at].inside {
-                    let lo = active[at - 1].edge;
-                    let hi = active[at].edge;
-                    let dst = if self.org(lo) <= self.org(hi) { self.op(lo) } else { hi };
-                    let e = self.connect(self.prev(bottom.ok_or(SweepRequired)?), dst);
-                    active.insert(at, Region { edge: e ^ 1, temporary: true, inside: true });
-                }
-            } else {
-                if outgoing.len() == 2 {
-                    let (a, b) = (self.dst(outgoing[0]), self.dst(outgoing[1]));
-                    if if a <= b { sign(point, a, b) > 0. } else { sign(point, b, a) < 0. } {
-                        outgoing.swap(0, 1);
-                    }
-                }
-                if let Some(mut prev) = top {
-                    for &e in outgoing.iter().rev() {
-                        if self.on(e) != prev {
-                            self.splice_loops(self.op(e), e);
-                            self.splice_loops(self.op(prev), e);
-                        }
-                        prev = e;
-                    }
-                }
-                for e in outgoing {
-                    active.insert(at, Region { edge: e ^ 1, temporary: false, inside });
-                    inside = !inside;
-                    at += 1;
-                }
-            }
-            for pair in active.windows(2) {
-                if pair[0].temporary || pair[1].temporary {
-                    continue;
-                }
-                let id = self.pts.len();
-                if let Some(edges) = self.intersection(pair[0].edge, pair[1].edge, point) {
-                    extra.push(edges);
-                    let next = events.partition_point(|&idx| self.pts[idx] > self.pts[id]);
-                    events.insert(next, id);
-                }
+            return self.sign(dst2, event, org2) <= 0.;
+        }
+        if dst2 == event {
+            return self.sign(dst1, event, org1) >= 0.;
+        }
+        edge_eval(m, dst1, event, org1) >= edge_eval(m, dst2, event, org2)
+    }
+    /// Puts a region into the list, somewhere below another one.
+    fn insert_region(&mut self, above: usize, region: Region) -> usize {
+        let mut below = self.below(above);
+        while below != 0 && !self.edge_leq(self.up(below), region.edge) {
+            below = self.below(below);
+        }
+        let above = self.above(below);
+        let r = self.regions.len();
+        self.regions.push(Region { above, below, ..region });
+        self.regions[above].below = r;
+        self.regions[below].above = r;
+        r
+    }
+    fn add_region_below(&mut self, above: usize, edge: Edge) -> usize {
+        let r = self.insert_region(above, Region { edge, ..REGION });
+        self.mesh.edges[edge].region = r;
+        r
+    }
+    fn delete_region(&mut self, r: usize) {
+        let Region { edge, above, below, .. } = self.regions[r];
+        self.mesh.edges[edge].region = NONE;
+        self.regions[above].below = below;
+        self.regions[below].above = above;
+    }
+    /// Replaces a temporary edge.
+    fn fix_upper_edge(&mut self, r: usize, edge: Edge) {
+        self.mesh.delete(self.up(r));
+        self.regions[r].fix_upper_edge = false;
+        self.regions[r].edge = edge;
+        self.mesh.edges[edge].region = r;
+    }
+    /// The region above the uppermost edge with the same origin.
+    fn top_left_region(&mut self, mut r: usize) -> usize {
+        let org = self.mesh.org(self.up(r));
+        loop {
+            r = self.above(r);
+            if self.mesh.org(self.up(r)) != org {
+                break;
             }
         }
-        Ok(())
+        if self.regions[r].fix_upper_edge {
+            let below = self.up(self.below(r)) ^ 1;
+            let e = self.mesh.connect(below, self.mesh.lnext(self.up(r)));
+            self.fix_upper_edge(r, e);
+            r = self.above(r);
+        }
+        r
     }
-}
-pub(super) fn triangulate(
-    poly: &ExPolygon,
-    z: f64,
-    flip: bool,
-    scale: Scale,
-    out: &mut Vec<Vec3d>,
-) -> Result<(), SweepRequired> {
-    let mut mesh = Mesh::default();
-    for ring in std::iter::once(&poly.contour).chain(&poly.holes) {
-        if ring.points.len() >= 3 {
-            let mut pts = vec![];
-            for p in &ring.points {
-                let point = [scale.unscaled(p.x), scale.unscaled(p.y), z];
-                if pts.last() == Some(&point) {
-                    continue;
+    /// The region above the uppermost edge with the same destination.
+    fn top_right_region(&self, mut r: usize) -> usize {
+        let dst = self.mesh.dst(self.up(r));
+        loop {
+            r = self.above(r);
+            if self.mesh.dst(self.up(r)) != dst {
+                return r;
+            }
+        }
+    }
+    fn set_winding(&mut self, r: usize, winding: i32) {
+        self.regions[r].winding = winding;
+        self.regions[r].inside = winding & 1 != 0;
+    }
+    /// Deletes a region whose edges meet, and tells its face whether it is inside.
+    fn finish_region(&mut self, r: usize) {
+        let e = self.up(r);
+        let f = self.mesh.left(e);
+        self.mesh.faces[f].inside = self.regions[r].inside;
+        self.mesh.faces[f].edge = e;
+        self.delete_region(r);
+    }
+    /// Finishes the regions whose edges end at the same vertex, down to `last` or as far as possible.
+    fn finish_left_regions(&mut self, first: usize, last: usize) -> Edge {
+        let mut prev = first;
+        let mut prev_edge = self.up(first);
+        while prev != last {
+            self.regions[prev].fix_upper_edge = false;
+            let r = self.below(prev);
+            let mut e = self.up(r);
+            if self.mesh.org(e) != self.mesh.org(prev_edge) {
+                if !self.regions[r].fix_upper_edge {
+                    self.finish_region(prev);
+                    break;
                 }
-                if pts.len() >= 2 && pts[pts.len() - 2] == point && pts[pts.len() - 1] > point {
-                    pts.pop();
+                e = self.mesh.connect(self.mesh.lprev(prev_edge), e ^ 1);
+                self.fix_upper_edge(r, e);
+            }
+            if self.mesh.onext(prev_edge) != e {
+                self.mesh.splice(self.mesh.oprev(e), e);
+                self.mesh.splice(prev_edge, e);
+            }
+            self.finish_region(prev);
+            prev_edge = self.up(r);
+            prev = r;
+        }
+        prev_edge
+    }
+    /// Adds the edges from `first` up to `last` around a vertex, all of which go right.
+    fn add_right_edges(&mut self, up: usize, first: Edge, last: Edge, top_left: Option<Edge>, clean_up: bool) {
+        let mut e = first;
+        loop {
+            self.add_region_below(up, e ^ 1);
+            e = self.mesh.onext(e);
+            if e == last {
+                break;
+            }
+        }
+        let mut prev_edge = top_left.unwrap_or_else(|| self.mesh.rprev(self.up(self.below(up))));
+        let mut prev = up;
+        let mut first_time = true;
+        loop {
+            let r = self.below(prev);
+            let e = self.up(r) ^ 1;
+            if self.mesh.org(e) != self.mesh.org(prev_edge) {
+                break;
+            }
+            if self.mesh.onext(e) != prev_edge {
+                self.mesh.splice(self.mesh.oprev(e), e);
+                self.mesh.splice(self.mesh.oprev(prev_edge), e);
+            }
+            self.set_winding(r, self.regions[prev].winding - self.mesh.edges[e].winding);
+            self.set_dirty(&[prev]);
+            if !first_time && self.check_for_right_splice(prev) {
+                add_winding(self.mesh, e, prev_edge);
+                self.delete_region(prev);
+                self.mesh.delete(prev_edge);
+            }
+            first_time = false;
+            prev = r;
+            prev_edge = e;
+        }
+        self.set_dirty(&[prev]);
+        if clean_up {
+            self.walk_dirty_regions(prev);
+        }
+    }
+
+    /// Makes sure that the right ends of the edges of a region are in order.
+    fn check_for_right_splice(&mut self, up: usize) -> bool {
+        let lo = self.below(up);
+        let (e_up, e_lo) = (self.up(up), self.up(lo));
+        let (org_up, org_lo) = (self.mesh.org(e_up), self.mesh.org(e_lo));
+        if self.leq(org_up, org_lo) {
+            if self.sign(self.mesh.dst(e_lo), org_up, org_lo) > 0. {
+                return false;
+            }
+            if !self.eq(org_up, org_lo) {
+                self.mesh.split_edge(e_lo ^ 1);
+                self.mesh.splice(e_up, self.mesh.oprev(e_lo));
+                self.set_dirty(&[up, lo]);
+            } else if org_up != org_lo {
+                self.queue.delete(self.mesh, self.mesh.vertices[org_up].handle);
+                merge_vertices(self.mesh, self.mesh.oprev(e_lo), e_up);
+            }
+        } else {
+            if self.sign(self.mesh.dst(e_up), org_lo, org_up) < 0. {
+                return false;
+            }
+            self.set_dirty(&[self.above(up), up]);
+            self.mesh.split_edge(e_up ^ 1);
+            self.mesh.splice(self.mesh.oprev(e_lo), e_up);
+        }
+        true
+    }
+    /// Makes sure that the left ends of the edges of a region are in order.
+    fn check_for_left_splice(&mut self, up: usize) -> bool {
+        let lo = self.below(up);
+        let (e_up, e_lo) = (self.up(up), self.up(lo));
+        let (dst_up, dst_lo) = (self.mesh.dst(e_up), self.mesh.dst(e_lo));
+        let inside = self.regions[up].inside;
+        if self.leq(dst_up, dst_lo) {
+            if self.sign(dst_up, dst_lo, self.mesh.org(e_up)) < 0. {
+                return false;
+            }
+            self.set_dirty(&[self.above(up), up]);
+            let e = self.mesh.split_edge(e_up);
+            self.mesh.splice(e_lo ^ 1, e);
+            let f = self.mesh.left(e);
+            self.mesh.faces[f].inside = inside;
+        } else {
+            if self.sign(dst_lo, dst_up, self.mesh.org(e_lo)) > 0. {
+                return false;
+            }
+            self.set_dirty(&[up, lo]);
+            let e = self.mesh.split_edge(e_lo);
+            self.mesh.splice(self.mesh.lnext(e_up), e_lo ^ 1);
+            let f = self.mesh.right(e);
+            self.mesh.faces[f].inside = inside;
+        }
+        true
+    }
+    /// Adds the intersection of the edges of a region, if there is one.
+    /// The result tells whether this already checked all changed regions, and maybe deleted this one.
+    fn check_for_intersect(&mut self, mut up: usize) -> bool {
+        let mut lo = self.below(up);
+        let (mut e_up, mut e_lo) = (self.up(up), self.up(lo));
+        let (org_up, org_lo) = (self.mesh.org(e_up), self.mesh.org(e_lo));
+        let (dst_up, dst_lo) = (self.mesh.dst(e_up), self.mesh.dst(e_lo));
+        let event = self.event;
+        if org_up == org_lo {
+            return false;
+        }
+        let t = |v: usize| self.mesh.vertices[v].t;
+        let min_up = if t(org_up) <= t(dst_up) { t(org_up) } else { t(dst_up) };
+        let max_lo = if t(org_lo) >= t(dst_lo) { t(org_lo) } else { t(dst_lo) };
+        if min_up > max_lo {
+            return false;
+        }
+        if self.leq(org_up, org_lo) {
+            if self.sign(dst_lo, org_up, org_lo) > 0. {
+                return false;
+            }
+        } else if self.sign(dst_up, org_lo, org_up) < 0. {
+            return false;
+        }
+
+        let place = |v: usize| [self.mesh.vertices[v].s, self.mesh.vertices[v].t];
+        let leq = |a: [f64; 2], b: [f64; 2]| a[0] < b[0] || a[0] == b[0] && a[1] <= b[1];
+        let mut hit = edge_intersect([dst_up, org_up, dst_lo, org_lo].map(place));
+        // Rounding must not move it out of the part that is left to sweep.
+        if leq(hit, place(event)) {
+            hit = place(event);
+        }
+        let nearest = place(if self.leq(org_up, org_lo) { org_up } else { org_lo });
+        if leq(nearest, hit) {
+            hit = nearest;
+        }
+        if hit == place(org_up) || hit == place(org_lo) {
+            self.check_for_right_splice(up);
+            return false;
+        }
+        let sign = |u: usize| super::geometry::sign(place(u), place(event), hit);
+        let (sign_up, sign_lo) = (sign(dst_up), sign(dst_lo));
+        if !self.eq(dst_up, event) && sign_up >= 0. || !self.eq(dst_lo, event) && sign_lo <= 0. {
+            if dst_lo == event {
+                self.mesh.split_edge(e_up ^ 1);
+                self.mesh.splice(e_lo ^ 1, e_up);
+                up = self.top_left_region(up);
+                e_up = self.up(self.below(up));
+                self.finish_left_regions(self.below(up), lo);
+                self.add_right_edges(up, self.mesh.oprev(e_up), e_up, Some(e_up), true);
+                return true;
+            }
+            if dst_up == event {
+                self.mesh.split_edge(e_lo ^ 1);
+                self.mesh.splice(self.mesh.lnext(e_up), self.mesh.oprev(e_lo));
+                lo = up;
+                up = self.top_right_region(up);
+                let e = self.mesh.rprev(self.up(self.below(up)));
+                self.regions[lo].edge = self.mesh.oprev(e_lo);
+                e_lo = self.finish_left_regions(lo, NONE);
+                self.add_right_edges(up, self.mesh.onext(e_lo), self.mesh.rprev(e_up), Some(e), true);
+                return true;
+            }
+            // connect_right_vertex splices these.
+            let [s, t] = place(event);
+            if sign_up >= 0. {
+                self.set_dirty(&[self.above(up), up]);
+                self.mesh.split_edge(e_up ^ 1);
+                let v = self.mesh.org(e_up);
+                (self.mesh.vertices[v].s, self.mesh.vertices[v].t) = (s, t);
+            }
+            if sign_lo <= 0. {
+                self.set_dirty(&[up, lo]);
+                self.mesh.split_edge(e_lo ^ 1);
+                let v = self.mesh.org(e_lo);
+                (self.mesh.vertices[v].s, self.mesh.vertices[v].t) = (s, t);
+            }
+            return false;
+        }
+
+        self.mesh.split_edge(e_up ^ 1);
+        self.mesh.split_edge(e_lo ^ 1);
+        self.mesh.splice(self.mesh.oprev(e_lo), e_up);
+        let v = self.mesh.org(e_up);
+        [self.mesh.vertices[v].s, self.mesh.vertices[v].t] = hit;
+        self.mesh.vertices[v].handle = self.queue.heap.insert(self.mesh, v) as isize;
+        let coords = self.weighted(hit, [[org_up, dst_up], [org_lo, dst_lo]]);
+        self.mesh.vertices[v].coords = coords;
+        self.mesh.vertices[v].output = Some(coords);
+        self.set_dirty(&[self.above(up), up, lo]);
+        false
+    }
+    /// The coordinates of an intersection from the ends of its edges, which count half each.
+    fn weighted(&self, [s, t]: [f64; 2], edges: [[usize; 2]; 2]) -> [f64; 3] {
+        let mut out = [0.; 3];
+        for ends in edges {
+            let [org, dst] = ends.map(|v| &self.mesh.vertices[v]);
+            let [t1, t2] = [org, dst].map(|v| (v.s - s).abs() + (v.t - t).abs());
+            let [a, b] = [t2, t1].map(|d| f64::from((0.5 * d / (t1 + t2)) as f32));
+            for (i, out) in out.iter_mut().enumerate() {
+                *out += a * org.coords[i] + b * dst.coords[i];
+            }
+        }
+        out
+    }
+    /// Checks the order of the edges of all changed regions, from the bottom up.
+    fn walk_dirty_regions(&mut self, mut up: usize) {
+        let mut lo = self.below(up);
+        loop {
+            while self.regions[lo].dirty {
+                up = lo;
+                lo = self.below(lo);
+            }
+            if !self.regions[up].dirty {
+                lo = up;
+                up = self.above(up);
+                if up == 0 || !self.regions[up].dirty {
+                    return;
+                }
+            }
+            self.regions[up].dirty = false;
+            let mut e_up = self.up(up);
+            let mut e_lo = self.up(lo);
+            if self.mesh.dst(e_up) != self.mesh.dst(e_lo) && self.check_for_left_splice(up) {
+                if self.regions[lo].fix_upper_edge {
+                    self.delete_region(lo);
+                    self.mesh.delete(e_lo);
+                    lo = self.below(up);
+                    e_lo = self.up(lo);
+                } else if self.regions[up].fix_upper_edge {
+                    self.delete_region(up);
+                    self.mesh.delete(e_up);
+                    up = self.above(lo);
+                    e_up = self.up(up);
+                }
+            }
+            if self.mesh.org(e_up) != self.mesh.org(e_lo) {
+                let (dst_up, dst_lo) = (self.mesh.dst(e_up), self.mesh.dst(e_lo));
+                if dst_up != dst_lo
+                    && !self.regions[up].fix_upper_edge
+                    && !self.regions[lo].fix_upper_edge
+                    && (dst_up == self.event || dst_lo == self.event)
+                {
+                    if self.check_for_intersect(up) {
+                        return;
+                    }
                 } else {
-                    pts.push(point);
+                    self.check_for_right_splice(up);
                 }
             }
-            if pts.last() == pts.first() {
-                pts.pop();
-            }
-            if pts.len() >= 3 {
-                mesh.ring(pts);
+            if self.mesh.org(e_up) == self.mesh.org(e_lo) && self.mesh.dst(e_up) == self.mesh.dst(e_lo) {
+                add_winding(self.mesh, e_lo, e_up);
+                self.delete_region(up);
+                self.mesh.delete(e_up);
+                up = self.above(lo);
             }
         }
     }
-    mesh.data.clone_from(&mesh.pts);
-    mesh.sweep()?;
-    for id in mesh.order.clone() {
-        if mesh.faces[id].inside {
-            mesh.monotone(id);
+
+    /// Connects a vertex without edges to the right, by a temporary edge if nothing passes through it.
+    fn connect_right_vertex(&mut self, mut up: usize, mut bottom_left: Edge) {
+        let mut top_left = self.mesh.onext(bottom_left);
+        let lo = self.below(up);
+        let (e_up, e_lo) = (self.up(up), self.up(lo));
+        if self.mesh.dst(e_up) != self.mesh.dst(e_lo) {
+            self.check_for_intersect(up);
+        }
+        let mut degenerate = false;
+        if self.eq(self.mesh.org(e_up), self.event) {
+            self.mesh.splice(self.mesh.oprev(top_left), e_up);
+            up = self.top_left_region(up);
+            top_left = self.up(self.below(up));
+            self.finish_left_regions(self.below(up), lo);
+            degenerate = true;
+        }
+        if self.eq(self.mesh.org(e_lo), self.event) {
+            self.mesh.splice(bottom_left, self.mesh.oprev(e_lo));
+            bottom_left = self.finish_left_regions(lo, NONE);
+            degenerate = true;
+        }
+        if degenerate {
+            self.add_right_edges(up, self.mesh.onext(bottom_left), top_left, Some(top_left), true);
+            return;
+        }
+        let to = if self.leq(self.mesh.org(e_lo), self.mesh.org(e_up)) { self.mesh.oprev(e_lo) } else { e_up };
+        let new = self.mesh.connect(self.mesh.lprev(bottom_left), to);
+        let next = self.mesh.onext(new);
+        self.add_right_edges(up, new, next, Some(next), false);
+        let r = self.mesh.edges[new ^ 1].region;
+        self.regions[r].fix_upper_edge = true;
+        self.walk_dirty_regions(up);
+    }
+    /// Connects a vertex without edges to the left.
+    fn connect_left_vertex(&mut self, v: usize) {
+        let edge = self.mesh.vertices[v].edge;
+        let mut up = self.regions[0].above;
+        while up != 0 && !self.edge_leq(edge ^ 1, self.up(up)) {
+            up = self.above(up);
+        }
+        let lo = self.below(up);
+        let (e_up, e_lo) = (self.up(up), self.up(lo));
+        let (org_up, dst_up) = (self.mesh.org(e_up), self.mesh.dst(e_up));
+        if self.sign(dst_up, v, org_up) == 0. {
+            // An edge passes through the vertex. Equal vertices are already merged, so it has no end here.
+            self.mesh.split_edge(e_up ^ 1);
+            if self.regions[up].fix_upper_edge {
+                self.mesh.delete(self.mesh.onext(e_up));
+                self.regions[up].fix_upper_edge = false;
+            }
+            self.mesh.splice(self.mesh.vertices[v].edge, e_up);
+            return self.sweep_event(v);
+        }
+        let r = if self.leq(self.mesh.dst(e_lo), dst_up) { up } else { lo };
+        if self.regions[up].inside || self.regions[r].fix_upper_edge {
+            let new = if r == up {
+                self.mesh.connect(edge ^ 1, self.mesh.lnext(e_up))
+            } else {
+                self.mesh.connect(self.mesh.dnext(e_lo), edge) ^ 1
+            };
+            if self.regions[r].fix_upper_edge {
+                self.fix_upper_edge(r, new);
+            } else {
+                let added = self.add_region_below(up, new);
+                let winding = self.regions[self.above(added)].winding + self.mesh.edges[new].winding;
+                self.set_winding(added, winding);
+            }
+            self.sweep_event(v);
+        } else {
+            self.add_right_edges(up, edge, edge, None, true);
         }
     }
-    mesh.pts = std::mem::take(&mut mesh.data);
-    mesh.render(flip, out);
-    Ok(())
+    fn sweep_event(&mut self, v: usize) {
+        self.event = v;
+        let start = self.mesh.vertices[v].edge;
+        let mut e = start;
+        while self.mesh.edges[e].region == NONE {
+            e = self.mesh.onext(e);
+            if e == start {
+                return self.connect_left_vertex(v);
+            }
+        }
+        let up = self.top_left_region(self.mesh.edges[e].region);
+        let r = self.below(up);
+        let top_left = self.up(r);
+        let bottom_left = self.finish_left_regions(r, NONE);
+        let next = self.mesh.onext(bottom_left);
+        if next == top_left {
+            self.connect_right_vertex(up, bottom_left);
+        } else {
+            self.add_right_edges(up, next, top_left, Some(top_left), true);
+        }
+    }
 }
