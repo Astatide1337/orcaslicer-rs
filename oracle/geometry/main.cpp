@@ -16,7 +16,8 @@ void emit(double x) { std::cout << std::hex << std::bit_cast<uint64_t>(x) << std
 void emit(Point p) { std::cout << p.x() << ' ' << p.y() << ' '; }
 void emit(Point3 p) { emit(p.to_point()); std::cout << p.z() << ' '; }
 void emit(bool ok, const Point &p) { if (ok) emit(p); else std::cout << "- "; }
-int main() {
+int main(int argc,char**) {
+    int case_id=0;
     Point3 x,y,z,w;
     int large;
     double angle;
@@ -199,6 +200,20 @@ int main() {
         if(std::isfinite(distance3)){
             emit(distance3);std::cout << tri_idx << ' ';for(int i=0;i<3;++i)emit(closest3[i]);
         }else std::cout << "- ";
+        if(argc==1 || case_id++<16){
+            std::vector<igl::Hit<float>> hits;
+            AABBTreeIndirect::intersect_ray_all_hits(vertices,faces,triangles,origin3,dir,hits);
+            std::cout<<hits.size()<<' ';
+            for(auto &h:hits)
+                std::cout<<h.id<<' '<<std::hex<<std::bit_cast<uint32_t>(h.t)<<' '<<std::bit_cast<uint32_t>(h.u)<<' '<<std::bit_cast<uint32_t>(h.v)<<std::dec<<' ';
+            for(auto &v:vertices)v*=0.000001;
+            auto hull=Geometry::convex_hull(vertices);
+            std::vector<Vec2d> xy;
+            std::cout<<hull.size()<<' ';
+            for(auto &v:hull){xy.push_back(v.head<2>());for(int j=0;j<3;j++)emit(v[j]);}
+            auto chains=Geometry::decompose_convex_polygon_top_bottom(xy);
+            std::cout<<Geometry::inside_convex_polygon(chains,Vec2d(query.x()*0.000001,query.y()*0.000001))<<' ';
+        }
         std::cout << "end";
         std::cout << '\n';
     }

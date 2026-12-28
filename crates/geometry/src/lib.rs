@@ -3,6 +3,8 @@ mod bounds;
 mod decomposition;
 mod geometry;
 mod grid;
+#[doc(hidden)]
+pub mod libstdcxx_sort;
 mod line;
 mod path;
 mod point;

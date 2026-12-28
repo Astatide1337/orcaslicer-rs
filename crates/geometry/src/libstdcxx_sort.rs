@@ -1,6 +1,6 @@
 //! libstdc++ stl_algo.h introsort. Equal-key order selects non-manifold
 //! neighbours and the next edge at a vertex shared by several contours.
-pub(super) fn sort<T: Copy, K: Ord>(a: &mut [T], key: impl Fn(&T) -> K + Copy) {
+pub fn sort<T: Copy, K: Ord>(a: &mut [T], key: impl Fn(&T) -> K + Copy) {
     if a.len() < 2 {
         return;
     }

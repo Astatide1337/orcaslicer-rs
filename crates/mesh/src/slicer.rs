@@ -1,5 +1,6 @@
 //! TriangleMeshSlicer.cpp. Raw polygons before the Clipper fill/offset steps.
-use crate::{Face, IndexedTriangleSet, libstdcxx_sort::sort};
+use crate::{Face, IndexedTriangleSet};
+use orca_geometry::libstdcxx_sort::sort;
 use orca_geometry::{Point, Polygon, Scale, Transformation, Vec3d, Vec3f};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SlicingMode {

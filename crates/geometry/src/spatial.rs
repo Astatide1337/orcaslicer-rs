@@ -516,9 +516,33 @@ impl<'a> AabbTreeTriangles<'a> {
         out
     }
     pub fn first_hit(&self, origin: Vec3d, dir: Vec3d, eps: f64) -> Option<RayHit> {
+        let mut first = None;
+        self.visit_hits(origin, dir, eps, |hit| {
+            first = Some(hit);
+            hit.t as f64
+        });
+        first
+    }
+    pub fn all_hits(&self, origin: Vec3d, dir: Vec3d, eps: f64) -> Vec<RayHit> {
+        let mut hits = Vec::new();
+        self.visit_hits(origin, dir, eps, |hit| {
+            hits.push(hit);
+            f64::INFINITY
+        });
+        // Hit distances are non-negative, so their bit patterns sort numerically.
+        crate::libstdcxx_sort::sort(&mut hits, |h| h.t.to_bits());
+        hits
+    }
+    fn visit_hits(
+        &self,
+        origin: Vec3d,
+        dir: Vec3d,
+        eps: f64,
+        mut visit: impl FnMut(RayHit) -> f64,
+    ) {
         let inv = dir.map(|v| 1. / v);
         let mut limit = f64::INFINITY;
-        let mut hit = None;
+
         let mut stack = vec![0];
         while let Some(n) = stack.pop() {
             let Some(node) = &self.tree.nodes[n] else {
@@ -553,15 +577,13 @@ impl<'a> AabbTreeTriangles<'a> {
             let id = 1. / det;
             let t = dot(e2, q) * id;
             if t > 0. && ((t as f32 as f64) < limit || n == 0) {
-                limit = t as f32 as f64;
-                hit = Some(RayHit {
+                limit = visit(RayHit {
                     face,
                     t: t as f32,
                     u: (u * id) as f32,
                     v: (v * id) as f32,
-                })
+                });
             }
         }
-        hit
     }
 }
