@@ -47,7 +47,6 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 - **Zero bead limit** (`LimitedBeadingStrategy.cpp`): calling the strategy directly with zero beads and a zero limit indexes the element before the first border marker. Rust omits the marker. Both wall generators bypass the strategy for zero walls and return the original outline.
 - **Empty random ranges** (`random(10, 1)` in the macro language): the reference recurses until its stack overflows. The port reports an error.
 - **`filament_change` with a text or boolean**: the reference reads an unrelated value. The port changes to the first filament.
-- **Empty matches inside a character** (`regex_replace("é", /b*/, "x")`): the reference splits the bytes of the character. The port keeps it whole.
 - **Interpolation tables without points** (`interpolate_table(1, )`): the reference reads past the end. The port reports a value outside the table.
 - **Empty contours** (`polygons_simplify`, `to_lines` in ClipperUtils): the reference reads past the end. The port gives nothing for them.
 - **Zero phase in 3D honeycomb** (`Fill3DHoneycomb.cpp`) leaves the critical-point vector empty and then indexes four elements. Rust evaluates the four positions at zero offset, giving 0, one grid step twice, and two grid steps.
@@ -58,4 +57,46 @@ Quirks with defined behavior are kept, for example `load_slicedata`, which is de
 
 ## 7. Known differences
 
-- The macro language and the preset conditions use Rust's `fancy-regex` where upstream uses Boost.Regex on bytes. The expressions of every bundled profile behave the same. Known to differ: `^` and `$` at line breaks inside a text, an empty match followed by a longer one at the same place (`a*?`), `$^N`, `.` against a character of several bytes, and the wording that explains an invalid expression. A port of Boost.Regex will replace it.
+The macro language and preset conditions use `orca-regex` on bytes, including empty matches between the bytes of a UTF-8 character. When converting a replacement back to a config string, invalid UTF-8 becomes U+FFFD. Boost keeps those bytes. The matcher uses Boost's complexity estimate but counts visits in its own instruction set. The exact failure threshold can differ. It also bounds the memory used by saved alternatives.
+
+Open: `a(?R)?b` on `aababb`. Boost keeps the inner repeat count after `(?R)` returns, so it matches the whole text. The port matches `ab` twice. `oracle/regex/run.sh 55555` shows it.
+
+### Regex use in v2.5.5
+
+The Linux reference uses Boost.Regex 1.84 with `cpp_regex_traits<char>`. Only Downloader and InstanceCheck enable Boost's case-insensitive flag. PlaceholderParser selects Boost unless built with `USE_CPP11_REGEX`. The separate standard library engine is outside this port.
+
+The following locations are relative to upstream `src/` and include declarations, calls and match results.
+
+| Engine | File | Lines |
+|---|---|---|
+| Boost | `libslic3r/PlaceholderParser.cpp` | 769, 773, 795, 797, 823, 824 |
+| Boost | `libslic3r/Print.cpp` | 2793, 2797, 2801, 2803, 2808, 2810 |
+| Boost | `slic3r/GUI/Downloader.cpp` | 161, 162, 163, 165 |
+| Boost | `slic3r/GUI/InstanceCheck.cpp` | 517, 518, 519, 527 |
+| Boost | `slic3r/GUI/PhysicalPrinterDialog.cpp` | 519, 520, 521 |
+| Boost | `slic3r/GUI/Printer/PrinterFileSystem.cpp` | 995, 997 |
+| std | `libslic3r/Config.cpp` | 1274, 1277 |
+| std | `libslic3r/FilamentGroupUtils.cpp` | 109, 110, 112, 113, 115 |
+| std | `libslic3r/Fill/Fill.cpp` | 98, 99, 100, 102 |
+| std | `libslic3r/Format/bbs_3mf.cpp` | 8720, 8721 |
+| std | `libslic3r/GCode/AdaptivePAProcessor.cpp` | 143 |
+| std | `libslic3r/GCode/AdaptivePAProcessor.hpp` | 92, 93, 94 |
+| std | `libslic3r/GCode/FanMover.hpp` | 36 |
+| std | `libslic3r/GCode/GCodeProcessor.cpp` | 1666, 1667, 1668, 1683, 1684, 1685, 4658, 4659, 4661, 6803, 6804, 6806, 6820, 6821, 6822, 7106, 7108, 7111 |
+| std | `libslic3r/GCode/SmallAreaInfillFlowCompensator.cpp` | 50 |
+| std | `libslic3r/GCode.cpp` | 5934, 5935 |
+| std | `libslic3r/Preset.cpp` | 3970, 3971 |
+| std | `libslic3r/utils.cpp` | 2383, 2384, 2389, 2390, 2395, 2396, 2401, 2402 |
+| std | `slic3r/GUI/BBLStatusBarPrint.cpp` | 268, 269, 274 |
+| std | `slic3r/GUI/BBLStatusBarSend.cpp` | 229, 230, 235 |
+| std | `slic3r/GUI/CalibrationWizardPresetPage.cpp` | 391, 393, 394, 395 |
+| std | `slic3r/GUI/DownloaderFileGet.cpp` | 129, 130, 131 |
+| std | `slic3r/GUI/Field.cpp` | 426, 427, 690, 695, 724, 726, 727 |
+| std | `slic3r/GUI/FileArchiveDialog.cpp` | 238, 266 |
+| std | `slic3r/GUI/GUI_App.cpp` | 2990, 2995, 6410, 6411, 6412, 6703, 7540, 7541, 7542, 8545, 8546, 9627, 9628, 9629, 9632 |
+| std | `slic3r/GUI/Jobs/PrintJob.cpp` | 369, 370 |
+| std | `slic3r/GUI/Plater.cpp` | 566, 576, 579, 7330, 7331, 7332, 7333, 7334, 7830, 7831, 7832, 7833, 7834, 9012, 9093, 9095, 18817, 18818, 18825, 18827 |
+| std | `slic3r/Utils/ASCIIFolding.cpp` | 1964, 1965 |
+| std | `slic3r/Utils/ElegooLink.cpp` | 445, 446, 447, 554, 555, 556 |
+| std | `slic3r/Utils/MoonrakerPrinterAgent.cpp` | 170, 182 |
+| std | `slic3r/Utils/Serial.cpp` | 86, 87, 88 |

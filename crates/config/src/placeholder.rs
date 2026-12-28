@@ -6,7 +6,6 @@ use crate::{DynamicConfig, Value as V};
 use std::collections::{BTreeSet, HashSet};
 mod grammar;
 mod random;
-mod replacement;
 mod value;
 mod variables;
 

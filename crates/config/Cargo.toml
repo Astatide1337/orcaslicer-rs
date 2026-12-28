@@ -10,8 +10,8 @@ workspace = true
 
 [dependencies]
 chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
-fancy-regex = "0.22.0"
 orca-geometry.workspace = true
+orca-regex = { path = "../regex" }
 serde.workspace = true
 serde_json.workspace = true
 
