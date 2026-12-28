@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>."""
+"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
 import shutil, json, os, random, subprocess, sys, time, glob
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import overrides
 from concurrent.futures import ThreadPoolExecutor
@@ -45,6 +45,11 @@ def case(n):
             c['filament'] = ';'.join(fs[rng.choice(f)][0] for _ in range(filaments))
             for key in rng.sample(overrides.FILAMENTS, rng.randint(1, len(overrides.FILAMENTS))): c['options'][key] = str(rng.randint(1, filaments))
             c['options'].update(overrides.tools(rng, filaments)); c['options']['enable_prime_tower'] = tower
+            if tower != '0':
+                # `TOWER` may name the only type of tower to try.
+                if tower in overrides.TOWERS: overrides.TOWERS = [tower]
+                bed = c['bed'] if isinstance(c['bed'], list) else c['bed'].split(',')
+                c['options'].update(overrides.tower(rng, filaments, bed)); c['options']['enable_prime_tower'] = '1'
             # From 1 on, replay.rs can tell from the file what was multiplied.
             c['options']['flush_multiplier'] = rng.choice(['1', '1.5', '2'])
         if objects > 1:
@@ -77,9 +82,9 @@ def place_one(c, model, out, right):
             if l.startswith('v '): v = list(map(float, l.split()[1:4])); l = f'v {v[0]+d[0]:.6f} {v[1]+d[1]:.6f} {v[2]:.6f}\n'
             o.write(l)
 def hidden(c):
-    """The program leaves this setting out of the file unless a Bambu printer made it."""
+    """The program leaves these settings out of the file, the first one unless a Bambu printer made it."""
     key = 'bed_temperature_formula'; name = c['machine']; ms = load(name[len(prof) + 1:].split('/')[0], 'machine')
-    return key + ' = ' + (c['options'].get(key) or get(ms, json.load(open(name))['name'], key) or 'by_highest_temp')
+    return key + ' = ' + (c['options'].get(key) or get(ms, json.load(open(name))['name'], key) or 'by_highest_temp') + '\nprime_volume_mode = ' + c['options'].get('prime_volume_mode', 'Default')
 def run(args):
     n, c = args; d = f'{here}/e2e/s{seed}_{n}'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
     json.dump(c, open(d + '/case.json', 'w')); ms = place(c, d)

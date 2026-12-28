@@ -5,6 +5,7 @@
 //! `cases` holds results of the program for profiles and settings that corpus.py picked at random.
 //!
 //! The model stays where its file puts it, which the program does with `--arrange 0`.
+use orca_config::keys::EXTRUDER_RETRACT_KEYS;
 use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule, Value};
 use orca_geometry::Transformation;
 use orca_model::{Model, ModelVolumeType};
@@ -39,6 +40,13 @@ fn settings(path: &Path, official: &str) -> DynamicConfig {
     let hidden = std::fs::read_to_string(path.with_file_name("hidden")).unwrap_or_default();
     for (key, value) in hidden.lines().filter_map(|l| l.split_once(" = ")) {
         config.set_deserialize(key, value, &mut context).unwrap();
+    }
+    // Nor does it show a setting of the printer that no filament replaces. The program has a nil for it then.
+    let count = config.floats("filament_diameter").map_or(1, <[f64]>::len);
+    for key in EXTRUDER_RETRACT_KEYS.iter().map(|k| format!("filament_{k}")) {
+        if config.get(&key).is_none() {
+            config.set_deserialize(&key, &vec!["nil"; count].join(","), &mut context).unwrap();
+        }
     }
     // The program keeps the blanks around a text from a profile.
     for (key, text) in official.lines().filter_map(|l| l.strip_prefix("; ")?.split_once(" = ")) {
@@ -116,7 +124,7 @@ fn paths(print: &Print, plate: &orca_export::plate::Plate) -> String {
 fn slice(config: DynamicConfig, model: Model, official: &str, dump: Option<&String>) -> orca_export::Export {
     let mut print = Print::default();
     print.apply(model, config).unwrap();
-    let plate = orca_export::plate::process_validated(&mut print, 0).unwrap();
+    let plate = orca_export::plate::process(&mut print, 0).unwrap();
     if let Some(file) = dump {
         std::fs::write(file, paths(&print, &plate)).unwrap();
     }
@@ -197,15 +205,15 @@ fn unported_plates_are_refused() {
         print.apply(model, config).unwrap();
         orca_export::plate::process(&mut print, 0).err().map(|e| e.to_string()).unwrap_or_default()
     };
-    let tower = [("timelapse_type", "1"), ("enable_prime_tower", "1")];
-    assert!(refusal(&tower, &|_| {}).contains("Prime towers"));
+    let farthest = [("farthest_point_timelapse", "1")];
+    assert!(refusal(&farthest, &|_| {}).contains("Farthest point"));
     let template = [("time_lapse_gcode", "M117 X{timelapse_pos_x}")];
     assert!(refusal(&template, &|_| {}).contains("timelapse"));
     let by_object = [("print_sequence", "by object")];
     let copy = |m: &mut Model| {
         m.objects[0].add_instance(Transformation::default());
     };
-    assert!(refusal(&by_object, &copy).contains("clearance"));
+    assert!(refusal(&by_object, &copy).contains("too close to others"));
     let hide = |m: &mut Model| m.objects[0].instances[0].printable = false;
     assert!(refusal(&by_object, &hide).contains("No object can be printed"));
     assert!(refusal(&[], &hide).contains("No object can be printed"));

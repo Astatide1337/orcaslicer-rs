@@ -168,6 +168,11 @@ impl GCodeWriter {
         format!("{code}{}\n{}", self.note(" ; change extruder"), self.reset_e(true))
     }
     pub fn add_object_change_labels(&mut self, out: &mut String) {
+        self.add_object_end_label(out);
+        out.push_str(&self.start_label);
+        self.start_label.clear();
+    }
+    pub fn add_object_end_label(&mut self, out: &mut String) {
         if !self.end_label.is_empty() {
             out.push_str(&std::mem::take(&mut self.end_label));
             // The extruder position stays right when the printer skips the object.
@@ -175,8 +180,6 @@ impl GCodeWriter {
                 out.push_str(&self.reset_e(true));
             }
         }
-        out.push_str(&self.start_label);
-        self.start_label.clear();
     }
     pub fn set_speed(&mut self, out: &mut String, f: f64, text: &str, marker: &str) {
         self.current_speed = f;

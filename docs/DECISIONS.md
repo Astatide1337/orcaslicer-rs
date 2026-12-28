@@ -24,6 +24,8 @@ No upstream code is linked into the shipped application at any stage. There is n
 
 The x86-64 build has no fused multiply-add. On aarch64 clang may fuse, so upstream itself can differ between platforms. Our reference numbers are x86-64.
 
+Rounding also depends on the C library, whose sine and power functions change between versions. The reference takes them from the system, so its own results do too: 11 of 4,000 tower requests differ in the last digits between glibc 2.39 and 2.44. The port uses the same functions and agreed with the reference under both. An oracle therefore has to run both programs with one library, and stored answers have to be the same under both versions.
+
 ## 4. Tests
 
 Each unit has a C++ oracle in `oracle/` and a Rust replay program that reads the same input and prints the same format. Generated cases that matter are stored as fixtures so `cargo test` works without upstream. Large random runs use the live oracle.
@@ -58,6 +60,7 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 - **Layer height editor** (`Slicing.cpp`) reads in front of the profile when the edited band reaches the bottom of an object on a raft; the port starts at the first point. Its half-size texture is written past the end when the full one is well filled; the port drops those pixels.
 - **Voronoi fuzzy skin** (libnoise `IntValueNoise3D`) overflows signed integers. Clang removes the final sign mask in the reference binary. Rust uses wrapping arithmetic and converts the result as a signed 32-bit integer to reproduce that build.
 - **Shared extruders** (`Extruder.hpp`) leave the local position and retracted length uninitialized on construction. Rust initializes both to zero and preserves them on subsequent shared resets.
+- **Preheating a negative tool** (`GCodeProcessor.cpp`, `process_line_T`): for `T-2` in a script, `std::clamp` gets its arguments in the wrong order and lets the number through. The reference then reads in front of the list of temperatures and writes what it finds, such as `M104 S0 T-2`. The port writes no preheat line for such a tool and keeps the cooldown before it.
 - **PressureEqualizer** indexes the diameter vector without checking tool IDs. Finished Bambu files contain T1000 and T1100. Rust returns an error for an unknown tool. The replay provides diameters through index 1100 to both implementations to make this comparison defined.
 - **ConflictChecker** races on the shared flag in its parallel loop and reports whichever layer publishes a conflict first. The port visits layers from the bottom up and returns the first conflict in raster order.
 

@@ -3,6 +3,7 @@ use crate::layer::LayerState;
 use crate::overhang::Estimator;
 use crate::parser::Parser;
 use crate::plate::Plate;
+use crate::tower::TowerState;
 use orca_config::option::get_at;
 use orca_config::placeholder::PlaceholderParser;
 use orca_config::static_config::{PrintConfig, PrintObjectConfig, PrintRegionConfig};
@@ -36,8 +37,8 @@ impl<'a> Current<'a> {
     pub fn of_object(object: usize, layer: &'a Layer) -> Self {
         Self { object, layer: Some(layer), support: None, id: layer.id, print_z: layer.print_z, height: layer.height }
     }
-    pub fn of_support(object: usize, id: usize, support: &'a SupportLayer) -> Self {
-        let SupportLayer { print_z, height, .. } = *support;
+    pub fn of_support(object: usize, support: &'a SupportLayer) -> Self {
+        let SupportLayer { id, print_z, height, .. } = *support;
         Self { object, layer: None, support: Some(support), id, print_z, height }
     }
     /// Lies on the bed.
@@ -142,6 +143,8 @@ pub struct Exporter<'a> {
     /// The last filament of each extruder.
     pub(crate) loaded: Vec<Option<usize>>,
     pub(crate) toolchange_count: i32,
+    /// The prime tower, once the layers begin.
+    pub(crate) tower_state: Option<TowerState>,
     /// The pressure advance that the last filament began with.
     pub(crate) pa_reset: Option<f64>,
 }
@@ -240,6 +243,7 @@ impl<'a> Exporter<'a> {
             start_filament: None,
             loaded: vec![None; c.nozzle_diameter.len()],
             toolchange_count: 0,
+            tower_state: None,
             pa_reset: None,
             writer,
         })

@@ -53,6 +53,8 @@ pub struct Layer {
 /// The support of an object at one height, `SupportLayer` in Layer.hpp.
 #[derive(Clone, Debug, Default)]
 pub struct SupportLayer {
+    /// Its number among the layers of support. Layers that only the prime tower prints have none, `usize::MAX`.
+    pub id: usize,
     pub islands: Vec<ExPolygon>,
     pub fills: ExtrusionEntityCollection,
     pub print_z: f64,

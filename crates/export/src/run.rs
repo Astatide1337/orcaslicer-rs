@@ -4,8 +4,10 @@ use crate::exporter::{Exporter, fail, on};
 use crate::layer::{LayerResult, LayerToPrint};
 use crate::placeholders::{Start, parser_of};
 use crate::plate::{Plate, has_extrusions};
+use crate::tool::ChangeOptions;
 use crate::tools::{self, ToolOrdering, by_object};
-use orca_config::enums::{GCodeFlavor, PowerLossRecoveryMode};
+use crate::tower::TowerState;
+use orca_config::enums::{GCodeFlavor, PowerLossRecoveryMode, WipeTowerType};
 use orca_config::option::{Value, get_at};
 use orca_config::static_config::PrintConfig;
 use orca_gcode::processor::scan::last_filament;
@@ -83,7 +85,7 @@ impl<'a> Filters<'a> {
         let mut layer = layer;
         if let (Some(spiral), Some(layer)) = (&mut self.spiral, &mut layer) {
             spiral.enable(layer.spiral_vase);
-            layer.gcode = spiral.process_layer(&layer.gcode, layer.id + 1 == layers);
+            layer.gcode = spiral.process_layer(&layer.gcode, layer.id.wrapping_add(1) == layers);
         }
         if let Some(pressure) = &mut self.pressure {
             let gcode = pressure.process_layer(layer.as_ref().map(|l| &l.gcode[..])).map_err(fail)?;
@@ -167,16 +169,16 @@ fn layers_of<'a>(print: &'a Print, object: usize, warnings: &mut Vec<String>) ->
     let mut gaps = vec![];
     let mut last: Option<(f64, bool)> = None;
     let mut layers = o.layers.iter().peekable();
-    let mut supports = o.support_layers.iter().enumerate().peekable();
+    let mut supports = o.support_layers.iter().peekable();
     while layers.peek().is_some() || supports.peek().is_some() {
-        let z = layers.peek().map_or(f64::MAX, |l| l.print_z).min(supports.peek().map_or(f64::MAX, |s| s.1.print_z));
+        let z = layers.peek().map_or(f64::MAX, |l| l.print_z).min(supports.peek().map_or(f64::MAX, |s| s.print_z));
         let at = LayerToPrint {
             object,
             layer: layers.next_if(|l| l.print_z <= z + EPSILON),
-            support: supports.next_if(|s| s.1.print_z <= z + EPSILON),
+            support: supports.next_if(|s| s.print_z <= z + EPSILON),
         };
         let object_prints = at.layer.is_some_and(|l| l.regions.iter().any(has_extrusions));
-        let prints = object_prints || at.support.is_some_and(|s| !s.1.fills.entities.is_empty());
+        let prints = object_prints || at.support.is_some_and(|s| !s.fills.entities.is_empty());
         if out.is_empty() && !prints {
             return Err(fail(
                 "One object has an empty first layer and can't be printed. Please Cut the bottom or enable supports.",
@@ -189,7 +191,7 @@ fn layers_of<'a>(print: &'a Print, object: usize, warnings: &mut Vec<String>) ->
             if last.is_some_and(|l| l.1) {
                 gap = gap.max(c.raft_contact_distance);
             }
-            let height = at.layer.map_or_else(|| at.support.map_or(0., |s| s.1.height), |l| l.height);
+            let height = at.layer.map_or_else(|| at.support.map_or(0., |s| s.height), |l| l.height);
             let below = last.map_or(0., |l| l.0);
             if at.print_z() > below + height + gap.max(0.) + 2. * EPSILON {
                 gaps.push((below, at.print_z()));
@@ -277,7 +279,11 @@ impl<'a> Exporter<'a> {
                 for (i, (z, own)) in layers.iter().enumerate() {
                     self.check_templates()?;
                     let alone = own.len() == 1 && (single.is_some() || self.print.objects.len() == 1);
-                    let layer = self.process_layer(own, tools::at(tools, *z)?, i + 1 == count, alone, single)?;
+                    let tools = tools::at(tools, *z)?;
+                    if let Some(tower) = self.tower_state.as_mut().filter(|_| tools.has_wipe_tower) {
+                        tower.enter(tools.joins_wipe_tower_layer_below());
+                    }
+                    let layer = self.process_layer(own, tools, i + 1 == count, alone, single)?;
                     if planned.send(Some(layer)).is_err() {
                         return Ok(());
                     }
@@ -325,7 +331,15 @@ impl<'a> Exporter<'a> {
     fn start(&self, orders: &[ToolOrdering]) -> Result<Start> {
         let c = self.c;
         let first = orders.iter().find_map(|t| t.first);
-        let filament = first.ok_or_else(|| fail("No object can be printed. It may be too small."))? as usize;
+        let mut filament = first.ok_or_else(|| fail("No object can be printed. It may be too small."))? as usize;
+        if !by_object(c)
+            && !self.primes()
+            && self.plate.tower.as_ref().is_some_and(|t| t.kind == WipeTowerType::Type2)
+            && let Some(last) = orders[0].all.last()
+        {
+            // The tower was planned for a nozzle that holds the last filament.
+            filament = *last as usize;
+        }
         let mut nozzles = vec![-1; c.nozzle_diameter.len()];
         let mut non_supports = nozzles.clone();
         let mut non_support = None;
@@ -417,9 +431,36 @@ impl<'a> Exporter<'a> {
         }
         output.write(&self.preamble());
         self.ooze_prevention = c.ooze_prevention && !c.single_extruder_multi_material;
-        output.write(&self.set_extruder(filament, 0., false)?);
+        // Priming selects every filament.
+        if !self.primes() {
+            output.write(&self.set_extruder(filament, 0., ChangeOptions::default())?);
+        }
         for brim in self.plate.skirts.iter().flat_map(|g| &g.brims).filter(|b| !b.paths.is_empty()) {
             self.state.brims.extend(&brim.instances);
+        }
+        Ok(())
+    }
+
+    /// Sets the tower up and primes the filaments at the edge of the bed.
+    fn begin_tower(&mut self, output: &mut Output, layers: &[Layers], warnings: &mut Vec<String>) -> Result<()> {
+        let c = self.c;
+        self.tower_state = Some(TowerState::new(c, self.tower()));
+        let z = c.initial_layer_print_height + c.z_offset;
+        output.write(&self.writer.travel_to_z(z, "Move to the first layer height", false));
+        if !self.primes() {
+            return Ok(());
+        }
+        output.write(&self.prime()?);
+        let blocked = self.priming_is_in_the_way(layers[usize::from(layers.len() > 1)].0 + EPSILON);
+        if matches!(c.gcode_flavor, GCodeFlavor::MarlinLegacy | GCodeFlavor::MarlinFirmware) {
+            let mut gcode = String::new();
+            self.retract(&mut gcode, false, false, LiftType::Normal, false, ExtrusionRole::None);
+            gcode.push_str("M300 S800 P500\n");
+            gcode.push_str(if blocked { "M1 Remove priming towers and click button.\n" } else { "M1 S10\n" });
+            output.write(&gcode);
+        } else if blocked {
+            let text = "Your print is very close to the priming regions. Make sure there is no collision.";
+            warnings.push(text.into());
         }
         Ok(())
     }
@@ -432,7 +473,11 @@ impl<'a> Exporter<'a> {
         let mut z = f64::from(self.state.max_layer_z) + get_at(&self.c.z_hop, self.filament_index(filament));
         let change = self.writer.need_toolchange(filament);
         if change {
-            gcode = self.set_extruder(filament, self.c.initial_layer_print_height, true)?;
+            gcode = self.set_extruder(
+                filament,
+                self.c.initial_layer_print_height,
+                ChangeOptions { between_objects: true, ..Default::default() },
+            )?;
             // The template may have left the nozzle higher.
             z = z.max(self.writer.position[2]);
         } else {
@@ -549,7 +594,7 @@ impl<'a> Exporter<'a> {
         output.write(&text);
         output.write(&format!("; total filament used [g] = {:.2}\n", usage.weight));
         output.write(&format!("; total filament cost = {:.2}\n", usage.cost));
-        let changes = tools::count_changes(&self.plate.tools);
+        let changes = self.total_changes();
         if changes > 0 {
             output.write(&format!("; total filament change = {changes}\n"));
         }
@@ -564,7 +609,8 @@ impl<'a> Exporter<'a> {
 /// Writes the G-code of a plate that went through `plate::process`. `seed` starts the random numbers of templates.
 pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     let c: &PrintConfig = &print.settings.config;
-    let single = by_object(c);
+    // A prime tower among objects that print one after another means that there is only one.
+    let single = by_object(c) && plate.tower.is_none();
     let mut processor = GCodeProcessor::with_printer(c.clone(), print.settings.is_bbl_printer);
     processor.plate_offset = [print.settings.origin[0], print.settings.origin[1]];
     processor.result.nozzle_group = Some(NozzleGroup {
@@ -576,7 +622,7 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
 
     let mut exporter = Exporter::new(print, plate, parser_of(print))?;
     exporter.parser.context.seed(seed);
-    let orders = if single {
+    let orders = if by_object(c) {
         let mut first = None;
         let mut orders = vec![];
         for &(o, _) in &plate.instances {
@@ -588,7 +634,7 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     } else {
         vec![]
     };
-    let orders = if single { &orders[..] } else { std::slice::from_ref(&plate.tools) };
+    let orders = if by_object(c) { &orders[..] } else { std::slice::from_ref(&plate.tools) };
     exporter.layer_count = if single {
         print.objects.iter().map(|o| count_heights([o]) * o.instances.len()).sum::<usize>()
     } else {
@@ -604,22 +650,29 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
 
     let mut warnings = vec![];
     exporter.begin(&mut output, &start)?;
+    let layers = if single { vec![] } else { layers_of_all(print, &mut warnings)? };
+    if !layers.is_empty() && plate.tower.is_some() {
+        exporter.begin_tower(&mut output, &layers, &mut warnings)?;
+    }
     if let Some(value) = exporter.pa_reset.take() {
         filters.advance.previous_pa = value;
     }
     if single {
         exporter.print_objects(&mut output, &mut filters, &mut warnings)?;
     } else {
-        let layers = layers_of_all(print, &mut warnings)?;
-        exporter.most_used_extruder = plate.tools.most_used_extruder(c);
+        exporter.most_used_extruder = orders[0].most_used_extruder(c);
         exporter.stream(&mut output, &mut filters, &layers, &orders[0], None)?;
         exporter.disable_recovery(&mut output);
+        if exporter.tower_state.is_some() {
+            output.write(&exporter.finish_tower()?);
+        }
     }
     let usage = exporter.end(&mut output, &start)?;
     exporter.check_templates()?;
     let Output { text, mut processor } = output;
     processor.result.seam_gap = exporter.seam_totals.gap;
     processor.result.seam_scarf = exporter.seam_totals.scarf;
-    let (result, gcode) = processor.finalize_export(&text, &ExportValues::default());
+    let values = ExportValues { tower_cost: usage.tower_cost, tower_filament: usage.tower };
+    let (result, gcode) = processor.finalize_export(&text, &values);
     Ok(Export { gcode, result, usage, warnings })
 }

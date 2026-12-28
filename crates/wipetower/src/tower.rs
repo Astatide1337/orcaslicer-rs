@@ -14,6 +14,10 @@ pub struct Tower {
     pub rib_length: f32,
     pub rib_offset: [f32; 2],
     pub depths: Vec<(f32, f32)>,
+    pub bounds: [[f64; 2]; 2],
+    pub width: f32,
+    pub height: f32,
+    pub final_purge: Option<ToolChangeResult>,
     pub history: Vec<(f32, Vec<f32>)>,
 }
 pub fn sparse(row: &[ToolChangeResult]) -> bool {
@@ -87,6 +91,7 @@ impl Layer {
 }
 struct Planner<'a> {
     c: &'a DynamicConfig,
+    plate: usize,
     scale: Scale,
     pw: f32,
     extra: f32,
@@ -187,6 +192,7 @@ impl<'a> Planner<'a> {
         let max = float(self.c, "filament_max_volumetric_speed", self.tool);
         let origin = self.rot.apply(start);
         let mut w = Writer {
+            acceleration: Acceleration::default(),
             rot: self.rot,
             pos: start,
             feed: 0.,
@@ -237,7 +243,7 @@ impl<'a> Planner<'a> {
         if boundary {
             exchange.ram_depth = l.changes.iter().find(|x| x.old == self.tool).map_or(0., |x| x.ram)
         }
-        let ram = change.ram > 0.;
+        let ram = exchange.ramming().4;
         if ram && !boundary && index > 1 && self.tool == change.old {
             let (line, step, _, _, _) = exchange.ramming();
             let spacing = (number(self.c, "wipe_tower_extra_spacing") / 100.) as f32;
@@ -494,6 +500,8 @@ impl<'a> Planner<'a> {
             }
             w.result.gcode.push_str("; WIPE_TOWER_BRIM_END\n");
             self.out.brim = loops as f32 * spacing;
+            let bb = BoundingBox::from_points(&poly.points, false);
+            self.out.bounds = [bb.min, bb.max].map(|p| [scale.unscaled(p.x), scale.unscaled(p.y)]);
         }
         let i = closest(&poly, w.pos);
         let prev = poly.points[(i + poly.points.len() - 1) % poly.points.len()];
@@ -508,10 +516,21 @@ impl<'a> Planner<'a> {
 }
 /// Type2 layer generation, including soluble interfaces and stabilizing walls.
 pub fn generate(c: &DynamicConfig, scale: Scale, input: &[LayerPlan]) -> Result<Tower, &'static str> {
+    generate_inner(c, scale, input, None)
+}
+fn generate_inner(
+    c: &DynamicConfig,
+    scale: Scale,
+    input: &[LayerPlan],
+    whole: Option<(&TowerRequest<'_>, &Priming)>,
+) -> Result<Tower, &'static str> {
+    let initial = whole.map_or(0, |(r, _)| r.first);
+    let column = extruder(c, initial);
+    let arriving = whole.map_or(0, |(r, _)| *r.filaments.last().unwrap());
     if resolve_type(c) != WipeTowerType::Type2 {
         return Err("unsupported tower or tool exchange mode");
     }
-    let n = wipe_volumes(c).len();
+    let n = whole.map_or_else(|| wipe_volumes(c).len(), |(_, p)| p.used.len());
     if n == 0 {
         return Err("empty wipe matrix");
     }
@@ -522,7 +541,7 @@ pub fn generate(c: &DynamicConfig, scale: Scale, input: &[LayerPlan]) -> Result<
     let area = (FRAC_PI_4 * at(c.floats("filament_diameter").unwrap_or_default(), 0, 1.75).powi(2)) as f32;
     let max = number(c, "wipe_tower_max_purge_speed") as f32 * 60.;
     let speed = |k, default| {
-        let v = float(c, k, 0);
+        let v = float(c, k, column);
         (if v == 0. { default } else { v }) * 60.
     };
     let normal = !smooth(c) && !flag(c, "enable_wrapping_detection");
@@ -537,7 +556,7 @@ pub fn generate(c: &DynamicConfig, scale: Scale, input: &[LayerPlan]) -> Result<
         first_speed: speed("initial_layer_speed", 30.),
         infill: speed("sparse_infill_speed", 80.).min(max),
         perimeter: speed("inner_wall_speed", 80.).min(max),
-        travel: float(c, "travel_speed", 0) * 60.,
+        travel: float(c, "travel_speed", column) * 60.,
         skip,
         flavor: choice(c, "gcode_flavor", GCodeFlavor::MarlinLegacy),
         rot: Rotation { width, ..Default::default() },
@@ -550,8 +569,9 @@ pub fn generate(c: &DynamicConfig, scale: Scale, input: &[LayerPlan]) -> Result<
             }
             _ => Polygon::default(),
         },
-        forward: true,
-        tool: 0,
+        forward: whole.is_none_or(|(_, p)| p.forward),
+        plate: whole.map_or(0, |(r, _)| r.plate),
+        tool: arriving,
         height: 0.,
         current_height: 0.,
         out,
@@ -564,14 +584,14 @@ pub fn generate(c: &DynamicConfig, scale: Scale, input: &[LayerPlan]) -> Result<
     let soluble = |i: usize| if dedicated > 0 { i + 1 != dedicated as usize } else { property("filament_soluble", i) };
     let wall = |i| !soluble(i) && (dedicated > 0 || !property("filament_is_support", i));
     let mut layers: Vec<Layer> = vec![];
-    let mut tool = 0;
+    let mut tool = arriving;
     let mut caps = vec![];
     for (i, (h, row)) in input.iter().enumerate() {
-        if *h <= 0. || *h >= pw {
+        if *h <= 0. || cross_section(*h, pw) <= 0. {
             return Err("invalid layer height");
         }
-        p.height += h;
-        let nozzle = at(c.ints("filament_map").unwrap_or_default(), tool, 1).saturating_sub(1) as usize;
+        p.height = whole.map_or(p.height + h, |(r, _)| r.layers[i].z);
+        let nozzle = extruder(c, tool);
         let cap = float(c, "max_layer_height", nozzle);
         caps.push(if cap > 0. { cap } else { 0.75 * float(c, "nozzle_diameter", nozzle) });
         let mut changes = vec![];
@@ -674,7 +694,7 @@ pub fn generate(c: &DynamicConfig, scale: Scale, input: &[LayerPlan]) -> Result<
         p.last_temp = -1;
         p.out.history.push((0., p.out.used.clone()));
         p.out.count = 0;
-        p.tool = layers.iter().flat_map(|l| &l.changes).next().map_or(0, |x| x.old);
+        p.tool = layers.iter().flat_map(|l| &l.changes).next().map_or(arriving, |x| x.old);
         for (i, l) in layers.iter().enumerate() {
             if i > 0 {
                 p.previous = layers[i - 1].sum()
@@ -702,6 +722,29 @@ pub fn generate(c: &DynamicConfig, scale: Scale, input: &[LayerPlan]) -> Result<
             row.extend(finish);
             p.out.layers.push(row);
             p.out.history.push((l.z, p.out.used.clone()));
+        }
+    }
+    p.out.width = p.rot.width;
+    p.out.height = p.height;
+    if let Some((r, prime)) = whole {
+        if layers.is_empty() {
+            p.out.used.clone_from(&prime.used);
+            p.out.count = prime.changes.len();
+            p.out.bounds = [[-0., -0.], [width as f64, 0.]];
+        }
+        if r.reaches_top || flag(c, "single_extruder_multi_material") {
+            let z = if r.reaches_top && !layers.is_empty() {
+                r.top + r.layer_height
+            } else if r.reaches_top {
+                r.prime_height as f64
+            } else {
+                r.top
+            };
+            let h = if r.reaches_top && layers.is_empty() { r.prime_height } else { r.layer_height as f32 };
+            if layers.len() == 1 {
+                p.out.count = 0;
+            }
+            p.out.final_purge = Some(p.unload_last(&layers, z as f32, h));
         }
     }
     p.out.depths.push((0., p.out.depth));
@@ -839,8 +882,8 @@ impl Planner<'_> {
             let [a, b] = self.rot.apply([x, pos[1]]);
             let a = a + self.out.rib_offset[0];
             let b = b + self.out.rib_offset[1];
-            let x = cos * a - sin * b + float(self.c, "wipe_tower_x", 0);
-            let y = sin * a + cos * b + float(self.c, "wipe_tower_y", 0);
+            let x = cos * a - sin * b + float(self.c, "wipe_tower_x", self.plate);
+            let y = sin * a + cos * b + float(self.c, "wipe_tower_y", self.plate);
             self.bed.contains(Point::new_scale(s, x as f64, y as f64), true)
         };
         let x = if on_bed(near) {
@@ -958,4 +1001,118 @@ impl Writer {
             }
         }
     }
+}
+
+impl Planner<'_> {
+    fn unload_last(&mut self, layers: &[Layer], z: f32, height: f32) -> ToolChangeResult {
+        let l = Layer { z, height, changes: vec![], away: false, depth: 0., next_soluble: false, finish_after: None };
+        let half = self.pw / 2.;
+        let mut w = self.writer(&l, [half, half], false);
+        let mut e = self.exchange(self.tool);
+        let marlin = matches!(self.flavor, GCodeFlavor::MarlinLegacy | GCodeFlavor::MarlinFirmware);
+        w.result.gcode.push_str(";--------------------\n; CP TOOLCHANGE START\n");
+        if marlin {
+            w.result.gcode.push_str("M220 B\n");
+        }
+        w.result.gcode.push_str("M220 S100\n");
+        e.current(&mut w, 750);
+        let (line, step, _, _, ram) = e.ramming();
+        w.result.unretract_on_arrival = ram;
+        if let Some(last) = layers.last() {
+            w.result.contact = flag(self.c, "enable_tower_interface_features") && last.sum() > 0.001;
+            let mut depth = 0.;
+            for x in &last.changes {
+                if x.old == self.tool {
+                    if !e.single && use_gap_wall(self.c) {
+                        e.ram_depth = x.ram;
+                    } else if ram && layers.len() > 2 {
+                        let spacing = (number(self.c, "wipe_tower_extra_spacing") / 100.) as f32;
+                        if depth + x.ram - (line * step * spacing / spacing - self.pw) / 2.
+                            > self.previous + self.pw + half
+                        {
+                            e.lead = x.lead;
+                        }
+                    }
+                    break;
+                }
+                depth += x.depth;
+            }
+        }
+        let temp = match option(self.c, "nozzle_temperature") {
+            Some(Value::Ints(v)) => at(&v, self.tool, 0),
+            _ => 0,
+        };
+        let dy = if layers.len() == 1 { self.extra } else { self.spacing } * self.pw;
+        e.unload(
+            &mut w,
+            [half, half + (self.rot.width - self.pw), half],
+            dy,
+            self.extra,
+            [temp; 2],
+            &mut self.last_temp,
+        );
+        e.current(&mut w, 550);
+        if marlin {
+            w.result.gcode.push_str("M220 R\n");
+        }
+        w.feedrate(self.travel);
+        if self.flavor != GCodeFlavor::Klipper {
+            w.result.gcode.push_str(e.sync);
+        }
+        w.result.gcode.push_str("G92 E0\n; CP TOOLCHANGE END\n;------------------\n\n\n");
+        self.out.used[self.tool] += w.used;
+        w.result.end = self.rot.apply(w.pos);
+        w.result
+    }
+}
+
+pub(crate) fn type_two(r: &TowerRequest<'_>) -> Result<TowerData, &'static str> {
+    let c = r.config;
+    let n = c.strings("filament_colour").map_or_else(|| wipe_volumes(c).len(), <[String]>::len);
+    let raw = c.floats("flush_volumes_matrix").unwrap_or_default();
+    if n == 0 || raw.len() < n * n || r.filaments.is_empty() {
+        return Err("missing purge matrix or tools");
+    }
+    let matrix = raw[..n * n]
+        .chunks_exact(n)
+        .map(|row| {
+            row.iter()
+                .map(|&v| {
+                    if v > 0. && (!flag(c, "purge_in_prime_tower") || !flag(c, "single_extruder_multi_material")) {
+                        number(c, "prime_volume") as f32
+                    } else {
+                        v as f32
+                    }
+                })
+                .collect()
+        })
+        .collect::<Vec<_>>();
+    let prime = prime_matrix(c, r.prime_height, r.filaments, r.first, &matrix)?;
+    let input = r
+        .layers
+        .iter()
+        .map(|l| (l.height, l.changes.iter().filter(|x| x.old != x.new).map(|x| (x.new, x.wipe)).collect()))
+        .collect::<Vec<_>>();
+    let t = generate_inner(c, r.scale, &input, Some((r, &prime)))?;
+    Ok(TowerData {
+        priming: prime.changes,
+        layers: t.layers,
+        used: t.used,
+        changes: t.count,
+        width: t.width,
+        height: t.height,
+        depth: t.depth,
+        brim: t.brim,
+        rib_width: t.rib_width,
+        rib_length: t.rib_length,
+        rib_offset: t.rib_offset,
+        bounds: t.bounds,
+        depths: t.depths,
+        final_purge: t.final_purge,
+        ..Default::default()
+    })
+}
+
+pub(crate) fn rounded_section(poly: Polygon, s: Scale) -> Polygon {
+    gaps::rounded(poly, s)
 }

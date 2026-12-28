@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 #include <iostream>
 #include "PrintConfig.hpp"
+#include "Print.hpp"
 #include "MultiNozzleUtils.hpp"
 #include "GCode/WipeTower.hpp"
 #include "GCode/WipeTower2.hpp"
@@ -148,11 +149,182 @@ json bambu(const DynamicPrintConfig &c,const json &q){
     }
     return {changes,used,tower.get_number_of_toolchanges(),bits(tower.width()),bits(tower.get_depth()),bits(tower.get_brim_width()),bits(tower.get_rib_width()),bits(tower.get_rib_length()),walls,xy(tower.get_rib_offset())};
 }
+template <class T>
+json whole(T &tower, const PrintConfig &cfg, const json &q, json priming) {
+  constexpr bool second = std::is_same_v<T, WipeTower2>;
+  // ToolOrdering propagates partitions down from the last actual change.
+  size_t partitions_end = 0, index = 0;
+  for (auto &l : q.at("whole")) {
+    ++index;
+    for (auto &v : l[3])
+      if (v[0] != v[1])
+        partitions_end = index;
+  }
+  index = 0;
+  for (auto &l : q.at("whole")) {
+    float z = l[0], h = l[1];
+    unsigned a = l[2];
+    tower.plan_toolchange(z, h, a, a);
+    for (auto &v : l[3]) {
+      if constexpr (second)
+        tower.plan_toolchange(z, h, v[0], v[1], v[2]);
+      else
+        tower.plan_toolchange(z, h, v[0], v[1], v[2], v[3], v[4]);
+    }
+    ++index;
+    if constexpr (!second) {
+      if (!q.at("reaches").get<bool>() && index > partitions_end &&
+          (cfg.enable_wrapping_detection ||
+           cfg.timelapse_type.value == TimelapseType::tlSmooth))
+        tower.set_last_layer_extruder_fill(false);
+    }
+  }
+  static Print print;
+  auto &data = const_cast<WipeTowerData &>(print.wipe_tower_data());
+  data.clear();
+  float height;
+  json pairs = json::array(), walls = json::array(), rows = json::array(),
+       used = json::array(), bottom = json::array(), last = nullptr;
+  if constexpr (second) {
+    tower.generate(data.tool_changes);
+    height = tower.get_wipe_tower_height();
+    for (auto [z, d] : tower.get_z_and_depth_pairs())
+      pairs.push_back({bits(z), bits(d)});
+  } else {
+    tower.set_used_filament_ids(q.at("used").get<std::vector<int>>());
+    tower.set_filament_categories(cfg.filament_adhesiveness_category.values);
+    tower.generate_new(data.tool_changes);
+    height = tower.get_height();
+    for (auto &[z, paths] : tower.get_outer_wall()) {
+      json row = json::array();
+      for (auto &pl : paths) {
+        json line = json::array();
+        for (auto &p : pl.points)
+          line.push_back({p.x(), p.y()});
+        row.push_back(line);
+      }
+      walls.push_back({bits(z), row});
+    }
+  }
+  auto bb = tower.get_bbx();
+  data.rib_offset = tower.get_rib_offset();
+  bool reaches = q.at("reaches");
+  double top = q.at("top"), h = q.at("height");
+  if (reaches || (second && cfg.single_extruder_multi_material)) {
+    if (!reaches || tower.layer_finished())
+      tower.set_layer(float(top + (reaches ? h : 0)), float(h), 0, false, true);
+    auto t = tower.tool_change(unsigned(-1));
+    // Type1 never initializes the unload-only writer start. Do not serialize
+    // stack bytes.
+    if constexpr (!second) {
+      t.start_pos.setZero();
+      t.tool_change_start_pos.setZero();
+    }
+    last = change(t);
+  }
+  auto wall = cfg.wipe_tower_wall_type.value;
+  data.construct_mesh(tower.width(), tower.get_depth(), height,
+                      tower.get_brim_width(), wall == WipeTowerWallType::wtwRib,
+                      tower.get_rib_width(), tower.get_rib_length(),
+                      cfg.wipe_tower_fillet_wall.value,
+                      second && wall == WipeTowerWallType::wtwCone
+                          ? float(cfg.wipe_tower_cone_angle.value)
+                          : 0.f);
+  for (auto p : data.wipe_tower_mesh_data->bottom.points)
+    bottom.push_back({p.x(), p.y()});
+  for (auto &layer : data.tool_changes) {
+    json row = json::array();
+    for (auto &t : layer)
+      row.push_back(change(t));
+    rows.push_back(row);
+  }
+  for (float x : tower.get_used_filament())
+    used.push_back(bits(x));
+  return {priming,
+          rows,
+          last,
+          used,
+          tower.get_number_of_toolchanges(),
+          bits(tower.width()),
+          bits(tower.get_depth()),
+          bits(height),
+          bits(tower.get_brim_width()),
+          xy(data.rib_offset),
+          bits(tower.get_rib_width()),
+          bits(tower.get_rib_length()),
+          {{bits(bb.min.x()), bits(bb.min.y())},
+           {bits(bb.max.x()), bits(bb.max.y())}},
+          bottom,
+          pairs,
+          walls};
+}
+json build(const DynamicPrintConfig &c, const json &q) {
+  PrintConfig cfg;
+  PrintRegionConfig region;
+  PrintObjectConfig obj;
+  cfg.apply(c, true);
+  region.apply(c, true);
+  obj.apply(c, true);
+  unsigned n = cfg.filament_colour.size(), first = q.at("first");
+  auto tools = q.at("tools").get<std::vector<unsigned>>();
+  if (resolve_wipe_tower_type(c) == WipeTowerType::Type2) {
+    std::vector<std::vector<float>> matrix(n, std::vector<float>(n));
+    for (unsigned i = 0; i < n * n; i++) {
+      float v = cfg.flush_volumes_matrix.values.at(i);
+      if (v > 0 &&
+          (!cfg.purge_in_prime_tower || !cfg.single_extruder_multi_material))
+        v = cfg.prime_volume;
+      matrix[i / n][i % n] = v;
+    }
+    WipeTower2 tower(cfg, region, 0, Vec3d::Zero(), matrix, first);
+    for (unsigned i = 0; i < n; i++)
+      tower.set_extruder(i, cfg);
+    json priming = json::array();
+    for (auto &t : tower.prime(q.at("prime_height"), tools, false))
+      priming.push_back(change(t));
+    return whole(tower, cfg, q, priming);
+  }
+  WipeTower tower(cfg, 0, Vec3d::Zero(), first, q.at("top"), tools);
+  tower.set_first_layer_flow_ratio(
+      obj.set_other_flow_ratios ? float(region.first_layer_flow_ratio) : 1.f);
+  tower.set_has_tpu_filament(q.at("tpu"));
+  std::vector<int> map;
+  std::vector<MultiNozzleUtils::NozzleInfo> nozzles;
+  for (unsigned i = 0; i < n; i++) {
+    int g = c.has("filament_nozzle_map") ? cfg.filament_nozzle_map.get_at(i) - 1
+                                         : cfg.filament_map.get_at(i) - 1;
+    map.push_back(g);
+    if (g == int(nozzles.size()))
+      nozzles.push_back(
+          {"0.4", nvtStandard, cfg.filament_map.get_at(i) - 1, g});
+  }
+  auto groups =
+      MultiNozzleUtils::LayeredNozzleGroupResult::create(map, nozzles, tools);
+  tower.set_nozzle_group_result(*groups);
+  std::vector<double> travel;
+  for (size_t i = 0; i < cfg.initial_layer_travel_acceleration.size(); i++)
+    travel.push_back(
+        cfg.initial_layer_travel_acceleration.get_at(i).get_abs_value(
+            obj.travel_acceleration.get_at(i)));
+  tower.set_accelerations(obj.default_acceleration.values,
+                          obj.initial_layer_acceleration.values,
+                          obj.travel_acceleration.values, travel);
+  tower.set_has_filament_switcher(c.has("has_filament_switcher") &&
+                                  c.opt_bool("has_filament_switcher"));
+  Polygon bed;
+  for (auto &p : cfg.printable_area.values)
+    bed.points.push_back(Point::new_scale(p.x(), p.y()));
+  tower.set_shared_print_bed({bed});
+  for (unsigned i = 0; i < n; i++)
+    tower.set_extruder(i, cfg);
+  return whole(tower, cfg, q, json::array());
+}
 json run(const json &q) {
     SCALING_FACTOR = q.at("large").get<bool>() ? SCALING_FACTOR_INTERNAL_LARGE_PRINTER : SCALING_FACTOR_INTERNAL;
     DynamicPrintConfig c;
     for (auto &[key, v] : q.at("config").items())
         c.set_deserialize_strict(key, v.get<std::string>());
+    if(q.contains("whole"))return build(c,q);
     if(q.contains("bambu"))return bambu(c,q);
     if(q.contains("plan"))return generate(c,q);
     if(q.contains("tools"))return prime(c,q);

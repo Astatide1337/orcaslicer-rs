@@ -60,6 +60,33 @@ def tools(rng, count):
         'wipe': rng.choice(B), 'enable_support': rng.choice(B), 'time_lapse_gcode': rng.choice(['', '; photo {layer_num} {most_used_physical_extruder_id}']),
     }
     return {k: out[k] for k in rng.sample(sorted(out), rng.randint(3, 14)) if out[k] is not None}
+def tower(rng, count, bed):
+    """Options of the prime tower, and a place for it near a corner of the bed."""
+    each = lambda values: ','.join(rng.choice(values) for _ in range(count))
+    keys = 'has_wipe_tower|wipe_tower_wait_pos_x|wipe_tower_wait_pos_y|wipe_tower_wait_pos_valid|wipe_tower_center_pos_x|total_toolchanges|has_single_extruder_multi_material_priming|is_prime_tower_interface|wipe_avoid_perimeter|wipe_avoid_pos_x|new_filament_temp|flush_length|first_flush_volume|toolchange_z|layer_z|x_after_toolchange|y_after_toolchange|z_after_toolchange|temperature[next_extruder]|filament_cooling_before_tower[1]'.split('|')
+    template = lambda: '; ' + ' '.join('{%s}' % k for k in rng.sample(keys, 10))
+    out = {
+        'single_extruder_multi_material': rng.choice(B), 'single_extruder_multi_material_priming': rng.choice(B), 'purge_in_prime_tower': rng.choice(B), 'enable_filament_ramming': rng.choice(B),
+        'prime_tower_width': rng.choice(['20', '35', '60']), 'prime_volume': rng.choice(['10', '45', '80']), 'prime_tower_brim_width': rng.choice(['-1', '0', '3', '6.5']), 'wipe_tower_rotation_angle': rng.choice(['0', '90', '33', '-120']),
+        'wipe_tower_wall_type': rng.choice(['rectangle', 'cone', 'rib']), 'wipe_tower_cone_angle': rng.choice(['0', '15', '30']), 'wipe_tower_extra_spacing': rng.choice(['100%', '120%', '150%']), 'wipe_tower_extra_flow': rng.choice(['100%', '130%']),
+        'wipe_tower_rib_width': rng.choice(['4', '8']), 'wipe_tower_extra_rib_length': rng.choice(['-3', '0', '5']), 'wipe_tower_fillet_wall': rng.choice(B), 'wipe_tower_max_purge_speed': rng.choice(['30', '90']), 'wipe_tower_bridging': rng.choice(['5', '10']),
+        'wipe_tower_no_sparse_layers': rng.choice(B), 'wipe_tower_sparse_layers_combination': rng.choice(B), 'wipe_tower_filament': str(rng.randint(0, count)), 'timelapse_type': rng.choice(['0', '0', '1']),
+        'flush_into_infill': rng.choice(B), 'flush_into_objects': rng.choice(['0', '0', '1']), 'flush_into_support': rng.choice(B), 'enable_tower_interface_features': rng.choice(B), 'enable_tower_interface_cooldown_during_tower': rng.choice(B),
+        'filament_tower_interface_print_temp': each(['-1', '225', '230']), 'filament_tower_interface_purge_volume': each(['10', '20']), 'wait_for_temp_on_wipe_tower': rng.choice(B), 'tool_change_on_wipe_tower': rng.choice(B), 'prime_tower_skip_points': rng.choice(B),
+        'filament_multitool_ramming': each(B), 'filament_multitool_ramming_volume': each(['5', '10']), 'filament_minimal_purge_on_wipe_tower': each(['0', '5', '15']), 'filament_type': each(['PLA', 'PLA', 'PETG']) if count > 3 else None,
+        'filament_cooling_moves': each(['0', '2', '4']), 'filament_toolchange_delay': each(['0', '1.5']), 'filament_stamping_distance': each(['0', '10']), 'high_current_on_filament_swap': rng.choice(B), 'extra_loading_move': rng.choice(['0', '-2', '3']),
+        'cooling_tube_retraction': rng.choice(['0', '40', '91.5']), 'parking_pos_retraction': rng.choice(['50', '92']), 'extruder_offset': None, 'flush_volumes_matrix': ','.join('0' if i == j else str(rng.choice([80, 150, 280])) for i in range(count) for j in range(count)),
+        'change_filament_gcode': rng.choice(['', template(), template() + '\nT{next_extruder}', template() + '\nG1 X20 Y20 F6000\nT{next_extruder}', 'G1 Z{max_layer_z + 3} F600\n' + template()]), 'z_hop_types': each(['Auto Lift', 'Normal Lift', 'Spiral Lift', 'Slope Lift']), 'reduce_crossing_wall': rng.choice(B),
+    }
+    out = {k: out[k] for k in rng.sample(sorted(out), rng.randint(3, 22)) if out[k] is not None}
+    points = [tuple(map(float, p.split('x'))) for p in bed]; low = [min(p[i] for p in points) for i in range(2)]; size = [max(p[i] for p in points) - low[i] for i in range(2)]
+    # Round beds have no corners.
+    x, y = [low[i] + size[i] * rng.uniform(.12, .3) for i in range(2)]
+    out.update(wipe_tower_x=f'{x:.3f}', wipe_tower_y=f'{y:.3f}', use_relative_e_distances='1', wipe_tower_type=rng.choice(TOWERS))
+    # Filaments with ranges that do not meet are refused.
+    out.update(nozzle_temperature_range_low=','.join(['190'] * count), nozzle_temperature_range_high=','.join(['260'] * count))
+    return out
+TOWERS = ['type1', 'type2']
 def pick(rng, most):
     out = {}
     for key in rng.sample(sorted(OPTIONS), rng.randint(1, most)):

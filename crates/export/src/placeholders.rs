@@ -122,6 +122,26 @@ impl Exporter<'_> {
         Ok(((f64::from(speed) * flow.mm3_per_mm()?) as f32).min(limit))
     }
 
+    /// How often the filament changes, as the prime tower counts it when there is one.
+    pub(crate) fn total_changes(&self) -> i32 {
+        let tower = self.plate.tower.as_ref().map(|t| t.data.changes as i32);
+        tower.unwrap_or_else(|| crate::tools::count_changes(&self.plate.tools))
+    }
+    pub(crate) fn primes(&self) -> bool {
+        self.plate.tower.as_ref().is_some_and(|t| crate::tower_plan::primes(self.c, t.kind))
+    }
+    /// Next to the prime tower on the side of the middle of the bed.
+    fn place_to_wait(&self) -> [f32; 2] {
+        let [min, max] = self.tower().data.bounds;
+        let place = self.frame().shift().map(f64::from);
+        let (min, max) = ([min[0] + place[0], min[1] + place[1]], [max[0] + place[0], max[1] + place[1]]);
+        let middle = |min: [f64; 2], max: [f64; 2]| [(min[0] + max[0]) / 2., (min[1] + max[1]) / 2.];
+        let bed = bounds(self.c.printable_area.iter().copied());
+        let center = middle(min, max);
+        let x = if center[0] < middle(bed[0], bed[1])[0] { max[0] + 2. } else { min[0] - 2. };
+        [self.within_shared_bed(x as f32), center[1] as f32]
+    }
+
     /// Whether a flat print is so large that the chamber has to stay warm.
     fn holds_chamber_temperature(&self) -> Result<bool> {
         let top = self.print.objects.iter().filter_map(|o| Some(o.layers.last()?.print_z)).fold(-1., f64::max);
@@ -141,6 +161,7 @@ impl Exporter<'_> {
                 area += e.covered(true, 0., self.scale)?.iter().map(|p| p.area()).sum::<f64>();
             }
         }
+        area += self.plate.tower.as_ref().map_or(0., |t| t.data.footprint.area());
         Ok(area > 40000. * 1e10)
     }
 
@@ -182,6 +203,7 @@ impl Exporter<'_> {
         let non_support_hotend = self.extruder_id(start.non_support) as i32;
         let volume = self.outer_wall_volumetric_speed(start.non_support)?;
         let holds = self.holds_chamber_temperature()?;
+        let wait = if plate.tower.is_some() { self.place_to_wait() } else { [0.; 2] };
 
         let mut set = DynamicConfig::default();
         let ints = [
@@ -202,7 +224,7 @@ impl Exporter<'_> {
             ("long_retraction_when_ec", (*get_at(&c.long_retractions_when_ec, fi)).into()),
             ("total_layer_count", self.layer_count as i32),
             ("current_object_idx", 0),
-            ("total_toolchanges", crate::tools::count_changes(&plate.tools)),
+            ("total_toolchanges", self.total_changes()),
             ("num_extruders", c.nozzle_diameter.len() as i32),
             ("bed_temperature_initial_layer_single", start.bed_temperature),
             ("max_print_height", c.printable_height as i32),
@@ -222,10 +244,10 @@ impl Exporter<'_> {
             ("retraction_distance_when_cut", *get_at(&c.retraction_distances_when_cut, fi)),
             ("retraction_distance_when_ec", *get_at(&c.retraction_distances_when_ec, fi)),
             ("max_additional_fan", f64::from(start.max_additional_fan)),
-            ("wipe_tower_wait_pos_x", 0.),
-            ("wipe_tower_wait_pos_y", 0.),
-            ("wipe_tower_center_pos_x", 0.),
-            ("wipe_tower_center_pos_y", 0.),
+            ("wipe_tower_wait_pos_x", f64::from(wait[0])),
+            ("wipe_tower_wait_pos_y", f64::from(wait[1])),
+            ("wipe_tower_center_pos_x", f64::from(wait[0])),
+            ("wipe_tower_center_pos_y", f64::from(wait[1])),
             ("z_offset", c.z_offset),
             ("first_layer_height", c.initial_layer_print_height),
             ("outer_wall_volumetric_speed", f64::from(volume)),
@@ -234,10 +256,10 @@ impl Exporter<'_> {
         let brand = |f: &usize| get_at(&c.filament_vendor, *f) == "Bambu Lab";
         let flexible = |f: &usize| get_at(&c.filament_type, *f) == "TPU";
         let bools = [
-            ("has_wipe_tower", false),
-            ("wipe_tower_wait_pos_valid", false),
-            ("wipe_tower_center_pos_valid", false),
-            ("has_single_extruder_multi_material_priming", false),
+            ("has_wipe_tower", plate.tower.is_some()),
+            ("wipe_tower_wait_pos_valid", plate.tower.is_some()),
+            ("wipe_tower_center_pos_valid", plate.tower.is_some()),
+            ("has_single_extruder_multi_material_priming", self.primes()),
             ("bbl_bed_temperature_gcode", false),
             // All filaments are always checked.
             ("enable_high_low_temp_mix", false),

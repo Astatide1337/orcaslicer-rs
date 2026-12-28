@@ -46,7 +46,11 @@ fn distance([x, y]: Pos, [a, b]: Pos) -> f32 {
 }
 impl ToolChangeResult {
     pub fn extrusion_length(&self) -> f32 {
-        self.extrusions.windows(2).filter(|w| w[1].width > 0.).map(|w| distance(w[0].pos, w[1].pos)).sum()
+        self.extrusions
+            .windows(2)
+            .filter(|w| w[1].width > 0.)
+            .map(|w| distance(w[0].pos, w[1].pos))
+            .fold(0., |a, b| a + b)
     }
 }
 #[derive(Default)]
@@ -56,6 +60,7 @@ pub struct Priming {
     pub rib_width: f32,
     pub rib_length: f32,
     pub changes: Vec<ToolChangeResult>,
+    forward: bool,
     pub used: Vec<f32>,
 }
 fn fmt(x: f32) -> String {
@@ -80,7 +85,40 @@ impl Rotation {
         [(x as f64 * c - y as f64 * s) as f32 + self.width / 2., (x as f64 * s + y as f64 * c) as f32 + self.depth / 2.]
     }
 }
+#[derive(Default)]
+struct Acceleration {
+    normal: u32,
+    travel: u32,
+    last: u32,
+    flavor: Option<GCodeFlavor>,
+    decel: Option<f64>,
+}
+impl Acceleration {
+    fn emit(&mut self, g: &mut String, travel: bool) {
+        let a = if travel { self.travel } else { self.normal };
+        if a == 0 || a == self.last {
+            return;
+        }
+        self.last = a;
+        match self.flavor {
+            Some(GCodeFlavor::Repetier) => writeln!(g, "M201 X{a} Y{a}\nM202 X{a} Y{a}"),
+            Some(GCodeFlavor::RepRapFirmware | GCodeFlavor::MarlinFirmware) => writeln!(g, "M204 P{a}"),
+            Some(GCodeFlavor::Klipper) if self.decel.is_some() => {
+                let f = self.decel.unwrap();
+                writeln!(
+                    g,
+                    "SET_VELOCITY_LIMIT ACCEL={a} ACCEL_TO_DECEL={} MINIMUM_CRUISE_RATIO={}",
+                    ostream_f64(a as f64 * f / 100.),
+                    ostream_f64(1. - f / 100.)
+                )
+            }
+            _ => writeln!(g, "M204 S{a}"),
+        }
+        .unwrap()
+    }
+}
 struct Writer {
+    acceleration: Acceleration,
     rot: Rotation,
     result: ToolChangeResult,
     pos: Pos,
@@ -124,6 +162,7 @@ impl Writer {
             r.extrusions.push(Extrusion { pos: rotated, width, tool: r.new_tool });
         }
         let s = &mut r.gcode;
+        self.acceleration.emit(s, e == 0.);
         let begin = s.len();
         s.push_str("G1");
         for (i, axis) in ['X', 'Y'].into_iter().enumerate() {
@@ -151,7 +190,7 @@ impl Writer {
         r.elapsed += (if len == 0. { e.abs() } else { len }) / self.feed * 60.;
     }
 }
-fn flag(c: &DynamicConfig, k: &str) -> bool {
+pub(crate) fn flag(c: &DynamicConfig, k: &str) -> bool {
     matches!(option(c, k), Some(Value::Bool(true)))
 }
 pub fn use_gap_wall(c: &DynamicConfig) -> bool {
@@ -278,7 +317,19 @@ impl Wipe {
 
 /// Front-edge priming. Empty tools need no priming.
 pub fn prime(c: &DynamicConfig, height: f32, tools: &[usize]) -> Result<Priming, &'static str> {
-    let matrix = wipe_volumes(c);
+    prime_matrix(c, height, tools, tools.first().copied().unwrap_or(0), &wipe_volumes(c))
+}
+fn extruder(c: &DynamicConfig, tool: usize) -> usize {
+    c.ints("filament_map").and_then(|v| v.get(tool)).copied().unwrap_or(1).max(1) as usize - 1
+}
+fn prime_matrix(
+    c: &DynamicConfig,
+    height: f32,
+    tools: &[usize],
+    first: usize,
+    matrix: &[Vec<f32>],
+) -> Result<Priming, &'static str> {
+    let column = extruder(c, first);
     let n = matrix.len();
     let mut output =
         Priming { rib_width: number(c, "wipe_tower_rib_width") as f32, used: vec![0.; n], ..Default::default() };
@@ -298,10 +349,10 @@ pub fn prime(c: &DynamicConfig, height: f32, tools: &[usize]) -> Result<Priming,
     let sync = if klipper { "M400\n" } else { "G4 S0\n" };
     let flush = if klipper { "" } else { sync };
     let single = flag(c, "single_extruder_multi_material");
-    let travel = floats("travel_speed", 0) as f32 * 60.;
+    let travel = floats("travel_speed", column) as f32 * 60.;
     let sparse = flag(c, "wipe_tower_no_sparse_layers") && !smooth(c) && !flag(c, "enable_wrapping_detection");
     let speed = |k, default| {
-        let v = floats(k, 0) as f32;
+        let v = floats(k, column) as f32;
         if v == 0. { default } else { v }
     };
     let first = speed("initial_layer_speed", 30.);
@@ -343,6 +394,7 @@ pub fn prime(c: &DynamicConfig, height: f32, tools: &[usize]) -> Result<Priming,
         };
         let max = floats("filament_max_volumetric_speed", tool) as f32;
         let mut w = Writer {
+            acceleration: Acceleration::default(),
             rot: Rotation::default(),
             result: ToolChangeResult {
                 print_z: height,
@@ -397,7 +449,7 @@ pub fn prime(c: &DynamicConfig, height: f32, tools: &[usize]) -> Result<Priming,
         } else {
             matrix[old][tool]
         };
-        wipe.rows(&mut w, left, right, y + 100., volume, None);
+        output.forward = wipe.rows(&mut w, left, right, y + 100., volume, None);
         if let Some(&next) = tools.get(i + 1) {
             let bottom = y + (w.pos[1] - y + pw);
             exchange.unload(&mut w, [left, right, bottom], dy, extra, [temp(tool), temp(next)], &mut last_temp);
@@ -536,12 +588,7 @@ impl Exchange<'_> {
             let Some(Value::Strings(rows)) = option(self.c, "filament_ramming_parameters") else {
                 return (pw, 1., vec![], 0., false);
             };
-            let mut parts = rows
-                .get(self.tool)
-                .or_else(|| rows.first())
-                .map_or("", String::as_str)
-                .split_whitespace()
-                .map_while(|s| s.parse::<f32>().ok());
+            let mut parts = floats(rows.get(self.tool).or_else(|| rows.first()).map_or("", String::as_str));
             (
                 pw * (parts.next().unwrap_or(1.) / 100.),
                 parts.next().unwrap_or(1.) / 100.,
@@ -738,3 +785,42 @@ impl Exchange<'_> {
 #[path = "tower.rs"]
 mod tower;
 pub use tower::*;
+
+/// The numbers at the start of `text`, as a C++ stream reads them: a number ends at the first character that
+/// cannot belong to it, with or without a blank between them.
+fn floats(mut text: &str) -> impl Iterator<Item = f32> + '_ {
+    std::iter::from_fn(move || {
+        text = text.trim_ascii_start();
+        let (mut dot, mut exponent, mut digits) = (false, false, false);
+        let mut last = ' ';
+        let end = text.find(|c: char| {
+            let goes_on = match c {
+                '0'..='9' => {
+                    digits = true;
+                    true
+                }
+                '+' | '-' => matches!(last, ' ' | 'e' | 'E'),
+                '.' => !std::mem::replace(&mut dot, true) && !exponent,
+                'e' | 'E' => digits && !std::mem::replace(&mut exponent, true),
+                _ => false,
+            };
+            last = c;
+            !goes_on
+        });
+        let (number, rest) = text.split_at(end.unwrap_or(text.len()));
+        text = rest;
+        number.parse().ok()
+    })
+    .fuse()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn numbers_end_where_a_stream_stops() {
+        let read = |text| super::floats(text).collect::<Vec<_>>();
+        assert_eq!(read("120 100 6.6 10.0| 0.05 6.6"), [120., 100., 6.6, 10.]);
+        assert_eq!(read(" -1e1 2.5.5x 3"), [-10., 2.5, 0.5]);
+        assert!(read("|1").is_empty());
+    }
+}

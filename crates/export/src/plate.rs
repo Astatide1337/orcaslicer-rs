@@ -2,6 +2,7 @@
 use crate::exporter::fail;
 use crate::material;
 use crate::tools::{self, LayerTools, ToolOrdering, by_object};
+use crate::tower_plan::{self, Tower};
 use orca_brim as brim;
 use orca_config::enums::SupportType;
 use orca_config::enums::{self, DraftShield, SkirtType};
@@ -35,6 +36,7 @@ pub struct Plate {
     /// By layer; every object has its own order when they print one after another.
     pub tools: ToolOrdering,
     pub instances: Vec<Instance>,
+    pub tower: Option<Tower>,
     pub skirts: Vec<SkirtBrimGroup>,
     pub first_layer_hull: Polygon,
     /// The outlines of the first layer of each object with its brim, relative to the plate.
@@ -139,7 +141,16 @@ fn check_ported(print: &Print) -> Result<()> {
     let full = &print.settings.full_config;
     let templated = ["timelapse_pos", "has_timelapse_safe_pos", "clear_to_x0"];
     let missing = [
-        (print.settings.has_wipe_tower(), "Prime towers"),
+        (
+            print.settings.has_wipe_tower()
+                && by_object(c)
+                && print.objects.iter().map(|o| o.instances.len()).sum::<usize>() > 1,
+            "Prime towers for objects that print one after another",
+        ),
+        (
+            full.bool("support_object_skip_flush").unwrap_or(false) && c.exclude_object,
+            "Skipping the flush of excluded objects",
+        ),
         (
             templated.iter().any(|key| c.time_lapse_gcode.contains(key)),
             "Choosing where the nozzle waits for a timelapse",
@@ -162,21 +173,12 @@ fn check_ported(print: &Print) -> Result<()> {
 }
 
 /// Runs all steps that need no G-code. `seed` starts the random numbers of fuzzy skin.
-///
-/// Refuses to print several copies one after another, because it cannot tell yet whether the print head would hit
-/// one that is finished.
 pub fn process(print: &mut Print, seed: u32) -> Result<Plate> {
-    let copies: usize = print.objects.iter().map(|o| o.instances.len()).sum();
-    if by_object(&print.settings.config) && copies > 1 {
-        return Err(Error::Unported("Checking the clearance between objects that print one after another"));
-    }
-    process_validated(print, seed)
-}
-
-/// `process` for a print that `Print::validate` of the official program accepted.
-pub fn process_validated(print: &mut Print, seed: u32) -> Result<Plate> {
     if print.objects.is_empty() {
         return Err(fail("No object can be printed. It may be too small."));
+    }
+    if let Some(issue) = print.validate().error {
+        return Err(fail(issue.message));
     }
     check_ported(print)?;
     let settings = &print.settings;
@@ -207,6 +209,13 @@ pub fn process_validated(print: &mut Print, seed: u32) -> Result<Plate> {
     }
 
     let mut plate = Plate::default();
+    if print.settings.has_wipe_tower() {
+        let kind = orca_wipetower::resolve_type(&print.settings.full_config);
+        plate.tools = tools::of_print(print, kind == enums::WipeTowerType::Type2)?;
+        plate.tower = tower_plan::make(print, &mut plate.tools, kind)?;
+    } else if !by_object(&print.settings.config) {
+        plate.tools = tools::of_print(print, false)?;
+    }
     (plate.region_ids, plate.regions) = number_regions(print);
     let all: Vec<Instance> =
         print.objects.iter().enumerate().flat_map(|(i, o)| (0..o.instances.len()).map(move |j| (i, j))).collect();
@@ -232,12 +241,13 @@ pub fn process_validated(print: &mut Print, seed: u32) -> Result<Plate> {
         }
         plate.filaments = tools::filaments(&print.filaments(false));
     } else {
-        plate.tools = tools::of_print(print)?;
         if plate.tools.last.is_none() {
             return Err(fail("The print is empty. The model is not printable with current print settings."));
         }
         plate.used_filaments = tools::filaments(&plate.tools.all);
         plate.filaments = plate.used_filaments.clone();
+        // With priming the first one comes last.
+        plate.filaments.sort_unstable();
         plate.first_layer_filaments = tools::filaments(&plate.tools.layers[0].extruders);
         plate.brim_filaments = tools::filaments(&nearest(&plate.tools, lowest_print_z(print)).extruders);
         plate.instances = chain(print, &all, Order::Default);
@@ -319,7 +329,8 @@ impl Union {
 
 struct Item {
     points: Vec<Point>,
-    instance: Instance,
+    /// The prime tower has none, and gets no skirt on its own.
+    instance: Option<Instance>,
 }
 
 impl Plate {
@@ -357,9 +368,60 @@ impl Plate {
         if hull.is_empty() {
             hull.extend(first_layer_islands(print)?.into_iter().flat_map(|p| p.points));
         }
+        hull.extend(self.tower_corners(print));
         self.first_layer_hull = convex_hull(hull);
         self.brims = brim.by_object;
         Ok(())
+    }
+
+    /// `Print::first_layer_wipe_tower_corners`
+    fn tower_corners(&self, print: &Print) -> Vec<Point> {
+        let Some(Tower { data, kind, .. }) = self.tower.as_ref().filter(|t| !t.data.layers.is_empty()) else {
+            return vec![];
+        };
+        let settings = &print.settings;
+        let c = &settings.config;
+        let [min, max] = data.bounds;
+        let (width, depth) = (max[0] - min[0], max[1] - min[1]);
+        let [x, y] = [0, 1].map(|i| min[i] + f64::from(data.rib_offset[i]));
+        let mut points = vec![[x, y], [x + width, y], [x + width, y + depth], [x, y + depth]];
+        let center = [0, 1].map(|i| (points[0][i] + points[2][i]) / 2.);
+        let cone = *kind == enums::WipeTowerType::Type2 && c.wipe_tower_wall_type == enums::WipeTowerWallType::Cone;
+        let angle = if cone { c.wipe_tower_cone_angle } else { 0. };
+        let (radius, flatness) =
+            orca_wipetower::cone_base(c.prime_tower_width, data.height.into(), data.depth.into(), angle);
+        let radius = radius + f64::from(data.brim);
+        let mut alpha = 0f64;
+        while alpha < 2. * std::f64::consts::PI {
+            points.push([center[0] + radius * (alpha.cos() / flatness), center[1] + radius * alpha.sin()]);
+            alpha += std::f64::consts::PI / 20.;
+        }
+        let (angle, place) = tower_plan::place(settings);
+        let (sin, cos) = angle.sin_cos();
+        let shift = [0, 1].map(|i| place[i] + settings.origin[i]);
+        let scaled = |v: f64| settings.scale.scale(v).round() as Coord;
+        let place =
+            |[x, y]: [f64; 2]| Point::new(scaled(cos * x - sin * y + shift[0]), scaled(sin * x + cos * y + shift[1]));
+        points.into_iter().map(place).collect()
+    }
+
+    /// Where the first layer of the tower leaves no room for a brim. Only the first type of tower tells.
+    fn tower_outline(&self, print: &Print) -> Vec<ExPolygon> {
+        let Some(tower) = self.tower.as_ref().filter(|t| t.kind == enums::WipeTowerType::Type1) else {
+            return vec![];
+        };
+        let (_, place) = tower_plan::place(&print.settings);
+        let scaled = |v: f64| print.settings.scale.scale(f64::from(v as f32)).round() as Coord;
+        let shift = Point::new(scaled(place[0]), scaled(place[1]));
+        let walls = tower.data.walls.first().map_or(&[][..], |w| &w.1);
+        let outline = |wall: &Vec<Point>| {
+            let mut points = wall.clone();
+            points.dedup();
+            let mut outline = ExPolygon { contour: Polygon::new(points), holes: vec![] };
+            outline.translate(shift);
+            outline
+        };
+        walls.iter().map(outline).collect()
     }
 
     fn make_brim(&self, print: &Print) -> Result<brim::Brim> {
@@ -426,7 +488,7 @@ impl Plate {
             first_height: c.initial_layer_print_height,
             scale,
             shift: origin,
-            tower: &[],
+            tower: &self.tower_outline(print),
         };
         Ok(brim::make_brim(&plate)?)
     }
@@ -464,8 +526,12 @@ impl Plate {
                 let mut points: Vec<_> = outline.iter().map(|p| *p + instance.shift).collect();
                 let areas = brim.areas.get(&(o, i)).into_iter().flatten();
                 points.extend(areas.flat_map(|e| &e.contour.points));
-                items.push(Item { points, instance: (o, i) });
+                items.push(Item { points, instance: Some((o, i)) });
             }
+        }
+        let tower = self.tower_corners(print);
+        if tower.len() >= 3 {
+            items.push(Item { points: tower, instance: None });
         }
         let mut sets = Union::new(items.len());
         let points = |group: &[usize]| group.iter().flat_map(|i| items[*i].points.iter().copied()).collect::<Vec<_>>();
@@ -481,8 +547,11 @@ impl Plate {
                     .groups()
                     .into_iter()
                     .filter_map(|(root, group)| {
-                        let grown = offset_polygon(&convex_hull(points(&group)), grouping, round);
-                        Some((root, grown.into_iter().next()?))
+                        let hull = convex_hull(points(&group));
+                        if group.iter().all(|i| items[*i].instance.is_none()) {
+                            return Some((root, hull));
+                        }
+                        Some((root, offset_polygon(&hull, grouping, round).into_iter().next()?))
                     })
                     .collect();
                 for (i, a) in envelopes.iter().enumerate() {
@@ -496,13 +565,16 @@ impl Plate {
         }
         let mut shared = false;
         for group in sets.groups().into_values() {
+            let instances: Vec<_> = group.iter().filter_map(|i| items[*i].instance).collect();
+            if instances.is_empty() {
+                continue;
+            }
             let mut skirt = vec![];
             if generate {
-                shared |= c.skirt_type == SkirtType::PerObject && group.len() > 1;
+                shared |= c.skirt_type == SkirtType::PerObject && instances.len() > 1;
                 skirt = self.skirt_loops(print, &convex_hull(points(&group)), flow, hull)?;
                 skirt.reverse();
             }
-            let instances: Vec<_> = group.iter().map(|i| items[*i].instance).collect();
             let brims = self.group_brims(print, brim, &instances)?;
             if !skirt.is_empty() || !brims.is_empty() {
                 self.skirts.push(SkirtBrimGroup { skirt, instances, brims });

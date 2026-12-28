@@ -133,7 +133,7 @@ impl PrintSettings {
         }
     }
 
-    fn tool_change_filaments(&self, model: &Model, out: &mut Vec<u32>) {
+    pub(super) fn tool_change_filaments(&self, model: &Model, out: &mut Vec<u32>) {
         let count = self.config.filament_colour.len();
         let changes = model.custom_gcode.gcodes.iter().filter(|g| g.kind == Type::ToolChange);
         out.extend(changes.filter(|g| g.extruder as usize <= count).map(|g| g.extruder.wrapping_sub(1)));

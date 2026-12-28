@@ -50,6 +50,9 @@ pub struct Usage {
     pub cost: f64,
     pub filament: f64,
     pub volume: f64,
+    /// What the prime tower takes of it.
+    pub tower: f64,
+    pub tower_cost: f64,
 }
 
 impl Exporter<'_> {
@@ -219,6 +222,12 @@ impl Exporter<'_> {
         Ok(out)
     }
 
+    /// The length and the volume of a filament in the whole prime tower.
+    pub(crate) fn tower_usage(&self, filament: usize) -> [f64; 2] {
+        let length = self.plate.tower.as_ref().map_or(0., |t| t.data.used[filament]);
+        [length.into(), (length * 2.4052).into()]
+    }
+
     /// What every filament contributes.
     pub(crate) fn filament_statistics(&self) -> (String, Usage) {
         let tools = &self.writer.tools;
@@ -231,7 +240,8 @@ impl Exporter<'_> {
             list.push(format!("{value:.2}"));
         };
         for &f in &self.plate.filaments {
-            let (length, volume) = (tools.used_filament(f), tools.extruded_volume(f));
+            let [tower_length, tower_volume] = self.tower_usage(f);
+            let (length, volume) = (tools.used_filament(f) + tower_length, tools.extruded_volume(f) + tower_volume);
             let weight = volume * tools.filament_density(f) * 0.001;
             let cost = weight * tools.filament_cost(f) * 0.001;
             append(0, f, length);
@@ -246,6 +256,11 @@ impl Exporter<'_> {
             }
             usage.filament += length;
             usage.volume += volume;
+            if self.plate.tower.is_some() {
+                usage.tower += length - tools.used_filament(f);
+                let volume = volume - tools.extruded_volume(f);
+                usage.tower_cost += volume * tools.filament_density(f) * 0.001 * tools.filament_cost(f) * 0.001;
+            }
         }
         let names = ["filament used [mm]", "filament used [cm3]", "filament used [g]", "filament cost"];
         let mut out = String::new();
