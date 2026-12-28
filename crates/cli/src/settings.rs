@@ -533,6 +533,10 @@ fn set_text(config: &mut DynamicConfig, key: &str, count: usize, slot: usize, te
         let first = texts.first().map_or(text, String::as_str).to_string();
         texts.resize(count, first);
     }
+    if texts.len() <= slot {
+        let first = texts.first().cloned().unwrap_or_default();
+        texts.resize(slot + 1, first);
+    }
     texts[slot] = text.into();
 }
 
@@ -544,7 +548,12 @@ fn merge_filaments(
     keep: bool,
     kept: &BTreeSet<String>,
 ) -> Result<()> {
-    let (mut starts, old_sizes) = slots(config, count);
+    let (mut starts, mut old_sizes) = slots(config, count);
+    // More filaments than the project has come after its own. The original reads and writes beyond its lists for them.
+    let last = filaments.iter().map(|s| s.number).max().unwrap_or(0);
+    let end = starts.last().map_or(0, |start| start + old_sizes[count - 1]);
+    starts.resize(count.max(last), end);
+    old_sizes.resize(count.max(last), 0);
     let mut new_sizes = old_sizes.clone();
     let variant = "filament_extruder_variant";
     let standard = get_extruder_variant_string(ExtruderType::DirectDrive, NozzleVolumeType::Standard);
@@ -568,9 +577,12 @@ fn merge_filaments(
         if !*refreshed {
             set_text(config, "filament_settings_id", count, filament, &loaded.name);
             loaded.config.remove("filament_settings_id");
-            strings(config, "different_settings_to_system")[filament + 1] = different;
             let parent = if loaded.is_system { "" } else { loaded.inherits() };
-            strings(config, "inherits_group")[filament + 1] = parent.into();
+            for (key, text) in [("different_settings_to_system", different.as_str()), ("inherits_group", parent)] {
+                if let Some(slot) = strings(config, key).get_mut(filament + 1) {
+                    *slot = text.into();
+                }
+            }
         } else if keep {
             own.clone_from(kept);
         } else {
@@ -668,7 +680,7 @@ fn merge_filaments(
         config.set_filament_dev_options(&all, &kept).map_err(invalid)?;
     }
     if let Some(size) = config.strings(variant).map(<[String]>::len) {
-        let owners = (1..).zip(&new_sizes).flat_map(|(i, n)| std::iter::repeat_n(i, *n));
+        let owners = (1..).zip(&new_sizes).take(count).flat_map(|(i, n)| std::iter::repeat_n(i, *n));
         *ints(config, "filament_self_index") = owners.chain(std::iter::repeat(1)).take(size).collect();
     }
     Ok(())

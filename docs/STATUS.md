@@ -109,10 +109,11 @@ The exporter refuses what is not ported, with an error: Bambu Lab, belt and inde
 | `python3 oracle/cli/settings.py s58_` | the merged settings | 14 of 14 |
 | `python3 oracle/cli/user_presets.py` | presets of the user | 21 of 21 |
 | `python3 oracle/cli/arrange.py SEED 40 3` for 1, 712, 714, 715 and 716 | whole runs including all plates and statistics | 197 of 200 matched initially, all 182 statistics files identical. The three remaining cases matched on replay. Cantilever reach uses the nearest rim vertex (1/38 and 714/22). File placeholders count only instances on the current plate (715/15). |
+| `python3 oracle/cli/project.py SEED COUNT JOBS [presets] [options] [old]` | slicing 3MF projects: G-code, `result.json`, exit code; with replaced presets, more options, and old or damaged files | 5 with `presets`: 40 of 40; 6 with all three: 59 of 60 (the other one crashes the reference); 21: 40 of 40; with `options` or `old` alone, the misses are belt printers |
 
 The official program opens its window when a command line names no action. The scripts always name one and hide the display. They ignore the time of slicing, and count a file as "not compared" if its start code draws random numbers.
 
-The program refuses what is missing, with "Unsupported CLI instruction.": 3MF inputs and outputs, `--pipe`, stored slicing data, `load_custom_gcodes`, `skip_objects` and assembly lists. The warning about precise seams is missing too.
+The program refuses what is missing, with "Unsupported CLI instruction.": 3MF outputs, 3MF files of other programs, `--uptodate` with a project, a project on a printer with another number of nozzles, `--pipe`, stored slicing data, `load_custom_gcodes`, `skip_objects` and assembly lists. The warning about precise seams is missing too.
 
 ## Fuzzy skin reproducibility
 

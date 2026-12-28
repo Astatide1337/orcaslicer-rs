@@ -123,8 +123,11 @@ use static_config;
 /// plain number, although both are stored as one.
 fn read<T: Field>(key: &str, option: &ConfigOption) -> Result<T, crate::ConfigError> {
     let def = crate::defs::PRINT_CONFIG.get(key).expect("members are generated from definitions");
+    // An invalid list becomes empty. The original then still finds the default value in the memory behind it.
+    let default = (option.is_vector() && option.is_empty()).then(|| def.default_option());
+    let value = default.as_ref().unwrap_or(option);
     (option.option_type() == def.option_type)
-        .then(|| T::read(&option.value))
+        .then(|| T::read(&value.value))
         .flatten()
         .ok_or_else(|| crate::ConfigError::Configuration(format!("Assigning an incompatible type to {key}")))
 }

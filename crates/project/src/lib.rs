@@ -1,6 +1,6 @@
 //! Native OrcaSlicer v2.5.5 Format/bbs_3mf.cpp and ProjectStrategy.hpp (AGPL-3.0).
 use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule};
-use orca_geometry::Transformation;
+use orca_geometry::{Transformation, Vec3d};
 use orca_mesh::IndexedTriangleSet;
 use orca_model::{BrimPoint, Model, ModelVolumeType as Kind};
 use roxmltree::{Document, Node};
@@ -152,6 +152,11 @@ fn matrix(s: &str) -> Result<Transformation> {
     Ok(Transformation {
         matrix: std::array::from_fn(|i| std::array::from_fn(|j| v[if v.len() == 12 { j * 3 + i } else { i * 4 + j }])),
     })
+}
+/// Eigen's `isApprox` for doubles.
+fn is_approx(a: Vec3d, b: Vec3d) -> bool {
+    let square = |v: Vec3d| (v[0] * v[0] + v[1] * v[1]) + v[2] * v[2];
+    square(std::array::from_fn(|i| a[i] - b[i])) <= 1e-12 * 1e-12 * square(a).min(square(b))
 }
 fn numbers(s: &str) -> Result<Vec<f64>> {
     s.split_ascii_whitespace().map(|x| x.parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(bad)).collect()
@@ -537,7 +542,8 @@ fn load(path: &Path, flags: LoadStrategy, prusa: bool, only_plate: usize) -> Res
                 continue;
             }
             if let [v] = obj.volumes.as_mut_slice()
-                && v.transform.offset() != [0.; 3]
+                && let Some(first) = obj.instances.first()
+                && !is_approx(first.transform.compose(v.transform).offset(), first.transform.offset())
             {
                 for i in &mut obj.instances {
                     let d = i.transform.compose(v.transform).offset();

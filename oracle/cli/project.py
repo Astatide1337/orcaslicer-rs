@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""project.py SEED COUNT [JOBS]: projects that the original exports from the command lines of arrange.py, sliced by both programs."""
-import os, shutil, subprocess, sys
+"""project.py SEED COUNT [JOBS [WAYS]]: projects that the original exports from the command lines of arrange.py, sliced by both programs.
+
+WAYS says what else happens to each: `presets` brings other printers, processes and filaments, `options` sets single settings, `old` changes the file as if another version had written it."""
+import json, os, random as chance, re, shutil, subprocess, sys, zipfile
 import arrange
-from settings import cache, hidden, main, programs, report
+from settings import arguments, cache, hidden, main, programs, report
 from slice import in_order, lines, random
 def make(seed, n):
     """The project of a case, made by the original once."""
@@ -14,15 +16,62 @@ def make(seed, n):
         subprocess.run([programs['theirs'], '--outputdir', d, '--export-3mf', 'x.3mf', *a], capture_output=True, env=hidden, cwd=d, timeout=200)
         open(d + '/done', 'w')
     return d
+def age(source, target, rng):
+    """Copies a project with settings that no preset has any more and marks of another version."""
+    version = rng.choice(['1.4.2', '1.5.9', '2.1.1', '2.2.0', '2.4.9', '2.5.9', '2.6.0', '3.0.0', None, None])
+    with zipfile.ZipFile(source) as old, zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as new:
+        for item in old.infolist():
+            data = old.read(item)
+            if item.filename == '3D/3dmodel.model' and version:
+                data = re.sub(rb'(name="OrcaSlicer">)[^<]*', rb'\g<1>' + version.encode(), data)
+                data = re.sub(rb'(name="Application">\w+-)[^<]*', rb'\g<1>' + version.encode(), data)
+            if item.filename == 'Metadata/project_settings.config':
+                c = json.loads(data); keys = sorted(c)
+                for key in rng.sample(keys, rng.choice([0, 3, 30])):
+                    if key not in ('nozzle_diameter', 'printable_area', 'printer_extruder_variant', 'printer_technology') and 'settings_id' not in key: del c[key]
+                numbers = [k for k in sorted(c) if re.fullmatch(r'[1-9]\d*(\.\d+)?', c[k] if isinstance(c[k], str) else (c[k] or [''])[0])]
+                for key in rng.sample(numbers, 12):
+                    if re.search('version|size|nozzle_diameter|extruder_id|self_index|filament_id|clearance|layer_height|printable_h|line_width|colour|_map', key): continue
+                    change = lambda v: str(round(float(v) * rng.choice([.9, 1.1]), 2)) if '.' in v else str(int(v) + 1)
+                    c[key] = change(c[key]) if isinstance(c[key], str) else [change(v) if re.fullmatch(r'[1-9]\d*(\.\d+)?', v) else v for v in c[key]]
+                if rng.random() < .3 and 'different_settings_to_system' in c: c['different_settings_to_system'] = [''] * len(c['different_settings_to_system'])
+                if rng.random() < .1 and 'inherits_group' in c: c['inherits_group'] = c['inherits_group'][:rng.choice([1, 2])]
+                if rng.random() < .2 and 'printable_area' in c:
+                    grow = rng.choice([-20, 10, 40]); points = [[float(v) for v in p.split('x')] for p in c['printable_area']]; far = max(p[0] for p in points)
+                    c['printable_area'] = [f"{x + grow * (x == far):g}x{y:g}" for x, y in points]
+                if rng.random() < .1: c['extruder_clearance_radius'] = '30'
+                data = json.dumps(c, indent=4).encode()
+            new.writestr(item, data)
+def others(rng, ways, slicing):
+    """Options that change a project."""
+    out = []
+    if 'presets' in ways:
+        dirs = [d for d in sorted(arrange.glob.glob(f'{cache}/export/e2e/s*')) if os.path.exists(d + '/plate_1.gcode')]
+        other = arguments(rng.choice(dirs)); at = lambda k: other[other.index(k) + 1]
+        machine, process = at('--load-settings').split(';')
+        kind = rng.choice(['machine', 'process', 'both', 'both', 'filament', 'filament', 'filaments', 'all'])
+        if kind in ('machine', 'process', 'both', 'all'): out += ['--load-settings', ';'.join({'machine': [machine], 'process': [process]}.get(kind, [machine, process]))]
+        if kind in ('filament', 'filaments', 'all'): out += ['--load-filaments', ';'.join(at('--load-filaments').split(';')[:1 if kind == 'filament' else 9])]
+    if 'options' in ways:
+        for key, values in {'layer-height': ['0.18'], 'print-sequence': ['by object', 'by layer'], 'wall-loops': ['4'], 'filament-colour': ['#FF0000', '#FF0000;#00FF00'], 'enable-prime-tower': ['1', '0'],
+            'sparse-infill-density': ['31%'], 'nozzle-temperature': ['201'], 'spiral-mode': ['1'], 'extruder-clearance-radius': ['20', '80'], 'curr-bed-type': ['Cool Plate']}.items():
+            if rng.random() < .15: out.append(f'--{key}={rng.choice(values)}')
+        for key, values in {'repetitions': '1234', 'orient': '01', 'scale': ['1.2'], 'rotate': ['30'], 'enable-timelapse': [None], 'allow-newer-file': [None], 'allow-rotations': [None]}.items():
+            if rng.random() < .12 and (key != 'repetitions' or slicing == 1): v = rng.choice(values); out += [f'--{key}'] + [v] * (v is not None)
+    return out
 def run(program, d, args):
     out = f'{d}/{program}'; shutil.rmtree(out, ignore_errors=True); os.makedirs(out)
     r = subprocess.run([programs[program], '--outputdir', out, *args, d + '/x.3mf'], capture_output=True, text=True, env=hidden, cwd=out, timeout=200)
     open(out + '/log', 'w').write(r.stdout + r.stderr)
     return r.returncode, in_order(report(out + '/result.json')), {f: lines(f'{out}/{f}') for f in os.listdir(out) if f.endswith('.gcode')}, r.stderr[-200:]
-def compare(seed, n):
-    d = make(seed, n); name = f's{seed}_{n}'
+def compare(seed, n, ways=()):
+    d = make(seed, n); rng = chance.Random(f'{seed} {n} {ways}'); name = f's{seed}_{n}'
     if not os.path.exists(d + '/x.3mf'): return name, 'no project', None
-    args = [['--slice', '0'], ['--slice', '1'], ['--slice', '0', '--export-settings', 'all.json'], ['--slice', '2'], ['--slice', '0', '--arrange', '1']][n % 5]
+    args = [['--slice', '0'], ['--slice', '1'], ['--slice', '0', '--export-settings', 'all.json'], ['--slice', '2'], ['--slice', '0', '--arrange', '1']][n % 5] + others(rng, ways, n % 5)
+    if ways:
+        whole, d = d, f'{d}/{"_".join(ways)}'; os.makedirs(d, exist_ok=True)
+        if 'old' in ways: age(whole + '/x.3mf', d + '/x.3mf', rng)
+        else: shutil.copy(whole + '/x.3mf', d + '/x.3mf')
     a, b = run('theirs', d, args), run('ours', d, args); bad = []
     if a[0] != b[0]: bad.append(f'exit: {a[0]} / {b[0]}')
     if a[1] != b[1]: bad += [f'{k}: {(a[1] or {}).get(k)} / {(b[1] or {}).get(k)}'[:500] for k in {*(a[1] or {}), *(b[1] or {})} if (a[1] or {}).get(k) != (b[1] or {}).get(k)]
@@ -39,4 +88,4 @@ def compare(seed, n):
     return name, a[0], bad
 if __name__ == '__main__':
     seed, count = int(sys.argv[1]), int(sys.argv[2])
-    main([(seed, n) for n in range(count)], lambda c: compare(*c), int(sys.argv[3]) if len(sys.argv) > 3 else 5)
+    main([(seed, n) for n in range(count)], lambda c: compare(*c, tuple(sys.argv[4:])), int(sys.argv[3]) if len(sys.argv) > 3 else 5)

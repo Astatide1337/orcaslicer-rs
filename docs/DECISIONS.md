@@ -71,6 +71,8 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 - **Shared extruders** (`Extruder.hpp`) leave the local position and retracted length uninitialized on construction. Rust initializes both to zero and preserves them on subsequent shared resets.
 - **Preheating a negative tool** (`GCodeProcessor.cpp`, `process_line_T`): for `T-2` in a script, `std::clamp` gets its arguments in the wrong order and lets the number through. The reference then reads in front of the list of temperatures and writes what it finds, such as `M104 S0 T-2`. The port writes no preheat line for such a tool and keeps the cooldown before it.
 - **PressureEqualizer** indexes the diameter vector without checking tool IDs. Finished Bambu files contain T1000 and T1100. Rust returns an error for an unknown tool. The replay provides diameters through index 1100 to both implementations to make this comparison defined.
+- **More filaments than the project has** (`OrcaSlicer.cpp`, `--load-filaments` with a project): the reference writes the settings of the extra filaments past the end of the project's lists. The port appends them.
+- **Invalid values in list settings of a project** (`Config.hpp`, `get_at`): an item such as `2` for a switch leaves an empty list, and reading its first element returns leftover memory, which was the default in every run seen. The port uses the default. With replaced presets as well, the reference can crash (project 23 of seed 6, `project.py` ways `presets options old`); the port reports invalid settings.
 - **ConflictChecker** races on the shared flag in its parallel loop and reports whichever layer publishes a conflict first. The port visits layers from the bottom up and returns the first conflict in raster order.
 
 Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text, and `diff_ex` with two single polygons (`ClipperUtils.cpp`), which ignores its safety offset. `PrintObject::clip_fill_surfaces` is not ported: the constant `infill_only_where_needed` turns it off.
@@ -215,8 +217,9 @@ are applied after reading, using the installed filament library. The version
 stamp uses four fields while the vendor record stores three. Dictionary
 indices follow first use, and printer models retain manifest order.
 
-The CLI reads installed vendors without writing caches. If the data directory
-has no `system` directory, Rust looks in the program's `resources/profiles`.
+The CLI reads installed vendors without writing caches, and only from the
+`system` directory of the data directory. The shipped `resources/profiles`
+serve to refresh the presets named in a project.
 Explicit source files still use JSON. `PresetBundle::generate_vendor_cache`
 writes a cache on request. Rust checks both format versions, limits the body
 to 32 MiB and accepts up to 65,535 elements per sequence. The C++ reader

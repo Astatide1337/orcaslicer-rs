@@ -43,7 +43,7 @@ fn check(print: &Print, order: ToolOrdering) -> Result<ToolOrdering> {
 /// `Print::update_filament_maps_to_config`: writes down which nozzle every filament ended up with.
 /// Every extruder has one nozzle here, so that is the extruder counted from zero.
 pub(crate) fn assign_nozzles(settings: &mut PrintSettings) {
-    let filaments = settings.config.filament_diameter.len();
+    let filaments = settings.config.filament_colour.len();
     let sized = |map: &[i32], default| if map.len() == filaments { map.to_vec() } else { vec![default; filaments] };
     let extruders = sized(&settings.config.filament_map, 1);
     let volumes = sized(&settings.config.filament_volume_map, 0);
