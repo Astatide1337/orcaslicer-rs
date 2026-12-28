@@ -582,7 +582,7 @@ fn fit_rotation(poly: &Polygon, bin: Point) -> f64 {
     let target = bin.x as f64 / bin.y as f64;
     let mut to = 0.;
     MinAreaBoundingBox::visit_convex(&poly.points, |r| {
-        if r.width() / r.height() < target {
+        if r.fit_aspect_ratio() < target {
             to = r.angle_to_x();
             false
         } else {
