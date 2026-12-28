@@ -30,7 +30,10 @@ pub struct Export {
     pub gcode: String,
     pub result: ProcessorResult,
     pub usage: Usage,
+    /// About layers without anything to print.
     pub warnings: Vec<String>,
+    /// About everything else.
+    pub notices: Vec<String>,
     pub filaments: FilamentUse,
 }
 
@@ -478,7 +481,7 @@ impl<'a> Exporter<'a> {
     }
 
     /// Sets the tower up and primes the filaments at the edge of the bed.
-    fn begin_tower(&mut self, output: &mut Output, layers: &[Layers], warnings: &mut Vec<String>) -> Result<()> {
+    fn begin_tower(&mut self, output: &mut Output, layers: &[Layers], notices: &mut Vec<String>) -> Result<()> {
         let c = self.c;
         self.tower_state = Some(TowerState::new(c, self.tower()));
         let z = c.initial_layer_print_height + c.z_offset;
@@ -496,7 +499,7 @@ impl<'a> Exporter<'a> {
             output.write(&gcode);
         } else if blocked {
             let text = "Your print is very close to the priming regions. Make sure there is no collision.";
-            warnings.push(text.into());
+            notices.push(text.into());
         }
         Ok(())
     }
@@ -688,11 +691,11 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     let mut filters = Filters::new(&writer, &plate.filaments);
     (filters.cooling.tool, filters.cooling.nozzle) = (start.filament, exporter.extruder_id(start.filament));
 
-    let mut warnings = vec![];
+    let (mut warnings, mut notices) = (vec![], vec![]);
     exporter.begin(&mut output, &start)?;
     let layers = if single { vec![] } else { layers_of_all(print, &mut warnings)? };
     if !layers.is_empty() && plate.tower.is_some() {
-        exporter.begin_tower(&mut output, &layers, &mut warnings)?;
+        exporter.begin_tower(&mut output, &layers, &mut notices)?;
     }
     if let Some(value) = exporter.pa_reset.take() {
         filters.advance.previous_pa = value;
@@ -720,5 +723,5 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
         | u8::from(c.timelapse_type == TimelapseType::Smooth && !c.enable_prime_tower) << 2;
     let values = ExportValues { tower_cost: usage.tower_cost, tower_filament: usage.tower };
     let (result, gcode) = processor.finalize_export(&text, &values);
-    Ok(Export { gcode, result, usage, warnings, filaments: exporter.filament_use })
+    Ok(Export { gcode, result, usage, warnings, notices, filaments: exporter.filament_use })
 }
