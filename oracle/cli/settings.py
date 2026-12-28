@@ -5,6 +5,8 @@ from concurrent.futures import ThreadPoolExecutor
 repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 cache = os.environ.get('ORCA_ORACLE_CACHE', os.path.expanduser('~/.cache/orcaslicer-rs'))
 programs = {'theirs': repo + '/scripts/reference_slice.sh', 'ours': repo + '/target/release/orca-slicer'}
+# Without a display the original can never open its window.
+hidden = {k: v for k, v in os.environ.items() if k not in ('DISPLAY', 'WAYLAND_DISPLAY')}
 # Seconds, which differ from run to run. The original does not even set them when it stops early.
 TIMES = ('prepare_time', 'export_time', 'sliced_time', 'sliced_time_with_cache')
 def report(path):
@@ -21,7 +23,7 @@ def arguments(d):
 def run(program, name, args):
     out = f'{cache}/cli/{name}/{program}'; os.makedirs(out, exist_ok=True)
     for f in glob.glob(out + '/*'): os.remove(f)
-    r = subprocess.run([programs[program], '--outputdir', out, '--export-settings', out + '/settings.json', *args], capture_output=True, text=True, timeout=100, cwd=out)
+    r = subprocess.run([programs[program], '--outputdir', out, '--export-settings', out + '/settings.json', *args], capture_output=True, text=True, timeout=100, cwd=out, env=hidden)
     open(out + '/log', 'w').write(r.stdout + r.stderr)
     try: settings = json.load(open(out + '/settings.json'))
     except OSError: settings = {}
@@ -34,12 +36,13 @@ def compare(name, args):
     bad += [f'{k}: {x.get(k)} / {y.get(k)}'[:300] for k in sorted({*x, *y}) if x.get(k) != y.get(k)]
     return name, a['exit'], bad
 def main(cases, compare_case, jobs):
-    same = 0; codes = {}
+    """`compare_case` gives the name, the exit code and the differences of a case, or None if two runs of the original differ as well."""
+    same = left = 0; codes = {}
     with ThreadPoolExecutor(jobs) as pool:
         for name, code, bad in pool.map(compare_case, cases):
-            codes[code] = codes.get(code, 0) + 1; same += not bad
+            codes[code] = codes.get(code, 0) + 1; same += bad == []; left += bad is None
             if bad: print(name, len(bad), *bad[:6], sep='\n  ')
-    print(f'{same} of {len(cases)} identical, exit codes {codes}')
+    print(f'{same} of {len(cases)} identical, {left} not compared because of random numbers, exit codes {codes}')
 if __name__ == '__main__':
     dirs = sorted(d for d in glob.glob(f'{cache}/export/e2e/{sys.argv[1]}*') if os.path.exists(d + '/model'))
     main(dirs, lambda d: compare(os.path.basename(d), arguments(d)), int(sys.argv[2]) if len(sys.argv) > 2 else 6)

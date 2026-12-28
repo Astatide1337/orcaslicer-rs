@@ -85,6 +85,10 @@ The check for missing supports stops after 30 seconds in the official program, a
 
 The original slices equal objects once and lets the others point to the same layers. `Print::find_shared_objects` does the same, with a list that is copied when somebody changes it. This is visible in the results: warnings appear only for the first of the equal objects. Meshes count as equal only when they are the same in memory, so clones share and a file that is loaded twice does not.
 
+### Log of the original
+
+The original writes log lines to the terminal, more of them with `--debug`. The port does not write them, and `oracle/cli/options.py` leaves them out. Messages that the original prints itself are the same. Like the original, `--export-stls` succeeds without a message when it cannot write a file.
+
 ### Regex use in v2.5.5
 
 The Linux reference uses Boost.Regex 1.84 with `cpp_regex_traits<char>`. Only Downloader and InstanceCheck enable Boost's case-insensitive flag. PlaceholderParser selects Boost unless built with `USE_CPP11_REGEX`. The separate standard library engine is outside this port.

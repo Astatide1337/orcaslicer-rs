@@ -99,7 +99,7 @@ fn setup(args: &[String]) -> Option<Run> {
         def.iter().for_each(|d| _ = given.get_or_create(d.key));
     }
     let data = given.string("datadir").unwrap_or_default();
-    if !data.is_empty() && !Path::new(data).exists() {
+    if !data.is_empty() && std::fs::create_dir_all(data).is_err() && !Path::new(data).exists() {
         eprintln!("Could not create data directory: {data}");
         return None;
     }

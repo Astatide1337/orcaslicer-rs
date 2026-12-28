@@ -58,9 +58,7 @@ pub fn print_info(object: &ModelObject) {
 
 /// The original does not notice when it cannot write a file.
 fn write(path: &Path, store: impl FnOnce(BufWriter<File>) -> std::io::Result<()>) {
-    if let Err(e) = File::create(path).and_then(|f| store(BufWriter::new(f))) {
-        eprintln!("{}: {e}", path.display());
-    }
+    let _ = File::create(path).and_then(|f| store(BufWriter::new(f)));
 }
 
 /// One file for each object, in `to` or else in the folder `stl` of the output directory.
@@ -72,7 +70,7 @@ pub fn stl(models: &Option<Model>, output: &str, to: Option<&str>) -> Result<()>
     for (i, object) in models.iter().flat_map(|m| &m.objects).enumerate() {
         let name = if object.name.is_empty() { &object.input_file } else { &object.name };
         let end = if name.ends_with(".stl") { "" } else { ".stl" };
-        if std::fs::create_dir_all(&folder).is_err() {
+        if !folder.exists() && std::fs::create_dir_all(&folder).is_err() {
             eprintln!("Could not create output directory for STL export");
             return Err(EXPORT_STL_ERROR.into());
         }
