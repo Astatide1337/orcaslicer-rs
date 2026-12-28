@@ -166,11 +166,22 @@ pub fn smooth_corners(
     if !factor.is_finite() || factor <= 0. || points.len() < 3 {
         return;
     }
+    let raw = points.iter().map(|p| [p.x as f64, p.y as f64]).collect::<Vec<_>>();
+    *points = rounded(&raw, closed, factor, tolerance, max_distance, allow, 1.);
+}
+pub(super) fn rounded(
+    raw: &[[f64; 2]],
+    closed: bool,
+    factor: f64,
+    tolerance: f64,
+    max_distance: f64,
+    allow: impl Fn([f64; 2], [f64; 2]) -> bool,
+    scale: f64,
+) -> Vec<Point> {
     let tol = if tolerance.is_finite() && tolerance > 0. { tolerance } else { EPSILON };
-    let mut run: Vec<V> = Vec::with_capacity(points.len() + 2);
-    for &p in points.last().filter(|_| closed).into_iter().chain(points.iter()).chain(points.first().filter(|_| closed))
-    {
-        let c = V(p.x as f64, p.y as f64);
+    let mut run: Vec<V> = Vec::with_capacity(raw.len() + 2);
+    for &[x, y] in raw.last().filter(|_| closed).into_iter().chain(raw).chain(raw.first().filter(|_| closed)) {
+        let c = V(x, y);
         if let [.., a, b] = run.as_mut_slice() {
             let u = *b - *a;
             let v = c - *b;
@@ -182,9 +193,9 @@ pub fn smooth_corners(
         }
         run.push(c);
     }
-    points.clear();
+    let mut points = Vec::with_capacity(run.len() * 2);
     if !closed {
-        points.push(run[0].point())
+        points.push((run[0] * scale).point())
     }
     CACHE.with_borrow_mut(|cache| {
         for w in run.windows(3) {
@@ -195,7 +206,7 @@ pub fn smooth_corners(
             let (u, v) = (u / l, v / r);
             let cos = (u.dot(v) * 1e12).round() * 1e-12;
             if l < EPSILON || r < EPSILON || u.cross(v).abs() < EPSILON || cos < -0.9 {
-                points.push(b.point());
+                points.push((b * scale).point());
                 continue;
             }
             let mut reach = 0.5 * factor.min(1.) * l.min(r);
@@ -206,17 +217,18 @@ pub fn smooth_corners(
             let from = b - u * reach;
             let to = b + v * reach;
             if vertices.is_empty() || !allow([from.0, from.1], [to.0, to.1]) {
-                points.push(b.point());
+                points.push((b * scale).point());
                 continue;
             }
-            points.extend(vertices.iter().map(|q| (b + (u * q.0 + v * q.1) * reach).point()));
+            points.extend(vertices.iter().map(|q| ((b + (u * q.0 + v * q.1) * reach) * scale).point()));
         }
     });
     if !closed {
-        points.push(run.last().unwrap().point())
+        points.push((*run.last().unwrap() * scale).point())
     }
     points.dedup();
     if closed && points.len() > 1 && points.first() == points.last() {
         points.pop();
     }
+    points
 }

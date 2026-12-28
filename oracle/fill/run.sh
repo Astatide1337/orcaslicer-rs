@@ -5,11 +5,22 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/orca-fill.XXXXXXXX")
 trap 'rm -r "$work"' EXIT
 oracle/reference_program.sh oracle/fill/main.cpp "$work/reference"
 cargo build --release -j4 -q -p orca-fill --example fill_replay
-for pattern in 0 1 2 3 4 5 6; do
-    python3 oracle/fill/cases.py "${1:-42}" 3000 "$pattern" > "$work/input"
-    echo "pattern $pattern (0 concentric, 1 unanchored honeycomb, 2 line, 3 unanchored TPMS D, 4 cross hatch, 5 3D honeycomb, 6 analytic gyroid)"
-    time "$work/reference" < "$work/input" > "$work/cpp"
-    time "${CARGO_TARGET_DIR:-target}/release/examples/fill_replay" < "$work/input" > "$work/rust"
-    test "$(wc -l < "$work/cpp")" -eq 3000
-    cmp "$work/cpp" "$work/rust"
-done
+export work
+export replay="${CARGO_TARGET_DIR:-target}/release/examples/fill_replay"
+export seed=${1:-42}
+compare() {
+    set -e
+    local base="$work/$1"
+    python3 oracle/fill/cases.py "$seed" 3000 "$1" > "$base.in"
+    TIMEFORMAT='%3R'
+    { time "$work/reference" < "$base.in" > "$base.cpp"; } 2>"$base.cpp.time" || { cat "$base.cpp.time"; return 1; }
+    { time "$replay" < "$base.in" > "$base.rs"; } 2>"$base.rs.time" || { cat "$base.rs.time"; return 1; }
+    test "$(wc -l < "$base.cpp")" -eq 3000
+    cmp "$base.cpp" "$base.rs"
+    printf '%s 3000 matched, C++ %ss, Rust %ss\n' "$2" "$(cat "$base.cpp.time")" "$(cat "$base.rs.time")"
+}
+export -f compare
+# Longest comparisons start first.
+printf '%s\n' '3 TPMS-D' '9 Archimedean' '8 Octagram' '7 Hilbert' '1 Honeycomb' '6 Gyroid' \
+    '4 CrossHatch' '5 Honeycomb3D' '2 Line' '0 Concentric' '10 SpiralInset' |
+    xargs -P4 -n2 bash -c 'compare "$1" "$2"' _

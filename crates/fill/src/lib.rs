@@ -1,4 +1,8 @@
 //! FillBase.cpp and constant-width FillConcentric.cpp.
+mod spiral;
+pub use orca_config::enums::SurfaceFillOrder;
+mod plane;
+pub use plane::PlanePath;
 mod honeycomb3;
 pub use honeycomb3::HoneycombLayer;
 mod cross_hatch;
@@ -14,10 +18,11 @@ use orca_geometry::*;
 pub use smooth::smooth_corners;
 
 #[derive(Clone, Copy, Debug)]
+
 pub struct FillParams {
     pub density: f32,
     pub multiline: i32,
-    pub outward: bool,
+    pub order: SurfaceFillOrder,
     pub dont_adjust: bool,
     pub smooth_factor: f64,
     pub resolution: f64,
@@ -113,7 +118,7 @@ impl Fill {
                 );
             }
             let mut loops = union_pt_chained_outside_in(&rings);
-            if params.outward {
+            if params.order == SurfaceFillOrder::Outward {
                 loops.reverse()
             }
             let first = out.len();

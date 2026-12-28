@@ -17,7 +17,11 @@ fn replay(line: &str) -> String {
     let params = FillParams {
         density: read!(),
         multiline: read!(),
-        outward: input.next() == Some("1"),
+        order: match input.next() {
+            Some("1") => SurfaceFillOrder::Outward,
+            Some("2") => SurfaceFillOrder::Inward,
+            _ => SurfaceFillOrder::Default,
+        },
         dont_adjust: input.next() == Some("0"),
         smooth_factor: read!(),
         resolution: read!(),
@@ -31,6 +35,16 @@ fn replay(line: &str) -> String {
     let spacing = f.spacing;
     let paths = if pattern == 0 {
         f.concentric(&surface, params)
+    } else if pattern == 10 {
+        f.spiral_inset(&surface, params)
+    } else if (7..=9).contains(&pattern) {
+        f.plane_path_unanchored(
+            &surface,
+            params,
+            [PlanePath::HilbertCurve, PlanePath::OctagramSpiral, PlanePath::ArchimedeanChords][pattern as usize - 7],
+            angle,
+            (layer % 2 == 1 && layer % 3 != 0).then(|| surface.extents()),
+        )
     } else if pattern == 5 {
         f.honeycomb_3d_unanchored(
             &surface,
@@ -65,8 +79,8 @@ fn replay(line: &str) -> String {
                     role: if layer % 3 != 0 { ExtrusionRole::InternalInfill } else { ExtrusionRole::SolidInfill },
                     can_reverse: layer % 5 != 0,
                     using_internal_flow: layer % 7 == 0,
-                    no_sort: pattern == 0,
-                    keep_fill_order: params.outward,
+                    no_sort: pattern == 0 || pattern == 10,
+                    keep_fill_order: params.order != SurfaceFillOrder::Default,
                     flow_calibration: false,
                 },
             )

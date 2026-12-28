@@ -25,6 +25,9 @@ int main() {
     FillParams params;
     while (std::cin >> pattern >> angle >> layer >> z >> spacing >> overlap >> clip >> params.density >> params.multiline >> outward >> adjust >> params.smooth_factor >> params.resolution >> n) {
         Surface s;
+        params.extrusion_role = erNone;
+        params.can_reverse = true;
+        params.using_internal_flow = false;
         for (int i=0; i<n; ++i) {
             int k; std::cin >> k;
             Polygon p;
@@ -46,12 +49,13 @@ int main() {
         if (pattern == 5) s.thickness_layers = 1 + layer % 4;
         params.anchor_length_max = 0;
         f.layer_id = layer;
+        if (pattern >= 7) f.bounding_box = s.expolygon.contour.bounding_box();
         f.spacing = spacing;
         f.overlap = overlap;
         f.angle = angle;
         f.loop_clipping = clip;
         params.dont_adjust = !adjust;
-        params.fill_order = outward ? SurfaceFillOrder::Outward : SurfaceFillOrder::Default;
+        params.fill_order = static_cast<SurfaceFillOrder>(outward);
         if (layer % 2) {
             params.flow = Flow(float(spacing + .05), float(.1 + .01 * (layer % 14)), .4f);
             params.extrusion_role = layer % 3 ? erInternalInfill : erSolidInfill;
