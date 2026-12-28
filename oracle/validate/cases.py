@@ -1,6 +1,8 @@
-"""Generate applied plates. Object entries hold dimensions, overrides and (x, y, radians)."""
+"""Generate applied plates. Object entries hold dimensions, overrides and (x, y, radians) of each copy, or
+(x, y, radians, nine numbers of a transform)."""
 
 import json
+import math
 import random
 import sys
 
@@ -344,5 +346,19 @@ def case(k):
     return dict(config=c, objects=objects, bbl=bbl, **extra)
 
 
+def skewed(q):
+    """Gives some copies a skewed, scaled or mirrored transform instead of a turn."""
+    for o in q["objects"]:
+        for copy in o[4]:
+            if more.random() < 0.3:
+                turn, lean = more.uniform(-3, 3), more.choice([0, 0.2, 1])
+                x, y, z = (more.choice([1, 1, -1]) * more.uniform(0.6, 1.4) for _ in range(3))
+                c, s = math.cos(turn), math.sin(turn)
+                copy += [c * x, c * lean - s * y, 0, s * x, s * lean + c * y, 0, 0, 0, z]
+    return q
+
+
+more = random.Random(f"skewed {sys.argv[1]}")
 for i in range(int(sys.argv[2])):
-    print(json.dumps(case(i % 43), separators=(",", ":")))
+    q = case(i % 43)
+    print(json.dumps(skewed(q) if more.random() < 0.3 else q, separators=(",", ":")))

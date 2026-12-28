@@ -59,9 +59,13 @@ fn run(q: Value, ns: &mut u128) -> Value {
             o.add_volume(orca_mesh::its_make_cube(2., 2., 2.), ModelVolumeType::SupportEnforcer);
         }
         for p in v[4].as_array().unwrap() {
-            let [x, y, a]: [f64; 3] = serde_json::from_value(p.clone()).unwrap();
+            let p: Vec<f64> = serde_json::from_value(p.clone()).unwrap();
+            let (x, y, a) = (p[0], p[1], p[2]);
             let mut t = Transformation::default();
             t.set_rotation([0., 0., a]);
+            for (at, v) in p[3..].iter().enumerate() {
+                t.matrix[at / 3][at % 3] = *v;
+            }
             t.set_offset([x, y, 0.]);
             o.add_instance(t);
         }

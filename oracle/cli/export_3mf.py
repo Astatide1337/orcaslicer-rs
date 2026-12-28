@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""export_3mf.py KIND SEED COUNT [JOBS] [N] [WAYS...]: runs the cases of arrange.py (KIND `loose`) or project.py (KIND `project`) with `--export-3mf` in both programs and compares every file in the projects that they write. N runs only that case (`all` for all). WAYS are those of project.py, and `pictures` adds pictures, attachments and metadata to the project, `more` a loose file to the command line."""
+"""export_3mf.py KIND SEED COUNT [JOBS] [N] [WAYS...]: runs the cases of arrange.py (KIND `loose`, or `foreign` with 3MF files of other programs among the models) or project.py (KIND `project`) with `--export-3mf` in both programs and compares every file in the projects that they write. N runs only that case (`all` for all). WAYS are those of project.py, and `pictures` adds pictures, attachments and metadata to the project, `more` a loose file to the command line."""
 import hashlib, os, random, re, shutil, struct, subprocess, sys, zipfile, zlib
+from pathlib import Path
 import arrange, project
+sys.path.append(os.path.dirname(__file__) + '/../project')
+import foreign
 from settings import cache, hidden, main, programs, report
 from slice import in_order, random as has_random
 def extra(seed, n):
@@ -47,6 +50,14 @@ def decorate(source, target, rng):
                 kind = rng.choice(['small', 'middle']); link = f' <Relationship Target="/Auxiliaries/Model Pictures/a&amp;b.png" Id="rel-9" Type="http://schemas.bambulab.com/package/2021/cover-thumbnail-{kind}"/>\n'
                 data = data.replace(b'</Relationships>', link.encode() + b'</Relationships>')
             new.writestr(item, data)
+def others(seed, n):
+    """A case of arrange.py with files of other programs among its models, often in front."""
+    rng = random.Random(f'others {seed} {n}'); args = arrange.case(seed, n); d = f'{cache}/cli/foreign/s{seed}_{n}'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
+    models = [a for a in args if a.endswith('.obj')]; args = args[:len(args) - len(models)]
+    first = rng.random() < .8
+    if first: args = [a for a in args if rng.random() < .1 or not a.startswith(('--clone-objects', '--load-filament-ids'))]
+    given = [str(foreign.case(Path(d), seed, 10 * n + i)) if i == 0 and first or rng.random() < .3 else m for i, m in enumerate(models[:rng.choice([1, 1, 2, 4])])]
+    return args + given
 def input(kind, seed, n, ways):
     args = plain(kind, seed, n, tuple(w for w in ways if w != 'repeat'))
     if args is None or 'repeat' not in ways: return args
@@ -57,6 +68,7 @@ def input(kind, seed, n, ways):
     return ['--slice', '1', '--repetitions', random.Random(f'repeat {seed} {n}').choice('223459')] + args
 def plain(kind, seed, n, ways):
     if kind == 'loose': return arrange.case(seed, n)
+    if kind == 'foreign': return others(seed, n)
     d, args = project.prepare(seed, n, tuple(w for w in ways if w not in ('pictures', 'more')))
     if not d: return None
     file = d + '/x.3mf'

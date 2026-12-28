@@ -254,6 +254,7 @@ pub(crate) fn layers_of_all<'a>(print: &'a Print, warnings: &mut Vec<String>) ->
     for (object, o) in print.objects.iter().enumerate() {
         match layers_of(print, object, warnings) {
             Ok(layers) => all.extend(layers.into_iter().map(|l| (l.print_z(), l))),
+            Err(e) if o.model.name.is_empty() => errors.push(e.to_string()),
             Err(e) => errors.push(format!("{}: {e}", o.model.name)),
         }
     }

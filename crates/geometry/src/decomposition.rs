@@ -33,6 +33,13 @@ impl Transformation {
     pub fn linear(self) -> Matrix3d {
         self.matrix.map(|[x, y, z, _]| [x, y, z])
     }
+    /// The turn, size and mirroring put together again, which loses the skew and the offset.
+    pub fn without_skew(self) -> Self {
+        let Some(d) = self.decompose() else {
+            return Self { matrix: [[f64::NAN; 4]; 3] };
+        };
+        crate::assemble_transform([0.; 3], d.angles(), d.scaling_factor(), d.mirror())
+    }
     pub fn decompose(self) -> Option<Decomposition> {
         let m = self.linear();
         if !m.iter().flatten().all(|v| v.is_finite()) {

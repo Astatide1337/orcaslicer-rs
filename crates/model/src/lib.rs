@@ -164,8 +164,14 @@ impl ModelVolume {
             mesh.translate(delta);
         }
         let mesh = Arc::new(mesh);
-        let mut transform = Transformation::default();
-        transform.set_offset(shift);
+        let mut volume = Self::sharing(mesh, kind);
+        volume.centered_hull = hull.map(|h| (Arc::downgrade(&volume.mesh), h));
+        volume.transform.set_offset(shift);
+        volume.source.mesh_offset = shift;
+        volume
+    }
+    /// A volume with the mesh of another one, which is already in its center.
+    fn sharing(mesh: Arc<IndexedTriangleSet>, kind: ModelVolumeType) -> Self {
         // Volume, config, four paint channels and eight displacement channels.
         Self {
             id: ObjectId::allocate(14),
@@ -174,11 +180,11 @@ impl ModelVolume {
             emboss_shape: None,
             name: String::new(),
             kind,
-            centered_hull: hull.map(|h| (Arc::downgrade(&mesh), h)),
+            centered_hull: None,
             mesh,
             loaded_stats: None,
-            transform,
-            source: Source { mesh_offset: shift, ..Default::default() },
+            transform: Transformation::default(),
+            source: Source::default(),
             config: DynamicConfig::default(),
             supported_facets: Default::default(),
             seam_facets: Default::default(),
@@ -292,6 +298,10 @@ fn merged(boxes: impl Iterator<Item = BoundingBoxf3>) -> BoundingBoxf3 {
 impl ModelObject {
     pub fn add_volume(&mut self, mesh: IndexedTriangleSet, kind: ModelVolumeType) -> &mut ModelVolume {
         self.volumes.push(ModelVolume::new(mesh, kind));
+        self.volumes.last_mut().unwrap()
+    }
+    pub fn add_shared_volume(&mut self, mesh: Arc<IndexedTriangleSet>, kind: ModelVolumeType) -> &mut ModelVolume {
+        self.volumes.push(ModelVolume::sharing(mesh, kind));
         self.volumes.last_mut().unwrap()
     }
     pub fn add_instance(&mut self, transform: Transformation) -> &mut ModelInstance {

@@ -416,7 +416,8 @@ fn run(
                 a.itemid = locked.len();
                 locked.push((key, a));
             } else if !inst.printable && assembly.is_none() {
-                a.itemid = unprintable.len();
+                // With all plates at once the original counts the printable ones here.
+                a.itemid = if current.is_none() { selected.len() } else { unprintable.len() };
                 outside.push(key);
                 unprintable.push(a);
             } else {

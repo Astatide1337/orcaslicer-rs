@@ -203,6 +203,17 @@ fn reference_split_project() {
     assert_eq!(entries(&bytes), entries(include_bytes!("fixtures/saved.3mf")));
 }
 
+/// The texts are what the original program reads.
+#[test]
+fn files_of_other_programs() {
+    let read = |mode, name| {
+        dump(&load(mode, &Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures").join(name)).unwrap())
+    };
+    assert_eq!(read("bbs", "foreign.3mf"), include_str!("fixtures/foreign.txt"));
+    assert_eq!(read("prusa", "prusa.3mf"), include_str!("fixtures/prusa.txt"));
+    assert_eq!(read("bbs", "prusa.3mf"), include_str!("fixtures/prusa_as_others.txt"));
+}
+
 #[test]
 fn refuses_unsafe_package_paths() {
     for path in ["../outside", "Metadata/../../x", "/abs", "C:/root", "..\\bad"] {

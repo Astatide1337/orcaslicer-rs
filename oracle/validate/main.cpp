@@ -47,6 +47,12 @@ int main() {
             for (auto &p : v[4]) {
                 auto i = o->add_instance();
                 i->set_rotation(Vec3d(0, 0, p[2]));
+                if (p.size() > 3) {
+                    Transform3d t = Transform3d::Identity();
+                    for (int n = 0; n < 9; ++n)
+                        t(n / 3, n % 3) = p[3 + n].get<double>();
+                    i->set_transformation(Geometry::Transformation(t));
+                }
                 i->set_offset(Vec3d(p[0], p[1], 0));
             }
         }
