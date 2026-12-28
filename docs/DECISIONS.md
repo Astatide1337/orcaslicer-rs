@@ -36,6 +36,8 @@ Each unit has a C++ oracle in `oracle/` and a Rust replay program that reads the
 
 These depend on undefined behavior or hang, so there is nothing to match. Each entry says what the port does instead.
 
+- **First-layer seam support distance** (`GCode/SeamPlacer.cpp`). The candidate constructor leaves `unsupported_dist` uninitialized. Only layers with a previous slice receive a value. Two one-core C++ replays of the 1,000 placement requests from seed 9958 with `ORCA_SEAM_TRACE_FIRST=1` differed on 636 of 4,006 first-layer reads. All seam choices, loop starts, later distances and scarf decisions matched. Rust initializes this distance to zero. The first layer cannot use a scarf.
+
 - **Unit conversion with an assigned material** (`ModelObject::convert_units`) clears the destination model pointer before `ModelVolume::set_material` calls its `add_material`. The first seeded model edit with PLA assigned exits with SIGSEGV. Rust copies the material ID and leaves ownership with the model.
 
 - **Filaments of a painted volume** (`Model.hpp`, `mmuseg_ts`): the time stamp of the cached list of painted filaments is never initialized, so in about 1 of 1,000 painted objects the list stays empty and those filaments count as unused. The port always reads the paint. The oracle zeroes new memory to get the same.

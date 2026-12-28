@@ -1,10 +1,10 @@
 //! libstdc++ mt19937_64 and uniform integer distribution.
-pub(crate) struct Random {
+pub struct Random {
     state: [u64; 312],
     i: usize,
 }
 impl Random {
-    pub(crate) fn new(seed: u64) -> Self {
+    pub fn new(seed: u64) -> Self {
         let mut state = [0u64; 312];
         state[0] = seed;
         for i in 1..312 {
@@ -13,7 +13,7 @@ impl Random {
         }
         Self { state, i: 0 }
     }
-    pub(crate) fn draw(&mut self) -> u64 {
+    pub fn draw(&mut self) -> u64 {
         let i = self.i;
         let j = (i + 1) % 312;
         let bits = (self.state[i] & !0x7fffffff) | (self.state[j] & 0x7fffffff);
@@ -25,7 +25,7 @@ impl Random {
         x ^= (x << 37) & 0xfff7eee000000000;
         x ^ (x >> 43)
     }
-    pub(crate) fn index(&mut self, n: usize) -> usize {
+    pub fn index(&mut self, n: usize) -> usize {
         let n = n as u64;
         loop {
             let product = self.draw() as u128 * n as u128;
