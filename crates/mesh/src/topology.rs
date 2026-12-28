@@ -120,6 +120,10 @@ impl IndexedTriangleSet {
         }
         parts
     }
+    /// Whether [`Self::split`] gives more than one part.
+    pub fn is_splittable(&self) -> bool {
+        self.patches(&self.face_neighbors()).len() > 1
+    }
     pub fn split(&self) -> Vec<Self> {
         let mut map = vec![(usize::MAX, 0); self.vertices.len()];
         self.patches(&self.face_neighbors())

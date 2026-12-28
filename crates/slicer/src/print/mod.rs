@@ -1,11 +1,17 @@
 //! Print.hpp: what is printed and with which settings, and the results of every step.
 mod apply;
+mod combine;
+mod external;
 mod layer;
 mod paint;
+mod perimeters;
 mod region;
 mod regions;
+mod shells;
 mod slice;
+mod surfaces;
 
+pub use combine::connected_bodies;
 pub use layer::{Layer, LayerRegion};
 pub use region::{
     PrintRegion, collect_printing_filaments, object_config_from_model_object, region_config_from_model_volume,
@@ -23,6 +29,7 @@ use orca_config::{ConfigError, DynamicConfig};
 use orca_geometry::{BoundingBox, Coord, Point, Scale, Transformation, Vec3d};
 use orca_mesh::HullMergeRequired;
 use orca_model::{Model, ModelObject};
+use orca_perimeters::PerimeterError;
 use orca_toolpath::FlowError;
 use std::sync::Arc;
 
@@ -31,6 +38,7 @@ pub enum Error {
     Config(ConfigError),
     Flow(FlowError),
     Hull(HullMergeRequired),
+    Perimeters(PerimeterError),
     /// A message for the user.
     Slicing(String),
     /// A part of the reference that is not ported yet.
@@ -42,6 +50,7 @@ impl std::fmt::Display for Error {
             Self::Config(e) => write!(f, "{e}"),
             Self::Flow(e) => write!(f, "{e:?}"),
             Self::Hull(e) => write!(f, "{e:?}"),
+            Self::Perimeters(e) => write!(f, "{e:?}"),
             Self::Slicing(e) => f.write_str(e),
             Self::Unported(what) => write!(f, "{what} is not ported yet"),
         }
@@ -61,6 +70,11 @@ impl From<FlowError> for Error {
 impl From<HullMergeRequired> for Error {
     fn from(e: HullMergeRequired) -> Self {
         Self::Hull(e)
+    }
+}
+impl From<PerimeterError> for Error {
+    fn from(e: PerimeterError) -> Self {
+        Self::Perimeters(e)
     }
 }
 pub type Result<T> = std::result::Result<T, Error>;

@@ -1,10 +1,19 @@
 #!/usr/bin/env bash
 # Compares crates/slicer/src/print with the reference: run.sh [seed]
+#   STEPS=1 run.sh [seed] go on with the walls and the surfaces for the infill
 #   run.sh generate [seed]   also store the first cases for cargo test
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 work=${ORCA_ORACLE_CACHE:-"$HOME/.cache/orcaslicer-rs"}/print
-oracle/reference_program.sh oracle/print/main.cpp "$work/reference" &
+mkdir -p "$work/source"
+fuzzy=${ORCA_REFERENCE:-$HOME/.local/share/orcaslicer-rs/reference}/src/libslic3r/Feature/FuzzySkin/FuzzySkin.cpp
+{
+    cat oracle/print/main.cpp
+    sed -e 's@#include "FuzzySkin.hpp"@#include "libslic3r/Feature/FuzzySkin/FuzzySkin.hpp"@' \
+        -e 's/thread_local std::mt19937 gen(.*);/std::mt19937 \&gen = fuzzy_generator;/' "$fuzzy"
+} >"$work/source/next"
+cmp -s "$work/source/next" "$work/source/main.cpp" || cp "$work/source/next" "$work/source/main.cpp"
+oracle/reference_program.sh "$work/source/main.cpp" "$work/reference" &
 cargo build -q --release -p orca-slicer --example print_steps
 wait $!
 replay=${CARGO_TARGET_DIR:-target}/release/examples/print_steps
@@ -15,7 +24,7 @@ rm -f "${work:?}"/{in,cpp,rust}.*
 compare() {
     set -e
     ulimit -v 4000000
-    python3 oracle/print/cases.py "$1" "${CASES:-500}" >"$2/in.$1"
+    python3 oracle/print/cases.py "$1" "${CASES:-500}" ${STEPS:+steps} >"$2/in.$1"
     "$2/reference" <"$2/in.$1" >"$2/cpp.$1"
     RAYON_NUM_THREADS=1 "$3" <"$2/in.$1" >"$2/rust.$1"
     cmp "$2/cpp.$1" "$2/rust.$1"

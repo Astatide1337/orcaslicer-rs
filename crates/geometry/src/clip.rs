@@ -13,7 +13,7 @@ use rayon::prelude::*;
 use std::collections::HashMap;
 
 /// Growth of a clip that has to swallow contours touching it.
-const SAFETY_OFFSET: f32 = 10.;
+pub const SAFETY_OFFSET: f32 = 10.;
 /// Edges shorter than this part of an offset are dropped before offsetting.
 const SHORTEST_EDGE_FACTOR: f64 = 0.005;
 

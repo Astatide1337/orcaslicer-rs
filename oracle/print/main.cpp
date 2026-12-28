@@ -19,7 +19,12 @@
 #include "Print.hpp"
 #undef private
 #undef protected
+#include "ConnectedBodies.hpp"
+#include "ExtrusionEntityCollection.hpp"
 #include "Layer.hpp"
+#include <random>
+// run.sh makes fuzzy skin draw from this generator instead of one that starts at random.
+std::mt19937 fuzzy_generator;
 using namespace Slic3r;
 using json = nlohmann::json;
 
@@ -105,6 +110,92 @@ static Model read_model(const json &r) {
         model.plates_custom_gcodes[0].gcodes.push_back({x[0].get<double>(), CustomGCode::ToolChange, x[1].get<int>(), "", ""});
     return model;
 }
+static void surfaces(const Surfaces &all) {
+    put(" %zu", all.size());
+    if (all.empty()) return;
+    hash = 14695981039346656037ull;
+    for (auto &s : all) {
+        uint64_t b[2];
+        memcpy(b, &s.thickness, 8);
+        memcpy(b + 1, &s.bridge_angle, 8);
+        add(s.surface_type); add(b[0]); add(s.thickness_layers); add(b[1]); add(s.extra_perimeters);
+        add(s.expolygon.contour);
+        add(s.expolygon.holes.size());
+        for (auto &h : s.expolygon.holes) add(h);
+    }
+    put(":%" PRIx64, hash);
+}
+static void number(double v) { uint64_t b; memcpy(&b, &v, 8); add(b); }
+static void path(const ExtrusionPath &p) {
+    add(p.role()); add(p.can_reverse()); add(p.is_force_no_extrusion()); add(p.z_contoured); add(p.inset_idx); add(p.curve_degree);
+    number(p.overhang_degree); number(p.mm3_per_mm); number(p.width); number(p.height);
+    add(p.polyline.size());
+    for (auto &q : p.polyline.points) { add(q.x()); add(q.y()); add(q.z()); }
+}
+static void entities(const ExtrusionEntityCollection &c) {
+    add('C'); add(c.entities.size()); add(c.inset_idx); add(c.no_sort); add(c.can_reverse());
+    for (auto *e : c.entities) {
+        if (auto *l = dynamic_cast<ExtrusionLoop*>(e)) {
+            add('L'); add(l->inset_idx); add(l->loop_role()); add(l->print_after_infill); add(l->paths.size());
+            for (auto &p : l->paths) path(p);
+        } else if (auto *child = dynamic_cast<ExtrusionEntityCollection*>(e)) entities(*child);
+        else if (auto *m = dynamic_cast<ExtrusionMultiPath*>(e)) {
+            add('M'); add(m->inset_idx); add(m->can_reverse()); add(m->paths.size());
+            for (auto &p : m->paths) path(p);
+        } else { add('P'); path(*dynamic_cast<ExtrusionPath*>(e)); }
+    }
+}
+static void extrusions(const ExtrusionEntityCollection &c) {
+    put(" %zu", c.entities.size());
+    if (c.entities.empty()) return;
+    hash = 14695981039346656037ull;
+    entities(c);
+    put(":%" PRIx64, hash);
+}
+static void fill_surfaces(const char *title, PrintObject *o) {
+    name(title);
+    for (Layer *l : o->m_layers) for (LayerRegion *r : l->regions()) surfaces(r->fill_surfaces.surfaces);
+}
+// PrintObject::make_perimeters and prepare_infill, with the state after each step.
+static void steps(PrintObject *o) {
+    auto each = [o](const char *title, auto f) {
+        name(title);
+        for (Layer *l : o->m_layers) for (LayerRegion *r : l->regions()) f(r);
+    };
+    for (Layer *l : o->m_layers) l->restore_untyped_slices();
+    for (Layer *l : o->m_layers) l->anchor_bridges_in_neighbours();
+    each("anchored", [](LayerRegion *r) { shapes(to_expolygons(r->slices.surfaces)); });
+    for (size_t i = 0; i < o->m_layers.size(); ++i) {
+        fuzzy_generator.seed(1000 + i);
+        o->m_layers[i]->make_perimeters();
+    }
+    each("walls", [](LayerRegion *r) { extrusions(r->perimeters); });
+    each("gaps", [](LayerRegion *r) { extrusions(r->thin_fills); });
+    fill_surfaces("inside", o);
+    each("fill", [](LayerRegion *r) { shapes(r->fill_expolygons); });
+    each("no_overlap", [](LayerRegion *r) { shapes(r->fill_no_overlap_expolygons); });
+    o->detect_surfaces_type();
+    each("typed", [](LayerRegion *r) { surfaces(r->slices.surfaces); });
+    fill_surfaces("detected", o);
+    for (Layer *l : o->m_layers) for (LayerRegion *r : l->regions()) r->prepare_fill_surfaces();
+    fill_surfaces("prepared", o);
+    o->discover_vertical_shells();
+    fill_surfaces("vertical", o);
+    o->discover_horizontal_shells();
+    fill_surfaces("horizontal", o);
+    o->process_external_surfaces();
+    fill_surfaces("external", o);
+    std::vector<const ExPolygons *> islands;
+    for (Layer *l : o->m_layers) islands.emplace_back(&l->lslices);
+    size_t bodies = 0;
+    auto ids = connected_bodies(islands, bodies, nullptr);
+    name("bodies");
+    put(" %zu", bodies);
+    for (auto &layer : ids) { out += " /"; for (size_t id : layer) put(" %zu", id); }
+    o->combine_infill();
+    fill_surfaces("combined", o);
+}
+static bool run_steps;
 static void dump(Print &print, const Model &model) {
     size_t base = model.id().id;
     config("print", print.m_config);
@@ -178,6 +269,7 @@ static void dump(Print &print, const Model &model) {
             for (auto &v : g.volume_ids) put(",%d", index[v.id]);
             shapes(g.slices);
         }
+        if (run_steps) steps(o);
     }
 }
 int main() {
@@ -187,6 +279,7 @@ int main() {
     for (std::string line; std::getline(std::cin, line);) {
         json r = json::parse(line);
         out.clear();
+        run_steps = r.contains("steps");
         Print print;
         print.set_status_silent();
         print.is_BBL_printer() = r["bbl"].get<bool>();
