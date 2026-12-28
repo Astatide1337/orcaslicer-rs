@@ -24,3 +24,7 @@ test = true
 [[example]]
 name = "place"
 test = true
+
+[[example]]
+name = "parts"
+test = true

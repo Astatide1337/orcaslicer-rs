@@ -122,3 +122,51 @@ impl ModelVolume {
         self.fuzzy_skin_facets.clone_from(&src.fuzzy_skin_facets);
     }
 }
+
+impl ModelVolume {
+    pub fn extruder_id(&self, object_config: &orca_config::DynamicConfig) -> i32 {
+        self.config.int("extruder").filter(|&id| id != 0).or_else(|| object_config.int("extruder")).unwrap_or(1)
+    }
+}
+
+impl ModelObject {
+    /// ModelVolume::split with remap_paint disabled. The first part replaces
+    /// the source volume and the others follow it in connected-component order.
+    pub fn split_volume(&mut self, index: usize) -> Result<usize, orca_mesh::HullMergeRequired> {
+        let src = &mut self.volumes[index];
+        let meshes = src.mesh.split();
+        if meshes.len() <= 1 {
+            return Ok(1);
+        }
+        src.text_configuration = None;
+        let mut parts = Vec::new();
+        let extruder = src.extruder_id(&self.config);
+        for mesh in meshes {
+            if mesh.indices().is_empty() {
+                continue;
+            }
+            let hull = orca_mesh::its_convex_hull(mesh.vertices())?;
+            let mut part = ModelVolume::new(mesh, src.kind);
+            if hull.indices().is_empty() {
+                continue;
+            }
+            part.name = format!("{}_{}", src.name, parts.len() + 1);
+            part.emboss_shape.clone_from(&src.emboss_shape);
+            part.config.clone_from(&src.config);
+            part.config.insert("extruder", orca_config::Value::Int(extruder));
+            part.material_id.clone_from(&src.material_id);
+            part.transform = src.transform;
+            part.transform.set_offset(part.source.mesh_offset);
+            part.translate(src.transform.offset());
+            parts.push(part);
+        }
+        let count = parts.len();
+        if count == 0 {
+            return Ok(1);
+        }
+        // The first temporary part is discarded after transferring its mesh.
+        parts[0].id = ObjectId::allocate(1);
+        self.volumes.splice(index..=index, parts);
+        Ok(count)
+    }
+}
