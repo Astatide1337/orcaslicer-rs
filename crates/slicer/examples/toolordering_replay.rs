@@ -66,7 +66,13 @@ fn run(s: &str) -> Value {
             return json!(rows);
         }
         let first = q["first"].as_u64().map(|x| x as u32).filter(|&x| x != u32::MAX);
-        let order = ToolOrdering::for_print(&print, &[], first, q["prime"].as_bool().unwrap()).unwrap();
+        let prime = q["prime"].as_bool().unwrap();
+        let order = if q["sequential"] == true {
+            ToolOrdering::for_object(&print, &print.objects[0], &[], first, prime)
+        } else {
+            ToolOrdering::for_print(&print, &[], first, prime)
+        }
+        .unwrap();
         let layers = order
             .layers
             .iter()
@@ -140,6 +146,8 @@ fn run(s: &str) -> Value {
             .collect(),
     };
     o.assign_custom_gcodes(&info, config.filament_diameter.len(), false);
+    let init = o.initial_filaments(&config);
+    let stats = &o.single_stats;
     let rows = o
         .layers
         .iter()
@@ -181,7 +189,9 @@ fn run(s: &str) -> Value {
         o.most_used_extruder(&config),
         (o.max_additional_fan(&config) as f64).to_bits(),
         parse_cyclic_order(q["cycle"].as_str().unwrap(), config.filament_diameter.len()),
-        o.used_mixed
+        o.used_mixed,
+        [init.complete, init.first, init.non_support, init.initial],
+        [stats.changes, stats.flushes, stats.weight]
     ])
 }
 fn main() {

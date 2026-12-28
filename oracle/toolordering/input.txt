@@ -79,3 +79,4 @@
 {"cube":[16,17,1],"copies":1,"config":{"wall_loops":"2","wall_generator":"classic","flush_into_objects":"1","is_infill_first":"1","filament_soluble":"0,0,1","filament_is_support":"0,0,0"},"tools":[2,0,1],"wipe":[[0,1,0],[1,2,86]],"ensure":false}
 {"cube":[15,14,1],"copies":1,"config":{"wall_loops":"4","wall_generator":"classic","flush_into_objects":"1","is_infill_first":"0","filament_soluble":"0,0,1","filament_is_support":"0,0,0"},"tools":[2,0,1],"wipe":[[0,1,0],[1,2,2]],"ensure":true}
 {"cube":[12,9,1],"copies":1,"config":{"wall_loops":"3","wall_generator":"arachne","flush_into_objects":"0","is_infill_first":"1","filament_soluble":"0,0,1","filament_is_support":"0,0,0"},"tools":[0,1,2],"wipe":[[0,1,20],[1,2,97]],"ensure":true}
+{"sequential":true,"cube":[16,11,3],"config":{"wall_loops":"4","layer_height":"0.12","timelapse_type":"1","wall_generator":"classic"},"first":0,"prime":false}

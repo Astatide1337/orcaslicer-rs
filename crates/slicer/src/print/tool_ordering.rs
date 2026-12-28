@@ -83,6 +83,7 @@ pub struct ToolOrdering {
     pub last: Option<u32>,
     pub all: Vec<u32>,
     pub used_mixed: Vec<u32>,
+    pub single_stats: ChangeStats,
     relevant: BTreeMap<u32, BTreeSet<usize>>,
     last_z: BTreeMap<u32, f64>,
 }
@@ -617,9 +618,15 @@ impl ToolOrdering {
         if map.iter().any(|&(_, g)| g >= count || g > 1) {
             return Err(super::Error::Unported("dynamic nozzle grouping"));
         }
-        let (_, ordered) =
-            Sequence { layers: &layers, custom: &custom, matrices: &matrices, status: &Status::default() }
-                .minimum_flush(&map);
+        let status = Status::default();
+        let seq = Sequence { layers: &layers, custom: &custom, matrices: &matrices, status: &status };
+        let (_, ordered) = seq.minimum_flush(&map);
+        self.single_stats = if map.iter().all(|&(_, g)| g == 0) {
+            ChangeStats::single(c, &ordered, &matrices[0])
+        } else {
+            let single = (0..n).map(|id| (id, 0)).collect::<Vec<_>>();
+            ChangeStats::single(c, &seq.minimum_flush(&single).1, &matrices[0])
+        };
         for (l, ids) in self.layers.iter_mut().zip(ordered) {
             l.extruders = ids.into_iter().map(|x| x as u32).collect()
         }
@@ -792,14 +799,14 @@ fn apply_first_order(v: &mut [u32], seq: &[i32]) {
         })
     }
 }
-fn first_order(print: &Print) -> Vec<u32> {
+fn first_order(print: &Print, selected: Option<&PrintObject>) -> Vec<u32> {
     use orca_geometry::{ExPolygon, Join, offset_ex};
     let c = &print.settings.config;
-    let line = c.initial_layer_line_width;
+    let line = selected.map_or(c.initial_layer_line_width, |o| o.config.line_width);
     let printable =
         |p: &ExPolygon, w: f64| !offset_ex(p, (-0.2 * print.settings.scale.scale(w)) as f32, Join::MITER).is_empty();
     let mut areas = BTreeMap::<u32, f64>::new();
-    for object in &print.objects {
+    for object in selected.map_or(print.objects.as_slice(), std::slice::from_ref) {
         let Some(layer) = object
             .layers
             .iter()
@@ -841,7 +848,7 @@ impl ToolOrdering {
             vec![]
         };
         let mut order = Self::collect(print, support, &switches);
-        let ids = if first.is_none() { first_order(print) } else { vec![] };
+        let ids = if first.is_none() { first_order(print, None) } else { vec![] };
         order.resolve(c, first, &ids);
         let mut bottom = 0.;
         let mut height = 0f64;
@@ -855,6 +862,29 @@ impl ToolOrdering {
             }
             height = height.max(obj.config.layer_height)
         }
+        order.build(print, first, prime, bottom, height)?;
+        order.assign_custom_gcodes(info, count, single);
+        Ok(order)
+    }
+    /// Schedule one object independently when printing by object.
+    pub fn for_object(
+        print: &Print,
+        object: &PrintObject,
+        support: &[SupportLayer],
+        first: Option<u32>,
+        prime: bool,
+    ) -> super::Result<Self> {
+        let Some(layer) = object.layers.first() else { return Ok(Self::default()) };
+        let mut order =
+            Self::new(object.layers.iter().map(|l| l.print_z).chain(support.iter().map(|s| s.print_z)).collect());
+        order.collect_object(print, object, support, &[]);
+        let ids = if first.is_none() { first_order(print, Some(object)) } else { vec![] };
+        order.resolve(&print.settings.config, first, &ids);
+        order.build(print, first, prime, layer.print_z - layer.height, object.config.layer_height)?;
+        Ok(order)
+    }
+    fn build(&mut self, print: &Print, first: Option<u32>, prime: bool, bottom: f64, height: f64) -> super::Result<()> {
+        let c = &print.settings.config;
         let max = c
             .nozzle_diameter
             .iter()
@@ -865,19 +895,43 @@ impl ToolOrdering {
             })
             .fold(f64::MAX, f64::min)
             .max(height);
-        order.mark_skirt_layers(max);
-        order.resolve_mixed(c);
-        order.reorder(c, print.settings.is_bbl_printer, first.is_some())?;
-        order.enforce_mixed_order();
-        order.fill_wipe_tower_partitions(c, bottom, max);
-        if order.insert_wipe_tower_extruder(c) {
-            order.reorder(c, print.settings.is_bbl_printer, first.is_some())?;
-            order.enforce_mixed_order();
-            order.fill_wipe_tower_partitions(c, bottom, max);
+        self.mark_skirt_layers(max);
+        self.resolve_mixed(c);
+        self.reorder(c, print.settings.is_bbl_printer, first.is_some())?;
+        self.enforce_mixed_order();
+        self.fill_wipe_tower_partitions(c, bottom, max);
+        if self.insert_wipe_tower_extruder(c) {
+            self.reorder(c, print.settings.is_bbl_printer, first.is_some())?;
+            self.enforce_mixed_order();
+            self.fill_wipe_tower_partitions(c, bottom, max);
         }
-        order.statistics(prime);
-        order.assign_custom_gcodes(info, count, single);
-        Ok(order)
+        self.statistics(prime);
+        Ok(())
+    }
+    pub fn initial_filaments(&self, c: &PrintConfig) -> InitialFilaments {
+        let n = c.nozzle_diameter.len();
+        let mut out =
+            InitialFilaments { complete: false, first: u32::MAX, non_support: vec![-1; n], initial: vec![-1; n] };
+        let has = self.all.iter().any(|&id| at(&c.filament_is_support, id as usize) == 0);
+        for &id in self.layers.iter().flat_map(|l| &l.extruders) {
+            let head = c.filament_map.get(id as usize).copied().unwrap_or(0).wrapping_sub(1) as usize;
+            if head < n && out.initial[head] == -1 {
+                out.initial[head] = id as i32
+            }
+            if has && at(&c.filament_is_support, id as usize) == 0 {
+                if out.first == u32::MAX {
+                    out.first = id
+                }
+                if head < n && out.non_support[head] == -1 {
+                    out.non_support[head] = id as i32
+                }
+                if c.filament_map.is_empty() || !out.non_support.contains(&-1) {
+                    out.complete = true;
+                    break;
+                }
+            }
+        }
+        out
     }
 }
 
@@ -1065,5 +1119,45 @@ impl WipingExtrusions {
                 }
             }
         }
+    }
+}
+
+#[derive(Debug)]
+pub struct InitialFilaments {
+    pub complete: bool,
+    pub first: u32,
+    pub non_support: Vec<i32>,
+    pub initial: Vec<i32>,
+}
+#[derive(Debug, Default)]
+pub struct ChangeStats {
+    pub changes: i32,
+    pub flushes: i32,
+    pub weight: i32,
+}
+impl ChangeStats {
+    fn single(c: &PrintConfig, layers: &orca_toolorder::Layers, matrix: &[Vec<f32>]) -> Self {
+        let mut prev: Option<usize> = None;
+        let mut changes = 0;
+        let mut totals = vec![0i32; matrix.len()];
+        let mut ids = Vec::new();
+        for &id in layers.iter().flatten() {
+            if let Some(old) = prev
+                && old != id
+            {
+                changes += 1;
+                if !ids.contains(&id) {
+                    ids.push(id)
+                }
+                totals[id] += matrix[old][id] as i32;
+            }
+            prev = Some(id);
+        }
+        let weight = ids
+            .into_iter()
+            .rev()
+            .map(|id| (at(&c.filament_density, id) * 0.001 * totals[id] as f64) as f32)
+            .sum::<f32>() as i32;
+        Self { changes, flushes: changes, weight }
     }
 }

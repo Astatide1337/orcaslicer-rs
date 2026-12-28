@@ -37,6 +37,7 @@ for i in range(int(sys.argv[2]) if len(sys.argv)>2 else 3000):
         q["order"]=r.sample(ids,r.randint(1,n))
     else:
         q["first"]=pick([2**32-1,r.randrange(n)])
+    q["config"]["filament_is_support"]=csv((i >> j)&1 for j in range(n))
     q["reorder"]=bool(r.randrange(2))
     q["config"].update(filament_colour=";".join(["#ffffff"]*n),filament_map_mode="Manual",
         filament_printable=csv([31]*n),filament_volume_map=csv([0]*n),filament_type=";".join(["PLA"]*n),filament_density=csv([1.24]*n),
@@ -59,7 +60,7 @@ for i in range(int(sys.argv[2]) if len(sys.argv)>2 else 3000):
             enable_mixed_color_sublayer=str(r.randrange(2)))
     print(json.dumps(q,separators=(',',':')))
     if i%100==0:
-        print(json.dumps(dict(cube=[r.randint(4,20),r.randint(4,20),r.randint(1,3)],
+        print(json.dumps(dict(sequential=bool(i%200),cube=[r.randint(4,20),r.randint(4,20),r.randint(1,3)],
             config=dict(wall_loops=str(r.randint(1,4)),layer_height=pick(["0.12","0.2","0.28"]),
                         timelapse_type=str(r.randrange(2)),wall_generator=pick(["classic","arachne"])),
             first=pick([0,2**32-1]),prime=bool(r.randrange(2))),separators=(',',':')))

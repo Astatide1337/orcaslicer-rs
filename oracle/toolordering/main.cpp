@@ -68,11 +68,15 @@ json run(const json& q) {
             return rows;
         }
         unsigned first=q.at("first");
-        ToolOrdering order(print,first,q.at("prime"));
-        order.sort_and_build_data(print,first,q.at("prime"));
+        auto make_order=[&](const auto& target)->json{
+        ToolOrdering order(target,first,q.at("prime"));
+        order.sort_and_build_data(target,first,q.at("prime"));
         json layers=json::array();
         for(auto &lt:order)layers.push_back({bits(lt.print_z),lt.extruders,lt.has_object,lt.has_skirt,lt.has_wipe_tower,lt.wipe_tower_partitions});
         return {layers,order.first_extruder(),order.last_extruder(),order.all_extruders()};
+        };
+        if(q.value("sequential",false))return make_order(*print.objects().front());
+        return make_order(print);
     }
     DynamicPrintConfig c;
     for (auto &[key,v]:q.at("config").items()) c.set_deserialize_strict(key,v.get<std::string>());
@@ -130,8 +134,14 @@ json run(const json& q) {
             lt.wipe_tower_partitions,bits(lt.wipe_tower_layer_height),bits(lt.wipe_tower_print_z),lt.wipe_tower_layer_ends,
             lt.custom_gcode?std::stoi(lt.custom_gcode->extra):-1,last,resolved,groups});
     }
+    unsigned non_support=unsigned(-1);
+    std::vector<int> initial(config.nozzle_diameter.size(),-1), initial_non_support=initial;
+    bool found=o.cal_non_support_filaments(config,non_support,initial_non_support,initial);
+    const auto &stats=o.m_stats_by_single_extruder;
     return {rows,inserted,o.first_extruder(),o.last_extruder(),o.all_extruders(),o.get_most_used_extruder(),
-        bits(o.cal_max_additional_fan(config)),parse_cyclic_order(q.at("cycle"),config.filament_diameter.size()),o.used_mixed_filaments()};
+        bits(o.cal_max_additional_fan(config)),parse_cyclic_order(q.at("cycle"),config.filament_diameter.size()),o.used_mixed_filaments(),
+        {found,non_support,initial_non_support,initial},
+        {stats.filament_change_count,stats.flush_filament_change_count,stats.filament_flush_weight}};
 }
 int main(){
     boost::log::core::get()->set_logging_enabled(false);
