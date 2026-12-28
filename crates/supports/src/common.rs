@@ -1,0 +1,189 @@
+//! SupportCommon.cpp. Grid interfaces and raft geometry.
+use super::{GeneratorLayer as G, Kind};
+use orca_geometry::*;
+use orca_slicer::slicing::SlicingParameters;
+
+pub struct InterfaceCounts {
+    pub top: usize,
+    pub bottom: usize,
+    pub top_base: usize,
+    pub bottom_base: usize,
+}
+
+fn insert(mid: &mut G, bottom: Vec<Polygon>, top: Vec<Polygon>, kind: Kind, subtract: Option<&G>) -> Option<G> {
+    if bottom.is_empty() && top.is_empty() {
+        return None;
+    }
+    let mut paths = union_safety_offset(&bottom);
+    paths.extend(union_safety_offset(&top));
+    let mut polygons = intersection(&paths, &mid.polygons);
+    if polygons.is_empty() {
+        return None;
+    }
+    mid.polygons = diff(&mid.polygons, &polygons);
+    if let Some(other) = subtract {
+        polygons = diff(&polygons, &other.polygons);
+    }
+    (!polygons.is_empty()).then_some(G {
+        kind,
+        print_z: mid.print_z,
+        bottom_z: mid.bottom_z,
+        height: mid.height,
+        bridging: mid.bridging,
+        polygons,
+        ..G::default()
+    })
+}
+
+pub fn grid_interfaces(counts: InterfaceCounts, bottom: &[G], top: &[G], mid: &mut [G]) -> (Vec<G>, Vec<G>) {
+    let nt = counts.top.saturating_sub(1);
+    let nb = counts.bottom.saturating_sub(1);
+    let mut dense = Vec::new();
+    let mut base = Vec::new();
+    for i in 0..mid.len() {
+        let l = &mid[i];
+        let (mut td, mut tb, mut bd, mut bb) = (vec![], vec![], vec![], vec![]);
+        if nt > 0 {
+            let high = |n: usize| mid[(i + n - 1).min(mid.len() - 1)].print_z;
+            let limit = if counts.top_base == 0 {
+                f64::MAX
+            } else if counts.top_base >= nt {
+                f64::MIN
+            } else {
+                high(nt - counts.top_base)
+            };
+            for t in &top[top.partition_point(|t| t.print_z < l.print_z)..] {
+                if t.bottom_z - EPSILON > high(nt) {
+                    break;
+                }
+                let dst = if t.bottom_z - EPSILON > limit { &mut tb } else { &mut td };
+                dst.extend_from_slice(&t.polygons);
+            }
+        }
+        if nb > 0 {
+            let low = mid[i.saturating_sub(nb - 1)].bottom_z;
+            let limit = if counts.bottom_base == 0 {
+                f64::MIN
+            } else if counts.bottom_base >= nb {
+                f64::MAX
+            } else {
+                mid[i.saturating_sub(nb - counts.bottom_base)].bottom_z
+            };
+            for b in &bottom[bottom.partition_point(|b| b.print_z < low - EPSILON)..] {
+                if b.print_z - EPSILON > l.bottom_z {
+                    break;
+                }
+                let dst = if b.print_z - EPSILON > limit { &mut bd } else { &mut bb };
+                dst.extend_from_slice(&b.polygons);
+            }
+        }
+        let kind = if td.is_empty() { Kind::BottomInterface } else { Kind::TopInterface };
+        let interface = insert(&mut mid[i], bd, td, kind, None);
+        base.extend(insert(&mut mid[i], bb, tb, Kind::Base, interface.as_ref()));
+        dense.extend(interface);
+    }
+    (dense, base)
+}
+
+pub struct RaftSettings<'a> {
+    pub first_layer_gap: f64,
+    pub expansion: f64,
+    pub scaled_width: i64,
+    pub object: &'a [ExPolygon],
+    pub brim: &'a [Polygon],
+}
+
+pub fn raft_base(
+    p: &SlicingParameters,
+    settings: RaftSettings,
+    top: &mut [G],
+    interfaces: &mut [G],
+    base_interfaces: &mut [G],
+    mid: &mut [G],
+) -> Vec<G> {
+    let fine = if p.raft_layers() > 1 { 500_000. } else { 100. };
+    let inflate = if p.belt_floor_shear_factor.abs() > EPSILON {
+        0.
+    } else {
+        (Scale::Standard.scale(settings.expansion) as f32 - fine).max(0.)
+    };
+    let near = |l: &&mut G| l.bottom_print_z() <= p.raft_interface_top_z + EPSILON;
+    let mut heads = [
+        top.first_mut().filter(|l| l.print_z <= p.first_print_layer_height.max(p.raft_contact_top_z) + EPSILON),
+        interfaces.first_mut().filter(near),
+        base_interfaces.first_mut().filter(near),
+    ];
+    let mut columns = mid.first_mut().filter(near);
+    let mut polygons = Vec::new();
+    for l in heads.iter().flatten() {
+        polygons.extend(offset(&l.polygons, fine, Join::SQUARE));
+    }
+    if p.raft_layers() <= 1 {
+        if let Some(l) = columns.as_mut() {
+            let trim = offset(settings.object, Scale::Standard.scale(settings.first_layer_gap) as f32, Join::SQUARE);
+            if inflate > 100. {
+                let count = ((inflate / settings.scaled_width as f32).ceil() as usize).max(5);
+                for _ in 0..count {
+                    l.polygons = diff(&offset(&l.polygons, inflate / count as f32, Join::MITER), &trim);
+                }
+            } else {
+                l.polygons = diff(&l.polygons, &trim);
+            }
+            if !polygons.is_empty() {
+                l.polygons = diff(&l.polygons, &polygons);
+            }
+        }
+        if !settings.brim.is_empty() {
+            for l in columns.into_iter().chain(heads.iter_mut().flatten().map(|l| &mut **l)) {
+                l.polygons = diff(&l.polygons, settings.brim);
+            }
+        }
+        return vec![];
+    }
+    let mut base = Vec::new();
+    let mut first = Vec::new();
+    let mut pillars = Vec::new();
+    if let Some(l) = columns {
+        if l.bottom_print_z() > p.raft_interface_top_z - EPSILON {
+            base = l.polygons.clone();
+            pillars = if polygons.is_empty() { base.clone() } else { diff(&base, &polygons) };
+        } else {
+            first = l.polygons.clone();
+        }
+    }
+    if !polygons.is_empty() {
+        base.extend_from_slice(&polygons);
+        base = union(&base);
+    }
+    first.extend_from_slice(&base);
+    first = union(&first);
+    if inflate > 0. {
+        first = offset(&first, inflate, Join::MITER);
+    }
+    let kind = if p.base_raft_layers > 0 { Kind::RaftBase } else { Kind::RaftInterface };
+    let mut out = vec![G {
+        kind,
+        height: p.first_print_layer_height,
+        print_z: p.first_print_layer_height,
+        polygons: first,
+        ..G::default()
+    }];
+    for (kind, count, height, paths) in [
+        (Kind::RaftBase, p.base_raft_layers, p.base_raft_layer_height, &base),
+        (Kind::RaftInterface, p.interface_raft_layers, p.interface_raft_layer_height, &polygons),
+    ] {
+        for _ in 1..count {
+            let bottom_z = out.last().unwrap().print_z;
+            out.push(G {
+                kind,
+                height,
+                bottom_z,
+                print_z: bottom_z + height,
+                polygons: paths.clone(),
+                contact: (kind == Kind::RaftInterface).then(|| pillars.clone()),
+                ..G::default()
+            });
+        }
+    }
+    out
+}
