@@ -165,13 +165,28 @@ int main() {
         output["candidates"] = layers(candidates);
         auto top = gen.top_contact_layers(*o, covered, storage);
         for (auto l : o->m_layers) output["sharp"].push_back(paths(to_polygons(l->sharp_tails)));
+        const bool snug = gen.m_support_params.support_style == smsSnug;
+        if (snug) {
+            output["snug_top"] = layers(top);
+            for (auto l : o->m_layers) {
+                Polygons surfaces;
+                for (auto region : l->regions())
+                    for (auto &surface : region->slices.surfaces)
+                        if (surface.surface_type == stTop) polygons_append(surfaces, surface.expolygon);
+                input["surfaces"].push_back(paths(surfaces));
+            }
+        }
         std::vector<Polygons> areas;
         SupportGeneratorLayersPtr bottom;
+        start = Clock::now();
         if (!top.empty()) bottom = gen.bottom_contact_layers_and_layer_support_areas(*o, top, covered, storage, areas);
-        for (auto &ps : areas) input["areas"].push_back(paths(ps));
+        if (snug) elapsed += Clock::now() - start;
+        auto &source = snug ? output : input;
+        source["areas"] = json::array();
+        for (auto &ps : areas) source["areas"].push_back(paths(ps));
         input["gaps"] = {bits(p.gap_support_object), bits(p.gap_object_support), bits(p.raft_contact_top_z), bits(gen.m_support_params.gap_xy)};
-        input["top"] = layers(top);
-        input["bottom"] = layers(bottom);
+        if (!snug) input["top"] = layers(top);
+        source["bottom"] = layers(bottom);
         start = Clock::now();
         auto mid = gen.raft_and_intermediate_support_layers(*o, bottom, top, storage);
         gen.generate_base_layers(*o, bottom, top, mid, areas);
@@ -205,8 +220,8 @@ int main() {
         output["interface_params"] = {params.num_top_interface_layers, params.num_bottom_interface_layers,
             params.num_top_base_interface_layers, params.num_bottom_base_interface_layers};
         SupportGeneratorLayersPtr empty;
-        input["overhangs"] = json::array();
-        for (auto l : top) input["overhangs"].push_back(l->overhang_polygons ? paths(*l->overhang_polygons) : json(nullptr));
+        source["overhangs"] = json::array();
+        for (auto l : top) source["overhangs"].push_back(l->overhang_polygons ? paths(*l->overhang_polygons) : json(nullptr));
         start = Clock::now();
         auto [interfaces, base_interfaces] = generate_interface_layers(o->config(), params, bottom, top, empty, empty, mid, storage);
         elapsed += Clock::now() - start;

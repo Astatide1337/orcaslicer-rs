@@ -114,7 +114,7 @@ pub fn generate_base_layers(
     if top.is_empty() {
         return;
     }
-    for l in mid {
+    for l in mid.iter_mut() {
         let mut trim = Vec::new();
         let end = top.partition_point(|t| t.bottom_z <= l.print_z - EPSILON);
         for t in top[..end].iter().rev() {
@@ -146,10 +146,22 @@ pub fn generate_base_layers(
         }
         l.kind = Kind::Base;
         l.polygons = if trim.is_empty() { paths } else { diff_with(&paths, &trim, Safety::Offset) };
+    }
+    trim_by_object(p, object, mid, input.sharp_tails, input.gap_xy);
+}
+
+pub(crate) fn trim_by_object(
+    p: &SlicingParameters,
+    object: &[Layer],
+    layers: &mut [G],
+    sharp_tails: &[Vec<ExPolygon>],
+    gap_xy: f64,
+) {
+    for l in layers {
         if l.polygons.is_empty() || l.print_z < p.raft_contact_top_z + EPSILON {
             continue;
         }
-        trim.clear();
+        let mut trim = Vec::new();
         let start = object.partition_point(|o| o.print_z < l.bottom_print_z() - p.gap_object_support + EPSILON);
         for (j, o) in object.iter().enumerate().skip(start) {
             if o.print_z - o.height > l.print_z + p.gap_support_object - EPSILON {
@@ -160,10 +172,10 @@ pub fn generate_base_layers(
                 || (l.print_z > o.print_z && l.bottom_z < o.print_z - EPSILON);
 
             for ex in &o.lslices {
-                let sharp = input.sharp_tails.get(j).is_some_and(|tails| {
+                let sharp = sharp_tails.get(j).is_some_and(|tails| {
                     !tails.is_empty() && !intersection_ex(std::slice::from_ref(ex), tails).is_empty()
                 });
-                let gap = if overlap && !sharp { input.gap_xy } else { 0.2f32 as f64 };
+                let gap = if overlap && !sharp { gap_xy } else { 0.2f32 as f64 };
                 trim.extend(offset(std::slice::from_ref(ex), Scale::Standard.scale(gap) as f32, Join::SQUARE));
             }
         }

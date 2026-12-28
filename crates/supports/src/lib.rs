@@ -167,4 +167,6 @@ mod detect;
 pub use detect::*;
 mod parameters;
 pub use parameters::*;
+mod projection;
 mod smooth;
+pub use projection::*;

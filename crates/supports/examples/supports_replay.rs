@@ -157,23 +157,11 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
     let start = Instant::now();
     let covered = if s[7] == true { buildplate_covered(&object) } else { vec![] };
     *elapsed += start.elapsed();
-    let mut top = layers(&v["top"], Kind::TopContact);
-    let mut bottom = layers(&v["bottom"], Kind::BottomContact);
-    let areas: Vec<_> = v["areas"].as_array().into_iter().flatten().map(paths).collect();
-    let start = Instant::now();
-    let mut mid = intermediate_layers(&p, &object, &bottom, &mut top, !q.independent, q.min_height);
-    generate_base_layers(
-        &p,
-        &object,
-        &bottom,
-        &top,
-        &mut mid,
-        BaseAreas { projected: &areas, sharp_tails: &sharp, gap_xy: q.gap_xy },
-    );
-    trim_top_contacts(&bottom, &mut top);
-    *elapsed += start.elapsed();
-    let mut out =
-        json!({"covered":covered.iter().map(|x| dump(x)).collect::<Vec<_>>(),"top":output(&top),"mid":output(&mid)});
+    let mut out = json!({"covered":covered.iter().map(|x|dump(x)).collect::<Vec<_>>()});
+    let surfaces: Vec<_> = v["surfaces"].as_array().into_iter().flatten().map(paths).collect();
+    let projection =
+        Projection { slicing: &p, support: &q, object: &object, covered: &covered, sharp: &sharp, surfaces: &surfaces };
+    let mut snug = Vec::new();
     out["parameters"] = settings(&q);
     let counts = q.counts;
     out["interface_params"] = json!([counts.top, counts.bottom, counts.top_base, counts.bottom_base]);
@@ -214,6 +202,17 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
                 top_contact_layers(&p, &object, i, q.independent, q.min_height, (bridge > 0.).then_some(bridge))
             {
                 layer.polygons = c.contact.clone();
+                if !surfaces.is_empty() {
+                    let mut filled = layer.clone();
+                    let mut raw = c.overhang.clone();
+                    raw.extend_from_slice(&c.enforced);
+                    filled.overhang = Some(raw);
+                    if !c.enforced.is_empty() {
+                        filled.enforcer = Some(c.enforced.clone());
+                    }
+                    projection.fill_snug(&mut filled);
+                    snug.push(filled);
+                }
                 candidates.push(layer);
             }
         }
@@ -231,9 +230,37 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
             .map(|es| dump(&es.iter().flat_map(ExPolygon::contours).cloned().collect::<Vec<_>>()))
             .collect::<Vec<_>>()
     );
-    for (l, paths_value) in top.iter_mut().zip(array(&v["overhangs"])) {
-        l.overhang = (!paths_value.is_null()).then(|| paths(paths_value));
-    }
+    let (mut top, mut bottom, areas) = if surfaces.is_empty() {
+        let mut top = layers(&v["top"], Kind::TopContact);
+        for (l, paths_value) in top.iter_mut().zip(array(&v["overhangs"])) {
+            l.overhang = (!paths_value.is_null()).then(|| paths(paths_value));
+        }
+        (top, layers(&v["bottom"], Kind::BottomContact), array(&v["areas"]).iter().map(paths).collect::<Vec<_>>())
+    } else {
+        let top = merge_contact_layers(snug, p.first_print_layer_height, q.min_height);
+        let start = Instant::now();
+        let (bottom, areas) = projection.project_snug(&top);
+        *elapsed += start.elapsed();
+        out["snug_top"] = json!(output(&top));
+        out["overhangs"] = json!(top.iter().map(|l| l.overhang.as_deref().map(dump)).collect::<Vec<_>>());
+        out["bottom"] = json!(output(&bottom));
+        out["areas"] = json!(areas.iter().map(|ps| dump(ps)).collect::<Vec<_>>());
+        (top, bottom, areas)
+    };
+    let start = Instant::now();
+    let mut mid = intermediate_layers(&p, &object, &bottom, &mut top, !q.independent, q.min_height);
+    generate_base_layers(
+        &p,
+        &object,
+        &bottom,
+        &top,
+        &mut mid,
+        BaseAreas { projected: &areas, sharp_tails: &sharp, gap_xy: q.gap_xy },
+    );
+    trim_top_contacts(&bottom, &mut top);
+    *elapsed += start.elapsed();
+    out["mid"] = json!(output(&mid));
+    out["top"] = json!(output(&top));
     let start = Instant::now();
     let (mut interfaces, mut base_interfaces) =
         q.generate_interfaces(orca_geometry::Scale::Standard, &bottom, &top, &mut mid);
