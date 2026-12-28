@@ -350,6 +350,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-supports"
+version = "2.5.5"
+dependencies = [
+ "orca-geometry",
+ "orca-slicer",
+ "serde_json",
+]
+
+[[package]]
 name = "orca-toolpath"
 version = "2.5.5"
 dependencies = [
