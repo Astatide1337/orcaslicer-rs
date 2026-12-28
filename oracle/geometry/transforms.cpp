@@ -9,7 +9,7 @@ int main() {
         for(int i=0;i<3;++i) for(int j=0;j<4;++j) std::cin >> m(i,j);
         Vec3d v;
         std::cin >> v.x() >> v.y() >> v.z();
-        for(int k=0;k<10;++k) {
+        for(int k=0;k<12;++k) {
             Geometry::Transformation t(m);
             switch(k) {
             case 0:t.set_rotation(v);break;
@@ -22,6 +22,8 @@ int main() {
             case 7:t.reset_scaling_factor();break;
             case 8:t.reset_skew();break;
             case 9:t.set_matrix(t.get_matrix_with_applied_shrinkage_compensation(v));break;
+            case 10:t=Geometry::Transformation::volume_to_bed_transformation(t,BoundingBoxf3(-v.cwiseAbs(),v.cwiseAbs()*2.));break;
+            case 11:t.set_matrix(m.inverse());break;
             }
             for(int i=0;i<3;++i) for(int j=0;j<4;++j) {
                 double x=t.get_matrix()(i,j);

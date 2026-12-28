@@ -9,7 +9,7 @@ fn replay(row: &str) -> String {
     let m = Transformation { matrix: std::array::from_fn(|_| std::array::from_fn(|_| next())) };
     let v = [next(), next(), next()];
     let mut output = String::new();
-    for k in 0..10 {
+    for k in 0..12 {
         let mut t = m;
         match k {
             0 => t.set_rotation(v),
@@ -21,7 +21,14 @@ fn replay(row: &str) -> String {
             6 => t.reset_rotation(),
             7 => t.reset_scaling_factor(),
             8 => t.reset_skew(),
-            _ => t = t.with_shrinkage_compensation(v),
+            9 => t = t.with_shrinkage_compensation(v),
+            11 => t = t.inverse(),
+            _ => {
+                t = t.volume_to_bed_transformation(orca_geometry::BoundingBoxf3::new(
+                    v.map(|x| -x.abs()),
+                    v.map(|x| 2. * x.abs()),
+                ))
+            }
         }
         for x in t.matrix.iter().flatten() {
             write!(output, "{:x} ", x.to_bits()).unwrap();

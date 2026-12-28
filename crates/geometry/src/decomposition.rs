@@ -281,12 +281,15 @@ impl Transformation {
         });
     }
     pub fn reset_scaling_factor(&mut self) {
-        self.reset_components(|u, _, v| Self::from_linear(u).compose(transposed(v)));
+        self.reset_components(|u, _, v| Self::default().compose(Self::from_linear(u)).compose(transposed(v)));
     }
     pub fn reset_skew(&mut self) {
         self.reset_components(|u, s, v| {
             let avg = (s[0] * s[1] * s[2]).powf(1. / 3.);
-            Self::from_linear(u).compose(Self::from_linear(diagonal([avg; 3]))).compose(transposed(v))
+            Self::default()
+                .compose(Self::from_linear(u))
+                .compose(Self::from_linear(diagonal([avg; 3])))
+                .compose(transposed(v))
         });
     }
     fn reset_components(&mut self, f: impl FnOnce(Matrix3d, Vec3d, Matrix3d) -> Self) {
@@ -313,4 +316,71 @@ fn transposed(m: Matrix3d) -> Transformation {
 }
 fn rotation_matrix(angles: Vec3d) -> Matrix3d {
     crate::assemble_transform([0.; 3], angles, [1.; 3], [1.; 3]).linear()
+}
+
+fn inverse(m: Matrix3d) -> Matrix3d {
+    let adj: Matrix3d = std::array::from_fn(|j| {
+        std::array::from_fn(|i| {
+            let (a, b, c, d) = ((i + 1) % 3, (i + 2) % 3, (j + 1) % 3, (j + 2) % 3);
+            m[a][c] * m[b][d] - m[a][d] * m[b][c]
+        })
+    });
+    let inv = 1. / (adj[0][0] * m[0][0] + adj[0][1] * m[1][0] + adj[0][2] * m[2][0]);
+    adj.map(|r| r.map(|x| x * inv))
+}
+impl Transformation {
+    pub fn inverse(self) -> Self {
+        let m = inverse(self.linear());
+        let [x, y, z] = self.offset();
+        let mut out = Self::from_linear(m);
+        out.set_offset(std::array::from_fn(|i| {
+            let [a, b, c] = m[i];
+            if i == 2 { -a * x + (-b * y + -c * z) } else { -a * x + -b * y + -c * z }
+        }));
+        out
+    }
+    pub fn without_scaling_factor(mut self) -> Self {
+        self.reset_scaling_factor();
+        self
+    }
+    pub fn volume_to_bed_transformation(self, bbox: crate::BoundingBoxf3) -> Self {
+        let d = self.decompose().unwrap();
+        let scale = d.scaling_factor();
+        if (scale[0] - scale[1]).abs() < 1e-8 && (scale[0] - scale[2]).abs() < 1e-8 {
+            return self.without_offset().inverse();
+        }
+        let mut out = Self::default();
+        let angles = d.angles();
+        let right_angle = |a: f64| {
+            let q = std::f64::consts::FRAC_PI_2;
+            let r = a.abs() % q;
+            r.min(q - r) < 0.001
+        };
+        if !angles.into_iter().all(right_angle) {
+            out.set_scaling_factor(scale.map(f64::recip));
+            return out;
+        }
+        // Fit each scale separately to the eight transformed corners.
+        let mut instance = crate::geometry::axis_rotation(angles, [2, 1, 0]);
+        let volume = crate::geometry::axis_rotation(angles.map(|a| -a), [0, 1, 2]);
+        for row in &mut instance {
+            for j in 0..3 {
+                row[j] *= scale[j] * d.mirror()[j];
+            }
+        }
+        let m = inverse(Self::from_linear(instance).compose(Self::from_linear(volume)).linear());
+        let p: [Vec3d; 8] =
+            std::array::from_fn(|i| std::array::from_fn(|j| if i & (4 >> j) == 0 { bbox.min[j] } else { bbox.max[j] }));
+        let fit: Vec3d = std::array::from_fn(|j| {
+            let [a, b, c] = m[j];
+            let q = p.map(|[x, y, z]| a * x + b * y + c * z);
+            // Eigen reduces the dynamic columns in two lanes, starting at the last pair.
+            let sum = |v: [f64; 8]| (v[7] + v[5] + v[3] + v[1]) + (v[6] + v[4] + v[2] + v[0]);
+            sum(std::array::from_fn(|i| p[i][j] * q[i])) / sum(p.map(|p| p[j] * p[j]))
+        });
+        out.set_rotation(Self::from_linear(volume).extract_euler_angles());
+        out.set_scaling_factor(fit.map(f64::abs));
+        out.set_mirror(fit.map(|x| if x > 0. { 1. } else { -1. }));
+        out
+    }
 }
