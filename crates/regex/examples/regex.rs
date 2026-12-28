@@ -1,14 +1,17 @@
 use orca_regex::{Captures, Error, Regex};
 use std::{
     fmt::Write,
-    io::{self, BufRead},
+    io::{self, BufRead, Write as _},
 };
 fn unhex(s: &str) -> Vec<u8> {
     s.as_bytes().chunks_exact(2).map(|b| u8::from_str_radix(std::str::from_utf8(b).unwrap(), 16).unwrap()).collect()
 }
 fn hex(out: &mut String, s: &[u8]) {
-    for b in s {
-        write!(out, "{b:02x}").unwrap()
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    out.reserve(2 * s.len());
+    for &b in s {
+        out.push(DIGITS[(b >> 4) as usize] as char);
+        out.push(DIGITS[(b & 15) as usize] as char);
     }
 }
 fn print(out: &mut String, m: Captures<'_>) {
@@ -47,8 +50,9 @@ fn main() {
         println!("{n} {}", start.elapsed().as_secs_f64());
         return;
     }
+    let mut stdout = io::BufWriter::new(io::stdout().lock());
     for line in io::stdin().lock().lines().map_while(Result::ok) {
-        println!("{}", replay(&line))
+        writeln!(stdout, "{}", replay(&line)).unwrap()
     }
 }
 fn replay(line: &str) -> String {
@@ -74,7 +78,9 @@ fn replay(line: &str) -> String {
 
 #[test]
 fn boost_cases() {
-    for (n, row) in include_str!("../tests/boost.txt").lines().enumerate() {
+    for (n, row) in
+        include_str!("../tests/boost.txt").lines().chain(include_str!("../tests/recursion.txt").lines()).enumerate()
+    {
         let (request, expected) = row.split_once('\t').unwrap();
         assert_eq!(replay(request), expected, "line {}: {request}", n + 1);
     }

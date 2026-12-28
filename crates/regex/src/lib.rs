@@ -86,6 +86,7 @@ pub struct Regex {
     names: Names,
     len: usize,
     contains: Option<Vec<u8>>,
+    recursive: bool,
 }
 #[derive(Clone, Copy)]
 enum Task {
@@ -96,7 +97,7 @@ enum Task {
     Repeat(usize, usize, usize),
     Cut(usize, usize),
     Assert(usize, usize, bool),
-    Return(usize),
+    Return,
     Retry(usize, usize, usize),
 }
 #[derive(Clone)]
@@ -108,7 +109,50 @@ struct State {
     todo: Vec<Task>,
     choice: Option<usize>,
     atomic_depth: usize,
-    calls: Vec<(Vec<Option<Range<usize>>>, usize)>,
+    calls: Vec<CallFrame>,
+    counter: Option<usize>,
+}
+#[derive(Clone)]
+struct CallFrame {
+    group: usize,
+    pos: usize,
+    caps: Vec<Option<Range<usize>>>,
+    last: usize,
+}
+
+// Boost's saved_repeater chain is separate from its recursion stack. Keep
+// immutable links so that alternatives can restore a head without copying it.
+enum Counter {
+    Boundary(usize),
+    Repeat { id: usize, count: usize, start: usize },
+}
+#[derive(Default)]
+struct Counters(Vec<(Counter, Option<usize>)>);
+impl Counters {
+    fn push(&mut self, st: &mut State, counter: Counter) {
+        self.0.push((counter, st.counter));
+        st.counter = Some(self.0.len() - 1);
+    }
+    // perl_matcher.hpp, repeater_count::unwind_until. When passing a
+    // different repeat Boost also steps past the marker immediately below it.
+    fn lookup(&self, st: &State, id: usize) -> (usize, usize) {
+        let mut cursor = st.counter;
+        while let Some(i) = cursor {
+            let (ref counter, next) = self.0[i];
+            match counter {
+                Counter::Repeat { id: key, count, start } if *key == id => return (*count, *start),
+                Counter::Boundary(group) if st.calls.last().is_some_and(|c| c.group == *group) => break,
+                _ => (),
+            }
+            cursor = next;
+            if let Some(j) = cursor
+                && matches!(self.0[j].0, Counter::Boundary(_))
+            {
+                cursor = self.0[j].1
+            }
+        }
+        (0, usize::MAX)
+    }
 }
 impl Regex {
     pub fn new(p: &[u8]) -> Result<Self, Error> {
@@ -149,6 +193,18 @@ impl Regex {
             }
         })
     }
+    // The start map for a literal/group prefix. Unknown prefixes must
+    // still enter the VM (in particular for assertions and control verbs).
+    fn first_byte(&self, mut id: usize) -> Option<Set> {
+        loop {
+            id = match &self.nodes[id] {
+                Node::Byte(set) => return Some(*set),
+                Node::Seq(seq) => *seq.first()?,
+                Node::Save(_, body) => *body,
+                _ => return None,
+            };
+        }
+    }
     fn run(&self, s: &[u8], from: usize, full: bool, retry: bool) -> Result<Option<Captures<'_>>, Error> {
         use Node::*;
         use Task::{Assert, Close, Cut, Retry, Return, Run};
@@ -159,17 +215,40 @@ impl Regex {
             .max((100000 + n.saturating_pow(2).min(99900000)).min(100000000));
         let mut begin = from;
         let mut alternatives: Vec<State> = vec![];
+        let mut counters = Counters::default();
+        let first = self.first_byte(self.groups[0]);
+        let mut st = State {
+            counter: None,
+            pos: begin,
+            start: begin,
+            last: usize::MAX,
+            caps: vec![None; self.groups.len()],
+            todo: Vec::with_capacity(8),
+            choice: None,
+            atomic_depth: 0,
+            calls: vec![],
+        };
         while begin <= s.len() {
-            let mut st = State {
-                pos: begin,
-                start: begin,
-                last: usize::MAX,
-                caps: vec![None; self.groups.len()],
-                todo: vec![Run(self.groups[0])],
-                choice: None,
-                atomic_depth: 0,
-                calls: vec![],
-            };
+            if let Some(set) = first
+                && !s.get(begin).is_some_and(|&b| set.has(b))
+            {
+                if full {
+                    break;
+                }
+                begin += 1;
+                continue;
+            }
+            counters.0.clear();
+            st.counter = None;
+            st.pos = begin;
+            st.start = begin;
+            st.last = usize::MAX;
+            st.caps.fill(None);
+            st.todo.clear();
+            st.todo.push(Run(self.groups[0]));
+            st.choice = None;
+            st.atomic_depth = 0;
+            st.calls.clear();
             let mut next = begin + 1;
             loop {
                 'path: {
@@ -188,6 +267,7 @@ impl Regex {
                         let frame_size = st.todo.len() + st.caps.len().saturating_mul(st.calls.len() + 1);
                         if alternatives.len() > 20000
                             || st.calls.len() > 1000
+                            || counters.0.len() > 4_000_000
                             || frame_size.saturating_mul(alternatives.len() + 1) > 4_000_000
                         {
                             return Err(error(19, "Ran out of stack space trying to match the regular expression."));
@@ -226,9 +306,17 @@ impl Regex {
                                     }
                                 }
                             }
-                            Return(k) => {
-                                (st.caps, st.last) = st.calls.pop().unwrap();
-                                alternatives.truncate(k)
+                            Return => {
+                                let frame = st.calls.pop().unwrap();
+                                if !frame.caps.is_empty() {
+                                    st.caps = frame.caps
+                                }
+                                st.last = frame.last;
+                                // match_endmark pushes a closing marker. Whole-pattern
+                                // recursion returns via match_match, which leaves it out.
+                                if frame.group != 0 {
+                                    counters.push(&mut st, Counter::Boundary(frame.group))
+                                }
                             }
                             Assert(k, p, positive) => {
                                 alternatives.truncate(k);
@@ -247,6 +335,12 @@ impl Regex {
                             }
                             Task::Repeat(id, count, prev) => {
                                 let Node::Repeat(body, min, max, lazy) = self.nodes[id] else { unreachable!() };
+                                let tracked = self.recursive && !matches!(self.nodes[body], Byte(_));
+                                let (count, prev) =
+                                    if tracked && count > 0 { counters.lookup(&st, id) } else { (count, prev) };
+                                if tracked {
+                                    counters.push(&mut st, Counter::Repeat { id, count, start: pos })
+                                }
                                 if count >= max || prev == pos && count >= min {
                                     continue;
                                 }
@@ -262,6 +356,15 @@ impl Regex {
                                     st.todo.push(if lazy { Retry(end, lo, 1) } else { Retry(lo, end, usize::MAX) });
                                     continue;
                                 }
+                                if let Call(group) = self.nodes[body]
+                                    && let Some(set) = self.first_byte(self.groups[group])
+                                    && !s.get(pos).is_some_and(|&b| set.has(b))
+                                {
+                                    if count < min {
+                                        break 'path;
+                                    }
+                                    continue;
+                                }
                                 let again = [Task::Repeat(id, count + 1, pos), Run(body)];
                                 // Boost uses the next state's start map to avoid saving a
                                 // backtrack point when the suffix cannot match at this offset.
@@ -272,14 +375,20 @@ impl Regex {
                                     },
                                     _ => true,
                                 };
+                                let mut take = |state: &mut State| {
+                                    if tracked {
+                                        counters.push(state, Counter::Repeat { id, count: count + 1, start: pos })
+                                    }
+                                    state.todo.extend(again)
+                                };
                                 if count < min || !skip {
-                                    st.todo.extend(again)
+                                    take(&mut st)
                                 } else {
                                     let mut other = st.clone();
                                     if lazy {
-                                        other.todo.extend(again)
+                                        take(&mut other)
                                     } else {
-                                        st.todo.extend(again)
+                                        take(&mut st)
                                     }
                                     alternatives.push(other)
                                 }
@@ -391,8 +500,17 @@ impl Regex {
                                     st.pos += value.len()
                                 }
                                 Call(i) => {
-                                    st.calls.push((st.caps.clone(), st.last));
-                                    st.todo.extend([Return(alternatives.len()), Run(self.groups[*i])])
+                                    if st.calls.iter().rev().find(|c| c.group == *i).is_some_and(|c| c.pos == pos) {
+                                        break 'path;
+                                    }
+                                    st.calls.push(CallFrame {
+                                        group: *i,
+                                        pos,
+                                        caps: if st.caps.len() == 1 { vec![] } else { st.caps.clone() },
+                                        last: st.last,
+                                    });
+                                    counters.push(&mut st, Counter::Boundary(*i));
+                                    st.todo.extend([Return, Run(self.groups[*i])])
                                 }
                                 Cond(i, yes, no) => st.todo.push(Run(
                                     if if *i == usize::MAX {
@@ -414,7 +532,7 @@ impl Regex {
                                                     st.caps[i] = Some(a..pos);
                                                     st.last = i
                                                 }
-                                                Assert(..) | Return(..) => {
+                                                Assert(..) | Return => {
                                                     st.todo.push(t);
                                                     break;
                                                 }
