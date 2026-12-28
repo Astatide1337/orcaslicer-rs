@@ -318,7 +318,7 @@ fn klipper(old: &TimeBlock, b: &TimeBlock, p: &State, c: &State) -> f32 {
         limit = limit.min((1. / change).powi(2));
     }
     let dir = |[x, y, z, _]: [f64; 4]| {
-        let n = (x * x + (y * y + z * z)).sqrt();
+        let n = (x * x + y * y + z * z).sqrt();
         [x / n, y / n, z / n]
     };
     let [x, y, z] = dir(p.axis);

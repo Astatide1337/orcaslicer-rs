@@ -2,6 +2,8 @@
 mod apply;
 mod bridge_infill;
 mod combine;
+pub mod contour_z;
+pub mod curled;
 mod external;
 mod fills;
 mod group_fills;
@@ -22,7 +24,7 @@ mod surfaces;
 pub use combine::connected_bodies;
 pub use fills::InfillData;
 pub use group_fills::SurfaceFill;
-pub use layer::{Layer, LayerRegion};
+pub use layer::{CurledLine, Layer, LayerRegion, SupportLayer};
 pub use region::{
     PrintRegion, collect_printing_filaments, object_config_from_model_object, region_config_from_model_volume,
     volume_filaments,
@@ -98,6 +100,8 @@ pub struct PrintSettings {
     pub default_region_config: PrintRegionConfig,
     /// With one value per printed variant of a filament, as it goes into the G-code.
     pub full_config: DynamicConfig,
+    /// The values that filaments put in place of those of the printer.
+    pub filament_overrides: DynamicConfig,
     /// Before the values of filaments were expanded.
     pub original_full_config: DynamicConfig,
     pub is_bbl_printer: bool,
@@ -126,6 +130,7 @@ impl Default for Print {
                 config: PrintConfig::default(),
                 default_object_config: PrintObjectConfig::default(),
                 default_region_config: PrintRegionConfig::default(),
+                filament_overrides: DynamicConfig::default(),
                 full_config: DynamicConfig::default(),
                 original_full_config: DynamicConfig::default(),
                 is_bbl_printer: false,
@@ -165,6 +170,7 @@ pub struct PrintObject {
     pub regions: Arc<PrintObjectRegions>,
     pub slicing: SlicingParameters,
     pub layers: Vec<Layer>,
+    pub support_layers: Vec<SupportLayer>,
     /// The slices of each volume, for the brim.
     pub first_layer_slices: Vec<VolumeSlices>,
     /// Volumes that touch each other on the first layer.

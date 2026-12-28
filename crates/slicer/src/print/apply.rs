@@ -93,6 +93,7 @@ impl PrintObject {
             regions: Arc::default(),
             slicing: SlicingParameters::default(),
             layers: vec![],
+            support_layers: vec![],
             first_layer_slices: vec![],
             first_layer_groups: vec![],
             separated_body_bboxes: vec![],
@@ -103,7 +104,7 @@ impl PrintObject {
 }
 
 impl PrintSettings {
-    fn has_wipe_tower(&self) -> bool {
+    pub fn has_wipe_tower(&self) -> bool {
         let c = &self.config;
         if c.belt_printer || !c.enable_prime_tower {
             return false;
@@ -527,6 +528,7 @@ impl Print {
         settings.config.filament_map_2 = settings.process_columns(&new, &map, extruders, total);
         settings.config.apply_only(&new, &diff)?;
         settings.config.apply(&overrides)?;
+        settings.filament_overrides = overrides;
         let diff = settings.default_object_config.diff(&new)?;
         settings.default_object_config.apply_only(&new, &diff)?;
         let diff = settings.default_region_config.diff(&new)?;

@@ -2,7 +2,7 @@
 
 Baseline: OrcaSlicer v2.5.5, `3c88cf76`. See [DECISIONS.md](DECISIONS.md) for the rules and the known differences, and [inventory.tsv](../port/inventory.tsv) for the state of every upstream file.
 
-The program cannot slice yet: the units below are the parts it will be made of.
+The engine slices an OBJ file to the same G-code bytes as the official program for the printers and settings listed under "Whole slices". There is no command line program or user interface yet.
 
 ## Units
 
@@ -34,10 +34,29 @@ The program cannot slice yet: the units below are the parts it will be made of.
 | G-code writer, reader, filters, time estimate | `gcode` | GPT-6.3 Astra | `oracle/gcode/run.sh`: 104,000 writer calls, 50,000 extruder states, 416 filter runs and 390 processor runs. Rechecked with new seeds and three other sliced files. Windows and plug-in post-processing and part of the processor's result are missing; forced ooze prevention with T1000 crashes the reference and is not compared | yes |
 | Flat-bed brim | `brim` | GPT-6.3 Astra | `oracle/brim/run.sh`: 1,500 identical plates (seeds 994, 1721 and 58372). Includes automatic widths, ears, inner brims, multiple groups and instances, normal and tree supports. Belt brim is separate and unported | yes |
 | Layer fills and ironing | `slicer`, `fill` | GPT-6.3 Astra | `oracle/layer_fill/run.sh 55555 580` matched 8,700 layers from reference-prepared surfaces at both scales, including all 29 sparse settings, 113 multi-region models, 119 models with multiple body boxes and both ironing patterns. Random rotation draws use a per-operation seed as described in DECISIONS.md. | yes |
+| Seam placement | `seams` | GPT-6.3 Astra | `oracle/seams/run.sh` seeds 40726, 43794 and 48109 matched 28,500 requests across both rows. On CPU 6, seed 48109 took 16.61 s in Rust and 18.43 s in C++. Includes all five modes, painted walls, precise modifiers and warnings, ray sampling, mesh reduction, spline fitting, scarf decisions and staggered starts. First-layer support distance is undefined upstream (see DECISIONS). Dense production meshes, support layers and G-code export remain unverified. | pending |
+| Perimeter travel | `seams` | GPT-6.3 Astra | The same runs matched 750 plates for wall extraction, boundary routing and retraction, plus 1,500 plates for internal and external travel, detour limits and wipe decisions. Includes holes, concavities, multiple objects and instances. | pending |
+| Normal supports | `supports` | GPT-6.3 Astra | `oracle/supports/run.sh` matched 5,000 models on seeds 7753, 390247, 880193, 411 and 692387. Both public generators started from real slices and walls. Includes grid, snug, rafts, bridges, paint, multiple filaments, ironing, interface loops, plate tilt and bed exclusions. Belt prints, large-printer scaling and per-layer nozzle mapping remain unverified. | pending |
+| Shared tree support geometry | `supports` | GPT-6.3 Astra | The same requests compare radii, heights, collision and avoidance areas, wall restrictions and placement on the model. The Rust cache fills whole columns. Tree branch generation is a later unit. | pending |
+| Wipe paths | `export` | GPT-6.3 Astra | `oracle/wipe_path/run.sh 88903 15000` matched 15,000 requests including arc fitting and zero gaps | no |
+| Curled external perimeters | `slicer` | GPT-6.3 Astra | `oracle/curled/run.sh 88903 15000` matched 15,000 layer stacks including tied intersections. PrintObject calls only estimate_malformations, which uses get_flow_width and estimate_curled_up_height. The support estimator is commented out. | no |
+| Z contouring | `slicer` | GPT-6.3 Astra | `oracle/contour_z/run.sh 88903 15000` matched 15,000 layer requests including sloped faces, misses, duplicate points and role filters | no |
 
 Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts that take one.
 
-First end-to-end target, not reached yet: `tests/data/20mm_cube.obj` with the Creality Ender-3 0.4 profile must give the same G-code bytes as the official binary.
+## Whole slices
+
+`oracle/export/corpus.py SEED COUNT JOBS OPTIONS` slices upstream's test models with random shipped profiles, each with up to OPTIONS random changed settings, using the official binary. `oracle/export/compare.py PREFIX` slices the same models in Rust and compares every line except the one with the time of the export.
+
+| Seeds | Changed settings | Slices of the official program | Identical |
+|---|---|---|---|
+| 11, 12, 13 | up to 40 | 704 | 704, after repairs |
+| 14 | up to 12 | 454 | 453 at the first try, 454 after a repair |
+| 15 | up to 25 | 335 | 335 at the first try |
+
+The generator leaves out Bambu Lab printers, belt printers and printers with more than one nozzle, and every plate has one object and one filament. Fuzzy skin is not compared because upstream seeds it from the clock. Ten slices are stored in `oracle/export/cases` and run with `cargo test`.
+
+The exporter refuses what is not ported, with an error: Bambu Lab, belt and independent dual extruder (IMEX) printers, more than one filament, prime towers (also those of a smooth timelapse), tree supports, bed exclusion volumes, wrapping detection, the farthest-point timelapse, timelapse templates that ask for a waiting position, and pipeline plug-ins. It also refuses to print several copies one after another, because `Print::validate` with its collision checks is not ported. `process_validated` skips that refusal for the comparison with slices that the official program accepted. No other check of `Print::validate` runs yet either, so settings that the official program rejects may produce G-code.
 
 ## Fuzzy skin reproducibility
 

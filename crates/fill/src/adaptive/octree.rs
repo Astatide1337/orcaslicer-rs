@@ -11,7 +11,7 @@ fn sub(a: Vec3d, b: Vec3d) -> Vec3d {
     from_fn(|i| a[i] - b[i])
 }
 fn dot(a: Vec3d, b: Vec3d) -> f64 {
-    (a[0] * b[0] + a[2] * b[2]) + a[1] * b[1]
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 fn cross(a: Vec3d, b: Vec3d) -> Vec3d {
     from_fn(|i| {

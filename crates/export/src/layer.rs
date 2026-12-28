@@ -1,0 +1,724 @@
+//! `GCode::process_layer`: everything that prints at one height.
+use crate::exporter::{Current, Exporter, Tag, fail, on};
+use crate::plate::{Instance, has_infinite_skirt, has_skirt};
+use crate::tools::{LayerTools, by_object};
+use orca_config::DynamicConfig;
+use orca_config::cxx::format_g;
+use orca_config::enums::{
+    self, BedTempFormula, BedType, ConfigEnum, GCodeFlavor, PrinterStructure, SkirtType, ZHopType,
+};
+use orca_config::option::{Value, get_at};
+use orca_config::static_config::PrintConfig;
+use orca_gcode::LiftType;
+use orca_gcode::processor::scan::last_z;
+use orca_geometry::{Coord, EPSILON, Point, PrintOrder, chain_points, order_points_with_strategy};
+use orca_model::custom_gcode::Type;
+use orca_slicer::print::{Layer, Result, SupportLayer};
+use orca_toolpath::{ExtrusionEntity, ExtrusionEntityCollection, ExtrusionLoop, ExtrusionRole};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write;
+
+/// The layers of one object at one height.
+#[derive(Clone, Copy)]
+pub struct LayerToPrint<'a> {
+    pub object: usize,
+    pub layer: Option<&'a Layer>,
+    /// With its index among the support layers.
+    pub support: Option<(usize, &'a SupportLayer)>,
+}
+impl<'a> LayerToPrint<'a> {
+    pub fn print_z(&self) -> f64 {
+        let z = |z: Option<f64>| z.unwrap_or(0.);
+        match (self.layer, self.support) {
+            (Some(l), Some((_, s))) => 0.5 * (l.print_z + s.print_z),
+            (l, s) => z(l.map(|l| l.print_z).or(s.map(|s| s.1.print_z))),
+        }
+    }
+    /// The object rather than its support.
+    pub(crate) fn current(&self) -> Option<Current<'a>> {
+        let support = || self.support.map(|(i, s)| Current::of_support(self.object, i, s));
+        self.layer.map(|l| Current::of_object(self.object, l)).or_else(support)
+    }
+}
+
+/// A finished layer on its way to the filters.
+#[derive(Clone, Debug, Default)]
+pub struct LayerResult {
+    pub gcode: String,
+    pub id: usize,
+    pub spiral_vase: bool,
+    pub flush: bool,
+    /// Pressure advance values that the adaptive processor takes over before it reads the layer.
+    pub pressure_advance: Option<f64>,
+}
+
+/// What `process_layer` keeps from one layer to the next.
+#[derive(Default)]
+pub(crate) struct LayerState {
+    pub max_layer_z: f32,
+    pub last_layer_z: f32,
+    pub second_layer_done: bool,
+    pub accumulated_mass: f64,
+    /// For each group, the heights where its skirt was printed.
+    pub skirt_done: Vec<Vec<f64>>,
+    /// Whose brim is not printed yet.
+    pub brims: BTreeSet<Instance>,
+    pub last_copy: Option<(usize, Point)>,
+    pub exclude_objects: bool,
+}
+
+#[derive(Default)]
+struct RegionPaths<'a> {
+    walls: Vec<&'a ExtrusionEntity>,
+    fills: Vec<&'a ExtrusionEntity>,
+}
+/// By the number of the region on the plate.
+type Island<'a> = BTreeMap<usize, RegionPaths<'a>>;
+
+/// What one filament prints of an object on this layer.
+#[derive(Default)]
+struct ObjectPaths<'a> {
+    /// One for each slice of the layer and one for paths outside of all slices.
+    islands: Vec<Island<'a>>,
+    support: Option<(&'a ExtrusionEntityCollection, ExtrusionRole)>,
+}
+
+/// A stay at an instance. An instance may get several, each with some of its islands.
+struct Visit {
+    instance: Instance,
+    /// An index into the layers to print.
+    at: usize,
+    islands: Vec<usize>,
+    first: bool,
+}
+
+/// Where the settings have the bed temperatures of a plate, for the first layer second.
+pub(crate) fn bed_keys(bed: BedType) -> Option<[&'static str; 2]> {
+    Some(match bed {
+        BedType::SuperTack => ["supertack_plate_temp", "supertack_plate_temp_initial_layer"],
+        BedType::Pc => ["cool_plate_temp", "cool_plate_temp_initial_layer"],
+        BedType::Pct => ["textured_cool_plate_temp", "textured_cool_plate_temp_initial_layer"],
+        BedType::Ep => ["eng_plate_temp", "eng_plate_temp_initial_layer"],
+        BedType::Pei => ["hot_plate_temp", "hot_plate_temp_initial_layer"],
+        BedType::Pte => ["textured_plate_temp", "textured_plate_temp_initial_layer"],
+        _ => return None,
+    })
+}
+/// The bed temperature for a filament.
+pub(crate) fn bed_temperature(c: &PrintConfig, filament: usize, first_layer: bool, bed: BedType) -> i32 {
+    let option = bed_keys(bed).and_then(|keys| c.option(keys[usize::from(first_layer)]));
+    let Some(Value::Ints(temperatures)) = option.map(|o| o.value) else { return 0 };
+    *get_at(&temperatures, filament)
+}
+
+/// Where the loops of a skirt begin, seen from the middle of the first one.
+fn skirt_start(skirt: &ExtrusionLoop, angle: f32) -> Point {
+    let (mut min, mut max) = ([Coord::MAX; 2], [Coord::MIN; 2]);
+    let mut points = vec![];
+    skirt.paths.iter().for_each(|p| points.extend(p.polyline.points.iter().map(|p| p.xy())));
+    for p in points {
+        for (i, v) in [p.x, p.y].into_iter().enumerate() {
+            // A value that lowers the minimum does not raise the maximum.
+            if v < min[i] {
+                min[i] = v;
+            } else if v > max[i] {
+                max[i] = v;
+            }
+        }
+    }
+    let middle = |i: usize| (min[i].wrapping_add(max[i]) as f64 / 2.).round();
+    let center = Point::new(middle(0) as Coord, middle(1) as Coord);
+    let r = center.distance_to(Point::new(min[0], min[1]));
+    let angle = f64::from(angle) * std::f64::consts::PI / 180.;
+    let coordinate = |c: Coord, shift: f64| (c as f64 + shift).round() as Coord;
+    Point::new(coordinate(center.x, r * angle.cos()), coordinate(center.y, r * angle.sin()))
+}
+
+impl<'a> Exporter<'a> {
+    /// Goes on with another layer of an object. Boundaries for travels stay.
+    fn enter(&mut self, at: Current<'a>, over_raft: bool) -> Result<()> {
+        self.current = Some(at);
+        self.object_layer_over_raft = over_raft;
+        self.follow_layer(false)
+    }
+
+    pub(crate) fn highest_bed_temperature(&self, first_layer: bool) -> i32 {
+        let used = self.plate.first_layer_filaments.iter();
+        used.map(|f| bed_temperature(self.c, *f, first_layer, self.c.curr_bed_type)).fold(0, i32::max)
+    }
+
+    /// Placeholders that every template around layers gets.
+    pub(crate) fn layer_placeholders(&self, layer: i32, z: f64) -> DynamicConfig {
+        let mut config = DynamicConfig::default();
+        config.insert("layer_num", Value::Int(layer));
+        config.insert("layer_z", Value::Float(z));
+        config.insert("max_layer_z", Value::Float(f64::from(self.state.max_layer_z)));
+        config
+    }
+
+    fn timelapse(&mut self, print_z: f64) -> String {
+        let filament = self.filament();
+        let physical = &self.c.physical_extruder_map;
+        let used = *get_at(physical, self.most_used_extruder);
+        let current = *get_at(physical, self.tool());
+        let mut config = self.layer_placeholders(self.layer_index, print_z);
+        config.insert("most_used_physical_extruder_id", Value::Int(used));
+        config.insert("curr_physical_extruder_id", Value::Int(current));
+        config.insert("timelapse_pos_x", Value::Int(0));
+        config.insert("timelapse_pos_y", Value::Int(0));
+        config.insert("has_timelapse_safe_pos", Value::Bool(false));
+        config.insert("timelapse_inline_photo", Value::Bool(false));
+        config.insert("farthest_point_timelapse_enabled", Value::Bool(false));
+        config.insert("clear_to_x0", Value::Bool(false));
+        self.custom_gcode("time_lapse_gcode", &self.c.time_lapse_gcode, filament, Some(&config)) + "\n"
+    }
+    /// The nozzle may be anywhere after this.
+    fn insert_timelapse(&mut self, out: &mut String, print_z: f64) {
+        let gcode = self.timelapse(print_z);
+        self.writer.position_clear = false;
+        if let Some(z) = last_z(&gcode) {
+            self.writer.position[2] = z;
+        }
+        out.push_str(&gcode);
+    }
+
+    fn layer_change(&mut self, print_z: f64) -> String {
+        let filament = self.filament();
+        let (c, tools) = (self.c, &self.writer.tools);
+        let mut mass = 0.;
+        for &f in &self.plate.used_filaments {
+            let weight = tools.extruded_volume(f) * tools.filament_density(f) * 0.001;
+            if weight > 0. {
+                mass += weight;
+            }
+        }
+        let mut limit = c.machine_max_acceleration_y.iter().fold(1e10, |limit: f64, a| limit.min(*a));
+        if c.machine_max_force_Y > EPSILON && c.machine_bed_mass_Y > EPSILON && mass > EPSILON {
+            limit = (c.machine_max_force_Y * 1e6 / (c.machine_bed_mass_Y + mass)).min(limit);
+        }
+        let layer = Some(mass - self.state.accumulated_mass).filter(|m| *m > EPSILON).unwrap_or(0.);
+        self.state.accumulated_mass = mass;
+        let mut config = self.layer_placeholders(self.layer_index, print_z);
+        let used = *get_at(&c.physical_extruder_map, self.most_used_extruder);
+        config.insert("most_used_physical_extruder_id", Value::Int(used));
+        config.insert("current_filament_id", Value::Int(filament as i32));
+        config.insert("current_nozzle_id", Value::Int(self.nozzle_id(filament)));
+        config.insert("curr_y_acceleration_limit", Value::Float(limit));
+        config.insert("curr_accumulated_mass", Value::Float(mass));
+        config.insert("previous_layer_mass", Value::Float(layer));
+        config.insert("curr_layer_mass", Value::Float(layer));
+        self.custom_gcode("layer_change_gcode", &c.layer_change_gcode, filament, Some(&config)) + "\n"
+    }
+
+    /// The settings of the printer change after the first layer.
+    fn after_first_layer(&mut self, out: &mut String, first_filament: usize) {
+        let (c, o, ni) = (self.c, self.o, self.ni());
+        out.push_str(&self.writer.enable_power_loss_recovery(c.enable_power_loss_recovery));
+        let acceleration = *get_at(&o.default_acceleration, ni);
+        if acceleration > 0. && *get_at(&o.initial_layer_acceleration, ni) > 0. {
+            out.push_str(&self.writer.set_acceleration((acceleration + 0.5).floor() as u32, false));
+        }
+        let jerk = *get_at(&o.default_jerk, ni);
+        if jerk > 0. && *get_at(&o.initial_layer_jerk, ni) > 0. {
+            out.push_str(&self.writer.set_jerk_xy(jerk));
+        }
+        for &f in &self.plate.used_filaments {
+            if (c.single_extruder_multi_material || self.ooze_prevention) && f != self.filament() {
+                continue;
+            }
+            let i = self.filament_index(f);
+            let temperature = *get_at(&c.nozzle_temperature, i);
+            if temperature > 0 && temperature != *get_at(&c.nozzle_temperature_initial_layer, i) {
+                out.push_str(&self.writer.set_temperature(temperature as u32, false, f as i32));
+            }
+        }
+        let bed = if c.bed_temperature_formula == BedTempFormula::BtfHighestTemp {
+            self.highest_bed_temperature(false)
+        } else {
+            bed_temperature(c, first_filament, false, c.curr_bed_type)
+        };
+        out.push_str(&self.writer.set_bed_temperature(bed, false));
+    }
+
+    /// A pause or G-code that the user put at this height.
+    fn planned_gcode(&mut self, out: &mut String, tools: &LayerTools) {
+        let Some(item) = tools.custom_gcode.map(|i| &self.print.model.custom_gcode.gcodes[i]) else { return };
+        let (c, filament) = (self.c, self.filament());
+        let tag = if item.kind == Type::PausePrint { Tag::PausePrint } else { Tag::CustomGCode };
+        let _ = writeln!(out, ";{}", self.tag(tag));
+        match item.kind {
+            Type::PausePrint => {
+                out.push_str(&self.custom_gcode("machine_pause_gcode", &c.machine_pause_gcode, filament, None));
+                out.push('\n');
+            }
+            Type::Template => {
+                out.push_str(&self.custom_gcode("template_custom_gcode", &c.template_custom_gcode, filament, None))
+            }
+            _ => out.push_str(&item.extra),
+        }
+        out.push('\n');
+    }
+
+    fn spiral_layer(&self, layer: &Layer, regions: &[orca_slicer::print::PrintRegion]) -> bool {
+        let c = self.c;
+        (layer.id > 0 || !self.print.has_brim())
+            && layer.id >= c.skirt_height as usize
+            && !has_infinite_skirt(c)
+            && !layer.regions.iter().zip(regions).any(|(paths, region)| {
+                region.config.bottom_shell_layers as usize > layer.id
+                    || paths.perimeters.items_count() > 1
+                    || paths.fills.items_count() > 0
+            })
+    }
+
+    /// Sorts what the layer prints by filament, object, island and region.
+    fn collect_paths(&self, layers: &[LayerToPrint<'a>], tools: &LayerTools) -> BTreeMap<usize, Vec<ObjectPaths<'a>>> {
+        let mut out = BTreeMap::<usize, Vec<ObjectPaths>>::new();
+        fn of_filament<'o, 'a>(
+            out: &'o mut BTreeMap<usize, Vec<ObjectPaths<'a>>>,
+            filament: usize,
+            i: usize,
+            count: usize,
+        ) -> &'o mut ObjectPaths<'a> {
+            let objects = out.entry(filament).or_default();
+            objects.resize_with(count, Default::default);
+            &mut objects[i]
+        }
+        // Every filament of a print with one filament is the same.
+        let filament = tools.extruders[tools.extruders.len() - 1];
+        for (i, at) in layers.iter().enumerate() {
+            if let Some((_, support)) = at.support.filter(|(_, s)| !s.fills.entities.is_empty()) {
+                of_filament(&mut out, filament, i, layers.len()).support = Some((&support.fills, ExtrusionRole::Mixed));
+            }
+            let Some(layer) = at.layer else { continue };
+            let count = layer.lslices.len();
+            let mut order: Vec<_> = (0..count).collect();
+            let area = |i: &usize| {
+                let size = layer.lslices_bboxes[*i].size();
+                size.x as f64 * size.y as f64
+            };
+            orca_clipper2::libstdcxx_sort::sort_by(&mut order, |a, b| area(a).total_cmp(&area(b)));
+            let island_of = |p: Point| {
+                let inside = |i: &&usize| {
+                    let bounds = layer.lslices_bboxes[**i];
+                    (bounds.min.x..bounds.max.x).contains(&p.x)
+                        && (bounds.min.y..bounds.max.y).contains(&p.y)
+                        && layer.lslices[**i].contour.contains(p, true)
+                };
+                order.iter().find(inside).copied().unwrap_or(count)
+            };
+            for (r, paths) in layer.regions.iter().enumerate() {
+                let region = self.plate.region_ids[at.object][r];
+                for (walls, entities) in [(false, &paths.fills.entities), (true, &paths.perimeters.entities)] {
+                    for entity in entities {
+                        let ExtrusionEntity::Collection(group) = entity else { continue };
+                        let Some((start, _)) = entity.endpoints() else { continue };
+                        let islands = &mut of_filament(&mut out, filament, i, layers.len()).islands;
+                        islands.resize_with(count + 1, Default::default);
+                        let paths = islands[island_of(start)].entry(region).or_default();
+                        let list = if walls { &mut paths.walls } else { &mut paths.fills };
+                        if group.no_sort {
+                            list.push(entity);
+                        } else {
+                            list.extend(&group.entities);
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// In which order the nozzle visits the instances, and in each its islands.
+    fn plan(&self, layers: &[LayerToPrint<'a>], paths: &[ObjectPaths], single: Option<usize>) -> Vec<Visit> {
+        let c = self.c;
+        let visit =
+            |at: usize, copy: usize| Visit { instance: (layers[at].object, copy), at, islands: vec![], first: true };
+        if let Some(copy) = single {
+            return (0..layers.len()).map(|at| visit(at, copy)).collect();
+        }
+        if by_object(c) || c.print_order == enums::PrintOrder::AsObjectList {
+            let find = |(o, copy): &Instance| Some(visit(layers.iter().position(|l| l.object == *o)?, *copy));
+            return self.plate.instances.iter().filter_map(find).collect();
+        }
+        let grid = self.scale.scale(1.) as Coord;
+        let round = |v: Coord| (if v >= 0 { v + grid / 2 } else { v - grid / 2 }) / grid * grid;
+        let mut nodes: Vec<(usize, usize, Option<usize>)> = vec![];
+        let mut points = vec![];
+        for (at, own) in paths.iter().enumerate() {
+            if own.islands.is_empty() && own.support.is_none_or(|s| s.0.entities.is_empty()) {
+                continue;
+            }
+            let LayerToPrint { object, layer, .. } = layers[at];
+            for (copy, instance) in self.print.objects[object].instances.iter().enumerate() {
+                let mut add = |island, p: Point| {
+                    nodes.push((at, copy, island));
+                    points.push(Point::new(round(p.x), round(p.y)));
+                };
+                let mut found = false;
+                for (i, slice) in layer.iter().flat_map(|l| &l.lslices).enumerate() {
+                    if own.islands.get(i).is_some_and(|island| !island.is_empty()) {
+                        add(Some(i), slice.contour.centroid().unwrap_or_default() + instance.shift);
+                        found = true;
+                    }
+                }
+                if !found {
+                    add(None, instance.shift);
+                }
+            }
+        }
+        let tower = |v: &[f64]| get_at(v, self.print.settings.plate_index).round() as Coord;
+        let start = Point::new(tower(&c.wipe_tower_x), tower(&c.wipe_tower_y));
+        let order = match c.print_order {
+            enums::PrintOrder::Snake => PrintOrder::Snake,
+            enums::PrintOrder::BestOfStrategies => PrintOrder::BestOfStrategies,
+            _ => PrintOrder::Default,
+        };
+        let mut visits: Vec<Visit> = vec![];
+        let mut last = BTreeMap::new();
+        for n in order_points_with_strategy(&points, order, Some(start), self.scale).into_iter().rev() {
+            let (at, copy, island) = nodes[n];
+            let instance = (layers[at].object, copy);
+            if visits.last().is_none_or(|v| v.instance != instance) {
+                visits.push(Visit { first: !last.contains_key(&instance), ..visit(at, copy) });
+            }
+            let current = visits.len() - 1;
+            visits[current].islands.extend(island);
+            last.insert(instance, current);
+        }
+        // What lies outside of all islands comes at the end.
+        for visit in last.into_values() {
+            let visit = &mut visits[visit];
+            let islands = &paths[visit.at].islands;
+            if !visit.islands.is_empty() && islands.last().is_some_and(|i| !i.is_empty()) {
+                visit.islands.push(islands.len() - 1);
+            }
+        }
+        visits
+    }
+
+    fn island_order(&self, visit: &Visit, islands: &[Island], layer: Option<&Layer>) -> Vec<usize> {
+        let planned: Vec<_> = visit.islands.iter().copied().filter(|i| *i < islands.len()).collect();
+        if !planned.is_empty() {
+            return planned;
+        }
+        let Some(layer) = layer.filter(|l| islands.len() == l.lslices.len() + 1) else {
+            return (0..islands.len()).collect();
+        };
+        let mut order: Vec<_> = (0..layer.lslices.len()).filter(|i| !islands[*i].is_empty()).collect();
+        if order.len() > 1 {
+            let centers: Vec<_> =
+                order.iter().map(|i| layer.lslices[*i].contour.centroid().unwrap_or_default()).collect();
+            let start = self.last_pos_defined.then_some(self.last_pos);
+            order = chain_points(&centers, start).into_iter().map(|i| order[i]).collect();
+        }
+        if islands.last().is_some_and(|i| !i.is_empty()) {
+            order.push(islands.len() - 1);
+        }
+        order
+    }
+
+    /// One layer of the skirt around a group, if it still needs one.
+    fn skirt(&mut self, out: &mut String, group: usize, angle: f64, tools: &LayerTools, first: bool) -> Result<()> {
+        let (c, plate) = (self.c, self.plate);
+        let loops = &plate.skirts[group].skirt;
+        let done = &mut self.state.skirt_done[group];
+        let more = match done.last() {
+            None => first,
+            Some(z) => {
+                !first
+                    && (done.len() < c.skirt_height as usize || has_infinite_skirt(c))
+                    && *z < tools.print_z - EPSILON
+            }
+        };
+        if !more || !(has_skirt(c) || has_infinite_skirt(c)) || loops.is_empty() || !tools.has_skirt {
+            return Ok(());
+        }
+        let below = done.last().copied().unwrap_or(0.);
+        done.push(tools.print_z);
+        let flow = crate::plate::skirt_flow(self.print)?.with_height((tools.print_z - below) as f32)?;
+        let mm3_per_mm = flow.mm3_per_mm()?;
+        self.set_origin([0.; 2]);
+        self.crossing.use_external = true;
+        let speed = *get_at(&self.o.support_speed, self.ni());
+        let skipped = if first || !c.single_loop_draft_shield { 0 } else { loops.len() - 1 };
+        for (i, skirt) in loops.iter().enumerate().skip(skipped) {
+            let mut skirt = skirt.clone();
+            for path in &mut skirt.paths {
+                path.height = flow.height;
+                path.mm3_per_mm = mm3_per_mm;
+            }
+            let start = (first && i == 0).then(|| skirt_start(&skirt, angle as f32));
+            self.extrude_loop(out, &skirt, "skirt", Some(speed), &[], start, None)?;
+        }
+        self.crossing.use_external = false;
+        self.crossing.disabled_once |= first;
+        Ok(())
+    }
+
+    fn brim(&mut self, out: &mut String, instance: Instance) -> Result<()> {
+        let plate = self.plate;
+        let Some(group) = plate.skirts.iter().find(|g| g.instances.contains(&instance)) else { return Ok(()) };
+        for brim in group.brims.iter().filter(|b| b.instances.contains(&instance)) {
+            if brim.paths.is_empty() || !brim.instances.iter().any(|i| self.state.brims.contains(i)) {
+                continue;
+            }
+            self.set_origin([0.; 2]);
+            self.crossing.use_external = true;
+            for path in &brim.paths {
+                let speed = *get_at(&self.o.support_speed, self.ni());
+                self.extrude_entity(out, path, "brim", Some(speed), &[], None)?;
+            }
+            self.crossing.use_external = false;
+            self.crossing.disabled_once = true;
+            brim.instances.iter().for_each(|i| {
+                self.state.brims.remove(i);
+            });
+        }
+        Ok(())
+    }
+
+    /// `alone` means that the print holds no other object at any time. `single` is the instance to print when
+    /// objects print one after another.
+    pub fn process_layer(
+        &mut self,
+        layers: &[LayerToPrint<'a>],
+        tools: &LayerTools,
+        last: bool,
+        alone: bool,
+        single: Option<usize>,
+    ) -> Result<LayerResult> {
+        let (print, plate, c) = (self.print, self.plate, self.c);
+        let object_layer = layers.iter().find_map(|l| Some(Current::of_object(l.object, l.layer?)));
+        let support_layer = layers.iter().find_map(|l| {
+            let (i, s) = l.support?;
+            Some(Current::of_support(l.object, i, s))
+        });
+        let layer = object_layer.or(support_layer).ok_or_else(|| fail("A layer without content"))?;
+        // The rest of the raft counts as long as the first support layer belongs to one.
+        let raft = support_layer.is_some_and(|s| s.id < print.objects[s.object].slicing.raft_layers());
+        let mut result = LayerResult { id: layer.id, flush: last, ..Default::default() };
+        let Some(&first_filament) = tools.extruders.first() else { return Ok(result) };
+        let print_z = layer.print_z;
+        let first_layer = layer.is_first();
+        self.writer.first_layer = first_layer;
+        self.o = &print.objects[layer.object].config;
+        self.loop_clipping = true;
+        if let Some(own) = layer.layer.filter(|_| self.spiral_vase && alone && support_layer.is_none()) {
+            result.spiral_vase = self.spiral_layer(own, &print.objects[layer.object].regions.all);
+            self.loop_clipping = !result.spiral_vase;
+        }
+
+        let mut out = String::new();
+        let height = print_z as f32 - if first_layer { 0. } else { self.state.last_layer_z };
+        let _ = writeln!(out, ";{}", self.tag(Tag::LayerChange));
+        let _ = writeln!(out, ";Z:{}", format_g(print_z, 6));
+        let _ = writeln!(out, ";{}{}", self.tag(Tag::Height), format_g(f64::from(height), 6));
+        self.state.last_layer_z = print_z as f32;
+        self.state.max_layer_z = self.state.max_layer_z.max(self.state.last_layer_z);
+        self.last_height = height;
+        if !c.before_layer_change_gcode.is_empty() {
+            let config = self.layer_placeholders(self.layer_index + 1, print_z);
+            let filament = self.filament();
+            let template = &c.before_layer_change_gcode;
+            out.push_str(&self.custom_gcode("before_layer_change_gcode", template, filament, Some(&config)));
+            out.push('\n');
+        }
+
+        let i3 = c.printer_structure == PrinterStructure::I3;
+        let timelapse = !c.time_lapse_gcode.is_empty();
+        let mut timelapse_within = timelapse && (i3 && !self.spiral_vase || c.nozzle_diameter.len() > 1);
+        let hop = ZHopType::from_i32(*get_at(&c.z_hop_types, self.fi()));
+        let lift = if hop == Some(ZHopType::Normal) { LiftType::Normal } else { LiftType::Spiral };
+        self.change_layer(&mut out, print_z);
+        self.update_filament_placeholders();
+        self.enter(layer, false)?;
+        if timelapse && !timelapse_within {
+            let gcode = self.timelapse(print_z);
+            out.push_str(&gcode);
+        }
+        if !c.layer_change_gcode.is_empty() {
+            let gcode = self.layer_change(print_z);
+            out.push_str(&gcode);
+        }
+        out.push_str(";_SET_FAN_SPEED_CHANGING_LAYER\n");
+        if first_layer {
+            self.start_first_layer(&mut out);
+        } else if !self.state.second_layer_done {
+            self.after_first_layer(&mut out, first_filament);
+            self.state.second_layer_done = true;
+        }
+        if single.is_none() {
+            self.planned_gcode(&mut out, tools);
+        }
+
+        let fan = self.cooling_markers && c.enable_overhang_bridge_fan.iter().any(|v| *v != 0);
+        for at in layers {
+            let Some(layer) = at.layer else { continue };
+            let object = &print.objects[at.object];
+            let slows = |r: &orca_slicer::print::PrintRegion| r.config.enable_overhang_speed.iter().any(|v| *v != 0);
+            let mut regions = layer.regions.iter().zip(&object.regions.all);
+            if regions.any(|(paths, r)| crate::plate::has_extrusions(paths) && (fan || slows(r))) {
+                let index = object.layers.iter().position(|l| std::ptr::eq(l, layer)).expect("a layer of its object");
+                let below = index.checked_sub(1).map(|i| (i, &object.layers[i]));
+                self.estimator.prepare(at.object, below, self.scale);
+            }
+        }
+        let paths = self.collect_paths(layers, tools);
+        let empty = vec![];
+        self.state.skirt_done.resize_with(plate.skirts.len(), Vec::new);
+        for &filament in &tools.extruders {
+            if c.skirt_type == SkirtType::Combined && filament == first_filament {
+                let angle = print.objects[layer.object].config.skirt_start_angle;
+                for group in 0..plate.skirts.len() {
+                    self.skirt(&mut out, group, angle, tools, first_layer)?;
+                }
+            }
+            let change = self.set_extruder(filament, print_z, false)?;
+            result.spiral_vase &= change.is_empty();
+            out.push_str(&change);
+            let paths = paths.get(&filament).unwrap_or(&empty);
+            if paths.is_empty() {
+                continue;
+            }
+            for visit in self.plan(layers, paths, single) {
+                self.visit(
+                    &mut out,
+                    &visit,
+                    &layers[visit.at],
+                    &paths[visit.at],
+                    tools,
+                    first_layer,
+                    |e, out, fills| {
+                        if timelapse_within && i3 && fills {
+                            e.retract(out, false, false, lift, true, ExtrusionRole::None);
+                            e.insert_timelapse(out, print_z);
+                            timelapse_within = false;
+                        }
+                    },
+                )?;
+            }
+        }
+        if timelapse_within {
+            if on(&c.retract_when_changing_layer, self.fi()) {
+                self.retract(&mut out, false, false, lift, true, ExtrusionRole::None);
+            }
+            self.writer.add_object_change_labels(&mut out);
+            self.insert_timelapse(&mut out, print_z);
+        }
+        result.gcode = out;
+        result.flush = object_layer.is_some() || raft || last;
+        result.pressure_advance = self.pa_reset.take();
+        Ok(result)
+    }
+
+    fn start_first_layer(&mut self, out: &mut String) {
+        let (o, ni) = (self.o, self.ni());
+        let acceleration = *get_at(&o.initial_layer_acceleration, ni);
+        if *get_at(&o.default_acceleration, ni) > 0. && acceleration > 0. {
+            out.push_str(&self.writer.set_acceleration((acceleration + 0.5).floor() as u32, false));
+        }
+        let jerk = *get_at(&o.initial_layer_jerk, ni);
+        if *get_at(&o.default_jerk, ni) > 0. && jerk > 0. {
+            out.push_str(&self.writer.set_jerk_xy(jerk));
+        }
+        let deviation = *get_at(&o.default_junction_deviation, ni);
+        if self.c.gcode_flavor == GCodeFlavor::MarlinFirmware && deviation > 0. {
+            out.push_str(&self.writer.set_junction_deviation(deviation));
+        }
+    }
+
+    /// Prints some islands of an instance. `before_infill` gets to know whether the island has infill.
+    #[allow(clippy::too_many_arguments)]
+    fn visit(
+        &mut self,
+        out: &mut String,
+        visit: &Visit,
+        at: &LayerToPrint<'a>,
+        paths: &ObjectPaths<'a>,
+        tools: &LayerTools,
+        first_layer: bool,
+        mut before_infill: impl FnMut(&mut Self, &mut String, bool),
+    ) -> Result<()> {
+        let (print, plate, c) = (self.print, self.plate, self.c);
+        let object = &print.objects[at.object];
+        if visit.first {
+            let group = plate.skirts.iter().position(|g| g.instances.contains(&visit.instance));
+            if let Some(group) = group.filter(|_| c.skirt_type == SkirtType::PerObject) {
+                self.skirt(out, group, object.config.skirt_start_angle, tools, first_layer)?;
+            }
+            if first_layer {
+                self.brim(out, visit.instance)?;
+            }
+        }
+        let current = at.current().ok_or_else(|| fail("An object without a layer"))?;
+        let over_raft = at.layer.is_some_and(|l| l.id > 0 && l.id == object.slicing.raft_layers());
+        self.r = &print.settings.default_region_config;
+        self.o = &object.config;
+        self.current = Some(current);
+        self.object_layer_over_raft = over_raft;
+        self.follow_layer(true)?;
+        let note = format!("printing object {} id:{} copy {}", object.model.name, visit.instance.0, visit.instance.1);
+        if c.gcode_label_objects {
+            let _ = writeln!(out, "; {note}");
+        }
+        let [start, end] =
+            if self.state.exclude_objects { self.exclude_labels(visit.instance) } else { Default::default() };
+        if self.state.exclude_objects && !start.is_empty() {
+            self.writer.start_label = start;
+        }
+        let shift = object.instances[visit.instance.1].shift;
+        self.crossing.external_once |= self.state.last_copy.replace((at.object, shift)) != Some((at.object, shift));
+        self.set_origin([self.scale.unscaled(shift.x), self.scale.unscaled(shift.y)]);
+        if let Some((fills, role)) = paths.support.filter(|_| visit.first) {
+            let (id, support) = at.support.expect("paths of support come from a support layer");
+            self.enter(Current::of_support(at.object, id, support), false)?;
+            self.extrude_support(out, fills, role)?;
+            if matches!(role, ExtrusionRole::Mixed | ExtrusionRole::SupportMaterialInterface) {
+                self.extrude_support(out, fills, ExtrusionRole::Ironing)?;
+            }
+            self.enter(current, over_raft)?;
+        }
+        for i in self.island_order(visit, &paths.islands, at.layer) {
+            let island = &paths.islands[i];
+            self.walls(out, island, first_layer, false, false)?;
+            before_infill(self, out, island.values().any(|r| !r.fills.is_empty()));
+            self.fills(out, island, false)?;
+            self.walls(out, island, first_layer, false, true)?;
+            self.walls(out, island, first_layer, true, false)?;
+            self.fills(out, island, true)?;
+        }
+        if c.gcode_label_objects {
+            let _ = writeln!(out, "; stop {note}");
+        }
+        if !self.writer.start_label.is_empty() {
+            self.writer.start_label.clear();
+        } else if self.state.exclude_objects && !end.is_empty() {
+            self.writer.end_label = end;
+        }
+        Ok(())
+    }
+
+    fn select_region(&mut self, region: usize) {
+        let (o, r) = self.plate.regions[region];
+        self.r = &self.print.objects[o].regions.all[r].config;
+    }
+    fn walls(&mut self, out: &mut String, island: &Island, first: bool, infill_first: bool, late: bool) -> Result<()> {
+        for (region, paths) in island.iter().filter(|(_, p)| !p.walls.is_empty()) {
+            self.select_region(*region);
+            self.extrude_perimeters(out, &paths.walls, first, infill_first, late)?;
+        }
+        Ok(())
+    }
+    fn fills(&mut self, out: &mut String, island: &Island, ironing: bool) -> Result<()> {
+        for (region, paths) in island {
+            let ironed = |e: &&&ExtrusionEntity| (e.role() == ExtrusionRole::Ironing) == ironing;
+            let fills: Vec<_> = paths.fills.iter().filter(ironed).copied().collect();
+            if !fills.is_empty() {
+                self.select_region(*region);
+                self.extrude_infill(out, &fills)?;
+            }
+        }
+        Ok(())
+    }
+}

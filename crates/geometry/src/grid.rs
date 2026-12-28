@@ -319,23 +319,45 @@ impl EdgeGrid {
             cells[(r + 1) * stride + c + 1] =
                 !cell.is_empty() || self.sdf.get(r * (self.cols + 1) + c).is_some_and(|&d| d <= 0.);
         }
+        Self::cell_contours(cells, self.cols, self.rows, offset, fill_holes, |p| {
+            self.bounds.min + Point::new(p.x * self.resolution, p.y * self.resolution)
+        })
+    }
+
+    /// Trace a raster with a one-cell empty border. The first interior cell is (0, 0).
+    pub fn cell_contours(
+        mut cells: Vec<bool>,
+        cols: usize,
+        rows: usize,
+        offset: Coord,
+        fill_holes: bool,
+        world_point: impl Fn(Point) -> Point,
+    ) -> Vec<crate::Polygon> {
+        let stride = cols + 2;
+        assert_eq!(cells.len(), stride * (rows + 2));
         if fill_holes {
             let old = cells.clone();
-            for r in 1..=self.rows {
-                for c in 1..=self.cols {
+            for r in 1..=rows {
+                for c in 1..=cols {
                     let i = r * stride + c;
                     cells[i] |= (old[i - 1] && old[i + 1]) || (old[i - stride] && old[i + stride])
                 }
             }
         }
         let mut lines = vec![];
-        let mut starts = std::collections::HashMap::<Point, Vec<usize>>::new();
+        // Store outgoing edges in reverse insertion order. Keep huge sparse grids sparse.
+        let dense = cells.len() <= 1_048_576;
+        let mut heads = vec![usize::MAX; if dense { cells.len() } else { 0 }];
+        let mut sparse = std::collections::HashMap::new();
+        let index = |p: Point| p.y as usize * stride + p.x as usize;
+        let mut previous = vec![];
         let mut add = |l: Line| {
-            starts.entry(l.a).or_default().push(lines.len());
+            let head = if dense { &mut heads[index(l.a)] } else { sparse.entry(l.a).or_insert(usize::MAX) };
+            previous.push(std::mem::replace(head, lines.len()));
             lines.push(l)
         };
-        for r in 0..=self.rows {
-            for c in 0..=self.cols {
+        for r in 0..=rows {
+            for c in 0..=cols {
                 let i = (r + 1) * stride + c + 1;
                 let p = Point::new(c as Coord, r as Coord);
                 if cells[i - 1] != cells[i] {
@@ -361,7 +383,10 @@ impl EdgeGrid {
                 used[i] = true;
                 chain.push(l.b);
                 let mut next = None;
-                for &j in starts[&l.b].iter().rev() {
+                let mut edge = if dense { heads[index(l.b)] } else { sparse[&l.b] };
+                while edge != usize::MAX {
+                    let j = edge;
+                    edge = previous[j];
                     if j == start {
                         break 'walk;
                     }
@@ -382,7 +407,7 @@ impl EdgeGrid {
             for (i, &p) in chain.iter().enumerate() {
                 let v = chain[(i + 1) % n] - chain[(i + n - 1) % n];
                 if v.x != 0 && v.y != 0 {
-                    let mut world = self.bounds.min + Point::new(p.x * self.resolution, p.y * self.resolution);
+                    let mut world = world_point(p);
                     world.y += v.x.signum() * offset;
                     world.x -= v.y.signum() * offset;
                     points.push(world)
