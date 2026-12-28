@@ -4,6 +4,7 @@ use super::{Print, PrintConfig, PrintObject, PrintRegionConfig};
 use orca_config::enums::{TimelapseType, ToolChangeOrderingType};
 use orca_config::mixer::{
     GradientAnchor, parse_gradient_curve, parse_mixed_components, parse_mixed_ratios, sample_gradient_curve,
+    scan_gradient_range,
 };
 use orca_geometry::EPSILON;
 use orca_model::ObjectId;
@@ -854,9 +855,8 @@ impl ToolOrdering {
             let gradient = ids.len() == 2 && c.filament_mixed_gradient.get(s).is_some_and(|&x| x != 0);
             let curve = Arc::new(parse_gradient_curve(&field(&c.filament_mixed_gradient_curve)));
             let of_parts = self.volume_gradients.keys().any(|k| k.0 == slot);
-            let (start, end) = field(&c.filament_mixed_gradient_range)
-                .split_once(',')
-                .and_then(|(a, b)| Some((a.trim().parse::<f32>().ok()? as f64, b.trim().parse::<f32>().ok()? as f64)))
+            let (start, end) = scan_gradient_range(&field(&c.filament_mixed_gradient_range))
+                .map(|[a, b]| (f64::from(a), f64::from(b)))
                 .filter(|&(a, b)| a > 0. && a < 1. && b > 0. && b < 1.)
                 .unwrap_or((0.1, 0.9));
             let relevant = self.relevant.get(&slot);

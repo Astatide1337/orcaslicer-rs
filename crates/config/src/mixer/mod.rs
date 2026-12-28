@@ -310,17 +310,20 @@ pub fn try_parse_mixed_ratios_strict(s: &str, n: usize) -> Result<(), String> {
     }
     Ok(())
 }
+/// `sscanf(s, "%f,%f")`: whatever follows the second number does not matter.
+pub fn scan_gradient_range(s: &str) -> Option<[f32; 2]> {
+    let b = s.trim_ascii_start();
+    let (a, n) = scan_f64(b.as_bytes())?;
+    let b = number(b[n..].strip_prefix(',')?)?;
+    Some([a as f32, b as f32])
+}
 pub fn validate_gradient_range_strict(s: &str) -> Result<(), String> {
     if s.is_empty() {
         return Ok(());
     }
-    let parse = || {
-        let b = s.trim_ascii_start();
-        let (a, n) = scan_f64(b.as_bytes())?;
-        let b = number(b[n..].strip_prefix(',')?)?;
-        Some([a as f32, b as f32])
+    let Some(v) = scan_gradient_range(s) else {
+        return Err("expected two comma-separated floats, e.g. \"0.10,0.90\"".into());
     };
-    let Some(v) = parse() else { return Err("expected two comma-separated floats, e.g. \"0.10,0.90\"".into()) };
     if v.iter().all(|&x| x > 0. && x < 1.) { Ok(()) } else { Err("start and end ratios must be in (0, 1)".into()) }
 }
 pub fn validate_mixed_filament_params(

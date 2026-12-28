@@ -58,7 +58,7 @@ for i in range(count):
             filament_mixed_components=";"*(n-1)+csv(comps),
             filament_mixed_sublayer_ratios=";"*(n-1)+csv(r.randint(1,99) for _ in comps),
             filament_mixed_gradient=csv([0]*(n-1)+[r.randrange(2)]),
-            filament_mixed_gradient_range=";"*(n-1)+pick(["0.2,0.8","0.9,0.15",""]),
+            filament_mixed_gradient_range=";"*(n-1)+pick(["0.2,0.8","0.9,0.15","","0.8,0.2,"," 0.7,0.3 of 1"]),
             enable_mixed_color_sublayer=str(r.randrange(2)))
     print(json.dumps(q,separators=(',',':')))
     if i % 30 == 1:
