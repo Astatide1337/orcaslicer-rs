@@ -109,18 +109,35 @@ impl<'a, const D: usize> KDTreeIndirect<'a, D> {
         hits.map(|h| h.0)
     }
     pub fn nearby(&self, q: [f64; D], radius: f64) -> Vec<usize> {
-        let mut out = vec![];
+        self.nearby_filtered(q, radius, |_| true)
+    }
+    pub fn visit_nearby(&self, q: [f64; D], radius: f64, mut visit: impl FnMut(usize)) {
         self.search(q, |i, dist| {
             if dist < radius * radius {
-                out.push(i)
+                visit(i);
+            }
+            radius * radius
+        });
+    }
+    pub fn nearby_filtered(&self, q: [f64; D], radius: f64, mut filter: impl FnMut(usize) -> bool) -> Vec<usize> {
+        let mut out = vec![];
+        self.search(q, |i, dist| {
+            if filter(i) && dist < radius * radius {
+                out.push(i);
             }
             radius * radius
         });
         out
     }
     pub fn in_box(&self, min: [f64; D], max: [f64; D]) -> Vec<usize> {
+        self.in_box_filtered(min, max, |_| true)
+    }
+    pub fn in_box_filtered(&self, min: [f64; D], max: [f64; D], mut filter: impl FnMut(usize) -> bool) -> Vec<usize> {
         let mut out = vec![];
         self.visit(0, 0, &mut |i, d| {
+            if !filter(i) {
+                return [true, true];
+            }
             let p = self.points[i];
             if (0..D).all(|j| min[j] <= p[j] && p[j] <= max[j]) {
                 out.push(i)
@@ -322,6 +339,20 @@ impl AabbTreeLines<'_> {
         );
         hits
     }
+    pub fn sorted_intersections(&self, l: Linef) -> Vec<([f64; 2], usize)> {
+        let mut hits = self.intersections(l);
+        crate::libstdcxx_sort::sort(&mut hits, |&(p, _)| {
+            let x = p[0] - l.a[0];
+            let y = p[1] - l.a[1];
+            (x * x + y * y).to_bits()
+        });
+        hits
+    }
+    pub fn distance_from_lines(&self, q: [f64; 2], signed: bool) -> (f64, Option<usize>, [f64; 2]) {
+        let Some((idx, dist, p)) = self.closest(q, f64::INFINITY) else { return (f64::INFINITY, None, [0.; 2]) };
+        let sign = if signed { f64::from(self.point_outside_closed_contours(q)) } else { 1. };
+        (dist.sqrt() * sign, Some(idx), p)
+    }
     /// +1 outside, -1 inside, 0 on a boundary or ambiguous.
     pub fn point_outside_closed_contours(&self, q: [f64; 2]) -> i8 {
         for axis in [0, 1] {
@@ -485,6 +516,9 @@ impl<'a> AabbTreeTriangles<'a> {
     }
     pub fn closest(&self, q: Vec3d, limit: f64) -> Option<(usize, f64, Vec3d)> {
         self.tree.closest_by(q, limit, |i| self.distance(q, i))
+    }
+    pub fn any_in_radius_squared(&self, q: Vec3d, limit: f64) -> bool {
+        self.closest(q, limit).is_some_and(|(_, _, p)| p.into_iter().all(f64::is_finite))
     }
     pub fn all_in_radius_squared(&self, q: Vec3d, limit: f64) -> Vec<usize> {
         let mut out = vec![];

@@ -35,6 +35,29 @@ fn replay(row: &str) -> String {
         }
         write!(s, "{} ", h.is_inside() as u8).unwrap();
     }
+    use orca_geometry::{AabbTreeLines, AabbTreeTriangles, KDTreeIndirect, Linef};
+    let points: Vec<_> = mesh.vertices().iter().map(|v| v.map(f64::from)).collect();
+    let kd = KDTreeIndirect::new(&points);
+    kd.visit_nearby(p, 10., |j| write!(s, "{j} ").unwrap());
+    s.push_str("| ");
+    for j in kd.nearby_filtered(p, 10., |i| i % 2 == 0) {
+        write!(s, "{j} ").unwrap();
+    }
+    s.push_str("| ");
+    for j in kd.in_box_filtered(p.map(|x| x - 6.), p.map(|x| x + 6.), |i| i % 2 == 0) {
+        write!(s, "{j} ").unwrap();
+    }
+    s.push_str("| ");
+    let xy = |v: [f64; 3]| [v[0], v[1]];
+    let lines: Vec<_> = (0..n).map(|i| Linef { a: xy(points[i]), b: xy(points[(i + 1) % n]) }).collect();
+    let dist = AabbTreeLines::new(&lines);
+    let (len, idx, [x, y]) = dist.distance_from_lines(xy(p), true);
+    write!(s, "{} {} {} {} ", len.to_bits(), idx.unwrap(), x.to_bits(), y.to_bits()).unwrap();
+    for ([x, y], i) in dist.sorted_intersections(Linef { a: xy(p), b: [11., 11.] }) {
+        write!(s, "{i} {} {} ", x.to_bits(), y.to_bits()).unwrap();
+    }
+    let aabb = AabbTreeTriangles::new_f32(mesh.vertices(), mesh.indices(), 0.).unwrap();
+    write!(s, "| {} ", aabb.any_in_radius_squared(p, 5.) as u8).unwrap();
     s + "end"
 }
 fn main() -> io::Result<()> {
