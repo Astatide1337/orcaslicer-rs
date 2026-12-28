@@ -27,7 +27,12 @@ fn replay(row: &str) -> String {
     }
     v.name = "block".into();
     let base = v.id.0;
-    let mut s = format!("{} ", obj.split_volume(0).unwrap());
+    if b == 6 {
+        for i in 0..n {
+            v.mmu_segmentation_facets.set_triangle_from_string(i * 12, "841");
+        }
+    }
+    let mut s = format!("{} ", obj.split_volume_with_paint(0, b == 6).unwrap());
     for part in &obj.volumes {
         write!(s, "{} {} {} ", part.name, part.id.0 - base, part.extruder_id(&obj.config)).unwrap();
         for x in part.transform.offset().into_iter().chain(part.source.mesh_offset) {
@@ -40,6 +45,11 @@ fn replay(row: &str) -> String {
         }
         for x in m.indices().iter().flatten() {
             write!(s, "{x} ").unwrap();
+        }
+        if b == 6 {
+            for j in 0..12 {
+                write!(s, "{}/", part.mmu_segmentation_facets.get_triangle_as_string(j)).unwrap();
+            }
         }
     }
     s + "end"

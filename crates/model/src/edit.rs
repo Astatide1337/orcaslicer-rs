@@ -70,6 +70,9 @@ impl ModelObject {
     }
 
     pub fn split(&self) -> Result<Vec<Self>, ConfigError> {
+        self.split_with_paint(false)
+    }
+    pub fn split_with_paint(&self, remap: bool) -> Result<Vec<Self>, ConfigError> {
         let multi = self.volumes.len() > 1;
         let mut objects = vec![];
         for src in self.volumes.iter().filter(|v| v.is_model_part()) {
@@ -95,6 +98,8 @@ impl ModelObject {
                 v.material_id.clone_from(&src.material_id);
                 if multi {
                     v.copy_paint(src);
+                } else if remap {
+                    v.remap_from(src);
                 }
                 let a = v.transform.offset();
                 let b = src.transform.offset();
@@ -116,6 +121,20 @@ impl ModelObject {
 }
 
 impl ModelVolume {
+    fn remap_from(&mut self, src: &Self) {
+        if !src.is_model_part() {
+            return;
+        }
+        let mut transform = orca_geometry::Transformation::default();
+        transform.set_offset(self.source.mesh_offset);
+        let transfer = |p: &crate::FacetsAnnotation| {
+            crate::TriangleSelector::remap_painting(&src.mesh, p, &self.mesh, transform, None)
+        };
+        self.supported_facets = transfer(&src.supported_facets);
+        self.seam_facets = transfer(&src.seam_facets);
+        self.mmu_segmentation_facets = transfer(&src.mmu_segmentation_facets);
+        self.fuzzy_skin_facets = transfer(&src.fuzzy_skin_facets);
+    }
     fn copy_paint(&mut self, src: &Self) {
         self.supported_facets.clone_from(&src.supported_facets);
         self.seam_facets.clone_from(&src.seam_facets);
@@ -134,6 +153,13 @@ impl ModelObject {
     /// ModelVolume::split with remap_paint disabled. The first part replaces
     /// the source volume and the others follow it in connected-component order.
     pub fn split_volume(&mut self, index: usize) -> Result<usize, orca_mesh::HullMergeRequired> {
+        self.split_volume_with_paint(index, false)
+    }
+    pub fn split_volume_with_paint(
+        &mut self,
+        index: usize,
+        remap: bool,
+    ) -> Result<usize, orca_mesh::HullMergeRequired> {
         let src = &mut self.volumes[index];
         let meshes = src.mesh.split();
         if meshes.len() <= 1 {
@@ -159,6 +185,9 @@ impl ModelObject {
             part.transform = src.transform;
             part.transform.set_offset(part.source.mesh_offset);
             part.translate(src.transform.offset());
+            if remap {
+                part.remap_from(src);
+            }
             parts.push(part);
         }
         let count = parts.len();

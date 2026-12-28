@@ -40,12 +40,14 @@ int main(){
         if(a>=0)obj->config.set("extruder",a);
         if(b>=0)v->config.set("extruder",b);
         auto base=v->id().id;
-        std::cout<<v->split(4,false)<<' ';
+        if(b==6) for(int i=0;i<n;++i)v->mmu_segmentation_facets.set_triangle_from_string(i*12,"841");
+        std::cout<<v->split(4,b==6)<<' ';
         for(auto *part:obj->volumes){
             std::cout<<part->name<<' '<<part->id().id-base<<' '<<part->extruder_id()<<' ';
             for(auto x:part->get_offset())bits(x);
             for(auto x:part->source.mesh_offset)bits(x);
             mesh(part->mesh());
+            if(b==6)for(int j=0;j<12;++j)std::cout<<part->mmu_segmentation_facets.get_triangle_as_string(j)<<"/";
         }
         std::cout<<"end\n";
     }
