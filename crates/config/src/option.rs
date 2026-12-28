@@ -970,3 +970,35 @@ impl ConfigOption {
         Ok(if ok { Deserialized::Loaded } else { Deserialized::Failed })
     }
 }
+
+impl ConfigOption {
+    /// Config.hpp replaces a slice using absolute restore indices and pads rhs in place.
+    pub fn set_with_restore_2(
+        &mut self,
+        rhs: &mut Self,
+        indices: &[i32],
+        start: usize,
+        len: usize,
+        skip_error: bool,
+    ) -> Result<(), ConfigError> {
+        let err = self.mismatch("ConfigOptionVector::set_with_restore_2()");
+        both_vectors!(&mut self.value, &mut rhs.value, a, b => {
+            if start > a.len() {
+                return Err(ConfigError::Configuration("ConfigOptionVector::set_with_restore_2(): invalid size found".into()));
+            }
+            let backup = a.clone();
+            a.drain(start..start.saturating_add(len).min(a.len()));
+            if b.len() != indices.len() {
+                if !skip_error || b.is_empty() {
+                    return Err(ConfigError::Configuration(
+                        "ConfigOptionVector::set_with_restore_2(): Assigning from an vector with invalid restore_index size".into(),
+                    ));
+                }
+                b.resize(indices.len(), b[0].clone());
+            }
+            let restored = indices.iter().zip(b.iter()).map(|(&i, v)| backup.get(i as usize).unwrap_or(v).clone());
+            a.splice(start..start, restored);
+            Ok(())
+        }, _ => Err(err))
+    }
+}

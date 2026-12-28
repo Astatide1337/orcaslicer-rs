@@ -1,5 +1,6 @@
 //! Option definitions, typed configs, presets and the placeholder parser.
 
+pub mod bed;
 pub mod cli;
 pub mod cxx;
 pub mod defs;
@@ -12,10 +13,13 @@ pub mod escape;
 pub mod json;
 pub mod keys;
 pub mod legacy;
+pub mod mixer;
 pub mod option;
+pub mod rules;
 pub mod static_config;
 pub mod text;
 pub mod thumbnails;
+mod validation;
 pub mod variants;
 
 pub use dynamic::{DynamicConfig, SubstitutionContext, SubstitutionRule};

@@ -99,6 +99,14 @@ pub fn stream_i32(s: &str) -> Extracted<i32> {
     }
 }
 
+/// Signed decimal prefix accepted by std::stol, including leading whitespace.
+pub(crate) fn integer(s: &str) -> Option<i64> {
+    let s = s.trim_ascii_start();
+    let start = usize::from(s.starts_with(['+', '-']));
+    let n = s[start..].bytes().take_while(u8::is_ascii_digit).count();
+    s[..start + n].parse().ok()
+}
+
 /// C `atoi`, saturating where C leaves overflow undefined.
 pub fn atoi(s: &str) -> i32 {
     stream_i32(s).value
@@ -106,7 +114,7 @@ pub fn atoi(s: &str) -> i32 {
 
 /// Longest `strtod` prefix as read by `scanf("%lf")`; returns the value and
 /// the number of bytes used.
-fn scan_f64(b: &[u8]) -> Option<(f64, usize)> {
+pub(crate) fn scan_f64(b: &[u8]) -> Option<(f64, usize)> {
     let mut i = 0;
     let mut sign = 1.0;
     if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
