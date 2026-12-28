@@ -90,8 +90,9 @@ impl PrintObject {
             .flat_map(|(&i, c)| c.iter().map(move |c| (&this.layers[i], c)))
             .map(|(layer, c)| (&layer.regions[c.region].fill_surfaces.surfaces[c.surface], layer))
             .collect();
-        let mut data = this.prepare_infill_data(print, &surfaces);
-        data.lightning = lightning;
+        let fields = this.prepare_adaptive_infill_fields(print);
+        let mut data = InfillData { fields, lightning, ..Default::default() };
+        this.prepare_adaptive_infill_data(print, &surfaces, &mut data)?;
         let layers: Vec<_> = candidates.keys().copied().collect();
         let infill: BTreeMap<_, _> = layers
             .par_iter()
@@ -229,7 +230,7 @@ impl PrintObject {
                 fill.append(sparse, Internal);
             }
         }
-        let lightning = self.prepare_lightning_infill(print);
+        let lightning = self.prepare_lightning_infill_data(print);
         for (layer, region, fill) in originals {
             self.layers[layer].regions[region].fill_surfaces = fill;
         }

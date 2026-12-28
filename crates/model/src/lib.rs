@@ -273,10 +273,17 @@ impl ModelObject {
         merged(self.instances.iter().map(|i| i.transform_bounding_box(raw, false)))
     }
     pub fn raw_mesh(&self) -> IndexedTriangleSet {
+        self.model_parts(false)
+    }
+    /// The model parts with the triangles of mirrored parts turned to face outwards.
+    pub fn raw_indexed_triangle_set(&self) -> IndexedTriangleSet {
+        self.model_parts(true)
+    }
+    fn model_parts(&self, fix_left_handed: bool) -> IndexedTriangleSet {
         let mut result = IndexedTriangleSet::default();
         for volume in self.volumes.iter().filter(|v| v.is_model_part()) {
             let mut mesh = (*volume.mesh).clone();
-            mesh.transform(volume.transform, false);
+            mesh.transform(volume.transform, fix_left_handed);
             result.merge(&mesh);
         }
         result

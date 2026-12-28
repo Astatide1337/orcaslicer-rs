@@ -1,5 +1,5 @@
-//! The last changes to the toolpaths of an object, from LayerRegion.cpp and PrintObject.cpp.
-use super::{PrintObject, PrintSettings};
+//! The infill and the last changes to the toolpaths of an object, from PrintObject.cpp and LayerRegion.cpp.
+use super::{InfillData, Layer, PrintObject, PrintSettings, Result};
 use orca_config::enums::ArcFittingMode;
 use orca_geometry::{Join, SPARSE_INFILL_RESOLUTION, diff_ex, offset_ex, offset2_ex};
 use orca_toolpath::{ExtrusionEntity, ExtrusionEntityCollection, ExtrusionPath, ExtrusionRole};
@@ -38,6 +38,38 @@ fn simplify_collection(collection: &mut ExtrusionEntityCollection, print: &Print
 }
 
 impl PrintObject {
+    /// Decides what fills each part of each layer, from the shells to the sparse infill.
+    pub fn prepare_infill(&mut self, print: &PrintSettings) -> Result<InfillData> {
+        self.detect_surfaces_type(print)?;
+        self.prepare_fill_surfaces(print);
+        self.discover_vertical_shells(print)?;
+        self.discover_horizontal_shells(print)?;
+        self.process_external_surfaces(print)?;
+        self.separate_bodies();
+        let data = self.bridge_over_infill(print)?;
+        self.combine_infill(print)?;
+        Ok(data)
+    }
+
+    pub fn infill(&mut self, print: &PrintSettings, data: &InfillData) -> Result<()> {
+        let fills = self.for_layers(|layer| layer.make_fills(self, print, data))?;
+        for (region, fills) in self.layers.iter_mut().flat_map(|l| &mut l.regions).zip(fills.into_iter().flatten()) {
+            region.fills = fills;
+        }
+        Ok(())
+    }
+
+    pub fn ironing(&mut self, print: &PrintSettings) -> Result<()> {
+        let ironing = self.for_layers(|layer| layer.make_ironing(self, print))?;
+        for (region, new) in self.layers.iter_mut().flat_map(|l| &mut l.regions).zip(ironing.into_iter().flatten()) {
+            region.fills.entities.extend(new.entities);
+        }
+        Ok(())
+    }
+    fn for_layers<T: Send>(&self, f: impl Fn(&Layer) -> Result<T> + Send + Sync) -> Result<Vec<T>> {
+        self.layers.par_iter().map(f).collect()
+    }
+
     /// Drops points that the resolution of the print does not need, and replaces curves by arcs.
     pub fn simplify_extrusions(&mut self, print: &PrintSettings) {
         self.layers.par_iter_mut().flat_map(|l| &mut l.regions).for_each(|region| {

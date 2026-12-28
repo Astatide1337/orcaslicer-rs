@@ -209,8 +209,14 @@ static void steps(PrintObject *o) {
     fill_surfaces("bridges", o);
     o->combine_infill();
     fill_surfaces("combined", o);
-    for (Layer *l : o->m_layers) l->simplify_wall_extrusion_path();
-    each("simplified", [](LayerRegion *r) { extrusions(r->perimeters); });
+    // Random infill angles draw from rand().
+    for (Layer *l : o->m_layers) { srand(1); l->make_fills(&o->m_adaptive_fill_octrees, o->m_lightning_generator.get()); }
+    each("fills", [](LayerRegion *r) { extrusions(r->fills); });
+    for (Layer *l : o->m_layers) { srand(1); l->make_ironing(); }
+    each("ironed", [](LayerRegion *r) { extrusions(r->fills); });
+    for (Layer *l : o->m_layers) { l->simplify_wall_extrusion_path(); l->simplify_infill_extrusion_path(); }
+    each("simple_walls", [](LayerRegion *r) { extrusions(r->perimeters); });
+    each("simple_fills", [](LayerRegion *r) { extrusions(r->fills); });
     o->detect_overhangs_for_lift();
     name("overhangs");
     for (Layer *l : o->m_layers) shapes(l->loverhangs);
@@ -289,7 +295,7 @@ static void dump(Print &print, const Model &model) {
             for (auto &v : g.volume_ids) put(",%d", index[v.id]);
             shapes(g.slices);
         }
-        if (run_steps) steps(o);
+        if (run_steps) try { steps(o); } catch (const std::exception &e) { put(" error "); out += json(e.what()).dump(); }
     }
 }
 int main() {

@@ -52,6 +52,7 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 - **Empty contours** (`polygons_simplify`, `to_lines` in ClipperUtils): the reference reads past the end. The port gives nothing for them.
 - **Zero phase in 3D honeycomb** (`Fill3DHoneycomb.cpp`) leaves the critical-point vector empty and then indexes four elements. Rust evaluates the four positions at zero offset, giving 0, one grid step twice, and two grid steps.
 - **Lightning boundary intersection** (`Fill/Lightning/TreeNode.cpp`) scores the previous intersection before assigning the first hit. Rust initializes that point to the origin and retains the previous-point scoring order.
+- **Modifiers without slices** (`PrintObjectSlice.cpp`, `volume_slices_find_by_id`): the search finds the next volume when the modifier has no slice planes, because only a debug build checks the result. The port does the same. When there is no next volume the reference reads past the end of the list, which sometimes crashes it; the port treats the modifier as empty.
 - **Layer height editor** (`Slicing.cpp`) reads in front of the profile when the edited band reaches the bottom of an object on a raft; the port starts at the first point. Its half-size texture is written past the end when the full one is well filled; the port drops those pixels.
 - **Voronoi fuzzy skin** (libnoise `IntValueNoise3D`) overflows signed integers. Clang removes the final sign mask in the reference binary. Rust uses wrapping arithmetic and converts the result as a signed 32-bit integer to reproduce that build.
 
@@ -100,3 +101,16 @@ The following locations are relative to upstream `src/` and include declarations
 | std | `slic3r/Utils/ElegooLink.cpp` | 445, 446, 447, 554, 555, 556 |
 | std | `slic3r/Utils/MoonrakerPrinterAgent.cpp` | 170, 182 |
 | std | `slic3r/Utils/Serial.cpp` | 86, 87, 88 |
+
+### Rotation templates in layer fills
+
+The `~` and `^` forms in `Fill/Fill.cpp` call process-wide `rand()` while
+walking every layer up to the requested layer. Feeding the first model from
+`oracle/layer_fill/cases.py 317 1` twice to one reference process with the
+standalone rotation query set to `+45~3` gave first-layer double bits
+4604118907212762856 and 4590503280792202374 in decimal. A second process
+reproduced the pair. TBB can assign draws to layers in a different order
+on each run. Rust starts a local glibc sequence at seed 1 for each layer's
+grouping, anchoring, fill and ironing operations. Surfaces within an operation
+share its generator. The oracle calls `srand(1)` at the same boundaries,
+including before the standalone rotation query. No output is masked.

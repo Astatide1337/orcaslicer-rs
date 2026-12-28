@@ -187,7 +187,7 @@ src/libslic3r/FilamentMixerModel.hpp	819	done	crates/config/src/mixer	oracle/con
 src/libslic3r/FileParserError.hpp	54	todo		
 src/libslic3r/Fill/AdaptiveInfillField.cpp	823	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/AdaptiveInfillField.hpp	143	partial	crates/fill	oracle/fill/run.sh
-src/libslic3r/Fill/Fill.cpp	1942	todo		
+src/libslic3r/Fill/Fill.cpp	1942	ported	crates/slicer/src/print/fills.rs	oracle/layer_fill/run.sh
 src/libslic3r/Fill/Fill.hpp	41	todo		
 src/libslic3r/Fill/Fill3DHoneycomb.cpp	437	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/Fill3DHoneycomb.hpp	41	partial	crates/fill	oracle/fill/run.sh
@@ -466,7 +466,7 @@ src/libslic3r/PrintBase.hpp	699	todo
 src/libslic3r/PrintConfig.cpp	14506	partial	crates/config	oracle/config/run.sh oracle/geometry/regions.sh
 src/libslic3r/PrintConfig.hpp	2836	partial	crates/config	oracle/config/run.sh
 src/libslic3r/PrintConfigConstants.hpp	7	done	crates/config/src/defs/table.rs	generated from the reference
-src/libslic3r/PrintObject.cpp	5620	todo		
+src/libslic3r/PrintObject.cpp	5620	partial	crates/slicer/src/print/infill_data.rs	oracle/layer_fill/run.sh
 src/libslic3r/PrintObjectSlice.cpp	1821	todo		
 src/libslic3r/PrintRegion.cpp	120	todo		
 src/libslic3r/PrinterBedAssets.hpp	20	todo		

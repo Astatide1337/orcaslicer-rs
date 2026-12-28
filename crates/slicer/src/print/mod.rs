@@ -3,17 +3,25 @@ mod apply;
 mod bridge_infill;
 mod combine;
 mod external;
+mod fills;
+mod group_fills;
+mod infill_data;
+mod ironing;
 mod layer;
+mod narrow;
 mod paint;
 mod perimeters;
 mod region;
 mod regions;
+mod rotation;
 mod shells;
 mod simplify;
 mod slice;
 mod surfaces;
 
 pub use combine::connected_bodies;
+pub use fills::InfillData;
+pub use group_fills::SurfaceFill;
 pub use layer::{Layer, LayerRegion};
 pub use region::{
     PrintRegion, collect_printing_filaments, object_config_from_model_object, region_config_from_model_volume,
@@ -22,6 +30,7 @@ pub use region::{
 pub use regions::{
     FuzzySkinParent, FuzzySkinRegion, LayerRangeRegions, PaintedRegion, PrintObjectRegions, VolumeRegion,
 };
+pub use rotation::calculate_infill_rotation_angle;
 pub use slice::{VolumeGroup, VolumeSlices};
 
 use crate::slicing::SlicingParameters;
@@ -50,7 +59,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Config(e) => write!(f, "{e}"),
-            Self::Flow(e) => write!(f, "{e:?}"),
+            Self::Flow(e) => write!(f, "{e}"),
             Self::Hull(e) => write!(f, "{e:?}"),
             Self::Perimeters(e) => write!(f, "{e:?}"),
             Self::Slicing(e) => f.write_str(e),
@@ -195,12 +204,3 @@ impl PrintObject {
         self.model.volumes.iter().any(|v| !v.fuzzy_skin_facets.is_empty())
     }
 }
-
-mod rotation;
-pub use rotation::calculate_infill_rotation_angle;
-mod fills;
-pub use fills::InfillData;
-mod group_fills;
-pub use group_fills::SurfaceFill;
-mod infill_data;
-mod narrow;

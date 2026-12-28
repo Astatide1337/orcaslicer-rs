@@ -19,7 +19,7 @@ pub use orca_config::enums::SurfaceFillOrder;
 use walls::Wall;
 pub use walls::WallPattern;
 mod plane;
-pub use plane::PlanePath;
+pub use plane::{PlaneBounds, PlanePath};
 mod honeycomb3;
 pub use honeycomb3::HoneycombLayer;
 mod cross_hatch;

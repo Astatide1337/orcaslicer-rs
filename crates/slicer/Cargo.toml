@@ -30,3 +30,7 @@ test = true
 [[example]]
 name = "print_steps"
 test = true
+
+[[example]]
+name = "layer_fill"
+test = true
