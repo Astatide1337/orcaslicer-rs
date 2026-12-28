@@ -41,6 +41,7 @@ OPTIONS = {
  'z_offset': (-.1, .1), 'slice_closing_radius': E('0|0.049|0.2'), 'print_flow_ratio': (.9, 1.1), 'min_width_top_surface': E('0|300%'),
  'filter_out_gap_fill': E('0|1'), 'zaa_enabled': B, 'symmetric_infill_y_axis': B, 'infill_shift_step': E('0|0.4'),
 }
+FILAMENTS = E('outer_wall_filament_id|inner_wall_filament_id|sparse_infill_filament_id|internal_solid_filament_id|top_surface_filament_id|bottom_surface_filament_id|support_filament|support_interface_filament')
 def pick(rng, most):
     out = {}
     for key in rng.sample(sorted(OPTIONS), rng.randint(1, most)):

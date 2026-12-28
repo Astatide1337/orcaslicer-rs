@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""corpus.py SEED COUNT [JOBS [OPTIONS]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>."""
+"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>."""
 import shutil, json, os, random, subprocess, sys, time, glob
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import overrides
 from concurrent.futures import ThreadPoolExecutor
 seed, count = int(sys.argv[1]), int(sys.argv[2]); jobs = int(sys.argv[3]) if len(sys.argv) > 3 else 6; most = int(sys.argv[4]) if len(sys.argv) > 4 else 0
+filaments = int(sys.argv[5]) if len(sys.argv) > 5 else 1; tower = sys.argv[6] if len(sys.argv) > 6 else '0'
 root = os.path.expanduser('~/.local/share/orcaslicer-rs'); prof = root + '/reference/resources/profiles'
 here = os.environ.get('ORCA_ORACLE_CACHE', os.path.expanduser('~/.cache/orcaslicer-rs')) + '/export'; rng = random.Random(seed); repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 models = [m for m in sorted(glob.glob(root + '/reference/tests/data/*.obj'))]
@@ -32,11 +33,16 @@ def case(n):
         m = rng.choice(machines)
         if len(get(ms, m, 'nozzle_diameter') or [1]) > 1: continue
         fit = lambda items: [k for k in good(items) if m in (get(items, k, 'compatible_printers') or [])]
-        if most and get(ms, m, 'belt_printer') == '1': continue
+        if (most or filaments > 1) and get(ms, m, 'belt_printer') == '1': continue
         p, f = fit(ps), fit(fs)
         if not p or not f: continue
-        return dict(machine=ms[m][0], process=ps[rng.choice(p)][0], filament=fs[rng.choice(f)][0], model=rng.choice(models),
+        c = dict(machine=ms[m][0], process=ps[rng.choice(p)][0], filament=fs[rng.choice(f)][0], model=rng.choice(models),
             bed=get(ms, m, 'printable_area') or ['0x0', '200x200'], options=overrides.pick(rng, most) if most else {}, jitter=[round(rng.uniform(-9, 9), 3) for _ in range(2)])
+        if filaments > 1:
+            c['filament'] = ';'.join(fs[rng.choice(f)][0] for _ in range(filaments))
+            for key in rng.sample(overrides.FILAMENTS, rng.randint(1, len(overrides.FILAMENTS))): c['options'][key] = str(rng.randint(1, filaments))
+            c['options']['enable_prime_tower'] = tower
+        return c
 def place(c, out):
     """The model, moved to a random place near the middle of the bed."""
     vs = [list(map(float, l.split()[1:4])) for l in open(c['model']) if l.startswith('v ')]
