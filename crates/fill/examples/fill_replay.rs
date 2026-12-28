@@ -1,5 +1,6 @@
 use orca_fill::*;
 use orca_geometry::*;
+use orca_toolpath::{ExtrusionRole, Flow};
 use std::{fmt::Write, io};
 fn replay(line: &str) -> String {
     let mut input = line.split_whitespace();
@@ -27,6 +28,7 @@ fn replay(line: &str) -> String {
         Polygon::new((0..k).map(|_| Point::new(read!(), read!())).collect())
     });
     let surface = ExPolygon { contour: rings.next().unwrap(), holes: rings.collect() };
+    let spacing = f.spacing;
     let paths = if pattern == 0 {
         f.concentric(&surface, params)
     } else if pattern == 3 {
@@ -36,6 +38,45 @@ fn replay(line: &str) -> String {
     } else {
         f.honeycomb_unanchored(&surface, params, angle, layer, Point::new(0, 0))
     };
+    if layer % 2 == 1 {
+        let flow = Flow::new((spacing + 0.05) as f32, (0.1 + 0.01 * (layer % 14) as f64) as f32, 0.4).unwrap();
+        let c = f
+            .extrusion(
+                paths,
+                FillExtrusion {
+                    flow,
+                    role: if layer % 3 != 0 { ExtrusionRole::InternalInfill } else { ExtrusionRole::SolidInfill },
+                    can_reverse: layer % 5 != 0,
+                    using_internal_flow: layer % 7 == 0,
+                    no_sort: pattern == 0,
+                    keep_fill_order: params.outward,
+                    flow_calibration: false,
+                },
+            )
+            .unwrap();
+        let mut out = format!("{} {}", f.spacing.to_bits(), c.is_some() as u8);
+        if let Some(c) = c {
+            write!(out, " {} {}", c.no_sort as u8, c.entities.len()).unwrap();
+            for e in c.entities {
+                let p = &e.paths()[0];
+                write!(
+                    out,
+                    " {} {} {} {} {} {}",
+                    p.role as u8,
+                    p.can_reverse as u8,
+                    p.width.to_bits(),
+                    p.height.to_bits(),
+                    p.mm3_per_mm.to_bits(),
+                    p.polyline.points.len()
+                )
+                .unwrap();
+                for q in &p.polyline.points {
+                    write!(out, " {} {}", q.x, q.y).unwrap()
+                }
+            }
+        }
+        return out;
+    }
     let mut out = format!("{} {}", f.spacing.to_bits(), paths.len());
     for p in paths {
         write!(out, " {}", p.points.len()).unwrap();

@@ -3,9 +3,15 @@
 #include "libslic3r/Fill/FillHoneycomb.hpp"
 #include "libslic3r/Fill/FillConcentric.hpp"
 #include "libslic3r/Surface.hpp"
+#include "libslic3r/ExtrusionEntityCollection.hpp"
 #include <iostream>
 #include <cstring>
 using namespace Slic3r;
+template<class T> static uint64_t bits(T x) {
+    uint64_t b=0;
+    memcpy(&b,&x,sizeof(x));
+    return b;
+}
 int main() {
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
@@ -36,6 +42,27 @@ int main() {
         f.loop_clipping = clip;
         params.dont_adjust = !adjust;
         params.fill_order = outward ? SurfaceFillOrder::Outward : SurfaceFillOrder::Default;
+        if (layer % 2) {
+            params.flow = Flow(float(spacing + .05), float(.1 + .01 * (layer % 14)), .4f);
+            params.extrusion_role = layer % 3 ? erInternalInfill : erSolidInfill;
+            params.can_reverse = layer % 5 != 0;
+            params.using_internal_flow = layer % 7 == 0;
+            ExtrusionEntityCollection out;
+            f.fill_surface_extrusion(&s,params,out.entities);
+            std::cout << bits(f.spacing) << ' ' << out.size();
+            for (auto *e:out.entities) {
+                auto &c=*static_cast<ExtrusionEntityCollection*>(e);
+                std::cout << ' ' << c.no_sort << ' ' << c.size();
+                for(auto *child:c.entities) {
+                    auto &p=*static_cast<ExtrusionPath*>(child);
+                    std::cout << ' ' << int(p.role()) << ' ' << p.can_reverse() << ' ' << bits(p.width)
+                              << ' ' << bits(p.height) << ' ' << bits(p.mm3_per_mm) << ' ' << p.polyline.size();
+                    for (auto &q:p.polyline.points) std::cout << ' ' << q.x() << ' ' << q.y();
+                }
+            }
+            std::cout << '\n';
+            continue;
+        }
         auto paths = f.fill_surface(&s,params);
         uint64_t bits; memcpy(&bits,&f.spacing,sizeof(bits));
         std::cout << bits << ' ' << paths.size();

@@ -1,4 +1,7 @@
 //! FillBase.cpp and constant-width FillConcentric.cpp.
+mod join;
+pub use join::join_close_ends;
+use orca_toolpath::{ExtrusionAttributes, ExtrusionEntityCollection, ExtrusionRole, Flow, FlowError};
 mod honeycomb;
 mod line;
 mod smooth;
@@ -129,5 +132,43 @@ impl Fill {
             });
         }
         out
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct FillExtrusion {
+    pub flow: Flow,
+    pub role: ExtrusionRole,
+    pub using_internal_flow: bool,
+    pub can_reverse: bool,
+    pub no_sort: bool,
+    pub keep_fill_order: bool,
+    pub flow_calibration: bool,
+}
+impl Fill {
+    /// Constant-width portion of fill_surface_extrusion, before gap insertion.
+    pub fn extrusion(
+        &self,
+        mut paths: Vec<Polyline>,
+        params: FillExtrusion,
+    ) -> Result<Option<ExtrusionEntityCollection>, FlowError> {
+        if paths.is_empty() {
+            return Ok(None);
+        }
+        let flow =
+            if params.using_internal_flow { params.flow } else { params.flow.with_spacing(self.spacing as f32)? };
+        let keep = params.keep_fill_order || (params.role == ExtrusionRole::TopSolidInfill && params.flow_calibration);
+        let mut out = ExtrusionEntityCollection { no_sort: params.no_sort || keep, ..Default::default() };
+        if params.role == ExtrusionRole::InternalInfill && !out.no_sort {
+            join_close_ends(&mut paths, self.scale.scale(2. * self.spacing), params.can_reverse, self.scale);
+        }
+        let attributes = ExtrusionAttributes {
+            role: params.role,
+            width: flow.width,
+            height: params.flow.height,
+            mm3_per_mm: flow.mm3_per_mm()?,
+        };
+        attributes.append_paths(&mut out.entities, &paths, params.can_reverse && !keep);
+        Ok(Some(out))
     }
 }

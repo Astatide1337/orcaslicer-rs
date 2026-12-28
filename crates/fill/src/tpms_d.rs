@@ -85,7 +85,7 @@ impl Fill {
             }
             multiline_fill(&mut paths, params.multiline, self.spacing as f32, self.scale);
             let mut paths = intersection_pl(&paths, &region);
-            honeycomb::join_cut_outlines(&mut paths, self.scale.scaled_epsilon());
+            join_close_ends(&mut paths, self.scale.scaled_epsilon(), true, self.scale);
             paths.retain(|l| l.length() >= self.scale.scale(0.8 * self.spacing));
             if paths.is_empty() {
                 continue;

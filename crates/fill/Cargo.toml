@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 orca-geometry.workspace = true
+orca-toolpath = { path = "../toolpath" }
 
 [[example]]
 name = "fill_replay"
