@@ -4,14 +4,18 @@ use super::*;
 use std::f32::consts::TAU;
 
 fn contours(bb: BoundingBox, s: Scale, value: impl Fn(f64, f64) -> f32) -> Vec<Polyline> {
-    let unit = s.scaled_f32(0.004);
+    raster(bb, s, None, value)
+}
+pub(super) fn raster(bb: BoundingBox, s: Scale, level: Option<f32>, value: impl Fn(f64, f64) -> f32) -> Vec<Polyline> {
+    let (window, unit) = if level.is_some() { (10, s.scaled_f32(0.05)) } else { (100, s.scaled_f32(0.004)) };
+    let iso = level.unwrap_or(0.);
     let size = bb.size();
     let (w, h) = (size.x / unit, size.y / unit);
     if w == 0 || h == 0 {
         return vec![];
     }
-    let width = 2 + (w / 100) as usize;
-    let height = 2 + (h / 100) as usize;
+    let width = 2 + (w / window) as usize;
+    let height = 2 + (h / window) as usize;
     let point = |x, y| Point::new(bb.min.x + x * unit, bb.min.y + y * unit);
     let eval = |x, y| {
         let pt = point(x, y);
@@ -19,11 +23,11 @@ fn contours(bb: BoundingBox, s: Scale, value: impl Fn(f64, f64) -> f32) -> Vec<P
     };
     let mut tags = vec![0u8; width * (height + 1) + 1];
     for row in 1..height {
-        let y = (row as Coord - 1) * 100;
+        let y = (row as Coord - 1) * window;
         for col in 1..width {
-            let x = (col as Coord - 1) * 100;
+            let x = (col as Coord - 1) * window;
             if x < w && y < h {
-                tags[row * width + col] = u8::from(eval(x, y) > 0.)
+                tags[row * width + col] = u8::from(eval(x, y) > iso)
             }
         }
     }
@@ -61,23 +65,23 @@ fn contours(bb: BoundingBox, s: Scale, value: impl Fn(f64, f64) -> f32) -> Vec<P
                     d => d,
                 };
                 dirs[idx] &= !dir;
-                let x = ((idx % width) as Coord - 1) * 100;
-                let y = ((idx / width) as Coord - 1) * 100;
+                let x = ((idx % width) as Coord - 1) * window;
+                let y = ((idx / width) as Coord - 1) * window;
                 let (x, y, dx, dy) = match dir {
                     1 => (x, y, 0, 1),
-                    2 => (x, y + 100, 1, 0),
-                    4 => (x + 100, y + 100, 0, -1),
-                    8 => (x + 100, y, -1, 0),
+                    2 => (x, y + window, 1, 0),
+                    4 => (x + window, y + window, 0, -1),
+                    8 => (x + window, y, -1, 0),
                     _ => unreachable!(),
                 };
-                let end_x = (x + dx * 101).clamp(0, w);
-                let end_y = (y + dy * 101).clamp(0, h);
+                let end_x = (x + dx * (window + 1)).clamp(0, w);
+                let end_y = (y + dy * (window + 1)).clamp(0, h);
                 let mut x = x.clamp(0, w - 1);
                 let mut y = y.clamp(0, h - 1);
                 let mut n = dx * (end_x - x) + dy * (end_y - y);
                 while n > 0 {
                     let mid = n / 2;
-                    if eval(x + dx * mid, y + dy * mid) < 0. {
+                    if eval(x + dx * mid, y + dy * mid) < iso {
                         x += dx * (mid + 1);
                         y += dy * (mid + 1);
                         n -= mid + 1
@@ -99,9 +103,13 @@ fn contours(bb: BoundingBox, s: Scale, value: impl Fn(f64, f64) -> f32) -> Vec<P
                 prev = dir;
             }
             if pts.len() > 1 {
-                pts.push(pts[0]);
+                if level.is_none() {
+                    pts.push(pts[0]);
+                }
                 let mut line = Polyline::new(pts);
-                line.simplify(s.scale(0.04));
+                if level.is_none() {
+                    line.simplify(s.scale(0.04));
+                }
                 out.push(line)
             }
         }
@@ -110,7 +118,7 @@ fn contours(bb: BoundingBox, s: Scale, value: impl Fn(f64, f64) -> f32) -> Vec<P
 }
 impl Fill {
     pub fn tpms_fk(&self, surface: &ExPolygon, params: FillParams, angle: f32, z: f64, origin: Point) -> Vec<Polyline> {
-        self.implicit(surface, params, angle, z, origin, None)
+        self.implicit(self.regions(surface), params, angle, z, origin, None)
     }
     pub fn gyroid_optimized(
         &self,
@@ -121,11 +129,11 @@ impl Fill {
         origin: Point,
         height: f64,
     ) -> Vec<Polyline> {
-        self.implicit(surface, params, angle, z, origin, Some(height))
+        self.implicit(self.regions(surface), params, angle, z, origin, Some(height))
     }
-    fn implicit(
+    pub(super) fn implicit(
         &self,
-        surface: &ExPolygon,
+        regions: Vec<ExPolygon>,
         params: FillParams,
         angle: f32,
         z: f64,
@@ -137,7 +145,7 @@ impl Fill {
         let m = params.multiline as f64;
         let mut out = vec![];
         let zero = Point::new(0, 0);
-        for mut region in self.regions(surface) {
+        for mut region in regions {
             region.translate(-origin);
             if angle.abs() >= EPSILON {
                 region.rotate(-angle, zero)

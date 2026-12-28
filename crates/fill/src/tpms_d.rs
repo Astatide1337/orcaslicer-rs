@@ -50,6 +50,16 @@ fn waves(z: f64, factor: f64, tolerance: f64, w: f64, h: f64) -> Vec<Polyline> {
 }
 impl Fill {
     pub fn tpms_d(&self, surface: &ExPolygon, params: FillParams, angle: f32, z: f64, origin: Point) -> Vec<Polyline> {
+        self.tpms_d_regions(self.regions(surface), params, angle, z, origin)
+    }
+    pub(super) fn tpms_d_regions(
+        &self,
+        regions: Vec<ExPolygon>,
+        params: FillParams,
+        angle: f32,
+        z: f64,
+        origin: Point,
+    ) -> Vec<Polyline> {
         let angle = ((angle as f64 - 90. * PI / 360.) as f32) as f64;
         let density = params.density as f64 * 2.1 / params.multiline as f64;
         if density <= 0. {
@@ -63,7 +73,7 @@ impl Fill {
         let grid = (TAU * d as f64).round() as Coord;
         let tolerance = (self.spacing / 2.).min(0.1) / (factor * self.scale.factor());
         let mut out = vec![];
-        for mut region in self.regions(surface) {
+        for mut region in regions {
             region.translate(-origin);
             if angle.abs() >= EPSILON {
                 region.rotate(-angle, Point::new(0, 0))

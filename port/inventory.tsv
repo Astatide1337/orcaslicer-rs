@@ -185,8 +185,8 @@ src/libslic3r/FilamentMixer.cpp	908	done	crates/config/src/mixer	oracle/config/r
 src/libslic3r/FilamentMixer.hpp	187	done	crates/config/src/mixer	oracle/config/run.sh
 src/libslic3r/FilamentMixerModel.hpp	819	done	crates/config/src/mixer	oracle/config/run.sh
 src/libslic3r/FileParserError.hpp	54	todo		
-src/libslic3r/Fill/AdaptiveInfillField.cpp	823	todo		
-src/libslic3r/Fill/AdaptiveInfillField.hpp	143	todo		
+src/libslic3r/Fill/AdaptiveInfillField.cpp	823	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/AdaptiveInfillField.hpp	143	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/Fill.cpp	1942	todo		
 src/libslic3r/Fill/Fill.hpp	41	todo		
 src/libslic3r/Fill/Fill3DHoneycomb.cpp	437	partial	crates/fill	oracle/fill/run.sh

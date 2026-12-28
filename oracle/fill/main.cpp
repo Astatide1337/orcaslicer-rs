@@ -1,3 +1,4 @@
+#include "libslic3r/Fill/AdaptiveInfillField.hpp"
 #include "libslic3r/Fill/FillTpmsFK.hpp"
 #include "libslic3r/Fill/FillRectilinear.hpp"
 #include "libslic3r/Fill/FillCrossHatch.hpp"
@@ -47,9 +48,9 @@ int main() {
         FillLateralHoneycomb lateral; FillLateralLattice lattice; FillRectilinear rect; FillAlignedRectilinear aligned;
         FillMonotonic monotonic; FillMonotonicLines mono_lines; FillZigZag zig; FillCrossZag zag;
         Fill *patterns[] = {&concentric, &honeycomb, &line, &tpms, &cross, &honey3, &gyroid, &hilbert, &octagram, &arch, &spiral,
-            &grid, &triangles, &stars, &cubic, &quarter, &lateral, &lattice, &rect, &aligned, &monotonic, &mono_lines, &zig, &zag, &fk, &gyroid, &support};
+            &grid, &triangles, &stars, &cubic, &quarter, &lateral, &lattice, &rect, &aligned, &monotonic, &mono_lines, &zig, &zag, &fk, &gyroid, &support, &tpms, &gyroid, &fk};
         InfillPattern ids[] = {ipGrid,ipTriangles,ipStars,ipCubic,ipQuarterCubic,ipLateralHoneycomb,ipLateralLattice,
-            ipRectilinear,ipAlignedRectilinear,ipMonotonic,ipMonotonicLine,ipZigZag,ipCrossZag,ipTpmsFK,ipGyroid,ipSupportBase};
+            ipRectilinear,ipAlignedRectilinear,ipMonotonic,ipMonotonicLine,ipZigZag,ipCrossZag,ipTpmsFK,ipGyroid,ipSupportBase,ipTpmsD,ipGyroid,ipTpmsFK};
         if (pattern >= 11) params.pattern = ids[pattern-11];
         params.gyroid_optimized = pattern == 25;
         if (pattern >= 18 && pattern <= 23) {
@@ -63,6 +64,18 @@ int main() {
         params.infill_overhang_angle = 15 + layer%60;
         Fill &f = *patterns[pattern];
         f.z = z;
+        std::unique_ptr<AdaptiveInfillField> field;
+        if (pattern >= 27 && pattern <= 29) {
+            ExPolygons body{s.expolygon};
+            body.front().translate(-s.expolygon.contour.bounding_box().center());
+            auto box = body.front().contour.bounding_box();
+            std::vector<AdaptiveInfillField::Slice> slices{{z-2.,z+1.5,&body}};
+            params.adaptive_infill_mode = AdaptiveInfillMode(1 + layer%7);
+            params.adaptive_infill_gradient = AdaptiveInfillGradient(layer%3);
+            params.adaptive_infill_interior_density = .11f + .04f*(layer%13);
+            field = std::make_unique<AdaptiveInfillField>(slices,box,params.adaptive_infill_mode,[]{});
+            f.adaptive_infill_field = field.get();
+        }
         params.layer_height = .1 + .01 * (layer % 14);
         params.infill_complete_top = layer % 3 == 0;
         if (pattern == 5) s.thickness_layers = 1 + layer % 4;

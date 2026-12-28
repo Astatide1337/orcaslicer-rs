@@ -38,6 +38,31 @@ fn replay(line: &str) -> String {
     let spacing = f.spacing;
     let paths = if pattern == 0 {
         f.concentric(&surface, params)
+    } else if (27..=29).contains(&pattern) {
+        use orca_config::enums::{AdaptiveInfillGradient, AdaptiveInfillMode, ConfigEnum};
+        let origin = surface.extents().center();
+        let mut body = surface.clone();
+        body.translate(-origin);
+        let field = AdaptiveInfillField::new(
+            &[FieldSlice { bottom: z - 2., top: z + 1.5, regions: std::slice::from_ref(&body) }],
+            body.extents(),
+            AdaptiveInfillMode::from_i32(1 + (layer % 7) as i32).unwrap(),
+            f.scale,
+        );
+        f.adaptive_tpms(
+            &surface,
+            params,
+            AdaptiveTpms {
+                field: &field,
+                origin,
+                z,
+                height: 0.1 + 0.01 * (layer % 14) as f64,
+                angle,
+                equation: [Equation::SchwarzD, Equation::Gyroid, Equation::FischerKoch][pattern as usize - 27],
+                interior: 0.11 + 0.04 * (layer % 13) as f32,
+                gradient: AdaptiveInfillGradient::from_i32((layer % 3) as i32).unwrap(),
+            },
+        )
     } else if pattern == 26 {
         f.support_base(&surface, params, angle, surface.extents().center())
     } else if pattern == 24 {

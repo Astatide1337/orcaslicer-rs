@@ -1,4 +1,8 @@
 //! FillBase.cpp and constant-width FillConcentric.cpp.
+mod adaptive_tpms;
+pub use adaptive_tpms::{AdaptiveTpms, Equation};
+mod field;
+pub use field::{AdaptiveInfillField, FieldSlice};
 mod marching;
 mod rectilinear;
 pub use rectilinear::SweepLayer;
