@@ -109,6 +109,9 @@ impl IndexedTriangleSet {
     pub fn indices(&self) -> &[Face] {
         &self.indices
     }
+    pub fn properties(&self) -> &[FaceProperty] {
+        &self.properties
+    }
     pub fn properties_mut(&mut self) -> &mut [FaceProperty] {
         &mut self.properties
     }

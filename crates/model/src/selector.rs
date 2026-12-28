@@ -4,7 +4,7 @@ use orca_geometry::Vec3f;
 use orca_mesh::{Face, IndexedTriangleSet};
 use std::collections::{BTreeMap, HashMap};
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FacetsAnnotation {
     trees: BTreeMap<usize, Vec<u8>>,
     // The split stream determines midpoint IDs, including for non-numeric import order.
