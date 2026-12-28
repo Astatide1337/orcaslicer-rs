@@ -220,7 +220,7 @@ fn read_model(objects: &Value) -> Model {
             object.layer_config_ranges.insert(heights, config);
         }
     }
-    for change in objects[0]["tool_changes"].as_array().unwrap() {
+    for change in objects[0]["tool_changes"].as_array().into_iter().flatten() {
         let v = floats(change);
         let item = Item {
             print_z: v[0],
