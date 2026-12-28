@@ -2,8 +2,9 @@
 # Runs in the container: builds dump_defs and replay from the reference sources.
 set -euo pipefail
 src=/ref/src/libslic3r deps=/ref/deps_src
+bambu=$(sed -n 's/^set(SLIC3R_VERSION "\(.*\)".*/\1/p' /ref/version.inc)
 mkdir -p gen
-sed 's/@SLIC3R_APP_NAME@/OrcaSlicer/g;s/@SLIC3R_APP_KEY@/OrcaSlicer/g;s/@SoftFever_VERSION@/2.5.5/g;s/@[A-Za-z0-9_]*@/0/g' \
+sed 's/@SLIC3R_APP_NAME@/OrcaSlicer/g;s/@SLIC3R_APP_KEY@/OrcaSlicer/g;s/@SLIC3R_VERSION@/'"$bambu"'/g;s/@SoftFever_VERSION@/2.5.5/g;s/@[A-Za-z0-9_]*@/0/g' \
     "$src/libslic3r_version.h.in" >gen/version.new
 cmp -s gen/version.new gen/libslic3r_version.h || mv gen/version.new gen/libslic3r_version.h
 includes=(-I/ref/src -I"$src" -Igen -isystem /usr/include/eigen3 -I"$deps" -I"$deps/clipper2/Clipper2Lib/include")
@@ -12,7 +13,7 @@ export INCLUDES="${includes[*]}"
 compile() {
     local out=$(basename "${1%.*}").o cc="clang++ -std=c++17"
     [[ $1 == *.c ]] && cc=clang
-    [[ $out -nt $1 ]] || $cc -O1 -DNDEBUG -w $INCLUDES -c "$1" -o "$out"
+    [[ $out -nt $1 && $out -nt gen/libslic3r_version.h ]] || $cc -O1 -DNDEBUG -w $INCLUDES -c "$1" -o "$out"
 }
 export -f compile
 units=("$src"/{Config,PrintConfig,libslic3r,LocalesUtils,MaterialType,MultiPoint,Platform,Point,Polygon,Semver,Time,utils,GCode/Thumbnails}.cpp
