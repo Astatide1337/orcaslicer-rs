@@ -310,7 +310,11 @@ name = "orca-slices"
 version = "2.5.5"
 dependencies = [
  "orca-geometry",
+ "orca-mesh",
+ "orca-model",
  "orca-toolpath",
+ "orca-voronoi",
+ "rayon",
 ]
 
 [[package]]
