@@ -167,3 +167,4 @@ mod detect;
 pub use detect::*;
 mod parameters;
 pub use parameters::*;
+mod smooth;

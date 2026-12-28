@@ -1,4 +1,4 @@
-//! SupportCommon.cpp. Grid interfaces and raft geometry.
+//! SupportCommon.cpp. Normal interfaces and raft geometry.
 use super::{GeneratorLayer as G, Kind};
 use orca_geometry::*;
 use orca_slicer::slicing::SlicingParameters;
@@ -11,81 +11,107 @@ pub struct InterfaceCounts {
     pub bottom_base: usize,
 }
 
-fn insert(mid: &mut G, bottom: Vec<Polygon>, top: Vec<Polygon>, kind: Kind, subtract: Option<&G>) -> Option<G> {
-    if bottom.is_empty() && top.is_empty() {
-        return None;
-    }
-    let mut paths = union_safety_offset(&bottom);
-    paths.extend(union_safety_offset(&top));
-    let mut polygons = intersection(&paths, &mid.polygons);
-    if polygons.is_empty() {
-        return None;
-    }
-    mid.polygons = diff(&mid.polygons, &polygons);
-    if let Some(other) = subtract {
-        polygons = diff(&polygons, &other.polygons);
-    }
-    (!polygons.is_empty()).then_some(G {
-        kind,
-        print_z: mid.print_z,
-        bottom_z: mid.bottom_z,
-        height: mid.height,
-        bridging: mid.bridging,
-        polygons,
-        ..G::default()
-    })
-}
-
-pub fn grid_interfaces(counts: InterfaceCounts, bottom: &[G], top: &[G], mid: &mut [G]) -> (Vec<G>, Vec<G>) {
-    let nt = counts.top.saturating_sub(1);
-    let nb = counts.bottom.saturating_sub(1);
-    let mut dense = Vec::new();
-    let mut base = Vec::new();
-    for i in 0..mid.len() {
-        let l = &mid[i];
-        let (mut td, mut tb, mut bd, mut bb) = (vec![], vec![], vec![], vec![]);
-        if nt > 0 {
-            let high = |n: usize| mid[(i + n - 1).min(mid.len() - 1)].print_z;
-            let limit = if counts.top_base == 0 {
-                f64::MAX
-            } else if counts.top_base >= nt {
-                f64::MIN
-            } else {
-                high(nt - counts.top_base)
-            };
-            for t in &top[top.partition_point(|t| t.print_z < l.print_z)..] {
-                if t.bottom_z - EPSILON > high(nt) {
-                    break;
-                }
-                let dst = if t.bottom_z - EPSILON > limit { &mut tb } else { &mut td };
-                dst.extend_from_slice(&t.polygons);
-            }
+impl crate::SupportParameters {
+    fn regularize(&self, paths: &[Polygon], density: f64, scale: Scale) -> Vec<Polygon> {
+        if paths.is_empty() {
+            return vec![];
         }
-        if nb > 0 {
-            let low = mid[i.saturating_sub(nb - 1)].bottom_z;
-            let limit = if counts.bottom_base == 0 {
-                f64::MIN
-            } else if counts.bottom_base >= nb {
-                f64::MAX
-            } else {
-                mid[i.saturating_sub(nb - counts.bottom_base)].bottom_z
-            };
-            for b in &bottom[bottom.partition_point(|b| b.print_z < low - EPSILON)..] {
-                if b.print_z - EPSILON > l.bottom_z {
-                    break;
-                }
-                let dst = if b.print_z - EPSILON > limit { &mut bd } else { &mut bb };
-                dst.extend_from_slice(&b.polygons);
-            }
+        if self.style == orca_config::enums::SupportMaterialStyle::Grid {
+            return union_safety_offset(paths);
         }
-        let kind = if td.is_empty() { Kind::BottomInterface } else { Kind::TopInterface };
-        let interface = insert(&mut mid[i], bd, td, kind, None);
-        base.extend(insert(&mut mid[i], bb, tb, Kind::Base, interface.as_ref()));
-        dense.extend(interface);
+        let spacing = self.interface.scaled_spacing(scale) as f64;
+        let distance = spacing * 1.5;
+        let closed = closing(paths, (distance + spacing / density) as f32, distance as f32, Join::SQUARE);
+        crate::smooth::smooth_outward(closed, distance as i64)
     }
-    (dense, base)
-}
+    fn insert(
+        &self,
+        scale: Scale,
+        mid: &mut G,
+        bottom: Vec<Polygon>,
+        top: Vec<Polygon>,
+        kind: Kind,
+        subtract: Option<&G>,
+    ) -> Option<G> {
+        if bottom.is_empty() && top.is_empty() {
+            return None;
+        }
+        let mut paths = self.regularize(&bottom, self.bottom_density, scale);
+        paths.extend(self.regularize(&top, self.top_density, scale));
+        let mut polygons = intersection(&paths, &mid.polygons);
+        if polygons.is_empty() {
+            return None;
+        }
+        mid.polygons = diff(&mid.polygons, &polygons);
+        if let Some(other) = subtract {
+            polygons = diff(&polygons, &other.polygons);
+        }
+        (!polygons.is_empty()).then_some(G {
+            kind,
+            print_z: mid.print_z,
+            bottom_z: mid.bottom_z,
+            height: mid.height,
+            bridging: mid.bridging,
+            polygons,
+            ..G::default()
+        })
+    }
 
+    pub fn generate_interfaces(&self, scale: Scale, bottom: &[G], top: &[G], mid: &mut [G]) -> (Vec<G>, Vec<G>) {
+        let counts = self.counts;
+        let nt = counts.top.saturating_sub(1);
+        let nb = counts.bottom.saturating_sub(1);
+        let mut dense = Vec::new();
+        let mut base = Vec::new();
+        for i in 0..mid.len() {
+            let l = &mid[i];
+            let (mut td, mut tb, mut bd, mut bb) = (vec![], vec![], vec![], vec![]);
+            if nt > 0 {
+                let high = |n: usize| mid[(i + n - 1).min(mid.len() - 1)].print_z;
+                let limit = if counts.top_base == 0 {
+                    f64::MAX
+                } else if counts.top_base >= nt {
+                    f64::MIN
+                } else {
+                    high(nt - counts.top_base)
+                };
+                for t in &top[top.partition_point(|t| t.print_z < l.print_z)..] {
+                    if t.bottom_z - EPSILON > high(nt) {
+                        break;
+                    }
+                    let dst = if t.bottom_z - EPSILON > limit { &mut tb } else { &mut td };
+                    dst.extend_from_slice(if self.style == orca_config::enums::SupportMaterialStyle::Snug {
+                        t.overhang.as_deref().unwrap_or_default()
+                    } else {
+                        &t.polygons
+                    });
+                }
+            }
+            if nb > 0 {
+                let low = mid[i.saturating_sub(nb - 1)].bottom_z;
+                let limit = if counts.bottom_base == 0 {
+                    f64::MIN
+                } else if counts.bottom_base >= nb {
+                    f64::MAX
+                } else {
+                    mid[i.saturating_sub(nb - counts.bottom_base)].bottom_z
+                };
+                for b in &bottom[bottom.partition_point(|b| b.print_z < low - EPSILON)..] {
+                    if b.print_z - EPSILON > l.bottom_z {
+                        break;
+                    }
+                    let dst = if b.print_z - EPSILON > limit { &mut bd } else { &mut bb };
+                    dst.extend_from_slice(&b.polygons);
+                }
+            }
+            let kind = if td.is_empty() { Kind::BottomInterface } else { Kind::TopInterface };
+            let interface = self.insert(scale, &mut mid[i], bd, td, kind, None);
+            base.extend(self.insert(scale, &mut mid[i], bb, tb, Kind::Base, interface.as_ref()));
+            dense.extend(interface);
+        }
+        (dense, base)
+    }
+}
 pub struct RaftSettings<'a> {
     pub first_layer_gap: f64,
     pub expansion: f64,

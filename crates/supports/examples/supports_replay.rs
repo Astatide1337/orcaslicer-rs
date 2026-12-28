@@ -231,21 +231,13 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
             .map(|es| dump(&es.iter().flat_map(ExPolygon::contours).cloned().collect::<Vec<_>>()))
             .collect::<Vec<_>>()
     );
-    let (mut interfaces, mut base_interfaces) = if let Some(snug) = v.get("snug") {
-        mid = layers(&snug[0], Kind::Base);
-        let mut dense = layers(&snug[1], Kind::BottomInterface);
-        for (l, k) in dense.iter_mut().zip(array(&v["kinds"])) {
-            if k == true {
-                l.kind = Kind::TopInterface;
-            }
-        }
-        (dense, layers(&snug[2], Kind::Base))
-    } else {
-        let start = Instant::now();
-        let result = grid_interfaces(counts, &bottom, &top, &mut mid);
-        *elapsed += start.elapsed();
-        result
-    };
+    for (l, paths_value) in top.iter_mut().zip(array(&v["overhangs"])) {
+        l.overhang = (!paths_value.is_null()).then(|| paths(paths_value));
+    }
+    let start = Instant::now();
+    let (mut interfaces, mut base_interfaces) =
+        q.generate_interfaces(orca_geometry::Scale::Standard, &bottom, &top, &mut mid);
+    *elapsed += start.elapsed();
     let settings = RaftSettings {
         first_layer_gap: q.first_gap,
         expansion: number(&r[5]),

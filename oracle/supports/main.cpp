@@ -205,15 +205,11 @@ int main() {
         output["interface_params"] = {params.num_top_interface_layers, params.num_bottom_interface_layers,
             params.num_top_base_interface_layers, params.num_bottom_base_interface_layers};
         SupportGeneratorLayersPtr empty;
-        bool grid = params.support_style == smsGrid;
+        input["overhangs"] = json::array();
+        for (auto l : top) input["overhangs"].push_back(l->overhang_polygons ? paths(*l->overhang_polygons) : json(nullptr));
         start = Clock::now();
         auto [interfaces, base_interfaces] = generate_interface_layers(o->config(), params, bottom, top, empty, empty, mid, storage);
-        if (grid) elapsed += Clock::now() - start;
-        if (!grid) {
-            input["snug"] = {layers(mid), layers(interfaces), layers(base_interfaces)};
-            input["kinds"] = json::array();
-            for (auto l : interfaces) input["kinds"].push_back(l->layer_type == SupporLayerType::TopInterface);
-        }
+        elapsed += Clock::now() - start;
         start = Clock::now();
         auto raft = generate_raft_base(*o, params, p, top, interfaces, base_interfaces, mid, storage);
         elapsed += Clock::now() - start;
