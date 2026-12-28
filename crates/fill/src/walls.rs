@@ -1,21 +1,9 @@
 //! Arachne supplies walls in inset order. Surface fill owns their print order.
 use super::*;
-pub struct Wall {
+pub(crate) struct Wall {
     pub inset: usize,
     pub closed: bool,
     pub line: ThickPolyline,
-}
-pub struct WallRequest {
-    pub polygons: Vec<Polygon>,
-    pub spacing: Coord,
-    pub loops: Coord,
-    pub layer_height: f64,
-    pub min_bead_width: f64,
-    pub min_feature_size: f64,
-    pub transition_length: f64,
-    pub transition_angle: f64,
-    pub transition_filter_deviation: f64,
-    pub distribution_count: usize,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum WallPattern {
@@ -32,8 +20,7 @@ impl Fill {
         params: FillParams,
         flow: Flow,
         dimensions: [f64; 2],
-        mut generate_walls: impl FnMut(WallRequest) -> Vec<Wall>,
-    ) -> Vec<ThickPolyline> {
+    ) -> Result<Vec<ThickPolyline>, orca_voronoi::BvError> {
         let [min_nozzle, layer_height] = dimensions;
         let internal = pattern == WallPattern::ConcentricInternal;
         let spiral = pattern == WallPattern::SpiralInset;
@@ -67,19 +54,29 @@ impl Fill {
                 } else {
                     offset(&region, spacing as f32 / 2., Join::MITER)
                 };
-                let mut walls = generate_walls(WallRequest {
-                    polygons,
-                    spacing,
-                    loops: bbox.x.max(bbox.y) / spacing + 1,
+                let settings = orca_arachne::WallParams {
+                    min_bead_width: (0.85 * min_nozzle) as f32,
+                    min_feature_size: (0.25 * min_nozzle) as f32,
+                    wall_transition_length: if internal { 0.4 } else { min_nozzle as f32 },
+                    wall_transition_filter_deviation: (0.25 * min_nozzle) as f32,
+                    ..orca_arachne::WallParams::new(self.scale)
+                };
+                let generated = orca_arachne::WallToolPaths::generate(
+                    &polygons,
+                    [spacing; 2],
+                    (bbox.x.max(bbox.y) / spacing + 1) as usize,
+                    0,
                     layer_height,
-                    min_bead_width: 0.85 * min_nozzle,
-                    min_feature_size: 0.25 * min_nozzle,
-                    transition_length: if internal { 0.4 } else { min_nozzle },
-                    transition_angle: 10.,
-                    transition_filter_deviation: 0.25 * min_nozzle,
-                    distribution_count: 1,
-                });
-                walls.retain(|w| w.line.path.is_valid());
+                    &settings,
+                    self.scale,
+                )?;
+                let mut walls: Vec<_> = generated
+                    .toolpaths
+                    .into_iter()
+                    .flatten()
+                    .filter(|w| w.junctions.len() > 1)
+                    .map(|w| Wall { inset: w.inset, closed: w.closed, line: w.to_thick_polyline() })
+                    .collect();
                 if spiral {
                     out.extend(spiral::wall_spirals(
                         walls,
@@ -99,7 +96,11 @@ impl Fill {
                 for w in walls {
                     let mut line = w.line;
                     if w.closed {
-                        line.start_at_index(pos.nearest_point_index(&line.path.points).unwrap())
+                        // FillConcentricInternal pops the duplicated closing point before
+                        // resolving nearest-point ties. Ordinary concentric keeps it.
+                        let points = &line.path.points;
+                        let n = points.len() - usize::from(internal && points.first() == points.last());
+                        line.start_at_index(pos.nearest_point_index(&points[..n]).unwrap())
                     }
                     // Internal concentric starts every loop nearest the origin.
                     if !internal {
@@ -115,7 +116,7 @@ impl Fill {
                 }
             }
         }
-        out
+        Ok(out)
     }
     pub fn wall_extrusion(
         &self,

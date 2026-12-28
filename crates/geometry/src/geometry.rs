@@ -4,6 +4,7 @@ use std::f64::consts::PI;
 pub fn rad2deg(a: f64) -> f64 {
     180. * a / PI
 }
+/// Rounds like the reference, which `f64::to_radians` does not.
 pub fn deg2rad(a: f64) -> f64 {
     PI * a / 180.
 }

@@ -70,8 +70,7 @@ template<class T> static FloatBits bits(T x) {
     return {b};
 }
 #include "walls.hpp"
-int main(int argc, char **argv) {
-    std::ofstream wall_data; if(argc>1) wall_data.open(argv[1]);
+int main() {
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
     double spacing, overlap, z;
@@ -92,7 +91,7 @@ int main(int argc, char **argv) {
             if (!i) s.expolygon.contour = std::move(p);
             else s.expolygon.holes.emplace_back(std::move(p));
         }
-        if(pattern>=35) { params.fill_order=static_cast<SurfaceFillOrder>(outward); walls(wall_data,pattern,s,params,spacing,overlap,clip); continue; }
+        if(pattern>=35) { params.fill_order=static_cast<SurfaceFillOrder>(outward); walls(pattern,s,params,spacing,overlap,clip); continue; }
         if(pattern==34) {
             ThickPolyline p;
             p.points=s.expolygon.contour.points;

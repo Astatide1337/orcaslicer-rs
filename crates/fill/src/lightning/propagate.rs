@@ -10,12 +10,40 @@ fn normalized(v: Point, d: Coord) -> Point {
 fn ratio(v: Point, n: Coord, d: Coord) -> Point {
     Point::new(v.x * n / d, v.y * n / d)
 }
-struct Boundary<'a> {
+fn inflated(mut b: BoundingBox, scale: Scale) -> BoundingBox {
+    b.offset(scale.scaled_epsilon());
+    b
+}
+pub(super) struct Boundary<'a> {
     paths: &'a [Polygon],
+    pub outline: Vec<Line>,
+    pub extents: BoundingBox,
     grid: EdgeGrid,
     resolution: Coord,
 }
-impl Boundary<'_> {
+impl<'a> Boundary<'a> {
+    /// `bounds` decides which cells a line visits, and a line misses an edge that it only touches in another cell.
+    fn new(paths: &'a [Polygon], mut bounds: BoundingBox, scale: Scale) -> Self {
+        let extents = paths.extents();
+        bounds.merge_box(inflated(extents, scale));
+        let resolution = scale.scaled(4.);
+        let points: Vec<_> = paths.iter().map(|p| p.points.clone()).collect();
+        let grid = EdgeGrid::with_bounds(&points, resolution, false, bounds).unwrap();
+        Self { paths, outline: edges(paths), extents, grid, resolution }
+    }
+    /// Whether an edge crosses the line in the cells that the line visits.
+    pub fn crosses(&self, a: Point, b: Point) -> bool {
+        let line = Line::new(a, b);
+        let mut hit = false;
+        self.grid.visit_line(line, |row, col| {
+            hit = self.grid.cell(row, col).unwrap().iter().any(|&(ring, i)| {
+                let pts = &self.paths[ring].points;
+                segments_intersect(Line::new(pts[i], pts[(i + 1) % pts.len()]), line)
+            });
+            !hit
+        });
+        hit
+    }
     fn inside(&self, p: Point) -> bool {
         let mut inside = false;
         for ring in self.paths {
@@ -166,8 +194,6 @@ impl Layer {
     }
     fn reconnect(&mut self, roots: Vec<usize>, boundary: &Boundary, settings: Settings) {
         let mut locator = self.order();
-        let outline = edges(boundary.paths);
-        let bounds = boundary.paths.extents();
         for root in roots {
             let index = self.roots.iter().position(|&i| i == root).unwrap();
             let p = self.nodes[root].p;
@@ -182,7 +208,7 @@ impl Layer {
                 self.roots[index] = new;
                 continue;
             }
-            let attach = match self.ground(p, &outline, bounds, &locator, settings, Some(root)) {
+            let attach = match self.ground(p, boundary, &locator, settings, Some(root)) {
                 Ground::Wall(q) => {
                     if p == q {
                         continue;
@@ -217,49 +243,52 @@ impl Layer {
         }
         id
     }
-    pub fn below(&self, outlines: &[Polygon], overhang: &[Polygon], settings: Settings) -> Self {
-        if outlines.is_empty() {
-            return Self::default();
-        }
+    fn below(&self, boundary: &Boundary, overhang: &[Polygon], settings: Settings) -> Self {
         let mut layer = Self::default();
-        let roots: Vec<_> = self.roots.iter().map(|&i| self.copy_branch(i, None, &mut layer)).collect();
-        let resolution = settings.scale.scaled(4.);
-        let mut bbox = outlines.extents();
-        for n in &layer.nodes {
-            bbox.merge(n.p)
+        if boundary.paths.is_empty() {
+            return layer;
         }
-        bbox.offset(settings.scale.scaled_epsilon());
-        let paths: Vec<_> = outlines.iter().map(|p| p.points.clone()).collect();
-        let grid = EdgeGrid::with_bounds(&paths, resolution, false, bbox).unwrap();
-        let boundary = Boundary { paths: outlines, grid, resolution };
+        let roots: Vec<_> = self.roots.iter().map(|&i| self.copy_branch(i, None, &mut layer)).collect();
         for root in roots {
             let p = layer.nodes[root].p;
             layer.nodes[root].ground.get_or_insert(p);
             layer.prune(root, settings.prune);
             layer.straighten(root, p, 0, settings);
-            layer.realign(root, &boundary);
+            layer.realign(root, boundary);
             if boundary.inside(layer.nodes[root].p) {
                 layer.roots.push(root)
             }
         }
         let old = layer.roots.clone();
         if !overhang.is_empty() {
-            layer.grow(outlines, overhang, settings)
+            layer.grow(boundary, overhang, settings)
         }
-        layer.reconnect(old, &boundary, settings);
+        layer.reconnect(old, boundary, settings);
         layer
+    }
+    fn extents(&self) -> BoundingBox {
+        let mut bounds = BoundingBox::default();
+        self.order().into_iter().for_each(|i| bounds.merge(self.nodes[i].p));
+        bounds
     }
 }
 pub fn generate(slices: &[Vec<Polygon>], settings: Settings) -> Vec<Layer> {
     let mut layers: Vec<Layer> = Vec::with_capacity(slices.len());
+    let mut bounds = BoundingBox::default();
     for (i, outline) in slices.iter().enumerate().rev() {
         let above = slices.get(i + 1).map_or(&[][..], Vec::as_slice);
         let overhang = diff(&offset(outline, -(settings.wall as f32), Join::MITER), above);
+        // The bounds of the layers above stay part of the grid.
+        if let Some(trees) = layers.last().map(Layer::extents) {
+            bounds.merge_box(inflated(trees, settings.scale));
+        }
+        let boundary = Boundary::new(outline, bounds, settings.scale);
+        bounds = boundary.grid.bounds();
         let next = if let Some(layer) = layers.last() {
-            layer.below(outline, &overhang, settings)
+            layer.below(&boundary, &overhang, settings)
         } else {
             let mut layer = Layer::default();
-            layer.grow(outline, &overhang, settings);
+            layer.grow(&boundary, &overhang, settings);
             layer
         };
         layers.push(next)

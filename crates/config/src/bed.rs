@@ -180,7 +180,7 @@ impl DynamicConfig {
                 for pt in &mut p {
                     for (v, a) in pt.iter_mut().zip([BeltRotationAxis::Y, BeltRotationAxis::X]) {
                         if axis == a {
-                            *v = scale(*v as f64 * 1e-6 * angle.to_radians().cos())
+                            *v = scale(*v as f64 * 1e-6 * (std::f64::consts::PI * angle / 180.).cos())
                         }
                     }
                 }

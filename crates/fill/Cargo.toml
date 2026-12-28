@@ -9,7 +9,10 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+rayon.workspace = true
 orca-geometry.workspace = true
+orca-arachne = { path = "../arachne" }
+orca-voronoi.workspace = true
 orca-clipper2.workspace = true
 orca-config.workspace = true
 orca-toolpath = { path = "../toolpath" }

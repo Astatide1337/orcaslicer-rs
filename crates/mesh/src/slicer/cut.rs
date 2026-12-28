@@ -1,7 +1,7 @@
 //! TriangleMeshSlicer.cpp cut_mesh. The cut variant uses a wider vertex tolerance than
 //! normal slicing, and scales XY via a double division followed by a float cast.
 use super::{Face, Hit, IndexedTriangleSet, Scale, Segment, Vec3f, slice_facet};
-use orca_geometry::{ExPolygon, SweepRequired, triangulate_expolygons_3d};
+use orca_geometry::{ExPolygon, triangulate_expolygons_3d};
 fn equal(a: f32, b: f32) -> bool {
     (a - b).abs() <= 1e-3
 }
@@ -17,14 +17,7 @@ impl Half {
             self.faces.push([a, b, c])
         }
     }
-    fn finish(
-        mut self,
-        vertices: &[Vec3f],
-        n: usize,
-        z: f32,
-        scale: Scale,
-        flip: bool,
-    ) -> Result<IndexedTriangleSet, SweepRequired> {
+    fn finish(mut self, vertices: &[Vec3f], n: usize, z: f32, scale: Scale, flip: bool) -> IndexedTriangleSet {
         self.section.sort_unstable();
         self.section.dedup();
         self.section.extend(n..vertices.len());
@@ -67,7 +60,7 @@ impl Half {
         }
         let mut points = vertices.to_vec();
         if !self.lines.is_empty() {
-            let (mut loops, mut open) = super::connect(&self.lines, &[]);
+            let (mut loops, mut open) = super::connect(&self.lines, &[], false);
             super::chain::finish(&mut open, &mut loops, scale);
             let (contours, holes): (Vec<_>, Vec<_>) = loops.into_iter().partition(|p| p.area() >= 0.);
             let mut slices: Vec<_> = contours.into_iter().map(|contour| ExPolygon { contour, holes: vec![] }).collect();
@@ -80,7 +73,7 @@ impl Half {
                     parent.holes.push(hole);
                 }
             }
-            let triangles = triangulate_expolygons_3d(&slices, z as f64, flip, scale)?;
+            let triangles = triangulate_expolygons_3d(&slices, z as f64, flip, scale);
             let mut index = |p: [f64; 3]| {
                 let v = p.map(|x| x as f32);
                 let same = |i: usize| equal(vertices[i][0], v[0]) && equal(vertices[i][1], v[1]);
@@ -111,26 +104,17 @@ impl Half {
             indices: self.faces,
         };
         part.compactify_vertices();
-        Ok(part)
+        part
     }
 }
 /// Return (upper, lower), without triangulating the caps.
 pub fn cut_mesh(mesh: &IndexedTriangleSet, z: f32, scale: Scale) -> (IndexedTriangleSet, IndexedTriangleSet) {
-    cut(mesh, z, scale, false).expect("no tessellation for open cuts")
+    cut(mesh, z, scale, false)
 }
-pub fn cut_mesh_capped(
-    mesh: &IndexedTriangleSet,
-    z: f32,
-    scale: Scale,
-) -> Result<(IndexedTriangleSet, IndexedTriangleSet), SweepRequired> {
+pub fn cut_mesh_capped(mesh: &IndexedTriangleSet, z: f32, scale: Scale) -> (IndexedTriangleSet, IndexedTriangleSet) {
     cut(mesh, z, scale, true)
 }
-fn cut(
-    mesh: &IndexedTriangleSet,
-    z: f32,
-    scale: Scale,
-    caps: bool,
-) -> Result<(IndexedTriangleSet, IndexedTriangleSet), SweepRequired> {
+fn cut(mesh: &IndexedTriangleSet, z: f32, scale: Scale, caps: bool) -> (IndexedTriangleSet, IndexedTriangleSet) {
     let mut vertices = mesh.vertices.clone();
     let n = vertices.len();
     let mut upper = Half::default();
@@ -238,5 +222,5 @@ fn cut(
             _ => (),
         }
     }
-    Ok((upper.finish(&vertices, n, z, scale, true)?, lower.finish(&vertices, n, z, scale, false)?))
+    (upper.finish(&vertices, n, z, scale, true), lower.finish(&vertices, n, z, scale, false))
 }

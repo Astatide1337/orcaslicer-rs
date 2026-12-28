@@ -4,6 +4,7 @@ use super::*;
 use crate::random::Random;
 mod distance;
 mod propagate;
+use propagate::Boundary;
 pub use propagate::generate;
 fn hash(p: Point) -> u64 {
     ((89 * 31 + p.x) * 31 + p.y) as u64
@@ -70,15 +71,14 @@ impl Layer {
     fn ground(
         &self,
         p: Point,
-        outline: &[Line],
-        bbox: BoundingBox,
+        boundary: &Boundary,
         locator: &[usize],
         settings: Settings,
         exclude: Option<usize>,
     ) -> Ground {
         let mut best = f64::MAX;
         let mut nearest = p;
-        for &line in outline {
+        for &line in &boundary.outline {
             let (d, q) = line.closest(p, false);
             if d < best {
                 best = d;
@@ -91,7 +91,8 @@ impl Layer {
             return found;
         }
         let cell = settings.scale.scaled(4.);
-        let grid = |q: Point| ((q.y - bbox.min.y) / cell, (q.x - bbox.min.x) / cell);
+        let origin = boundary.extents.min;
+        let grid = |q: Point| ((q.y - origin.y) / cell, (q.x - origin.x) / cell);
         let min = grid(p - Point::new(dist, dist));
         let max = grid(p + Point::new(dist + cell, dist + cell));
         let mut key = (Coord::MIN, Coord::MIN);
@@ -116,7 +117,7 @@ impl Layer {
                     continue;
                 }
             }
-            if outline.iter().any(|&line| segments_intersect(line, Line::new(p, q))) {
+            if boundary.crosses(p, q) {
                 continue;
             }
             key = k;
@@ -125,15 +126,13 @@ impl Layer {
         }
         found
     }
-    pub fn grow(&mut self, outlines: &[Polygon], overhang: &[Polygon], settings: Settings) {
-        let bbox = outlines.extents();
-        let outline = edges(outlines);
-        if outline.is_empty() {
+    fn grow(&mut self, boundary: &Boundary, overhang: &[Polygon], settings: Settings) {
+        if boundary.outline.is_empty() {
             return;
         }
         let mut locator = self.order();
-        distance::DistanceField::new(overhang, bbox, settings.radius).generate(|p| {
-            let (parent, new) = match self.ground(p, &outline, bbox, &locator, settings, None) {
+        distance::DistanceField::new(overhang, boundary.extents, settings.radius).generate(|p| {
+            let (parent, new) = match self.ground(p, boundary, &locator, settings, None) {
                 Ground::Wall(q) => {
                     let id = self.add(q, None);
                     self.roots.push(id);

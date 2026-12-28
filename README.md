@@ -12,7 +12,7 @@ A native Rust rewrite of [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) 
 cargo build --release
 cargo test --workspace --release      # needs no upstream code
 scripts/reference.sh fetch            # pinned upstream source and official binary
-scripts/slice_diff.sh                 # compares our G-code with upstream's, byte for byte
+oracle/print/run.sh                   # each oracle/*/run.sh compares one unit with upstream
 ```
 
 ## Licence

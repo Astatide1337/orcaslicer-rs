@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, HashMap};
 #[derive(Clone, Debug, Default)]
 pub struct FacetsAnnotation {
     trees: BTreeMap<usize, Vec<u8>>,
+    // The split stream determines midpoint IDs, including for non-numeric import order.
+    order: Vec<usize>,
     used: u64,
 }
 #[derive(Clone, Copy)]
@@ -49,7 +51,7 @@ impl FacetsAnnotation {
     }
     /// Invalid trees leave both the bitstream and the used-state mask untouched.
     pub fn set_triangle_from_string(&mut self, face: usize, text: &str) -> bool {
-        if text.is_empty() || self.trees.last_key_value().is_some_and(|(&last, _)| last >= face) {
+        if text.is_empty() || self.trees.contains_key(&face) {
             return false;
         }
         let codes: Vec<_> = text
@@ -77,6 +79,7 @@ impl FacetsAnnotation {
             }
         }
         self.used |= states;
+        self.order.push(face);
         self.trees.insert(face, codes);
         true
     }
@@ -107,7 +110,8 @@ impl TriangleSelector {
         let edges = HashMap::new();
         let mut out = Self { vertices, triangles, edges, original: mesh.indices().len() };
         let mut stack = vec![];
-        for (&face, codes) in &paint.trees {
+        for &face in &paint.order {
+            let codes = &paint.trees[&face];
             if face >= mesh.indices().len() {
                 continue;
             }
@@ -290,6 +294,7 @@ impl TriangleSelector {
                     stack.extend(tr.children.clone());
                 }
             }
+            out.order.push(i);
             out.trees.insert(i, codes);
         }
         out

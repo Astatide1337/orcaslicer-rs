@@ -12,7 +12,7 @@ fn replay(row: &str) -> String {
     };
     let p = ExPolygon { contour: ring(), holes: (0..n).map(|_| ring()).collect() };
     let mut s = String::new();
-    for x in triangulate_expolygons_2d(&[p], flip, Default::default()).unwrap().iter().flatten() {
+    for x in triangulate_expolygons_2d(&[p], flip, Default::default()).iter().flatten() {
         write!(s, "{:x} ", x.to_bits()).unwrap();
     }
     s + "end"

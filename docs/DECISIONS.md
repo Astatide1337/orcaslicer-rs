@@ -52,13 +52,20 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 - **Empty contours** (`polygons_simplify`, `to_lines` in ClipperUtils): the reference reads past the end. The port gives nothing for them.
 - **Zero phase in 3D honeycomb** (`Fill3DHoneycomb.cpp`) leaves the critical-point vector empty and then indexes four elements. Rust evaluates the four positions at zero offset, giving 0, one grid step twice, and two grid steps.
 - **Lightning boundary intersection** (`Fill/Lightning/TreeNode.cpp`) scores the previous intersection before assigning the first hit. Rust initializes that point to the origin and retains the previous-point scoring order.
+- **Modifiers without slices** (`PrintObjectSlice.cpp`, `volume_slices_find_by_id`): the search finds the next volume when the modifier has no slice planes, because only a debug build checks the result. The port does the same. When there is no next volume the reference reads past the end of the list, which sometimes crashes it; the port treats the modifier as empty.
 - **Layer height editor** (`Slicing.cpp`) reads in front of the profile when the edited band reaches the bottom of an object on a raft; the port starts at the first point. Its half-size texture is written past the end when the full one is well filled; the port drops those pixels.
+- **Voronoi fuzzy skin** (libnoise `IntValueNoise3D`) overflows signed integers. Clang removes the final sign mask in the reference binary. Rust uses wrapping arithmetic and converts the result as a signed 32-bit integer to reproduce that build.
+- **Shared extruders** (`Extruder.hpp`) leave the local position and retracted length uninitialized on construction. Rust initializes both to zero and preserves them on subsequent shared resets.
+- **PressureEqualizer** indexes the diameter vector without checking tool IDs. Finished Bambu files contain T1000 and T1100. Rust returns an error for an unknown tool. The replay provides diameters through index 1100 to both implementations to make this comparison defined.
+- **ConflictChecker** races on the shared flag in its parallel loop and reports whichever layer publishes a conflict first. The port visits layers from the bottom up and returns the first conflict in raster order.
 
-Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text.
+Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text, and `diff_ex` with two single polygons (`ClipperUtils.cpp`), which ignores its safety offset. `PrintObject::clip_fill_surfaces` is not ported: the constant `infill_only_where_needed` turns it off.
 
 ## 7. Known differences
 
 The macro language and preset conditions use `orca-regex` on bytes, including empty matches between the bytes of a UTF-8 character. When converting a replacement back to a config string, invalid UTF-8 becomes U+FFFD. Boost keeps those bytes. The matcher uses Boost's complexity estimate but counts visits in its own instruction set. The exact failure threshold can differ. It also bounds the memory used by saved alternatives.
+
+`expand_expolygons` and `expand_merge_expolygons` of `RegionExpansion.cpp` are not ported: v2.5.5 never calls them.
 
 ### Regex use in v2.5.5
 
@@ -99,3 +106,16 @@ The following locations are relative to upstream `src/` and include declarations
 | std | `slic3r/Utils/ElegooLink.cpp` | 445, 446, 447, 554, 555, 556 |
 | std | `slic3r/Utils/MoonrakerPrinterAgent.cpp` | 170, 182 |
 | std | `slic3r/Utils/Serial.cpp` | 86, 87, 88 |
+
+### Rotation templates in layer fills
+
+The `~` and `^` forms in `Fill/Fill.cpp` call process-wide `rand()` while
+walking every layer up to the requested layer. Feeding the first model from
+`oracle/layer_fill/cases.py 317 1` twice to one reference process with the
+standalone rotation query set to `+45~3` gave first-layer double bits
+4604118907212762856 and 4590503280792202374 in decimal. A second process
+reproduced the pair. TBB can assign draws to layers in a different order
+on each run. Rust starts a local glibc sequence at seed 1 for each layer's
+grouping, anchoring, fill and ironing operations. Surfaces within an operation
+share its generator. The oracle calls `srand(1)` at the same boundaries,
+including before the standalone rotation query. No output is masked.

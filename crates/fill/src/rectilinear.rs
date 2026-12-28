@@ -90,7 +90,19 @@ fn slice(rings: &[Polygon], x0: Coord, step: Coord, count: usize) -> Vec<Vec<Hit
 }
 
 impl Fill {
-    pub fn rectilinear(&mut self, surface: &ExPolygon, mut params: FillParams, l: SweepLayer) -> Vec<Polyline> {
+    pub fn rectilinear(&mut self, surface: &ExPolygon, params: FillParams, l: SweepLayer) -> Vec<Polyline> {
+        self.sweep(surface, params, l, false)
+    }
+
+    /// Layer::generate_sparse_infill_polylines_for_anchoring leaves FillParams::pattern
+    /// at Rectilinear. The virtual filler still knows the requested pattern.
+    pub fn rectilinear_anchors(&mut self, surface: &ExPolygon, params: FillParams, mut l: SweepLayer) -> Vec<Polyline> {
+        if params.multiline > 1 && params.density <= 0.9999 && matches!(l.pattern, ZigZag | CrossZag | LockedZag) {
+            l.pattern = Rectilinear
+        }
+        self.sweep(surface, params, l, true)
+    }
+    fn sweep(&mut self, surface: &ExPolygon, mut params: FillParams, l: SweepLayer, anchors: bool) -> Vec<Polyline> {
         let s = self.scale;
         let width = s.scale(self.spacing) as Coord;
         let m = params.multiline;
@@ -122,7 +134,7 @@ impl Fill {
                 let b = shift(period);
                 vec![(0., a), (0., -a), (FRAC_PI_2, b), (FRAC_PI_2, -b)]
             }
-            LateralLattice => l.lattice_angles.map(|a| (FRAC_PI_2, (a.to_radians().tan() * l.z) as f32)).to_vec(),
+            LateralLattice => l.lattice_angles.map(|a| (FRAC_PI_2, (deg2rad(a).tan() * l.z) as f32)).to_vec(),
             LateralHoneycomb => {
                 let half = (2. / 3.) * self.spacing as f32 * m as f32 / params.density;
                 let period = 3. * half / l.overhang_angle.to_radians().tan();
@@ -187,7 +199,7 @@ impl Fill {
             regions.push(surface.clone())
         }
         let mut lines = intersection_pl(&lines, &regions);
-        if lateral && m > 1 {
+        if lateral && m > 1 && !anchors {
             let tol = (0.75 * width as f64) as Coord;
             let mut midpoints = vec![];
             lines.retain(|line| {

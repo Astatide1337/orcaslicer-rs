@@ -1,11 +1,27 @@
 //! Print.hpp: what is printed and with which settings, and the results of every step.
 mod apply;
+mod bridge_infill;
+mod combine;
+mod external;
+mod fills;
+mod group_fills;
+mod infill_data;
+mod ironing;
 mod layer;
+mod narrow;
 mod paint;
+mod perimeters;
 mod region;
 mod regions;
+mod rotation;
+mod shells;
+mod simplify;
 mod slice;
+mod surfaces;
 
+pub use combine::connected_bodies;
+pub use fills::InfillData;
+pub use group_fills::SurfaceFill;
 pub use layer::{Layer, LayerRegion};
 pub use region::{
     PrintRegion, collect_printing_filaments, object_config_from_model_object, region_config_from_model_volume,
@@ -14,15 +30,17 @@ pub use region::{
 pub use regions::{
     FuzzySkinParent, FuzzySkinRegion, LayerRangeRegions, PaintedRegion, PrintObjectRegions, VolumeRegion,
 };
+pub use rotation::calculate_infill_rotation_angle;
 pub use slice::{VolumeGroup, VolumeSlices};
 
 use crate::slicing::SlicingParameters;
 use orca_config::enums::BrimType;
 use orca_config::static_config::{PrintConfig, PrintObjectConfig, PrintRegionConfig};
 use orca_config::{ConfigError, DynamicConfig};
-use orca_geometry::{Coord, Point, Scale, Transformation, Vec3d};
+use orca_geometry::{BoundingBox, Coord, Point, Scale, Transformation, Vec3d};
 use orca_mesh::HullMergeRequired;
 use orca_model::{Model, ModelObject};
+use orca_perimeters::PerimeterError;
 use orca_toolpath::FlowError;
 use std::sync::Arc;
 
@@ -31,6 +49,7 @@ pub enum Error {
     Config(ConfigError),
     Flow(FlowError),
     Hull(HullMergeRequired),
+    Perimeters(PerimeterError),
     /// A message for the user.
     Slicing(String),
     /// A part of the reference that is not ported yet.
@@ -40,8 +59,9 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Config(e) => write!(f, "{e}"),
-            Self::Flow(e) => write!(f, "{e:?}"),
+            Self::Flow(e) => write!(f, "{e}"),
             Self::Hull(e) => write!(f, "{e:?}"),
+            Self::Perimeters(e) => write!(f, "{e:?}"),
             Self::Slicing(e) => f.write_str(e),
             Self::Unported(what) => write!(f, "{what} is not ported yet"),
         }
@@ -61,6 +81,11 @@ impl From<FlowError> for Error {
 impl From<HullMergeRequired> for Error {
     fn from(e: HullMergeRequired) -> Self {
         Self::Hull(e)
+    }
+}
+impl From<PerimeterError> for Error {
+    fn from(e: PerimeterError) -> Self {
+        Self::Perimeters(e)
     }
 }
 pub type Result<T> = std::result::Result<T, Error>;
@@ -144,6 +169,8 @@ pub struct PrintObject {
     pub first_layer_slices: Vec<VolumeSlices>,
     /// Volumes that touch each other on the first layer.
     pub first_layer_groups: Vec<VolumeGroup>,
+    /// The bounding box of each connected body, for infills that are centered on bodies.
+    pub separated_body_bboxes: Vec<BoundingBox>,
     pub warnings: Vec<String>,
 }
 

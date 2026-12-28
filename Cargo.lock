@@ -223,6 +223,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-brim"
+version = "2.5.5"
+dependencies = [
+ "orca-config",
+ "orca-geometry",
+ "orca-model",
+ "orca-toolpath",
+ "serde_json",
+]
+
+[[package]]
 name = "orca-cli"
 version = "2.5.5"
 
@@ -256,10 +267,25 @@ dependencies = [
 name = "orca-fill"
 version = "2.5.5"
 dependencies = [
+ "orca-arachne",
  "orca-clipper2",
  "orca-config",
  "orca-geometry",
  "orca-toolpath",
+ "orca-voronoi",
+ "rayon",
+]
+
+[[package]]
+name = "orca-gcode"
+version = "2.5.5"
+dependencies = [
+ "orca-clipper2",
+ "orca-config",
+ "orca-geometry",
+ "orca-toolpath",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -290,6 +316,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-perimeters"
+version = "2.5.5"
+dependencies = [
+ "orca-arachne",
+ "orca-clipper2",
+ "orca-config",
+ "orca-fill",
+ "orca-geometry",
+ "orca-toolpath",
+ "orca-voronoi",
+]
+
+[[package]]
 name = "orca-regex"
 version = "2.5.5"
 
@@ -299,9 +338,11 @@ version = "2.5.5"
 dependencies = [
  "orca-clipper2",
  "orca-config",
+ "orca-fill",
  "orca-geometry",
  "orca-mesh",
  "orca-model",
+ "orca-perimeters",
  "orca-slices",
  "orca-toolpath",
  "rayon",
@@ -406,6 +447,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
+ "serde_derive",
 ]
 
 [[package]]

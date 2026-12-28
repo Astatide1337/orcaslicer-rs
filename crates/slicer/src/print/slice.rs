@@ -1,7 +1,7 @@
 //! PrintObjectSlice.cpp: cuts the volumes of an object into layers and sorts the slices into regions.
 use super::layer::chain_islands;
 use super::regions::{LayerRangeRegions, VolumeRegion, solid_or_modifier};
-use super::{Error, Layer, LayerRegion, PrintObject, PrintSettings, Result};
+use super::{Error, Layer, LayerRegion, PrintObject, PrintRegion, PrintSettings, Result};
 use crate::slicing::{SlicingParameters, generate_object_layers, layer_height_profile_from_ranges};
 use orca_config::enums::SlicingMode;
 use orca_geometry::libstdcxx_sort::sort;
@@ -11,6 +11,7 @@ use orca_geometry::{
 };
 use orca_mesh::slicer::{self, MeshSlicingParams, MeshSlicingParamsEx, slice_mesh_ex};
 use orca_model::{ModelObject, ModelVolume, ModelVolumeType};
+use orca_perimeters::interlocking::{InterlockingRegion, interlock};
 use orca_slices::elephant_foot_compensation_all;
 use orca_toolpath::FlowRole;
 use rayon::prelude::*;
@@ -192,11 +193,15 @@ impl Slicer<'_> {
 
     /// The slices by region and layer.
     fn sort_into_regions(&self, volumes: Vec<VolumeSlices>) -> Vec<Vec<Vec<ExPolygon>>> {
-        let mut by_volume: Vec<Vec<Vec<ExPolygon>>> = vec![vec![]; self.model.volumes.len()];
-        for v in volumes {
-            by_volume[v.volume] = v.slices;
-        }
-        by_volume.iter_mut().for_each(|v| v.resize(self.zs.len(), vec![]));
+        // volume_slices_find_by_id uses lower_bound. At a range boundary a
+        // modifier can have no slice planes and be absent from the sorted
+        // list. In release builds the next volume then supplies its slices.
+        let id = |i: usize| self.model.volumes[i].id;
+        let source: Vec<_> =
+            (0..self.model.volumes.len()).map(|i| volumes.partition_point(|v| id(v.volume) < id(i))).collect();
+        let mut by_volume: Vec<_> = volumes.into_iter().map(|v| v.slices).collect();
+        // A lookup past the last volume has no geometry.
+        by_volume.push(vec![vec![]; self.zs.len()]);
         let mut out = vec![vec![vec![]; self.zs.len()]; self.regions.all.len()];
         let mut overlapping = vec![];
         let mut layer = 0;
@@ -209,7 +214,7 @@ impl Slicer<'_> {
             if let [only] = &range.volumes[..] {
                 if let Some(region) = only.region {
                     for i in layer..layer + count {
-                        out[region][i] = take(&mut by_volume[only.volume][i]);
+                        out[region][i] = take(&mut by_volume[source[only.volume]][i]);
                     }
                     layer += count;
                 }
@@ -219,11 +224,11 @@ impl Slicer<'_> {
                 match self.separate_parts(range, f64::from(self.zs[i])) {
                     None => {
                         let range = self.regions.range_at(f64::from(self.zs[i]));
-                        overlapping.push((i, range, take_layer(&mut by_volume, range, i)));
+                        overlapping.push((i, range, take_layer(&mut by_volume, &source, range, i)));
                     }
                     Some(parts) => {
                         for v in parts.into_iter().map(|p| &range.volumes[p]) {
-                            out[v.region.expect("a part has a region")][i].append(&mut by_volume[v.volume][i]);
+                            out[v.region.expect("a part has a region")][i].append(&mut by_volume[source[v.volume]][i]);
                         }
                     }
                 }
@@ -295,8 +300,13 @@ impl Slicer<'_> {
             .collect()
     }
 }
-fn take_layer(by_volume: &mut [Vec<Vec<ExPolygon>>], range: &LayerRangeRegions, layer: usize) -> Vec<Vec<ExPolygon>> {
-    range.volumes.iter().map(|v| take(&mut by_volume[v.volume][layer])).collect()
+fn take_layer(
+    by_volume: &mut [Vec<Vec<ExPolygon>>],
+    source: &[usize],
+    range: &LayerRangeRegions,
+    layer: usize,
+) -> Vec<Vec<ExPolygon>> {
+    range.volumes.iter().map(|v| take(&mut by_volume[source[v.volume]][layer])).collect()
 }
 
 /// Whether slices of two volumes touch on the same or on adjacent layers.
@@ -471,10 +481,29 @@ impl PrintObject {
                 self.model.name
             ));
         }
-        if self.config.interlocking_beam && settings.config.filament_diameter.len() > 1 {
-            return Err(Error::Unported("interlocking"));
-        }
+        self.interlock(settings)?;
         self.compensate_size(settings, !(colors || fuzzy))
+    }
+
+    /// Lets parts of different filaments grip each other with beams.
+    fn interlock(&mut self, settings: &PrintSettings) -> Result<()> {
+        if !self.config.interlocking_beam {
+            return Ok(());
+        }
+        let role = FlowRole::ExternalPerimeter;
+        let region = |r: &PrintRegion| {
+            let flow = r.flow(settings, &self.config, role, 0.1, false)?;
+            let external_extruder = r.filament(role).unwrap_or(0);
+            Ok(InterlockingRegion { external_extruder, line_width: flow.scaled_width(settings.scale) })
+        };
+        let regions = self.regions.all.iter().map(region).collect::<Result<Vec<_>>>()?;
+        let slices = |l: &mut Layer| l.regions.iter_mut().map(LayerRegion::take_expolygons).collect();
+        let mut layers: Vec<_> = self.layers.iter_mut().map(slices).collect();
+        interlock(&mut layers, &regions, &self.config, settings.scale);
+        for (layer, slices) in self.layers.iter_mut().zip(layers) {
+            layer.regions.iter_mut().zip(slices).for_each(|(region, slices)| region.set_slices(slices));
+        }
+        Ok(())
     }
 
     /// Grows each layer by what the layer above needs under it.

@@ -24,6 +24,26 @@ pub enum FlowError {
     Missing(&'static str),
     InvalidKey,
 }
+impl std::fmt::Display for FlowError {
+    /// The messages of the reference, which the user sees.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NegativeSpacing => {
+                "Flow::spacing() produced negative spacing. Did you set some extrusion width too small?"
+            }
+            Self::NegativeFlow => {
+                "Flow::mm3_per_mm() produced negative flow. Did you set some extrusion width too small?"
+            }
+            Self::InvalidHeight => "Invalid flow height supplied to new_from_config_width().",
+            Self::InvalidSpacing => {
+                "Invalid spacing supplied to Flow::with_spacing(), check your layer height and extrusion width."
+            }
+            Self::InvalidKey => "opt_key_to_flow_role: invalid argument",
+            Self::Missing(key) => return write!(f, "Cannot get value of \"{key}\"."),
+        })
+    }
+}
+impl std::error::Error for FlowError {}
 type Result<T> = std::result::Result<T, FlowError>;
 
 #[derive(Clone, Copy, Default, Debug)]

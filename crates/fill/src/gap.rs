@@ -2,6 +2,18 @@
 use super::*;
 use orca_config::enums::GapFillTarget;
 use orca_toolpath::ExtrusionEntity;
+use rayon::prelude::*;
+
+#[derive(Debug)]
+pub enum GapFillError {
+    Flow(FlowError),
+    Geometry(orca_voronoi::BvError),
+}
+impl From<FlowError> for GapFillError {
+    fn from(e: FlowError) -> Self {
+        Self::Flow(e)
+    }
+}
 
 pub struct GapFill<'a> {
     pub target: GapFillTarget,
@@ -14,12 +26,7 @@ pub struct GapFill<'a> {
 }
 impl Fill {
     /// Geometry provides one medial axis per simplified gap polygon, in scaled units.
-    pub fn fill_gaps(
-        &self,
-        out: &mut ExtrusionEntityCollection,
-        g: GapFill<'_>,
-        mut medial_axis: impl FnMut(&ExPolygon, f64, f64) -> Vec<ThickPolyline>,
-    ) -> Result<(), FlowError> {
+    pub fn fill_gaps(&self, out: &mut ExtrusionEntityCollection, g: GapFill<'_>) -> Result<(), GapFillError> {
         if g.target == GapFillTarget::Nowhere
             || g.internal_solid && g.target != GapFillTarget::Everywhere
             || g.density < 1.
@@ -39,12 +46,24 @@ impl Fill {
             &opening_ex(&areas, (min / 2.) as f32, Join::MITER),
             &offset2_ex(&areas, -((max / 2.) as f32), (max / 2. + 10.) as f32, Join::MITER),
         );
-        let points: Vec<_> = gaps.iter().map(|p| p.contour.points[0]).collect();
-        let mut lines = vec![];
-        for i in chain_points(&points, None) {
-            gaps[i].douglas_peucker(self.scale.scale(RESOLUTION) * 0.1);
-            lines.extend(medial_axis(&gaps[i], min, max))
-        }
+
+        // Skeletons are independent. Consume the results in travel order so
+        // that ties, the first error and the final extrusion order stay stable.
+        let skeleton = |gap: &mut ExPolygon| {
+            gap.douglas_peucker(self.scale.scale(RESOLUTION) * 0.1);
+            gap.medial_axis(min, max, self.scale).map_err(GapFillError::Geometry)
+        };
+        let mut lines = if gaps.len() == 1 {
+            skeleton(&mut gaps[0])?
+        } else {
+            let points: Vec<_> = gaps.iter().map(|p| p.contour.points[0]).collect();
+            let mut paths: Vec<_> = gaps.par_iter_mut().map(|p| Some(skeleton(p))).collect();
+            let mut lines = vec![];
+            for i in chain_points(&points, None) {
+                lines.extend(paths[i].take().unwrap()?);
+            }
+            lines
+        };
         lines.retain(|p| p.path.length() >= self.scale.scale(g.filter_length));
         if !out.no_sort || out.entities.is_empty() {
             out.entities.extend(variable_width(&lines, ExtrusionRole::GapFill, g.flow, self.scale)?);

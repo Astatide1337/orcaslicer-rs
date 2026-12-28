@@ -13,7 +13,7 @@ use rayon::prelude::*;
 use std::collections::HashMap;
 
 /// Growth of a clip that has to swallow contours touching it.
-const SAFETY_OFFSET: f32 = 10.;
+pub const SAFETY_OFFSET: f32 = 10.;
 /// Edges shorter than this part of an offset are dropped before offsetting.
 const SHORTEST_EDGE_FACTOR: f64 = 0.005;
 
@@ -590,6 +590,12 @@ pub fn union_ex(subject: &(impl PathSource + ?Sized)) -> Vec<ExPolygon> {
 }
 pub fn union_ex_filled(subject: &(impl PathSource + ?Sized), fill: FillRule) -> Vec<ExPolygon> {
     to_expolygons(&clip_paths(ClipType::Union, &to_paths64(subject), &vec![], fill))
+}
+/// ClipperUtils combines two ExPolygons lists as subjects, keeping their winding counts together.
+pub fn union_ex_pair(a: &[ExPolygon], b: &[ExPolygon]) -> Vec<ExPolygon> {
+    let mut subject = to_paths64(a);
+    subject.extend(to_paths64(b));
+    to_expolygons(&clip_paths(ClipType::Union, &subject, &vec![], FillRule::NonZero))
 }
 /// The union of expolygons with polygons.
 pub fn union_ex_with(subject: &(impl PathSource + ?Sized), other: &(impl PathSource + ?Sized)) -> Vec<ExPolygon> {

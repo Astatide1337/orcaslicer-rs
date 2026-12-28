@@ -1,6 +1,6 @@
 //! KDTreeIndirect.hpp, AABBTreeIndirect.hpp and AABBTreeLines.hpp.
 //! AABB traversal adapted upstream from libigl, Copyright (C) 2015 Alec Jacobson.
-use crate::{EPSILON, Segment};
+use crate::{Coord, EPSILON, Line, Point, Segment};
 /// Both trees use this partition, including the ordering of equal keys.
 fn partition(ids: &mut [usize], value: impl Fn(usize) -> f64) {
     let (mut l, mut r) = (0, ids.len() - 1);
@@ -241,7 +241,7 @@ impl Linef {
 }
 #[derive(Debug)]
 pub struct AabbTreeLines<'a> {
-    lines: &'a [Linef],
+    lines: std::borrow::Cow<'a, [Linef]>,
     tree: AabbTreeIndirect<2>,
 }
 impl<'a> AabbTreeLines<'a> {
@@ -254,7 +254,7 @@ impl<'a> AabbTreeLines<'a> {
                 (bounds, std::array::from_fn(|j| (l.a[j] + l.b[j]) * 0.5))
             })
             .collect::<Vec<_>>();
-        Self { lines, tree: AabbTreeIndirect::new(&src) }
+        Self { lines: lines.into(), tree: AabbTreeIndirect::new(&src) }
     }
     pub fn all_in_radius_squared(&self, q: [f64; 2], limit: f64) -> Vec<usize> {
         let mut out = vec![];
@@ -592,4 +592,43 @@ impl<'a> AabbTreeTriangles<'a> {
             }
         }
     }
+}
+
+/// `LinesDistancer<Line>`: the same queries on scaled lines, with results that are cut to whole units.
+#[derive(Debug)]
+pub struct ScaledLines(AabbTreeLines<'static>);
+impl ScaledLines {
+    pub fn new(lines: impl IntoIterator<Item = Line>) -> Self {
+        let lines: Vec<_> = lines.into_iter().map(floating).collect();
+        let boxes: Vec<_> = lines
+            .iter()
+            .map(|l| {
+                let mut bounds = Aabb { min: l.a, max: l.a };
+                bounds.extend(Aabb { min: l.b, max: l.b });
+                (bounds, std::array::from_fn(|j| ((l.a[j] + l.b[j]) * 0.5).trunc()))
+            })
+            .collect();
+        Self(AabbTreeLines { tree: AabbTreeIndirect::new(&boxes), lines: lines.into() })
+    }
+    /// The index of the closest line.
+    pub fn closest(&self, q: Point) -> Option<usize> {
+        self.0.closest([q.x as f64, q.y as f64], f64::INFINITY).map(|(i, ..)| i)
+    }
+    /// The points where a line crosses these lines, from its start to its end.
+    pub fn intersections(&self, l: Line) -> Vec<Point> {
+        let mut hits: Vec<_> = self.0.intersections(floating(l)).into_iter().map(|(p, _)| cut(p)).collect();
+        crate::libstdcxx_sort::sort(&mut hits, |&p| (p - l.a).norm_squared().to_bits());
+        hits
+    }
+    /// +1 outside, -1 inside, 0 on a boundary or ambiguous.
+    pub fn outside(&self, q: Point) -> i8 {
+        self.0.point_outside_closed_contours([q.x as f64, q.y as f64])
+    }
+}
+fn floating(l: Line) -> Linef {
+    let f = |p: Point| [p.x as f64, p.y as f64];
+    Linef { a: f(l.a), b: f(l.b) }
+}
+fn cut([x, y]: [f64; 2]) -> Point {
+    Point::new(x as Coord, y as Coord)
 }
