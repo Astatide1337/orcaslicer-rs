@@ -92,6 +92,9 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         if q.style != SupportMaterialStyle::TreeOrganic {
             let mut levels = plan_tree_layers(o, q.independent, tree_contacts(o, &areas));
             if p.has_raft() {
+                if levels.iter().all(|l| l.contacts.is_empty()) {
+                    return Ok(crate::toolpaths::tree_raft(o, &q)?);
+                }
                 return Err(Error::Unported("Conventional tree rafts"));
             }
             if levels.iter().any(|l| !l.contacts.is_empty()) {

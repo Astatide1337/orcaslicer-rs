@@ -82,10 +82,12 @@ for i in range(int(sys.argv[2])):
                 request.pop(key, None)
             config.update(support_style="organic", layer_height="0.2", support_top_z_distance="0.2",
                           raft_layers="0", support_interface_top_layers="4")
-        if sys.argv[3] == "raft":
+        if sys.argv[3] in ("raft", "tree_raft"):
             request.update(tree_generation="full", ledge=True)
             for key in ("modifier", "paint", "bridge"):
                 request.pop(key, None)
             config.update(support_type="tree(manual)", support_style="organic",
                           raft_layers=str(extra.randint(1, 5)))
+            if sys.argv[3] == "tree_raft":
+                config["support_style"] = ["tree_slim", "tree_strong", "tree_hybrid"][i % 3]
     print(json.dumps(request))

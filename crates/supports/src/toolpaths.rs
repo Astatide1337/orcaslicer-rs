@@ -29,6 +29,9 @@ impl Filler {
         })
     }
     fn fill(&self, out: &mut Vec<Entity>, regions: Vec<ExPolygon>) -> Result<(), FlowError> {
+        self.fill_with_bounds(out, regions, false)
+    }
+    fn fill_with_bounds(&self, out: &mut Vec<Entity>, regions: Vec<ExPolygon>, local: bool) -> Result<(), FlowError> {
         let attrs = self.attributes()?;
         let mut f = Fill { spacing: self.spacing as f64, overlap: 0., loop_clipping: 0, scale: SCALE };
         let params = FillParams {
@@ -43,7 +46,7 @@ impl Filler {
             resolution: 0.0125,
         };
         let (layer, z) = self.ironing.unwrap_or((usize::from(self.pattern == Pattern::Grid), 0.));
-        let sweep = SweepLayer {
+        let mut sweep = SweepLayer {
             pattern: self.pattern,
             angle: self.angle,
             layer,
@@ -56,6 +59,9 @@ impl Filler {
             symmetry_axis: None,
         };
         for ex in regions {
+            if local {
+                sweep.bounds = ex.extents();
+            }
             let lines = match self.pattern {
                 Pattern::Concentric => f.concentric(&ex, params),
                 Pattern::SpiralInset => f.spiral_inset(&ex, params),
@@ -817,4 +823,84 @@ pub(crate) fn hybrid_columns(
         });
     }
     Ok(out)
+}
+
+pub(crate) fn tree_raft(o: &orca_slicer::print::PrintObject, q: &Params) -> Result<Vec<SupportLayer>, FlowError> {
+    let p = &o.slicing;
+    let c = &o.config;
+    let mut heights = vec![p.first_print_layer_height];
+    heights.extend(std::iter::repeat_n(p.base_raft_layer_height, p.base_raft_layers.saturating_sub(1)));
+    heights.extend(std::iter::repeat_n(p.interface_raft_layer_height, p.interface_raft_layers));
+    let gap = p.object_print_z_min - heights.iter().sum::<f64>();
+    if gap > EPSILON {
+        let steps = ((gap - EPSILON) / p.max_support_layer_height).ceil() as usize;
+        heights.extend(std::iter::repeat_n(gap / steps as f64, steps));
+    }
+    let expansion = SCALE.scale(c.raft_first_layer_expansion) as f32;
+    let footprint = offset_ex(&o.layers[0].lslices, expansion, Join::MITER);
+    let interface = diff_ex(&footprint, &[] as &[Polygon]);
+    let interface_density = (q.raft.spacing as f64 / (c.support_interface_spacing + q.raft.spacing as f64)).min(1.);
+    let mut print_z = 0.;
+    let mut layers = vec![];
+    for (i, height) in heights.into_iter().enumerate() {
+        print_z += height;
+        let mut fills = Collection::default();
+        let flow = Flow::new(q.base.width, height as f32, q.base.nozzle_diameter)?;
+        let base = i < p.base_raft_layers;
+        let iron = q.ironing && i + 1 == p.raft_layers();
+        let density = if base {
+            if i == 0 {
+                q.first_density
+            } else {
+                (flow.spacing as f64 / (c.support_base_pattern_spacing + flow.spacing as f64)).min(1.) as f32
+            }
+        } else if iron {
+            q.raft_density as f32
+        } else {
+            interface_density as f32
+        };
+        let fill = Filler {
+            pattern: Pattern::Rectilinear,
+            flow,
+            spacing: flow.spacing,
+            density,
+            angle: if i > 0 && base { 0. } else { std::f32::consts::FRAC_PI_2 },
+            role: if base { Role::SupportMaterial } else { Role::SupportMaterialInterface },
+            ironing: None,
+        };
+        if base {
+            let mut areas = offset_ex(&footprint, if i == 0 { expansion } else { 0. }, Join::MITER);
+            if i == 0 {
+                let mut attr = fill.attributes()?;
+                attr.mm3_per_mm = attr.mm3_per_mm as f32 as f64;
+                attr.append_loops(
+                    &mut fills.entities,
+                    &areas.iter().flat_map(ExPolygon::contours).cloned().collect::<Vec<_>>(),
+                );
+                areas = offset_ex(&areas, -0.5 * flow.scaled_spacing(SCALE) as f32, Join::MITER);
+            }
+            fill.fill_with_bounds(&mut fills.entities, areas, true)?;
+        } else if i < p.raft_layers() {
+            fill.fill_with_bounds(&mut fills.entities, interface.clone(), true)?;
+            if iron {
+                let regions = offset_ex(
+                    &intersection_ex(&interface, &footprint),
+                    -0.5 * flow.scaled_spacing(SCALE) as f32,
+                    Join::SQUARE,
+                );
+                Filler {
+                    pattern: q.ironing_pattern,
+                    flow: q.ironing_flow,
+                    spacing: q.ironing_spacing,
+                    density: 1.,
+                    angle: q.support_interface_angle(0),
+                    role: Role::Ironing,
+                    ironing: Some((i, print_z)),
+                }
+                .fill(&mut fills.entities, regions)?;
+            }
+        }
+        layers.push(SupportLayer { print_z, height, interface_id: 0, islands: vec![], fills });
+    }
+    Ok(layers)
 }
