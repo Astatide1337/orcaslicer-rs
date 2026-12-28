@@ -127,8 +127,28 @@ fn minkowski_difference(mut fixed: Polygon, moving: &Polygon) -> Polygon {
                 .filter(|d| *d != Point::default()),
         );
     }
-    let half = |d: &Point| d.y < 0 || (d.y == 0 && d.x < 0);
-    edges.sort_unstable_by(|a, b| half(a).cmp(&half(b)).then_with(|| cross_sign(*b, *a).cmp(&0)));
+    // libnest2d sorts both sets of edges together. Collinear edges
+    // can have different lengths, so their order affects the optimizer.
+    #[derive(Clone, Copy)]
+    struct Direction(Point);
+    impl Ord for Direction {
+        fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+            let half = |d: Point| d.y < 0 || (d.y == 0 && d.x < 0);
+            half(self.0).cmp(&half(other.0)).then_with(|| cross_sign(other.0, self.0).cmp(&0))
+        }
+    }
+    impl PartialOrd for Direction {
+        fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+            Some(self.cmp(other))
+        }
+    }
+    impl PartialEq for Direction {
+        fn eq(&self, other: &Self) -> bool {
+            self.cmp(other).is_eq()
+        }
+    }
+    impl Eq for Direction {}
+    libstdcxx_sort::sort(&mut edges, |d| Direction(*d));
     let mut pts = vec![pos];
     for d in edges {
         pos += d;
@@ -177,6 +197,9 @@ fn search(poly: &Polygon, p: &ArrangeParams, score: impl Fn(Point) -> f64 + Sync
     };
     values.into_iter().min_by(|a, b| a.1.total_cmp(&b.1))
 }
+// Arrange.cpp rejects a trial at this score. FirstFit still carries the
+// trial rotation into its next plate.
+const LARGE_COST_TO_REJECT: f64 = 10_000_000.;
 struct Plate<'a> {
     score: f64,
     bed: &'a Bed,
@@ -254,7 +277,7 @@ impl Plate<'_> {
                         }
                         continue;
                     }
-                    return Some((v, angle, 0.2));
+                    return Some((v, if turn == 0 { a.rotation } else { angle }, 0.2));
                 }
             }
             let regions = feasible(bin, &poly, obstacles.iter().map(|o| o.poly.clone()));
@@ -302,7 +325,7 @@ impl Plate<'_> {
                         corner_distance
                     }
                 } else if large && remaining == 0 {
-                    0.5 * (c.distance_to(pile.unwrap_or(bin).nest_center()) / norm)
+                    0.5 * (c.distance_to(pile.map_or(origin, |b| b.nest_center())) / norm)
                 } else if !large {
                     0.8 * (c.distance_to(big.unwrap().nest_center()) / norm) + 0.2 * (c.distance_to(origin) / norm)
                 } else {
@@ -348,6 +371,17 @@ impl Plate<'_> {
                     cost += miss * miss;
                 }
                 if !preloaded
+                    && (p.is_seq_print || p.is_belt)
+                    && let Bed::Irregular(shape) = self.bed
+                    && !poly
+                        .points
+                        .iter()
+                        .map(|&v| v + d)
+                        .chain(real.iter().flat_map(|v| v.poly.points.iter().copied()))
+                        .all(|v| shape.contains(v, true))
+                {
+                    cost += LARGE_COST_TO_REJECT;
+                } else if !preloaded
                     && matches!(self.bed, Bed::Irregular(_))
                     && !self.bed.fits(
                         full,
@@ -525,7 +559,11 @@ pub fn arrange(
         let poly = a.outline(a.inflation, a.rotation);
         areas[i] = poly.area().abs();
         if p.allow_rotations {
-            a.rotation = MinAreaBoundingBox::from_convex(&poly.points).map_or(0., |b| b.angle_to_x());
+            let angle = MinAreaBoundingBox::from_convex(&poly.points).map_or(0., |b| b.angle_to_x());
+            // _Item::rotation leaves equal angles untouched, including opposite zero signs.
+            if a.rotation != angle {
+                a.rotation = angle;
+            }
             if matches!(bed, Bed::Box(_) | Bed::Infinite(_)) {
                 let size = a.outline(a.inflation, a.rotation).extents().size();
                 let bin = bed.bounds().size();
@@ -600,6 +638,9 @@ pub fn arrange(
             if let Some((d, r, score)) = result {
                 // FirstFit passes the same item to the next placer after each trial.
                 a.rotation = r;
+                if score >= LARGE_COST_TO_REJECT {
+                    continue;
+                }
                 let combined = plates.iter().fold(score, |sum, b| sum + b.score);
                 if choice.is_none_or(|(_, _, _, _, best)| combined < best) {
                     choice = Some((idx, d, r, score, combined));
