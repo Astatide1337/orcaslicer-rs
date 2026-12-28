@@ -11,11 +11,109 @@
 using namespace Slic3r;
 using namespace Slic3r::arrangement;
 uint64_t bits(double v) { uint64_t b; memcpy(&b, &v, 8); return b; }
+#include "Orient.hpp"
+// Additional CLI paths. Use the reference Model, ArrangePolygon setters and
+// nester. PartPlate's grid conversion and membership tests are GUI-only.
+void layout(int mode, int side, int count, int small, int avoid, int x, int y, DynamicPrintConfig cfg) {
+    if (mode == -4) {
+        orientation::OrientMeshs meshes(1);
+        auto &m=meshes.front();
+        indexed_triangle_set its;
+        its.vertices={{0,0,0},{float(side),0,0},{0,float(count),0},{float(x),float(y),float(small)}};
+        its.indices={{0,2,1},{0,1,3},{1,2,3},{2,0,3}};
+        m.mesh=TriangleMesh(std::move(its));
+        m.has_cooling_fan=true;
+        m.cooling_direction=Vec3d(avoid==1?1:-1,0,0);
+        orientation::OrientParams params;
+        params.parallel=true;
+        orientation::orient(meshes,{},params);
+        std::cout<<"RESULT";
+        for(int j=0;j<3;++j)for(int i=0;i<3;++i)std::cout<<' '<<bits(m.rotation_matrix_vertical(i,j));
+        std::cout<<std::endl;
+        return;
+    }
+    cfg.set_key_value("printable_area", new ConfigOptionPoints({{0,0},{200,0},{200,200},{0,200}}));
+    const bool repeat=mode==-2, assembly=mode==-3;
+    Model model;
+    ArrangePolygons items, fixed, outside;
+    for(int j=0;j<count+(repeat?0:1);j++){
+        auto obj=model.add_object();
+        obj->name=std::to_string(j);
+        double size=j==count?small:side;
+        obj->add_volume(TriangleMesh(its_make_cube(size,size,10.)));
+        auto inst=obj->add_instance();
+        if(j==count && assembly){
+            inst->set_offset(Vec3d(240+x,y,0));
+            continue;
+        }
+        inst->printable=j<count;
+        auto &group=inst->printable?items:outside;
+        auto a=get_instance_arrange_poly(inst,cfg);
+        a.itemid=group.size();
+        group.push_back(a);
+    }
+    ArrangeParams p;
+    p.parallel=false;
+    p.allow_rotations=false;
+    p.allow_multi_materials_on_same_plate=true;
+    p.avoid_extrusion_cali_region=avoid;
+    p.min_obj_distance=0;
+    p.printable_height=240;
+    if(assembly && avoid){
+        ArrangePolygon a;
+        a.is_extrusion_cali_object=a.is_virt_object=true;
+        a.bed_idx=0;a.height=1;
+        a.poly.contour=BoundingBox(Point(scaled(18.),0),Point(scaled(240.),scaled(15.))).polygon();
+        fixed.push_back(a);
+    }
+    update_arrange_items(items,fixed,&cfg,p);
+    auto bed=get_shrink_bedpts(&cfg,p);
+    arrange(items,fixed,bed,p);
+    arrange(outside,{},bed,p);
+    int plates=assembly?2:1;
+    if(!repeat&&!assembly)for(auto &a:items)plates=std::max(plates,a.bed_idx+1);
+    int cols=std::ceil(std::sqrt(plates));
+    auto origin=[](int i,int cols){return Vec3d((i%cols)*240,-(i/cols)*240,0);};
+    auto apply=[&](ArrangePolygon &a){
+        if(a.bed_idx>=0){
+            auto v=origin(a.bed_idx,cols);
+            a.translation+=Point(scaled(v.x()),scaled(v.y()));
+            a.apply();
+        }
+    };
+    bool restore=repeat&&std::count_if(items.begin(),items.end(),[](auto &a){return a.bed_idx==0;})<=1;
+    bool failed=assembly&&std::any_of(items.begin(),items.end(),[](auto &a){return a.bed_idx!=0;});
+    if(restore)while(model.objects.size()>1)model.delete_object(model.objects.size()-1);
+    if(!restore&&!failed){
+        for(auto &a:items){
+            if(repeat&&a.bed_idx>0)a.bed_idx=plates;
+            apply(a);
+        }
+        for(auto &a:outside){a.bed_idx=plates;apply(a);}
+        if(!assembly)std::sort(model.objects.begin(),model.objects.end(),[](auto a,auto b){return a->instances[0]->arrange_order<b->instances[0]->arrange_order;});
+    }
+    std::cout<<"RESULT "<<(failed?-21:0)<<' '<<plates;
+    auto u=plates==cols*cols?origin(plates+cols-1,cols+1):origin(plates,cols);
+    for(auto obj:model.objects){
+        auto inst=obj->instances[0];
+        auto b=obj->instance_convex_hull_bounding_box(inst);
+        int owner=-1;
+        for(int i=0;i<plates;i++){
+            auto v=origin(i,cols);
+            if(BoundingBoxf3(v,v+Vec3d(200,200,240)).intersects(b)){owner=i;break;}
+        }
+        bool unprintable=owner<0&&u.x()<=b.min.x()&&u.y()>=b.min.y();
+        std::cout<<' '<<owner<<' '<<unprintable;
+        for(int i=0;i<3;i++)std::cout<<' '<<bits(inst->get_offset()[i]);
+    }
+    std::cout<<std::endl;
+}
 int main() {
     boost::log::core::get()->set_logging_enabled(false);
     auto defaults = DynamicPrintConfig::full_print_config();
     int width, depth, seq, exclude, tools, n, rotate;
     while (std::cin >> width >> depth >> seq >> exclude >> tools >> n >> rotate) {
+        if(width<0){layout(width,depth,seq,exclude,tools,n,rotate,defaults);continue;}
         Model model;
         auto config = defaults;
         config.set_key_value("printable_area", new ConfigOptionPoints({{0,0},{double(width),0},{double(width),double(depth)},{0,double(depth)}}));

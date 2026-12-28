@@ -510,6 +510,16 @@ mod tests {
         (m, list, c)
     }
 
+    // step.cpp layout requests -2 85 6 0 0 0 0 and -1 120 2 20 0 0 0.
+    fn check_layout(m: &Model, list: &PartPlateList, expected: &[(Option<usize>, f64, f64)]) {
+        assert!(list.unprintable.is_empty());
+        assert_eq!(m.objects.len(), expected.len());
+        for (j, &(plate, x, y)) in expected.iter().enumerate() {
+            assert_eq!(list.find_instance((j, 0)), plate);
+            assert_eq!(m.objects[j].instances[0].transform.offset(), [x, y, 0.]);
+        }
+    }
+
     #[test]
     fn single_repetitions_restore_or_preserve_overflow() {
         let opts = ArrangeOptions { plate_to_slice: 1, repetitions: 6, ..Default::default() };
@@ -521,7 +531,18 @@ mod tests {
         arrange_cli(&mut m, &mut list, &mut c, &opts).unwrap();
         assert_eq!(m.objects.len(), 6);
         assert_eq!(list.plates[0].instances().count(), 4);
-        assert_eq!(list.unprintable.len(), 2);
+        check_layout(
+            &m,
+            &list,
+            &[
+                (Some(0), 101., 101.),
+                (Some(0), 14., 101.),
+                (Some(0), 101., 14.),
+                (Some(0), 14., 14.),
+                (None, 101., -182.5),
+                (None, 14., -182.499999),
+            ],
+        );
     }
 
     #[test]
@@ -559,7 +580,7 @@ mod tests {
         m.objects[2].instances[0].printable = false;
         arrange_cli(&mut m, &mut list, &mut c, &Default::default()).unwrap();
         assert_eq!(list.plates.len(), 2);
-        assert_eq!(list.unprintable.len(), 1);
+        check_layout(&m, &list, &[(Some(0), 40., 40.), (None, 90., -150.), (Some(1), 280., 40.)]);
         let key = list.plates[1].instances().next().unwrap();
         let locked = &m.objects[key.0];
         let name = locked.name.clone();
