@@ -16,7 +16,7 @@ use orca_config::mixer::{expand_mixed_filaments, parse_mixed_components};
 use orca_config::option::get_at;
 use orca_config::static_config::{PrintObjectConfig, StaticConfig};
 use orca_config::variants::{
-    FILAMENT, MACHINE, PROCESS, compute_filament_override_value, effective_physical_extruder_map,
+    Columns, FILAMENT, MACHINE, PROCESS, compute_filament_override_value, effective_physical_extruder_map,
 };
 use orca_config::{ConfigError, DynamicConfig, Value};
 use orca_geometry::{EPSILON, Point, Scale, Transformation, rotation_diff_z, rotation_z};
@@ -263,7 +263,13 @@ fn expand_variants(new: &mut DynamicConfig, original: &mut DynamicConfig) -> Con
     };
     *original = new.clone();
     if extruders > 1 || different || new.has_multi_variant_filament() {
-        new.update_values_to_printer_extruders_for_multiple_filaments(original, FILAMENT, extruders, total)?;
+        let mut keys = FILAMENT.keys.to_vec();
+        // Afterwards each filament has one column again.
+        if new.ints(FILAMENT.id).is_some_and(|ids| !ids.is_empty()) {
+            keys.push(FILAMENT.id);
+        }
+        let columns = Columns { keys: &keys, ..FILAMENT };
+        new.update_values_to_printer_extruders_for_multiple_filaments(original, columns, extruders, total)?;
     }
     if new.bool("is_imex") == Some(true) {
         let map = effective_physical_extruder_map(new.ints("physical_extruder_map"), extruders as i32);

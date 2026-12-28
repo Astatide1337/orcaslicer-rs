@@ -180,13 +180,40 @@ def settings(filaments):
         c["filament_z_hop"] = row(["nil", "0.2"])
     if chance(0.2):
         c["filament_type"] = ";".join(pick("PLA", "PETG") for _ in range(filaments))
+    if chance(0.3):
+        variants(c, filaments)
     return c
+
+
+def variants(c, filaments):
+    """Printers with several nozzles, and settings with a column for each variant of an extruder."""
+    nozzles = pick(1, 2, 2, 3)
+    drives, flows = ["Direct Drive", "Bowden"], ["Standard", "High Flow"]
+    c["nozzle_diameter"] = ",".join(pick("0.4", "0.4", "0.6", "0.2") for _ in range(nozzles))
+    c["extruder_type"] = ",".join(pick("Direct Drive", *drives) for _ in range(nozzles))
+    c["nozzle_volume_type"] = ",".join(pick("Standard", *flows) for _ in range(nozzles))
+
+    def table(count, name, id_name, values):
+        rows = [(i, d, f) for i in range(1, count + 1) for d in drives for f in flows if (d, f) == ("Direct Drive", "Standard") or chance(0.4)]
+        c[id_name] = ",".join(str(i) for i, _, _ in rows)
+        c[name] = ";".join(f"{d} {f}" for _, d, f in rows)
+        for key, options in values.items():
+            if chance(0.5):
+                c[key] = ",".join(pick(*options) for _ in rows)
+    table(nozzles, "printer_extruder_variant", "printer_extruder_id", {"retraction_length": ["0.8", "0.4", "2"], "z_hop": ["0.4", "0.1"]})
+    table(nozzles, "print_extruder_variant", "print_extruder_id", {"inner_wall_speed": ["60", "90", "120"], "gap_infill_speed": ["0", "30"]})
+    table(filaments, "filament_extruder_variant", "filament_self_index", {"nozzle_temperature": ["200", "210", "230"], "filament_retraction_length": ["nil", "1.1", "0.5"]})
+    c["filament_map"] = ",".join(str(r.randrange(1, nozzles + 1)) for _ in range(filaments))
+    if chance(0.3):
+        c["filament_volume_map"] = ",".join(pick("0", "1") for _ in range(filaments))
 
 
 for _ in range(int(sys.argv[2])):
     filaments = pick(1, 1, 2, 3, 4)
     painted = chance(0.25)
     first = {"config": settings(filaments), "objects": [model_object(filaments, painted) for _ in range(pick(1, 1, 1, 2))]}
+    if chance(0.01):
+        first["objects"] = []
     passes = [first]
     if chance(0.25):
         again = json.loads(json.dumps(first))
