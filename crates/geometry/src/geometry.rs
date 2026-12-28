@@ -224,3 +224,69 @@ pub fn norm_squared4([x, y, z, w]: [f64; 4]) -> f64 {
 pub fn norm_squared4_f32([x, y, z, w]: [f32; 4]) -> f32 {
     (x * x + z * z) + (y * y + w * w)
 }
+
+pub const ZERO_TOLERANCE: f64 = 0.000005;
+impl Circle {
+    pub fn perpendicular_point(a: Point, b: Point, c: Point) -> Option<Point> {
+        let (x, y) = (a.x as f64, a.y as f64);
+        let (dx, dy) = (b.x as f64 - x, b.y as f64 - y);
+        let t = ((c.x as f64 - x) * dx + (c.y as f64 - y) * dy) / (dx * dx + dy * dy);
+        if !(ZERO_TOLERANCE..=1.).contains(&t) || (1. - t).abs() < ZERO_TOLERANCE {
+            return None;
+        }
+        Some(Point::new((x + t * dx) as Coord, (y + t * dy) as Coord))
+    }
+    pub fn deviation_sum_squared(self, pts: &[Point], tolerance: f64) -> Option<f64> {
+        let mut total = 0.;
+        for p in pts
+            .iter()
+            .copied()
+            .skip(1)
+            .take(pts.len().saturating_sub(2))
+            .chain(
+                pts.windows(2)
+                    .filter_map(|w| Self::perpendicular_point(w[0], w[1], self.center)),
+            )
+        {
+            let d = (p.distance_to(self.center) - self.radius).abs();
+            if d > tolerance {
+                return None;
+            }
+            total += d * d
+        }
+        Some(total)
+    }
+    pub fn fit(pts: &[Point], max_radius: f64, tolerance: f64, scale: Scale) -> Option<Self> {
+        let n = pts.len();
+        if n < 3 {
+            return None;
+        }
+        let mid = n / 2;
+        let middle = if n == 3 {
+            pts[1]
+        } else {
+            Line::new(pts[mid - 1], pts[mid + n % 2]).midpoint()
+        };
+        let test = |p| {
+            let circle = Self::through(pts[0], p, pts[n - 1], max_radius, scale)?;
+            Some((circle, circle.deviation_sum_squared(pts, tolerance)?))
+        };
+        if let Some((circle, _)) = test(middle) {
+            return Some(circle);
+        }
+        (1..n - 1)
+            .filter(|&i| i != mid)
+            .filter_map(|i| test(pts[i]))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|v| v.0)
+    }
+    pub fn tangential_vector(p: Vec3f, c: Vec3f, ccw: bool) -> Vec3f {
+        let (mut x, mut y) = (c[0] - p[0], c[1] - p[1]);
+        let n = (x * x + y * y).sqrt();
+        if n > 0. {
+            x /= n;
+            y /= n
+        }
+        if ccw { [y, -x, 0.] } else { [-y, x, 0.] }
+    }
+}

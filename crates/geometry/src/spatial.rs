@@ -304,3 +304,73 @@ impl<'a> AabbTreeLines<'a> {
         best
     }
 }
+
+impl Linef {
+    pub fn intersection(self, b: Self) -> Option<[f64; 2]> {
+        let sub = |a: [f64; 2], b: [f64; 2]| [a[0] - b[0], a[1] - b[1]];
+        let cross = |[x, y]: [f64; 2], [u, v]: [f64; 2]| x * v - y * u;
+        let u = sub(self.b, self.a);
+        let v = sub(b.b, b.a);
+        let denom = cross(u, v);
+        if denom.abs() < EPSILON {
+            return None;
+        }
+        let w = sub(self.a, b.a);
+        let t = cross(v, w) / denom;
+        let s = cross(u, w) / denom;
+        ((0. ..=1.).contains(&t) && (0. ..=1.).contains(&s))
+            .then(|| [self.a[0] + t * u[0], self.a[1] + t * u[1]])
+    }
+}
+impl AabbTreeLines<'_> {
+    pub fn intersections(&self, l: Linef) -> Vec<([f64; 2], usize)> {
+        let mut hits = Vec::new();
+        self.tree.visit(
+            |b| (0..2).all(|i| b.min[i] <= l.a[i].max(l.b[i]) && b.max[i] >= l.a[i].min(l.b[i])),
+            |i| {
+                if let Some(p) = l.intersection(self.lines[i]) {
+                    hits.push((p, i))
+                }
+            },
+        );
+        hits
+    }
+    /// +1 outside, -1 inside, 0 on a boundary or ambiguous.
+    pub fn point_outside_closed_contours(&self, q: [f64; 2]) -> i8 {
+        for axis in [0, 1] {
+            let other = 1 - axis;
+            let mut parity = [false; 2];
+            let mut boundary = false;
+            self.tree.visit(
+                |b| b.min[other] <= q[other] && q[other] <= b.max[other],
+                |i| {
+                    let Linef { a, b } = self.lines[i];
+                    if q[other] < a[other].min(b[other]) || q[other] >= a[other].max(b[other]) {
+                        return;
+                    }
+                    let side = if q[axis] > a[axis].max(b[axis]) {
+                        0
+                    } else if q[axis] < a[axis].min(b[axis]) {
+                        1
+                    } else {
+                        let t = (q[other] - a[other]) / (b[other] - a[other]);
+                        let x = a[axis] + t * (b[axis] - a[axis]);
+                        if q[axis] == x {
+                            boundary = true;
+                            return;
+                        }
+                        usize::from(q[axis] < x)
+                    };
+                    parity[side] = !parity[side];
+                },
+            );
+            if boundary {
+                return 0;
+            }
+            if parity[0] == parity[1] {
+                return if parity[0] { -1 } else { 1 };
+            }
+        }
+        0
+    }
+}

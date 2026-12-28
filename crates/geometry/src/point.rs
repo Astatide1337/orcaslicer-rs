@@ -152,3 +152,57 @@ pub fn compare_rationals(p1: Coord, q1: Coord, p2: Coord, q2: Coord) -> i8 {
     let sign = cross_sign(Point::new(p1, q1), Point::new(p2, q2));
     if (q1 < 0) == (q2 < 0) { sign } else { -sign }
 }
+
+/// Point.hpp ClosestPointInRadiusLookup. Store equal keys in insertion
+/// order and walk each cell backwards to match libstdc++ equal_range.
+#[derive(Debug)]
+pub struct ClosestPointInRadiusLookup {
+    radius2: f64,
+    shift: u32,
+    cells: std::collections::HashMap<Point, Vec<(usize, Point)>>,
+}
+impl ClosestPointInRadiusLookup {
+    pub fn new(radius: Coord) -> Self {
+        assert!((0..(1 << 29) - 2).contains(&radius));
+        let shift = (2 * radius + 4).ilog2() + 1;
+        Self {
+            radius2: radius as f64 * radius as f64,
+            shift,
+            cells: Default::default(),
+        }
+    }
+    fn key(&self, p: Point) -> Point {
+        Point::new(p.x >> self.shift, p.y >> self.shift)
+    }
+    pub fn insert(&mut self, id: usize, p: Point) {
+        self.cells.entry(self.key(p)).or_default().push((id, p))
+    }
+    pub fn erase(&mut self, id: usize, p: Point) -> bool {
+        let key = self.key(p);
+        let Some(cell) = self.cells.get_mut(&key) else {
+            return false;
+        };
+        let Some(i) = cell.iter().rposition(|e| *e == (id, p)) else {
+            return false;
+        };
+        cell.remove(i);
+        true
+    }
+    pub fn find_all(&self, p: Point) -> impl Iterator<Item = (usize, f64)> + '_ {
+        let half = 1 << (self.shift - 1);
+        let corner = self.key(p + Point::new(half, half));
+        (-1..=0)
+            .flat_map(move |y| (-1..=0).map(move |x| corner + Point::new(x, y)))
+            .filter_map(|key| self.cells.get(&key))
+            .flat_map(|cell| cell.iter().rev())
+            .filter_map(move |&(id, q)| {
+                let d = (p - q).norm_squared();
+                (d <= self.radius2).then_some((id, d))
+            })
+    }
+    pub fn find(&self, p: Point) -> Option<(usize, f64)> {
+        self.find_all(p)
+            .filter(|(_, d)| *d < self.radius2)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+}

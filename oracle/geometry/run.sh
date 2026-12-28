@@ -38,6 +38,6 @@ cargo run --manifest-path "$root/Cargo.toml" -j6 --release -p orca-geometry --ex
 cmp expected actual
 echo "cmp passed for $(wc -l <input) cases"
 if [[ ${1:-} == --fixtures ]]; then
-    head -128 input >"$oracle/cases.txt"
+    { head -128 input; tail -80 input; } >"$oracle/cases.txt"
     ./reference <"$oracle/cases.txt" >"$oracle/expected.txt"
 fi

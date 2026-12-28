@@ -161,6 +161,23 @@ int main() {
         remove_collinear(cp);dump(cp.points);
         cp=ex.contour;std::cout << remove_sticks(cp) << ' ';dump(cp.points);
         std::cout << remove_same_neighbor(cp) << ' ';dump(cp.points);
+        auto access=[&](size_t i){return &cloud[i];};
+        ClosestPointInRadiusLookup<size_t,decltype(access)> lookup(200000000,access);
+        for(size_t i=0;i<cloud.size();i++) lookup.insert(i);
+        auto all=lookup.find_all(query);
+        std::cout << all.size() << ' ';
+        for(auto [i,dist]:all){std::cout << *i << ' ';emit(dist);}
+        lookup.erase(1);
+        auto [id,dist]=lookup.find(query);
+        if(id){std::cout << *id << ' ';emit(dist);}else std::cout << "- ";
+        std::cout << AABBTreeLines::point_outside_closed_contours(lines,tree,origin) << ' ';
+        Linef ray(origin,Vec2d(0,0));
+        auto crossings=AABBTreeLines::get_intersections_with_line<false,Vec2d>(lines,tree,ray);
+        std::cout << crossings.size() << ' ';
+        for(auto [pos,i]:crossings){emit(pos.x());emit(pos.y());std::cout << i << ' ';}
+        if(!has_duplicate_successive_points(ring)&&Circle::try_create_circle(ring,1e12,2e8,circle)){
+            emit(circle.center);emit(circle.radius);
+        }else std::cout << "- ";
         std::cout << "end";
         std::cout << '\n';
     }

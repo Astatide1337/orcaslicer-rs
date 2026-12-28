@@ -333,6 +333,41 @@ fn replay(row: &str) -> String {
     dump!(cp.points);
     emit!(cp.remove_same_neighbor() as u8);
     dump!(cp.points);
+    let mut lookup = ClosestPointInRadiusLookup::new(200000000);
+    let point = |i: usize| Point::new(cloud[i][0] as Coord, cloud[i][1] as Coord);
+    for i in 0..cloud.len() {
+        lookup.insert(i, point(i))
+    }
+    let all = lookup.find_all(query).collect::<Vec<_>>();
+    emit!(all.len());
+    for (i, d) in all {
+        emit!(i);
+        bits!(d)
+    }
+    lookup.erase(1, point(1));
+    if let Some((i, d)) = lookup.find(query) {
+        emit!(i);
+        bits!(d)
+    } else {
+        emit!("-")
+    }
+    emit!(tree.point_outside_closed_contours(origin));
+    let hits = tree.intersections(Linef::new(origin, [0., 0.]));
+    emit!(hits.len());
+    for ([x, y], i) in hits {
+        bits!(x);
+        bits!(y);
+        emit!(i)
+    }
+    let ring = [a, b, c, d].map(small);
+    if !has_duplicate_successive_points(&ring, false)
+        && let Some(circle) = Circle::fit(&ring, 1e12, 2e8, scale)
+    {
+        xy!(circle.center);
+        bits!(circle.radius)
+    } else {
+        emit!("-")
+    }
     out.push_str("end");
     out
 }
