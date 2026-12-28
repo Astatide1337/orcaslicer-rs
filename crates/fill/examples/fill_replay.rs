@@ -392,8 +392,10 @@ fn replay(line: &str) -> String {
     out
 }
 fn main() {
+    use std::io::Write as _;
+    let mut output = io::BufWriter::new(io::stdout().lock());
     for line in io::stdin().lines() {
-        println!("{}", replay(&line.unwrap()))
+        writeln!(output, "{}", replay(&line.unwrap())).unwrap()
     }
 }
 #[test]

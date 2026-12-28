@@ -63,27 +63,36 @@ impl Graph {
         let h = self[id].hit;
         let n = self.rings[h.ring].points.len();
         let adjacent = if right { x + 1 } else { x.wrapping_sub(1) };
-        let horizontal = self
-            .cols
-            .get(adjacent)
-            .into_iter()
-            .flatten()
-            .enumerate()
-            .filter(|(_, v)| v.hit.low == h.low)
-            .map(|(j, v)| ((adjacent, j), v));
-        let vertical = self.cols[x].iter().enumerate().filter(|(_, v)| v.hit.low != h.low).map(|(j, v)| ((x, j), v));
-        horizontal
-            .chain(vertical)
-            .filter(|(_, v)| v.hit.ring == h.ring)
-            .min_by_key(|(_, v)| {
+        let mut result = None;
+        let mut best = n;
+        for col in [adjacent, x] {
+            let Some(nodes) = self.cols.get(col) else { continue };
+            for (j, v) in nodes.iter().enumerate() {
+                if v.hit.ring != h.ring || (v.hit.low == h.low) != (col == adjacent) {
+                    continue;
+                }
                 let k = v.hit.segment;
-                if right == h.low { (k + n - h.segment) % n } else { (h.segment + n - k) % n }
-            })
-            .map(|(id, _)| id)
+                // The same edge is an unbeatable continuation. Adjacent columns win ties.
+                if k == h.segment {
+                    return Some((col, j));
+                }
+                let (a, b) = if right == h.low { (k, h.segment) } else { (h.segment, k) };
+                let distance = if a >= b { a - b } else { a + n - b };
+                if distance < best {
+                    best = distance;
+                    result = Some((col, j))
+                }
+            }
+        }
+        result
     }
     fn connect(&mut self, max: Coord, disconnect: bool) {
         for x in 0..self.cols.len() {
             for i in 0..self.cols[x].len() {
+                // Only inner intersections can continue along the perimeter.
+                if !self.cols[x][i].inner {
+                    continue;
+                }
                 let id = (x, i);
                 let mut links =
                     [false, true].map(|right| self.link(id, right).map(|to| Link { to, quality: Quality::Valid }));
