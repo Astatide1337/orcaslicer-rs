@@ -41,6 +41,7 @@ The program cannot slice yet: the units below are the parts it will be made of.
 | Wipe paths | `export` | GPT-6.3 Astra | `oracle/wipe_path/run.sh 88903 15000` matched 15,000 requests including arc fitting and zero gaps | no |
 | Curled external perimeters | `slicer` | GPT-6.3 Astra | `oracle/curled/run.sh 88903 15000` matched 15,000 layer stacks including tied intersections. PrintObject calls only estimate_malformations, which uses get_flow_width and estimate_curled_up_height. The support estimator is commented out. | no |
 | Z contouring | `slicer` | GPT-6.3 Astra | `oracle/contour_z/run.sh 88903 15000` matched 15,000 layer requests including sloped faces, misses, duplicate points and role filters | no |
+| Project and model files (partial) | `project` | GPT-6.3 Astra | `oracle/project/run.py` seeds 9517 and 9518, 1,200 per seed. Matched 2,400 BBS reads including 360 rejections, 2,040 saves, 4,080 cross-reads, 1,200 Prusa reads and 1,200 plain or zipped AMF reads. Real multi-object saves differ in XML order. See below. | no |
 
 Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts that take one.
 
@@ -56,3 +57,13 @@ The fuzzy oracles seed the original sampler with 42 in a temporary translation u
 The wall oracle limits TBB to one worker. Rust keeps one caller-provided MT19937 across the same input sequence.
 Whole objects use a new generator per layer, seeded with the seed plus the layer index, so that threads do not change the result.
 Both compare the complete output without a tolerance.
+
+## Project file comparison
+
+Build `oracle/project/main.cpp` with `oracle/reference_program.sh` into `~/.cache/orcaslicer-rs/project/main` and build the release example `project_replay`. Run `python oracle/project/run.py <fresh-scratch-directory> 9517 1200` and repeat with 9518. Odd seeds save split packages. The comparison checks every member name, order and decompressed byte, including production UUIDs. ZIP timestamps and compression are outside that comparison.
+
+The 12 upstream 3MF files and an official CLI export of `20mm_cube.obj` matched on load and on both cross-reads. The dump includes names, transforms, source fields, mesh, paint, config serialization, height data, brim points, cut and assembly data, plate names and locks and custom G-code. It uses float bits for geometry. It does not cover every field or raw config float bits. Both OBJ and STL cube imports and their OBJ, ASCII STL and binary STL exports matched.
+
+The C++ writer iterates a map keyed by object pointers for model settings. It wrote object IDs 4, 7, 33 for OrcaSliced alone and 7, 4, 33 after other files. Rust uses model order. Strict archive comparison still counts these differences. The last run had eight such mismatches in 13 archives, an earlier run nine. All other entries matched and the differing records matched byte for byte when checked individually. With CPUs 0–2 and a virtual memory limit of 8,000,000 KiB, the two seeded BBS load, dump and save batches together took 0.784 s in Rust and 2.465 s in C++. These are whole-process timings including output and filesystem costs.
+
+Partial coverage includes plate statistics, embedded presets, text and emboss, backup recovery, version and substitution handling, malformed files and strategy combinations. The reader caps ZIP input and total uncompressed data at 256 MiB each and bounds XML nodes and component expansion. Restore uses sibling object archives and ignores external paths in origin.txt. Secure content, standalone SVG geometry, STEP, Draco, Assimp and SLA remain outside this unit. The C++ brim importer indexes four values per point without checking for a partial final group. Rust ignores that incomplete point.
