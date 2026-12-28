@@ -49,6 +49,80 @@ fn islands(v: &V) -> Vec<ExPolygon> {
         })
         .collect()
 }
+fn parameters(v: &V, p: &SlicingParameters, object: &[Layer]) -> SupportParameters {
+    use orca_config::{
+        DynamicConfig, SubstitutionContext, SubstitutionRule, defs,
+        static_config::{FullPrintConfig, StaticConfig},
+    };
+    let mut config = DynamicConfig::new(&defs::PRINT_CONFIG);
+    for (key, value) in v["config"].as_object().unwrap() {
+        let mut context = SubstitutionContext::new(SubstitutionRule::Disable);
+        config.set_deserialize(key, value.as_str().unwrap(), &mut context).unwrap();
+    }
+    let mut full = FullPrintConfig::default();
+    full.apply(&config).unwrap();
+    let extruders: Vec<_> = array(&v["extra"][3]).iter().map(|x| x.as_u64().unwrap() as u32).collect();
+    let ratios: Vec<_> = array(&v["ratios"]).iter().map(number).collect();
+    SupportParameters::new(
+        &full.print,
+        ObjectSettings {
+            config: &full.object,
+            slicing: p,
+            layers: object,
+            extruders: &extruders,
+            bridge_ratios: &ratios,
+            scale: orca_geometry::Scale::Standard,
+            bambu: v["extra"][2] == true,
+        },
+    )
+    .unwrap()
+}
+fn settings(q: &SupportParameters) -> V {
+    let bits = |x: f32| (x as f64).to_bits();
+    let flow = |f: orca_toolpath::Flow| {
+        json!([bits(f.width), bits(f.height), bits(f.spacing), bits(f.nozzle_diameter), f.bridge])
+    };
+    json!([
+        flow(q.first),
+        flow(q.base),
+        flow(q.interface),
+        flow(q.bottom),
+        flow(q.raft),
+        flow(q.ironing_flow),
+        q.width.to_bits(),
+        q.can_merge,
+        q.min_height.to_bits(),
+        q.gap_xy.to_bits(),
+        q.first_gap.to_bits(),
+        bits(q.base_angle),
+        bits(q.interface_angle),
+        q.top_spacing.to_bits(),
+        q.bottom_spacing.to_bits(),
+        q.top_density.to_bits(),
+        q.bottom_density.to_bits(),
+        q.raft_density.to_bits(),
+        q.spacing.to_bits(),
+        q.density.to_bits(),
+        q.style as i32,
+        q.base_pattern as i32,
+        q.interface_pattern as i32,
+        q.raft_pattern as i32,
+        q.contact_pattern as i32,
+        q.sheath,
+        q.double_wall_area.to_bits(),
+        bits(q.raft_first_angle),
+        bits(q.raft_base_angle),
+        bits(q.raft_angle),
+        bits(q.raft_interface_angle(0)),
+        bits(q.raft_interface_angle(1)),
+        bits(q.support_interface_angle(0)),
+        bits(q.support_interface_angle(1)),
+        q.independent,
+        q.ironing,
+        q.ironing_pattern as i32,
+        bits(q.ironing_spacing)
+    ])
+}
 fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
     use std::time::Instant;
     let s = &v["settings"];
@@ -56,6 +130,8 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
     let r = &v["raft_params"];
     let n = |v: &V| v.as_u64().unwrap() as usize;
     let p = SlicingParameters {
+        layer_height: number(&v["extra"][0]),
+        zero_gap_interface_bottom: v["extra"][1] == true,
         base_raft_layers: n(&r[0]),
         interface_raft_layers: n(&r[1]),
         contact_raft_layer_height: number(&v["contact_height"]),
@@ -75,6 +151,7 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
         .iter()
         .map(|l| Layer { print_z: number(&l[0]), height: number(&l[1]), lslices: islands(&l[2]), ..Default::default() })
         .collect();
+    let q = parameters(v, &p, &object);
     let sharp =
         if v["raft"] != 0 { raft_sharp_tails(&object, number(&v["width"])) } else { vec![vec![]; object.len()] };
     let start = Instant::now();
@@ -84,19 +161,22 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
     let mut bottom = layers(&v["bottom"], Kind::BottomContact);
     let areas: Vec<_> = v["areas"].as_array().into_iter().flatten().map(paths).collect();
     let start = Instant::now();
-    let mut mid = intermediate_layers(&p, &object, &bottom, &mut top, s[5] == true, number(&s[6]));
+    let mut mid = intermediate_layers(&p, &object, &bottom, &mut top, !q.independent, q.min_height);
     generate_base_layers(
         &p,
         &object,
         &bottom,
         &top,
         &mut mid,
-        BaseAreas { projected: &areas, sharp_tails: &sharp, gap_xy: number(&g[3]) },
+        BaseAreas { projected: &areas, sharp_tails: &sharp, gap_xy: q.gap_xy },
     );
     trim_top_contacts(&bottom, &mut top);
     *elapsed += start.elapsed();
     let mut out =
         json!({"covered":covered.iter().map(|x| dump(x)).collect::<Vec<_>>(),"top":output(&top),"mid":output(&mid)});
+    out["parameters"] = settings(&q);
+    let counts = q.counts;
+    out["interface_params"] = json!([counts.top, counts.bottom, counts.top_base, counts.bottom_base]);
     let d = &v["detection"];
     let mut candidates = Vec::new();
     let mut detected = Vec::new();
@@ -131,7 +211,7 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
         if !c.contact.is_empty() {
             let bridge = number(&m[3]);
             for mut layer in
-                top_contact_layers(&p, &object, i, s[5] == false, number(&s[6]), (bridge > 0.).then_some(bridge))
+                top_contact_layers(&p, &object, i, q.independent, q.min_height, (bridge > 0.).then_some(bridge))
             {
                 layer.polygons = c.contact.clone();
                 candidates.push(layer);
@@ -141,7 +221,7 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
         detected.push(json!([dump(&c.overhang), dump(&c.contact), dump(&c.enforced), (c.min_width as f64).to_bits()]));
     }
     let start = Instant::now();
-    let merged = merge_contact_layers(candidates, p.first_print_layer_height, number(&s[6]));
+    let merged = merge_contact_layers(candidates, p.first_print_layer_height, q.min_height);
     *elapsed += start.elapsed();
     out["candidates"] = json!(output(&merged));
     out["detection"] = json!(detected);
@@ -161,17 +241,15 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
         }
         (dense, layers(&snug[2], Kind::Base))
     } else {
-        let c = &v["interface_params"];
-        let counts = InterfaceCounts { top: n(&c[0]), bottom: n(&c[1]), top_base: n(&c[2]), bottom_base: n(&c[3]) };
         let start = Instant::now();
         let result = grid_interfaces(counts, &bottom, &top, &mut mid);
         *elapsed += start.elapsed();
         result
     };
     let settings = RaftSettings {
-        first_layer_gap: number(&r[4]),
+        first_layer_gap: q.first_gap,
         expansion: number(&r[5]),
-        scaled_width: r[6].as_i64().unwrap(),
+        scaled_width: q.first.scaled_width(orca_geometry::Scale::Standard),
         object: &object[0].lslices,
         brim: &[],
     };

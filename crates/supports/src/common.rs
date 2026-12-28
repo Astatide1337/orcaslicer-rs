@@ -3,6 +3,7 @@ use super::{GeneratorLayer as G, Kind};
 use orca_geometry::*;
 use orca_slicer::slicing::SlicingParameters;
 
+#[derive(Clone, Copy, Debug)]
 pub struct InterfaceCounts {
     pub top: usize,
     pub bottom: usize,

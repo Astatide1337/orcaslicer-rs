@@ -183,7 +183,26 @@ int main() {
         input["raft_params"] = {p.base_raft_layers, p.interface_raft_layers, bits(p.base_raft_layer_height),
             bits(p.interface_raft_layer_height), bits(params.gap_xy_first_layer),
             bits(o->config().raft_first_layer_expansion), params.first_layer_flow.scaled_width()};
-        input["interface_params"] = {params.num_top_interface_layers, params.num_bottom_interface_layers,
+        input["config"] = r["config"];
+        input["extra"] = {bits(p.layer_height), p.zero_gap_interface_bottom, print.is_BBL_printer(), o->object_extruders()};
+        for (size_t i = 0; i < o->num_printing_regions(); ++i)
+            input["ratios"].push_back(bits(o->printing_region(i).config().bridge_flow));
+        auto flow = [](const Flow &f) { return json{bits(f.width()), bits(f.height()), bits(f.spacing()), bits(f.nozzle_diameter()), f.bridge()}; };
+        output["parameters"] = {
+            flow(params.first_layer_flow), flow(params.support_material_flow), flow(params.support_material_interface_flow),
+            flow(params.support_material_bottom_interface_flow), flow(params.raft_interface_flow), flow(params.ironing_flow),
+            bits(params.support_extrusion_width), params.can_merge_support_regions, bits(params.support_layer_height_min),
+            bits(params.gap_xy), bits(params.gap_xy_first_layer), bits(params.base_angle), bits(params.interface_angle),
+            bits(params.top_interface_spacing), bits(params.bottom_interface_spacing), bits(params.top_interface_density),
+            bits(params.bottom_interface_density), bits(params.raft_interface_density), bits(params.support_spacing),
+            bits(params.support_density), int(params.support_style), int(params.base_fill_pattern),
+            int(params.interface_fill_pattern), int(params.raft_interface_fill_pattern), int(params.contact_fill_pattern),
+            params.with_sheath, bits(params.tree_branch_diameter_double_wall_area_scaled),
+            bits(params.raft_angle_1st_layer), bits(params.raft_angle_base), bits(params.raft_angle_interface),
+            bits(params.raft_interface_angle(0)), bits(params.raft_interface_angle(1)),
+            bits(params.support_interface_angle(0)), bits(params.support_interface_angle(1)),
+            params.independent_layer_height, params.ironing, int(params.ironing_pattern), bits(params.ironing_spacing)};
+        output["interface_params"] = {params.num_top_interface_layers, params.num_bottom_interface_layers,
             params.num_top_base_interface_layers, params.num_bottom_base_interface_layers};
         SupportGeneratorLayersPtr empty;
         bool grid = params.support_style == smsGrid;

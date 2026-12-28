@@ -9,6 +9,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+orca-config.workspace = true
+orca-toolpath = { path = "../toolpath" }
 orca-geometry.workspace = true
 orca-slicer.workspace = true
 

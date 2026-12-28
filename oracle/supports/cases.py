@@ -24,4 +24,16 @@ for i in range(int(sys.argv[2])):
         config.update(support_filament="1", support_interface_filament="2",
                       support_interface_top_layers=extra.choice(["2", "3", "4"]),
                       support_interface_bottom_layers=extra.choice(["-1", "2", "3"]))
+    if i % 4 == 3:
+        config.update(support_angle=str(extra.randint(0, 179)),
+                      support_ironing=str(extra.randrange(2)),
+                      support_ironing_flow=extra.choice(["10%", "17%"]),
+                      support_interface_pattern=extra.choice([
+                          "auto", "grid", "rectilinear", "concentric",
+                          "rectilinear_interlaced", "spiralinset"]),
+                      support_base_pattern=extra.choice(["default", "honeycomb", "rectilinear"]),
+                      support_interface_spacing=extra.choice(["0", "0.1", "0.3"]),
+                      support_interface_top_layers=extra.choice(["0", "1", "3"]),
+                      support_line_width=extra.choice(["0.4", "0.45", "110%"]),
+                      raft_layers=extra.choice(["0", "2", "4", "5"]))
     print(json.dumps(request))
