@@ -13,8 +13,9 @@ use orca_config::static_config::PrintConfig;
 use orca_gcode::LiftType;
 use orca_gcode::processor::scan::last_z;
 use orca_geometry::{Coord, EPSILON, Point, PrintOrder, chain_points, order_points_with_strategy};
+use orca_model::ObjectId;
 use orca_model::custom_gcode::Type;
-use orca_slicer::print::tool_ordering::{WipeEntity, WipingExtrusions};
+use orca_slicer::print::tool_ordering::{Gradient, MixedGroup, WipeEntity, WipingExtrusions};
 use orca_slicer::print::{Layer, Result, SupportLayer};
 use orca_toolpath::{ExtrusionEntity, ExtrusionEntityCollection, ExtrusionLoop, ExtrusionRole};
 use std::collections::{BTreeMap, BTreeSet};
@@ -137,6 +138,45 @@ struct Pass<'p> {
     /// Whether only what cleans the nozzle prints, or only the rest. `None` when nothing cleans it.
     cleaning: Option<bool>,
     wiping: Option<&'p WipingExtrusions>,
+}
+
+/// What one component prints of a layer that a mixed filament splits.
+#[derive(Clone, Copy)]
+struct Split<'p> {
+    group: &'p MixedGroup,
+    /// The place of the component among those of the group, from the bottom up.
+    part: usize,
+    print_z: f64,
+}
+impl Split<'_> {
+    /// The height of the part and its top, when everything on the layer has the same shares.
+    fn even(&self) -> (f64, f64) {
+        self.stacked(&self.group.heights)
+    }
+    fn stacked(&self, heights: &[f64]) -> (f64, f64) {
+        let below = heights[..self.part].iter().fold(0., |a, b| a + b);
+        (heights[self.part], self.print_z - self.group.height + below + heights[self.part])
+    }
+    fn with(&self, gradient: Option<&Gradient>) -> (f64, f64) {
+        let Some(gradient) = gradient else { return self.even() };
+        let (own, height) = (gradient.ratio(), self.group.height);
+        let share = |i| if i == self.group.first_index { own * height } else { (1. - own) * height };
+        self.stacked(&(0..self.group.components.len()).map(share).collect::<Vec<_>>())
+    }
+    /// The last layer of a gradient does not split when the component that rules it would get below the other one.
+    /// `None` when the other component has nothing to print then.
+    fn of_part(&self, gradient: &Gradient) -> Option<(f64, f64)> {
+        let own = gradient.ratio();
+        if let (true, &[a, b]) = (gradient.index + 1 == gradient.total, &self.group.components[..]) {
+            let (first, second) = if self.group.first_index == 0 { (a, b) } else { (b, a) };
+            let (ruling, other) = if own >= 1. - own { (first, second) } else { (second, first) };
+            if ruling < other {
+                let prints = self.group.components[self.part] == ruling;
+                return prints.then_some((self.group.height, self.print_z));
+            }
+        }
+        Some(self.with(Some(gradient)))
+    }
 }
 
 /// Where the settings have the bed temperatures of a plate, for the first layer second.
@@ -421,7 +461,10 @@ impl<'a> Exporter<'a> {
                                        entities: Vec<&'a ExtrusionEntity>,
                                        key: Option<WipeEntity>| {
                             let filament = filament as usize;
-                            let filament = if used.contains(&filament) { filament } else { used[used.len() - 1] };
+                            // Layers that a mixed filament splits print it on their own.
+                            let known =
+                                used.contains(&filament) || tools.groups.iter().any(|g| g.slot as usize == filament);
+                            let filament = if known { filament } else { used[used.len() - 1] };
                             let Some((start, _)) = start.endpoints() else { return };
                             let instances = self.print.objects[at.object].instances.len();
                             let copies =
@@ -831,12 +874,13 @@ impl<'a> Exporter<'a> {
         let paths = self.collect_paths(layers, tools, wiping);
         let farthest = self.farthest_enabled();
         if farthest {
-            self.compute_farthest(layers, &used, wiping);
+            self.compute_farthest(layers, tools, wiping);
             timelapse_within &= !self.state.photos.inline;
         }
         let empty = vec![];
         let mut plans: BTreeMap<usize, Vec<Visit>> = BTreeMap::new();
-        for &filament in &used {
+        let slots = tools.groups.iter().map(|g| g.slot as usize);
+        for filament in used.iter().copied().chain(slots) {
             let paths = paths.get(&filament).filter(|p| !p.is_empty());
             plans.insert(filament, paths.map_or(vec![], |p| self.plan(layers, p, single)));
         }
@@ -862,13 +906,15 @@ impl<'a> Exporter<'a> {
             }
             let visits = &plans[&filament];
             if !by_object(c) && self.state.exclude_objects && c.support_object_skip_flush {
-                let ids: BTreeSet<_> = visits.iter().map(|v| self.label_id(v.instance)).collect();
+                let slots = tools.groups.iter().filter(|g| g.components.contains(&(filament as u32)));
+                let split = slots.flat_map(|g| &plans[&(g.slot as usize)]);
+                let ids: BTreeSet<_> = visits.iter().chain(split).map(|v| self.label_id(v.instance)).collect();
                 self.state.change_mask = (!ids.is_empty()).then(|| self.label_mask(ids)).transpose()?;
             }
             let finishes = Some(&filament) == used.last() && tools.wipe_tower_layer_ends;
             let idle = has_tower && self.tower_is_idle(filament, finishes)?;
             let two = c.nozzle_diameter.len() == 2;
-            let photo = !two || (self.tool() == self.most_used_extruder) != farthest;
+            let photo = !two || self.photographs() != farthest;
             let leaves = if has_tower { !idle } else { two && self.writer.need_toolchange(filament) };
             if timelapse_within && leaves && photo {
                 self.retract(&mut out, false, false, lift, true, ExtrusionRole::None);
@@ -891,7 +937,7 @@ impl<'a> Exporter<'a> {
             if has_tower {
                 self.last_tag_role = ExtrusionRole::WipeTower;
             }
-            let paths = paths.get(&filament).unwrap_or(&empty);
+            let own = paths.get(&filament).unwrap_or(&empty);
             if c.belt_printer {
                 for at in layers {
                     if at.band.is_some() {
@@ -912,7 +958,7 @@ impl<'a> Exporter<'a> {
                         emitted[visit.at] = true;
                     }
                     let pass = Pass { tools, first_layer, filament, cleaning, wiping };
-                    self.visit(&mut out, visit, &layers[visit.at], &paths[visit.at], pass, |e, out, fills| {
+                    self.visit(&mut out, visit, &layers[visit.at], &own[visit.at], pass, |e, out, fills| {
                         if timelapse_within && !has_tower && i3 && fills {
                             e.retract(out, false, false, lift, true, ExtrusionRole::None);
                             e.insert_timelapse(out, print_z, false);
@@ -920,6 +966,43 @@ impl<'a> Exporter<'a> {
                         }
                     })?;
                 }
+            }
+            for group in &tools.groups {
+                let Some(part) = group.components.iter().position(|c| *c as usize == filament) else { continue };
+                let (visits, slot) = (&plans[&(group.slot as usize)], paths.get(&(group.slot as usize)));
+                let Some(slot) = slot.filter(|_| !visits.is_empty()) else { continue };
+                let split = Split { group, part, print_z };
+                let (height, z) = split.even();
+                self.sublayer = Some((height / group.height, height));
+                self.nominal_z = z;
+                out += &self.set_extruder(filament, z, ChangeOptions::default())?;
+                let mut visits: Vec<_> = visits.iter().filter(|v| v.first).collect();
+                if single.is_none() && !by_object(c) && c.print_order != enums::PrintOrder::AsObjectList {
+                    visits.sort_by_key(|v| (v.at, v.instance.1));
+                }
+                for visit in visits {
+                    self.visit_split(
+                        &mut out,
+                        visit,
+                        &layers[visit.at],
+                        &slot[visit.at],
+                        split,
+                        first_layer,
+                        |e, out, fills| {
+                            if timelapse_within && !has_tower && i3 && fills {
+                                e.retract(out, false, false, lift, true, ExtrusionRole::None);
+                                e.insert_timelapse(out, print_z, false);
+                                timelapse_within = false;
+                            }
+                        },
+                    )?;
+                }
+                self.sublayer = None;
+            }
+            if !tools.groups.is_empty() {
+                self.writer.add_object_end_label(&mut out);
+                self.nominal_z = print_z;
+                self.need_layer_lift = true;
             }
         }
         // A coincident brim can have no printable object path on its own tool.
@@ -939,10 +1022,8 @@ impl<'a> Exporter<'a> {
         }
         if timelapse_within && c.timelapse_type == enums::TimelapseType::Traditional {
             // The photo shows a part or a nozzle change, or leaves a mark on thin walls.
-            self.flawed_photos |= i3
-                || c.nozzle_diameter.len() == 2
-                    && self.writer.filament().is_some()
-                    && self.tool() != self.most_used_extruder;
+            self.flawed_photos |=
+                i3 || c.nozzle_diameter.len() == 2 && self.writer.filament().is_some() && !self.photographs();
         }
         if timelapse_within || self.state.photos.inline {
             if on(&c.retract_when_changing_layer, self.fi()) {
@@ -996,25 +1077,7 @@ impl<'a> Exporter<'a> {
                 self.brim(out, visit.instance)?;
             }
         }
-        let current = at.current().ok_or_else(|| fail("An object without a layer"))?;
-        let over_raft = at.layer.is_some_and(|l| l.id > 0 && l.id == object.slicing.raft_layers());
-        self.r = &print.settings.default_region_config;
-        self.o = &object.config;
-        self.current = Some(current);
-        self.object_layer_over_raft = over_raft;
-        self.follow_layer(true)?;
-        let note = format!("printing object {} id:{} copy {}", object.model.name, visit.instance.0, visit.instance.1);
-        if c.gcode_label_objects {
-            let _ = writeln!(out, "; {note}");
-        }
-        let [start, end] =
-            if self.state.exclude_objects { self.exclude_labels(visit.instance)? } else { Default::default() };
-        if self.state.exclude_objects && !start.is_empty() {
-            self.writer.start_label = start;
-        }
-        let shift = object.instances[visit.instance.1].shift;
-        self.crossing.external_once |= self.state.last_copy.replace((at.object, shift)) != Some((at.object, shift));
-        self.instance_origin(shift);
+        let (current, over_raft, end) = self.arrive(out, visit, at)?;
         if let Some((fills, role)) = paths.support.filter(|_| visit.first) {
             let support = at.support.expect("paths of support come from a support layer");
             self.enter(Current::of_support(at.object, support), false)?;
@@ -1040,13 +1103,144 @@ impl<'a> Exporter<'a> {
             self.fills(out, island, true)?;
         }
         if c.gcode_label_objects {
-            let _ = writeln!(out, "; stop {note}");
+            let _ = writeln!(out, "; stop {}", self.instance_note(visit));
         }
+        self.leave(end);
+        Ok(())
+    }
+
+    fn instance_note(&self, visit: &Visit) -> String {
+        let (object, copy) = visit.instance;
+        format!("printing object {} id:{object} copy {copy}", self.print.objects[object].model.name)
+    }
+
+    /// Prepares for an instance. Returns the layer, whether it is the first one over a raft, and the closing label.
+    fn arrive(
+        &mut self,
+        out: &mut String,
+        visit: &Visit,
+        at: &LayerToPrint<'a>,
+    ) -> Result<(Current<'a>, bool, String)> {
+        let (print, c) = (self.print, self.c);
+        let object = &print.objects[at.object];
+        let current = at.current().ok_or_else(|| fail("An object without a layer"))?;
+        let over_raft = at.layer.is_some_and(|l| l.id > 0 && l.id == object.slicing.raft_layers());
+        self.r = &print.settings.default_region_config;
+        self.o = &object.config;
+        self.current = Some(current);
+        self.object_layer_over_raft = over_raft;
+        self.follow_layer(true)?;
+        if c.gcode_label_objects {
+            let _ = writeln!(out, "; {}", self.instance_note(visit));
+        }
+        let [start, end] =
+            if self.state.exclude_objects { self.exclude_labels(visit.instance)? } else { Default::default() };
+        if self.state.exclude_objects && !start.is_empty() {
+            self.writer.start_label = start;
+        }
+        let shift = object.instances[visit.instance.1].shift;
+        self.crossing.external_once |= self.state.last_copy.replace((at.object, shift)) != Some((at.object, shift));
+        self.instance_origin(shift);
+        Ok((current, over_raft, end))
+    }
+    fn leave(&mut self, end: String) {
         if !self.writer.start_label.is_empty() {
             self.writer.start_label.clear();
         } else if self.state.exclude_objects && !end.is_empty() {
             self.writer.end_label = end;
         }
+    }
+
+    /// Prints what one component of a mixed filament has of an instance, all of it at once.
+    #[allow(clippy::too_many_arguments)]
+    fn visit_split(
+        &mut self,
+        out: &mut String,
+        visit: &Visit,
+        at: &LayerToPrint<'a>,
+        paths: &ObjectPaths<'a>,
+        split: Split,
+        first_layer: bool,
+        mut before_infill: impl FnMut(&mut Self, &mut String, bool),
+    ) -> Result<()> {
+        let group = split.group;
+        let (_, _, end) = self.arrive(out, visit, at)?;
+        let volume = |region: &usize| {
+            let (o, r) = self.plate.regions[*region];
+            self.print.objects[o].regions.all[r].gradient_volume
+        };
+        let whole = group.objects.get(&at.object);
+        // Parts with a gradient of their own print one after another, then everything else.
+        type Place = Option<(f64, f64)>;
+        let mut plan: Vec<(Place, Option<Option<ObjectId>>)> = vec![];
+        let mut rest = split.even();
+        let by_part = group.gradient && group.volumes.keys().any(|(o, _)| *o == at.object);
+        if by_part {
+            let uses = |region: &usize| {
+                let (o, r) = self.plate.regions[*region];
+                let c = &self.print.objects[o].regions.all[r].config;
+                [
+                    c.outer_wall_filament_id,
+                    c.inner_wall_filament_id,
+                    c.sparse_infill_filament_id,
+                    c.internal_solid_filament_id,
+                    c.top_surface_filament_id,
+                    c.bottom_surface_filament_id,
+                ]
+                .contains(&(group.slot as i32 + 1))
+            };
+            let found: BTreeSet<_> =
+                paths.islands.iter().flat_map(|i| i.keys()).filter(|r| uses(r)).map(volume).collect();
+            for part in found.iter().flatten() {
+                if let Some(gradient) = group.volumes.get(&(at.object, *part)) {
+                    plan.push((split.of_part(gradient), Some(Some(*part))));
+                }
+            }
+            if found.contains(&None) {
+                rest = split.with(whole);
+                plan.push((Some(rest), Some(None)));
+            }
+        } else {
+            rest = if group.gradient { split.with(whole) } else { rest };
+            plan.push((Some(rest), None));
+        }
+        let plan: Vec<_> = plan
+            .into_iter()
+            .filter_map(|(place, part)| {
+                let own = |island: &Island<'a>| -> Island<'a> {
+                    let mine = |r: &&usize| part.is_none_or(|part| volume(r) == part);
+                    let pieces = |r: &usize| {
+                        (*r, RegionPaths { walls: island[r].walls.clone(), fills: island[r].fills.clone() })
+                    };
+                    island.keys().filter(mine).map(pieces).collect()
+                };
+                Some((place?, paths.islands.iter().map(own).collect::<Vec<_>>()))
+            })
+            .collect();
+        for ((height, z), islands) in plan {
+            self.sublayer = Some((height / group.height, height));
+            self.nominal_z = z;
+            self.need_layer_lift = true;
+            for island in &islands {
+                self.walls(out, island, first_layer, false, false)?;
+                before_infill(self, out, island.values().any(|r| !r.fills.is_empty()));
+                self.fills(out, island, false)?;
+                self.walls(out, island, first_layer, false, true)?;
+                self.walls(out, island, first_layer, true, false)?;
+                self.fills(out, island, true)?;
+            }
+        }
+        if let Some((fills, role)) = paths.support {
+            if by_part {
+                self.nominal_z = rest.1;
+                self.need_layer_lift = true;
+            }
+            self.extrude_support(out, fills, role)?;
+            if matches!(role, ExtrusionRole::Mixed | ExtrusionRole::SupportMaterialInterface) {
+                self.extrude_support(out, fills, ExtrusionRole::Ironing)?;
+            }
+        }
+        self.leave(end);
         Ok(())
     }
 

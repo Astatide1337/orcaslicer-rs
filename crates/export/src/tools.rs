@@ -1,11 +1,12 @@
 //! What every layer prints with, from the tool ordering of the slicer.
 use crate::exporter::fail;
 use orca_config::enums::{FilamentMapMode, PrintSequence};
+use orca_config::mixer::{expand_mixed_filaments, has_any_mixed_filament};
 use orca_config::static_config::PrintConfig;
 use orca_slicer::print::grouping::Rules;
 use orca_slicer::print::tool_ordering::{BeltBrim, SupportLayer};
 pub use orca_slicer::print::tool_ordering::{LayerTools, ToolOrdering};
-use orca_slicer::print::{Error, Print, PrintObject, Result};
+use orca_slicer::print::{Print, PrintObject, Result};
 use orca_toolpath::{ExtrusionEntity, ExtrusionRole};
 
 fn support_layers(o: &PrintObject) -> Vec<SupportLayer> {
@@ -29,20 +30,13 @@ fn bands(o: &PrintObject) -> BeltBrim {
 pub fn of_print(print: &Print, primes: bool) -> Result<ToolOrdering> {
     let support: Vec<_> = print.objects.iter().map(support_layers).collect();
     let brims: Vec<_> = print.objects.iter().map(bands).collect();
-    check(ToolOrdering::for_print_with_bands(print, &support, &brims, None, primes)?)
+    ToolOrdering::for_print_with_bands(print, &support, &brims, None, primes)
 }
 
 /// One object on its own, after another one that ended with the filament `last`.
 pub fn of_object(print: &Print, object: usize, last: Option<usize>) -> Result<ToolOrdering> {
     let o = &print.objects[object];
-    check(ToolOrdering::for_object_with_bands(print, o, &support_layers(o), &bands(o), last.map(|f| f as u32), false)?)
-}
-
-fn check(order: ToolOrdering) -> Result<ToolOrdering> {
-    if order.layers.iter().any(|l| !l.groups.is_empty() || !l.resolution.is_empty()) {
-        return Err(Error::Unported("Mixed filaments"));
-    }
-    Ok(order)
+    ToolOrdering::for_object_with_bands(print, o, &support_layers(o), &bands(o), last.map(|f| f as u32), false)
 }
 
 /// What the layers of all objects need, when they print one after another. The order does not matter yet.
@@ -50,7 +44,15 @@ pub(crate) fn before_objects(print: &Print, instances: &[(usize, usize)]) -> Vec
     let layers = |&(o, _): &(usize, usize)| {
         let o = &print.objects[o];
         let order = ToolOrdering::unsorted(print, o, &support_layers(o), &bands(o), None);
-        order.layers.iter().map(|l| filaments(&l.extruders)).collect()
+        let c = &print.settings.config;
+        let expand = |ids: &[u32]| {
+            // The result is sorted, and the order counts when there is nothing to expand.
+            if !has_any_mixed_filament(&c.filament_is_mixed) {
+                return ids.to_vec();
+            }
+            expand_mixed_filaments(ids, &c.filament_is_mixed, &c.filament_mixed_components)
+        };
+        order.layers.iter().map(|l| filaments(&expand(&l.extruders))).collect()
     };
     instances.iter().map(layers).collect()
 }

@@ -383,8 +383,9 @@ impl Exporter<'_> {
         self.announce_cutter(filament);
         self.start_filament(&mut out, filament, false, temperature_override, masked);
         if self.ooze_prevention && !defer_wait && c.standby_temperature_delta != 0 {
-            let temperature = self.active_temperature(filament) as u32;
-            out.push_str(&self.writer.set_temperature(temperature, true, filament as i32));
+            let active = self.filament();
+            let temperature = self.active_temperature(active) as u32;
+            out.push_str(&self.writer.set_temperature(temperature, true, active as i32));
         }
         self.filament_pressure_advance(&mut out, filament);
         // The firmware may have moved the nozzle.
@@ -400,7 +401,7 @@ impl Exporter<'_> {
         let matrix = &c.flush_volumes_matrix;
         let part = |i: usize| ((matrix.len() / nozzles * i) as f64 + EPSILON) as usize;
         let matrix = if nozzles == 1 { &matrix[..] } else { &matrix[part(extruder)..part(extruder + 1)] };
-        let before = if self.extruder_id(old) == extruder { Some(old) } else { self.writer.loaded(extruder) };
+        let before = if self.written_extruder(old) == extruder { Some(old) } else { self.writer.loaded(extruder) };
         let volume = before.map_or(0., |before| {
             let volume = matrix.get(before * c.filament_colour.len() + filament).map_or(0., |v| *v as f32);
             (f64::from(volume) * get_at(&c.flush_multiplier, extruder)) as f32
@@ -441,7 +442,7 @@ impl Exporter<'_> {
         let old = self.writer.filament().or(self.start_filament.take());
         let volume = old.map_or(0., |old| self.purge_volume(old, filament));
         let old_i = old.map(|old| self.filament_index(old));
-        let old_extruder = old.map(|old| self.extruder_id(old));
+        let old_extruder = old.map(|old| self.written_extruder(old));
         let retraction = |v: &[f64], i: Option<usize>| i.map_or(0., |i| f64::from(*get_at(v, i) as f32));
         let id = |v: Option<usize>| v.map_or(-1, |v| v as i32);
 
@@ -475,7 +476,7 @@ impl Exporter<'_> {
         for (key, value) in [
             ("outer_wall_volumetric_speed", speed),
             ("filament_retract_length_nc", retraction(&c.filament_retract_length_nc, old_i)),
-            ("new_extruder_retracted_length", self.writer.tools.retracted_length(filament)),
+            ("new_extruder_retracted_length", self.writer.get_extruder_retracted_length(filament)),
             ("old_retract_length", retraction(&c.retraction_length, old_i)),
             ("new_retract_length", retraction(&c.retraction_length, Some(i))),
             ("old_retract_length_toolchange", retraction(&c.retract_length_toolchange, old_i)),

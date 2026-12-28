@@ -9,9 +9,12 @@ use std::collections::BTreeSet;
 pub struct FilamentUse {
     /// The filaments of every printed layer in their order.
     layers: Vec<Vec<u32>>,
+    /// The mixed filaments that some layer needs.
+    pub mixed: BTreeSet<usize>,
 }
 impl FilamentUse {
     pub(crate) fn add(&mut self, order: &ToolOrdering) {
+        self.mixed.extend(order.used_mixed.iter().map(|&id| id as usize));
         self.layers.extend(order.layers.iter().map(|l| l.extruders.clone()));
     }
 
@@ -210,7 +213,7 @@ mod tests {
     #[test]
     fn sets_of_filaments_come_in_the_order_of_the_hash_table() {
         // std::unordered_map gave this order for the same insertions.
-        let used = FilamentUse { layers: ORDER_IN.iter().map(|l| l.to_vec()).collect() };
+        let used = FilamentUse { layers: ORDER_IN.iter().map(|l| l.to_vec()).collect(), ..Default::default() };
         let found: Vec<_> = used.ranges().into_iter().map(|r| r.0).collect();
         assert_eq!(found, ORDER_OUT.iter().map(|l| l.to_vec()).collect::<Vec<_>>());
     }

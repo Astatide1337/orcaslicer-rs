@@ -245,6 +245,7 @@ struct Plate {
     /// Where items gather once something was there before.
     origin: Option<Point>,
 }
+#[derive(Clone, Copy)]
 struct Trial {
     translation: Point,
     rotation: f64,
@@ -570,8 +571,8 @@ impl Packer<'_> {
             return;
         }
         let b = placed.iter().filter(|v| !v.meta.is_virt_object).map(|v| v.b).reduce(combined).unwrap_or_default();
-        let target = bin.min
-            + Point::new((bin.size().x as f64 * self.center[0]) as i64, (bin.size().y as f64 * self.center[1]) as i64);
+        let target =
+            bin.min + Point::rounded(bin.size().x as f64 * self.center[0], bin.size().y as f64 * self.center[1]);
         let mut d = target - b.nest_center();
         let on_bin = |lo: i64, hi: i64, bin_lo: i64, bin_hi: i64, shift: i64| {
             if hi - lo >= bin_hi - bin_lo {
@@ -722,7 +723,7 @@ pub fn arrange(
             continue;
         }
         const MAX_PLATES: usize = 36;
-        let mut first = None;
+        let mut first: Option<(usize, Trial)> = None;
         let mut choice: Option<(usize, Trial, f64)> = None;
         // Whether it was tried again with only the excluded parts of the bed in the way.
         let mut retried = false;
@@ -733,7 +734,7 @@ pub fn arrange(
                 // The next bed gets the item as this one has turned it.
                 (a.translation, a.rotation) = (trial.translation, trial.rotation);
                 if let Some(score) = trial.score.filter(|s| *s < LARGE_COST_TO_REJECT) {
-                    first.get_or_insert(at);
+                    first.get_or_insert((at, trial));
                     let combined = plates.iter().fold(score, |sum, b| sum + b.score);
                     if choice.as_ref().is_none_or(|(_, _, best)| combined < *best) {
                         choice = Some((at, trial, combined));
@@ -742,11 +743,15 @@ pub fn arrange(
                 at += 1;
             }
             // The original would go on for ever with an item that no bed takes.
-            if callbacks.stopped() || first == Some(MAX_PLATES) || choice.is_none() && at > MAX_PLATES {
+            let first_at = first.as_ref().map(|(at, _)| *at);
+            if callbacks.stopped() || first_at == Some(MAX_PLATES) || choice.is_none() && at > MAX_PLATES {
                 a.bed_idx = -1;
                 break;
             }
-            if let Some((idx, trial, _)) = choice.take() {
+            // There is no plate after the last one, however well it would suit.
+            let best = choice.take().map(|(idx, trial, _)| (idx, trial));
+            let best = if best.as_ref().is_some_and(|(idx, _)| *idx == MAX_PLATES) { first.take() } else { best };
+            if let Some((idx, trial)) = best {
                 (a.bed_idx, a.itemid) = (idx as i32, count);
                 (a.translation, a.rotation) = (trial.translation, trial.rotation);
                 count += 1;

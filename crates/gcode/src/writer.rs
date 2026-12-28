@@ -150,9 +150,17 @@ impl GCodeWriter {
         self.current != Some(i)
     }
     pub fn init_extruder(&mut self, i: usize) {
-        if self.current.is_none() && self.ids.binary_search(&i).is_ok() {
+        if self.current.is_none()
+            && let Some(i) = self.known(i)
+        {
             self.load(i);
         }
+    }
+    /// The filament itself, or else the next one of the print. Objects that print one after another only announce the
+    /// filaments of their settings, so components of a mixed filament can be missing. The original then goes on with
+    /// the data of the next filament, and changes the filament again each time.
+    fn known(&self, i: usize) -> Option<usize> {
+        self.ids.get(self.ids.partition_point(|id| *id < i)).copied()
     }
     fn load(&mut self, i: usize) {
         self.current = Some(i);
@@ -165,8 +173,8 @@ impl GCodeWriter {
         if self.need_toolchange(i) { self.toolchange(i, self.tools.extruder_id(i) as i32) } else { String::new() }
     }
     pub fn toolchange(&mut self, i: usize, nozzle: i32) -> String {
-        assert!(self.ids.binary_search(&i).is_ok());
-        self.load(i);
+        let known = self.known(i).expect("a filament of the print, or one below them");
+        self.load(known);
         if !self.multiple() && (self.bbl || self.config().filament_diameter.len() <= 1) {
             return String::new();
         }

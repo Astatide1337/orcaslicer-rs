@@ -156,7 +156,9 @@ pub fn describe(
     let map = groups.extruders();
     let nozzles: BTreeMap<_, _> = groups.used.iter().filter_map(|f| nozzle(*f)).map(|n| (n.id, n)).collect();
     // Without what the start and end code say about it.
-    let weight = usage.total.iter().map(|(&id, volume)| volume * get_at(&settings.config.filament_density, id) * 0.001);
+    // The original also leaves out filaments that the settings of objects printed in turn do not name.
+    let named = usage.total.iter().filter(|(id, _)| sliced.filaments.contains(id));
+    let weight = named.map(|(&id, volume)| volume * get_at(&settings.config.filament_density, id) * 0.001);
     let weight = weight.fold(0., |a, b| a + b);
     let warning = |w: &orca_gcode::processor::SliceWarning| Warning {
         message: w.message.into(),
@@ -175,6 +177,7 @@ pub fn describe(
         is_bbl_printer: settings.is_bbl_printer,
         limits,
         filaments,
+        mixed: export.filaments.mixed.iter().copied().collect(),
         warnings: export.result.warnings.iter().map(warning).collect(),
         layers: export.filaments.ranges(),
         changes: export.filaments.changes(&map),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""arrange.py SEED COUNT [JOBS] [N]: places random models with the settings of random cases of e2e, slices all plates with both programs and compares every file. N runs only that case."""
+"""arrange.py SEED COUNT [JOBS] [N]: places random models with the settings of random cases of e2e, slices all plates with both programs and compares every file. N runs only that case. ORCA_PARTS=1 makes one object of the models."""
 import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import glob, os, random, shutil, subprocess, sys
 from settings import arguments, cache, hidden, main, programs, report
@@ -17,6 +17,12 @@ def case(seed, n):
     if rng.random() < .3: args += ['--rotate', str(rng.randint(-180, 180))]
     if rng.random() < .2: args += ['--orient', '1']
     if rng.random() < .3: args.append('--print-sequence=by object')
+    if os.environ.get('ORCA_PARTS'):
+        # All models become parts of one object, and gradients of mixed filaments may run through each part.
+        args = [a for a in args if not a.startswith(('--clone-objects', '--load-filament-ids'))] + ['--assemble', '--filament-mixed-gradient-per-part=' + ','.join(rng.choice('011') for _ in range(few))]
+        for key, value in (('filament-mixed-gradient', ','.join('1' * few)), ('enable-mixed-color-sublayer', '1')):
+            args = [f'--{key}={value}' if a.startswith(f'--{key}=') and rng.random() < .8 else a for a in args]
+        count = rng.choice([2, 2, 3])
     return ['--export-statistics', '--slice', '0', '--outputdir', 'out', *args, *(rng.choice(models) for _ in range(count))]
 def run(program, seed, n):
     d = f'{cache}/cli/arrange/s{seed}_{n}/{program}'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d + '/out')

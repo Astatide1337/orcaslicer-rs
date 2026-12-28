@@ -622,6 +622,9 @@ impl<'a> Exporter<'a> {
                 v *= r.first_layer_flow_ratio;
             }
         }
+        if let Some((share, _)) = self.sublayer {
+            v *= share;
+        }
         Flow { mm3_per_mm: v, e_per_mm: v / self.writer.tools.filament_crossection(self.filament()) }
     }
 
@@ -1060,9 +1063,10 @@ impl<'a> Exporter<'a> {
             self.last_width = path.width;
             writeln!(out, ";{}{}", self.tag(Tag::Width), format_g(path.width.into(), 6)).unwrap();
         }
-        if after_tower || f64::from((self.last_height - path.height).abs()) > EPSILON {
-            self.last_height = path.height;
-            writeln!(out, ";{}{}", self.tag(Tag::Height), format_g(path.height.into(), 6)).unwrap();
+        let height = self.sublayer.map_or(path.height, |(_, height)| height as f32);
+        if after_tower || f64::from((self.last_height - height).abs()) > EPSILON {
+            self.last_height = height;
+            writeln!(out, ";{}{}", self.tag(Tag::Height), format_g(height.into(), 6)).unwrap();
         }
     }
 

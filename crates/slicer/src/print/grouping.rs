@@ -33,6 +33,11 @@ impl NozzleGroups {
     fn each(&self, value: impl Fn(&Nozzle) -> i32) -> Vec<i32> {
         self.map.iter().map(|&n| self.nozzles.get(n).map_or(-1, &value)).collect()
     }
+    /// The extruder of each filament, counted from 1. Those that nothing uses keep what the settings say.
+    pub fn extruders_of_used(&self, map: &[i32]) -> Vec<i32> {
+        let map = if map.len() == self.map.len() { map.to_vec() } else { vec![1; self.map.len()] };
+        update_used(&map, &self.extruders(), &self.used)
+    }
     /// Counted from 1.
     pub fn extruders(&self) -> Vec<i32> {
         self.each(|n| n.extruder as i32 + 1)
@@ -526,7 +531,7 @@ impl PrintSettings {
             if map.len() == groups.map.len() { map.to_vec() } else { vec![default; groups.map.len()] }
         };
         let c = &self.config;
-        let extruders = update_used(&sized(&c.filament_map, 1), &groups.extruders(), &groups.used);
+        let extruders = groups.extruders_of_used(&c.filament_map);
         let volumes = update_used(&sized(&c.filament_volume_map, 0), &groups.volumes(), &groups.used);
         self.update_filament_maps(extruders, volumes, groups.nozzle_map())?;
         self.nozzle_groups = Some(groups);

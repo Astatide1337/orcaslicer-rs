@@ -141,7 +141,7 @@ impl Exporter<'_> {
                 })
                 .filter(|t| *t > 0);
             }
-            let old = self.writer.filament().map(|f| self.extruder_id(f));
+            let old = self.writer.filament().map(|f| self.written_extruder(f));
             let may_travel =
                 !c.change_filament_gcode.is_empty() || old.is_some_and(|old| old != self.extruder_id(filament));
             if goes_down && may_travel && c.enable_prime_tower {
@@ -369,7 +369,7 @@ impl Exporter<'_> {
         }
         let ending = before + &ending;
 
-        let extruder_changes = self.extruder_id(old) != self.extruder_id(filament);
+        let extruder_changes = self.written_extruder(old) != self.extruder_id(filament);
         let templated = !c.change_filament_gcode.is_empty();
         let mut restored = String::new();
         if below && (templated || extruder_changes) && self.writer.position[2] < layer_z - EPSILON {

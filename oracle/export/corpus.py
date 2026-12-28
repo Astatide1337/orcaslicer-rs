@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS [tree|timelapse|belt|nozzles|bambu|bambu-nozzles]]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
+"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS [tree|timelapse|belt|nozzles|bambu|bambu-nozzles|mixed|mixed-bambu|mixed-nozzles]]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
 import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import shutil, json, os, random, subprocess, sys, time, glob
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import overrides
@@ -10,8 +10,9 @@ root = os.path.expanduser('~/.local/share/orcaslicer-rs'); prof = root + '/refer
 here = os.environ.get('ORCA_ORACLE_CACHE', os.path.expanduser('~/.cache/orcaslicer-rs')) + '/export'; rng = random.Random(seed); repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 models = [m for m in sorted(glob.glob(root + '/reference/tests/data/*.obj'))]
 belt = sys.argv[8:] == ['belt']
-nozzles = sys.argv[8:] in (['nozzles'], ['bambu-nozzles'])
-bambu = sys.argv[8:] in (['bambu'], ['bambu-nozzles'])
+mode = sys.argv[8] if len(sys.argv) > 8 else ''; mixed = mode.startswith('mixed')
+nozzles = mode in ('nozzles', 'bambu-nozzles', 'mixed-nozzles')
+bambu = mode in ('bambu', 'bambu-nozzles', 'mixed-bambu', 'mixed-nozzles')
 trees = sys.argv[8:] == ['tree']
 if trees:
     models = [m for m in models if os.path.basename(m) in
@@ -32,6 +33,21 @@ vendors = sorted(d for d in os.listdir(prof) if os.path.isdir(f'{prof}/{d}/machi
 if bambu: vendors = ['BBL']
 if belt: vendors = ['IdeaFormer', 'Printcepts']
 cache = {}
+CURVE = '0,0.2|0.4,0.8|1,0.3'
+def mix(o, count):
+    """The last filaments, but not the first two, are mixtures of the others."""
+    real = rng.randint(2, max(2, count - 1)); slots = range(real, count); quote = lambda values: ';'.join(f'"{v}"' for v in values)
+    parts = [rng.sample(range(1, real + 1), min(real, rng.choice([2, 2, 2, 3]))) for _ in slots]; none = [''] * real
+    shares = [rng.choice([[1, 1, 1], [1, 2, 1], [3, 1, 2], [1, 4, 2]])[:len(p)] for p in parts]
+    o['filament_is_mixed'] = ','.join('0' if i < real else '1' for i in range(count))
+    o['filament_mixed_components'] = quote(none + [','.join(map(str, p)) for p in parts])
+    o['filament_mixed_sublayer_ratios'] = quote(none + [','.join(f'{v / sum(s):.4f}' for v in s) for s in shares])
+    o['filament_mixed_gradient'] = ','.join(['0'] * real + [rng.choice('011') for _ in slots])
+    o['filament_mixed_gradient_range'] = quote(none + [rng.choice(['', '0.10,0.90', '0.9,0.1', '0.2,0.6']) for _ in slots])
+    o['filament_mixed_gradient_curve'] = quote(none + [rng.choice(['', '', CURVE]) for _ in slots])
+    o['enable_mixed_color_sublayer'] = rng.choice('0111')
+    for key in rng.sample(overrides.FILAMENTS, rng.randint(2, len(overrides.FILAMENTS))): o[key] = str(rng.randint(real, count))
+    if o.get('wipe_tower_filament', '0') not in map(str, range(real + 1)): o['wipe_tower_filament'] = '0'
 def case(n):
     while True:
         v = rng.choice(vendors)
@@ -62,6 +78,7 @@ def case(n):
                 if tower in overrides.TOWERS: overrides.TOWERS = [tower]
                 bed = c['bed'] if isinstance(c['bed'], list) else c['bed'].split(',')
                 c['options'].update(overrides.tower(rng, filaments, bed)); c['options']['enable_prime_tower'] = '1'
+            if mixed: mix(c['options'], filaments)
             # From 1 on, replay.rs can tell from the file what was multiplied.
             c['options']['flush_multiplier'] = rng.choice(['1', '1.5', '2'])
             if nozzles:
