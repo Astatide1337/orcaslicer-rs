@@ -37,7 +37,6 @@ pub struct Limits {
 /// A warning of the slicer. `critical` ones about missing layers stop the program.
 struct Warning {
     critical: bool,
-    stops: bool,
     text: String,
 }
 
@@ -215,7 +214,7 @@ fn report_warnings(run: &mut Run, warnings: &mut Vec<Warning>, plate: &mut Slice
     for warning in warnings.drain(..) {
         plate.warning.clone_from(&warning.text);
         let ends = if warning.critical {
-            warning.stops && !limits.no_check
+            !limits.no_check
         } else {
             let details = json!({"plate_id": plate.id, "text": warning.text});
             run.report.warn("slicing_warning_non_critical", details);
@@ -313,11 +312,10 @@ fn slice_plate(
     if !limits.no_check && check::has_conflict(print, &plate) {
         return Err(stop(GCODE_PATH_CONFLICTS, number));
     }
-    let critical = |text| Warning { critical: true, stops: false, text };
-    warnings.extend(print.objects.iter().flat_map(|o| o.warnings.clone()).map(critical));
-    let gentle = |text: &String| Warning { critical: false, stops: false, text: text.clone() };
+    // The original only logs warnings without a type of their own: those of the objects and `Export::notices`.
+    let gentle = |text: &String| Warning { critical: false, text: text.clone() };
     warnings.extend(plate.needs_support.iter().map(gentle));
-    let empty = |text: &String| Warning { critical: true, stops: true, text: text.clone() };
+    let empty = |text: &String| Warning { critical: true, text: text.clone() };
     warnings.extend(plate.empty_layers.iter().map(empty));
     report_warnings(run, warnings, &mut sliced, limits)?;
     sliced.triangles = load.triangles;
