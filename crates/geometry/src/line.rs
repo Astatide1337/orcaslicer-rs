@@ -76,9 +76,7 @@ impl Line {
     }
     pub fn overlap(self, b: Self, scale: Scale) -> Option<f64> {
         let connector = Self::new(self.a, b.a);
-        if !self.parallel_to(b)
-            || (connector.length() > scale.scaled(EPSILON) as f64 && !self.parallel_to(connector))
-        {
+        if !self.parallel_to(b) || (connector.length() > scale.scaled(EPSILON) as f64 && !self.parallel_to(connector)) {
             return None;
         }
         let extent = |l: Self| (l.a.x.min(l.b.x), l.a.x.max(l.b.x));
@@ -93,10 +91,7 @@ impl Line {
         let len = self.length();
         if len > 0. {
             let v = self.vector();
-            let d = Point::new(
-                (offset * (v.x as f64 / len)) as Coord,
-                (offset * (v.y as f64 / len)) as Coord,
-            );
+            let d = Point::new((offset * (v.x as f64 / len)) as Coord, (offset * (v.y as f64 / len)) as Coord);
             self.a -= d;
             self.b += d
         }
@@ -136,10 +131,7 @@ impl Line {
     }
     fn at(self, t: f64) -> Point {
         let v = self.vector();
-        Point::new(
-            (self.a.x as f64 + t * v.x as f64) as Coord,
-            (self.a.y as f64 + t * v.y as f64) as Coord,
-        )
+        Point::new((self.a.x as f64 + t * v.x as f64) as Coord, (self.a.y as f64 + t * v.y as f64) as Coord)
     }
     pub fn intersection(self, b: Self) -> Option<Point> {
         let (u, v) = (self.vector(), b.vector());
@@ -194,9 +186,7 @@ pub fn segments_intersect(a: Line, b: Line) -> bool {
         let v = l.vector();
         [m.a, m.b].map(|p| {
             let w = p - l.a;
-            v.x.wrapping_mul(w.y)
-                .wrapping_sub(v.y.wrapping_mul(w.x))
-                .signum()
+            v.x.wrapping_mul(w.y).wrapping_sub(v.y.wrapping_mul(w.x)).signum()
         })
     };
     let [s, t] = signs(a, b);

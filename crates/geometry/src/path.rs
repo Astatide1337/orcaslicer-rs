@@ -47,10 +47,7 @@ fn closing(points: &[Point]) -> Option<Line> {
 }
 fn rotate_about(p: Point, center: Point, c: f64, s: f64) -> Point {
     let v = p - center;
-    Point::rounded(
-        center.x as f64 + c * v.x as f64 - s * v.y as f64,
-        center.y as f64 + c * v.y as f64 + s * v.x as f64,
-    )
+    Point::rounded(center.x as f64 + c * v.x as f64 - s * v.y as f64, center.y as f64 + c * v.y as f64 + s * v.x as f64)
 }
 
 pub trait MultiPoint {
@@ -66,11 +63,7 @@ pub trait MultiPoint {
     }
     fn length(&self) -> f64 {
         let p = self.points();
-        let start = if Self::CLOSED {
-            closing(p).map_or(0., Line::length)
-        } else {
-            0.
-        };
+        let start = if Self::CLOSED { closing(p).map_or(0., Line::length) } else { 0. };
         segments(p).fold(start, |s, l| s + l.length())
     }
     fn scale(&mut self, x: f64, y: f64) {
@@ -129,8 +122,7 @@ pub trait MultiPoint {
         Some(best)
     }
     fn has_boundary_point(&self, q: Point, scale: Scale) -> bool {
-        self.projection(q)
-            .is_some_and(|p| p.distance_to(q) < scale.scaled_epsilon())
+        self.projection(q).is_some_and(|p| p.distance_to(q) < scale.scaled_epsilon())
     }
     fn intersection(&self, l: Line) -> Option<Point> {
         let p = self.points();
@@ -143,22 +135,13 @@ pub trait MultiPoint {
     }
     fn intersections(&self, l: Line) -> impl Iterator<Item = Point> + '_ {
         let p = self.points();
-        closing(p)
-            .filter(|_| Self::CLOSED)
-            .into_iter()
-            .chain(segments(p))
-            .filter_map(move |e| e.intersection(l))
+        closing(p).filter(|_| Self::CLOSED).into_iter().chain(segments(p)).filter_map(move |e| e.intersection(l))
     }
     fn first_intersection(&self, l: Line) -> Option<Point> {
         let distance = |p: Point| {
-            if Self::CLOSED {
-                (p - l.a).norm_squared()
-            } else {
-                p.distance_to(l.a)
-            }
+            if Self::CLOSED { (p - l.a).norm_squared() } else { p.distance_to(l.a) }
         };
-        self.intersections(l)
-            .min_by(|&a, &b| distance(a).total_cmp(&distance(b)))
+        self.intersections(l).min_by(|&a, &b| distance(a).total_cmp(&distance(b)))
     }
 }
 impl MultiPoint for Polygon {
@@ -181,9 +164,7 @@ impl MultiPoint for Polyline {
 }
 
 pub fn douglas_peucker(points: &[Point], tolerance: f64) -> Vec<Point> {
-    simplify_by(points, tolerance, |a, b, p| {
-        Line::new(a, b).distance_to_squared(p)
-    })
+    simplify_by(points, tolerance, |a, b, p| Line::new(a, b).distance_to_squared(p))
 }
 fn simplify_by<P: Copy>(points: &[P], tolerance: f64, distance: impl Fn(P, P, P) -> f64) -> Vec<P> {
     if points.len() < 2 {
@@ -218,9 +199,7 @@ impl Polygon {
         Self { points }
     }
     fn edges(&self) -> impl Iterator<Item = Line> + '_ {
-        closing(&self.points)
-            .into_iter()
-            .chain(segments(&self.points))
+        closing(&self.points).into_iter().chain(segments(&self.points))
     }
     pub fn area(&self) -> f64 {
         if !self.is_valid() {
@@ -250,9 +229,7 @@ impl Polygon {
     }
     pub fn split_at_index(&self, i: usize) -> Option<Polyline> {
         self.points.get(i)?;
-        Some(Polyline::new(
-            [&self.points[i..], &self.points[..=i]].concat(),
-        ))
+        Some(Polyline::new([&self.points[i..], &self.points[..=i]].concat()))
     }
     pub fn split_at_vertex(&self, p: Point) -> Option<Polyline> {
         self.split_at_index(self.find_point(p, 0.)?)
@@ -339,10 +316,7 @@ impl Polygon {
 }
 impl Polyline {
     pub fn new(points: Vec<Point>) -> Self {
-        Self {
-            points,
-            fitting_result: vec![],
-        }
+        Self { points, fitting_result: vec![] }
     }
     pub fn leftmost_point(&self) -> Option<Point> {
         self.points.iter().min_by_key(|p| p.x).copied()
@@ -363,10 +337,7 @@ impl Polyline {
             let l = x * x + y * y;
             if l > distance * distance {
                 let t = distance / l.sqrt();
-                self.points.push(Point::new(
-                    (p.x as f64 + x * t) as Coord,
-                    (p.y as f64 + y * t) as Coord,
-                ));
+                self.points.push(Point::new((p.x as f64 + x * t) as Coord, (p.y as f64 + y * t) as Coord));
                 break;
             }
             distance -= l.sqrt()
@@ -411,9 +382,7 @@ impl Polyline3 {
 }
 impl ThickPolyline {
     pub fn thicklines(&self) -> impl Iterator<Item = (Line, [f64; 2])> + '_ {
-        self.path
-            .lines()
-            .zip(self.width.chunks_exact(2).map(|w| [w[0], w[1]]))
+        self.path.lines().zip(self.width.chunks_exact(2).map(|w| [w[0], w[1]]))
     }
     pub fn reverse(&mut self) {
         self.path.reverse();
@@ -443,17 +412,12 @@ impl ExPolygon {
         std::iter::once(&mut self.contour).chain(&mut self.holes)
     }
     pub fn area(&self) -> f64 {
-        self.holes
-            .iter()
-            .fold(self.contour.area(), |s, h| s - -h.area())
+        self.holes.iter().fold(self.contour.area(), |s, h| s - -h.area())
     }
     pub fn is_valid(&self) -> bool {
         self.contour.is_valid()
             && self.contour.is_counter_clockwise()
-            && self
-                .holes
-                .iter()
-                .all(|h| h.is_valid() && !h.is_counter_clockwise())
+            && self.holes.iter().all(|h| h.is_valid() && !h.is_counter_clockwise())
     }
     pub fn contains(&self, q: Point, border: bool) -> bool {
         self.contour.contains(q, border) && !self.holes.iter().any(|h| h.contains(q, !border))
@@ -574,10 +538,7 @@ impl Polyline {
                 min = d
             }
         }
-        Some(
-            self.find_point(best, 0.)
-                .map_or((index, index + 1), |i| (i, i)),
-        )
+        Some(self.find_point(best, 0.).map_or((index, index + 1), |i| (i, i)))
     }
     pub fn split_at(&self, q: Point) -> Option<(Self, Self)> {
         if let Some(i) = self.find_point(q, 0.) {
@@ -591,8 +552,7 @@ impl Polyline {
             return false;
         };
         let dir = l.reversed().direction();
-        self.lines()
-            .all(|line| crate::directions_parallel(dir, line.direction(), 0.))
+        self.lines().all(|line| crate::directions_parallel(dir, line.direction(), 0.))
     }
     pub fn equally_spaced_points(&self, distance: f64) -> Vec<Point> {
         if distance <= 0. || self.points.is_empty() {
@@ -629,10 +589,7 @@ impl Polyline {
 }
 impl Polyline3 {
     pub fn new(points: Vec<Point3>) -> Self {
-        Self {
-            points,
-            fitting_result: vec![],
-        }
+        Self { points, fitting_result: vec![] }
     }
     pub fn from_polyline(p: &Polyline, z: Coord) -> Self {
         Self::new(p.points.iter().map(|q| q.with_z(z)).collect())
@@ -656,9 +613,7 @@ impl Polyline3 {
         self.points.len() != n
     }
     pub fn simplify(&mut self, tolerance: f64) {
-        self.points = simplify_by(&self.points, tolerance, |a, b, p| {
-            Line3::new(a, b).distance_to_squared(p)
-        });
+        self.points = simplify_by(&self.points, tolerance, |a, b, p| Line3::new(a, b).distance_to_squared(p));
         self.fitting_result.clear()
     }
     pub fn clip_end(&mut self, mut distance: f64) {
@@ -668,11 +623,7 @@ impl Polyline3 {
         while distance > 0. {
             let Some(p) = self.points.pop() else { return };
             let Some(q) = self.points.last() else { return };
-            let (x, y, z) = (
-                q.x as f64 - p.x as f64,
-                q.y as f64 - p.y as f64,
-                q.z as f64 - p.z as f64,
-            );
+            let (x, y, z) = (q.x as f64 - p.x as f64, q.y as f64 - p.y as f64, q.z as f64 - p.z as f64);
             let l = x * x + y * y + z * z;
             if l > distance * distance {
                 let t = distance / l.sqrt();

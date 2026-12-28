@@ -9,12 +9,7 @@ impl IndexedTriangleSet {
     pub fn merge_vertices(&mut self) -> usize {
         let n = self.vertices.len();
         let mut ids: Vec<_> = (0..n).collect();
-        ids.sort_unstable_by(|&a, &b| {
-            self.vertices[a]
-                .partial_cmp(&self.vertices[b])
-                .unwrap()
-                .then(a.cmp(&b))
-        });
+        ids.sort_unstable_by(|&a, &b| self.vertices[a].partial_cmp(&self.vertices[b]).unwrap().then(a.cmp(&b)));
         let mut map = vec![0; n];
         for group in ids.chunk_by(|&i, &j| self.vertices[i] == self.vertices[j]) {
             for &i in group {

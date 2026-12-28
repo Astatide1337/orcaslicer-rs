@@ -1,7 +1,5 @@
 //! Polygon.cpp and ExPolygon.cpp contour and collection operations.
-use crate::{
-    BoundingBox, Coord, EPSILON, ExPolygon, Line, MultiPoint, Point, Polygon, Scale, Transformation,
-};
+use crate::{BoundingBox, Coord, EPSILON, ExPolygon, Line, MultiPoint, Point, Polygon, Scale, Transformation};
 fn stick(a: Point, b: Point, c: Point) -> bool {
     let u = b - a;
     let v = c - b;
@@ -25,10 +23,7 @@ impl Polygon {
         })
     }
     pub fn is_convex(&self) -> bool {
-        self.is_valid()
-            && self
-                .turns()
-                .all(|(_, u, v)| u.x.wrapping_mul(v.y).wrapping_sub(u.y.wrapping_mul(v.x)) >= 0)
+        self.is_valid() && self.turns().all(|(_, u, v)| u.x.wrapping_mul(v.y).wrapping_sub(u.y.wrapping_mul(v.x)) >= 0)
     }
     pub fn angle_points(&self, threshold: f64, convex: bool) -> Vec<Point> {
         let cos = threshold.next_up().cos();
@@ -40,9 +35,7 @@ impl Polygon {
                 }
                 if threshold > EPSILON {
                     let (a, b) = (u.norm_squared().sqrt(), v.norm_squared().sqrt());
-                    if (u.x as f64 / a) * (v.x as f64 / b) + (u.y as f64 / a) * (v.y as f64 / b)
-                        >= cos
-                    {
+                    if (u.x as f64 / a) * (v.x as f64 / b) + (u.y as f64 / a) * (v.y as f64 / b) >= cos {
                         return None;
                     }
                 }
@@ -77,10 +70,7 @@ impl Polygon {
                 if next == lengths[j - 1] {
                     break;
                 }
-                self.points.insert(
-                    j,
-                    a + Point::rounded((r * v.x as f32) as f64, (r * v.y as f32) as f64),
-                );
+                self.points.insert(j, a + Point::rounded((r * v.x as f32) as f64, (r * v.y as f32) as f64));
                 lengths.insert(j, next)
             }
             j += 1
@@ -94,12 +84,7 @@ impl Polygon {
         let Some(&p) = b.points.first() else {
             return true;
         };
-        self.find_point(p, 0.).is_some_and(|i| {
-            self.points[i..]
-                .iter()
-                .chain(&self.points[..i])
-                .eq(&b.points)
-        })
+        self.find_point(p, 0.).is_some_and(|i| self.points[i..].iter().chain(&self.points[..i]).eq(&b.points))
     }
     pub fn remove_same_neighbor(&mut self) -> bool {
         let n = self.points.len();
@@ -146,8 +131,7 @@ impl Polygon {
         let mut i = 0;
         while i < n {
             let mut k = i + 1;
-            while k <= n && Line::new(pp[i], pp[k + 1]).distance_to(pp[k]) < scale.scaled_epsilon()
-            {
+            while k <= n && Line::new(pp[i], pp[k + 1]).distance_to(pp[k]) < scale.scaled_epsilon() {
                 k += 1
             }
             if k > n {
@@ -174,8 +158,7 @@ impl Polygon {
 }
 impl ExPolygon {
     pub fn matches(&self, b: &Self) -> bool {
-        self.holes.len() == b.holes.len()
-            && self.contours().zip(b.contours()).all(|(a, b)| a.matches(b))
+        self.holes.len() == b.holes.len() && self.contours().zip(b.contours()).all(|(a, b)| a.matches(b))
     }
     pub fn extents(&self) -> BoundingBox {
         BoundingBox::from_points(&self.contour.points, false)
@@ -209,11 +192,7 @@ pub fn project_onto_expolygons(polys: &[ExPolygon], p: Point) -> Option<Point> {
 }
 pub fn has_duplicate_points(polys: &[ExPolygon]) -> bool {
     let mut seen = std::collections::HashSet::new();
-    polys
-        .iter()
-        .flat_map(ExPolygon::contours)
-        .flat_map(|c| &c.points)
-        .any(|p| !seen.insert(*p))
+    polys.iter().flat_map(ExPolygon::contours).flat_map(|c| &c.points).any(|p| !seen.insert(*p))
 }
 pub fn remove_same_neighbors(polys: &mut Vec<ExPolygon>) -> bool {
     let (mut contours, mut holes) = (false, false);

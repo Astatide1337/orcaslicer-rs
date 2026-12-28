@@ -5,11 +5,7 @@ use std::{
 };
 fn replay(row: &str) -> String {
     let mut words = row.split_whitespace();
-    let scale = if words.next() == Some("1") {
-        Scale::Large
-    } else {
-        Scale::Standard
-    };
+    let scale = if words.next() == Some("1") { Scale::Large } else { Scale::Standard };
     let angle: f64 = words.next().unwrap().parse().unwrap();
     let mut next = || words.next().unwrap().parse().unwrap();
     let mut point = || Point3::new(next(), next(), next());
@@ -70,11 +66,7 @@ fn replay(row: &str) -> String {
         xy!(p)
     }
     for hit in [l.intersection(m), l.intersection_infinite(m)] {
-        if let Some(p) = hit {
-            xy!(p)
-        } else {
-            emit!("-")
-        }
+        if let Some(p) = hit { xy!(p) } else { emit!("-") }
     }
     emit!(l.parallel_to(m) as u8);
     emit!(l.perpendicular_to(m) as u8);
@@ -98,11 +90,7 @@ fn replay(row: &str) -> String {
     emit!(poly.contains(query, false) as u8);
     let probe = Line::new(query, Point::default());
     for hit in [poly.intersection(probe), poly.first_intersection(probe)] {
-        if let Some(p) = hit {
-            xy!(p)
-        } else {
-            emit!("-")
-        }
+        if let Some(p) = hit { xy!(p) } else { emit!("-") }
     }
     macro_rules! dump {
         ($v:expr) => {{
@@ -114,16 +102,8 @@ fn replay(row: &str) -> String {
         }};
     }
     dump!(poly.intersections(probe).collect::<Vec<_>>());
-    let hole = Polygon::new(vec![
-        Point::new(-1, -1),
-        Point::new(-1, 1),
-        Point::new(1, 1),
-        Point::new(1, -1),
-    ]);
-    let ex = ExPolygon {
-        contour: poly.clone(),
-        holes: vec![hole],
-    };
+    let hole = Polygon::new(vec![Point::new(-1, -1), Point::new(-1, 1), Point::new(1, 1), Point::new(1, -1)]);
+    let ex = ExPolygon { contour: poly.clone(), holes: vec![hole] };
     bits!(ex.area());
     xy!(ex.point_projection(query));
     emit!(ex.is_valid() as u8);
@@ -169,12 +149,7 @@ fn replay(row: &str) -> String {
         [1.25, 2.5, 3.75],
         [if scale == Scale::Large { -1. } else { 1. }, 1., 1.],
     );
-    for v in t
-        .matrix
-        .into_iter()
-        .flatten()
-        .chain(t.extract_euler_angles())
-    {
+    for v in t.matrix.into_iter().flatten().chain(t.extract_euler_angles()) {
         bits!(v)
     }
     let mut cloud = ring.clone();
@@ -194,16 +169,10 @@ fn replay(row: &str) -> String {
             }
         }};
     }
-    ids!(
-        kd.closest::<3>(origin, |_| true)
-            .map(|i| i.unwrap_or(usize::MAX))
-    );
+    ids!(kd.closest::<3>(origin, |_| true).map(|i| i.unwrap_or(usize::MAX)));
     ids!(kd.nearby(origin, 1e8));
     ids!(kd.nearby(origin, 2e9));
-    let lines = cloud
-        .windows(2)
-        .map(|p| Linef::new(p[0], p[1]))
-        .collect::<Vec<_>>();
+    let lines = cloud.windows(2).map(|p| Linef::new(p[0], p[1])).collect::<Vec<_>>();
     let tree = AabbTreeLines::new(&lines);
     let (i, dist, nearest) = tree.closest(origin, f64::INFINITY).unwrap();
     bits!(dist);
@@ -252,10 +221,9 @@ fn replay(row: &str) -> String {
         }};
     }
     bits!(three.length());
-    for (before, after) in [
-        three.split_at_length(three.length() * 0.37, scale).unwrap(),
-        three.split_at(query).unwrap(),
-    ] {
+    for (before, after) in
+        [three.split_at_length(three.length() * 0.37, scale).unwrap(), three.split_at(query).unwrap()]
+    {
         dump3!(before.points);
         dump3!(after.points)
     }
@@ -263,20 +231,13 @@ fn replay(row: &str) -> String {
     three.clip_end(angle.abs());
     dump3!(three.points);
     let pl = Polyline::new([a, b, c, d].map(small).to_vec());
-    for (before, after) in [
-        pl.split_at_length(pl.length() * 0.37, scale).unwrap(),
-        pl.split_at(query).unwrap(),
-    ] {
+    for (before, after) in [pl.split_at_length(pl.length() * 0.37, scale).unwrap(), pl.split_at(query).unwrap()] {
         dump!(before.points);
         dump!(after.points)
     }
     dump!(pl.equally_spaced_points(2e8));
     emit!(pl.is_straight() as u8);
-    let mut thick = ThickPolyline {
-        path: pl,
-        width: vec![1., 2., 3., 4., 5., 6., 7., 1.],
-        endpoints: [false; 2],
-    };
+    let mut thick = ThickPolyline { path: pl, width: vec![1., 2., 3., 4., 5., 6., 7., 1.], endpoints: [false; 2] };
     thick.path.points.push(small(a));
     thick.start_at_index(2);
     thick.reverse();
@@ -310,10 +271,7 @@ fn replay(row: &str) -> String {
         bits!(applied[i]);
         bits!(appliedf[i])
     }
-    let ex = ExPolygon {
-        contour: Polygon::new([a, b, c, d].map(small).to_vec()),
-        ..ex
-    };
+    let ex = ExPolygon { contour: Polygon::new([a, b, c, d].map(small).to_vec()), ..ex };
     let mut cp = ex.contour.clone();
     dump!(cp.angle_points(0., true));
     dump!(cp.angle_points(std::f64::consts::FRAC_PI_2, false));
@@ -382,9 +340,7 @@ fn replay(row: &str) -> String {
         emit!(a);
         emit!(b)
     }
-    let triangles =
-        AabbTreeTriangles::new(&vertices, &[[0, 1, 2], [0, 2, 3], [0, 3, 1], [1, 3, 2]], 0.)
-            .unwrap();
+    let triangles = AabbTreeTriangles::new(&vertices, &[[0, 1, 2], [0, 2, 3], [0, 3, 1], [1, 3, 2]], 0.).unwrap();
     let origin3 = [query.x as f64, query.y as f64, angle];
     let dir = std::array::from_fn(|i| {
         0.25 * (vertices[0][i] + vertices[1][i] + vertices[2][i] + vertices[3][i]) - origin3[i]
@@ -416,14 +372,7 @@ fn main() {
 }
 #[test]
 fn upstream() {
-    let result = include_str!("../../../oracle/geometry/cases.txt")
-        .lines()
-        .map(replay)
-        .collect::<Vec<_>>()
-        .join("\n")
-        + "\n";
-    assert_eq!(
-        result,
-        include_str!("../../../oracle/geometry/expected.txt")
-    );
+    let result =
+        include_str!("../../../oracle/geometry/cases.txt").lines().map(replay).collect::<Vec<_>>().join("\n") + "\n";
+    assert_eq!(result, include_str!("../../../oracle/geometry/expected.txt"));
 }

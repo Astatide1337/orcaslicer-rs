@@ -15,11 +15,7 @@ impl PartialEq for BoundingBox {
 impl Eq for BoundingBox {}
 impl BoundingBox {
     pub fn new(min: Point, max: Point) -> Self {
-        Self {
-            min,
-            max,
-            defined: min.x < max.x && min.y < max.y,
-        }
+        Self { min, max, defined: min.x < max.x && min.y < max.y }
     }
     pub fn from_points(points: &[Point], include_boundary: bool) -> Self {
         let mut out = Self::default();
@@ -64,10 +60,7 @@ impl BoundingBox {
         p.x >= self.min.x && p.x <= self.max.x && p.y >= self.min.y && p.y <= self.max.y
     }
     pub fn overlap(self, b: Self) -> bool {
-        self.max.x >= b.min.x
-            && self.min.x <= b.max.x
-            && self.max.y >= b.min.y
-            && self.min.y <= b.max.y
+        self.max.x >= b.min.x && self.min.x <= b.max.x && self.max.y >= b.min.y && self.min.y <= b.max.y
     }
     pub fn translate(&mut self, v: Point) {
         self.min += v;
@@ -84,12 +77,7 @@ impl BoundingBox {
         self
     }
     pub fn corners(self) -> [Point; 4] {
-        [
-            self.min,
-            Point::new(self.max.x, self.min.y),
-            self.max,
-            Point::new(self.min.x, self.max.y),
-        ]
+        [self.min, Point::new(self.max.x, self.min.y), self.max, Point::new(self.min.x, self.max.y)]
     }
     pub fn polygon(self) -> Polygon {
         Polygon::new(self.corners().to_vec())
@@ -120,11 +108,7 @@ pub struct BoundingBoxf3 {
 }
 impl BoundingBoxf3 {
     pub fn new(min: Vec3d, max: Vec3d) -> Self {
-        Self {
-            min,
-            max,
-            defined: (0..3).all(|i| min[i] < max[i]),
-        }
+        Self { min, max, defined: (0..3).all(|i| min[i] < max[i]) }
     }
     pub fn from_points(points: &[Vec3d]) -> Option<Self> {
         let mut b = Self::default();
@@ -185,13 +169,7 @@ impl BoundingBoxf3 {
     pub fn transformed(self, t: Transformation) -> Self {
         let mut out = Self::default();
         for mask in [0, 1, 3, 2, 4, 5, 7, 6] {
-            let p: Vec3d = std::array::from_fn(|i| {
-                if mask & (1 << i) == 0 {
-                    self.min[i]
-                } else {
-                    self.max[i]
-                }
-            });
+            let p: Vec3d = std::array::from_fn(|i| if mask & (1 << i) == 0 { self.min[i] } else { self.max[i] });
             // The 3x8 homogeneous matrix product uses a scalar reduction on row 2.
             let mut v = t.transform_point(p);
             let [a, b, c, d] = t.matrix[2];

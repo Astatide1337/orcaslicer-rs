@@ -47,10 +47,7 @@ impl Point {
         let (s, c) = angle.sin_cos();
         let (x, y) = (center.x as f64, center.y as f64);
         let (dx, dy) = (self.x as f64 - x, self.y as f64 - y);
-        Self::new(
-            fast_round_up(x + c * dx - s * dy),
-            fast_round_up(y + s * dx + c * dy),
-        )
+        Self::new(fast_round_up(x + c * dx - s * dy), fast_round_up(y + s * dx + c * dy))
     }
     pub fn ccw(self, a: Self, b: Self) -> f64 {
         (b - a).cross(self - a)
@@ -58,11 +55,7 @@ impl Point {
     pub fn ccw_angle(self, a: Self, b: Self) -> f64 {
         let angle = |p: Point| (p.x as f64).atan2(p.y as f64);
         let d = angle(a - self) - angle(b - self);
-        if d <= 0. {
-            d + std::f64::consts::TAU
-        } else {
-            d
-        }
+        if d <= 0. { d + std::f64::consts::TAU } else { d }
     }
     /// Equal distances prefer the last candidate, except an exact match stops the scan.
     pub fn nearest_point_index(self, points: &[Point]) -> Option<usize> {
@@ -128,15 +121,10 @@ impl Point3 {
 }
 pub fn collect_duplicates(mut points: Vec<Point>) -> Vec<Point> {
     points.sort_unstable();
-    points
-        .chunk_by(|a, b| a == b)
-        .filter(|g| g.len() > 1)
-        .map(|g| g[0])
-        .collect()
+    points.chunk_by(|a, b| a == b).filter(|g| g.len() > 1).map(|g| g[0]).collect()
 }
 pub fn has_duplicate_successive_points(points: &[Point], closed: bool) -> bool {
-    points.windows(2).any(|p| p[0] == p[1])
-        || (closed && points.len() >= 2 && points.first() == points.last())
+    points.windows(2).any(|p| p[0] == p[1]) || (closed && points.len() >= 2 && points.first() == points.last())
 }
 
 /// Point.cpp int128 predicates. Native i128 makes the approximate filter unnecessary.
@@ -165,11 +153,7 @@ impl ClosestPointInRadiusLookup {
     pub fn new(radius: Coord) -> Self {
         assert!((0..(1 << 29) - 2).contains(&radius));
         let shift = (2 * radius + 4).ilog2() + 1;
-        Self {
-            radius2: radius as f64 * radius as f64,
-            shift,
-            cells: Default::default(),
-        }
+        Self { radius2: radius as f64 * radius as f64, shift, cells: Default::default() }
     }
     fn key(&self, p: Point) -> Point {
         Point::new(p.x >> self.shift, p.y >> self.shift)
@@ -201,8 +185,6 @@ impl ClosestPointInRadiusLookup {
             })
     }
     pub fn find(&self, p: Point) -> Option<(usize, f64)> {
-        self.find_all(p)
-            .filter(|(_, d)| *d < self.radius2)
-            .min_by(|a, b| a.1.total_cmp(&b.1))
+        self.find_all(p).filter(|(_, d)| *d < self.radius2).min_by(|a, b| a.1.total_cmp(&b.1))
     }
 }

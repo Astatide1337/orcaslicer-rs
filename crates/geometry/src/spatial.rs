@@ -57,10 +57,7 @@ impl<'a, const D: usize> KDTreeIndirect<'a, D> {
     }
     pub fn with_indices(points: &'a [[f64; D]], mut ids: Vec<usize>) -> Self {
         assert!(D > 0);
-        let mut tree = Self {
-            points,
-            nodes: vec![None; (ids.len() + 1).next_power_of_two()],
-        };
+        let mut tree = Self { points, nodes: vec![None; (ids.len() + 1).next_power_of_two()] };
         tree.build(&mut ids, 0, 0);
         tree
     }
@@ -95,11 +92,7 @@ impl<'a, const D: usize> KDTreeIndirect<'a, D> {
             [both || delta <= 0., both || delta > 0.]
         })
     }
-    pub fn closest<const K: usize>(
-        &self,
-        q: [f64; D],
-        filter: impl Fn(usize) -> bool,
-    ) -> [Option<usize>; K] {
+    pub fn closest<const K: usize>(&self, q: [f64; D], filter: impl Fn(usize) -> bool) -> [Option<usize>; K] {
         assert!(K > 0);
         let mut hits = [(None, f64::MAX); K];
         self.search(q, |i, dist| {
@@ -169,11 +162,7 @@ pub struct AabbTreeIndirect<const D: usize> {
 impl<const D: usize> AabbTreeIndirect<D> {
     pub fn new(src: &[(Aabb<D>, [f64; D])]) -> Self {
         assert!(D > 0);
-        let mut tree = Self {
-            nodes: (0..2 * src.len().next_power_of_two())
-                .map(|_| None)
-                .collect(),
-        };
+        let mut tree = Self { nodes: (0..2 * src.len().next_power_of_two()).map(|_| None).collect() };
         if !src.is_empty() {
             tree.build(src, &mut (0..src.len()).collect::<Vec<_>>(), 0)
         }
@@ -184,10 +173,7 @@ impl<const D: usize> AabbTreeIndirect<D> {
         for &i in &ids[1..] {
             bounds.extend(src[i].0)
         }
-        self.nodes[node] = Some(Node {
-            bounds,
-            index: (ids.len() == 1).then_some(ids[0]),
-        });
+        self.nodes[node] = Some(Node { bounds, index: (ids.len() == 1).then_some(ids[0]) });
         if ids.len() > 1 {
             let width = |d: usize| bounds.max[d] - bounds.min[d];
             let d = (1..D).fold(0, |best, i| if width(i) > width(best) { i } else { best });
@@ -203,11 +189,7 @@ impl<const D: usize> AabbTreeIndirect<D> {
             if let Some(node) = &self.nodes[n]
                 && overlaps(node.bounds)
             {
-                if let Some(i) = node.index {
-                    leaf(i)
-                } else {
-                    stack.extend([2 * n + 2, 2 * n + 1])
-                }
+                if let Some(i) = node.index { leaf(i) } else { stack.extend([2 * n + 2, 2 * n + 1]) }
             }
         }
     }
@@ -249,10 +231,7 @@ impl<'a> AabbTreeLines<'a> {
                 (bounds, std::array::from_fn(|j| (l.a[j] + l.b[j]) * 0.5))
             })
             .collect::<Vec<_>>();
-        Self {
-            lines,
-            tree: AabbTreeIndirect::new(&src),
-        }
+        Self { lines, tree: AabbTreeIndirect::new(&src) }
     }
     pub fn all_in_radius_squared(&self, q: [f64; 2], limit: f64) -> Vec<usize> {
         let mut out = vec![];
@@ -267,17 +246,13 @@ impl<'a> AabbTreeLines<'a> {
         out
     }
     pub fn closest(&self, q: [f64; 2], limit: f64) -> Option<(usize, f64, [f64; 2])> {
-        self.tree
-            .closest_by(q, limit, |i| self.lines[i].closest_point(q))
+        self.tree.closest_by(q, limit, |i| self.lines[i].closest_point(q))
     }
 }
 impl<const D: usize> AabbTreeIndirect<D> {
     pub fn candidates(&self, p: [f64; D]) -> Vec<usize> {
         let mut out = Vec::new();
-        self.visit(
-            |b| (0..D).all(|j| b.min[j] <= p[j] && p[j] <= b.max[j]),
-            |i| out.push(i),
-        );
+        self.visit(|b| (0..D).all(|j| b.min[j] <= p[j] && p[j] <= b.max[j]), |i| out.push(i));
         out
     }
     pub fn closest_by(
@@ -302,18 +277,10 @@ impl<const D: usize> AabbTreeIndirect<D> {
                     limit = d
                 }
             } else {
-                let [left, right] = [2 * n + 1, 2 * n + 2].map(|i| {
-                    (
-                        i,
-                        self.nodes[i].as_ref().unwrap().bounds.distance_squared(q),
-                    )
-                });
+                let [left, right] =
+                    [2 * n + 1, 2 * n + 2].map(|i| (i, self.nodes[i].as_ref().unwrap().bounds.distance_squared(q)));
                 // Containing boxes are tested left first. Other equal distances prefer right.
-                if left.1 == 0. || left.1 < right.1 {
-                    stack.extend([right, left])
-                } else {
-                    stack.extend([left, right])
-                }
+                if left.1 == 0. || left.1 < right.1 { stack.extend([right, left]) } else { stack.extend([left, right]) }
             }
         }
         best
@@ -333,8 +300,7 @@ impl Linef {
         let w = sub(self.a, b.a);
         let t = cross(v, w) / denom;
         let s = cross(u, w) / denom;
-        ((0. ..=1.).contains(&t) && (0. ..=1.).contains(&s))
-            .then(|| [self.a[0] + t * u[0], self.a[1] + t * u[1]])
+        ((0. ..=1.).contains(&t) && (0. ..=1.).contains(&s)).then(|| [self.a[0] + t * u[0], self.a[1] + t * u[1]])
     }
 }
 impl AabbTreeLines<'_> {
@@ -486,11 +452,7 @@ impl<'a> AabbTreeTriangles<'a> {
                 (Aabb { min, max }, center)
             })
             .collect::<Vec<_>>();
-        Some(Self {
-            vertices,
-            faces,
-            tree: AabbTreeIndirect::new(&src),
-        })
+        Some(Self { vertices, faces, tree: AabbTreeIndirect::new(&src) })
     }
     fn triangle(&self, i: usize) -> [Vec3d; 3] {
         self.faces[i].map(|j| self.vertices[j])
@@ -554,12 +516,7 @@ impl<'a> AabbTreeTriangles<'a> {
             let t = dot(e2, q) * id;
             if t > 0. && ((t as f32 as f64) < limit || n == 0) {
                 limit = t as f32 as f64;
-                hit = Some(RayHit {
-                    face,
-                    t: t as f32,
-                    u: (u * id) as f32,
-                    v: (v * id) as f32,
-                })
+                hit = Some(RayHit { face, t: t as f32, u: (u * id) as f32, v: (v * id) as f32 })
             }
         }
         hit

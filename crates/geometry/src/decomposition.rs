@@ -28,9 +28,7 @@ impl Decomposition {
 }
 impl Transformation {
     pub fn from_linear(m: Matrix3d) -> Self {
-        Self {
-            matrix: m.map(|[x, y, z]| [x, y, z, 0.]),
-        }
+        Self { matrix: m.map(|[x, y, z]| [x, y, z, 0.]) }
     }
     pub fn linear(self) -> Matrix3d {
         self.matrix.map(|[x, y, z, _]| [x, y, z])
@@ -72,13 +70,11 @@ fn times_transpose(a: Matrix3d, b: Matrix3d) -> Matrix3d {
     // Eigen accumulates two lanes left-to-right and reduces the scalar tail recursively.
     std::array::from_fn(|i| {
         let r = a[i];
-        b.map(|s| {
-            if i == 2 {
-                r[0] * s[0] + (r[1] * s[1] + r[2] * s[2])
-            } else {
-                r[0] * s[0] + r[1] * s[1] + r[2] * s[2]
-            }
-        })
+        b.map(
+            |s| {
+                if i == 2 { r[0] * s[0] + (r[1] * s[1] + r[2] * s[2]) } else { r[0] * s[0] + r[1] * s[1] + r[2] * s[2] }
+            },
+        )
     })
 }
 #[derive(Clone, Copy)]
@@ -106,10 +102,7 @@ impl Rotation {
         } else {
             let u = (a + d) / (c - b);
             let norm = (1. + u * u).sqrt();
-            Self {
-                c: u / norm,
-                s: 1. / norm,
-            }
+            Self { c: u / norm, s: 1. / norm }
         };
         let (x, _) = first.apply(a, c);
         let (y, z) = first.apply(b, d);
@@ -122,19 +115,11 @@ impl Rotation {
             let t = 1. / if tau > 0. { tau + w } else { tau - w };
             let n = 1. / (t * t + 1.).sqrt();
             let sign = if t > 0. { 1. } else { -1. };
-            Self {
-                c: n,
-                s: -sign * (y / y.abs()) * t.abs() * n,
-            }
+            Self { c: n, s: -sign * (y / y.abs()) * t.abs() * n }
         };
-        let transpose = Self {
-            c: right.c,
-            s: -right.s,
-        };
-        let left = Self {
-            c: first.c * transpose.c - first.s * transpose.s,
-            s: first.c * transpose.s + first.s * transpose.c,
-        };
+        let transpose = Self { c: right.c, s: -right.s };
+        let left =
+            Self { c: first.c * transpose.c - first.s * transpose.s, s: first.c * transpose.s + first.s * transpose.c };
         (left, transpose)
     }
 }
@@ -194,8 +179,5 @@ fn decompose(mut m: Matrix3d) -> Decomposition {
         }
     }
     let scaled = v.map(|r| std::array::from_fn(|j| r[j] * sv[j]));
-    Decomposition {
-        rotation: times_transpose(u, v),
-        scale: times_transpose(scaled, v),
-    }
+    Decomposition { rotation: times_transpose(u, v), scale: times_transpose(scaled, v) }
 }

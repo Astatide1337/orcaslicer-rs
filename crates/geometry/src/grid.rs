@@ -38,21 +38,13 @@ impl EdgeGrid {
         let cols = count(bounds.min.x, bounds.max.x)?;
         let size = rows.checked_mul(cols).ok_or(GridError::TooLarge)?;
         let mut cells = Vec::new();
-        cells
-            .try_reserve_exact(size)
-            .map_err(|_| GridError::TooLarge)?;
+        cells.try_reserve_exact(size).map_err(|_| GridError::TooLarge)?;
         cells.resize_with(size, Vec::new);
         let mut grid = Self {
             sdf: Vec::new(),
             contours: paths
                 .clone()
-                .map(|p| {
-                    if open && p.first() == p.last() {
-                        p[..p.len() - 1].to_vec()
-                    } else {
-                        p.clone()
-                    }
-                })
+                .map(|p| if open && p.first() == p.last() { p[..p.len() - 1].to_vec() } else { p.clone() })
                 .collect(),
             closed: !open || paths.clone().all(|p| p.first() == p.last()),
             bounds,
@@ -112,9 +104,7 @@ impl EdgeGrid {
         let gap = |v, i, step| if step > 0 { (i + 1) * r - v } else { v - i * r };
         let mut ex = gap(a.x, x, sx) as i128 * dy;
         let mut ey = gap(a.y, y, sy) as i128 * dx;
-        let inside = |x: Coord, y: Coord| {
-            x >= 0 && y >= 0 && (x as usize) < self.cols && (y as usize) < self.rows
-        };
+        let inside = |x: Coord, y: Coord| x >= 0 && y >= 0 && (x as usize) < self.cols && (y as usize) < self.rows;
         if inside(x, y) && !visit(y as usize, x as usize) {
             return;
         }
@@ -157,45 +147,36 @@ impl EdgeGrid {
         let mut limit = radius as f64;
         let delta = Point::new(radius, radius);
         let dot = |u: Point, v: Point| u.x.wrapping_mul(v.x).wrapping_add(u.y.wrapping_mul(v.y));
-        self.visit_box(
-            BoundingBox::new(p - delta, p + delta + Point::new(1, 1)),
-            |row, col| {
-                for &(contour, segment) in &self.cells[row * self.cols + col] {
-                    let path = &self.contours[contour];
-                    let n = path.len();
-                    let a = path[segment];
-                    let v = path[(segment + 1) % n] - a;
-                    let w = p - a;
-                    let t = dot(v, w);
-                    let len = dot(v, v);
-                    let (distance, fraction) = if t < 0 {
-                        let d = (dot(w, w) as f64).sqrt();
-                        let prev = a - path[(segment + n - 1) % n];
-                        if dot(prev, w) <= 0 {
-                            continue;
-                        }
-                        let det = dot(prev, Point::new(v.y, -v.x));
-                        (if det > 0 { d } else { -d }, 0.)
-                    } else if t > len || len == 0 {
+        self.visit_box(BoundingBox::new(p - delta, p + delta + Point::new(1, 1)), |row, col| {
+            for &(contour, segment) in &self.cells[row * self.cols + col] {
+                let path = &self.contours[contour];
+                let n = path.len();
+                let a = path[segment];
+                let v = path[(segment + 1) % n] - a;
+                let w = p - a;
+                let t = dot(v, w);
+                let len = dot(v, v);
+                let (distance, fraction) = if t < 0 {
+                    let d = (dot(w, w) as f64).sqrt();
+                    let prev = a - path[(segment + n - 1) % n];
+                    if dot(prev, w) <= 0 {
                         continue;
-                    } else {
-                        let det = dot(w, Point::new(v.y, -v.x));
-                        (det as f64 / (len as f64).sqrt(), t as f64 / len as f64)
-                    };
-                    if distance.abs() < limit {
-                        limit = distance.abs();
-                        best = Some(GridHit {
-                            contour,
-                            segment,
-                            distance,
-                            t: fraction,
-                            on_segment: t >= 0,
-                        })
                     }
+                    let det = dot(prev, Point::new(v.y, -v.x));
+                    (if det > 0 { d } else { -d }, 0.)
+                } else if t > len || len == 0 {
+                    continue;
+                } else {
+                    let det = dot(w, Point::new(v.y, -v.x));
+                    (det as f64 / (len as f64).sqrt(), t as f64 / len as f64)
+                };
+                if distance.abs() < limit {
+                    limit = distance.abs();
+                    best = Some(GridHit { contour, segment, distance, t: fraction, on_segment: t >= 0 })
                 }
-                true
-            },
-        );
+            }
+            true
+        });
         best
     }
 }
@@ -252,11 +233,7 @@ impl EdgeGrid {
                                 continue;
                             }
                             let det = dot(prev, Point::new(v.y, -v.x));
-                            (
-                                (dot(w, w) as f64).sqrt(),
-                                det < 0,
-                                [w.x.abs() as f32, w.y.abs() as f32],
-                            )
+                            ((dot(w, w) as f64).sqrt(), det < 0, [w.x.abs() as f32, w.y.abs() as f32])
                         } else if t > l || l == 0 {
                             continue;
                         } else {
@@ -330,11 +307,8 @@ impl EdgeGrid {
         let mut cells = vec![false; (self.rows + 2) * stride];
         for (i, cell) in self.cells.iter().enumerate() {
             let (r, c) = (i / self.cols, i % self.cols);
-            cells[(r + 1) * stride + c + 1] = !cell.is_empty()
-                || self
-                    .sdf
-                    .get(r * (self.cols + 1) + c)
-                    .is_some_and(|&d| d <= 0.);
+            cells[(r + 1) * stride + c + 1] =
+                !cell.is_empty() || self.sdf.get(r * (self.cols + 1) + c).is_some_and(|&d| d <= 0.);
         }
         if fill_holes {
             let old = cells.clone();
@@ -399,8 +373,7 @@ impl EdgeGrid {
             for (i, &p) in chain.iter().enumerate() {
                 let v = chain[(i + 1) % n] - chain[(i + n - 1) % n];
                 if v.x != 0 && v.y != 0 {
-                    let mut world =
-                        self.bounds.min + Point::new(p.x * self.resolution, p.y * self.resolution);
+                    let mut world = self.bounds.min + Point::new(p.x * self.resolution, p.y * self.resolution);
                     world.y += v.x.signum() * offset;
                     world.x -= v.y.signum() * offset;
                     points.push(world)

@@ -63,11 +63,7 @@ impl Scale {
     }
 }
 pub fn fast_round_up(x: f64) -> Coord {
-    if x == 0.49999999999999994 {
-        0
-    } else {
-        (x + 0.5).floor() as Coord
-    }
+    if x == 0.49999999999999994 { 0 } else { (x + 0.5).floor() as Coord }
 }
 pub fn align_to_grid(x: Coord, spacing: Coord, base: Coord) -> Coord {
     base + (x - base).div_euclid(spacing) * spacing

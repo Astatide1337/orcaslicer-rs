@@ -88,10 +88,7 @@ fn determinant(t: Transformation) -> f64 {
 }
 impl IndexedTriangleSet {
     pub fn new(vertices: Vec<Vec3f>, indices: Vec<Face>) -> Result<Self, MeshError> {
-        if let Some(i) = vertices
-            .iter()
-            .position(|v| v.iter().any(|x| !x.is_finite()))
-        {
+        if let Some(i) = vertices.iter().position(|v| v.iter().any(|x| !x.is_finite())) {
             return Err(MeshError::NonFiniteVertex(i));
         }
         for (face, f) in indices.iter().enumerate() {
@@ -101,11 +98,7 @@ impl IndexedTriangleSet {
                 }
             }
         }
-        Ok(Self {
-            vertices,
-            properties: vec![FaceProperty::default(); indices.len()],
-            indices,
-        })
+        Ok(Self { vertices, properties: vec![FaceProperty::default(); indices.len()], indices })
     }
     pub fn vertices(&self) -> &[Vec3f] {
         &self.vertices
@@ -217,8 +210,7 @@ impl IndexedTriangleSet {
     pub fn merge(&mut self, other: &Self) {
         let offset = self.vertices.len();
         self.vertices.extend_from_slice(&other.vertices);
-        self.indices
-            .extend(other.indices.iter().map(|f| f.map(|i| i + offset)));
+        self.indices.extend(other.indices.iter().map(|f| f.map(|i| i + offset)));
         self.properties.extend_from_slice(&other.properties)
     }
 }
@@ -274,8 +266,7 @@ impl TriangleMesh {
     }
     pub fn rotate(&mut self, angle: f32, axis: Axis) {
         if angle != 0. {
-            self.its
-                .rotate_degrees(180. * angle / std::f32::consts::PI, axis);
+            self.its.rotate_degrees(180. * angle / std::f32::consts::PI, axis);
             self.update_bounds()
         }
     }

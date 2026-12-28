@@ -27,27 +27,16 @@ fn stats(out: &mut String, mesh: &TriangleMesh) {
     vector(out, s.max);
     vector(out, s.size);
     bits(out, s.volume);
-    write!(
-        out,
-        "{} {} {} ",
-        s.number_of_facets, s.number_of_parts, s.open_edges
-    )
-    .unwrap()
+    write!(out, "{} {} {} ", s.number_of_facets, s.number_of_parts, s.open_edges).unwrap()
 }
 fn replay(row: &str) -> String {
     let mut input = row.split_ascii_whitespace();
     let n: usize = input.next().unwrap().parse().unwrap();
     let m: usize = input.next().unwrap().parse().unwrap();
     let vertices = (0..n)
-        .map(|_| {
-            std::array::from_fn(|_| {
-                f32::from_bits(u32::from_str_radix(input.next().unwrap(), 16).unwrap())
-            })
-        })
+        .map(|_| std::array::from_fn(|_| f32::from_bits(u32::from_str_radix(input.next().unwrap(), 16).unwrap())))
         .collect();
-    let faces = (0..m)
-        .map(|_| std::array::from_fn(|_| input.next().unwrap().parse().unwrap()))
-        .collect();
+    let faces = (0..m).map(|_| std::array::from_fn(|_| input.next().unwrap().parse().unwrap())).collect();
     let mut mesh = IndexedTriangleSet::new(vertices, faces).unwrap();
     let mut out = String::new();
     bits(&mut out, mesh.volume());
@@ -55,14 +44,8 @@ fn replay(row: &str) -> String {
     for i in 0..m {
         vector(&mut out, mesh.face_normal(i))
     }
-    write!(
-        out,
-        "{} {} {} ",
-        mesh.merge_vertices(),
-        mesh.remove_degenerate_faces(),
-        mesh.compactify_vertices()
-    )
-    .unwrap();
+    write!(out, "{} {} {} ", mesh.merge_vertices(), mesh.remove_degenerate_faces(), mesh.compactify_vertices())
+        .unwrap();
     dump(&mut out, &mesh);
     for i in mesh.face_neighbors().iter().flatten() {
         write!(out, "{} ", i.map_or(-1, |i| i as isize)).unwrap()
@@ -78,13 +61,7 @@ fn replay(row: &str) -> String {
     object.translate([3., -5., 7.]);
     object.rotate(0.315, Axis::Z);
     object.transform(
-        Transformation {
-            matrix: [
-                [-1.3, 0.4, 0.1, 0.31],
-                [0.2, 0.83, 0.11, -0.37],
-                [0.33, 0.03, 1.7, 0.2],
-            ],
-        },
+        Transformation { matrix: [[-1.3, 0.4, 0.1, 0.31], [0.2, 0.83, 0.11, -0.37], [0.33, 0.03, 1.7, 0.2]] },
         true,
     );
     stats(&mut out, &object);

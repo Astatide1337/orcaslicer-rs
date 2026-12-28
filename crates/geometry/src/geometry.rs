@@ -34,9 +34,7 @@ pub struct Transformation {
 }
 impl Default for Transformation {
     fn default() -> Self {
-        Self {
-            matrix: [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]],
-        }
+        Self { matrix: [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]] }
     }
 }
 impl Transformation {
@@ -89,12 +87,7 @@ fn product([x, y, z, w]: [f64; 4], [a, b, c, d]: [f64; 4]) -> [f64; 4] {
         (w * d - y * b) - (z * c + x * a),
     ]
 }
-pub fn assemble_transform(
-    translation: Vec3d,
-    rotation: Vec3d,
-    scale: Vec3d,
-    mirror: Vec3d,
-) -> Transformation {
+pub fn assemble_transform(translation: Vec3d, rotation: Vec3d, scale: Vec3d, mirror: Vec3d) -> Transformation {
     let axis = |i: usize| {
         let (s, c) = (rotation[i] * 0.5).sin_cos();
         let mut q = [0. * s, 0. * s, 0. * s, c];
@@ -125,15 +118,9 @@ fn t_identity_product(i: usize, r: [Vec3d; 3], j: usize) -> f64 {
 
 /// Geometry/ConvexHull.cpp uses Geometry::orient, distinct from int128::orient.
 fn ccw(a: Point, b: Point, c: Point) -> bool {
-    if [a, b, c]
-        .iter()
-        .all(|p| p.x <= u32::MAX as i64 && p.y <= u32::MAX as i64)
-    {
+    if [a, b, c].iter().all(|p| p.x <= u32::MAX as i64 && p.y <= u32::MAX as i64) {
         let cross = |p: Point, q: Point| p.x.wrapping_mul(q.y).wrapping_sub(p.y.wrapping_mul(q.x));
-        cross(b, c)
-            .wrapping_sub(cross(a, c))
-            .wrapping_add(cross(a, b))
-            > 0
+        cross(b, c).wrapping_sub(cross(a, c)).wrapping_add(cross(a, b)) > 0
     } else {
         b.cross(c) - a.cross(c) + a.cross(b) > 0.
     }
@@ -171,27 +158,19 @@ pub struct Circle {
 impl Circle {
     pub fn through(p: Point, q: Point, r: Point, max_radius: f64, scale: Scale) -> Option<Self> {
         let [(x1, y1), (x2, y2), (x3, y3)] = [p, q, r].map(|v| (v.x as f64, v.y as f64));
-        if ((y1 - y2) * (x1 - x3) - (y1 - y3) * (x1 - x2)).abs() <= scale.scale(scale.scale(0.0001))
-        {
+        if ((y1 - y2) * (x1 - x3) - (y1 - y3) * (x1 - x2)).abs() <= scale.scale(scale.scale(0.0001)) {
             return None;
         }
         let a = x1 * (y2 - y3) - y1 * (x2 - x3) + x2 * y3 - x3 * y2;
         if a.abs() < scale.scaled_epsilon() {
             return None;
         }
-        let b = p.norm_squared() * (y3 - y2)
-            + q.norm_squared() * (y1 - y3)
-            + r.norm_squared() * (y2 - y1);
-        let c = p.norm_squared() * (x2 - x3)
-            + q.norm_squared() * (x3 - x1)
-            + r.norm_squared() * (x1 - x2);
+        let b = p.norm_squared() * (y3 - y2) + q.norm_squared() * (y1 - y3) + r.norm_squared() * (y2 - y1);
+        let c = p.norm_squared() * (x2 - x3) + q.norm_squared() * (x3 - x1) + r.norm_squared() * (x1 - x2);
         let (x, y) = (-b / (2. * a), -c / (2. * a));
         let (dx, dy) = (x - x1, y - y1);
         let radius = (dx * dx + dy * dy).sqrt();
-        (radius <= max_radius).then(|| Self {
-            center: Point::rounded(x, y),
-            radius,
-        })
+        (radius <= max_radius).then(|| Self { center: Point::rounded(x, y), radius })
     }
     pub fn closest_point(self, p: Point) -> Point {
         let v = p - self.center;
@@ -199,11 +178,7 @@ impl Circle {
         if l == 0. {
             return self.center;
         }
-        self.center
-            + Point::new(
-                (v.x as f64 / l * self.radius) as Coord,
-                (v.y as f64 / l * self.radius) as Coord,
-            )
+        self.center + Point::new((v.x as f64 / l * self.radius) as Coord, (v.y as f64 / l * self.radius) as Coord)
     }
     pub fn polar_radians(self, p: Point) -> f64 {
         Line::new(self.center, p).orientation()
@@ -214,8 +189,7 @@ impl Transformation {
         self.matrix.map(|[a, b, c, d]| a * x + b * y + c * z + d)
     }
     pub fn transform_point_f32(self, [x, y, z]: Vec3f) -> Vec3f {
-        self.matrix
-            .map(|[a, b, c, d]| a as f32 * x + b as f32 * y + c as f32 * z + d as f32)
+        self.matrix.map(|[a, b, c, d]| a as f32 * x + b as f32 * y + c as f32 * z + d as f32)
     }
 }
 pub fn norm_squared4([x, y, z, w]: [f64; 4]) -> f64 {
@@ -243,10 +217,7 @@ impl Circle {
             .copied()
             .skip(1)
             .take(pts.len().saturating_sub(2))
-            .chain(
-                pts.windows(2)
-                    .filter_map(|w| Self::perpendicular_point(w[0], w[1], self.center)),
-            )
+            .chain(pts.windows(2).filter_map(|w| Self::perpendicular_point(w[0], w[1], self.center)))
         {
             let d = (p.distance_to(self.center) - self.radius).abs();
             if d > tolerance {
@@ -262,11 +233,7 @@ impl Circle {
             return None;
         }
         let mid = n / 2;
-        let middle = if n == 3 {
-            pts[1]
-        } else {
-            Line::new(pts[mid - 1], pts[mid + n % 2]).midpoint()
-        };
+        let middle = if n == 3 { pts[1] } else { Line::new(pts[mid - 1], pts[mid + n % 2]).midpoint() };
         let test = |p| {
             let circle = Self::through(pts[0], p, pts[n - 1], max_radius, scale)?;
             Some((circle, circle.deviation_sum_squared(pts, tolerance)?))
@@ -274,11 +241,7 @@ impl Circle {
         if let Some((circle, _)) = test(middle) {
             return Some(circle);
         }
-        (1..n - 1)
-            .filter(|&i| i != mid)
-            .filter_map(|i| test(pts[i]))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|v| v.0)
+        (1..n - 1).filter(|&i| i != mid).filter_map(|i| test(pts[i])).min_by(|a, b| a.1.total_cmp(&b.1)).map(|v| v.0)
     }
     pub fn tangential_vector(p: Vec3f, c: Vec3f, ccw: bool) -> Vec3f {
         let (mut x, mut y) = (c[0] - p[0], c[1] - p[1]);
