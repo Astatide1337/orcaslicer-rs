@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS [tree]]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
+"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS [tree|timelapse]]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
 import shutil, json, os, random, subprocess, sys, time, glob
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import overrides
 from concurrent.futures import ThreadPoolExecutor
@@ -73,6 +73,9 @@ def case(n):
                 tree_support_wall_count=rng.choice(['0', '1', '2']),
                 tree_support_auto_brim=rng.choice(['0', '1']),
                 tree_support_brim_width=rng.choice(['1', '3', '5']))
+        if sys.argv[8:] == ['timelapse']:
+            c['options'].update(timelapse_type=str(int(n % 3 == 1)), farthest_point_timelapse=str(int(n % 3 == 2)),
+                time_lapse_gcode='M117 TL {timelapse_pos_x} {timelapse_pos_y} {has_timelapse_safe_pos} {clear_to_x0} {timelapse_inline_photo} {farthest_point_timelapse_enabled}')
         return c
 def place(c, out):
     """The model, moved to a random place near the middle of the bed."""
@@ -100,7 +103,8 @@ def place_one(c, model, out, right):
 def hidden(c):
     """The program leaves these settings out of the file, the first one unless a Bambu printer made it."""
     key = 'bed_temperature_formula'; name = c['machine']; ms = load(name[len(prof) + 1:].split('/')[0], 'machine')
-    return key + ' = ' + (c['options'].get(key) or get(ms, json.load(open(name))['name'], key) or 'by_highest_temp') + '\nprime_volume_mode = ' + c['options'].get('prime_volume_mode', 'Default')
+    extra = '\nfarthest_point_timelapse = 1' if c['options'].get('farthest_point_timelapse') == '1' else ''
+    return key + ' = ' + (c['options'].get(key) or get(ms, json.load(open(name))['name'], key) or 'by_highest_temp') + '\nprime_volume_mode = ' + c['options'].get('prime_volume_mode', 'Default') + extra
 def run(args):
     n, c = args; d = f'{here}/e2e/s{seed}_{n}'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
     json.dump(c, open(d + '/case.json', 'w')); ms = place(c, d)

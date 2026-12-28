@@ -146,7 +146,6 @@ fn first_layer_islands(print: &Print) -> Result<Vec<Polygon>> {
 fn check_ported(print: &Print) -> Result<()> {
     let c = &print.settings.config;
     let full = &print.settings.full_config;
-    let templated = ["timelapse_pos", "has_timelapse_safe_pos", "clear_to_x0"];
     let missing = [
         (
             print.settings.has_wipe_tower()
@@ -158,16 +157,11 @@ fn check_ported(print: &Print) -> Result<()> {
             full.bool("support_object_skip_flush").unwrap_or(false) && c.exclude_object,
             "Skipping the flush of excluded objects",
         ),
-        (
-            templated.iter().any(|key| c.time_lapse_gcode.contains(key)),
-            "Choosing where the nozzle waits for a timelapse",
-        ),
         (c.belt_printer, "Slicing for belt printers"),
         (c.is_imex, "Printing with several gantries"),
         (print.settings.is_bbl_printer, "G-code for Bambu Lab printers"),
         (full.has_bed_exclude_volumes(), "Bed exclusion volumes"),
         (c.enable_wrapping_detection, "Wrapping detection"),
-        (c.farthest_point_timelapse, "Farthest point timelapse"),
         (!c.slicing_pipeline_plugin.is_empty(), "Slicing pipeline plugins"),
     ];
     missing.iter().find(|m| m.0).map_or(Ok(()), |m| Err(Error::Unported(m.1)))

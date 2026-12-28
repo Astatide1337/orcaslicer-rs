@@ -35,6 +35,7 @@ The engine slices an OBJ file to the same G-code bytes as the official program f
 | Polygon triangulation (GLU) | `geometry` | Claude | `oracle/geometry/tess.sh`: 48,000 polygons, half of them degenerate, and 2,021 capped cuts | no |
 | Object and support masses | `export`, `gcode` | GPT-6.3 Astra | See "Command line": `oracle/cli/options.py` covers statistics for two objects, an assembly, copies, supports, brim, raft and sequential printing, and `oracle/cli/arrange.py` compares the statistics of every run. A Rust test checks two instances with a modifier, separate bodies, support and plate totals. Belt slicing is refused. | yes |
 | Mesh and paint inspection | `cli` | GPT-6.3 Astra | The same comparison, with random turned and arranged objects. All 20 upstream OBJ files under 1 MB matched with `--inspect-mesh --arrange 0`. The project reader's `split.3mf` paint report matched the official CLI. General 3MF input is missing. | yes |
+| Timelapse positions and snapshots | `gcode`, `export` | GPT-6.3 Astra | `oracle/gcode/timelapse.cpp` and `timelapse_replay`, seeds 113 and 968. All 10,000 candidate rankings, picked positions and paths to X0 agree. The stored picker and farthest-point export cases agree on glibc 2.39 and 2.44. See "Whole slices". | no |
 | G-code writer, reader, filters, time estimate | `gcode` | GPT-6.3 Astra | `oracle/gcode/run.sh`: 104,000 writer calls, 50,000 extruder states, 416 filter runs and 390 processor runs. Rechecked with new seeds and three other sliced files. Windows and plug-in post-processing and part of the processor's result are missing; forced ooze prevention with T1000 crashes the reference and is not compared | yes |
 | Flat-bed brim | `brim` | GPT-6.3 Astra | `oracle/brim/run.sh`: 1,500 identical plates (seeds 994, 1721 and 58372). Includes automatic widths, ears, inner brims, multiple groups and instances, normal and tree supports. Belt brim is separate and unported | yes |
 | Layer fills and ironing | `slicer`, `fill` | GPT-6.3 Astra | `oracle/layer_fill/run.sh 55555 580` matched 8,700 layers from reference-prepared surfaces at both scales, including all 29 sparse settings, 113 multi-region models, 119 models with multiple body boxes and both ironing patterns. Random rotation draws use a per-operation seed as described in DECISIONS.md. | yes |
@@ -63,7 +64,7 @@ Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts
 
 ## Whole slices
 
-`oracle/export/corpus.py SEED COUNT JOBS OPTIONS FILAMENTS TOWER OBJECTS [tree]` slices upstream's test models with random shipped profiles, each with up to OPTIONS random changed settings, using the official binary. `oracle/export/compare.py PREFIX` slices the same models in Rust and compares every line except the one with the time of the export.
+`oracle/export/corpus.py SEED COUNT JOBS OPTIONS FILAMENTS TOWER OBJECTS [tree or timelapse]` slices upstream's test models with random shipped profiles, each with up to OPTIONS random changed settings, using the official binary. `oracle/export/compare.py PREFIX` slices the same models in Rust and compares every line except the one with the time of the export.
 
 | Seeds | Changed settings | Slices of the official program | Identical |
 |---|---|---|---|
@@ -79,6 +80,10 @@ Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts
 | 50, 52, 56 | the same with towers of the first type | 92 | 92, after repairs |
 | 54, 55, 57 | the same with towers of both types, 2 or 4 filaments | 54 | 54, after repairs |
 | 70–79 | tree supports, 1 or 2 filaments, with and without rafts and towers | 106 | 106, after repairs |
+| 3912–3915 | timelapse, 1 or 2 objects | 52 | 49, with 3 belt printers refused |
+| 3920, 3921 | timelapse with 2 filaments and both tower types | 23 | 23 |
+
+The final `timelapse` argument prints snapshot coordinates, safety, clearance to X0 and the inline and farthest-point flags. It alternates traditional, smooth and farthest-point settings. The file omits `farthest_point_timelapse`, so the generator records it in `hidden` when enabled. Use 3, 48, 24 and 48 attempts for seeds 3912–3915, one filament, no tower and two objects for 3914–3915. Use one random option from 3915 on. Seeds 3920 and 3921 each use 20 attempts, two filaments, one object and `type2` and `type1` respectively. In 3920/8 the first filament change depends on a final T command without a newline. The reference scans only complete lines of the start script.
 
 The final `tree` argument selects overhanging models and forces automatic or manual trees with default, slim, strong, hybrid and organic styles. Seeds 70–79 sliced 30, 12, 10, 9, 11, 11, 6, 5, 6 and 6 plates respectively. The first comparison matched 94. Repairs covered travel around support contours, percentage line widths, branches on avoidance boundaries and narrow holes in organic supports. The five earlier trees (`s41_50`, `s50_14`, `s50_24`, `s54_14`, `s56_83`) also matched. Manual OBJ cases have no painted facets. The stored tree cases `s71_8`, `s75_2` and `s75_7` matched with glibc 2.39 and 2.44.
 
@@ -89,9 +94,9 @@ Two of the slices with several filaments differ or are refused:
 - In one of seed 21, `flush_multiplier` is below 1. The file holds the rounded product with the purge volumes, so the comparison cannot recover the volumes. Later seeds use 1 or more.
 - In one of seed 28, two objects lie beside the bed. The official command line leaves them out, which is not ported. The generator now skips such plates.
 
-The generator leaves out Bambu Lab printers, belt printers and printers with more than one nozzle, and the filaments of a plate share their type. The file leaves out `bed_temperature_formula`, so the generator writes it to `hidden` beside the file. Fuzzy skin is not compared because upstream seeds it from the clock. Twenty-four slices are stored in `oracle/export/cases` and run with `cargo test`.
+The generator leaves out Bambu Lab printers and printers with more than one nozzle. It skips belts when changing random options or using multiple filaments, and the filaments of a plate share their type. The file leaves out `bed_temperature_formula`, so the generator writes it to `hidden` beside the file. Fuzzy skin is not compared because upstream seeds it from the clock. Twenty-four slices are stored in `oracle/export/cases` and run with `cargo test`.
 
-The exporter refuses what is not ported, with an error: Bambu Lab, belt and independent dual extruder (IMEX) printers, mixed filaments, several filaments on a printer with several nozzles, nozzle changes on a prime tower, prime towers for several copies that print one after another, bed exclusion volumes, wrapping detection, the farthest-point timelapse, timelapse templates that ask for a waiting position, and pipeline plug-ins. Before that, it runs `Print::validate` and reports its error.
+The exporter refuses what is not ported, with an error: Bambu Lab, belt and independent dual extruder (IMEX) printers, mixed filaments, several filaments on a printer with several nozzles, nozzle changes on a prime tower, prime towers for several copies that print one after another, bed exclusion volumes, wrapping detection and pipeline plug-ins. Before that, it runs `Print::validate` and reports its error.
 
 ## Command line
 
@@ -103,7 +108,7 @@ The exporter refuses what is not ported, with an error: Bambu Lab, belt and inde
 | `python3 oracle/cli/options.py 3` | output, exit code and files of 103 hand-written command lines; `seed=N` adds 40 random ones | 102 of 103, seeds 501 and 502: 80 of 80; the other one packs 32 equal boxes in another order |
 | `python3 oracle/cli/settings.py s58_` | the merged settings | 14 of 14 |
 | `python3 oracle/cli/user_presets.py` | presets of the user | 21 of 21 |
-| `python3 oracle/cli/arrange.py SEED 40 3` for 1, 712, 714, 715 and 716 | whole runs including all plates and statistics | 197 of 200 identical, no randomized cases skipped. All 182 statistics files match byte for byte. Missing cantilever warnings on clones in 1/38 and 714/22. In 715/15 the second plate's M117 uses the first object's name. No placement differences. |
+| `python3 oracle/cli/arrange.py SEED 40 3` for 1, 712, 714, 715 and 716 | whole runs including all plates and statistics | 197 of 200 matched initially, all 182 statistics files identical. The three remaining cases matched on replay. Cantilever reach uses the nearest rim vertex (1/38 and 714/22). File placeholders count only instances on the current plate (715/15). |
 
 The official program opens its window when a command line names no action. The scripts always name one and hide the display. They ignore the time of slicing, and count a file as "not compared" if its start code draws random numbers.
 

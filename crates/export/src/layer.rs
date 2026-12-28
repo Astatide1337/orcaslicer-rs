@@ -57,6 +57,7 @@ pub struct LayerResult {
 /// What `process_layer` keeps from one layer to the next.
 #[derive(Default)]
 pub(crate) struct LayerState {
+    pub photos: crate::timelapse::Photos,
     pub max_layer_z: f32,
     pub last_layer_z: f32,
     pub second_layer_done: bool,
@@ -192,7 +193,7 @@ impl<'a> Exporter<'a> {
         config
     }
 
-    fn timelapse(&mut self, print_z: f64) -> String {
+    fn timelapse(&mut self, print_z: f64, inline: bool) -> String {
         let filament = self.filament();
         let physical = &self.c.physical_extruder_map;
         let used = *get_at(physical, self.most_used_extruder);
@@ -200,17 +201,21 @@ impl<'a> Exporter<'a> {
         let mut config = self.layer_placeholders(self.layer_index, print_z);
         config.insert("most_used_physical_extruder_id", Value::Int(used));
         config.insert("curr_physical_extruder_id", Value::Int(current));
-        config.insert("timelapse_pos_x", Value::Int(0));
-        config.insert("timelapse_pos_y", Value::Int(0));
-        config.insert("has_timelapse_safe_pos", Value::Bool(false));
-        config.insert("timelapse_inline_photo", Value::Bool(false));
-        config.insert("farthest_point_timelapse_enabled", Value::Bool(false));
-        config.insert("clear_to_x0", Value::Bool(false));
+        let (pos, clear) = self.snapshot_position(inline);
+        config.insert("timelapse_pos_x", Value::Int(pos.x as i32));
+        config.insert("timelapse_pos_y", Value::Int(pos.y as i32));
+        config.insert("has_timelapse_safe_pos", Value::Bool(pos != Point::default()));
+        config.insert("timelapse_inline_photo", Value::Bool(inline));
+        config.insert("farthest_point_timelapse_enabled", Value::Bool(self.farthest_enabled()));
+        config.insert("clear_to_x0", Value::Bool(clear));
         self.custom_gcode("time_lapse_gcode", &self.c.time_lapse_gcode, filament, Some(&config)) + "\n"
     }
     /// The nozzle may be anywhere after this.
-    fn insert_timelapse(&mut self, out: &mut String, print_z: f64) {
-        let gcode = self.timelapse(print_z);
+    pub(crate) fn insert_timelapse(&mut self, out: &mut String, print_z: f64, inline: bool) {
+        if self.c.time_lapse_gcode.is_empty() {
+            return;
+        }
+        let gcode = self.timelapse(print_z, inline);
         self.writer.position_clear = false;
         if let Some(z) = last_z(&gcode) {
             self.writer.position[2] = z;
@@ -410,7 +415,7 @@ impl<'a> Exporter<'a> {
     }
 
     /// Which filament prints what of the support of an object. Support with a filament of 0 takes whatever is there.
-    fn support_filaments(
+    pub(crate) fn support_filaments(
         &self,
         object: usize,
         fills: &ExtrusionEntityCollection,
@@ -656,7 +661,7 @@ impl<'a> Exporter<'a> {
         self.update_filament_placeholders();
         self.enter(layer, false)?;
         if timelapse && !timelapse_within {
-            let gcode = self.timelapse(print_z);
+            let gcode = self.timelapse(print_z, false);
             out.push_str(&gcode);
         }
         if !c.layer_change_gcode.is_empty() {
@@ -690,6 +695,11 @@ impl<'a> Exporter<'a> {
             state.begin_layer();
         }
         let paths = self.collect_paths(layers, tools, wiping);
+        let farthest = self.farthest_enabled();
+        if farthest {
+            self.compute_farthest(layers, &used, wiping);
+            timelapse_within &= !self.state.photos.inline;
+        }
         let empty = vec![];
         self.state.skirt_done.resize_with(plate.skirts.len(), Vec::new);
         for &filament in &used {
@@ -702,12 +712,12 @@ impl<'a> Exporter<'a> {
             let finishes = Some(&filament) == used.last() && tools.wipe_tower_layer_ends;
             let idle = has_tower && self.tower_is_idle(filament, finishes)?;
             let two = c.nozzle_diameter.len() == 2;
-            let photo = !two || self.tool() == self.most_used_extruder;
+            let photo = !two || (self.tool() == self.most_used_extruder) != farthest;
             let leaves = if has_tower { !idle } else { two && self.writer.need_toolchange(filament) };
             if timelapse_within && leaves && photo {
                 self.retract(&mut out, false, false, lift, true, ExtrusionRole::None);
                 self.writer.add_object_change_labels(&mut out);
-                self.insert_timelapse(&mut out, print_z);
+                self.insert_timelapse(&mut out, print_z, false);
                 timelapse_within = false;
             }
             let change = match (has_tower, idle) {
@@ -733,20 +743,21 @@ impl<'a> Exporter<'a> {
                     self.visit(&mut out, visit, &layers[visit.at], &paths[visit.at], pass, |e, out, fills| {
                         if timelapse_within && !has_tower && i3 && fills {
                             e.retract(out, false, false, lift, true, ExtrusionRole::None);
-                            e.insert_timelapse(out, print_z);
+                            e.insert_timelapse(out, print_z, false);
                             timelapse_within = false;
                         }
                     })?;
                 }
             }
         }
-        if timelapse_within {
+        if timelapse_within || self.state.photos.inline {
             if on(&c.retract_when_changing_layer, self.fi()) {
                 self.retract(&mut out, false, false, lift, true, ExtrusionRole::None);
             }
             self.writer.add_object_change_labels(&mut out);
-            self.insert_timelapse(&mut out, print_z);
+            self.insert_timelapse(&mut out, print_z, false);
         }
+        self.state.photos.inline = false;
         result.gcode = out;
         result.flush = object_layer.is_some() || raft || last;
         result.pressure_advance = self.pa_reset.take();

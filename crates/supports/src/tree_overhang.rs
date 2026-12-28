@@ -166,7 +166,8 @@ fn reach_out(area: &ExPolygon, rim: &[ExPolygon]) -> f64 {
     }
     let distance = |pt: Point| {
         let sides = boundary.iter().flat_map(ExPolygon::contours);
-        sides.map(|p| p.point_projection(pt).distance_to(pt)).fold(f64::MAX, f64::min)
+        // MultiPoint::distance_to searches vertices, even on long straight edges.
+        sides.flat_map(|p| &p.points).map(|p| p.distance_to(pt)).fold(f64::MAX, f64::min)
     };
     area.contour.points.iter().map(|p| distance(*p)).fold(0., f64::max)
 }
@@ -322,4 +323,16 @@ pub fn tree_overhangs(print: &PrintSettings, o: &PrintObject, masks: &Annotation
         }
     }
     Ok(out)
+}
+
+#[test]
+fn cantilever_measures_to_rim_vertices() {
+    let polygon = |points: &[(i64, i64)]| ExPolygon {
+        contour: Polygon::new(points.iter().map(|&(x, y)| Point::new(x * 1_000_000, y * 1_000_000)).collect()),
+        holes: vec![],
+    };
+    let overhang = polygon(&[(0, 0), (16, 0), (8, 4)]);
+    let rim = polygon(&[(-1, -1), (17, -1), (17, 1), (-1, 1)]);
+    // The nearest edge is 3 mm away, but the nearest vertex is (6,3) mm away.
+    assert_eq!(reach_out(&overhang, &[rim]), 45e12_f64.sqrt());
 }

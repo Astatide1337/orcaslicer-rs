@@ -12,6 +12,7 @@ mod parser;
 mod placeholders;
 pub mod plate;
 pub mod run;
+mod timelapse;
 mod tool;
 pub mod tools;
 mod tower;
