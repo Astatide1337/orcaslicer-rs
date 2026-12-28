@@ -134,6 +134,15 @@ def byte_grid():
         emit(*case)
 
 
+def recursion():
+    patterns = (b"a(?R)?b", b"a(?R){0,2}b", b"a(?R)*b", b"a(?R)??b",
+                b"a(?:(?R))?b", b"a(?R)?b(?R)?c", b"a(?R)?b|c", b"(a(?1)?b)", b"a(?R)?b?")
+    for pattern in patterns:
+        for n in range(11):
+            for chars in itertools.product(b"ab", repeat=n):
+                emit(pattern, bytes(chars), b"<$&>")
+
+
 def boundaries():
     for p in (b"(a+)+$", b"(a|aa)+$", b"(a*)*b", b"(a?)*b", b"(a|a)*b", b"(.*)*Z"):
         for n in (8, 10, 12, 14, 15, 16, 17, 18, 19, 20, 22, 24, 26, 28, 30, 32):
@@ -153,6 +162,8 @@ if sys.argv[1] == "bytes":
     byte_grid()
 elif sys.argv[1] == "boundaries":
     boundaries()
+elif sys.argv[1] == "recursion":
+    recursion()
 elif sys.argv[1] == "noise":
     noise()
 elif sys.argv[1] == "tables":

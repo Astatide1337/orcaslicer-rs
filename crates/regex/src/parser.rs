@@ -45,7 +45,14 @@ impl Regex {
         let mut parser = Parser {
             p,
             i: 0,
-            re: Self { groups: vec![0], len: p.len(), nodes: vec![], names: super::Names::new(), contains: None },
+            re: Self {
+                groups: vec![0],
+                len: p.len(),
+                nodes: vec![],
+                names: super::Names::new(),
+                contains: None,
+                recursive: false,
+            },
             depth: 0,
             forward: vec![],
             pairs: vec![],
@@ -76,6 +83,7 @@ impl Regex {
         }
         let mut re = parser.re;
         re.groups[0] = root;
+        re.recursive = re.nodes.iter().any(|node| matches!(node, Call(_)));
         // Reject a subroutine that can re-enter itself before consuming input.
         for (n, &group) in re.groups.iter().enumerate() {
             let mut pending = vec![group];
