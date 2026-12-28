@@ -63,3 +63,9 @@ pub fn is_approx(a: f64, b: f64, precision: f64) -> bool {
 }
 mod path;
 pub use path::*;
+mod bounds;
+mod geometry;
+mod surface;
+pub use bounds::*;
+pub use geometry::*;
+pub use surface::*;

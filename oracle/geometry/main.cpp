@@ -1,3 +1,7 @@
+#include "Surface.hpp"
+#include "Geometry.hpp"
+#include "Geometry/ConvexHull.hpp"
+#include "Circle.hpp"
 #include "ExPolygon.hpp"
 #include "Polyline.hpp"
 #include "Point.hpp"
@@ -58,6 +62,24 @@ int main() {
         poly.douglas_peucker(std::abs(angle)); dump(poly.points);
         path.simplify(std::abs(angle)); dump(path.points);
         path.clip_end(std::abs(angle)); dump(path.points);
+        BoundingBox box(ring);
+        std::cout << box.defined << ' ' << box.contains(query) << ' ';
+        emit(box.min); emit(box.max); emit(box.center()); emit(box.area()); emit(box.radius());
+        auto turned=box.rotated(angle,query); emit(turned.min); emit(turned.max);
+        Surface surface(SurfaceType(std::abs(a.x()%stCount)),ex);
+        std::cout << surface.is_internal() << ' ' << surface.is_solid() << ' ' << surface.is_bridge() << ' ';
+        dump(Geometry::convex_hull(ring).points);
+        Circle circle;
+        if(Circle::try_create_circle(ring[0],ring[1],ring[2],1e12,circle)){
+            emit(circle.center); emit(circle.radius); emit(circle.get_closest_point(query)); emit(circle.get_polar_radians(query));
+        }else std::cout << "- ";
+        emit(Geometry::rad2deg_dir(angle));
+        Vec3d angles(angle, double(a.x())/1e8,double(b.y())/1e8);
+        auto transform=Geometry::assemble_transform(Vec3d(1,2,3),angles,Vec3d(1.25,2.5,3.75),Vec3d(large?-1:1,1,1));
+        for(int i=0;i<3;i++) for(int j=0;j<4;j++) emit(transform(i,j));
+        auto euler=Geometry::extract_euler_angles(transform);
+        for(int i=0;i<3;i++) emit(euler[i]);
+        std::cout << "end";
         std::cout << '\n';
     }
 }

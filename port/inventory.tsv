@@ -86,8 +86,8 @@ src/libslic3r/BeltTransform.cpp	208	todo
 src/libslic3r/BeltTransform.hpp	152	todo		
 src/libslic3r/BlacklistedLibraryCheck.cpp	88	todo		
 src/libslic3r/BlacklistedLibraryCheck.hpp	46	todo		
-src/libslic3r/BoundingBox.cpp	292	todo		
-src/libslic3r/BoundingBox.hpp	322	todo		
+src/libslic3r/BoundingBox.cpp	292	partial	crates/geometry	oracle/geometry/run.sh
+src/libslic3r/BoundingBox.hpp	322	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/BridgeDetector.cpp	485	todo		
 src/libslic3r/BridgeDetector.hpp	138	todo		
 src/libslic3r/Brim.cpp	1016	todo		
@@ -118,8 +118,8 @@ src/libslic3r/CSGMesh/PerformCSGMeshBooleans.hpp	388	todo
 src/libslic3r/CSGMesh/SliceCSGMesh.hpp	139	todo		
 src/libslic3r/CSGMesh/TriangleMeshAdapter.hpp	96	todo		
 src/libslic3r/Channel.hpp	104	todo		
-src/libslic3r/Circle.cpp	633	todo		
-src/libslic3r/Circle.hpp	147	todo		
+src/libslic3r/Circle.cpp	633	partial	crates/geometry	oracle/geometry/run.sh
+src/libslic3r/Circle.hpp	147	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/ClipperUtils.cpp	1578	todo		
 src/libslic3r/ClipperUtils.hpp	618	todo		
 src/libslic3r/ClipperZUtils.cpp	80	todo		
@@ -346,7 +346,7 @@ src/libslic3r/Geometry/ArcWelder.hpp	73	todo
 src/libslic3r/Geometry/Bicubic.hpp	293	todo		
 src/libslic3r/Geometry/Circle.cpp	148	todo		
 src/libslic3r/Geometry/Circle.hpp	190	todo		
-src/libslic3r/Geometry/ConvexHull.cpp	433	todo		
+src/libslic3r/Geometry/ConvexHull.cpp	433	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Geometry/ConvexHull.hpp	38	todo		
 src/libslic3r/Geometry/Curves.hpp	224	todo		
 src/libslic3r/Geometry/MedialAxis.cpp	710	todo		
@@ -360,8 +360,8 @@ src/libslic3r/Geometry/VoronoiUtils.hpp	164	todo
 src/libslic3r/Geometry/VoronoiUtilsCgal.cpp	343	todo		
 src/libslic3r/Geometry/VoronoiUtilsCgal.hpp	27	todo		
 src/libslic3r/Geometry/VoronoiVisualUtils.hpp	470	todo		
-src/libslic3r/Geometry.cpp	910	todo		
-src/libslic3r/Geometry.hpp	580	todo		
+src/libslic3r/Geometry.cpp	910	partial	crates/geometry	oracle/geometry/run.sh
+src/libslic3r/Geometry.hpp	580	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/I18N.hpp	37	todo		
 src/libslic3r/IMEXArrange.cpp	220	todo		
 src/libslic3r/IMEXArrange.hpp	101	todo		
@@ -547,9 +547,9 @@ src/libslic3r/Support/TreeSupport3D.cpp	4358	todo
 src/libslic3r/Support/TreeSupport3D.hpp	344	todo		
 src/libslic3r/Support/TreeSupportCommon.hpp	810	todo		
 src/libslic3r/Surface.cpp	100	todo		
-src/libslic3r/Surface.hpp	319	todo		
+src/libslic3r/Surface.hpp	319	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/SurfaceCollection.cpp	174	todo		
-src/libslic3r/SurfaceCollection.hpp	92	todo		
+src/libslic3r/SurfaceCollection.hpp	92	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/SurfaceMesh.hpp	168	todo		
 src/libslic3r/Technologies.hpp	54	todo		
 src/libslic3r/Tesselate.cpp	260	todo		

@@ -137,6 +137,47 @@ fn replay(row: &str) -> String {
     dump!(path.points);
     path.clip_end(angle.abs());
     dump!(path.points);
+    let bounds = BoundingBox::from_points(&ex.contour.points, false);
+    emit!(bounds.defined as u8);
+    emit!(bounds.contains(query) as u8);
+    xy!(bounds.min);
+    xy!(bounds.max);
+    xy!(bounds.center());
+    bits!(bounds.area());
+    bits!(bounds.radius());
+    let turned = bounds.rotated(angle, Some(query));
+    xy!(turned.min);
+    xy!(turned.max);
+    let kind = SurfaceType::ALL[(a.x % 10).unsigned_abs() as usize];
+    emit!(kind.is_internal() as u8);
+    emit!(kind.is_solid() as u8);
+    emit!(kind.is_bridge() as u8);
+    let ring = ex.contour.points;
+    dump!(convex_hull(ring.clone()).points);
+    if let Some(circle) = Circle::through(ring[0], ring[1], ring[2], 1e12, scale) {
+        xy!(circle.center);
+        bits!(circle.radius);
+        xy!(circle.closest_point(query));
+        bits!(circle.polar_radians(query));
+    } else {
+        emit!("-")
+    }
+    bits!(rad2deg_dir(angle));
+    let t = assemble_transform(
+        [1., 2., 3.],
+        [angle, a.x as f64 / 1e8, b.y as f64 / 1e8],
+        [1.25, 2.5, 3.75],
+        [if scale == Scale::Large { -1. } else { 1. }, 1., 1.],
+    );
+    for v in t
+        .matrix
+        .into_iter()
+        .flatten()
+        .chain(t.extract_euler_angles())
+    {
+        bits!(v)
+    }
+    out.push_str("end");
     out
 }
 fn main() {
