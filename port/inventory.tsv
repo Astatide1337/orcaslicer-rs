@@ -88,8 +88,8 @@ src/libslic3r/BlacklistedLibraryCheck.cpp	88	todo
 src/libslic3r/BlacklistedLibraryCheck.hpp	46	todo		
 src/libslic3r/BoundingBox.cpp	292	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/BoundingBox.hpp	322	partial	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/BridgeDetector.cpp	485	todo		
-src/libslic3r/BridgeDetector.hpp	138	todo		
+src/libslic3r/BridgeDetector.cpp	485	partial	crates/perimeters	oracle/bridge/run.sh
+src/libslic3r/BridgeDetector.hpp	138	partial	crates/perimeters	oracle/bridge/run.sh
 src/libslic3r/Brim.cpp	1016	todo		
 src/libslic3r/Brim.hpp	36	todo		
 src/libslic3r/BrimEarsPoint.hpp	71	todo		

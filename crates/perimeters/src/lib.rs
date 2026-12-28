@@ -81,3 +81,5 @@ pub fn reconnect_polylines(mut lines: Vec<Polyline>, limit: f64) -> Vec<Polyline
     // reserve(n) gives distinct buckets for keys 0..n, visited newest first.
     lines.into_iter().rev().filter(|l| !l.points.is_empty()).collect()
 }
+mod bridge;
+pub use bridge::BridgeDetector;

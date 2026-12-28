@@ -10,9 +10,14 @@ workspace = true
 
 [dependencies]
 orca-geometry.workspace = true
+orca-clipper2.workspace = true
 orca-config.workspace = true
 orca-arachne = { path = "../arachne" }
 
 [[example]]
 name = "perimeters_replay"
+test = true
+
+[[example]]
+name = "bridge_replay"
 test = true

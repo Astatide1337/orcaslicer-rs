@@ -317,6 +317,7 @@ name = "orca-perimeters"
 version = "2.5.5"
 dependencies = [
  "orca-arachne",
+ "orca-clipper2",
  "orca-config",
  "orca-geometry",
 ]

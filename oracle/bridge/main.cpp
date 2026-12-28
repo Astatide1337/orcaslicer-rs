@@ -1,0 +1,40 @@
+#include "libslic3r/BridgeDetector.hpp"
+#include <iostream>
+#include <cstring>
+using namespace Slic3r;
+static ExPolygons read_regions() {
+    int n;
+    std::cin >> n;
+    ExPolygons regions(n);
+    for(auto &region: regions) {
+        int count;
+        std::cin >> count;
+        region.contour.points.resize(count);
+        for(auto &p:region.contour.points) std::cin >> p.x() >> p.y();
+    }
+    return regions;
+}
+int main() {
+    coord_t spacing;
+    double angle;
+    while(std::cin >> spacing >> angle) {
+        auto regions=read_regions();
+        auto lower=read_regions();
+        BridgeDetector detector(regions,lower,spacing);
+        bool ok=detector.detect_angle(angle);
+        uint64_t bits;
+        std::memcpy(&bits,&detector.angle,sizeof(bits));
+        std::cout << ok << ' ' << std::hex << bits << std::dec;
+        for(auto &line:detector.unsupported_edges())
+            for(auto &p:line.points) std::cout << ' ' << p.x() << ' ' << p.y();
+        for(bool precise:{false,true}) {
+            auto covered=detector.coverage(-1,precise);
+            std::cout << " | " << covered.size();
+            for(auto &poly:covered) {
+                std::cout << " " << poly.size();
+                for(auto &p:poly.points) std::cout << " " << p.x() << " " << p.y();
+            }
+        }
+        std::cout << '\n';
+    }
+}
