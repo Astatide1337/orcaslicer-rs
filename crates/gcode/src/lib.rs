@@ -52,3 +52,7 @@ mod spiral;
 pub use spiral::SpiralVase;
 mod interpolation;
 pub use interpolation::{AdaptivePAInterpolator, PchipInterpolator, SmallAreaInfillFlowCompensator};
+mod adaptive;
+pub use adaptive::AdaptivePAProcessor;
+mod fan;
+pub use fan::FanMover;

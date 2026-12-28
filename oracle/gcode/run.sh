@@ -11,6 +11,9 @@ if [[ ${1:-} == generate ]]; then
     "$work/filters" pa 0 <oracle/gcode/pa.txt >oracle/gcode/pa.out
     "$work/filters" reader 1 <oracle/gcode/layers.txt >oracle/gcode/reader.txt
     "$work/filters" spiral 7 <oracle/gcode/layers.txt >oracle/gcode/spiral.txt
+    python3 oracle/gcode/tags.py <oracle/gcode/layers.txt >oracle/gcode/tagged.txt
+    "$work/filters" fan 7 <oracle/gcode/tagged.txt >oracle/gcode/fan.txt
+    "$work/filters" adaptive 1 <oracle/gcode/tagged.txt >oracle/gcode/adaptive.txt
     shift
     python3 oracle/gcode/writer.py 35 2 >oracle/gcode/writer.txt
     "$work/writer" <oracle/gcode/writer.txt >oracle/gcode/writer.gcode
@@ -39,6 +42,12 @@ for file in oracle/gcode/layers.txt "$@"; do
     echo "$file"
     python3 oracle/gcode/mutate.py <"$file" >"$work/mutated"
     for input in "$file" "$work/mutated"; do
+        python3 oracle/gcode/tags.py <"$input" >"$work/tagged"
+        for flags in 0 1 2 3 4 5 6 7; do
+            compare_filter fan "$flags" "$work/tagged"
+        done
+        compare_filter adaptive 0 "$work/tagged"
+        compare_filter adaptive 1 "$work/tagged"
         for flags in 0 1 3 7; do
             compare_filter reader "$flags" "$input"
             compare_filter spiral "$flags" "$input"

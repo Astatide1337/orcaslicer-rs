@@ -268,8 +268,8 @@ src/libslic3r/Format/svg.hpp	10	todo
 src/libslic3r/FramePacer.hpp	64	todo		
 src/libslic3r/GCode/AdaptivePAInterpolator.cpp	120	ported	crates/gcode/src/interpolation.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/AdaptivePAInterpolator.hpp	54	ported	crates/gcode/src/interpolation.rs	oracle/gcode/run.sh
-src/libslic3r/GCode/AdaptivePAProcessor.cpp	442	todo		
-src/libslic3r/GCode/AdaptivePAProcessor.hpp	107	todo		
+src/libslic3r/GCode/AdaptivePAProcessor.cpp	442	ported	crates/gcode/src/adaptive.rs	oracle/gcode/run.sh
+src/libslic3r/GCode/AdaptivePAProcessor.hpp	107	ported	crates/gcode/src/adaptive.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/AvoidCrossingPerimeters.cpp	1753	todo		
 src/libslic3r/GCode/AvoidCrossingPerimeters.hpp	79	todo		
 src/libslic3r/GCode/BeltBackTransform.cpp	33	ported	crates/gcode/src/kinematics.rs	oracle/gcode/run.sh
@@ -286,8 +286,8 @@ src/libslic3r/GCode/ExclusionVolumePathCheck.hpp	90	todo
 src/libslic3r/GCode/ExclusionVolumeTravelAvoidance.cpp	672	todo		
 src/libslic3r/GCode/ExclusionVolumeTravelAvoidance.hpp	78	todo		
 src/libslic3r/GCode/ExtrusionProcessor.hpp	718	todo		
-src/libslic3r/GCode/FanMover.cpp	550	todo		
-src/libslic3r/GCode/FanMover.hpp	107	todo		
+src/libslic3r/GCode/FanMover.cpp	550	ported	crates/gcode/src/fan.rs	oracle/gcode/run.sh
+src/libslic3r/GCode/FanMover.hpp	107	ported	crates/gcode/src/fan.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/GCodeProcessor.cpp	8595	todo		
 src/libslic3r/GCode/GCodeProcessor.hpp	1818	todo		
 src/libslic3r/GCode/GCodeStatistics.cpp	200	todo		

@@ -12,6 +12,30 @@ fn replay(mode: &str, flags: u32, input: &str) -> String {
         ..Default::default()
     };
     match mode {
+        "fan" => {
+            let w = GCodeWriter::new(c, vec![0]);
+            return FanMover::new(
+                &w,
+                if flags & 2 != 0 { 0.8 } else { 0. },
+                flags & 1 != 0,
+                false,
+                if flags & 4 != 0 { 0.2 } else { 0. },
+            )
+            .process_gcode(input, true);
+        }
+        "adaptive" => {
+            let c = PrintConfig {
+                gcode_flavor: orca_config::enums::GCodeFlavor::Klipper,
+                gcode_comments: flags & 1 != 0,
+                enable_pressure_advance: vec![1, 1, 0],
+                adaptive_pressure_advance: vec![1, 0, 1],
+                adaptive_pressure_advance_model: vec!["0.1,1,1000\n0.05,10,1000\n0.07,2,3000\n0.15,12,3000".into()],
+                adaptive_pressure_advance_bridges: vec![0.02],
+                ..c
+            };
+            let w = GCodeWriter::new(c, vec![0]);
+            return AdaptivePAProcessor::default().process_layer(&w, input.to_owned());
+        }
         "reader" => {
             GCodeReader::new(&c).parse_buffer(input, |r, l| {
                 write!(out, "{} {} ", l.cmd(), l.has_unknown_axis() as u8).unwrap();
@@ -74,6 +98,9 @@ fn main() {
 }
 #[test]
 fn filters() {
+    let tagged = include_str!("../../../oracle/gcode/tagged.txt");
+    assert_eq!(replay("fan", 7, tagged), include_str!("../../../oracle/gcode/fan.txt"));
+    assert_eq!(replay("adaptive", 1, tagged), include_str!("../../../oracle/gcode/adaptive.txt"));
     let s = include_str!("../../../oracle/gcode/layers.txt");
     assert_eq!(replay("reader", 1, s), include_str!("../../../oracle/gcode/reader.txt"));
     assert_eq!(replay("spiral", 7, s), include_str!("../../../oracle/gcode/spiral.txt"));

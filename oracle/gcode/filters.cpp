@@ -1,6 +1,9 @@
 #define NANOSVG_IMPLEMENTATION
 #include "nanosvg/nanosvg.h"
 #include "GCodeReader.hpp"
+#include "GCode.hpp"
+#include "GCode/AdaptivePAProcessor.hpp"
+#include "GCode/FanMover.hpp"
 #include "GCode/SpiralVase.hpp"
 #include "GCode/AdaptivePAInterpolator.hpp"
 #include "GCode/SmallAreaInfillFlowCompensator.hpp"
@@ -40,6 +43,24 @@ int main(int argc,char **argv) {
     c.spiral_mode_smooth.value=bool(flags&2);
     c.high_precision_gcode.value=bool(flags&4);
     std::string s((std::istreambuf_iterator<char>(std::cin)),{});
+    if(mode=="adaptive"){
+        c.gcode_flavor.value=gcfKlipper;
+        c.gcode_comments.value=flags&1;
+        c.enable_pressure_advance.values={true,true,false};
+        c.adaptive_pressure_advance.values={true,false,true};
+        c.adaptive_pressure_advance_model.values={"0.1,1,1000\n0.05,10,1000\n0.07,2,3000\n0.15,12,3000"};
+        c.adaptive_pressure_advance_bridges.values={0.02};
+        GCode g;
+        g.apply_print_config(c);
+        AdaptivePAProcessor proc(g);
+        std::cout<<proc.process_layer(std::move(s));return 0;
+    }
+    if(mode=="fan"){
+        GCodeWriter w;
+        w.apply_print_config(c);
+        FanMover fan(w,flags&2?0.8f:0.f,false,flags&1,false,flags&4?0.2f:0.f);
+        std::cout<<fan.process_gcode(s,true);return 0;
+    }
     if(mode=="reader"){
         GCodeReader r; r.apply_config(c);
         r.parse_buffer(s,[](GCodeReader &r,const GCodeReader::GCodeLine &l){
