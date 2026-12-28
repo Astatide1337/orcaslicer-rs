@@ -107,6 +107,7 @@ fn first_layer(print: &Print, sliced: &plate::Plate, plate: &PartPlate, config: 
 }
 
 /// What a project tells about a plate that has just been sliced.
+#[allow(clippy::too_many_arguments)]
 pub fn describe(
     run: &Run,
     config: &DynamicConfig,

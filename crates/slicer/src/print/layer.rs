@@ -29,6 +29,7 @@ pub struct LayerRegion {
 
 #[derive(Clone, Debug, Default)]
 pub struct Layer {
+    pub belt_brim: Vec<orca_toolpath::ExtrusionEntity>,
     /// Counts the raft layers too.
     pub id: usize,
     /// The height at which the object was cut, without raft.

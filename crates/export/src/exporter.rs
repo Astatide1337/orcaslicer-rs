@@ -194,6 +194,15 @@ impl<'a> Exporter<'a> {
         let settings = &print.settings;
         let c = &settings.config;
         let mut writer = GCodeWriter::new(c.clone(), plate.filaments.clone());
+        if c.belt_printer {
+            writer.kinematics.install_belt(c, false);
+            writer.force_normal_lift = true;
+            let belt = settings.belt();
+            if belt.axis_remap_enabled() {
+                writer.kinematics.remap = belt.remap.map(usize::from);
+                writer.kinematics.build_volume_max = belt.printable_max;
+            }
+        }
         writer.offset = [settings.origin[0], settings.origin[1]];
         writer.full_gcode_comment = c.gcode_comments;
         writer.bbl = settings.is_bbl_printer;

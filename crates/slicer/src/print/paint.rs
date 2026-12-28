@@ -198,7 +198,7 @@ impl PrintObject {
         run(&Painting {
             layers: &layers,
             volumes: &self.model.volumes,
-            centered: self.trafo_centered(settings.scale),
+            centered: self.trafo_sliced(settings.scale),
             filaments: print.filament_diameter.len(),
             max_width: self.config.mmu_segmented_region_max_width as f32,
             interlocking_depth: self.config.mmu_segmented_region_interlocking_depth as f32,

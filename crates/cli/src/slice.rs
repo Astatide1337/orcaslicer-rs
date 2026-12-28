@@ -366,7 +366,22 @@ pub fn slice(
     for &only_check in passes {
         for (index, plate) in list.plates.iter_mut().enumerate().filter(|p| wanted(p.0)) {
             let number = index + 1;
-            if plate.volume.update_print_volume_state(model).map_err(internal)? == 0 {
+            let mut volume = std::borrow::Cow::Borrowed(&plate.volume);
+            let config = &project.config;
+            if config.bool("belt_printer") == Some(true) && config.bool("belt_printer_infinite_y") != Some(false) {
+                use orca_config::enums::BeltRotationAxis::{X, Y};
+                use orca_plates::BedOpenEdge::*;
+                let axis = config.enumeration("belt_slice_rotation").unwrap_or(X);
+                let angle = config.float("belt_slice_rotation_angle").unwrap_or(45.);
+                let edge = match axis {
+                    Y if angle > orca_geometry::EPSILON => MinX,
+                    Y => MaxX,
+                    X if angle < -orca_geometry::EPSILON => MinY,
+                    _ => MaxY,
+                };
+                volume.to_mut().set_open_edge(Some(edge));
+            }
+            if volume.update_print_volume_state(model).map_err(internal)? == 0 {
                 if limits.arranged_upright {
                     eprintln!("plate {number}: {UPRIGHT}");
                     return Err(Exit { message: UPRIGHT.into(), ..stop(NO_SUITABLE_OBJECTS, number) });
@@ -375,7 +390,7 @@ pub fn slice(
             }
             if chosen != 0 || only_check || passes.len() == 1 {
                 let mut unprintable = vec![BTreeSet::new(); project.nozzles];
-                loads[index] = check_objects(&plate.volume, model, project, limits, number, &mut unprintable)?;
+                loads[index] = check_objects(&volume, model, project, limits, number, &mut unprintable)?;
                 check_filaments(run, project, plate, model, number, &unprintable)?;
             }
             let c = &project.config;

@@ -266,7 +266,7 @@ impl Packer<'_> {
         };
         let norm = bed_area.sqrt();
         let preloaded = plate.origin.is_some();
-        let origin = plate.origin.unwrap_or_else(|| {
+        let origin = plate.origin.unwrap_or({
             if p.is_seq_print || matches!(self.bed, Bed::Circle(..) | Bed::Irregular(_)) { bin.min } else { bin.max }
         });
         let big = real.iter().filter(|v| v.area / bed_area > 0.02).map(|v| v.b).reduce(combined);
@@ -416,7 +416,7 @@ impl Packer<'_> {
                     for _ in real.iter().filter(|v| clashes(v)) {
                         cost += LARGE_COST_TO_REJECT * 1.1;
                     }
-                    let row = f64::from(real.iter().any(|v| blocks_row(&v)));
+                    let row = f64::from(real.iter().any(blocks_row));
                     let lid = f64::from(real.iter().any(|v| v.meta.height > p.clearance_height_to_lid as f64));
                     cost += LARGE_COST_TO_REJECT * 1.2 * row + LARGE_COST_TO_REJECT * 1.2 * lid;
                 } else {
