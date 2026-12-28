@@ -287,10 +287,13 @@ dependencies = [
  "orca-config",
  "orca-gcode",
  "orca-geometry",
+ "orca-mesh",
  "orca-model",
  "orca-seams",
  "orca-slicer",
+ "orca-supports",
  "orca-toolpath",
+ "rayon",
 ]
 
 [[package]]

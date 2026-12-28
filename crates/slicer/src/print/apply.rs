@@ -528,6 +528,7 @@ impl Print {
         settings.config.filament_map_2 = settings.process_columns(&new, &map, extruders, total);
         settings.config.apply_only(&new, &diff)?;
         settings.config.apply(&overrides)?;
+        settings.filament_overrides = overrides;
         let diff = settings.default_object_config.diff(&new)?;
         settings.default_object_config.apply_only(&new, &diff)?;
         let diff = settings.default_region_config.diff(&new)?;

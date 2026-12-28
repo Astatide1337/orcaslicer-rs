@@ -100,6 +100,8 @@ pub struct PrintSettings {
     pub default_region_config: PrintRegionConfig,
     /// With one value per printed variant of a filament, as it goes into the G-code.
     pub full_config: DynamicConfig,
+    /// The values that filaments put in place of those of the printer.
+    pub filament_overrides: DynamicConfig,
     /// Before the values of filaments were expanded.
     pub original_full_config: DynamicConfig,
     pub is_bbl_printer: bool,
@@ -128,6 +130,7 @@ impl Default for Print {
                 config: PrintConfig::default(),
                 default_object_config: PrintObjectConfig::default(),
                 default_region_config: PrintRegionConfig::default(),
+                filament_overrides: DynamicConfig::default(),
                 full_config: DynamicConfig::default(),
                 original_full_config: DynamicConfig::default(),
                 is_bbl_printer: false,

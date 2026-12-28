@@ -156,7 +156,7 @@ impl ExtrusionLoop {
                 let (a, mut b) = path.polyline.split_at_index(j).unwrap();
                 if self.paths.len() == 1 {
                     if a.points.len() > 1 && b.points.len() > 1 {
-                        b.points.extend_from_slice(&a.points[1..]);
+                        b.append(a);
                         self.paths[0].polyline = b;
                     }
                 } else {

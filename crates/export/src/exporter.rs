@@ -1,13 +1,17 @@
 //! What GCode.cpp keeps from one move to the next.
+use crate::layer::LayerState;
 use crate::overhang::Estimator;
+use crate::parser::Parser;
+use crate::plate::Plate;
 use orca_config::option::get_at;
+use orca_config::placeholder::PlaceholderParser;
 use orca_config::static_config::{PrintConfig, PrintObjectConfig, PrintRegionConfig};
 use orca_gcode::extents::InternalRegions;
 use orca_gcode::{GCodeWriter, SmallAreaInfillFlowCompensator, quantize};
 use orca_geometry::{Coord, EPSILON, ExPolygon, MultiPoint, Point, Point3, Polygon, Polyline, Scale};
 use orca_seams::placer::Placer;
 use orca_seams::travel::Planner;
-use orca_slicer::print::{Error, Layer, Print, SupportLayer};
+use orca_slicer::print::{Error, Layer, Print, Result, SupportLayer};
 use orca_toolpath::ExtrusionRole;
 
 pub(crate) fn fail(e: impl std::fmt::Display) -> Error {
@@ -106,10 +110,11 @@ pub struct Exporter<'a> {
     pub need_layer_lift: bool,
     pub wipe: Wipe,
     pub crossing: Crossing,
-    pub(crate) planner: Option<Planner<'a>>,
+    pub(crate) planner: Planner<'a>,
     /// The outlines of all objects of the layer, once a travel between objects needs them.
-    pub(crate) external: Option<Vec<Polygon>>,
-    pub(crate) internal_regions: Option<InternalRegions<'a>>,
+    pub(crate) external: Option<ExternalBoundary>,
+    /// Of an object and a layer of it.
+    pub(crate) internal_regions: Option<((usize, usize), InternalRegions<'a>)>,
     pub placers: Vec<Placer>,
     pub estimator: Estimator,
     pub small_areas: Option<SmallAreaInfillFlowCompensator>,
@@ -128,6 +133,19 @@ pub struct Exporter<'a> {
     pub(crate) fans: RoleFans,
     pub seam_totals: SeamTotals,
     pub parser: crate::parser::Parser,
+    pub(crate) plate: &'a Plate,
+    pub(crate) state: LayerState,
+    pub(crate) most_used_extruder: usize,
+    pub(crate) ooze_prevention: bool,
+    /// The pressure advance that the last filament began with.
+    pub(crate) pa_reset: Option<f64>,
+}
+
+/// The outlines of all objects at one height.
+pub(crate) struct ExternalBoundary {
+    pub print_z: f64,
+    pub support: bool,
+    pub polygons: Vec<Polygon>,
 }
 
 /// The tags that the processor reads back from comments.
@@ -161,6 +179,63 @@ impl Tag {
 }
 
 impl<'a> Exporter<'a> {
+    pub fn new(print: &'a Print, plate: &'a Plate, parser: PlaceholderParser) -> Result<Self> {
+        let settings = &print.settings;
+        let c = &settings.config;
+        let mut writer = GCodeWriter::new(c.clone(), plate.used_filaments.clone());
+        writer.offset = [settings.origin[0], settings.origin[1]];
+        writer.full_gcode_comment = c.gcode_comments;
+        writer.bbl = settings.is_bbl_printer;
+        let compensation = &c.small_area_infill_flow_compensation_model;
+        let small_areas =
+            settings.default_region_config.small_area_infill_flow_compensation && !compensation.is_empty();
+        let small_areas = small_areas.then(|| SmallAreaInfillFlowCompensator::new(compensation));
+        Ok(Self {
+            print,
+            c,
+            o: &settings.default_object_config,
+            r: &settings.default_region_config,
+            scale: settings.scale,
+            origin: [0.; 2],
+            last_pos: Point::default(),
+            last_pos_defined: false,
+            current: None,
+            object_layer_over_raft: false,
+            layer_count: 0,
+            layer_index: -1,
+            nominal_z: 0.,
+            need_layer_lift: false,
+            wipe: Wipe { enable: plate.used_filaments.iter().any(|f| on(&c.wipe, *f)), ..Default::default() },
+            crossing: Crossing { use_external: false, external_once: false, disabled_once: true },
+            planner: Planner::idle(settings.scale),
+            external: None,
+            internal_regions: None,
+            placers: print.objects.iter().map(|o| Placer::new(o, settings)).collect::<Result<_>>()?,
+            estimator: Estimator::default(),
+            small_areas: small_areas.transpose().map_err(fail)?,
+            loop_clipping: true,
+            cooling_markers: true,
+            role_markers: c.max_volumetric_extrusion_rate_slope > 0.,
+            spiral_vase: c.spiral_mode,
+            resonance_avoidance: true,
+            multi_flow: MultiFlow::default(),
+            last_role: ExtrusionRole::None,
+            last_tag_role: ExtrusionRole::None,
+            last_role_but_gap_fill: ExtrusionRole::None,
+            last_width: 0.,
+            last_height: 0.,
+            last_mm3_per_mm: 0.,
+            fans: RoleFans { on: [false; 20], layer: [-1; 20] },
+            seam_totals: SeamTotals::default(),
+            parser: Parser::new(parser, plate.used_filaments.clone()),
+            plate,
+            state: LayerState { exclude_objects: c.exclude_object, ..Default::default() },
+            most_used_extruder: 0,
+            ooze_prevention: false,
+            pa_reset: None,
+            writer,
+        })
+    }
     pub(crate) fn bbl(&self) -> bool {
         self.print.settings.is_bbl_printer
     }
@@ -199,7 +274,7 @@ impl<'a> Exporter<'a> {
     /// Moves the origin without moving the nozzle.
     pub fn set_origin(&mut self, origin: [f64; 2]) {
         let shift = Point::new_scale(self.scale, self.origin[0] - origin[0], self.origin[1] - origin[1]);
-        self.last_pos = self.last_pos + shift;
+        self.last_pos += shift;
         self.wipe.path.translate(shift);
         self.origin = origin;
     }

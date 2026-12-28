@@ -1,10 +1,20 @@
 //! GCode.cpp: turns a finished print into G-code.
+mod blocks;
 mod exporter;
 mod extrude;
-pub mod overhang;
+mod labels;
+mod layer;
+pub mod material;
+mod overhang;
 mod parser;
+mod placeholders;
+pub mod plate;
+pub mod run;
+mod tool;
+pub mod tools;
 mod travel;
 mod wipe;
 pub mod wipe_path;
 
 pub use exporter::{Crossing, Current, Exporter, SeamTotals, Tag, Wipe};
+pub use run::{Export, export};

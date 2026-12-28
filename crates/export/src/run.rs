@@ -1,0 +1,585 @@
+//! `GCode::_do_export`: from the finished plate to the text of the G-code.
+use crate::blocks::{Usage, plain};
+use crate::exporter::{Exporter, fail, on};
+use crate::layer::{LayerResult, LayerToPrint};
+use crate::placeholders::{Start, parser_of};
+use crate::plate::{Plate, has_extrusions};
+use crate::tools::{ToolOrdering, by_object};
+use orca_config::enums::{GCodeFlavor, PowerLossRecoveryMode};
+use orca_config::option::{Value, get_at};
+use orca_config::static_config::PrintConfig;
+use orca_gcode::processor::{ExportValues, GCodeProcessor, NozzleGroup, ProcessorResult};
+use orca_gcode::{AdaptivePAProcessor, CoolingBuffer, FanMover, GCodeWriter, LiftType, PressureEqualizer, SpiralVase};
+use orca_geometry::{EPSILON, Point};
+use orca_slicer::print::{Print, PrintObject, Result};
+use orca_toolpath::ExtrusionRole;
+use std::collections::VecDeque;
+use std::sync::mpsc::sync_channel;
+
+/// Layers that may wait between two stages.
+const QUEUE: usize = 8;
+
+/// A finished G-code file.
+pub struct Export {
+    pub gcode: String,
+    pub result: ProcessorResult,
+    pub usage: Usage,
+    pub warnings: Vec<String>,
+}
+
+/// The file, and the processor that reads along to find out how long it takes.
+struct Output {
+    text: String,
+    processor: GCodeProcessor,
+}
+impl Output {
+    fn write(&mut self, text: &str) {
+        self.text.push_str(text);
+        self.processor.process_buffer(text);
+    }
+    fn line(&mut self, text: &str) {
+        match text {
+            "" => {}
+            _ if text.ends_with('\n') => self.write(text),
+            _ => self.write(&format!("{text}\n")),
+        }
+    }
+}
+
+/// Everything that changes the text of layers after they are planned.
+struct Filters<'a> {
+    writer: &'a GCodeWriter,
+    spiral: Option<SpiralVase<'a>>,
+    pressure: Option<PressureEqualizer>,
+    /// The layers whose text the pressure equalizer still holds.
+    held: VecDeque<LayerResult>,
+    cooling: CoolingBuffer<'a>,
+    fan: Option<FanMover<'a>>,
+    advance: AdaptivePAProcessor,
+    columns: Vec<usize>,
+}
+impl<'a> Filters<'a> {
+    fn new(writer: &'a GCodeWriter, filaments: &[usize]) -> Self {
+        let c = writer.config();
+        let moves_fan = c.fan_speedup_time != 0. || c.fan_kickstart > 0.;
+        let fan = moves_fan.then(|| {
+            let (time, kick) = (c.fan_speedup_time, c.fan_kickstart as f32);
+            FanMover::new(writer, (time as f32).abs(), time > 0., c.fan_speedup_overhangs, kick)
+        });
+        Self {
+            writer,
+            spiral: c.spiral_mode.then(|| SpiralVase::new(c)),
+            pressure: (c.max_volumetric_extrusion_rate_slope > 0.).then(|| PressureEqualizer::new(c)),
+            held: VecDeque::new(),
+            cooling: CoolingBuffer::new(writer, filaments.to_vec()),
+            fan,
+            advance: AdaptivePAProcessor::default(),
+            columns: (0..c.filament_diameter.len()).collect(),
+        }
+    }
+    /// `None` ends a sequence of layers.
+    fn process(&mut self, layer: Option<LayerResult>, layers: usize) -> Result<String> {
+        let mut layer = layer;
+        if let (Some(spiral), Some(layer)) = (&mut self.spiral, &mut layer) {
+            spiral.enable(layer.spiral_vase);
+            layer.gcode = spiral.process_layer(&layer.gcode, layer.id + 1 == layers);
+        }
+        if let Some(pressure) = &mut self.pressure {
+            let gcode = pressure.process_layer(layer.as_ref().map(|l| &l.gcode[..])).map_err(fail)?;
+            self.held.extend(layer.take());
+            layer = gcode.and_then(|gcode| Some(LayerResult { gcode, ..self.held.pop_front()? }));
+        }
+        let mut gcode = String::new();
+        if let Some(layer) = layer {
+            gcode = self.cooling.process_layer(&layer.gcode, layer.id, layer.flush, &self.columns);
+            if let Some(value) = layer.pressure_advance {
+                self.advance.previous_pa = value;
+            }
+        }
+        if let Some(fan) = &mut self.fan {
+            gcode = fan.process_gcode(&gcode, true);
+        }
+        Ok(if self.spiral.is_some() { gcode } else { self.advance.process_layer(self.writer, gcode) })
+    }
+}
+
+/// The number that a text begins with, and the rest. The rest is the whole text when there is no number.
+fn number(text: &str) -> (i64, &str) {
+    let digits = text.trim_start_matches([' ', '\t']);
+    let sign = usize::from(digits.starts_with(['+', '-']));
+    let end = digits[sign..].find(|c: char| !c.is_ascii_digit()).map_or(digits.len(), |i| sign + i);
+    if end == sign { (0, text) } else { (digits[..end].parse().unwrap_or(i64::MAX), &digits[end..]) }
+}
+
+/// `DoExport::custom_gcode_sets_temperature`
+fn sets_temperature(gcode: &str, [set, wait]: [i64; 2], g10: bool) -> (bool, Option<i32>) {
+    let mut found = false;
+    let mut temperature = None;
+    for line in gcode.split(['\r', '\n']) {
+        let line = line.trim_start_matches([' ', '\t']);
+        let is_g = line.starts_with('G') && g10;
+        if !line.starts_with('M') && !is_g {
+            continue;
+        }
+        let (code, mut rest) = number(&line[1..]);
+        let parsed = rest.len() < line.len() - 1;
+        if !(if parsed && is_g { code == 10 } else { code == set || code == wait }) {
+            continue;
+        }
+        found |= !is_g;
+        while !rest.is_empty() && !rest.starts_with(';') {
+            rest = rest.trim_start_matches([' ', '\t']);
+            if let Some(value) = rest.strip_prefix('S') {
+                rest = value.trim_start_matches([' ', '\t']);
+                let (value, after) = number(rest);
+                if after.len() < rest.len() {
+                    rest = after;
+                    temperature = Some(value as i32);
+                    found = true;
+                }
+            } else {
+                rest = &rest[rest.find([' ', '\t', ';']).unwrap_or(rest.len())..];
+            }
+        }
+    }
+    (found, temperature)
+}
+
+/// The number of different heights, where those that almost meet count once.
+fn count_heights<'a>(objects: impl IntoIterator<Item = &'a PrintObject>) -> usize {
+    let mut zs = vec![];
+    for o in objects {
+        zs.extend(o.layers.iter().map(|l| l.print_z));
+        zs.extend(o.support_layers.iter().map(|l| l.print_z));
+    }
+    zs.sort_by(f64::total_cmp);
+    zs.dedup();
+    zs.len() - zs.windows(2).filter(|w| (w[0] - w[1]).abs() < EPSILON).count()
+}
+
+/// Pairs the layers of an object with those of its support.
+fn layers_of<'a>(print: &'a Print, object: usize, warnings: &mut Vec<String>) -> Result<Vec<LayerToPrint<'a>>> {
+    let o = &print.objects[object];
+    let c = &o.config;
+    let rounded = |gap: f64| (gap / c.layer_height).ceil() * c.layer_height;
+    let mut out: Vec<LayerToPrint> = vec![];
+    let mut gaps = vec![];
+    let mut last: Option<(f64, bool)> = None;
+    let mut layers = o.layers.iter().peekable();
+    let mut supports = o.support_layers.iter().enumerate().peekable();
+    while layers.peek().is_some() || supports.peek().is_some() {
+        let z = layers.peek().map_or(f64::MAX, |l| l.print_z).min(supports.peek().map_or(f64::MAX, |s| s.1.print_z));
+        let at = LayerToPrint {
+            object,
+            layer: layers.next_if(|l| l.print_z <= z + EPSILON),
+            support: supports.next_if(|s| s.1.print_z <= z + EPSILON),
+        };
+        let object_prints = at.layer.is_some_and(|l| l.regions.iter().any(has_extrusions));
+        let prints = object_prints || at.support.is_some_and(|s| !s.1.fills.entities.is_empty());
+        if out.is_empty() && !prints {
+            return Err(fail(
+                "One object has an empty first layer and can't be printed. Please Cut the bottom or enable supports.",
+            ));
+        }
+        if prints {
+            let top = c.support_top_z_distance;
+            let bottom = if c.support_bottom_z_distance == 0. { top } else { c.support_bottom_z_distance };
+            let mut gap = rounded(if at.support.is_some() { bottom } else { top });
+            if last.is_some_and(|l| l.1) {
+                gap = gap.max(c.raft_contact_distance);
+            }
+            let height = at.layer.map_or_else(|| at.support.map_or(0., |s| s.1.height), |l| l.height);
+            let below = last.map_or(0., |l| l.0);
+            if at.print_z() > below + height + gap.max(0.) + 2. * EPSILON {
+                gaps.push((below, at.print_z()));
+            }
+            last = Some((at.print_z(), at.support.is_some()));
+        }
+        out.push(at);
+    }
+    if !gaps.is_empty() {
+        let mut text = String::new();
+        for (from, to) in gaps.into_iter().take(5) {
+            text += &format!(
+                "The object has empty layers between {} and {} and can\u{2019}t be printed.\n",
+                plain(from),
+                plain(to)
+            );
+        }
+        text += &format!(
+            "Object: {}\nParts of the object at these heights may be too thin or the object may have a faulty mesh.",
+            o.model.name
+        );
+        warnings.push(text);
+    }
+    Ok(out)
+}
+
+/// The layers at one height.
+type Layers<'a> = (f64, Vec<LayerToPrint<'a>>);
+
+fn layers_of_all<'a>(print: &'a Print, warnings: &mut Vec<String>) -> Result<Vec<Layers<'a>>> {
+    let mut all = vec![];
+    for object in 0..print.objects.len() {
+        all.extend(layers_of(print, object, warnings)?.into_iter().map(|l| (l.print_z(), l)));
+    }
+    orca_clipper2::libstdcxx_sort::sort_by(&mut all, |a, b| a.0.total_cmp(&b.0));
+    let mut out = vec![];
+    let mut i = 0;
+    while i < all.len() {
+        let end = i + all[i..].iter().take_while(|l| l.0 <= all[i].0 + EPSILON).count();
+        let mut same: Vec<_> = all[i..end].iter().map(|l| l.1).collect();
+        same.sort_by_key(|l| l.object);
+        out.push((0.5 * (all[i].0 + all[end - 1].0), same));
+        i = end;
+    }
+    Ok(out)
+}
+
+impl<'a> Exporter<'a> {
+    fn check_templates(&self) -> Result<()> {
+        if self.parser.failed.is_empty() {
+            return Ok(());
+        }
+        let mut text = String::from("Failed to generate G-code for invalid custom G-code.\n\n");
+        self.parser.failed.iter().for_each(|(name, error)| text += &format!("{name} {error}\n"));
+        Err(fail(text + "Please check the custom G-code or use the default custom G-code."))
+    }
+
+    /// Plans layers here while other threads filter and write them.
+    fn stream(
+        &mut self,
+        output: &mut Output,
+        filters: &mut Filters,
+        layers: &[Layers<'a>],
+        tools: &ToolOrdering,
+        single: Option<usize>,
+    ) -> Result<()> {
+        let count = layers.len();
+        if let Some(spiral) = &mut filters.spiral {
+            let nozzle = *get_at(&self.c.nozzle_diameter, self.tool());
+            spiral.max_xy_smoothing = self.c.spiral_mode_max_xy_smoothing.abs_value(f64::from(nozzle as f32)) as f32;
+        }
+        let ends = filters.pressure.is_some();
+        std::thread::scope(|scope| {
+            let (planned, to_filter) = sync_channel::<Option<LayerResult>>(QUEUE);
+            let (filtered, to_write) = sync_channel::<String>(QUEUE);
+            let filter = scope.spawn(move || -> Result<()> {
+                for layer in to_filter {
+                    // Writing cannot fail, so there is always somebody who takes it.
+                    let _ = filtered.send(filters.process(layer, count)?);
+                }
+                Ok(())
+            });
+            scope.spawn(move || to_write.iter().for_each(|text| output.write(&text)));
+            let mut plan = || -> Result<()> {
+                for (i, (z, own)) in layers.iter().enumerate() {
+                    self.check_templates()?;
+                    let alone = own.len() == 1 && (single.is_some() || self.print.objects.len() == 1);
+                    let layer = self.process_layer(own, tools.at(*z), i + 1 == count, alone, single)?;
+                    if planned.send(Some(layer)).is_err() {
+                        return Ok(());
+                    }
+                }
+                if ends {
+                    let _ = planned.send(None);
+                }
+                Ok(())
+            };
+            let done = plan();
+            drop(planned);
+            let filtered = filter.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            done.and(filtered)
+        })
+    }
+
+    /// Heats up unless the template does it.
+    fn first_bed(&mut self, output: &mut Output, template: &str, filament: usize, wait: bool) {
+        let bed = self.first_bed_temperature(filament);
+        let gcode = self.writer.set_bed_temperature(bed, wait);
+        if !sets_temperature(template, [140, 190], false).0 {
+            output.write(&gcode);
+        }
+    }
+    fn first_nozzles(&mut self, output: &mut Output, template: &str, filament: usize, wait: bool) {
+        let c = self.c;
+        if sets_temperature(template, [104, 109], c.gcode_flavor == GCodeFlavor::RepRapFirmware).0 {
+            return;
+        }
+        let all = &self.plate.used_filaments;
+        for f in if c.single_extruder_multi_material { vec![filament] } else { all.clone() } {
+            let temperature = *get_at(&c.nozzle_temperature_initial_layer, self.filament_index(f));
+            if temperature > 0 {
+                output.write(&self.writer.set_temperature(temperature as u32, wait, f as i32));
+            }
+        }
+    }
+
+    fn start(&self, orders: &[ToolOrdering]) -> Result<Start> {
+        let c = self.c;
+        let first = orders.iter().find_map(|t| t.first);
+        let filament = first.ok_or_else(|| fail("No object can be printed. It may be too small."))?;
+        let extruder = self.extruder_id(filament);
+        let mut nozzles = vec![-1; c.nozzle_diameter.len()];
+        if let Some(own) = nozzles.get_mut(extruder).filter(|_| !c.filament_map.is_empty()) {
+            *own = filament as i32;
+        }
+        let support = on(&c.filament_is_support, filament);
+        let non_support = if support { vec![-1; nozzles.len()] } else { nozzles.clone() };
+        // A physical nozzle may have another number.
+        let physical = |filaments: Vec<i32>| {
+            let mut out = vec![0; filaments.len()];
+            for (i, f) in filaments.iter().enumerate() {
+                if let Some(slot) = out.get_mut(*get_at(&c.physical_extruder_map, i) as usize) {
+                    *slot = *f;
+                }
+            }
+            out
+        };
+        Ok(Start {
+            filament,
+            non_support: filament,
+            first: physical(nozzles),
+            first_non_support: physical(non_support),
+            max_additional_fan: orders.iter().map(|t| t.max_additional_fan(c)).fold(0., f32::max),
+            bed_temperature: self.first_bed_temperature(filament),
+            nozzle_temperature: *get_at(&c.nozzle_temperature_initial_layer, self.filament_index(filament)),
+            chamber: self.chamber_temperature(),
+        })
+    }
+
+    fn exhaust_fan(&self, when: &[u8], speeds: &[i32]) -> Option<i32> {
+        let c = self.c;
+        let used = self.plate.used_filaments.iter().map(|f| self.filament_index(*f));
+        let active = used.filter(|&i| on(&c.activate_air_filtration, i) && on(when, i));
+        active.map(|i| *get_at(speeds, i)).max().map(|s| s.max(0)).filter(|_| c.support_air_filtration)
+    }
+
+    /// Everything before the first layer.
+    fn begin(&mut self, output: &mut Output, start: &Start) -> Result<()> {
+        let c = self.c;
+        let filament = start.filament;
+        self.set_placeholders(start)?;
+        if !c.file_start_gcode.is_empty() {
+            output.line(&self.custom_gcode("file_start_gcode", &c.file_start_gcode, filament, None));
+        }
+        if !c.thumbnails.contains("BTT_TFT") {
+            let stamp = self.parser.parser.config.string("timestamp").unwrap_or_default();
+            let part = |range| stamp.get::<std::ops::Range<usize>>(range).unwrap_or_default();
+            let date = format!("{}-{}-{}", part(0..4), part(4..6), part(6..8));
+            let time = format!("{}:{}:{}", part(9..11), part(11..13), part(13..15));
+            self.header(&format!("{date} at {time}"))?.iter().for_each(|text| output.write(text));
+        }
+        output.write(&self.widths()?);
+        output.write("; EXECUTABLE_BLOCK_START\n");
+        if self.state.exclude_objects {
+            output.write(&self.object_info()?);
+        }
+        output.write(";_GP_FIRST_LINE_M73_PLACEHOLDER\n");
+        output.write(&self.machine_envelope()?);
+        if c.auxiliary_fan && *get_at(&c.close_fan_the_first_x_layers, filament) != 0 {
+            output.write(&self.writer.set_fan(0));
+            output.write(&self.writer.set_additional_fan(0));
+        }
+        let gcode = self.custom_gcode("machine_start_gcode", &c.machine_start_gcode, filament, None);
+        if c.gcode_flavor != GCodeFlavor::Klipper {
+            self.first_bed(output, &gcode, filament, true);
+            self.first_nozzles(output, &gcode, filament, false);
+        }
+        output.write(";TYPE:Custom\n");
+        if let Some(temperature) = start.chamber.filter(|_| !sets_temperature(&gcode, [141, 191], false).0) {
+            output.write(&self.writer.set_chamber_temperature(temperature, true));
+        }
+        output.line(&gcode);
+        if c.enable_pre_heating {
+            output.write("; MACHINE_START_GCODE_END\n");
+        }
+        self.writer.position_clear = false;
+        if let Some(speed) =
+            self.exhaust_fan(&c.activate_air_filtration_during_print, &c.during_print_exhaust_fan_speed)
+        {
+            output.write(&self.writer.set_exhaust_fan(speed));
+        }
+        output.write(&self.preamble());
+        self.ooze_prevention = c.ooze_prevention && !c.single_extruder_multi_material;
+        output.write(&self.set_extruder(filament, 0., false)?);
+        for brim in self.plate.skirts.iter().flat_map(|g| &g.brims).filter(|b| !b.paths.is_empty()) {
+            self.state.brims.extend(&brim.instances);
+        }
+        Ok(())
+    }
+
+    /// Moves over to the next object when they print one after another.
+    fn next_object(&mut self, output: &mut Output, finished: usize, filament: usize) -> Result<()> {
+        self.cooling_markers = false;
+        self.crossing.external_once = true;
+        let mut gcode = String::new();
+        self.retract(&mut gcode, false, false, LiftType::Normal, false, ExtrusionRole::None);
+        output.write(&gcode);
+        let z = f64::from(self.state.max_layer_z) + get_at(&self.c.z_hop, self.filament_index(filament));
+        output.write(&self.writer.travel_to_z(z, "", false));
+        let mut gcode = String::new();
+        let text = "move to origin position for next object";
+        self.travel_to(&mut gcode, Point::default(), ExtrusionRole::None, text, None)?;
+        output.write(&gcode);
+        self.cooling_markers = true;
+        self.crossing.disabled_once = true;
+        self.parser.parser.config.insert("current_object_idx", Value::Int(finished as i32));
+        let template = &self.c.printing_by_object_gcode;
+        let gcode = self.custom_gcode("printing_by_object_gcode", template, filament, None);
+        self.first_bed(output, &gcode, filament, false);
+        self.first_nozzles(output, &gcode, filament, false);
+        output.line(&gcode);
+        Ok(())
+    }
+
+    fn print_objects(
+        &mut self,
+        output: &mut Output,
+        filters: &mut Filters,
+        orders: &[ToolOrdering],
+        filament: usize,
+        warnings: &mut Vec<String>,
+    ) -> Result<()> {
+        let printable = self.plate.instances.iter().filter(|i| orders[i.0].first.is_some());
+        for (finished, &(o, copy)) in printable.enumerate() {
+            let shift = self.print.objects[o].instances[copy].shift;
+            self.set_origin([self.scale.unscaled(shift.x), self.scale.unscaled(shift.y)]);
+            if finished > 0 {
+                self.next_object(output, finished, filament)?;
+            }
+            filters.cooling.reset(self.writer.position);
+            let layers = layers_of(self.print, o, warnings)?;
+            let layers: Vec<_> = layers.into_iter().map(|l| (l.print_z(), vec![l])).collect();
+            self.stream(output, filters, &layers, &orders[o], Some(copy))?;
+            self.disable_recovery(output);
+            self.state.second_layer_done = false;
+        }
+        Ok(())
+    }
+
+    fn disable_recovery(&mut self, output: &mut Output) {
+        let mode = self.c.enable_power_loss_recovery;
+        if self.state.second_layer_done && mode == PowerLossRecoveryMode::Enable {
+            output.write(&self.writer.enable_power_loss_recovery(PowerLossRecoveryMode::Disable));
+        }
+    }
+
+    /// Everything after the last layer.
+    fn end(&mut self, output: &mut Output, start: &Start) -> Result<Usage> {
+        let c = self.c;
+        let mut gcode = String::new();
+        self.retract(&mut gcode, false, true, LiftType::Normal, false, ExtrusionRole::None);
+        output.write(&gcode);
+        let mut gcode = String::new();
+        self.writer.add_object_change_labels(&mut gcode);
+        output.write(&gcode);
+        output.write(&self.writer.set_fan(0));
+        if c.auxiliary_fan {
+            output.write(&self.writer.set_additional_fan(0));
+        }
+        output.write(";TYPE:Custom\n");
+        if c.enable_pre_heating {
+            output.write("; MACHINE_END_GCODE_START\n");
+        }
+        let mut config = self.layer_placeholders(self.layer_index, self.writer.position[2] - c.z_offset);
+        config.insert("nozzle_diameter_at_nozzle_id", Value::Floats(c.nozzle_diameter.clone()));
+        config.insert("nozzle_volume_types", Value::Strings(self.nozzle_volume_types()));
+        let current = self.filament();
+        let ending =
+            if c.single_extruder_multi_material { current..current + 1 } else { 0..c.filament_end_gcode.len() };
+        for f in ending {
+            let extruder = self.extruder_id(f) as i32;
+            for (key, value) in [
+                ("filament_extruder_id", f as i32),
+                ("current_filament_id", f as i32),
+                ("current_extruder_id", extruder),
+                ("current_nozzle_id", self.nozzle_id(f)),
+            ] {
+                config.insert(key, Value::Int(value));
+            }
+            let template = get_at(&c.filament_end_gcode, f);
+            output.line(&self.custom_gcode("filament_end_gcode", template, f, Some(&config)));
+        }
+        output.line(&self.custom_gcode("machine_end_gcode", &c.machine_end_gcode, current, Some(&config)));
+        output.write(&self.writer.update_progress(self.layer_count, self.layer_count, true));
+        output.write(self.writer.postamble());
+        if start.chamber.is_some() {
+            output.write(&self.writer.set_chamber_temperature(0, false));
+        }
+        if let Some(speed) =
+            self.exhaust_fan(&c.activate_air_filtration_on_completion, &c.complete_print_exhaust_fan_speed)
+        {
+            output.write(&self.writer.set_exhaust_fan(speed));
+        }
+        output.write(";_GP_LAST_LINE_M73_PLACEHOLDER\n");
+        output.write("; EXECUTABLE_BLOCK_END\n\n");
+        if !c.gcode_skip_config_block {
+            output.write(&self.settings_block(start.bed_temperature, start.nozzle_temperature)?);
+        }
+        let (text, usage) = self.filament_statistics();
+        output.write(&text);
+        output.write(&format!("; total filament used [g] = {:.2}\n", usage.weight));
+        output.write(&format!("; total filament cost = {:.2}\n", usage.cost));
+        output.write(&format!("; total layers count = {}\n", self.layer_count));
+        output.write(";_GP_ESTIMATED_PRINTING_TIME_PLACEHOLDER\n");
+        output.write("\n");
+        output.write("\n");
+        Ok(usage)
+    }
+}
+
+/// Writes the G-code of a plate that went through `plate::process`. `seed` starts the random numbers of templates.
+pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
+    let c: &PrintConfig = &print.settings.config;
+    let single = by_object(c);
+    let mut processor = GCodeProcessor::with_printer(c.clone(), print.settings.is_bbl_printer);
+    processor.plate_offset = [print.settings.origin[0], print.settings.origin[1]];
+    processor.result.nozzle_group = Some(NozzleGroup {
+        extruders: (0..c.nozzle_diameter.len()).map(|n| (n, n)).collect(),
+        first: c.filament_map.iter().map(|m| (*m - 1).max(0) as usize).collect(),
+        ..Default::default()
+    });
+    let mut output = Output { text: String::new(), processor };
+
+    let mut exporter = Exporter::new(print, plate, parser_of(print))?;
+    exporter.parser.context.seed(seed);
+    let orders = if single {
+        (0..print.objects.len()).map(|o| ToolOrdering::of_object(print, o)).collect::<Result<_>>()?
+    } else {
+        vec![plate.tools.clone()]
+    };
+    exporter.layer_count = if single {
+        print.objects.iter().map(|o| count_heights([o]) * o.instances.len()).sum::<usize>()
+    } else {
+        count_heights(&print.objects)
+    } as u32;
+    let start = exporter.start(&orders)?;
+    let mut writer = GCodeWriter::new(c.clone(), plate.used_filaments.clone());
+    writer.full_gcode_comment = c.gcode_comments;
+    writer.bbl = print.settings.is_bbl_printer;
+    writer.position = exporter.writer.position;
+    let mut filters = Filters::new(&writer, &plate.used_filaments);
+    (filters.cooling.tool, filters.cooling.nozzle) = (start.filament, exporter.extruder_id(start.filament));
+    exporter.most_used_extruder = exporter.extruder_id(start.filament);
+
+    let mut warnings = vec![];
+    exporter.begin(&mut output, &start)?;
+    if let Some(value) = exporter.pa_reset.take() {
+        filters.advance.previous_pa = value;
+    }
+    if single {
+        exporter.print_objects(&mut output, &mut filters, &orders, start.filament, &mut warnings)?;
+    } else {
+        let layers = layers_of_all(print, &mut warnings)?;
+        exporter.stream(&mut output, &mut filters, &layers, &orders[0], None)?;
+        exporter.disable_recovery(&mut output);
+    }
+    let usage = exporter.end(&mut output, &start)?;
+    exporter.check_templates()?;
+    let Output { text, mut processor } = output;
+    processor.result.seam_gap = exporter.seam_totals.gap;
+    processor.result.seam_scarf = exporter.seam_totals.scarf;
+    let (result, gcode) = processor.finalize_export(&text, &ExportValues::default());
+    Ok(Export { gcode, result, usage, warnings })
+}

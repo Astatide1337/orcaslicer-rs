@@ -1,7 +1,7 @@
 use super::*;
 use crate::statistics::MoveUsage;
 pub type Point = [f64; 3];
-pub type MassLocator = Box<dyn Fn(Point, bool) -> (Option<usize>, Option<usize>)>;
+pub type MassLocator = Box<dyn Fn(Point, bool) -> (Option<usize>, Option<usize>) + Send>;
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Sum {
     pub mass: f64,

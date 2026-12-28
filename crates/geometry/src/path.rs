@@ -335,19 +335,7 @@ impl Polyline {
             }
             distance -= l.sqrt()
         }
-        while self.fitting_result.last().is_some_and(|f| f.start >= keep) {
-            self.fitting_result.pop();
-        }
-        if let Some(f) = self.fitting_result.last_mut() {
-            f.end = self.points.len() - 1;
-            if let Some(arc) = &mut f.arc {
-                if arc.clip_end(self.points[f.end]) {
-                    self.points[f.end] = arc.end;
-                } else {
-                    f.arc = None;
-                }
-            }
-        }
+        self.clip_fitting(keep)
     }
     pub fn clip_start(&mut self, distance: f64) {
         self.reverse();
@@ -494,8 +482,118 @@ macro_rules! split_path {
                     after = self.clone()
                 } else if i + 1 == self.points.len() {
                     before = self.clone()
+                } else {
+                    let at = self.points[i].flat();
+                    before.fitting_result = self.fitting_result.iter().take_while(|f| f.start < i).cloned().collect();
+                    if let Some(f) = before.fitting_result.last_mut() {
+                        if f.end > i
+                            && let Some(arc) = &mut f.arc
+                        {
+                            if arc.clip_end(at) {
+                                before.points[i] = $point::lift(arc.end);
+                            } else {
+                                f.arc = None;
+                            }
+                        }
+                        f.end = i;
+                    }
+                    after.fitting_result = self.fitting_result.iter().filter(|f| f.end > i).cloned().collect();
+                    if let Some(f) = after.fitting_result.first_mut() {
+                        if f.start < i
+                            && let Some(arc) = &mut f.arc
+                        {
+                            if arc.clip_start(at) {
+                                after.points[0] = $point::lift(arc.start);
+                            } else {
+                                f.arc = None;
+                            }
+                        }
+                        // The part starts at the split.
+                        f.start = i;
+                    }
+                    for f in &mut after.fitting_result {
+                        f.start -= i;
+                        f.end -= i;
+                    }
                 }
                 Some((before, after))
+            }
+            /// Records the points after the last fitted part as straight lines.
+            fn fit_tail(&mut self) {
+                let end = self.points.len() - 1;
+                let Some(last) = self.fitting_result.last_mut() else { return };
+                if last.arc.is_none() {
+                    last.end = end;
+                } else if last.end != end {
+                    let start = last.end;
+                    self.fitting_result.push(PathFittingData { start, end, arc: None });
+                }
+            }
+            /// Adds a point unless the path already ends there.
+            pub fn append_point(&mut self, p: $point) {
+                if self.points.last() != Some(&p) {
+                    self.points.push(p);
+                    self.fit_tail();
+                }
+            }
+            /// Adds a point unless the path already starts there.
+            pub fn prepend_point(&mut self, p: $point) {
+                if self.points.first() == Some(&p) {
+                    return;
+                }
+                if self.points.len() == 1 {
+                    self.fitting_result.clear();
+                    self.points.insert(0, p);
+                } else {
+                    self.reverse();
+                    self.append_point(p);
+                    self.reverse();
+                }
+            }
+            /// Joins a path to the end, at a common point if there is one.
+            pub fn append(&mut self, tail: Self) {
+                if tail.points.len() < 2 {
+                    return;
+                }
+                if self.points.is_empty() {
+                    *self = tail;
+                    return;
+                }
+                self.append_point(tail.points[0]);
+                let joint = self.points.len() - 1;
+                if self.fitting_result.is_empty() && !tail.fitting_result.is_empty() {
+                    self.fitting_result.push(PathFittingData { start: 0, end: joint, arc: None });
+                }
+                self.points.extend_from_slice(&tail.points[1..]);
+                let Some(offset) = self.fitting_result.last().map(|f| f.end) else { return };
+                if tail.fitting_result.is_empty() {
+                    let end = self.points.len() - 1;
+                    if offset != end {
+                        self.fitting_result.push(PathFittingData { start: offset, end, arc: None });
+                    }
+                    return;
+                }
+                self.fitting_result.extend(tail.fitting_result.into_iter().map(|f| PathFittingData {
+                    start: f.start + offset,
+                    end: f.end + offset,
+                    ..f
+                }));
+            }
+            /// Ends the fitted parts where the path ends now. The points from `keep` on are gone.
+            fn clip_fitting(&mut self, keep: usize) {
+                while self.fitting_result.last().is_some_and(|f| f.start >= keep) {
+                    self.fitting_result.pop();
+                }
+                let Some(f) = self.fitting_result.last_mut() else { return };
+                f.end = self.points.len() - 1;
+                let last = &mut self.points[f.end];
+                if let Some(arc) = &mut f.arc {
+                    if arc.clip_end(last.flat()) {
+                        (last.x, last.y) = (arc.end.x, arc.end.y);
+                    } else {
+                        f.arc = None;
+                    }
+                }
             }
             pub fn split_at_length(&self, length: f64, scale: Scale) -> Option<(Self, Self)> {
                 let total = self.length();
@@ -516,21 +614,42 @@ macro_rules! split_path {
                         if let Some(j) = self.points.iter().position(|&q| q == p) {
                             return self.split_at_index(j);
                         }
-                        return Some(self.split_insert(i, i + 1, p, p));
+                        return self.split_between(i, i + 1, |_| p);
                     }
                     acc += len;
                 }
                 None
             }
-            fn split_insert(&self, i: usize, j: usize, a: $point, b: $point) -> (Self, Self) {
-                let mut before = self.points[..=i].to_vec();
-                before.push(a);
-                let mut after = vec![b];
-                after.extend_from_slice(&self.points[j..]);
-                (Self::new(before), Self::new(after))
+            /// Splits at a point between two of the path. A curve may have moved the ends of the parts.
+            fn split_between(&self, i: usize, j: usize, at: impl Fn($point) -> $point) -> Option<(Self, Self)> {
+                let mut before = self.split_at_index(i)?.0;
+                before.append_point(at(*before.points.last()?));
+                let mut after = self.split_at_index(j)?.1;
+                after.prepend_point(at(after.points[0]));
+                Some((before, after))
             }
         }
     };
+}
+trait Flat {
+    fn flat(self) -> Point;
+    fn lift(p: Point) -> Self;
+}
+impl Flat for Point {
+    fn flat(self) -> Point {
+        self
+    }
+    fn lift(p: Point) -> Self {
+        p
+    }
+}
+impl Flat for Point3 {
+    fn flat(self) -> Point {
+        self.xy()
+    }
+    fn lift(p: Point) -> Self {
+        p.with_z(0)
+    }
 }
 split_path!(Polyline, Point);
 split_path!(Polyline3, Point3);
@@ -556,7 +675,7 @@ impl Polyline {
             return self.split_at_index(i);
         }
         let (i, j) = self.split_location(q)?;
-        Some(self.split_insert(i, j, q, q))
+        self.split_between(i, j, |_| q)
     }
     pub fn is_straight(&self) -> bool {
         let Some(l) = closing(&self.points) else {
@@ -611,7 +730,7 @@ impl Polyline3 {
             return self.split_at_index(i);
         }
         let (i, j) = path.split_location(q)?;
-        Some(self.split_insert(i, j, q.with_z(self.points[i].z), q.with_z(self.points[j].z)))
+        self.split_between(i, j, |p| q.with_z(p.z))
     }
     pub fn translate(&mut self, v: Point3) {
         for p in &mut self.points {
@@ -628,12 +747,14 @@ impl Polyline3 {
         self.fitting_result.clear()
     }
     pub fn clip_end(&mut self, mut distance: f64) {
-        if distance > 0. {
-            self.fitting_result.clear()
-        }
+        let mut keep = self.points.len();
         while distance > 0. {
             let Some(p) = self.points.pop() else { return };
-            let Some(q) = self.points.last() else { return };
+            keep -= 1;
+            let Some(q) = self.points.last() else {
+                self.fitting_result.clear();
+                return;
+            };
             let (x, y, z) = (q.x as f64 - p.x as f64, q.y as f64 - p.y as f64, q.z as f64 - p.z as f64);
             let l = x * x + y * y + z * z;
             if l > distance * distance {
@@ -647,5 +768,6 @@ impl Polyline3 {
             }
             distance -= l.sqrt()
         }
+        self.clip_fitting(keep)
     }
 }

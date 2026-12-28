@@ -8,7 +8,7 @@ impl Wipe {
     pub(crate) fn update_path<'p>(&mut self, paths: impl IntoIterator<Item = &'p ExtrusionPath>, reverse: bool) {
         self.path = Polyline::default();
         for path in paths {
-            append(&mut self.path, path.polyline.to_polyline());
+            self.path.append(path.polyline.to_polyline());
         }
         if reverse {
             self.path.reverse();
@@ -17,15 +17,6 @@ impl Wipe {
     pub(crate) fn reset(&mut self) {
         self.path = Polyline::default();
     }
-}
-
-/// `Polyline::append`: joins at a common point.
-fn append(path: &mut Polyline, tail: Polyline) {
-    if !tail.is_valid() {
-        return;
-    }
-    let skip = usize::from(path.points.last() == tail.points.first());
-    path.points.extend_from_slice(&tail.points[skip..]);
 }
 
 /// How much to retract before the wipe and during it, in mm.
@@ -47,7 +38,8 @@ impl Exporter<'_> {
 
     fn wipe_path(&self) -> Polyline {
         let mut path = Polyline::new(vec![self.last_pos]);
-        path.points.extend_from_slice(&self.wipe.path.points[1..]);
+        let tail = &self.wipe.path.points[1..];
+        path.points.extend_from_slice(tail.strip_prefix(&[self.last_pos]).unwrap_or(tail));
         path
     }
 

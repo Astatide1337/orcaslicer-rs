@@ -51,11 +51,13 @@ impl ExtrusionLoop {
             p = nearest
         }
         let Some((a, mut b)) = path.polyline.split_at(p) else { return false };
+        // Splitting an arc moves the point onto it.
+        p = if a.points.len() > 1 { a.points[a.points.len() - 1] } else { b.points[0] }.xy();
         if self.paths.len() == 1 {
             self.paths[0].polyline = if b.points.len() < 2 {
                 a
             } else {
-                b.points.extend_from_slice(&a.points[1..]);
+                b.append(a);
                 b
             };
         } else {
@@ -157,7 +159,7 @@ fn split_slope(p: &Polyline3, length: f64, segment: f64, s: Scale) -> (Polyline3
                     if Line3::new(a, b).distance_to_squared(line.b).sqrt() <= s.scale(0.05) {
                         let slope = p.split_at_length(length, s).unwrap().0;
                         let mut flat = p.split_at_index(i + 2).unwrap().1;
-                        flat.points.insert(0, *slope.points.last().unwrap());
+                        flat.prepend_point(*slope.points.last().unwrap());
                         return (slope, flat);
                     }
                 }

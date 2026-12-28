@@ -136,6 +136,7 @@ impl<'a> Exporter<'a> {
         self.multi_flow = MultiFlow { average: if length > 0. { volume / length } else { 0. }, pa_set: false };
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn extrude_loop(
         &mut self,
         out: &mut String,
@@ -853,6 +854,7 @@ impl<'a> Exporter<'a> {
     }
 
     /// Extrudes one line. `along` is the part of the path that lies behind its end.
+    #[allow(clippy::too_many_arguments)]
     fn line_to(
         &mut self,
         out: &mut String,
@@ -958,8 +960,11 @@ impl<'a> Exporter<'a> {
         let points = self.split_at_overhangs(&run);
         let mut segmented = points.iter().any(|p| (f64::from(p.speed) - speed).abs() > 1.);
         let mut fan_active = false;
-        if run.fan.is_some() && self.cooling_markers && !matches!(role, BridgeInfill | OverhangPerimeter) {
-            let limit = fan_overlap(run.fan.unwrap());
+        if let Some(threshold) = run.fan
+            && self.cooling_markers
+            && !matches!(role, BridgeInfill | OverhangPerimeter)
+        {
+            let limit = fan_overlap(threshold);
             if limit >= 0. && !points.is_empty() {
                 fan_active = points[0].overlap <= limit;
                 segmented |= points.windows(2).any(|w| (w[0].overlap <= limit) != (w[1].overlap <= limit));

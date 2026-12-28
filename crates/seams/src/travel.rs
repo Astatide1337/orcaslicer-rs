@@ -348,22 +348,29 @@ pub fn inner_offset(src: &[ExPolygon], amount: f64, s: Scale) -> Result<Vec<ExPo
     Ok(out)
 }
 pub fn internal(layer: &Layer, spacing: f32, s: Scale) -> Result<Vec<ExPolygon>, GridError> {
-    layer_boundary(layer, spacing, s, None)
+    boundary_of(Around::Layer(layer), spacing, s)
 }
-fn layer_boundary(
-    layer: &Layer,
-    spacing: f32,
-    s: Scale,
-    support: Option<&PrintObject>,
-) -> Result<Vec<ExPolygon>, GridError> {
+/// What a travel goes around: a layer of an object, or a layer of its support at a height.
+#[derive(Clone, Copy)]
+pub enum Around<'a> {
+    Nothing,
+    Layer(&'a Layer),
+    Support(&'a PrintObject, f64),
+}
+fn boundary_of(around: Around, spacing: f32, s: Scale) -> Result<Vec<ExPolygon>, GridError> {
     let amount = 1.5 * f64::from(spacing);
-    let mut boundary = union_ex(&inner_offset(&layer.lslices, amount, s)?);
-    if let Some(object) = support {
-        if let Some(below) = object.layers.iter().rev().find(|l| l.print_z < layer.print_z - orca_geometry::EPSILON) {
-            boundary.extend(inner_offset(&below.lslices, amount, s)?);
+    let layer = match around {
+        Around::Nothing => return Ok(vec![]),
+        Around::Layer(layer) => layer,
+        Around::Support(object, z) => {
+            let below = object.layers.iter().rev().find(|l| l.print_z < z - orca_geometry::EPSILON);
+            return Ok(match below {
+                Some(below) => union_ex(&inner_offset(&below.lslices, amount, s)?),
+                None => vec![],
+            });
         }
-        boundary = union_ex(&boundary);
-    }
+    };
+    let boundary = union_ex(&inner_offset(&layer.lslices, amount, s)?);
     let top: Vec<_> = layer
         .regions
         .iter()
@@ -463,8 +470,7 @@ pub struct Travel {
     pub could_disable_wipe: bool,
 }
 pub struct Planner<'a> {
-    layer: &'a Layer,
-    support: Option<&'a PrintObject>,
+    around: Around<'a>,
     scale: Scale,
     dimensions: Dimensions,
     inset: Vec<ExPolygon>,
@@ -476,43 +482,46 @@ pub struct Planner<'a> {
     pub disabled_once: bool,
 }
 impl<'a> Planner<'a> {
-    pub fn new(layer: &'a Layer, dimensions: Dimensions, scale: Scale) -> Result<Self, GridError> {
-        let mut inset = vec![];
-        for coeff in [0.6, 0.5, 0.45] {
-            inset = offset_ex(&layer.lslices, -dimensions.outer_width * coeff, Join::default());
-            if !inset.is_empty() {
-                break;
-            }
-        }
-        let grid = if inset.is_empty() {
-            None
-        } else {
-            Some(Boundary::new(inset.iter().flat_map(|e| e.contours().cloned()).collect(), &[], scale)?)
-        };
-        Ok(Self {
-            layer,
-            support: None,
-            dimensions,
+    /// Plans only between objects until `start` gives it a layer.
+    pub fn idle(scale: Scale) -> Self {
+        Self {
+            around: Around::Nothing,
+            dimensions: Dimensions { spacing: 0., outer_width: 0. },
             scale,
-            inset,
-            grid,
+            inset: vec![],
+            grid: None,
             inside: None,
             outside: None,
             use_external: false,
             external_once: false,
             disabled_once: true,
-        })
+        }
     }
-    /// A support layer also uses the last object slice below its height.
-    pub fn for_support(
-        layer: &'a Layer,
-        object: &'a PrintObject,
-        dimensions: Dimensions,
-        scale: Scale,
-    ) -> Result<Self, GridError> {
-        let mut planner = Self::new(layer, dimensions, scale)?;
-        planner.support = Some(object);
+    pub fn new(layer: &'a Layer, dimensions: Dimensions, scale: Scale) -> Result<Self, GridError> {
+        let mut planner = Self::idle(scale);
+        planner.start(Around::Layer(layer), dimensions)?;
         Ok(planner)
+    }
+    /// Forgets all boundaries (`init_layer`).
+    pub fn start(&mut self, around: Around<'a>, dimensions: Dimensions) -> Result<(), GridError> {
+        self.move_to(around, dimensions);
+        (self.inside, self.outside, self.grid) = (None, None, None);
+        self.inset.clear();
+        let Around::Layer(layer) = around else { return Ok(()) };
+        for coeff in [0.6, 0.5, 0.45] {
+            self.inset = offset_ex(&layer.lslices, -dimensions.outer_width * coeff, Join::default());
+            if !self.inset.is_empty() {
+                let contours = self.inset.iter().flat_map(|e| e.contours().cloned()).collect();
+                self.grid = Some(Boundary::new(contours, &[], self.scale)?);
+                break;
+            }
+        }
+        Ok(())
+    }
+    /// Goes on with another layer. Boundaries that are already there stay.
+    pub fn move_to(&mut self, around: Around<'a>, dimensions: Dimensions) {
+        self.around = around;
+        self.dimensions = dimensions;
     }
     pub fn reset_once(&mut self) {
         self.external_once = false;
@@ -544,13 +553,14 @@ impl<'a> Planner<'a> {
         let contained = !outside && self.contains(&direct);
         let mut path = direct.clone();
         let mut count = 0;
-        if outside || self.support.is_some() || !self.inset.is_empty() && !contained {
+        let support = matches!(self.around, Around::Support(..));
+        if outside || support || !self.inset.is_empty() && !contained {
             let cache = if outside { &mut self.outside } else { &mut self.inside };
             if cache.as_ref().is_none_or(|b| !b.grid.bounds().contains(line.a) || !b.grid.bounds().contains(line.b)) {
                 let polygons = if outside {
                     external.to_vec()
                 } else {
-                    layer_boundary(self.layer, self.dimensions.spacing, self.scale, self.support)?
+                    boundary_of(self.around, self.dimensions.spacing, self.scale)?
                         .iter()
                         .flat_map(|e| e.contours().cloned())
                         .collect()

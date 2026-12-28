@@ -18,7 +18,7 @@ pub struct GCodeWriter {
     pub first_layer: bool,
     pub position_clear: bool,
     pub force_normal_lift: bool,
-    pub first_layer_test: Option<Box<dyn Fn([f64; 3]) -> bool>>,
+    pub first_layer_test: Option<Box<dyn Fn([f64; 3]) -> bool + Send + Sync>>,
     pub scale: orca_geometry::Scale,
     pub tools: Extruders,
     pub kinematics: MachineKinematics,
@@ -168,8 +168,13 @@ impl GCodeWriter {
         format!("{code}{}\n{}", self.note(" ; change extruder"), self.reset_e(true))
     }
     pub fn add_object_change_labels(&mut self, out: &mut String) {
-        out.push_str(&self.end_label);
-        self.end_label.clear();
+        if !self.end_label.is_empty() {
+            out.push_str(&std::mem::take(&mut self.end_label));
+            // The extruder position stays right when the printer skips the object.
+            if !self.config().use_relative_e_distances {
+                out.push_str(&self.reset_e(true));
+            }
+        }
         out.push_str(&self.start_label);
         self.start_label.clear();
     }

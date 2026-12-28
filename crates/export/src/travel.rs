@@ -1,5 +1,5 @@
 //! GCode.cpp: moves without extrusion, and the retraction before them.
-use crate::exporter::{Exporter, fail, on};
+use crate::exporter::{Exporter, ExternalBoundary, fail, on};
 use orca_config::enums::{ConfigEnum, GCodeFlavor, InfillPattern, RetractLiftEnforceType, ZHopType};
 use orca_config::option::get_at;
 use orca_gcode::LiftType;
@@ -141,7 +141,7 @@ impl<'a> Exporter<'a> {
         if !role.is_perimeter()
             && self.c.reduce_infill_retraction
             && self.r.sparse_infill_density > 0.
-            && let Some(regions) = &self.internal_regions
+            && let Some((_, regions)) = &self.internal_regions
             && regions.travel_inside_internal_regions(travel, scale)
         {
             return Option::None;
@@ -157,19 +157,18 @@ impl<'a> Exporter<'a> {
             d if d.percent => Detour::Percent(d.value),
             d => Detour::Millimeters(d.value),
         };
-        let outside = self.crossing.use_external || self.crossing.external_once;
-        if outside && self.external.is_none() {
-            let at = self.current.expect("travels around walls belong to a layer");
-            let nozzles = &self.c.nozzle_diameter;
-            let mean = nozzles.iter().sum::<f64>() / nozzles.len() as f64;
-            let fallback = self.scale.scale(mean) as f32;
-            self.external = Some(external(self.print, at.print_z, at.support.is_some(), fallback)?);
+        let at = self.current.expect("travels around walls belong to a layer");
+        let support = at.support.is_some();
+        let kept = self.external.as_ref().is_some_and(|e| e.print_z == at.print_z && e.support == support);
+        if (self.crossing.use_external || self.crossing.external_once) && !kept {
+            let polygons = external(self.print, at.print_z, support, self.fallback_spacing(at.object))?;
+            self.external = Some(ExternalBoundary { print_z: at.print_z, support, polygons });
         }
         let origin = Point::new_scale(self.scale, self.origin[0], self.origin[1]);
-        let planner = self.planner.as_mut().expect("each layer has a planner");
+        let planner = &mut self.planner;
         planner.use_external = self.crossing.use_external;
         planner.external_once = self.crossing.external_once;
-        let polygons = self.external.as_deref().unwrap_or_default();
+        let polygons = self.external.as_ref().map_or(&[][..], |e| &e.polygons);
         Ok(planner.travel_to(line, origin, polygons, limit, false).map_err(|e| fail(format!("{e:?}")))?.path)
     }
 
