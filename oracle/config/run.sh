@@ -24,13 +24,23 @@ if [[ ${1:-} == generate ]]; then
 fi
 python3 oracle/config/cases.py "$defs" "$sources/PrintConfig.cpp" >"$work/requests"
 find "$ref/resources/profiles" -name '*.json' | sort | sed "s#^$ref\(.*\)#{\"json_file\":\"/ref\1\",\"save\":true}#" >"$work/profiles"
-cargo build -q --release -p orca-config --example replay
+cargo build -q --release -p orca-config --example replay --example operations
 replay=${CARGO_TARGET_DIR:-target}/release/examples/replay
 rm -f "$work"/part.*
 split -n l/8 -d -a1 "$work/requests" "$work/part.r"
 split -n l/8 -d -a1 "$work/profiles" "$work/part.p"
 in_container -c 'for p in part.??; do ./replay <$p >$p.cpp & done; for job in $(jobs -p); do wait $job; done'
+python3 - >"$work/rows" <<'EOF'
+import random
+rng = random.Random(1)
+nil = 2147483647
+for i in range(30000):
+    print(i % 15, *(rng.choice([0, 1, 2, 3, nil]) for _ in range(8)), *(rng.randint(-1, 1) for _ in range(2)))
+EOF
+in_container -c './operations <rows >operations.cpp.out'
+"${replay%replay}operations" <"$work/rows" >"$work/operations.rust.out"
 status=0
+cmp "$work/operations.cpp.out" "$work/operations.rust.out" || status=1
 for p in "$work"/part.??; do
     sed "s#/ref/#$ref/#" "$p" | "$replay" | sed "s#$ref/#/ref/#" >"$p.rust" &
 done
