@@ -61,15 +61,15 @@ for i in range(int(sys.argv[2])):
                       tree_support_tip_diameter=extra.choice(["0.6", "0.8", "1"]),
                       tree_support_wall_count=str(extra.randrange(3)),
                       nozzle_diameter=extra.choice(["0.4", "0.5", "0.6"]))
-        if sys.argv[3] in ("columns", "hybrid"):
+        if sys.argv[3] in ("columns", "hybrid", "hybrid_raft"):
             request.update(ledge=False, w=extra.randint(205, 320) / 10)
             for key in ("modifier", "paint", "bridge"):
                 request.pop(key, None)
             config.update(support_style="tree_hybrid", tree_support_branch_diameter_angle=str(extra.randint(1, 15)),
                           support_threshold_angle="30", support_interface_top_layers=str(extra.randint(0, 4)))
-        if sys.argv[3] == "hybrid":
+        if sys.argv[3] in ("hybrid", "hybrid_raft"):
             request["tree_generation"] = "full"
-            config.update(raft_layers="0", support_ironing="0",
+            config.update(raft_layers="0" if sys.argv[3] == "hybrid" else str(extra.randint(1,5)), support_ironing="0",
                           support_base_pattern="rectilinear", support_interface_pattern="auto")
         if sys.argv[3] == "contacts":
             config.update(support_style=["tree_slim", "tree_strong", "tree_hybrid"][i % 3],

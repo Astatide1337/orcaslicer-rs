@@ -605,12 +605,49 @@ fn tree_walls(
         }
         if depth + 1 < count {
             stack.extend(
-                offset2_ex(std::slice::from_ref(&ex), -1.4 * spacing, 0.4 * spacing, Join::MITER)
-                    .into_iter()
-                    .map(|p| (p, depth + 1)),
+                offset2_ex(
+                    std::slice::from_ref(&ex),
+                    (-1.4 * spacing as f64) as f32,
+                    (0.4 * spacing as f64) as f32,
+                    Join::MITER,
+                )
+                .into_iter()
+                .map(|p| (p, depth + 1)),
             );
         }
     }
+    Ok(())
+}
+
+fn tree_fill(
+    entities: &mut Vec<Entity>,
+    ex: &ExPolygon,
+    walls: usize,
+    filler: &Filler,
+    local: bool,
+) -> Result<(), FlowError> {
+    let inner =
+        offset_ex(std::slice::from_ref(ex), -(walls as f32) * filler.flow.scaled_spacing(SCALE) as f32, Join::SQUARE);
+    let mut infill = vec![];
+    let mut boxes = vec![];
+    for region in inner {
+        let start = infill.len();
+        filler.fill_with_bounds(&mut infill, vec![region], local)?;
+        if walls == 0 && infill.len() > start {
+            let mut bbox = BoundingBox::default();
+            for path in infill[start..].iter().flat_map(Entity::paths) {
+                for point in &path.polyline.points {
+                    bbox.merge(point.xy())
+                }
+            }
+            boxes.push(bbox);
+        }
+    }
+    let mut loops = vec![];
+    tree_walls(&mut loops, ex, walls, filler, &boxes)?;
+    loops.append(entities);
+    *entities = loops;
+    entities.extend(infill);
     Ok(())
 }
 
@@ -695,7 +732,7 @@ pub(crate) fn hybrid_columns(
         gaps.extend_from_slice(&roofs);
         gaps.extend_from_slice(&lower);
         let mut base = intersection_ex(&diff_ex(&base, &gaps), &bed);
-        if i == 0 && c.raft_first_layer_expansion > 0. {
+        if i == 0 && !o.slicing.has_raft() && c.raft_first_layer_expansion > 0. {
             let d = SCALE.scale(c.raft_first_layer_expansion) as f32;
             let steps = ((d / q.first.scaled_width(SCALE) as f32).ceil() as usize).max(5);
             let trim = offset(&o.layers[0].lslices, SCALE.scale(q.first_gap) as f32, Join::SQUARE);
@@ -727,6 +764,9 @@ pub(crate) fn hybrid_columns(
                 sz.x >= 2_000_000 || sz.y >= 2_000_000
             });
         }
+        if i == 0 && o.slicing.has_raft() {
+            out = tree_raft(o, q, &base)?;
+        }
         let mut fills = Collection::default();
         let height = level.height as f32;
         let flow = Flow::new(q.base.width, height, q.base.nozzle_diameter)?;
@@ -737,42 +777,21 @@ pub(crate) fn hybrid_columns(
         for ex in base {
             let mut entities = vec![];
             let filler = Filler {
-                pattern: if i == 0 { Pattern::Rectilinear } else { q.base_pattern },
-                flow: if i == 0 { q.first } else { flow },
+                pattern: if i == 0 && !o.slicing.has_raft() { Pattern::Rectilinear } else { q.base_pattern },
+                flow: if i == 0 && !o.slicing.has_raft() { q.first } else { flow },
                 angle: c.support_angle.to_radians() as f32,
-                spacing: if i == 0 { q.first.spacing } else { flow.spacing },
-                density: if i == 0 { q.first_density } else { density },
+                spacing: if i == 0 && !o.slicing.has_raft() { q.first.spacing } else { flow.spacing },
+                density: if i == 0 && !o.slicing.has_raft() { q.first_density } else { density },
                 role: Role::SupportMaterial,
                 ironing: None,
             };
-            if i == 0 {
+            if i == 0 && !o.slicing.has_raft() {
                 filler.sheath(&mut entities, &ex.contours().cloned().collect::<Vec<_>>(), true, false)?;
             } else {
                 let walls = count.max(usize::from(
                     offset_ex(std::slice::from_ref(&ex), -SCALE.scale(spacing * 1.5) as f32, Join::MITER).is_empty(),
                 ));
-                let inner = offset_ex(
-                    std::slice::from_ref(&ex),
-                    -(walls as f32) * flow.scaled_spacing(SCALE) as f32,
-                    Join::SQUARE,
-                );
-                let mut infill = vec![];
-                let mut boxes = vec![];
-                for region in inner {
-                    let start = infill.len();
-                    filler.fill(&mut infill, vec![region])?;
-                    if walls == 0 && infill.len() > start {
-                        let mut bbox = BoundingBox::default();
-                        for path in infill[start..].iter().flat_map(Entity::paths) {
-                            for point in &path.polyline.points {
-                                bbox.merge(point.xy())
-                            }
-                        }
-                        boxes.push(bbox);
-                    }
-                }
-                tree_walls(&mut entities, &ex, walls, &filler, &boxes)?;
-                entities.extend(infill);
+                tree_fill(&mut entities, &ex, walls, &filler, false)?;
             }
             if !entities.is_empty() {
                 fills.entities.push(Entity::Collection(Collection { entities, no_sort: true, ..Default::default() }))
@@ -825,7 +844,11 @@ pub(crate) fn hybrid_columns(
     Ok(out)
 }
 
-pub(crate) fn tree_raft(o: &orca_slicer::print::PrintObject, q: &Params) -> Result<Vec<SupportLayer>, FlowError> {
+pub(crate) fn tree_raft(
+    o: &orca_slicer::print::PrintObject,
+    q: &Params,
+    columns: &[ExPolygon],
+) -> Result<Vec<SupportLayer>, FlowError> {
     let p = &o.slicing;
     let c = &o.config;
     let mut heights = vec![p.first_print_layer_height];
@@ -837,8 +860,12 @@ pub(crate) fn tree_raft(o: &orca_slicer::print::PrintObject, q: &Params) -> Resu
         heights.extend(std::iter::repeat_n(gap / steps as f64, steps));
     }
     let expansion = SCALE.scale(c.raft_first_layer_expansion) as f32;
-    let footprint = offset_ex(&o.layers[0].lslices, expansion, Join::MITER);
-    let interface = diff_ex(&footprint, &[] as &[Polygon]);
+    let mut combined = o.layers[0].lslices.clone();
+    combined.extend_from_slice(columns);
+    let footprint = offset_ex(&combined, expansion, Join::MITER);
+    let columns = offset_ex(columns, q.base.width, Join::MITER);
+    let column_area = intersection_ex(&footprint, &columns);
+    let interface = diff_ex(&footprint, &column_area);
     let interface_density = (q.raft.spacing as f64 / (c.support_interface_spacing + q.raft.spacing as f64)).min(1.);
     let mut print_z = 0.;
     let mut layers = vec![];
@@ -882,6 +909,11 @@ pub(crate) fn tree_raft(o: &orca_slicer::print::PrintObject, q: &Params) -> Resu
             fill.fill_with_bounds(&mut fills.entities, areas, true)?;
         } else if i < p.raft_layers() {
             fill.fill_with_bounds(&mut fills.entities, interface.clone(), true)?;
+            Filler { role: Role::SupportMaterial, density: q.first_density, ..fill }.fill_with_bounds(
+                &mut fills.entities,
+                column_area.clone(),
+                true,
+            )?;
             if iron {
                 let regions = offset_ex(
                     &intersection_ex(&interface, &footprint),
@@ -898,6 +930,11 @@ pub(crate) fn tree_raft(o: &orca_slicer::print::PrintObject, q: &Params) -> Resu
                     ironing: Some((i, print_z)),
                 }
                 .fill(&mut fills.entities, regions)?;
+            }
+        } else {
+            let filler = Filler { role: Role::SupportMaterial, ..fill };
+            for ex in &columns {
+                tree_fill(&mut fills.entities, ex, usize::from(c.tree_support_wall_count > 0), &filler, true)?
             }
         }
         layers.push(SupportLayer { print_z, height, interface_id: 0, islands: vec![], fills });

@@ -86,22 +86,15 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
     )?;
     if matches!(c.support_type, SupportType::Tree | SupportType::TreeAuto) {
         use orca_config::enums::SupportMaterialStyle;
-        use orca_slicer::print::Error;
         let areas = tree_overhangs(print, o, masks)?;
 
         if q.style != SupportMaterialStyle::TreeOrganic {
             let mut levels = plan_tree_layers(o, q.independent, tree_contacts(o, &areas));
-            if p.has_raft() {
-                if levels.iter().all(|l| l.contacts.is_empty()) {
-                    return Ok(crate::toolpaths::tree_raft(o, &q)?);
-                }
-                return Err(Error::Unported("Conventional tree rafts"));
-            }
             if levels.iter().any(|l| !l.contacts.is_empty()) {
                 drop_polygon_nodes(o, &mut levels)?;
                 return crate::toolpaths::hybrid_columns(print, o, &q, &levels);
             }
-            return Ok(vec![]);
+            return if p.has_raft() { Ok(crate::toolpaths::tree_raft(o, &q, &[])?) } else { Ok(vec![]) };
         }
         let mut q = q;
         q.sheath = true;
