@@ -59,6 +59,7 @@ fn add_virtual_layers(print: &mut Print, order: &mut tools::ToolOrdering) {
         tools.has_support = true;
         if layers.get(at).is_none_or(|l| (l.print_z - z).abs() >= EPSILON) {
             let layer = SupportLayer {
+                tree: None,
                 id: usize::MAX,
                 print_z: z,
                 height: z - below,

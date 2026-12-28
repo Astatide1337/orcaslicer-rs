@@ -151,6 +151,7 @@ pub fn install_layers(layers: &mut [(&mut GeneratorLayer, bool)]) -> Vec<Support
                 interface_id = prev.interface_id + 1;
             }
             out.push(SupportLayer {
+                tree: None,
                 id: out.len(),
                 print_z,
                 height,
@@ -181,3 +182,9 @@ pub use generate::*;
 
 mod bed;
 pub use bed::BeltFloor;
+mod tree_overhang;
+pub use tree_overhang::*;
+mod tree_contacts;
+pub use tree_contacts::*;
+mod tree_drop;
+pub use tree_drop::drop_nodes;

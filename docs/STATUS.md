@@ -38,7 +38,6 @@ The engine slices an OBJ file to the same G-code bytes as the official program f
 | Seam placement | `seams` | GPT-6.3 Astra | `oracle/seams/run.sh` seeds 40726, 43794 and 48109 matched 28,500 requests across both rows. On CPU 6, seed 48109 took 16.61 s in Rust and 18.43 s in C++. Includes all five modes, painted walls, precise modifiers and warnings, ray sampling, mesh reduction, spline fitting, scarf decisions and staggered starts. First-layer support distance is undefined upstream (see DECISIONS). Dense production meshes, support layers and G-code export remain unverified. | pending |
 | Perimeter travel | `seams` | GPT-6.3 Astra | The same runs matched 750 plates for wall extraction, boundary routing and retraction, plus 1,500 plates for internal and external travel, detour limits and wipe decisions. Includes holes, concavities, multiple objects and instances. | pending |
 | Normal supports | `supports` | GPT-6.3 Astra | `oracle/supports/run.sh` matched 5,000 models on seeds 7753, 390247, 880193, 411 and 692387. Both public generators started from real slices and walls. Includes grid, snug, rafts, bridges, paint, multiple filaments, ironing, interface loops, plate tilt and bed exclusions. Belt prints, large-printer scaling and per-layer nozzle mapping remain unverified. | pending |
-| Shared tree support geometry | `supports` | GPT-6.3 Astra | The same requests compare radii, heights, collision and avoidance areas, wall restrictions and placement on the model. The Rust cache fills whole columns. Tree branch generation is a later unit. | pending |
 | Wipe paths | `export` | GPT-6.3 Astra | `oracle/wipe_path/run.sh 88903 15000` matched 15,000 requests including arc fitting and zero gaps | no |
 | Curled external perimeters | `slicer` | GPT-6.3 Astra | `oracle/curled/run.sh 88903 15000` matched 15,000 layer stacks including tied intersections. PrintObject calls only estimate_malformations, which uses get_flow_width and estimate_curled_up_height. The support estimator is commented out. | no |
 | Z contouring | `slicer` | GPT-6.3 Astra | `oracle/contour_z/run.sh 88903 15000` matched 15,000 layer requests including sloped faces, misses, duplicate points and role filters | no |
@@ -48,12 +47,17 @@ The engine slices an OBJ file to the same G-code bytes as the official program f
 | Print validation | `slicer` | GPT-6.3 Astra | `oracle/validate/run.sh` matched 21,500 requests across seeds 1841 and 7297, including collision geometry. The errors depend on the order of objects in memory upstream when several are too tall, and follow the print order here. Belt printers are open. | no |
 | Layer tool ordering (partial) | `slicer` | GPT-6.3 Astra | `oracle/toolordering/run.sh` matched 3,000 schedules, 100 Bambu dual-extruder schedules, 30 sliced cubes, 30 support schedules including belt bands and 60 per-copy wipe plans per seed (316 and 55555). Seed 55555 took 0.549 s Rust and 1.353 s C++ on one core. Manual and automatic dual-head maps, by-object scheduling, initial tools, single and dual-head change statistics, custom ticks, mixed splits, skirt and tower layers. Dynamic selector grouping, machine inventory integration and per-volume gradients remain open. | yes, seed 771 |
 | Project and model files (partial) | `project` | GPT-6.3 Astra | `oracle/project/run.py` seeds 9517 and 9518, 1,200 per seed. Matched 2,400 BBS reads including 360 rejections, 2,040 saves, 4,080 cross-reads, 1,200 Prusa reads and 1,200 plain or zipped AMF reads. Real multi-object saves differ in XML order. See below. | yes, seeds 771 and 772 |
+| Shared tree support geometry | `supports` | GPT-6.3 Astra | The same requests compare radii, heights, collision and avoidance areas, wall restrictions and placement on the model. The Rust cache fills whole columns. | pending |
+| Tree support stages | `supports` | GPT-6.3 Astra | Set `TREE_GENERATION` for `oracle/supports/run.sh`. Seeds 72531, 11907 and 867530 matched 1,000/1,000 each for `overhangs`, `contacts`, `columns` and `branches` (including smoothing). Full layers matched for hybrid polygon columns with and without rafts (`hybrid_raft`, `hybrid`) and standalone rafts (`raft`, `tree_raft`). The 6,000 hybrid prints took 3.83 s in Rust and 5.56 s in C++. | pending |
+| Tree support layers | `supports` | GPT-6.3 Astra | `full` matched 1,000/1,000 each on 72531 and 925337. Pinned to CPU 2, support generation on 72531 took 3.756 s in Rust vs 6.318 s in C++ for 600 conventional trees and 10.921 s vs 13.520 s for 400 organic trees. `general` matched 1,000/1,000 each on 11907 and 867530 including ironing. On 11907, `vertical_paths`, `vertical_organic` and `organic` matched 1,000/1,000 each. `organic_settings` matched 500/500 on 654391 with varied spacing, slow angle, top density and taper. | pending |
+| Organic roofs | `supports` | GPT-6.3 Astra | `roof` matched 4,000/4,000 on 72531, 11907, 867530 and 501931 (1.732 s Rust, 3.363 s C++). Nine former failures first diverged at tip placement along thin strips at the bed exclusion margin. Replay also covers smoothing, slicing tapered meshes and projecting interfaces. | pending |
+| Tree lightning and belt | `supports` | GPT-6.3 Astra | `lightning` matched 1,000/1,000 on 22871. `belt` matched 1,000/1,000 each on 22871 and 395221. These comparisons set the shear, axis and shift on sliced objects and check support layers. Printer transforms, a separate global object Z offset and belt G-code are unverified. | pending |
 
 Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts that take one.
 
 ## Whole slices
 
-`oracle/export/corpus.py SEED COUNT JOBS OPTIONS FILAMENTS TOWER OBJECTS` slices upstream's test models with random shipped profiles, each with up to OPTIONS random changed settings, using the official binary. `oracle/export/compare.py PREFIX` slices the same models in Rust and compares every line except the one with the time of the export.
+`oracle/export/corpus.py SEED COUNT JOBS OPTIONS FILAMENTS TOWER OBJECTS [tree]` slices upstream's test models with random shipped profiles, each with up to OPTIONS random changed settings, using the official binary. `oracle/export/compare.py PREFIX` slices the same models in Rust and compares every line except the one with the time of the export.
 
 | Seeds | Changed settings | Slices of the official program | Identical |
 |---|---|---|---|
@@ -65,19 +69,23 @@ Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts
 | 25, 27 | up to 7 and tool change settings, 3 or 5 filaments | 101 | 101, after a repair |
 | 26, 28 | the same with up to 3 objects | 46 | 45, after a repair |
 | 30, 31 | the same, with tool selections in the templates, 3 filaments or 2 with 2 objects | 37 | 37, after a repair |
-| 40, 41, 51, 53 | random settings of a prime tower of the second type, 2 or 3 filaments, up to 3 objects | 58 | 57, after a repair |
-| 50, 52, 56 | the same with towers of the first type | 92 | 89, after a repair |
-| 54, 55, 57 | the same with towers of both types, 2 or 4 filaments | 54 | 53, after a repair |
+| 40, 41, 51, 53 | random settings of a prime tower of the second type, 2 or 3 filaments, up to 3 objects | 58 | 58, after repairs |
+| 50, 52, 56 | the same with towers of the first type | 92 | 92, after repairs |
+| 54, 55, 57 | the same with towers of both types, 2 or 4 filaments | 54 | 54, after repairs |
+| 70–79 | tree supports, 1 or 2 filaments, with and without rafts and towers | 106 | 106, after repairs |
 
-Seven of the slices with several filaments differ or are refused:
+The final `tree` argument selects overhanging models and forces automatic or manual trees with default, slim, strong, hybrid and organic styles. Seeds 70–79 sliced 30, 12, 10, 9, 11, 11, 6, 5, 6 and 6 plates respectively. The first comparison matched 94. Repairs covered travel around support contours, percentage line widths, branches on avoidance boundaries and narrow holes in organic supports. The five earlier trees (`s41_50`, `s50_14`, `s50_24`, `s54_14`, `s56_83`) also matched. Manual OBJ cases have no painted facets. The stored tree cases `s71_8`, `s75_2` and `s75_7` matched with glibc 2.39 and 2.44.
+
+To repeat, use 38 attempts for seed 70 and 13 for each later seed, 3 jobs and 1 random option. Use 2 filaments for 77–79, tower 1 for 78 and 2 objects for 76 and 79. Otherwise use 1 filament, tower 0 and 1 object. Compare with `python3 oracle/export/compare.py s7 4`.
+
+Two of the slices with several filaments differ or are refused:
 
 - In one of seed 21, `flush_multiplier` is below 1. The file holds the rounded product with the purge volumes, so the comparison cannot recover the volumes. Later seeds use 1 or more.
-- Five of seeds 41, 50, 54 and 56 have tree supports, which are not ported.
 - In one of seed 28, two objects lie beside the bed. The official command line leaves them out, which is not ported. The generator now skips such plates.
 
-The generator leaves out Bambu Lab printers, belt printers and printers with more than one nozzle, and the filaments of a plate share their type. The file leaves out `bed_temperature_formula`, so the generator writes it to `hidden` beside the file. Fuzzy skin is not compared because upstream seeds it from the clock. Twenty-one slices are stored in `oracle/export/cases` and run with `cargo test`.
+The generator leaves out Bambu Lab printers, belt printers and printers with more than one nozzle, and the filaments of a plate share their type. The file leaves out `bed_temperature_formula`, so the generator writes it to `hidden` beside the file. Fuzzy skin is not compared because upstream seeds it from the clock. Twenty-four slices are stored in `oracle/export/cases` and run with `cargo test`.
 
-The exporter refuses what is not ported, with an error: Bambu Lab, belt and independent dual extruder (IMEX) printers, mixed filaments, several filaments on a printer with several nozzles, nozzle changes on a prime tower, prime towers for several copies that print one after another, tree supports, bed exclusion volumes, wrapping detection, the farthest-point timelapse, timelapse templates that ask for a waiting position, and pipeline plug-ins. Before that, it runs `Print::validate` and reports its error.
+The exporter refuses what is not ported, with an error: Bambu Lab, belt and independent dual extruder (IMEX) printers, mixed filaments, several filaments on a printer with several nozzles, nozzle changes on a prime tower, prime towers for several copies that print one after another, bed exclusion volumes, wrapping detection, the farthest-point timelapse, timelapse templates that ask for a waiting position, and pipeline plug-ins. Before that, it runs `Print::validate` and reports its error.
 
 ## Fuzzy skin reproducibility
 

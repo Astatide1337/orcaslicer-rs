@@ -4,7 +4,6 @@ use crate::material;
 use crate::tools::{self, LayerTools, ToolOrdering, by_object};
 use crate::tower_plan::{self, Tower};
 use orca_brim as brim;
-use orca_config::enums::SupportType;
 use orca_config::enums::{self, DraftShield, SkirtType};
 use orca_config::static_config::PrintConfig;
 use orca_geometry::{PrintOrder as Order, *};
@@ -121,8 +120,12 @@ fn first_layer_islands(print: &Print) -> Result<Vec<Polygon>> {
     for o in &print.objects {
         let mut own: Vec<Polygon> = o.layers[0].lslices.iter().map(|e| e.contour.clone()).collect();
         if let Some(support) = o.support_layers.first() {
-            for e in &support.fills.entities {
-                own.extend(e.covered(true, scale.scaled_epsilon() as f32, scale)?);
+            if let Some(tree) = &support.tree {
+                own.extend(tree.lslices.iter().map(|e| e.contour.clone()));
+            } else {
+                for e in &support.fills.entities {
+                    own.extend(e.covered(true, scale.scaled_epsilon() as f32, scale)?);
+                }
             }
         }
         for instance in &o.instances {
@@ -162,12 +165,6 @@ fn check_ported(print: &Print) -> Result<()> {
         (c.enable_wrapping_detection, "Wrapping detection"),
         (c.farthest_point_timelapse, "Farthest point timelapse"),
         (!c.slicing_pipeline_plugin.is_empty(), "Slicing pipeline plugins"),
-        (
-            print.objects.iter().any(|o| {
-                o.has_support_material() && matches!(o.config.support_type, SupportType::Tree | SupportType::TreeAuto)
-            }),
-            "Tree supports",
-        ),
     ];
     missing.iter().find(|m| m.0).map_or(Ok(()), |m| Err(Error::Unported(m.1)))
 }
@@ -180,6 +177,11 @@ pub fn process(print: &mut Print, seed: u32) -> Result<Plate> {
     if let Some(issue) = print.validate().error {
         return Err(fail(issue.message));
     }
+    process_valid(print, seed)
+}
+
+/// `process` for a print that the caller has validated.
+pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
     check_ported(print)?;
     let settings = &print.settings;
     for o in &mut print.objects {
@@ -200,10 +202,11 @@ pub fn process(print: &mut Print, seed: u32) -> Result<Plate> {
             o.contour_z(settings.scale);
         }
     }
+    let contours = orca_supports::contour_layers(settings, &print.objects);
     for o in &mut print.objects {
         if o.has_support_material() {
             let annotations = Annotations::from_object(o, settings.scale);
-            o.support_layers = orca_supports::generate(settings, o, &annotations)?;
+            o.support_layers = orca_supports::generate_with_contours(settings, o, &annotations, contours)?;
         }
         o.detect_overhangs_for_lift(settings);
     }
@@ -216,6 +219,7 @@ pub fn process(print: &mut Print, seed: u32) -> Result<Plate> {
     } else if !by_object(&print.settings.config) {
         plate.tools = tools::of_print(print, false)?;
     }
+    tools::assign_nozzles(&mut print.settings);
     (plate.region_ids, plate.regions) = number_regions(print);
     let all: Vec<Instance> =
         print.objects.iter().enumerate().flat_map(|(i, o)| (0..o.instances.len()).map(move |j| (i, j))).collect();
@@ -242,6 +246,10 @@ pub fn process(print: &mut Print, seed: u32) -> Result<Plate> {
         plate.filaments = tools::filaments(&print.filaments(false));
     } else {
         if plate.tools.last.is_none() {
+            if print.settings.has_wipe_tower() {
+                // The original looks for this only without a tower, and fails when it collects the layers.
+                crate::run::layers_of_all(print, &mut vec![])?;
+            }
             return Err(fail("The print is empty. The model is not printable with current print settings."));
         }
         plate.used_filaments = tools::filaments(&plate.tools.all);
@@ -469,7 +477,11 @@ impl Plate {
                 raw: &o.layers[0].lslices,
                 regions: &regions[i],
                 shifts: &shifts[i],
-                support: brim::Support { fills: &covered[i], tree: None, enabled: o.has_support_material() },
+                support: brim::Support {
+                    fills: &covered[i],
+                    tree: o.support_layers.first().and_then(|l| l.tree.as_ref()).map(|t| t.lslices.as_slice()),
+                    enabled: o.has_support_material(),
+                },
                 ears: &o.model.brim_points,
                 transform: o.model.instances[0].transform,
                 center: o.center_offset,

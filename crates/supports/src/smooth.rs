@@ -159,7 +159,13 @@ fn smooth(poly: &mut Polygon, length: f64) {
         let distance = (b - a).norm_squared();
         if distance < length * length {
             if ring.narrow(p, length) {
-                break;
+                // clip_narrow_corner finishes the polygon. A surviving triangle
+                // bypasses the final height check in smooth_outward.
+                if ring.points.len() == 3 {
+                    ring.points.rotate_left(ring.head);
+                    poly.points = ring.points.into();
+                }
+                return;
             }
         } else if distance > (length + 100.).powi(2) {
             ring.cut(p, a, b, length);
@@ -194,4 +200,29 @@ pub fn smooth_outward(mut polygons: Vec<Polygon>, length: i64) -> Vec<Polygon> {
     }
     polygons.retain(|p| !p.points.is_empty());
     polygons
+}
+
+#[test]
+fn narrow_corner_keeps_the_last_triangle() {
+    // The small hole in the third organic layer of s72_4.
+    let mut hole = Polygon::new(vec![
+        Point::new(9403712, 218393),
+        Point::new(9346378, 238454),
+        Point::new(9362761, 285274),
+        Point::new(9391258, 538199),
+        Point::new(9420601, 798620),
+        Point::new(9362760, 1311969),
+        Point::new(9341807, 1371847),
+        Point::new(9428778, 1228037),
+        Point::new(9535651, 1087447),
+        Point::new(9767251, 850590),
+        Point::new(9920205, 720670),
+        Point::new(9995119, 672978),
+        Point::new(9805243, 488949),
+        Point::new(9690258, 378164),
+        Point::new(9678564, 362781),
+        Point::new(9532486, 137478),
+    ]);
+    smooth(&mut hole, 419999.);
+    assert_eq!(hole.points, [Point::new(9420601, 798620), Point::new(9362760, 1311969), Point::new(9631182, 439938)]);
 }

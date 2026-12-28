@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
+"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS [tree]]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
 import shutil, json, os, random, subprocess, sys, time, glob
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import overrides
 from concurrent.futures import ThreadPoolExecutor
@@ -8,6 +8,10 @@ filaments = int(sys.argv[5]) if len(sys.argv) > 5 else 1; tower = sys.argv[6] if
 root = os.path.expanduser('~/.local/share/orcaslicer-rs'); prof = root + '/reference/resources/profiles'
 here = os.environ.get('ORCA_ORACLE_CACHE', os.path.expanduser('~/.cache/orcaslicer-rs')) + '/export'; rng = random.Random(seed); repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 models = [m for m in sorted(glob.glob(root + '/reference/tests/data/*.obj'))]
+trees = sys.argv[8:] == ['tree']
+if trees:
+    models = [m for m in models if os.path.basename(m) in
+              ('overhang.obj', 'bridge.obj', 'A_upsidedown.obj', 'V_standing.obj', 'sloping_hole.obj')]
 def load(vendor, kind):
     out = {}
     for f in glob.glob(f'{prof}/{vendor}/{kind}/**/*.json', recursive=True):
@@ -57,6 +61,18 @@ def case(n):
             c['options']['print_sequence'] = rng.choice(['by layer', 'by object'])
             c['options']['print_order'] = rng.choice(['default', 'as_obj_list', 'snake', 'best_of'])
             c['options']['skirt_type'] = rng.choice(['combined', 'perobject'])
+        if trees:
+            style = ['default', 'tree_slim', 'tree_strong', 'tree_hybrid', 'organic'][n % 5]
+            c['options'].update(
+                enable_support='1', support_type='tree(manual)' if n % 7 == 6 else 'tree(auto)',
+                support_style=style, support_interface_filament=str(rng.randint(1, filaments)),
+                raft_layers=rng.choice(['0', '0', '0', '2']), bridge_no_support='0',
+                support_base_pattern=rng.choice(['default', 'hollow', 'lightning']) if style != 'organic' else 'default',
+                tree_support_branch_angle=rng.choice(['25', '40', '55']),
+                tree_support_branch_distance=rng.choice(['2', '4', '6']),
+                tree_support_wall_count=rng.choice(['0', '1', '2']),
+                tree_support_auto_brim=rng.choice(['0', '1']),
+                tree_support_brim_width=rng.choice(['1', '3', '5']))
         return c
 def place(c, out):
     """The model, moved to a random place near the middle of the bed."""

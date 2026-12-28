@@ -354,6 +354,21 @@ dependencies = [
 [[package]]
 name = "orca-cli"
 version = "2.5.5"
+dependencies = [
+ "orca-arrange",
+ "orca-config",
+ "orca-export",
+ "orca-gcode",
+ "orca-geometry",
+ "orca-mesh",
+ "orca-model",
+ "orca-plates",
+ "orca-presets",
+ "orca-project",
+ "orca-slicer",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "orca-clipper2"
@@ -421,6 +436,7 @@ dependencies = [
  "orca-config",
  "orca-geometry",
  "orca-toolpath",
+ "rayon",
  "serde",
  "serde_json",
 ]

@@ -1,10 +1,11 @@
 //! What every layer prints with, from the tool ordering of the slicer.
 use crate::exporter::fail;
+use orca_config::Value;
 use orca_config::enums::PrintSequence;
 use orca_config::static_config::PrintConfig;
 use orca_slicer::print::tool_ordering::SupportLayer;
 pub use orca_slicer::print::tool_ordering::{LayerTools, ToolOrdering};
-use orca_slicer::print::{Error, Print, PrintObject, Result};
+use orca_slicer::print::{Error, Print, PrintObject, PrintSettings, Result};
 use orca_toolpath::{ExtrusionEntity, ExtrusionRole};
 
 fn support_layers(o: &PrintObject) -> Vec<SupportLayer> {
@@ -37,6 +38,23 @@ fn check(print: &Print, order: ToolOrdering) -> Result<ToolOrdering> {
         return Err(Error::Unported("Assigning several filaments to several nozzles"));
     }
     Ok(order)
+}
+
+/// `Print::update_filament_maps_to_config`: writes down which nozzle every filament ended up with.
+/// Every extruder has one nozzle here, so that is the extruder counted from zero.
+pub(crate) fn assign_nozzles(settings: &mut PrintSettings) {
+    let filaments = settings.config.filament_diameter.len();
+    let sized = |map: &[i32], default| if map.len() == filaments { map.to_vec() } else { vec![default; filaments] };
+    let extruders = sized(&settings.config.filament_map, 1);
+    let volumes = sized(&settings.config.filament_volume_map, 0);
+    let nozzles: Vec<i32> = extruders.iter().map(|e| e - 1).collect();
+    for (key, map) in
+        [("filament_map", &extruders), ("filament_volume_map", &volumes), ("filament_nozzle_map", &nozzles)]
+    {
+        settings.full_config.insert(key, Value::Ints(map.clone()));
+    }
+    (settings.config.filament_map, settings.config.filament_volume_map) = (extruders, volumes);
+    settings.config.filament_nozzle_map = nozzles;
 }
 
 pub fn filaments(ids: &[u32]) -> Vec<usize> {

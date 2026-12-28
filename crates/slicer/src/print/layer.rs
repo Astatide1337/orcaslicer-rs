@@ -50,9 +50,17 @@ pub struct Layer {
     pub curled_lines: Vec<CurledLine>,
 }
 
+/// TreeSupport.cpp keeps the branch bases separate from the brim and skirt contours.
+#[derive(Clone, Debug, Default)]
+pub struct TreeSupport {
+    pub base_areas: Vec<ExPolygon>,
+    pub lslices: Vec<ExPolygon>,
+}
+
 /// The support of an object at one height, `SupportLayer` in Layer.hpp.
 #[derive(Clone, Debug, Default)]
 pub struct SupportLayer {
+    pub tree: Option<TreeSupport>,
     /// Its number among the layers of support. Layers that only the prime tower prints have none, `usize::MAX`.
     pub id: usize,
     pub islands: Vec<ExPolygon>,

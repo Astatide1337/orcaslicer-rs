@@ -50,4 +50,67 @@ for i in range(int(sys.argv[2])):
     if i % 23 == 7:
         config.update(build_plate_tilt_x="5", build_plate_tilt_y="-4")
     request["tree"] = [0, 200000, 450000, 1600000, 800000][i % 5]
+    if len(sys.argv) > 3:
+        request["tree_generation"] = sys.argv[3]
+        if i % 17 == 3:
+            request["hole"] = True
+        config.update(support_type="tree(auto)",
+                      support_style=["default", "organic", "tree_slim", "tree_strong", "tree_hybrid"][i % 5],
+                      tree_support_branch_diameter_organic=extra.choice(["2", "2.5", "3"]),
+                      tree_support_branch_angle_organic=str(extra.randint(20, 50)),
+                      tree_support_tip_diameter=extra.choice(["0.6", "0.8", "1"]),
+                      tree_support_wall_count=str(extra.randrange(3)),
+                      nozzle_diameter=extra.choice(["0.4", "0.5", "0.6"]))
+        if sys.argv[3] in ("columns", "hybrid", "hybrid_raft"):
+            request.update(ledge=False, w=extra.randint(205, 320) / 10)
+            for key in ("modifier", "paint", "bridge"):
+                request.pop(key, None)
+            config.update(support_style="tree_hybrid", tree_support_branch_diameter_angle=str(extra.randint(1, 15)),
+                          support_threshold_angle="30", support_interface_top_layers=str(extra.randint(0, 4)))
+        if sys.argv[3] in ("hybrid", "hybrid_raft"):
+            request["tree_generation"] = "full"
+            config.update(raft_layers="0" if sys.argv[3] == "hybrid" else str(extra.randint(1,5)), support_ironing="0",
+                          support_base_pattern="rectilinear", support_interface_pattern="auto")
+        if sys.argv[3] in ("contacts", "branches"):
+            if sys.argv[3] == "branches":
+                request["tree_generation"] = "columns"
+            config.update(support_style=["tree_slim", "tree_strong", "tree_hybrid"][i % 3],
+                          tree_support_branch_distance=extra.choice(["2", "3", "4"]),
+                          tree_support_branch_diameter=extra.choice(["1.6", "2", "2.5"]))
+            request["w"] += extra.choice([0, 7])
+        if sys.argv[3] in ("vertical", "vertical_paths", "vertical_organic"):
+            request.update(tree_generation="contacts" if sys.argv[3] == "vertical" else "full", paint="4", face=4 + i % 8)
+            config.update(support_type="tree(manual)", support_style="tree_slim")
+        if sys.argv[3] == "vertical_organic":
+            config["support_style"] = "organic"
+        if sys.argv[3] in ("general", "lightning"):
+            request["tree_generation"] = "full"
+            config["support_style"] = ["tree_slim", "tree_strong", "tree_hybrid"][i % 3]
+        if sys.argv[3] == "lightning":
+            config["support_base_pattern"] = "lightning"
+        if sys.argv[3] == "belt":
+            request.update(tree_generation="full", belt=extra.choice([-1., -.5, .5, 1.]), axis=i % 2, shift=extra.choice([0., .5, 1.]))
+        if sys.argv[3] == "organic":
+            request["tree_generation"] = "full"
+            config["support_style"] = "organic"
+        if sys.argv[3] == "organic_settings":
+            request["tree_generation"] = "full"
+            config.update(support_style="organic", tree_support_angle_slow=str(extra.randint(10, 30)),
+                          tree_support_branch_distance_organic=extra.choice(["1.5", "2", "3"]),
+                          tree_support_top_rate=extra.choice(["20%", "30%", "50%"]),
+                          tree_support_branch_diameter_angle=str(extra.randint(2, 12)))
+        if sys.argv[3] == "roof":
+            request.update(tree_generation="full", ledge=False, h=extra.choice([0.8, 1.0, 1.2]))
+            for key in ("modifier", "paint", "bridge"):
+                request.pop(key, None)
+            config.update(support_style="organic", layer_height="0.2", support_top_z_distance="0.2",
+                          raft_layers="0", support_interface_top_layers="4")
+        if sys.argv[3] in ("raft", "tree_raft"):
+            request.update(tree_generation="full", ledge=True)
+            for key in ("modifier", "paint", "bridge"):
+                request.pop(key, None)
+            config.update(support_type="tree(manual)", support_style="organic",
+                          raft_layers=str(extra.randint(1, 5)))
+            if sys.argv[3] == "tree_raft":
+                config["support_style"] = ["tree_slim", "tree_strong", "tree_hybrid"][i % 3]
     print(json.dumps(request))
