@@ -36,23 +36,71 @@ fn replay(line: &str) -> String {
     });
     let surface = ExPolygon { contour: rings.next().unwrap(), holes: rings.collect() };
     let spacing = f.spacing;
-    if pattern == 34 {
-        let mut path = surface.contour.points;
-        if layer % 2 == 1 {
-            path.push(path[0])
-        }
-        let width = (0..path.len() - 1)
-            .flat_map(|i| [i, i + 1])
-            .map(|j| 180000. + (((j + layer) * 71237) % 310000) as f64)
-            .collect();
-        let entities = variable_width(
-            &[ThickPolyline { path: Polyline::new(path), width, endpoints: [false; 2] }],
-            ExtrusionRole::GapFill,
-            Flow::new((spacing + 0.05) as f32, 0.2, 0.4).unwrap(),
-            f.scale,
-        )
-        .unwrap();
-        let mut out = entities.len().to_string();
+    if pattern >= 34 {
+        let mut out = String::new();
+        let entities = if pattern >= 35 {
+            let flow = Flow::new((spacing + 0.05) as f32, 0.2, 0.4).unwrap();
+            let mode = [WallPattern::Concentric, WallPattern::ConcentricInternal, WallPattern::SpiralInset]
+                [pattern as usize - 35];
+            let lines = f.concentric_arachne(
+                &[surface],
+                mode,
+                FillParams { density: 1., dont_adjust: false, ..params },
+                flow,
+                [0.4, 0.2],
+                |_| {
+                    let n: usize = read!();
+                    (0..n)
+                        .map(|_| {
+                            let inset = read!();
+                            let closed = input.next() == Some("1");
+                            let n: usize = read!();
+                            let path = Polyline::new((0..n).map(|_| Point::new(read!(), read!())).collect());
+                            let width = (0..2 * (n - 1)).map(|_| f64::from_bits(read!())).collect();
+                            Wall { inset, closed, line: ThickPolyline { path, width, endpoints: [false; 2] } }
+                        })
+                        .collect()
+                },
+            );
+            assert!(input.next().is_none());
+            let Some(c) = f
+                .wall_extrusion(
+                    &lines,
+                    FillExtrusion {
+                        flow,
+                        role: ExtrusionRole::SolidInfill,
+                        can_reverse: true,
+                        using_internal_flow: false,
+                        no_sort: true,
+                        keep_fill_order: params.order != SurfaceFillOrder::Default,
+                        flow_calibration: false,
+                    },
+                    pattern == 36,
+                )
+                .unwrap()
+            else {
+                return "0".into();
+            };
+            write!(out, "1 {} ", c.no_sort as u8).unwrap();
+            c.entities
+        } else {
+            let mut path = surface.contour.points;
+            if layer % 2 == 1 {
+                path.push(path[0])
+            }
+            let width = (0..path.len() - 1)
+                .flat_map(|i| [i, i + 1])
+                .map(|j| 180000. + (((j + layer) * 71237) % 310000) as f64)
+                .collect();
+            variable_width(
+                &[ThickPolyline { path: Polyline::new(path), width, endpoints: [false; 2] }],
+                ExtrusionRole::GapFill,
+                Flow::new((spacing + 0.05) as f32, 0.2, 0.4).unwrap(),
+                f.scale,
+            )
+            .unwrap()
+        };
+        write!(out, "{}", entities.len()).unwrap();
         for e in entities {
             write!(out, " {}", e.paths().len()).unwrap();
             for p in e.paths() {

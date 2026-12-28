@@ -11,7 +11,9 @@ mod rectilinear;
 pub use rectilinear::{LockedRegions, SweepLayer, sample_grid_pattern};
 mod connect;
 mod spiral;
+mod walls;
 pub use orca_config::enums::SurfaceFillOrder;
+pub use walls::{Wall, WallPattern, WallRequest};
 mod plane;
 pub use plane::PlanePath;
 mod honeycomb3;
@@ -88,18 +90,12 @@ impl Fill {
     pub fn regions(&self, surface: &ExPolygon) -> Vec<ExPolygon> {
         offset_ex(surface, self.scale.scale(self.overlap - 0.5 * self.spacing) as f32, Join::MITER)
     }
-    /// The variable-width overload needs the Arachne wall generator.
-    pub fn concentric_arachne(
-        &self,
-        surface: &ExPolygon,
-        params: FillParams,
-        generate_walls: impl FnOnce(&Self, &ExPolygon, FillParams) -> Vec<ThickPolyline>,
-    ) -> Vec<ThickPolyline> {
-        generate_walls(self, surface, params)
-    }
     pub fn concentric(&mut self, surface: &ExPolygon, params: FillParams) -> Vec<Polyline> {
+        self.concentric_regions(self.regions(surface), params)
+    }
+    fn concentric_regions(&mut self, regions: Vec<ExPolygon>, params: FillParams) -> Vec<Polyline> {
         let mut out = vec![];
-        for region in self.regions(surface) {
+        for region in regions {
             let min = (self.scale.scale(self.spacing) * params.multiline as f64) as Coord;
             let mut step = (min as f32 / params.density) as Coord;
             if min <= 0 || step <= 0 || params.density <= 0. {

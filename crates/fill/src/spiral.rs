@@ -91,8 +91,11 @@ fn spirals(loops: &[Polygon], distance: f64, inward: bool) -> Vec<Polyline> {
 }
 impl Fill {
     pub fn spiral_inset(&mut self, surface: &ExPolygon, params: FillParams) -> Vec<Polyline> {
+        self.spiral_inset_regions(self.regions(surface), params)
+    }
+    pub(super) fn spiral_inset_regions(&mut self, regions: Vec<ExPolygon>, params: FillParams) -> Vec<Polyline> {
         let mut out = vec![];
-        for region in self.regions(surface) {
+        for region in regions {
             let min = self.scale.scaled(self.spacing);
             let mut step = (min as f32 / params.density) as Coord;
             if min <= 0 || step <= 0 || params.density <= 0. {
@@ -116,4 +119,156 @@ impl Fill {
         }
         out
     }
+}
+
+fn clip_wall(p: &mut ThickPolyline, mut distance: f64) {
+    let pts = &mut p.path.points;
+    while distance > 0. && pts.len() >= 2 {
+        let last = pts.pop().unwrap();
+        let end = p.width.pop().unwrap();
+        let start = p.width.pop().unwrap();
+        let v = *pts.last().unwrap() - last;
+        let len = v.norm_squared().sqrt();
+        if len > distance {
+            let t = distance / len;
+            pts.push(Point::new((last.x as f64 + v.x as f64 * t) as Coord, (last.y as f64 + v.y as f64 * t) as Coord));
+            p.width.extend([start, start + (end - start) * (1. - t)]);
+            return;
+        }
+        distance -= len;
+    }
+    pts.clear();
+    p.width.clear()
+}
+fn open_wall(w: &ThickPolyline, i: usize) -> ThickPolyline {
+    let mut p = w.clone();
+    if p.path.points.first() != p.path.points.last() {
+        p.path.points.push(p.path.points[0]);
+        p.width.extend([*p.width.last().unwrap(), p.width[0]])
+    }
+    p.start_at_index(i);
+    p
+}
+fn append(dst: &mut ThickPolyline, mut src: ThickPolyline) {
+    if let Some(&last) = dst.path.points.last() {
+        if last == src.path.points[0] {
+            src.path.points.remove(0);
+            src.width.drain(..2);
+        } else {
+            dst.width.extend([*dst.width.last().unwrap(), src.width[0]])
+        }
+    }
+    dst.path.points.append(&mut src.path.points);
+    dst.width.append(&mut src.width);
+}
+pub(super) fn wall_spirals(walls: Vec<Wall>, region: &ExPolygon, d: f64, inward: bool) -> Vec<ThickPolyline> {
+    let (closed, open): (Vec<_>, Vec<_>) = walls.into_iter().partition(|w| w.closed);
+    let rings: Vec<_> = closed.iter().map(|w| Polygon::new(w.line.path.points.clone())).collect();
+    // An inset may surround a hole. Determine parents by containment, not inset number.
+    let inside: Vec<Vec<usize>> = rings
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            rings
+                .iter()
+                .enumerate()
+                .filter_map(|(j, s)| (i != j && s.contains(r.points[0], true)).then_some(j))
+                .collect()
+        })
+        .collect();
+    let n = rings.len();
+    let mut children = vec![vec![]; n + 1];
+    for (i, parents) in inside.iter().enumerate() {
+        let parent = parents.iter().rev().copied().max_by_key(|&j| inside[j].len()).unwrap_or(n);
+        children[parent].push(i)
+    }
+    let mut todo: Vec<_> = children[n].iter().rev().copied().collect();
+    let mut order = vec![];
+    while let Some(i) = todo.pop() {
+        order.push(i);
+        todo.extend(children[i].iter().rev().copied())
+    }
+    let mut spirals = vec![];
+    let mut current = ThickPolyline::default();
+    let mut inner: Option<&Polygon> = None;
+    for (k, &i) in order.iter().enumerate() {
+        let r = &rings[i];
+        let mut path = if let Some(&p) = current.path.points.last() {
+            let j = p.nearest_point_index(&r.points).unwrap();
+            let mut path = open_wall(&closed[i].line, j);
+            let q = path.path.points[0];
+            let hop = p.distance_to(q);
+            if !inner.unwrap().contains(q, true)
+                || hop > 4. * d
+                || hop > 1.5 * d && !diff_pl(&Polyline::new(vec![p, q]), region).is_empty()
+            {
+                spirals.push(std::mem::take(&mut current));
+                path = open_wall(&closed[i].line, corner(r))
+            }
+            path
+        } else {
+            open_wall(&closed[i].line, corner(r))
+        };
+        if path.path.points.len() < 3 {
+            continue;
+        }
+        let gap = clip_length(&path.path, if k + 1 == order.len() { 0.5 * d } else { d });
+        clip_wall(&mut path, gap);
+        if path.path.is_valid() {
+            append(&mut current, path);
+            inner = Some(r)
+        }
+    }
+    if current.path.is_valid() {
+        spirals.push(current)
+    }
+    if spirals.is_empty() {
+        return open.into_iter().map(|w| w.line).collect();
+    }
+    if !inward {
+        spirals.reverse();
+        for p in &mut spirals {
+            p.reverse()
+        }
+    }
+    let center = |p: &ThickPolyline| if inward { *p.path.points.last().unwrap() } else { p.path.points[0] };
+    let dist = |p: &ThickPolyline, q: Point, flip: bool| {
+        (if flip { *p.path.points.last().unwrap() } else { p.path.points[0] } - q).norm_squared()
+    };
+    let mut beside = vec![vec![]; spirals.len()];
+    for w in open {
+        let i = (0..spirals.len())
+            .min_by_key(|&i| {
+                let q = center(&spirals[i]);
+                dist(&w.line, q, false).min(dist(&w.line, q, true)).to_bits()
+            })
+            .unwrap();
+        beside[i].push(w.line)
+    }
+    let mut out = vec![];
+    for (p, mut walls) in spirals.into_iter().zip(beside) {
+        let mut pos = center(&p);
+        for i in 0..walls.len() {
+            let (j, flip) = (i..walls.len())
+                .flat_map(|j| [(j, false), (j, true)])
+                .min_by_key(|&(j, f)| dist(&walls[j], pos, f).to_bits())
+                .unwrap();
+            walls.swap(i, j);
+            if flip {
+                walls[i].reverse()
+            }
+            pos = *walls[i].path.points.last().unwrap();
+        }
+        if inward {
+            out.push(p);
+            out.append(&mut walls)
+        } else {
+            for mut w in walls.into_iter().rev() {
+                w.reverse();
+                out.push(w)
+            }
+            out.push(p)
+        }
+    }
+    out
 }

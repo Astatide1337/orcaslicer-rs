@@ -54,6 +54,7 @@ pub fn variable_width(
                 points.push(l.a)
             }
             points.push(part.last().unwrap().0.b);
+            points.dedup();
             if length > s.scaled_epsilon() {
                 let width =
                     (sum / length) as f32 * s.factor() as f32 + flow.height * (1. - std::f64::consts::FRAC_PI_4) as f32;
