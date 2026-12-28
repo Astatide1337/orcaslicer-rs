@@ -69,9 +69,18 @@ impl Exporter<'_> {
 
     /// The hotend that a filament prints with, counted over all extruders.
     pub(crate) fn nozzle_id(&self, filament: usize) -> i32 {
+        let Some(groups) = &self.print.settings.nozzle_groups else { return self.extruder_id(filament) as i32 };
+        let row = usize::try_from(self.layer_index).map_or(&groups.map[..], |layer| groups.row(layer));
+        match row.get(filament) {
+            Some(nozzle) => *nozzle as i32,
+            None if groups.moves => -1,
+            None => self.extruder_id(filament) as i32,
+        }
+    }
+    /// The hotend that a filament prints with first.
+    pub(crate) fn first_nozzle_id(&self, filament: usize) -> i32 {
         let groups = self.print.settings.nozzle_groups.as_ref();
-        let nozzle = groups.and_then(|g| g.map.get(filament)).copied();
-        nozzle.unwrap_or_else(|| self.extruder_id(filament)) as i32
+        groups.and_then(|g| g.first_of(filament)).unwrap_or_else(|| self.extruder_id(filament)) as i32
     }
     pub(crate) fn nozzle_diameters(&self) -> Vec<f64> {
         let groups = self.print.settings.nozzle_groups.as_ref();
@@ -80,7 +89,18 @@ impl Exporter<'_> {
 
     /// The same for templates. Bambu Lab printers take a number as a wish for a hotend of their choice.
     pub(crate) fn hotend_id(&self, filament: usize) -> i32 {
-        if self.bbl() { -1 } else { self.extruder_id(filament) as i32 }
+        match self.bbl() {
+            true if self.moves() => self.nozzle_id(filament),
+            true => -1,
+            false => self.extruder_id(filament) as i32,
+        }
+    }
+    pub(crate) fn first_hotend_id(&self, filament: usize) -> i32 {
+        if self.bbl() && self.moves() { self.first_nozzle_id(filament) } else { self.hotend_id(filament) }
+    }
+    /// Whether filaments change their nozzles during the print.
+    fn moves(&self) -> bool {
+        self.print.settings.nozzle_groups.as_ref().is_some_and(|g| g.moves)
     }
 
     /// Lists with one value for each filament, whatever nozzle it is on.
@@ -90,17 +110,18 @@ impl Exporter<'_> {
         if count == 0 {
             return;
         }
-        fn each<T: Clone>(v: &[T], count: usize) -> Vec<T> {
-            (0..count).map(|i| get_at(v, i).clone()).collect()
+        let columns: Vec<usize> = (0..count).map(|f| self.filament_index(f)).collect();
+        fn each<T: Clone>(v: &[T], columns: &[usize]) -> Vec<T> {
+            columns.iter().map(|i| get_at(v, *i).clone()).collect()
         }
         let fast = c.prime_volume_mode == orca_config::enums::PrimeVolumeMode::Fast;
-        let high = each(&c.nozzle_temperature_range_high, count);
-        let mut flush_speed = each(&c.filament_flush_volumetric_speed, count);
+        let high = each(&c.nozzle_temperature_range_high, &columns);
+        let mut flush_speed = each(&c.filament_flush_volumetric_speed, &columns);
         let mut flush_temperature =
-            each(if fast { &c.filament_flush_temp_fast } else { &c.filament_flush_temp }, count);
+            each(if fast { &c.filament_flush_temp_fast } else { &c.filament_flush_temp }, &columns);
         for i in 0..count {
             if flush_speed[i] == 0. {
-                flush_speed[i] = *get_at(&c.filament_max_volumetric_speed, i);
+                flush_speed[i] = *get_at(&c.filament_max_volumetric_speed, columns[i]);
             }
             if flush_temperature[i] == 0 {
                 flush_temperature[i] = high[i];
@@ -119,7 +140,7 @@ impl Exporter<'_> {
             ("retraction_distances_when_cut", &c.retraction_distances_when_cut),
         ];
         for (key, values) in floats {
-            config.insert(key, Value::Floats(each(values, count)));
+            config.insert(key, Value::Floats(each(values, &columns)));
         }
         let ints = [
             ("filament_pre_cooling_temperature", &c.filament_pre_cooling_temperature),
@@ -131,14 +152,14 @@ impl Exporter<'_> {
             ("nozzle_temperature_range_low", &c.nozzle_temperature_range_low),
         ];
         for (key, values) in ints {
-            config.insert(key, Value::Ints(each(values, count)));
+            config.insert(key, Value::Ints(each(values, &columns)));
         }
         let bools = [
             ("enable_pressure_advance", &c.enable_pressure_advance),
             ("filament_multitool_ramming", &c.filament_multitool_ramming),
         ];
         for (key, values) in bools {
-            config.insert(key, Value::Bools(each(values, count)));
+            config.insert(key, Value::Bools(each(values, &columns)));
         }
         config.insert("nozzle_temperature_range_high", Value::Ints(high));
         config.insert("filament_map", Value::Ints(c.filament_map.clone()));
@@ -270,6 +291,7 @@ impl Exporter<'_> {
             self.announce(filament);
             let nozzle = self.extruder_id(filament) as i32;
             out.push_str(&self.writer.toolchange(filament, nozzle));
+            self.refresh_column();
             if !out.is_empty() {
                 self.restore_temperature(&mut out, filament);
             }
@@ -375,6 +397,7 @@ impl Exporter<'_> {
             self.writer.reset_e(false);
         }
         let command = self.writer.toolchange(filament, self.nozzle_id(filament));
+        self.refresh_column();
         if !changes_tool(&change, self.writer.toolchange_prefix(), filament) {
             out.push_str(&command);
         }

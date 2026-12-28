@@ -38,6 +38,8 @@ pub struct Plate {
     pub empty_layers: Vec<String>,
     /// By layer; every object has its own order when they print one after another.
     pub tools: ToolOrdering,
+    /// The order of each object, if it is known because filaments may move between nozzles.
+    pub(crate) orders: BTreeMap<usize, ToolOrdering>,
     pub instances: Vec<Instance>,
     pub tower: Option<Tower>,
     pub(crate) belt_wiping: Vec<orca_slicer::print::tool_ordering::WipingExtrusions>,
@@ -277,11 +279,11 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
         let layers = tools::before_objects(print, &plate.instances);
         plate.used_filaments = layers.iter().flatten().flatten().copied().collect();
         plate.first_layer_filaments = layers.iter().filter_map(|o| o.first()).flatten().copied().collect();
-        tools::assign_by_object(print, &layers)?;
+        plate.orders = tools::assign_by_object(print, &layers, &plate.instances)?;
         let bottom = lowest_print_z(print);
         let mut last = None;
         for &(o, _) in &plate.instances {
-            let order = tools::of_object(print, o, last)?;
+            let order = plate.order_of(print, o, last)?;
             plate.first_resolution.extend(order.layers.first().map(|l| (o, l.resolution.clone())));
             last = order.first.map(|f| f as usize);
             if last.is_some() {
@@ -397,6 +399,10 @@ struct Item {
 }
 
 impl Plate {
+    /// The order of an object that prints after another one, which ended with the filament `last`.
+    pub(crate) fn order_of(&self, print: &Print, object: usize, last: Option<usize>) -> Result<ToolOrdering> {
+        self.orders.get(&object).cloned().map_or_else(|| tools::of_object(print, object, last), Ok)
+    }
     fn make_skirt_and_brim(&mut self, print: &Print) -> Result<()> {
         let c = &print.settings.config;
         let scale = print.settings.scale;

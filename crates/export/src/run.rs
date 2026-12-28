@@ -1,6 +1,6 @@
 //! `GCode::_do_export`: from the finished plate to the text of the G-code.
 use crate::blocks::{Usage, plain};
-use crate::exporter::{Exporter, Tag, fail, on};
+use crate::exporter::{Columns, Exporter, LayerNozzles, Tag, fail, on};
 use crate::layer::{LayerResult, LayerToPrint};
 use crate::placeholders::{Start, parser_of};
 use crate::plate::{Instance, Plate, has_extrusions};
@@ -66,10 +66,10 @@ struct Filters<'a> {
     cooling: CoolingBuffer<'a>,
     fan: Option<FanMover<'a>>,
     advance: AdaptivePAProcessor,
-    columns: Vec<usize>,
+    columns: Columns,
 }
 impl<'a> Filters<'a> {
-    fn new(writer: &'a GCodeWriter, filaments: &[usize]) -> Self {
+    fn new(writer: &'a GCodeWriter, filaments: &[usize], columns: Columns) -> Self {
         let c = writer.config();
         let moves_fan = c.fan_speedup_time != 0. || c.fan_kickstart > 0.;
         let fan = moves_fan.then(|| {
@@ -84,7 +84,7 @@ impl<'a> Filters<'a> {
             cooling: CoolingBuffer::new(writer, filaments.to_vec()),
             fan,
             advance: AdaptivePAProcessor::default(),
-            columns: (0..c.filament_diameter.len()).collect(),
+            columns,
         }
     }
     /// `None` ends a sequence of layers.
@@ -101,7 +101,9 @@ impl<'a> Filters<'a> {
         }
         let mut gcode = String::new();
         if let Some(layer) = layer {
-            gcode = self.cooling.process_layer(&layer.gcode, layer.id, layer.flush, &self.columns);
+            let count = self.writer.config().filament_diameter.len();
+            let columns: Vec<_> = (0..count).map(|f| self.columns.of(f, layer.id)).collect();
+            gcode = self.cooling.process_layer(&layer.gcode, layer.id, layer.flush, &columns);
             if let Some(value) = layer.pressure_advance {
                 self.advance.previous_pa = value;
             }
@@ -476,10 +478,16 @@ impl<'a> Exporter<'a> {
             // The start G-code of the printer leaves it out.
             let mut config = self.nozzle_placeholders();
             self.name_filament(&mut config, own);
+            config.insert("current_nozzle_id", Value::Int(self.first_nozzle_id(own)));
             let template = get_at(&c.filament_start_gcode, own);
             output.line(&self.custom_gcode("filament_start_gcode", template, own, Some(&config)));
             // The number is a hotend for printers that change between several. They choose it themselves.
-            let hotend = if c.extruder_max_nozzle_count.iter().any(|n| *n > 1) { " H-1" } else { "" };
+            let hotend = if c.extruder_max_nozzle_count.iter().any(|n| *n > 1) {
+                let groups = self.print.settings.nozzle_groups.as_ref().filter(|g| g.moves);
+                format!(" H{}", groups.and_then(|g| g.first_of(filament)).map_or(-1, |n| n as i32))
+            } else {
+                String::new()
+            };
             output.write(&format!(";VT{filament}{hotend}\n"));
             let mut advance = String::new();
             self.filament_pressure_advance(&mut advance, own);
@@ -578,7 +586,7 @@ impl<'a> Exporter<'a> {
             let known = plan.take_if(|p| p.0 == o && p.1.first == last);
             let order = match known {
                 Some((_, order)) => order,
-                None => tools::of_object(self.print, o, last.map(|f| f as usize))?,
+                None => self.plate.order_of(self.print, o, last.map(|f| f as usize))?,
             };
             let Some(filament) = order.first.map(|f| f as usize) else { continue };
             let shift = self.print.objects[o].instances[copy].shift;
@@ -693,13 +701,9 @@ impl<'a> Exporter<'a> {
 
 /// Writes the G-code of a plate that went through `plate::process`. `seed` starts the random numbers of templates.
 pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
-    let mut own = print.settings.config.clone();
+    let own = LayerNozzles::new(print);
     let groups = print.settings.nozzle_groups.clone().unwrap_or_default();
-    if !groups.map.is_empty() {
-        (own.filament_map, own.filament_volume_map) = (groups.extruders(), groups.volumes());
-        own.filament_nozzle_map = groups.nozzle_map();
-    }
-    let c = &own;
+    let c = own.config(0);
     // A prime tower among objects that print one after another means that there is only one.
     let single = by_object(c) && plate.tower.is_none();
     // The estimate of the time knows nothing of the nozzles that filaments without use would get.
@@ -710,19 +714,21 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     processor.result.nozzle_group = Some(NozzleGroup {
         extruders: groups.nozzles.iter().map(|n| n.extruder).enumerate().collect(),
         volumes: groups.nozzles.iter().map(|n| n.volume).enumerate().collect(),
-        first: groups.map,
+        first: (0..groups.map.len()).map(|f| groups.first_of(f).unwrap_or(0)).collect(),
+        lowest: (0..groups.map.len()).map(|f| groups.all_of(f).first().copied().unwrap_or(0)).collect(),
+        dynamic: groups.moves,
         simple: true,
         ..Default::default()
     });
     let mut output = Output { text: String::new(), processor };
 
-    let mut exporter = Exporter::new(print, plate, parser_of(print), c)?;
+    let mut exporter = Exporter::new(print, plate, parser_of(print), &own)?;
     exporter.parser.context.seed(seed);
     let orders = if by_object(c) {
         let mut first = None;
         let mut orders = vec![];
         for &(o, _) in &plate.instances {
-            let order = tools::of_object(print, o, first)?;
+            let order = plate.order_of(print, o, first)?;
             first = first.or(order.first.map(|f| f as usize));
             orders.push(order);
         }
@@ -741,7 +747,7 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     writer.full_gcode_comment = c.gcode_comments;
     writer.bbl = print.settings.is_bbl_printer;
     writer.position = exporter.writer.position;
-    let mut filters = Filters::new(&writer, &plate.filaments);
+    let mut filters = Filters::new(&writer, &plate.filaments, own.columns.clone());
     (filters.cooling.tool, filters.cooling.nozzle) = (start.filament, exporter.extruder_id(start.filament));
 
     let (mut warnings, mut notices) = (vec![], vec![]);

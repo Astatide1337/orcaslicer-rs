@@ -93,7 +93,7 @@ pub struct BeltBrim {
     /// Object layer indices carrying coincident brim paths.
     pub coincident: Vec<usize>,
 }
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Clone)]
 pub struct ToolOrdering {
     pub layers: Vec<LayerTools>,
     pub first: Option<u32>,
@@ -105,6 +105,8 @@ pub struct ToolOrdering {
     /// One-based extruders.
     pub filament_map: Vec<i32>,
     pub groups: Option<NozzleGroups>,
+    /// What the nozzles hold at first, when filaments may move between them. Afterwards what they hold in the end.
+    pub status: orca_toolorder::Status,
     relevant: BTreeMap<u32, BTreeSet<usize>>,
     /// The layers of each object that needs a mixed filament.
     object_layers: BTreeMap<usize, Vec<usize>>,
@@ -649,6 +651,16 @@ impl ToolOrdering {
 impl ToolOrdering {
     /// Assigns the filaments to nozzles, then finds the order on each layer that flushes the least.
     pub fn reorder(&mut self, c: &PrintConfig, rules: &Rules<'_>, reorder_first: bool) -> super::Result<()> {
+        self.reorder_after(c, rules, reorder_first, &Default::default())
+    }
+    /// `initial` has what the nozzles hold before.
+    fn reorder_after(
+        &mut self,
+        c: &PrintConfig,
+        rules: &Rules<'_>,
+        reorder_first: bool,
+        initial: &orca_toolorder::Status,
+    ) -> super::Result<()> {
         use orca_config::enums::WipeTowerType;
         use orca_toolorder::{Layers, Sequence, Status};
         if self.layers.is_empty() {
@@ -684,6 +696,16 @@ impl ToolOrdering {
                 row.iter().map(|x| x + 1).collect()
             })
             .collect();
+        if rules.moves {
+            let mut status = initial.clone();
+            let groups = rules.plan(&layers, &custom, &mut status)?;
+            self.filament_map = groups.extruders();
+            for (l, ids) in self.layers.iter_mut().zip(&groups.sequences) {
+                l.extruders = ids.iter().map(|x| *x as u32).collect()
+            }
+            (self.groups, self.status) = (Some(groups), status);
+            return Ok(());
+        }
         let groups = rules.group(&layers, c.filament_map_mode)?;
         rules.check(&groups.used, &groups.extruders())?;
         self.filament_map = groups.extruders_of_used(&c.filament_map);
@@ -743,7 +765,7 @@ impl Gradient {
 }
 
 /// Layers with a gradient, in stretches without a layer of the same object that lacks it.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct Runs {
     layers: Vec<usize>,
     lengths: Vec<usize>,
@@ -1100,8 +1122,21 @@ impl ToolOrdering {
         first: Option<u32>,
         prime: bool,
     ) -> super::Result<Self> {
+        Self::for_object_after(print, object, support, bands, (first, Default::default()), prime)
+    }
+    /// `last` has the filament that printed last, and what the nozzles hold.
+    pub fn for_object_after(
+        print: &Print,
+        object: &PrintObject,
+        support: &[SupportLayer],
+        bands: &BeltBrim,
+        last: (Option<u32>, orca_toolorder::Status),
+        prime: bool,
+    ) -> super::Result<Self> {
+        let first = last.0;
         let Some(layer) = object.layers.first() else { return Ok(Self::default()) };
         let mut order = Self::unsorted(print, object, support, bands, first);
+        order.status = last.1;
         order.build(print, first, prime, layer.print_z - layer.height, object.config.layer_height)?;
         Ok(order)
     }
@@ -1120,11 +1155,12 @@ impl ToolOrdering {
         self.mark_skirt_layers(max);
         self.resolve_mixed(c);
         let rules = Rules::of(print)?;
-        self.reorder(c, &rules, first.is_some())?;
+        let initial = self.status.clone();
+        self.reorder_after(c, &rules, first.is_some(), &initial)?;
         self.enforce_mixed_order();
         self.fill_wipe_tower_partitions(c, bottom, max);
         if self.insert_wipe_tower_extruder(c) {
-            self.reorder(c, &rules, first.is_some())?;
+            self.reorder_after(c, &rules, first.is_some(), &initial)?;
             self.enforce_mixed_order();
             self.fill_wipe_tower_partitions(c, bottom, max);
         }
@@ -1136,8 +1172,13 @@ impl ToolOrdering {
         let mut out =
             InitialFilaments { complete: false, first: u32::MAX, non_support: vec![-1; n], initial: vec![-1; n] };
         let has = self.all.iter().any(|&id| at(&c.filament_is_support, id as usize) == 0);
-        for &id in self.layers.iter().flat_map(|l| &l.extruders) {
-            let map = if self.filament_map.is_empty() { &c.filament_map } else { &self.filament_map };
+        let own = if self.filament_map.is_empty() { &c.filament_map } else { &self.filament_map };
+        let moves = self.groups.as_ref().filter(|g| g.moves);
+        for (layer, id) in self.layers.iter().enumerate().flat_map(|(i, l)| l.extruders.iter().map(move |id| (i, *id)))
+        {
+            // The filament may be in another extruder on another layer.
+            let moved = moves.map(|g| g.on_layer(layer).extruders());
+            let map = moved.as_deref().unwrap_or(own);
             let head = map.get(id as usize).copied().unwrap_or(0).wrapping_sub(1) as usize;
             if head < n && out.initial[head] == -1 {
                 out.initial[head] = id as i32
@@ -1375,7 +1416,7 @@ pub struct InitialFilaments {
     pub non_support: Vec<i32>,
     pub initial: Vec<i32>,
 }
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct ChangeStats {
     pub changes: i32,
     pub flushes: i32,

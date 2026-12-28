@@ -18,6 +18,7 @@ pub struct BambuTower {
 struct Block<'a> {
     c: &'a DynamicConfig,
     whole: bool,
+    moves: bool,
     solid: bool,
     grid: bool,
     multi: bool,
@@ -78,6 +79,8 @@ fn merge_result(mut a: ToolChangeResult, b: ToolChangeResult, speed: f32) -> Too
 /// `calc_block_infill_gap` and `set_toolchange`: how far lines are apart and how much depth a change needs.
 pub(crate) struct Spacing<'a> {
     c: &'a DynamicConfig,
+    /// The settings on each layer, if filaments move to other nozzles.
+    layers: &'a [&'a DynamicConfig],
     pw: f32,
     /// The width of the lines that empty a nozzle before another one is used.
     nc: f32,
@@ -92,18 +95,24 @@ struct Room {
     ram_lines: usize,
     wipe: f32,
 }
-impl Spacing<'_> {
-    fn ram_length(&self, h: f32, old: usize, new: usize) -> f64 {
-        let same = head(self.c, old) == head(self.c, new);
+impl<'a> Spacing<'a> {
+    /// The settings on a layer.
+    fn on(&self, layer: usize) -> &'a DynamicConfig {
+        self.layers.get(layer).copied().unwrap_or(self.c)
+    }
+    fn ram_length(&self, layer: usize, h: f32, old: usize, new: usize) -> f64 {
+        let c = self.on(layer);
+        let same = head(c, old) == head(c, new);
         let key = if same { "filament_change_length_nc" } else { "filament_change_length" };
         float(self.c, key, old) as f64 / (cross_section(h, self.nc) / self.area) as f64
     }
     /// The depth and the length of the lines that empty the nozzle.
-    fn ram(&self, width: f32, h: f32, old: usize, new: usize) -> (f32, f32) {
-        if nozzle(self.c, old) == nozzle(self.c, new) {
+    fn ram(&self, layer: usize, width: f32, h: f32, old: usize, new: usize) -> (f32, f32) {
+        let c = self.on(layer);
+        if nozzle(c, old) == nozzle(c, new) {
             return (0., 0.);
         }
-        let length = self.ram_length(h, old, new);
+        let length = self.ram_length(layer, h, old, new);
         let count = (length / (width - (self.nc + self.pw)) as f64).ceil() as f32;
         (count * self.ram[old], length as f32)
     }
@@ -111,15 +120,15 @@ impl Spacing<'_> {
         (v / cross_section(h, self.pw) / (width - 2. * self.pw)).ceil() * self.wipe[new]
     }
     /// The depth of the two parts, before all is stretched.
-    fn parts(&self, width: f32, h: f32, old: usize, new: usize, v: f32) -> (f32, f32) {
-        let ram = self.ram(width, h, old, new).0;
+    fn parts(&self, layer: usize, width: f32, h: f32, old: usize, new: usize, v: f32) -> (f32, f32) {
+        let ram = self.ram(layer, width, h, old, new).0;
         (ram, (self.wipe(width, h, new, v) + ram) - ram)
     }
 }
 impl Block<'_> {
     fn room(&self, h: f32, old: usize, new: usize, v: f32) -> Room {
         let (width, spacing, nc, pw) = (self.width, self.spacing, self.plan.nc, self.pw);
-        let (ram, len) = self.plan.ram(width, h, old, new);
+        let (ram, len) = self.plan.ram(self.index, width, h, old, new);
         let wipe = self.plan.wipe(width, h, new, v);
         // The first layer expands to whole lines, then the writer rounds again.
         let (wipe, len) = if self.index == 0 {
@@ -202,6 +211,11 @@ impl Block<'_> {
         }
         writeln!(w.result.gcode, " S{temp} N0").unwrap()
     }
+    /// Printers that change hotends learn which one comes next, if filaments move between them.
+    fn hotend(&self, new: usize) -> String {
+        let id = nozzle(self.c, new);
+        if self.moves && id >= 0 { format!(" H{id}") } else { String::new() }
+    }
     fn ram(&mut self, new: usize, bottom: f32, depth: f32, lines: usize, solid: bool) -> NozzleChange {
         let old = self.tool;
         let a = nozzle(self.c, old);
@@ -217,7 +231,7 @@ impl Block<'_> {
         );
         let extruder_change = head(self.c, old) != head(self.c, new);
         if !extruder_change {
-            writeln!(w.result.gcode, "M632 S{new} M N").unwrap();
+            writeln!(w.result.gcode, "M632 S{new}{} M N", self.hotend(new)).unwrap();
             let target = self.cooled("filament_pre_cooling_temperature_nc", old);
             if flag(self.c, "enable_pre_heating") && target != 0 {
                 self.temperature(&mut w, old, target);
@@ -280,7 +294,7 @@ impl Block<'_> {
         }
         if lines > 0 {
             if !extruder_change {
-                writeln!(w.result.gcode, "M632 S{new} M N").unwrap();
+                writeln!(w.result.gcode, "M632 S{new}{} M N", self.hotend(new)).unwrap();
             }
             let time = reverse_time(self.c, old, new);
             if time > EPSILON as f32 {
@@ -735,19 +749,21 @@ fn generate_inner(
     }
     let rib = choice(c, "wipe_tower_wall_type", WipeTowerWallType::Rectangle) == WipeTowerWallType::Rib;
     let nc = nozzle_change_width(diameter);
-    let mut plan = Spacing { c, pw, nc, area, wipe: vec![gap; n], ram: vec![gap; n] };
+    let layers = request.map_or(&[][..], |r| r.layer_configs);
+    let mut plan = Spacing { c, layers, pw, nc, area, wipe: vec![gap; n], ram: vec![gap; n] };
     // Preliminary depths use the unexpanded spacings and two full nozzle-change widths.
     let mut depth = BTreeMap::<i32, f32>::new();
     // The categories that empty a nozzle, and whether they go back over it.
     let mut rams = BTreeMap::<i32, bool>::new();
     let mut old = initial;
-    for (h, row) in input {
+    for (i, (h, row)) in input.iter().enumerate() {
+        let c = plan.on(i);
         let mut here = BTreeMap::<i32, f32>::new();
         for &(new, v, _) in row {
             *here.entry(category(c, new)).or_default() += (v / cross_section(*h, pw) / (width - 2. * pw)).ceil() * pw;
             if nozzle(c, old) != nozzle(c, new) {
                 *rams.entry(category(c, old)).or_default() |= reverse_time(c, old, new) > EPSILON as f32;
-                let count = (plan.ram_length(*h, old, new) / (width - 2. * nc) as f64).ceil() as f32;
+                let count = (plan.ram_length(i, *h, old, new) / (width - 2. * nc) as f64).ceil() as f32;
                 *here.entry(category(c, old)).or_default() += count * nc;
             }
             old = new;
@@ -775,10 +791,11 @@ fn generate_inner(
         let mut old = initial;
         let max_depth = input
             .iter()
-            .map(|(h, row)| {
+            .enumerate()
+            .map(|(i, (h, row))| {
                 let mut depth = 0.;
                 for &(new, v, _) in row {
-                    let (ram, wipe) = plan.parts(width, *h, old, new, v);
+                    let (ram, wipe) = plan.parts(i, width, *h, old, new, v);
                     depth += ram;
                     depth += wipe;
                     old = new;
@@ -805,7 +822,7 @@ fn generate_inner(
     let mut depths = vec![];
     let mut freq = vec![0; n];
     let mut tool = initial;
-    for (h, row) in input {
+    for (i, (h, row)) in input.iter().enumerate() {
         if *h <= 0. {
             return Err("invalid layer height");
         }
@@ -817,7 +834,7 @@ fn generate_inner(
                 return Err("invalid filament change");
             }
             used[new] = true;
-            let (ram, wipe) = plan.parts(width, *h, tool, new, v);
+            let (ram, wipe) = plan.parts(i, width, *h, tool, new, v);
             d += ram;
             d += wipe;
             tool = new;
@@ -870,8 +887,9 @@ fn generate_inner(
         let mut tool = initial;
         let caps = input
             .iter()
-            .map(|(_, row)| {
-                let idx = head(c, tool) as usize;
+            .enumerate()
+            .map(|(i, (_, row))| {
+                let idx = head(plan.on(i), tool) as usize;
                 let cap = float(c, "max_layer_height", idx);
                 if let Some(t) = row.last() {
                     tool = t.0
@@ -889,7 +907,7 @@ fn generate_inner(
     for (i, (_, row)) in input.iter().enumerate() {
         for &(new, ..) in row {
             for id in [tool, new] {
-                if let Some(limit) = usize::try_from(head(c, id)).ok().and_then(|h| limits.get_mut(h)) {
+                if let Some(limit) = usize::try_from(head(plan.on(i), id)).ok().and_then(|h| limits.get_mut(h)) {
                     limit.1 = Some(i);
                 }
             }
@@ -909,6 +927,7 @@ fn generate_inner(
         forward: true,
         tool: initial,
         whole: request.is_some(),
+        moves: !layers.is_empty(),
         solid: false,
         grid: true,
         multi,
@@ -952,6 +971,7 @@ fn generate_inner(
             .collect();
         l.prepare(&mut b, input, &tops);
         (b.index, b.z) = (0, 0.);
+        b.c = c;
         // update_all_layer_depth multiplies the plan depth once per block.
         for _ in 1..l.bands.len() {
             for d in &mut depths {
@@ -974,6 +994,7 @@ fn generate_inner(
         b.z = request.map_or(b.z + h, |r| r.layers[i].z);
         b.h = heights[i];
         b.index = i;
+        b.c = b.plan.on(i);
         let soluble = |tool: usize| match c.int("wipe_tower_filament").unwrap_or_default() {
             0 => matches!(option(c,"filament_soluble"),Some(Value::Bools(v)) if at(&v,tool,0)!=0),
             id => id as usize != tool + 1,
@@ -997,7 +1018,7 @@ fn generate_inner(
             let mut y = pw;
             let mut old = b.tool;
             for &(new, v, _) in row {
-                let (nd, _) = b.plan.ram(width, *h, old, new);
+                let (nd, _) = b.plan.ram(i, width, *h, old, new);
                 if b.finishes(old) {
                     y += nd * spacing;
                 }
@@ -1013,7 +1034,7 @@ fn generate_inner(
             let mut start = pw;
             let mut old = b.tool;
             for &(new, v, _) in row {
-                start += (b.plan.ram(width, *h, old, new).0 + b.plan.wipe(width, *h, new, v)) * spacing;
+                start += (b.plan.ram(i, width, *h, old, new).0 + b.plan.wipe(width, *h, new, v)) * spacing;
                 old = new;
             }
             Some(b.finish(start, true, false, true))
@@ -1153,6 +1174,7 @@ pub(crate) fn type_one(r: &TowerRequest<'_>) -> Result<TowerData, &'static str> 
     if heads.iter().any(|d| Some(d) != heads.first()) {
         return Err("mixed nozzle diameters");
     }
+    let configs = if r.layer_configs.is_empty() { std::slice::from_ref(&r.config) } else { r.layer_configs };
     // The print can supply a fixed assignment through filament_nozzle_map.
     // A per-layer allocation cannot be recovered from the extruder map.
     let multiple = c.ints("extruder_max_nozzle_count").unwrap_or_default().iter().any(|&n| n > 1 && n != i32::MAX);
@@ -1160,7 +1182,7 @@ pub(crate) fn type_one(r: &TowerRequest<'_>) -> Result<TowerData, &'static str> 
         return Err("missing static nozzle assignment");
     }
     let mut groups = BTreeMap::new();
-    for &id in r.filaments {
+    for (c, &id) in configs.iter().flat_map(|c| r.filaments.iter().map(move |id| (*c, id))) {
         let group = nozzle(c, id);
         let extruder = head(c, id);
         if id >= n
@@ -1175,7 +1197,9 @@ pub(crate) fn type_one(r: &TowerRequest<'_>) -> Result<TowerData, &'static str> 
     let input = r
         .layers
         .iter()
-        .map(|l| {
+        .enumerate()
+        .map(|(i, l)| {
+            let c = r.layer_configs.get(i).copied().unwrap_or(c);
             (
                 l.height,
                 l.changes

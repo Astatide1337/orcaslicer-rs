@@ -439,6 +439,7 @@ dependencies = [
  "orca-seams",
  "orca-slicer",
  "orca-supports",
+ "orca-toolorder",
  "orca-toolpath",
  "orca-wipetower",
  "rayon",

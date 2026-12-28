@@ -14,7 +14,7 @@ use orca_gcode::{GCodeWriter, SmallAreaInfillFlowCompensator, quantize};
 use orca_geometry::{Coord, EPSILON, ExPolygon, MultiPoint, Point, Point3, Polygon, Polyline, Scale};
 use orca_seams::placer::Placer;
 use orca_seams::travel::Planner;
-use orca_slicer::print::grouping::Nozzle;
+use orca_slicer::print::grouping::{Nozzle, NozzleGroups};
 use orca_slicer::print::{Error, Layer, Print, Result, SupportLayer};
 use orca_toolpath::ExtrusionRole;
 
@@ -145,8 +145,9 @@ pub struct Exporter<'a> {
     /// A photo was taken where it spoils a traditional time lapse.
     pub(crate) flawed_photos: bool,
     pub(crate) ooze_prevention: bool,
-    /// For each filament, where the settings of its nozzle variant are.
-    nozzle_columns: Vec<usize>,
+    nozzles: &'a LayerNozzles,
+    /// Which layer's nozzles decide where the settings of filaments are: the number that the object gives the layer.
+    column_layer: usize,
     /// The filament that the start G-code left in the nozzle.
     pub(crate) start_filament: Option<usize>,
     pub(crate) toolchange_count: i32,
@@ -195,8 +196,13 @@ impl Tag {
 }
 
 impl<'a> Exporter<'a> {
-    /// `c` has the settings of the print with the nozzles that filaments were assigned to.
-    pub fn new(print: &'a Print, plate: &'a Plate, parser: PlaceholderParser, c: &'a PrintConfig) -> Result<Self> {
+    pub(crate) fn new(
+        print: &'a Print,
+        plate: &'a Plate,
+        parser: PlaceholderParser,
+        nozzles: &'a LayerNozzles,
+    ) -> Result<Self> {
+        let c = nozzles.config(0);
         let settings = &print.settings;
         let mut writer = GCodeWriter::new(c.clone(), plate.filaments.clone());
         if c.belt_printer {
@@ -261,7 +267,8 @@ impl<'a> Exporter<'a> {
             ooze_prevention: false,
             start_filament: None,
             toolchange_count: 0,
-            nozzle_columns: nozzle_columns(print),
+            nozzles,
+            column_layer: 0,
             tower_state: None,
             pa_reset: None,
             filament_use: Default::default(),
@@ -298,11 +305,34 @@ impl<'a> Exporter<'a> {
         self.filament_index(self.filament())
     }
     pub(crate) fn filament_index(&self, filament: usize) -> usize {
-        filament
+        self.nozzles.columns.of(filament, self.column_layer)
+    }
+    /// The settings of filaments are where the nozzles of this layer have them.
+    pub(crate) fn use_columns(&mut self, layer: usize) {
+        self.column_layer = layer;
+        self.refresh_column();
+    }
+    /// `Extruder::set_config_index` for the active filament.
+    pub(crate) fn refresh_column(&mut self) {
+        if let Some(filament) = self.writer.filament().filter(|_| self.nozzles.columns.moves()) {
+            let column = self.filament_index(filament);
+            self.writer.tools.set_config_index(filament, column as i32);
+        }
+    }
+    /// `update_layer_related_config`: filaments are in the nozzles of this layer from now on.
+    pub(crate) fn use_nozzles(&mut self) {
+        if self.nozzles.columns.moves() {
+            self.c = self.nozzles.config(usize::try_from(self.layer_index).unwrap_or(0));
+            let own = &mut self.writer.tools.config;
+            own.filament_map.clone_from(&self.c.filament_map);
+            own.filament_volume_map.clone_from(&self.c.filament_volume_map);
+            own.filament_nozzle_map.clone_from(&self.c.filament_nozzle_map);
+        }
     }
     /// Where the settings of the active nozzle are in lists with one value for each nozzle variant.
     pub(crate) fn ni(&self) -> usize {
-        self.writer.filament().and_then(|f| self.nozzle_columns.get(f)).copied().unwrap_or(0)
+        let columns = &self.nozzles.nozzle_columns[self.nozzles.columns.row(self.column_layer)];
+        self.writer.filament().and_then(|f| columns.get(f)).copied().unwrap_or(0)
     }
 
     pub fn is_first_layer(&self) -> bool {
@@ -357,10 +387,89 @@ impl<'a> Exporter<'a> {
     }
 }
 
+/// Where the settings of each filament are, layer by layer.
+#[derive(Clone, Default)]
+pub(crate) struct Columns {
+    /// Which of `filaments` a layer uses. Empty when every filament stays with its nozzle.
+    rows: Vec<usize>,
+    filaments: Vec<Vec<usize>>,
+}
+impl Columns {
+    fn moves(&self) -> bool {
+        !self.rows.is_empty()
+    }
+    fn row(&self, layer: usize) -> usize {
+        self.rows.get(layer).copied().unwrap_or(0)
+    }
+    pub(crate) fn of(&self, filament: usize, layer: usize) -> usize {
+        if !self.moves() {
+            return filament;
+        }
+        // The original takes the first column when a layer says nothing about the filament.
+        self.filaments[self.row(layer)].get(filament).copied().unwrap_or(0)
+    }
+}
+
+/// The settings of the print with the nozzles that filaments have on each layer.
+pub(crate) struct LayerNozzles {
+    configs: Vec<PrintConfig>,
+    pub(crate) columns: Columns,
+    /// `Print::get_nozzle_config_index` of each filament, for each of `configs`.
+    nozzle_columns: Vec<Vec<usize>>,
+}
+impl LayerNozzles {
+    pub(crate) fn new(print: &Print) -> Self {
+        let c = &print.settings.config;
+        let groups = print.settings.nozzle_groups.clone().unwrap_or_default();
+        let config = |groups: &NozzleGroups| {
+            let mut own = c.clone();
+            if !groups.map.is_empty() || groups.moves {
+                (own.filament_map, own.filament_volume_map) = (groups.extruders(), groups.volumes());
+                own.filament_nozzle_map = groups.nozzle_map();
+            }
+            own
+        };
+        let mut kinds = vec![groups.clone()];
+        let mut columns = Columns::default();
+        if groups.moves {
+            for i in 0..groups.layers.len() {
+                let known = kinds.iter().position(|k| k.map == groups.layers[i]);
+                columns.rows.push(known.unwrap_or_else(|| {
+                    kinds.push(groups.on_layer(i));
+                    kinds.len() - 1
+                }));
+            }
+            columns.filaments = kinds.iter().map(|k| filament_columns(c, k)).collect();
+            kinds.iter_mut().for_each(|k| k.moves = true);
+        }
+        Self {
+            configs: kinds.iter().map(config).collect(),
+            columns,
+            nozzle_columns: kinds.iter().map(|k| nozzle_columns(print, k)).collect(),
+        }
+    }
+    pub(crate) fn config(&self, layer: usize) -> &PrintConfig {
+        &self.configs[self.columns.row(layer)]
+    }
+}
+
+/// `Print::get_filament_config_indx` of each filament.
+fn filament_columns(c: &PrintConfig, groups: &NozzleGroups) -> Vec<usize> {
+    let column = |f: usize| {
+        let nozzle = groups.nozzle(f)?;
+        let drive = ExtruderType::from_i32(*get_at(&c.extruder_type, nozzle.extruder))?;
+        let (names, ids) = (&c.filament_extruder_variant, &c.filament_self_index);
+        Some(get_config_index_base(nozzle.volume, drive, f as i32 + 1, names, ids))
+    };
+    (0..groups.map.len()).map(|f| column(f).unwrap_or(0)).collect()
+}
+
 /// `Print::get_nozzle_config_index` of each filament.
-fn nozzle_columns(print: &Print) -> Vec<usize> {
+fn nozzle_columns(print: &Print, groups: &NozzleGroups) -> Vec<usize> {
     let settings = &print.settings;
-    let Some(groups) = &settings.nozzle_groups else { return vec![] };
+    if settings.nozzle_groups.is_none() {
+        return vec![];
+    }
     let r = &settings.default_region_config;
     let column = |nozzle: &Nozzle| {
         let drive = ExtruderType::from_i32(*get_at(&settings.config.extruder_type, nozzle.extruder));

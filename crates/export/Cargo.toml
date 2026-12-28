@@ -18,6 +18,7 @@ orca-model.workspace = true
 orca-seams = { path = "../seams" }
 orca-supports = { path = "../supports" }
 orca-slicer.workspace = true
+orca-toolorder = { path = "../toolorder" }
 orca-toolpath = { path = "../toolpath" }
 orca-wipetower = { path = "../wipetower" }
 

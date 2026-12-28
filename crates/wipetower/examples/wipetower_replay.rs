@@ -87,6 +87,7 @@ fn run(s: &str) -> Value {
             _ => vec![],
         };
         let t = build(&TowerRequest {
+            layer_configs: &[],
             config: &c,
             scale: if q["large"] == true { Scale::Large } else { Scale::Standard },
             plate: 0,

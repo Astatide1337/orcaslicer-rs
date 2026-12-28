@@ -249,8 +249,8 @@ impl Exporter<'_> {
         let fi = self.filament_index(filament);
         let (filament_id, non_support) = (filament as i32, start.non_support as i32);
         let hotends = start.first_non_support.iter();
-        let hotends = hotends.map(|f| if *f < 0 { -1 } else { self.hotend_id(*f as usize) }).collect();
-        let non_support_hotend = self.hotend_id(start.non_support);
+        let hotends = hotends.map(|f| if *f < 0 { -1 } else { self.first_hotend_id(*f as usize) }).collect();
+        let non_support_hotend = self.first_hotend_id(start.non_support);
         let volume = self.outer_wall_volumetric_speed(start.non_support)?;
         let holds = self.holds_chamber_temperature()?;
         let wait = if plate.tower.is_some() { self.place_to_wait() } else { [0.; 2] };
@@ -263,13 +263,13 @@ impl Exporter<'_> {
             ("initial_no_support_extruder", non_support),
             ("initial_no_support_hotend", non_support_hotend),
             ("current_extruder", filament_id),
-            ("current_hotend", self.hotend_id(filament)),
+            ("current_hotend", self.first_hotend_id(filament)),
             ("current_filament_id", filament_id),
             ("current_extruder_id", extruder),
-            ("current_nozzle_id", self.nozzle_id(filament)),
+            ("current_nozzle_id", self.first_nozzle_id(filament)),
             ("initial_filament_id", filament_id),
             ("initial_no_support_filament_id", non_support),
-            ("initial_nozzle_id", self.nozzle_id(filament)),
+            ("initial_nozzle_id", self.first_nozzle_id(filament)),
             ("total_layer_count", self.layer_count as i32),
             ("current_object_idx", 0),
             ("total_toolchanges", self.total_changes()),
@@ -387,7 +387,7 @@ impl Exporter<'_> {
     pub(crate) fn nozzle_volume_types(&self) -> Vec<String> {
         use orca_config::enums::{ConfigEnum, NozzleVolumeType};
         let Some(groups) = &self.print.settings.nozzle_groups else { return vec![] };
-        let last = groups.used.iter().filter_map(|f| groups.map.get(*f).copied()).max().unwrap_or(0);
+        let last = groups.used.iter().flat_map(|f| groups.all_of(*f)).max().unwrap_or(0);
         let volume = |i| groups.nozzles.get(i).map_or(NozzleVolumeType::Standard, |n: &Nozzle| n.volume);
         (0..=last).map(|i| NozzleVolumeType::MAP.name(volume(i) as i32).unwrap_or_default().into()).collect()
     }

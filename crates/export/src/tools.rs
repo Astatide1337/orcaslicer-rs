@@ -3,11 +3,13 @@ use crate::exporter::fail;
 use orca_config::enums::{FilamentMapMode, PrintSequence};
 use orca_config::mixer::{expand_mixed_filaments, has_any_mixed_filament};
 use orca_config::static_config::PrintConfig;
-use orca_slicer::print::grouping::Rules;
+use orca_slicer::print::grouping::{NozzleGroups, Rules};
 use orca_slicer::print::tool_ordering::{BeltBrim, SupportLayer};
 pub use orca_slicer::print::tool_ordering::{LayerTools, ToolOrdering};
 use orca_slicer::print::{Print, PrintObject, Result};
+use orca_toolorder::Status;
 use orca_toolpath::{ExtrusionEntity, ExtrusionRole};
+use std::collections::BTreeMap;
 
 fn support_layers(o: &PrintObject) -> Vec<SupportLayer> {
     let has = |fills: &[ExtrusionEntity], roles: &[ExtrusionRole]| fills.iter().any(|e| roles.contains(&e.role()));
@@ -39,6 +41,12 @@ pub fn of_object(print: &Print, object: usize, last: Option<usize>) -> Result<To
     ToolOrdering::for_object_with_bands(print, o, &support_layers(o), &bands(o), last.map(|f| f as u32), false)
 }
 
+/// The same when filaments may move between nozzles. `last` has what the nozzles hold when the object begins.
+pub(crate) fn of_object_after(print: &Print, object: usize, last: (Option<u32>, Status)) -> Result<ToolOrdering> {
+    let o = &print.objects[object];
+    ToolOrdering::for_object_after(print, o, &support_layers(o), &bands(o), last, false)
+}
+
 /// What the layers of all objects need, when they print one after another. The order does not matter yet.
 pub(crate) fn before_objects(print: &Print, instances: &[(usize, usize)]) -> Vec<Vec<Vec<usize>>> {
     let layers = |&(o, _): &(usize, usize)| {
@@ -58,7 +66,15 @@ pub(crate) fn before_objects(print: &Print, instances: &[(usize, usize)]) -> Vec
 }
 
 /// Decides which nozzle every filament prints with, for objects that print one after another.
-pub(crate) fn assign_by_object(print: &mut Print, objects: &[Vec<Vec<usize>>]) -> Result<()> {
+/// Returns the plans of the objects if filaments may move to other nozzles.
+pub(crate) fn assign_by_object(
+    print: &mut Print,
+    objects: &[Vec<Vec<usize>>],
+    turns: &[(usize, usize)],
+) -> Result<BTreeMap<usize, ToolOrdering>> {
+    if print.objects.len() > 1 && Rules::before_objects(print)?.moves {
+        return plan_by_object(print, turns);
+    }
     let groups = match &print.objects[..] {
         [_] => of_object(print, 0, None)?.groups.unwrap_or_default(),
         _ => Rules::before_objects(print)?.group(&objects.concat(), print.settings.config.filament_map_mode)?,
@@ -66,9 +82,28 @@ pub(crate) fn assign_by_object(print: &mut Print, objects: &[Vec<Vec<usize>>]) -
     // The settings already have the choice of the user.
     if groups.map.is_empty() || print.objects.len() > 1 && !automatic(print) {
         print.settings.nozzle_groups = Some(groups);
-        return Ok(());
+        return Ok(BTreeMap::new());
     }
-    print.settings.assign_nozzles(groups)
+    print.settings.assign_nozzles(groups)?;
+    Ok(BTreeMap::new())
+}
+/// Plans the objects one after another. Each begins with the nozzles as the one before leaves them.
+fn plan_by_object(print: &mut Print, turns: &[(usize, usize)]) -> Result<BTreeMap<usize, ToolOrdering>> {
+    let mut orders: BTreeMap<usize, ToolOrdering> = BTreeMap::new();
+    let (mut rows, mut sequences) = (vec![], vec![]);
+    let (mut last, mut status) = (None, Status::default());
+    let mut before = None;
+    for &(o, _) in turns.iter().filter(|t| before.replace(t.0) != Some(t.0)) {
+        let order = of_object_after(print, o, (last, status.clone()))?;
+        status = order.status.clone();
+        last = order.last.or(last);
+        rows.extend(order.groups.iter().flat_map(|g| g.layers.iter().cloned()));
+        sequences.extend(order.layers.iter().map(|l| filaments(&l.extruders)));
+        orders.insert(o, order);
+    }
+    let groups = NozzleGroups::stitched(&print.settings.config, rows, sequences);
+    print.settings.assign_nozzles(groups)?;
+    Ok(orders)
 }
 fn automatic(print: &Print) -> bool {
     (print.settings.config.filament_map_mode as i32) < FilamentMapMode::Manual as i32

@@ -768,6 +768,7 @@ impl<'a> Exporter<'a> {
             self.loop_clipping = !result.spiral_vase;
         }
 
+        self.use_columns(if apron { 0 } else { layer.id });
         let mut out = String::new();
         if apron && self.writer.need_toolchange(first_filament) {
             out += &self.set_extruder(first_filament, print_z, ChangeOptions::default())?;
@@ -802,6 +803,7 @@ impl<'a> Exporter<'a> {
         let hop = ZHopType::from_i32(*get_at(&c.z_hop_types, self.fi()));
         let lift = if hop == Some(ZHopType::Normal) { LiftType::Normal } else { LiftType::Spiral };
         self.change_layer(&mut out, print_z);
+        self.use_nozzles();
         if apron {
             if !c.layer_change_gcode.is_empty() {
                 out += &self.layer_change(print_z, has_tower);

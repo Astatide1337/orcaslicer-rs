@@ -16,14 +16,15 @@ use orca_config::mixer::{expand_mixed_filaments, parse_mixed_components};
 use orca_config::option::get_at;
 use orca_config::static_config::{PrintObjectConfig, StaticConfig};
 use orca_config::variants::{
-    Columns, FILAMENT, MACHINE, PROCESS, compute_filament_override_value, effective_physical_extruder_map,
+    Columns, FILAMENT, FilamentVariantUse, MACHINE, PROCESS, compute_filament_override_value,
+    effective_physical_extruder_map,
 };
 use orca_config::{ConfigError, DynamicConfig, Value};
 use orca_geometry::{EPSILON, Point, Scale, Transformation, rotation_diff_z, rotation_z};
 use orca_model::custom_gcode::Type;
 use orca_model::{Model, ModelObject};
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 type Config<T> = std::result::Result<T, ConfigError>;
@@ -319,6 +320,42 @@ impl PrintSettings {
         self.config.filament_volume_map = volumes;
         self.config.filament_nozzle_map = nozzles;
         self.config.filament_map_2 = columns;
+        Ok(())
+    }
+}
+
+impl PrintSettings {
+    /// `Print::update_to_config_by_nozzle_group_result` when filaments move: each one gets the settings of all kinds
+    /// of nozzles that it prints with.
+    pub(super) fn update_filament_variants(
+        &mut self,
+        map: Vec<i32>,
+        uses: &BTreeMap<usize, Vec<FilamentVariantUse>>,
+    ) -> Config<()> {
+        self.original_full_config.insert("filament_map", Value::Ints(map.clone()));
+        self.config.filament_map = map;
+        let original = &self.original_full_config;
+        let (_, extruders) = original.support_different_extruders();
+        let (total, _) = original.get_extruder_nozzle_volume_count(extruders);
+        let mut keys = FILAMENT.keys.to_vec();
+        keys.push(FILAMENT.id);
+        let mut full = original.clone();
+        let columns = Columns { keys: &keys, ..FILAMENT };
+        let machine =
+            full.update_filament_config_values_for_multiple_extruders(original, columns, extruders, total, uses)?;
+        let mut overrides = DynamicConfig::default();
+        for &key in EXTRUDER_RETRACT_KEYS {
+            if let (Some(old), Some(theirs), Some(filament)) =
+                (self.config.option(key), full.get(key), full.get(&format!("filament_{key}")))
+                && let Some(value) = compute_filament_override_value(key, &old, theirs, filament, &full, &machine)?
+            {
+                overrides.insert(key, value);
+            }
+        }
+        self.config.apply_only(&full, &keys)?;
+        self.config.apply(&overrides)?;
+        self.filament_overrides.merge(&overrides);
+        self.full_config = full;
         Ok(())
     }
 }

@@ -106,7 +106,7 @@ impl Volumes<'_> {
         matrix.get((extruder * count + old) * count + new).map_or(0., |v| *v as f32)
     }
     /// `mark` takes a volume that may go into the objects instead, and returns the rest.
-    fn change(&mut self, old: usize, new: usize, mark: impl FnOnce(f32) -> f32) -> PlannedChange {
+    fn change(&mut self, layer: usize, old: usize, new: usize, mark: impl FnOnce(f32) -> f32) -> PlannedChange {
         let c = self.c;
         let mut change = PlannedChange { old, new, wipe: c.prime_volume as f32, wipe_nozzle_change: 0., purge: 0. };
         if self.kind == WipeTowerType::Type2 {
@@ -117,15 +117,17 @@ impl Volumes<'_> {
             }
             return change;
         }
-        let extruder = self.extruder(new);
-        let before = self.loaded[self.groups.map[new]].replace(new);
+        let nozzle = self.groups.row(layer).get(new).copied().unwrap_or(usize::MAX);
+        let before = self.loaded.get_mut(nozzle).and_then(|held| held.replace(new));
         let mut purge = 0.;
         if let Some(before) = before.filter(|before| *before != new) {
+            let extruder = self.groups.nozzles[nozzle].extruder;
             let fast = c.prime_volume_mode == PrimeVolumeMode::Fast;
             let multiplier = *get_at(if fast { &c.flush_multiplier_fast } else { &c.flush_multiplier }, extruder);
             purge = mark(self.flush(extruder, before, new) * multiplier as f32);
         }
         // The printer extrudes this much itself to see whether the filament arrived.
+        let extruder = self.extruder(new);
         change.purge = (purge - (get_at(&c.grab_length, extruder) * 2.4) as f32).max(0.);
         let volume = |own: &[f64]| match c.prime_volume_mode {
             PrimeVolumeMode::Saving => 15.,
@@ -172,8 +174,9 @@ pub(crate) fn make(print: &mut Print, order: &mut tools::ToolOrdering, kind: Wip
             }
             let old = current;
             changes.push(
-                volumes
-                    .change(old, new, |volume| wiping[i].mark(print, tools, &support, old as u32, new as u32, volume)),
+                volumes.change(i, old, new, |volume| {
+                    wiping[i].mark(print, tools, &support, old as u32, new as u32, volume)
+                }),
             );
             current = new;
         }
@@ -195,8 +198,23 @@ pub(crate) fn make(print: &mut Print, order: &mut tools::ToolOrdering, kind: Wip
     let mut config = settings.full_config.clone();
     config.merge(&settings.filament_overrides);
     config.insert("filament_nozzle_map", Value::Ints(groups.map.iter().map(|n| *n as i32 + 1).collect()));
+    // A layer of the tower takes the nozzles of the layer of the print with the same number.
+    let mut kinds: Vec<(&[usize], orca_config::DynamicConfig)> = vec![];
+    let mut on_layer = vec![];
+    for i in 0..if groups.moves { groups.layers.len() } else { 0 } {
+        let row = groups.row(i);
+        on_layer.push(kinds.iter().position(|k| k.0 == row).unwrap_or_else(|| {
+            let (own, mut config) = (groups.on_layer(i), config.clone());
+            config.insert("filament_map", Value::Ints(own.extruders()));
+            config.insert("filament_nozzle_map", Value::Ints(own.nozzle_map().iter().map(|n| n + 1).collect()));
+            kinds.push((row, config));
+            kinds.len() - 1
+        }));
+    }
+    let layer_configs: Vec<_> = on_layer.into_iter().map(|k| &kinds[k].1).collect();
     let request = TowerRequest {
         config: &config,
+        layer_configs: &layer_configs,
         scale: settings.scale,
         plate: settings.plate_index,
         origin: [origin[0], origin[1], origin[2]],
