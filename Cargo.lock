@@ -344,6 +344,7 @@ dependencies = [
  "orca-model",
  "orca-perimeters",
  "orca-slices",
+ "orca-toolorder",
  "orca-toolpath",
  "rayon",
  "serde_json",

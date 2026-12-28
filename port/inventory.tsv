@@ -325,8 +325,8 @@ src/libslic3r/GCode/TimelapsePosPicker.cpp	685	ported	crates/gcode/src/timelapse
 src/libslic3r/GCode/TimelapsePosPicker.hpp	93	ported	crates/gcode/src/timelapse.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/ToolOrderUtils.cpp	1493	ported	crates/toolorder	oracle/toolorder/run.sh
 src/libslic3r/GCode/ToolOrderUtils.hpp	216	ported	crates/toolorder	oracle/toolorder/run.sh
-src/libslic3r/GCode/ToolOrdering.cpp	3756	todo		
-src/libslic3r/GCode/ToolOrdering.hpp	451	todo		
+src/libslic3r/GCode/ToolOrdering.cpp	3756	partial	crates/slicer/src/print/tool_ordering.rs	oracle/toolordering/run.sh
+src/libslic3r/GCode/ToolOrdering.hpp	451	partial	crates/slicer/src/print/tool_ordering.rs	oracle/toolordering/run.sh
 src/libslic3r/GCode/WipePathHelpers.cpp	962	todo		
 src/libslic3r/GCode/WipePathHelpers.hpp	101	todo		
 src/libslic3r/GCode/WipeTower.cpp	5567	partial	crates/wipetower	oracle/wipetower/run.sh

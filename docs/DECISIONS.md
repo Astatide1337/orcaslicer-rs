@@ -142,3 +142,13 @@ Rust represents these positions with None. The replay includes all three vectors
 It compares the other result fields, preview positions and widths, layer totals and G-code bytes exactly.
 For cone walls the reference calls the float overload of tan and then promotes the result to double.
 Seed 55555, plan 247 of 500, distinguishes that order from evaluating tan in double precision.
+
+### Layer tool scheduling
+
+Support input contains a print height and flags for support body and interface, indexed by print object.
+Custom G-code is stored as an index into the model's tick list, avoiding a pointer into a mutable static list.
+The first custom range can select an empty layer. With an empty third layer and a range starting at
+layer three, the release reference crashed in reorder_filaments_for_minimum_flush_volume on all three
+repeats. ToolOrderUtils.cpp asserts that the first custom sequence is nonempty and calls front() on it.
+Rust keeps empty layers and uses the first nonempty custom sequence to choose the starting group.
+The generator tests empty layers independently of explicit ranges. It still tests cyclic ordering on empty layers.

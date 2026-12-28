@@ -1,0 +1,113 @@
+#define NANOSVG_IMPLEMENTATION
+#include <nanosvg/nanosvg.h>
+#include <nlohmann/json.hpp>
+#include <iostream>
+#include "PrintConfig.hpp"
+#include "FilamentMixer.hpp"
+#include "MultiNozzleUtils.hpp"
+#include "ObjectID.hpp"
+// Expose the intermediate stages without changing the linked implementation.
+#define private public
+#include "GCode/ToolOrdering.hpp"
+#undef private
+#include "Print.hpp"
+#include "Layer.hpp"
+#include <boost/log/core.hpp>
+#include <tbb/tbb.h>
+using namespace Slic3r;
+using json = nlohmann::json;
+uint64_t bits(double x) {
+    uint64_t b;
+    memcpy(&b, &x, 8);
+    return b;
+}
+json run(const json& q) {
+    if(q.contains("cube")){
+        DynamicPrintConfig c=DynamicPrintConfig::full_print_config();
+        for(auto &[key,v]:q.at("config").items())c.set_deserialize_strict(key,v.get<std::string>());
+        Print print;
+        print.set_status_silent();
+        Model model;
+        auto &dims=q.at("cube");
+        auto obj=model.add_object();
+        obj->add_volume(make_cube(dims[0],dims[1],dims[2]));
+        obj->add_instance();
+        print.apply(model,c);
+        for(auto object:print.objects()){
+            object->slice();
+            for(auto l:object->layers())l->restore_untyped_slices();
+            for(auto l:object->layers())l->anchor_bridges_in_neighbours();
+            for(auto l:object->layers())l->make_perimeters();
+        }
+        unsigned first=q.at("first");
+        ToolOrdering order(print,first,q.at("prime"));
+        order.sort_and_build_data(print,first,q.at("prime"));
+        json layers=json::array();
+        for(auto &lt:order)layers.push_back({bits(lt.print_z),lt.extruders,lt.has_object,lt.has_skirt,lt.has_wipe_tower,lt.wipe_tower_partitions});
+        return {layers,order.first_extruder(),order.last_extruder(),order.all_extruders()};
+    }
+    DynamicPrintConfig c;
+    for (auto &[key,v]:q.at("config").items()) c.set_deserialize_strict(key,v.get<std::string>());
+    Print print;
+    auto &config=const_cast<PrintConfig&>(print.config());
+    config.apply(c,true);
+    Model &model=const_cast<Model&>(print.model());
+    auto &info=model.plates_custom_gcodes[model.curr_plate_index];
+    info.mode=CustomGCode::Mode(q.at("mode").get<int>());
+    for(auto &t:q.at("ticks")){
+        CustomGCode::Item item{};
+        item.print_z=t[0]; item.type=CustomGCode::Type(t[1].get<int>()); item.extruder=t[2];
+        item.extra=std::to_string(info.gcodes.size());
+        info.gcodes.push_back(item);
+    }
+    ToolOrdering o;
+    o.m_print=&print;
+    o.m_print_config_ptr=&config;
+    o.m_print_full_config=&c;
+    std::vector<double> zs;
+    for(auto &l:q.at("layers"))zs.push_back(l[0]);
+    o.initialize_layers(zs);
+    for(auto &l:q.at("layers")){
+        auto &lt=o.tools_for_layer(l[0]);
+        lt.has_object|=l[1].get<bool>(); lt.has_support|=l[2].get<bool>();
+        for(auto &x:l[3])lt.extruders.push_back(x);
+        sort_remove_duplicates(lt.extruders);
+    }
+    if(q.contains("order"))o.handle_dontcare_extruder(q.at("order").get<std::vector<unsigned>>());
+    else o.handle_dontcare_extruder(q.at("first").get<unsigned>());
+    o.resolve_mixed_filaments(config);
+    if(q.contains("reorder"))o.reorder_extruders_for_minimum_flush_volume(q.at("reorder"));
+    o.enforce_mixed_component_order();
+    o.fill_wipe_tower_partitions(config,q.at("bottom"),q.at("max"));
+    bool inserted=o.insert_wipe_tower_extruder();
+    if(inserted && q.contains("reorder"))o.reorder_extruders_for_minimum_flush_volume(q.at("reorder"));
+    if(inserted)o.enforce_mixed_component_order();
+    if(inserted)o.fill_wipe_tower_partitions(config,q.at("bottom"),q.at("max"));
+    o.mark_skirt_layers(config,q.at("max"));
+    o.collect_extruder_statistics(q.at("prime"));
+    o.cal_most_used_extruder(config);
+    o.assign_custom_gcodes(print);
+    json rows=json::array();
+    for(auto &lt:o){
+        json last=json::array();
+        for(auto id:lt.extruders)last.push_back(o.is_last_extrusion_layer(lt.print_z,id));
+        json groups=json::array(), resolved=json::array();
+        for(auto &[id,x]:lt.mixed_filament_resolution)resolved.push_back({id,x});
+        for(auto &g:lt.mixed_sub_layer_groups){
+            json heights=json::array();
+            for(double h:g.sub_heights)heights.push_back(bits(h));
+            groups.push_back({g.mixed_slot_0based,g.components_0based,heights,bits(g.layer_height),g.is_gradient,g.gradient_first_sorted_idx});
+        }
+        rows.push_back({bits(lt.print_z),lt.extruders,lt.has_object,lt.has_support,lt.has_skirt,lt.has_wipe_tower,
+            lt.wipe_tower_partitions,bits(lt.wipe_tower_layer_height),bits(lt.wipe_tower_print_z),lt.wipe_tower_layer_ends,
+            lt.custom_gcode?std::stoi(lt.custom_gcode->extra):-1,last,resolved,groups});
+    }
+    return {rows,inserted,o.first_extruder(),o.last_extruder(),o.all_extruders(),o.get_most_used_extruder(),
+        bits(o.cal_max_additional_fan(config)),parse_cyclic_order(q.at("cycle"),config.filament_diameter.size()),o.used_mixed_filaments()};
+}
+int main(){
+    boost::log::core::get()->set_logging_enabled(false);
+    tbb::global_control control(tbb::global_control::max_allowed_parallelism,1);
+    std::string line;
+    while(std::getline(std::cin,line))std::cout<<run(json::parse(line)).dump()<<'\n';
+}

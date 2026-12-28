@@ -18,6 +18,7 @@ mod shells;
 mod simplify;
 mod slice;
 mod surfaces;
+pub mod tool_ordering;
 
 pub use combine::connected_bodies;
 pub use fills::InfillData;
