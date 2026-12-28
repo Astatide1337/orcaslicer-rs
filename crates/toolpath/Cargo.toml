@@ -15,3 +15,7 @@ orca-geometry.workspace = true
 [[example]]
 name = "toolpath_replay"
 test = true
+
+[[example]]
+name = "seam_replay"
+test = true

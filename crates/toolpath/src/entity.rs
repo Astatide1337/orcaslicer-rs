@@ -60,11 +60,16 @@ pub struct ExtrusionPath {
     pub can_reverse: bool,
     pub no_extrusion: bool,
     pub z_contoured: bool,
+    pub z_diffs: Vec<f64>,
     pub overhang_degree: f64,
     pub curve_degree: i32,
     pub inset_idx: i32,
 }
 impl ExtrusionPath {
+    pub fn reverse(&mut self) {
+        self.polyline.reverse();
+        self.z_diffs.reverse()
+    }
     pub fn new(polyline: Polyline3, role: ExtrusionRole, mm3_per_mm: f64, width: f32, height: f32) -> Self {
         Self {
             polyline,
@@ -75,6 +80,7 @@ impl ExtrusionPath {
             can_reverse: true,
             no_extrusion: false,
             z_contoured: false,
+            z_diffs: vec![],
             overhang_degree: 0.,
             curve_degree: 0,
             inset_idx: -1,
@@ -275,7 +281,7 @@ impl ExtrusionEntity {
     }
     pub fn reverse(&mut self) {
         match self {
-            Self::Path(p) => p.polyline.reverse(),
+            Self::Path(p) => p.reverse(),
             Self::Collection(c) => {
                 for e in &mut c.entities {
                     if !matches!(e, Self::Loop(_)) {
@@ -286,7 +292,7 @@ impl ExtrusionEntity {
             }
             Self::Loop(ExtrusionLoop { paths, .. }) | Self::MultiPath { paths, .. } => {
                 for p in &mut *paths {
-                    p.polyline.reverse()
+                    p.reverse()
                 }
                 paths.reverse()
             }
