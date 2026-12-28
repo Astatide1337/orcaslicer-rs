@@ -524,10 +524,10 @@ src/libslic3r/ShortestPath.cpp	2618	partial	crates/geometry,crates/toolpath	orac
 src/libslic3r/ShortestPath.hpp	70	partial	crates/geometry,crates/toolpath	oracle/chain/run.sh,oracle/toolpath/run.sh
 src/libslic3r/SlicesToTriangleMesh.cpp	146	todo		
 src/libslic3r/SlicesToTriangleMesh.hpp	27	todo		
-src/libslic3r/Slicing.cpp	1028	todo		
-src/libslic3r/Slicing.hpp	235	todo		
-src/libslic3r/SlicingAdaptive.cpp	222	todo		
-src/libslic3r/SlicingAdaptive.hpp	47	todo		
+src/libslic3r/Slicing.cpp	1028	ported	crates/slicer/src/slicing.rs	oracle/slicing/run.sh
+src/libslic3r/Slicing.hpp	235	ported	crates/slicer/src/slicing.rs	oracle/slicing/run.sh
+src/libslic3r/SlicingAdaptive.cpp	222	ported	crates/slicer/src/slicing.rs	oracle/slicing/run.sh
+src/libslic3r/SlicingAdaptive.hpp	47	ported	crates/slicer/src/slicing.rs	oracle/slicing/run.sh
 src/libslic3r/StreamUtils.hpp	61	todo		
 src/libslic3r/Support/BeltFloorContext.cpp	132	todo		
 src/libslic3r/Support/BeltFloorContext.hpp	83	todo		
