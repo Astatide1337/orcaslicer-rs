@@ -31,6 +31,7 @@ void operator delete(void *p) noexcept { free(p); }
 void operator delete(void *p, size_t) noexcept { free(p); }
 #include "Support/SupportCommon.hpp"
 #include "Support/TreeModelVolumes.hpp"
+#include "Support/TreeSupport.hpp"
 #include "BuildVolume.hpp"
 #include <cstring>
 #include <chrono>
@@ -110,6 +111,25 @@ int main() {
         for (auto l : o->m_layers) l->make_perimeters();
         o->detect_surfaces_type();
         auto &p = o->slicing_parameters();
+        if (r.contains("tree_generation")) {
+            auto start = Clock::now();
+            if (r.at("tree_generation") == "overhangs") TreeSupport(*o, p).detect_overhangs();
+            else o->_generate_support_material();
+            elapsed += Clock::now() - start;
+            json result = json::array();
+            for (auto l : o->m_layers)
+                if (!l->loverhangs.empty())
+                    result.push_back({l->id(), paths(to_polygons(l->loverhangs))});
+            if (r.at("tree_generation") == "full") {
+                json layers = json::array();
+                for (auto l : o->support_layers())
+                    layers.push_back({bits(l->print_z), bits(l->height), l->interface_id(),
+                        paths(to_polygons(l->support_islands)), entities(l->support_fills)});
+                result = layers;
+            }
+            std::cout << r.dump() << '\n' << result.dump() << '\n';
+            continue;
+        }
         PrintObjectSupportMaterial gen(o, p);
         SupportGeneratorLayerStorage storage;
         auto covered = gen.buildplate_covered(*o);
@@ -301,5 +321,5 @@ int main() {
             output["generated"].push_back({paths(to_polygons(l->support_islands)), entities(l->support_fills)});
         std::cout << input.dump() << '\n' << output.dump() << '\n';
     }
-    std::cerr << "C++ normal supports " << std::chrono::duration<double>(elapsed).count() << " s\n";
+    std::cerr << "C++ supports " << std::chrono::duration<double>(elapsed).count() << " s\n";
 }

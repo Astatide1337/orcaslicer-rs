@@ -217,8 +217,37 @@ fn model_paths(
     o.detect_surfaces_type(&print.settings).unwrap();
     let started = std::time::Instant::now();
     let masks = Annotations::from_object(o, print.settings.scale);
+    if r["tree_generation"] == "overhangs" {
+        let areas = tree_overhangs(&print.settings, o, &masks).unwrap();
+        *elapsed += started.elapsed();
+        return json!(
+            areas
+                .iter()
+                .zip(&o.layers)
+                .filter(|(a, _)| a.areas().next().is_some())
+                .map(|(a, l)| json!([
+                    l.id,
+                    dump(&a.areas().flat_map(ExPolygon::contours).cloned().collect::<Vec<_>>())
+                ]))
+                .collect::<Vec<_>>()
+        );
+    }
     let layers = generate(&print.settings, o, &masks).unwrap();
     *elapsed += started.elapsed();
+    if r["tree_generation"] == "full" {
+        return json!(
+            layers
+                .iter()
+                .map(|l| json!([
+                    l.print_z.to_bits(),
+                    l.height.to_bits(),
+                    l.interface_id,
+                    dump(&l.islands.iter().flat_map(ExPolygon::contours).cloned().collect::<Vec<_>>()),
+                    entities(&l.fills)
+                ]))
+                .collect::<Vec<_>>()
+        );
+    }
     if o.config.thick_bridges {
         for (layer, typed) in object.iter_mut().zip(&mut o.layers) {
             layer.regions = std::mem::take(&mut typed.regions);
@@ -240,6 +269,9 @@ fn model_paths(
 }
 
 fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
+    if v.get("tree_generation").is_some() {
+        return model_paths(v, elapsed, &mut [], &mut vec![]);
+    }
     let s = &v["settings"];
     let g = &v["gaps"];
     let r = &v["raft_params"];
@@ -476,7 +508,7 @@ fn main() {
     for line in io::stdin().lock().lines() {
         println!("{}", replay(&serde_json::from_str(&line.unwrap()).unwrap(), &mut elapsed));
     }
-    eprintln!("Rust normal supports {elapsed:?}");
+    eprintln!("Rust supports {elapsed:?}");
 }
 #[test]
 fn reference() {

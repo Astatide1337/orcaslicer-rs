@@ -354,6 +354,9 @@ impl Annotations {
             result
         };
         let mut blockers = masks(Type::SupportBlocker, 2);
+        if matches!(o.config.support_type, SupportType::Tree | SupportType::TreeAuto) {
+            return Self { blockers, enforcers: masks(Type::SupportEnforcer, 1), ..Default::default() };
+        }
         for ps in &mut blockers {
             if !ps.is_empty() {
                 *ps = offset(&union(ps), (1000. * scale.scaled_epsilon()) as f32, Join::MITER);

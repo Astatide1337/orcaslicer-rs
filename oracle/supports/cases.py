@@ -50,4 +50,13 @@ for i in range(int(sys.argv[2])):
     if i % 23 == 7:
         config.update(build_plate_tilt_x="5", build_plate_tilt_y="-4")
     request["tree"] = [0, 200000, 450000, 1600000, 800000][i % 5]
+    if len(sys.argv) > 3:
+        request["tree_generation"] = sys.argv[3]
+        config.update(support_type="tree(auto)",
+                      support_style=["default", "organic", "tree_slim", "tree_strong", "tree_hybrid"][i % 5],
+                      tree_support_branch_diameter_organic=extra.choice(["2", "2.5", "3"]),
+                      tree_support_branch_angle_organic=str(extra.randint(20, 50)),
+                      tree_support_tip_diameter=extra.choice(["0.6", "0.8", "1"]),
+                      tree_support_wall_count=str(extra.randrange(3)),
+                      nozzle_diameter=extra.choice(["0.4", "0.5", "0.6"]))
     print(json.dumps(request))
