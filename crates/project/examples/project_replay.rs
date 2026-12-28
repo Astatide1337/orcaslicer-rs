@@ -207,7 +207,8 @@ fn reference_split_project() {
 #[test]
 fn files_of_other_programs() {
     let read = |mode, name| {
-        dump(&load(mode, &Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures").join(name)).unwrap())
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+        dump(&load(mode, &folder.join(name)).unwrap()).replace(folder.to_str().unwrap(), "")
     };
     assert_eq!(read("bbs", "foreign.3mf"), include_str!("fixtures/foreign.txt"));
     assert_eq!(read("prusa", "prusa.3mf"), include_str!("fixtures/prusa.txt"));
