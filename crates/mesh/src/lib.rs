@@ -1,1 +1,292 @@
-//! Triangle meshes, model file readers and mesh slicing.
+//! TriangleMesh.cpp, TriangleMesh.hpp and deps_src/admesh/stl.h.
+use orca_geometry::{Transformation, Vec3f};
+mod topology;
+pub type Face = [usize; 3];
+pub type Neighbors = [Option<usize>; 3];
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FaceType {
+    #[default]
+    Normal,
+    SmallOverhang,
+    SmallHole,
+    ExteriorAppearance,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FaceProperty {
+    pub kind: FaceType,
+    pub area: f64,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MeshError {
+    InvalidIndex { face: usize, vertex: usize },
+    NonFiniteVertex(usize),
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct IndexedTriangleSet {
+    vertices: Vec<Vec3f>,
+    indices: Vec<Face>,
+    properties: Vec<FaceProperty>,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RepairedMeshErrors {
+    pub edges_fixed: usize,
+    pub degenerate_facets: usize,
+    pub facets_removed: usize,
+    pub facets_reversed: usize,
+    pub backwards_edges: usize,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TriangleMeshStats {
+    pub number_of_facets: usize,
+    pub min: Vec3f,
+    pub max: Vec3f,
+    pub size: Vec3f,
+    pub volume: f32,
+    pub number_of_parts: usize,
+    pub open_edges: usize,
+    pub repaired_errors: RepairedMeshErrors,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct TriangleMesh {
+    its: IndexedTriangleSet,
+    stats: TriangleMeshStats,
+}
+#[derive(Clone, Copy, Debug)]
+pub enum Axis {
+    X,
+    Y,
+    Z,
+}
+fn sub(a: Vec3f, b: Vec3f) -> Vec3f {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+fn cross(a: Vec3f, b: Vec3f) -> Vec3f {
+    std::array::from_fn(|i| {
+        let j = (i + 1) % 3;
+        let k = (i + 2) % 3;
+        a[j] * b[k] - a[k] * b[j]
+    })
+}
+// Eigen Vec3f uses the scalar recursive reduction (unlike Vec3d).
+fn squared_norm(a: Vec3f) -> f32 {
+    a[0] * a[0] + (a[1] * a[1] + a[2] * a[2])
+}
+fn normalized(v: Vec3f) -> Vec3f {
+    let n = squared_norm(v);
+    if n > 0. {
+        let len = n.sqrt();
+        v.map(|x| x / len)
+    } else {
+        v
+    }
+}
+fn determinant(t: Transformation) -> f64 {
+    let m = t.matrix;
+    let term = |i: usize, j: usize, k: usize| m[0][i] * (m[1][j] * m[2][k] - m[1][k] * m[2][j]);
+    term(0, 1, 2) - term(1, 0, 2) + term(2, 0, 1)
+}
+impl IndexedTriangleSet {
+    pub fn new(vertices: Vec<Vec3f>, indices: Vec<Face>) -> Result<Self, MeshError> {
+        if let Some(i) = vertices
+            .iter()
+            .position(|v| v.iter().any(|x| !x.is_finite()))
+        {
+            return Err(MeshError::NonFiniteVertex(i));
+        }
+        for (face, f) in indices.iter().enumerate() {
+            for &vertex in f {
+                if vertex >= vertices.len() {
+                    return Err(MeshError::InvalidIndex { face, vertex });
+                }
+            }
+        }
+        Ok(Self {
+            vertices,
+            properties: vec![FaceProperty::default(); indices.len()],
+            indices,
+        })
+    }
+    pub fn vertices(&self) -> &[Vec3f] {
+        &self.vertices
+    }
+    pub fn indices(&self) -> &[Face] {
+        &self.indices
+    }
+    pub fn properties_mut(&mut self) -> &mut [FaceProperty] {
+        &mut self.properties
+    }
+    pub fn triangle(&self, i: usize) -> [Vec3f; 3] {
+        self.indices[i].map(|j| self.vertices[j])
+    }
+    pub fn face_normal(&self, i: usize) -> Vec3f {
+        let [a, b, c] = self.triangle(i);
+        normalized(normalized(cross(sub(b, a), sub(c, b))))
+    }
+    pub fn facet_area(&self, i: usize) -> f32 {
+        let [a, b, c] = self.triangle(i);
+        let v = cross(sub(a, b), sub(a, c));
+        squared_norm(v).sqrt() / 2.
+    }
+    pub fn volume(&self) -> f32 {
+        let Some(&origin) = self.vertices.first() else {
+            return 0.;
+        };
+        let mut sum = 0.;
+        for i in 0..self.indices.len() {
+            let [a, b, c] = self.triangle(i);
+            let v = cross(sub(b, a), sub(c, a));
+            let area = 0.5 * squared_norm(v).sqrt();
+            // Eigen InnerProduct.h accumulates this dot left to right, unlike squaredNorm.
+            let [x, y, z] = normalized(v);
+            let [dx, dy, dz] = sub(a, origin);
+            let height = x * dx + y * dy + z * dz;
+            sum += (area * height) / 3.
+        }
+        sum
+    }
+    pub fn average_edge_length(&self) -> f32 {
+        if self.indices.is_empty() {
+            return 0.;
+        }
+        let length = |a, b| {
+            let [x, y, z] = sub(a, b).map(f64::from);
+            (x * x + y * y + z * z).sqrt()
+        };
+        let mut sum = 0.;
+        for i in 0..self.indices.len() {
+            let [a, b, c] = self.triangle(i);
+            sum += length(b, a) + length(c, a) + length(b, c)
+        }
+        (sum / (3 * self.indices.len()) as f64) as f32
+    }
+    pub fn bounds(&self) -> (Vec3f, Vec3f) {
+        let mut min = self.vertices.first().copied().unwrap_or_default();
+        let mut max = min;
+        for v in &self.vertices {
+            for i in 0..3 {
+                if v[i] <= min[i] {
+                    min[i] = v[i]
+                }
+                if v[i] >= max[i] {
+                    max[i] = v[i]
+                }
+            }
+        }
+        (min, max)
+    }
+    pub fn translate(&mut self, delta: Vec3f) {
+        for v in &mut self.vertices {
+            for i in 0..3 {
+                v[i] += delta[i]
+            }
+        }
+    }
+    pub fn transform(&mut self, t: Transformation, fix_left_handed: bool) {
+        for v in &mut self.vertices {
+            *v = t.transform_point(v.map(f64::from)).map(|x| x as f32)
+        }
+        if fix_left_handed && determinant(t) < 0. {
+            self.reverse_all_facets()
+        }
+    }
+    /// admesh/util.cpp takes degrees even though TriangleMesh::rotate takes radians.
+    pub fn rotate_degrees(&mut self, angle: f32, axis: Axis) {
+        let (s, c) = (angle as f64 / 180. * std::f64::consts::PI).sin_cos();
+        let (i, j) = match axis {
+            Axis::X => (1, 2),
+            Axis::Y => (2, 0),
+            Axis::Z => (0, 1),
+        };
+        for v in &mut self.vertices {
+            let (x, y) = (v[i] as f64, v[j] as f64);
+            v[i] = (c * x - s * y) as f32;
+            v[j] = (s * x + c * y) as f32
+        }
+    }
+    pub fn flip_triangles(&mut self) {
+        for f in &mut self.indices {
+            f.swap(1, 2)
+        }
+    }
+    pub fn reverse_all_facets(&mut self) {
+        for f in &mut self.indices {
+            f.swap(0, 1)
+        }
+    }
+    pub fn merge(&mut self, other: &Self) {
+        let offset = self.vertices.len();
+        self.vertices.extend_from_slice(&other.vertices);
+        self.indices
+            .extend(other.indices.iter().map(|f| f.map(|i| i + offset)));
+        self.properties.extend_from_slice(&other.properties)
+    }
+}
+impl TriangleMesh {
+    pub fn new(its: IndexedTriangleSet) -> Self {
+        let (min, max) = its.bounds();
+        let neighbors = its.face_neighbors();
+        let stats = TriangleMeshStats {
+            min,
+            max,
+            size: sub(max, min),
+            number_of_facets: its.indices.len(),
+            volume: its.volume(),
+            number_of_parts: its.patches(&neighbors).len(),
+            open_edges: neighbors.iter().flatten().filter(|i| i.is_none()).count(),
+            repaired_errors: Default::default(),
+        };
+        Self { its, stats }
+    }
+    pub fn stats(&self) -> &TriangleMeshStats {
+        &self.stats
+    }
+    pub fn its(&self) -> &IndexedTriangleSet {
+        &self.its
+    }
+    fn update_bounds(&mut self) {
+        (self.stats.min, self.stats.max) = self.its.bounds();
+        self.stats.size = sub(self.stats.max, self.stats.min)
+    }
+    pub fn translate(&mut self, v: Vec3f) {
+        if v != [0.; 3] {
+            self.its.translate(v);
+            for (i, x) in v.into_iter().enumerate() {
+                self.stats.min[i] += x;
+                self.stats.max[i] += x
+            }
+        }
+    }
+    pub fn scale(&mut self, v: Vec3f) {
+        for (i, x) in v.into_iter().enumerate() {
+            self.stats.min[i] *= x;
+            self.stats.max[i] *= x;
+            self.stats.size[i] *= x
+        }
+        if self.stats.volume > 0. {
+            self.stats.volume *= v[0] * v[1] * v[2]
+        }
+        for p in &mut self.its.vertices {
+            for i in 0..3 {
+                p[i] *= v[i]
+            }
+        }
+    }
+    pub fn rotate(&mut self, angle: f32, axis: Axis) {
+        if angle != 0. {
+            self.its
+                .rotate_degrees(180. * angle / std::f32::consts::PI, axis);
+            self.update_bounds()
+        }
+    }
+    pub fn transform(&mut self, t: Transformation, fix_left_handed: bool) {
+        self.its.transform(t, false);
+        let mut det = determinant(t);
+        if fix_left_handed && det < 0. {
+            self.its.flip_triangles();
+            det = -det
+        }
+        self.stats.volume = (self.stats.volume as f64 * det) as f32;
+        self.update_bounds()
+    }
+}
