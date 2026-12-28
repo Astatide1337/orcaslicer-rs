@@ -75,6 +75,57 @@ pub struct TowerData {
 
 /// Generates the tower that the settings ask for.
 pub fn build(request: &TowerRequest<'_>) -> Result<TowerData, &'static str> {
-    let _ = request;
-    Err("prime towers")
+    let mut data = match resolve_type(request.config) {
+        WipeTowerType::Type2 => type_two(request)?,
+        _ => return Err("Type1 tower"),
+    };
+    data.footprint = bottom(request, &data);
+    Ok(data)
+}
+fn bottom(r: &TowerRequest<'_>, t: &TowerData) -> Polygon {
+    let (w, d, h, b) = (t.width, t.depth, t.height, t.brim);
+    let s = r.scale;
+    let p = |x, y| Point::new(s.scaled_f32(x), s.scaled_f32(y));
+    if w.min(d).min(h) < EPSILON as f32 {
+        return Polygon::default();
+    }
+    let wall = choice(r.config, "wipe_tower_wall_type", WipeTowerWallType::Rectangle);
+    let rib = wall == WipeTowerWallType::Rib && t.rib_length > EPSILON as f32;
+    let mut poly = if rib {
+        let (sin, cos) = (w / d).atan().sin_cos();
+        let a = t.rib_width / 2.;
+        let diag = (w * w + d * d).sqrt();
+        let l = (t.rib_length - diag) / 2.;
+        let (x, y) = (w / diag, d / diag);
+        let mut pts = vec![];
+        for (u, v, i, j) in [(0., 0., -1., -1.), (w, 0., 1., -1.), (w, d, 1., 1.), (0., d, -1., 1.)] {
+            let a1 = p(u, v - j * (a / sin));
+            let a2 = p(u - i * (a / cos), v);
+            let q = |k: f32| p(u + i * x * l - k * j * y * a, v + j * y * l + k * i * x * a);
+            let (start, end) = if i == j { (a1, a2) } else { (a2, a1) };
+            pts.extend([start, q(-1.), q(1.), end]);
+        }
+        pts.dedup();
+        let poly = Polygon::new(pts);
+        if flag(r.config, "wipe_tower_fillet_wall") { rounded_section(poly, s) } else { poly }
+    } else if wall == WipeTowerWallType::Cone
+        && resolve_type(r.config) == WipeTowerType::Type2
+        && number(r.config, "wipe_tower_cone_angle") > EPSILON
+    {
+        outline(
+            r.config,
+            WipeTowerType::Type2,
+            Footprint { width: w as f64, depth: d as f64, height: h as f64, brim_width: b as f64 },
+            s,
+        )
+    } else {
+        return Polygon::new(vec![p(-b, -b), p(w + b, -b), p(w + b, d + b), p(-b, d + b)]);
+    };
+    if let Some(q) = offset_polygon(&poly, s.scaled_f32(b) as f32, Join::MITER).into_iter().next() {
+        poly = q;
+    }
+    if rib {
+        poly.translate(p(t.rib_offset[0], t.rib_offset[1]));
+    }
+    poly
 }
