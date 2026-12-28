@@ -1217,8 +1217,8 @@ src/slic3r/GUI/PluginsConfigDialog.cpp	246	todo
 src/slic3r/GUI/PluginsConfigDialog.hpp	58	todo		
 src/slic3r/GUI/PluginsDialog.cpp	1739	todo		
 src/slic3r/GUI/PluginsDialog.hpp	332	todo		
-src/slic3r/GUI/PostProcessor.cpp	538	todo		
-src/slic3r/GUI/PostProcessor.hpp	42	todo		
+src/slic3r/GUI/PostProcessor.cpp	538	partial	crates/gcode/src/post.rs	cargo test -p orca-gcode --lib
+src/slic3r/GUI/PostProcessor.hpp	42	partial	crates/gcode/src/post.rs	cargo test -p orca-gcode --lib
 src/slic3r/GUI/PrePrintChecker.cpp	397	todo		
 src/slic3r/GUI/PrePrintChecker.hpp	233	todo		
 src/slic3r/GUI/PrebuildQueue.hpp	89	todo		
