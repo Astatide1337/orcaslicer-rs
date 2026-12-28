@@ -1,0 +1,417 @@
+//! Local OrcaSlicer preset collections and vendor profiles (Preset.cpp and PresetBundle.cpp).
+use orca_config::{
+    DynamicConfig, SubstitutionContext, Value, escape::unescape_strings, keys::*, placeholder::PlaceholderParser,
+    variants::is_filament_extruder_override_key,
+};
+use serde_json::Value as Json;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Component, Path},
+};
+use uuid::Uuid;
+
+pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+const LIBRARY: &str = "OrcaFilamentLibrary";
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    Machine,
+    Filament,
+    Process,
+}
+impl Kind {
+    pub const ALL: [Self; 3] = [Self::Machine, Self::Filament, Self::Process];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Machine => "machine",
+            Self::Filament => "filament",
+            Self::Process => "process",
+        }
+    }
+    // Key sets from the three default PresetBundle presets, dumped by oracle/presets.
+    pub fn keys(self) -> impl Iterator<Item = &'static str> {
+        match self {
+            Self::Machine => include_str!("machine.txt"),
+            Self::Filament => include_str!("filament.txt"),
+            Self::Process => include_str!("process.txt"),
+        }
+        .lines()
+    }
+    pub fn defaults(self) -> DynamicConfig {
+        let mut c = DynamicConfig::default();
+        for key in self.keys() {
+            let opt = c.get_or_create(key).expect("preset option");
+            if is_filament_extruder_override_key(key) && opt.nullable && !opt.is_empty() {
+                opt.set_at_to_nil(0);
+            }
+        }
+        if self == Self::Filament {
+            c.insert("filament_settings_id", Value::Strings(vec![String::new()]));
+        }
+        c
+    }
+}
+
+pub fn setting_id(vendor: &str, kind: Kind, name: &str) -> String {
+    if vendor.is_empty() || name.is_empty() {
+        return String::new();
+    }
+    let ns = Uuid::from_u128(0xc1f4d9e27a3b5c8d9e0f1a2b3c4d5e6f);
+    let mut id = Uuid::new_v5(&ns, format!("{vendor}/{}/{name}", kind.name()).as_bytes()).as_u128();
+    let mut result = [0; 16];
+    for digit in result.iter_mut().rev() {
+        *digit = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"[(id % 62) as usize];
+        id /= 62;
+    }
+    String::from_utf8(result.to_vec()).unwrap()
+}
+
+#[derive(Clone, Debug)]
+pub struct Preset {
+    pub name: String,
+    pub kind: Kind,
+    pub vendor: Option<String>,
+    pub alias: String,
+    pub renamed_from: Vec<String>,
+    pub filament_id: String,
+    pub setting_id: String,
+    pub description: String,
+    pub config: DynamicConfig,
+    pub excluded_from: BTreeSet<String>,
+}
+impl Preset {
+    pub fn inherits(&self) -> &str {
+        self.config.string("inherits").unwrap_or_default()
+    }
+    pub fn compatible_with(&self, target: &Self) -> bool {
+        let mut extra = DynamicConfig::default();
+        let (key, overrides) = match target.kind {
+            Kind::Machine => {
+                if self.excluded_from.contains(&target.name) || self.excluded_from.contains(target.inherits()) {
+                    return false;
+                }
+                extra.insert("printer_preset", Value::String(target.name.clone()));
+                if let Some(n) = target.config.floats("nozzle_diameter") {
+                    extra.insert("num_extruders", Value::Int(n.len() as i32));
+                }
+                ("compatible_printers", Some(&extra))
+            }
+            Kind::Process => ("compatible_prints", None),
+            Kind::Filament => return true,
+        };
+        let names = self.config.strings(key).unwrap_or_default();
+        if !names.is_empty() {
+            return target.name.is_empty()
+                || names.contains(&target.name)
+                || (target.kind == Kind::Machine
+                    && target.vendor.is_none()
+                    && names.iter().any(|s| s == target.inherits()));
+        }
+        let condition = self.config.string(&format!("{key}_condition")).unwrap_or_default();
+        condition.is_empty()
+            || PlaceholderParser::evaluate_boolean_expression(condition, &target.config, overrides).unwrap_or(true)
+    }
+}
+
+fn extend(c: &mut DynamicConfig, base: &DynamicConfig) -> Result<()> {
+    let n = c
+        .strings("printer_extruder_variant")
+        .map(<[_]>::len)
+        .or_else(|| c.floats("nozzle_diameter").map(<[_]>::len))
+        .unwrap_or(1);
+    let groups = [
+        (PRINT_OPTIONS_WITH_VARIANT, c.strings("print_extruder_variant").map_or(1, <[String]>::len)),
+        (FILAMENT_OPTIONS_WITH_VARIANT, c.strings("filament_extruder_variant").map_or(1, <[String]>::len)),
+        (PRINTER_OPTIONS_WITH_VARIANT_1, n),
+        (PRINTER_OPTIONS_WITH_VARIANT_2, n * 2),
+    ];
+    for (keys, len) in groups {
+        for &key in keys {
+            if let Some(opt) = c.get_mut(key) {
+                if opt.is_nil() && base.has(key) && !is_filament_extruder_override_key(key) {
+                    opt.clear();
+                }
+                opt.resize(len, base.get(key))?;
+            }
+        }
+    }
+    Ok(())
+}
+pub fn normalize(c: &mut DynamicConfig) -> Result<()> {
+    let mut n = 1;
+    if c.bool("single_extruder_multi_material") == Some(false) {
+        if let Some(ds) = c.floats("nozzle_diameter") {
+            n = ds.len();
+            c.set_num_extruders(n)?;
+        }
+    } else if let Some(ds) = c.floats("filament_diameter") {
+        n = ds.len();
+        c.set_num_filaments(n);
+    }
+    if c.has("filament_diameter") {
+        for key in Kind::Filament.keys() {
+            if matches!(key, "compatible_printers" | "compatible_prints")
+                || FILAMENT_OPTIONS_WITH_VARIANT.contains(&key)
+                || FILAMENT_DEV_OPTIONS.contains(&key)
+            {
+                continue;
+            }
+            if let Some(v) = c.get_mut(key).filter(|v| v.is_vector()) {
+                let default = orca_config::defs::PRINT_CONFIG.get(key).unwrap().default_option();
+                v.resize(n, Some(&default))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Default, Debug)]
+pub struct PresetCollection {
+    pub presets: BTreeMap<String, Preset>,
+    pub edited: Option<Preset>,
+    pub renamed: BTreeMap<String, String>,
+}
+#[derive(Debug)]
+pub struct VendorProfile {
+    pub name: String,
+    pub version: String,
+    pub models: BTreeMap<String, Json>,
+}
+#[derive(Default, Debug)]
+pub struct PresetBundle {
+    pub printers: PresetCollection,
+    pub filaments: PresetCollection,
+    pub prints: PresetCollection,
+    pub vendors: BTreeMap<String, VendorProfile>,
+    pub warnings: Vec<String>,
+    pub filament_names: Vec<String>,
+    pub project_config: DynamicConfig,
+}
+fn field<'a>(j: &'a Json, k: &str) -> &'a str {
+    j[k].as_str().unwrap_or_default()
+}
+fn list(s: &str) -> Vec<String> {
+    let mut v = vec![];
+    unescape_strings(s, &mut v);
+    v
+}
+fn read(path: &Path) -> Result<Json> {
+    let b = fs::read(path)?;
+    Ok(serde_json::from_slice(b.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&b))?)
+}
+fn subpath(dir: &Path, entry: &Json) -> Result<std::path::PathBuf> {
+    let path = Path::new(field(entry, "sub_path"));
+    if path.components().any(|c| !matches!(c, Component::Normal(_))) {
+        return Err("invalid sub_path".into());
+    }
+    Ok(dir.join(path))
+}
+type Bases = BTreeMap<String, (DynamicConfig, String)>;
+impl PresetBundle {
+    pub fn collection(&self, k: Kind) -> &PresetCollection {
+        match k {
+            Kind::Machine => &self.printers,
+            Kind::Filament => &self.filaments,
+            Kind::Process => &self.prints,
+        }
+    }
+    pub fn collection_mut(&mut self, k: Kind) -> &mut PresetCollection {
+        match k {
+            Kind::Machine => &mut self.printers,
+            Kind::Filament => &mut self.filaments,
+            Kind::Process => &mut self.prints,
+        }
+    }
+    pub fn load_vendors(root: &Path, names: &[String], ctx: &mut SubstitutionContext) -> Result<Self> {
+        let mut b = Self::default();
+        let mut library = Bases::new();
+        for id in names.iter().filter(|s| *s == LIBRARY).chain(names.iter().filter(|s| *s != LIBRARY)) {
+            let bases = b.vendor(root, id, &library, ctx).map_err(|e| format!("{id}: {e}"))?;
+            if id == LIBRARY {
+                library = bases
+            }
+        }
+        let mut exclusions = BTreeMap::<String, BTreeSet<String>>::new();
+        for p in b.filaments.presets.values() {
+            if let Some(names) = p.config.strings("compatible_printers") {
+                exclusions.entry(p.alias.clone()).or_default().extend(names.iter().cloned());
+            }
+        }
+        for p in b.filaments.presets.values_mut() {
+            if p.vendor.as_deref() == Some(LIBRARY)
+                && p.config.strings("compatible_printers").is_none_or(<[_]>::is_empty)
+            {
+                p.excluded_from = exclusions.remove(&p.alias).unwrap_or_default();
+            }
+        }
+        Ok(b)
+    }
+    fn vendor(&mut self, root: &Path, id: &str, library: &Bases, ctx: &mut SubstitutionContext) -> Result<Bases> {
+        if !valid_name(id) {
+            return Err("invalid vendor name".into());
+        }
+        let dir = root.join(id);
+        let index = read(&root.join(format!("{id}.json")))?;
+        let mut vendor = VendorProfile {
+            name: field(&index, "name").into(),
+            version: field(&index, "version").into(),
+            models: BTreeMap::new(),
+        };
+        if vendor.version.split('.').any(|x| x.parse::<u32>().is_err()) {
+            return Err(format!("Vendor {id}'s config version: {} invalid", vendor.version).into());
+        }
+        for entry in index["machine_model_list"].as_array().into_iter().flatten() {
+            let model = read(&subpath(&dir, entry)?)?;
+            vendor.models.insert(field(entry, "name").into(), model);
+        }
+        let mut bases = Bases::new();
+        for kind in Kind::ALL {
+            let default = kind.defaults();
+            let mut includes = BTreeMap::new();
+            for entry in index[format!("{}_list", kind.name())].as_array().into_iter().flatten() {
+                let path = subpath(&dir, entry)?;
+                let mut src = DynamicConfig::default();
+                let h = src.load_json_file(&path, ctx, false).map_err(|e| format!("{}: {e}", path.display()))?;
+                let get = |k: &str| h.get(k).map_or("", String::as_str);
+                let mut name = get("name");
+                let hidden = get("instantiation") == "false"
+                    || get("instantiation").is_empty() && (name.is_empty() || name.contains("gcode"));
+                if name.is_empty() {
+                    name = field(entry, "name")
+                }
+                let mut filament_id = get("filament_id").to_owned();
+                let base = if let Some(parent) = h.get("inherits") {
+                    let (cfg, fid) = bases
+                        .get(parent)
+                        .or_else(|| library.get(parent))
+                        .ok_or_else(|| format!("Can not find inherits: {parent} for {name}"))?;
+                    if kind == Kind::Filament && filament_id.is_empty() {
+                        filament_id = fid.clone()
+                    }
+                    cfg
+                } else {
+                    &default
+                };
+                let mut config = base.clone();
+                if let Some(raw) = h.get("include") {
+                    let names: Json = serde_json::from_str(raw)?;
+                    for item in names.as_array().map_or(std::slice::from_ref(&names), Vec::as_slice) {
+                        if let Some(delta) = item.as_str().and_then(|s| includes.get(s)) {
+                            config.merge(delta)
+                        } else {
+                            self.warnings.push(format!("can not find include {item} for {name}"))
+                        }
+                    }
+                }
+                config.merge(&src);
+                if hidden {
+                    let mut delta = DynamicConfig::default();
+                    delta.apply_only(&config, config.diff(&default).iter().map(String::as_str), false)?;
+                    includes.insert(name.to_owned(), delta);
+                }
+                extend(&mut config, base)?;
+                for k in src.keys().filter(|k| !base.has(k)) {
+                    config.remove(k);
+                    self.warnings.push(format!("{name}: removed incorrect key {k}"));
+                }
+                if !hidden || id == "Template" {
+                    normalize(&mut config)?;
+                    if kind == Kind::Machine {
+                        let model = config
+                            .string("printer_model")
+                            .filter(|s| !s.is_empty())
+                            .ok_or("can not find printer_model")?;
+                        let variant = config
+                            .string("printer_variant")
+                            .filter(|s| !s.is_empty())
+                            .ok_or("can not find printer_variant")?;
+                        let m = vendor.models.get(model).ok_or("can not find printer model in vendor profile")?;
+                        if !list(field(m, "nozzle_diameter")).iter().any(|s| s == variant) {
+                            return Err(format!("can not find printer_variant in vendor profile: {name}").into());
+                        }
+                    }
+                    if kind == Kind::Filament && filament_id.is_empty() && id != "Template" {
+                        return Err(format!("Can not find filament_id for {name}").into());
+                    }
+                    let mut renamed_from = list(get("renamed_from"));
+                    let mut alias = config.string("alias").unwrap_or_default();
+                    if alias.is_empty()
+                        && let Some((prefix, suffix)) = name.split_once('@')
+                    {
+                        alias = prefix.trim_end();
+                        if renamed_from.is_empty() {
+                            renamed_from.push(format!("{prefix}{suffix}"))
+                        }
+                    }
+                    if alias.is_empty() {
+                        alias = name
+                    }
+                    let mut sid = get("setting_id").to_owned();
+                    if sid.is_empty() && get("instantiation") == "true" {
+                        sid = setting_id(id, kind, name)
+                    }
+                    let p = Preset {
+                        name: name.into(),
+                        kind,
+                        vendor: Some(id.into()),
+                        alias: alias.into(),
+                        renamed_from,
+                        filament_id: filament_id.clone(),
+                        setting_id: sid,
+                        description: get("description").into(),
+                        config: config.clone(),
+                        excluded_from: BTreeSet::new(),
+                    };
+                    let coll = self.collection_mut(kind);
+                    for old in &p.renamed_from {
+                        coll.renamed.entry(old.clone()).or_insert_with(|| name.into());
+                    }
+                    coll.presets.entry(name.into()).or_insert(p);
+                }
+                bases.entry(name.into()).or_insert((config, filament_id));
+            }
+        }
+        self.vendors.insert(id.into(), vendor);
+        Ok(bases)
+    }
+}
+fn valid_name(s: &str) -> bool {
+    !s.is_empty() && !matches!(s, "." | "..") && !s.contains(['/', '\\', '\0'])
+}
+
+impl PresetCollection {
+    pub fn ordered(&self) -> impl Iterator<Item = &Preset> {
+        let generic = |p: &&Preset| p.kind == Kind::Filament && p.name.starts_with("Generic ");
+        self.presets.values().filter(generic).chain(self.presets.values().filter(move |p| !generic(p)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn generic_filaments_precede_numbered_brands() {
+        let mut c = PresetCollection::default();
+        for name in ["3D-Fuel PET CF @System", "Generic ABS", "Genericity"] {
+            c.presets.insert(
+                name.into(),
+                Preset {
+                    name: name.into(),
+                    kind: Kind::Filament,
+                    vendor: None,
+                    alias: name.into(),
+                    renamed_from: vec![],
+                    filament_id: String::new(),
+                    setting_id: String::new(),
+                    description: String::new(),
+                    config: Kind::Filament.defaults(),
+                    excluded_from: BTreeSet::new(),
+                },
+            );
+        }
+        assert_eq!(
+            c.ordered().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            ["Generic ABS", "3D-Fuel PET CF @System", "Genericity"]
+        );
+    }
+}
