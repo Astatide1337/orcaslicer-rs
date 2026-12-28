@@ -102,9 +102,11 @@ def case(root, seed, i, prusa=None):
     if prusa and rng.random() < .5:
         files['Metadata/Slic3r_PE.config'] = '; layer_height = 0.15\n; printer_model = MK4\n'
         files['Metadata/Slic3r_PE_layer_heights_profile.txt'] = 'object_id=1|0;0.2;10;0.2;20;0.3'
+    # Both find files however the letters of their names are written.
+    other = random.Random(f'letters {seed} {i}'); written = lambda n: other.choice([n.upper(), n.lower(), n.title()]) if other.random() < .1 else n
     with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
-        z.writestr('_rels/.rels', rels(['/' + main])); z.writestr(main, document(rng, unit, metadata, resources, build))
-        for n, data in files.items(): z.writestr(n, data)
+        z.writestr('_rels/.rels', rels(['/' + main])); z.writestr(written(main), document(rng, unit, metadata, resources, build))
+        for n, data in files.items(): z.writestr(written(n), data)
     return path
 def run(exe, paths, mode):
     """The original crashes on some files. They stand alone, and the others are read again without them."""

@@ -234,18 +234,26 @@ fn read_model(
     let mut names = relationships(&list, &mut p.metadata);
     let main = *names.first().ok_or_else(bad)?;
     let more = main.rsplit_once('/').map(|(folder, name)| format!("{folder}/_rels/{name}.rels"));
-    let more = more.and_then(|name| parts.get(name.trim_start_matches('/'))).map(|d| xml(d)).transpose()?;
+    let more = more.and_then(|name| archive::find(parts, &name)).map(|d| xml(d.1)).transpose()?;
     match &more {
         Some(more) => names.extend(relationships(more, &mut p.metadata)),
         // Other files only count with a list of their own.
         None => names.truncate(1),
     }
-    let docs: Vec<Document<'_>> = names
+    // Many relationships may name the same file.
+    let files = names.iter().map(|name| archive::find(parts, name).ok_or_else(bad)).collect::<Result<Vec<_>>>()?;
+    let mut read = BTreeMap::new();
+    for &(file, data) in &files {
+        if let std::collections::btree_map::Entry::Vacant(e) = read.entry(file) {
+            e.insert(xml(data)?);
+        }
+    }
+    let docs: Vec<(&str, &Document<'_>)> = names
         .iter()
-        .map(|name| xml(parts.get(name.trim_start_matches('/')).ok_or_else(bad)?))
-        .collect::<Result<_>>()?;
-    let docs: Vec<(&str, &Document<'_>)> =
-        names.iter().zip(&docs).enumerate().map(|(i, (name, doc))| (if i == 0 { "" } else { *name }, doc)).collect();
+        .zip(&files)
+        .enumerate()
+        .map(|(i, (name, f))| (if i == 0 { "" } else { *name }, &read[f.0]))
+        .collect();
 
     let root = docs[0].1.root_element();
     if root.tag_name().name() != "model" {
@@ -274,7 +282,7 @@ fn read_model(
     for &(name, doc) in &docs {
         for n in children(doc.root_element(), "resources").flat_map(|r| children(r, "object")) {
             let known = ["", "model", "other"].contains(&attr(n, "type"));
-            if !known || objects.insert((name, integer(n, "id")), n).is_some() {
+            if !known || objects.len() >= 1_000_000 || objects.insert((name, integer(n, "id")), n).is_some() {
                 return Err(bad());
             }
         }
@@ -323,10 +331,7 @@ fn read_model(
         // Every further instance becomes an object, the last one first.
         for (&key, &index) in &built {
             let meshes = reader.meshes(key)?;
-            while p.model.objects[index].instances.len() > 1 {
-                let mut copy = p.model.objects[index].duplicate();
-                copy.instances.drain(..copy.instances.len() - 1);
-                p.model.objects[index].instances.pop();
+            while let Some(mut copy) = p.model.objects[index].split_last_instance() {
                 reader.fill(&mut copy, &meshes, None, &mut p.substitutions)?;
                 p.model.objects.push(copy);
             }

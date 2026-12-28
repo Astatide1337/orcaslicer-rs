@@ -276,3 +276,54 @@ fn malicious_member_and_cyclic_components() {
     assert!(load("bbs", &path).is_err());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn hostile_and_unusual_packages() {
+    use std::io::{Cursor, Write};
+    let dir = std::env::temp_dir().join(format!("project-hostile-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("x.3mf");
+    let read = |mode: &str, files: &[(&str, String)]| {
+        let mut package = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, text) in files {
+            package.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            package.write_all(text.as_bytes()).unwrap();
+        }
+        std::fs::write(&path, package.finish().unwrap().into_inner()).unwrap();
+        load(mode, &path)
+    };
+    let link = |target: &str| {
+        let kind = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel";
+        format!(r#"<Relationship Type="{kind}" Target="{target}"/>"#)
+    };
+    let list = |links: String| format!("<Relationships>{links}</Relationships>");
+    let model = |more: usize, build: String| {
+        let points = r#"<vertex x="0" y="0" z="0"/><vertex x="9" y="0" z="0"/><vertex x="0" y="9" z="0"/>"#;
+        let points = points.to_string() + &r#"<vertex x="0" y="0" z="9"/>"#.repeat(more);
+        let faces = [[0, 2, 1], [0, 1, 2 + more], [1, 2, 2 + more], [0, 2 + more, 2]]
+            .map(|[a, b, c]| format!(r#"<triangle v1="{a}" v2="{b}" v3="{c}"/>"#))
+            .concat();
+        format!(
+            r#"<model><resources><object id="1"><mesh><vertices>{points}</vertices><triangles>{faces}</triangles></mesh></object></resources><build>{build}</build></model>"#
+        )
+    };
+    let item = r#"<item objectid="1"/>"#;
+    // The original does not mind how the letters of file names are written.
+    let main = |text| [("_RELS/.rels", list(link("/3D/3dmodel.model"))), ("3D/3DModel.MODEL", text)];
+    // Copies must not hold on to the instances of all others.
+    for mode in ["bbs", "prusa"] {
+        let p = read(mode, &main(model(1, item.repeat(20_000)))).unwrap();
+        assert_eq!(p.model.objects.len(), 20_000);
+        assert!(p.model.objects[1..].iter().all(|o| o.instances.len() == 1 && o.instances.capacity() < 8));
+    }
+    let volume = r#"<volume firstid="0" lastid="3"/>"#.repeat(10_000);
+    let [a, b] = main(model(50_000, item.into()));
+    let config = format!(r#"<config><object id="1">{volume}</object></config>"#);
+    assert!(read("prusa", &[a, b, ("Metadata/Slic3r_PE_model.config", config)]).is_err());
+    let [a, b] = main(model(1, item.into()));
+    let sub = format!("<model>{}</model>", "<x/>".repeat(100_000));
+    let many = list(link("/3D/sub.model").repeat(2_000));
+    let p = read("bbs", &[a, b, ("3D/_rels/3dmodel.model.rels", many), ("3D/Sub.model", sub)]).unwrap();
+    assert_eq!(p.model.objects.len(), 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}

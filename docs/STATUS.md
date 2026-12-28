@@ -125,10 +125,10 @@ With the normal cache, `python3 oracle/cli/arrange.py 9001 40 3` matched 40/40, 
 | `python3 oracle/cli/arrange.py SEED 40 3` for 1, 712, 714, 715 and 716 | whole runs including all plates and statistics | 197 of 200 matched initially, all 182 statistics files identical. The three remaining cases matched on replay. Cantilever reach uses the nearest rim vertex (1/38 and 714/22). File placeholders count only instances on the current plate (715/15). |
 | `python3 oracle/cli/project.py SEED COUNT JOBS [presets] [options] [old]` | slicing 3MF projects: G-code, `result.json`, exit code; with replaced presets, more options, and old or damaged files | 5 with `presets`: 40 of 40; 6 with all three: 59 of 60 (the other one crashes the reference); 21: 40 of 40 |
 | `python3 oracle/cli/export_3mf.py loose\|project SEED COUNT JOBS all [pictures] [more] [presets] [options] [old]` | `--export-3mf`: every part of the written project, `result.json` and exit code | loose 716: 60 of 60; project 6 with `pictures more`: 24 of 24; 21 with `presets options old pictures`: 60 of 60; 5 with `pictures more presets options`: 59 of 60 and 22 with `pictures presets options`: 28 of 30 (two of these three crash the reference; in 22/9 the reference adds an empty `inherits` to the process it embeds for the new printer, cause open) |
-| `python3 oracle/cli/export_3mf.py foreign SEED COUNT JOBS` | the same with 3MF files as other programs write them among the models | 1: 100 of 100; 2: 100 of 100; 3: 199 of 200, where one object lies 1 nm off (see the packing differences below) |
+| `python3 oracle/cli/export_3mf.py foreign SEED COUNT JOBS` | the same with 3MF files as other programs write them among the models | 1: 100 of 100; 2: 100 of 100; 3: 199 of 200, where one object lies 1 nm off (see the packing differences below); 4: 80 of 80 |
 | `export_3mf.py loose\|project ... repeat`, and projects of the `nozzles` cache | `--repetitions`, and printers with several nozzles | `repeat`: 72 of 72; several nozzles: slicing 64 of 64, export 60 of 60, projects 50 of 50 |
 | `python3 oracle/cli/project.py SEED COUNT JOBS update\|scripts [old]` | `--uptodate` and `--skip-modified-gcodes` with projects | 170 of 170 |
-| `python3 oracle/project/foreign.py SCRATCH SEED COUNT` | reading files of other programs, with both readers | seeds 1 to 7: 21,000 of 21,000 |
+| `python3 oracle/project/foreign.py SCRATCH SEED COUNT` | reading files of other programs, with both readers | seeds 1 to 7: 21,000 of 21,000; 8 to 10, with names of files in other letters: 9,000 of 9,000 |
 
 The official program opens its window when a command line names no action. The scripts always name one and hide the display. They ignore the time of slicing, and count a file as "not compared" if its start code draws random numbers.
 
@@ -136,7 +136,7 @@ The reference now and then dies with `free(): invalid pointer` (exit 134) when m
 
 The program refuses what is missing, with "Unsupported CLI instruction.": a project on a printer with another number of nozzles, `--pipe`, stored slicing data, `load_custom_gcodes`, `skip_objects` and assembly lists. The warning about precise seams is missing too.
 
-The command line reads the files of PrusaSlicer like those of any other program. The reader made for them (`load_3mf`) is for the window. Unlike the original it refuses vertices that are not numbers. Files that use an XML prefix without declaring it are refused too.
+The command line reads the files of PrusaSlicer like those of any other program. The reader made for them (`load_3mf`) is for the window. Unlike the original it refuses vertices that are not numbers. Files that use an XML prefix without declaring it are refused too. So are files whose overlapping parts or repeated model files would grow past fixed limits.
 
 `--export-3mf` takes over the pictures of a project but renders none; the reference renders them only with a display.
 

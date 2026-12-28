@@ -3,9 +3,9 @@
 use super::*;
 use orca_model::{ModelObject, ModelVolume};
 
-const RELATIONSHIPS: &str = "3D/_rels/3dmodel.model.rels";
-const MODEL: &str = "3D/3dmodel.model";
-const SETTINGS: &str = "Metadata/Slic3r_PE_model.config";
+pub(super) const RELATIONSHIPS: &str = "3D/_rels/3dmodel.model.rels";
+pub(super) const MODEL: &str = "3D/3dmodel.model";
+pub(super) const SETTINGS: &str = "Metadata/Slic3r_PE_model.config";
 const PAINT: [&str; 4] =
     ["slic3rpe:custom_supports", "slic3rpe:custom_seam", "slic3rpe:mmu_segmentation", "slic3rpe:fuzzy_skin"];
 /// Everything else that the file says about an object or a part is ignored.
@@ -176,6 +176,7 @@ fn fill(
     shape: &Shape<'_>,
     parts: &[Part<'_>],
     bake: bool,
+    budget: &mut usize,
     ctx: &mut SubstitutionContext,
 ) -> Result<()> {
     let mut unnamed = 0;
@@ -185,7 +186,9 @@ fn fill(
         let low = *faces.iter().flatten().min().ok_or_else(bad)?;
         let high = *faces.iter().flatten().max().ok_or_else(bad)?;
         let range = usize::try_from(low).map_err(|_| bad())?..=high as usize;
-        let vertices = shape.vertices.get(range).ok_or_else(bad)?.to_vec();
+        let vertices = shape.vertices.get(range).ok_or_else(bad)?;
+        *budget = budget.checked_sub(vertices.len() + faces.len()).ok_or_else(bad)?;
+        let vertices = vertices.to_vec();
         let mut its = mesh_of(vertices, faces.iter().map(|f| f.map(|i| i - low)))?;
         let mut volume = its.volume();
         if let [instance] = obj.instances.as_mut_slice()
@@ -200,7 +203,8 @@ fn fill(
             its.flip_triangles();
         }
         let v = obj.add_volume(its, Kind::ModelPart);
-        for &(face, slot, text) in shape.paint.iter().filter(|p| (*first..=*last).contains(&p.0)) {
+        let painted = &shape.paint[shape.paint.partition_point(|p| p.0 < *first)..];
+        for &(face, slot, text) in painted.iter().take_while(|p| p.0 <= *last) {
             paint(v, face - first, slot, text)?;
         }
         describe(v, known, ctx)?;
@@ -229,6 +233,8 @@ pub(super) fn load(path: &Path, check_version: bool, parts: &BTreeMap<String, Ve
     }
 
     let mut budget = 8_000_000;
+    // Parts may overlap, and every one of them holds a copy of its vertices and faces.
+    let mut copied = 32_000_000;
     let mut reader = Reader::default();
     for n in children(root, "resources").flat_map(|r| children(r, "object")) {
         reader.object(n, &stem, model, &mut budget)?;
@@ -255,9 +261,8 @@ pub(super) fn load(path: &Path, check_version: bool, parts: &BTreeMap<String, Ve
             }
             let id = reader.objects.iter().find(|o| *o.1 == index).ok_or_else(bad)?.0;
             let shape = &reader.shapes[id];
-            while model.objects[index].instances.len() > 1 {
-                let mut copy = split_last(&mut model.objects[index]);
-                fill(&mut copy, shape, &[(0, shape.faces.len() - 1, vec![])], bake, ctx)?;
+            while let Some(mut copy) = split_last(&mut model.objects[index]) {
+                fill(&mut copy, shape, &[(0, shape.faces.len() - 1, vec![])], bake, &mut copied, ctx)?;
                 model.objects.push(copy);
             }
         }
@@ -289,12 +294,11 @@ pub(super) fn load(path: &Path, check_version: bool, parts: &BTreeMap<String, Ve
         if !object.volumes.is_empty() || parts.iter().any(|p| p.0 > p.1) {
             return Err(bad());
         }
-        fill(object, shape, &parts, bake, ctx)?;
+        fill(object, shape, &parts, bake, &mut copied, ctx)?;
     }
     set_sources(model, path);
     for index in 0..model.objects.len() {
-        while model.objects[index].instances.len() > 1 {
-            let copy = split_last(&mut model.objects[index]);
+        while let Some(copy) = split_last(&mut model.objects[index]) {
             model.objects.push(copy);
         }
     }
@@ -302,12 +306,10 @@ pub(super) fn load(path: &Path, check_version: bool, parts: &BTreeMap<String, Ve
 }
 
 /// A copy of an object that takes its last instance over. Copies have a filament.
-fn split_last(object: &mut ModelObject) -> ModelObject {
-    let mut copy = object.duplicate();
-    copy.instances.drain(..copy.instances.len() - 1);
-    object.instances.pop();
+fn split_last(object: &mut ModelObject) -> Option<ModelObject> {
+    let mut copy = object.split_last_instance()?;
     if copy.config.int("extruder").unwrap_or_default() == 0 {
         copy.config.insert("extruder", orca_config::Value::Int(1));
     }
-    copy
+    Some(copy)
 }

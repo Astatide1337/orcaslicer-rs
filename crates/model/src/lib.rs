@@ -386,6 +386,18 @@ impl ModelObject {
 }
 
 impl ModelObject {
+    /// Moves the last instance of several to a copy of the object.
+    pub fn split_last_instance(&mut self) -> Option<Self> {
+        let last = self.instances.pop()?;
+        if self.instances.is_empty() {
+            self.instances.push(last);
+            return None;
+        }
+        let others = std::mem::replace(&mut self.instances, vec![last]);
+        let copy = self.duplicate();
+        self.instances = others;
+        Some(copy)
+    }
     /// Model::add_object(const ModelObject&) duplicates the whole instance list.
     pub fn duplicate(&self) -> Self {
         let mut copy = self.clone();
