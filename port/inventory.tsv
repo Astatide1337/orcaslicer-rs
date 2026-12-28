@@ -129,8 +129,8 @@ src/libslic3r/Color.hpp	188	todo
 src/libslic3r/ColorDecomposeRecipe.cpp	532	todo		
 src/libslic3r/ColorDecomposeRecipe.hpp	64	todo		
 src/libslic3r/CommonDefs.hpp	22	todo		
-src/libslic3r/Config.cpp	2204	todo		
-src/libslic3r/Config.hpp	3154	todo		
+src/libslic3r/Config.cpp	2204	partial	crates/config	oracle/config/run.sh; plugin manifest and diff report missing
+src/libslic3r/Config.hpp	3154	partial	crates/config	oracle/config/run.sh
 src/libslic3r/ConnectedBodies.cpp	325	todo		
 src/libslic3r/ConnectedBodies.hpp	63	todo		
 src/libslic3r/ContourZ.cpp	252	todo		
@@ -319,7 +319,7 @@ src/libslic3r/GCode/SpiralVase.cpp	227	todo
 src/libslic3r/GCode/SpiralVase.hpp	55	todo		
 src/libslic3r/GCode/ThumbnailData.cpp	90	todo		
 src/libslic3r/GCode/ThumbnailData.hpp	84	todo		
-src/libslic3r/GCode/Thumbnails.cpp	623	todo		
+src/libslic3r/GCode/Thumbnails.cpp	623	partial	crates/config/src/thumbnails.rs	list parsing only
 src/libslic3r/GCode/Thumbnails.hpp	112	todo		
 src/libslic3r/GCode/TimelapsePosPicker.cpp	685	todo		
 src/libslic3r/GCode/TimelapsePosPicker.hpp	93	todo		
@@ -463,9 +463,9 @@ src/libslic3r/Print.hpp	1701	todo
 src/libslic3r/PrintApply.cpp	2341	todo		
 src/libslic3r/PrintBase.cpp	171	todo		
 src/libslic3r/PrintBase.hpp	699	todo		
-src/libslic3r/PrintConfig.cpp	14506	todo		
-src/libslic3r/PrintConfig.hpp	2836	todo		
-src/libslic3r/PrintConfigConstants.hpp	7	todo		
+src/libslic3r/PrintConfig.cpp	14506	partial	crates/config	oracle/config/run.sh; normalize, variant updates and validate missing
+src/libslic3r/PrintConfig.hpp	2836	partial	crates/config	oracle/config/run.sh
+src/libslic3r/PrintConfigConstants.hpp	7	done	crates/config/src/defs/table.rs	generated from the reference
 src/libslic3r/PrintObject.cpp	5620	todo		
 src/libslic3r/PrintObjectSlice.cpp	1821	todo		
 src/libslic3r/PrintRegion.cpp	120	todo		

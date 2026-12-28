@@ -49,9 +49,7 @@ pub struct Clipper2Exception {
 
 impl Clipper2Exception {
     pub fn new(description: &str) -> Self {
-        Self {
-            description: description.to_string(),
-        }
+        Self { description: description.to_string() }
     }
 
     pub fn description(&self) -> &str {
@@ -314,12 +312,7 @@ where
 {
     /// Create a new rectangle
     pub fn new(left: T, top: T, right: T, bottom: T) -> Self {
-        Self {
-            left,
-            top,
-            right,
-            bottom,
-        }
+        Self { left, top, right, bottom }
     }
 
     /// Create a rectangle, valid by default or invalid if specified
@@ -329,19 +322,9 @@ where
         T: num_traits::Bounded,
     {
         if is_valid {
-            Self {
-                left: T::zero(),
-                top: T::zero(),
-                right: T::zero(),
-                bottom: T::zero(),
-            }
+            Self { left: T::zero(), top: T::zero(), right: T::zero(), bottom: T::zero() }
         } else {
-            Self {
-                left: T::max_value(),
-                top: T::max_value(),
-                right: T::min_value(),
-                bottom: T::min_value(),
-            }
+            Self { left: T::max_value(), top: T::max_value(), right: T::min_value(), bottom: T::min_value() }
         }
     }
 
@@ -351,12 +334,7 @@ where
     where
         T: num_traits::Bounded,
     {
-        Self {
-            left: T::max_value(),
-            top: T::max_value(),
-            right: T::min_value(),
-            bottom: T::min_value(),
-        }
+        Self { left: T::max_value(), top: T::max_value(), right: T::min_value(), bottom: T::min_value() }
     }
 
     /// Get midpoint of rectangle
@@ -390,35 +368,16 @@ where
     /// Check if another rectangle is fully contained within this rectangle
     /// Direct port from clipper.core.h line 357
     pub fn contains_rect(&self, rec: &Rect<T>) -> bool {
-        rec.left >= self.left
-            && rec.right <= self.right
-            && rec.top >= self.top
-            && rec.bottom <= self.bottom
+        rec.left >= self.left && rec.right <= self.right && rec.top >= self.top && rec.bottom <= self.bottom
     }
 
     /// Check if this rectangle intersects with another
     /// Direct port from clipper.core.h line 372
     pub fn intersects(&self, rec: &Rect<T>) -> bool {
-        let max_left = if self.left > rec.left {
-            self.left
-        } else {
-            rec.left
-        };
-        let min_right = if self.right < rec.right {
-            self.right
-        } else {
-            rec.right
-        };
-        let max_top = if self.top > rec.top {
-            self.top
-        } else {
-            rec.top
-        };
-        let min_bottom = if self.bottom < rec.bottom {
-            self.bottom
-        } else {
-            rec.bottom
-        };
+        let max_left = if self.left > rec.left { self.left } else { rec.left };
+        let min_right = if self.right < rec.right { self.right } else { rec.right };
+        let max_top = if self.top > rec.top { self.top } else { rec.top };
+        let min_bottom = if self.bottom < rec.bottom { self.bottom } else { rec.bottom };
 
         max_left <= min_right && max_top <= min_bottom
     }
@@ -478,10 +437,7 @@ where
     T: PartialEq,
 {
     fn eq(&self, other: &Self) -> bool {
-        self.left == other.left
-            && self.right == other.right
-            && self.top == other.top
-            && self.bottom == other.bottom
+        self.left == other.left && self.right == other.right && self.top == other.top && self.bottom == other.bottom
     }
 }
 
@@ -492,26 +448,10 @@ where
     T: Num + Copy + PartialOrd,
 {
     fn add_assign(&mut self, other: Self) {
-        self.left = if self.left < other.left {
-            self.left
-        } else {
-            other.left
-        };
-        self.top = if self.top < other.top {
-            self.top
-        } else {
-            other.top
-        };
-        self.right = if self.right > other.right {
-            self.right
-        } else {
-            other.right
-        };
-        self.bottom = if self.bottom > other.bottom {
-            self.bottom
-        } else {
-            other.bottom
-        };
+        self.left = if self.left < other.left { self.left } else { other.left };
+        self.top = if self.top < other.top { self.top } else { other.top };
+        self.right = if self.right > other.right { self.right } else { other.right };
+        self.bottom = if self.bottom > other.bottom { self.bottom } else { other.bottom };
     }
 }
 
@@ -643,8 +583,7 @@ pub fn cross_product_three_points<T>(pt1: Point<T>, pt2: Point<T>, pt3: Point<T>
 where
     T: Copy + ToF64,
 {
-    (pt2.x - pt1.x).to_f64() * (pt3.y - pt2.y).to_f64()
-        - (pt2.y - pt1.y).to_f64() * (pt3.x - pt2.x).to_f64()
+    (pt2.x - pt1.x).to_f64() * (pt3.y - pt2.y).to_f64() - (pt2.y - pt1.y).to_f64() * (pt3.x - pt2.x).to_f64()
 }
 
 /// Calculate cross product of two vectors
@@ -664,8 +603,7 @@ pub fn dot_product_three_points<T>(pt1: Point<T>, pt2: Point<T>, pt3: Point<T>) 
 where
     T: Copy + ToF64,
 {
-    (pt2.x - pt1.x).to_f64() * (pt3.x - pt2.x).to_f64()
-        + (pt2.y - pt1.y).to_f64() * (pt3.y - pt2.y).to_f64()
+    (pt2.x - pt1.x).to_f64() * (pt3.x - pt2.x).to_f64() + (pt2.y - pt1.y).to_f64() * (pt3.y - pt2.y).to_f64()
 }
 
 /// Calculate dot product of two vectors
@@ -713,10 +651,7 @@ pub fn multiply_u64(a: u64, b: u64) -> UInt128Struct {
     let lobits = lo(x3) << 32 | lo(x1);
     let hibits = hi(a) * hi(b) + hi(x2) + hi(x3);
 
-    UInt128Struct {
-        lo: lobits,
-        hi: hibits,
-    }
+    UInt128Struct { lo: lobits, hi: hibits }
 }
 
 /// Check if products a*b and c*d are equal using exact 128-bit arithmetic
@@ -797,11 +732,7 @@ pub fn check_precision_range(precision: &mut i32, error_code: &mut i32) {
     // In Rust, we return the error instead of calling DoError with exceptions
     // This matches the C++ behavior when exceptions are disabled
 
-    *precision = if *precision > 0 {
-        CLIPPER2_MAX_DEC_PRECISION
-    } else {
-        -CLIPPER2_MAX_DEC_PRECISION
-    };
+    *precision = if *precision > 0 { CLIPPER2_MAX_DEC_PRECISION } else { -CLIPPER2_MAX_DEC_PRECISION };
 }
 
 /// Check precision range without error code (convenience function)
@@ -966,11 +897,7 @@ where
 /// Calculate squared perpendicular distance from point to line
 /// Direct port from clipper.core.h line 840
 #[inline]
-pub fn perpendicular_distance_from_line_sqr<T>(
-    pt: Point<T>,
-    line1: Point<T>,
-    line2: Point<T>,
-) -> f64
+pub fn perpendicular_distance_from_line_sqr<T>(pt: Point<T>, line1: Point<T>, line2: Point<T>) -> f64
 where
     T: Copy + ToF64,
 {
@@ -1083,13 +1010,7 @@ pub enum PointInPolygonResult {
 /// Calculate exact intersection point between two line segments for Point64
 /// Direct port from clipper.core.h line 902 - simplified version for i64 coordinates
 #[inline]
-pub fn get_segment_intersect_pt(
-    ln1a: Point64,
-    ln1b: Point64,
-    ln2a: Point64,
-    ln2b: Point64,
-    ip: &mut Point64,
-) -> bool {
+pub fn get_segment_intersect_pt(ln1a: Point64, ln1b: Point64, ln2a: Point64, ln2b: Point64, ip: &mut Point64) -> bool {
     // https://en.wikipedia.org/wiki/Line%E2%80%93line_intersection
     let dx1 = (ln1b.x - ln1a.x) as f64;
     let dy1 = (ln1b.y - ln1a.y) as f64;
@@ -1123,13 +1044,7 @@ pub fn get_segment_intersect_pt(
 /// Calculate intersection point between two line segments for PointD (floating-point)
 /// Direct port from clipper.core.h line 952 (floating-point specialization)
 #[inline]
-pub fn get_segment_intersect_pt_d(
-    ln1a: PointD,
-    ln1b: PointD,
-    ln2a: PointD,
-    ln2b: PointD,
-    ip: &mut PointD,
-) -> bool {
+pub fn get_segment_intersect_pt_d(ln1a: PointD, ln1b: PointD, ln2a: PointD, ln2b: PointD, ip: &mut PointD) -> bool {
     // https://en.wikipedia.org/wiki/Line%E2%80%93line_intersection
     let dx1 = ln1b.x - ln1a.x;
     let dy1 = ln1b.y - ln1a.y;
@@ -1211,20 +1126,14 @@ pub fn point_in_polygon(pt: Point64, polygon: &Path64) -> PointInPolygonResult {
 
         // Skip vertices while moving in same direction relative to pt.y
         if is_above {
-            while curr_idx != polygon.len()
-                && (!wrap_to_start || curr_idx < first_idx)
-                && polygon[curr_idx].y < pt.y
-            {
+            while curr_idx != polygon.len() && (!wrap_to_start || curr_idx < first_idx) && polygon[curr_idx].y < pt.y {
                 curr_idx += 1;
             }
             if curr_idx == polygon.len() || (wrap_to_start && curr_idx >= first_idx) {
                 continue;
             }
         } else {
-            while curr_idx != polygon.len()
-                && (!wrap_to_start || curr_idx < first_idx)
-                && polygon[curr_idx].y > pt.y
-            {
+            while curr_idx != polygon.len() && (!wrap_to_start || curr_idx < first_idx) && polygon[curr_idx].y > pt.y {
                 curr_idx += 1;
             }
             if curr_idx == polygon.len() || (wrap_to_start && curr_idx >= first_idx) {
@@ -1233,11 +1142,7 @@ pub fn point_in_polygon(pt: Point64, polygon: &Path64) -> PointInPolygonResult {
         }
 
         let curr = &polygon[curr_idx];
-        let prev_idx = if curr_idx == 0 {
-            polygon.len() - 1
-        } else {
-            curr_idx - 1
-        };
+        let prev_idx = if curr_idx == 0 { polygon.len() - 1 } else { curr_idx - 1 };
         let prev = &polygon[prev_idx];
 
         if curr.y == pt.y {
@@ -1271,16 +1176,8 @@ pub fn point_in_polygon(pt: Point64, polygon: &Path64) -> PointInPolygonResult {
 
     // Final edge case check
     if is_above != starting_above {
-        let curr_idx = if curr_idx >= polygon.len() {
-            0
-        } else {
-            curr_idx
-        };
-        let prev_idx = if curr_idx == 0 {
-            polygon.len() - 1
-        } else {
-            curr_idx - 1
-        };
+        let curr_idx = if curr_idx >= polygon.len() { 0 } else { curr_idx };
+        let prev_idx = if curr_idx == 0 { polygon.len() - 1 } else { curr_idx - 1 };
         let curr = &polygon[curr_idx];
         let prev = &polygon[prev_idx];
         let d = cross_product_sign(*prev, *curr, pt);
@@ -1292,11 +1189,7 @@ pub fn point_in_polygon(pt: Point64, polygon: &Path64) -> PointInPolygonResult {
         }
     }
 
-    if val == 0 {
-        PointInPolygonResult::IsOutside
-    } else {
-        PointInPolygonResult::IsInside
-    }
+    if val == 0 { PointInPolygonResult::IsOutside } else { PointInPolygonResult::IsInside }
 }
 
 /// Get bounding rectangle for a single path - using existing implementation
@@ -1351,12 +1244,7 @@ where
 /// Scale a path with type conversion and separate x/y scales
 /// Direct port from clipper.core.h line 523
 #[inline]
-pub fn scale_path<T1, T2>(
-    path: &Path<T2>,
-    scale_x: f64,
-    scale_y: f64,
-    error_code: &mut i32,
-) -> Path<T1>
+pub fn scale_path<T1, T2>(path: &Path<T2>, scale_x: f64, scale_y: f64, error_code: &mut i32) -> Path<T1>
 where
     T1: Num + Copy + PartialOrd + FromF64,
     T2: Copy + ToF64,
@@ -1402,12 +1290,7 @@ where
 /// Includes range checking for integral output types
 /// Direct port from clipper.core.h line 557
 #[inline]
-pub fn scale_paths<T1, T2>(
-    paths: &Paths<T2>,
-    scale_x: f64,
-    scale_y: f64,
-    error_code: &mut i32,
-) -> Paths<T1>
+pub fn scale_paths<T1, T2>(paths: &Paths<T2>, scale_x: f64, scale_y: f64, error_code: &mut i32) -> Paths<T1>
 where
     T1: Num + Copy + PartialOrd + FromF64,
     T2: Copy + ToF64,
@@ -1547,11 +1430,7 @@ where
 /// Strip near-equal consecutive points from multiple paths
 /// Direct port from clipper.core.h line 647
 #[inline]
-pub fn strip_near_equal_paths<T>(
-    paths: &Paths<T>,
-    max_dist_sqrd: f64,
-    is_closed_path: bool,
-) -> Paths<T>
+pub fn strip_near_equal_paths<T>(paths: &Paths<T>, max_dist_sqrd: f64, is_closed_path: bool) -> Paths<T>
 where
     T: Copy + ToF64 + PartialEq + Num,
 {
@@ -1599,11 +1478,7 @@ where
 /// `i64::MAX` and -infinity `i64::MIN`, either of which would overflow there.
 #[inline]
 pub fn nearbyint_f64(x: f64) -> f64 {
-    if x.is_finite() {
-        x.round_ties_even()
-    } else {
-        f64::NAN
-    }
+    if x.is_finite() { x.round_ties_even() } else { f64::NAN }
 }
 
 /// Get the sign of a value: -1, 0, or 1
@@ -1648,13 +1523,7 @@ pub fn cross_product_sign(pt1: Point64, pt2: Point64, pt3: Point64) -> i32 {
 /// Check if two line segments intersect
 /// Direct port from clipper.core.h line 1003 - parametric algorithm
 #[inline]
-pub fn segments_intersect(
-    seg1a: Point64,
-    seg1b: Point64,
-    seg2a: Point64,
-    seg2b: Point64,
-    inclusive: bool,
-) -> bool {
+pub fn segments_intersect(seg1a: Point64, seg1b: Point64, seg2a: Point64, seg2b: Point64, inclusive: bool) -> bool {
     let dy1 = (seg1b.y - seg1a.y) as f64;
     let dx1 = (seg1b.x - seg1a.x) as f64;
     let dy2 = (seg2b.y - seg2a.y) as f64;
@@ -1680,11 +1549,7 @@ pub fn segments_intersect(
         if t == 0.0 {
             return true;
         }
-        if t > 0.0 {
-            cp > 0.0 && t <= cp
-        } else {
-            cp < 0.0 && t >= cp
-        }
+        if t > 0.0 { cp > 0.0 && t <= cp } else { cp < 0.0 && t >= cp }
     } else {
         let t = (seg1a.x - seg2a.x) as f64 * dy2 - (seg1a.y - seg2a.y) as f64 * dx2;
         if t == 0.0 {
@@ -1701,11 +1566,7 @@ pub fn segments_intersect(
         if t == 0.0 {
             return false;
         }
-        if t > 0.0 {
-            cp > 0.0 && t < cp
-        } else {
-            cp < 0.0 && t > cp
-        }
+        if t > 0.0 { cp > 0.0 && t < cp } else { cp < 0.0 && t > cp }
     }
 }
 
@@ -1764,23 +1625,13 @@ where
 /// Generate an elliptical path inscribed in a rectangle
 /// Direct port from clipper.core.h Ellipse(const Rect<T>&) overload
 pub fn ellipse_rect64(rect: &Rect64, steps: usize) -> Path64 {
-    ellipse_point64(
-        rect.mid_point(),
-        rect.width() as f64 * 0.5,
-        rect.height() as f64 * 0.5,
-        steps,
-    )
+    ellipse_point64(rect.mid_point(), rect.width() as f64 * 0.5, rect.height() as f64 * 0.5, steps)
 }
 
 /// Generate an elliptical path inscribed in a rectangle
 /// Direct port from clipper.core.h Ellipse(const Rect<T>&) overload
 pub fn ellipse_rect_d(rect: &RectD, steps: usize) -> PathD {
-    ellipse_point_d(
-        rect.mid_point(),
-        rect.width() * 0.5,
-        rect.height() * 0.5,
-        steps,
-    )
+    ellipse_point_d(rect.mid_point(), rect.width() * 0.5, rect.height() * 0.5, steps)
 }
 
 /// Generate an elliptical path around a center point
@@ -1790,11 +1641,7 @@ pub fn ellipse_point64(center: Point64, radius_x: f64, radius_y: f64, steps: usi
         return Path64::new();
     }
     let radius_y = if radius_y <= 0.0 { radius_x } else { radius_y };
-    let steps = if steps <= 2 {
-        (constants::PI * ((radius_x + radius_y) / 2.0).sqrt()) as usize
-    } else {
-        steps
-    };
+    let steps = if steps <= 2 { (constants::PI * ((radius_x + radius_y) / 2.0).sqrt()) as usize } else { steps };
     if steps == 0 {
         return Path64::new();
     }
@@ -1804,10 +1651,7 @@ pub fn ellipse_point64(center: Point64, radius_x: f64, radius_y: f64, steps: usi
     let mut dx = co;
     let mut dy = si;
     let mut result = Path64::with_capacity(steps);
-    result.push(Point64::new(
-        (center.x as f64 + radius_x).round() as i64,
-        center.y,
-    ));
+    result.push(Point64::new((center.x as f64 + radius_x).round() as i64, center.y));
     for _ in 1..steps {
         result.push(Point64::new(
             (center.x as f64 + radius_x * dx).round() as i64,
@@ -1827,11 +1671,7 @@ pub fn ellipse_point_d(center: PointD, radius_x: f64, radius_y: f64, steps: usiz
         return PathD::new();
     }
     let radius_y = if radius_y <= 0.0 { radius_x } else { radius_y };
-    let steps = if steps <= 2 {
-        (constants::PI * ((radius_x + radius_y) / 2.0).sqrt()) as usize
-    } else {
-        steps
-    };
+    let steps = if steps <= 2 { (constants::PI * ((radius_x + radius_y) / 2.0).sqrt()) as usize } else { steps };
     if steps == 0 {
         return PathD::new();
     }
@@ -1843,10 +1683,7 @@ pub fn ellipse_point_d(center: PointD, radius_x: f64, radius_y: f64, steps: usiz
     let mut result = PathD::with_capacity(steps);
     result.push(PointD::new(center.x + radius_x, center.y));
     for _ in 1..steps {
-        result.push(PointD::new(
-            center.x + radius_x * dx,
-            center.y + radius_y * dy,
-        ));
+        result.push(PointD::new(center.x + radius_x * dx, center.y + radius_y * dy));
         let x = dx * co - dy * si;
         dy = dy * co + dx * si;
         dx = x;

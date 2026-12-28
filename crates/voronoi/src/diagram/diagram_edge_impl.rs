@@ -42,9 +42,8 @@ impl Diagram {
 
     /// Returns an edge associated with the edge id
     pub fn edge(&self, edge_id: EdgeIndex) -> Result<&Edge, BvError> {
-        self.edge_(edge_id).ok_or_else(|| {
-            BvError::IdError(format!("The edge with id:{} does not exist", edge_id.u32()))
-        })
+        self.edge_(edge_id)
+            .ok_or_else(|| BvError::IdError(format!("The edge with id:{} does not exist", edge_id.u32())))
     }
 
     /// Return the edge represented as a straight line
@@ -60,10 +59,7 @@ impl Diagram {
     #[inline]
     pub fn edge_as_line(&self, edge_id: EdgeIndex) -> Result<[f64; 4], BvError> {
         self.edge_as_line_(edge_id).ok_or_else(|| {
-            BvError::IdError(format!(
-                "Edge id:{} (probably) does not exists, or some vertex is missing",
-                edge_id.u32()
-            ))
+            BvError::IdError(format!("Edge id:{} (probably) does not exists, or some vertex is missing", edge_id.u32()))
         })
     }
 
@@ -104,9 +100,7 @@ impl Diagram {
             }
 
             if v1.is_none()
-                || v1
-                    .and_then(|v1| self.vertex_is_site_point_(v1))
-                    .unwrap_or(true)
+                || v1.and_then(|v1| self.vertex_is_site_point_(v1)).unwrap_or(true)
                 || !self.edge_(edge_id).is_some_and(|x| x.is_primary())
             {
                 // Don't expand from this edge
@@ -131,12 +125,7 @@ impl Diagram {
     }
 
     /// Create and insert a new edge
-    fn create_and_insert_edge(
-        &mut self,
-        cell_id: CellIndex,
-        is_linear: bool,
-        is_primary: bool,
-    ) -> EdgeIndex {
+    fn create_and_insert_edge(&mut self, cell_id: CellIndex, is_linear: bool, is_primary: bool) -> EdgeIndex {
         let new_edge_id = EdgeIndex::new(self.edges_.len() as u32);
         let new_edge = Edge::new_(new_edge_id, cell_id, is_linear, is_primary);
         self.edges_.push(new_edge);
@@ -161,12 +150,8 @@ impl Diagram {
     #[inline]
     /// Returns the color field of the edge.
     pub fn edge_get_color(&self, edge_id: EdgeIndex) -> Result<ColorType, BvError> {
-        self.edge_get_color_(edge_id).ok_or_else(|| {
-            BvError::IdError(format!(
-                "edge id {} (probably) does not exists",
-                edge_id.u32()
-            ))
-        })
+        self.edge_get_color_(edge_id)
+            .ok_or_else(|| BvError::IdError(format!("edge id {} (probably) does not exists", edge_id.u32())))
     }
 
     #[inline]
@@ -227,9 +212,8 @@ impl Diagram {
 
     #[inline]
     pub fn edge_get_next(&self, edge_id: EdgeIndex) -> Result<EdgeIndex, BvError> {
-        self.edge_get_next_(edge_id).ok_or_else(|| {
-            BvError::IdError(format!("Edge {} did not have any next edge", edge_id.u32()))
-        })
+        self.edge_get_next_(edge_id)
+            .ok_or_else(|| BvError::IdError(format!("Edge {} did not have any next edge", edge_id.u32())))
     }
 
     #[inline]
@@ -239,9 +223,8 @@ impl Diagram {
 
     #[inline]
     pub fn edge_get_prev(&self, edge_id: EdgeIndex) -> Result<EdgeIndex, BvError> {
-        self.edge_get_prev_(edge_id).ok_or_else(|| {
-            BvError::IdError(format!("Edge {} did not have any prev edge", edge_id.u32()))
-        })
+        self.edge_get_prev_(edge_id)
+            .ok_or_else(|| BvError::IdError(format!("Edge {} did not have any prev edge", edge_id.u32())))
     }
 
     /// Returns true if the edge is finite (segment, parabolic arc).
@@ -278,9 +261,7 @@ impl Diagram {
     pub(super) fn remove_edge_(&mut self, edge: EdgeIndex) {
         // Update the endpoints of the incident edges to the second vertex.
         let vertex = self.edge_get_vertex0_(edge);
-        let mut updated_edge = self
-            .edge_get_twin_(edge)
-            .and_then(|e| self.edge_rot_next(e));
+        let mut updated_edge = self.edge_get_twin_(edge).and_then(|e| self.edge_rot_next(e));
 
         while updated_edge != self.edge_get_twin_(edge) {
             if let Some(u_edge) = updated_edge {
@@ -297,31 +278,19 @@ impl Diagram {
             // Update prev/next pointers for the incident edges.
             if let Some(next) = self.edge_rot_next(edge1) {
                 //edge1_rot_next->twin()->next(edge2_rot_prev);
-                let _ = self
-                    .edge_get_twin_(next)
-                    .map(|t| self.edge_set_next_(t, self.edge_rot_prev(edge2)));
+                let _ = self.edge_get_twin_(next).map(|t| self.edge_set_next_(t, self.edge_rot_prev(edge2)));
 
                 //edge2_rot_prev->prev(edge1_rot_next->twin());
-                let _ = self
-                    .edge_rot_prev(edge2)
-                    .map(|p| self.edge_set_prev_(p, self.edge_get_twin_(next)));
+                let _ = self.edge_rot_prev(edge2).map(|p| self.edge_set_prev_(p, self.edge_get_twin_(next)));
             }
         }
 
         //edge1_rot_prev->prev(edge2_rot_next->twin());
         let _ = self.edge_rot_prev(edge1).map(|e| {
-            self.edge_set_prev_(
-                e,
-                edge2
-                    .and_then(|e| self.edge_rot_next(e))
-                    .and_then(|n| self.edge_get_twin_(n)),
-            )
+            self.edge_set_prev_(e, edge2.and_then(|e| self.edge_rot_next(e)).and_then(|n| self.edge_get_twin_(n)))
         });
 
-        if let Some(nt) = edge2
-            .and_then(|e| self.edge_rot_next(e))
-            .and_then(|n| self.edge_get_twin_(n))
-        {
+        if let Some(nt) = edge2.and_then(|e| self.edge_rot_next(e)).and_then(|n| self.edge_get_twin_(n)) {
             //edge2_rot_next->twin()->next(edge1_rot_prev);
             self.edge_set_next_(nt, self.edge_rot_prev(edge1));
         }
@@ -345,8 +314,7 @@ impl Diagram {
 
     #[inline]
     pub(crate) fn edge_get_vertex1_(&self, edge_id: EdgeIndex) -> Option<VertexIndex> {
-        self.edge_get_twin_(edge_id)
-            .and_then(|twin| self.edge_get_vertex0_(twin))
+        self.edge_get_twin_(edge_id).and_then(|twin| self.edge_get_vertex0_(twin))
     }
 
     #[inline]
@@ -372,16 +340,14 @@ impl Diagram {
     /// Returns a pointer to the rotation next edge
     /// over the starting point of the half-edge.
     pub fn edge_rot_next(&self, edge_id: EdgeIndex) -> Option<EdgeIndex> {
-        self.edge_get_prev_(edge_id)
-            .and_then(|p| self.edge_get_twin_(p))
+        self.edge_get_prev_(edge_id).and_then(|p| self.edge_get_twin_(p))
     }
 
     #[inline]
     /// Returns a pointer to the rotation previous edge
     /// over the starting point of the half-edge.
     pub fn edge_rot_prev(&self, edge_id: EdgeIndex) -> Option<EdgeIndex> {
-        self.edge_get_twin_(edge_id)
-            .and_then(|twin| self.edge_get_next_(twin))
+        self.edge_get_twin_(edge_id).and_then(|twin| self.edge_get_next_(twin))
     }
 
     /// Insert a new half-edge into the output data structure.
@@ -400,12 +366,10 @@ impl Diagram {
         let is_primary = crate::site_event::SiteEvent::is_primary_edge(&site1, &site2);
 
         // Create a new half-edge that belongs to the first site.
-        let edge1_id =
-            self.create_and_insert_edge(CellIndex::new(site1_index), is_linear, is_primary);
+        let edge1_id = self.create_and_insert_edge(CellIndex::new(site1_index), is_linear, is_primary);
 
         // Create a new half-edge that belongs to the second site.
-        let edge2_id =
-            self.create_and_insert_edge(CellIndex::new(site2_index), is_linear, is_primary);
+        let edge2_id = self.create_and_insert_edge(CellIndex::new(site2_index), is_linear, is_primary);
 
         // Add the initial cell during the first edge insertion.
         if self.cells_.is_empty() {
@@ -453,18 +417,10 @@ impl Diagram {
         let is_primary = crate::site_event::SiteEvent::<I>::is_primary_edge(&site1, &site3);
 
         // Add a new half-edge.
-        let new_edge1_id = self.create_and_insert_edge(
-            CellIndex::new(site1.sorted_index()),
-            is_linear,
-            is_primary,
-        );
+        let new_edge1_id = self.create_and_insert_edge(CellIndex::new(site1.sorted_index()), is_linear, is_primary);
 
         // Add a new half-edge.
-        let new_edge2_id = self.create_and_insert_edge(
-            CellIndex::new(site3.sorted_index()),
-            is_linear,
-            is_primary,
-        );
+        let new_edge2_id = self.create_and_insert_edge(CellIndex::new(site3.sorted_index()), is_linear, is_primary);
 
         // Add a new Voronoi vertex.
         let new_vertex_id = self.vertex_new_2_(circle.x(), circle.y(), circle.is_site_point());
@@ -491,16 +447,14 @@ impl Diagram {
         //edge12->twin()->next(edge23);
         let edge12_twin_id = self.edge_get_twin_(edge12_id);
 
-        let _ = edge12_twin_id
-            .map(|edge12_twin_id| self.edge_set_next_(edge12_twin_id, Some(edge23_id)));
+        let _ = edge12_twin_id.map(|edge12_twin_id| self.edge_set_next_(edge12_twin_id, Some(edge23_id)));
 
         //edge23->prev(edge12->twin());
         self.edge_set_prev_(edge23_id, edge12_twin_id);
 
         //edge23->twin()->next(&new_edge2);
         let edge23_twin_id = self.edge_get_twin_(edge23_id);
-        let _ = edge23_twin_id
-            .map(|edge23_twin_id| self.edge_set_next_(edge23_twin_id, Some(new_edge2_id)));
+        let _ = edge23_twin_id.map(|edge23_twin_id| self.edge_set_next_(edge23_twin_id, Some(new_edge2_id)));
 
         //new_edge2.prev(edge23->twin());
         self.edge_set_prev_(new_edge2_id, edge23_twin_id);

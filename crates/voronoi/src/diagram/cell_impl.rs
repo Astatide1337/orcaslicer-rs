@@ -16,12 +16,7 @@ use crate::prelude::*;
 
 impl Cell {
     pub fn new(id: CellIndex, source_index: SourceIndex, source_category: ColorType) -> Self {
-        Cell {
-            id_: id,
-            source_index_: source_index,
-            incident_edge_: None,
-            color_: source_category,
-        }
+        Cell { id_: id, source_index_: source_index, incident_edge_: None, color_: source_category }
     }
 
     #[inline(always)]

@@ -52,21 +52,14 @@ fn direction(d: &Diagram, e: EdgeId, segments: &[Segment]) -> Option<V> {
     let length = dot(&line, &line);
     let projection = dot(&line, &sub(&p, &u));
     let [x, y] = std::array::from_fn(|i| (&f[i] - &u[i]) * &length - &line[i] * &projection);
-    Some(if turn(&chord, &sub(&f, &p)) == Minus {
-        [-y, x]
-    } else {
-        [y, -x]
-    })
+    Some(if turn(&chord, &sub(&f, &p)) == Minus { [-y, x] } else { [y, -x] })
 }
 pub fn planar_angle(d: &Diagram, segments: &[Segment]) -> bool {
     for v in d.vertices() {
         let Ok(start) = v.get_incident_edge() else {
             continue;
         };
-        let dirs: Vec<_> = d
-            .edge_rot_next_iterator(start)
-            .filter_map(|id| direction(d, id, segments))
-            .collect();
+        let dirs: Vec<_> = d.edge_rot_next_iterator(start).filter_map(|id| direction(d, id, segments)).collect();
         let n = dirs.len();
         if n < 3 {
             continue;
@@ -124,12 +117,7 @@ mod tests {
     use super::*;
     #[test]
     fn cyclic_order_and_crossings() {
-        let square = [
-            [0, 0, 100, 0],
-            [100, 0, 100, 100],
-            [100, 100, 0, 100],
-            [0, 100, 0, 0],
-        ];
+        let square = [[0, 0, 100, 0], [100, 0, 100, 100], [100, 100, 0, 100], [0, 100, 0, 0]];
         let mut d = construct_voronoi(&[], &square).unwrap();
         for i in d.decoupled_vertices_iter() {
             let v = d.vertex_mut(i);
@@ -153,9 +141,6 @@ mod tests {
     #[test]
     fn exact_even_at_underflow() {
         let x = f64::from_bits(1);
-        assert_eq!(
-            turn(&[integer(x), integer(0.)], &[integer(0.), integer(x)]),
-            Plus
-        );
+        assert_eq!(turn(&[integer(x), integer(0.)], &[integer(0.), integer(x)]), Plus);
     }
 }

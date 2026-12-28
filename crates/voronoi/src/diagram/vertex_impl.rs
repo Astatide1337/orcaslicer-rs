@@ -16,18 +16,8 @@ use std::cmp::Ordering;
 
 impl Vertex {
     pub fn new_3(id: VertexIndex, x: f64, y: f64, is_site_vertex: bool) -> Vertex {
-        let color = if is_site_vertex {
-            ColorBits::SITE_VERTEX__BIT.0
-        } else {
-            ColorBits::ZERO.0
-        };
-        Self {
-            id_: id,
-            x_: x,
-            y_: y,
-            incident_edge_: None,
-            color_: color,
-        }
+        let color = if is_site_vertex { ColorBits::SITE_VERTEX__BIT.0 } else { ColorBits::ZERO.0 };
+        Self { id_: id, x_: x, y_: y, incident_edge_: None, color_: color }
     }
 
     pub(super) fn vertex_equality_predicate_eq(&self, other: &Self) -> bool {
@@ -47,9 +37,7 @@ impl Vertex {
 
     #[inline]
     pub fn get_incident_edge(&self) -> Result<EdgeIndex, BvError> {
-        self.incident_edge_.ok_or_else(|| {
-            BvError::InternalError("Vertex didn't have an incident_edge".to_string())
-        })
+        self.incident_edge_.ok_or_else(|| BvError::InternalError("Vertex didn't have an incident_edge".to_string()))
     }
 
     /// returns the x coordinate of the circle event

@@ -81,11 +81,7 @@ pub fn detect_known_issues(d: &Diagram, segments: &[Segment]) -> Option<Issue> {
             }
         }
     }
-    for cell in d
-        .cells()
-        .iter()
-        .filter(|c| c.contains_segment() && !c.is_degenerate())
-    {
+    for cell in d.cells().iter().filter(|c| c.contains_segment() && !c.is_degenerate()) {
         let Some((mut e, end)) = segment_cell_range(d, cell, segments) else {
             return Some(Issue::MissingVertex);
         };
@@ -109,10 +105,7 @@ pub struct CheckedDiagram {
     pub rotation: Option<f64>,
 }
 fn rotate([x, y]: Point, c: f64, s: f64) -> Point {
-    [
-        (c * x as f64 - s * y as f64).round() as i64,
-        (c * y as f64 + s * x as f64).round() as i64,
-    ]
+    [(c * x as f64 - s * y as f64).round() as i64, (c * y as f64 + s * x as f64).round() as i64]
 }
 /// Keep the last rotated diagram on failure, as Orca does.
 pub fn construct_checked(segments: &[Segment]) -> Result<CheckedDiagram, BvError> {
@@ -146,53 +139,27 @@ pub fn construct_checked(segments: &[Segment]) -> Result<CheckedDiagram, BvError
         }
         for (id, endpoint) in diagram.decoupled_vertices_iter().zip(mapped) {
             let v = diagram.vertex_mut(id);
-            [v.x_, v.y_] = endpoint.map_or_else(
-                || [c * v.x() + s * v.y(), c * v.y() - s * v.x()],
-                |p| p.map(|x| x as f64),
-            );
+            [v.x_, v.y_] =
+                endpoint.map_or_else(|| [c * v.x() + s * v.y(), c * v.y() - s * v.x()], |p| p.map(|x| x as f64));
         }
     }
-    Ok(CheckedDiagram {
-        diagram,
-        initial_issue,
-        issue,
-        rotation,
-    })
+    Ok(CheckedDiagram { diagram, initial_issue, issue, rotation })
 }
 
 /// The previous and next vertices must belong to the same oriented ring.
 /// Passing these explicitly avoids guessing connectivity at touching contours.
-pub fn point_cell_range(
-    d: &Diagram,
-    cell: &Cell,
-    segments: &[Segment],
-    previous: Point,
-    next: Point,
-) -> Option<Range> {
+pub fn point_cell_range(d: &Diagram, cell: &Cell, segments: &[Segment], previous: Point, next: Point) -> Option<Range> {
     let origin = source_point(cell, segments)?;
     let [a, b] = points(d, cell.get_incident_edge()?)?;
-    if ![a, b].into_iter().all(|v| {
-        is_finite(v)
-            && [v.x(), v.y()]
-                .into_iter()
-                .all(|x| x.abs() <= i64::MAX as f64)
-    }) {
+    if ![a, b].into_iter().all(|v| is_finite(v) && [v.x(), v.y()].into_iter().all(|x| x.abs() <= i64::MAX as f64)) {
         return None;
     }
-    let query = if to_point(a) == origin {
-        to_point(b)
-    } else {
-        to_point(a)
-    };
+    let query = if to_point(a) == origin { to_point(b) } else { to_point(a) };
     let unit = |[x, y]: Point| {
         let x = (x - origin[0]) as f64;
         let y = (y - origin[1]) as f64;
         let len = (x * x + y * y).sqrt();
-        if len == 0. {
-            [0., 0.]
-        } else {
-            [x / len, y / len]
-        }
+        if len == 0. { [0., 0.] } else { [x / len, y / len] }
     };
     let [qx, qy] = unit(query);
     let project = |p| {
@@ -201,11 +168,7 @@ pub fn point_cell_range(
     };
     let (an, at) = project(previous);
     let (cn, ct) = project(next);
-    let inside = if (an > 0.) != (cn > 0.) {
-        an > 0.
-    } else {
-        (an > 0.) == (ct < at)
-    };
+    let inside = if (an > 0.) != (cn > 0.) { an > 0. } else { (an > 0.) == (ct < at) };
     if !inside {
         return None;
     }
@@ -221,14 +184,7 @@ pub fn point_cell_range(
 
 /// Geometry/VoronoiUtils.cpp, adapted there from CuraEngine by Tim Kuipers
 /// and Ghostkeeper. The step is measured along the directrix.
-pub fn discretize_parabola(
-    focus: Point,
-    line: Segment,
-    start: Point,
-    end: Point,
-    step: i64,
-    angle: f32,
-) -> Vec<Point> {
+pub fn discretize_parabola(focus: Point, line: Segment, start: Point, end: Point, step: i64, angle: f32) -> Vec<Point> {
     let [a, b] = ends(line);
     let sub = |p: Point, q: Point| [p[0] - q[0], p[1] - q[1]];
     let dot = |p: Point, q: Point| p[0] * q[0] + p[1] * q[1];
@@ -250,17 +206,13 @@ pub fn discretize_parabola(
     let [x, y] = delta.map(|x| x as f64);
     let len = (x * x + y * y).sqrt();
     let sample = |x: i64| {
-        let [u, v] = rotate(
-            [x, x * x / (2 * d) + d / 2],
-            -y / len,
-            delta[0] as f64 / len,
-        );
+        let [u, v] = rotate([x, x * x / (2 * d) + d / 2], -y / len, delta[0] as f64 / len);
         [u + foot[0], v + foot[1]]
     };
     let dir = if sx > ex { -1 } else { 1 };
     let mark = ((angle as f64 * 0.5).atan() * d as f64) as i64;
-    let mut markers = [-mark * dir, 0, mark * dir]
-        .map(|x| ((sx - px) * dir < x * dir && x * dir < (ex - px) * dir).then_some(x));
+    let mut markers =
+        [-mark * dir, 0, mark * dir].map(|x| ((sx - px) * dir < x * dir && x * dir < (ex - px) * dir).then_some(x));
     let mut out = vec![start];
     let count = ((ex - sx).abs() as f64 / step as f64).round() as i64;
     for i in 1..count {

@@ -35,9 +35,9 @@ impl Diagram {
     /// Returns a Cell reference belonging to the cell_id
     pub fn cell(&self, cell_id: CellIndex) -> Result<&Cell, BvError> {
         debug_assert_eq!(self.cells_[cell_id.usize()].id_, cell_id);
-        self.cells_.get(cell_id.usize()).ok_or_else(|| {
-            BvError::IdError(format!("The cell with id:{} does not exist", cell_id.u32()))
-        })
+        self.cells_
+            .get(cell_id.usize())
+            .ok_or_else(|| BvError::IdError(format!("The cell with id:{} does not exist", cell_id.u32())))
     }
 
     /// push a new cell on the output. Nothing but id and source category is initialized
@@ -80,12 +80,8 @@ impl Diagram {
 
     #[inline]
     pub fn edge_get_cell(&self, edge_id: EdgeIndex) -> Result<CellIndex, BvError> {
-        self.edge_get_cell_(edge_id).ok_or_else(|| {
-            BvError::IdError(format!(
-                "Either the edge id:{} or the cell didn't exists",
-                edge_id.u32()
-            ))
-        })
+        self.edge_get_cell_(edge_id)
+            .ok_or_else(|| BvError::IdError(format!("Either the edge id:{} or the cell didn't exists", edge_id.u32())))
     }
 
     #[inline(always)]

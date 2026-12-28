@@ -101,11 +101,7 @@ pub(crate) mod orientation_predicate {
     }
 
     #[inline(always)]
-    pub(crate) fn eval_p<I: InputType>(
-        point1: Point<I>,
-        point2: Point<I>,
-        point3: Point<I>,
-    ) -> Orientation {
+    pub(crate) fn eval_p<I: InputType>(point1: Point<I>, point2: Point<I>, point3: Point<I>) -> Orientation {
         let dx1: i64 = cast::<I, i64>(point1.x) - cast::<I, i64>(point2.x);
         let dx2: i64 = cast::<I, i64>(point2.x) - cast::<I, i64>(point3.x);
         let dy1: i64 = cast::<I, i64>(point1.y) - cast::<I, i64>(point2.y);
@@ -126,11 +122,7 @@ pub(crate) mod point_comparison {
     /// returns true if lhs.x < rhs.x, if lhs.x==rhs.x it returns lhs.y < rhs.y
     #[inline(always)]
     pub(crate) fn point_comparison<I: InputType>(lhs: Point<I>, rhs: Point<I>) -> bool {
-        if lhs.x == rhs.x {
-            lhs.y < rhs.y
-        } else {
-            lhs.x < rhs.x
-        }
+        if lhs.x == rhs.x { lhs.y < rhs.y } else { lhs.x < rhs.x }
     }
 }
 
@@ -142,10 +134,7 @@ pub(crate) mod event_comparison_predicate {
 
     /// boolean predicate between two sites (bool int int)
     #[allow(dead_code)]
-    pub(crate) fn event_comparison_bii<I: InputType>(
-        lhs: &SiteEvent<I>,
-        rhs: &SiteEvent<I>,
-    ) -> bool {
+    pub(crate) fn event_comparison_bii<I: InputType>(lhs: &SiteEvent<I>, rhs: &SiteEvent<I>) -> bool {
         if lhs.x0() != rhs.x0() {
             return lhs.x0() < rhs.x0();
         }
@@ -177,10 +166,7 @@ pub(crate) mod event_comparison_predicate {
 
     #[inline]
     /// cmp::Ordering predicate between two sites (int int)
-    pub(crate) fn event_comparison_ii<I: InputType>(
-        lhs: &SiteEvent<I>,
-        rhs: &SiteEvent<I>,
-    ) -> cmp::Ordering {
+    pub(crate) fn event_comparison_ii<I: InputType>(lhs: &SiteEvent<I>, rhs: &SiteEvent<I>) -> cmp::Ordering {
         if event_comparison_bii(lhs, rhs) {
             cmp::Ordering::Less
         } else if lhs == rhs {
@@ -192,10 +178,7 @@ pub(crate) mod event_comparison_predicate {
 
     /// boolean predicate between site and circle (Bool Integer Float)
     #[allow(clippy::let_and_return)]
-    pub(crate) fn event_comparison_bif<I: InputType>(
-        lhs: &SiteEvent<I>,
-        rhs: &CircleEvent,
-    ) -> bool {
+    pub(crate) fn event_comparison_bif<I: InputType>(lhs: &SiteEvent<I>, rhs: &CircleEvent) -> bool {
         let lhs = cast::<I, f64>(lhs.x0());
         let rhs = rhs.lower_x();
         let rv = ulp_comparison(lhs, rhs, ULPS) == cmp::Ordering::Less;
@@ -244,11 +227,7 @@ pub(crate) mod distance_predicate {
     /// Returns true if a horizontal line going through the new point site
     /// intersects right arc at first, else returns false. If horizontal line
     /// goes through intersection point of the given two arcs returns false.
-    pub(crate) fn pp<I: InputType>(
-        left_site: &SiteEvent<I>,
-        right_site: &SiteEvent<I>,
-        new_point: Point<I>,
-    ) -> bool {
+    pub(crate) fn pp<I: InputType>(left_site: &SiteEvent<I>, right_site: &SiteEvent<I>, new_point: Point<I>) -> bool {
         let left_point = left_site.point0();
         let right_point = right_site.point0();
         //dbg!(&left_site, &right_site, &new_point);
@@ -267,8 +246,7 @@ pub(crate) mod distance_predicate {
                 }
             }
             _ => {
-                return cast::<I, i64>(left_point.y) + cast::<I, i64>(right_point.y)
-                    < cast::<I, i64>(new_point.y) * 2;
+                return cast::<I, i64>(left_point.y) + cast::<I, i64>(right_point.y) < cast::<I, i64>(new_point.y) * 2;
             }
         }
 
@@ -297,18 +275,11 @@ pub(crate) mod distance_predicate {
         reverse_order ^ (dist1 < dist2)
     }
 
-    pub(crate) fn ss<I: InputType>(
-        left_site: &SiteEvent<I>,
-        right_site: &SiteEvent<I>,
-        new_point: Point<I>,
-    ) -> bool {
+    pub(crate) fn ss<I: InputType>(left_site: &SiteEvent<I>, right_site: &SiteEvent<I>, new_point: Point<I>) -> bool {
         // Handle temporary segment sites.
         if left_site.sorted_index() == right_site.sorted_index() {
-            return orientation_predicate::eval_p::<I>(
-                left_site.point0(),
-                left_site.point1(),
-                new_point,
-            ) == orientation_predicate::Orientation::Left;
+            return orientation_predicate::eval_p::<I>(left_site.point0(), left_site.point1(), new_point)
+                == orientation_predicate::Orientation::Left;
         }
 
         let dist1 = distance_to_segment_arc(left_site, new_point);
@@ -363,11 +334,7 @@ pub(crate) mod distance_predicate {
         let segment_end: Point<I> = right_site.point1();
         let eval = orientation_predicate::eval_p::<I>(segment_start, segment_end, new_point);
         if eval != orientation_predicate::Orientation::Right {
-            return if !right_site.is_inverse() {
-                KPredicateResult::LESS
-            } else {
-                KPredicateResult::MORE
-            };
+            return if !right_site.is_inverse() { KPredicateResult::LESS } else { KPredicateResult::MORE };
         }
 
         let dif_x = cast::<I, f64>(new_point.x) - cast::<I, f64>(site_point.x);
@@ -391,17 +358,9 @@ pub(crate) mod distance_predicate {
             );
             if orientation == orientation_predicate::Orientation::Left {
                 if !right_site.is_inverse() {
-                    return if reverse_order {
-                        KPredicateResult::LESS
-                    } else {
-                        KPredicateResult::UNDEFINED
-                    };
+                    return if reverse_order { KPredicateResult::LESS } else { KPredicateResult::UNDEFINED };
                 }
-                return if reverse_order {
-                    KPredicateResult::UNDEFINED
-                } else {
-                    KPredicateResult::MORE
-                };
+                return if reverse_order { KPredicateResult::UNDEFINED } else { KPredicateResult::MORE };
             }
         }
 
@@ -412,11 +371,7 @@ pub(crate) mod distance_predicate {
 
         if expr_cmp != cmp::Ordering::Equal {
             if (expr_cmp == cmp::Ordering::Greater) ^ reverse_order {
-                if reverse_order {
-                    KPredicateResult::LESS
-                } else {
-                    KPredicateResult::MORE
-                }
+                if reverse_order { KPredicateResult::LESS } else { KPredicateResult::MORE }
             } else {
                 KPredicateResult::UNDEFINED
             }
@@ -452,19 +407,11 @@ pub(crate) mod node_comparison_predicate {
         match point1.x.cmp(&point2.x) {
             cmp::Ordering::Less => {
                 // The second node contains a new site.
-                distance_predicate::distance_predicate(
-                    node1.left_site(),
-                    node1.right_site(),
-                    point2,
-                )
+                distance_predicate::distance_predicate(node1.left_site(), node1.right_site(), point2)
             }
             cmp::Ordering::Greater => {
                 // The first node contains a new site.
-                !distance_predicate::distance_predicate(
-                    node2.left_site(),
-                    node2.right_site(),
-                    point1,
-                )
+                !distance_predicate::distance_predicate(node2.left_site(), node2.right_site(), point1)
             }
             cmp::Ordering::Equal => {
                 // These checks were evaluated experimentally.
@@ -519,11 +466,7 @@ pub(crate) mod node_comparison_predicate {
     #[inline(always)]
     /// returns the point with lowest x, or point with lowest y if x are equal
     fn comparison_point_<I: InputType>(site: &SiteEvent<I>) -> Point<I> {
-        if point_comparison::point_comparison(site.point0(), site.point1()) {
-            site.point0()
-        } else {
-            site.point1()
-        }
+        if point_comparison::point_comparison(site.point0(), site.point1()) { site.point0() } else { site.point1() }
     }
 
     #[inline(always)]
@@ -549,10 +492,7 @@ pub(crate) mod circle_formation_predicate {
     use crate::{InputType, cast, circle_event::CircleEvent, site_event::SiteEvent};
     use std::cmp;
 
-    pub(crate) fn lies_outside_vertical_segment<I: InputType>(
-        c: &CircleEvent,
-        s: &SiteEvent<I>,
-    ) -> bool {
+    pub(crate) fn lies_outside_vertical_segment<I: InputType>(c: &CircleEvent, s: &SiteEvent<I>) -> bool {
         if !s.is_segment() || !s.is_vertical() {
             return false;
         }
@@ -560,8 +500,7 @@ pub(crate) mod circle_formation_predicate {
         let y1 = cast::<I, f64>(if s.is_inverse() { s.y0() } else { s.y1() });
         let cc_y = c.y();
 
-        ulp_comparison(cc_y, y0, 64) == cmp::Ordering::Less
-            || ulp_comparison(cc_y, y1, 64) == cmp::Ordering::Greater
+        ulp_comparison(cc_y, y0, 64) == cmp::Ordering::Less || ulp_comparison(cc_y, y1, 64) == cmp::Ordering::Greater
     }
 
     /// Create a circle event from the given three sites.
@@ -588,12 +527,7 @@ pub(crate) mod circle_formation_predicate {
                     )
                 } else {
                     // (point, point, segment) sites.
-                    if !circle_existence::pps::<I>(
-                        site1.point0(),
-                        site2.point0(),
-                        site3,
-                        SiteIndex::Three,
-                    ) {
+                    if !circle_existence::pps::<I>(site1.point0(), site2.point0(), site3, SiteIndex::Three) {
                         return None;
                     }
                     lazy_circle_formation::pps::<I>(
@@ -606,12 +540,7 @@ pub(crate) mod circle_formation_predicate {
                 }
             } else if !site3.is_segment() {
                 // (point, segment, point) sites.
-                if !circle_existence::pps::<I>(
-                    site1.point0(),
-                    site3.point0(),
-                    site2,
-                    SiteIndex::Two,
-                ) {
+                if !circle_existence::pps::<I>(site1.point0(), site3.point0(), site2, SiteIndex::Two) {
                     return None;
                 }
                 lazy_circle_formation::pps::<I>(
@@ -637,12 +566,7 @@ pub(crate) mod circle_formation_predicate {
         } else if !site2.is_segment() {
             if !site3.is_segment() {
                 // (segment, point, point) sites.
-                if !circle_existence::pps::<I>(
-                    site2.point0(),
-                    site3.point0(),
-                    site1,
-                    SiteIndex::One,
-                ) {
+                if !circle_existence::pps::<I>(site2.point0(), site3.point0(), site1, SiteIndex::One) {
                     return None;
                 }
                 lazy_circle_formation::pps::<I>(

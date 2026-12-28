@@ -59,11 +59,7 @@ pub fn replay(line: &str, bench: bool) -> String {
     let s: Vec<_> = (0..m).map(|_| std::array::from_fn(|_| next())).collect();
     let start = std::time::Instant::now();
     let d = construct_voronoi(&p, &s).unwrap();
-    if bench {
-        format!("{} {}", d.num_edges(), start.elapsed().as_secs_f64())
-    } else {
-        dump(&d)
-    }
+    if bench { format!("{} {}", d.num_edges(), start.elapsed().as_secs_f64()) } else { dump(&d) }
 }
 #[cfg(not(test))]
 fn main() {

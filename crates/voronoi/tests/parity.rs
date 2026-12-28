@@ -11,12 +11,7 @@ fn boost_fixtures() {
     }
     assert_eq!(count, 100);
 }
-const SQUARE: [Segment; 4] = [
-    [0, 0, 100, 0],
-    [100, 0, 100, 100],
-    [100, 100, 0, 100],
-    [0, 100, 0, 0],
-];
+const SQUARE: [Segment; 4] = [[0, 0, 100, 0], [100, 0, 100, 100], [100, 100, 0, 100], [0, 100, 0, 0]];
 #[test]
 fn oriented_cells_and_colors() {
     let result = construct_checked(&SQUARE).unwrap();
@@ -60,23 +55,13 @@ fn parabola_endpoints_and_apex() {
 fn missing_vertex_one_from_orca() {
     let a = 25_000_000;
     let p = [[a, a], [-a, a], [-a, -a], [-12_412_500, -a], [a, -a]];
-    let lines: Vec<_> = p
-        .iter()
-        .zip(p.iter().cycle().skip(1))
-        .map(|(&[x, y], &[u, v])| [x, y, u, v])
-        .collect();
+    let lines: Vec<_> = p.iter().zip(p.iter().cycle().skip(1)).map(|(&[x, y], &[u, v])| [x, y, u, v]).collect();
     let result = construct_checked(&lines).unwrap();
     assert_eq!(result.initial_issue, Some(Issue::MissingVertex));
     assert_eq!(result.rotation, Some(std::f64::consts::PI / 6.));
     assert_eq!(result.issue, None);
     for [x, y] in p {
-        assert!(
-            result
-                .diagram
-                .vertices()
-                .iter()
-                .any(|v| v.x() == x as f64 && v.y() == y as f64)
-        );
+        assert!(result.diagram.vertices().iter().any(|v| v.x() == x as f64 && v.y() == y as f64));
     }
     assert!(result.diagram.vertices().iter().all(|v| v.get_color() == 0));
 }

@@ -44,15 +44,11 @@ impl Diagram {
     pub fn reserve_(&mut self, additional_sites: usize) {
         self.cells_.reserve(additional_sites);
         self.vertices_.reserve(additional_sites << 1);
-        self.edges_
-            .reserve((additional_sites << 2) + (additional_sites << 1));
+        self.edges_.reserve((additional_sites << 2) + (additional_sites << 1));
     }
 
     #[inline(always)]
-    pub(crate) fn process_single_site_<I: InputType>(
-        &mut self,
-        site: &crate::site_event::SiteEvent<I>,
-    ) {
+    pub(crate) fn process_single_site_<I: InputType>(&mut self, site: &crate::site_event::SiteEvent<I>) {
         let _ = self.make_new_cell_with_category_(
             CellIndex::new(site.sorted_index()),
             SourceIndex(site.initial_index()),
@@ -76,9 +72,7 @@ impl Diagram {
                     let v1 = self.edge_get_vertex0_(it).and_then(|v| self.vertex_(v));
                     let v2 = self.edge_get_vertex1_(it).and_then(|v| self.vertex_(v));
 
-                    v1.is_some()
-                        && v2.is_some()
-                        && v1.unwrap().vertex_equality_predicate_eq(v2.unwrap())
+                    v1.is_some() && v2.is_some() && v1.unwrap().vertex_equality_predicate_eq(v2.unwrap())
                 };
 
                 if is_equal {
@@ -88,10 +82,7 @@ impl Diagram {
                         //edge_type * e1 = &(*last_edge = *it);
                         self.edge_copy_(last_edge, it);
                         //edge_type * e2 = &(*(last_edge + 1) = *(it + 1));
-                        self.edge_copy_(
-                            EdgeIndex::new(last_edge.u32() + 1),
-                            EdgeIndex::new(it.u32() + 1),
-                        );
+                        self.edge_copy_(EdgeIndex::new(last_edge.u32() + 1), EdgeIndex::new(it.u32() + 1));
                         let e1 = last_edge;
                         let e2 = EdgeIndex::new(last_edge.u32() + 1);
 
@@ -106,16 +97,12 @@ impl Diagram {
                             self.edge_set_next_(e1p, Some(e1));
 
                             //e2 -> next() -> prev(e2);
-                            let _ = self
-                                .edge_get_next_(e2)
-                                .map(|n| self.edge_set_prev_(n, Some(e2)));
+                            let _ = self.edge_get_next_(e2).map(|n| self.edge_set_prev_(n, Some(e2)));
                         }
                         let e2_prev = self.edge_get_prev_(e2);
                         if let Some(e2_prev) = e2_prev {
                             //e1 -> next() -> prev(e1);
-                            let _ = self
-                                .edge_get_next_(e1)
-                                .map(|n| self.edge_set_prev_(n, Some(e1)));
+                            let _ = self.edge_get_next_(e1).map(|n| self.edge_set_prev_(n, Some(e1)));
 
                             //e2 -> prev() -> next(e2);
                             self.edge_set_next_(e2_prev, Some(e2));

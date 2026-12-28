@@ -85,8 +85,8 @@ pub(crate) fn ppp<I: InputType>(
                 }
             } else {
                 let numer: ExtendedInt = &c_x * &c_x - &sqr_r;
-                let lower_x = ef::ExtendedExponentFpt::from(numer) * inv_denom
-                    / (ef::ExtendedExponentFpt::from(c_x) + r);
+                let lower_x =
+                    ef::ExtendedExponentFpt::from(numer) * inv_denom / (ef::ExtendedExponentFpt::from(c_x) + r);
                 circle.set_lower_x_xf(lower_x);
             }
         }
@@ -111,20 +111,10 @@ pub(crate) fn pps<I: InputType>(
     recompute_lower_x: bool,
 ) {
     // Todo: is 5 the correct size?
-    let mut ca: [ExtendedInt; 5] = [
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-    ];
-    let mut cb: [ExtendedInt; 5] = [
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-    ];
+    let mut ca: [ExtendedInt; 5] =
+        [ExtendedInt::zero(), ExtendedInt::zero(), ExtendedInt::zero(), ExtendedInt::zero(), ExtendedInt::zero()];
+    let mut cb: [ExtendedInt; 5] =
+        [ExtendedInt::zero(), ExtendedInt::zero(), ExtendedInt::zero(), ExtendedInt::zero(), ExtendedInt::zero()];
     let line_a = ExtendedInt::from(site3.y1()) - ExtendedInt::from(site3.y0());
     let line_b = ExtendedInt::from(site3.x0()) - ExtendedInt::from(site3.x1());
     let segm_len = &line_a * &line_a + &line_b * &line_b;
@@ -161,25 +151,19 @@ pub(crate) fn pps<I: InputType>(
         }
         if recompute_lower_x {
             c_event.set_lower_x_xf(
-                rf::eval2(&ca, &cb) * inv_denom * 0.25f64
-                    / (ef::ExtendedExponentFpt::from(&segm_len).sqrt()),
+                rf::eval2(&ca, &cb) * inv_denom * 0.25f64 / (ef::ExtendedExponentFpt::from(&segm_len).sqrt()),
             );
         }
         return;
     }
     let det: ExtendedInt = (&teta * &teta + &denom * &denom) * &a * &b * 4;
-    let mut inv_denom_sqr =
-        ef::ExtendedExponentFpt::from(1f64) / ef::ExtendedExponentFpt::from(&denom);
+    let mut inv_denom_sqr = ef::ExtendedExponentFpt::from(1f64) / ef::ExtendedExponentFpt::from(&denom);
     inv_denom_sqr = inv_denom_sqr * inv_denom_sqr;
 
     if recompute_c_x || recompute_lower_x {
         ca[0] = sum_x * &denom * &denom + &teta * &sum_ab * &vec_x;
         cb[0] = ExtendedInt::from(1_i32);
-        ca[1] = if segment_index == SiteIndex::Two {
-            -vec_x
-        } else {
-            vec_x
-        };
+        ca[1] = if segment_index == SiteIndex::Two { -vec_x } else { vec_x };
         cb[1] = det.clone();
         if recompute_c_x {
             c_event.set_x_xf(rf::eval2(&ca, &cb) * inv_denom_sqr * 0.5f64);
@@ -189,11 +173,7 @@ pub(crate) fn pps<I: InputType>(
     if recompute_c_y || recompute_lower_x {
         ca[2] = sum_y * &denom * &denom + &teta * &sum_ab * &vec_y;
         cb[2] = ExtendedInt::one();
-        ca[3] = if segment_index == SiteIndex::Two {
-            -vec_y
-        } else {
-            vec_y
-        };
+        ca[3] = if segment_index == SiteIndex::Two { -vec_y } else { vec_y };
         cb[3] = det.clone();
         if recompute_c_y {
             c_event.set_y_xf(rf::eval2(&ca[2..], &cb[2..]) * inv_denom_sqr * 0.5f64);
@@ -205,11 +185,7 @@ pub(crate) fn pps<I: InputType>(
         cb[1] = &cb[1] * &segm_len;
         ca[2] = sum_ab * (&denom * &denom + &teta * &teta);
         cb[2] = ExtendedInt::one();
-        ca[3] = if segment_index == SiteIndex::Two {
-            -teta
-        } else {
-            teta
-        };
+        ca[3] = if segment_index == SiteIndex::Two { -teta } else { teta };
         cb[3] = det;
         let segm_len = ef::ExtendedExponentFpt::from(segm_len).sqrt();
 
@@ -233,18 +209,8 @@ pub(crate) fn pss<I: InputType>(
     recompute_lower_x: bool,
 ) {
     let mut c: [ExtendedInt; 2] = [ExtendedInt::zero(), ExtendedInt::zero()];
-    let mut cA: [ExtendedInt; 4] = [
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-    ];
-    let mut cB: [ExtendedInt; 4] = [
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-    ];
+    let mut cA: [ExtendedInt; 4] = [ExtendedInt::zero(), ExtendedInt::zero(), ExtendedInt::zero(), ExtendedInt::zero()];
+    let mut cB: [ExtendedInt; 4] = [ExtendedInt::zero(), ExtendedInt::zero(), ExtendedInt::zero(), ExtendedInt::zero()];
 
     let segm_start1 = site2.point1();
     let segm_end1 = site2.point0();
@@ -263,31 +229,22 @@ pub(crate) fn pss<I: InputType>(
     let orientation: ExtendedInt = &a[1] * &b[0] - &a[0] * &b[1];
 
     if orientation.is_zero() {
-        let denom = ef::ExtendedExponentFpt::from(
-            ExtendedInt::from(2_i32) * (&a[0] * &a[0] + &b[0] * &b[0]),
-        );
+        let denom = ef::ExtendedExponentFpt::from(ExtendedInt::from(2_i32) * (&a[0] * &a[0] + &b[0] * &b[0]));
 
         c[0] = (ExtendedInt::from(segm_start2.x) - ExtendedInt::from(segm_start1.x)) * &b[0]
             - (ExtendedInt::from(segm_start2.y) - ExtendedInt::from(segm_start1.y)) * &a[0];
-        let dx: ExtendedInt = (ExtendedInt::from(point1.y) - ExtendedInt::from(segm_start1.y))
-            * &a[0]
+        let dx: ExtendedInt = (ExtendedInt::from(point1.y) - ExtendedInt::from(segm_start1.y)) * &a[0]
             - (ExtendedInt::from(point1.x) - ExtendedInt::from(segm_start1.x)) * &b[0];
-        let dy: ExtendedInt = (ExtendedInt::from(point1.x) - ExtendedInt::from(segm_start2.x))
-            * &b[0]
+        let dy: ExtendedInt = (ExtendedInt::from(point1.x) - ExtendedInt::from(segm_start2.x)) * &b[0]
             - (ExtendedInt::from(point1.y) - ExtendedInt::from(segm_start2.y)) * &a[0];
         cB[0] = dx * dy;
         cB[1] = ExtendedInt::one();
 
         if recompute_c_y {
-            cA[0] = if point_index == SiteIndex::Two {
-                ExtendedInt::from(2i32)
-            } else {
-                ExtendedInt::from(-2i32)
-            } * &b[0];
+            cA[0] =
+                if point_index == SiteIndex::Two { ExtendedInt::from(2i32) } else { ExtendedInt::from(-2i32) } * &b[0];
 
-            cA[1] = (ExtendedInt::from(segm_start1.y) + ExtendedInt::from(segm_start2.y))
-                * &a[0]
-                * &a[0]
+            cA[1] = (ExtendedInt::from(segm_start1.y) + ExtendedInt::from(segm_start2.y)) * &a[0] * &a[0]
                 - (ExtendedInt::from(segm_start1.x) + ExtendedInt::from(segm_start2.x)
                     - (ExtendedInt::from(point1.x) * ExtendedInt::from(2_i32)))
                     * &a[0]
@@ -300,14 +257,8 @@ pub(crate) fn pss<I: InputType>(
         }
 
         if recompute_c_x || recompute_lower_x {
-            cA[0] = ExtendedInt::from(if point_index == SiteIndex::Two {
-                2i32
-            } else {
-                -2i32
-            }) * &a[0];
-            cA[1] = (ExtendedInt::from(segm_start1.x) + ExtendedInt::from(segm_start2.x))
-                * &b[0]
-                * &b[0]
+            cA[0] = ExtendedInt::from(if point_index == SiteIndex::Two { 2i32 } else { -2i32 }) * &a[0];
+            cA[1] = (ExtendedInt::from(segm_start1.x) + ExtendedInt::from(segm_start2.x)) * &b[0] * &b[0]
                 - (ExtendedInt::from(segm_start1.y) + ExtendedInt::from(segm_start2.y)
                     - ExtendedInt::from(point1.y) * ExtendedInt::from(2_i32))
                     * &a[0]
@@ -321,11 +272,7 @@ pub(crate) fn pss<I: InputType>(
             }
 
             if recompute_lower_x {
-                cA[2] = if c[0].is_neg() {
-                    -(c[0].clone())
-                } else {
-                    c[0].clone()
-                };
+                cA[2] = if c[0].is_neg() { -(c[0].clone()) } else { c[0].clone() };
                 cB[2] = &a[0] * &a[0] + &b[0] * &b[0];
                 let lower_x = rf::eval3(&cA, &cB);
                 c_event.set_lower_x_xf(lower_x / denom);
@@ -349,8 +296,7 @@ pub(crate) fn pss<I: InputType>(
     }
 
     let sign = ExtendedInt::from(
-        if point_index == SiteIndex::Two { 1 } else { -1 }
-            * if orientation.is_neg() { 1 } else { -1 },
+        if point_index == SiteIndex::Two { 1 } else { -1 } * if orientation.is_neg() { 1 } else { -1 },
     );
 
     cA[0] = (-(&a[1] * &dx)) - (&b[1] * &dy);
@@ -384,11 +330,7 @@ pub(crate) fn pss<I: InputType>(
         }
 
         if recompute_lower_x {
-            cA[3] = if temp.is_neg() {
-                -orientation
-            } else {
-                orientation
-            } * (&dx * &dx + &dy * &dy);
+            cA[3] = if temp.is_neg() { -orientation } else { orientation } * (&dx * &dx + &dy * &dy);
             let lower_x = rf::sqrt_expr_evaluator_pss4(&cA, &cB);
             c_event.set_lower_x_xf(lower_x / denom);
         }
@@ -408,18 +350,8 @@ pub(crate) fn sss<I: InputType>(
     recompute_c_y: bool,
     recompute_lower_x: bool,
 ) {
-    let mut cA: [ExtendedInt; 4] = [
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-    ];
-    let mut cB: [ExtendedInt; 4] = [
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-        ExtendedInt::zero(),
-    ];
+    let mut cA: [ExtendedInt; 4] = [ExtendedInt::zero(), ExtendedInt::zero(), ExtendedInt::zero(), ExtendedInt::zero()];
+    let mut cB: [ExtendedInt; 4] = [ExtendedInt::zero(), ExtendedInt::zero(), ExtendedInt::zero(), ExtendedInt::zero()];
 
     // cA - corresponds to the cross product.
     // cB - corresponds to the squared length.

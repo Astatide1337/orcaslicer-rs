@@ -51,9 +51,7 @@ impl Edge {
     /// Returns the cell index of this edge, or a BvError
     #[inline(always)]
     pub fn cell(&self) -> Result<CellIndex, BvError> {
-        self.cell_.ok_or_else(|| {
-            BvError::ValueError("Edge didn't have any valid cell associated to it.".to_string())
-        })
+        self.cell_.ok_or_else(|| BvError::ValueError("Edge didn't have any valid cell associated to it.".to_string()))
     }
 
     /// Returns vertex0, it is perfectly ok for an edge to not contain a vertex0 so no
@@ -72,11 +70,8 @@ impl Edge {
     /// Returns the twin edge or an error
     #[inline(always)]
     pub fn twin(&self) -> Result<EdgeIndex, BvError> {
-        self.twin_.ok_or_else(|| {
-            BvError::ValueError(
-                "Edge didn't have any valid twin edge associated to it.".to_string(),
-            )
-        })
+        self.twin_
+            .ok_or_else(|| BvError::ValueError("Edge didn't have any valid twin edge associated to it.".to_string()))
     }
 
     /// returns the next edge (counterclockwise winding)
@@ -107,9 +102,7 @@ impl Edge {
     /// returns the previous edge (counterclockwise winding)
     #[inline(always)]
     pub fn prev(&self) -> Result<EdgeIndex, BvError> {
-        self.prev_().ok_or_else(|| {
-            BvError::InternalError("The edge does not have a previous edge".to_string())
-        })
+        self.prev_().ok_or_else(|| BvError::InternalError("The edge does not have a previous edge".to_string()))
     }
 
     /// Returns true if the edge is linear (segment, ray, line).

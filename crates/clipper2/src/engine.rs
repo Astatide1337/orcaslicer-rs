@@ -140,12 +140,7 @@ pub struct Vertex {
 
 impl Vertex {
     pub fn new(pt: Point64) -> Self {
-        Self {
-            pt,
-            next: NONE,
-            prev: NONE,
-            flags: VertexFlags::EMPTY,
-        }
+        Self { pt, next: NONE, prev: NONE, flags: VertexFlags::EMPTY }
     }
 }
 
@@ -162,13 +157,7 @@ pub struct OutPt {
 
 impl OutPt {
     pub fn new(pt: Point64, outrec_idx: Id) -> Self {
-        Self {
-            pt,
-            next: Id::NONE,
-            prev: Id::NONE,
-            outrec: outrec_idx,
-            horz: None,
-        }
+        Self { pt, next: Id::NONE, prev: Id::NONE, outrec: outrec_idx, horz: None }
     }
 }
 
@@ -273,11 +262,7 @@ pub struct LocalMinima {
 
 impl LocalMinima {
     pub fn new(vertex: usize, polytype: PathType, is_open: bool) -> Self {
-        Self {
-            vertex,
-            polytype,
-            is_open,
-        }
+        Self { vertex, polytype, is_open }
     }
 }
 
@@ -292,11 +277,7 @@ pub struct IntersectNode {
 
 impl IntersectNode {
     pub fn new() -> Self {
-        Self {
-            pt: Point64::new(0, 0),
-            edge1: Id::NONE,
-            edge2: Id::NONE,
-        }
+        Self { pt: Point64::new(0, 0), edge1: Id::NONE, edge2: Id::NONE }
     }
 
     pub fn with_edges(edge1: Id, edge2: Id, pt: Point64) -> Self {
@@ -321,19 +302,11 @@ pub struct HorzSegment {
 
 impl HorzSegment {
     pub fn new() -> Self {
-        Self {
-            left_op: None,
-            right_op: None,
-            left_to_right: true,
-        }
+        Self { left_op: None, right_op: None, left_to_right: true }
     }
 
     pub fn with_op(op_idx: Id) -> Self {
-        Self {
-            left_op: Some(op_idx),
-            right_op: None,
-            left_to_right: true,
-        }
+        Self { left_op: Some(op_idx), right_op: None, left_to_right: true }
     }
 }
 
@@ -353,17 +326,11 @@ pub struct HorzJoin {
 
 impl HorzJoin {
     pub fn new() -> Self {
-        Self {
-            op1: None,
-            op2: None,
-        }
+        Self { op1: None, op2: None }
     }
 
     pub fn with_ops(ltr: Id, rtl: Id) -> Self {
-        Self {
-            op1: Some(ltr),
-            op2: Some(rtl),
-        }
+        Self { op1: Some(ltr), op2: Some(rtl) }
     }
 }
 
@@ -556,8 +523,7 @@ impl ClipperBase {
     pub fn add_loc_min(&mut self, vert_idx: usize, polytype: PathType, is_open: bool) {
         // Check that the vertex is a local minima
         self.vertex_arena[vert_idx].flags |= VertexFlags::LOCAL_MIN;
-        self.minima_list
-            .push(LocalMinima::new(vert_idx, polytype, is_open));
+        self.minima_list.push(LocalMinima::new(vert_idx, polytype, is_open));
     }
 
     /// Add a path for clipping (converts to vertex representation)
@@ -601,10 +567,7 @@ impl ClipperBase {
             }
             up
         } else {
-            let Some(prev) = (first + 1..=last)
-                .rev()
-                .find(|&i| self.vertex_arena[i].pt.y != y)
-            else {
+            let Some(prev) = (first + 1..=last).rev().find(|&i| self.vertex_arena[i].pt.y != y) else {
                 return;
             };
             self.vertex_arena[prev].pt.y > y
@@ -761,9 +724,7 @@ impl ClipperBase {
     pub fn get_prev_hot_edge(&self, e_idx: Id) -> Option<Id> {
         let mut prev = self.active_arena[e_idx].prev_in_ael;
         while let Some(p_idx) = prev {
-            if is_open_active(&self.active_arena[p_idx], &self.minima_list)
-                || !is_hot_edge(&self.active_arena[p_idx])
-            {
+            if is_open_active(&self.active_arena[p_idx], &self.minima_list) || !is_hot_edge(&self.active_arena[p_idx]) {
                 prev = self.active_arena[p_idx].prev_in_ael;
             } else {
                 return Some(p_idx);
@@ -984,11 +945,7 @@ impl ClipperBase {
                     FillRule::Negative => e.wind_cnt2 >= 0,
                     _ => e.wind_cnt2 == 0,
                 };
-                if self.get_poly_type_idx(e_idx) == PathType::Subject {
-                    result
-                } else {
-                    !result
-                }
+                if self.get_poly_type_idx(e_idx) == PathType::Subject { result } else { !result }
             }
             ClipType::Xor => true,
         }
@@ -1045,11 +1002,7 @@ impl ClipperBase {
                             self.active_arena[e_idx].wind_cnt = e2_wind_cnt + e_wind_dx;
                         }
                     } else {
-                        self.active_arena[e_idx].wind_cnt = if self.is_open_idx(e_idx) {
-                            1
-                        } else {
-                            e_wind_dx
-                        };
+                        self.active_arena[e_idx].wind_cnt = if self.is_open_idx(e_idx) { 1 } else { e_wind_dx };
                     }
                 } else {
                     // 'e' must be inside 'e2'
@@ -1272,9 +1225,7 @@ impl ClipperBase {
                 {
                     set_owner(&mut self.outrec_list, outrec_idx, prev_or);
                 }
-                if outrec_is_ascending(prev_hot_idx, &self.outrec_list, &self.active_arena)
-                    == is_new
-                {
+                if outrec_is_ascending(prev_hot_idx, &self.outrec_list, &self.active_arena) == is_new {
                     self.set_sides(outrec_idx, e2_idx, e1_idx);
                 } else {
                     self.set_sides(outrec_idx, e1_idx, e2_idx);
@@ -1562,9 +1513,7 @@ impl ClipperBase {
             if self.active_arena[r_idx].local_min == local_min {
                 return Some(r_idx);
             }
-            if !self.is_horizontal_idx(r_idx)
-                && self.active_arena[e_idx].bot != self.active_arena[r_idx].bot
-            {
+            if !self.is_horizontal_idx(r_idx) && self.active_arena[e_idx].bot != self.active_arena[r_idx].bot {
                 result = None;
                 break;
             }
@@ -1578,9 +1527,7 @@ impl ClipperBase {
                 if self.active_arena[r_idx].local_min == local_min {
                     return Some(r_idx);
                 }
-                if !self.is_horizontal_idx(r_idx)
-                    && self.active_arena[e_idx].bot != self.active_arena[r_idx].bot
-                {
+                if !self.is_horizontal_idx(r_idx) && self.active_arena[e_idx].bot != self.active_arena[r_idx].bot {
                     return None;
                 }
                 result = self.active_arena[r_idx].prev_in_ael;
@@ -1619,11 +1566,8 @@ impl ClipperBase {
         }
 
         if check_curr_x {
-            if perpendic_dist_from_line_sqrd(
-                pt,
-                self.active_arena[prev_idx].bot,
-                self.active_arena[prev_idx].top,
-            ) > 0.25
+            if perpendic_dist_from_line_sqrd(pt, self.active_arena[prev_idx].bot, self.active_arena[prev_idx].top)
+                > 0.25
             {
                 return;
             }
@@ -1677,11 +1621,8 @@ impl ClipperBase {
         }
 
         if check_curr_x {
-            if perpendic_dist_from_line_sqrd(
-                pt,
-                self.active_arena[next_idx].bot,
-                self.active_arena[next_idx].top,
-            ) > 0.35
+            if perpendic_dist_from_line_sqrd(pt, self.active_arena[next_idx].bot, self.active_arena[next_idx].top)
+                > 0.35
             {
                 return;
             }
@@ -1718,11 +1659,7 @@ impl ClipperBase {
             if self.is_open_idx(e1_idx) && self.is_open_idx(e2_idx) {
                 return;
             }
-            let (edge_o, edge_c) = if self.is_open_idx(e1_idx) {
-                (e1_idx, e2_idx)
-            } else {
-                (e2_idx, e1_idx)
-            };
+            let (edge_o, edge_c) = if self.is_open_idx(e1_idx) { (e1_idx, e2_idx) } else { (e2_idx, e1_idx) };
 
             if is_joined(&self.active_arena[edge_c]) {
                 self.split(edge_c, pt);
@@ -1739,9 +1676,7 @@ impl ClipperBase {
                     }
                 }
                 _ => {
-                    if self.minima_list[self.active_arena[edge_c].local_min].polytype
-                        == PathType::Subject
-                    {
+                    if self.minima_list[self.active_arena[edge_c].local_min].polytype == PathType::Subject {
                         return;
                     }
                 }
@@ -1779,14 +1714,8 @@ impl ClipperBase {
                 }
                 self.active_arena[edge_o].outrec = None;
             } else if pt == self.active_arena[edge_o].bot
-                && pt
-                    == self.vertex_arena
-                        [self.minima_list[self.active_arena[edge_o].local_min].vertex]
-                        .pt
-                && !is_open_end_vertex(
-                    &self.vertex_arena
-                        [self.minima_list[self.active_arena[edge_o].local_min].vertex],
-                )
+                && pt == self.vertex_arena[self.minima_list[self.active_arena[edge_o].local_min].vertex].pt
+                && !is_open_end_vertex(&self.vertex_arena[self.minima_list[self.active_arena[edge_o].local_min].vertex])
             {
                 let e3 = self.find_edge_with_matching_loc_min(edge_o);
                 if let Some(e3_idx) = e3
@@ -1895,9 +1824,7 @@ impl ClipperBase {
                 {
                     self.set_z(e1_idx, e2_idx, res_op);
                 }
-            } else if self.is_front(e1_idx)
-                || self.active_arena[e1_idx].outrec == self.active_arena[e2_idx].outrec
-            {
+            } else if self.is_front(e1_idx) || self.active_arena[e1_idx].outrec == self.active_arena[e2_idx].outrec {
                 _result_op = self.add_local_max_poly(e1_idx, e2_idx, pt);
                 let _op2 = self.add_local_min_poly(e1_idx, e2_idx, pt, false);
                 #[cfg(using_z)]
@@ -1966,12 +1893,8 @@ impl ClipperBase {
                         }
                     }
                     ClipType::Difference => {
-                        if (self.get_poly_type_idx(e1_idx) == PathType::Clip
-                            && e1wc2 > 0
-                            && e2wc2 > 0)
-                            || (self.get_poly_type_idx(e1_idx) == PathType::Subject
-                                && e1wc2 <= 0
-                                && e2wc2 <= 0)
+                        if (self.get_poly_type_idx(e1_idx) == PathType::Clip && e1wc2 > 0 && e2wc2 > 0)
+                            || (self.get_poly_type_idx(e1_idx) == PathType::Subject && e1wc2 <= 0 && e2wc2 <= 0)
                         {
                             _result_op = Some(self.add_local_min_poly(e1_idx, e2_idx, pt, false));
                         }
@@ -2160,8 +2083,7 @@ impl ClipperBase {
             get_curr_y_maxima_vertex(&self.active_arena[horz_idx], &self.vertex_arena)
         };
 
-        let (mut horz_left, mut horz_right, mut is_left_to_right) =
-            self.reset_horz_direction(horz_idx, vertex_max);
+        let (mut horz_left, mut horz_right, mut is_left_to_right) = self.reset_horz_direction(horz_idx, vertex_max);
 
         if is_hot_edge(&self.active_arena[horz_idx]) {
             let curr_x = self.active_arena[horz_idx].curr_x;
@@ -2191,9 +2113,7 @@ impl ClipperBase {
             while let Some(e_idx) = e_opt {
                 // Check if we've reached the maxima vertex pair
                 if Some(self.active_arena[e_idx].vertex_top) == vertex_max {
-                    if is_hot_edge(&self.active_arena[horz_idx])
-                        && is_joined(&self.active_arena[e_idx])
-                    {
+                    if is_hot_edge(&self.active_arena[horz_idx]) && is_joined(&self.active_arena[e_idx]) {
                         let top = self.active_arena[e_idx].top;
                         self.split(e_idx, top);
                     }
@@ -2218,9 +2138,7 @@ impl ClipperBase {
                 }
 
                 // Check break conditions for non-maxima
-                if vertex_max != Some(self.active_arena[horz_idx].vertex_top)
-                    || self.is_open_end_idx(horz_idx)
-                {
+                if vertex_max != Some(self.active_arena[horz_idx].vertex_top) || self.is_open_end_idx(horz_idx) {
                     if (is_left_to_right && self.active_arena[e_idx].curr_x > horz_right)
                         || (!is_left_to_right && self.active_arena[e_idx].curr_x < horz_left)
                     {
@@ -2257,10 +2175,7 @@ impl ClipperBase {
                     }
                 }
 
-                let pt = Point64::new(
-                    self.active_arena[e_idx].curr_x,
-                    self.active_arena[horz_idx].bot.y,
-                );
+                let pt = Point64::new(self.active_arena[e_idx].curr_x, self.active_arena[horz_idx].bot.y);
                 if is_left_to_right {
                     self.intersect_edges(horz_idx, e_idx, pt);
                     self.swap_positions_in_ael(horz_idx, e_idx);
@@ -2278,12 +2193,8 @@ impl ClipperBase {
                 }
 
                 if self.active_arena[horz_idx].outrec.is_some()
-                    && let Some(last_op) = get_last_op(
-                        horz_idx,
-                        &self.active_arena,
-                        &self.outrec_list,
-                        &self.outpt_arena,
-                    )
+                    && let Some(last_op) =
+                        get_last_op(horz_idx, &self.active_arena, &self.outrec_list, &self.outpt_arena)
                 {
                     self.add_trial_horz_join(last_op);
                 }
@@ -2370,8 +2281,7 @@ impl ClipperBase {
                 }
             }
         }
-        self.intersect_nodes
-            .push(IntersectNode::with_edges(e1_idx, e2_idx, ip));
+        self.intersect_nodes.push(IntersectNode::with_edges(e1_idx, e2_idx, ip));
     }
 
     /// Build the intersection list
@@ -2433,8 +2343,7 @@ impl ClipperBase {
                         }
 
                         let tmp_idx = right_scan;
-                        right_scan =
-                            extract_from_sel(tmp_idx, &mut self.active_arena).unwrap_or(Id::NONE);
+                        right_scan = extract_from_sel(tmp_idx, &mut self.active_arena).unwrap_or(Id::NONE);
                         l_end = right_scan;
 
                         insert1_before2_in_sel(tmp_idx, left_scan, &mut self.active_arena);
@@ -2473,8 +2382,7 @@ impl ClipperBase {
             false
         } else {
             // build_intersect_list updates curr_x when there are 2+ edges
-            self.actives
-                .is_some_and(|e| self.active_arena[e].next_in_ael.is_some())
+            self.actives.is_some_and(|e| self.active_arena[e].next_in_ael.is_some())
         }
     }
 
@@ -2489,9 +2397,7 @@ impl ClipperBase {
             // Ensure edges are adjacent
             if !edges_adjacent_in_ael(&self.intersect_nodes[i], &self.active_arena) {
                 let mut j = i + 1;
-                while j < len
-                    && !edges_adjacent_in_ael(&self.intersect_nodes[j], &self.active_arena)
-                {
+                while j < len && !edges_adjacent_in_ael(&self.intersect_nodes[j], &self.active_arena) {
                     j += 1;
                 }
                 if j < len {
@@ -2607,11 +2513,7 @@ impl ClipperBase {
             }
             self.delete_from_ael(max_pair_idx);
             self.delete_from_ael(e_idx);
-            return if let Some(pe) = prev_e {
-                self.active_arena[pe].next_in_ael
-            } else {
-                self.actives
-            };
+            return if let Some(pe) = prev_e { self.active_arena[pe].next_in_ael } else { self.actives };
         }
 
         // non-open maxima
@@ -2622,11 +2524,7 @@ impl ClipperBase {
 
         self.delete_from_ael(e_idx);
         self.delete_from_ael(max_pair_idx);
-        if let Some(pe) = prev_e {
-            self.active_arena[pe].next_in_ael
-        } else {
-            self.actives
-        }
+        if let Some(pe) = prev_e { self.active_arena[pe].next_in_ael } else { self.actives }
     }
 
     // ---- Horizontal join processing ----
@@ -2713,11 +2611,7 @@ impl ClipperBase {
             let a_valid = a.right_op.is_some();
             let b_valid = b.right_op.is_some();
             if a_valid != b_valid {
-                return if a_valid {
-                    std::cmp::Ordering::Less
-                } else {
-                    std::cmp::Ordering::Greater
-                };
+                return if a_valid { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater };
             }
             if !a_valid {
                 return std::cmp::Ordering::Equal;
@@ -2737,18 +2631,10 @@ impl ClipperBase {
                     break;
                 }
 
-                let hs1_left_x = self.outpt_arena[self.horz_seg_list[i].left_op.unwrap()]
-                    .pt
-                    .x;
-                let hs1_right_x = self.outpt_arena[self.horz_seg_list[i].right_op.unwrap()]
-                    .pt
-                    .x;
-                let hs2_left_x = self.outpt_arena[self.horz_seg_list[j].left_op.unwrap()]
-                    .pt
-                    .x;
-                let hs2_right_x = self.outpt_arena[self.horz_seg_list[j].right_op.unwrap()]
-                    .pt
-                    .x;
+                let hs1_left_x = self.outpt_arena[self.horz_seg_list[i].left_op.unwrap()].pt.x;
+                let hs1_right_x = self.outpt_arena[self.horz_seg_list[i].right_op.unwrap()].pt.x;
+                let hs2_left_x = self.outpt_arena[self.horz_seg_list[j].left_op.unwrap()].pt.x;
+                let hs2_right_x = self.outpt_arena[self.horz_seg_list[j].right_op.unwrap()].pt.x;
 
                 if hs2_left_x >= hs1_right_x
                     || self.horz_seg_list[j].left_to_right == self.horz_seg_list[i].left_to_right
@@ -2757,9 +2643,7 @@ impl ClipperBase {
                     continue;
                 }
 
-                let curr_y = self.outpt_arena[self.horz_seg_list[i].left_op.unwrap()]
-                    .pt
-                    .y;
+                let curr_y = self.outpt_arena[self.horz_seg_list[i].left_op.unwrap()].pt.y;
                 let hs1_ltr = self.horz_seg_list[i].left_to_right;
 
                 if hs1_ltr {
@@ -2773,8 +2657,7 @@ impl ClipperBase {
                     self.horz_seg_list[i].left_op = Some(lo1);
                     let mut lo2 = self.horz_seg_list[j].left_op.unwrap();
                     while self.outpt_arena[self.outpt_arena[lo2].prev].pt.y == curr_y
-                        && self.outpt_arena[self.outpt_arena[lo2].prev].pt.x
-                            <= self.outpt_arena[lo1].pt.x
+                        && self.outpt_arena[self.outpt_arena[lo2].prev].pt.x <= self.outpt_arena[lo1].pt.x
                     {
                         lo2 = self.outpt_arena[lo2].prev;
                     }
@@ -2793,8 +2676,7 @@ impl ClipperBase {
                     self.horz_seg_list[i].left_op = Some(lo1);
                     let mut lo2 = self.horz_seg_list[j].left_op.unwrap();
                     while self.outpt_arena[self.outpt_arena[lo2].next].pt.y == curr_y
-                        && self.outpt_arena[self.outpt_arena[lo2].next].pt.x
-                            <= self.outpt_arena[lo1].pt.x
+                        && self.outpt_arena[self.outpt_arena[lo2].next].pt.x <= self.outpt_arena[lo1].pt.x
                     {
                         lo2 = self.outpt_arena[lo2].next;
                     }
@@ -2841,11 +2723,7 @@ impl ClipperBase {
                 self.outrec_list[or2_new].pts = Some(op1b);
                 fix_outrec_pts(or2_new, &self.outrec_list, &mut self.outpt_arena);
 
-                if self.outrec_list[or1]
-                    .pts
-                    .map(|p| self.outpt_arena[p].outrec)
-                    == Some(or2_new)
-                {
+                if self.outrec_list[or1].pts.map(|p| self.outpt_arena[p].outrec) == Some(or2_new) {
                     self.outrec_list[or1].pts = Some(op1);
                     self.outpt_arena[op1].outrec = or1;
                 }
@@ -2989,9 +2867,7 @@ impl ClipperBase {
                     self.outpt_arena[op2].pt = self.outpt_arena[nnn].pt;
                     op2 = self.outpt_arena[op2].next;
                 } else {
-                    if Some(op2) == self.outrec_list[outrec_idx].pts
-                        || Some(next) == self.outrec_list[outrec_idx].pts
-                    {
+                    if Some(op2) == self.outrec_list[outrec_idx].pts || Some(next) == self.outrec_list[outrec_idx].pts {
                         let pts = self.outrec_list[outrec_idx].pts.unwrap();
                         self.outrec_list[outrec_idx].pts = Some(self.outpt_arena[pts].prev);
                     }
@@ -3036,13 +2912,7 @@ impl ClipperBase {
         #[cfg(using_z)]
         if let Some(z_cb) = &mut self.z_callback {
             let oa = &self.outpt_arena;
-            z_cb(
-                &oa[prev_op].pt,
-                &oa[split_op].pt,
-                &oa[oa[split_op].next].pt,
-                &oa[next_next_op].pt,
-                &mut ip,
-            );
+            z_cb(&oa[prev_op].pt, &oa[split_op].pt, &oa[oa[split_op].next].pt, &oa[next_next_op].pt, &mut ip);
         }
 
         let area1 = area_outpt(self.outrec_list[outrec_idx].pts.unwrap(), &self.outpt_arena);
@@ -3052,11 +2922,7 @@ impl ClipperBase {
             return;
         }
 
-        let area2 = area_triangle(
-            ip,
-            self.outpt_arena[split_op].pt,
-            self.outpt_arena[next_op].pt,
-        );
+        let area2 = area_triangle(ip, self.outpt_arena[split_op].pt, self.outpt_arena[next_op].pt);
         let abs_area2 = area2.abs();
 
         // De-link split_op and next_op, inserting intersection point
@@ -3092,11 +2958,7 @@ impl ClipperBase {
                     if self.outrec_list[outrec_idx].splits.is_none() {
                         self.outrec_list[outrec_idx].splits = Some(Vec::new());
                     }
-                    self.outrec_list[outrec_idx]
-                        .splits
-                        .as_mut()
-                        .unwrap()
-                        .push(new_or);
+                    self.outrec_list[outrec_idx].splits.as_mut().unwrap().push(new_or);
                 }
             }
         }
@@ -3120,8 +2982,7 @@ impl ClipperBase {
         }
 
         let op_start = self.outrec_list[outrec_idx].pts.unwrap();
-        let path =
-            build_path64_from_outpt(op_start, self.reverse_solution, false, &self.outpt_arena);
+        let path = build_path64_from_outpt(op_start, self.reverse_solution, false, &self.outpt_arena);
         match path {
             None => {
                 self.outrec_list[outrec_idx].path = Path64::new();
@@ -3140,15 +3001,9 @@ impl ClipperBase {
     fn check_split_owner(&mut self, outrec_idx: Id, parent: Id) -> bool {
         // Checking bounds can append splits, so re-read the list each time.
         let mut i = 0;
-        while let Some(&split_idx) = self.outrec_list[parent]
-            .splits
-            .as_ref()
-            .and_then(|v| v.get(i))
-        {
+        while let Some(&split_idx) = self.outrec_list[parent].splits.as_ref().and_then(|v| v.get(i)) {
             i += 1;
-            if self.outrec_list[split_idx].pts.is_none()
-                && self.outrec_list[split_idx].splits.is_some()
-            {
+            if self.outrec_list[split_idx].pts.is_none() && self.outrec_list[split_idx].splits.is_some() {
                 if self.outrec_list[split_idx].recursive_split == Some(outrec_idx) {
                     continue;
                 }
@@ -3199,9 +3054,7 @@ impl ClipperBase {
     /// Recursively check and set owners for polytree building
     /// Direct port from clipper.engine.cpp RecursiveCheckOwners (line 2967)
     pub fn recursive_check_owners(&mut self, outrec_idx: Id, polytree: &mut PolyTree64) {
-        if self.outrec_list[outrec_idx].polypath.is_some()
-            || self.outrec_list[outrec_idx].bounds.is_empty()
-        {
+        if self.outrec_list[outrec_idx].polypath.is_some() || self.outrec_list[outrec_idx].bounds.is_empty() {
             return;
         }
 
@@ -3243,12 +3096,7 @@ impl ClipperBase {
 
     /// Main execution loop of the sweep-line algorithm
     /// Direct port from clipper.engine.cpp ExecuteInternal (line 2129)
-    pub fn execute_internal(
-        &mut self,
-        ct: ClipType,
-        fillrule: FillRule,
-        use_polytrees: bool,
-    ) -> bool {
+    pub fn execute_internal(&mut self, ct: ClipType, fillrule: FillRule, use_polytrees: bool) -> bool {
         self.cliptype = ct;
         self.fillrule = fillrule;
         self.using_polytree = use_polytrees;

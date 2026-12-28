@@ -37,10 +37,8 @@ pub(crate) fn ppp<I: InputType>(
         cast::<I, i64>(point1.y) - cast::<I, i64>(point2.y),
         cast::<I, i64>(point2.y) - cast::<I, i64>(point3.y),
     );
-    let inv_orientation: rf::RobustFpt = rf::RobustFpt::new(
-        cast::<f32, f64>(0.5f32) / orientation,
-        cast::<f32, f64>(2.0f32),
-    );
+    let inv_orientation: rf::RobustFpt =
+        rf::RobustFpt::new(cast::<f32, f64>(0.5f32) / orientation, cast::<f32, f64>(2.0f32));
     let sum_x1: f64 = cast::<I, f64>(point1.x) + cast::<I, f64>(point2.x);
     let sum_x2: f64 = cast::<I, f64>(point2.x) + cast::<I, f64>(point3.x);
     let sum_y1: f64 = cast::<I, f64>(point1.y) + cast::<I, f64>(point2.y);
@@ -143,8 +141,7 @@ pub(crate) fn pps<I: InputType>(
         ),
         1_f64,
     );
-    let inv_segm_len =
-        rf::RobustFpt::new(1_f64 / (line_a * line_a + line_b * line_b).sqrt(), 3_f64);
+    let inv_segm_len = rf::RobustFpt::new(1_f64 / (line_a * line_a + line_b * line_b).sqrt(), 3_f64);
     let mut t = rf::RobustDif::default();
 
     if orientation_predicate::eval_f(denom.fpv()) == Orientation::Collinear {
@@ -220,8 +217,7 @@ pub(crate) fn pss<I: InputType>(
     let segm_start2 = site3.point0();
     let segm_end2 = site3.point1();
 
-    if (point1 == site2.point0() || point1 == site2.point1())
-        && (point1 == site3.point0() || point1 == site3.point1())
+    if (point1 == site2.point0() || point1 == site2.point1()) && (point1 == site3.point0() || point1 == site3.point1())
     {
         c_event.set_is_site_point();
     }
@@ -273,13 +269,11 @@ pub(crate) fn pss<I: InputType>(
         let mut t = rf::RobustDif::default();
         t -= rf::RobustFpt::from(a1)
             * rf::RobustFpt::from(
-                (cast::<I, f64>(segm_start1.x) + cast::<I, f64>(segm_start2.x)) * 0.5
-                    - cast::<I, f64>(point1.x),
+                (cast::<I, f64>(segm_start1.x) + cast::<I, f64>(segm_start2.x)) * 0.5 - cast::<I, f64>(point1.x),
             );
         t -= rf::RobustFpt::from(b1)
             * rf::RobustFpt::from(
-                (cast::<I, f64>(segm_start1.y) + cast::<I, f64>(segm_start2.y)) * 0.5
-                    - cast::<I, f64>(point1.y),
+                (cast::<I, f64>(segm_start1.y) + cast::<I, f64>(segm_start2.y)) * 0.5 - cast::<I, f64>(point1.y),
             );
         if point_index == SiteIndex::Two {
             t += det.sqrt();
@@ -290,14 +284,10 @@ pub(crate) fn pss<I: InputType>(
         let mut c_x = rf::RobustDif::default();
         let mut c_y = rf::RobustDif::default();
 
-        c_x += rf::RobustFpt::from(
-            0.5 * (cast::<I, f64>(segm_start1.x) + cast::<I, f64>(segm_start2.x)),
-        );
+        c_x += rf::RobustFpt::from(0.5 * (cast::<I, f64>(segm_start1.x) + cast::<I, f64>(segm_start2.x)));
 
         c_x += t * rf::RobustFpt::from(a1);
-        c_y += rf::RobustFpt::from(
-            0.5 * (cast::<I, f64>(segm_start1.y) + cast::<I, f64>(segm_start2.y)),
-        );
+        c_y += rf::RobustFpt::from(0.5 * (cast::<I, f64>(segm_start1.y) + cast::<I, f64>(segm_start2.y)));
 
         c_y += t * rf::RobustFpt::from(b1);
 
@@ -583,15 +573,7 @@ pub(crate) fn sss<I: InputType>(
     c_event.set_3(c_x_dif.fpv(), c_y_dif.fpv(), lower_x_dif.fpv());
 
     if recompute_c_x || recompute_c_y || recompute_lower_x {
-        exact_circle_formation::sss(
-            site1,
-            site2,
-            site3,
-            &mut c_event,
-            recompute_c_x,
-            recompute_c_y,
-            recompute_lower_x,
-        );
+        exact_circle_formation::sss(site1, site2, site3, &mut c_event, recompute_c_x, recompute_c_y, recompute_lower_x);
     }
 
     Some(c_event)

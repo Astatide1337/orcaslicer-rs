@@ -85,9 +85,7 @@ impl<I: InputType> Builder<I> {
         IT: Copy + Into<Point<I>>,
     {
         if self.segments_added_ {
-            return Err(BvError::VerticesGoesFirst(
-                "Vertices should be added before segments".to_string(),
-            ));
+            return Err(BvError::VerticesGoesFirst("Vertices should be added before segments".to_string()));
         }
         for v in vertices.into_iter().map(|v| -> Point<I> { v.into() }) {
             let mut s = vse::SiteEvent::<I>::new(vse::Site::Point(v), self.index_);
@@ -110,10 +108,7 @@ impl<I: InputType> Builder<I> {
         for line in segments.into_iter().map(|s| -> Line<I> { s.into() }) {
             // Boost emits all three sites even after narrowing collapses
             // the endpoints. Sorting decides which category survives.
-            for (p, category) in [
-                (line.start, Cb::SEGMENT_START_POINT__BIT),
-                (line.end, Cb::SEGMENT_END_POINT__BIT),
-            ] {
+            for (p, category) in [(line.start, Cb::SEGMENT_START_POINT__BIT), (line.end, Cb::SEGMENT_END_POINT__BIT)] {
                 let mut event = SiteEvent::new(vse::Site::Point(p), self.index_);
                 event.or_source_category(category);
                 self.site_events_.push(event);
@@ -149,26 +144,19 @@ impl<I: InputType> Builder<I> {
             return Ok(out);
         }
         let first = self.site_events_[0];
-        let mut i = self
-            .site_events_
-            .iter()
-            .take_while(|s| s.x0() == first.x0() && s.is_vertical())
-            .count();
+        let mut i = self.site_events_.iter().take_while(|s| s.x0() == first.x0() && s.is_vertical()).count();
         if i == 1 {
             self.arc(first, first, self.site_events_[1], END, &mut out);
             i += 1
         } else {
             for pair in self.site_events_[..i].windows(2) {
                 let edge = out.insert_new_edge_2_(pair[0], pair[1]).0;
-                self.beach_line_
-                    .insert(END, Key(pair[0], pair[1]), Some(edge));
+                self.beach_line_.insert(END, Key(pair[0], pair[1]), Some(edge));
             }
         }
         while i < self.site_events_.len() || !self.circle_events_.is_empty() {
             if self.site_events_.get(i).is_some_and(|s| {
-                self.circle_events_
-                    .peek()
-                    .is_none_or(|e| vp::event_comparison_predicate::event_comparison_bif(s, e))
+                self.circle_events_.peek().is_none_or(|e| vp::event_comparison_predicate::event_comparison_bif(s, e))
             }) {
                 i = self.site(i, &mut out)
             } else {
@@ -179,14 +167,7 @@ impl<I: InputType> Builder<I> {
         out.finish();
         Ok(out)
     }
-    fn arc(
-        &mut self,
-        a: SiteEvent<I>,
-        b: SiteEvent<I>,
-        s: SiteEvent<I>,
-        pos: usize,
-        out: &mut vd::Diagram,
-    ) -> usize {
+    fn arc(&mut self, a: SiteEvent<I>, b: SiteEvent<I>, s: SiteEvent<I>, pos: usize, out: &mut vd::Diagram) -> usize {
         let (left, right) = out.insert_new_edge_2_(b, s);
         let mut inverse = s;
         if s.is_segment() {
@@ -202,34 +183,17 @@ impl<I: InputType> Builder<I> {
     fn site(&mut self, mut i: usize, out: &mut vd::Diagram) -> usize {
         let first = self.site_events_[i];
         if !first.is_segment() {
-            while self
-                .end_points_
-                .peek()
-                .is_some_and(|e| e.site() == first.point0())
-            {
-                self.beach_line_
-                    .remove(*self.end_points_.pop().unwrap().beachline_index());
+            while self.end_points_.peek().is_some_and(|e| e.site() == first.point0()) {
+                self.beach_line_.remove(*self.end_points_.pop().unwrap().beachline_index());
             }
         }
         let mut right = self.beach_line_.lower_bound(first);
         loop {
             let mut s = self.site_events_[i];
             i += 1;
-            let left = if right == END {
-                self.beach_line_.last
-            } else {
-                self.beach_line_.nodes[right].prev
-            };
-            let a = if left != END {
-                self.beach_line_.nodes[left].key.1
-            } else {
-                self.beach_line_.nodes[right].key.0
-            };
-            let b = if right != END {
-                self.beach_line_.nodes[right].key.0
-            } else {
-                a
-            };
+            let left = if right == END { self.beach_line_.last } else { self.beach_line_.nodes[right].prev };
+            let a = if left != END { self.beach_line_.nodes[left].key.1 } else { self.beach_line_.nodes[right].key.0 };
+            let b = if right != END { self.beach_line_.nodes[right].key.0 } else { a };
             if left != END && right != END {
                 self.cancel(right)
             }
@@ -245,10 +209,7 @@ impl<I: InputType> Builder<I> {
             }
             right = h;
             if !first.is_segment()
-                || !self
-                    .site_events_
-                    .get(i)
-                    .is_some_and(|t| t.is_segment() && t.point0() == first.point0())
+                || !self.site_events_.get(i).is_some_and(|t| t.is_segment() && t.point0() == first.point0())
             {
                 return i;
             }
@@ -265,10 +226,7 @@ impl<I: InputType> Builder<I> {
             c.inverse();
         }
         nodes[i].key.1 = c;
-        nodes[i].edge = Some(
-            out.insert_new_edge_5_(a, c, e, nodes[i].edge.unwrap(), nodes[j].edge.unwrap())
-                .0,
-        );
+        nodes[i].edge = Some(out.insert_new_edge_5_(a, c, e, nodes[i].edge.unwrap(), nodes[j].edge.unwrap()).0);
         let (p, n) = (nodes[i].prev, nodes[j].next);
         self.beach_line_.remove(j);
         self.circle_events_.pop_and_destroy();
@@ -282,8 +240,7 @@ impl<I: InputType> Builder<I> {
         }
     }
     fn cancel(&mut self, i: usize) {
-        self.circle_events_
-            .deactivate(self.beach_line_.nodes[i].event.take())
+        self.circle_events_.deactivate(self.beach_line_.nodes[i].event.take())
     }
     fn activate(&mut self, a: SiteEvent<I>, b: SiteEvent<I>, c: SiteEvent<I>, i: usize) {
         if let Some(e) = vp::circle_formation_predicate::circle_formation(&a, &b, &c, i) {

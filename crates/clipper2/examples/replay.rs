@@ -6,13 +6,7 @@ fn read(it: &mut std::str::SplitWhitespace) -> Paths64 {
     fn num(it: &mut std::str::SplitWhitespace) -> i64 {
         it.next().unwrap().parse().unwrap()
     }
-    (0..num(it))
-        .map(|_| {
-            (0..num(it))
-                .map(|_| Point64::new(num(it), num(it)))
-                .collect()
-        })
-        .collect()
+    (0..num(it)).map(|_| (0..num(it)).map(|_| Point64::new(num(it), num(it))).collect()).collect()
 }
 fn path(w: &mut String, v: &Path64) {
     write!(w, " {}", v.len()).unwrap();
@@ -43,13 +37,7 @@ fn paths_d(w: &mut String, result: PathsD) {
     }
 }
 fn doubles(p: &Paths64) -> PathsD {
-    p.iter()
-        .map(|v| {
-            v.iter()
-                .map(|q| PointD::new(q.x as f64 / 10., q.y as f64 / 10.))
-                .collect()
-        })
-        .collect()
+    p.iter().map(|v| v.iter().map(|q| PointD::new(q.x as f64 / 10., q.y as f64 / 10.)).collect()).collect()
 }
 fn paths_z(w: &mut String, v: z::Paths64) {
     write!(w, " {}", v.len()).unwrap();
@@ -61,14 +49,7 @@ fn paths_z(w: &mut String, v: z::Paths64) {
     }
 }
 fn zs(p: &Paths64) -> z::Paths64 {
-    p.iter()
-        .map(|v| {
-            v.iter()
-                .enumerate()
-                .map(|(i, q)| z::Point64::new_z(q.x, q.y, i as i64 + 1))
-                .collect()
-        })
-        .collect()
+    p.iter().map(|v| v.iter().enumerate().map(|(i, q)| z::Point64::new_z(q.x, q.y, i as i64 + 1)).collect()).collect()
 }
 pub fn replay(line: &str) -> String {
     let mut it = line.split_whitespace();
@@ -76,19 +57,8 @@ pub fn replay(line: &str) -> String {
     let d = it.next().unwrap().parse::<f64>().unwrap();
     let (s, c, o) = (read(&mut it), read(&mut it), read(&mut it));
     let mut w = op.to_string();
-    let ct = [
-        ClipType::NoClip,
-        ClipType::Intersection,
-        ClipType::Union,
-        ClipType::Difference,
-        ClipType::Xor,
-    ][a];
-    let fr = [
-        FillRule::EvenOdd,
-        FillRule::NonZero,
-        FillRule::Positive,
-        FillRule::Negative,
-    ][b % 4];
+    let ct = [ClipType::NoClip, ClipType::Intersection, ClipType::Union, ClipType::Difference, ClipType::Xor][a];
+    let fr = [FillRule::EvenOdd, FillRule::NonZero, FillRule::Positive, FillRule::Negative][b % 4];
     let (mut r, mut l) = (vec![], vec![]);
     let rect = Rect64::new(-5, -5, 5, 5);
     let flag = f & 1 != 0;
@@ -111,29 +81,14 @@ pub fn replay(line: &str) -> String {
             paths(&mut w, &l)
         }
         2 => {
-            let mut co =
-                ClipperOffset::new(2., if f & 4 != 0 { 0.25 } else { 0. }, flag, f & 2 != 0);
+            let mut co = ClipperOffset::new(2., if f & 4 != 0 { 0.25 } else { 0. }, flag, f & 2 != 0);
             co.add_paths(
                 &s,
-                [
-                    JoinType::Square,
-                    JoinType::Bevel,
-                    JoinType::Round,
-                    JoinType::Miter,
-                ][a],
-                [
-                    EndType::Polygon,
-                    EndType::Joined,
-                    EndType::Butt,
-                    EndType::Square,
-                    EndType::Round,
-                ][b],
+                [JoinType::Square, JoinType::Bevel, JoinType::Round, JoinType::Miter][a],
+                [EndType::Polygon, EndType::Joined, EndType::Butt, EndType::Square, EndType::Round][b],
             );
             if f & 8 != 0 {
-                co.execute_with_callback(
-                    Box::new(move |_, _, i, j| d + ((i + j) % 3) as f64),
-                    &mut r,
-                )
+                co.execute_with_callback(Box::new(move |_, _, i, j| d + ((i + j) % 3) as f64), &mut r)
             } else {
                 co.execute(d, &mut r)
             }
@@ -145,14 +100,9 @@ pub fn replay(line: &str) -> String {
             write!(w, " {}", triangulate_64(&s, &mut r, flag) as i32).unwrap();
             paths(&mut w, &r)
         }
-        6 => paths(
-            &mut w,
-            &if a != 0 {
-                minkowski_sum(&c[0], &s[0], flag)
-            } else {
-                minkowski_diff(&c[0], &s[0], flag)
-            },
-        ),
+        6 => {
+            paths(&mut w, &if a != 0 { minkowski_sum(&c[0], &s[0], flag) } else { minkowski_diff(&c[0], &s[0], flag) })
+        }
         7 => {
             paths(&mut w, &simplify_paths(&s, d, flag));
             paths(&mut w, &ramer_douglas_peucker_paths(&s, d));
@@ -182,13 +132,7 @@ pub fn replay(line: &str) -> String {
                 w,
                 " {}",
                 cl.execute(
-                    [
-                        Ct::NoClip,
-                        Ct::Intersection,
-                        Ct::Union,
-                        Ct::Difference,
-                        Ct::Xor
-                    ][a],
+                    [Ct::NoClip, Ct::Intersection, Ct::Union, Ct::Difference, Ct::Xor][a],
                     [Fr::EvenOdd, Fr::NonZero, Fr::Positive, Fr::Negative][b],
                     &mut r,
                     Some(&mut l)
@@ -233,28 +177,12 @@ pub fn replay(line: &str) -> String {
             let bounds = RectD::new(-0.5, -0.5, 0.5, 0.5);
             paths_d(&mut w, rect_clip_d(&bounds, &v, 2));
             paths_d(&mut w, rect_clip_lines_d(&bounds, &v, 2));
-            let join = [
-                JoinType::Square,
-                JoinType::Bevel,
-                JoinType::Round,
-                JoinType::Miter,
-            ][a];
-            let end = [
-                EndType::Polygon,
-                EndType::Joined,
-                EndType::Butt,
-                EndType::Square,
-                EndType::Round,
-            ][b];
+            let join = [JoinType::Square, JoinType::Bevel, JoinType::Round, JoinType::Miter][a];
+            let end = [EndType::Polygon, EndType::Joined, EndType::Butt, EndType::Square, EndType::Round][b];
             paths_d(&mut w, inflate_paths_d(&v, d / 10., join, end, 2., 2, 0.01));
             paths_d(&mut w, minkowski_sum_d(&pattern[0], &v[0], flag, 2));
             let mut triangles = vec![];
-            write!(
-                w,
-                " {}",
-                triangulate_d(&pattern, 2, &mut triangles, flag) as i32
-            )
-            .unwrap();
+            write!(w, " {}", triangulate_d(&pattern, 2, &mut triangles, flag) as i32).unwrap();
             paths_d(&mut w, triangles);
         }
         13 => {

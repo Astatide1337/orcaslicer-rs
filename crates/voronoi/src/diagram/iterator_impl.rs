@@ -78,11 +78,7 @@ pub struct EdgeNextIterator<'s> {
 impl<'s> EdgeNextIterator<'s> {
     pub(crate) fn new(diagram: &'s Diagram, starting_edge: Option<EdgeIndex>) -> Self {
         if let Some(starting_edge) = starting_edge {
-            Self {
-                diagram_: diagram,
-                start_edge_: starting_edge,
-                next_edge_: Some(starting_edge),
-            }
+            Self { diagram_: diagram, start_edge_: starting_edge, next_edge_: Some(starting_edge) }
         } else {
             Self {
                 diagram_: diagram,
@@ -99,10 +95,7 @@ impl Iterator for EdgeNextIterator<'_> {
     #[inline(always)]
     fn next(&mut self) -> Option<EdgeIndex> {
         let rv = self.next_edge_?;
-        self.next_edge_ = self
-            .diagram_
-            .edge_get_next_(rv)
-            .filter(|&nne| nne != self.start_edge_);
+        self.next_edge_ = self.diagram_.edge_get_next_(rv).filter(|&nne| nne != self.start_edge_);
         Some(rv)
     }
 }
@@ -118,11 +111,7 @@ pub struct EdgeRotNextIterator<'s> {
 
 impl<'s> EdgeRotNextIterator<'s> {
     pub(crate) fn new(diagram: &'s Diagram, starting_edge: EdgeIndex) -> Self {
-        Self {
-            diagram_: diagram,
-            start_edge: starting_edge,
-            next_edge: Some(starting_edge),
-        }
+        Self { diagram_: diagram, start_edge: starting_edge, next_edge: Some(starting_edge) }
     }
 }
 
@@ -131,10 +120,7 @@ impl Iterator for EdgeRotNextIterator<'_> {
     #[inline(always)]
     fn next(&mut self) -> Option<EdgeIndex> {
         let rv = self.next_edge?;
-        self.next_edge = self
-            .diagram_
-            .edge_rot_next(rv)
-            .filter(|&nne| nne != self.start_edge);
+        self.next_edge = self.diagram_.edge_rot_next(rv).filter(|&nne| nne != self.start_edge);
         Some(rv)
     }
 }
@@ -151,11 +137,7 @@ pub struct EdgeRotPrevIterator<'s> {
 impl<'s> EdgeRotPrevIterator<'s> {
     pub(crate) fn new(diagram: &'s Diagram, starting_edge: Option<EdgeIndex>) -> Self {
         if let Some(starting_edge) = starting_edge {
-            Self {
-                diagram_: diagram,
-                start_edge: starting_edge,
-                next_edge: Some(starting_edge),
-            }
+            Self { diagram_: diagram, start_edge: starting_edge, next_edge: Some(starting_edge) }
         } else {
             Self {
                 diagram_: diagram,
@@ -172,10 +154,7 @@ impl Iterator for EdgeRotPrevIterator<'_> {
     #[inline(always)]
     fn next(&mut self) -> Option<EdgeIndex> {
         let rv = self.next_edge?;
-        self.next_edge = self
-            .diagram_
-            .edge_rot_prev(rv)
-            .filter(|&nne| nne != self.start_edge);
+        self.next_edge = self.diagram_.edge_rot_prev(rv).filter(|&nne| nne != self.start_edge);
         Some(rv)
     }
 }

@@ -105,9 +105,7 @@ impl<I: InputType> fmt::Debug for SiteEvent<I> {
 impl<I: InputType> PartialOrd for SiteEvent<I> {
     #[inline]
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(vp::event_comparison_predicate::event_comparison_ii::<I>(
-            self, other,
-        ))
+        Some(vp::event_comparison_predicate::event_comparison_ii::<I>(self, other))
     }
 }
 
@@ -147,12 +145,7 @@ impl<I: InputType> SiteEvent<I> {
                 initial_index_: initial_index,
                 flags_: vd::ColorBits::SINGLE_POINT__BIT.0,
             },
-            Site::Segment(_, _) => Self {
-                site_: site,
-                sorted_index_: 0,
-                initial_index_: initial_index,
-                flags_: 0,
-            },
+            Site::Segment(_, _) => Self { site_: site, sorted_index_: 0, initial_index_: initial_index, flags_: 0 },
         }
     }
 

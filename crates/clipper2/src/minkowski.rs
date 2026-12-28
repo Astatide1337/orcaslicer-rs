@@ -116,10 +116,7 @@ fn union_paths(subjects: &Paths64, fill_rule: FillRule) -> Paths64 {
 /// # Returns
 /// The Minkowski sum as a set of paths (unioned into a clean result)
 pub fn minkowski_sum(pattern: &Path64, path: &Path64, is_closed: bool) -> Paths64 {
-    union_paths(
-        &minkowski_internal(pattern, path, true, is_closed),
-        FillRule::NonZero,
-    )
+    union_paths(&minkowski_internal(pattern, path, true, is_closed), FillRule::NonZero)
 }
 
 /// Compute the Minkowski Sum of a pattern and path using floating-point coordinates.
@@ -136,22 +133,14 @@ pub fn minkowski_sum(pattern: &Path64, path: &Path64, is_closed: bool) -> Paths6
 ///
 /// # Returns
 /// The Minkowski sum as a set of paths in floating-point coordinates
-pub fn minkowski_sum_d(
-    pattern: &PathD,
-    path: &PathD,
-    is_closed: bool,
-    decimal_places: i32,
-) -> PathsD {
+pub fn minkowski_sum_d(pattern: &PathD, path: &PathD, is_closed: bool, decimal_places: i32) -> PathsD {
     let mut error_code: i32 = 0;
     let scale = 10f64.powi(decimal_places);
 
     let pat64: Path64 = scale_path(pattern, scale, scale, &mut error_code);
     let path64: Path64 = scale_path(path, scale, scale, &mut error_code);
 
-    let tmp = union_paths(
-        &minkowski_internal(&pat64, &path64, true, is_closed),
-        FillRule::NonZero,
-    );
+    let tmp = union_paths(&minkowski_internal(&pat64, &path64, true, is_closed), FillRule::NonZero);
 
     let inv_scale = 1.0 / scale;
     scale_paths(&tmp, inv_scale, inv_scale, &mut error_code)
@@ -172,10 +161,7 @@ pub fn minkowski_sum_d(
 /// # Returns
 /// The Minkowski difference as a set of paths (unioned into a clean result)
 pub fn minkowski_diff(pattern: &Path64, path: &Path64, is_closed: bool) -> Paths64 {
-    union_paths(
-        &minkowski_internal(pattern, path, false, is_closed),
-        FillRule::NonZero,
-    )
+    union_paths(&minkowski_internal(pattern, path, false, is_closed), FillRule::NonZero)
 }
 
 /// Compute the Minkowski Difference of a pattern and path using floating-point coordinates.
@@ -192,22 +178,14 @@ pub fn minkowski_diff(pattern: &Path64, path: &Path64, is_closed: bool) -> Paths
 ///
 /// # Returns
 /// The Minkowski difference as a set of paths in floating-point coordinates
-pub fn minkowski_diff_d(
-    pattern: &PathD,
-    path: &PathD,
-    is_closed: bool,
-    decimal_places: i32,
-) -> PathsD {
+pub fn minkowski_diff_d(pattern: &PathD, path: &PathD, is_closed: bool, decimal_places: i32) -> PathsD {
     let mut error_code: i32 = 0;
     let scale = 10f64.powi(decimal_places);
 
     let pat64: Path64 = scale_path(pattern, scale, scale, &mut error_code);
     let path64: Path64 = scale_path(path, scale, scale, &mut error_code);
 
-    let tmp = union_paths(
-        &minkowski_internal(&pat64, &path64, false, is_closed),
-        FillRule::NonZero,
-    );
+    let tmp = union_paths(&minkowski_internal(&pat64, &path64, false, is_closed), FillRule::NonZero);
 
     let inv_scale = 1.0 / scale;
     scale_paths(&tmp, inv_scale, inv_scale, &mut error_code)

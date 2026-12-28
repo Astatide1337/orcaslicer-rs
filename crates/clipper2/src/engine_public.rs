@@ -27,27 +27,15 @@ pub struct PolyPath64 {
 
 impl PolyPath64 {
     pub fn new() -> Self {
-        Self {
-            parent: None,
-            children: Vec::new(),
-            polygon: Path64::new(),
-        }
+        Self { parent: None, children: Vec::new(), polygon: Path64::new() }
     }
 
     pub fn with_parent(parent_idx: usize) -> Self {
-        Self {
-            parent: Some(parent_idx),
-            children: Vec::new(),
-            polygon: Path64::new(),
-        }
+        Self { parent: Some(parent_idx), children: Vec::new(), polygon: Path64::new() }
     }
 
     pub fn with_path(parent_idx: usize, path: Path64) -> Self {
-        Self {
-            parent: Some(parent_idx),
-            children: Vec::new(),
-            polygon: path,
-        }
+        Self { parent: Some(parent_idx), children: Vec::new(), polygon: path }
     }
 
     pub fn polygon(&self) -> &Path64 {
@@ -150,21 +138,11 @@ pub struct PolyPathD {
 
 impl PolyPathD {
     pub fn new() -> Self {
-        Self {
-            parent: None,
-            children: Vec::new(),
-            polygon: PathD::new(),
-            scale: 1.0,
-        }
+        Self { parent: None, children: Vec::new(), polygon: PathD::new(), scale: 1.0 }
     }
 
     pub fn with_parent(parent_idx: usize, scale: f64) -> Self {
-        Self {
-            parent: Some(parent_idx),
-            children: Vec::new(),
-            polygon: PathD::new(),
-            scale,
-        }
+        Self { parent: Some(parent_idx), children: Vec::new(), polygon: PathD::new(), scale }
     }
 
     pub fn polygon(&self) -> &PathD {
@@ -209,9 +187,7 @@ pub struct PolyTreeD {
 
 impl PolyTreeD {
     pub fn new() -> Self {
-        Self {
-            nodes: vec![PolyPathD::new()],
-        }
+        Self { nodes: vec![PolyPathD::new()] }
     }
 
     pub fn add_child(&mut self, parent_idx: usize, path: PathD) -> usize {
@@ -285,9 +261,7 @@ pub struct Clipper64 {
 
 impl Clipper64 {
     pub fn new() -> Self {
-        Self {
-            base: ClipperBase::new(),
-        }
+        Self { base: ClipperBase::new() }
     }
 
     /// Set the callback invoked at each intersection to assign the z value
@@ -382,11 +356,7 @@ impl Clipper64 {
 
     /// Build output paths from outrec list
     /// Direct port from clipper.engine.cpp Clipper64::BuildPaths64 (line 2992)
-    fn build_paths64(
-        &mut self,
-        solution_closed: &mut Paths64,
-        solution_open: Option<&mut Paths64>,
-    ) {
+    fn build_paths64(&mut self, solution_closed: &mut Paths64, solution_open: Option<&mut Paths64>) {
         solution_closed.clear();
         solution_closed.reserve(self.base.outrec_list.len());
 
@@ -401,24 +371,18 @@ impl Clipper64 {
 
             if self.base.outrec_list[i].is_open {
                 let op = self.base.outrec_list[i].pts.unwrap();
-                if let Some(path) = build_path64_from_outpt(
-                    op,
-                    self.base.reverse_solution,
-                    true,
-                    &self.base.outpt_arena,
-                ) {
+                if let Some(path) =
+                    build_path64_from_outpt(op, self.base.reverse_solution, true, &self.base.outpt_arena)
+                {
                     open_paths.push(path);
                 }
             } else {
                 self.base.clean_collinear(Id::new(i));
                 if self.base.outrec_list[i].pts.is_some() {
                     let op = self.base.outrec_list[i].pts.unwrap();
-                    if let Some(path) = build_path64_from_outpt(
-                        op,
-                        self.base.reverse_solution,
-                        false,
-                        &self.base.outpt_arena,
-                    ) {
+                    if let Some(path) =
+                        build_path64_from_outpt(op, self.base.reverse_solution, false, &self.base.outpt_arena)
+                    {
                         solution_closed.push(path);
                     }
                 }
@@ -449,12 +413,9 @@ impl Clipper64 {
 
             if self.base.outrec_list[i].is_open {
                 let op = self.base.outrec_list[i].pts.unwrap();
-                if let Some(path) = build_path64_from_outpt(
-                    op,
-                    self.base.reverse_solution,
-                    true,
-                    &self.base.outpt_arena,
-                ) {
+                if let Some(path) =
+                    build_path64_from_outpt(op, self.base.reverse_solution, true, &self.base.outpt_arena)
+                {
                     open_paths.push(path);
                 }
                 i += 1;
@@ -496,11 +457,7 @@ impl ClipperD {
         let mut base = ClipperBase::new();
         base.error_code = error_code;
 
-        Self {
-            base,
-            scale,
-            inv_scale,
-        }
+        Self { base, scale, inv_scale }
     }
 
     pub fn scale(&self) -> f64 {
@@ -535,19 +492,13 @@ impl ClipperD {
 
     /// Add subject paths (double precision)
     pub fn add_subject(&mut self, subjects: &PathsD) {
-        let scaled: Paths64 =
-            scale_paths(subjects, self.scale, self.scale, &mut self.base.error_code);
+        let scaled: Paths64 = scale_paths(subjects, self.scale, self.scale, &mut self.base.error_code);
         self.base.add_paths(&scaled, PathType::Subject, false);
     }
 
     /// Add open subject paths (double precision)
     pub fn add_open_subject(&mut self, open_subjects: &PathsD) {
-        let scaled: Paths64 = scale_paths(
-            open_subjects,
-            self.scale,
-            self.scale,
-            &mut self.base.error_code,
-        );
+        let scaled: Paths64 = scale_paths(open_subjects, self.scale, self.scale, &mut self.base.error_code);
         self.base.add_paths(&scaled, PathType::Subject, true);
     }
 
@@ -706,8 +657,7 @@ impl ClipperD {
             }
 
             if self.base.check_bounds(Id::new(i)) {
-                self.base
-                    .recursive_check_owners(Id::new(i), &mut polytree64);
+                self.base.recursive_check_owners(Id::new(i), &mut polytree64);
             }
             i += 1;
         }
@@ -727,12 +677,7 @@ impl ClipperD {
         }
     }
 
-    fn convert_polypath64_node(
-        src: &PolyTree64,
-        src_idx: usize,
-        dst_parent: usize,
-        dst: &mut PolyTreeD,
-    ) {
+    fn convert_polypath64_node(src: &PolyTree64, src_idx: usize, dst_parent: usize, dst: &mut PolyTreeD) {
         let src_node = &src.nodes[src_idx];
         let dst_idx = dst.add_child_from_path64(dst_parent, &src_node.polygon);
         let children = src_node.children.clone();

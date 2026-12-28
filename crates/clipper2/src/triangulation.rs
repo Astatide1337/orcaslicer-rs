@@ -32,11 +32,7 @@ pub enum TriangulateResult {
 /// Holes must have winding opposite to their containing outer boundary. Set
 /// `use_delaunay` to legalize unconstrained edges after the sweep. On failure,
 /// `solution` is empty. With `using_z`, existing vertex Z values are preserved.
-pub fn triangulate_64(
-    paths: &Paths64,
-    solution: &mut Paths64,
-    use_delaunay: bool,
-) -> TriangulateResult {
+pub fn triangulate_64(paths: &Paths64, solution: &mut Paths64, use_delaunay: bool) -> TriangulateResult {
     solution.clear();
     let mut d = Delaunay::new(use_delaunay);
     match d.execute(paths) {
@@ -51,12 +47,7 @@ pub fn triangulate_64(
 /// Triangulate floating-point polygons by scaling to integer coordinates.
 ///
 /// Precision is clamped to 0..=8 decimal places, matching C++ triangulation.
-pub fn triangulate_d(
-    paths: &PathsD,
-    dec_places: i32,
-    solution: &mut PathsD,
-    use_delaunay: bool,
-) -> TriangulateResult {
+pub fn triangulate_d(paths: &PathsD, dec_places: i32, solution: &mut PathsD, use_delaunay: bool) -> TriangulateResult {
     let scale = 10_f64.powi(dec_places.clamp(0, 8));
     let mut ec = 0;
     let input: Paths64 = scale_paths_uniform(paths, scale, &mut ec);
@@ -173,11 +164,7 @@ fn segments_intersect(a: Point64, b: Point64, c: Point64, d: Point64) -> bool {
         return false;
     }
     let t = (a.x - c.x) as f64 * dy1 - (a.y - c.y) as f64 * dx1;
-    if t >= 0.0 {
-        cp > 0.0 && t < cp
-    } else {
-        cp < 0.0 && t > cp
-    }
+    if t >= 0.0 { cp > 0.0 && t < cp } else { cp < 0.0 && t > cp }
 }
 
 fn find_loc_min(path: &Path64, idx: &mut usize) -> bool {
@@ -221,11 +208,7 @@ impl Delaunay {
     }
     fn add_vertex(&mut self, pt: Point64) -> usize {
         let v = self.vertices.len();
-        self.vertices.push(Vertex {
-            pt,
-            edges: Vec::with_capacity(2),
-            inner_lm: false,
-        });
+        self.vertices.push(Vertex { pt, edges: Vec::with_capacity(2), inner_lm: false });
         self.vertex_order.push(v);
         v
     }
@@ -238,23 +221,12 @@ impl Delaunay {
     }
     fn loc_min_angle(&self, v: usize) -> f64 {
         let es = &self.vertices[v].edges;
-        let (asc, des) = if self.edges[es[0]].kind == EdgeKind::Ascend {
-            (0, 1)
-        } else {
-            (1, 0)
-        };
-        angle(
-            self.pt(self.edges[es[des]].vt),
-            self.pt(v),
-            self.pt(self.edges[es[asc]].vt),
-        )
+        let (asc, des) = if self.edges[es[0]].kind == EdgeKind::Ascend { (0, 1) } else { (1, 0) };
+        angle(self.pt(self.edges[es[des]].vt), self.pt(v), self.pt(self.edges[es[asc]].vt))
     }
     fn remove_edge_from_vertex(&mut self, v: usize, e: usize) {
         let es = &mut self.vertices[v].edges;
-        let i = es
-            .iter()
-            .position(|&x| x == e)
-            .expect("edge must belong to vertex");
+        let i = es.iter().position(|&x| x == e).expect("edge must belong to vertex");
         es.remove(i);
     }
     fn add_active(&mut self, e: usize) {
@@ -285,29 +257,10 @@ impl Delaunay {
         }
     }
     fn create_edge(&mut self, v1: usize, v2: usize, kind: EdgeKind) -> usize {
-        let (vb, vt) = if self.pt(v1).y >= self.pt(v2).y {
-            (v1, v2)
-        } else {
-            (v2, v1)
-        };
-        let (vl, vr) = if self.pt(v1).x <= self.pt(v2).x {
-            (v1, v2)
-        } else {
-            (v2, v1)
-        };
+        let (vb, vt) = if self.pt(v1).y >= self.pt(v2).y { (v1, v2) } else { (v2, v1) };
+        let (vl, vr) = if self.pt(v1).x <= self.pt(v2).x { (v1, v2) } else { (v2, v1) };
         let e = self.edges.len();
-        self.edges.push(Edge {
-            vl,
-            vr,
-            vb,
-            vt,
-            kind,
-            tri_a: NONE,
-            tri_b: NONE,
-            active: false,
-            next: NONE,
-            prev: NONE,
-        });
+        self.edges.push(Edge { vl, vr, vb, vt, kind, tri_a: NONE, tri_b: NONE, active: false, next: NONE, prev: NONE });
         self.edge_order.push(e);
         self.vertices[v1].edges.push(e);
         self.vertices[v2].edges.push(e);
@@ -337,9 +290,7 @@ impl Delaunay {
         for &e in &self.vertices[v1].edges {
             let edge = &self.edges[e];
             if edge.vl == v2 || edge.vr == v2 {
-                if edge.kind == EdgeKind::Loose
-                    || (edge.kind == EdgeKind::Ascend) == prefer_ascending
-                {
+                if edge.kind == EdgeKind::Loose || (edge.kind == EdgeKind::Ascend) == prefer_ascending {
                     return e;
                 }
                 res = e;
@@ -352,11 +303,7 @@ impl Delaunay {
         let other = self.edges[t[1]];
         let a = self.pt(e.vl);
         let b = self.pt(e.vr);
-        let c = if self.pt(other.vl) == a || self.pt(other.vl) == b {
-            self.pt(other.vr)
-        } else {
-            self.pt(other.vl)
-        };
+        let c = if self.pt(other.vl) == a || self.pt(other.vl) == b { self.pt(other.vr) } else { self.pt(other.vl) };
         vec![a, b, c]
     }
     fn force_legal(&mut self, e: usize) {
@@ -376,11 +323,7 @@ impl Delaunay {
                 let other = self.edges[x];
                 if other.vl == edge.vl || other.vr == edge.vl {
                     ea[slot] = x;
-                    let v = if other.vl == edge.vl {
-                        other.vr
-                    } else {
-                        other.vl
-                    };
+                    let v = if other.vl == edge.vl { other.vr } else { other.vl };
                     if slot == 1 {
                         va = v;
                     } else {
@@ -429,11 +372,7 @@ impl Delaunay {
         let mut v = a.vl;
         let mut tmp = e2;
         let mut d = shortest_dist(self.pt(a.vl), self.pt(b.vl), self.pt(b.vr));
-        for (vx, ex, s1, s2) in [
-            (a.vr, e2, b.vl, b.vr),
-            (b.vl, e1, a.vl, a.vr),
-            (b.vr, e1, a.vl, a.vr),
-        ] {
+        for (vx, ex, s1, s2) in [(a.vr, e2, b.vl, b.vr), (b.vl, e1, a.vl, a.vr), (b.vr, e1, a.vl, a.vr)] {
             let d2 = shortest_dist(self.pt(vx), self.pt(s1), self.pt(s2));
             if d2 < d {
                 d = d2;
@@ -481,12 +420,7 @@ impl Delaunay {
                 }
                 if self.pt(b.vt).y < self.pt(a.vb).y
                     && self.pt(b.vb).y > self.pt(a.vt).y
-                    && segments_intersect(
-                        self.pt(b.vl),
-                        self.pt(b.vr),
-                        self.pt(a.vl),
-                        self.pt(a.vr),
-                    )
+                    && segments_intersect(self.pt(b.vl), self.pt(b.vr), self.pt(a.vl), self.pt(a.vr))
                     && !self.remove_intersection(e2, e1)
                 {
                     return false;
@@ -585,11 +519,7 @@ impl Delaunay {
             return NONE;
         }
         let edge = self.edges[below];
-        let mut best = if self.pt(edge.vt).y <= p.y {
-            edge.vb
-        } else {
-            edge.vt
-        };
+        let mut best = if self.pt(edge.vt).y <= p.y { edge.vb } else { edge.vt };
         let mut best_pt = self.pt(best);
         let left = best_pt.x < p.x;
         e = self.first_active;
@@ -605,11 +535,7 @@ impl Delaunay {
                 && self.pt(edge.vt).y < best_pt.y
                 && segments_intersect(self.pt(edge.vb), self.pt(edge.vt), best_pt, p)
             {
-                best = if self.pt(edge.vt).y > p.y {
-                    edge.vt
-                } else {
-                    edge.vb
-                };
+                best = if self.pt(edge.vt).y > p.y { edge.vt } else { edge.vb };
                 best_pt = self.pt(best);
             }
             e = edge.next;
@@ -625,12 +551,7 @@ impl Delaunay {
             let edge = self.edges[e];
             let left = self.pt(edge.vl);
             let right = self.pt(edge.vr);
-            if left.y == a.y
-                && right.y == a.y
-                && left.x >= l
-                && right.x <= r
-                && (left.x != l || left.x != r)
-            {
+            if left.y == a.y && right.y == a.y && left.x >= l && right.x <= r && (left.x != l || left.x != r) {
                 return true;
             }
             e = edge.next;
@@ -642,22 +563,14 @@ impl Delaunay {
     fn do_triangulate(&mut self, mut edge: usize, mut pivot: usize, min_y: i64, left: bool) {
         // Tail iteration replaces the C++ recursion without changing its order.
         loop {
-            let v = if self.edges[edge].vb == pivot {
-                self.edges[edge].vt
-            } else {
-                self.edges[edge].vb
-            };
+            let v = if self.edges[edge].vb == pivot { self.edges[edge].vt } else { self.edges[edge].vb };
             let mut alt = NONE;
             let mut e_alt = NONE;
             for &e in &self.vertices[pivot].edges {
                 if e == edge || !self.edges[e].active {
                     continue;
                 }
-                let vx = if self.edges[e].vt == pivot {
-                    self.edges[e].vb
-                } else {
-                    self.edges[e].vt
-                };
+                let vx = if self.edges[e].vt == pivot { self.edges[e].vb } else { self.edges[e].vt };
                 if vx == v {
                     continue;
                 }
@@ -686,45 +599,23 @@ impl Delaunay {
             }
             let kind = self.edges[e_alt].kind;
             if self.pt(alt).y < self.pt(pivot).y {
-                if kind
-                    == if left {
-                        EdgeKind::Ascend
-                    } else {
-                        EdgeKind::Descend
-                    }
-                {
+                if kind == if left { EdgeKind::Ascend } else { EdgeKind::Descend } {
                     return;
                 }
             } else if self.pt(alt).y > self.pt(pivot).y
-                && kind
-                    == if left {
-                        EdgeKind::Descend
-                    } else {
-                        EdgeKind::Ascend
-                    }
+                && kind == if left { EdgeKind::Descend } else { EdgeKind::Ascend }
             {
                 return;
             }
-            let prefer_ascending = if left {
-                self.pt(alt).y < self.pt(v).y
-            } else {
-                self.pt(alt).y > self.pt(v).y
-            };
+            let prefer_ascending = if left { self.pt(alt).y < self.pt(v).y } else { self.pt(alt).y > self.pt(v).y };
             let mut ex = self.linking_edge(alt, v, prefer_ascending);
             if ex == NONE {
-                if self.pt(alt).y == self.pt(v).y
-                    && self.pt(v).y == min_y
-                    && self.horizontal_between(alt, v)
-                {
+                if self.pt(alt).y == self.pt(v).y && self.pt(v).y == min_y && self.horizontal_between(alt, v) {
                     return;
                 }
                 ex = self.create_edge(alt, v, EdgeKind::Loose);
             }
-            self.create_triangle(if left {
-                [edge, e_alt, ex]
-            } else {
-                [edge, ex, e_alt]
-            });
+            self.create_triangle(if left { [edge, e_alt, ex] } else { [edge, ex, e_alt] });
             if self.completed(ex) {
                 return;
             }
@@ -744,29 +635,18 @@ impl Delaunay {
         }
         // Orientation comes from the lowest local minimum, without
         // reversing input paths or changing vertex creation order.
-        let lowest = *self
-            .minima
-            .iter()
-            .min_by_key(|&&v| (std::cmp::Reverse(self.pt(v).y), self.pt(v).x))
-            .unwrap();
+        let lowest = *self.minima.iter().min_by_key(|&&v| (std::cmp::Reverse(self.pt(v).y), self.pt(v).x)).unwrap();
         if self.vertices[lowest].inner_lm {
             for &v in &self.minima {
                 self.vertices[v].inner_lm = !self.vertices[v].inner_lm;
             }
             for edge in &mut self.edges {
-                edge.kind = if edge.kind == EdgeKind::Ascend {
-                    EdgeKind::Descend
-                } else {
-                    EdgeKind::Ascend
-                };
+                edge.kind = if edge.kind == EdgeKind::Ascend { EdgeKind::Descend } else { EdgeKind::Ascend };
             }
         }
         self.minima.clear();
         crate::libstdcxx_sort::sort_by(&mut self.edge_order, |&a, &b| {
-            self.vertices[self.edges[a].vl]
-                .pt
-                .x
-                .cmp(&self.vertices[self.edges[b].vl].pt.x)
+            self.vertices[self.edges[a].vl].pt.x.cmp(&self.vertices[self.edges[b].vl].pt.x)
         });
         if !self.fixup_edge_intersects() {
             return Err(TriangulateResult::PathsIntersect);
@@ -929,10 +809,7 @@ impl Delaunay {
                     loop {
                         i = (i + 1) % len;
                         visited += 1;
-                        if visited >= len
-                            || cross_product_sign(self.pt(v_prev), path[i], path[(i + 1) % len])
-                                != 0
-                        {
+                        if visited >= len || cross_product_sign(self.pt(v_prev), path[i], path[(i + 1) % len]) != 0 {
                             break;
                         }
                     }
@@ -947,8 +824,7 @@ impl Delaunay {
             if i == closing || visited >= len {
                 break;
             }
-            self.vertices[v_prev].inner_lm =
-                left_turn(self.pt(v_prev_prev), self.pt(v_prev), path[i]);
+            self.vertices[v_prev].inner_lm = left_turn(self.pt(v_prev_prev), self.pt(v_prev), path[i]);
         }
         self.create_edge(v0, v_prev, EdgeKind::Descend);
         let count = self.vertices.len() - start;

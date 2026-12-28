@@ -77,10 +77,7 @@ impl One for ExtendedInt {
 impl Zero for ExtendedInt {
     #[inline]
     fn zero() -> Self {
-        Self {
-            chunks_: smallvec::SmallVec::<[Wrapping<u32>; EXTENDED_INT_VEC_SIZE]>::default(),
-            count_: 0,
-        }
+        Self { chunks_: smallvec::SmallVec::<[Wrapping<u32>; EXTENDED_INT_VEC_SIZE]>::default(), count_: 0 }
     }
     #[inline]
     fn is_zero(&self) -> bool {
@@ -221,14 +218,7 @@ impl ExtendedInt {
         }
     }
 
-    fn dif_slice(
-        &mut self,
-        c1: &[Wrapping<u32>],
-        sz1: usize,
-        c2: &[Wrapping<u32>],
-        sz2: usize,
-        rec: bool,
-    ) {
+    fn dif_slice(&mut self, c1: &[Wrapping<u32>], sz1: usize, c2: &[Wrapping<u32>], sz2: usize, rec: bool) {
         let mut sz2 = sz2;
         let mut sz1 = sz1;
         if sz1 < sz2 {
