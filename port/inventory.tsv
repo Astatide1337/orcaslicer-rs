@@ -203,8 +203,8 @@ src/libslic3r/Fill/FillCornerSmoothing.cpp	331	partial	crates/fill	oracle/fill/r
 src/libslic3r/Fill/FillCornerSmoothing.hpp	140	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillCrossHatch.cpp	246	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillCrossHatch.hpp	35	partial	crates/fill	oracle/fill/run.sh
-src/libslic3r/Fill/FillGyroid.cpp	405	todo		
-src/libslic3r/Fill/FillGyroid.hpp	47	todo		
+src/libslic3r/Fill/FillGyroid.cpp	405	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/FillGyroid.hpp	47	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillHoneycomb.cpp	96	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillHoneycomb.hpp	65	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillLightning.cpp	59	todo		

@@ -31,6 +31,8 @@ fn replay(line: &str) -> String {
     let spacing = f.spacing;
     let paths = if pattern == 0 {
         f.concentric(&surface, params)
+    } else if pattern == 6 {
+        f.gyroid_unanchored(&surface, params, angle, z, Point::new(0, 0))
     } else if pattern == 4 {
         f.cross_hatch_unanchored(&surface, params, angle, z, Point::new(0, 0))
     } else if pattern == 3 {
