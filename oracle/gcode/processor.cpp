@@ -33,6 +33,10 @@ int main(int argc,char**argv){
         p.process_file(argv[3]);
     } else {
     p.apply_config(c);
+    if(std::string(argv[1])!="bench"){
+        c.bed_exclude_volumes.value="0.1..3;10x10,150x10,150x150,10x150";
+        p.configure_exclusion_volume_path_check(c);
+    }
     p.initialize("");
     p.initialize_result_moves();
     if(rack){
@@ -52,6 +56,22 @@ int main(int argc,char**argv){
     }
     const auto &r=p.get_result();
     if(std::string(argv[1])=="bench"){bits(r.moves.size());bits(r.print_statistics.modes[0].time);return 0;}
+    auto pos=p.get_current_position();
+    for(int i=0;i<3;i++){bits(pos.position[i]);bits(pos.axis_known[i]);}
+    bits(r.exclusion_volume_path_checked);
+    if(r.exclusion_volume_path_conflict){
+        bits(r.exclusion_volume_conflict_gcode_id);bits(r.exclusion_volume_conflict_move_id);
+        bits(uint32_t(r.exclusion_volume_conflict_move_type));bits(r.exclusion_volume_conflict_extruder_id);
+        bits(r.exclusion_volume_conflict_region_id);bits(r.exclusion_volume_conflict_used_unknown_z);
+    }
+    std::cout<<"P\n";
+    for(auto &m:r.print_statistics.modes){
+        for(auto &v:m.custom_gcode_times){bits(uint32_t(v.first));bits(v.second.first);bits(v.second.second);}
+        std::cout<<"K\n";
+    }
+    for(auto &v:r.custom_gcode_per_print_z){
+        bits(v.print_z);bits(uint32_t(v.type));bits(v.extruder);std::cout<<v.color<<"|"<<v.extra<<"\n";
+    }
     if(!r.lines_ends.empty()){
         for(auto n:r.lines_ends)bits(n);
         std::cout<<"E\n";

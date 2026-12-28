@@ -281,8 +281,8 @@ src/libslic3r/GCode/ConflictChecker.hpp	160	ported	crates/gcode/src/conflict.rs	
 src/libslic3r/GCode/CoolingBuffer.cpp	1110	ported	crates/gcode/src/cooling.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/CoolingBuffer.hpp	73	ported	crates/gcode/src/cooling.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/ElegooGCodeProcessorHelper.cpp	193	ported	crates/gcode/src/elegoo.rs	oracle/gcode/run.sh
-src/libslic3r/GCode/ExclusionVolumePathCheck.cpp	234	todo		
-src/libslic3r/GCode/ExclusionVolumePathCheck.hpp	90	todo		
+src/libslic3r/GCode/ExclusionVolumePathCheck.cpp	234	ported	crates/gcode/src/processor/exclusion.rs	oracle/gcode/run.sh
+src/libslic3r/GCode/ExclusionVolumePathCheck.hpp	90	ported	crates/gcode/src/processor/exclusion.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/ExclusionVolumeTravelAvoidance.cpp	672	todo		
 src/libslic3r/GCode/ExclusionVolumeTravelAvoidance.hpp	78	todo		
 src/libslic3r/GCode/ExtrusionProcessor.hpp	718	todo		

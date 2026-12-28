@@ -48,7 +48,15 @@ impl GCodeProcessor {
                 if !homed.contains(&true) {
                     homed.fill(true);
                 }
+                self.pos.homing = true;
                 self.linear(std::array::from_fn(|i| (i < 3 && homed[i]).then_some(0.)), None, None, None);
+                self.pos.homing = false;
+                for (i, h) in homed.into_iter().enumerate() {
+                    if h {
+                        self.pos.known[i] = false;
+                        self.pos.origin_known[i] = true;
+                    }
+                }
             }
             "G4" | "M400" => {
                 if let Some(t) = s.or_else(|| value('P').map(|x| (x as f64 * 0.001) as f32)) {
@@ -245,11 +253,20 @@ impl GCodeProcessor {
             "SAVE_GCODE_STATE" => {
                 self.status.saved.insert(
                     name.into(),
-                    (self.pos.origin, self.pos.end, self.pos.relative, self.pos.relative_e, self.current.feedrate),
+                    (
+                        self.pos.origin,
+                        self.pos.end,
+                        self.pos.relative,
+                        self.pos.relative_e,
+                        self.current.feedrate,
+                        self.pos.known,
+                        self.pos.origin_known,
+                    ),
                 );
             }
             "RESTORE_GCODE_STATE" => {
-                if let Some(&(origin, end, rel, rele, rate)) = self.status.saved.get(name) {
+                if let Some(&(origin, end, rel, rele, rate, known, origin_known)) = self.status.saved.get(name) {
+                    self.pos.origin_known = origin_known;
                     self.pos.origin[..3].copy_from_slice(&origin[..3]);
                     if param("MOVE").unwrap_or("0") != "0" {
                         let speed = param("MOVE_SPEED")
@@ -263,6 +280,7 @@ impl GCodeProcessor {
                             None,
                             None,
                         );
+                        self.pos.known = known;
                     }
                     self.pos.relative = rel;
                     self.pos.relative_e = rele;

@@ -2,6 +2,8 @@
 mod validate;
 pub use validate::{PrintCheck, PrintLimits};
 mod arc;
+mod exclusion;
+pub use exclusion::{ExclusionHit, PositionState};
 mod heater;
 mod nozzle;
 pub use nozzle::NozzleGroup;
@@ -12,7 +14,7 @@ mod results;
 pub use results::{MassLocator, ObjectMass, SliceWarning, Sum};
 mod tags;
 pub use tags::CustomCode;
-type SavedState = ([f64; 4], [f64; 4], bool, bool, f32);
+type SavedState = ([f64; 4], [f64; 4], bool, bool, f32, [bool; 3], [bool; 3]);
 mod commands;
 mod planner;
 pub use planner::{SpeedMove, TimeBlock, TimeMachine};
@@ -74,6 +76,9 @@ pub struct MoveVertex {
 }
 #[derive(Default)]
 pub struct ProcessorResult {
+    pub position: PositionState,
+    pub exclusion_checked: bool,
+    pub exclusion_hit: Option<ExclusionHit>,
     pub nozzle_group: Option<NozzleGroup>,
     pub filename: std::path::PathBuf,
     pub lines_ends: Vec<usize>,
@@ -145,6 +150,9 @@ impl Default for MoveVertex {
 }
 #[derive(Default)]
 struct Position {
+    known: [bool; 3],
+    origin_known: [bool; 3],
+    homing: bool,
     start: [f64; 4],
     end: [f64; 4],
     origin: [f64; 4],
@@ -185,6 +193,7 @@ struct Status {
     remaining: f32,
 }
 pub struct GCodeProcessor {
+    exclusion: exclusion::Checker,
     pub mass_locator: Option<MassLocator>,
     pub plate_offset: [f64; 2],
     pub support_traditional_timelapse: bool,
@@ -227,6 +236,7 @@ impl GCodeProcessor {
             m.klipper = config.gcode_flavor == Klipper;
         }
         Self {
+            exclusion: Default::default(),
             mass_locator: None,
             plate_offset: [0.; 2],
             support_traditional_timelapse: true,
@@ -241,7 +251,7 @@ impl GCodeProcessor {
             config,
             result,
             machines,
-            pos: Position::default(),
+            pos: Position { origin_known: [true; 3], ..Default::default() },
             status: Status::default(),
             current: MoveVertex::default(),
             track,
@@ -287,13 +297,19 @@ impl GCodeProcessor {
                     if line.has(a) {
                         any = true;
                         let v = (line.value(a) * self.pos.scale()) as f64;
-                        if i == 3 { self.pos.end[i] = v } else { self.pos.origin[i] = self.pos.end[i] - v }
+                        if i == 3 {
+                            self.pos.end[i] = v
+                        } else {
+                            self.pos.origin_known[i] = self.pos.known[i];
+                            self.pos.origin[i] = self.pos.end[i] - v
+                        }
                     }
                 }
                 if !line.has(Axis::E) {
                     self.synchronize(0., MoveType::Noop);
                 }
                 if !any && !line.has_unknown_axis() {
+                    self.pos.origin_known = self.pos.known;
                     self.pos.origin = self.pos.end;
                 }
             }
@@ -302,8 +318,12 @@ impl GCodeProcessor {
     }
     fn linear(&mut self, axes: [Option<f64>; 4], rate: Option<f64>, remaining: Option<u32>, arc: Option<ArcChord>) {
         self.status.g1 = self.status.g1.wrapping_add(1);
+        let known = self.pos.known;
         for (i, x) in axes.into_iter().enumerate() {
             if let Some(x) = x {
+                if remaining.is_none() && !self.pos.relative && i < 3 {
+                    self.pos.known[i] = self.pos.origin_known[i];
+                }
                 self.pos.end[i] = self.pos.absolute(i, x);
             }
         }
@@ -327,6 +347,9 @@ impl GCodeProcessor {
             MoveType::Travel
         };
         let length = (x * x + y * y + z * z).sqrt() as f32;
+        if self.result.exclusion_checked {
+            self.check_motion(kind, known);
+        }
         self.current.travel_dist = length;
         let id = self.current.tool as usize;
         let f = &mut self.result.filament;
@@ -530,6 +553,7 @@ impl GCodeProcessor {
         self.result
     }
     fn finish(&mut self) {
+        self.result.position = self.current_position();
         for v in &mut self.result.moves {
             if v.kind == MoveType::Wipe {
                 v.width = 0.05;

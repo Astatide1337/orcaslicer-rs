@@ -30,6 +30,8 @@ fn replay(input: &str, flavor: i32, bbl: bool, multi: bool, mode: &str) -> Strin
         c.extruder_max_nozzle_count = vec![1, 2];
         c.extruder_offset = vec![[0., 0.]; 2];
     }
+    let bench = std::env::args().nth(1).as_deref() == Some("bench");
+    c.bed_exclude_volumes = "0.1..3;10x10,150x10,150x150,10x150".into();
     let mut p = GCodeProcessor::with_printer(c.clone(), bbl);
     if mode == "rack" {
         p.result.nozzle_group = Some(orca_gcode::processor::NozzleGroup {
@@ -37,6 +39,9 @@ fn replay(input: &str, flavor: i32, bbl: bool, multi: bool, mode: &str) -> Strin
             extruders: [(0, 0), (1, 1), (2, 1)].into(),
             ..Default::default()
         });
+    }
+    if !bench {
+        p.configure_exclusion_volume_path_check();
     }
     p.process_buffer(input);
     let r = p.finalize();
@@ -70,10 +75,49 @@ fn replay(input: &str, flavor: i32, bbl: bool, multi: bool, mode: &str) -> Strin
         }
         out.push_str("L\n");
     }
-    out + &dump(r)
+    extra(&r) + &out + &dump(r)
+}
+fn extra(r: &orca_gcode::processor::ProcessorResult) -> String {
+    use orca_gcode::processor::MoveType;
+    let mut s = String::new();
+    for (x, b) in r.position.position.into_iter().zip(r.position.axis_known) {
+        write!(s, "{:x} {:x} ", x.to_bits(), b as u8).unwrap();
+    }
+    write!(s, "{:x} ", r.exclusion_checked as u8).unwrap();
+    if let Some(h) = &r.exclusion_hit {
+        write!(
+            s,
+            "{:x} {:x} {:x} {:x} {:x} {:x} ",
+            h.gcode_id, h.move_id, h.kind as u8, h.extruder, h.region, h.unknown_z as u8
+        )
+        .unwrap();
+    }
+    s.push_str("P\n");
+    let code = |kind| match kind {
+        MoveType::ColorChange => 0,
+        MoveType::PausePrint => 1,
+        MoveType::ToolChange => 2,
+        _ => 4,
+    };
+    for (i, list) in r.custom_times.iter().enumerate() {
+        let mut total = 0f32;
+        for &(kind, t) in list {
+            write!(s, "{:x} {:x} {:x} ", code(kind), t.to_bits(), ((r.times[i] - total as f64) as f32).to_bits())
+                .unwrap();
+            total += t;
+        }
+        s.push_str("K\n");
+    }
+    for v in &r.custom {
+        writeln!(s, "{:x} {:x} {:x} {}|", v.z.to_bits(), code(v.kind), v.tool, v.color).unwrap();
+    }
+    s
 }
 fn dump(r: orca_gcode::processor::ProcessorResult) -> String {
     let mut s = String::new();
+    if !r.filename.as_os_str().is_empty() {
+        s += &extra(&r);
+    }
     if !r.lines_ends.is_empty() {
         for n in r.lines_ends {
             write!(s, "{n:x} ").unwrap();

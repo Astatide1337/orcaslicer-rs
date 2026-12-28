@@ -140,5 +140,12 @@ impl GCodeProcessor {
             self.linear(axes, rate, Some(segments.saturating_sub(n) as u32), chord);
             prev = target;
         }
+        if !self.pos.relative {
+            for (i, &axis) in AXES[..3].iter().enumerate() {
+                if line.has(axis) {
+                    self.pos.known[i] = self.pos.origin_known[i];
+                }
+            }
+        }
     }
 }
