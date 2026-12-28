@@ -8,9 +8,11 @@ oracle/reference_program.sh oracle/gcode/filters.cpp "$work/filters"
 oracle/reference_program.sh oracle/gcode/geometry.cpp "$work/geometry"
 oracle/reference_program.sh oracle/gcode/statistics.cpp "$work/stats"
 oracle/reference_program.sh oracle/gcode/planner.cpp "$work/planner"
+oracle/reference_program.sh oracle/gcode/processor.cpp "$work/processor"
 resources=${ORCA_ROOT:-"$HOME/.local/share/orcaslicer-rs"}/reference/resources
 cargo build -q -p orca-gcode --examples
 if [[ ${1:-} == generate ]]; then
+    "$work/processor" 1 "$resources" <oracle/gcode/motion.txt >oracle/gcode/motion.out
     python3 oracle/gcode/planner.py 8 >oracle/gcode/planner.txt
     "$work/planner" <oracle/gcode/planner.txt >oracle/gcode/planner.out
     python3 oracle/gcode/pa.py 25 >oracle/gcode/pa.txt
@@ -56,7 +58,17 @@ for file in oracle/gcode/layers.txt "$@"; do
     "${CARGO_TARGET_DIR:-target}/debug/examples/statistics_replay" <"$work/stats.in" >"$work/actual"
     cmp "$work/stats.json" "$work/actual"
     python3 oracle/gcode/mutate.py <"$file" >"$work/mutated"
+    printer=()
+    if grep -q '^; printer_model = Bambu Lab' "$file"; then
+        printer+=(bbl)
+        if grep -q '^; filament_diameter = 1.75,1.75' "$file"; then printer+=(multi); fi
+    fi
     for input in "$file" "$work/mutated"; do
+        for flavor in {0..12}; do
+            "$work/processor" "$flavor" "$resources" "${printer[@]}" <"$input" >"$work/expected"
+            "${CARGO_TARGET_DIR:-target}/debug/examples/processor_replay" "$flavor" "${printer[@]}" <"$input" >"$work/actual"
+            cmp "$work/expected" "$work/actual"
+        done
         python3 oracle/gcode/speed.py <"$input" >"$work/speed"
         for flags in 0 1 3 7; do
             compare_filter pressure "$flags" "$work/speed"

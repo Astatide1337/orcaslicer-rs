@@ -35,3 +35,7 @@ test = true
 [[example]]
 name = "planner_replay"
 test = true
+
+[[example]]
+name = "processor_replay"
+test = true
