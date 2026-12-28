@@ -1,0 +1,297 @@
+//! Model.hpp and Model.cpp. Objects own volumes and instances in insertion order.
+pub mod custom_gcode;
+use orca_config::DynamicConfig;
+use orca_geometry::{BoundingBoxf3, Transformation, Vec3d, Vec3f};
+use orca_mesh::IndexedTriangleSet;
+use std::{
+    collections::BTreeMap,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ObjectId(pub usize);
+impl ObjectId {
+    fn allocate(count: usize) -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(1);
+        Self(NEXT.fetch_add(count, Ordering::Relaxed))
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ModelMaterial {
+    pub id: ObjectId,
+    pub attributes: BTreeMap<String, String>,
+    pub config: DynamicConfig,
+}
+
+#[derive(Debug, Clone)]
+pub struct Model {
+    pub id: ObjectId,
+    pub objects: Vec<ModelObject>,
+    pub materials: BTreeMap<String, ModelMaterial>,
+    pub custom_gcode: custom_gcode::Info,
+}
+impl Default for Model {
+    fn default() -> Self {
+        // Model constructs its wipe tower before materials or objects.
+        Self {
+            id: ObjectId::allocate(2),
+            objects: vec![],
+            materials: BTreeMap::new(),
+            custom_gcode: Default::default(),
+        }
+    }
+}
+impl Model {
+    pub fn add_material(&mut self, name: impl Into<String>) -> &mut ModelMaterial {
+        self.materials.entry(name.into()).or_insert_with(|| ModelMaterial {
+            id: ObjectId::allocate(2),
+            attributes: BTreeMap::new(),
+            config: DynamicConfig::default(),
+        })
+    }
+    pub fn add_object(&mut self) -> &mut ModelObject {
+        self.objects.push(ModelObject::default());
+        self.objects.last_mut().unwrap()
+    }
+    pub fn bounding_box_exact(&self) -> BoundingBoxf3 {
+        merged(self.objects.iter().map(ModelObject::bounding_box_exact))
+    }
+    pub fn bounding_box_approx(&self) -> BoundingBoxf3 {
+        merged(self.objects.iter().map(ModelObject::bounding_box_approx))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(i32)]
+pub enum ModelVolumeType {
+    Invalid = -1,
+    ModelPart,
+    NegativeVolume,
+    ParameterModifier,
+    SupportBlocker,
+    SupportEnforcer,
+    PreciseSeamCenter,
+    PreciseSeamLeft,
+    PreciseSeamRight,
+    PreciseSeamEnforced,
+    PreciseSeamBlocked,
+    PreciseSeamNeutral,
+}
+impl ModelVolumeType {
+    pub fn is_precise_seam_strong(self) -> bool {
+        matches!(self, Self::PreciseSeamCenter | Self::PreciseSeamLeft | Self::PreciseSeamRight)
+    }
+    pub fn is_precise_seam_weak(self) -> bool {
+        matches!(self, Self::PreciseSeamEnforced | Self::PreciseSeamBlocked | Self::PreciseSeamNeutral)
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Source {
+    pub input_file: String,
+    pub mesh_offset: Vec3d,
+    pub object_idx: Option<usize>,
+    pub volume_idx: Option<usize>,
+    pub from_inches: bool,
+    pub from_meters: bool,
+    pub builtin: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ModelVolume {
+    pub id: ObjectId,
+    pub name: String,
+    pub kind: ModelVolumeType,
+    pub mesh: Arc<IndexedTriangleSet>,
+    pub transform: Transformation,
+    pub source: Source,
+    pub config: DynamicConfig,
+    pub material_id: String,
+}
+impl ModelVolume {
+    fn new(mut mesh: IndexedTriangleSet, kind: ModelVolumeType) -> Self {
+        let (lo, hi) = mesh.bounds();
+        let shift = std::array::from_fn(|i| (lo[i] as f64 + hi[i] as f64) / 2.);
+        if shift != [0.; 3] {
+            mesh.translate(shift.map(|x| -(x as f32)));
+        }
+        let mut transform = Transformation::default();
+        transform.set_offset(shift);
+        // Volume, config, four paint channels and eight displacement channels.
+        Self {
+            id: ObjectId::allocate(14),
+            name: String::new(),
+            kind,
+            mesh: Arc::new(mesh),
+            transform,
+            source: Source { mesh_offset: shift, ..Default::default() },
+            config: DynamicConfig::default(),
+            material_id: String::new(),
+        }
+    }
+    pub fn is_model_part(&self) -> bool {
+        self.kind == ModelVolumeType::ModelPart
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ModelInstance {
+    pub id: ObjectId,
+    pub transform: Transformation,
+    pub printable: bool,
+}
+impl ModelInstance {
+    pub fn matrix(&self, dont_translate: bool) -> Transformation {
+        let mut t = self.transform;
+        if dont_translate {
+            t.set_offset([0.; 3]);
+        }
+        t
+    }
+    pub fn transform_vector(&self, v: Vec3d, dont_translate: bool) -> Vec3d {
+        self.matrix(dont_translate).transform_point(v)
+    }
+    pub fn transform_mesh(&self, mesh: &mut IndexedTriangleSet, dont_translate: bool) {
+        mesh.transform(self.matrix(dont_translate), false)
+    }
+    pub fn transform_bounding_box(&self, b: BoundingBoxf3, dont_translate: bool) -> BoundingBoxf3 {
+        b.transformed(self.matrix(dont_translate))
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct BrimPoint {
+    pub pos: Vec3f,
+    pub head_front_radius: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct ModelObject {
+    pub id: ObjectId,
+    pub name: String,
+    pub input_file: String,
+    pub volumes: Vec<ModelVolume>,
+    pub instances: Vec<ModelInstance>,
+    pub config: DynamicConfig,
+    pub layer_height_profile: Vec<f64>,
+    pub layer_config_ranges: Vec<([f64; 2], DynamicConfig)>,
+    pub brim_points: Vec<BrimPoint>,
+    pub printable: bool,
+}
+impl Default for ModelObject {
+    fn default() -> Self {
+        Self {
+            id: ObjectId::allocate(3),
+            name: String::new(),
+            input_file: String::new(),
+            volumes: vec![],
+            instances: vec![],
+            config: DynamicConfig::default(),
+            layer_height_profile: vec![],
+            layer_config_ranges: vec![],
+            brim_points: vec![],
+            printable: true,
+        }
+    }
+}
+
+fn merged(boxes: impl Iterator<Item = BoundingBoxf3>) -> BoundingBoxf3 {
+    let mut result = BoundingBoxf3::default();
+    for b in boxes.filter(|b| b.defined) {
+        result.merge(b.min);
+        result.merge(b.max);
+    }
+    result
+}
+
+fn compose(a: Transformation, b: Transformation) -> Transformation {
+    let m = a.matrix;
+    let n = b.matrix;
+    Transformation {
+        matrix: std::array::from_fn(|i| {
+            std::array::from_fn(|j| {
+                let x = m[i][0] * n[0][j];
+                let y = m[i][1] * n[1][j];
+                let z = m[i][2] * n[2][j];
+                let v = if i == 2 { x + (y + z) } else { x + y + z };
+                if j == 3 { v + m[i][3] } else { v }
+            })
+        }),
+    }
+}
+
+impl ModelObject {
+    pub fn add_volume(&mut self, mesh: IndexedTriangleSet, kind: ModelVolumeType) -> &mut ModelVolume {
+        self.volumes.push(ModelVolume::new(mesh, kind));
+        self.volumes.last_mut().unwrap()
+    }
+    pub fn add_instance(&mut self, transform: Transformation) -> &mut ModelInstance {
+        self.instances.push(ModelInstance { id: ObjectId::allocate(1), transform, printable: true });
+        self.instances.last_mut().unwrap()
+    }
+    fn bounds(&self, instance: Option<Transformation>, all: bool) -> BoundingBoxf3 {
+        let mut b = BoundingBoxf3::default();
+        for v in self.volumes.iter().filter(|v| all || v.is_model_part()) {
+            let t = instance.map_or(v.transform, |m| compose(m, v.transform));
+            for p in v.mesh.vertices() {
+                b.merge(t.transform_point(p.map(f64::from)));
+            }
+        }
+        b
+    }
+    pub fn raw_mesh_bounding_box(&self) -> BoundingBoxf3 {
+        self.bounds(None, false)
+    }
+    pub fn full_raw_mesh_bounding_box(&self) -> BoundingBoxf3 {
+        self.bounds(None, true)
+    }
+    pub fn raw_bounding_box(&self) -> Option<BoundingBoxf3> {
+        Some(self.instance_bounding_box(self.instances.first()?, true))
+    }
+    pub fn instance_bounding_box(&self, instance: &ModelInstance, dont_translate: bool) -> BoundingBoxf3 {
+        self.bounds(Some(instance.matrix(dont_translate)), false)
+    }
+    pub fn bounding_box_exact(&self) -> BoundingBoxf3 {
+        merged(self.instances.iter().map(|i| self.instance_bounding_box(i, false)))
+    }
+    pub fn bounding_box_approx(&self) -> BoundingBoxf3 {
+        let raw = self.raw_mesh_bounding_box();
+        merged(self.instances.iter().map(|i| i.transform_bounding_box(raw, false)))
+    }
+    pub fn raw_mesh(&self) -> IndexedTriangleSet {
+        let mut result = IndexedTriangleSet::default();
+        for volume in self.volumes.iter().filter(|v| v.is_model_part()) {
+            let mut mesh = (*volume.mesh).clone();
+            mesh.transform(volume.transform, false);
+            result.merge(&mesh);
+        }
+        result
+    }
+    pub fn mesh(&self) -> IndexedTriangleSet {
+        let raw = self.raw_mesh();
+        let mut result = IndexedTriangleSet::default();
+        for instance in &self.instances {
+            let mut mesh = raw.clone();
+            instance.transform_mesh(&mut mesh, false);
+            result.merge(&mesh);
+        }
+        result
+    }
+    pub fn merge(&mut self) {
+        if self.volumes.len() == 1 {
+            return;
+        }
+        // ModelObject::merge combines local meshes, including modifiers.
+        let mut mesh = IndexedTriangleSet::default();
+        for v in self.volumes.drain(..) {
+            if !v.mesh.indices().is_empty() {
+                mesh.merge(&v.mesh)
+            }
+        }
+        self.add_volume(mesh, ModelVolumeType::ModelPart);
+    }
+}

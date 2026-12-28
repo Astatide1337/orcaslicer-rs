@@ -134,8 +134,8 @@ src/libslic3r/Config.hpp	3154	partial	crates/config	oracle/config/run.sh; includ
 src/libslic3r/ConnectedBodies.cpp	325	todo		
 src/libslic3r/ConnectedBodies.hpp	63	todo		
 src/libslic3r/ContourZ.cpp	252	todo		
-src/libslic3r/CustomGCode.cpp	117	todo		
-src/libslic3r/CustomGCode.hpp	103	todo		
+src/libslic3r/CustomGCode.cpp	117	partial	crates/model	oracle/model/run.sh
+src/libslic3r/CustomGCode.hpp	103	partial	crates/model	oracle/model/run.sh
 src/libslic3r/CutSurface.cpp	4129	todo		
 src/libslic3r/CutSurface.hpp	78	todo		
 src/libslic3r/CutUtils.cpp	776	todo		
@@ -231,8 +231,8 @@ src/libslic3r/Fill/Lightning/TreeNode.cpp	453	todo
 src/libslic3r/Fill/Lightning/TreeNode.hpp	319	todo		
 src/libslic3r/Flow.cpp	280	todo		
 src/libslic3r/Flow.hpp	151	todo		
-src/libslic3r/FlushVolCalc.cpp	133	todo		
-src/libslic3r/FlushVolCalc.hpp	41	todo		
+src/libslic3r/FlushVolCalc.cpp	133	todo		depends on GenericFlushPredictor and ColorSpaceConvert
+src/libslic3r/FlushVolCalc.hpp	41	todo		depends on GenericFlushPredictor and ColorSpaceConvert
 src/libslic3r/FlushVolPredictor.cpp	354	todo		
 src/libslic3r/FlushVolPredictor.hpp	53	todo		
 src/libslic3r/Format/3mf.cpp	3377	todo		
@@ -403,8 +403,8 @@ src/libslic3r/MinAreaBoundingBox.cpp	114	partial	crates/geometry	oracle/geometry
 src/libslic3r/MinAreaBoundingBox.hpp	55	partial	crates/geometry	oracle/geometry/boxes.sh
 src/libslic3r/MinimumSpanningTree.cpp	146	todo		
 src/libslic3r/MinimumSpanningTree.hpp	79	todo		
-src/libslic3r/Model.cpp	4469	todo		
-src/libslic3r/Model.hpp	1986	todo		
+src/libslic3r/Model.cpp	4469	partial	crates/model	oracle/model/run.sh
+src/libslic3r/Model.hpp	1986	partial	crates/model	oracle/model/run.sh
 src/libslic3r/ModelArrange.cpp	204	todo		
 src/libslic3r/ModelArrange.hpp	103	todo		
 src/libslic3r/MultiMaterialSegmentation.cpp	2504	todo		

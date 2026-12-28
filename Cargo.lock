@@ -130,6 +130,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-model"
+version = "2.5.5"
+dependencies = [
+ "orca-config",
+ "orca-geometry",
+ "orca-mesh",
+]
+
+[[package]]
 name = "orca-slicer"
 version = "2.5.5"
 
