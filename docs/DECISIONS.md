@@ -30,6 +30,10 @@ Rounding also depends on the C library, whose sine and power functions change be
 
 Each unit has a C++ oracle in `oracle/` and a Rust replay program that reads the same input and prints the same format. Generated cases that matter are stored as fixtures so `cargo test` works without upstream. Large random runs use the live oracle.
 
+### Arrangement and plate membership
+
+The arrangement oracle compares exact offsets, rotation matrices, object order and plate membership where applicable. Its headless C++ driver uses libslic3r directly and mirrors the plate grid and membership tests from the GUI. A virtual bed is a placement index. It maps to a stride offset using the current grid width. The unprintable plate has a separately computed origin, so an overflow copy can belong to neither a real plate nor the unprintable plate after rebuilding. Loose files start with no plate assignments. Skipping arrangement preserves that state and the saved tower coordinates.
+
 ## 5. Unsafe code
 
 `unsafe_code` is denied for the workspace. A boundary that needs it (GPU, OS, vendor plug-ins) gets its own crate, an `#[allow]` with a reason, and an entry here. There are none so far.
