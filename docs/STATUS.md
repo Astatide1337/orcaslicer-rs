@@ -100,10 +100,11 @@ The exporter refuses what is not ported, with an error: Bambu Lab, belt and inde
 | `python3 oracle/cli/options.py 3` | output, exit code and files of 57 hand-written command lines | 56; the statistics lack the masses of objects |
 | `python3 oracle/cli/settings.py s58_` | the merged settings | 14 of 14 |
 | `python3 oracle/cli/user_presets.py` | presets of the user | 21 of 21 |
+| `python3 oracle/cli/arrange.py 1 40` and `2 36` | all files of whole runs that arrange random models, up to 4 plates | 62 of 76; the other 14 place an object elsewhere, some by a nanometer |
 
 The official program opens its window when a command line names no action. The scripts always name one and hide the display.
 
-The program refuses what is missing, with "Unsupported CLI instruction.": arranging, 3MF inputs and outputs, `--inspect-mesh`, `--inspect-paint`, `--pipe`, stored slicing data, `load_custom_gcodes`, `skip_objects` and assembly lists. The warning about precise seams is missing too.
+The program refuses what is missing, with "Unsupported CLI instruction.": 3MF inputs and outputs, `--inspect-mesh`, `--inspect-paint`, `--pipe`, stored slicing data, `load_custom_gcodes`, `skip_objects` and assembly lists. The warning about precise seams is missing too.
 
 ## Fuzzy skin reproducibility
 

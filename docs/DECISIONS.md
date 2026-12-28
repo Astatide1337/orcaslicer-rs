@@ -81,6 +81,10 @@ The macro language and preset conditions use `orca-regex` on bytes, including em
 
 The check for missing supports stops after 30 seconds in the official program, and one thread can then switch it off for the others, so its answer depends on the speed of the computer. The port has no time limit. Threads check several objects at once, so the order of their warnings and which one is stored as the last message depend on chance. The port uses the order of the objects, and `oracle/cli/slice.py` sorts these warnings before it compares.
 
+### Equal objects
+
+The original slices equal objects once and lets the others point to the same layers. `Print::find_shared_objects` does the same, with a list that is copied when somebody changes it. This is visible in the results: warnings appear only for the first of the equal objects. Meshes count as equal only when they are the same in memory, so clones share and a file that is loaded twice does not.
+
 ### Regex use in v2.5.5
 
 The Linux reference uses Boost.Regex 1.84 with `cpp_regex_traits<char>`. Only Downloader and InstanceCheck enable Boost's case-insensitive flag. PlaceholderParser selects Boost unless built with `USE_CPP11_REGEX`. The separate standard library engine is outside this port.
