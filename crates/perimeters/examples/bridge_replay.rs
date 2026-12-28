@@ -22,7 +22,18 @@ fn replay(line: &str) -> String {
     let lower = regions();
     let mut detector = BridgeDetector::new(&upper, &lower, spacing);
     let ok = detector.detect_angle(angle);
-    let mut s = format!("{} {:x}", ok as u8, detector.angle.to_bits());
+    let mut s = String::new();
+    let polys: Vec<_> = upper.iter().map(|p| p.contour.clone()).collect();
+    let anchors: Vec<_> = lower.iter().map(|p| p.contour.clone()).collect();
+    for ([x, y], c) in [
+        bridging_direction_from_edges(&[], &polys, Scale::Standard),
+        detect_bridging_direction(&polys, &anchors, Scale::Standard),
+    ] {
+        for v in [x, y, c] {
+            write!(s, "{:x} ", v.to_bits()).unwrap()
+        }
+    }
+    write!(s, "{} {:x}", ok as u8, detector.angle.to_bits()).unwrap();
     for l in detector.unsupported_edges() {
         for p in l.points {
             write!(s, " {} {}", p.x, p.y).unwrap()

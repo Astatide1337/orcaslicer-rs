@@ -23,6 +23,9 @@ int main() {
         auto lower=read_regions();
         BridgeDetector detector(regions,lower,spacing);
         bool ok=detector.detect_angle(angle);
+        auto emit_dir=[](const auto &result){auto [v,c]=result;for(double x:{v.x(),v.y(),c}){uint64_t b;std::memcpy(&b,&x,sizeof(b));std::cout << std::hex << b << std::dec << " ";}};
+        emit_dir(detect_bridging_direction(Lines{},to_polygons(regions)));
+        emit_dir(detect_bridging_direction(to_polygons(regions),to_polygons(lower)));
         uint64_t bits;
         std::memcpy(&bits,&detector.angle,sizeof(bits));
         std::cout << ok << ' ' << std::hex << bits << std::dec;

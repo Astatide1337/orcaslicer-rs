@@ -88,8 +88,8 @@ src/libslic3r/BlacklistedLibraryCheck.cpp	88	todo
 src/libslic3r/BlacklistedLibraryCheck.hpp	46	todo		
 src/libslic3r/BoundingBox.cpp	292	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/BoundingBox.hpp	322	partial	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/BridgeDetector.cpp	485	partial	crates/perimeters	oracle/bridge/run.sh
-src/libslic3r/BridgeDetector.hpp	138	partial	crates/perimeters	oracle/bridge/run.sh
+src/libslic3r/BridgeDetector.cpp	485	ported	crates/perimeters	oracle/bridge/run.sh
+src/libslic3r/BridgeDetector.hpp	138	ported	crates/perimeters	oracle/bridge/run.sh
 src/libslic3r/Brim.cpp	1016	todo		
 src/libslic3r/Brim.hpp	36	todo		
 src/libslic3r/BrimEarsPoint.hpp	71	todo		
@@ -456,8 +456,8 @@ src/libslic3r/PresetBundle.cpp	9695	todo
 src/libslic3r/PresetBundle.hpp	985	todo		
 src/libslic3r/PresetCacheFormat.cpp	666	todo		
 src/libslic3r/PresetCacheFormat.hpp	213	todo		
-src/libslic3r/PrincipalComponents2D.cpp	146	todo		
-src/libslic3r/PrincipalComponents2D.hpp	23	todo		
+src/libslic3r/PrincipalComponents2D.cpp	146	partial	crates/perimeters	oracle/bridge/run.sh
+src/libslic3r/PrincipalComponents2D.hpp	23	partial	crates/perimeters	oracle/bridge/run.sh
 src/libslic3r/Print.cpp	7343	todo		
 src/libslic3r/Print.hpp	1701	todo		
 src/libslic3r/PrintApply.cpp	2341	todo		

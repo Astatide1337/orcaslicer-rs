@@ -10,33 +10,6 @@ fn combine(mut a: Vec<Polygon>, b: &[Polygon]) -> Vec<Polygon> {
     a.extend_from_slice(b);
     union(&a)
 }
-fn unsupported_distance(real: &[Polygon], anchors: &[Polygon], s: Scale) -> f64 {
-    let lines: Vec<_> =
-        diff_pl(&outlines(&diff(real, anchors)), &offset(anchors, s.scaled_epsilon() as f32, Join::MITER))
-            .iter()
-            .flat_map(MultiPoint::lines)
-            .collect();
-    if lines.is_empty() {
-        return 0.;
-    }
-    let mut directions = std::collections::HashSet::new();
-    let mut min = f64::MAX;
-    for l in &lines {
-        let normal = l.normal();
-        let len = l.length();
-        let x = normal.x as f64 / len;
-        let y = normal.y as f64 / len;
-        if directions.insert((y.atan2(x) * 1000.).ceil() as i32) {
-            let mut cost = 0.;
-            for line in &lines {
-                let v = line.vector();
-                cost += (v.x as f64 * x + v.y as f64 * y).abs()
-            }
-            min = min.min(cost)
-        }
-    }
-    min
-}
 fn ends(p: &ExtrusionPath) -> [Point; 2] {
     [p.polyline.points[0].xy(), p.polyline.points.last().unwrap().xy()]
 }
@@ -185,7 +158,7 @@ impl PerimeterGenerator<'_> {
             let hull = convex_hull(anchor.iter().flat_map(|p| p.points.iter().copied()).collect());
             let outside: f64 = diff(&real, &hull).iter().map(Polygon::area).sum();
             if outside < 0.2 * real.iter().map(Polygon::area).sum::<f64>()
-                && unsupported_distance(&real, &anchors, self.scale)
+                && crate::detect_bridging_direction(&real, &anchors, self.scale).1
                     < real.iter().map(MultiPoint::length).sum::<f64>() * 0.2
             {
                 unfilled.extend(cover);

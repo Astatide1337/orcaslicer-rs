@@ -182,3 +182,96 @@ impl BridgeDetector<'_> {
         result
     }
 }
+
+// std::hash<double> on the reference's 64-bit libstdc++.
+fn angle_hash(a: f64) -> usize {
+    if a == 0. {
+        return 0;
+    }
+    const M: u64 = 0xc6a4a7935bd1e995;
+    let mix = |x: u64| x ^ (x >> 47);
+    let k = mix(a.to_bits().wrapping_mul(M)).wrapping_mul(M);
+    let h = (0xc70f6907 ^ 8u64.wrapping_mul(M) ^ k).wrapping_mul(M);
+    mix(mix(h).wrapping_mul(M)) as usize
+}
+pub fn detect_bridging_direction(real: &[Polygon], anchors: &[Polygon], s: Scale) -> ([f64; 2], f64) {
+    let area = diff(real, anchors);
+    let edges: Vec<_> = diff_pl(&outlines(area.iter()), &offset(anchors, s.scaled_epsilon() as f32, Join::MITER))
+        .iter()
+        .flat_map(MultiPoint::lines)
+        .collect();
+    bridging_direction_from_edges(&edges, &area, s)
+}
+pub fn bridging_direction_from_edges(lines: &[Line], area: &[Polygon], s: Scale) -> ([f64; 2], f64) {
+    if lines.is_empty() {
+        let [x, y] = minor_component(area, s);
+        let length = (x * x + y * y).sqrt();
+        return (if length == 0. { [1., 0.] } else { [(x / length) as f64, (y / length) as f64] }, 0.);
+    }
+    let mut directions = vec![];
+    for l in lines {
+        let normal = l.normal();
+        let len = l.length();
+        let (x, y) = if len == 0. { (0., 0.) } else { (normal.x as f64 / len, normal.y as f64 / len) };
+        let key = (y.atan2(x) * 1000.).ceil();
+        if !directions.iter().any(|&(angle, _, _)| angle == key) {
+            directions.push((key, x, y))
+        }
+    }
+    let mut best = ([1., 1.], f64::MAX);
+    for (_, x, y) in crate::arachne::hash_order(directions, |(key, _, _)| angle_hash(key)) {
+        let mut cost = 0.;
+        for line in lines {
+            let d = line.vector();
+            cost += (d.x as f64 * x + d.y as f64 * y).abs()
+        }
+        if cost < best.1 {
+            best = ([y, -x], cost)
+        }
+    }
+    best
+}
+
+// PrincipalComponents2D.cpp accumulates signed triangle moments in float.
+fn minor_component(polys: &[Polygon], s: Scale) -> [f32; 2] {
+    let mut area = 0f32;
+    let mut centroid = [0f32; 2];
+    let mut second = [0f32; 2];
+    let mut covariance = 0f32;
+    let mm = |p: Point| [s.unscaled(p.x) as f32, s.unscaled(p.y) as f32];
+    for poly in polys {
+        for i in 2..poly.points.len() {
+            let [a, b, c] = [poly.points[0], poly.points[i - 1], poly.points[i]].map(mm);
+            let sign = if (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) > 0. { 1. } else { -1. };
+            let det = ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs();
+            area += sign * (det * 0.5);
+            for k in 0..2 {
+                let (x, y, z) = (a[k], b[k], c[k]);
+                centroid[k] += sign * (det * (x + y + z) / 6.);
+                second[k] += sign * (det * (x * x + y * y + y * z + z * z + x * (y + z)) / 12.);
+            }
+            covariance += sign
+                * (det
+                    * (1. / 24.)
+                    * (a[1] * (b[0] + c[0])
+                        + a[0] * (2. * a[1] + b[1] + c[1])
+                        + b[1] * c[0]
+                        + b[0] * c[1]
+                        + 2. * b[0] * b[1]
+                        + 2. * c[0] * c[1]));
+        }
+    }
+    if area <= 0. {
+        return [0.; 2];
+    }
+    let [u, v] = centroid.map(|x| x / area);
+    let x = second[0] / area - u * u;
+    let y = second[1] / area - v * v;
+    let cov = (covariance / area - u * v) as f64;
+    if cov.abs() < EPSILON {
+        return if y > x { [x, 0.] } else { [0., y] };
+    }
+    let root = (((x - y) * (x - y)) as f64 + 4. * cov * cov).sqrt();
+    let eigen = (0.5 * ((x + y) as f64 - root)) as f32;
+    [((eigen - y) as f64 / cov) as f32, 1.]
+}

@@ -96,7 +96,7 @@ fn clip(line: &ExtrusionLine, lower: &z::Paths64, kind: z::ClipType) -> Vec<Thic
 }
 
 // libstdc++ inserts at the front of the bucket, or the whole list for a new bucket.
-fn hash_order<T: Copy>(items: impl IntoIterator<Item = T>, hash: impl Fn(T) -> usize) -> Vec<T> {
+pub(crate) fn hash_order<T: Copy>(items: impl IntoIterator<Item = T>, hash: impl Fn(T) -> usize) -> Vec<T> {
     let mut list = Vec::new();
     let mut primes = [
         13, 29, 59, 127, 257, 541, 1109, 2357, 5087, 10273, 20753, 42043, 85229, 172933, 351061, 712697, 1447153,

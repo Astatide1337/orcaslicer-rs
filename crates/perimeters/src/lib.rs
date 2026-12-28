@@ -82,7 +82,7 @@ pub fn reconnect_polylines(mut lines: Vec<Polyline>, limit: f64) -> Vec<Polyline
     lines.into_iter().rev().filter(|l| !l.points.is_empty()).collect()
 }
 mod bridge;
-pub use bridge::BridgeDetector;
+pub use bridge::{BridgeDetector, bridging_direction_from_edges, detect_bridging_direction};
 mod classic;
 pub mod fuzzy;
 pub use classic::*;
