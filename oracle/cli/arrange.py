@@ -16,12 +16,12 @@ def case(seed, n):
     if rng.random() < .3: args += ['--rotate', str(rng.randint(-180, 180))]
     if rng.random() < .2: args += ['--orient', '1']
     if rng.random() < .3: args.append('--print-sequence=by object')
-    return ['--slice', '0', '--outputdir', 'out', *args, *(rng.choice(models) for _ in range(count))]
+    return ['--export-statistics', '--slice', '0', '--outputdir', 'out', *args, *(rng.choice(models) for _ in range(count))]
 def run(program, seed, n):
     d = f'{cache}/cli/arrange/s{seed}_{n}/{program}'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d + '/out')
     r = subprocess.run([programs[program], *case(seed, n)], capture_output=True, text=True, timeout=60, cwd=d, env=hidden)
     open(d + '/log', 'w').write(r.stdout + r.stderr)
-    return r.returncode, in_order(report(d + '/out/result.json')) or {}, {os.path.basename(f): lines(f) for f in glob.glob(d + '/out/*.gcode')}
+    return r.returncode, in_order(report(d + '/out/result.json')) or {}, {os.path.basename(f): lines(f) for f in glob.glob(d + '/out/plate_*')}
 def compare(seed, n):
     try: a, b = run('theirs', seed, n), run('ours', seed, n)
     except subprocess.TimeoutExpired as e: return f's{seed}_{n}', None, ['timeout ' + str(e.cmd[0])]
@@ -32,7 +32,7 @@ def compare(seed, n):
     for f in sorted(a[2].keys() & b[2].keys()):
         x, y = a[2][f], b[2][f]
         if x == y: continue
-        if has_random(x): unsure = True; continue
+        if has_random(x) or has_random(a[2].get(f.replace('.statistics.json', '.gcode'), [])): unsure = True; continue
         bad.append(f'{f}: {len(x)} / {len(y)} lines, line ' + next((f'{i + 1}: {p[:90]} / {q[:90]}' for i, (p, q) in enumerate(zip(x, y)) if p != q), 'count'))
     return f's{seed}_{n}', a[0], bad or (None if unsure else [])
 if __name__ == '__main__':

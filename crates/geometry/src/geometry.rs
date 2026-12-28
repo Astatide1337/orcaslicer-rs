@@ -219,6 +219,16 @@ impl Transformation {
     pub fn transform_point(self, [x, y, z]: Vec3d) -> Vec3d {
         self.matrix.map(|[a, b, c, d]| a * x + b * y + c * z + d)
     }
+    /// `transform(const Pointf3s&, const Transform3d&)`. Eigen computes the coordinates of a list of points in pairs:
+    /// x and y together, and z alone, whose sum goes from the right.
+    pub fn transform_points(self, points: &mut [Vec3d]) {
+        for p in points {
+            let [x, y, z] = *p;
+            let [a, b, c, d] = self.matrix[2];
+            *p = self.transform_point(*p);
+            p[2] = a * x + (b * y + c * z) + d;
+        }
+    }
     pub fn transform_point_f32(self, [x, y, z]: Vec3f) -> Vec3f {
         self.matrix.map(|[a, b, c, d]| a as f32 * x + b as f32 * y + c as f32 * z + d as f32)
     }

@@ -620,6 +620,7 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     let single = by_object(c) && plate.tower.is_none();
     let mut processor = GCodeProcessor::with_printer(c.clone(), print.settings.is_bbl_printer);
     processor.plate_offset = [print.settings.origin[0], print.settings.origin[1]];
+    crate::masses::install(&mut processor, print);
     processor.result.nozzle_group = Some(NozzleGroup {
         extruders: (0..c.nozzle_diameter.len()).map(|n| (n, n)).collect(),
         first: c.filament_map.iter().map(|m| (*m - 1).max(0) as usize).collect(),

@@ -328,7 +328,46 @@ fn inverse(m: Matrix3d) -> Matrix3d {
     let inv = 1. / (adj[0][0] * m[0][0] + adj[0][1] * m[1][0] + adj[0][2] * m[2][0]);
     adj.map(|r| r.map(|x| x * inv))
 }
+/// The inverse as Eigen finds it for a matrix whose size is only known at run time, such as
+/// `matrix().block(0, 0, 3, 3)`: by LU decomposition with row exchanges. It rounds differently from the formula above.
+fn lu_inverse(mut m: Matrix3d) -> Matrix3d {
+    let mut out: Matrix3d = std::array::from_fn(|i| std::array::from_fn(|j| f64::from(i == j)));
+    for k in 0..3 {
+        let mut pivot = k;
+        for i in k + 1..3 {
+            if m[i][k].abs() > m[pivot][k].abs() {
+                pivot = i;
+            }
+        }
+        m.swap(k, pivot);
+        out.swap(k, pivot);
+        for i in k + 1..3 {
+            m[i][k] /= m[k][k];
+            for j in k + 1..3 {
+                m[i][j] -= m[i][k] * m[k][j];
+            }
+        }
+    }
+    // Substitution of whole rows gives the same numbers as one column after the other.
+    let subtract = |out: &mut Matrix3d, i: usize, k: usize| {
+        let row = out[k];
+        out[i].iter_mut().zip(row).for_each(|(x, r)| *x -= r * m[i][k]);
+    };
+    for k in 0..3 {
+        (k + 1..3).for_each(|i| subtract(&mut out, i, k));
+    }
+    for k in (0..3).rev() {
+        let factor = 1. / m[k][k];
+        out[k].iter_mut().for_each(|x| *x *= factor);
+        (0..k).for_each(|i| subtract(&mut out, i, k));
+    }
+    out
+}
 impl Transformation {
+    /// The inverse of the matrix without the offset, with the rounding of Eigen's `block(0, 0, 3, 3).inverse()`.
+    pub fn block_inverse(self) -> Matrix3d {
+        lu_inverse(self.linear())
+    }
     pub fn inverse(self) -> Self {
         let m = inverse(self.linear());
         let [x, y, z] = self.offset();

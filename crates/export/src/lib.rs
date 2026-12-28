@@ -5,6 +5,7 @@ mod exporter;
 mod extrude;
 mod labels;
 mod layer;
+mod masses;
 pub mod material;
 mod overhang;
 mod parser;

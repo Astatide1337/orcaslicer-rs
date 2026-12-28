@@ -215,12 +215,10 @@ impl Run {
         for key in ["clone_objects", "load_filament_ids"] {
             let count = self.numbers(key).len();
             if count > 0 && (count != self.inputs.len() || self.list("load_filaments").is_empty()) {
-                eprintln!("{key} needs one value for each input file and load_filaments");
                 return Err(INVALID_PARAMS.into());
             }
         }
         if !(self.text("load_assemble_list").is_empty() || self.inputs.is_empty() && self.transforms.is_empty()) {
-            eprintln!("load_assemble_list should not be used with input model files or transforms");
             return Err(INVALID_PARAMS.into());
         }
         Ok(())
@@ -272,7 +270,9 @@ impl Run {
         let start = Instant::now();
         self.check_lists()?;
         self.refuse_unported()?;
-        let models = models::load(self)?;
+        let mut hulls = crate::inspect::Hulls::default();
+        let inspecting = self.has_action("inspect_mesh");
+        let models = models::load(self, inspecting.then_some(&mut hulls))?;
         let files = settings::load_files(self)?;
         let mut project = settings::merge(self, files)?;
         let mut models = models::merge(models);
@@ -303,7 +303,7 @@ impl Run {
                     match self.text(action) {
                         "-" => print!("{text}"),
                         // Upstream does not notice when it cannot write the file.
-                        file => std::fs::write(file, text).unwrap_or_else(|e| eprintln!("{file}: {e}")),
+                        file => _ = std::fs::write(file, text),
                     }
                 }
                 // These count for the actions that follow.
@@ -320,7 +320,18 @@ impl Run {
                 "export_stl" => export::stl(&models, &self.report.directory, None)?,
                 "export_stls" => export::stl(&models, &self.report.directory, Some(self.text(action)))?,
                 "export_obj" => export::obj(&models, &self.report.directory)?,
-                "export_3mf" | "inspect_mesh" | "inspect_paint" | "load_slicedata" | "export_slicedata" => {
+                "inspect_mesh" | "inspect_paint" => {
+                    if let Some(model) = &mut models {
+                        let report = if action == "inspect_mesh" {
+                            crate::inspect::mesh(model, &self.inputs, &hulls)?
+                        } else {
+                            crate::inspect::paint(model, &self.inputs)
+                        };
+                        println!("{}", crate::inspect::pretty(&report));
+                    }
+                    return Ok(chosen);
+                }
+                "export_3mf" | "load_slicedata" | "export_slicedata" => {
                     return Err(unported(&format!("--{}", action.replace('_', "-"))).into());
                 }
                 other => {
