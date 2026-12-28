@@ -64,12 +64,12 @@ int main(int argc,char **){
         g.upper_slices_same_region=nullptr;
         int detect,reverse,internal,defer;
         coord_t dx,dy;
-        std::cin >> detect >> reverse >> internal >> defer >> dx >> dy;
+        std::cin >> detect >> reverse >> internal >> defer;
         region.detect_overhang_wall.value=detect;
         region.overhang_reverse.value=reverse;
         region.overhang_reverse_internal_only.value=internal;
         region.unsupported_wall_last.value=defer;
-        region.extra_perimeters_on_overhangs.value=false;
+        int extra; std::cin >> extra >> dx >> dy;region.extra_perimeters_on_overhangs.value=extra;
         region.counterbore_hole_bridging.value=chbNone;
         region.overhang_reverse_threshold.value=50;
         region.overhang_reverse_threshold.percent=true;

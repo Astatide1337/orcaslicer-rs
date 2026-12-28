@@ -469,7 +469,7 @@ impl PerimeterGenerator<'_> {
             if !reclaimed.is_empty() {
                 infill = union_ex_with(&infill, &reclaimed)
             }
-            out.fill.append(infill, SurfaceType::Internal);
+            self.append_fill(&mut out, infill, support.grown.as_deref())?;
             let mut without = if min / 2 > overlap {
                 offset2_ex(&rest, shrink, (min / 2 - overlap) as f32, Join::MITER)
             } else {

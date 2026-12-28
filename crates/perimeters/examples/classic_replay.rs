@@ -86,6 +86,7 @@ impl Replay {
         region.unsupported_wall_last = it.next() == Some("1");
         region.overhang_reverse_threshold = orca_config::FloatOrPercent::new(50., true);
         let mut lower = expolygon.clone();
+        region.extra_perimeters_on_overhangs = it.next() == Some("1");
         let delta = Point::new(read!(), read!());
         lower.translate(delta);
         region.counterbore_hole_bridging = CounterboreHoleBridgingOption::from_i32(read!()).unwrap();

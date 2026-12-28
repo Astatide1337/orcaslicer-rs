@@ -351,7 +351,7 @@ impl PerimeterGenerator<'_> {
                 infill = union_ex_with(&infill, &offset_ex(&top, top_overlap as f32, Join::MITER));
                 without = union_ex_with(&without, &top)
             }
-            out.fill.append(infill, SurfaceType::Internal);
+            self.append_fill(&mut out, infill, support.grown.as_deref())?;
             out.no_overlap.extend(without);
         }
         Ok(out)
