@@ -196,20 +196,21 @@ fn support_warning(o: &PrintObject, need: Need) -> String {
 /// `process` for a print that the caller has validated.
 pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
     check_ported(print)?;
+    print.find_shared_objects();
     let settings = &print.settings;
-    for o in &mut print.objects {
+    for o in print.objects.iter_mut().filter(|o| o.shared.is_none()) {
         o.slice(settings)?;
     }
-    for o in &mut print.objects {
+    for o in print.objects.iter_mut().filter(|o| o.shared.is_none()) {
         o.make_perimeters(settings, seed)?;
     }
     print.estimate_curled_extrusions()?;
     let settings = &print.settings;
-    for o in &mut print.objects {
+    for o in print.objects.iter_mut().filter(|o| o.shared.is_none()) {
         let data = o.prepare_infill(settings)?;
         o.infill(settings, &data)?;
     }
-    for o in &mut print.objects {
+    for o in print.objects.iter_mut().filter(|o| o.shared.is_none()) {
         o.ironing(settings)?;
         if o.need_z_contouring() {
             o.contour_z(settings.scale);
@@ -217,17 +218,18 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
     }
     let contours = orca_supports::contour_layers(settings, &print.objects);
     let mut needs = vec![];
-    for o in &mut print.objects {
+    for o in print.objects.iter_mut().filter(|o| o.shared.is_none()) {
         if !o.has_support() && !settings.no_check {
             needs.extend(orca_supports::support_need(settings, o).map(|need| support_warning(o, need)));
         }
         if o.has_support_material() {
             let annotations = Annotations::from_object(o, settings.scale);
-            o.support_layers = orca_supports::generate_with_contours(settings, o, &annotations, contours)?;
+            o.support_layers = orca_supports::generate_with_contours(settings, o, &annotations, contours)?.into();
         }
         o.detect_overhangs_for_lift(settings);
     }
 
+    print.share_layers();
     let mut plate = Plate { needs_support: needs, ..Plate::default() };
     if print.settings.has_wipe_tower() {
         let kind = orca_wipetower::resolve_type(&print.settings.full_config);
@@ -284,10 +286,16 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
             enums::PrintOrder::AsObjectList => in_model_order(print, all),
         };
     }
+    // Changing layers that others still hold would copy them.
+    for o in print.objects.iter_mut().filter(|o| o.shared.is_some()) {
+        o.layers = vec![].into();
+        o.support_layers = vec![].into();
+    }
     let settings = &print.settings;
-    for o in &mut print.objects {
+    for o in print.objects.iter_mut().filter(|o| o.shared.is_none()) {
         o.simplify_extrusions(settings);
     }
+    print.share_layers();
     Ok(plate)
 }
 

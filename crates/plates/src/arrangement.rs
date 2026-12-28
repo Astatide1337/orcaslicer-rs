@@ -458,10 +458,8 @@ fn run(
         } else if a.bed_idx >= 0 {
             let i = list.selected_bed(a.bed_idx as usize);
             while list.plates.len() <= i {
-                let new_index = list.create_plate(m, false)?;
-                if c.bool("belt_printer") != Some(true) && c.has("wipe_tower_x") && c.has("wipe_tower_y") {
-                    list.set_default_wipe_tower_pos_for_plate(m, c, new_index, true, false)?;
-                }
+                // Only the window gives the new plate a place for its prime tower.
+                list.create_plate(m, false)?;
             }
             a.bed_idx = i as i32;
         }

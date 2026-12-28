@@ -279,7 +279,7 @@ impl Print {
         let mut configs = self.objects.iter().flat_map(|o| &o.regions.all).map(|r| &r.config);
         let enabled = configs.clone().any(|c| c.enable_overhang_speed.iter().any(|&x| x != 0))
             && configs.any(|c| c.slowdown_for_curled_perimeters.iter().any(|&x| x != 0));
-        for o in &mut self.objects {
+        for o in self.objects.iter_mut().filter(|o| o.shared.is_none()) {
             o.estimate_curled_extrusions(&self.settings, enabled)?
         }
         Ok(())

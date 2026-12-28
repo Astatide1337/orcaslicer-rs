@@ -16,6 +16,7 @@ mod perimeters;
 mod region;
 mod regions;
 mod rotation;
+mod shared;
 mod shells;
 mod simplify;
 mod slice;
@@ -35,6 +36,7 @@ pub use regions::{
     FuzzySkinParent, FuzzySkinRegion, LayerRangeRegions, PaintedRegion, PrintObjectRegions, VolumeRegion,
 };
 pub use rotation::calculate_infill_rotation_angle;
+pub use shared::Shared;
 pub use slice::{VolumeGroup, VolumeSlices};
 
 use crate::slicing::SlicingParameters;
@@ -176,8 +178,11 @@ pub struct PrintObject {
     /// Shared by all print objects of a model object.
     pub regions: Arc<PrintObjectRegions>,
     pub slicing: SlicingParameters,
-    pub layers: Vec<Layer>,
-    pub support_layers: Vec<SupportLayer>,
+    /// Equal objects share their layers, see `Print::share_layers`.
+    pub layers: Shared<Layer>,
+    pub support_layers: Shared<SupportLayer>,
+    /// The earlier object whose layers this one uses.
+    pub shared: Option<usize>,
     /// The slices of each volume, for the brim.
     pub first_layer_slices: Vec<VolumeSlices>,
     /// Volumes that touch each other on the first layer.
