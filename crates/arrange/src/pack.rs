@@ -590,7 +590,8 @@ pub fn arrange(
         }
         let mut choice = None;
         let mut retried = false;
-        for idx in 0..36 {
+        const MAX_PLATES: usize = 36;
+        for idx in 0..=MAX_PLATES {
             if idx == plates.len() {
                 if choice.is_some() {
                     break;
@@ -609,8 +610,11 @@ pub fn arrange(
             // FirstFit retries an empty plate once with only the tower and
             // exclusion volumes. Restore the original preload before alignment.
             if result.is_none() && choice.is_none() && plate.placed.iter().all(|v| v.index.is_none()) {
-                if retried || plate.placed.is_empty() {
+                if plate.placed.is_empty() {
                     break;
+                }
+                if retried {
+                    continue;
                 }
                 retried = true;
                 let original = std::mem::take(&mut plate.placed);
@@ -628,6 +632,14 @@ pub fn arrange(
                 a.rotation = r;
                 if score >= LARGE_COST_TO_REJECT {
                     continue;
+                }
+                // FirstFit tries one empty bed beyond the plate limit. It
+                // retains the trial offset but marks the item unfit.
+                if idx == MAX_PLATES {
+                    if choice.is_none() {
+                        a.translation = d;
+                    }
+                    break;
                 }
                 let combined = plates.iter().fold(score, |sum, b| sum + b.score);
                 if choice.is_none_or(|(_, _, _, _, best)| combined < best) {
