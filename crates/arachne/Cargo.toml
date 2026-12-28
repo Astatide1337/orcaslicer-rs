@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 orca-geometry.workspace = true
+orca-voronoi.workspace = true
 
 [[example]]
 name = "beading_replay"
@@ -17,4 +18,8 @@ test = true
 
 [[example]]
 name = "lines_replay"
+test = true
+
+[[example]]
+name = "graph_replay"
 test = true

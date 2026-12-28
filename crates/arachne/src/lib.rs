@@ -3,3 +3,4 @@ mod beading;
 pub use beading::{Beading, Strategy};
 mod extrusion;
 pub use extrusion::{ExtrusionLine, Junction, stitch};
+pub mod graph;

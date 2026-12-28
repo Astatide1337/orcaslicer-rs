@@ -90,6 +90,7 @@ name = "orca-arachne"
 version = "2.5.5"
 dependencies = [
  "orca-geometry",
+ "orca-voronoi",
 ]
 
 [[package]]
