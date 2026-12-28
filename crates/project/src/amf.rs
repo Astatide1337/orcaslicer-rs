@@ -21,9 +21,15 @@ pub fn load_amf(path: &Path) -> Result<(Project, bool)> {
     let mut p = Project::default();
     let mut ids = BTreeMap::new();
     let mut budget = 8_000_000usize;
+    for material in children(root, "material") {
+        let m = p.model.add_material(material.attribute("id").unwrap_or("_"));
+        for a in children(material, "metadata") {
+            m.attributes.insert(a.attribute("type").ok_or_else(bad)?.into(), a.text().unwrap_or_default().into());
+        }
+    }
     for n in children(root, "object") {
         let index = p.model.objects.len();
-        ids.insert(attr(n, "id"), index);
+        ids.insert(n.attribute("id").ok_or_else(bad)?, index);
         let o = p.model.add_object();
         o.name = name(n);
         for mesh in children(n, "mesh") {
@@ -71,10 +77,10 @@ pub fn load_amf(path: &Path) -> Result<(Project, bool)> {
                 v.source.object_idx = Some(index);
                 v.source.volume_idx = Some(j);
                 v.name = name(part);
-                v.material_id = attr(part, "materialid").into();
             }
         }
     }
+    let mut placements = BTreeMap::new();
     for n in children(root, "constellation").flat_map(|c| children(c, "instance")) {
         if let Some(&idx) = ids.get(attr(n, "objectid"))
             && n.children().any(|n| n.is_element())
@@ -86,7 +92,44 @@ pub fn load_amf(path: &Path) -> Result<(Project, bool)> {
                 vec3(["scalex", "scaley", "scalez"], value(n, "scale", 1.)),
                 vec3(["mirrorx", "mirrory", "mirrorz"], 1.),
             );
-            p.model.objects[idx].add_instance(t).printable = value(n, "printable", 1.) != 0.;
+            placements.entry(attr(n, "objectid")).or_insert_with(Vec::new).push((
+                idx,
+                t,
+                value(n, "printable", 1.) != 0.,
+            ));
+        }
+    }
+    // AMF constellations create a separate model object after the first placement.
+    for group in placements.into_values() {
+        for (i, (idx, t, printable)) in group.into_iter().enumerate() {
+            let target = if i == 0 {
+                idx
+            } else {
+                let source = &p.model.objects[idx];
+                budget = budget
+                    .checked_sub(
+                        source.name.len()
+                            + source
+                                .volumes
+                                .iter()
+                                .map(|v| 128 + v.name.len() + v.source.input_file.len())
+                                .sum::<usize>(),
+                    )
+                    .ok_or_else(bad)?;
+                let mut copy = source.clone();
+                copy.instances.clear();
+                let target = p.model.objects.len();
+                let o = p.model.add_object();
+                o.name = copy.name;
+                o.config.insert("extruder", orca_config::Value::Int(1));
+                for mut v in copy.volumes {
+                    let new = o.add_volume(IndexedTriangleSet::default(), v.kind);
+                    v.id = new.id;
+                    *new = v;
+                }
+                target
+            };
+            p.model.objects[target].add_instance(t).printable = printable;
         }
     }
     Ok((p, attr(root, "unit") == "inch"))

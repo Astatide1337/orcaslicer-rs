@@ -201,6 +201,14 @@ fn load(path: &Path, flags: LoadStrategy, prusa: bool) -> Result<Project> {
             ROOT
         } else {
             let rels = xml(parts.get("_rels/.rels").ok_or_else(bad)?)?;
+            for r in children(rels.root_element(), "Relationship") {
+                let key = match attr(r, "Type").rsplit('/').next() {
+                    Some("cover-thumbnail-middle") => "Thumbnail_Middle",
+                    Some("cover-thumbnail-small") => "Thumbnail_Small",
+                    _ => continue,
+                };
+                p.metadata.insert(key.into(), attr(r, "Target").into());
+            }
             let name = children(rels.root_element(), "Relationship")
                 .find(|r| attr(*r, "Type").ends_with("/3dmodel"))
                 .ok_or_else(bad)?;
@@ -267,13 +275,17 @@ fn load(path: &Path, flags: LoadStrategy, prusa: bool) -> Result<Project> {
         }
         let mut shared = BTreeMap::new();
         let mut ids = BTreeMap::new();
+        // Limit expansion independently of the compressed input. A compact
+        // component graph may reference the same mesh or metadata many times.
         let mut budget = 8_000_000usize;
+        let mut text_left = LIMIT as usize;
         for item in children(root, "build").flat_map(|b| children(b, "item")) {
             let id = attr(item, "objectid");
             let index = *ids.entry(id).or_insert_with(|| {
                 p.model.add_object();
                 p.model.objects.len() - 1
             });
+            budget = budget.checked_sub(16).ok_or_else(bad)?;
             let obj = &mut p.model.objects[index];
             let instance = obj.add_instance(matrix(attr(item, "transform"))?);
             instance.printable = attr(item, "printable") != "0";
@@ -448,11 +460,13 @@ fn load(path: &Path, flags: LoadStrategy, prusa: bool) -> Result<Project> {
                         }
                     }
                     if let Some(s) = part {
+                        text_left = text_left.checked_sub(s.range().len()).ok_or_else(bad)?;
                         extras::details(s, v, &parts, &mut budget)?;
                         volume_metadata(s, v, &mut p.substitutions)?;
                     }
                     if v.name.is_empty() {
                         unnamed += 1;
+                        text_left = text_left.checked_sub(object_name.len()).ok_or_else(bad)?;
                         v.name = object_name.clone();
                         if unnamed > 1 {
                             v.name += &format!("_{unnamed}")
