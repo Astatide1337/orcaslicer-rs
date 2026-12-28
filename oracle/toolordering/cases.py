@@ -73,3 +73,12 @@ for i in range(int(sys.argv[2]) // 50):
                     filament_soluble=r.choice(["0,0,0", "0,0,1"]), filament_is_support="0,0,0"),
         tools=r.sample([0, 1, 2], 3), wipe=[[0, 1, r.choice([0, 1, 20, 100])], [1, 2, r.randint(1, 100)]],
         ensure=bool(i % 3)), separators=(',', ':')))
+
+for i in range(int(sys.argv[2]) // 100):
+    q = dict(cube=[10, 10, 1], config=dict(support_filament=str(i % 2),
+             support_interface_filament=str(int(i % 3 == 1)), brim_width="2", brim_type="outer_only"),
+             support=[[z, bool(r.randrange(2)), bool(r.randrange(2))] for z in (0.1, 0.2, 0.3, 0.6, 1.2)],
+             first=0, prime=False, sequential=bool(i % 2))
+    if i % 4 < 2:
+        q["belt"] = [[-0.2, True], [-0.1, bool(i % 3)]]
+    print(json.dumps(q, separators=(',', ':')))

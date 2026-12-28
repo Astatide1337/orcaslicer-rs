@@ -67,24 +67,44 @@ fn run(s: &str) -> Value {
         }
         let first = q["first"].as_u64().map(|x| x as u32).filter(|&x| x != u32::MAX);
         let prime = q["prime"].as_bool().unwrap();
+        let support: Vec<SupportLayer> = q["support"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|v| SupportLayer {
+                print_z: v[0].as_f64().unwrap(),
+                body: v[1].as_bool().unwrap(),
+                interface: v[2].as_bool().unwrap(),
+            })
+            .collect();
+        let mut bands = BeltBrim::default();
+        if let Some(v) = q.get("belt") {
+            print.settings.config.belt_printer = true;
+            bands.prologue = serde_json::from_value(v.clone()).unwrap();
+            bands.coincident.push(0);
+        }
         let order = if q["sequential"] == true {
-            ToolOrdering::for_object(&print, &print.objects[0], &[], first, prime)
+            ToolOrdering::for_object_with_bands(&print, &print.objects[0], &support, &bands, first, prime)
         } else {
-            ToolOrdering::for_print(&print, &[], first, prime)
+            ToolOrdering::for_print_with_bands(&print, &[support], &[bands], first, prime)
         }
         .unwrap();
         let layers = order
             .layers
             .iter()
             .map(|l| {
-                json!([
+                let mut row = json!([
                     l.print_z.to_bits(),
                     l.extruders,
                     l.has_object,
                     l.has_skirt,
                     l.has_wipe_tower,
                     l.wipe_tower_partitions
-                ])
+                ]);
+                if q.get("support").is_some() {
+                    row.as_array_mut().unwrap().push(json!(l.has_support))
+                }
+                row
             })
             .collect::<Vec<_>>();
         return json!([layers, order.first.unwrap_or(u32::MAX), order.last.unwrap_or(u32::MAX), order.all]);

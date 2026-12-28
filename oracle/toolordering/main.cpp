@@ -12,6 +12,7 @@
 #undef private
 #include "Print.hpp"
 #include "Layer.hpp"
+#include "BeltBrim.hpp"
 #include <boost/log/core.hpp>
 #include <tbb/tbb.h>
 using namespace Slic3r;
@@ -38,6 +39,30 @@ json run(const json& q) {
             for(auto l:object->layers())l->restore_untyped_slices();
             for(auto l:object->layers())l->anchor_bridges_in_neighbours();
             for(auto l:object->layers())l->make_perimeters();
+        }
+        if(q.contains("support")){
+            auto o=const_cast<PrintObject*>(print.objects().front());
+            for(auto &s:q.at("support")){
+                auto l=o->add_support_layer(o->support_layers().size(),0,0.1,s[0]);
+                if(s[1].get<bool>())l->support_fills.entities.push_back(new ExtrusionPath(erSupportMaterial));
+                if(s[2].get<bool>())l->support_fills.entities.push_back(new ExtrusionPath(erSupportMaterialInterface));
+            }
+            if(q.contains("belt")){
+                // Supply bands after slicing. The mesh-to-belt transform belongs to Print::apply.
+                auto &cfg=const_cast<PrintConfig&>(print.config());
+                cfg.belt_printer.value=true;
+                cfg.belt_slice_rotation.value=BeltRotationAxis::Y;
+                cfg.belt_slice_rotation_angle.value=45.;
+                std::vector<BeltBrimBand> bands;
+                for(auto &b:q.at("belt")){
+                    bands.emplace_back();
+                    bands.back().print_z=b[0];
+                    if(b[1].get<bool>())bands.back().fills.entities.push_back(new ExtrusionPath(erBrim));
+                }
+                std::vector<ExtrusionEntityCollection> coincident(o->layers().size());
+                coincident.front().entities.push_back(new ExtrusionPath(erBrim));
+                o->set_belt_brim(std::move(coincident),{},std::move(bands));
+            }
         }
         if(q.contains("wipe")){
             json rows=json::array();
@@ -72,7 +97,11 @@ json run(const json& q) {
         ToolOrdering order(target,first,q.at("prime"));
         order.sort_and_build_data(target,first,q.at("prime"));
         json layers=json::array();
-        for(auto &lt:order)layers.push_back({bits(lt.print_z),lt.extruders,lt.has_object,lt.has_skirt,lt.has_wipe_tower,lt.wipe_tower_partitions});
+        for(auto &lt:order){
+            json row={bits(lt.print_z),lt.extruders,lt.has_object,lt.has_skirt,lt.has_wipe_tower,lt.wipe_tower_partitions};
+            if(q.contains("support"))row.push_back(lt.has_support);
+            layers.push_back(row);
+        }
         return {layers,order.first_extruder(),order.last_extruder(),order.all_extruders()};
         };
         if(q.value("sequential",false))return make_order(*print.objects().front());
