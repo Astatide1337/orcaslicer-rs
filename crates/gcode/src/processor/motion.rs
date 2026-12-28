@@ -119,7 +119,7 @@ impl Limits {
     }
     pub fn enqueue(&mut self, m: &mut TimeMachine, mut b: TimeBlock, d: [f64; 4], rate: f32, arc: Option<ArcChord>) {
         let prev = &self.prev;
-        let k = self.flavor == Klipper;
+        let k = self.flavor == Klipper && b.move_id != 0;
         let e_only = d[..3] == [0.; 3];
         let distance = b.distance;
         let inv = 1. / distance;
@@ -202,6 +202,8 @@ impl Limits {
                 self.extrusion * (1. - m.minimum_cruise_ratio)
             };
             b.mcr_delta = 2. * distance * a.min(cruise);
+            last.map_or(0., |old| klipper(old, &b, prev, &c))
+        } else if self.flavor == Klipper {
             last.map_or(0., |old| klipper(old, &b, prev, &c))
         } else if self.jd > 0. {
             if last.is_some() { self.junction(&b, &c) } else { 0. }

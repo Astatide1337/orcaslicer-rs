@@ -15,6 +15,7 @@ int main(int argc,char**argv){
     boost::log::core::get()->set_logging_enabled(false);
     set_resources_dir(argv[2]);
     PrintConfig c;
+    if(argc>5)c.printer_model.value="Elegoo Centauri Carbon 2";
     GCodeProcessor::s_IsBBLPrinter=argc>3;
     if(argc>4){c.filament_diameter.values={1.75,1.75};c.filament_map.values={1,1};}
     c.gcode_flavor.value=GCodeFlavor(std::atoi(argv[1]));

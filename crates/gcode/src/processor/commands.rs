@@ -8,6 +8,10 @@ impl GCodeProcessor {
         let value = |key| line.has_value(key);
         let s = value('S');
         match cmd {
+            "VG1" | "vg1" => self.virtual_move(line),
+            "M6211" if self.config.printer_model.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("elegoo")) => {
+                self.elegoo(line)
+            }
             "M622" if value('J').is_some_and(|j| j.round() == 1.) => self.tags.measure = true,
             "M623" => self.tags.measure = false,
             "M400" if self.tags.skip_delays && (s.is_some() || value('P').is_some()) => {}
@@ -311,6 +315,96 @@ impl GCodeProcessor {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn elegoo(&mut self, line: &GCodeLine<'_>) {
+        let c = &self.config;
+        let map: Vec<_> =
+            c.filament_map.iter().take(self.tags.colors.len()).map(|&x| (x - 1).max(0) as usize).collect();
+        let volumes: Vec<_> = c.nozzle_volume.iter().map(|&x| x as f32).collect();
+        let old = self.tags.tool;
+        let mut remaining = volumes.clone();
+        let mut state = crate::elegoo::ElegooState {
+            map: &map,
+            model: &c.printer_model,
+            current: old,
+            position: [self.pos.start[0], self.pos.start[1]],
+            temperatures: &mut self.tags.temps,
+            nozzle_volumes: &volumes,
+            remaining: &mut remaining,
+            diameters: &self.result.filament.usage.diameters,
+        };
+        let Some(change) = state.m6211(line) else { return };
+        self.config.machine_unload_filament_time = 0.;
+        self.config.machine_load_filament_time = change.seconds as f64;
+        self.tool(&change.filament.to_string());
+        self.current.temperature = self.tags.temps[self.current.tool as usize];
+        if let Some(prev) = old {
+            self.result.filament.flush(prev, change.previous_flush);
+        }
+        self.result.filament.flush(change.filament, change.new_flush);
+        let tool = self.extruder();
+        if let Some(&v) = remaining.get(tool) {
+            self.status.remaining = if v > 0. { self.status.remaining - change.new_flush } else { 0. };
+            self.tags.remaining.insert(tool, self.status.remaining);
+        }
+    }
+    // Virtual moves are timed without creating a preview vertex.
+    fn virtual_move(&mut self, line: &GCodeLine<'_>) {
+        self.status.g1 = self.status.g1.wrapping_add(1);
+        for (i, &axis) in AXES[..4].iter().enumerate() {
+            if line.has(axis) {
+                let base = if self.pos.relative || (i == 3 && self.pos.relative_e) {
+                    self.pos.start[i]
+                } else {
+                    self.pos.origin[i]
+                };
+                self.pos.end[i] = base + (line.value(axis) * self.pos.scale()) as f64;
+            }
+        }
+        if line.has(Axis::F) {
+            self.current.feedrate = line.value(Axis::F) * (1. / 60.);
+        }
+        let d = self.pos.delta();
+        let [x, y, z, e] = d;
+        if d.iter().all(|&x| x as f32 == 0.) {
+            return;
+        }
+        let kind = if self.status.wiping {
+            MoveType::Wipe
+        } else if x == 0. && y == 0. && z == 0. {
+            if e < 0. { MoveType::Retract } else { MoveType::Unretract }
+        } else if e > 0. && (x != 0. || y != 0.) {
+            MoveType::Extrude
+        } else {
+            MoveType::Travel
+        };
+        if kind == MoveType::Unretract && self.tags.virtual_flush {
+            let f = &mut self.result.filament;
+            let id = self.current.tool as usize;
+            let radius = 0.5 * f.usage.diameters[id];
+            let volume = (std::f32::consts::PI * (radius * radius)) as f64 * e;
+            let volume = volume as f32;
+            let prev = self.status.remaining.min(volume);
+            f.flush(self.status.previous_tool, prev);
+            f.flush(id, volume - prev);
+            self.status.remaining -= prev;
+        }
+        let sq = (x * x + y * y + z * z) as f32;
+        for (m, l) in self.machines.iter_mut().zip(&mut self.limits) {
+            if m.enabled {
+                let b = TimeBlock {
+                    kind,
+                    skip: self.status.skip,
+                    line_id: self.status.g1,
+                    layer_id: self.status.layer.max(1),
+                    prepare: self.status.prepare,
+                    distance: if sq > 0. { sq.sqrt() } else { e.abs() as f32 },
+                    ..Default::default()
+                };
+                l.enqueue(m, b, d, self.current.feedrate, None);
+            }
         }
     }
 }

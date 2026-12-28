@@ -477,6 +477,17 @@ impl GCodeProcessor {
         }
         let moves = &mut self.result.moves;
         let speeds = &mut self.machines[0].speed_moves;
+        // Virtual moves can reuse an earlier vertex after a partial planner flush.
+        let mut last = None;
+        speeds.retain(|v| {
+            if v.move_id >= moves.len() || last.is_some_and(|i| v.move_id <= i) {
+                return false;
+            }
+            if v.interpolated.is_none() {
+                last = Some(v.move_id);
+            }
+            true
+        });
         let extra = speeds.iter().filter(|v| v.interpolated.is_some()).count();
         if let Some(i) = &mut self.tags.pending {
             *i += speeds.iter().filter(|v| v.move_id < *i && v.interpolated.is_some()).count();
