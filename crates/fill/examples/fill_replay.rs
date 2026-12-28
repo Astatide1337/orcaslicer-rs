@@ -28,6 +28,8 @@ fn replay(line: &str) -> String {
     let surface = ExPolygon { contour: rings.next().unwrap(), holes: rings.collect() };
     let paths = if pattern == 0 {
         f.concentric(&surface, params)
+    } else if pattern == 2 {
+        f.line(&surface, params, angle, layer, surface.extents().center())
     } else {
         f.honeycomb_unanchored(&surface, params, angle, layer, Point::new(0, 0))
     };

@@ -1,3 +1,4 @@
+#include "libslic3r/Fill/FillLine.hpp"
 #include "libslic3r/Fill/FillHoneycomb.hpp"
 #include "libslic3r/Fill/FillConcentric.hpp"
 #include "libslic3r/Surface.hpp"
@@ -22,8 +23,8 @@ int main() {
             if (!i) s.expolygon.contour = std::move(p);
             else s.expolygon.holes.emplace_back(std::move(p));
         }
-        FillConcentric concentric; FillHoneycomb honeycomb;
-        Fill &f = pattern ? static_cast<Fill&>(honeycomb) : static_cast<Fill&>(concentric);
+        FillConcentric concentric; FillHoneycomb honeycomb; FillLine line;
+        Fill &f = pattern == 2 ? static_cast<Fill&>(line) : pattern ? static_cast<Fill&>(honeycomb) : static_cast<Fill&>(concentric);
         params.anchor_length_max = 0;
         f.layer_id = layer;
         f.spacing = spacing;

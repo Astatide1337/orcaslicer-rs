@@ -1,5 +1,6 @@
 //! FillBase.cpp and constant-width FillConcentric.cpp.
 mod honeycomb;
+mod line;
 mod smooth;
 use orca_geometry::*;
 pub use smooth::smooth_corners;
