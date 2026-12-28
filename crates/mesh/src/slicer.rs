@@ -99,7 +99,8 @@ impl Hit {
 }
 type Segment = [Hit; 2];
 fn slice_facet(z: f32, v: [Vec3f; 3], ids: Face, edges: Face, low: usize) -> Option<Segment> {
-    let mut hits = Vec::with_capacity(2);
+    let mut first = None;
+    let mut second = None;
     for j in 0..3 {
         let k = (low + j) % 3;
         let l = (k + 1) % 3;
@@ -128,11 +129,13 @@ fn slice_facet(z: f32, v: [Vec3f; 3], ids: Face, edges: Face, low: usize) -> Opt
         } else {
             continue;
         };
-        if hit.vertex.is_none() || !hits.contains(&hit) {
-            hits.push(hit)
+        if first.is_none() {
+            first = Some(hit);
+        } else if hit.vertex.is_none() || Some(hit) != first {
+            second = Some(hit);
         }
     }
-    (hits.len() == 2).then(|| [hits[1], hits[0]])
+    Some([second?, first?])
 }
 mod chain;
 mod slabs;
@@ -214,12 +217,32 @@ pub fn slice_mesh_ex_raw(mesh: &IndexedTriangleSet, zs: &[f32], mut params: Mesh
 }
 
 fn connect(lines: &[Segment], flat: &[bool]) -> (Vec<Polygon>, Vec<chain::Chain>) {
-    let mut starts: Vec<_> = (0..lines.len()).filter(|&i| lines[i][0].edge.is_none()).collect();
-    let n = starts.len();
-    starts.extend((0..lines.len()).filter(|&i| lines[i][0].edge.is_some()));
+    // On regular layers each edge starts at most one segment. Direct lookup
+    // avoids two sorts and a binary search per point. Keep the sorted path
+    // for vertex hits, ambiguous starts and sparse layers of very large meshes.
+    let mut direct = Vec::new();
+    if !flat.is_empty() && flat.len() <= 128 * lines.len() {
+        direct.resize(flat.len(), usize::MAX);
+        for (i, [a, _]) in lines.iter().enumerate() {
+            if let Some(e) = a.edge
+                && direct[e] == usize::MAX
+            {
+                direct[e] = i;
+            } else {
+                direct.clear();
+                break;
+            }
+        }
+    }
+    let mut starts = Vec::new();
+    if direct.is_empty() {
+        starts.extend((0..lines.len()).filter(|&i| lines[i][0].edge.is_none()));
+        let n = starts.len();
+        starts.extend((0..lines.len()).filter(|&i| lines[i][0].edge.is_some()));
 
-    sort(&mut starts[..n], |&i| lines[i][0].vertex);
-    sort(&mut starts[n..], |&i| lines[i][0].edge);
+        sort(&mut starts[..n], |&i| lines[i][0].vertex);
+        sort(&mut starts[n..], |&i| lines[i][0].edge);
+    }
     let mut used = vec![false; lines.len()];
     let mut result = Vec::new();
     let mut open = Vec::new();
@@ -235,8 +258,13 @@ fn connect(lines: &[Segment], flat: &[bool]) -> (Vec<Polygon>, Vec<chain::Chain>
             if a.edge.is_none_or(|e| flat.get(e) != Some(&true)) {
                 points.push(a.p)
             }
-            let k = starts.partition_point(|&j| lines[j][0].id() < b.id());
-            if let Some(&j) = starts[k..].iter().take_while(|&&j| lines[j][0].id() == b.id()).find(|&&j| !used[j]) {
+            let next = if !direct.is_empty() {
+                b.edge.map(|e| direct[e]).filter(|&j| j != usize::MAX && !used[j])
+            } else {
+                let k = starts.partition_point(|&j| lines[j][0].id() < b.id());
+                starts[k..].iter().take_while(|&&j| lines[j][0].id() == b.id()).find(|&&j| !used[j]).copied()
+            };
+            if let Some(j) = next {
                 i = j;
                 continue;
             }

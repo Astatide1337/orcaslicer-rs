@@ -2,6 +2,21 @@
 import random
 import sys
 
+if sys.argv[1:] == ["--benchmark"]:
+    # Tile the largest OBJ nine times, then slice 64 evenly spaced planes.
+    row = max(sys.stdin, key=lambda r: int(r.split(" ", 2)[1])).split()
+    n, m = map(int, row[:2])
+    vertices = list(map(float, row[4:4+3*n]))
+    faces = list(map(int, row[4+3*n:4+3*(n+m)]))
+    lo, hi = min(vertices[2::3]), max(vertices[2::3])
+    points = [q + (50*(j%3), 50*(j//3), 0)[i%3]
+              for j in range(9) for i, q in enumerate(vertices)]
+    indices = [q+n*j for j in range(9) for q in faces]
+    zs = [lo+(hi-lo)*(j+.5)/64 for j in range(64)]
+    for _ in range(6):
+        print(n*9, m*9, 64, 0, *points, *indices, *zs, .049, 0, .0125)
+    sys.exit()
+
 rng = random.Random(255)
 settings = [(0, 0, 0), (.049, 0, .0125), (0, -.07, 0), (.01, .08, .001), (.08, -.03, .02)]
 for i in range(2000):

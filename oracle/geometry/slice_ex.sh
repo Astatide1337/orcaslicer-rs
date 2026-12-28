@@ -15,3 +15,11 @@ python3 "$root/oracle/mesh/slice_cases.py" | python3 "$root/oracle/geometry/slic
 "$root/target/release/examples/slice_replay" ex <cases >actual
 cmp expected actual
 echo "cmp passed for $(wc -l <cases) filled slices ($(awk '{n+=$3} END{print n}' cases) planes)"
+if [[ ${1:-} == --benchmark ]]; then
+    python3 "$root/oracle/geometry/slice_ex.py" --benchmark <cases >large
+    echo 'C++ seconds'
+    BENCH=1 ./reference <large >expected
+    echo 'Rust seconds'
+    BENCH=1 "$root/target/release/examples/slice_replay" ex <large >actual
+    cmp expected actual
+fi
