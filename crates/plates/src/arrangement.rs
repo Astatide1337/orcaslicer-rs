@@ -344,6 +344,10 @@ pub fn arrange_cli(
             *plates = list;
             *c = cfg;
         }
+        if low + 1 < o.repetitions {
+            // The original starts over from a copy of the model, which has no numbers for the files of the objects.
+            m.objects.iter_mut().for_each(|o| o.backup_id = None);
+        }
         return Ok(low);
     }
     run(m, plates, c, o, current, 0).map(|()| 0)

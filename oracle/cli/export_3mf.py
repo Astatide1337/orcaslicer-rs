@@ -48,6 +48,14 @@ def decorate(source, target, rng):
                 data = data.replace(b'</Relationships>', link.encode() + b'</Relationships>')
             new.writestr(item, data)
 def input(kind, seed, n, ways):
+    args = plain(kind, seed, n, tuple(w for w in ways if w != 'repeat'))
+    if args is None or 'repeat' not in ways: return args
+    # Copies need one chosen plate. They go first, which also keeps the case sliced.
+    args = list(args)
+    for key in ('--slice', '--repetitions'):
+        if key in args: i = args.index(key); del args[i:i + 2]
+    return ['--slice', '1', '--repetitions', random.Random(f'repeat {seed} {n}').choice('223459')] + args
+def plain(kind, seed, n, ways):
     if kind == 'loose': return arrange.case(seed, n)
     d, args = project.prepare(seed, n, tuple(w for w in ways if w not in ('pictures', 'more')))
     if not d: return None
@@ -57,7 +65,7 @@ def input(kind, seed, n, ways):
     return ['--outputdir', 'out', *args, file, *more]
 def case(args, seed, n):
     args = list(args); more, unsliced = extra(seed, n)
-    if unsliced and '--slice' in args:
+    if unsliced and '--slice' in args[1:]:
         i = args.index('--slice')
         # A negative number is an error with or without slicing.
         if int(args[i + 1]) >= 0: del args[i:i + 2]
