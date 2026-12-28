@@ -399,8 +399,8 @@ src/libslic3r/MeshBoolean.hpp	128	todo
 src/libslic3r/MeshRepair.cpp	1215	todo		
 src/libslic3r/MeshRepair.hpp	28	todo		
 src/libslic3r/MeshSplitImpl.hpp	290	partial	crates/mesh	oracle/mesh/run.sh
-src/libslic3r/MinAreaBoundingBox.cpp	114	todo		
-src/libslic3r/MinAreaBoundingBox.hpp	55	todo		
+src/libslic3r/MinAreaBoundingBox.cpp	114	partial	crates/geometry	oracle/geometry/boxes.sh
+src/libslic3r/MinAreaBoundingBox.hpp	55	partial	crates/geometry	oracle/geometry/boxes.sh
 src/libslic3r/MinimumSpanningTree.cpp	146	todo		
 src/libslic3r/MinimumSpanningTree.hpp	79	todo		
 src/libslic3r/Model.cpp	4469	todo		
