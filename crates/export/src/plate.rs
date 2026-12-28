@@ -57,6 +57,8 @@ pub struct Plate {
     pub first_layer_filaments: Vec<usize>,
     /// Those of the first layer of each object in turn, which decide when brims get their outlines.
     pub(crate) brim_filaments: Vec<usize>,
+    /// What prints instead of mixed filaments on the first layer of each object.
+    first_resolution: BTreeMap<usize, BTreeMap<u32, u32>>,
 }
 
 pub(crate) fn has_extrusions(region: &LayerRegion) -> bool {
@@ -280,6 +282,7 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
         let mut last = None;
         for &(o, _) in &plate.instances {
             let order = tools::of_object(print, o, last)?;
+            plate.first_resolution.extend(order.layers.first().map(|l| (o, l.resolution.clone())));
             last = order.first.map(|f| f as usize);
             if last.is_some() {
                 plate.brim_filaments.extend(tools::filaments(&nearest(&order, bottom).extruders));
@@ -291,6 +294,8 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
         }
         plate.filaments = tools::filaments(&print.filaments(false));
     } else {
+        let resolution = &plate.tools.layers[0].resolution;
+        plate.first_resolution = (0..print.objects.len()).map(|o| (o, resolution.clone())).collect();
         plate.used_filaments = tools::filaments(&plate.tools.all);
         plate.filaments = plate.used_filaments.clone();
         // With priming the first one comes last.
@@ -535,7 +540,7 @@ impl Plate {
             .enumerate()
             .map(|(i, o)| brim::Object {
                 config: &o.config,
-                filament: first_wall_filament(print, o),
+                filament: self.first_wall_filament(print, i),
                 groups: o
                     .first_layer_groups
                     .iter()
@@ -574,6 +579,16 @@ impl Plate {
             tower: &self.tower_outline(print),
         };
         Ok(brim::make_brim(&plate)?)
+    }
+
+    /// The filament of the outer walls on the first layer, counted from 1.
+    fn first_wall_filament(&self, print: &Print, object: usize) -> usize {
+        let o = &print.objects[object];
+        let regions = o.layers[0].regions.iter().zip(&o.regions.all).filter(|(r, _)| has_extrusions(r));
+        let filaments = regions.map(|(_, r)| r.config.outer_wall_filament_id as usize);
+        let first = filaments.fold(print.settings.config.filament_diameter.len(), usize::min);
+        let resolved = self.first_resolution.get(&object).and_then(|r| r.get(&(first as u32).checked_sub(1)?));
+        resolved.map_or(first, |f| *f as usize + 1)
     }
 
     /// Returns whether objects that should have had skirts of their own share one.
@@ -715,7 +730,7 @@ impl Plate {
         let c = &print.settings.config;
         let scale = print.settings.scale;
         let filament = |i: &Instance| {
-            let filament = first_wall_filament(print, &print.objects[i.0]);
+            let filament = self.first_wall_filament(print, i.0);
             (filament > 0).then(|| filament - 1)
         };
         let with_brim: Vec<_> =
@@ -770,13 +785,6 @@ impl Plate {
         }
         Ok(out)
     }
-}
-
-/// The filament of the outer walls on the first layer, counted from 1.
-fn first_wall_filament(print: &Print, o: &PrintObject) -> usize {
-    let regions = o.layers[0].regions.iter().zip(&o.regions.all).filter(|(r, _)| has_extrusions(r));
-    let filaments = regions.map(|(_, r)| r.config.outer_wall_filament_id as usize);
-    filaments.fold(print.settings.config.filament_diameter.len(), usize::min)
 }
 
 fn first_layer_box(print: &Print, o: &PrintObject) -> BoundingBox {

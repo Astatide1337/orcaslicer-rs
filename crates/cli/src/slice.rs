@@ -5,6 +5,7 @@ use crate::report::*;
 use crate::run::Run;
 use crate::settings::Project;
 use orca_config::enums::{ConfigEnum, FilamentMapMode, NozzleVolumeType, PrintSequence};
+use orca_config::mixer::{check_mixed_filament_type_consistency, has_any_mixed_filament};
 use orca_config::variants::get_extruder_nozzle_stats;
 use orca_config::{DynamicConfig, Value};
 use orca_export::{check, plate};
@@ -441,15 +442,26 @@ fn check_filaments(
     unprintable: &[BTreeSet<i32>],
 ) -> Result<()> {
     let config = &project.config;
-    if config.bools("filament_is_mixed").is_some_and(|m| m.contains(&1)) {
-        return Err(unported("Slicing with mixed filaments"));
-    }
     let used = plate.get_extruders_under_cli(model, config, true, true).map_err(internal)?;
     let is_tpu =
         |id: &&i32| **id <= project.filament_count as i32 && config.get_filament_type(**id as usize - 1).1 == "TPU";
     let tpu: Vec<i32> = used.iter().filter(is_tpu).copied().collect();
     if !plate.check_tpu_printable_status(config, &tpu) {
         return Err(stop(ONLY_ONE_TPU_SUPPORTED, number));
+    }
+    if let (Some(mixed), Some(components)) =
+        (config.bools("filament_is_mixed"), config.strings("filament_mixed_components"))
+        && has_any_mixed_filament(mixed)
+    {
+        let virtual_ones = mixed.iter().filter(|m| **m != 0).count();
+        let physical = project.filament_count.saturating_sub(virtual_ones);
+        let kind = |f| Some(config.get_filament_type(f).0).filter(|t| !t.is_empty()).unwrap_or("PLA").to_string();
+        let types: Vec<String> = (0..physical).map(kind).collect();
+        let wrong = check_mixed_filament_type_consistency(mixed, components, &types);
+        let slots = plate.get_extruders_under_cli(model, config, true, false).map_err(internal)?;
+        if wrong.iter().any(|slot| slots.contains(&(*slot as i32 + 1))) {
+            return Err(stop(MIXED_FILAMENT_INVALID, number));
+        }
     }
     if project.nozzles < 2 {
         return Ok(());

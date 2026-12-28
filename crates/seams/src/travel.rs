@@ -587,11 +587,11 @@ impl<'a> Planner<'a> {
             }
         }
         let max = match limit {
-            Detour::Unlimited => 0.,
-            Detour::Millimeters(v) => self.scale.scale(v),
-            Detour::Percent(v) => line.length() * 0.01 * v,
+            Detour::Millimeters(v) if v > 0. => self.scale.scale(v),
+            Detour::Percent(v) if v > 0. => line.length() * 0.01 * v,
+            _ => f64::INFINITY,
         };
-        let exceeded = max > 0. && path.length() - line.length() > max;
+        let exceeded = path.length() - line.length() > max;
         if exceeded {
             path = direct
         }

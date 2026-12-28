@@ -110,6 +110,8 @@ pub struct Exporter<'a> {
     pub layer_count: u32,
     pub layer_index: i32,
     pub nominal_z: f64,
+    /// The share of a layer that prints now, and its height.
+    pub sublayer: Option<(f64, f64)>,
     /// The nozzle still has to move up to the new layer.
     pub need_layer_lift: bool,
     pub wipe: Wipe,
@@ -227,6 +229,7 @@ impl<'a> Exporter<'a> {
             layer_count: 0,
             layer_index: -1,
             nominal_z: 0.,
+            sublayer: None,
             need_layer_lift: false,
             wipe: Wipe { enable: plate.filaments.iter().any(|f| on(&c.wipe, *f)), ..Default::default() },
             crossing: Crossing { use_external: false, external_once: false, disabled_once: true },

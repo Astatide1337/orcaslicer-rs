@@ -137,10 +137,11 @@ impl Exporter<'_> {
     pub(crate) fn compute_farthest(
         &mut self,
         layers: &[LayerToPrint],
-        used: &[usize],
+        tools: &crate::tools::LayerTools,
         wiping: Option<&WipingExtrusions>,
     ) {
         use ExtrusionRole::*;
+        let used = crate::tools::filaments(&tools.extruders);
         let (mut wall, mut other) = (Candidate::default(), Candidate::default());
         for at in layers {
             let object = &self.print.objects[at.object];
@@ -151,7 +152,11 @@ impl Exporter<'_> {
                         let c = &r.config;
                         paths(&region.perimeters.entities, &mut |p| {
                             if p.role == ExternalPerimeter {
-                                wall.consider(p, shift, self.extruder_id((c.outer_wall_filament_id - 1) as usize));
+                                wall.consider(
+                                    p,
+                                    shift,
+                                    self.extruder_id((c.outer_wall_filament_id - 1) as usize),
+                                );
                             }
                         });
                         paths(&region.fills.entities, &mut |p| {
@@ -165,10 +170,10 @@ impl Exporter<'_> {
                     }
                 }
                 if let Some(s) = at.support.filter(|s| !s.fills.entities.is_empty()) {
-                    let tools = self.support_filaments(at.object, &s.fills, used, wiping);
+                    let own = self.support_filaments(at.object, &s.fills, &used, wiping);
                     paths(&s.fills.entities, &mut |p| {
                         if matches!(p.role, SupportMaterial | SupportMaterialInterface | SupportTransition)
-                            && let Some(&(f, _)) = tools.iter().flatten().find(|(_, r)| {
+                            && let Some(&(f, _)) = own.iter().flatten().find(|(_, r)| {
                                 *r == Mixed || *r == p.role || (*r == SupportMaterial && p.role == SupportTransition)
                             })
                         {

@@ -2,10 +2,15 @@
 use super::grouping::{NozzleGroups, Rules, custom_order, flush_matrices};
 use super::{Print, PrintConfig, PrintObject, PrintRegionConfig};
 use orca_config::enums::{TimelapseType, ToolChangeOrderingType};
+use orca_config::mixer::{
+    GradientAnchor, parse_gradient_curve, parse_mixed_components, parse_mixed_ratios, sample_gradient_curve,
+};
 use orca_geometry::EPSILON;
+use orca_model::ObjectId;
 use orca_model::custom_gcode::{Info, Mode, Type};
 use orca_toolpath::{ExtrusionEntity, ExtrusionEntityCollection, ExtrusionRole};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 #[derive(Default, Debug, Clone)]
 pub struct LayerTools {
@@ -38,7 +43,7 @@ impl LayerTools {
         self.has_wipe_tower && self.wipe_tower_print_z != self.print_z
     }
     pub fn extruder(&self, e: &ExtrusionEntityCollection, c: &PrintRegionConfig) -> u32 {
-        if self.extruder_override != 0 { self.extruder_override - 1 } else { region_filament(e, c).saturating_sub(1) }
+        self.material(region_filament(e, c) as i32)
     }
 }
 fn region_filament(e: &ExtrusionEntityCollection, c: &PrintRegionConfig) -> u32 {
@@ -100,6 +105,11 @@ pub struct ToolOrdering {
     pub filament_map: Vec<i32>,
     pub groups: Option<NozzleGroups>,
     relevant: BTreeMap<u32, BTreeSet<usize>>,
+    /// The layers of each object that needs a mixed filament.
+    object_layers: BTreeMap<usize, Vec<usize>>,
+    /// The layers on which a gradient runs through an object, or through one of its parts.
+    object_gradients: BTreeMap<(u32, usize), Runs>,
+    volume_gradients: BTreeMap<(u32, usize, ObjectId), Runs>,
     last_z: BTreeMap<u32, f64>,
 }
 
@@ -168,20 +178,21 @@ impl ToolOrdering {
         zs.extend(bands.iter().flat_map(|b| b.prologue.iter().map(|p| p.0)));
         let mut out = Self::new(zs);
         for (i, o) in print.objects.iter().enumerate() {
-            out.collect_object(print, o, support.get(i).map_or(&[], Vec::as_slice), bands.get(i), switches)
+            out.collect_object(print, (i, o), support.get(i).map_or(&[], Vec::as_slice), bands.get(i), switches)
         }
         out
     }
     fn collect_object(
         &mut self,
         print: &Print,
-        o: &PrintObject,
+        (index, o): (usize, &PrintObject),
         support: &[SupportLayer],
         bands: Option<&BeltBrim>,
         switches: &[(f64, u32)],
     ) {
         let config = &print.settings.config;
         let mut slots = BTreeSet::new();
+        let mixed = MixedSlots::new(config);
         let mut switches = switches.iter().peekable();
         let mut id = 0;
         for layer in &o.layers {
@@ -219,15 +230,39 @@ impl ToolOrdering {
                     }
                 }
             }
-            for &id in &row.extruders[before..] {
-                if id > 0 && config.filament_is_mixed.get(id as usize - 1).is_some_and(|&x| x != 0) {
+            for &id in row.extruders[before..].iter().filter(|&&id| id > 0) {
+                if mixed.all.contains(&(id - 1)) {
                     slots.insert(id - 1);
+                    if mixed.gradients.contains(&(id - 1)) {
+                        self.object_gradients.entry((id - 1, index)).or_default().add(i);
+                    }
+                }
+            }
+            for (r, region) in layer.regions.iter().zip(&o.regions.all) {
+                if r.slices.surfaces.is_empty() {
+                    continue;
+                }
+                let Some(volume) = region.gradient_volume else { continue };
+                let c = &region.config;
+                for id in [
+                    c.outer_wall_filament_id,
+                    c.inner_wall_filament_id,
+                    c.sparse_infill_filament_id,
+                    c.top_surface_filament_id,
+                    c.bottom_surface_filament_id,
+                ] {
+                    if id > 0 && mixed.of_parts.contains(&(id as u32 - 1)) {
+                        self.volume_gradients.entry((id as u32 - 1, index, volume)).or_default().add(i);
+                    }
                 }
             }
         }
-        for slot in slots {
+        if !slots.is_empty() {
             let indices = o.layers.iter().filter_map(|l| self.layer_index(l.print_z)).collect::<Vec<_>>();
-            self.relevant.entry(slot).or_default().extend(indices);
+            for slot in slots {
+                self.relevant.entry(slot).or_default().extend(&indices);
+            }
+            self.object_layers.insert(index, indices);
         }
         for s in support {
             let i = self.layer_index(s.print_z).unwrap();
@@ -684,6 +719,85 @@ pub struct MixedGroup {
     pub height: f64,
     pub gradient: bool,
     pub first_index: usize,
+    /// Objects and parts that have a gradient of their own.
+    pub objects: BTreeMap<usize, Gradient>,
+    pub volumes: BTreeMap<(usize, ObjectId), Gradient>,
+}
+
+/// How far a gradient has come on a layer.
+#[derive(Debug, Clone)]
+pub struct Gradient {
+    pub total: usize,
+    pub index: usize,
+    range: (f64, f64),
+    curve: Arc<Vec<GradientAnchor>>,
+}
+impl Gradient {
+    /// The share of the first component.
+    pub fn ratio(&self) -> f64 {
+        let t = if self.total > 0 { (2. * self.index as f64 + 1.) / (2. * self.total as f64) } else { 0.5 };
+        let (start, end) = self.range;
+        if self.curve.is_empty() { start + (end - start) * t } else { sample_gradient_curve(&self.curve, t) }
+    }
+}
+
+/// Layers with a gradient, in stretches without a layer of the same object that lacks it.
+#[derive(Debug, Default)]
+struct Runs {
+    layers: Vec<usize>,
+    lengths: Vec<usize>,
+    run: Option<usize>,
+    index: usize,
+}
+impl Runs {
+    fn add(&mut self, layer: usize) {
+        if layer > 0 && self.layers.last() != Some(&layer) {
+            self.layers.push(layer);
+        }
+    }
+    fn split(&mut self, object: &[usize]) {
+        self.layers.sort_unstable();
+        self.layers.dedup();
+        for (i, &layer) in self.layers.iter().enumerate() {
+            let gap = |previous: usize| object.iter().any(|l| (previous + 1..layer).contains(l));
+            if i == 0 || gap(self.layers[i - 1]) {
+                self.lengths.push(0);
+            }
+            *self.lengths.last_mut().unwrap() += 1;
+        }
+    }
+    /// The length of the stretch and the place in it.
+    fn next(&mut self, layer: usize) -> Option<(usize, usize)> {
+        self.layers.binary_search(&layer).ok()?;
+        if self.run.is_none_or(|run| self.index >= self.lengths[run]) {
+            self.run = Some(self.run.map_or(0, |run| run + 1));
+            self.index = 0;
+        }
+        self.index += 1;
+        Some((self.lengths[self.run?], self.index - 1))
+    }
+}
+
+/// Mixed filaments with components, those with a gradient, and those with one for each part.
+struct MixedSlots {
+    all: BTreeSet<u32>,
+    gradients: BTreeSet<u32>,
+    of_parts: BTreeSet<u32>,
+}
+impl MixedSlots {
+    fn new(c: &PrintConfig) -> Self {
+        let is = |list: &[u8], slot: &u32| list.get(*slot as usize).is_some_and(|v| *v != 0);
+        let components = |slot: &u32| {
+            parse_mixed_components(c.filament_mixed_components.get(*slot as usize).map_or("", String::as_str)).len()
+        };
+        let all: BTreeSet<_> = (0..c.filament_is_mixed.len() as u32)
+            .filter(|s| is(&c.filament_is_mixed, s) && components(s) > 1)
+            .collect();
+        let gradients: BTreeSet<_> =
+            all.iter().copied().filter(|s| components(s) == 2 && is(&c.filament_mixed_gradient, s)).collect();
+        let of_parts = gradients.iter().copied().filter(|s| is(&c.filament_mixed_gradient_per_part, s)).collect();
+        Self { all, gradients, of_parts }
+    }
 }
 
 fn snap(r: f64) -> f64 {
@@ -696,9 +810,6 @@ fn snap(r: f64) -> f64 {
 
 impl ToolOrdering {
     pub fn resolve_mixed(&mut self, c: &PrintConfig) {
-        use orca_config::mixer::{
-            parse_gradient_curve, parse_mixed_components, parse_mixed_ratios, sample_gradient_curve,
-        };
         let flags = &c.filament_is_mixed;
         self.used_mixed.clear();
         if !flags.iter().any(|&v| v != 0) {
@@ -711,6 +822,13 @@ impl ToolOrdering {
             .filter(|&x| flags.get(x as usize).is_some_and(|&v| v != 0))
             .collect::<BTreeSet<_>>();
         self.used_mixed.extend(&slots);
+        for ((_, object), runs) in &mut self.object_gradients {
+            runs.split(&self.object_layers[object]);
+        }
+        for ((_, object, _), runs) in &mut self.volume_gradients {
+            runs.split(self.object_layers.get(object).map_or(&[], Vec::as_slice));
+        }
+        let order: Vec<_> = self.layers.iter().map(|l| l.extruders.clone()).collect();
         for slot in slots {
             let s = slot as usize;
             let field = |v: &Vec<String>| v.get(s).cloned().unwrap_or_default();
@@ -734,7 +852,8 @@ impl ToolOrdering {
                 }
             }
             let gradient = ids.len() == 2 && c.filament_mixed_gradient.get(s).is_some_and(|&x| x != 0);
-            let curve = parse_gradient_curve(&field(&c.filament_mixed_gradient_curve));
+            let curve = Arc::new(parse_gradient_curve(&field(&c.filament_mixed_gradient_curve)));
+            let of_parts = self.volume_gradients.keys().any(|k| k.0 == slot);
             let (start, end) = field(&c.filament_mixed_gradient_range)
                 .split_once(',')
                 .and_then(|(a, b)| Some((a.trim().parse::<f32>().ok()? as f64, b.trim().parse::<f32>().ok()? as f64)))
@@ -791,7 +910,7 @@ impl ToolOrdering {
                     idx += 1;
                     let r = if curve.is_empty() { start + (end - start) * t } else { sample_gradient_curve(&curve, t) };
                     let k = usize::from(r < 1. - r);
-                    if idx == runs[run] && ids[k] < ids[1 - k] {
+                    if idx == runs[run] && ids[k] < ids[1 - k] && !of_parts {
                         l.resolution.insert(slot, ids[k]);
                         l.extruders[pos] = ids[k];
                         continue;
@@ -803,12 +922,32 @@ impl ToolOrdering {
                 let (components, heights): (Vec<_>, Vec<_>) = components.into_iter().unzip();
                 let first_index = if gradient { components.iter().position(|&id| id == ids[0]).unwrap() } else { 0 };
                 l.extruders.splice(pos..pos + 1, components.iter().copied());
-                l.groups.push(MixedGroup { slot, components, heights, height, gradient, first_index });
+                let mut group = MixedGroup {
+                    slot,
+                    components,
+                    heights,
+                    height,
+                    gradient,
+                    first_index,
+                    objects: BTreeMap::new(),
+                    volumes: BTreeMap::new(),
+                };
+                let state = |(total, index)| Gradient { total, index, range: (start, end), curve: curve.clone() };
+                if gradient {
+                    for ((_, object), runs) in self.object_gradients.iter_mut().filter(|(k, _)| k.0 == slot) {
+                        group.objects.extend(runs.next(i).map(|at| (*object, state(at))));
+                    }
+                    for ((_, object, volume), runs) in self.volume_gradients.iter_mut().filter(|(k, _)| k.0 == slot) {
+                        group.volumes.extend(runs.next(i).map(|at| ((*object, *volume), state(at))));
+                    }
+                }
+                l.groups.push(group);
             }
         }
-        for l in &mut self.layers {
+        for (l, order) in self.layers.iter_mut().zip(order) {
             l.extruders.sort_unstable();
             l.extruders.dedup();
+            l.groups.sort_by_key(|g| order.iter().position(|id| *id == g.slot));
         }
     }
     pub fn enforce_mixed_order(&mut self) {
@@ -937,7 +1076,8 @@ impl ToolOrdering {
                 .chain(bands.prologue.iter().map(|p| p.0))
                 .collect(),
         );
-        order.collect_object(print, object, support, Some(bands), &[]);
+        let index = print.objects.iter().position(|o| std::ptr::eq(o, object)).unwrap_or_default();
+        order.collect_object(print, (index, object), support, Some(bands), &[]);
         let ids = if first.is_none() { first_order(print, Some(object)) } else { vec![] };
         order.resolve(&print.settings.config, first, &ids);
         order
@@ -1042,7 +1182,8 @@ pub struct WipingExtrusions {
 }
 
 impl LayerTools {
-    fn material(&self, configured: i32) -> u32 {
+    /// The filament that prints for a configured one, which counts from 1.
+    pub fn material(&self, configured: i32) -> u32 {
         let id = if self.extruder_override == 0 { configured as u32 } else { self.extruder_override }.saturating_sub(1);
         self.resolution.get(&id).copied().unwrap_or(id)
     }
