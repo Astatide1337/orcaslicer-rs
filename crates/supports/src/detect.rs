@@ -340,11 +340,9 @@ pub(crate) fn remove_small(
         let size = eroded.extents().size();
         if (size.x as f64) < 2. * width || (size.y as f64) < 2. * width {
             for (i, j) in g.members {
+                // The emptied outline stays: its layer still gets a contact, which places the layers below.
                 layers[i][j] = ExPolygon::default();
             }
         }
-    }
-    for layer in layers {
-        layer.retain(|e| !e.contour.points.is_empty());
     }
 }

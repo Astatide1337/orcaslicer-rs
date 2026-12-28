@@ -3,6 +3,7 @@ use crate::exporter::fail;
 use crate::material;
 use crate::tools::{ToolOrdering, by_object};
 use orca_brim as brim;
+use orca_config::enums::SupportType;
 use orca_config::enums::{self, DraftShield, SkirtType};
 use orca_config::static_config::{PrintConfig, StaticConfig};
 use orca_geometry::{PrintOrder as Order, *};
@@ -144,6 +145,12 @@ fn check_ported(print: &Print) -> Result<()> {
         (c.enable_wrapping_detection, "Wrapping detection"),
         (c.farthest_point_timelapse, "Farthest point timelapse"),
         (!c.slicing_pipeline_plugin.is_empty(), "Slicing pipeline plugins"),
+        (
+            print.objects.iter().any(|o| {
+                o.has_support_material() && matches!(o.config.support_type, SupportType::Tree | SupportType::TreeAuto)
+            }),
+            "Tree supports",
+        ),
     ];
     missing.iter().find(|m| m.0).map_or(Ok(()), |m| Err(Error::Unported(m.1)))
 }

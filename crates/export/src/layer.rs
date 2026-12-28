@@ -126,11 +126,11 @@ fn skirt_start(skirt: &ExtrusionLoop, angle: f32) -> Point {
             }
         }
     }
-    let middle = |i: usize| (min[i].wrapping_add(max[i]) as f64 / 2.).round_ties_even();
+    let middle = |i: usize| (min[i].wrapping_add(max[i]) as f64 / 2.).round();
     let center = Point::new(middle(0) as Coord, middle(1) as Coord);
     let r = center.distance_to(Point::new(min[0], min[1]));
     let angle = f64::from(angle) * std::f64::consts::PI / 180.;
-    let coordinate = |c: Coord, shift: f64| (c as f64 + shift).round_ties_even() as Coord;
+    let coordinate = |c: Coord, shift: f64| (c as f64 + shift).round() as Coord;
     Point::new(coordinate(center.x, r * angle.cos()), coordinate(center.y, r * angle.sin()))
 }
 
@@ -367,7 +367,7 @@ impl<'a> Exporter<'a> {
                 }
             }
         }
-        let tower = |v: &[f64]| get_at(v, self.print.settings.plate_index).round_ties_even() as Coord;
+        let tower = |v: &[f64]| get_at(v, self.print.settings.plate_index).round() as Coord;
         let start = Point::new(tower(&c.wipe_tower_x), tower(&c.wipe_tower_y));
         let order = match c.print_order {
             enums::PrintOrder::Snake => PrintOrder::Snake,

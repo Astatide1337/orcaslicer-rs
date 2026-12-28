@@ -66,7 +66,7 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
     let object = &o.layers;
     if !o.has_support_material()
         || object.is_empty()
-        || (o.config.enable_support && matches!(o.config.support_type, SupportType::Tree | SupportType::TreeAuto))
+        || matches!(o.config.support_type, SupportType::Tree | SupportType::TreeAuto)
     {
         return Ok(vec![]);
     }

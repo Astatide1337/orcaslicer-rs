@@ -365,7 +365,7 @@ fn boundary_of(around: Around, spacing: f32, s: Scale) -> Result<Vec<ExPolygon>,
         Around::Nothing => return Ok(vec![]),
         Around::Layer(layer) => layer,
         Around::Support(object, z) => {
-            let below = object.layers.iter().rev().find(|l| l.print_z < z - orca_geometry::EPSILON);
+            let below = object.layers.iter().rev().find(|l| l.print_z < z + orca_geometry::EPSILON);
             return Ok(match below {
                 Some(below) => union_ex(&inner_offset(&below.lslices, amount, s)?),
                 None => vec![],
@@ -438,7 +438,7 @@ pub fn external(print: &Print, z: f64, support: bool, fallback: f32) -> orca_sli
             }
             local.extend(l.lslices.iter().flat_map(|e| e.holes.iter().cloned()));
         }
-        if support && let Some(l) = o.layers.iter().rev().find(|l| l.print_z < z - orca_geometry::EPSILON) {
+        if support && let Some(l) = o.layers.iter().rev().find(|l| l.print_z < z + orca_geometry::EPSILON) {
             local.extend(l.lslices.iter().flat_map(|e| e.holes.iter().cloned()));
         }
         for p in &mut local {

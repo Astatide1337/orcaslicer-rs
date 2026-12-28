@@ -1,13 +1,15 @@
 //! Slices a model with the settings of a G-code file and compares the result with that file.
 //!
-//! `export_replay <official.gcode> <model.obj> <out.gcode>`
+//! `export_replay <official.gcode> <model.obj> <out.gcode> [paths.txt]`
 //!
 //! The model stays where its file puts it, which the program does with `--arrange 0`.
 use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule, Value};
 use orca_geometry::Transformation;
 use orca_model::{Model, ModelVolumeType};
 use orca_slicer::print::Print;
+use orca_toolpath::{ExtrusionEntity, ExtrusionEntityCollection, ExtrusionPath};
 use rayon::prelude::*;
+use std::fmt::Write;
 use std::path::Path;
 
 fn read_model(path: &Path) -> Model {
@@ -49,10 +51,46 @@ fn settings(official: &str) -> DynamicConfig {
 /// results of all seeds that this many tries reach.
 const SEEDS: u32 = 400;
 
-fn slice(config: DynamicConfig, model: Model, official: &str) -> orca_export::Export {
+/// Writes one line for each path, as main.cpp does.
+fn show(out: &mut String, at: &str, e: &ExtrusionEntity) {
+    let mut path = |kind: &str, p: &ExtrusionPath| {
+        let sizes = (p.width.to_bits(), p.height.to_bits(), p.mm3_per_mm.to_bits());
+        write!(out, "{at}{kind} {} {:08x} {:08x} {:016x}", p.role as u8, sizes.0, sizes.1, sizes.2).unwrap();
+        p.polyline.points.iter().for_each(|q| write!(out, " {},{},{}", q.x, q.y, q.z).unwrap());
+        out.push('\n');
+    };
+    match e {
+        ExtrusionEntity::Path(p) => path("", p),
+        ExtrusionEntity::MultiPath { paths, .. } => paths.iter().for_each(|p| path(" multi", p)),
+        ExtrusionEntity::Loop(l) => l.paths.iter().for_each(|p| path(" loop", p)),
+        ExtrusionEntity::Collection(c) => show_all(out, at, c),
+    }
+}
+fn show_all(out: &mut String, at: &str, c: &ExtrusionEntityCollection) {
+    writeln!(out, "{at} collection {}", u8::from(c.no_sort)).unwrap();
+    c.entities.iter().for_each(|e| show(out, &format!("{at} ."), e));
+}
+fn paths(print: &Print) -> String {
+    let mut out = String::new();
+    for (o, object) in print.objects.iter().enumerate() {
+        for (l, (r, region)) in object.layers.iter().flat_map(|l| l.regions.iter().enumerate().map(move |r| (l, r))) {
+            show_all(&mut out, &format!("{o} layer {:.6} region {r} walls", l.print_z), &region.perimeters);
+            show_all(&mut out, &format!("{o} layer {:.6} region {r} fills", l.print_z), &region.fills);
+        }
+        for l in &object.support_layers {
+            show_all(&mut out, &format!("{o} support {:.6}", l.print_z), &l.fills);
+        }
+    }
+    out
+}
+
+fn slice(config: DynamicConfig, model: Model, official: &str, dump: Option<&String>) -> orca_export::Export {
     let mut print = Print::default();
     print.apply(model, config).unwrap();
     let plate = orca_export::plate::process(&mut print, 0).unwrap();
+    if let Some(file) = dump {
+        std::fs::write(file, paths(&print)).unwrap();
+    }
     let first = orca_export::export(&print, &plate, 0).unwrap();
     if !official.contains("random(") {
         return first;
@@ -76,7 +114,7 @@ fn main() {
     let config = settings(&official);
     let model = read_model(Path::new(&args[1]));
     let start = std::time::Instant::now();
-    let export = slice(config, model, &official);
+    let export = slice(config, model, &official, args.get(3));
     eprintln!("sliced in {:?}", start.elapsed());
     std::fs::write(&args[2], &export.gcode).unwrap();
     export.warnings.iter().for_each(|w| eprintln!("warning: {w}"));
