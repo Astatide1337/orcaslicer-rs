@@ -1,0 +1,211 @@
+use super::*;
+use orca_geometry::Point;
+type V = [f64; 2];
+fn sub(a: V, b: V) -> V {
+    [a[0] - b[0], a[1] - b[1]]
+}
+fn shift(a: V, d: V, t: f64) -> V {
+    [a[0] + t * d[0], a[1] + t * d[1]]
+}
+fn dot(a: V, b: V) -> f64 {
+    a[0] * b[0] + a[1] * b[1]
+}
+fn len(a: V) -> f64 {
+    dot(a, a).sqrt()
+}
+fn mm(p: Point) -> V {
+    [p.x as f64 * 1e-6, p.y as f64 * 1e-6]
+}
+fn single(p: V) -> V {
+    p.map(|x| x as f32 as f64)
+}
+
+pub(super) fn smooth(
+    s: &TreeSettings,
+    p: &SlicingParameters,
+    collision: &[Paths],
+    tip: Point,
+    layer: usize,
+) -> Vec<(Point, i64)> {
+    let mut centers = vec![[tip.x, tip.y].map(|v| (v as f32 * 1e-6) as f64); layer + 1];
+    let radius = |i| s.radius(layer - i, 0.);
+    let mut prev = centers.clone();
+    for _ in 0..100 {
+        prev.copy_from_slice(&centers);
+        let mut moved = false;
+        for i in 0..layer {
+            let r = radius(i) as f32 * 1e-6;
+            let mut depth = 0.;
+            let mut hit = [0.; 2];
+            let mut center = prev[i];
+            for (j, paths) in collision.iter().enumerate().take(layer + 1).skip(i) {
+                let r2 = (r * r) as f64 - ((j - i) as f64 * p.layer_height).powi(2);
+                if r2 <= 0. {
+                    break;
+                }
+                for poly in paths {
+                    for (&a, &b) in poly.points.iter().zip(poly.points.iter().cycle().skip(1)) {
+                        let a = mm(a);
+                        let d = sub(mm(b), a);
+                        let t = (dot(sub(center, a), d) / dot(d, d)).clamp(0., 1.);
+                        let q = shift(a, d, t);
+                        let overlap = r2.sqrt() - len(sub(center, q));
+                        if overlap > depth {
+                            depth = overlap;
+                            hit = single(q)
+                        }
+                    }
+                }
+            }
+            let limit = |current: V, mut candidate: V| {
+                for j in i.checked_sub(1).into_iter().chain([i + 1]) {
+                    let allowed = ((radius(j) - radius(i)).abs() + s.slow) as f64 * 1e-6;
+                    let allowed = allowed.max(len(sub(current, prev[j])));
+                    let delta = sub(candidate, prev[j]);
+                    let dist = len(delta);
+                    if dist > allowed && dist > EPSILON {
+                        candidate = shift(prev[j], delta, allowed / dist)
+                    }
+                }
+                single(candidate)
+            };
+            if depth > 0. {
+                moved |= depth > EPSILON;
+                let nudge = (depth + 0.1).min(0.5);
+                let d = single(sub(center, hit));
+                let l = len(d);
+                if l > 0. {
+                    center = limit(center, shift(center, d.map(|x| x / l * nudge), nudge))
+                }
+            }
+            let w = r as f64;
+            let avg = std::array::from_fn(|k| {
+                if i > 0 { (w * prev[i + 1][k] + w * prev[i - 1][k]) / (2. * w) } else { w * prev[i + 1][k] / w }
+            });
+            let d = sub(shift(center.map(|x| x * 0.5), avg, 0.5), center);
+            let length = len(d);
+            centers[i] = if length > 0. { limit(center, shift(center, d, length.min(0.2) / length)) } else { center };
+        }
+        if !moved {
+            break;
+        }
+    }
+    centers
+        .into_iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let [x, y] = c.map(|v| (v as f32 / 1e-6) as i64);
+            (Point::new(x, y), radius(i))
+        })
+        .collect()
+}
+
+use orca_mesh::{
+    IndexedTriangleSet,
+    slicer::{MeshSlicingParams, SlicingMode, slice_mesh},
+};
+use std::{array::from_fn, ops::Range};
+type F = [f32; 3];
+fn norm2([x, y, z]: F) -> f32 {
+    x * x + (y * y + z * z)
+}
+fn normalize(v: F) -> F {
+    let l = norm2(v).sqrt();
+    v.map(|x| x / l)
+}
+fn unit(v: [f64; 3]) -> [f64; 3] {
+    let [x, y, z] = v;
+    let l = ((x * x + y * y) + z * z).sqrt();
+    v.map(|a| a / l)
+}
+fn steps(r: f32, arc: f64) -> usize {
+    let step = (2. * (1. - (0.015f32 / r) as f64).acos()) as f32;
+    (arc / step as f64).ceil() as usize
+}
+#[derive(Default)]
+struct Tube {
+    vertices: Vec<F>,
+    faces: Vec<[usize; 3]>,
+    ring: Range<usize>,
+}
+impl Tube {
+    fn add_ring(&mut self, center: F, n: F, r: f32) {
+        let count = steps(r, 2. * PI).max(3);
+        let step = (2. * PI / count as f64) as f32;
+        let x = normalize([n[2], 0., -n[0]]);
+        let y = normalize([n[1] * x[2], n[2] * x[0] - n[0] * x[2], -n[1] * x[0]]);
+        let mut angle = 0_f32;
+        let start = self.vertices.len();
+        for _ in 0..count {
+            let (sin, cos) = angle.sin_cos();
+            self.vertices.push(from_fn(|k| center[k] + x[k] * r * cos + y[k] * r * sin));
+            angle += step;
+        }
+        let ring = start..self.vertices.len();
+        if self.ring.is_empty() {
+            for v in ring.clone() {
+                self.faces.push([0, v, if v == start { ring.end - 1 } else { v - 1 }])
+            }
+        } else {
+            let d = |i: usize, j: usize| norm2(from_fn(|k| self.vertices[i][k] - self.vertices[j][k]));
+            let mut a = self.ring.start;
+            let mut b = ring.clone().min_by(|&i, &j| d(i, a).partial_cmp(&d(j, a)).unwrap()).unwrap();
+            let (mut m, mut n) = (self.ring.len(), ring.len());
+            while m + n > 0 {
+                let u = if a + 1 == self.ring.end { self.ring.start } else { a + 1 };
+                let v = if b + 1 == ring.end { start } else { b + 1 };
+                if n == 0 || m > 0 && d(u, b) < d(v, a) {
+                    self.faces.push([a, u, b]);
+                    a = u;
+                    m -= 1;
+                } else {
+                    self.faces.push([a, v, b]);
+                    b = v;
+                    n -= 1;
+                }
+            }
+        }
+        self.ring = ring;
+    }
+    fn cap(mut self, center: F) -> IndexedTriangleSet {
+        let i = self.vertices.len();
+        self.vertices.push(center);
+        for v in self.ring.clone() {
+            self.faces.push([i, if v == self.ring.start { self.ring.end - 1 } else { v - 1 }, v])
+        }
+        IndexedTriangleSet::new(self.vertices, self.faces).expect("finite branch with adjacent rings")
+    }
+}
+
+pub(super) fn slices(s: &TreeSettings, p: &SlicingParameters, path: &[(Point, i64)]) -> Vec<Paths> {
+    let pos = |i: usize| {
+        let [x, y] = mm(path[i].0);
+        [x, y, s.layer_z(p, i)]
+    };
+    let r = |i: usize| path[i].1 as f32 * 1e-6;
+    let dir = |i| unit(from_fn(|k| pos(i + 1)[k] - pos(i)[k]));
+    let mut tube = Tube::default();
+    let mut bottom = pos(0).map(|x| x as f32);
+    bottom[2] = 0.;
+    tube.vertices.push(bottom);
+    tube.add_ring(bottom, [0., 0., 1.], r(0));
+    tube.add_ring(pos(0).map(|x| x as f32), [0., 0., 1.], r(0));
+    let end = path.len() - 1;
+    for i in 1..end {
+        let (prev, next) = (dir(i - 1), dir(i));
+        let norm = unit(from_fn(|k| prev[k] + next[k]));
+        tube.add_ring(pos(i).map(|x| x as f32), norm.map(|x| x as f32), r(i));
+    }
+    let norm = dir(end - 1);
+    let count = steps(r(end), FRAC_PI_2);
+    let step = (FRAC_PI_2 / count as f64) as f32;
+    let mut angle = FRAC_PI_2 as f32;
+    let at = |cos: f32| from_fn(|k| (pos(end)[k] + norm[k] * r(end) as f64 * cos as f64) as f32);
+    for _ in 0..count {
+        tube.add_ring(at(angle.cos()), norm.map(|x| x as f32), r(end) * angle.sin());
+        angle -= step;
+    }
+    let mesh = tube.cap(at(1.));
+    let z: Vec<_> = (0..=end).map(|i| ((pos(i)[2] + if i > 0 { pos(i - 1)[2] } else { 0. }) * 0.5) as f32).collect();
+    slice_mesh(&mesh, &z, MeshSlicingParams { mode: SlicingMode::Positive, ..Default::default() })
+}

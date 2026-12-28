@@ -323,12 +323,12 @@ impl Params {
                         base_angle,
                     )
                 };
-                Filler { pattern, flow, spacing, density, angle, role: Role::SupportMaterial, ironing: None }.sheath(
-                    &mut paths[4],
-                    &base.polygons,
-                    first || self.sheath,
-                    first,
-                )?;
+                if !first && self.organic_walls {
+                    organic_paths(&mut paths[4], &base.polygons, flow, self.double_wall_area)?
+                } else {
+                    Filler { pattern, flow, spacing, density, angle, role: Role::SupportMaterial, ironing: None }
+                        .sheath(&mut paths[4], &base.polygons, first || self.sheath, first)?;
+                }
             }
             if compatible(&base, &transition) {
                 merge(&mut base, &mut transition);
@@ -940,4 +940,125 @@ pub(crate) fn tree_raft(
         layers.push(SupportLayer { print_z, height, interface_id: 0, islands: vec![], fills });
     }
     Ok(layers)
+}
+
+fn organic_anchor(line: &mut Polyline, ex: &ExPolygon, index: usize, width: f32, length: f64) {
+    let seam = *line.points.last().unwrap();
+    let join = Join::new(JoinType::Miter, 1.2);
+    let mut candidates = offset(std::slice::from_ref(&ex.contour), -width, join);
+    if candidates.is_empty() {
+        return;
+    }
+    let mut labels = std::collections::HashMap::new();
+    if !ex.holes.is_empty() {
+        for p in &candidates {
+            for a in &p.points {
+                labels.insert(*a, 0);
+            }
+        }
+        let mut holes = vec![];
+        for (i, h) in ex.holes.iter().enumerate() {
+            let mut h = h.clone();
+            h.points.reverse();
+            for p in offset(std::slice::from_ref(&h), width, join) {
+                for a in &p.points {
+                    labels.insert(*a, i + 1);
+                }
+                holes.push(p)
+            }
+        }
+        candidates = diff(&candidates, &holes)
+    }
+    let belongs = |p: &Point| labels.get(p).map_or(labels.is_empty() && index == 0, |&j| j == index);
+    let mut best = (3. * width as f64).powi(2);
+    let mut found = None;
+    for poly in &mut candidates {
+        if poly.area() > 0. {
+            poly.points.reverse()
+        }
+        let ps = &poly.points;
+        for (i, (&a, &b)) in ps.iter().zip(ps.iter().cycle().skip(1)).enumerate() {
+            let v = b - a;
+            if !belongs(&a) && !belongs(&b) {
+                continue;
+            }
+            let t = if a == b { 0. } else { (v.dot(seam - a) / v.norm_squared()).clamp(0., 1.) };
+            if !belongs(&a) && t <= EPSILON || !belongs(&b) && t >= 1. - EPSILON {
+                continue;
+            }
+            let x = a.x as f64 + t * v.x as f64;
+            let y = a.y as f64 + t * v.y as f64;
+            let d = (x - seam.x as f64).powi(2) + (y - seam.y as f64).powi(2);
+            if d < best {
+                best = d;
+                found = Some((ps, i, t, x, y))
+            }
+        }
+    }
+    let Some((ps, i, t, x, y)) = found else { return };
+    let mut left = length - best.sqrt();
+    line.points.push(Point::new(x as i64, y as i64));
+    for k in 0..ps.len() {
+        let (a, b) = (ps[(i + k) % ps.len()], ps[(i + k + 1) % ps.len()]);
+        if k > 0 && (!belongs(&a) || left <= 0.) {
+            break;
+        }
+        let len = a.distance_to(b);
+        if (k == 0 && left < (1. - t) * len) || (k > 0 && left <= len) {
+            let (x, y) = if k == 0 { (x, y) } else { (a.x as f64, a.y as f64) };
+            let v = b - a;
+            line.points
+                .push(Point::new((x + v.x as f64 * (left / len)) as i64, (y + v.y as f64 * (left / len)) as i64));
+            break;
+        }
+        line.points.push(b);
+        if k > 0 {
+            left -= len
+        }
+    }
+}
+
+fn organic_paths(out: &mut Vec<Entity>, paths: &[Polygon], flow: Flow, threshold: f64) -> Result<(), FlowError> {
+    let width = flow.scaled_width(SCALE) as f32;
+    let spacing = flow.scaled_spacing(SCALE) as f64;
+    let attrs =
+        Attr { role: Role::SupportMaterial, mm3_per_mm: flow.mm3_per_mm()?, width: flow.width, height: flow.height };
+    for ex in closing_ex(paths, 100., 100. + width * 0.5, Join::MITER) {
+        let double = threshold > 0. && ex.area() > threshold;
+        let mut entities = vec![];
+        let inner =
+            if double { offset2_ex(std::slice::from_ref(&ex), -1.5 * width, 0.5 * width, Join::MITER) } else { vec![] };
+        let mut walls = |ex: &ExPolygon, anchor: bool| {
+            for (i, ring) in ex.contours().enumerate() {
+                let mut line = Polyline::new(ring.points.clone());
+                if anchor && i == 0 {
+                    line.reverse()
+                }
+                line.points.push(line.points[0]);
+                if !anchor && i > 0 {
+                    line.reverse()
+                }
+                line.clip_end(spacing * 0.15);
+                if line.points.len() < 2 {
+                    continue;
+                }
+                if anchor {
+                    organic_anchor(&mut line, ex, i, width, 6. * spacing);
+                    line.reverse()
+                }
+                attrs.append_paths(&mut entities, &[line], false);
+            }
+        };
+        walls(&ex, inner.is_empty());
+        for region in &inner {
+            walls(region, true)
+        }
+        if double && !entities.is_empty() {
+            entities.reverse();
+            out.push(Entity::Collection(Collection { entities, no_sort: true, ..Default::default() }))
+        } else {
+            out.extend(entities)
+        }
+    }
+    Ok(())
 }

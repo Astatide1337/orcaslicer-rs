@@ -99,18 +99,17 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         let mut q = q;
         q.sheath = true;
         let roofs = tree::organic_roofs(print, o, &q, masks, &areas)?;
-        return finish(
-            print,
-            o,
-            masks,
-            &q,
-            Generated {
-                top: roofs.contacts.into_values().collect(),
-                interfaces: roofs.interfaces.into_values().collect(),
-                transitions: roofs.transitions.into_values().collect(),
-                ..Default::default()
-            },
+        let top: Vec<_> = roofs.contacts.into_values().collect();
+        let mut mid = roofs.base;
+        let (interfaces, transitions) = q.project_interfaces(
+            scale,
+            &[],
+            &top,
+            &mut mid,
+            roofs.interfaces.into_values().collect(),
+            roofs.transitions.into_values().collect(),
         );
+        return finish(print, o, masks, &q, Generated { top, mid, interfaces, transitions, ..Default::default() });
     }
     let nozzle = |id| {
         print.config.nozzle_diameter_for_filament(id, print.is_bbl_printer).ok_or(FlowError::Missing("nozzle_diameter"))

@@ -1,4 +1,7 @@
 //! Shared layer geometry and collision queries for tree branches.
+mod branch;
+use orca_geometry::MultiPoint;
+mod sample;
 use crate::{GeneratorLayer, InterfaceCounts, Kind};
 use orca_config::static_config::{PrintConfig, PrintObjectConfig};
 use orca_geometry::{
@@ -170,6 +173,7 @@ impl TreeSettings {
 
 #[derive(Default)]
 pub struct InterfacePlacer {
+    pub base: Vec<GeneratorLayer>,
     pub contacts: BTreeMap<usize, GeneratorLayer>,
     pub interfaces: BTreeMap<usize, GeneratorLayer>,
     pub transitions: BTreeMap<usize, GeneratorLayer>,
@@ -503,6 +507,7 @@ pub(crate) fn organic_roofs(
         placer.add_roof(p, &s, &q.counts, i, 0, paths);
     }
     let mut volumes = None;
+    let mut slices: Vec<Paths> = vec![];
     for (i, area) in areas.iter().enumerate() {
         let Some(layer) = (i + s.raft.len()).checked_sub(s.top + 1) else { continue };
         if layer == 0 || area.areas().next().is_none() {
@@ -540,7 +545,8 @@ pub(crate) fn organic_roofs(
         let remaining =
             intersection(&diff(&raw, &offset(&union_ex(&roofs), s.line_width as f32 * 0.5, MITER)), &blocked);
         if !remaining.is_empty() {
-            let collision = &volumes.collision(0, true)[layer];
+            let collision_column = volumes.collision(0, true);
+            let collision = &collision_column[layer];
             let extra = (s.tip - s.line_width / 2).max(0) + if s.xy > s.minimum { s.line_width / 2 } else { 0 };
             let mut distance = 0;
             let mut remaining = remaining;
@@ -568,8 +574,26 @@ pub(crate) fn organic_roofs(
                 regular.extend(diff(&grow(&remaining, distance), &blocked));
                 regular = union(&regular);
             }
-            if !orca_geometry::diff_with(&regular, &roofs, Safety::Offset).is_empty() {
-                return Err(Error::Unported("Organic tree tips outside continuous roofs"));
+            let distance = (s.line_width as f64 * 100. / s.top_rate + (2 * s.tip - s.line_width).max(0) as f64).trunc();
+            for part in union_ex(&orca_geometry::diff_with(&regular, &roofs, Safety::Offset)) {
+                let min = ((part.contours().map(MultiPoint::length).sum::<f64>() / distance) as usize).clamp(1, 3);
+                for poly in part.contours() {
+                    let mut ps = poly.points.clone();
+                    ps.push(ps[0]);
+                    for point in sample::tips(ps, distance, min) {
+                        let path = branch::smooth(&s, p, collision_column, point, layer);
+                        let bed = crate::bed::tree_bed(print, o.instances[0].shift);
+                        if slices.len() <= layer {
+                            slices.resize_with(layer + 1, Vec::new);
+                        }
+                        for (j, ps) in branch::slices(&s, p, &path).iter().enumerate() {
+                            let ps = diff_clipped(ps, &collision_column[j], Safety::Offset, scale);
+                            let clipped =
+                                orca_geometry::intersection_with(&ps, std::slice::from_ref(&bed), Safety::Offset);
+                            slices[j].extend(clipped.into_iter().filter(|p| p.area().abs() >= TINY_AREA))
+                        }
+                    }
+                }
             }
         }
         for roof in union_ex(&roofs) {
@@ -588,6 +612,18 @@ pub(crate) fn organic_roofs(
             }
             placer.add_roofs(p, &s, &q.counts, layer, levels);
             placer.add_roof_build_plate(p, &s, &q.counts, layer, paths);
+        }
+    }
+    for (j, ps) in slices.into_iter().enumerate() {
+        let mut base = s.layer(p, j, Kind::Base);
+        let smoothed = crate::smooth::smooth_outward(union(&union(&ps)), s.line_width);
+        let mut ps = polygons_simplify(&smoothed, s.resolution.min(30000.));
+        if let Some(t) = placer.contacts.get(&j) {
+            ps = diff(&ps, &t.polygons)
+        }
+        if !ps.is_empty() {
+            base.polygons = union(&ps);
+            placer.base.push(base)
         }
     }
     Ok(placer)

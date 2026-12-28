@@ -32,13 +32,20 @@ impl crate::SupportParameters {
         top: Vec<Polygon>,
         kind: Kind,
         subtract: Option<&G>,
+        existing: Option<G>,
     ) -> Option<G> {
-        if bottom.is_empty() && top.is_empty() {
+        if bottom.is_empty() && top.is_empty() && existing.is_none() {
             return None;
         }
         let mut paths = self.regularize(&bottom, self.bottom_density, scale);
         paths.extend(self.regularize(&top, self.top_density, scale));
         let mut polygons = intersection(&paths, &mid.polygons);
+        let mut kind = kind;
+        if let Some(mut layer) = existing {
+            kind = layer.kind;
+            layer.polygons.append(&mut polygons);
+            polygons = union(&layer.polygons);
+        }
         if polygons.is_empty() {
             return None;
         }
@@ -58,9 +65,23 @@ impl crate::SupportParameters {
     }
 
     pub fn generate_interfaces(&self, scale: Scale, bottom: &[G], top: &[G], mid: &mut [G]) -> (Vec<G>, Vec<G>) {
+        self.project_interfaces(scale, bottom, top, mid, vec![], vec![])
+    }
+
+    pub(crate) fn project_interfaces(
+        &self,
+        scale: Scale,
+        bottom: &[G],
+        top: &[G],
+        mid: &mut [G],
+        mut roofs: Vec<G>,
+        mut transitions: Vec<G>,
+    ) -> (Vec<G>, Vec<G>) {
         let counts = self.counts;
         let nt = counts.top.saturating_sub(1);
-        let nb = counts.bottom.saturating_sub(1);
+        let nb = counts
+            .bottom
+            .saturating_sub(usize::from(self.style != orca_config::enums::SupportMaterialStyle::TreeOrganic));
         let mut dense = Vec::new();
         let mut base = Vec::new();
         for i in 0..mid.len() {
@@ -105,9 +126,20 @@ impl crate::SupportParameters {
                 }
             }
             let kind = if td.is_empty() { Kind::BottomInterface } else { Kind::TopInterface };
-            let interface = self.insert(scale, &mut mid[i], bd, td, kind, None);
-            base.extend(self.insert(scale, &mut mid[i], bb, tb, Kind::Base, interface.as_ref()));
+            let take = |layers: &mut Vec<G>| {
+                layers.iter().position(|g| (g.print_z - l.print_z).abs() < EPSILON).map(|j| layers.remove(j))
+            };
+            let roof = take(&mut roofs);
+            let transition = take(&mut transitions);
+            let interface = self.insert(scale, &mut mid[i], bd, td, kind, None, roof);
+            base.extend(self.insert(scale, &mut mid[i], bb, tb, Kind::Base, interface.as_ref(), transition));
             dense.extend(interface);
+        }
+        for (output, extra) in [(&mut dense, roofs), (&mut base, transitions)] {
+            if !extra.is_empty() {
+                output.extend(extra);
+                output.sort_by(|a, b| a.print_z.partial_cmp(&b.print_z).unwrap())
+            }
         }
         (dense, base)
     }
