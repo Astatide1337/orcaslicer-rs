@@ -1,4 +1,6 @@
 //! Scaled geometry, paths, transformations and spatial queries.
+mod circle_fit;
+pub use circle_fit::*;
 mod arc;
 pub use arc::*;
 mod bounds;
