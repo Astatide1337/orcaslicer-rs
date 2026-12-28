@@ -38,7 +38,9 @@ fn replay(row: &str, edit: bool) -> String {
         for x in v.transform.offset() {
             write!(s, "{:x} ", x.to_bits()).unwrap()
         }
-        v.material_id = "PLA".into();
+        if !edit {
+            v.material_id = "PLA".into();
+        }
         v.transform = matrix(&mut number);
     }
     for _ in 0..k {
