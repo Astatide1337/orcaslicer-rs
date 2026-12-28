@@ -122,3 +122,52 @@ impl crate::BrimPoint {
         self.pos = self.transform(t);
     }
 }
+
+#[derive(Clone, Debug)]
+pub struct LayerHeightProfile {
+    pub id: crate::ObjectId,
+    data: Vec<f64>,
+    timestamp: usize,
+}
+impl LayerHeightProfile {
+    pub(crate) fn new(id: crate::ObjectId) -> Self {
+        Self { id, data: Vec::new(), timestamp: 1 }
+    }
+    pub fn get(&self) -> &[f64] {
+        &self.data
+    }
+    pub fn is_empty(&self) -> bool {
+        self.data.is_empty()
+    }
+    pub fn timestamp_matches(&self, rhs: &Self) -> bool {
+        self.timestamp == rhs.timestamp
+    }
+    fn touch(&mut self) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(2);
+        self.timestamp = NEXT.fetch_add(1, Ordering::Relaxed);
+    }
+    pub fn set(&mut self, data: Vec<f64>) {
+        if self.data != data {
+            self.data = data;
+            self.touch();
+        }
+    }
+    pub fn clear(&mut self) {
+        self.data.clear();
+        self.touch();
+    }
+    pub fn assign(&mut self, rhs: &Self) {
+        if !self.timestamp_matches(rhs) {
+            self.data.clone_from(&rhs.data);
+            self.timestamp = rhs.timestamp;
+        }
+    }
+}
+
+impl PartialEq for crate::BrimPoint {
+    fn eq(&self, other: &Self) -> bool {
+        self.pos == other.pos
+            && (self.head_front_radius - other.head_front_radius).abs() < orca_geometry::EPSILON as f32
+    }
+}

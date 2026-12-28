@@ -198,7 +198,7 @@ pub struct ModelObject {
     pub volumes: Vec<ModelVolume>,
     pub instances: Vec<ModelInstance>,
     pub config: DynamicConfig,
-    pub layer_height_profile: Vec<f64>,
+    pub layer_height_profile: LayerHeightProfile,
     pub layer_config_ranges: LayerConfigRanges,
     pub brim_points: Vec<BrimPoint>,
     pub origin_translation: Vec3d,
@@ -207,14 +207,15 @@ pub struct ModelObject {
 }
 impl Default for ModelObject {
     fn default() -> Self {
+        let id = ObjectId::allocate(3);
         Self {
-            id: ObjectId::allocate(3),
+            id,
             name: String::new(),
             input_file: String::new(),
             volumes: vec![],
             instances: vec![],
             config: DynamicConfig::default(),
-            layer_height_profile: vec![],
+            layer_height_profile: LayerHeightProfile::new(ObjectId(id.0 + 2)),
             layer_config_ranges: Default::default(),
             brim_points: vec![],
             origin_translation: [0.; 3],

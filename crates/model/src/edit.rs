@@ -25,6 +25,7 @@ impl ModelObject {
     pub fn convert_units(&self, conversion: ConversionType, selected: &[usize], object_idx: usize) -> Self {
         let mut object = self.clone();
         object.id = ObjectId::allocate(3);
+        object.layer_height_profile.id = ObjectId(object.id.0 + 2);
         for i in &mut object.instances {
             i.id = ObjectId::allocate(1)
         }

@@ -28,3 +28,7 @@ test = true
 [[example]]
 name = "parts"
 test = true
+
+[[example]]
+name = "profile"
+test = true

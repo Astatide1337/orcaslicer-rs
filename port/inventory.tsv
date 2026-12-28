@@ -92,7 +92,7 @@ src/libslic3r/BridgeDetector.cpp	485	todo
 src/libslic3r/BridgeDetector.hpp	138	todo		
 src/libslic3r/Brim.cpp	1016	todo		
 src/libslic3r/Brim.hpp	36	todo		
-src/libslic3r/BrimEarsPoint.hpp	71	partial	crates/model	metadata only
+src/libslic3r/BrimEarsPoint.hpp	71	partial	crates/model	oracle/model/profile.sh
 src/libslic3r/BuildVolume.cpp	622	todo		
 src/libslic3r/BuildVolume.hpp	198	todo		
 src/libslic3r/CAD/CadDocument.cpp	4764	todo		
@@ -403,8 +403,8 @@ src/libslic3r/MinAreaBoundingBox.cpp	114	partial	crates/geometry	oracle/geometry
 src/libslic3r/MinAreaBoundingBox.hpp	55	partial	crates/geometry	oracle/geometry/boxes.sh
 src/libslic3r/MinimumSpanningTree.cpp	146	todo		
 src/libslic3r/MinimumSpanningTree.hpp	79	todo		
-src/libslic3r/Model.cpp	4469	partial	crates/model	oracle/model/run.sh oracle/model/place.sh oracle/model/parts.sh
-src/libslic3r/Model.hpp	1986	partial	crates/model	oracle/model/run.sh oracle/model/place.sh oracle/model/parts.sh
+src/libslic3r/Model.cpp	4469	partial	crates/model	oracle/model/run.sh oracle/model/place.sh oracle/model/parts.sh oracle/model/profile.sh
+src/libslic3r/Model.hpp	1986	partial	crates/model	oracle/model/run.sh oracle/model/place.sh oracle/model/parts.sh oracle/model/profile.sh
 src/libslic3r/ModelArrange.cpp	204	todo		
 src/libslic3r/ModelArrange.hpp	103	todo		
 src/libslic3r/MultiMaterialSegmentation.cpp	2504	todo		
@@ -422,8 +422,8 @@ src/libslic3r/NormalUtils.cpp	147	todo
 src/libslic3r/NormalUtils.hpp	70	todo		
 src/libslic3r/ObjColorUtils.cpp	17	todo		
 src/libslic3r/ObjColorUtils.hpp	275	todo		
-src/libslic3r/ObjectID.cpp	25	todo		
-src/libslic3r/ObjectID.hpp	218	todo		
+src/libslic3r/ObjectID.cpp	25	partial	crates/model	oracle/model/run.sh oracle/model/profile.sh
+src/libslic3r/ObjectID.hpp	218	partial	crates/model	oracle/model/run.sh oracle/model/profile.sh
 src/libslic3r/OpenVDBUtils.cpp	151	todo		
 src/libslic3r/OpenVDBUtils.hpp	51	todo		
 src/libslic3r/Optimize/BruteforceOptimizer.hpp	145	todo		
