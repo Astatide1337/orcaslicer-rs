@@ -112,6 +112,7 @@ json run(const json& q) {
     Print print;
     auto &config=const_cast<PrintConfig&>(print.config());
     config.apply(c,true);
+    print.is_BBL_printer()=q.value("bambu",false);
     Model &model=const_cast<Model&>(print.model());
     auto &info=model.plates_custom_gcodes[model.curr_plate_index];
     info.mode=CustomGCode::Mode(q.at("mode").get<int>());
@@ -167,10 +168,15 @@ json run(const json& q) {
     std::vector<int> initial(config.nozzle_diameter.size(),-1), initial_non_support=initial;
     bool found=o.cal_non_support_filaments(config,non_support,initial_non_support,initial);
     const auto &stats=o.m_stats_by_single_extruder;
-    return {rows,inserted,o.first_extruder(),o.last_extruder(),o.all_extruders(),o.get_most_used_extruder(),
+    json result={rows,inserted,o.first_extruder(),o.last_extruder(),o.all_extruders(),o.get_most_used_extruder(),
         bits(o.cal_max_additional_fan(config)),parse_cyclic_order(q.at("cycle"),config.filament_diameter.size()),o.used_mixed_filaments(),
         {found,non_support,initial_non_support,initial},
         {stats.filament_change_count,stats.flush_filament_change_count,stats.filament_flush_weight}};
+    if(print.is_BBL_printer()){
+        const auto &curr=o.m_stats_by_multi_extruder_curr;
+        result.push_back({config.filament_map.values,curr.filament_change_count,curr.flush_filament_change_count,curr.filament_flush_weight});
+    }
+    return result;
 }
 int main(){
     boost::log::core::get()->set_logging_enabled(false);

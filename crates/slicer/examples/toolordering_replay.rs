@@ -129,14 +129,14 @@ fn run(s: &str) -> Value {
     let bottom = q["bottom"].as_f64().unwrap();
     let max = q["max"].as_f64().unwrap();
     if let Some(flag) = q["reorder"].as_bool() {
-        o.reorder(&config, false, flag).unwrap()
+        o.reorder(&config, q["bambu"] == true, flag).unwrap()
     }
     o.enforce_mixed_order();
     o.fill_wipe_tower_partitions(&config, bottom, max);
     let inserted = o.insert_wipe_tower_extruder(&config);
     if inserted {
         if let Some(flag) = q["reorder"].as_bool() {
-            o.reorder(&config, false, flag).unwrap()
+            o.reorder(&config, q["bambu"] == true, flag).unwrap()
         }
         o.enforce_mixed_order();
         o.fill_wipe_tower_partitions(&config, bottom, max)
@@ -200,7 +200,7 @@ fn run(s: &str) -> Value {
             ])
         })
         .collect::<Vec<_>>();
-    json!([
+    let mut result = json!([
         rows,
         inserted,
         o.first.unwrap_or(u32::MAX),
@@ -212,7 +212,17 @@ fn run(s: &str) -> Value {
         o.used_mixed,
         [init.complete, init.first, init.non_support, init.initial],
         [stats.changes, stats.flushes, stats.weight]
-    ])
+    ]);
+    if q["bambu"] == true {
+        let s = &o.current_stats;
+        result.as_array_mut().unwrap().push(json!([
+            if o.filament_map.is_empty() { &config.filament_map } else { &o.filament_map },
+            s.changes,
+            s.flushes,
+            s.weight
+        ]))
+    }
+    result
 }
 fn main() {
     for line in io::stdin().lock().lines() {

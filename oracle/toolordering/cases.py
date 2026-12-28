@@ -59,6 +59,11 @@ for i in range(int(sys.argv[2]) if len(sys.argv)>2 else 3000):
             filament_mixed_gradient_range=";"*(n-1)+pick(["0.2,0.8","0.9,0.15",""]),
             enable_mixed_color_sublayer=str(r.randrange(2)))
     print(json.dumps(q,separators=(',',':')))
+    if i % 30 == 1:
+        q["bambu"] = True
+        q["config"]["filament_map_mode"] = ["Manual", "Auto For Flush", "Auto For Match"][(i // 30) % 3]
+        q["config"]["master_extruder_id"] = str(1 + (i // 30) % 2)
+        print(json.dumps(q, separators=(',', ':')))
     if i%100==0:
         print(json.dumps(dict(sequential=bool(i%200),cube=[r.randint(4,20),r.randint(4,20),r.randint(1,3)],
             config=dict(wall_loops=str(r.randint(1,4)),layer_height=pick(["0.12","0.2","0.28"]),
