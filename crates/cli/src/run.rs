@@ -118,7 +118,8 @@ fn setup(args: &[String]) -> Option<Run> {
         strict: given.bool("strict").unwrap_or(false),
         ..Report::default()
     };
-    let presets = Presets::new(given.string("datadir").unwrap_or_default().into());
+    let resources = resources();
+    let presets = Presets::new(given.string("datadir").unwrap_or_default().into(), resources.join("profiles"));
     Some(Run {
         inputs: found.extra.iter().map(|p| absolute(p)).collect(),
         typed: found.keys.to_vec(),
@@ -127,7 +128,7 @@ fn setup(args: &[String]) -> Option<Run> {
         given,
         extra,
         report,
-        resources: resources(),
+        resources,
         presets,
     })
 }

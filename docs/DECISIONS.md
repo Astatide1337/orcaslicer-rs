@@ -203,3 +203,17 @@ The Rust importer reads preset JSON directly from the archive and rejects
 paths that escape its root. It limits the combined decompressed JSON to
 64 MiB so a small compressed file cannot exhaust memory through expansion.
 This is a Rust limit. Bed textures and models are not imported yet.
+
+### Vendor preset caches
+
+An `.opc` stores the settings declared by each preset. Inheritance and includes
+are applied after reading, using the installed filament library. The version
+stamp uses four fields while the vendor record stores three. Dictionary
+indices follow first use, and printer models retain manifest order.
+
+The CLI reads installed vendors without writing caches. If the data directory
+has no `system` directory, Rust looks in the program's `resources/profiles`.
+Explicit source files still use JSON. `PresetBundle::generate_vendor_cache`
+writes a cache on request. Rust checks both format versions, limits the body
+to 32 MiB and accepts up to 65,535 elements per sequence. The C++ reader
+checks the body version and ignores the redundant header version.

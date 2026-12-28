@@ -454,8 +454,8 @@ src/libslic3r/Preset.cpp	5316	partial	crates/presets	oracle/presets
 src/libslic3r/Preset.hpp	1361	todo		
 src/libslic3r/PresetBundle.cpp	9695	partial	crates/presets	oracle/presets
 src/libslic3r/PresetBundle.hpp	985	todo		
-src/libslic3r/PresetCacheFormat.cpp	666	todo		
-src/libslic3r/PresetCacheFormat.hpp	213	todo		
+src/libslic3r/PresetCacheFormat.cpp	666	partial	crates/presets	oracle/presets/opc.sh
+src/libslic3r/PresetCacheFormat.hpp	213	partial	crates/presets	oracle/presets/opc.sh
 src/libslic3r/PrincipalComponents2D.cpp	146	partial	crates/perimeters	oracle/bridge/run.sh
 src/libslic3r/PrincipalComponents2D.hpp	23	partial	crates/perimeters	oracle/bridge/run.sh
 src/libslic3r/Print.cpp	7343	partial	crates/export/src/plate.rs	oracle/export/compare.py s7; first-layer islands, brims and skirts
