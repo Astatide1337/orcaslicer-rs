@@ -214,3 +214,35 @@ pub fn raft_base(
     }
     out
 }
+
+/// Areas kept clear of the first support layer by the object brim.
+pub fn brim_mask(slices: &[ExPolygon], kind: orca_config::enums::BrimType, gap: f32) -> Vec<Polygon> {
+    use orca_config::enums::BrimType::*;
+    let mut out = vec![];
+    let round = Join::new(JoinType::Round, 100_000.);
+    for ex in slices {
+        if kind == OuterAndInner {
+            out.extend(offset(std::slice::from_ref(ex), gap, Join::MITER));
+            continue;
+        }
+        if matches!(kind, OuterOnly | LeadingEdgeOnly) {
+            out.extend(offset_polygon(&ex.contour, gap, round));
+        } else {
+            out.push(ex.contour.clone());
+        }
+        if kind == InnerOnly {
+            let mut holes = ex.holes.clone();
+            for h in &mut holes {
+                h.points.reverse();
+            }
+            let mut holes = offset(&holes, -gap, round);
+            for h in &mut holes {
+                h.points.reverse();
+            }
+            out.extend(holes);
+        } else {
+            out.extend_from_slice(&ex.holes);
+        }
+    }
+    union(&out)
+}

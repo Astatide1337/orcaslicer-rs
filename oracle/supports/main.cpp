@@ -89,6 +89,8 @@ int main() {
         roof.translate(0., 0., h);
         auto v = obj.add_volume(std::move(roof), ModelVolumeType::MODEL_PART, false);
         if (r["multi"].get<bool>()) v->config.set("extruder", 2);
+        if (r.contains("paint")) v->supported_facets.set_triangle_from_string(0, r["paint"].get<std::string>());
+        if (r.contains("bridge")) { auto pier = make_cube(2,8,h); pier.translate(r["w"].get<double>() - 2.,0.,0.); obj.add_volume(std::move(pier), ModelVolumeType::MODEL_PART, false); }
         if (r["ledge"].get<bool>()) obj.add_volume(make_cube(9, 8, 0.4), ModelVolumeType::MODEL_PART, false);
         if (r.contains("modifier")) {
             auto mesh = make_cube(2., 4., h + 1.);
@@ -114,6 +116,8 @@ int main() {
         auto covered = gen.buildplate_covered(*o);
         elapsed += Clock::now() - start;
         json input, output;
+        input["request"] = r;
+        auto before_detection = elapsed;
         auto width = o->config().line_width.get_abs_value(nozzle_diameter_for_filament(
             print.config(), o->config().support_interface_filament, print.is_BBL_printer()));
         input["width"] = bits(scale_(width));
@@ -177,6 +181,17 @@ int main() {
                 for (auto &ex : region->raw_slices) raw.push_back(paths(to_polygons(ex)));
                 regions.push_back({paths(to_polygons(region->slices.surfaces)), bits(fw),
                     bits(scale_(cfg.support_threshold_overlap.get_abs_value(unscale_(fw)))), raw});
+                if (cfg.bridge_no_support && i) {
+                    json lines = json::array();
+                    for (auto &line : region->perimeters.as_polylines()) {
+                        json pts = json::array();
+                        for (auto &pt : line.points) pts.push_back({pt.x(),pt.y()});
+                        lines.push_back(pts);
+                    }
+                    auto f = region->bridging_flow(frPerimeter, cfg.thick_bridges);
+                    regions.back().push_back({lines, bits(scale_(print.config().nozzle_diameter.get_at(region->region().config().outer_wall_filament_id - 1))),
+                        bits(std::max(f.scaled_width(), f.scaled_spacing()))});
+                }
             }
             input["regions"].push_back({regions,
                 annotations.blockers_layers.empty() ? json::array() : paths(annotations.blockers_layers[i]),
@@ -213,7 +228,9 @@ int main() {
         merge_contact_layers(p, gen.m_support_params.support_layer_height_min, candidates);
         elapsed += Clock::now() - start;
         output["candidates"] = layers(candidates);
+        start = Clock::now();
         auto top = gen.top_contact_layers(*o, covered, storage);
+        elapsed = before_detection + (Clock::now() - start);
         for (auto l : o->m_layers) output["sharp"].push_back(paths(to_polygons(l->sharp_tails)));
         {
             output["projected_top"] = layers(top);
@@ -294,6 +311,7 @@ int main() {
         output["toolpaths"] = json::array();
         for (auto l : o->support_layers())
             output["toolpaths"].push_back({paths(to_polygons(l->support_islands)), entities(l->support_fills)});
+        output["generated"] = output["toolpaths"];
         std::cout << input.dump() << '\n' << output.dump() << '\n';
     }
     std::cerr << "C++ layer operations " << std::chrono::duration<double>(elapsed).count() << " s\n";

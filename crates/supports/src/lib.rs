@@ -176,3 +176,6 @@ mod grid;
 mod toolpaths;
 pub use toolpaths::*;
 pub mod tree;
+
+mod generate;
+pub use generate::*;

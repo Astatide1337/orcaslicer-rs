@@ -1,0 +1,291 @@
+//! Generate normal supports from the typed slices and walls of a print object.
+use crate::*;
+use orca_config::enums::SupportType;
+use orca_geometry::{EndType, ExPolygon, Polyline, SurfaceType, diff_pl, offset_lines};
+use orca_slicer::print::{PrintObject, PrintSettings, Result};
+use orca_toolpath::{ExtrusionEntity as Entity, ExtrusionRole as Role, FlowError, FlowRole};
+
+/// Masks are indexed by object layer. Bridge edges are also indexed by region.
+#[derive(Default)]
+pub struct Annotations {
+    pub blockers: Vec<Vec<Polygon>>,
+    pub enforcers: Vec<Vec<Polygon>>,
+    pub unsupported_edges: Vec<Vec<Vec<Polyline>>>,
+    pub brim: Vec<Polygon>,
+}
+
+fn has_bridge(e: &Entity) -> bool {
+    match e {
+        Entity::Collection(c) => c.entities.iter().any(has_bridge),
+        Entity::Loop(l) => {
+            l.paths.iter().find(|p| p.role == Role::OverhangPerimeter && !p.polyline.points.is_empty()).is_some_and(
+                |p| {
+                    let pts = &p.polyline.points;
+                    pts.len() >= if pts.first() == pts.last() { 3 } else { 2 }
+                },
+            )
+        }
+        _ => matches!(e.role(), Role::BridgeInfill | Role::InternalBridgeInfill),
+    }
+}
+
+pub struct BridgeGeometry<'a> {
+    pub perimeters: &'a [Polyline],
+    pub surfaces: &'a [Polygon],
+    pub unsupported: &'a [Polyline],
+    pub nozzle: f32,
+    pub perimeter_width: f32,
+    pub bridge_width: f32,
+}
+impl BridgeGeometry<'_> {
+    /// Keep support at unsupported bridge edges and under unanchored walls.
+    pub fn mask(&self, below: &[ExPolygon]) -> Vec<Polygon> {
+        let lower: Vec<_> = below.iter().flat_map(ExPolygon::contours).cloned().collect();
+        let grown = offset(&lower, 0.5 * self.nozzle, Join::SQUARE);
+        let mut bridges = vec![];
+        for mut line in diff_pl(self.perimeters, &grown) {
+            if !line.is_straight() {
+                continue;
+            }
+            line.extend_start(self.perimeter_width.into());
+            line.extend_end(self.perimeter_width.into());
+            if [line.points[0], *line.points.last().unwrap()]
+                .iter()
+                .all(|&pt| below.iter().any(|ex| ex.contains(pt, false)))
+            {
+                bridges.extend(offset_lines(&line, 0.5 * self.bridge_width + 1000., Join::SQUARE, EndType::Butt, 0.));
+            }
+        }
+        bridges = union(&bridges);
+        bridges.extend_from_slice(self.surfaces);
+        diff(&bridges, &offset_lines(self.unsupported, 1_200_000., Join::SQUARE, EndType::Butt, 0.))
+    }
+}
+
+pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> Result<Vec<SupportLayer>> {
+    let object = &o.layers;
+    if !o.has_support_material() || object.is_empty() {
+        return Ok(vec![]);
+    }
+    let p = &o.slicing;
+    let c = &o.config;
+    let scale = print.scale;
+    let extruders = o.object_filaments(print.config.filament_diameter.len(), o.has_brim());
+    let ratios: Vec<_> = o.regions.all.iter().map(|r| r.config.bridge_flow).collect();
+    let q = SupportParameters::new(
+        &print.config,
+        ObjectSettings {
+            config: c,
+            slicing: p,
+            layers: object,
+            extruders: &extruders,
+            bridge_ratios: &ratios,
+            scale,
+            bambu: print.is_bbl_printer,
+        },
+    )?;
+    let nozzle = |id| {
+        print.config.nozzle_diameter_for_filament(id, print.is_bbl_printer).ok_or(FlowError::Missing("nozzle_diameter"))
+    };
+    let width = scale.scale(c.line_width.abs_value(nozzle(c.support_interface_filament)?));
+    let mut sharp = if p.has_raft() { raft_sharp_tails(object, width) } else { vec![vec![]; object.len()] };
+    let covered = if o.has_support() && c.support_on_build_plate_only { buildplate_covered(object) } else { vec![] };
+    let surfaces: Vec<Vec<_>> = object
+        .iter()
+        .map(|l| {
+            l.regions
+                .iter()
+                .flat_map(|r| &r.slices.surfaces)
+                .filter(|s| s.surface_type == SurfaceType::Top)
+                .flat_map(|s| s.expolygon.contours())
+                .cloned()
+                .collect()
+        })
+        .collect();
+    let mut projected = vec![];
+    for (i, l) in object.iter().enumerate().skip(usize::from(!p.has_raft())) {
+        if i > 0 && !o.has_support() {
+            break;
+        }
+        let mut regions = vec![];
+        for (j, r) in l.regions.iter().enumerate() {
+            let width = o.flow(print, l, j, FlowRole::ExternalPerimeter)?.scaled_width(scale) as f32;
+            let bridges = if i > 0 && c.bridge_no_support {
+                let mut perimeters = vec![];
+                for e in &r.perimeters.entities {
+                    e.collect_polylines(&mut perimeters);
+                }
+                let fills: Vec<_> = r
+                    .fill_surfaces
+                    .surfaces
+                    .iter()
+                    .filter(|s| s.surface_type == SurfaceType::BottomBridge && s.bridge_angle >= 0.)
+                    .flat_map(|s| s.expolygon.contours())
+                    .cloned()
+                    .collect();
+                let flow = o.bridging_flow(print, l, j, FlowRole::Perimeter, c.thick_bridges)?;
+                Some(
+                    BridgeGeometry {
+                        perimeters: &perimeters,
+                        surfaces: &fills,
+                        unsupported: masks.unsupported_edges.get(i).and_then(|ls| ls.get(j)).map_or(&[], Vec::as_slice),
+                        nozzle: scale.scale(nozzle(o.regions.all[j].config.outer_wall_filament_id)?) as f32,
+                        perimeter_width: width,
+                        bridge_width: flow.scaled_width(scale).max(flow.scaled_spacing(scale)) as f32,
+                    }
+                    .mask(&object[i - 1].lslices),
+                )
+            } else {
+                None
+            };
+            regions.push(Region {
+                slices: r.slices.surfaces.iter().flat_map(|s| s.expolygon.contours()).cloned().collect(),
+                raw: r.raw_slices.clone(),
+                width,
+                overlap: scale.scale(c.support_threshold_overlap.abs_value(scale.unscaled(width as i64))) as f32,
+                bridges,
+            });
+        }
+        let detector = Detection {
+            regions: &regions,
+            blockers: masks.blockers.get(i).map_or(&[], Vec::as_slice),
+            enforcers: masks.enforcers.get(i).map_or(&[], Vec::as_slice),
+            covered: covered.get(i).map(Vec::as_slice),
+            automatic: c.support_type == SupportType::NormalAuto,
+            enforce: i < c.enforce_support_layers as usize,
+            angle: c.support_threshold_angle,
+            expansion: scale.scale(c.support_expansion) as f32,
+            raft_expansion: scale.scale(c.raft_expansion) as f32,
+        };
+        let lower = i.checked_sub(1).map(|j| (object[j].lslices.as_slice(), object[j].height));
+        let contact = detector.detect(&l.lslices, lower);
+        if i > 0 {
+            sharp[i].extend(contact.sharp);
+        }
+        if contact.contact.is_empty() {
+            continue;
+        }
+        let bridge = (c.thick_bridges
+            && l.regions.iter().any(|r| {
+                r.perimeters.entities.iter().any(has_bridge)
+                    || r.fill_surfaces.has(SurfaceType::BottomBridge) && r.fills.entities.iter().any(has_bridge)
+            }))
+        .then(|| {
+            o.regions.all.iter().map(|r| r.bridging_height_average(&print.config)).sum::<f64>() / l.regions.len() as f64
+        });
+        let projection =
+            Projection { slicing: p, support: &q, object, covered: &covered, sharp: &sharp, surfaces: &surfaces };
+        for mut layer in top_contact_layers(p, object, i, q.independent, q.min_height, bridge) {
+            layer.polygons = contact.contact.clone();
+            let mut raw = contact.overhang.clone();
+            raw.extend_from_slice(&contact.enforced);
+            layer.overhang = Some(raw);
+            if !contact.enforced.is_empty() {
+                layer.enforcer = Some(contact.enforced.clone());
+            }
+            projection.fill_contact(&mut layer, &contact.margin, contact.min_width);
+            projected.push(layer);
+        }
+    }
+    let mut top = merge_contact_layers(projected, p.first_print_layer_height, q.min_height);
+    if top.is_empty() {
+        return Ok(vec![]);
+    }
+    let projection =
+        Projection { slicing: p, support: &q, object, covered: &covered, sharp: &sharp, surfaces: &surfaces };
+    let (mut bottom, areas) = projection.project_contacts(&top);
+    let mut mid = intermediate_layers(p, object, &bottom, &mut top, !q.independent, q.min_height);
+    generate_base_layers(
+        p,
+        object,
+        &bottom,
+        &top,
+        &mut mid,
+        BaseAreas { projected: &areas, sharp_tails: &sharp, gap_xy: q.gap_xy },
+    );
+    trim_top_contacts(&bottom, &mut top);
+    let (mut interfaces, mut transitions) = q.generate_interfaces(scale, &bottom, &top, &mut mid);
+    let brim = if o.has_brim() && masks.brim.is_empty() {
+        brim_mask(&object[0].lslices, c.brim_type, scale.scale(c.brim_object_gap) as f32)
+    } else {
+        masks.brim.clone()
+    };
+    let settings = RaftSettings {
+        first_layer_gap: q.first_gap,
+        expansion: c.raft_first_layer_expansion,
+        scaled_width: q.first.scaled_width(scale),
+        object: &object[0].lslices,
+        brim: &brim,
+    };
+    let mut raft = raft_base(p, settings, &mut top, &mut interfaces, &mut transitions, &mut mid);
+    let mut all: Vec<_> = raft
+        .iter_mut()
+        .chain(&mut bottom)
+        .chain(&mut top)
+        .chain(&mut mid)
+        .chain(&mut interfaces)
+        .map(|l| (l, false))
+        .chain(transitions.iter_mut().map(|l| (l, true)))
+        .collect();
+    let mut installed = install_layers(&mut all);
+    q.toolpaths(
+        p,
+        &mut installed,
+        LayerGroups {
+            raft: &raft,
+            bottom: &bottom,
+            top: &top,
+            base: &mid,
+            interfaces: &interfaces,
+            transitions: &transitions,
+        },
+    )?;
+    Ok(installed)
+}
+
+impl Annotations {
+    /// Slice modifier volumes before appending projections of painted triangles.
+    pub fn from_object(o: &PrintObject, scale: orca_geometry::Scale) -> Self {
+        use orca_mesh::slicer::{MeshSlicingParams, MeshSlicingParamsEx, slice_mesh_ex, slice_mesh_slabs};
+        use orca_model::{ModelVolumeType as Type, TriangleSelector};
+        let zs: Vec<_> = o.layers.iter().map(|l| l.slice_z as f32).collect();
+        let trafo = o.trafo_centered(scale);
+        let masks = |kind, state| {
+            let mut result: Vec<Vec<Polygon>> = vec![vec![]; zs.len()];
+            let mut merge = vec![false; zs.len()];
+            for v in o.model.volumes.iter().filter(|v| v.kind == kind) {
+                let base = MeshSlicingParams { scale, trafo: trafo.compose(v.transform), ..Default::default() };
+                let layers = slice_mesh_ex(&v.mesh, &zs, MeshSlicingParamsEx { base, ..Default::default() });
+                for (i, layer) in layers.into_iter().enumerate() {
+                    merge[i] |= !result[i].is_empty() && !layer.is_empty();
+                    result[i].extend(layer.iter().flat_map(ExPolygon::contours).cloned());
+                }
+            }
+            for (layer, merge) in result.iter_mut().zip(merge) {
+                if merge {
+                    *layer = union(layer);
+                }
+            }
+            for v in
+                o.model.volumes.iter().filter(|v| v.kind == Type::ModelPart && v.supported_facets.uses_state(state))
+            {
+                let (mesh, _) = TriangleSelector::new(&v.mesh, &v.supported_facets).get_facets_strict(state);
+                if mesh.indices().is_empty() {
+                    continue;
+                }
+                let params = MeshSlicingParams { scale, trafo: trafo.compose(v.transform), ..Default::default() };
+                for (layer, paint) in result.iter_mut().zip(slice_mesh_slabs(&mesh, &zs, params).bottom) {
+                    layer.extend(paint);
+                }
+            }
+            result
+        };
+        let mut blockers = masks(Type::SupportBlocker, 2);
+        for ps in &mut blockers {
+            if !ps.is_empty() {
+                *ps = offset(&union(ps), (1000. * scale.scaled_epsilon()) as f32, Join::MITER);
+            }
+        }
+        Self { blockers, enforcers: masks(Type::SupportEnforcer, 1), ..Default::default() }
+    }
+}

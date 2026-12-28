@@ -196,22 +196,35 @@ impl Params {
                 && (top.print_z - p.raft_contact_top_z).abs() < EPSILON;
             let angle = self.support_interface_angle(l.interface_id);
             let base_angle = if self.alternate && i % 2 == 1 { self.interface_angle } else { self.base_angle };
+            let mut paths: [Vec<Entity>; 5] = Default::default();
+            let mut top_clip = None;
             if top_enabled {
                 if self.ironing && !top.polygons.is_empty() {
                     iron.push((i, angle, top.polygons.clone()));
                 }
+                if self.interface_loops && !top.polygons.is_empty() {
+                    top_clip = Some(contact_loops(&top, self.interface, &mut paths[1])?);
+                }
                 if !raft && compatible(&top, &dense) {
+                    if let Some(ps) = &mut top_clip {
+                        ps.extend_from_slice(&dense.polygons);
+                        *ps = union_safety_offset(ps);
+                    }
                     merge(&mut top, &mut dense);
                 }
             } else if self.can_merge && !raft {
                 as_base(&mut base, &mut top);
             }
             let mut bottom_clip = None;
-            let mut top_clip = None;
+
             if !bottom_enabled && self.can_merge {
                 as_base(&mut base, &mut bottom);
             } else if !raft && compatible(&bottom, &top) {
                 if top_enabled && bottom_enabled {
+                    if let Some(ps) = &mut top_clip {
+                        ps.extend_from_slice(&bottom.polygons);
+                        *ps = union_safety_offset(ps);
+                    }
                     merge(&mut top, &mut bottom);
                 } else if bottom_enabled {
                     top_clip = Some(diff(&top.polygons, &bottom.polygons));
@@ -225,7 +238,7 @@ impl Params {
                     bottom_clip = Some(diff(&bottom.polygons, &dense.polygons));
                 }
             }
-            let mut paths: [Vec<Entity>; 5] = Default::default();
+
             for (j, part) in [&bottom, &top, &dense].into_iter().enumerate() {
                 let polys = match j {
                     0 => bottom_clip.as_ref(),
@@ -442,4 +455,114 @@ fn modulate<'a>(paths: &mut Vec<Entity>, part: &G, groups: &LayerGroups<'a>) -> 
         }
     }
     Ok(())
+}
+
+/// Cut small hexagons out of the top contour to make the contact break away.
+fn contact_loops(top: &G, source: Flow, out: &mut Vec<Entity>) -> Result<Vec<Polygon>, FlowError> {
+    let flow = source.with_height(top.height as f32)?;
+    let radius = 1.5 * source.scaled_width(SCALE) as f64;
+    let distance = radius * 3.;
+    let separation = (distance - SCALE.scaled_epsilon()) as i64;
+    let hex: Vec<_> = (0..6)
+        .map(|i| {
+            let angle = i as f64 * std::f64::consts::PI / 3.;
+            Point::new((radius * angle.cos()).round() as i64, (radius * angle.sin()).round() as i64)
+        })
+        .collect();
+    let half = 0.5 * flow.scaled_width(SCALE) as f32;
+    let overhang = top.overhang.as_deref().unwrap_or_default();
+    let margin = offset(&union_ex(overhang), half, Join::MITER);
+    let mut contours = vec![];
+    let mut circles = vec![];
+    for ex in offset_ex(&union_ex(&top.polygons), -half, Join::MITER) {
+        let mut centers = vec![];
+        let mut last = Point::new(0, 0);
+        for p in ex.contours() {
+            if intersection_pl(&p.split_at_index(0).unwrap(), &margin).is_empty() {
+                continue;
+            }
+            if centers.is_empty() {
+                last = p.points[0];
+                centers.push(last);
+            }
+            for edge in p.points.windows(2) {
+                let start = edge[0];
+                let v = edge[1] - start;
+                let mut t0 = 0.;
+                loop {
+                    let u = start - last;
+                    let a = v.norm_squared();
+                    let b = 2. * v.dot(u);
+                    let c = u.norm_squared() - distance * distance;
+                    let disc = b * b - 4. * a * c;
+                    if disc > 0. {
+                        let t1 = (-b - disc.sqrt()) / (2. * a);
+                        let t2 = (-b + disc.sqrt()) / (2. * a);
+                        let t = if t0 <= t1 {
+                            t0
+                        } else if t2 <= 1. {
+                            t2
+                        } else {
+                            break;
+                        };
+                        let next = start + Point::new((v.x as f64 * t) as i64, (v.y as f64 * t) as i64);
+                        if next == last {
+                            break;
+                        }
+                        last = next;
+                        t0 = t;
+                        if centers.iter().any(|&p| (p - last).norm_squared() < (separation as f64).powi(2)) {
+                            continue;
+                        }
+                    } else {
+                        last = start;
+                    }
+                    centers.push(last);
+                    break;
+                }
+            }
+            contours.push(p.clone());
+            for &center in &centers {
+                circles.push(Polygon { points: hex.iter().map(|&p| p + center).collect() });
+            }
+        }
+    }
+    let loops = diff(&contours, &circles);
+    let mut splits = std::collections::HashMap::<Point, Option<usize>>::new();
+    let lines: Vec<_> = loops
+        .iter()
+        .map(|p| {
+            splits.insert(p.points[0], None);
+            p.split_at_index(0).unwrap()
+        })
+        .collect();
+    let mut lines = intersection_pl(&lines, &offset(overhang, 1_500_000., Join::MITER));
+    for i in 0..lines.len() {
+        let pts = &lines[i].points;
+        let Some(pt) = [pts[0], *pts.last().unwrap()].into_iter().find(|p| splits.contains_key(p)) else { continue };
+        let entry = splits.get_mut(&pt).unwrap();
+        if let Some(j) = *entry {
+            let mut second = std::mem::take(&mut lines[i].points);
+            let first = &mut lines[j].points;
+            if first[0] == pt {
+                first.reverse();
+            }
+            if second[0] != pt {
+                second.reverse();
+            }
+            first.extend_from_slice(&second[1..]);
+        } else {
+            *entry = Some(i);
+        }
+    }
+    lines.retain(|l| l.points.len() >= 2);
+    let clip = offset_lines(&lines, (radius * 1.1) as f32, Join::SQUARE, EndType::Butt, 0.);
+    Attr {
+        role: Role::SupportMaterialInterface,
+        mm3_per_mm: flow.mm3_per_mm()?,
+        width: flow.width,
+        height: flow.height,
+    }
+    .append_paths(out, &lines, true);
+    Ok(diff(&top.polygons, &clip))
 }

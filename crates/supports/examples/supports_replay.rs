@@ -147,6 +147,82 @@ fn settings(q: &SupportParameters) -> V {
         bits(q.ironing_spacing)
     ])
 }
+fn model_paths(r: &V) -> V {
+    use orca_config::{
+        DynamicConfig, SubstitutionContext, SubstitutionRule, defs,
+        static_config::{FullPrintConfig, StaticConfig},
+    };
+    use orca_mesh::its_make_cube;
+    use orca_model::{Model, ModelVolumeType::*};
+    use orca_slicer::print::Print;
+    let mut model = Model::default();
+    // The reference calls add_volume with modify_to_center_geometry disabled.
+    fn volume(
+        o: &mut orca_model::ModelObject,
+        mesh: orca_mesh::IndexedTriangleSet,
+        kind: orca_model::ModelVolumeType,
+    ) -> &mut orca_model::ModelVolume {
+        let v = o.add_volume(mesh.clone(), kind);
+        v.mesh = std::sync::Arc::new(mesh);
+        v.transform = Default::default();
+        v.source.mesh_offset = [0.; 3];
+        v
+    }
+    let obj = model.add_object();
+    let h = r["h"].as_f64().unwrap();
+    volume(obj, its_make_cube(5., 8., h), ModelPart);
+    let mut roof = its_make_cube(r["w"].as_f64().unwrap(), 8., 1.);
+    roof.translate([0., 0., h as f32]);
+    let v = volume(obj, roof, ModelPart);
+    let mut ctx = SubstitutionContext::new(SubstitutionRule::Disable);
+    if r["multi"] == true {
+        v.config.set_deserialize("extruder", "2", &mut ctx).unwrap();
+    }
+    if let Some(paint) = r["paint"].as_str() {
+        assert!(v.supported_facets.set_triangle_from_string(0, paint));
+    }
+    if r["bridge"] == true {
+        let mut pier = its_make_cube(2., 8., h);
+        pier.translate([(r["w"].as_f64().unwrap() - 2.) as f32, 0., 0.]);
+        volume(obj, pier, ModelPart);
+    }
+    if r["ledge"] == true {
+        volume(obj, its_make_cube(9., 8., 0.4), ModelPart);
+    }
+    if let Some(modifier) = r.get("modifier") {
+        let mut m = its_make_cube(2., 4., h + 1.);
+        m.translate([6., 2., 0.]);
+        volume(obj, m, if modifier == "block" { SupportBlocker } else { SupportEnforcer });
+    }
+    let mut tr = orca_geometry::Transformation::default();
+    tr.set_offset([100., 100., 0.]);
+    obj.add_instance(tr);
+    let mut config = DynamicConfig::new(&defs::PRINT_CONFIG);
+    for key in FullPrintConfig::keys() {
+        config.insert(key, defs::PRINT_CONFIG.get(key).unwrap().default_option());
+    }
+    for (key, value) in r["config"].as_object().unwrap() {
+        config.set_deserialize(key, value.as_str().unwrap(), &mut ctx).unwrap();
+    }
+    let mut print = Print::default();
+    print.apply(model, config).unwrap();
+    let o = &mut print.objects[0];
+    o.slice(&print.settings).unwrap();
+    o.make_perimeters(&print.settings, 1000).unwrap();
+    o.detect_surfaces_type(&print.settings).unwrap();
+    let masks = Annotations::from_object(o, print.settings.scale);
+    let layers = generate(&print.settings, o, &masks).unwrap();
+    json!(
+        layers
+            .iter()
+            .map(|l| json!([
+                dump(&l.islands.iter().flat_map(ExPolygon::contours).cloned().collect::<Vec<_>>()),
+                entities(&l.fills)
+            ]))
+            .collect::<Vec<_>>()
+    )
+}
+
 fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
     use std::time::Instant;
     let s = &v["settings"];
@@ -205,7 +281,19 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
                 raw: islands(&r[3]),
                 width: number(&r[1]) as f32,
                 overlap: number(&r[2]) as f32,
-                bridges: None,
+                bridges: r.get(4).map(|b| {
+                    let lines: Vec<_> =
+                        paths(&b[0]).into_iter().map(|p| orca_geometry::Polyline::new(p.points)).collect();
+                    BridgeGeometry {
+                        perimeters: &lines,
+                        surfaces: &[],
+                        unsupported: &[],
+                        nozzle: number(&b[1]) as f32,
+                        perimeter_width: number(&r[1]) as f32,
+                        bridge_width: number(&b[2]) as f32,
+                    }
+                    .mask(&object[i - 1].lslices)
+                }),
             })
             .collect();
         let blockers = paths(&m[1]);
@@ -230,17 +318,16 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
                 top_contact_layers(&p, &object, i, q.independent, q.min_height, (bridge > 0.).then_some(bridge))
             {
                 layer.polygons = c.contact.clone();
-                if !surfaces.is_empty() {
-                    let mut filled = layer.clone();
-                    let mut raw = c.overhang.clone();
-                    raw.extend_from_slice(&c.enforced);
-                    filled.overhang = Some(raw);
-                    if !c.enforced.is_empty() {
-                        filled.enforcer = Some(c.enforced.clone());
-                    }
-                    projection.fill_contact(&mut filled, &c.margin, c.min_width);
-                    projected.push(filled);
+
+                let mut filled = layer.clone();
+                let mut raw = c.overhang.clone();
+                raw.extend_from_slice(&c.enforced);
+                filled.overhang = Some(raw);
+                if !c.enforced.is_empty() {
+                    filled.enforcer = Some(c.enforced.clone());
                 }
+                projection.fill_contact(&mut filled, &c.margin, c.min_width);
+                projected.push(filled);
                 candidates.push(layer);
             }
         }
@@ -287,12 +374,14 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
     let (mut interfaces, mut base_interfaces) =
         q.generate_interfaces(orca_geometry::Scale::Standard, &bottom, &top, &mut mid);
     *elapsed += start.elapsed();
+    let brim =
+        if p.has_raft() { vec![] } else { brim_mask(&object[0].lslices, orca_config::enums::BrimType::AutoBrim, 0.) };
     let settings = RaftSettings {
         first_layer_gap: q.first_gap,
         expansion: number(&r[5]),
         scaled_width: q.first.scaled_width(orca_geometry::Scale::Standard),
         object: &object[0].lslices,
-        brim: &[],
+        brim: &brim,
     };
     let start = Instant::now();
     let mut raft = raft_base(&p, settings, &mut top, &mut interfaces, &mut base_interfaces, &mut mid);
@@ -342,6 +431,9 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
             ]))
             .collect::<Vec<_>>()
     );
+    if let Some(r) = v.get("request") {
+        out["generated"] = model_paths(r);
+    }
     out
 }
 fn path(p: &orca_toolpath::ExtrusionPath) -> V {

@@ -36,5 +36,12 @@ for i in range(int(sys.argv[2])):
                       support_interface_top_layers=extra.choice(["0", "1", "3"]),
                       support_line_width=extra.choice(["0.4", "0.45", "110%"]),
                       raft_layers=extra.choice(["0", "2", "4", "5"]))
+    if i % 11 == 4:
+        request["paint"] = "4" if i % 2 else "8"
+    if i % 13 == 6:
+        request["bridge"] = True
+        config["bridge_no_support"] = "1"
+    if i % 7 == 2:
+        config["support_interface_loop_pattern"] = "1"
     request["tree"] = [0, 200000, 450000, 1600000, 800000][i % 5]
     print(json.dumps(request))

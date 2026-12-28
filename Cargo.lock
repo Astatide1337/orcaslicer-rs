@@ -372,6 +372,8 @@ dependencies = [
  "orca-config",
  "orca-fill",
  "orca-geometry",
+ "orca-mesh",
+ "orca-model",
  "orca-slicer",
  "orca-toolpath",
  "serde_json",
