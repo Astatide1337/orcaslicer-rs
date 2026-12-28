@@ -178,7 +178,7 @@ impl Hull {
         old.active = false;
 
         let mut ridges = std::mem::take(&mut old.ridges);
-        if !ridges.contains(&new.edges()[0]) {
+        if !new.ridges.iter().any(|r| ridges.contains(r)) {
             return Err(HullMergeRequired);
         }
         let mut k = 0;
@@ -359,6 +359,46 @@ pub fn its_convex_hull(points: &[Vec3f]) -> Result<IndexedTriangleSet, HullMerge
             }
             hull.merge(i, j)?;
             replacements.insert(old, replacement);
+        }
+        // qh_getmergeset_initial also checks adjacent cone facets against
+        // each other's centrum, after merging the coplanar horizon.
+        let end = hull.faces.len();
+        for i in first..end {
+            if !hull.faces[i].active || hull.faces[i].merged {
+                continue;
+            }
+            for j in hull.neighbors(i) {
+                if j >= first && j < i && !hull.faces[j].merged {
+                    continue;
+                }
+                let a = &hull.faces[i];
+                let b = &hull.faces[j];
+                let dist = |a: &Facet, b: &Facet| a.ids.iter().map(|&v| b.distance(pts[v]).abs()).fold(0f64, f64::max);
+                let ab = dist(a, b);
+                let ba = if b.merged { f64::INFINITY } else { dist(b, a) };
+                if !hull.faces[j].outside.is_empty() {
+                    continue;
+                }
+                let center = |f: &Facet| {
+                    let center = std::array::from_fn(|k| f.ids.iter().map(|&id| pts[id][k]).sum::<f64>() / 3.);
+                    let d = f.distance(center);
+                    std::array::from_fn(|k| center[k] - d * f.n[k])
+                };
+                if b.distance(center(a)) < -2. * round && (b.merged || a.distance(center(b)) < -2. * round) {
+                    continue;
+                }
+                let (from, to) = if ab <= ba { (i, j) } else { (j, i) };
+                for (_, seed) in &mut pending {
+                    if *seed == from || *seed == to {
+                        *seed = hull.faces.len();
+                    }
+                }
+                hull.merge(from, to)?;
+                hull.faces.last_mut().unwrap().ids[0] = apex;
+                scan = true;
+                merge_count += 1;
+                break;
+            }
         }
         // Two merged faces sharing consecutive ridges no longer need their
         // common middle vertex. Rename it to the apex before Qt fan output.

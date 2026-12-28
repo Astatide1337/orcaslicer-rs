@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+orca-arrange = { path = "../arrange" }
 orca-config.workspace = true
 orca-geometry.workspace = true
 orca-mesh.workspace = true
@@ -18,4 +19,8 @@ orca-wipetower = { path = "../wipetower" }
 
 [[example]]
 name = "plates_replay"
+test = true
+
+[[example]]
+name = "arrange_step"
 test = true

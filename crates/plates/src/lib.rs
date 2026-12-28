@@ -1,4 +1,6 @@
 //! Headless PartPlate and BuildVolume for the OrcaSlicer CLI.
+mod arrangement;
+pub use arrangement::*;
 mod circle;
 mod list;
 mod plate;

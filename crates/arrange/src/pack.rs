@@ -61,6 +61,7 @@ pub trait Callbacks {
     fn on_packed(&mut self, _item: &ArrangePolygon) {}
 }
 impl Callbacks for () {}
+#[derive(Clone)]
 struct Placed {
     poly: Polygon,
     b: BoundingBox,
@@ -198,8 +199,11 @@ impl Plate<'_> {
         let norm = bed_area.sqrt();
         let preloaded = self.placed.iter().any(|v| v.index.is_none());
         let origin = if preloaded {
-            self.placed.iter().find(|v| v.meta.is_wipe_tower).map_or(bin.nest_center(), |v| v.b.nest_center())
-        } else if matches!(self.bed, Bed::Circle(..) | Bed::Irregular(_)) {
+            self.placed
+                .iter()
+                .find(|v| v.meta.is_wipe_tower)
+                .map_or(if p.is_seq_print { bin.min } else { bin.nest_center() }, |v| v.b.nest_center())
+        } else if p.is_seq_print || matches!(self.bed, Bed::Circle(..) | Bed::Irregular(_)) {
             bin.min
         } else {
             bin.max
@@ -232,7 +236,7 @@ impl Plate<'_> {
             if !self.bed.fits(b, poly.points.iter().copied()) {
                 continue;
             }
-            if real.is_empty() {
+            if real.is_empty() && !self.placed.iter().any(|v| v.meta.is_wipe_tower) {
                 let low = bin.min + Point::new(10, 10) - b.min;
                 let high = bin.max - Point::new(10, 10) - b.max;
                 let mut v = if p.is_seq_print || p.is_belt { low } else { high };
@@ -260,7 +264,7 @@ impl Plate<'_> {
                 let full = pile.map_or(bb, |pb| combined(pb, bb));
                 let c = bb.nest_center();
                 let large = big.is_none() || area / bed_area > 0.02;
-                let mut cost = if p.is_belt {
+                let corner_distance = if p.is_belt {
                     let (lat, dist) = if p.belt_axis == 1 {
                         (
                             bb.min.x - bin.min.x,
@@ -274,7 +278,29 @@ impl Plate<'_> {
                     };
                     (dist as f64 + 0.1 * lat as f64) / norm
                 } else if p.is_seq_print {
-                    (bb.max.y - bin.min.y + bb.min.x - bin.min.x) as f64 / norm
+                    let delta = bb.min - origin;
+                    let penalty = if delta.x >= 0 && delta.y >= 0 {
+                        delta.x + delta.y
+                    } else {
+                        -10 * (delta.x.min(0) + delta.y.min(0))
+                    };
+                    (bb.size().y + penalty) as f64 / norm
+                } else {
+                    0.
+                };
+                let mut cost = if p.is_belt || p.is_seq_print {
+                    if !p.is_seq_print && large && remaining != 0 {
+                        let dist = bb
+                            .corners()
+                            .into_iter()
+                            .chain([c])
+                            .map(|q| q.distance_to(full.nest_center()))
+                            .fold(f64::INFINITY, f64::min)
+                            / norm;
+                        0.2 * dist + 0.8 * corner_distance
+                    } else {
+                        corner_distance
+                    }
                 } else if large && remaining == 0 {
                     0.5 * (c.distance_to(pile.unwrap_or(bin).nest_center()) / norm)
                 } else if !large {
@@ -387,6 +413,13 @@ impl Plate<'_> {
                             cost += 10.;
                         }
                     }
+                }
+                // NfpPlacer::overfit applies during optimization. At infinite-bed
+                // scale a rounded edge sample can miss the envelope by one unit.
+                if !preloaded && matches!(self.bed, Bed::Box(_) | Bed::Infinite(_)) {
+                    let excess = full.size() - bin.size();
+                    let miss = (excess.x.max(0) + excess.y.max(0)) as f64;
+                    cost += miss * miss;
                 }
                 cost
             };
@@ -530,7 +563,8 @@ pub fn arrange(
             continue;
         }
         let mut choice = None;
-        for idx in 0..=plates.len() {
+        let mut retried = false;
+        for idx in 0..36 {
             if idx == plates.len() {
                 if choice.is_some() {
                     break;
@@ -538,14 +572,32 @@ pub fn arrange(
                 let obstacles = fixed
                     .iter()
                     .filter(|v| v.bed_idx.max(0) as usize == idx)
-                    .chain(&p.excluded_regions)
                     .map(|v| Placed::new(v, None, v.outline(v.inflation - p.scale.scaled(2. * EPSILON), v.rotation)))
                     .filter(|v| v.meta.is_virt_object || v.b.overlap(bed.bounds()))
                     .collect();
                 plates.push(Plate { bed, p, placed: obstacles, score: 0. });
             }
-            if let Some((d, r, score)) = plates[idx].candidate(a, order.len() - rank - 1, order.len() + 2 * fixed.len())
-            {
+            let plate = &mut plates[idx];
+            let attempt = |plate: &Plate<'_>| plate.candidate(a, order.len() - rank - 1, order.len() + 2 * fixed.len());
+            let mut result = attempt(plate);
+            // FirstFit retries an empty plate once with only the tower and
+            // exclusion volumes. Restore the original preload before alignment.
+            if result.is_none() && choice.is_none() && plate.placed.iter().all(|v| v.index.is_none()) {
+                if retried || plate.placed.is_empty() {
+                    break;
+                }
+                retried = true;
+                let original = std::mem::take(&mut plate.placed);
+                plate.placed.extend(original.iter().filter(|v| v.meta.is_wipe_tower).cloned());
+                plate.placed.extend(
+                    p.excluded_regions.iter().map(|v| {
+                        Placed::new(v, None, v.outline(v.inflation - p.scale.scaled(2. * EPSILON), v.rotation))
+                    }),
+                );
+                result = attempt(plate);
+                plate.placed = original;
+            }
+            if let Some((d, r, score)) = result {
                 // FirstFit passes the same item to the next placer after each trial.
                 a.rotation = r;
                 let combined = plates.iter().fold(score, |sum, b| sum + b.score);
