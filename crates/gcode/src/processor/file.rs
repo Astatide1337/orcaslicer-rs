@@ -56,6 +56,11 @@ impl GCodeProcessor {
         if !orca {
             p.result.settings = PreviewSettings { required_nozzle_hrc: vec![0; 5], ..Default::default() };
         }
+        if orca && p.config.gcode_flavor == RepRapFirmware {
+            // Unlike a new export, a file of this kind is read without the limits of the machine.
+            let c = PrintConfig { gcode_flavor: RepRapFirmware, ..Default::default() };
+            p.limits = std::array::from_fn(|i| Limits::new(&c, i));
+        }
         p.result.filename = path.to_owned();
         p.status.unknown_file = !orca;
         for (i, l) in p.limits.iter_mut().enumerate() {

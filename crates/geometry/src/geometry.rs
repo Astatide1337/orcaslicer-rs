@@ -118,7 +118,7 @@ pub fn rotation_diff_z(from: Vec3d, to: Vec3d) -> f64 {
     };
     let turns = [(1, to[1]), (0, to[0]), (0, -from[0]), (1, -from[1]), (2, -from[2])];
     let [x, y, z, w] = turns.into_iter().fold(axis(2, to[2]), |q, (i, angle)| product(q, axis(i, angle)));
-    let n = (x * x + (y * y + z * z)).sqrt();
+    let n = (x * x + y * y + z * z).sqrt();
     if n == 0. {
         return 0.;
     }

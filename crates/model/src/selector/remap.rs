@@ -14,10 +14,14 @@ fn mul(a: V, k: f32) -> V {
     a.map(|x| x * k)
 }
 fn dot(a: V, b: V) -> f32 {
-    a[0] * b[0] + (a[1] * b[1] + a[2] * b[2])
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+/// Eigen adds the squares of a float triple as `x + (y + z)`, unlike its dot product.
+fn squared(a: V) -> f32 {
+    a[0] * a[0] + (a[1] * a[1] + a[2] * a[2])
 }
 fn unit(a: V) -> V {
-    let l = dot(a, a).sqrt();
+    let l = squared(a).sqrt();
     if l > 0. { a.map(|x| x / l) } else { a }
 }
 fn cross(a: V, b: V) -> V {
@@ -87,7 +91,7 @@ impl Cursor {
             let v = unit(sub(q, p));
             let r = sub(center, p);
             let d = sub(r, mul(v, dot(r, v)));
-            dot(d, d).sqrt()
+            squared(d).sqrt()
         };
         let radius = edges([a, b, c]).map(dist).into_iter().fold(f32::INFINITY, f32::min).max(0.1);
         let limit = ((radius * radius).sqrt() / 5.).min(0.05);
@@ -169,7 +173,7 @@ impl TriangleSelector {
             }
             let long: [bool; 3] = std::array::from_fn(|i| {
                 let edge = sub(tri[(i + 1) % 3], tri[(i + 2) % 3]);
-                dot(edge, edge) > cursor.limit
+                squared(edge) > cursor.limit
             });
             let count = long.iter().filter(|&&x| x).count();
             if count == 0 {

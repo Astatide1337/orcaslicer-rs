@@ -24,9 +24,9 @@ fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 fn along(a: [f64; 3], v: [f64; 3], t: f64) -> [f64; 3] {
     [a[0] + t * v[0], a[1] + t * v[1], a[2] + t * v[2]]
 }
-/// Eigen adds the last two of three terms first.
+/// Eigen adds three doubles from the left, but the squares of three floats from the right.
 fn norm([x, y, z]: [f64; 3]) -> f64 {
-    (x * x + (y * y + z * z)).sqrt()
+    (x * x + y * y + z * z).sqrt()
 }
 
 /// The outlines of the layer below, at height zero.
@@ -60,7 +60,7 @@ impl Boundaries {
     }
 }
 fn norm2([x, y, z]: [f64; 3]) -> f64 {
-    x * x + (y * y + z * z)
+    x * x + y * y + z * z
 }
 
 struct Sampler<'a> {

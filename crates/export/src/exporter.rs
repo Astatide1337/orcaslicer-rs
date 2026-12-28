@@ -273,7 +273,9 @@ impl<'a> Exporter<'a> {
 
     /// Moves the origin without moving the nozzle.
     pub fn set_origin(&mut self, origin: [f64; 2]) {
-        let shift = Point::new_scale(self.scale, self.origin[0] - origin[0], self.origin[1] - origin[1]);
+        // This one is rounded, unlike other conversions.
+        let f = |i: usize| self.scale.scale(self.origin[i] - origin[i]).round() as Coord;
+        let shift = Point::new(f(0), f(1));
         self.last_pos += shift;
         self.wipe.path.translate(shift);
         self.origin = origin;

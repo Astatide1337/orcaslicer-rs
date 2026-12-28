@@ -69,6 +69,10 @@ int main(int argc, char **argv) {
             for (auto *l : print.objects()[o]->support_layers())
                 show(std::to_string(o) + " support " + number(l->print_z), &l->support_fills);
         }
+        for (auto &g : print.skirt_brim_groups()) {
+            show("skirt", &g.skirt);
+            for (auto &b : g.brims) show("brim", &b.brim);
+        }
         std::fclose(out);
     }
     if (std::string(argv[3]) != "-") { GCodeProcessorResult r; print.export_gcode(argv[3], &r, nullptr); }

@@ -10,8 +10,12 @@ fn sub(a: V, b: V) -> V {
 fn dot(a: V, b: V) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
+/// Eigen adds the squares of a float triple as `x + (y + z)`, unlike its dot product.
+fn squared(a: V) -> f32 {
+    a[0] * a[0] + (a[1] * a[1] + a[2] * a[2])
+}
 fn norm(a: V) -> f32 {
-    dot(a, a).sqrt()
+    squared(a).sqrt()
 }
 fn unit(a: V) -> V {
     let n = norm(a);
@@ -227,7 +231,7 @@ pub fn collapse(mesh: &mut orca_mesh::IndexedTriangleSet, target: usize) {
                     let mut keep = root(&mut parent, faces[i][j]);
                     let mut drop = root(&mut parent, faces[i][(j + 1) % 3]);
                     let d = sub(vertices[keep], vertices[drop]);
-                    if dot(d, d) > length * length {
+                    if squared(d) > length * length {
                         continue;
                     }
                     if score[drop] < score[keep] {

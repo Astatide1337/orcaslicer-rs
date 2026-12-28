@@ -383,7 +383,7 @@ impl AabbTreeLines<'_> {
     pub fn signed_distance_at_height(&self, q: [f64; 2], z: f64) -> f64 {
         let measure = |i: usize| {
             let ([x, y], p) = self.lines[i].closest_offset(q);
-            (x * x + (y * y + z * z), p)
+            (x * x + y * y + z * z, p)
         };
         self.tree
             .closest_by(q, f64::INFINITY, measure)

@@ -33,10 +33,10 @@ fn settings(official: &str) -> DynamicConfig {
     // The program keeps the blanks around a text from a profile.
     for (key, text) in official.lines().filter_map(|l| l.strip_prefix("; ")?.split_once(" = ")) {
         if let Some(Value::String(old)) = config.get(key).map(|o| &o.value)
-            && text.trim() != text
+            && text.trim_ascii() != text
         {
-            let blanks = text.split_at(text.len() - text.trim_start().len()).0;
-            let new = format!("{blanks}{old}{}", &text[text.trim_end().len()..]);
+            let blanks = text.split_at(text.len() - text.trim_ascii_start().len()).0;
+            let new = format!("{blanks}{old}{}", &text[text.trim_ascii_end().len()..]);
             config.set(key, Value::String(new)).unwrap();
         }
     }
@@ -70,7 +70,7 @@ fn show_all(out: &mut String, at: &str, c: &ExtrusionEntityCollection) {
     writeln!(out, "{at} collection {}", u8::from(c.no_sort)).unwrap();
     c.entities.iter().for_each(|e| show(out, &format!("{at} ."), e));
 }
-fn paths(print: &Print) -> String {
+fn paths(print: &Print, plate: &orca_export::plate::Plate) -> String {
     let mut out = String::new();
     for (o, object) in print.objects.iter().enumerate() {
         for (l, (r, region)) in object.layers.iter().flat_map(|l| l.regions.iter().enumerate().map(move |r| (l, r))) {
@@ -81,6 +81,14 @@ fn paths(print: &Print) -> String {
             show_all(&mut out, &format!("{o} support {:.6}", l.print_z), &l.fills);
         }
     }
+    for group in &plate.skirts {
+        out.push_str("skirt collection 0\n");
+        group.skirt.iter().for_each(|l| show(&mut out, "skirt .", &ExtrusionEntity::Loop(l.clone())));
+        for brim in &group.brims {
+            out.push_str("brim collection 0\n");
+            brim.paths.iter().for_each(|e| show(&mut out, "brim .", e));
+        }
+    }
     out
 }
 
@@ -89,7 +97,7 @@ fn slice(config: DynamicConfig, model: Model, official: &str, dump: Option<&Stri
     print.apply(model, config).unwrap();
     let plate = orca_export::plate::process(&mut print, 0).unwrap();
     if let Some(file) = dump {
-        std::fs::write(file, paths(&print)).unwrap();
+        std::fs::write(file, paths(&print, &plate)).unwrap();
     }
     let first = orca_export::export(&print, &plate, 0).unwrap();
     if !official.contains("random(") {

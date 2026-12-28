@@ -67,16 +67,19 @@ fn delta(a: Vec3f, b: Vec3f) -> Vec3f {
 fn dot(a: Vec3f, b: Vec3f) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
+/// Eigen adds the squares of a float triple as `x + (y + z)`, unlike its dot product.
+fn squared(a: Vec3f) -> f32 {
+    a[0] * a[0] + (a[1] * a[1] + a[2] * a[2])
+}
 fn norm(a: Vec3f) -> f32 {
-    dot(a, a).sqrt()
+    squared(a).sqrt()
 }
 fn unit(a: Vec3f) -> Vec3f {
     let l = norm(a);
     if l > 0. { a.map(|v| v / l) } else { a }
 }
 fn distance(a: Vec3f, b: Vec3f) -> f32 {
-    let d = delta(a, b);
-    dot(d, d)
+    squared(delta(a, b))
 }
 fn keys(l: usize, layer: &[Seam]) -> Vec<Key> {
     layer.iter().enumerate().flat_map(|(w, s)| (0..s.points.len()).map(move |i| Key { l, w, i })).collect()
