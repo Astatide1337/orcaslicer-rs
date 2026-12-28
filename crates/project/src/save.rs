@@ -310,7 +310,7 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
         root += &build;
         root += " </build>\n</model>\n";
     }
-    add(ROOT, root.as_bytes())?;
+    add("3D/3dmodel.model", root.as_bytes())?;
     if split && !skip_model {
         let mut rel = RELS.split(" <Relationship ").next().unwrap().to_string();
         for (i, (path, _)) in subs.iter().enumerate() {

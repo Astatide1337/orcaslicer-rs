@@ -2,8 +2,8 @@
 
 use crate::presets::{Loaded, Presets};
 use crate::report::{
-    DATA_FILE_ERROR, FILE_VERSION_NOT_SUPPORTED, FILELIST_INVALID_ORDER, INVALID_PARAMS, POSTPROCESS_NOT_SUPPORTED,
-    Result, SLICING_ERROR,
+    DATA_FILE_ERROR, Exit, FILE_VERSION_NOT_SUPPORTED, FILELIST_INVALID_ORDER, INVALID_PARAMS,
+    MODIFIED_PARAMS_TO_PRINTER, POSTPROCESS_NOT_SUPPORTED, Result, SLICING_ERROR,
 };
 use crate::run::Run;
 use crate::settings::{invalid, option, per_nozzle};
@@ -252,6 +252,25 @@ impl Source {
             filament_id: ids.get(slot).cloned().unwrap_or_default(),
             is_system: false,
         })
+    }
+
+    /// A project must not claim a larger printer than its preset.
+    pub fn check_size(&self, preset: &DynamicConfig) -> Result<()> {
+        let area = match preset.get("printable_area").map(|o| &o.value) {
+            Some(Value::Points(area)) if area.len() >= 4 => area.as_slice(),
+            _ => return Ok(()),
+        };
+        let side = |i: usize| {
+            let (low, high) = area.iter().fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p[i]), h.max(p[i])));
+            (high - low).trunc()
+        };
+        let sizes = [side(0), side(1), preset.float("printable_height").unwrap_or_default().trunc()];
+        if sizes.iter().all(|s| *s > 0.) && self.size.iter().zip(sizes).any(|(own, preset)| *own > preset) {
+            let [x, y, z] = self.size;
+            let message = format!("Printer Settings: the printable size {{{x}, {y}, {z}}} exceeds the default size.");
+            return Err(Exit { message, ..MODIFIED_PARAMS_TO_PRINTER.into() });
+        }
+        Ok(())
     }
 
     /// `load_project_preset`: settings that the project has not changed follow the vendor's preset, and those that it

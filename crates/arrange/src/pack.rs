@@ -628,6 +628,8 @@ pub fn arrange(
     callbacks: &mut impl Callbacks,
 ) {
     let mut order: Vec<_> = (0..items.len()).filter(|&i| items[i].poly.contour.points.len() >= 3).collect();
+    let solid = order.clone();
+    let given = items.iter().map(placement).collect::<Vec<_>>();
     let mut areas = vec![0.; items.len()];
     for &i in &order {
         let a = &mut items[i];
@@ -786,6 +788,18 @@ pub fn arrange(
             items[i].translation = v.meta.translation;
         }
     }
+    // The original leaves out items without an outline, such as objects of nothing but modifiers. It then gives the
+    // places to the first items of the list, whichever they are, and the last ones keep what they had.
+    if solid.len() < items.len() {
+        let places = solid.into_iter().map(|i| placement(&items[i])).collect::<Vec<_>>();
+        let rest = given.into_iter().skip(places.len());
+        for (a, place) in items.iter_mut().zip(places.into_iter().chain(rest)) {
+            (a.translation, a.rotation, a.bed_idx, a.itemid) = place;
+        }
+    }
+}
+fn placement(a: &ArrangePolygon) -> (Point, f64, i32, usize) {
+    (a.translation, a.rotation, a.bed_idx, a.itemid)
 }
 
 // rotcalipers.hpp fitIntoBoxRotation never updates prev_rbox inside its visitor.
@@ -860,5 +874,21 @@ mod tests {
             arrange(&mut items, &[], &bed, &p, &mut ());
             assert_eq!(items[0].translation.x, expected);
         }
+    }
+
+    #[test]
+    fn places_go_to_the_first_items_when_one_has_no_outline() {
+        let mm = 1_000_000;
+        let bed = Bed::from_points(square(0, 0, 200 * mm, 200 * mm), Scale::Standard);
+        let p = ArrangeParams { align_center: [0.5, 0.5], do_final_align: true, ..Default::default() };
+        let block = || item(square(-5 * mm, -5 * mm, 10 * mm, 10 * mm));
+        let mut alone = [block(), block()];
+        arrange(&mut alone, &[], &bed, &p, &mut ());
+        let mut last = block();
+        (last.translation, last.itemid) = (Point::new(7, 9), 5);
+        let mut items = [block(), item(vec![]), last];
+        arrange(&mut items, &[], &bed, &p, &mut ());
+        assert_eq!(items[..2].iter().map(placement).collect::<Vec<_>>(), alone.each_ref().map(placement));
+        assert_eq!(placement(&items[2]), (Point::new(7, 9), 0., 0, 5));
     }
 }

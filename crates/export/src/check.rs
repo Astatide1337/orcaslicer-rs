@@ -3,12 +3,14 @@ use crate::plate::Plate;
 use crate::run::Export;
 use orca_config::enums::{WipeTowerType, WipeTowerWallType};
 use orca_config::option::get_at;
+use orca_config::static_config::PrintConfig;
 use orca_gcode::conflict::{Bucket, Layer, check};
 use orca_gcode::processor::{PrintCheck, PrintLimits};
 use orca_geometry::{Coord, Point, Point3, Polygon, Polyline3, Scale, diff};
 use orca_slicer::print::Print;
 use orca_toolpath::{ExtrusionEntity, ExtrusionPath, ExtrusionRole};
 use orca_wipetower::{TowerData, cone_base};
+use std::collections::BTreeSet;
 use std::f64::consts::PI;
 
 /// The layers of a tower, each with the height at which it starts.
@@ -156,6 +158,21 @@ pub fn has_conflict(print: &Print, plate: &Plate) -> bool {
     check(&buckets, scale).is_some()
 }
 
+/// `Print::get_physical_unprintable_filaments`: for every nozzle the filaments that it is the first not to take.
+fn unprintable(c: &PrintConfig, used: BTreeSet<usize>) -> Vec<Vec<usize>> {
+    let nozzles = c.nozzle_diameter.len();
+    let mut out = vec![vec![]; nozzles];
+    if nozzles > 1 {
+        for id in used {
+            let allowed = *get_at(&c.filament_printable, id);
+            if let Some(i) = (0..nozzles.min(32)).find(|i| allowed >> i & 1 == 0) {
+                out[i].push(id);
+            }
+        }
+    }
+    out
+}
+
 /// Whether the paths stay where the nozzles can print. The `error_code` is 4 beside the bed and 8 too high, 1 and 2 the
 /// same for one of several nozzles.
 pub fn bed(print: &Print, export: &Export) -> PrintCheck {
@@ -163,6 +180,7 @@ pub fn bed(print: &Print, export: &Export) -> PrintCheck {
     let polygon = |area: &[[f64; 2]]| Polygon::new(area.iter().map(|p| Point::new_scale(scale, p[0], p[1])).collect());
     let bed = vec![polygon(&c.printable_area)];
     let exclusions: Vec<_> = c.extruder_printable_area.iter().map(|area| diff(&bed, &vec![polygon(area)])).collect();
+    let forbidden = unprintable(c, export.filaments.used());
     let limits = PrintLimits {
         extruders: c.nozzle_diameter.len(),
         plate: &c.printable_area,
@@ -171,7 +189,7 @@ pub fn bed(print: &Print, export: &Export) -> PrintCheck {
         exclusions: &exclusions,
         heights: &c.extruder_printable_height,
         filament_map: &c.filament_map,
-        forbidden: &[],
+        forbidden: &forbidden,
         scale,
     };
     export.result.check_multi_extruder_gcode_valid(c, &limits)

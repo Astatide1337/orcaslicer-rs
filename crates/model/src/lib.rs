@@ -164,8 +164,14 @@ impl ModelVolume {
             mesh.translate(delta);
         }
         let mesh = Arc::new(mesh);
-        let mut transform = Transformation::default();
-        transform.set_offset(shift);
+        let mut volume = Self::sharing(mesh, kind);
+        volume.centered_hull = hull.map(|h| (Arc::downgrade(&volume.mesh), h));
+        volume.transform.set_offset(shift);
+        volume.source.mesh_offset = shift;
+        volume
+    }
+    /// A volume with the mesh of another one, which is already in its center.
+    fn sharing(mesh: Arc<IndexedTriangleSet>, kind: ModelVolumeType) -> Self {
         // Volume, config, four paint channels and eight displacement channels.
         Self {
             id: ObjectId::allocate(14),
@@ -174,11 +180,11 @@ impl ModelVolume {
             emboss_shape: None,
             name: String::new(),
             kind,
-            centered_hull: hull.map(|h| (Arc::downgrade(&mesh), h)),
+            centered_hull: None,
             mesh,
             loaded_stats: None,
-            transform,
-            source: Source { mesh_offset: shift, ..Default::default() },
+            transform: Transformation::default(),
+            source: Source::default(),
             config: DynamicConfig::default(),
             supported_facets: Default::default(),
             seam_facets: Default::default(),
@@ -294,6 +300,10 @@ impl ModelObject {
         self.volumes.push(ModelVolume::new(mesh, kind));
         self.volumes.last_mut().unwrap()
     }
+    pub fn add_shared_volume(&mut self, mesh: Arc<IndexedTriangleSet>, kind: ModelVolumeType) -> &mut ModelVolume {
+        self.volumes.push(ModelVolume::sharing(mesh, kind));
+        self.volumes.last_mut().unwrap()
+    }
     pub fn add_instance(&mut self, transform: Transformation) -> &mut ModelInstance {
         self.instances.push(ModelInstance {
             print_volume_state: PrintVolumeState::Inside,
@@ -376,6 +386,18 @@ impl ModelObject {
 }
 
 impl ModelObject {
+    /// Moves the last instance of several to a copy of the object.
+    pub fn split_last_instance(&mut self) -> Option<Self> {
+        let last = self.instances.pop()?;
+        if self.instances.is_empty() {
+            self.instances.push(last);
+            return None;
+        }
+        let others = std::mem::replace(&mut self.instances, vec![last]);
+        let copy = self.duplicate();
+        self.instances = others;
+        Some(copy)
+    }
     /// Model::add_object(const ModelObject&) duplicates the whole instance list.
     pub fn duplicate(&self) -> Self {
         let mut copy = self.clone();

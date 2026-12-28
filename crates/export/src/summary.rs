@@ -2,6 +2,7 @@
 use crate::plate::Plate;
 use crate::tools::ToolOrdering;
 use orca_slicer::print::Print;
+use std::collections::BTreeSet;
 
 /// Which filaments print which layers.
 #[derive(Debug, Default)]
@@ -12,6 +13,10 @@ pub struct FilamentUse {
 impl FilamentUse {
     pub(crate) fn add(&mut self, order: &ToolOrdering) {
         self.layers.extend(order.layers.iter().map(|l| l.extruders.clone()));
+    }
+
+    pub(crate) fn used(&self) -> BTreeSet<usize> {
+        self.layers.iter().flatten().map(|&id| id as usize).collect()
     }
 
     /// Each set of filaments with the ranges of layers that use it, as the hash table of the original orders them.

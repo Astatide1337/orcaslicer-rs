@@ -363,4 +363,16 @@ impl crate::ModelVolume {
         let paint = &self.mmu_segmentation_facets;
         (1..=32).filter(|&s| !paint.is_empty() && paint.uses_state(s)).map(|s| usize::from(s - 1)).collect()
     }
+    /// `ModelVolume::get_extruders`, from 1 up. Unlike the list above it leaves out filaments that only follow the
+    /// end of the paint of a triangle.
+    pub fn get_extruders(&self, of_object: &orca_config::DynamicConfig) -> Vec<i32> {
+        let paint = &self.mmu_segmentation_facets;
+        let mut extruders = vec![];
+        if !paint.is_empty() {
+            let selector = TriangleSelector::new(&self.mesh, paint);
+            extruders.extend((1..=32).filter(|&s| paint.uses_state(s) && selector.has_facets(s)).map(i32::from));
+        }
+        extruders.extend(Some(self.extruder_id(of_object)).filter(|id| *id > 0));
+        extruders
+    }
 }

@@ -18,7 +18,8 @@ impl Instance<'_> {
         Target::Instance(self.model, self.copy.instance)
     }
     fn hulls(&self, s: Scale) -> Vec<Polygon> {
-        let t = self.o.model.instances[self.copy.instance].matrix(true);
+        // The original puts these together from the turn, size and mirroring of the copy.
+        let t = self.o.model.instances[self.copy.instance].transform.without_skew();
         self.o
             .model
             .volumes
@@ -68,6 +69,16 @@ fn poly(s: Scale, points: &[[f64; 2]], origin: [f64; 3]) -> Polygon {
     Polygon::new(points.iter().map(|p| Point::new_scale(s, p[0] + origin[0], p[1] + origin[1])).collect())
 }
 impl Print {
+    /// Object and copy in the order in which they print one after another. Copies that are turned differently go by
+    /// their transforms, as `objects` does, and not by their place in the model.
+    pub fn copies_in_turn(&self) -> Vec<(usize, usize)> {
+        let copies = self.objects.iter().enumerate().flat_map(|(i, o)| (0..o.instances.len()).map(move |j| (i, j)));
+        let mut copies: Vec<_> = copies.collect();
+        orca_clipper2::libstdcxx_sort::sort_by(&mut copies, |a, b| {
+            self.model_index(&self.objects[a.0]).cmp(&self.model_index(&self.objects[b.0]))
+        });
+        copies
+    }
     fn copies(&self) -> Vec<Instance<'_>> {
         self.objects
             .iter()
@@ -179,14 +190,16 @@ impl Print {
         // Upstream iterates a map keyed by instance pointers. Across separately
         // allocated objects that order depends on the allocator. Use print order.
         let inset = s.scaled(radius + skirt);
-        for (i, inst) in copies.iter().enumerate() {
-            if hit[i] {
-                v.collisions.push(hulls[i].clone())
-            }
+        v.collisions.extend(hulls.iter().zip(&hit).filter(|(_, hit)| **hit).map(|(p, _)| p.clone()));
+        let first = |o: usize| self.objects[..o].iter().map(|o| o.instances.len()).sum::<usize>();
+        let turns: Vec<_> = self.copies_in_turn().into_iter().map(|(o, i)| first(o) + i).collect();
+        for (at, &i) in turns.iter().enumerate() {
+            let inst = &copies[i];
             let b = boxes[i];
-            let limit = if i + 1 == copies.len() {
+            let mut later = turns[at + 1..].iter().map(|&i| boxes[i]);
+            let limit = if at + 1 == turns.len() {
                 c.printable_height
-            } else if boxes[i + 1..].iter().any(|p| (b.max.y - inset).min(p.max.y) > (b.min.y + inset).max(p.min.y)) {
+            } else if later.any(|p| (b.max.y - inset).min(p.max.y) > (b.min.y + inset).max(p.min.y)) {
                 c.extruder_clearance_height_to_rod
             } else {
                 c.extruder_clearance_height_to_lid

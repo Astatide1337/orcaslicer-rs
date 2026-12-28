@@ -34,9 +34,32 @@ pub(crate) fn read_parts(path: &Path, include: impl Fn(&str) -> bool) -> Result<
         if data.len() as u64 != size {
             return Err(bad());
         }
-        parts.insert(name, data);
+        let usual = NAMES.into_iter().find(|n| n.eq_ignore_ascii_case(&name));
+        parts.insert(usual.map_or(name, String::from), data);
     }
     Ok(parts)
+}
+/// The original finds these however their letters are written.
+const NAMES: [&str; 13] = [
+    "_rels/.rels",
+    prusa::MODEL,
+    prusa::RELATIONSHIPS,
+    prusa::SETTINGS,
+    SETTINGS,
+    CONFIG,
+    RANGES,
+    HEIGHTS,
+    BRIM,
+    extras::CUT,
+    extras::CUSTOM,
+    "Metadata/slice_info.config",
+    "Metadata/filament_sequence.json",
+];
+/// The part that a relationship names, however its letters are written.
+pub(crate) fn find<'a>(parts: &'a BTreeMap<String, Vec<u8>>, target: &str) -> Option<(&'a str, &'a [u8])> {
+    let name = target.trim_start_matches('/');
+    let found = parts.get_key_value(name).or_else(|| parts.iter().find(|p| p.0.eq_ignore_ascii_case(name)));
+    found.map(|(name, data)| (name.as_str(), data.as_slice()))
 }
 #[derive(Default)]
 pub struct ZipperArchive {

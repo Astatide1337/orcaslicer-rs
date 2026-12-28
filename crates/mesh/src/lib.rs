@@ -84,7 +84,7 @@ fn normalized(v: Vec3f) -> Vec3f {
         v
     }
 }
-fn determinant(t: Transformation) -> f64 {
+pub fn determinant(t: Transformation) -> f64 {
     let m = t.matrix;
     let term = |i: usize, j: usize, k: usize| m[0][i] * (m[1][j] * m[2][k] - m[1][k] * m[2][j]);
     term(0, 1, 2) - term(1, 0, 2) + term(2, 0, 1)

@@ -3,8 +3,8 @@
 use crate::presets::Loaded;
 use crate::project::{Source, is_smooth_timelapse, kept_keys};
 use crate::report::{
-    CONFIG_FILE_ERROR, INVALID_PRINTER_TECH, INVALID_VALUES, MIXED_FILAMENT_INVALID, NEW_MACHINE_NOT_SUPPORTED,
-    PROCESS_NOT_COMPATIBLE, Result, unported,
+    CONFIG_FILE_ERROR, INVALID_PARAMS, INVALID_PRINTER_TECH, INVALID_VALUES, MIXED_FILAMENT_INVALID,
+    NEW_MACHINE_NOT_SUPPORTED, PROCESS_NOT_COMPATIBLE, Result, unported,
 };
 use crate::run::Run;
 use orca_config::enums::{BedType, ConfigEnum, ExtruderType, NozzleVolumeType, PrinterTechnology};
@@ -56,6 +56,9 @@ pub struct Files {
     filament_count: usize,
     /// The process that the printer recommends.
     default_process: String,
+    /// `--uptodate`: what the presets of the project are now.
+    current_machine: Option<Loaded>,
+    current_process: Option<Loaded>,
 }
 
 /// A filament and its number from 1 up. A slot whose name is empty has none.
@@ -111,6 +114,84 @@ pub fn load_files(run: &mut Run) -> Result<Files> {
         files.filaments.extend(loaded.map(|loaded| Slot { number: index + 1, loaded, refreshed: false }));
     }
     Ok(files)
+}
+
+/// `--uptodate`: loads the present state of the presets that a project names from the given files. The original also
+/// looks for full presets of Bambu Lab in its resources, but no release has them.
+pub fn load_current(run: &mut Run, files: &mut Files, source: &mut Source) -> Result<()> {
+    if !source.native || !run.flag("uptodate") {
+        return Ok(());
+    }
+    for file in run.list("uptodate_settings") {
+        let mut loaded = run.presets.load(&file, &mut run.report)?;
+        let (named, given, id) = match loaded.kind {
+            Kind::Machine => (&source.printer.system, &files.machine, "printer_settings_id"),
+            Kind::Process => (&source.process.system, &files.process, "print_settings_id"),
+            Kind::Filament => return Err(CONFIG_FILE_ERROR.into()),
+        };
+        if loaded.name != *named {
+            return Err(CONFIG_FILE_ERROR.into());
+        }
+        let wanted = !named.is_empty() && given.as_ref().is_none_or(|g| g.name.is_empty());
+        let names = |key| loaded.config.strings(key).unwrap_or_default().to_vec();
+        if loaded.kind == Kind::Machine {
+            source.upward = names("upward_compatible_machine");
+            if wanted {
+                source.check_size(&loaded.config)?;
+            }
+        } else {
+            source.printers = names("compatible_printers");
+        }
+        if wanted {
+            loaded.config.set(id, Value::String(loaded.name.clone())).map_err(invalid)?;
+            let slot =
+                if loaded.kind == Kind::Machine { &mut files.current_machine } else { &mut files.current_process };
+            *slot = Some(loaded);
+        }
+    }
+    let names = run.list("uptodate_filaments");
+    if files.filament_count > 0 || names.is_empty() {
+        return Ok(());
+    }
+    if names.len() != source.filaments.len() {
+        return Err(INVALID_PARAMS.into());
+    }
+    for (index, file) in names.iter().enumerate() {
+        let loaded = run.presets.load(file, &mut run.report)?;
+        if loaded.kind != Kind::Filament || loaded.name != source.filaments[index].system {
+            return Err(CONFIG_FILE_ERROR.into());
+        }
+        files.filaments.push(Slot { number: index + 1, loaded, refreshed: true });
+    }
+    Ok(())
+}
+
+/// `update_full_config` for a project that keeps its printer or process: takes all that the project has not changed.
+/// `column` is where it lists its changes.
+fn take_current(config: &mut DynamicConfig, from: &DynamicConfig, column: usize, skip_gcodes: bool) -> Result<()> {
+    let mut own = own_keys(config, column);
+    let count = own.len();
+    if skip_gcodes {
+        own.retain(|k| !(from.has(k) && is_gcode(k)));
+    }
+    for (key, value) in from.iter().filter(|(k, _)| !NOT_MERGED.contains(k) && !own.contains(*k)) {
+        option(config, key).set(value).map_err(invalid)?;
+    }
+    if own.len() != count {
+        strings(config, "different_settings_to_system")[column] = escape_strings(&Vec::from_iter(own));
+    }
+    Ok(())
+}
+
+/// The settings that a project lists as changed, in alphabetic order.
+fn own_keys(config: &mut DynamicConfig, column: usize) -> BTreeSet<String> {
+    let mut keys = vec![];
+    unescape_strings(&strings(config, "different_settings_to_system")[column], &mut keys);
+    keys.into_iter().collect()
+}
+
+fn is_gcode(key: &str) -> bool {
+    PRINTER_GCODES.contains(&key) || FILAMENT_GCODES.contains(&key)
 }
 
 fn load_filament(run: &mut Run, file: &str) -> Result<Loaded> {
@@ -202,6 +283,7 @@ fn take(into: &mut DynamicConfig, from: &DynamicConfig) -> Result<()> {
     Ok(())
 }
 
+const FILAMENT_GCODES: &[&str] = &["filament_start_gcode", "filament_end_gcode"];
 const PRINTER_GCODES: &[&str] = &[
     "change_filament_gcode",
     "layer_change_gcode",
@@ -223,7 +305,7 @@ fn add_empty_gcodes(config: &mut DynamicConfig, kind: Kind) {
     match kind {
         Kind::Machine => PRINTER_GCODES.iter().for_each(|k| _ = option(config, k)),
         Kind::Filament => {
-            for key in ["filament_start_gcode", "filament_end_gcode"] {
+            for key in FILAMENT_GCODES {
                 let texts = strings(config, key);
                 if texts.is_empty() {
                     texts.push(String::new());
@@ -341,11 +423,10 @@ pub fn merge(run: &mut Run, mut files: Files, source: &Source) -> Result<Project
     let mut config = source.config.clone();
     let names: BTreeSet<&str> = files.filaments.iter().map(|s| s.loaded.name.as_str()).collect();
     let mut one_filament = source.native && files.filament_count > 0 && names.len() == 1;
-    if source.native && run.flag("uptodate") {
-        return Err(unported("--uptodate with a project"));
-    }
+    let update = source.native && run.flag("uptodate");
+    let skip_gcodes = run.flag("skip_modified_gcodes");
     // Without any change of its own the project keeps its settings even if the presets are different by now.
-    let keep = source.different.iter().all(String::is_empty);
+    let keep = !update && source.different.iter().all(String::is_empty);
     let kept = if keep { kept_keys(&config) } else { BTreeSet::new() };
 
     let has_files = [files.machine.is_some(), files.process.is_some()];
@@ -369,10 +450,11 @@ pub fn merge(run: &mut Run, mut files: Files, source: &Source) -> Result<Project
         config.set("print_settings_id", Value::String(preset.name.clone())).map_err(invalid)?;
         embedded = Some(preset);
     }
-    if !has_files[0] {
+    let same = [machine.is_none(), process.is_none()];
+    if !has_files[0] && files.current_machine.is_none() {
         source.refresh(&mut run.presets, &mut config, Kind::Machine, count + 1, keep)?;
     }
-    if !has_files[1] {
+    if !has_files[1] && files.current_process.is_none() {
         source.refresh(&mut run.presets, &mut config, Kind::Process, 0, keep)?;
     }
 
@@ -408,9 +490,26 @@ pub fn merge(run: &mut Run, mut files: Files, source: &Source) -> Result<Project
         files.default_process = profile.into();
         printer_name = machine.name;
     }
+    if let Some(mut now) = files.current_machine.filter(|_| same[0]) {
+        add_empty_gcodes(&mut now.config, Kind::Machine);
+        take_current(&mut config, &now.config, count + 1, skip_gcodes)?;
+    }
     let nozzles = config.floats("nozzle_diameter").map_or(1, <[f64]>::len);
 
     strings(&mut config, "print_compatible_printers");
+    if update && same[1] {
+        let list = &mut strings(&mut config, "different_settings_to_system")[0];
+        let mut keys = vec![];
+        unescape_strings(list, &mut keys);
+        if let Some(at) = keys.iter().position(|k| k == "compatible_printers") {
+            keys.swap_remove(at);
+            *list = escape_strings(&keys);
+        }
+        strings(&mut config, "print_compatible_printers").clone_from(&source.printers);
+        if let Some(now) = &files.current_process {
+            take_current(&mut config, &now.config, 0, skip_gcodes)?;
+        }
+    }
     let new_process = process.is_some();
     if let Some(process) = process {
         let parent = if process.is_system { "" } else { process.inherits() };
@@ -460,7 +559,7 @@ pub fn merge(run: &mut Run, mut files: Files, source: &Source) -> Result<Project
         }
     }
 
-    if files.filament_count > 0 || !files.filaments.is_empty() {
+    if files.filament_count > 0 || update || !files.filaments.is_empty() {
         merge_filaments(run, &mut config, files.filaments, count, keep, &kept)?;
     }
     if let Some(colours) = run.extra.strings("filament_colour") {
@@ -622,9 +721,16 @@ fn merge_filaments(
         } else if keep {
             own.clone_from(kept);
         } else {
-            let mut keys = vec![];
-            unescape_strings(&strings(config, "different_settings_to_system")[filament + 1], &mut keys);
-            own.extend(keys);
+            own = own_keys(config, filament + 1);
+        }
+        if *refreshed && run.flag("skip_modified_gcodes") {
+            // The project loses its own scripts.
+            let count = own.len();
+            own.retain(|k| !(loaded.config.has(k) && is_gcode(k)));
+            if own.len() != count && !keep {
+                strings(config, "different_settings_to_system")[filament + 1] =
+                    escape_strings(&own.iter().collect::<Vec<_>>());
+            }
         }
         set_text(config, "filament_ids", count, filament, &loaded.filament_id);
 

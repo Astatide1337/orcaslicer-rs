@@ -14,7 +14,5 @@ for seed in "${1:-1841}" "${2:-7297}"; do
     python3 oracle/validate/cases.py "$seed" "${CASES:-10750}" >"$work/input"
     taskset -c "$cpu" "$work/reference" <"$work/input" >"$work/cpp"
     taskset -c "$cpu" "${CARGO_TARGET_DIR:-target}/release/examples/print_validate_replay" <"$work/input" >"$work/rust"
-    cmp "$work/cpp" "$work/rust"
-    test "$(wc -l <"$work/rust")" = "$(wc -l <"$work/input")"
-    wc -l "$work/rust"
+    python3 oracle/validate/compare.py "$work/input" "$work/cpp" "$work/rust"
 done

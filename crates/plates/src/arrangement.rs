@@ -344,6 +344,10 @@ pub fn arrange_cli(
             *plates = list;
             *c = cfg;
         }
+        if low + 1 < o.repetitions {
+            // The original starts over from a copy of the model, which has no numbers for the files of the objects.
+            m.objects.iter_mut().for_each(|o| o.backup_id = None);
+        }
         return Ok(low);
     }
     run(m, plates, c, o, current, 0).map(|()| 0)
@@ -412,7 +416,8 @@ fn run(
                 a.itemid = locked.len();
                 locked.push((key, a));
             } else if !inst.printable && assembly.is_none() {
-                a.itemid = unprintable.len();
+                // With all plates at once the original counts the printable ones here.
+                a.itemid = if current.is_none() { selected.len() } else { unprintable.len() };
                 outside.push(key);
                 unprintable.push(a);
             } else {

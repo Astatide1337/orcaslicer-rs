@@ -28,6 +28,7 @@ codes! {
     PROCESS_NOT_COMPATIBLE = -17, "The selected printer is not compatible with the process preset in the 3mf.";
     INVALID_VALUES = -18, "Invalid parameter value(s) included in the 3mf file.";
     POSTPROCESS_NOT_SUPPORTED = -19, "post_process is not supported under CLI.";
+    MODIFIED_PARAMS_TO_PRINTER = -23, "Found modified parameter in printer preset in the 3mf file, which should not be changed.";
     FILE_VERSION_NOT_SUPPORTED = -24, "Unsupported 3MF version. Please make sure the 3MF file was created with the official version of Bambu Studio, not a beta version.";
     EXPORT_STL_ERROR = -11, "Failed exporting STL files.";
     EXPORT_3MF_ERROR = -13, "Failed exporting 3mf files.";

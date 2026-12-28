@@ -19,11 +19,7 @@ pub fn get_instance_arrange_poly(
     let b = obj.instance_convex_hull_bounding_box(inst, false)?;
     let mut extrude_ids = vec![];
     for v in obj.volumes.iter().filter(|v| v.is_model_part()) {
-        extrude_ids.extend(v.get_extruders_from_multi_material_painting().into_iter().map(|i| i as i32 + 1));
-        let id = v.extruder_id(&obj.config);
-        if id > 0 {
-            extrude_ids.push(id)
-        }
+        extrude_ids.extend(v.get_extruders(&obj.config));
     }
     Ok(ArrangePolygon {
         extrude_ids,

@@ -291,9 +291,10 @@ impl Run {
         let mut hulls = crate::inspect::Hulls::default();
         let inspecting = self.has_action("inspect_mesh");
         let (models, mut source) = models::load(self, inspecting.then_some(&mut hulls))?;
-        let files = settings::load_files(self)?;
+        let mut files = settings::load_files(self)?;
         // With loose files after it a project counts as one of them.
         source.native &= models.len() == 1;
+        settings::load_current(self, &mut files, &mut source)?;
         let mut project = settings::merge(self, files, &source)?;
         let arrange = !source.native;
         if models.len() > 1 {
@@ -303,6 +304,11 @@ impl Run {
         }
         source.presets.extend(project.process.take());
         let mut models = models::merge(models);
+        if self.flag("skip_modified_gcodes") {
+            for gcodes in models.iter_mut().flat_map(|m| m.plates_custom_gcodes.values_mut()) {
+                gcodes.gcodes.retain(|g| g.kind != orca_model::custom_gcode::Type::Custom);
+            }
+        }
         let mut beds = project::plates(self, &source, models.as_mut(), &mut project.config)?;
         let count = beds.list.plates.len();
         let models::Placing { mut arrange, mut repetitions, oriented } =

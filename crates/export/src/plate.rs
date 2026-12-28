@@ -276,7 +276,7 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
     let all: Vec<Instance> =
         print.objects.iter().enumerate().flat_map(|(i, o)| (0..o.instances.len()).map(move |j| (i, j))).collect();
     if by_object(&print.settings.config) {
-        plate.instances = in_model_order(print, all.clone());
+        plate.instances = print.copies_in_turn();
         let bottom = lowest_print_z(print);
         let mut last = None;
         for &(o, _) in &plate.instances {

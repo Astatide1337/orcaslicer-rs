@@ -185,6 +185,7 @@ impl PartPlate {
             for n in 1..=count {
                 let mut copy = m.objects[k.0].duplicate();
                 copy.name = format!("{name}_{n}");
+                copy.backup_id = None;
                 self.members.extend((0..copy.instances.len()).map(|j| (m.objects.len(), j)));
                 m.objects.push(copy)
             }
