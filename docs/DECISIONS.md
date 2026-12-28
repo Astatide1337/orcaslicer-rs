@@ -24,6 +24,8 @@ No upstream code is linked into the shipped application at any stage. There is n
 
 The x86-64 build has no fused multiply-add. On aarch64 clang may fuse, so upstream itself can differ between platforms. Our reference numbers are x86-64.
 
+Rounding also depends on the C library, whose sine and power functions change between versions. The reference takes them from the system, so its own results do too: 11 of 4,000 tower requests differ in the last digits between glibc 2.39 and 2.44. The port uses the same functions and agreed with the reference under both. An oracle therefore has to run both programs with one library, and stored answers have to be the same under both versions.
+
 ## 4. Tests
 
 Each unit has a C++ oracle in `oracle/` and a Rust replay program that reads the same input and prints the same format. Generated cases that matter are stored as fixtures so `cargo test` works without upstream. Large random runs use the live oracle.
