@@ -28,7 +28,9 @@ pub struct Extruders {
 
 impl Extruders {
     pub fn new(config: PrintConfig, count: usize) -> Self {
+        // Filaments may move to any nozzle later.
         let axes = config.filament_map.iter().copied().max().unwrap_or(1).max(1) as usize;
+        let axes = axes.max(config.nozzle_diameter.len());
         let mut result = Self { config, tools: vec![Filament::default(); count], shared: vec![Axis::default(); axes] };
         for i in 0..count {
             result.set_config_index(i, -1);

@@ -120,7 +120,8 @@ impl NozzleGroups {
             };
             (f, own.into_iter().filter_map(variant).collect::<Vec<_>>())
         };
-        (0..self.map.len()).map(uses).filter(|(_, own)| !own.is_empty()).collect()
+        // The original counts the filaments by their types.
+        (0..c.filament_type.len()).map(uses).filter(|(_, own)| !own.is_empty()).collect()
     }
     /// The extruder of each filament, counted from 1. Those that nothing uses keep what the settings say.
     pub fn extruders_of_used(&self, map: &[i32]) -> Vec<i32> {
