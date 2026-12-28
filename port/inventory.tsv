@@ -126,11 +126,11 @@ src/libslic3r/ClipperZUtils.cpp	80	todo
 src/libslic3r/ClipperZUtils.hpp	160	todo		
 src/libslic3r/Color.cpp	436	todo		
 src/libslic3r/Color.hpp	188	todo		
-src/libslic3r/ColorDecomposeRecipe.cpp	532	todo		
-src/libslic3r/ColorDecomposeRecipe.hpp	64	todo		
+src/libslic3r/ColorDecomposeRecipe.cpp	532	partial	crates/config/src/mixer/color.rs	oracle/config/run.sh; measured blend lookup only
+src/libslic3r/ColorDecomposeRecipe.hpp	64	partial	crates/config/src/mixer/color.rs	oracle/config/run.sh; measured blend lookup only
 src/libslic3r/CommonDefs.hpp	22	todo		
 src/libslic3r/Config.cpp	2204	partial	crates/config	oracle/config/run.sh; plugin manifest and diff report missing
-src/libslic3r/Config.hpp	3154	partial	crates/config	oracle/config/run.sh
+src/libslic3r/Config.hpp	3154	partial	crates/config	oracle/config/run.sh; includes set_with_restore_2
 src/libslic3r/ConnectedBodies.cpp	325	todo		
 src/libslic3r/ConnectedBodies.hpp	63	todo		
 src/libslic3r/ContourZ.cpp	252	todo		
@@ -181,9 +181,9 @@ src/libslic3r/FilamentGroup.cpp	1571	todo
 src/libslic3r/FilamentGroup.hpp	278	todo		
 src/libslic3r/FilamentGroupUtils.cpp	361	todo		
 src/libslic3r/FilamentGroupUtils.hpp	116	todo		
-src/libslic3r/FilamentMixer.cpp	908	todo		
-src/libslic3r/FilamentMixer.hpp	187	todo		
-src/libslic3r/FilamentMixerModel.hpp	819	todo		
+src/libslic3r/FilamentMixer.cpp	908	done	crates/config/src/mixer	oracle/config/run.sh
+src/libslic3r/FilamentMixer.hpp	187	done	crates/config/src/mixer	oracle/config/run.sh
+src/libslic3r/FilamentMixerModel.hpp	819	done	crates/config/src/mixer	oracle/config/run.sh
 src/libslic3r/FileParserError.hpp	54	todo		
 src/libslic3r/Fill/AdaptiveInfillField.cpp	823	todo		
 src/libslic3r/Fill/AdaptiveInfillField.hpp	143	todo		
@@ -463,7 +463,7 @@ src/libslic3r/Print.hpp	1701	todo
 src/libslic3r/PrintApply.cpp	2341	todo		
 src/libslic3r/PrintBase.cpp	171	todo		
 src/libslic3r/PrintBase.hpp	699	todo		
-src/libslic3r/PrintConfig.cpp	14506	partial	crates/config	oracle/config/run.sh; normalize, variant updates and validate missing
+src/libslic3r/PrintConfig.cpp	14506	partial	crates/config	oracle/config/run.sh; shared bed intersections and polygon subtraction deferred to geometry
 src/libslic3r/PrintConfig.hpp	2836	partial	crates/config	oracle/config/run.sh
 src/libslic3r/PrintConfigConstants.hpp	7	done	crates/config/src/defs/table.rs	generated from the reference
 src/libslic3r/PrintObject.cpp	5620	todo		

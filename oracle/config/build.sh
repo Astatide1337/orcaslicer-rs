@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs in the container: builds dump_defs and replay from the reference sources.
+# Build the definitions and both replay programs from the reference sources.
 set -euo pipefail
 src=/ref/src/libslic3r deps=/ref/deps_src
 bambu=$(sed -n 's/^set(SLIC3R_VERSION "\(.*\)".*/\1/p' /ref/version.inc)
@@ -16,12 +16,12 @@ compile() {
     [[ $out -nt $1 && $out -nt gen/libslic3r_version.h ]] || $cc -O1 -DNDEBUG -w $INCLUDES -c "$1" -o "$out"
 }
 export -f compile
-units=("$src"/{Config,PrintConfig,libslic3r,LocalesUtils,MaterialType,MultiPoint,Platform,Point,Polygon,Semver,Time,utils,GCode/Thumbnails}.cpp
+units=("$src"/{Config,ColorDecomposeRecipe,FilamentMixer,PrintConfig,libslic3r,LocalesUtils,MaterialType,MultiPoint,Platform,Point,Polygon,Semver,Time,utils,GCode/Thumbnails}.cpp
     "$deps"/semver/semver.c "$deps"/miniz/miniz.c)
-common=(Config PrintConfig libslic3r LocalesUtils MaterialType MultiPoint Platform Point Polygon Semver Time utils Thumbnails semver miniz)
-printf '%s\n' "${units[@]}" /oracle/{dump_defs,replay,operations}.cpp | xargs -P8 -I{} bash -c 'compile {}'
+common=(Config ColorDecomposeRecipe FilamentMixer PrintConfig libslic3r LocalesUtils MaterialType MultiPoint Platform Point Polygon Semver Time utils Thumbnails semver miniz)
+printf '%s\n' "${units[@]}" /oracle/{dump_defs,replay,operations,rules}.cpp | xargs -P5 -I{} bash -c 'compile {}'
 libs=(-l:libboost_{log,log_setup,thread,filesystem,nowide,locale,iostreams,system}.a -ltbb -ltbbmalloc -lcrypto -lpthread)
-for program in dump_defs replay operations; do
+for program in dump_defs replay operations rules; do
     # Geometry that the configuration code links to but never calls stays unresolved.
     clang++ "$program.o" "${common[@]/%/.o}" -o "$program" -no-pie -Wl,--unresolved-symbols=ignore-all "${libs[@]}" 2>/dev/null
 done
