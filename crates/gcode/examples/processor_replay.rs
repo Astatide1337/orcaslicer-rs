@@ -19,8 +19,16 @@ fn replay(input: &str, flavor: i32, bbl: bool, multi: bool) -> String {
     }
     let mut p = GCodeProcessor::with_printer(c, bbl);
     p.process_buffer(input);
-    let r = p.finalize();
+    dump(p.finalize())
+}
+fn dump(r: orca_gcode::processor::ProcessorResult) -> String {
     let mut s = String::new();
+    if !r.lines_ends.is_empty() {
+        for n in r.lines_ends {
+            write!(s, "{n:x} ").unwrap();
+        }
+        s.push_str("E\n");
+    }
     for v in r.moves {
         write!(s, "{:x} {:x} {:x} {:x} {:x} ", v.gcode_id, v.kind as u8, v.role as u8, v.tool, v.color).unwrap();
         for x in [
@@ -114,6 +122,13 @@ fn replay(input: &str, flavor: i32, bbl: bool, multi: bool) -> String {
     s
 }
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("file") {
+        print!(
+            "{}",
+            dump(GCodeProcessor::process_file(std::path::Path::new(&std::env::args().nth(2).unwrap())).unwrap())
+        );
+        return;
+    }
     print!(
         "{}",
         replay(

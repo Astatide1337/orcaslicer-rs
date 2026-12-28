@@ -64,6 +64,9 @@ for file in oracle/gcode/layers.txt "$@"; do
         if grep -q '^; filament_diameter = 1.75,1.75' "$file"; then printer+=(multi); fi
     fi
     for input in "$file" "$work/mutated"; do
+        "$work/processor" file "$resources" "$input" >"$work/expected"
+        "${CARGO_TARGET_DIR:-target}/debug/examples/processor_replay" file "$input" >"$work/actual"
+        cmp "$work/expected" "$work/actual"
         for flavor in {0..12}; do
             "$work/processor" "$flavor" "$resources" "${printer[@]}" <"$input" >"$work/expected"
             "${CARGO_TARGET_DIR:-target}/debug/examples/processor_replay" "$flavor" "${printer[@]}" <"$input" >"$work/actual"

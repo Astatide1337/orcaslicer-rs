@@ -1,5 +1,6 @@
 //! GCode/GCodeProcessor.cpp
 mod arc;
+mod file;
 mod results;
 pub use results::{MassLocator, ObjectMass, SliceWarning, Sum};
 mod tags;
@@ -66,6 +67,8 @@ pub struct MoveVertex {
 }
 #[derive(Default)]
 pub struct ProcessorResult {
+    pub filename: std::path::PathBuf,
+    pub lines_ends: Vec<usize>,
     pub plate_mass: ObjectMass,
     pub object_masses: Vec<ObjectMass>,
     pub body_masses: Vec<ObjectMass>,
@@ -155,6 +158,7 @@ impl Position {
 }
 #[derive(Default)]
 struct Status {
+    unknown_file: bool,
     homing_delay: bool,
     bed: i32,
     cached_rate: Option<f32>,
@@ -238,55 +242,54 @@ impl GCodeProcessor {
     }
     pub fn process_buffer(&mut self, text: &str) {
         for raw in text.lines() {
-            self.status.line += 1;
-            self.pos.start = self.pos.end;
-            if let Some(comment) = raw.trim_start().strip_prefix(';') {
-                if comment.starts_with(['V', 'v']) {
-                    self.command(&GCodeLine::parse(comment));
-                } else {
-                    self.tag(comment);
-                }
-                continue;
+            self.process_line(raw);
+        }
+    }
+    fn process_line(&mut self, raw: &str) {
+        self.status.line += 1;
+        self.pos.start = self.pos.end;
+        if let Some(comment) = raw.trim_start().strip_prefix(';') {
+            if comment.starts_with(['V', 'v']) {
+                self.command(&GCodeLine::parse(comment));
+            } else {
+                self.tag(comment);
             }
-            let line = GCodeLine::parse(raw);
-            match line.cmd() {
-                "G2" | "G3" => self.arc(&line, line.cmd() == "G2"),
-                "G0" | "G1" => {
-                    let read = |a| {
-                        line.has(a).then(|| {
-                            if self.config.gcode_flavor == Klipper {
-                                line.precise_value(a)
-                            } else {
-                                line.value(a) as f64
-                            }
-                        })
-                    };
-                    self.linear(std::array::from_fn(|i| read(AXES[i])), read(Axis::F), None, None);
-                }
-                "G20" => self.pos.inches = true,
-                "G21" => self.pos.inches = false,
-                "G90" => self.pos.relative = false,
-                "G91" => self.pos.relative = true,
-                "M82" => self.pos.relative_e = false,
-                "M83" => self.pos.relative_e = true,
-                "G92" => {
-                    let mut any = false;
-                    for (i, &a) in AXES[..4].iter().enumerate() {
-                        if line.has(a) {
-                            any = true;
-                            let v = (line.value(a) * self.pos.scale()) as f64;
-                            if i == 3 { self.pos.end[i] = v } else { self.pos.origin[i] = self.pos.end[i] - v }
-                        }
-                    }
-                    if !line.has(Axis::E) {
-                        self.synchronize(0., MoveType::Noop);
-                    }
-                    if !any && !line.has_unknown_axis() {
-                        self.pos.origin = self.pos.end;
-                    }
-                }
-                _ => self.command(&line),
+            return;
+        }
+        let line = GCodeLine::parse(raw);
+        match line.cmd() {
+            "G2" | "G3" => self.arc(&line, line.cmd() == "G2"),
+            "G0" | "G1" => {
+                let read = |a| {
+                    line.has(a).then(|| {
+                        if self.config.gcode_flavor == Klipper { line.precise_value(a) } else { line.value(a) as f64 }
+                    })
+                };
+                self.linear(std::array::from_fn(|i| read(AXES[i])), read(Axis::F), None, None);
             }
+            "G20" => self.pos.inches = true,
+            "G21" => self.pos.inches = false,
+            "G90" => self.pos.relative = false,
+            "G91" => self.pos.relative = true,
+            "M82" => self.pos.relative_e = false,
+            "M83" => self.pos.relative_e = true,
+            "G92" => {
+                let mut any = false;
+                for (i, &a) in AXES[..4].iter().enumerate() {
+                    if line.has(a) {
+                        any = true;
+                        let v = (line.value(a) * self.pos.scale()) as f64;
+                        if i == 3 { self.pos.end[i] = v } else { self.pos.origin[i] = self.pos.end[i] - v }
+                    }
+                }
+                if !line.has(Axis::E) {
+                    self.synchronize(0., MoveType::Noop);
+                }
+                if !any && !line.has_unknown_axis() {
+                    self.pos.origin = self.pos.end;
+                }
+            }
+            _ => self.command(&line),
         }
     }
     fn linear(&mut self, axes: [Option<f64>; 4], rate: Option<f64>, remaining: Option<u32>, arc: Option<ArcChord>) {

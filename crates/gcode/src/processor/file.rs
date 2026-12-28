@@ -1,0 +1,85 @@
+use super::*;
+use crate::{GCodeError, GCodeReader};
+use orca_config::{
+    DynamicConfig, SubstitutionContext, SubstitutionRule, enums::GCodeFlavor::*, static_config::StaticConfig,
+};
+use std::path::Path;
+
+impl GCodeProcessor {
+    pub fn process_file(path: &Path) -> Result<ProcessorResult, GCodeError> {
+        Self::process_file_with_cancel(path, || Ok(()))
+    }
+    pub fn process_file_with_cancel(
+        path: &Path,
+        mut cancel: impl FnMut() -> Result<(), GCodeError>,
+    ) -> Result<ProcessorResult, GCodeError> {
+        let bytes = std::fs::read(path).map_err(|e| GCodeError(e.to_string()))?;
+        // Only these producer names are enabled in the 2.5.5 table.
+        let orca = bytes.split(|&b| b == b'\n').any(|line| {
+            let s = String::from_utf8_lossy(line);
+            s.trim_start().strip_prefix(';').is_some_and(|c| c.contains("OrcaSlicer") || c.contains("BambuStudio"))
+        });
+        let mut config = PrintConfig::default();
+        if orca {
+            let mut dynamic = DynamicConfig::default();
+            dynamic
+                .load_gcode(&bytes, &mut SubstitutionContext::new(SubstitutionRule::EnableSilent))
+                .and_then(|()| config.apply(&dynamic))
+                .map_err(|e| GCodeError(e.to_string()))?;
+            config.filament_map.resize(config.filament_colour.len(), 1);
+            let n = config.filament_diameter.len();
+            config.filament_density.resize(n, 1.245);
+            config.filament_cost.resize(n, 29.99);
+            config.required_nozzle_HRC.resize(n, 0);
+            config.temperature_vitrification.resize(n, 0);
+        } else {
+            config.gcode_flavor = RepRapSprinter;
+            config.filament_diameter = vec![1.75; 5];
+            config.filament_density = vec![1.245; 5];
+            config.filament_cost = vec![29.99; 5];
+            config.initial_layer_print_height = 0.;
+        }
+        drop(bytes);
+        let bbl = config.printer_model.is_empty() || config.printer_model.starts_with("Bambu Lab");
+        let mut p = Self::with_printer(config, bbl);
+        p.result.filename = path.to_owned();
+        p.status.unknown_file = !orca;
+        for (i, l) in p.limits.iter_mut().enumerate() {
+            if !orca {
+                l.extrusion = 0.;
+                l.travel = 0.;
+                l.retract = 0.;
+                l.max = [0.; 3];
+                continue;
+            }
+            let c = &p.config;
+            let t = if matches!(c.gcode_flavor, MarlinLegacy | Klipper) {
+                l.max[0]
+            } else if c.gcode_flavor == MarlinFirmware {
+                *get_at(&c.machine_max_acceleration_travel, i) as f32
+            } else {
+                *get_at(&PrintConfig::default().machine_max_acceleration_travel, i) as f32
+            };
+            l.max[2] = t;
+            l.travel = if t > 0. { t } else { 1250. };
+        }
+        let mut reader = GCodeReader::new(&p.config);
+        let mut error = None;
+        p.result.lines_ends = reader
+            .parse_file_raw(path, |r, line| {
+                if (p.status.line + 1).is_multiple_of(10000)
+                    && let Err(e) = cancel()
+                {
+                    error = Some(e);
+                    r.quit_parsing();
+                    return;
+                }
+                p.process_line(line);
+            })
+            .map_err(|e| GCodeError(e.to_string()))?;
+        if let Some(e) = error {
+            return Err(e);
+        }
+        Ok(p.finalize())
+    }
+}

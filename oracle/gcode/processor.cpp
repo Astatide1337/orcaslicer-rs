@@ -21,12 +21,21 @@ int main(int argc,char**argv){
     c.machine_max_junction_deviation.values={0.017};
     c.temperature_vitrification.values={30};c.nozzle_hrc.value=15;c.required_nozzle_HRC.values={35};
     GCodeProcessor p;
+    if(std::string(argv[1])=="file"){
+        GCodeProcessor::s_IsBBLPrinter=true;
+        p.process_file(argv[3]);
+    } else {
     p.apply_config(c);
     p.initialize("");
     p.initialize_result_moves();
     p.process_buffer(std::string(std::istreambuf_iterator<char>(std::cin),{}));
     p.finalize(false);
+    }
     const auto &r=p.get_result();
+    if(!r.lines_ends.empty()){
+        for(auto n:r.lines_ends)bits(n);
+        std::cout<<"E\n";
+    }
     for(auto &v:r.moves){
         bits(v.gcode_id);bits(uint32_t(v.type));bits(uint32_t(v.extrusion_role));bits(v.extruder_id);bits(v.cp_color_id);
         for(float x:{v.position.x(),v.position.y(),v.position.z(),v.delta_extruder,v.feedrate,v.actual_feedrate,v.width,v.height,v.mm3_per_mm,v.travel_dist,v.fan_speed,v.temperature,v.pressure_advance,v.acceleration,v.jerk,v.time[0],v.time[1],v.layer_duration})bits(x);

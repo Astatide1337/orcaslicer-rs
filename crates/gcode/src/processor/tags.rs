@@ -29,6 +29,11 @@ pub struct CustomCode {
 impl GCodeProcessor {
     pub(super) fn tag(&mut self, text: &str) {
         let b = self.bbl;
+        if self.status.unknown_file
+            && ["WIDTH:", "HEIGHT:", " LINE_WIDTH: ", " LAYER_HEIGHT: "].iter().any(|key| text.starts_with(key))
+        {
+            return;
+        }
         let tag = |a, bbl| if b { bbl } else { a };
         if let Some(name) = text.strip_prefix(tag("TYPE:", " FEATURE: ")) {
             self.result.filament.finish_role(self.current.tool as usize, self.current.role);
@@ -201,7 +206,7 @@ impl GCodeProcessor {
     }
     pub(super) fn tool(&mut self, text: &str) {
         let Ok(id) = text[..text.bytes().take_while(u8::is_ascii_digit).count()].parse::<usize>() else { return };
-        if id >= self.tags.colors.len() || id >= 255 || self.tags.tool == Some(id) {
+        if self.status.unknown_file || id >= self.tags.colors.len() || id >= 255 || self.tags.tool == Some(id) {
             return;
         }
         let old = self.extruder();
