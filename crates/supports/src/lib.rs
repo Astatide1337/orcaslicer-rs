@@ -181,3 +181,9 @@ pub use generate::*;
 
 mod bed;
 pub use bed::BeltFloor;
+mod tree_overhang;
+pub use tree_overhang::*;
+mod tree_contacts;
+pub use tree_contacts::*;
+mod tree_drop;
+pub use tree_drop::drop_nodes;

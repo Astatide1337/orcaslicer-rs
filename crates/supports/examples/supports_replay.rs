@@ -184,7 +184,7 @@ fn model_paths(
         v.config.set_deserialize("extruder", "2", &mut ctx).unwrap();
     }
     if let Some(paint) = r["paint"].as_str() {
-        assert!(v.supported_facets.set_triangle_from_string(0, paint));
+        assert!(v.supported_facets.set_triangle_from_string(r["face"].as_u64().unwrap_or(0) as usize, paint));
     }
     if r["bridge"] == true {
         let mut pier = its_make_cube(2., 8., h);
@@ -193,6 +193,11 @@ fn model_paths(
     }
     if r["ledge"] == true {
         volume(obj, its_make_cube(9., 8., 0.4), ModelPart);
+    }
+    if r["hole"] == true {
+        let mut hole = its_make_cube(1.5, 2., h + 2.);
+        hole.translate([6., 3., 0.]);
+        volume(obj, hole, NegativeVolume);
     }
     if let Some(modifier) = r.get("modifier") {
         let mut m = its_make_cube(2., 4., h + 1.);
@@ -215,10 +220,85 @@ fn model_paths(
     o.slice(&print.settings).unwrap();
     o.make_perimeters(&print.settings, 1000).unwrap();
     o.detect_surfaces_type(&print.settings).unwrap();
+    if let Some(shear) = r["belt"].as_f64() {
+        use orca_slicer::slicing::BeltAxis;
+        o.slicing.belt_floor_shear_factor = shear;
+        o.slicing.belt_floor_from_axis = if r["axis"] == 0 { BeltAxis::X } else { BeltAxis::Y };
+        o.slicing.belt_floor_z_shift = r["shift"].as_f64().unwrap();
+    }
     let started = std::time::Instant::now();
     let masks = Annotations::from_object(o, print.settings.scale);
-    let layers = generate(&print.settings, o, &masks).unwrap();
+    if r["tree_generation"] == "contacts" || r["tree_generation"] == "columns" {
+        let areas = tree_overhangs(&print.settings, o, &masks).unwrap();
+        let mut levels =
+            plan_tree_layers(o, print.settings.config.independent_support_layer_height, tree_contacts(o, &areas));
+        if r["tree_generation"] == "columns" {
+            drop_nodes(&print.settings, o, &mut levels).unwrap();
+        }
+        *elapsed += started.elapsed();
+        let mut result = vec![];
+        for (i, layer) in levels.iter().enumerate() {
+            for n in &layer.contacts {
+                result.push(json!([
+                    i,
+                    n.position.x,
+                    n.position.y,
+                    n.print_z.to_bits(),
+                    n.height.to_bits(),
+                    n.radius.to_bits(),
+                    n.distance_to_top,
+                    n.roof_layers,
+                    n.corner,
+                    n.sharp,
+                    n.polygon,
+                    n.distance_mm.to_bits(),
+                    dump(&n.overhang.contours().cloned().collect::<Vec<_>>())
+                ]));
+            }
+        }
+        return json!([
+            levels.iter().map(|l| json!([l.print_z.to_bits(), l.height.to_bits(), l.object_layer])).collect::<Vec<_>>(),
+            result
+        ]);
+    }
+    if r["tree_generation"] == "overhangs" {
+        let areas = tree_overhangs(&print.settings, o, &masks).unwrap();
+        *elapsed += started.elapsed();
+        return json!(
+            areas
+                .iter()
+                .zip(&o.layers)
+                .filter(|(a, _)| a.areas().next().is_some())
+                .map(|(a, l)| json!([
+                    l.id,
+                    dump(&a.areas().flat_map(ExPolygon::contours).cloned().collect::<Vec<_>>())
+                ]))
+                .collect::<Vec<_>>()
+        );
+    }
+    let layers = match generate(&print.settings, o, &masks) {
+        Ok(layers) => layers,
+        Err(orca_slicer::print::Error::Unported(stage)) if r["tree_generation"] == "full" => {
+            *elapsed += started.elapsed();
+            return json!({"unported":stage});
+        }
+        Err(e) => panic!("{e}"),
+    };
     *elapsed += started.elapsed();
+    if r["tree_generation"] == "full" {
+        return json!(
+            layers
+                .iter()
+                .map(|l| json!([
+                    l.print_z.to_bits(),
+                    l.height.to_bits(),
+                    l.interface_id,
+                    dump(&l.islands.iter().flat_map(ExPolygon::contours).cloned().collect::<Vec<_>>()),
+                    entities(&l.fills)
+                ]))
+                .collect::<Vec<_>>()
+        );
+    }
     if o.config.thick_bridges {
         for (layer, typed) in object.iter_mut().zip(&mut o.layers) {
             layer.regions = std::mem::take(&mut typed.regions);
@@ -240,6 +320,9 @@ fn model_paths(
 }
 
 fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
+    if v.get("tree_generation").is_some() {
+        return model_paths(v, elapsed, &mut [], &mut vec![]);
+    }
     let s = &v["settings"];
     let g = &v["gaps"];
     let r = &v["raft_params"];
@@ -466,7 +549,7 @@ fn entities(c: &orca_toolpath::ExtrusionEntityCollection) -> V {
             E::MultiPath { paths, can_reverse, .. } => {
                 json!(["multi", can_reverse, paths.iter().map(path).collect::<Vec<_>>()])
             }
-            E::Loop(_) => panic!("unexpected support loop"),
+            E::Loop(l) => json!(["loop", l.loop_role, l.paths.iter().map(path).collect::<Vec<_>>()]),
         })
         .collect();
     json!([c.no_sort, !c.no_sort && c.is_reverse, children])
@@ -476,11 +559,16 @@ fn main() {
     for line in io::stdin().lock().lines() {
         println!("{}", replay(&serde_json::from_str(&line.unwrap()).unwrap(), &mut elapsed));
     }
-    eprintln!("Rust normal supports {elapsed:?}");
+    eprintln!("Rust supports {elapsed:?}");
 }
 #[test]
 fn reference() {
-    let fixture = miniz_oxide::inflate::decompress_to_vec_zlib(include_bytes!("../tests/supports.zlib")).unwrap();
+    compare(include_bytes!("../tests/tree.zlib"));
+    compare(include_bytes!("../tests/supports.zlib"));
+}
+#[cfg(test)]
+fn compare(data: &[u8]) {
+    let fixture = miniz_oxide::inflate::decompress_to_vec_zlib(data).unwrap();
     let mut lines = std::str::from_utf8(&fixture).unwrap().lines();
     while let Some(line) = lines.next() {
         assert_eq!(

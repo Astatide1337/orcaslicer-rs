@@ -401,10 +401,10 @@ src/libslic3r/MeshRepair.hpp	28	todo
 src/libslic3r/MeshSplitImpl.hpp	290	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/MinAreaBoundingBox.cpp	114	partial	crates/geometry	oracle/geometry/boxes.sh
 src/libslic3r/MinAreaBoundingBox.hpp	55	partial	crates/geometry	oracle/geometry/boxes.sh
-src/libslic3r/MinimumSpanningTree.cpp	146	todo		
-src/libslic3r/MinimumSpanningTree.hpp	79	todo		
 src/libslic3r/Model.cpp	4469	partial	crates/model	oracle/model/run.sh oracle/model/place.sh oracle/model/parts.sh oracle/model/profile.sh oracle/plates/run.sh
 src/libslic3r/Model.hpp	1986	partial	crates/model	oracle/model/run.sh oracle/model/place.sh oracle/model/parts.sh oracle/model/profile.sh oracle/plates/run.sh
+src/libslic3r/MinimumSpanningTree.cpp	146	partial	crates/supports/src/tree_drop.rs	oracle/supports/run.sh; Prim adjacency and tie order, no separate leaves query
+src/libslic3r/MinimumSpanningTree.hpp	79	partial	crates/supports/src/tree_drop.rs	oracle/supports/run.sh; Prim adjacency and tie order, no separate leaves query
 src/libslic3r/ModelArrange.cpp	204	todo		
 src/libslic3r/ModelArrange.hpp	103	todo		
 src/libslic3r/MultiMaterialSegmentation.cpp	2504	ported	crates/slices/src/painting	oracle/painting/run.sh
@@ -539,13 +539,13 @@ src/libslic3r/Support/SupportMaterial.hpp	102	partial	crates/supports	oracle/sup
 src/libslic3r/Support/SupportParameters.hpp	341	ported	crates/supports/src/parameters.rs	oracle/supports/run.sh
 src/libslic3r/Support/SupportSpotsGenerator.cpp	1295	partial	crates/slicer/src/print/curled.rs	oracle/curled/run.sh
 src/libslic3r/Support/SupportSpotsGenerator.hpp	160	partial	crates/slicer/src/print/curled.rs	oracle/curled/run.sh
-src/libslic3r/Support/TreeModelVolumes.cpp	945	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; whole columns cached per radius
-src/libslic3r/Support/TreeModelVolumes.hpp	567	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; whole columns cached per radius
-src/libslic3r/Support/TreeSupport.cpp	4101	todo		
-src/libslic3r/Support/TreeSupport.hpp	555	todo		
-src/libslic3r/Support/TreeSupport3D.cpp	4358	todo		
-src/libslic3r/Support/TreeSupport3D.hpp	344	todo		
-src/libslic3r/Support/TreeSupportCommon.hpp	810	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; branch geometry, layer heights and roof placement
+src/libslic3r/Support/TreeModelVolumes.cpp	945	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; collision, avoidance, placement and walls cached by radius and layer
+src/libslic3r/Support/TreeModelVolumes.hpp	567	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; collision, avoidance, placement and walls cached by radius and layer
+src/libslic3r/Support/TreeSupport.cpp	4101	ported	crates/supports/src/tree_contacts.rs	oracle/supports/run.sh; tree_drop.rs and toolpaths.rs cover branch dropping, smoothing, walls, ironing, lightning and belt landings
+src/libslic3r/Support/TreeSupport.hpp	555	ported	crates/supports/src/tree_contacts.rs	oracle/supports/run.sh; tree_drop.rs and toolpaths.rs cover branch dropping, smoothing, walls, ironing, lightning and belt landings
+src/libslic3r/Support/TreeSupport3D.cpp	4358	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; tree/ covers sampling, routing, merging, smoothing, mesh slicing, model contacts, vertical paint and belt clipping
+src/libslic3r/Support/TreeSupport3D.hpp	344	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; tree/ covers sampling, routing, merging, smoothing, mesh slicing, model contacts, vertical paint and belt clipping
+src/libslic3r/Support/TreeSupportCommon.hpp	810	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; branch geometry, layer heights, roof placement and support infill
 src/libslic3r/Surface.cpp	100	ported	crates/geometry/src/surface.rs	oracle/bridge/run.sh
 src/libslic3r/Surface.hpp	319	ported	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/SurfaceCollection.cpp	174	ported	crates/geometry/src/surface.rs	oracle/bridge/run.sh

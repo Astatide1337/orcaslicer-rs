@@ -1012,17 +1012,17 @@ pub enum PointInPolygonResult {
 #[inline]
 pub fn get_segment_intersect_pt(ln1a: Point64, ln1b: Point64, ln2a: Point64, ln2b: Point64, ip: &mut Point64) -> bool {
     // https://en.wikipedia.org/wiki/Line%E2%80%93line_intersection
-    let dx1 = (ln1b.x - ln1a.x) as f64;
-    let dy1 = (ln1b.y - ln1a.y) as f64;
-    let dx2 = (ln2b.x - ln2a.x) as f64;
-    let dy2 = (ln2b.y - ln2a.y) as f64;
+    let dx1 = ln1b.x.wrapping_sub(ln1a.x) as f64;
+    let dy1 = ln1b.y.wrapping_sub(ln1a.y) as f64;
+    let dx2 = ln2b.x.wrapping_sub(ln2a.x) as f64;
+    let dy2 = ln2b.y.wrapping_sub(ln2a.y) as f64;
 
     let det = dy1 * dx2 - dy2 * dx1;
     if det == 0.0 {
         return false;
     }
 
-    let t = (((ln1a.x - ln2a.x) as f64) * dy2 - ((ln1a.y - ln2a.y) as f64) * dx2) / det;
+    let t = ((ln1a.x.wrapping_sub(ln2a.x) as f64) * dy2 - (ln1a.y.wrapping_sub(ln2a.y) as f64) * dx2) / det;
 
     if t <= 0.0 {
         *ip = ln1a;
@@ -1077,10 +1077,10 @@ pub fn get_segment_intersect_pt_d(ln1a: PointD, ln1b: PointD, ln2a: PointD, ln2b
 /// Direct port from clipper.core.h line 796 - simplified version for Point64
 #[inline]
 pub fn is_collinear(pt1: Point64, shared_pt: Point64, pt2: Point64) -> bool {
-    let a = shared_pt.x - pt1.x;
-    let b = pt2.y - shared_pt.y;
-    let c = shared_pt.y - pt1.y;
-    let d = pt2.x - shared_pt.x;
+    let a = shared_pt.x.wrapping_sub(pt1.x);
+    let b = pt2.y.wrapping_sub(shared_pt.y);
+    let c = shared_pt.y.wrapping_sub(pt1.y);
+    let d = pt2.x.wrapping_sub(shared_pt.x);
 
     // When checking for collinearity with very large coordinate values
     // ProductsAreEqual is more accurate than using CrossProduct

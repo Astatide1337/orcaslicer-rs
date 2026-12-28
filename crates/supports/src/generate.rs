@@ -1,4 +1,4 @@
-//! Generate normal supports from the typed slices and walls of a print object.
+//! Generate supports from the typed slices and walls of a print object.
 use crate::*;
 use orca_config::enums::SupportType;
 use orca_geometry::{EndType, ExPolygon, Polyline, SurfaceType, diff_pl, offset_lines};
@@ -10,6 +10,7 @@ use orca_toolpath::{ExtrusionEntity as Entity, ExtrusionRole as Role, FlowError,
 pub struct Annotations {
     pub blockers: Vec<Vec<Polygon>>,
     pub enforcers: Vec<Vec<Polygon>>,
+    pub vertical: Vec<Vec<(orca_geometry::Point, orca_geometry::Point)>>,
     pub unsupported_edges: Vec<Vec<Vec<Polyline>>>,
     pub brim: Vec<Polygon>,
 }
@@ -64,10 +65,7 @@ impl BridgeGeometry<'_> {
 
 pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> Result<Vec<SupportLayer>> {
     let object = &o.layers;
-    if !o.has_support_material()
-        || object.is_empty()
-        || matches!(o.config.support_type, SupportType::Tree | SupportType::TreeAuto)
-    {
+    if !o.has_support_material() || object.is_empty() {
         return Ok(vec![]);
     }
     let p = &o.slicing;
@@ -87,6 +85,40 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
             bambu: print.is_bbl_printer,
         },
     )?;
+    if matches!(c.support_type, SupportType::Tree | SupportType::TreeAuto) {
+        use orca_config::enums::SupportMaterialStyle;
+        let areas = tree_overhangs(print, o, masks)?;
+
+        if q.style != SupportMaterialStyle::TreeOrganic {
+            let mut levels = plan_tree_layers(o, q.independent, contacts_with_floor(o, &areas, q.belt));
+            if levels.iter().any(|l| !l.contacts.is_empty()) {
+                drop_nodes(print, o, &mut levels)?;
+                return crate::toolpaths::tree_columns(
+                    print,
+                    o,
+                    &q,
+                    &levels,
+                    &areas.into_iter().map(|l| l.sharp_slices).collect::<Vec<_>>(),
+                );
+            }
+            return if p.has_raft() { Ok(crate::toolpaths::tree_raft(o, &q, &[])?) } else { Ok(vec![]) };
+        }
+        let mut q = q;
+        q.sheath = true;
+        let roofs = tree::organic_supports(print, o, &q, masks, &areas)?;
+        let top: Vec<_> = roofs.contacts.into_values().collect();
+        let mut mid = roofs.base;
+        let bottom = roofs.bottom;
+        let (interfaces, transitions) = q.project_interfaces(
+            scale,
+            &bottom,
+            &top,
+            &mut mid,
+            roofs.interfaces.into_values().collect(),
+            roofs.transitions.into_values().collect(),
+        );
+        return finish(print, o, masks, &q, Generated { bottom, top, mid, interfaces, transitions });
+    }
     let nozzle = |id| {
         print.config.nozzle_diameter_for_filament(id, print.is_bbl_printer).ok_or(FlowError::Missing("nozzle_diameter"))
     };
@@ -258,7 +290,7 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         sharp: &sharp,
         surfaces: &surfaces,
     };
-    let (mut bottom, areas) = projection.project_contacts(&top);
+    let (bottom, areas) = projection.project_contacts(&top);
     let mut mid = intermediate_layers(p, object, &bottom, &mut top, !q.independent, q.min_height);
     crate::base::trim_by_object(p, object, &mut top, &sharp, q.gap_xy, &clearance);
     if let Some(belt) = q.belt {
@@ -276,7 +308,32 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         belt.trim(&mut mid);
     }
     trim_top_contacts(&bottom, &mut top);
-    let (mut interfaces, mut transitions) = q.generate_interfaces(scale, &bottom, &top, &mut mid);
+    let (interfaces, transitions) = q.generate_interfaces(scale, &bottom, &top, &mut mid);
+    finish(print, o, masks, &q, Generated { bottom, top, mid, interfaces, transitions })
+}
+
+#[derive(Default)]
+struct Generated {
+    bottom: Vec<GeneratorLayer>,
+    top: Vec<GeneratorLayer>,
+    mid: Vec<GeneratorLayer>,
+    interfaces: Vec<GeneratorLayer>,
+    transitions: Vec<GeneratorLayer>,
+}
+
+fn finish(
+    print: &PrintSettings,
+    o: &PrintObject,
+    masks: &Annotations,
+    q: &SupportParameters,
+    generated: Generated,
+) -> Result<Vec<SupportLayer>> {
+    let Generated { mut bottom, mut top, mut mid, mut interfaces, mut transitions } = generated;
+    let object = &o.layers;
+    let c = &o.config;
+    let p = &o.slicing;
+    let scale = print.scale;
+    let extruders = o.object_filaments(print.config.filament_diameter.len(), o.has_brim());
     let brim = if o.has_brim() && masks.brim.is_empty() {
         brim_mask(&object[0].lslices, c.brim_type, scale.scale(c.brim_object_gap) as f32)
     } else {
@@ -301,6 +358,17 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         .collect();
     crate::bed::trim_exclusions(print, o, &extruders, &mut all);
     let mut installed = install_layers(&mut all);
+    if q.style == orca_config::enums::SupportMaterialStyle::TreeOrganic
+        && let Some(instance) = o.instances.first()
+    {
+        let bed = crate::bed::tree_bed(print, instance.shift);
+        for (layer, _) in all {
+            layer.polygons = orca_geometry::intersection(&layer.polygons, &bed);
+            if let Some(belt) = q.belt {
+                belt.trim(std::slice::from_mut(layer))
+            }
+        }
+    }
     q.toolpaths(
         p,
         &mut installed,
@@ -323,7 +391,8 @@ impl Annotations {
         use orca_model::{ModelVolumeType as Type, TriangleSelector};
         let zs: Vec<_> = o.layers.iter().map(|l| l.slice_z as f32).collect();
         let trafo = o.trafo_centered(scale);
-        let masks = |kind, state| {
+        let mut vertical = vec![vec![]; zs.len()];
+        let mut masks = |kind, state| {
             let mut result: Vec<Vec<Polygon>> = vec![vec![]; zs.len()];
             let mut merge = vec![false; zs.len()];
             for v in o.model.volumes.iter().filter(|v| v.kind == kind) {
@@ -347,13 +416,29 @@ impl Annotations {
                     continue;
                 }
                 let params = MeshSlicingParams { scale, trafo: trafo.compose(v.transform), ..Default::default() };
-                for (layer, paint) in result.iter_mut().zip(slice_mesh_slabs(&mesh, &zs, params).bottom) {
+                let slabs = slice_mesh_slabs(&mesh, &zs, params);
+                if state == 1 {
+                    use orca_geometry::Point;
+                    for ([x, y, z], normal) in slabs.vertical_points {
+                        let i = zs.partition_point(|&h| h < z);
+                        if i > 0 && i < zs.len() {
+                            vertical[i].push((
+                                Point::new(x as i64, y as i64),
+                                Point::new(scale.scaled(normal[0] as f64), scale.scaled(normal[1] as f64)),
+                            ));
+                        }
+                    }
+                }
+                for (layer, paint) in result.iter_mut().zip(slabs.bottom) {
                     layer.extend(paint);
                 }
             }
             result
         };
         let mut blockers = masks(Type::SupportBlocker, 2);
+        if matches!(o.config.support_type, SupportType::Tree | SupportType::TreeAuto) {
+            return Self { blockers, enforcers: masks(Type::SupportEnforcer, 1), vertical, ..Default::default() };
+        }
         for ps in &mut blockers {
             if !ps.is_empty() {
                 *ps = offset(&union(ps), (1000. * scale.scaled_epsilon()) as f32, Join::MITER);
