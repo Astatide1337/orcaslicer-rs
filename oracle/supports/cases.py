@@ -43,5 +43,7 @@ for i in range(int(sys.argv[2])):
         config["bridge_no_support"] = "1"
     if i % 7 == 2:
         config["support_interface_loop_pattern"] = "1"
+    if i % 9 == 5:
+        config["thick_bridges"] = "1"
     request["tree"] = [0, 200000, 450000, 1600000, 800000][i % 5]
     print(json.dumps(request))

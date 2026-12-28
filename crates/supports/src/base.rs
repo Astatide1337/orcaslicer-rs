@@ -100,6 +100,7 @@ pub struct BaseAreas<'a> {
     pub projected: &'a [Vec<Polygon>],
     pub sharp_tails: &'a [Vec<ExPolygon>],
     pub gap_xy: f64,
+    pub bridges: &'a [BridgeClearance],
 }
 
 /// Base projection and flat-bed clearance for ordinary object slices.
@@ -147,7 +148,7 @@ pub fn generate_base_layers(
         l.kind = Kind::Base;
         l.polygons = if trim.is_empty() { paths } else { diff_with(&paths, &trim, Safety::Offset) };
     }
-    trim_by_object(p, object, mid, input.sharp_tails, input.gap_xy);
+    trim_by_object(p, object, mid, input.sharp_tails, input.gap_xy, input.bridges);
 }
 
 pub(crate) fn trim_by_object(
@@ -156,6 +157,7 @@ pub(crate) fn trim_by_object(
     layers: &mut [G],
     sharp_tails: &[Vec<ExPolygon>],
     gap_xy: f64,
+    bridges: &[BridgeClearance],
 ) {
     for l in layers {
         if l.polygons.is_empty() || l.print_z < p.raft_contact_top_z + EPSILON {
@@ -163,10 +165,12 @@ pub(crate) fn trim_by_object(
         }
         let mut trim = Vec::new();
         let start = object.partition_point(|o| o.print_z < l.bottom_print_z() - p.gap_object_support + EPSILON);
+        let mut end = start;
         for (j, o) in object.iter().enumerate().skip(start) {
             if o.print_z - o.height > l.print_z + p.gap_support_object - EPSILON {
                 break;
             }
+            end = j + 1;
             let overlap = (l.print_z - o.print_z).abs() < EPSILON
                 || (l.print_z < o.print_z && l.print_z > o.print_z - o.height)
                 || (l.print_z > o.print_z && l.bottom_z < o.print_z - EPSILON);
@@ -177,6 +181,37 @@ pub(crate) fn trim_by_object(
                 });
                 let gap = if overlap && !sharp { gap_xy } else { 0.2f32 as f64 };
                 trim.extend(offset(std::slice::from_ref(ex), Scale::Standard.scale(gap) as f32, Join::SQUARE));
+            }
+        }
+        if !p.zero_gap_interface_top && !bridges.is_empty() {
+            for o in &object[end..] {
+                let mut found = false;
+                for (region, b) in o.regions.iter().zip(bridges) {
+                    if o.print_z - b.height > l.print_z + p.gap_support_object - EPSILON {
+                        break;
+                    }
+                    found = true;
+                    let overlap = (l.print_z - o.print_z).abs() < EPSILON
+                        || (l.print_z < o.print_z && l.print_z > o.print_z - b.height)
+                        || (l.print_z > o.print_z && l.bottom_z < o.print_z - EPSILON);
+                    let gap = Scale::Standard.scale(if overlap { gap_xy } else { 0.2f32 as f64 }) as f32;
+                    let surfaces: Vec<_> = region
+                        .fill_surfaces
+                        .surfaces
+                        .iter()
+                        .filter(|s| s.surface_type == SurfaceType::BottomBridge)
+                        .map(|s| s.expolygon.clone())
+                        .collect();
+                    trim.extend(offset(&surfaces, gap, Join::SQUARE));
+                    if b.walls {
+                        for e in &region.perimeters.entities {
+                            bridge_walls(e, Scale::Standard.scale(gap_xy) as f32, &mut trim);
+                        }
+                    }
+                }
+                if !found {
+                    break;
+                }
             }
         }
         l.polygons = diff(&l.polygons, &trim);
@@ -237,5 +272,45 @@ pub(crate) fn propagate(
             next.push(height);
         }
         heights = next;
+    }
+}
+
+/// Thickness and overhang-wall settings of each printing region.
+#[derive(Clone, Copy)]
+pub struct BridgeClearance {
+    pub height: f64,
+    pub walls: bool,
+}
+fn bridge_walls(e: &orca_toolpath::ExtrusionEntity, gap: f32, trim: &mut Vec<Polygon>) {
+    use orca_toolpath::{ExtrusionEntity as Entity, ExtrusionRole};
+    match e {
+        Entity::Collection(c) => {
+            for e in &c.entities {
+                bridge_walls(e, gap, trim);
+            }
+        }
+        Entity::Loop(l) => {
+            for path in &l.paths {
+                if path.role != ExtrusionRole::OverhangPerimeter || path.polyline.points.len() < 2 {
+                    continue;
+                }
+                let expand = 0.5 * Scale::Standard.scale(path.width as f64) as f32 + gap;
+                let mut line = path.polyline.to_polyline();
+                if line.points.first() != line.points.last() {
+                    trim.extend(offset_lines(&line, expand, Join::SQUARE, EndType::Butt, 0.));
+                } else if line.points.len() >= 3 {
+                    line.points.pop();
+                    let mut p = Polygon { points: line.points };
+                    p.set_counter_clockwise(true);
+                    trim.extend(offset_polygon(&p, expand, Join::SQUARE));
+                    let mut holes = offset_polygon(&p, -expand, Join::SQUARE);
+                    for h in &mut holes {
+                        h.points.reverse();
+                    }
+                    trim.extend(holes);
+                }
+            }
+        }
+        _ => {}
     }
 }

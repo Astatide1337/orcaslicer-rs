@@ -91,6 +91,16 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         print.config.nozzle_diameter_for_filament(id, print.is_bbl_printer).ok_or(FlowError::Missing("nozzle_diameter"))
     };
     let width = scale.scale(c.line_width.abs_value(nozzle(c.support_interface_filament)?));
+    let clearance: Vec<_> = o
+        .regions
+        .all
+        .iter()
+        .filter(|_| c.thick_bridges)
+        .map(|r| BridgeClearance {
+            height: r.bridging_height_average(&print.config),
+            walls: r.config.detect_overhang_wall,
+        })
+        .collect();
     let mut sharp = vec![vec![]; object.len()];
     let mut areas = vec![vec![]; object.len()];
     let mut cantilevers = vec![vec![]; object.len()];
@@ -213,8 +223,15 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         .then(|| {
             o.regions.all.iter().map(|r| r.bridging_height_average(&print.config)).sum::<f64>() / l.regions.len() as f64
         });
-        let projection =
-            Projection { slicing: p, support: &q, object, covered: &covered, sharp: &sharp, surfaces: &surfaces };
+        let projection = Projection {
+            bridges: &clearance,
+            slicing: p,
+            support: &q,
+            object,
+            covered: &covered,
+            sharp: &sharp,
+            surfaces: &surfaces,
+        };
         for mut layer in top_contact_layers(p, object, i, q.independent, q.min_height, bridge) {
             layer.polygons = contact.contact.clone();
             let mut raw = contact.overhang.clone();
@@ -231,8 +248,15 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
     if top.is_empty() {
         return Ok(vec![]);
     }
-    let projection =
-        Projection { slicing: p, support: &q, object, covered: &covered, sharp: &sharp, surfaces: &surfaces };
+    let projection = Projection {
+        bridges: &clearance,
+        slicing: p,
+        support: &q,
+        object,
+        covered: &covered,
+        sharp: &sharp,
+        surfaces: &surfaces,
+    };
     let (mut bottom, areas) = projection.project_contacts(&top);
     let mut mid = intermediate_layers(p, object, &bottom, &mut top, !q.independent, q.min_height);
     generate_base_layers(
@@ -241,7 +265,7 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         &bottom,
         &top,
         &mut mid,
-        BaseAreas { projected: &areas, sharp_tails: &sharp, gap_xy: q.gap_xy },
+        BaseAreas { bridges: &clearance, projected: &areas, sharp_tails: &sharp, gap_xy: q.gap_xy },
     );
     trim_top_contacts(&bottom, &mut top);
     let (mut interfaces, mut transitions) = q.generate_interfaces(scale, &bottom, &top, &mut mid);

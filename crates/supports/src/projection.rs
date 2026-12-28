@@ -7,6 +7,7 @@ use orca_slicer::{print::Layer, slicing::SlicingParameters};
 
 pub struct Projection<'a> {
     pub slicing: &'a SlicingParameters,
+    pub bridges: &'a [crate::BridgeClearance],
     pub support: &'a SupportParameters,
     pub object: &'a [Layer],
     pub covered: &'a [Vec<Polygon>],
@@ -171,7 +172,7 @@ impl Projection<'_> {
             }
         }
         bottom.reverse();
-        trim_by_object(self.slicing, self.object, &mut bottom, self.sharp, self.support.gap_xy);
+        trim_by_object(self.slicing, self.object, &mut bottom, self.sharp, self.support.gap_xy, self.bridges);
         (bottom, areas)
     }
 }

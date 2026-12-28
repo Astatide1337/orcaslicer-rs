@@ -13,7 +13,32 @@ use std::{
 type Paths = Vec<Polygon>;
 const MITER: Join = Join::new(JoinType::Miter, 1.2);
 
+pub const CIRCLE_RESOLUTION: usize = 25;
+pub const TINY_AREA: f64 = 1_000_000.;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineStatus {
+    Invalid,
+    ToModel,
+    ToModelGracious,
+    ToModelGraciousSafe,
+    ToBuildPlate,
+    ToBuildPlateSafe,
+}
+
 pub struct TreeSettings {
+    pub line_width: i64,
+    pub layer_height: i64,
+    pub wall_count: i32,
+    pub branch_distance: i64,
+    pub top_rate: f64,
+    pub min_feature_size: i64,
+    pub support_angle: f64,
+    pub base_spacing: i64,
+    pub first_gap: i64,
+    pub bottom_layers: usize,
+    pub roof_layers: usize,
+    pub min_distance_to_model: usize,
+    pub max_model_growth: i64,
     pub raft: Vec<f64>,
     pub branch: i64,
     pub tip: i64,
@@ -70,6 +95,20 @@ impl TreeSettings {
         }
         let layers = |gap| (scale(gap) as f64 / h as f64).round() as usize;
         Self {
+            line_width: width,
+            layer_height: h,
+            wall_count: c.tree_support_wall_count.max(1),
+            branch_distance: scale(c.tree_support_branch_distance_organic),
+            top_rate: c.tree_support_top_rate,
+            min_feature_size: scale(c.min_feature_size),
+            support_angle: FRAC_PI_2 - ((c.support_threshold_angle + 1) as f64 * PI / 180.).clamp(0., FRAC_PI_2),
+            base_spacing: scale(c.support_base_pattern_spacing),
+            first_gap: scale(c.support_object_first_layer_gap),
+            bottom_layers: usize::try_from(c.support_interface_bottom_layers)
+                .unwrap_or(c.support_interface_top_layers.max(0) as usize),
+            roof_layers: c.support_interface_top_layers.max(0) as usize,
+            min_distance_to_model: ((1_000_000 + h - 1) / h) as usize,
+            max_model_growth: 500_000,
             raft,
             branch,
             tip,
@@ -136,6 +175,30 @@ pub struct InterfacePlacer {
     pub transitions: BTreeMap<usize, GeneratorLayer>,
 }
 impl InterfacePlacer {
+    pub fn add_roofs(
+        &mut self,
+        p: &SlicingParameters,
+        s: &TreeSettings,
+        counts: &InterfaceCounts,
+        layer: usize,
+        roofs: Vec<Paths>,
+    ) {
+        for (depth, paths) in roofs.into_iter().enumerate() {
+            if !paths.is_empty() {
+                self.add_roof(p, s, counts, layer - depth, depth, paths);
+            }
+        }
+    }
+    pub fn add_roof_build_plate(
+        &mut self,
+        p: &SlicingParameters,
+        s: &TreeSettings,
+        counts: &InterfaceCounts,
+        depth: usize,
+        paths: Paths,
+    ) {
+        self.add_roof(p, s, counts, 0, depth.min(counts.top), paths);
+    }
     pub fn add_roof(
         &mut self,
         p: &SlicingParameters,
@@ -171,6 +234,8 @@ pub struct TreeModelVolumes<'a> {
     outlines: Vec<Paths>,
     blockers: Vec<Paths>,
     collisions: BTreeMap<i64, Vec<Paths>>,
+    walls: BTreeMap<(i64, i64), Vec<Paths>>,
+    holefree: BTreeMap<i64, Vec<Paths>>,
     placeable: BTreeMap<i64, Vec<Paths>>,
     avoidance: BTreeMap<(i64, Avoidance, bool), Vec<Paths>>,
 }
@@ -193,6 +258,8 @@ impl<'a> TreeModelVolumes<'a> {
             outlines,
             blockers: masks,
             collisions: BTreeMap::new(),
+            walls: BTreeMap::new(),
+            holefree: BTreeMap::new(),
             placeable: BTreeMap::new(),
             avoidance: BTreeMap::new(),
         }
@@ -217,7 +284,7 @@ impl<'a> TreeModelVolumes<'a> {
         out
     }
     pub fn collision_lower_bound(&self, r: i64, i: usize) -> Option<(i64, &[Polygon])> {
-        self.collisions.range(..=r).next_back().map(|(&r, ls)| (r, ls[i].as_slice()))
+        self.collisions.range(..=r).next_back().and_then(|(&r, ls)| ls.get(i).map(|ps| (r, ps.as_slice())))
     }
     pub fn collision(&mut self, r: i64, minimum: bool) -> &[Paths] {
         let r = self.ceil_radius(r, minimum);
@@ -282,18 +349,75 @@ impl<'a> TreeModelVolumes<'a> {
         }
         &self.placeable[&r]
     }
-    pub fn wall(&mut self, r: i64, i: usize, minimum: bool) -> Paths {
+    /// Fill caches for radii reached by a branch descending from the highest layer.
+    pub fn precalculate(&mut self, max_layer: usize) {
+        let s = self.settings;
+        let delta = s.xy - s.minimum;
+        let mut radii = std::collections::BTreeSet::new();
+        for d in 0..=max_layer {
+            let r = s.radius(d, 0.);
+            for radius in [r, r + delta, s.recommended_min_radius(max_layer - d) + delta] {
+                radii.insert(self.ceil_radius(radius, true));
+            }
+        }
+        self.collision(0, true);
+        self.collision(0, false);
+        self.collision(s.branch, false);
+        for r in radii {
+            self.collision(r, true);
+            if s.on_model {
+                self.placeable(r);
+            }
+            for kind in [Avoidance::Fast, Avoidance::FastSafe, Avoidance::Slow] {
+                self.avoidance(r, kind, false, true);
+                if s.on_model {
+                    self.avoidance(r, kind, true, true);
+                }
+            }
+            if self.outlines.len() < 2 {
+                continue;
+            }
+            self.wall(r, 1, false);
+            if delta != 0 {
+                self.wall(r, 1, true);
+            }
+        }
+    }
+    pub fn clear_all_but_object_collision(&mut self) {
+        self.walls.clear();
+        self.holefree.clear();
+        self.placeable.retain(|&r, _| r == 0);
+        self.avoidance.clear();
+    }
+    pub fn clear(&mut self) {
+        self.clear_all_but_object_collision();
+        self.placeable.clear();
+        self.collisions.clear();
+    }
+    pub fn next_radius(&self, r: i64, minimum: bool) -> i64 {
+        let delta = if minimum { 0 } else { self.settings.xy - self.settings.minimum };
+        self.ceil_radius(r + delta, true) - delta
+    }
+    pub fn wall(&mut self, r: i64, i: usize, minimum: bool) -> &[Polygon] {
+        if i == 0 {
+            return &self.collision(r, minimum)[0];
+        }
         let radius = self.ceil_radius(r, true);
         let zero = self.ceil_radius(0, minimum);
         self.collision(r, true);
         self.collision(0, minimum);
-        if i == 0 {
-            return self.collision(r, minimum)[0].clone();
-        }
-        polygons_simplify(
-            &intersection(&self.collisions[&zero][i], &self.collisions[&radius][i - 1]),
-            self.settings.resolution,
-        )
+        let key = (radius, zero);
+        let layers = self.walls.entry(key).or_insert_with(|| {
+            let mut areas = vec![self.collisions[&zero][0].clone()];
+            for j in 1..self.outlines.len() {
+                areas.push(polygons_simplify(
+                    &intersection(&self.collisions[&zero][j], &self.collisions[&radius][j - 1]),
+                    self.settings.resolution,
+                ));
+            }
+            areas
+        });
+        &layers[i]
     }
     pub fn avoidance(&mut self, r: i64, kind: Avoidance, to_model: bool, minimum: bool) -> &[Paths] {
         let s = self.settings;
@@ -307,8 +431,14 @@ impl<'a> TreeModelVolumes<'a> {
             let large = self.ceil_radius(s.branch, false);
             if holefree {
                 self.collision(s.branch, false);
+                self.holefree.entry(r).or_insert_with(|| {
+                    self.collisions[&large]
+                        .iter()
+                        .map(|ps| polygons_simplify(&offset(&union_ex(ps), (5 - large + r) as f32, join), s.resolution))
+                        .collect()
+                });
             }
-            if to_model {
+            if to_model && s.on_model {
                 self.placeable(r);
             }
             let mut data = vec![self.collision(r, true)[0].clone()];
@@ -323,23 +453,14 @@ impl<'a> TreeModelVolumes<'a> {
                 last = step;
             }
             for i in 1..self.outlines.len() {
-                let holes;
-                let current = if holefree {
-                    holes = polygons_simplify(
-                        &offset(&union_ex(&self.collisions[&large][i]), (5 - large + r) as f32, join),
-                        s.resolution,
-                    );
-                    &holes
-                } else {
-                    &self.collisions[&r][i]
-                };
+                let current = if holefree { &self.holefree[&r][i] } else { &self.collisions[&r][i] };
                 let mut area = data.last().unwrap().clone();
                 for j in 0..count {
                     let mut ps = current.clone();
                     ps.extend(offset(&area, -if j + 1 == count { last } else { step }, join));
                     area = union(&ps);
                 }
-                if to_model {
+                if to_model && s.on_model {
                     area = diff(&area, &self.placeable[&r][i]);
                 }
                 data.push(polygons_simplify(&area, s.resolution));

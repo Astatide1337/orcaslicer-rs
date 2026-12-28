@@ -88,7 +88,7 @@ fn parameters(v: &V, p: &SlicingParameters, object: &[Layer]) -> (SupportParamet
                     layer.push(dump(&volumes.avoidance(radius, a, false, true)[i]));
                 }
                 for minimum in [false, true] {
-                    layer.push(dump(&volumes.wall(radius, i, minimum)));
+                    layer.push(dump(volumes.wall(radius, i, minimum)));
                 }
                 if s.on_model {
                     layer.push(dump(&volumes.placeable(radius)[i]));
@@ -147,7 +147,12 @@ fn settings(q: &SupportParameters) -> V {
         bits(q.ironing_spacing)
     ])
 }
-fn model_paths(r: &V) -> V {
+fn model_paths(
+    r: &V,
+    elapsed: &mut std::time::Duration,
+    object: &mut [Layer],
+    clearance: &mut Vec<BridgeClearance>,
+) -> V {
     use orca_config::{
         DynamicConfig, SubstitutionContext, SubstitutionRule, defs,
         static_config::{FullPrintConfig, StaticConfig},
@@ -210,8 +215,19 @@ fn model_paths(r: &V) -> V {
     o.slice(&print.settings).unwrap();
     o.make_perimeters(&print.settings, 1000).unwrap();
     o.detect_surfaces_type(&print.settings).unwrap();
+    let started = std::time::Instant::now();
     let masks = Annotations::from_object(o, print.settings.scale);
     let layers = generate(&print.settings, o, &masks).unwrap();
+    *elapsed += started.elapsed();
+    if o.config.thick_bridges {
+        for (layer, typed) in object.iter_mut().zip(&mut o.layers) {
+            layer.regions = std::mem::take(&mut typed.regions);
+        }
+        clearance.extend(o.regions.all.iter().map(|r| BridgeClearance {
+            height: r.bridging_height_average(&print.settings.config),
+            walls: r.config.detect_overhang_wall,
+        }));
+    }
     json!(
         layers
             .iter()
@@ -224,7 +240,6 @@ fn model_paths(r: &V) -> V {
 }
 
 fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
-    use std::time::Instant;
     let s = &v["settings"];
     let g = &v["gaps"];
     let r = &v["raft_params"];
@@ -248,20 +263,27 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
         raft_contact_top_z: number(&g[2]),
         ..Default::default()
     };
-    let object: Vec<_> = array(&v["object"])
+    let mut object: Vec<_> = array(&v["object"])
         .iter()
         .map(|l| Layer { print_z: number(&l[0]), height: number(&l[1]), lslices: islands(&l[2]), ..Default::default() })
         .collect();
+    let mut clearance = vec![];
+    let generated = v.get("request").map(|r| model_paths(r, elapsed, &mut object, &mut clearance));
     let (q, tree) = parameters(v, &p, &object);
     let sharp =
         if v["raft"] != 0 { raft_sharp_tails(&object, number(&v["width"])) } else { vec![vec![]; object.len()] };
-    let start = Instant::now();
     let covered = if s[7] == true { buildplate_covered(&object) } else { vec![] };
-    *elapsed += start.elapsed();
     let mut out = json!({"covered":covered.iter().map(|x|dump(x)).collect::<Vec<_>>()});
     let surfaces: Vec<_> = v["surfaces"].as_array().into_iter().flatten().map(paths).collect();
-    let projection =
-        Projection { slicing: &p, support: &q, object: &object, covered: &covered, sharp: &sharp, surfaces: &surfaces };
+    let projection = Projection {
+        bridges: &clearance,
+        slicing: &p,
+        support: &q,
+        object: &object,
+        covered: &covered,
+        sharp: &sharp,
+        surfaces: &surfaces,
+    };
     let mut projected = Vec::new();
     if let Some(tree) = tree {
         out["tree"] = tree;
@@ -310,7 +332,6 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
             raft_expansion: number(&d[3]) as f32,
         };
         let lower = i.checked_sub(1).map(|j| (object[j].lslices.as_slice(), object[j].height));
-        let start = Instant::now();
         let c = detector.detect(&object[i].lslices, lower);
         if !c.contact.is_empty() {
             let bridge = number(&m[3]);
@@ -331,12 +352,9 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
                 candidates.push(layer);
             }
         }
-        *elapsed += start.elapsed();
         detected.push(json!([dump(&c.overhang), dump(&c.contact), dump(&c.enforced), (c.min_width as f64).to_bits()]));
     }
-    let start = Instant::now();
     let merged = merge_contact_layers(candidates, p.first_print_layer_height, q.min_height);
-    *elapsed += start.elapsed();
     out["candidates"] = json!(output(&merged));
     out["detection"] = json!(detected);
     out["sharp"] = json!(
@@ -347,16 +365,13 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
     );
     let (mut top, mut bottom, areas) = {
         let top = merge_contact_layers(projected, p.first_print_layer_height, q.min_height);
-        let start = Instant::now();
         let (bottom, areas) = projection.project_contacts(&top);
-        *elapsed += start.elapsed();
         out["projected_top"] = json!(output(&top));
         out["overhangs"] = json!(top.iter().map(|l| l.overhang.as_deref().map(dump)).collect::<Vec<_>>());
         out["bottom"] = json!(output(&bottom));
         out["areas"] = json!(areas.iter().map(|ps| dump(ps)).collect::<Vec<_>>());
         (top, bottom, areas)
     };
-    let start = Instant::now();
     let mut mid = intermediate_layers(&p, &object, &bottom, &mut top, !q.independent, q.min_height);
     generate_base_layers(
         &p,
@@ -364,16 +379,13 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
         &bottom,
         &top,
         &mut mid,
-        BaseAreas { projected: &areas, sharp_tails: &sharp, gap_xy: q.gap_xy },
+        BaseAreas { bridges: &clearance, projected: &areas, sharp_tails: &sharp, gap_xy: q.gap_xy },
     );
     trim_top_contacts(&bottom, &mut top);
-    *elapsed += start.elapsed();
     out["mid"] = json!(output(&mid));
     out["top"] = json!(output(&top));
-    let start = Instant::now();
     let (mut interfaces, mut base_interfaces) =
         q.generate_interfaces(orca_geometry::Scale::Standard, &bottom, &top, &mut mid);
-    *elapsed += start.elapsed();
     let brim =
         if p.has_raft() { vec![] } else { brim_mask(&object[0].lslices, orca_config::enums::BrimType::AutoBrim, 0.) };
     let settings = RaftSettings {
@@ -383,16 +395,13 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
         object: &object[0].lslices,
         brim: &brim,
     };
-    let start = Instant::now();
     let mut raft = raft_base(&p, settings, &mut top, &mut interfaces, &mut base_interfaces, &mut mid);
-    *elapsed += start.elapsed();
     out["raft"] = json!(output(&raft));
     out["columns"] = json!(raft.iter().map(|l| l.contact.as_deref().map(dump)).collect::<Vec<_>>());
     out["interfaces"] = json!(output(&interfaces));
     out["base_interfaces"] = json!(output(&base_interfaces));
     out["base"] = json!(output(&mid));
     out["contacts"] = json!(output(&top));
-    let start = Instant::now();
     let mut all: Vec<_> = raft
         .iter_mut()
         .chain(&mut bottom)
@@ -403,11 +412,9 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
         .chain(base_interfaces.iter_mut().map(|l| (l, true)))
         .collect();
     let mut installed = install_layers(&mut all);
-    *elapsed += start.elapsed();
     out["installed"] = json!(
         installed.iter().map(|l| json!([l.print_z.to_bits(), l.height.to_bits(), l.interface_id])).collect::<Vec<_>>()
     );
-    let start = Instant::now();
     q.toolpaths(
         &p,
         &mut installed,
@@ -421,7 +428,6 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
         },
     )
     .unwrap();
-    *elapsed += start.elapsed();
     out["toolpaths"] = json!(
         installed
             .iter()
@@ -431,8 +437,8 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
             ]))
             .collect::<Vec<_>>()
     );
-    if let Some(r) = v.get("request") {
-        out["generated"] = model_paths(r);
+    if let Some(result) = generated {
+        out["generated"] = result;
     }
     out
 }
