@@ -1,6 +1,6 @@
 # Contributing
 
-This project rewrites OrcaSlicer v2.5.5 in Rust, piece by piece, and proves each piece against the original program. Most of the work is done by coding agents such as Claude Opus 5.6 that a person starts and supervises. You need to know neither the whole code base nor slicing to help: pick one piece, give your agent the prompt below, and open a pull request.
+This project rewrites OrcaSlicer v2.5.5 in Rust, piece by piece, and proves each piece against the original program. Most of the work is done by coding agents such as Claude Opus 5.6 that a person starts and supervises. You need to know neither the whole code base nor slicing to help: pick one piece, give your agent the prompt below, and ship it. Contributors are invited and trusted: you merge your own pull requests, and nobody has to approve them.
 
 ## 1. Set up
 
@@ -39,7 +39,7 @@ The scripts named `oracle/*/run.sh` compare single functions with the C++ code. 
 | User interface: windows, 3D view, tools, shortcuts, translations | `src/slic3r/GUI` |
 | Windows and macOS | all of it |
 
-Look at the open pull requests first, so that two people do not port the same thing. Then open a **draft pull request** that names your piece, before you write much code. Keep it to one piece that you can finish and compare. For the first pull request of a large area, such as the user interface, propose the design and the crates in the draft and wait for an answer.
+Look at the open pull requests first, so that two people do not port the same thing. Then open a **draft pull request** that names your piece, before you write much code, so that others see it is taken. Keep it to one piece that you can finish and compare. If you are the first in a large area, such as the user interface, choose the design and the crates yourself and write them down in docs/DECISIONS.md, so that the next person builds on them.
 
 ## 3. Start your agent
 
@@ -92,7 +92,8 @@ Before you hand over
   for differences that a user would notice. Check each finding against the original before you accept or reject it.
 - Update docs/STATUS.md and port/inventory.tsv: what works, how you compared it (command, seeds, counts) and what is
   still missing. Mark a file "verified" only if all of its behaviour was compared.
-- Open or update one pull request for this piece only.
+- Open or update one pull request for this piece only. When the check job passes, the comparisons match and the
+  review findings are settled, merge it yourself, delete the branch and take the next piece in the same area.
 
 Be honest. Never claim a test you did not run, and say plainly what differs or is untested. Many passing cases are
 evidence, not proof that both programs are always equal. Do not call the rewrite complete.
@@ -106,14 +107,14 @@ Say what now works, which commands you ran with which seeds, how many cases matc
 
 > `slice.py s86`: 190 of 190 identical, including 74 error results.
 
-A pull request is ready when:
+Merge it yourself when:
 
 - the `check` job passes;
 - the comparisons for your piece match, or each remaining difference is explained;
 - STATUS.md and the inventory are up to date;
 - stored cases are small, a few hundred KB at most each.
 
-You are responsible for what your agent submits, so read the change before you ask for a review.
+`main` must always build and pass. If something you merged breaks an older comparison, fix or revert it first.
 
 ## Useful to know
 
