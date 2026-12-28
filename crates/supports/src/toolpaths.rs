@@ -709,6 +709,49 @@ fn tree_fill(
     Ok(())
 }
 
+fn lightning_layers(
+    print: &orca_slicer::print::PrintSettings,
+    o: &orca_slicer::print::PrintObject,
+    q: &Params,
+    drawings: &[BranchAreas],
+    w: f32,
+) -> std::collections::BTreeMap<usize, orca_fill::lightning::Layer> {
+    use orca_fill::lightning;
+    use orca_toolpath::FlowRole;
+    let mut indices = vec![];
+    let mut contours = vec![];
+    let mut overhangs = vec![];
+    let active: Vec<_> = drawings.iter().filter(|l| l.regions().next().is_some()).collect();
+    for pair in active.windows(2) {
+        let lower = pair[0];
+        if lower.index == 0 {
+            continue;
+        }
+        let overhang = diff_ex(&offset_ex(&lower.base, -2. * w, Join::MITER), &pair[1].base);
+        indices.push(lower.index);
+        contours.push(lower.base.iter().flat_map(ExPolygon::contours).cloned().collect());
+        overhangs.push(overhang.iter().flat_map(ExPolygon::contours).cloned().collect());
+    }
+    let nozzle = print.config.nozzle_diameter.iter().copied().fold(0., f64::max);
+    let mut width = o.regions.all[0].config.sparse_infill_line_width.abs_value(nozzle);
+    if SCALE.scale(width) < EPSILON {
+        width = o.config.line_width.abs_value(nozzle);
+        if width < EPSILON {
+            width = Flow::auto_extrusion_width(FlowRole::Infill, nozzle as f32) as f64
+        }
+    }
+    let distance = (SCALE.scale(o.config.layer_height) * std::f64::consts::FRAC_PI_4.tan()) as i64;
+    let density = ((q.density * 2.).min(1.) as f32).max(0.15);
+    let settings = lightning::Settings {
+        radius: (SCALE.scaled_f32(width as f32) as f32 / density) as i64,
+        wall: distance,
+        prune: distance,
+        straighten: distance,
+        scale: SCALE,
+    };
+    indices.into_iter().zip(lightning::generate_with_overhangs(&contours, &overhangs, settings)).collect()
+}
+
 pub(crate) fn tree_columns(
     print: &orca_slicer::print::PrintSettings,
     o: &orca_slicer::print::PrintObject,
@@ -717,12 +760,8 @@ pub(crate) fn tree_columns(
     sharp: &[Vec<ExPolygon>],
 ) -> orca_slicer::print::Result<Vec<SupportLayer>> {
     use orca_config::enums::{SupportMaterialInterfacePattern as Interface, SupportMaterialPattern as Base};
-    use orca_slicer::print::Error;
     use orca_toolpath::chain_and_reorder_extrusion_entities;
     let c = &o.config;
-    if matches!(c.support_base_pattern, Base::Lightning) {
-        return Err(Error::Unported("Tree lightning"));
-    }
     let Some(first) = o.instances.first() else { return Ok(vec![]) };
     let bed = crate::bed::tree_bed(print, first.shift);
     let w = SCALE.scale(c.support_line_width.abs_value(print.config.nozzle_diameter[0])) as f32;
@@ -996,6 +1035,11 @@ pub(crate) fn tree_columns(
     if o.slicing.has_raft() {
         out = tree_raft(o, q, drawings.first().map_or(&[], |l| l.base.as_slice()))?
     }
+    let trees = if c.support_base_pattern == Base::Lightning {
+        lightning_layers(print, o, q, &drawings, w)
+    } else {
+        Default::default()
+    };
     let raft_layers = out.len();
     for BranchAreas { index: i, base, roofs, base_roofs, lower, floors, floor_base, columns, extra } in drawings {
         let level = &levels[i];
@@ -1027,7 +1071,7 @@ pub(crate) fn tree_columns(
                 let column = !columns.is_empty() && !intersection_ex(std::slice::from_ref(&ex), &columns).is_empty();
                 let infill = match c.support_base_pattern {
                     Base::Default => hybrid && column,
-                    Base::None => false,
+                    Base::None | Base::Lightning => false,
                     _ => true,
                 };
                 if !infill {
@@ -1047,6 +1091,14 @@ pub(crate) fn tree_columns(
                             .is_empty(),
                     ));
                     tree_fill(&mut entities, &ex, walls, &filler, false)?;
+                }
+            }
+            if let Some(layer) = trees.get(&i) {
+                for area in offset_ex(std::slice::from_ref(&ex), -(flow.scaled_spacing(SCALE) as f32), Join::MITER) {
+                    let mut lines = layer.convert(&area, 0);
+                    lines.retain(|p| p.length() >= 1e6);
+                    let lines = chain_polylines(lines, None, SCALE);
+                    filler.attributes()?.append_paths(&mut entities, &lines, true)
                 }
             }
             if !entities.is_empty() {

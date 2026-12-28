@@ -83,9 +83,11 @@ for i in range(int(sys.argv[2])):
             config.update(support_type="tree(manual)", support_style="tree_slim")
         if sys.argv[3] == "vertical_organic":
             config["support_style"] = "organic"
-        if sys.argv[3] == "general":
+        if sys.argv[3] in ("general", "lightning"):
             request["tree_generation"] = "full"
             config["support_style"] = ["tree_slim", "tree_strong", "tree_hybrid"][i % 3]
+        if sys.argv[3] == "lightning":
+            config["support_base_pattern"] = "lightning"
         if sys.argv[3] == "organic":
             request["tree_generation"] = "full"
             config["support_style"] = "organic"
