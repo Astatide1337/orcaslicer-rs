@@ -35,3 +35,7 @@ test = true
 [[example]]
 name = "hulls"
 test = true
+
+[[example]]
+name = "queries"
+test = true

@@ -161,26 +161,32 @@ pub struct AabbTreeIndirect<const D: usize> {
 }
 impl<const D: usize> AabbTreeIndirect<D> {
     pub fn new(src: &[(Aabb<D>, [f64; D])]) -> Self {
+        Self::with_precision(src, false)
+    }
+    fn with_precision(src: &[(Aabb<D>, [f64; D])], single: bool) -> Self {
         assert!(D > 0);
         let mut tree = Self { nodes: (0..2 * src.len().next_power_of_two()).map(|_| None).collect() };
         if !src.is_empty() {
-            tree.build(src, &mut (0..src.len()).collect::<Vec<_>>(), 0)
+            tree.build(src, &mut (0..src.len()).collect::<Vec<_>>(), 0, single)
         }
         tree
     }
-    fn build(&mut self, src: &[(Aabb<D>, [f64; D])], ids: &mut [usize], node: usize) {
+    fn build(&mut self, src: &[(Aabb<D>, [f64; D])], ids: &mut [usize], node: usize, single: bool) {
         let mut bounds = src[ids[0]].0;
         for &i in &ids[1..] {
             bounds.extend(src[i].0)
         }
         self.nodes[node] = Some(Node { bounds, index: (ids.len() == 1).then_some(ids[0]) });
         if ids.len() > 1 {
-            let width = |d: usize| bounds.max[d] - bounds.min[d];
+            let width = |d: usize| {
+                let w = bounds.max[d] - bounds.min[d];
+                if single { w as f32 as f64 } else { w }
+            };
             let d = (1..D).fold(0, |best, i| if width(i) > width(best) { i } else { best });
             partition(ids, |i| src[i].1[d]);
             let (left, right) = ids.split_at_mut(ids.len().div_ceil(2));
-            self.build(src, left, node * 2 + 1);
-            self.build(src, right, node * 2 + 2)
+            self.build(src, left, node * 2 + 1, single);
+            self.build(src, right, node * 2 + 2, single)
         }
     }
     pub fn visit(&self, mut overlaps: impl FnMut(Aabb<D>) -> bool, mut leaf: impl FnMut(usize)) {
@@ -433,12 +439,19 @@ fn ray_box(b: Aabb<3>, origin: Vec3d, inv: Vec3d, limit: f64) -> bool {
 }
 #[derive(Debug)]
 pub struct AabbTreeTriangles<'a> {
-    vertices: &'a [Vec3d],
+    vertices: std::borrow::Cow<'a, [Vec3d]>,
     faces: &'a [[usize; 3]],
     tree: AabbTreeIndirect<3>,
 }
 impl<'a> AabbTreeTriangles<'a> {
     pub fn new(vertices: &'a [Vec3d], faces: &'a [[usize; 3]], eps: f64) -> Option<Self> {
+        Self::build(vertices.into(), faces, eps, false)
+    }
+    pub fn new_f32(vertices: &[crate::Vec3f], faces: &'a [[usize; 3]], eps: f32) -> Option<Self> {
+        let v: Vec<_> = vertices.iter().map(|p| p.map(f64::from)).collect();
+        Self::build(v.into(), faces, eps.into(), true)
+    }
+    fn build(vertices: std::borrow::Cow<'a, [Vec3d]>, faces: &'a [[usize; 3]], eps: f64, single: bool) -> Option<Self> {
         if faces.iter().flatten().any(|&i| i >= vertices.len()) {
             return None;
         }
@@ -448,11 +461,14 @@ impl<'a> AabbTreeTriangles<'a> {
                 let [a, b, c] = f.map(|i| vertices[i]);
                 let min = std::array::from_fn(|j| a[j].min(b[j]).min(c[j]) - eps);
                 let max = std::array::from_fn(|j| a[j].max(b[j]).max(c[j]) + eps);
-                let center = std::array::from_fn(|j| (1. / 3.) * (a[j] + b[j] + c[j]));
+                let round = |x: f64| if single { x as f32 as f64 } else { x };
+                let min = min.map(round);
+                let max = max.map(round);
+                let center = std::array::from_fn(|j| round(round(1. / 3.) * round(round(a[j] + b[j]) + c[j])));
                 (Aabb { min, max }, center)
             })
             .collect::<Vec<_>>();
-        Some(Self { vertices, faces, tree: AabbTreeIndirect::new(&src) })
+        Some(Self { vertices, faces, tree: AabbTreeIndirect::with_precision(&src, single) })
     }
     fn triangle(&self, i: usize) -> [Vec3d; 3] {
         self.faces[i].map(|j| self.vertices[j])

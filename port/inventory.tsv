@@ -21,8 +21,8 @@ src/dev-utils/texture_unwrap_dump.cpp	292	todo
 src/glad/include/KHR/khrplatform.h	311	todo		
 src/glad/include/glad/gl.h	5393	todo		
 src/glad/src/gl.c	2660	todo		
-src/libslic3r/AABBMesh.cpp	330	todo		
-src/libslic3r/AABBMesh.hpp	146	todo		
+src/libslic3r/AABBMesh.cpp	330	done	crates/mesh	oracle/geometry/queries.sh
+src/libslic3r/AABBMesh.hpp	146	done	crates/mesh	oracle/geometry/queries.sh
 src/libslic3r/AABBTreeIndirect.hpp	997	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/AABBTreeLines.hpp	379	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/AStar.hpp	161	todo		
