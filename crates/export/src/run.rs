@@ -13,7 +13,6 @@ use orca_config::enums::{
     GCodeFlavor, PowerLossRecoveryMode, PrintSequence, PrinterStructure, TimelapseType, WipeTowerType,
 };
 use orca_config::option::{Value, get_at};
-use orca_config::static_config::PrintConfig;
 use orca_gcode::processor::scan::last_filament;
 use orca_gcode::processor::{ExportValues, GCodeProcessor, NozzleGroup, ProcessorResult};
 use orca_gcode::{AdaptivePAProcessor, CoolingBuffer, FanMover, GCodeWriter, LiftType, PressureEqualizer, SpiralVase};
@@ -479,7 +478,9 @@ impl<'a> Exporter<'a> {
             self.name_filament(&mut config, own);
             let template = get_at(&c.filament_start_gcode, own);
             output.line(&self.custom_gcode("filament_start_gcode", template, own, Some(&config)));
-            output.write(&format!(";VT{filament}\n"));
+            // The number is a hotend for printers that change between several. They choose it themselves.
+            let hotend = if c.extruder_max_nozzle_count.iter().any(|n| *n > 1) { " H-1" } else { "" };
+            output.write(&format!(";VT{filament}{hotend}\n"));
             let mut advance = String::new();
             self.filament_pressure_advance(&mut advance, own);
             output.write(&advance);
@@ -610,7 +611,7 @@ impl<'a> Exporter<'a> {
 
     fn nozzle_placeholders(&self) -> DynamicConfig {
         let mut config = self.layer_placeholders(self.layer_index, self.writer.position[2] - self.c.z_offset);
-        config.insert("nozzle_diameter_at_nozzle_id", Value::Floats(self.c.nozzle_diameter.clone()));
+        config.insert("nozzle_diameter_at_nozzle_id", Value::Floats(self.nozzle_diameters()));
         config.insert("nozzle_volume_types", Value::Strings(self.nozzle_volume_types()));
         config
     }
@@ -692,20 +693,27 @@ impl<'a> Exporter<'a> {
 
 /// Writes the G-code of a plate that went through `plate::process`. `seed` starts the random numbers of templates.
 pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
-    let c: &PrintConfig = &print.settings.config;
+    let mut own = print.settings.config.clone();
+    let groups = print.settings.nozzle_groups.clone().unwrap_or_default();
+    if !groups.map.is_empty() {
+        (own.filament_map, own.filament_volume_map) = (groups.extruders(), groups.volumes());
+        own.filament_nozzle_map = groups.nozzle_map();
+    }
+    let c = &own;
     // A prime tower among objects that print one after another means that there is only one.
     let single = by_object(c) && plate.tower.is_none();
     let mut processor = GCodeProcessor::with_printer(c.clone(), print.settings.is_bbl_printer);
     processor.plate_offset = [print.settings.origin[0], print.settings.origin[1]];
     crate::masses::install(&mut processor, print);
     processor.result.nozzle_group = Some(NozzleGroup {
-        extruders: (0..c.nozzle_diameter.len()).map(|n| (n, n)).collect(),
-        first: c.filament_map.iter().map(|m| (*m - 1).max(0) as usize).collect(),
+        extruders: groups.nozzles.iter().map(|n| n.extruder).enumerate().collect(),
+        volumes: groups.nozzles.iter().map(|n| n.volume).enumerate().collect(),
+        first: groups.map,
         ..Default::default()
     });
     let mut output = Output { text: String::new(), processor };
 
-    let mut exporter = Exporter::new(print, plate, parser_of(print))?;
+    let mut exporter = Exporter::new(print, plate, parser_of(print), c)?;
     exporter.parser.context.seed(seed);
     let orders = if by_object(c) {
         let mut first = None;

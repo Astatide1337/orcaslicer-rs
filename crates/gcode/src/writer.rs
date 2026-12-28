@@ -33,6 +33,8 @@ pub struct GCodeWriter {
     pub end_label: String,
     ids: Vec<usize>,
     current: Option<usize>,
+    /// The filament in each extruder.
+    loaded: std::collections::BTreeMap<usize, usize>,
     bed: (i32, bool),
 }
 
@@ -69,6 +71,7 @@ impl GCodeWriter {
             end_label: String::new(),
             ids,
             current: None,
+            loaded: Default::default(),
             bed: (0, true),
         }
     }
@@ -148,15 +151,22 @@ impl GCodeWriter {
     }
     pub fn init_extruder(&mut self, i: usize) {
         if self.current.is_none() && self.ids.binary_search(&i).is_ok() {
-            self.current = Some(i);
+            self.load(i);
         }
+    }
+    fn load(&mut self, i: usize) {
+        self.current = Some(i);
+        self.loaded.insert(self.tools.extruder_id(i), i);
+    }
+    pub fn loaded(&self, extruder: usize) -> Option<usize> {
+        self.loaded.get(&extruder).copied()
     }
     pub fn set_extruder(&mut self, i: usize) -> String {
         if self.need_toolchange(i) { self.toolchange(i, self.tools.extruder_id(i) as i32) } else { String::new() }
     }
     pub fn toolchange(&mut self, i: usize, nozzle: i32) -> String {
         assert!(self.ids.binary_search(&i).is_ok());
-        self.current = Some(i);
+        self.load(i);
         if !self.multiple() && (self.bbl || self.config().filament_diameter.len() <= 1) {
             return String::new();
         }

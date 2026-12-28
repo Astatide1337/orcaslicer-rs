@@ -5,6 +5,7 @@ use orca_config::enums::{PrimeVolumeMode, TimelapseType, WipeTowerType};
 use orca_config::option::{Value, get_at};
 use orca_config::static_config::PrintConfig;
 use orca_geometry::*;
+use orca_slicer::print::grouping::NozzleGroups;
 use orca_slicer::print::tool_ordering::{SupportVolumes, WipingExtrusions};
 use orca_slicer::print::{Print, PrintSettings, Result, SupportLayer};
 use orca_toolpath::ExtrusionRole;
@@ -92,7 +93,8 @@ fn support_volumes(print: &Print, z: f64) -> BTreeMap<usize, SupportVolumes> {
 struct Volumes<'a> {
     c: &'a PrintConfig,
     kind: WipeTowerType,
-    /// What each extruder holds.
+    groups: &'a NozzleGroups,
+    /// What each nozzle holds.
     loaded: Vec<Option<usize>>,
 }
 impl Volumes<'_> {
@@ -116,7 +118,7 @@ impl Volumes<'_> {
             return change;
         }
         let extruder = self.extruder(new);
-        let before = self.loaded[extruder].replace(new);
+        let before = self.loaded[self.groups.map[new]].replace(new);
         let mut purge = 0.;
         if let Some(before) = before.filter(|before| *before != new) {
             let fast = c.prime_volume_mode == PrimeVolumeMode::Fast;
@@ -149,12 +151,12 @@ pub(crate) fn make(print: &mut Print, order: &mut tools::ToolOrdering, kind: Wip
     let type2 = kind == WipeTowerType::Type2;
     let everywhere = !type2 && (c.enable_wrapping_detection || c.timelapse_type == TimelapseType::Smooth);
 
-    let mut volumes = Volumes { c, kind, loaded: vec![None; c.nozzle_diameter.len()] };
+    let groups = settings.nozzle_groups.as_ref().ok_or_else(|| fail("No nozzles are assigned"))?;
+    let mut volumes = Volumes { c, kind, groups, loaded: vec![None; groups.nozzles.len()] };
     // A tower of the second type begins after all filaments were primed.
     let mut current = if type2 { all[all.len() - 1] } else { first };
     if !type2 {
-        let extruder = volumes.extruder(first);
-        volumes.loaded[extruder] = Some(first);
+        volumes.loaded[groups.map[first]] = Some(first);
     }
     let mut wiping: Vec<_> = order.layers.iter().map(|_| WipingExtrusions::default()).collect();
     let mut layers: Vec<PlannedLayer> = vec![];
@@ -192,8 +194,7 @@ pub(crate) fn make(print: &mut Print, order: &mut tools::ToolOrdering, kind: Wip
     let origin = settings.origin;
     let mut config = settings.full_config.clone();
     config.merge(&settings.filament_overrides);
-    // The setting has zeros until filaments are grouped by nozzle. Here every extruder has one nozzle.
-    config.insert("filament_nozzle_map", Value::Ints(c.filament_map.clone()));
+    config.insert("filament_nozzle_map", Value::Ints(groups.map.iter().map(|n| *n as i32 + 1).collect()));
     let request = TowerRequest {
         config: &config,
         scale: settings.scale,

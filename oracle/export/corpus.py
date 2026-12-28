@@ -64,6 +64,14 @@ def case(n):
                 c['options'].update(overrides.tower(rng, filaments, bed)); c['options']['enable_prime_tower'] = '1'
             # From 1 on, replay.rs can tell from the file what was multiplied.
             c['options']['flush_multiplier'] = rng.choice(['1', '1.5', '2'])
+            if nozzles:
+                # Each nozzle has a table of its own. The program reads past the end of a shorter list.
+                count = len(get(ms, m, 'nozzle_diameter')); size = range(filaments)
+                c['options']['flush_volumes_matrix'] = ','.join('0' if i == j else str(rng.choice([80, 150, 280])) for _ in range(count) for i in size for j in size)
+                c['options']['flush_multiplier'] = ','.join(rng.choice(['1', '1.5', '2']) for _ in range(count))
+                if rng.random() < .4:
+                    c['options']['filament_map_mode'] = 'Manual'
+                    c['options']['filament_map'] = ','.join(str(rng.randint(1, count)) for _ in size)
         if objects > 1:
             c['model'] = [rng.choice(models) for _ in range(rng.randint(2, objects))]
             c['options']['print_sequence'] = rng.choice(['by layer', 'by object'])

@@ -3,6 +3,7 @@ use orca_config::{
     static_config::{PrintConfig, StaticConfig},
 };
 use orca_model::custom_gcode::{Info, Item, Mode, Type};
+use orca_slicer::print::grouping::Rules;
 use orca_slicer::print::tool_ordering::*;
 use serde_json::{Value, json};
 use std::io::{self, BufRead};
@@ -129,14 +130,14 @@ fn run(s: &str) -> Value {
     let bottom = q["bottom"].as_f64().unwrap();
     let max = q["max"].as_f64().unwrap();
     if let Some(flag) = q["reorder"].as_bool() {
-        o.reorder(&config, q["bambu"] == true, flag).unwrap()
+        o.reorder(&config, &Rules::of_config(&config, q["bambu"] == true), flag).unwrap()
     }
     o.enforce_mixed_order();
     o.fill_wipe_tower_partitions(&config, bottom, max);
     let inserted = o.insert_wipe_tower_extruder(&config);
     if inserted {
         if let Some(flag) = q["reorder"].as_bool() {
-            o.reorder(&config, q["bambu"] == true, flag).unwrap()
+            o.reorder(&config, &Rules::of_config(&config, q["bambu"] == true), flag).unwrap()
         }
         o.enforce_mixed_order();
         o.fill_wipe_tower_partitions(&config, bottom, max)

@@ -1,4 +1,5 @@
 //! Layer and tool scheduling, from OrcaSlicer GCode/ToolOrdering.cpp.
+use super::grouping::{NozzleGroups, Rules, custom_order, flush_matrices};
 use super::{Print, PrintConfig, PrintObject, PrintRegionConfig};
 use orca_config::enums::{TimelapseType, ToolChangeOrderingType};
 use orca_geometry::EPSILON;
@@ -93,8 +94,9 @@ pub struct ToolOrdering {
     pub used_mixed: Vec<u32>,
     pub single_stats: ChangeStats,
     pub current_stats: ChangeStats,
-    /// One-based extruders, preserving the original map for unused filaments.
+    /// One-based extruders.
     pub filament_map: Vec<i32>,
+    pub groups: Option<NozzleGroups>,
     relevant: BTreeMap<u32, BTreeSet<usize>>,
     last_z: BTreeMap<u32, f64>,
 }
@@ -602,54 +604,33 @@ impl ToolOrdering {
 }
 
 impl ToolOrdering {
-    /// Reorder with a fixed filament map. Automatic grouping must run before this stage.
-    pub fn reorder(&mut self, c: &PrintConfig, bambu: bool, reorder_first: bool) -> super::Result<()> {
-        use orca_config::enums::{PrimeVolumeMode, WipeTowerType};
+    /// Assigns the filaments to nozzles, then finds the order on each layer that flushes the least.
+    pub fn reorder(&mut self, c: &PrintConfig, rules: &Rules<'_>, reorder_first: bool) -> super::Result<()> {
+        use orca_config::enums::WipeTowerType;
         use orca_toolorder::{Layers, Sequence, Status};
         if self.layers.is_empty() {
             return Ok(());
         }
+        let bambu = rules.bambu;
         let n = c.filament_colour.len();
         let count = c.nozzle_diameter.len();
-        let use_matrix = bambu
+        let flushes = bambu
             || c.wipe_tower_type == WipeTowerType::Type1
             || (c.purge_in_prime_tower && c.single_extruder_multi_material);
-        if count == 0
-            || n == 0
-            || (use_matrix && c.flush_volumes_matrix.len() / count < n * n)
-            || self.layers.iter().flat_map(|l| &l.extruders).any(|&x| x as usize >= n)
-        {
+        let matrices = flush_matrices(c, flushes)?;
+        if self.layers.iter().flat_map(|l| &l.extruders).any(|&x| x as usize >= n) {
             return Err(super::Error::Slicing("Invalid tool or flush matrix dimensions".into()));
-        }
-        let multipliers =
-            if c.prime_volume_mode == PrimeVolumeMode::Fast { &c.flush_multiplier_fast } else { &c.flush_multiplier };
-        let mut matrices = Vec::new();
-        for head in 0..count {
-            let mult = multipliers.get(head).copied().unwrap_or(1.);
-            let base = head * (c.flush_volumes_matrix.len() / count);
-            let mut matrix = vec![vec![0.; n]; n];
-            for (i, v) in matrix.iter_mut().flatten().enumerate() {
-                let amount = if use_matrix { c.flush_volumes_matrix[base + i] } else { c.prime_volume };
-                *v = (amount as f32 as f64 * mult) as f32;
-            }
-            matrices.push(matrix);
         }
         let layers: Layers = self.layers.iter().map(|l| l.extruders.iter().map(|&x| x as usize).collect()).collect();
         let cyclic = c.toolchange_ordering == ToolChangeOrderingType::Cyclic;
         let cycle = parse_cyclic_order(&c.toolchange_cyclic_order, n);
-        let nums = c.other_layers_print_sequence_nums.max(0) as usize;
-        let seq = &c.other_layers_print_sequence;
-        let size = if nums != 0 && seq.len().is_multiple_of(nums) { seq.len() / nums } else { 0 };
         let custom: Layers = layers
             .iter()
             .enumerate()
             .map(|(i, l)| {
                 let fixed = i == 0 && !reorder_first;
-                if !fixed
-                    && size >= 3
-                    && let Some(range) = seq.chunks_exact(size).rev().find(|v| (v[0]..=v[1]).contains(&(i as i32 + 1)))
-                {
-                    return range[2..].iter().map(|&v| v as usize).collect();
+                if let Some(order) = custom_order(c, i).filter(|_| !fixed) {
+                    return order;
                 }
                 let mut row = l.clone();
                 if cyclic && (i > 0 || c.toolchange_cyclic_first_layer) {
@@ -660,44 +641,15 @@ impl ToolOrdering {
                 row.iter().map(|x| x + 1).collect()
             })
             .collect();
-        if self.filament_map.is_empty() {
-            self.filament_map = c.filament_map.clone()
-        }
-        if bambu
-            && count == 2
-            && matches!(
-                c.filament_map_mode,
-                orca_config::enums::FilamentMapMode::AutoForFlush | orca_config::enums::FilamentMapMode::AutoForMatch
-            )
-        {
-            let ranges = layers
-                .iter()
-                .enumerate()
-                .map(|(i, _)| {
-                    if size >= 3
-                        && let Some(range) =
-                            seq.chunks_exact(size).rev().find(|v| (v[0]..=v[1]).contains(&(i as i32 + 1)))
-                    {
-                        range[2..].iter().map(|&x| x as usize).collect()
-                    } else {
-                        vec![]
-                    }
-                })
-                .collect::<Vec<_>>();
-            let assigned = assign_dual(
-                c,
-                Sequence { layers: &layers, custom: &ranges, matrices: &matrices, status: &Status::default() },
-            );
-            self.filament_map.resize(n, 1);
-            for &id in layers.iter().flatten() {
-                self.filament_map[id] = assigned[id] as i32 + 1
-            }
-        }
+        let groups = rules.group(&layers, c.filament_map_mode)?;
+        self.filament_map = groups.extruders();
+        rules.check(&groups.used, &self.filament_map)?;
         let map: Vec<_> =
             (0..n).map(|x| (x, if bambu { (at(&self.filament_map, x) - 1) as usize } else { 0 })).collect();
         if map.iter().any(|&(_, g)| g >= count || g > 1) {
             return Err(super::Error::Unported("dynamic nozzle grouping"));
         }
+        self.groups = Some(groups);
         let status = Status::default();
         let seq = Sequence { layers: &layers, custom: &custom, matrices: &matrices, status: &status };
         let (_, ordered) = seq.minimum_flush(&map);
@@ -958,6 +910,20 @@ impl ToolOrdering {
         order.assign_custom_gcodes(info, count, single);
         Ok(order)
     }
+    /// Which filaments every layer of an object needs, in no order yet.
+    pub fn unsorted(print: &Print, object: &PrintObject, support: &[SupportLayer], bands: &BeltBrim) -> Self {
+        let mut order = Self::new(
+            object
+                .layers
+                .iter()
+                .map(|l| l.print_z)
+                .chain(support.iter().map(|s| s.print_z))
+                .chain(bands.prologue.iter().map(|p| p.0))
+                .collect(),
+        );
+        order.collect_object(print, object, support, Some(bands), &[]);
+        order
+    }
     /// Schedule one object independently when printing by object.
     pub fn for_object(
         print: &Print,
@@ -977,16 +943,7 @@ impl ToolOrdering {
         prime: bool,
     ) -> super::Result<Self> {
         let Some(layer) = object.layers.first() else { return Ok(Self::default()) };
-        let mut order = Self::new(
-            object
-                .layers
-                .iter()
-                .map(|l| l.print_z)
-                .chain(support.iter().map(|s| s.print_z))
-                .chain(bands.prologue.iter().map(|p| p.0))
-                .collect(),
-        );
-        order.collect_object(print, object, support, Some(bands), &[]);
+        let mut order = Self::unsorted(print, object, support, bands);
         let ids = if first.is_none() { first_order(print, Some(object)) } else { vec![] };
         order.resolve(&print.settings.config, first, &ids);
         order.build(print, first, prime, layer.print_z - layer.height, object.config.layer_height)?;
@@ -1006,11 +963,12 @@ impl ToolOrdering {
             .max(height);
         self.mark_skirt_layers(max);
         self.resolve_mixed(c);
-        self.reorder(c, print.settings.is_bbl_printer, first.is_some())?;
+        let rules = Rules::of(print)?;
+        self.reorder(c, &rules, first.is_some())?;
         self.enforce_mixed_order();
         self.fill_wipe_tower_partitions(c, bottom, max);
         if self.insert_wipe_tower_extruder(c) {
-            self.reorder(c, print.settings.is_bbl_printer, first.is_some())?;
+            self.reorder(c, &rules, first.is_some())?;
             self.enforce_mixed_order();
             self.fill_wipe_tower_partitions(c, bottom, max);
         }
@@ -1299,57 +1257,4 @@ impl ChangeStats {
             .sum::<f32>() as i32;
         Self { changes, flushes, weight }
     }
-}
-
-fn assign_dual(c: &PrintConfig, sequence: orca_toolorder::Sequence<'_>) -> Vec<usize> {
-    use orca_toolorder::{
-        filament::{Set, max_group_size},
-        grouping::{Budget, Grouping, used_filaments},
-    };
-    let n = c.filament_colour.len();
-    let master = (c.master_extruder_id - 1).clamp(0, 1) as usize;
-    let used = used_filaments(sequence.layers);
-    let tpu = |id: usize| c.filament_type.get(id).or_else(|| c.filament_type.first()).is_some_and(|t| t == "TPU");
-    if used.iter().any(|&id| tpu(id)) {
-        return (0..n).map(|id| if !used.contains(&id) || tpu(id) { master } else { 1 - master }).collect();
-    }
-    let mut banned = [Set::new(), Set::new()];
-    for &id in &used {
-        let status = at(&c.filament_printable, id);
-        if let Some(e) = (0..2).find(|e| status & (1 << e) == 0) {
-            banned[e].insert(id);
-        }
-    }
-    let slots = orca_config::variants::get_extruder_ams_count(&c.extruder_ams_count).unwrap_or_default();
-    let capacity = max_group_size(&slots, false).map(|x| x as usize);
-    let grouping = Grouping {
-        sequence,
-        extruders: &[0, 1],
-        volumes: &[at(&c.nozzle_volume_type, 0) as usize, at(&c.nozzle_volume_type, 1) as usize],
-        expected: &vec![2; n],
-        forbidden_extruders: &banned,
-        forbidden_volumes: &vec![Set::new(); n],
-        support_only: &vec![false; n],
-        prefer_support: &[false, false],
-        capacity: &capacity,
-        master,
-        best_fit: false,
-        gap: 0.01,
-        times: Default::default(),
-        print_times: &[],
-        timed: false,
-    };
-    let mut map = grouping.solve(Budget::default()).map;
-    let own = used.iter().filter(|&&f| map[f] == master).count();
-    let other = used.len() - own;
-    if c.filament_map_mode == orca_config::enums::FilamentMapMode::AutoForFlush
-        && other > own
-        && used.iter().all(|&id| !banned[1 - map[id]].contains(&id))
-        && (other <= capacity[master] || own > capacity[master] || other > capacity[1 - master])
-    {
-        for id in used {
-            map[id] = 1 - map[id]
-        }
-    }
-    map
 }

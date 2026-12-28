@@ -4,14 +4,17 @@ use crate::overhang::Estimator;
 use crate::parser::Parser;
 use crate::plate::Plate;
 use crate::tower::TowerState;
+use orca_config::enums::{ConfigEnum, ExtruderType};
 use orca_config::option::get_at;
 use orca_config::placeholder::PlaceholderParser;
 use orca_config::static_config::{PrintConfig, PrintObjectConfig, PrintRegionConfig};
+use orca_config::variants::get_config_index_base;
 use orca_gcode::extents::InternalRegions;
 use orca_gcode::{GCodeWriter, SmallAreaInfillFlowCompensator, quantize};
 use orca_geometry::{Coord, EPSILON, ExPolygon, MultiPoint, Point, Point3, Polygon, Polyline, Scale};
 use orca_seams::placer::Placer;
 use orca_seams::travel::Planner;
+use orca_slicer::print::grouping::Nozzle;
 use orca_slicer::print::{Error, Layer, Print, Result, SupportLayer};
 use orca_toolpath::ExtrusionRole;
 
@@ -140,10 +143,10 @@ pub struct Exporter<'a> {
     /// A photo was taken where it spoils a traditional time lapse.
     pub(crate) flawed_photos: bool,
     pub(crate) ooze_prevention: bool,
+    /// For each filament, where the settings of its nozzle variant are.
+    nozzle_columns: Vec<usize>,
     /// The filament that the start G-code left in the nozzle.
     pub(crate) start_filament: Option<usize>,
-    /// The last filament of each extruder.
-    pub(crate) loaded: Vec<Option<usize>>,
     pub(crate) toolchange_count: i32,
     /// The prime tower, once the layers begin.
     pub(crate) tower_state: Option<TowerState>,
@@ -190,9 +193,9 @@ impl Tag {
 }
 
 impl<'a> Exporter<'a> {
-    pub fn new(print: &'a Print, plate: &'a Plate, parser: PlaceholderParser) -> Result<Self> {
+    /// `c` has the settings of the print with the nozzles that filaments were assigned to.
+    pub fn new(print: &'a Print, plate: &'a Plate, parser: PlaceholderParser, c: &'a PrintConfig) -> Result<Self> {
         let settings = &print.settings;
-        let c = &settings.config;
         let mut writer = GCodeWriter::new(c.clone(), plate.filaments.clone());
         if c.belt_printer {
             writer.kinematics.install_belt(c, false);
@@ -254,8 +257,8 @@ impl<'a> Exporter<'a> {
             flawed_photos: false,
             ooze_prevention: false,
             start_filament: None,
-            loaded: vec![None; c.nozzle_diameter.len()],
             toolchange_count: 0,
+            nozzle_columns: nozzle_columns(print),
             tower_state: None,
             pa_reset: None,
             filament_use: Default::default(),
@@ -287,7 +290,7 @@ impl<'a> Exporter<'a> {
     }
     /// Where the settings of the active nozzle are in lists with one value for each nozzle variant.
     pub(crate) fn ni(&self) -> usize {
-        self.tool()
+        self.writer.filament().and_then(|f| self.nozzle_columns.get(f)).copied().unwrap_or(0)
     }
 
     pub fn is_first_layer(&self) -> bool {
@@ -340,4 +343,18 @@ impl<'a> Exporter<'a> {
             .into_iter()
             .flat_map(|s| s.islands.iter().chain(s.tree.iter().flat_map(|t| &t.base_areas)))
     }
+}
+
+/// `Print::get_nozzle_config_index` of each filament.
+fn nozzle_columns(print: &Print) -> Vec<usize> {
+    let settings = &print.settings;
+    let Some(groups) = &settings.nozzle_groups else { return vec![] };
+    let r = &settings.default_region_config;
+    let column = |nozzle: &Nozzle| {
+        let drive = ExtruderType::from_i32(*get_at(&settings.config.extruder_type, nozzle.extruder));
+        let id = nozzle.extruder as i32 + 1;
+        let (names, ids) = (&r.print_extruder_variant, &r.print_extruder_id);
+        get_config_index_base(nozzle.volume, drive.unwrap_or(ExtruderType::DirectDrive), id, names, ids)
+    };
+    (0..groups.map.len()).map(|f| groups.nozzle(f).map_or(0, column)).collect()
 }

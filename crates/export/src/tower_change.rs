@@ -213,7 +213,7 @@ impl Exporter<'_> {
         config.insert("filament_extruder_id", Value::Int(filament as i32));
         config.insert("current_filament_id", Value::Int(filament as i32));
         config.insert("current_nozzle_id", Value::Int(self.nozzle_id(filament)));
-        config.insert("nozzle_diameter_at_nozzle_id", Value::Floats(self.c.nozzle_diameter.clone()));
+        config.insert("nozzle_diameter_at_nozzle_id", Value::Floats(self.nozzle_diameters()));
         config.insert("nozzle_volume_types", Value::Strings(self.nozzle_volume_types()));
         config
     }

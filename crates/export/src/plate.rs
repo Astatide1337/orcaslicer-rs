@@ -253,10 +253,12 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
     if print.settings.has_wipe_tower() {
         let kind = orca_wipetower::resolve_type(&print.settings.full_config);
         plate.tools = tools::of_print(print, kind == enums::WipeTowerType::Type2)?;
+        print.settings.assign_nozzles(plate.tools.groups.take().unwrap_or_default())?;
         plate.tower = tower_plan::make(print, &mut plate.tools, kind)?;
     } else if !by_object(&print.settings.config) {
         let prism = tower_plan::align_belt(print);
         plate.tools = tools::of_print(print, false)?;
+        print.settings.assign_nozzles(plate.tools.groups.take().unwrap_or_default())?;
         if let Some(prism) = prism {
             plate.belt_wiping = tower_plan::belt_purge(print, &plate.tools, prism);
         }
@@ -265,12 +267,12 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
         }
     }
     crate::run::layers_of_all(print, &mut plate.empty_layers)?;
-    tools::assign_nozzles(&mut print.settings);
     (plate.region_ids, plate.regions) = number_regions(print);
     let all: Vec<Instance> =
         print.objects.iter().enumerate().flat_map(|(i, o)| (0..o.instances.len()).map(move |j| (i, j))).collect();
     if by_object(&print.settings.config) {
         plate.instances = print.copies_in_turn();
+        tools::assign_by_object(print, &plate.instances)?;
         let bottom = lowest_print_z(print);
         let mut last = None;
         for &(o, _) in &plate.instances {

@@ -69,12 +69,18 @@ impl Exporter<'_> {
 
     /// The hotend that a filament prints with, counted over all extruders.
     pub(crate) fn nozzle_id(&self, filament: usize) -> i32 {
-        self.extruder_id(filament) as i32
+        let groups = self.print.settings.nozzle_groups.as_ref();
+        let nozzle = groups.and_then(|g| g.map.get(filament)).copied();
+        nozzle.unwrap_or_else(|| self.extruder_id(filament)) as i32
+    }
+    pub(crate) fn nozzle_diameters(&self) -> Vec<f64> {
+        let groups = self.print.settings.nozzle_groups.as_ref();
+        groups.map_or(vec![], |g| g.nozzles.iter().map(|n| n.diameter).collect())
     }
 
     /// The same for templates. Bambu Lab printers take a number as a wish for a hotend of their choice.
     pub(crate) fn hotend_id(&self, filament: usize) -> i32 {
-        if self.bbl() { -1 } else { self.nozzle_id(filament) }
+        if self.bbl() { -1 } else { self.extruder_id(filament) as i32 }
     }
 
     /// Lists with one value for each filament, whatever nozzle it is on.
@@ -143,13 +149,13 @@ impl Exporter<'_> {
     /// Tells templates which filament and nozzle are active from now on.
     pub(crate) fn announce(&mut self, filament: usize) {
         let (c, i, extruder) = (self.c, self.filament_index(filament), self.extruder_id(filament) as i32);
-        let hotend = self.hotend_id(filament);
+        let (nozzle, hotend) = (self.nozzle_id(filament), self.hotend_id(filament));
         let config = &mut self.parser.parser.config;
         for (key, value) in [
             ("current_extruder", filament as i32),
             ("current_filament_id", filament as i32),
             ("current_extruder_id", extruder),
-            ("current_nozzle_id", extruder),
+            ("current_nozzle_id", nozzle),
             ("current_hotend", hotend),
         ] {
             config.insert(key, Value::Int(value));
@@ -257,21 +263,18 @@ impl Exporter<'_> {
         if !self.writer.need_toolchange(filament) {
             return Ok(String::new());
         }
-        let nozzle = self.extruder_id(filament) as i32;
         let mut out = String::new();
         if self.writer.multiple() {
             out = self.change_filament(filament, print_z, options)?;
         } else {
             self.announce(filament);
+            let nozzle = self.extruder_id(filament) as i32;
             out.push_str(&self.writer.toolchange(filament, nozzle));
             if !out.is_empty() {
                 self.restore_temperature(&mut out, filament);
             }
             self.start_filament(&mut out, filament, true, None, false);
             self.filament_pressure_advance(&mut out, filament);
-        }
-        if let Some(slot) = self.loaded.get_mut(nozzle as usize) {
-            *slot = Some(filament);
         }
         Ok(out)
     }
@@ -371,7 +374,7 @@ impl Exporter<'_> {
         if c.single_extruder_multi_material {
             self.writer.reset_e(false);
         }
-        let command = self.writer.toolchange(filament, self.extruder_id(filament) as i32);
+        let command = self.writer.toolchange(filament, self.nozzle_id(filament));
         if !changes_tool(&change, self.writer.toolchange_prefix(), filament) {
             out.push_str(&command);
         }
@@ -397,7 +400,7 @@ impl Exporter<'_> {
         let matrix = &c.flush_volumes_matrix;
         let part = |i: usize| ((matrix.len() / nozzles * i) as f64 + EPSILON) as usize;
         let matrix = if nozzles == 1 { &matrix[..] } else { &matrix[part(extruder)..part(extruder + 1)] };
-        let before = if self.extruder_id(old) == extruder { Some(old) } else { self.loaded[extruder] };
+        let before = if self.extruder_id(old) == extruder { Some(old) } else { self.writer.loaded(extruder) };
         let volume = before.map_or(0., |before| {
             let volume = matrix.get(before * c.filament_colour.len() + filament).map_or(0., |v| *v as f32);
             (f64::from(volume) * get_at(&c.flush_multiplier, extruder)) as f32
@@ -452,8 +455,8 @@ impl Exporter<'_> {
             ("next_extruder", filament as i32),
             ("current_hotend", old.map_or(-1, |old| self.hotend_id(old))),
             ("next_hotend", self.hotend_id(filament)),
-            ("current_nozzle_id", id(old_extruder)),
-            ("next_nozzle_id", extruder as i32),
+            ("current_nozzle_id", old.map_or(-1, |old| self.nozzle_id(old))),
+            ("next_nozzle_id", self.nozzle_id(filament)),
             ("current_filament_id", id(old)),
             ("next_filament_id", filament as i32),
             ("toolchange_count", self.toolchange_count),
@@ -503,7 +506,7 @@ impl Exporter<'_> {
         let variant = |i: Option<usize>| i.and_then(|i| c.printer_extruder_variant.get(i)).cloned().unwrap_or_default();
         config.insert("old_extruder_variant", Value::String(variant(old_extruder)));
         config.insert("new_extruder_variant", Value::String(variant(Some(extruder))));
-        config.insert("nozzle_diameter_at_nozzle_id", Value::Floats(c.nozzle_diameter.clone()));
+        config.insert("nozzle_diameter_at_nozzle_id", Value::Floats(self.nozzle_diameters()));
         config.insert("nozzle_volume_types", Value::Strings(self.nozzle_volume_types()));
         config.insert("filament_cooling_before_tower", Value::Floats(vec![0.; c.filament_type.len()]));
         for key in ["flush_volumetric_speeds", "flush_temperatures"] {

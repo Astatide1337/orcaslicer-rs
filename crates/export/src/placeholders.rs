@@ -6,6 +6,7 @@ use orca_config::enums::{BedTempFormula, GCodeFlavor};
 use orca_config::option::{Value, get_at};
 use orca_config::placeholder::PlaceholderParser;
 use orca_geometry::{EPSILON, Point, Polygon, Polyline, intersection_pl, union};
+use orca_slicer::print::grouping::Nozzle;
 use orca_slicer::print::{Print, Result};
 use orca_toolpath::Flow;
 
@@ -265,10 +266,10 @@ impl Exporter<'_> {
             ("current_hotend", self.hotend_id(filament)),
             ("current_filament_id", filament_id),
             ("current_extruder_id", extruder),
-            ("current_nozzle_id", extruder),
+            ("current_nozzle_id", self.nozzle_id(filament)),
             ("initial_filament_id", filament_id),
             ("initial_no_support_filament_id", non_support),
-            ("initial_nozzle_id", extruder),
+            ("initial_nozzle_id", self.nozzle_id(filament)),
             ("total_layer_count", self.layer_count as i32),
             ("current_object_idx", 0),
             ("total_toolchanges", self.total_changes()),
@@ -347,7 +348,7 @@ impl Exporter<'_> {
             set.insert(key, c.option(source).ok_or_else(|| fail(format!("No setting {source}")))?);
         }
         let nozzle_types = self.nozzle_volume_types();
-        set.insert("nozzle_diameter_at_nozzle_id", Value::Floats(c.nozzle_diameter.clone()));
+        set.insert("nozzle_diameter_at_nozzle_id", Value::Floats(self.nozzle_diameters()));
         set.insert("nozzle_volume_types", Value::Strings(nozzle_types));
         let mut used = vec![0; SLOTS.max(c.filament_diameter.len())];
         start.used.iter().for_each(|f| used[*f] = 1);
@@ -385,9 +386,10 @@ impl Exporter<'_> {
     /// The kinds of the nozzles up to the last one in use.
     pub(crate) fn nozzle_volume_types(&self) -> Vec<String> {
         use orca_config::enums::{ConfigEnum, NozzleVolumeType};
-        let last = self.plate.used_filaments.iter().map(|f| self.extruder_id(*f)).max().unwrap_or(0);
-        let name = |i| NozzleVolumeType::MAP.name(*get_at(&self.c.nozzle_volume_type, i)).unwrap_or_default().into();
-        (0..=last).map(name).collect()
+        let Some(groups) = &self.print.settings.nozzle_groups else { return vec![] };
+        let last = groups.used.iter().filter_map(|f| groups.map.get(*f).copied()).max().unwrap_or(0);
+        let volume = |i| groups.nozzles.get(i).map_or(NozzleVolumeType::Standard, |n: &Nozzle| n.volume);
+        (0..=last).map(|i| NozzleVolumeType::MAP.name(volume(i) as i32).unwrap_or_default().into()).collect()
     }
 
     /// Where the first layer lies on the bed.
