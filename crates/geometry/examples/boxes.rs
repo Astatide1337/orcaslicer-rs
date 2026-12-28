@@ -6,8 +6,8 @@ fn replay(row: &str) -> String {
     let mut val = || t.next().unwrap().parse().unwrap();
     let pts: Vec<_> = (0..n).map(|_| Point::new(val(), val())).collect();
     let b = MinAreaBoundingBox::from_convex(&pts).unwrap();
-    format!(
-        "{} {} {:x} {:x} {:x} {:x} {:x} end",
+    let mut s = format!(
+        "{} {} {:x} {:x} {:x} {:x} {:x} ",
         b.axis.x,
         b.axis.y,
         b.angle_to_x().to_bits(),
@@ -15,7 +15,25 @@ fn replay(row: &str) -> String {
         b.height().to_bits(),
         (b.width() * 1e-6).to_bits(),
         (b.height() * 1e-6).to_bits()
-    )
+    );
+    use std::fmt::Write;
+    let mut ring: Vec<_> = pts.iter().map(|p| [p.x as f64, p.y as f64]).collect();
+    if !orca_geometry::Polygon::new(pts).is_counter_clockwise() {
+        ring.reverse();
+    }
+    let chains = orca_geometry::ConvexChains::new(&ring);
+    for chain in [chains.bottom(), chains.top()] {
+        for v in chain {
+            write!(s, "{} ", ring.iter().position(|p| p == v).unwrap()).unwrap();
+        }
+        s.push_str("| ");
+    }
+    for p in ring {
+        for m in [0., 0.99, 1., 1.01] {
+            s.push(if chains.contains(p.map(|x| x * m)) { '1' } else { '0' });
+        }
+    }
+    s + "end"
 }
 fn main() -> io::Result<()> {
     for row in io::stdin().lock().lines() {

@@ -297,6 +297,12 @@ pub struct ConvexChains {
     top: Vec<[f64; 2]>,
 }
 impl ConvexChains {
+    pub fn bottom(&self) -> &[[f64; 2]] {
+        &self.bottom
+    }
+    pub fn top(&self) -> &[[f64; 2]] {
+        &self.top
+    }
     pub fn new(src: &[[f64; 2]]) -> Self {
         if src.len() < 2 {
             return Self::default();

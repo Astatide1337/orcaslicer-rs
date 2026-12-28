@@ -346,8 +346,8 @@ src/libslic3r/Geometry/ArcWelder.hpp	73	ported	crates/geometry	oracle/geometry/a
 src/libslic3r/Geometry/Bicubic.hpp	293	todo		
 src/libslic3r/Geometry/Circle.cpp	148	partial	crates/geometry	oracle/geometry/circles.sh
 src/libslic3r/Geometry/Circle.hpp	190	partial	crates/geometry	oracle/geometry/circles.sh
-src/libslic3r/Geometry/ConvexHull.cpp	433	partial	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/Geometry/ConvexHull.hpp	38	todo		
+src/libslic3r/Geometry/ConvexHull.cpp	433	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/boxes.sh
+src/libslic3r/Geometry/ConvexHull.hpp	38	partial	crates/geometry	oracle/geometry/boxes.sh
 src/libslic3r/Geometry/Curves.hpp	224	todo		
 src/libslic3r/Geometry/MedialAxis.cpp	710	todo		
 src/libslic3r/Geometry/MedialAxis.hpp	53	todo		
