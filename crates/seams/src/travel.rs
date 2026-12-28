@@ -79,8 +79,10 @@ impl Boundary {
         for &p in endpoints {
             bounds.merge(p)
         }
-        let eps = s.scaled_epsilon().trunc();
-        bounds.offset(if endpoints.is_empty() { eps } else { bounds.radius().trunc() });
+        bounds.offset(bounds.radius().trunc());
+        Self::within(polygons, bounds, s)
+    }
+    fn within(polygons: Vec<Polygon>, bounds: BoundingBox, s: Scale) -> Result<Self, GridError> {
         let paths: Vec<_> = polygons.into_iter().map(|p| p.points).collect();
         let grid = EdgeGrid::with_bounds(&paths, s.scaled(1.), false, bounds)?;
         let distances = paths
@@ -93,7 +95,7 @@ impl Boundary {
                 d
             })
             .collect();
-        Ok(Self { paths, grid, distances, eps })
+        Ok(Self { paths, grid, distances, eps: s.scaled_epsilon().trunc() })
     }
     fn edge(&self, b: usize, i: usize) -> Line {
         let p = &self.paths[b];
@@ -512,7 +514,9 @@ impl<'a> Planner<'a> {
             self.inset = offset_ex(&layer.lslices, -dimensions.outer_width * coeff, Join::default());
             if !self.inset.is_empty() {
                 let contours = self.inset.iter().flat_map(|e| e.contours().cloned()).collect();
-                self.grid = Some(Boundary::new(contours, &[], self.scale)?);
+                let mut bounds = layer.lslices.extents();
+                bounds.offset(self.scale.scaled_epsilon().trunc());
+                self.grid = Some(Boundary::within(contours, bounds, self.scale)?);
                 break;
             }
         }
@@ -534,7 +538,7 @@ impl<'a> Planner<'a> {
         }
         self.inset.iter().any(|e| {
             let bbox = BoundingBox::from_points(&e.contour.points, false);
-            path.points.iter().all(|&p| bbox.contains(p)) && e.contains(path.points[0], false)
+            path.points.iter().all(|&p| bbox.contains(p)) && e.contains(path.points[0], true)
         })
     }
     /// The caller consumes the one-shot flags after deciding whether to plan a travel.
