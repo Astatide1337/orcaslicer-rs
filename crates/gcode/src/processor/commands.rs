@@ -79,7 +79,8 @@ impl GCodeProcessor {
             "G10" | "G11" => {
                 let rate = self.current.feedrate;
                 let c = &self.config;
-                let id = self.current.tool as usize;
+                // The program looks up the extruder here, though the values are those of the filaments.
+                let id = self.extruder();
                 let len = *get_at(&c.retraction_length, id);
                 let (e, f) = if cmd == "G10" {
                     (-len, get_at(&c.retraction_speed, id))

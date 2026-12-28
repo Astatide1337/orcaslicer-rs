@@ -244,9 +244,9 @@ impl Layout {
         let cat = |id| category(b.c, id);
         let selected = if row.is_empty() {
             first
-        } else if first == self.wall || row.iter().any(|x| x.0 == self.wall) {
+        } else if (first == self.wall && b.finishes(first)) || row.iter().any(|x| x.0 == self.wall) {
             self.wall
-        } else if cat(first) == cat(self.wall) {
+        } else if cat(first) == cat(self.wall) && b.finishes(first) {
             first
         } else {
             row.iter().find(|x| cat(x.0) == cat(self.wall)).unwrap_or(&row[0]).0
@@ -296,6 +296,9 @@ impl Layout {
                     continue;
                 }
                 let tool = last[k].unwrap_or(if cat(first) == a.category { first } else { selected });
+                if !b.finishes(tool) {
+                    continue;
+                }
                 b.tool = tool;
                 let fill = if a.kind[i] == Kind::Normal {
                     a.previous = bottom;

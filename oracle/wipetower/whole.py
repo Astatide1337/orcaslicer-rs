@@ -132,6 +132,9 @@ for case in range(int(sys.argv[2])):
                      filament_pre_cooling_temperature_nc=180, hotend_cooling_rate="3,5",
                      filament_ramming_volumetric_speed=settings.choice([3, 8, 15]),
                      filament_ramming_volumetric_speed_nc=settings.choice([4, 12]))
+        elif settings.randrange(3) == 0:
+            # Most printers leave this at 0, which ends the wall and the fill of the last layer early.
+            c.update(extruder_printable_height=settings.choice(["0", "0.5"]))
     tool = tools[-1] if kind == 2 else tools[0]
     z, layers = pick([0, 0, 0.3]), []
     for i in range(rng.randint(2, 6)):

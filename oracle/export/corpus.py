@@ -82,15 +82,9 @@ def place_one(c, model, out, right):
             if l.startswith('v '): v = list(map(float, l.split()[1:4])); l = f'v {v[0]+d[0]:.6f} {v[1]+d[1]:.6f} {v[2]:.6f}\n'
             o.write(l)
 def hidden(c):
-    """What the program leaves out of the file: a setting that only Bambu printers show, and the settings of the filaments that are nil. A nil still matters: with it, all filaments of a nozzle use the first value of a printer that lists several."""
+    """The program leaves this setting out of the file unless a Bambu printer made it."""
     key = 'bed_temperature_formula'; name = c['machine']; ms = load(name[len(prof) + 1:].split('/')[0], 'machine')
-    lines = [key + ' = ' + (c['options'].get(key) or get(ms, json.load(open(name))['name'], key) or 'by_highest_temp')]
-    names = c['filament'].split(';'); fs = load(names[0][len(prof) + 1:].split('/')[0], 'filament')
-    for key in overrides.RETRACTION:
-        values = [v for v in (get(fs, json.load(open(f))['name'], key) for f in names) if v is not None]
-        if values and key not in c['options'] and all(x == 'nil' for v in values for x in (v if isinstance(v, list) else v.split(','))):
-            lines.append(key + ' = ' + ','.join(['nil'] * len(names)))
-    return '\n'.join(lines) + '\n'
+    return key + ' = ' + (c['options'].get(key) or get(ms, json.load(open(name))['name'], key) or 'by_highest_temp')
 def run(args):
     n, c = args; d = f'{here}/e2e/s{seed}_{n}'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
     json.dump(c, open(d + '/case.json', 'w')); ms = place(c, d)

@@ -83,6 +83,8 @@ def tower(rng, count, bed):
     # Round beds have no corners.
     x, y = [low[i] + size[i] * rng.uniform(.12, .3) for i in range(2)]
     out.update(wipe_tower_x=f'{x:.3f}', wipe_tower_y=f'{y:.3f}', use_relative_e_distances='1', wipe_tower_type=rng.choice(TOWERS))
+    # Filaments with ranges that do not meet are refused.
+    out.update(nozzle_temperature_range_low=','.join(['190'] * count), nozzle_temperature_range_high=','.join(['260'] * count))
     return out
 TOWERS = ['type1', 'type2']
 def pick(rng, most):
@@ -92,5 +94,3 @@ def pick(rng, most):
         out[key] = f'{rng.uniform(*v):.2f}' if isinstance(v, tuple) else rng.choice(v)
     out['support_type'] = out.get('support_type', 'normal(auto)')
     return out
-# Settings of a printer that a filament can replace.
-RETRACTION = ['filament_' + k for k in 'deretraction_speed|long_retractions_when_cut|retract_after_wipe|retract_before_wipe|retract_length_toolchange|retract_lift_above|retract_lift_below|retract_lift_enforce|retract_restart_extra|retract_restart_extra_toolchange|retract_when_changing_layer|retraction_distances_when_cut|retraction_length|retraction_minimum_travel|retraction_speed|travel_slope|wipe|wipe_distance|z_hop|z_hop_types'.split('|')]

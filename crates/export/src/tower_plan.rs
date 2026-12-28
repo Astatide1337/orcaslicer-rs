@@ -2,7 +2,7 @@
 use crate::exporter::fail;
 use crate::tools;
 use orca_config::enums::{PrimeVolumeMode, TimelapseType, WipeTowerType};
-use orca_config::option::get_at;
+use orca_config::option::{Value, get_at};
 use orca_config::static_config::PrintConfig;
 use orca_geometry::*;
 use orca_slicer::print::tool_ordering::{SupportVolumes, WipingExtrusions};
@@ -187,6 +187,8 @@ pub(crate) fn make(print: &mut Print, order: &mut tools::ToolOrdering, kind: Wip
     let origin = settings.origin;
     let mut config = settings.full_config.clone();
     config.merge(&settings.filament_overrides);
+    // The setting has zeros until filaments are grouped by nozzle. Here every extruder has one nozzle.
+    config.insert("filament_nozzle_map", Value::Ints(c.filament_map.clone()));
     let request = TowerRequest {
         config: &config,
         scale: settings.scale,

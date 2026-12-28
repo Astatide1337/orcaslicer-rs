@@ -5,6 +5,7 @@
 //! `cases` holds results of the program for profiles and settings that corpus.py picked at random.
 //!
 //! The model stays where its file puts it, which the program does with `--arrange 0`.
+use orca_config::keys::EXTRUDER_RETRACT_KEYS;
 use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule, Value};
 use orca_geometry::Transformation;
 use orca_model::{Model, ModelVolumeType};
@@ -39,6 +40,13 @@ fn settings(path: &Path, official: &str) -> DynamicConfig {
     let hidden = std::fs::read_to_string(path.with_file_name("hidden")).unwrap_or_default();
     for (key, value) in hidden.lines().filter_map(|l| l.split_once(" = ")) {
         config.set_deserialize(key, value, &mut context).unwrap();
+    }
+    // Nor does it show a setting of the printer that no filament replaces. The program has a nil for it then.
+    let count = config.floats("filament_diameter").map_or(1, <[f64]>::len);
+    for key in EXTRUDER_RETRACT_KEYS.iter().map(|k| format!("filament_{k}")) {
+        if config.get(&key).is_none() {
+            config.set_deserialize(&key, &vec!["nil"; count].join(","), &mut context).unwrap();
+        }
     }
     // The program keeps the blanks around a text from a profile.
     for (key, text) in official.lines().filter_map(|l| l.strip_prefix("; ")?.split_once(" = ")) {

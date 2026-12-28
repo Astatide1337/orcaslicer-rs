@@ -53,6 +53,8 @@ struct Block<'a> {
     last_nozzle: NozzleChange,
     skip: Vec<Pos>,
     brim: f32,
+    /// Per extruder: its printable height, and the last layer with a change from or to it.
+    limits: Vec<(f64, Option<usize>)>,
     out: BambuTower,
 }
 fn merge_result(mut a: ToolChangeResult, b: ToolChangeResult, speed: f32) -> ToolChangeResult {
@@ -76,6 +78,12 @@ fn merge_result(mut a: ToolChangeResult, b: ToolChangeResult, speed: f32) -> Too
     a
 }
 impl Block<'_> {
+    /// `is_valid_last_layer`: whether `tool` may print the wall and the fill of this layer. On the last layer that
+    /// an extruder has part in, it may not above its printable height, which many printers leave at 0.
+    pub(crate) fn finishes(&self, tool: usize) -> bool {
+        let limit = usize::try_from(head(self.c, tool)).ok().and_then(|h| self.limits.get(h));
+        limit.is_none_or(|(height, last)| *last != Some(self.index) || f64::from(self.z) <= *height)
+    }
     fn bridge(&self, y: f32) -> bool {
         self.h < 0.2 && self.index > 1 && y > self.previous_fill && y < self.bridge_end
     }
@@ -811,6 +819,19 @@ fn generate_inner(
     } else {
         vec![false; input.len()]
     };
+    let mut limits: Vec<_> =
+        c.floats("extruder_printable_height").unwrap_or_default().iter().map(|h| (*h, None)).collect();
+    let mut tool = initial;
+    for (i, (_, row)) in input.iter().enumerate() {
+        for &(new, ..) in row {
+            for id in [tool, new] {
+                if let Some(limit) = usize::try_from(head(c, id)).ok().and_then(|h| limits.get_mut(h)) {
+                    limit.1 = Some(i);
+                }
+            }
+            tool = new;
+        }
+    }
     let mut b = Block {
         c,
         scale,
@@ -856,6 +877,7 @@ fn generate_inner(
             let v = number(c, "prime_tower_brim_width") as f32;
             if v < 0. { auto_brim(height) } else { v }
         },
+        limits,
         out,
     };
     if let Some(l) = &mut layout {
@@ -937,7 +959,14 @@ fn generate_inner(
             continue;
         }
         let mut after = None;
-        let selected = if row.iter().any(|r| r.0 == wall) { wall } else { b.tool };
+        let stays = b.finishes(b.tool);
+        let selected = if (stays && b.tool == wall) || row.iter().any(|r| r.0 == wall) {
+            wall
+        } else if stays {
+            b.tool
+        } else {
+            row[0].0
+        };
         let mut perimeter = (selected == b.tool).then(|| b.finish(pw, true, false, false));
         let mut changes = vec![];
         let mut bottom = pw;
@@ -977,7 +1006,7 @@ fn generate_inner(
             }
         }
         b.depth = block_depth;
-        if bottom + (EPSILON as f32) < b.depth {
+        if bottom + (EPSILON as f32) < b.depth && b.finishes(b.tool) {
             let fill = b.finish(bottom, false, true, false);
             b.previous_fill = bottom;
             let last = changes.pop().unwrap();
