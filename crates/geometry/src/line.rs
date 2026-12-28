@@ -165,3 +165,24 @@ impl Line {
         (valid.contains(&x) && valid.contains(&y)).then(|| Point::new(x as Coord, y as Coord))
     }
 }
+impl Line3 {
+    pub fn distance_to_squared(self, p: Point3) -> f64 {
+        let v = self.vector();
+        let w = p - self.a;
+        let l = v.norm_squared();
+        if l == 0. {
+            return w.norm_squared();
+        }
+        let (x, y, z) = (v.x as f64, v.y as f64, v.z as f64);
+        let (a, b, c) = (w.x as f64, w.y as f64, w.z as f64);
+        let t = (a * x + b * y + c * z) / l;
+        if t <= 0. {
+            return w.norm_squared();
+        }
+        if t >= 1. {
+            return (p - self.b).norm_squared();
+        }
+        let (dx, dy, dz) = (t * x - a, t * y - b, t * z - c);
+        dx * dx + dy * dy + dz * dz
+    }
+}

@@ -22,8 +22,9 @@ pub struct ArcMove {
     pub radius: f64,
     pub clockwise: bool,
 }
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Polyline3 {
+    pub fitting_result: Vec<PathFittingData>,
     pub points: Vec<Point3>,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -180,6 +181,11 @@ impl MultiPoint for Polyline {
 }
 
 pub fn douglas_peucker(points: &[Point], tolerance: f64) -> Vec<Point> {
+    simplify_by(points, tolerance, |a, b, p| {
+        Line::new(a, b).distance_to_squared(p)
+    })
+}
+fn simplify_by<P: Copy>(points: &[P], tolerance: f64, distance: impl Fn(P, P, P) -> f64) -> Vec<P> {
     if points.len() < 2 {
         return points.to_vec();
     }
@@ -187,11 +193,10 @@ pub fn douglas_peucker(points: &[Point], tolerance: f64) -> Vec<Point> {
     let mut stack = vec![points.len() - 1];
     let mut start = 0;
     while let Some(&end) = stack.last() {
-        let line = Line::new(points[start], points[end]);
         let mut max = 0.;
         let mut far = start;
         for (i, &p) in points.iter().enumerate().take(end).skip(start + 1) {
-            let d = line.distance_to_squared(p);
+            let d = distance(points[start], points[end], p);
             if d > max {
                 far = i;
                 max = d
@@ -346,17 +351,6 @@ impl Polyline {
         self.points = douglas_peucker(&self.points, tolerance);
         self.fitting_result.clear()
     }
-    pub fn reverse(&mut self) {
-        self.points.reverse();
-        let n = self.points.len();
-        for f in &mut self.fitting_result {
-            (f.start, f.end) = (n - 1 - f.end, n - 1 - f.start);
-            if let Some(a) = &mut f.arc {
-                a.clockwise = !a.clockwise
-            }
-        }
-        self.fitting_result.reverse()
-    }
     /// Arc clipping needs ArcFitter. Invalidate fits after changing the vertices.
     pub fn clip_end(&mut self, mut distance: f64) {
         if distance > 0. {
@@ -499,6 +493,197 @@ impl ExPolygon {
     pub fn symmetric_y(&mut self, axis: Coord) {
         for p in self.contours_mut() {
             p.symmetric_y(axis)
+        }
+    }
+}
+
+macro_rules! split_path {
+    ($path:ident,$point:ident) => {
+        impl $path {
+            pub fn reverse(&mut self) {
+                self.points.reverse();
+                let n = self.points.len();
+                for f in &mut self.fitting_result {
+                    (f.start, f.end) = (n - 1 - f.end, n - 1 - f.start);
+                    if let Some(a) = &mut f.arc {
+                        a.clockwise = !a.clockwise
+                    }
+                }
+                self.fitting_result.reverse()
+            }
+            pub fn split_at_index(&self, i: usize) -> Option<(Self, Self)> {
+                self.points.get(i)?;
+                let mut before = Self::new(self.points[..=i].to_vec());
+                let mut after = Self::new(self.points[i..].to_vec());
+                if i == 0 {
+                    after = self.clone()
+                } else if i + 1 == self.points.len() {
+                    before = self.clone()
+                }
+                Some((before, after))
+            }
+            pub fn split_at_length(&self, length: f64, scale: Scale) -> Option<(Self, Self)> {
+                let total = self.length();
+                if self.points.is_empty() || length < 0. || length > total {
+                    return None;
+                }
+                if length < scale.scaled_epsilon() {
+                    return self.split_at_index(0);
+                }
+                if (length - total).abs() < scale.scaled_epsilon() {
+                    return self.split_at_index(self.points.len() - 1);
+                }
+                let mut acc = 0.;
+                for (i, l) in self.lines().enumerate() {
+                    let len = l.length();
+                    if acc + len >= length {
+                        let p = l.a.lerp(l.b, (length - acc) / len);
+                        if let Some(j) = self.points.iter().position(|&q| q == p) {
+                            return self.split_at_index(j);
+                        }
+                        return Some(self.split_insert(i, i + 1, p, p));
+                    }
+                    acc += len;
+                }
+                None
+            }
+            fn split_insert(&self, i: usize, j: usize, a: $point, b: $point) -> (Self, Self) {
+                let mut before = self.points[..=i].to_vec();
+                before.push(a);
+                let mut after = vec![b];
+                after.extend_from_slice(&self.points[j..]);
+                (Self::new(before), Self::new(after))
+            }
+        }
+    };
+}
+split_path!(Polyline, Point);
+split_path!(Polyline3, Point3);
+
+impl Polyline {
+    fn split_location(&self, q: Point) -> Option<(usize, usize)> {
+        let mut best = *self.points.first()?;
+        let mut min = q.distance_to(best);
+        let mut index = 0;
+        for (i, l) in self.lines().enumerate() {
+            let p = q.projection_onto(l);
+            let d = q.distance_to(p);
+            if d < min {
+                index = i;
+                best = p;
+                min = d
+            }
+        }
+        Some(
+            self.find_point(best, 0.)
+                .map_or((index, index + 1), |i| (i, i)),
+        )
+    }
+    pub fn split_at(&self, q: Point) -> Option<(Self, Self)> {
+        if let Some(i) = self.find_point(q, 0.) {
+            return self.split_at_index(i);
+        }
+        let (i, j) = self.split_location(q)?;
+        Some(self.split_insert(i, j, q, q))
+    }
+    pub fn is_straight(&self) -> bool {
+        let Some(l) = closing(&self.points) else {
+            return false;
+        };
+        let dir = l.reversed().direction();
+        self.lines()
+            .all(|line| crate::directions_parallel(dir, line.direction(), 0.))
+    }
+    pub fn equally_spaced_points(&self, distance: f64) -> Vec<Point> {
+        if distance <= 0. || self.points.is_empty() {
+            return vec![];
+        }
+        let mut out = vec![self.points[0]];
+        let mut len = 0.;
+        for l in self.lines() {
+            let (x, y) = (l.a.x as f64, l.a.y as f64);
+            let (dx, dy) = (l.b.x as f64 - x, l.b.y as f64 - y);
+            let seg = (dx * dx + dy * dy).sqrt();
+            loop {
+                let prev = len;
+                len += seg;
+                if len < distance {
+                    break;
+                }
+                if len == distance {
+                    out.push(l.b);
+                    len = 0.;
+                    break;
+                }
+                let take = seg - (len - distance);
+                let t = take / seg;
+                if -take == prev {
+                    break;
+                }
+                out.push(Point::new((x + dx * t) as Coord, (y + dy * t) as Coord));
+                len = -take;
+            }
+        }
+        out
+    }
+}
+impl Polyline3 {
+    pub fn new(points: Vec<Point3>) -> Self {
+        Self {
+            points,
+            fitting_result: vec![],
+        }
+    }
+    pub fn from_polyline(p: &Polyline, z: Coord) -> Self {
+        Self::new(p.points.iter().map(|q| q.with_z(z)).collect())
+    }
+    pub fn split_at(&self, q: Point) -> Option<(Self, Self)> {
+        let path = self.to_polyline();
+        if let Some(i) = path.find_point(q, 0.) {
+            return self.split_at_index(i);
+        }
+        let (i, j) = path.split_location(q)?;
+        Some(self.split_insert(i, j, q.with_z(self.points[i].z), q.with_z(self.points[j].z)))
+    }
+    pub fn translate(&mut self, v: Point3) {
+        for p in &mut self.points {
+            *p += v
+        }
+    }
+    pub fn remove_duplicate_points(&mut self) -> bool {
+        let n = self.points.len();
+        self.points.dedup();
+        self.points.len() != n
+    }
+    pub fn simplify(&mut self, tolerance: f64) {
+        self.points = simplify_by(&self.points, tolerance, |a, b, p| {
+            Line3::new(a, b).distance_to_squared(p)
+        });
+        self.fitting_result.clear()
+    }
+    pub fn clip_end(&mut self, mut distance: f64) {
+        if distance > 0. {
+            self.fitting_result.clear()
+        }
+        while distance > 0. {
+            let Some(p) = self.points.pop() else { return };
+            let Some(q) = self.points.last() else { return };
+            let (x, y, z) = (
+                q.x as f64 - p.x as f64,
+                q.y as f64 - p.y as f64,
+                q.z as f64 - p.z as f64,
+            );
+            let l = x * x + y * y + z * z;
+            if l > distance * distance {
+                let t = distance / l.sqrt();
+                self.points.push(Point3::new(
+                    (p.x as f64 + x * t) as Coord,
+                    (p.y as f64 + y * t) as Coord,
+                    (p.z as f64 + z * t) as Coord,
+                ));
+                break;
+            }
+            distance -= l.sqrt()
         }
     }
 }

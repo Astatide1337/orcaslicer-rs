@@ -118,6 +118,23 @@ int main() {
             for(int j=0;j<3;j++){emit(rotation(i,j));emit(scaling(i,j));}
             emit(mirror[i]);emit(angles_out[i]);
         }
+        Polyline3 three(Points3{x,y,z,w}), before3,after3;
+        auto dump3=[](const Points3 &ps){std::cout << ps.size() << ' '; for(auto pt:ps) emit(pt);};
+        emit(three.length());
+        three.split_at_length(three.length()*0.37,&before3,&after3);
+        dump3(before3.points);dump3(after3.points);
+        three.split_at(query,&before3,&after3);
+        dump3(before3.points);dump3(after3.points);
+        three.simplify(std::abs(angle));three.clip_end(std::abs(angle));dump3(three.points);
+        Polyline pl(ring),before,after;
+        pl.split_at_length(pl.length()*0.37,&before,&after);dump(before.points);dump(after.points);
+        pl.split_at(query,&before,&after);dump(before.points);dump(after.points);
+        dump(pl.equally_spaced_points(2.e8));
+        std::cout << pl.is_straight() << ' ';
+        ThickPolyline thick;
+        thick.points=ring;thick.points.push_back(ring.front());
+        thick.width={1,2,3,4,5,6,7,1};thick.start_at_index(2);thick.reverse();dump(thick.points);
+        for(auto line:thick.thicklines()){emit(line.a_width);emit(line.b_width);}
         std::cout << "end";
         std::cout << '\n';
     }

@@ -241,6 +241,50 @@ fn replay(row: &str) -> String {
         bits!(mirror[i]);
         bits!(angles[i]);
     }
+    let mut three = Polyline3::new(vec![x, y, z, w]);
+    macro_rules! dump3 {
+        ($v:expr) => {{
+            let ps = &$v;
+            emit!(ps.len());
+            for pt in ps {
+                xyz!(pt)
+            }
+        }};
+    }
+    bits!(three.length());
+    for (before, after) in [
+        three.split_at_length(three.length() * 0.37, scale).unwrap(),
+        three.split_at(query).unwrap(),
+    ] {
+        dump3!(before.points);
+        dump3!(after.points)
+    }
+    three.simplify(angle.abs());
+    three.clip_end(angle.abs());
+    dump3!(three.points);
+    let pl = Polyline::new([a, b, c, d].map(small).to_vec());
+    for (before, after) in [
+        pl.split_at_length(pl.length() * 0.37, scale).unwrap(),
+        pl.split_at(query).unwrap(),
+    ] {
+        dump!(before.points);
+        dump!(after.points)
+    }
+    dump!(pl.equally_spaced_points(2e8));
+    emit!(pl.is_straight() as u8);
+    let mut thick = ThickPolyline {
+        path: pl,
+        width: vec![1., 2., 3., 4., 5., 6., 7., 1.],
+        endpoints: [false; 2],
+    };
+    thick.path.points.push(small(a));
+    thick.start_at_index(2);
+    thick.reverse();
+    dump!(thick.path.points);
+    for (_, widths) in thick.thicklines() {
+        bits!(widths[0]);
+        bits!(widths[1])
+    }
     out.push_str("end");
     out
 }

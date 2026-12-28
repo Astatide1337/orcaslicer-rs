@@ -155,8 +155,9 @@ fn decompose(mut m: Matrix3d) -> Decomposition {
             if m[p][q].abs() > threshold || m[q][p].abs() > threshold {
                 changed = true;
                 let (left, right_t) = Rotation::pair(&m, p, q);
-                for i in 0..3 {
-                    (m[p][i], m[q][i]) = left.apply(m[p][i], m[q][i])
+                let [row_p, row_q] = m.get_disjoint_mut([p, q]).unwrap();
+                for (x, y) in row_p.iter_mut().zip(row_q) {
+                    (*x, *y) = left.apply(*x, *y)
                 }
                 left.columns(&mut u, p, q);
                 right_t.columns(&mut m, p, q);
