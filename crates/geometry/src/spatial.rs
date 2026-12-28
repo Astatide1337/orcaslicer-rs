@@ -266,18 +266,37 @@ impl<'a> AabbTreeLines<'a> {
         );
         out
     }
-    pub fn closest(&self, q: [f64; 2], mut limit: f64) -> Option<(usize, f64, [f64; 2])> {
+    pub fn closest(&self, q: [f64; 2], limit: f64) -> Option<(usize, f64, [f64; 2])> {
+        self.tree
+            .closest_by(q, limit, |i| self.lines[i].closest_point(q))
+    }
+}
+impl<const D: usize> AabbTreeIndirect<D> {
+    pub fn candidates(&self, p: [f64; D]) -> Vec<usize> {
+        let mut out = Vec::new();
+        self.visit(
+            |b| (0..D).all(|j| b.min[j] <= p[j] && p[j] <= b.max[j]),
+            |i| out.push(i),
+        );
+        out
+    }
+    pub fn closest_by(
+        &self,
+        q: [f64; D],
+        mut limit: f64,
+        measure: impl Fn(usize) -> (f64, [f64; D]),
+    ) -> Option<(usize, f64, [f64; D])> {
         let mut best = None;
         let mut stack = vec![(0, 0.)];
         while let Some((n, lower)) = stack.pop() {
             if lower > 0. && lower >= limit {
                 continue;
             }
-            let Some(node) = &self.tree.nodes[n] else {
+            let Some(node) = &self.nodes[n] else {
                 continue;
             };
             if let Some(i) = node.index {
-                let (d, p) = self.lines[i].closest_point(q);
+                let (d, p) = measure(i);
                 if d < limit {
                     best = Some((i, d, p));
                     limit = d
@@ -286,11 +305,7 @@ impl<'a> AabbTreeLines<'a> {
                 let [left, right] = [2 * n + 1, 2 * n + 2].map(|i| {
                     (
                         i,
-                        self.tree.nodes[i]
-                            .as_ref()
-                            .unwrap()
-                            .bounds
-                            .distance_squared(q),
+                        self.nodes[i].as_ref().unwrap().bounds.distance_squared(q),
                     )
                 });
                 // Containing boxes are tested left first. Other equal distances prefer right.
@@ -372,5 +387,181 @@ impl AabbTreeLines<'_> {
             }
         }
         0
+    }
+}
+use crate::Vec3d;
+fn sub(a: Vec3d, b: Vec3d) -> Vec3d {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+fn dot(a: Vec3d, b: Vec3d) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross(a: Vec3d, b: Vec3d) -> Vec3d {
+    std::array::from_fn(|i| {
+        let j = (i + 1) % 3;
+        let k = (i + 2) % 3;
+        a[j] * b[k] - a[k] * b[j]
+    })
+}
+pub fn closest_point_to_triangle(p: Vec3d, [a, b, c]: [Vec3d; 3]) -> Vec3d {
+    let along = |p: Vec3d, t: f64, v: Vec3d| std::array::from_fn(|i| p[i] + t * v[i]);
+    let ab = sub(b, a);
+    let ac = sub(c, a);
+    let ap = sub(p, a);
+    let (d1, d2) = (dot(ab, ap), dot(ac, ap));
+    if d1 <= 0. && d2 <= 0. {
+        return a;
+    }
+    let bp = sub(p, b);
+    let (d3, d4) = (dot(ab, bp), dot(ac, bp));
+    if d3 >= 0. && d4 <= d3 {
+        return b;
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if a != b && vc <= 0. && d1 >= 0. && d3 <= 0. {
+        return along(a, d1 / (d1 - d3), ab);
+    }
+    let cp = sub(p, c);
+    let (d5, d6) = (dot(ab, cp), dot(ac, cp));
+    if d6 >= 0. && d5 <= d6 {
+        return c;
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0. && d2 >= 0. && d6 <= 0. {
+        return along(a, d2 / (d2 - d6), ac);
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0. && d4 - d3 >= 0. && d5 - d6 >= 0. {
+        return along(b, (d4 - d3) / ((d4 - d3) + (d5 - d6)), sub(c, b));
+    }
+    let inv = 1. / (va + vb + vc);
+    along(along(a, vb * inv, ab), vc * inv, ac)
+}
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RayHit {
+    pub face: usize,
+    pub t: f32,
+    pub u: f32,
+    pub v: f32,
+}
+fn ray_box(b: Aabb<3>, origin: Vec3d, inv: Vec3d, limit: f64) -> bool {
+    let interval = |i: usize| {
+        let x = (b.min[i] - origin[i]) * inv[i];
+        let y = (b.max[i] - origin[i]) * inv[i];
+        if inv[i] < 0. { (y, x) } else { (x, y) }
+    };
+    let (mut lo, mut hi) = interval(0);
+    for i in 1..3 {
+        let (a, b) = interval(i);
+        if lo > b || a > hi {
+            return false;
+        }
+        if a > lo {
+            lo = a
+        }
+        if b < hi {
+            hi = b
+        }
+    }
+    lo < limit && hi > 0.
+}
+#[derive(Debug)]
+pub struct AabbTreeTriangles<'a> {
+    vertices: &'a [Vec3d],
+    faces: &'a [[usize; 3]],
+    tree: AabbTreeIndirect<3>,
+}
+impl<'a> AabbTreeTriangles<'a> {
+    pub fn new(vertices: &'a [Vec3d], faces: &'a [[usize; 3]], eps: f64) -> Option<Self> {
+        if faces.iter().flatten().any(|&i| i >= vertices.len()) {
+            return None;
+        }
+        let src = faces
+            .iter()
+            .map(|f| {
+                let [a, b, c] = f.map(|i| vertices[i]);
+                let min = std::array::from_fn(|j| a[j].min(b[j]).min(c[j]) - eps);
+                let max = std::array::from_fn(|j| a[j].max(b[j]).max(c[j]) + eps);
+                let center = std::array::from_fn(|j| (1. / 3.) * (a[j] + b[j] + c[j]));
+                (Aabb { min, max }, center)
+            })
+            .collect::<Vec<_>>();
+        Some(Self {
+            vertices,
+            faces,
+            tree: AabbTreeIndirect::new(&src),
+        })
+    }
+    fn triangle(&self, i: usize) -> [Vec3d; 3] {
+        self.faces[i].map(|j| self.vertices[j])
+    }
+    fn distance(&self, q: Vec3d, i: usize) -> (f64, Vec3d) {
+        let p = closest_point_to_triangle(q, self.triangle(i));
+        let v = sub(q, p);
+        (dot(v, v), p)
+    }
+    pub fn closest(&self, q: Vec3d, limit: f64) -> Option<(usize, f64, Vec3d)> {
+        self.tree.closest_by(q, limit, |i| self.distance(q, i))
+    }
+    pub fn all_in_radius_squared(&self, q: Vec3d, limit: f64) -> Vec<usize> {
+        let mut out = vec![];
+        self.tree.visit(
+            |b| b.distance_squared(q) < limit,
+            |i| {
+                if self.distance(q, i).0 < limit {
+                    out.push(i)
+                }
+            },
+        );
+        out
+    }
+    pub fn first_hit(&self, origin: Vec3d, dir: Vec3d, eps: f64) -> Option<RayHit> {
+        let inv = dir.map(|v| 1. / v);
+        let mut limit = f64::INFINITY;
+        let mut hit = None;
+        let mut stack = vec![0];
+        while let Some(n) = stack.pop() {
+            let Some(node) = &self.tree.nodes[n] else {
+                continue;
+            };
+            if !ray_box(node.bounds, origin, inv, limit) {
+                continue;
+            }
+            let Some(face) = node.index else {
+                stack.extend([2 * n + 2, 2 * n + 1]);
+                continue;
+            };
+            let [a, b, c] = self.triangle(face);
+            let e1 = sub(b, a);
+            let e2 = sub(c, a);
+            let p = cross(dir, e2);
+            let det = dot(e1, p);
+            if det.abs() <= eps {
+                continue;
+            }
+            let tv = sub(origin, a);
+            let u = dot(tv, p);
+            let q = cross(tv, e1);
+            let v = dot(dir, q);
+            if det > 0. {
+                if u < 0. || u > det || v < 0. || u + v > det {
+                    continue;
+                }
+            } else if u > 0. || u < det || v > 0. || u + v < det {
+                continue;
+            }
+            let id = 1. / det;
+            let t = dot(e2, q) * id;
+            if t > 0. && ((t as f32 as f64) < limit || n == 0) {
+                limit = t as f32 as f64;
+                hit = Some(RayHit {
+                    face,
+                    t: t as f32,
+                    u: (u * id) as f32,
+                    v: (v * id) as f32,
+                })
+            }
+        }
+        hit
     }
 }

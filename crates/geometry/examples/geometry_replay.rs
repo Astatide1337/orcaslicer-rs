@@ -376,6 +376,36 @@ fn replay(row: &str) -> String {
     for l in loops {
         dump!(l.points)
     }
+    let edges = grid.intersecting_edges();
+    emit!(edges.len());
+    for ((_, a), (_, b)) in edges {
+        emit!(a);
+        emit!(b)
+    }
+    let triangles =
+        AabbTreeTriangles::new(&vertices, &[[0, 1, 2], [0, 2, 3], [0, 3, 1], [1, 3, 2]], 0.)
+            .unwrap();
+    let origin3 = [query.x as f64, query.y as f64, angle];
+    let dir = std::array::from_fn(|i| {
+        0.25 * (vertices[0][i] + vertices[1][i] + vertices[2][i] + vertices[3][i]) - origin3[i]
+    });
+    if let Some(hit) = triangles.first_hit(origin3, dir, 1e-6) {
+        emit!(hit.face);
+        bits!(hit.t);
+        bits!(hit.u);
+        bits!(hit.v)
+    } else {
+        emit!("-")
+    }
+    if let Some((i, d, p)) = triangles.closest(origin3, f64::INFINITY) {
+        bits!(d);
+        emit!(i);
+        for x in p {
+            bits!(x)
+        }
+    } else {
+        emit!("-")
+    }
     out.push_str("end");
     out
 }

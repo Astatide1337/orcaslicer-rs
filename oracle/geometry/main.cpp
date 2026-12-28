@@ -183,6 +183,22 @@ int main() {
         auto loops=grid.contours_simplified(16,large);
         std::cout << loops.size() << ' ';
         for(auto &loop:loops) dump(loop.points);
+        auto edges=grid.intersecting_edges();
+        std::cout << edges.size() << ' ';
+        for(const auto &edge:edges) std::cout << edge.first.second << ' ' << edge.second.second << ' ';
+        std::vector<Vec3i32> faces{{0,1,2},{0,2,3},{0,3,1},{1,3,2}};
+        auto triangles=AABBTreeIndirect::build_aabb_tree_over_indexed_triangle_set(vertices,faces);
+        Vec3d origin3(query.x(),query.y(),angle);
+        Vec3d dir=0.25*(vertices[0]+vertices[1]+vertices[2]+vertices[3])-origin3;
+        igl::Hit<float> first;
+        if(AABBTreeIndirect::intersect_ray_first_hit(vertices,faces,triangles,origin3,dir,first)){
+            std::cout << first.id << ' ' << std::hex << std::bit_cast<uint32_t>(first.t) << ' ' << std::bit_cast<uint32_t>(first.u) << ' ' << std::bit_cast<uint32_t>(first.v) << std::dec << ' ';
+        }else std::cout << "- ";
+        Vec3d closest3=Vec3d::Zero();size_t tri_idx=0;
+        double distance3=AABBTreeIndirect::squared_distance_to_indexed_triangle_set(vertices,faces,triangles,origin3,tri_idx,closest3);
+        if(std::isfinite(distance3)){
+            emit(distance3);std::cout << tri_idx << ' ';for(int i=0;i<3;++i)emit(closest3[i]);
+        }else std::cout << "- ";
         std::cout << "end";
         std::cout << '\n';
     }

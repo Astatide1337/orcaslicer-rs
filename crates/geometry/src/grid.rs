@@ -411,3 +411,32 @@ impl EdgeGrid {
         out
     }
 }
+
+pub type ContourEdge = (usize, usize);
+impl EdgeGrid {
+    pub fn intersecting_edges(&self) -> Vec<(ContourEdge, ContourEdge)> {
+        let mut result = vec![];
+        let edge = |(i, j): ContourEdge| {
+            let p = &self.contours[i];
+            Line::new(p[j], p[(j + 1) % p.len()])
+        };
+        for cell in &self.cells {
+            for (idx, &a) in cell.iter().enumerate() {
+                for &b in &cell[idx + 1..] {
+                    if a.0 == b.0 {
+                        let n = self.contours[a.0].len();
+                        if a.1 == (b.1 + 1) % n || b.1 == (a.1 + 1) % n {
+                            continue;
+                        }
+                    }
+                    if crate::segments_intersect(edge(a), edge(b)) {
+                        result.push((a, b))
+                    }
+                }
+            }
+        }
+        result.sort_unstable();
+        result.dedup();
+        result
+    }
+}

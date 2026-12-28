@@ -186,3 +186,32 @@ impl Line3 {
         dx * dx + dy * dy + dz * dz
     }
 }
+
+/// Geometry.hpp segments_intersect. Shared endpoints on non-collinear
+/// segments are excluded by the two zero products.
+pub fn segments_intersect(a: Line, b: Line) -> bool {
+    let signs = |l: Line, m: Line| {
+        let v = l.vector();
+        [m.a, m.b].map(|p| {
+            let w = p - l.a;
+            v.x.wrapping_mul(w.y)
+                .wrapping_sub(v.y.wrapping_mul(w.x))
+                .signum()
+        })
+    };
+    let [s, t] = signs(a, b);
+    let [u, v] = signs(b, a);
+    if s * t > 0 || u * v > 0 {
+        return false;
+    }
+    if s * t != 0 || u * v != 0 {
+        return true;
+    }
+    if s != 0 || t != 0 {
+        return false;
+    }
+    let delta = a.vector();
+    let x = delta.x.abs() > delta.y.abs();
+    let [i, j, k, l] = [a.a, a.b, b.a, b.b].map(|p| if x { p.x } else { p.y });
+    i.min(j) <= k.max(l) && k.min(l) <= i.max(j)
+}
