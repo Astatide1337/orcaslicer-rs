@@ -71,8 +71,8 @@ src/libslic3r/Arachne/utils/SparsePointGrid.hpp	67	todo
 src/libslic3r/Arachne/utils/SquareGrid.cpp	154	todo		
 src/libslic3r/Arachne/utils/SquareGrid.hpp	113	todo		
 src/libslic3r/Arachne/utils/linearAlg2D.hpp	68	todo		
-src/libslic3r/ArcFitter.cpp	159	todo		
-src/libslic3r/ArcFitter.hpp	56	todo		
+src/libslic3r/ArcFitter.cpp	159	ported	crates/geometry	oracle/geometry/arcs.sh
+src/libslic3r/ArcFitter.hpp	56	ported	crates/geometry	oracle/geometry/arcs.sh
 src/libslic3r/Arrange.cpp	1468	todo		
 src/libslic3r/Arrange.hpp	266	todo		
 src/libslic3r/BeltBrim.cpp	602	todo		
@@ -118,7 +118,7 @@ src/libslic3r/CSGMesh/PerformCSGMeshBooleans.hpp	388	todo
 src/libslic3r/CSGMesh/SliceCSGMesh.hpp	139	todo		
 src/libslic3r/CSGMesh/TriangleMeshAdapter.hpp	96	todo		
 src/libslic3r/Channel.hpp	104	todo		
-src/libslic3r/Circle.cpp	633	partial	crates/geometry	oracle/geometry/run.sh
+src/libslic3r/Circle.cpp	633	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/arcs.sh
 src/libslic3r/Circle.hpp	147	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/ClipperUtils.cpp	1578	partial	crates/geometry	oracle/clip/run.sh oracle/geometry/regions.sh
 src/libslic3r/ClipperUtils.hpp	618	partial	crates/geometry	oracle/clip/run.sh oracle/geometry/regions.sh
@@ -341,8 +341,8 @@ src/libslic3r/GCodeReader.cpp	382	todo
 src/libslic3r/GCodeReader.hpp	217	todo		
 src/libslic3r/GCodeWriter.cpp	1751	todo		
 src/libslic3r/GCodeWriter.hpp	434	todo		
-src/libslic3r/Geometry/ArcWelder.cpp	32	todo		
-src/libslic3r/Geometry/ArcWelder.hpp	73	todo		
+src/libslic3r/Geometry/ArcWelder.cpp	32	ported	crates/geometry	oracle/geometry/arcs.sh
+src/libslic3r/Geometry/ArcWelder.hpp	73	ported	crates/geometry	oracle/geometry/arcs.sh
 src/libslic3r/Geometry/Bicubic.hpp	293	todo		
 src/libslic3r/Geometry/Circle.cpp	148	todo		
 src/libslic3r/Geometry/Circle.hpp	190	todo		

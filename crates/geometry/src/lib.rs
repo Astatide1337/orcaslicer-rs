@@ -1,4 +1,6 @@
 //! Scaled geometry, paths, transformations and spatial queries.
+mod arc;
+pub use arc::*;
 mod bounds;
 mod chain;
 mod clip;
