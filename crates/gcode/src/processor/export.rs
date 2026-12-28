@@ -115,10 +115,10 @@ impl<'a> Output<'a> {
         }
     }
     fn preheat(&mut self, cmd: &str, layer: u32, c: &PrintConfig, xl: bool, stealth: bool) {
-        let Ok(tool) = cmd[1..].parse::<usize>() else { return };
-        if tool >= c.filament_diameter.len() {
-            return;
-        }
+        // Unlike this parser, the program takes no plus sign. It warms up the last filament for one that is missing.
+        let Some(tool) = cmd[1..].parse::<i32>().ok().filter(|t| *t != -1 && !cmd.starts_with("T+")) else { return };
+        let last = c.filament_diameter.len() - 1;
+        let tool = usize::try_from(tool).map_or(last, |t| t.min(last));
         let physical = c.physical_extruder_map.get(tool).copied().unwrap_or(tool as i32);
         let first = *get_at(&c.nozzle_temperature_initial_layer, tool);
         let normal = *get_at(&c.nozzle_temperature, tool);
