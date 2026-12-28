@@ -42,6 +42,7 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 - **Text that is not UTF-8** in INI and G-code settings: the reference keeps the bytes. The port replaces them, since its strings are Unicode. JSON files with such text are rejected by both.
 - **Missing print options** (`PrintConfig.cpp`): a missing print sequence does not trigger by-object rules. Missing skirt settings contribute zero. Extruder resizing creates missing printer ID and variant columns. SLA correction axes without a source value remain unset.
 - **Short variant vectors** (`PrintConfig.cpp`, `Config.hpp`): a missing member in a child pair leaves that parent member intact. A missing variant or an empty restore source that would require reading its first element returns an error. An absent nozzle or offset yields no selection or translation.
+- **Zero bead limit** (`LimitedBeadingStrategy.cpp`): calling the strategy directly with zero beads and a zero limit indexes the element before the first border marker. Rust omits the marker. Both wall generators bypass the strategy for zero walls and return the original outline.
 
 - **Empty random ranges** (`random(10, 1)` in the macro language): the reference recurses until its stack overflows. The port reports an error.
 - **`filament_change` with a text or boolean**: the reference reads an unrelated value. The port changes to the first filament.

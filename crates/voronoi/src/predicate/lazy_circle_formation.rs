@@ -145,6 +145,11 @@ pub(crate) fn pps<I: InputType>(
     let mut t = rf::RobustDif::default();
 
     if orientation_predicate::eval_f(denom.fpv()) == Orientation::Collinear {
+        // Two distinct points on the directrix admit no finite tangent
+        // circle. Overlapping segments in a collapsed ring can reach here.
+        if a.fpv() == 0. || teta.fpv() == 0. {
+            return None;
+        }
         t += teta / (rf::RobustFpt::from(8_f64) * a);
 
         t -= a / (rf::RobustFpt::from(2_f64) * teta);

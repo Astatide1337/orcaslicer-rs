@@ -33,44 +33,44 @@ src/libslic3r/Algorithm/RegionExpansion.hpp	119	todo
 src/libslic3r/AnyPtr.hpp	131	todo		
 src/libslic3r/AppConfig.cpp	1987	todo		
 src/libslic3r/AppConfig.hpp	516	todo		
-src/libslic3r/Arachne/BeadingStrategy/BeadingStrategy.cpp	79	todo		
-src/libslic3r/Arachne/BeadingStrategy/BeadingStrategy.hpp	121	todo		
-src/libslic3r/Arachne/BeadingStrategy/BeadingStrategyFactory.cpp	59	todo		
-src/libslic3r/Arachne/BeadingStrategy/BeadingStrategyFactory.hpp	39	todo		
-src/libslic3r/Arachne/BeadingStrategy/DistributedBeadingStrategy.cpp	101	todo		
-src/libslic3r/Arachne/BeadingStrategy/DistributedBeadingStrategy.hpp	41	todo		
-src/libslic3r/Arachne/BeadingStrategy/LimitedBeadingStrategy.cpp	131	todo		
-src/libslic3r/Arachne/BeadingStrategy/LimitedBeadingStrategy.hpp	52	todo		
-src/libslic3r/Arachne/BeadingStrategy/OuterWallInsetBeadingStrategy.cpp	63	todo		
-src/libslic3r/Arachne/BeadingStrategy/OuterWallInsetBeadingStrategy.hpp	38	todo		
-src/libslic3r/Arachne/BeadingStrategy/RedistributeBeadingStrategy.cpp	101	todo		
-src/libslic3r/Arachne/BeadingStrategy/RedistributeBeadingStrategy.hpp	59	todo		
-src/libslic3r/Arachne/BeadingStrategy/WideningBeadingStrategy.cpp	101	todo		
-src/libslic3r/Arachne/BeadingStrategy/WideningBeadingStrategy.hpp	50	todo		
-src/libslic3r/Arachne/SkeletalTrapezoidation.cpp	2116	todo		
-src/libslic3r/Arachne/SkeletalTrapezoidation.hpp	557	todo		
-src/libslic3r/Arachne/SkeletalTrapezoidationEdge.hpp	124	todo		
-src/libslic3r/Arachne/SkeletalTrapezoidationGraph.cpp	478	todo		
-src/libslic3r/Arachne/SkeletalTrapezoidationGraph.hpp	115	todo		
-src/libslic3r/Arachne/SkeletalTrapezoidationJoint.hpp	61	todo		
-src/libslic3r/Arachne/WallToolPaths.cpp	902	todo		
-src/libslic3r/Arachne/WallToolPaths.hpp	153	todo		
-src/libslic3r/Arachne/utils/ExtrusionJunction.hpp	69	todo		
-src/libslic3r/Arachne/utils/ExtrusionLine.cpp	308	todo		
-src/libslic3r/Arachne/utils/ExtrusionLine.hpp	301	todo		
-src/libslic3r/Arachne/utils/HalfEdge.hpp	39	todo		
-src/libslic3r/Arachne/utils/HalfEdgeGraph.hpp	31	todo		
-src/libslic3r/Arachne/utils/HalfEdgeNode.hpp	38	todo		
-src/libslic3r/Arachne/utils/PolygonsPointIndex.hpp	181	todo		
-src/libslic3r/Arachne/utils/PolygonsSegmentIndex.hpp	53	todo		
-src/libslic3r/Arachne/utils/PolylineStitcher.cpp	52	todo		
-src/libslic3r/Arachne/utils/PolylineStitcher.hpp	242	todo		
-src/libslic3r/Arachne/utils/SparseGrid.hpp	135	todo		
-src/libslic3r/Arachne/utils/SparseLineGrid.hpp	81	todo		
-src/libslic3r/Arachne/utils/SparsePointGrid.hpp	67	todo		
-src/libslic3r/Arachne/utils/SquareGrid.cpp	154	todo		
-src/libslic3r/Arachne/utils/SquareGrid.hpp	113	todo		
-src/libslic3r/Arachne/utils/linearAlg2D.hpp	68	todo		
+src/libslic3r/Arachne/BeadingStrategy/BeadingStrategy.cpp	79	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/BeadingStrategy.hpp	121	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/BeadingStrategyFactory.cpp	59	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/BeadingStrategyFactory.hpp	39	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/DistributedBeadingStrategy.cpp	101	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/DistributedBeadingStrategy.hpp	41	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/LimitedBeadingStrategy.cpp	131	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/LimitedBeadingStrategy.hpp	52	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/OuterWallInsetBeadingStrategy.cpp	63	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/OuterWallInsetBeadingStrategy.hpp	38	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/RedistributeBeadingStrategy.cpp	101	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/RedistributeBeadingStrategy.hpp	59	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/WideningBeadingStrategy.cpp	101	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/BeadingStrategy/WideningBeadingStrategy.hpp	50	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/SkeletalTrapezoidation.cpp	2116	ported	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction, transitions, segments)
+src/libslic3r/Arachne/SkeletalTrapezoidation.hpp	557	ported	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction, transitions, segments)
+src/libslic3r/Arachne/SkeletalTrapezoidationEdge.hpp	124	ported	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction, transitions, segments)
+src/libslic3r/Arachne/SkeletalTrapezoidationGraph.cpp	478	ported	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction, transitions, segments)
+src/libslic3r/Arachne/SkeletalTrapezoidationGraph.hpp	115	ported	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction, transitions, segments)
+src/libslic3r/Arachne/SkeletalTrapezoidationJoint.hpp	61	ported	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction, transitions, segments)
+src/libslic3r/Arachne/WallToolPaths.cpp	902	ported	crates/arachne/src/walls.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/WallToolPaths.hpp	153	ported	crates/arachne/src/walls.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/utils/ExtrusionJunction.hpp	69	ported	crates/arachne/src/extrusion.rs	oracle/arachne/run.sh (extrusion lines)
+src/libslic3r/Arachne/utils/ExtrusionLine.cpp	308	ported	crates/arachne/src/extrusion.rs	oracle/arachne/run.sh (extrusion lines)
+src/libslic3r/Arachne/utils/ExtrusionLine.hpp	301	ported	crates/arachne/src/extrusion.rs	oracle/arachne/run.sh (extrusion lines)
+src/libslic3r/Arachne/utils/HalfEdge.hpp	39	ported	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction)
+src/libslic3r/Arachne/utils/HalfEdgeGraph.hpp	31	ported	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction)
+src/libslic3r/Arachne/utils/HalfEdgeNode.hpp	38	ported	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction)
+src/libslic3r/Arachne/utils/PolygonsPointIndex.hpp	181	ported	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction)
+src/libslic3r/Arachne/utils/PolygonsSegmentIndex.hpp	53	ported	crates/arachne/src/graph.rs	oracle/arachne/run.sh (construction)
+src/libslic3r/Arachne/utils/PolylineStitcher.cpp	52	ported	crates/arachne/src/extrusion.rs	oracle/arachne/run.sh (extrusion lines)
+src/libslic3r/Arachne/utils/PolylineStitcher.hpp	242	ported	crates/arachne/src/extrusion.rs	oracle/arachne/run.sh (extrusion lines)
+src/libslic3r/Arachne/utils/SparseGrid.hpp	135	ported	crates/arachne/src/walls.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/utils/SparseLineGrid.hpp	81	ported	crates/arachne/src/outline.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/utils/SparsePointGrid.hpp	67	ported	crates/arachne/src/walls.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/utils/SquareGrid.cpp	154	ported	crates/arachne/src/outline.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/utils/SquareGrid.hpp	113	ported	crates/arachne/src/outline.rs	oracle/arachne/run.sh
+src/libslic3r/Arachne/utils/linearAlg2D.hpp	68	ported	crates/arachne/src/outline.rs	oracle/arachne/run.sh
 src/libslic3r/ArcFitter.cpp	159	todo		
 src/libslic3r/ArcFitter.hpp	56	todo		
 src/libslic3r/Arrange.cpp	1468	todo		
@@ -349,16 +349,16 @@ src/libslic3r/Geometry/Circle.hpp	190	todo
 src/libslic3r/Geometry/ConvexHull.cpp	433	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Geometry/ConvexHull.hpp	38	todo		
 src/libslic3r/Geometry/Curves.hpp	224	todo		
-src/libslic3r/Geometry/MedialAxis.cpp	710	todo		
-src/libslic3r/Geometry/MedialAxis.hpp	53	todo		
-src/libslic3r/Geometry/Voronoi.cpp	370	partial	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi (Rust only)
-src/libslic3r/Geometry/Voronoi.hpp	210	partial	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi (Rust only)
-src/libslic3r/Geometry/VoronoiOffset.cpp	1646	todo		
-src/libslic3r/Geometry/VoronoiOffset.hpp	150	todo		
-src/libslic3r/Geometry/VoronoiUtils.cpp	354	partial	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi (Rust only)
-src/libslic3r/Geometry/VoronoiUtils.hpp	164	partial	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi (Rust only)
-src/libslic3r/Geometry/VoronoiUtilsCgal.cpp	343	ported	crates/voronoi/src/slicer/exact.rs	cargo test -p orca-voronoi (Rust only)
-src/libslic3r/Geometry/VoronoiUtilsCgal.hpp	27	ported	crates/voronoi/src/slicer/exact.rs	cargo test -p orca-voronoi (Rust only)
+src/libslic3r/Geometry/MedialAxis.cpp	710	ported	crates/geometry/src/medial_axis.rs	oracle/arachne/run.sh
+src/libslic3r/Geometry/MedialAxis.hpp	53	ported	crates/geometry/src/medial_axis.rs	oracle/arachne/run.sh
+src/libslic3r/Geometry/Voronoi.cpp	370	ported	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi, oracle/arachne/run.sh (medial axis)
+src/libslic3r/Geometry/Voronoi.hpp	210	ported	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi, oracle/arachne/run.sh (medial axis)
+src/libslic3r/Geometry/VoronoiOffset.cpp	1646	partial	crates/voronoi/src/slicer.rs	oracle/arachne/run.sh (vertex classification)
+src/libslic3r/Geometry/VoronoiOffset.hpp	150	partial	crates/voronoi/src/slicer.rs	oracle/arachne/run.sh (vertex classification)
+src/libslic3r/Geometry/VoronoiUtils.cpp	354	ported	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi, oracle/arachne/run.sh (medial axis)
+src/libslic3r/Geometry/VoronoiUtils.hpp	164	ported	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi, oracle/arachne/run.sh (medial axis)
+src/libslic3r/Geometry/VoronoiUtilsCgal.cpp	343	ported	crates/voronoi/src/slicer/exact.rs	cargo test -p orca-voronoi, oracle/arachne/run.sh (medial axis)
+src/libslic3r/Geometry/VoronoiUtilsCgal.hpp	27	ported	crates/voronoi/src/slicer/exact.rs	cargo test -p orca-voronoi, oracle/arachne/run.sh (medial axis)
 src/libslic3r/Geometry/VoronoiVisualUtils.hpp	470	todo		
 src/libslic3r/Geometry.cpp	910	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Geometry.hpp	580	partial	crates/geometry	oracle/geometry/run.sh

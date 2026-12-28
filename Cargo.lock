@@ -247,6 +247,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-arachne"
+version = "2.5.5"
+dependencies = [
+ "orca-clipper2",
+ "orca-config",
+ "orca-geometry",
+ "orca-voronoi",
+ "rayon",
+]
+
+[[package]]
 name = "orca-cli"
 version = "2.5.5"
 
@@ -280,6 +291,7 @@ name = "orca-geometry"
 version = "2.5.5"
 dependencies = [
  "orca-clipper2",
+ "orca-voronoi",
  "rayon",
 ]
 
