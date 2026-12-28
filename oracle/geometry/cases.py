@@ -42,3 +42,20 @@ for path in models:
     for _ in range(16):
         print(0, rng.uniform(-3,3), *(int(v/1e-6) for p in rng.sample(pts,4) for v in p))
 print(f"sampled {count} models",file=sys.stderr)
+
+# handy_models ships 3MF and Draco files, not loose STL files.
+import zipfile
+import xml.etree.ElementTree as ET
+for path in sorted((root/"resources/handy_models").glob("*.3mf")):
+    with zipfile.ZipFile(path) as archive:
+        for name in sorted(archive.namelist()):
+            if not name.endswith(".model"):
+                continue
+            with archive.open(name) as stream:
+                points = (tuple(float(el.attrib[k]) for k in "xyz")
+                          for _,el in ET.iterparse(stream) if el.tag.endswith("}vertex"))
+                pts = list(itertools.islice(points,256))
+            if len(pts)>=4:
+                print(f"sampled {path.name}/{name}", file=sys.stderr)
+                for _ in range(16):
+                    print(0,rng.uniform(-3,3),*(int(v/1e-6) for p in rng.sample(pts,4) for v in p))

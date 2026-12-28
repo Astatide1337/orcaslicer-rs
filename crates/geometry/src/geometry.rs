@@ -209,3 +209,18 @@ impl Circle {
         Line::new(self.center, p).orientation()
     }
 }
+impl Transformation {
+    pub fn transform_point(self, [x, y, z]: Vec3d) -> Vec3d {
+        self.matrix.map(|[a, b, c, d]| a * x + b * y + c * z + d)
+    }
+    pub fn transform_point_f32(self, [x, y, z]: Vec3f) -> Vec3f {
+        self.matrix
+            .map(|[a, b, c, d]| a as f32 * x + b as f32 * y + c as f32 * z + d as f32)
+    }
+}
+pub fn norm_squared4([x, y, z, w]: [f64; 4]) -> f64 {
+    (x * x + z * z) + (y * y + w * w)
+}
+pub fn norm_squared4_f32([x, y, z, w]: [f32; 4]) -> f32 {
+    (x * x + z * z) + (y * y + w * w)
+}

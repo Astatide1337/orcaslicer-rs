@@ -135,6 +135,23 @@ int main() {
         thick.points=ring;thick.points.push_back(ring.front());
         thick.width={1,2,3,4,5,6,7,1};thick.start_at_index(2);thick.reverse();dump(thick.points);
         for(auto line:thick.thicklines()){emit(line.a_width);emit(line.b_width);}
+        auto hit=grid.closest_point_signed_distance(query,250000000);
+        if(hit.valid()){
+            std::cout << hit.contour_idx << ' ' << hit.start_point_idx << ' ';
+            emit(hit.distance);emit(hit.t);
+        }else std::cout << "- ";
+        Pointf3s vertices{x.cast<double>(),y.cast<double>(),z.cast<double>(),w.cast<double>()};
+        BoundingBoxf3 bb(vertices);
+        auto moved=bb.transformed(transform);
+        for(int i=0;i<3;i++){emit(moved.min[i]);emit(moved.max[i]);}
+        emit(bb.radius());
+        Vec4d four(angle,angles[1],angles[2],1.);
+        emit(four.squaredNorm());
+        Vec4f fourf=four.cast<float>();
+        std::cout << std::hex << std::bit_cast<uint32_t>(fourf.squaredNorm()) << std::dec << ' ';
+        Vec3d applied=transform*vertices.front();
+        Vec3f appliedf=transform.cast<float>()*vertices.front().cast<float>();
+        for(int i=0;i<3;i++){emit(applied[i]);std::cout << std::hex << std::bit_cast<uint32_t>(appliedf[i]) << std::dec << ' ';}
         std::cout << "end";
         std::cout << '\n';
     }

@@ -110,3 +110,94 @@ impl BoundingBox {
         }
     }
 }
+
+use crate::{Transformation, Vec3d};
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct BoundingBoxf3 {
+    pub min: Vec3d,
+    pub max: Vec3d,
+    pub defined: bool,
+}
+impl BoundingBoxf3 {
+    pub fn new(min: Vec3d, max: Vec3d) -> Self {
+        Self {
+            min,
+            max,
+            defined: (0..3).all(|i| min[i] < max[i]),
+        }
+    }
+    pub fn from_points(points: &[Vec3d]) -> Option<Self> {
+        let mut b = Self::default();
+        points.first()?;
+        for &p in points {
+            b.merge(p)
+        }
+        Some(Self::new(b.min, b.max))
+    }
+    pub fn merge(&mut self, p: Vec3d) {
+        if !self.defined {
+            self.min = p;
+            self.max = p;
+            self.defined = true;
+            return;
+        }
+        for (i, x) in p.into_iter().enumerate() {
+            if x < self.min[i] {
+                self.min[i] = x
+            }
+            if x > self.max[i] {
+                self.max[i] = x
+            }
+        }
+    }
+    pub fn size(self) -> Vec3d {
+        std::array::from_fn(|i| self.max[i] - self.min[i])
+    }
+    pub fn center(self) -> Vec3d {
+        std::array::from_fn(|i| (self.max[i] + self.min[i]) / 2.)
+    }
+    pub fn radius(self) -> f64 {
+        let [x, y, z] = self.size();
+        0.5 * (x * x + y * y + z * z).sqrt()
+    }
+    pub fn max_size(self) -> f64 {
+        let [x, y, z] = self.size();
+        x.max(y.max(z))
+    }
+    pub fn contains(self, p: Vec3d) -> bool {
+        (0..3).all(|i| self.min[i] <= p[i] && p[i] <= self.max[i])
+    }
+    pub fn intersects(self, b: Self) -> bool {
+        (0..3).all(|i| self.min[i] < b.max[i] && self.max[i] > b.min[i])
+    }
+    pub fn offset(&mut self, d: f64) {
+        for i in 0..3 {
+            self.min[i] -= d;
+            self.max[i] += d
+        }
+    }
+    pub fn translate(&mut self, v: Vec3d) {
+        for (i, x) in v.into_iter().enumerate() {
+            self.min[i] += x;
+            self.max[i] += x
+        }
+    }
+    pub fn transformed(self, t: Transformation) -> Self {
+        let mut out = Self::default();
+        for mask in [0, 1, 3, 2, 4, 5, 7, 6] {
+            let p: Vec3d = std::array::from_fn(|i| {
+                if mask & (1 << i) == 0 {
+                    self.min[i]
+                } else {
+                    self.max[i]
+                }
+            });
+            // The 3x8 homogeneous matrix product uses a scalar reduction on row 2.
+            let mut v = t.transform_point(p);
+            let [a, b, c, d] = t.matrix[2];
+            v[2] = a * p[0] + (b * p[1] + c * p[2]) + d;
+            out.merge(v)
+        }
+        Self::new(out.min, out.max)
+    }
+}

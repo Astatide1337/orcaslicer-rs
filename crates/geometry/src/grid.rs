@@ -7,6 +7,8 @@ pub enum GridError {
 }
 #[derive(Debug)]
 pub struct EdgeGrid {
+    contours: Vec<Vec<Point>>,
+    closed: bool,
     bounds: BoundingBox,
     resolution: Coord,
     rows: usize,
@@ -40,6 +42,17 @@ impl EdgeGrid {
             .map_err(|_| GridError::TooLarge)?;
         cells.resize_with(size, Vec::new);
         let mut grid = Self {
+            contours: paths
+                .clone()
+                .map(|p| {
+                    if open && p.first() == p.last() {
+                        p[..p.len() - 1].to_vec()
+                    } else {
+                        p.clone()
+                    }
+                })
+                .collect(),
+            closed: !open || paths.clone().all(|p| p.first() == p.last()),
             bounds,
             resolution,
             rows,
@@ -123,5 +136,64 @@ impl EdgeGrid {
                 return;
             }
         }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GridHit {
+    pub contour: usize,
+    pub segment: usize,
+    pub distance: f64,
+    pub t: f64,
+    pub on_segment: bool,
+}
+impl EdgeGrid {
+    pub fn closest_point_signed_distance(&self, p: Point, radius: Coord) -> Option<GridHit> {
+        if !self.closed || radius <= 0 {
+            return None;
+        }
+        let mut best = None;
+        let mut limit = radius as f64;
+        let delta = Point::new(radius, radius);
+        let dot = |u: Point, v: Point| u.x.wrapping_mul(v.x).wrapping_add(u.y.wrapping_mul(v.y));
+        self.visit_box(
+            BoundingBox::new(p - delta, p + delta + Point::new(1, 1)),
+            |row, col| {
+                for &(contour, segment) in &self.cells[row * self.cols + col] {
+                    let path = &self.contours[contour];
+                    let n = path.len();
+                    let a = path[segment];
+                    let v = path[(segment + 1) % n] - a;
+                    let w = p - a;
+                    let t = dot(v, w);
+                    let len = dot(v, v);
+                    let (distance, fraction) = if t < 0 {
+                        let d = (dot(w, w) as f64).sqrt();
+                        let prev = a - path[(segment + n - 1) % n];
+                        if dot(prev, w) <= 0 {
+                            continue;
+                        }
+                        let det = dot(prev, Point::new(v.y, -v.x));
+                        (if det > 0 { d } else { -d }, 0.)
+                    } else if t > len || len == 0 {
+                        continue;
+                    } else {
+                        let det = dot(w, Point::new(v.y, -v.x));
+                        (det as f64 / (len as f64).sqrt(), t as f64 / len as f64)
+                    };
+                    if distance.abs() < limit {
+                        limit = distance.abs();
+                        best = Some(GridHit {
+                            contour,
+                            segment,
+                            distance,
+                            t: fraction,
+                            on_segment: t >= 0,
+                        })
+                    }
+                }
+                true
+            },
+        );
+        best
     }
 }

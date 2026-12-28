@@ -285,6 +285,31 @@ fn replay(row: &str) -> String {
         bits!(widths[0]);
         bits!(widths[1])
     }
+    if let Some(hit) = grid.closest_point_signed_distance(query, 250000000) {
+        emit!(hit.contour);
+        emit!(hit.segment);
+        bits!(hit.distance);
+        bits!(hit.t)
+    } else {
+        emit!("-")
+    }
+    let vertices = [x, y, z, w].map(|p| [p.x as f64, p.y as f64, p.z as f64]);
+    let bb = BoundingBoxf3::from_points(&vertices).unwrap();
+    let moved = bb.transformed(object);
+    for i in 0..3 {
+        bits!(moved.min[i]);
+        bits!(moved.max[i])
+    }
+    bits!(bb.radius());
+    let four = [angle, a.x as f64 / 1e8, b.y as f64 / 1e8, 1.];
+    bits!(norm_squared4(four));
+    bits!(norm_squared4_f32(four.map(|v| v as f32)));
+    let applied = object.transform_point(vertices[0]);
+    let appliedf = object.transform_point_f32(vertices[0].map(|v| v as f32));
+    for i in 0..3 {
+        bits!(applied[i]);
+        bits!(appliedf[i])
+    }
     out.push_str("end");
     out
 }
