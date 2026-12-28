@@ -1,4 +1,6 @@
 //! FillBase.cpp and constant-width FillConcentric.cpp.
+mod honeycomb3;
+pub use honeycomb3::HoneycombLayer;
 mod cross_hatch;
 mod gyroid;
 mod join;

@@ -189,8 +189,8 @@ src/libslic3r/Fill/AdaptiveInfillField.cpp	823	todo
 src/libslic3r/Fill/AdaptiveInfillField.hpp	143	todo		
 src/libslic3r/Fill/Fill.cpp	1942	todo		
 src/libslic3r/Fill/Fill.hpp	41	todo		
-src/libslic3r/Fill/Fill3DHoneycomb.cpp	437	todo		
-src/libslic3r/Fill/Fill3DHoneycomb.hpp	41	todo		
+src/libslic3r/Fill/Fill3DHoneycomb.cpp	437	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/Fill3DHoneycomb.hpp	41	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillAdaptive.cpp	2105	todo		
 src/libslic3r/Fill/FillAdaptive.hpp	126	todo		
 src/libslic3r/Fill/FillBase.cpp	3161	partial	crates/fill	oracle/fill/run.sh

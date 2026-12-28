@@ -31,6 +31,19 @@ fn replay(line: &str) -> String {
     let spacing = f.spacing;
     let paths = if pattern == 0 {
         f.concentric(&surface, params)
+    } else if pattern == 5 {
+        f.honeycomb_3d_unanchored(
+            &surface,
+            params,
+            angle,
+            HoneycombLayer {
+                z,
+                height: 0.1 + 0.01 * (layer % 14) as f64,
+                thickness_layers: 1 + layer % 4,
+                complete_top: layer % 3 == 0,
+            },
+            Point::new(0, 0),
+        )
     } else if pattern == 6 {
         f.gyroid_unanchored(&surface, params, angle, z, Point::new(0, 0))
     } else if pattern == 4 {

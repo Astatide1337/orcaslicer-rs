@@ -42,6 +42,8 @@ int main() {
         Fill &f = *patterns[pattern];
         f.z = z;
         params.layer_height = .1 + .01 * (layer % 14);
+        params.infill_complete_top = layer % 3 == 0;
+        if (pattern == 5) s.thickness_layers = 1 + layer % 4;
         params.anchor_length_max = 0;
         f.layer_id = layer;
         f.spacing = spacing;
