@@ -604,8 +604,12 @@ impl<'a> AabbTreeTriangles<'a> {
         let inv = dir.map(|v| 1. / v);
         let mut limit = f64::INFINITY;
 
-        let mut stack = vec![0];
-        while let Some(n) = stack.pop() {
+        // At most one pending sibling per level of the balanced tree.
+        let mut stack = [0usize; usize::BITS as usize];
+        let mut len = 1;
+        while len > 0 {
+            len -= 1;
+            let n = stack[len];
             let Some(node) = &self.tree.nodes[n] else {
                 continue;
             };
@@ -613,7 +617,9 @@ impl<'a> AabbTreeTriangles<'a> {
                 continue;
             }
             let Some(face) = node.index else {
-                stack.extend([2 * n + 2, 2 * n + 1]);
+                stack[len] = 2 * n + 2;
+                stack[len + 1] = 2 * n + 1;
+                len += 2;
                 continue;
             };
             let [a, b, c] = self.triangle(face);

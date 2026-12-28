@@ -39,3 +39,8 @@ test = true
 name = "curled"
 path = "../../oracle/curled/replay.rs"
 test = true
+
+[[example]]
+name = "contour_z"
+path = "../../oracle/contour_z/replay.rs"
+test = true
