@@ -18,3 +18,8 @@ serde_json.workspace = true
 [[example]]
 name = "regions"
 test = true
+
+[[example]]
+name = "flush_replay"
+path = "../../oracle/flush/replay.rs"
+test = true
