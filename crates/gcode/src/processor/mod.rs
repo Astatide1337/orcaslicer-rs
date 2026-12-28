@@ -1,5 +1,7 @@
 //! GCode/GCodeProcessor.cpp
 mod arc;
+mod results;
+pub use results::{MassLocator, ObjectMass, SliceWarning, Sum};
 mod tags;
 pub use tags::CustomCode;
 type SavedState = ([f64; 4], [f64; 4], bool, bool, f32);
@@ -64,6 +66,14 @@ pub struct MoveVertex {
 }
 #[derive(Default)]
 pub struct ProcessorResult {
+    pub plate_mass: ObjectMass,
+    pub object_masses: Vec<ObjectMass>,
+    pub body_masses: Vec<ObjectMass>,
+    pub support_masses: Vec<ObjectMass>,
+    pub warnings: Vec<SliceWarning>,
+    pub flush_changes: u32,
+    pub seam_gap: f32,
+    pub seam_scarf: f32,
     pub belt_tilt: f32,
     pub custom: Vec<CustomCode>,
     pub custom_times: [Vec<(MoveType, f32)>; 2],
@@ -163,6 +173,11 @@ struct Status {
     remaining: f32,
 }
 pub struct GCodeProcessor {
+    pub mass_locator: Option<MassLocator>,
+    pub plate_offset: [f64; 2],
+    pub support_traditional_timelapse: bool,
+    pub timelapse_warning: u8,
+    belt: crate::kinematics::BeltBackTransform,
     config: PrintConfig,
     pub result: ProcessorResult,
     pub machines: [TimeMachine; 2],
@@ -200,6 +215,11 @@ impl GCodeProcessor {
             m.klipper = config.gcode_flavor == Klipper;
         }
         Self {
+            mass_locator: None,
+            plate_offset: [0.; 2],
+            support_traditional_timelapse: true,
+            timelapse_warning: 0,
+            belt: crate::kinematics::BeltBackTransform::new(&config),
             limits: std::array::from_fn(|i| Limits::new(&config, i)),
             tags: tags::Tags {
                 colors: (0..config.filament_diameter.len()).map(|i| i as u8).collect(),
@@ -399,6 +419,9 @@ impl GCodeProcessor {
             self.calculate_time(64, 0., MoveType::Noop, false);
         }
         self.seam(kind);
+        if kind == MoveType::Extrude {
+            self.add_mass(id, volume as f32);
+        }
         self.store(kind);
     }
     fn store(&mut self, kind: MoveType) {
@@ -422,7 +445,11 @@ impl GCodeProcessor {
             (z - self.config.z_offset as f32 as f64) as f32
         };
         let offset = get_at(&self.config.extruder_offset, extruder);
-        v.position = [x as f32 + offset[0] as f32, y as f32 + offset[1] as f32, z];
+        v.position = [
+            (x + self.plate_offset[0]) as f32 + offset[0] as f32,
+            (y + self.plate_offset[1]) as f32 + offset[1] as f32,
+            z,
+        ];
         v.delta_e = d[3] as f32;
         v.layer_duration = self.status.layer as f32;
         v.layer_id = self.status.layer.saturating_sub(1);
@@ -485,6 +512,7 @@ impl GCodeProcessor {
         }
         self.calculate_time(0, 0., MoveType::Noop, true);
         self.result.filament.finish(self.current.tool as usize, self.current.role);
+        self.finish_results();
         self.result.initial_layer_time = self.machines[0].first_layer_time;
         for (i, m) in self.machines.iter().enumerate() {
             if !self.result.custom_times[i].is_empty() && m.custom_time != 0. {

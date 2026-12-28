@@ -168,7 +168,9 @@ impl GCodeProcessor {
         let mut point = self.result.moves.last().unwrap().position;
         let offset = get_at(&self.config.extruder_offset, self.extruder());
         point[0] -= offset[0] as f32;
+        point[0] -= self.plate_offset[0] as f32;
         point[1] -= offset[1] as f32;
+        point[1] -= self.plate_offset[1] as f32;
         if kind == MoveType::Extrude && self.current.role == Role::ExternalPerimeter {
             if self
                 .tags

@@ -19,6 +19,7 @@ int main(int argc,char**argv){
     if(argc>4){c.filament_diameter.values={1.75,1.75};c.filament_map.values={1,1};}
     c.gcode_flavor.value=GCodeFlavor(std::atoi(argv[1]));
     c.machine_max_junction_deviation.values={0.017};
+    c.temperature_vitrification.values={30};c.nozzle_hrc.value=15;c.required_nozzle_HRC.values={35};
     GCodeProcessor p;
     p.apply_config(c);
     p.initialize("");
@@ -38,4 +39,30 @@ int main(int argc,char**argv){
     auto &s=r.print_statistics;
     for(auto &a:s.total_volumes_per_extruder){bits(uint32_t(a.first));bits(a.second);}
     std::cout<<"V\n";
+    for(const auto *map:{&s.model_volumes_per_extruder,&s.wipe_tower_volumes_per_extruder,&s.support_volumes_per_extruder,&s.flush_per_filament}){
+        for(auto &a:*map){bits(uint32_t(a.first));bits(a.second);}
+        std::cout<<"F\n";
+    }
+    for(double x:s.volumes_per_color_change)bits(x);
+    std::cout<<"C\n";
+    for(auto &a:s.used_filaments_per_role){bits(uint32_t(a.first));bits(a.second.first);bits(a.second.second);}
+    std::cout<<"R\n";
+    bits(s.total_filament_changes);bits(s.total_flush_filament_changes);bits(s.total_extruder_changes);
+    bits(s.total_filament_load_time);bits(s.total_filament_unload_time);bits(s.total_tool_change_time);
+    bits(s.total_travel_moves);bits(s.total_seam_gap_distance);bits(s.total_seam_scarf_distance);
+    std::cout<<"S\n";
+    for(auto &m:r.plate_mass.printed_up_to_layer){
+        bits(m.mass);bits(m.volume);
+        for(auto &v:{m.moment,m.second,m.cross})for(int j=0;j<3;j++)bits(v[j]);
+        std::cout<<"L\n";
+    }
+    if(!r.plate_mass.printed_up_to_layer.empty()){
+        for(auto &v:{r.plate_mass.box.min,r.plate_mass.box.max})for(int j=0;j<3;j++)bits(v[j]);
+        std::cout<<"B\n";
+    }
+    for(auto &w:r.warnings){
+        std::cout<<w.level<<" "<<w.msg<<" "<<w.error_code;
+        for(auto &p:w.params)std::cout<<" "<<p;
+        std::cout<<"\n";
+    }
 }

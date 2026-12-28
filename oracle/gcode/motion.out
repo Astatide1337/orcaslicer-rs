@@ -46,3 +46,11 @@ f a 0 0 0 42bf8937 42a6a6e9 3e4ccccd 3d6a0ba2 41c48591 41c48591 3ea4d762 3e4cccc
 28 a 0 0 0 42e3b333 42dc6873 3e4ccccd 3d6a0ba2 41c48591 0 3ea4e15e 3e4ccccd 3da6ceed 3fd7fcc9 0 0 0 44bb8000 41200000 3d9d72ca 0 0 0 0 ffffffff 0 M
 40109b8b63ee0ae3 0 0 0 4084dc5d 430609e5 T
 0 4010be1a6f8d25ec V
+0 4010be1a6f8d25ec F
+F
+F
+F
+4010be1a6f8d25ec C
+0 3f5c82e2e5c0f65f 0 R
+0 0 0 0 0 0 4 0 0 S
+3 the_actual_nozzle_hrc_smaller_than_the_required_nozzle_hrc 1000C002 0
