@@ -33,6 +33,8 @@ The engine slices an OBJ file to the same G-code bytes as the official program f
 | Layers up to finished fills | `slicer` | Claude | `STEPS=1 oracle/print/run.sh`: walls, surfaces, shells, bridges, fills, ironing, simplification and overhangs of whole objects, starting from the model; 6,000 identical requests (seeds 9500–9507, 9600–9607, 9700–9707, 9800–9807, and 30200–30207 with short filament lists and many equal ironing regions) | no |
 | Walls, fuzzy skin, bridges, interlocking | `perimeters` | GPT-6.3 Astra | `oracle/perimeters/*.sh`, `oracle/bridge/run.sh`; 18,000 wall cases in the recheck | yes |
 | Polygon triangulation (GLU) | `geometry` | Claude | `oracle/geometry/tess.sh`: 48,000 polygons, half of them degenerate, and 2,021 capped cuts | no |
+| Object and support masses | `export`, `gcode` | GPT-6.3 Astra | See "Command line": `oracle/cli/options.py` covers statistics for two objects, an assembly, copies, supports, brim, raft and sequential printing, and `oracle/cli/arrange.py` compares the statistics of every run. A Rust test checks two instances with a modifier, separate bodies, support and plate totals. Belt slicing is refused. | yes |
+| Mesh and paint inspection | `cli` | GPT-6.3 Astra | The same comparison, with random turned and arranged objects. All 20 upstream OBJ files under 1 MB matched with `--inspect-mesh --arrange 0`. The project reader's `split.3mf` paint report matched the official CLI. General 3MF input is missing. | yes |
 | G-code writer, reader, filters, time estimate | `gcode` | GPT-6.3 Astra | `oracle/gcode/run.sh`: 104,000 writer calls, 50,000 extruder states, 416 filter runs and 390 processor runs. Rechecked with new seeds and three other sliced files. Windows and plug-in post-processing and part of the processor's result are missing; forced ooze prevention with T1000 crashes the reference and is not compared | yes |
 | Flat-bed brim | `brim` | GPT-6.3 Astra | `oracle/brim/run.sh`: 1,500 identical plates (seeds 994, 1721 and 58372). Includes automatic widths, ears, inner brims, multiple groups and instances, normal and tree supports. Belt brim is separate and unported | yes |
 | Layer fills and ironing | `slicer`, `fill` | GPT-6.3 Astra | `oracle/layer_fill/run.sh 55555 580` matched 8,700 layers from reference-prepared surfaces at both scales, including all 29 sparse settings, 113 multi-region models, 119 models with multiple body boxes and both ironing patterns. Random rotation draws use a per-operation seed as described in DECISIONS.md. | yes |
@@ -97,14 +99,14 @@ The exporter refuses what is not ported, with an error: Bambu Lab, belt and inde
 | Script | Compares | Result |
 |---|---|---|
 | `python3 oracle/cli/slice.py s 5 13` | G-code, `result.json` and exit code of every 13th stored slice | 294 of 296; the 2 others are belt printers |
-| `python3 oracle/cli/options.py 3` | output, exit code and files of 75 hand-written command lines | 73; the statistics lack the masses of objects |
+| `python3 oracle/cli/options.py 3` | output, exit code and files of 103 hand-written command lines; `seed=N` adds 40 random ones | 102 of 103, seeds 501 and 502: 80 of 80; the other one packs 32 equal boxes in another order |
 | `python3 oracle/cli/settings.py s58_` | the merged settings | 14 of 14 |
 | `python3 oracle/cli/user_presets.py` | presets of the user | 21 of 21 |
 | `python3 oracle/cli/arrange.py 1 40` and `2 36` | all files of whole runs that arrange random models, up to 4 plates | 62 of 76; the other 14 place an object elsewhere, some by a nanometer |
 
 The official program opens its window when a command line names no action. The scripts always name one and hide the display. They ignore the time of slicing, and count a file as "not compared" if its start code draws random numbers.
 
-The program refuses what is missing, with "Unsupported CLI instruction.": 3MF inputs and outputs, `--inspect-mesh`, `--inspect-paint`, `--pipe`, stored slicing data, `load_custom_gcodes`, `skip_objects` and assembly lists. The warning about precise seams is missing too.
+The program refuses what is missing, with "Unsupported CLI instruction.": 3MF inputs and outputs, `--pipe`, stored slicing data, `load_custom_gcodes`, `skip_objects` and assembly lists. The warning about precise seams is missing too.
 
 ## Fuzzy skin reproducibility
 

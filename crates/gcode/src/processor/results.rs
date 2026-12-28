@@ -1,7 +1,7 @@
 use super::*;
 use crate::statistics::MoveUsage;
 pub type Point = [f64; 3];
-pub type MassLocator = Box<dyn Fn(Point, bool) -> (Option<usize>, Option<usize>) + Send>;
+pub type MassLocator = Box<dyn FnMut(Point, bool) -> (Option<usize>, Option<usize>) + Send>;
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Sum {
     pub mass: f64,
@@ -105,7 +105,7 @@ impl GCodeProcessor {
         if role == Role::Brim {
             return;
         }
-        let Some(locate) = &self.mass_locator else { return };
+        let Some(locate) = &mut self.mass_locator else { return };
         let mut center = std::array::from_fn(|i| 0.5 * (a[i] + b[i]));
         center[2] += h;
         let (object, body) = locate(center, role.is_support());
@@ -133,6 +133,23 @@ impl GCodeProcessor {
         {
             m.accumulate();
         }
+        r.filament.usage.objects = r
+            .object_masses
+            .iter()
+            .enumerate()
+            .map(|(i, object)| {
+                let part = object.total();
+                let support = r.support_masses.get(i).map(ObjectMass::total).unwrap_or_default();
+                crate::statistics::ObjectUsage {
+                    name: object.name.clone(),
+                    instance: object.instance.unwrap_or(-1),
+                    volume: part.volume,
+                    mass: part.mass,
+                    support_volume: support.volume,
+                    support_mass: support.mass,
+                }
+            })
+            .collect();
         let c = &self.config;
         let mut hot = vec![];
         let mut soft = vec![];

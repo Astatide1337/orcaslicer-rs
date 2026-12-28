@@ -73,6 +73,10 @@ Quirks with defined behavior are kept, for example `load_slicedata`, which is de
 
 ## 7. Known differences
 
+Object mass follows nozzle midpoints in the sliced islands. The plate includes brim and support, each copy has separate support totals, and only assemblies with several connected bodies get body totals. Belt slicing remains an explicit export error. The CLI cannot yet load multiple instances or modifiers from 3MF, so the exporter test constructs them directly.
+
+For `--inspect-mesh`, compute each input hull before centering its float vertices. Reversing those operations changes the first face normal on `extruder_idler.obj`. The third row of the dynamic point transform in `Point.cpp` sums from the right, observable on `V.obj`. Inspection uses Grisu2 for the same decimal tie choices as nlohmann JSON. The normals go through the inverse of a block of run-time size, for which Eigen uses LU decomposition, and a face that points down gets its frame from a singular value decomposition; `inspect.rs` rounds like both. Hull merges unsupported by the mesh crate return errors. Ground-face transforms remain separate work. The paint inspector takes a model from the project reader, including its split facets. General CLI 3MF loading remains separate.
+
 The macro language and preset conditions use `orca-regex` on bytes, including empty matches between the bytes of a UTF-8 character. When converting a replacement back to a config string, invalid UTF-8 becomes U+FFFD. Boost keeps those bytes. The matcher uses Boost's complexity estimate but counts visits in its own instruction set. The exact failure threshold can differ. It also bounds the memory used by saved alternatives.
 
 `expand_expolygons` and `expand_merge_expolygons` of `RegionExpansion.cpp` are not ported: v2.5.5 never calls them.
