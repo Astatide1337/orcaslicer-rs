@@ -503,6 +503,7 @@ dependencies = [
  "orca-slices",
  "orca-toolorder",
  "orca-toolpath",
+ "orca-wipetower",
  "rayon",
  "serde_json",
 ]
