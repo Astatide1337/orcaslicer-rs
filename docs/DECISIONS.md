@@ -174,3 +174,11 @@ The oracle compares these values directly, including the infinity bits.
 The Bambu rib offset uses the simplified printable paths. Polyline.cpp merges their separate
 bounding boxes, so a later horizontal or vertical segment with zero bounding area cannot
 extend the first path's bounds. Seed 55555, Type1 case 247, exposes this even on a rectangle.
+
+### Local preset archives
+
+The reference importer in PresetBundle.cpp stages archive entries on disk.
+The Rust importer reads preset JSON directly from the archive and rejects
+paths that escape its root. It limits the combined decompressed JSON to
+64 MiB so a small compressed file cannot exhaust memory through expansion.
+This is a Rust limit. Bed textures and models are not imported yet.

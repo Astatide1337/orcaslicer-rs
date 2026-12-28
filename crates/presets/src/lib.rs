@@ -1,4 +1,6 @@
 //! Local OrcaSlicer preset collections and vendor profiles (Preset.cpp and PresetBundle.cpp).
+mod app;
+pub use app::AppConfig;
 mod archive;
 mod bundle;
 mod collection;
@@ -178,7 +180,56 @@ pub struct PresetCollection {
 pub struct VendorProfile {
     pub name: String,
     pub version: String,
-    pub models: BTreeMap<String, Json>,
+    pub config_update_url: String,
+    pub models: BTreeMap<String, PrinterModel>,
+}
+#[derive(Debug)]
+pub struct PrinterModel {
+    pub name: String,
+    pub model_id: String,
+    pub sla: bool,
+    pub family: String,
+    pub variants: Vec<String>,
+    pub default_materials: Vec<String>,
+    pub unsupported_beds: Vec<String>,
+    pub bed_model: String,
+    pub bed_texture: String,
+    pub image_bed_type: String,
+    pub bottom_texture_end_name: String,
+    pub use_double_extruder_default_texture: String,
+    pub bottom_texture_rect: String,
+    pub bottom_texture_rect_longer: String,
+    pub middle_texture_rect: String,
+    pub hotend_model: String,
+}
+impl PrinterModel {
+    fn parse(j: &Json) -> Self {
+        let text = |k: &str| field(j, k).to_owned();
+        let sorted = |k: &str| {
+            list(field(j, k)).into_iter().filter(|v| !v.is_empty()).collect::<BTreeSet<_>>().into_iter().collect()
+        };
+        let mut variants = list(field(j, "nozzle_diameter"));
+        let mut seen = BTreeSet::new();
+        variants.retain(|v| seen.insert(v.clone()));
+        Self {
+            name: text("name"),
+            model_id: text("model_id"),
+            sla: field(j, "machine_tech").starts_with("SL"),
+            family: text("family"),
+            variants,
+            default_materials: sorted("default_materials"),
+            unsupported_beds: sorted("not_support_bed_type"),
+            bed_model: text("bed_model"),
+            bed_texture: text("bed_texture"),
+            image_bed_type: text("image_bed_type"),
+            bottom_texture_end_name: text("bottom_texture_end_name"),
+            use_double_extruder_default_texture: text("use_double_extruder_default_texture"),
+            bottom_texture_rect: text("bottom_texture_rect"),
+            bottom_texture_rect_longer: text("bottom_texture_rect_longer"),
+            middle_texture_rect: text("middle_texture_rect"),
+            hotend_model: text("hotend_model"),
+        }
+    }
 }
 #[derive(Debug)]
 pub struct PresetBundle {
@@ -187,6 +238,7 @@ pub struct PresetBundle {
     pub prints: PresetCollection,
     pub vendors: BTreeMap<String, VendorProfile>,
     pub warnings: Vec<String>,
+    pub failed_vendors: BTreeMap<String, String>,
     pub filament_names: Vec<String>,
     pub project_config: DynamicConfig,
 }
@@ -229,25 +281,86 @@ impl PresetBundle {
         let mut b = Self::default();
         let mut library = Bases::new();
         for id in names.iter().filter(|s| *s == LIBRARY).chain(names.iter().filter(|s| *s != LIBRARY)) {
-            let bases = b.vendor(root, id, &library, ctx).map_err(|e| format!("{id}: {e}"))?;
-            if id == LIBRARY {
-                library = bases
+            if !valid_name(id) {
+                return Err("invalid vendor name".into());
+            }
+            let mut one = Self::default();
+            let mut local = SubstitutionContext::new(match ctx.rule {
+                orca_config::SubstitutionRule::EnableSystemSilent => orca_config::SubstitutionRule::EnableSilent,
+                orca_config::SubstitutionRule::EnableSilentDisableSystem => orca_config::SubstitutionRule::Disable,
+                rule => rule,
+            });
+            match one.vendor(root, id, &library, &mut local) {
+                Ok(bases) => {
+                    if id == LIBRARY {
+                        library = bases
+                    }
+                }
+                Err(e) => {
+                    b.failed_vendors.insert(id.clone(), e.to_string());
+                    if id != LIBRARY {
+                        continue;
+                    }
+                }
+            }
+            ctx.substitutions.extend(local.substitutions);
+            ctx.unrecognized_keys.extend(local.unrecognized_keys);
+            b.vendors.append(&mut one.vendors);
+            b.warnings.append(&mut one.warnings);
+            for kind in Kind::ALL {
+                let incoming = one.collection_mut(kind);
+                for (name, preset) in std::mem::take(&mut incoming.presets) {
+                    let coll = b.collection_mut(kind);
+                    if coll.presets.contains_key(&name) {
+                        b.warnings.push(format!("Duplicate preset {name} in {id}"));
+                        continue;
+                    }
+                    coll.presets.insert(name, preset);
+                }
+            }
+        }
+        Ok(b)
+    }
+    pub fn load_system(root: &Path, ctx: &mut SubstitutionContext) -> Result<Self> {
+        let mut names = Vec::new();
+        for entry in fs::read_dir(root)? {
+            let path = entry?.path();
+            if path.extension().is_some_and(|s| s == "json")
+                && let Some(name) = path.file_stem().and_then(|s| s.to_str()).filter(|s| *s != "blacklist")
+            {
+                names.push(name.to_owned())
+            }
+        }
+        names.sort();
+        let mut b = Self::load_vendors(root, &names, ctx)?;
+        b.update_system_maps();
+        Ok(b)
+    }
+    /// Like load_system_presets_from_json, build alias exclusions after merging all vendors.
+    pub fn update_system_maps(&mut self) {
+        for kind in Kind::ALL {
+            let coll = self.collection_mut(kind);
+            coll.renamed.clear();
+            for preset in coll.presets.values_mut() {
+                preset.excluded_from.clear();
+                for old in &preset.renamed_from {
+                    coll.renamed.entry(old.clone()).or_insert_with(|| preset.name.clone());
+                }
             }
         }
         let mut exclusions = BTreeMap::<String, BTreeSet<String>>::new();
-        for p in b.filaments.presets.values() {
+        for p in self.filaments.presets.values() {
             if let Some(names) = p.config.strings("compatible_printers") {
                 exclusions.entry(p.alias.clone()).or_default().extend(names.iter().cloned());
             }
         }
-        for p in b.filaments.presets.values_mut() {
+        for p in self.filaments.presets.values_mut() {
             if p.vendor.as_deref() == Some(LIBRARY)
                 && p.config.strings("compatible_printers").is_none_or(<[_]>::is_empty)
             {
                 p.excluded_from = exclusions.remove(&p.alias).unwrap_or_default();
             }
         }
-        Ok(b)
     }
     fn vendor(&mut self, root: &Path, id: &str, library: &Bases, ctx: &mut SubstitutionContext) -> Result<Bases> {
         if !valid_name(id) {
@@ -257,24 +370,40 @@ impl PresetBundle {
         let index = read(&root.join(format!("{id}.json")))?;
         let mut vendor = VendorProfile {
             name: field(&index, "name").into(),
-            version: field(&index, "version").into(),
+            version: profile_version(field(&index, "version")).ok_or_else(|| {
+                format!(
+                    "Vendor {id}'s config version: {} invalid\nSuggest cleaning the directory {} first",
+                    field(&index, "version"),
+                    root.display()
+                )
+            })?,
+            config_update_url: field(&index, "url").into(),
             models: BTreeMap::new(),
         };
-        if vendor.version.split('.').any(|x| x.parse::<u32>().is_err()) {
-            return Err(format!("Vendor {id}'s config version: {} invalid", vendor.version).into());
-        }
         for entry in index["machine_model_list"].as_array().into_iter().flatten() {
             let model = read(&subpath(&dir, entry)?)?;
-            vendor.models.insert(field(entry, "name").into(), model);
+            let m = PrinterModel::parse(&model);
+            let key = field(entry, "name");
+            if !m.variants.is_empty() && !key.is_empty() {
+                vendor.models.insert(key.into(), m);
+            }
         }
-        let mut bases = Bases::new();
-        for kind in Kind::ALL {
+        let mut retained = Bases::new();
+        for kind in [Kind::Process, Kind::Filament, Kind::Machine] {
+            let mut bases = Bases::new();
             let default = kind.defaults();
             let mut includes = BTreeMap::new();
             for entry in index[format!("{}_list", kind.name())].as_array().into_iter().flatten() {
                 let path = subpath(&dir, entry)?;
                 let mut src = DynamicConfig::default();
-                let h = src.load_json_file(&path, ctx, false).map_err(|e| format!("{}: {e}", path.display()))?;
+                let failed = || {
+                    format!(
+                        "Failed loading configuration file {}\nSuggest cleaning the directory {} first",
+                        path.display(),
+                        root.display()
+                    )
+                };
+                let h = src.load_json_file(&path, ctx, false).map_err(|_| failed())?;
                 let get = |k: &str| h.get(k).map_or("", String::as_str);
                 let mut name = get("name");
                 let hidden = get("instantiation") == "false"
@@ -284,10 +413,7 @@ impl PresetBundle {
                 }
                 let mut filament_id = get("filament_id").to_owned();
                 let base = if let Some(parent) = h.get("inherits") {
-                    let (cfg, fid) = bases
-                        .get(parent)
-                        .or_else(|| library.get(parent))
-                        .ok_or_else(|| format!("Can not find inherits: {parent} for {name}"))?;
+                    let (cfg, fid) = bases.get(parent).or_else(|| library.get(parent)).ok_or_else(failed)?;
                     if kind == Kind::Filament && filament_id.is_empty() {
                         filament_id = fid.clone()
                     }
@@ -329,7 +455,7 @@ impl PresetBundle {
                             .filter(|s| !s.is_empty())
                             .ok_or("can not find printer_variant")?;
                         let m = vendor.models.get(model).ok_or("can not find printer model in vendor profile")?;
-                        if !list(field(m, "nozzle_diameter")).iter().any(|s| s == variant) {
+                        if !m.variants.iter().any(|s| s == variant) {
                             return Err(format!("can not find printer_variant in vendor profile: {name}").into());
                         }
                     }
@@ -366,17 +492,32 @@ impl PresetBundle {
                         excluded_from: BTreeSet::new(),
                     };
                     let coll = self.collection_mut(kind);
-                    for old in &p.renamed_from {
-                        coll.renamed.entry(old.clone()).or_insert_with(|| name.into());
+                    if coll.presets.insert(name.into(), p).is_some() {
+                        return Err(format!("duplicated defines: {name}").into());
                     }
-                    coll.presets.entry(name.into()).or_insert(p);
                 }
                 bases.entry(name.into()).or_insert((config, filament_id));
             }
+            if kind == Kind::Filament && id == LIBRARY {
+                retained = bases;
+            }
         }
         self.vendors.insert(id.into(), vendor);
-        Ok(bases)
+        Ok(retained)
     }
+}
+// Semver.hpp renders patch as two base-100 components.
+fn profile_version(s: &str) -> Option<String> {
+    let parts = s.split('.').map(str::parse::<u32>).collect::<std::result::Result<Vec<_>, _>>().ok()?;
+    match parts.as_slice() {
+        [a, b, p] => Some(format!("{a}.{b}.{}.{}", p / 100, p % 100)),
+        [a, b, c, d] => Some(format!("{a}.{b}.{c}.{d}")),
+        _ => None,
+    }
+}
+#[test]
+fn re3d_version() {
+    assert_eq!(profile_version("03.00.13").as_deref(), Some("3.0.0.13"));
 }
 fn valid_name(s: &str) -> bool {
     !s.is_empty() && !matches!(s, "." | "..") && !s.contains(['/', '\\', '\0'])
@@ -417,4 +558,32 @@ mod tests {
             ["Generic ABS", "3D-Fuel PET CF @System", "Genericity"]
         );
     }
+}
+
+#[test]
+fn invalid_inheritance_discards_only_the_failed_vendor() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("preset-vendor-{}", std::process::id()));
+    fs::create_dir(&dir)?;
+    for vendor in ["Bad", "Good"] {
+        let folder = dir.join(vendor);
+        fs::create_dir(&folder)?;
+        fs::write(
+            dir.join(format!("{vendor}.json")),
+            serde_json::to_vec(
+                &serde_json::json!({"name":vendor,"version":"2.5.5","process_list":[{"name":"Normal","sub_path":"normal.json"}]}),
+            )?,
+        )?;
+        let mut p = serde_json::json!({"name":"Normal","instantiation":"true","renamed_from":"Old","wall_loops":"5"});
+        if vendor == "Bad" {
+            p["inherits"] = "Unknown".into()
+        }
+        fs::write(folder.join("normal.json"), serde_json::to_vec(&p)?)?;
+    }
+    let b = PresetBundle::load_system(&dir, &mut SubstitutionContext::new(orca_config::SubstitutionRule::Enable))?;
+    fs::remove_dir_all(&dir)?;
+    assert_eq!(b.failed_vendors.len(), 1);
+    assert!(b.failed_vendors["Bad"].contains("Bad/normal.json"));
+    assert_eq!(b.prints.find("Old").unwrap().vendor.as_deref(), Some("Good"));
+    assert_eq!(b.prints.by_alias("Normal").count(), 1);
+    Ok(())
 }
