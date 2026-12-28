@@ -231,3 +231,22 @@ pub(super) fn presets(parts: &BTreeMap<String, Vec<u8>>, p: &mut Project) {
         }
     }
 }
+
+impl Project {
+    /// Parsed view of the original slice statistics. Keep the XML bytes too,
+    /// since newer slicers can add fields to any record.
+    pub fn slice_info(&self) -> Result<Option<Document<'_>>> {
+        self.parts.get("Metadata/slice_info.config").map(|bytes| xml(bytes)).transpose()
+    }
+
+    /// Resolve a plate attachment inside the package only. This includes
+    /// thumbnail_file, thumbnail_no_light_file, top_file, pick_file and gcode_file.
+    pub fn plate_attachment(&self, plate: usize, key: &str) -> Option<&[u8]> {
+        let name = self.plates.get(plate)?.settings.get(key)?.trim_start_matches('/');
+        self.parts.get(name).map(Vec::as_slice)
+    }
+
+    pub fn is_published(&self) -> bool {
+        self.metadata.get("orca_published").is_some_and(|s| s == "1")
+    }
+}

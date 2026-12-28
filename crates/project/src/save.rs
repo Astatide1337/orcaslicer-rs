@@ -429,15 +429,29 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
         add(&name, json.as_bytes())?;
         emitted.insert(name);
     }
+    const GCODE_RELS: &str = "Metadata/_rels/model_settings.config.rels";
     if !skip_static && flags.contains(SaveStrategy::WITH_GCODE) {
+        let mut links = String::new();
+        let mut count = 0;
         for (name, data) in &p.parts {
             if name.starts_with("Metadata/") && name.ends_with(".gcode") {
                 add(name, data)?;
+                count += 1;
+                links += &format!(
+                    " <Relationship Target=\"/{}\" Id=\"rel-{count}\" Type=\"http://schemas.bambulab.com/package/2021/gcode\"/>\n",
+                    escape(name)
+                );
                 let md5 = format!("{name}.md5");
                 add(&md5, format!("{:X}", md5::compute(data)).as_bytes())?;
                 emitted.insert(name.clone());
                 emitted.insert(md5);
             }
+        }
+        if !links.is_empty() {
+            let rels = format!(
+                "{XML}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\n{links}</Relationships>"
+            );
+            add(GCODE_RELS, rels.as_bytes())?;
         }
     }
     let mut svg_paths = std::collections::BTreeSet::new();
@@ -472,6 +486,7 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
     }
     for (name, data) in &p.parts {
         if emitted.contains(name)
+            || name == GCODE_RELS
             || name == "Metadata/thumbnail.png"
             || name.starts_with("Metadata/plate_") && name.ends_with("_small.png")
             || svg_paths.contains(name.as_str())
