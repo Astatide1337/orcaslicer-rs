@@ -38,6 +38,7 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 
 - **Unit conversion with an assigned material** (`ModelObject::convert_units`) clears the destination model pointer before `ModelVolume::set_material` calls its `add_material`. The first seeded model edit with PLA assigned exits with SIGSEGV. Rust copies the material ID and leaves ownership with the model.
 
+- **Filaments of a painted volume** (`Model.hpp`, `mmuseg_ts`): the time stamp of the cached list of painted filaments is never initialized, so in about 1 of 1,000 painted objects the list stays empty and those filaments count as unused. The port always reads the paint. The oracle zeroes new memory to get the same.
 - **Blank numbers** (`Config.hpp`, list parsing): an item without digits leaves the number uninitialized when the stream is already at its end. The port reads 0.
 - **Out-of-range restore indexes** (`Config.hpp`, `set_with_restore`): the reference reads past the list. The port keeps the new value.
 - **Commented INI that starts with a letter** (`load_from_ini_string_commented`): the reference never returns. The port reads the line.

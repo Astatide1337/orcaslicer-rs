@@ -24,3 +24,7 @@ serde_json.workspace = true
 [[example]]
 name = "slicing"
 test = true
+
+[[example]]
+name = "print_steps"
+test = true
