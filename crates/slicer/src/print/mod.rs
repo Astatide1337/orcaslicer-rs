@@ -21,6 +21,7 @@ mod simplify;
 mod slice;
 mod surfaces;
 pub mod tool_ordering;
+pub mod validate;
 
 pub use combine::connected_bodies;
 pub use fills::InfillData;

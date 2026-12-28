@@ -19,6 +19,7 @@ orca-perimeters = { path = "../perimeters" }
 orca-slices = { path = "../slices" }
 orca-toolpath = { path = "../toolpath" }
 orca-toolorder = { path = "../toolorder" }
+orca-wipetower = { path = "../wipetower" }
 rayon.workspace = true
 
 [dev-dependencies]
