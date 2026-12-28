@@ -179,3 +179,6 @@ pub mod tree;
 
 mod generate;
 pub use generate::*;
+
+mod bed;
+pub use bed::BeltFloor;

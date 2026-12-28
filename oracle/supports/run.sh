@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compare support layer operations on real slices and upstream contacts.
+# Compare intermediate layers and the public generators on real models.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ulimit -v 4000000

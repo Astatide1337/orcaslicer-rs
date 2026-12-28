@@ -68,10 +68,16 @@ impl Projection<'_> {
             (grid.extract(self.expansion(), true), grid.extract(-3, true))
         }
     }
-    fn bottom(&self, i: usize, top: &[G], raw: &[Polygon], areas: &mut [Vec<Polygon>]) -> Option<G> {
+    fn bottom(&self, i: usize, belt: bool, top: &[G], raw: &[Polygon], areas: &mut [Vec<Polygon>]) -> Option<G> {
         let p = self.slicing;
         let q = self.support;
-        let surfaces = &self.surfaces[i];
+        let floor;
+        let surfaces = if belt {
+            floor = vec![q.belt?.half_plane(self.object[i].print_z, true)];
+            &floor
+        } else {
+            &self.surfaces[i]
+        };
         if surfaces.is_empty() {
             return None;
         }
@@ -80,7 +86,7 @@ impl Projection<'_> {
             return None;
         }
         let bottom_z = self.object[i].print_z;
-        let (mut height, mut print_z) = if q.independent && !p.zero_gap_interface_bottom {
+        let (mut height, mut print_z) = if belt || q.independent && !p.zero_gap_interface_bottom {
             let h = q.bottom.height as f64;
             (h, bottom_z + h + p.gap_object_support)
         } else {
@@ -155,24 +161,39 @@ impl Projection<'_> {
             let forced = union(&enforced);
             let for_bottom = if self.covered.is_empty() { &raw } else { &forced };
             if !for_bottom.is_empty() {
-                bottom.extend(self.bottom(i, &top[end.saturating_sub(1)..], for_bottom, &mut areas));
+                let above = &top[end.saturating_sub(1)..];
+                bottom.extend(self.bottom(i, false, above, for_bottom, &mut areas));
+                if self.support.belt.is_some() {
+                    bottom.extend(self.bottom(i, true, above, for_bottom, &mut areas));
+                }
             }
             (areas[i], paths) = self.project(i, &raw, self.covered.get(i));
+            let mut extra = vec![];
             if !enforced.is_empty() {
-                let extra;
                 (extra, enforced) = self.project(i, &forced, None);
-                if !extra.is_empty() {
-                    if areas[i].is_empty() {
-                        areas[i] = extra;
-                    } else {
-                        areas[i].extend_from_slice(&extra);
-                        areas[i] = union(&areas[i]);
+            }
+            if let Some(belt) = self.support.belt {
+                let valid = vec![belt.half_plane(self.object[i].print_z, false)];
+                for ps in [&mut paths, &mut enforced, &mut areas[i], &mut extra] {
+                    if !ps.is_empty() {
+                        *ps = intersection(ps, &valid);
                     }
+                }
+            }
+            if !extra.is_empty() {
+                if areas[i].is_empty() {
+                    areas[i] = extra;
+                } else {
+                    areas[i].extend_from_slice(&extra);
+                    areas[i] = union(&areas[i]);
                 }
             }
         }
         bottom.reverse();
         trim_by_object(self.slicing, self.object, &mut bottom, self.sharp, self.support.gap_xy, self.bridges);
+        if let Some(belt) = self.support.belt {
+            belt.trim(&mut bottom);
+        }
         (bottom, areas)
     }
 }

@@ -175,6 +175,7 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
                 automatic: c.support_type == SupportType::NormalAuto,
                 enforce: i < c.enforce_support_layers as usize,
                 angle: c.support_threshold_angle,
+                slope: q.slope,
                 expansion: scale.scale(c.support_expansion) as f32,
                 raft_expansion: scale.scale(c.raft_expansion) as f32,
             };
@@ -259,6 +260,10 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
     };
     let (mut bottom, areas) = projection.project_contacts(&top);
     let mut mid = intermediate_layers(p, object, &bottom, &mut top, !q.independent, q.min_height);
+    crate::base::trim_by_object(p, object, &mut top, &sharp, q.gap_xy, &clearance);
+    if let Some(belt) = q.belt {
+        belt.trim(&mut top);
+    }
     generate_base_layers(
         p,
         object,
@@ -267,6 +272,9 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         &mut mid,
         BaseAreas { bridges: &clearance, projected: &areas, sharp_tails: &sharp, gap_xy: q.gap_xy },
     );
+    if let Some(belt) = q.belt {
+        belt.trim(&mut mid);
+    }
     trim_top_contacts(&bottom, &mut top);
     let (mut interfaces, mut transitions) = q.generate_interfaces(scale, &bottom, &top, &mut mid);
     let brim = if o.has_brim() && masks.brim.is_empty() {
@@ -291,6 +299,7 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         .map(|l| (l, false))
         .chain(transitions.iter_mut().map(|l| (l, true)))
         .collect();
+    crate::bed::trim_exclusions(print, o, &extruders, &mut all);
     let mut installed = install_layers(&mut all);
     q.toolpaths(
         p,

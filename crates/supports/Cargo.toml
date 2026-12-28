@@ -14,9 +14,9 @@ orca-fill = { path = "../fill" }
 orca-toolpath = { path = "../toolpath" }
 orca-geometry.workspace = true
 orca-slicer.workspace = true
-
 orca-model.workspace = true
 orca-mesh.workspace = true
+
 [dev-dependencies]
 miniz_oxide = "0.8"
 serde_json.workspace = true

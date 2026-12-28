@@ -45,5 +45,9 @@ for i in range(int(sys.argv[2])):
         config["support_interface_loop_pattern"] = "1"
     if i % 9 == 5:
         config["thick_bridges"] = "1"
+    if i % 19 == 8:
+        config["bed_exclude_volumes"] = "0..2;106x99,109x99,109x103,106x103"
+    if i % 23 == 7:
+        config.update(build_plate_tilt_x="5", build_plate_tilt_y="-4")
     request["tree"] = [0, 200000, 450000, 1600000, 800000][i % 5]
     print(json.dumps(request))

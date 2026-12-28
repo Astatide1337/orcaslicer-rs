@@ -328,13 +328,14 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
             automatic: d[4] == true,
             enforce: i < n(&d[1]),
             angle: n(&d[0]) as i32,
+            slope: q.slope,
             expansion: number(&d[2]) as f32,
             raft_expansion: number(&d[3]) as f32,
         };
         let lower = i.checked_sub(1).map(|j| (object[j].lslices.as_slice(), object[j].height));
         let c = detector.detect(&object[i].lslices, lower);
-        if !c.contact.is_empty() {
-            let bridge = number(&m[3]);
+        if !c.contact.is_empty() || !c.overhang.is_empty() {
+            let bridge = m.get(3).map_or(0., number);
             for mut layer in
                 top_contact_layers(&p, &object, i, q.independent, q.min_height, (bridge > 0.).then_some(bridge))
             {
@@ -349,7 +350,9 @@ fn replay(v: &V, elapsed: &mut std::time::Duration) -> V {
                 }
                 projection.fill_contact(&mut filled, &c.margin, c.min_width);
                 projected.push(filled);
-                candidates.push(layer);
+                if !c.contact.is_empty() {
+                    candidates.push(layer);
+                }
             }
         }
         detected.push(json!([dump(&c.overhang), dump(&c.contact), dump(&c.enforced), (c.min_width as f64).to_bits()]));
@@ -473,7 +476,7 @@ fn main() {
     for line in io::stdin().lock().lines() {
         println!("{}", replay(&serde_json::from_str(&line.unwrap()).unwrap(), &mut elapsed));
     }
-    eprintln!("Rust layer operations {elapsed:?}");
+    eprintln!("Rust normal supports {elapsed:?}");
 }
 #[test]
 fn reference() {

@@ -112,12 +112,9 @@ int main() {
         auto &p = o->slicing_parameters();
         PrintObjectSupportMaterial gen(o, p);
         SupportGeneratorLayerStorage storage;
-        auto start = Clock::now();
         auto covered = gen.buildplate_covered(*o);
-        elapsed += Clock::now() - start;
         json input, output;
         input["request"] = r;
-        auto before_detection = elapsed;
         auto width = o->config().line_width.get_abs_value(nozzle_diameter_for_filament(
             print.config(), o->config().support_interface_filament, print.is_BBL_printer()));
         input["width"] = bits(scale_(width));
@@ -197,13 +194,9 @@ int main() {
                 annotations.blockers_layers.empty() ? json::array() : paths(annotations.blockers_layers[i]),
                 annotations.enforcers_layers.empty() ? json::array() : paths(annotations.enforcers_layers[i])});
             SlicesMarginCache margin;
-            start = Clock::now();
             auto overhang = to_polygons(detect_overhangs(l, i, lower, print.config(), cfg, annotations, gen.m_support_params.gap_xy));
-            elapsed += Clock::now() - start;
             auto raw = paths(overhang);
-            start = Clock::now();
             auto [contact, enforced, width] = detect_contacts(l, i, overhang, lower, print.config(), cfg, annotations, margin, gen.m_support_params.gap_xy);
-            elapsed += Clock::now() - start;
             output["detection"].push_back({raw, paths(contact), paths(enforced), bits(width)});
             if (!contact.empty()) {
                 double bridge = 0.;
@@ -212,25 +205,19 @@ int main() {
                     bridge /= l.regions().size();
                 }
                 input["regions"].back().push_back(bits(bridge));
-                start = Clock::now();
                 auto [regular, thick] = new_contact_layer(print.config(), cfg, p, gen.m_support_params.support_layer_height_min, l, raw_storage);
                 for (auto candidate : {regular, thick}) if (candidate) {
                     candidate->polygons = contact;
                     candidates.push_back(candidate);
                 }
-                elapsed += Clock::now() - start;
             }
             l.sharp_tails.clear();
             l.sharp_tails_height.clear();
             l.cantilevers.clear();
         }
-        start = Clock::now();
         merge_contact_layers(p, gen.m_support_params.support_layer_height_min, candidates);
-        elapsed += Clock::now() - start;
         output["candidates"] = layers(candidates);
-        start = Clock::now();
         auto top = gen.top_contact_layers(*o, covered, storage);
-        elapsed = before_detection + (Clock::now() - start);
         for (auto l : o->m_layers) output["sharp"].push_back(paths(to_polygons(l->sharp_tails)));
         {
             output["projected_top"] = layers(top);
@@ -244,18 +231,14 @@ int main() {
         }
         std::vector<Polygons> areas;
         SupportGeneratorLayersPtr bottom;
-        start = Clock::now();
         if (!top.empty()) bottom = gen.bottom_contact_layers_and_layer_support_areas(*o, top, covered, storage, areas);
-        elapsed += Clock::now() - start;
         output["areas"] = json::array();
         for (auto &ps : areas) output["areas"].push_back(paths(ps));
         input["gaps"] = {bits(p.gap_support_object), bits(p.gap_object_support), bits(p.raft_contact_top_z), bits(gen.m_support_params.gap_xy)};
         output["bottom"] = layers(bottom);
-        start = Clock::now();
         auto mid = gen.raft_and_intermediate_support_layers(*o, bottom, top, storage);
         gen.generate_base_layers(*o, bottom, top, mid, areas);
         gen.trim_top_contacts_by_bottom_contacts(*o, bottom, top);
-        elapsed += Clock::now() - start;
         output["top"] = layers(top);
         output["mid"] = layers(mid);
         const auto &params = gen.m_support_params;
@@ -286,12 +269,8 @@ int main() {
         SupportGeneratorLayersPtr empty;
         output["overhangs"] = json::array();
         for (auto l : top) output["overhangs"].push_back(l->overhang_polygons ? paths(*l->overhang_polygons) : json(nullptr));
-        start = Clock::now();
         auto [interfaces, base_interfaces] = generate_interface_layers(o->config(), params, bottom, top, empty, empty, mid, storage);
-        elapsed += Clock::now() - start;
-        start = Clock::now();
         auto raft = generate_raft_base(*o, params, p, top, interfaces, base_interfaces, mid, storage);
-        elapsed += Clock::now() - start;
         output["raft"] = layers(raft);
         output["columns"] = json::array();
         for (auto l : raft) output["columns"].push_back(l->contact_polygons ? paths(*l->contact_polygons) : json(nullptr));
@@ -299,20 +278,28 @@ int main() {
         output["base_interfaces"] = layers(base_interfaces);
         output["base"] = layers(mid);
         output["contacts"] = layers(top);
-        start = Clock::now();
         generate_support_layers(*o, raft, bottom, top, mid, interfaces, base_interfaces);
-        elapsed += Clock::now() - start;
         output["installed"] = json::array();
         for (auto l : o->support_layers())
             output["installed"].push_back({bits(l->print_z), bits(l->height), l->interface_id()});
-        start = Clock::now();
         generate_support_toolpaths(o->support_layers(), cfg, params, p, raft, bottom, top, mid, interfaces, base_interfaces);
-        elapsed += Clock::now() - start;
         output["toolpaths"] = json::array();
         for (auto l : o->support_layers())
             output["toolpaths"].push_back({paths(to_polygons(l->support_islands)), entities(l->support_fills)});
-        output["generated"] = output["toolpaths"];
+        // Check the public entry point independently from the intermediate operations.
+        o->clear_support_layers();
+        for (auto l : o->m_layers) {
+            l->sharp_tails.clear();
+            l->sharp_tails_height.clear();
+            l->cantilevers.clear();
+        }
+        auto start = Clock::now();
+        gen.generate(*o);
+        elapsed += Clock::now() - start;
+        output["generated"] = json::array();
+        for (auto l : o->support_layers())
+            output["generated"].push_back({paths(to_polygons(l->support_islands)), entities(l->support_fills)});
         std::cout << input.dump() << '\n' << output.dump() << '\n';
     }
-    std::cerr << "C++ layer operations " << std::chrono::duration<double>(elapsed).count() << " s\n";
+    std::cerr << "C++ normal supports " << std::chrono::duration<double>(elapsed).count() << " s\n";
 }

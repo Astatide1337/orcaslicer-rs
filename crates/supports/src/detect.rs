@@ -17,6 +17,7 @@ pub struct Detection<'a> {
     pub automatic: bool,
     pub enforce: bool,
     pub angle: i32,
+    pub slope: [f64; 2],
     pub expansion: f32,
     pub raft_expansion: f32,
 }
@@ -46,6 +47,19 @@ impl Detection<'_> {
         let mut all = vec![];
         let supported = std::cell::OnceCell::new();
 
+        let mut shifted;
+        let lower = if self.slope.iter().any(|v| v.abs() > EPSILON) {
+            shifted = lower.to_vec();
+            let shift = Point::new_scale(Scale::Standard, self.slope[0] * height, self.slope[1] * height);
+            for p in &mut shifted {
+                for pt in &mut p.points {
+                    *pt += shift;
+                }
+            }
+            shifted.as_slice()
+        } else {
+            lower
+        };
         let mut last_offset = 0.;
         for r in self.regions {
             let w = r.width;
