@@ -1,4 +1,5 @@
 //! FillBase.cpp and constant-width FillConcentric.cpp.
+mod marching;
 mod rectilinear;
 pub use rectilinear::SweepLayer;
 mod connect;

@@ -219,8 +219,8 @@ src/libslic3r/Fill/FillSpiralInset.cpp	495	partial	crates/fill	oracle/fill/run.s
 src/libslic3r/Fill/FillSpiralInset.hpp	42	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillTpmsD.cpp	195	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillTpmsD.hpp	46	partial	crates/fill	oracle/fill/run.sh
-src/libslic3r/Fill/FillTpmsFK.cpp	197	todo		
-src/libslic3r/Fill/FillTpmsFK.hpp	40	todo		
+src/libslic3r/Fill/FillTpmsFK.cpp	197	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/FillTpmsFK.hpp	40	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/Lightning/DistanceField.cpp	191	todo		
 src/libslic3r/Fill/Lightning/DistanceField.hpp	216	todo		
 src/libslic3r/Fill/Lightning/Generator.cpp	309	todo		
@@ -388,7 +388,7 @@ src/libslic3r/LocalesUtils.hpp	60	todo
 src/libslic3r/MTUtils.hpp	143	todo		
 src/libslic3r/MacUtils.hpp	10	todo		
 src/libslic3r/MacUtils.mm	23	todo		
-src/libslic3r/MarchingSquares.hpp	657	todo		
+src/libslic3r/MarchingSquares.hpp	657	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/MaterialType.cpp	173	todo		
 src/libslic3r/MaterialType.hpp	32	todo		
 src/libslic3r/Measure.cpp	1452	todo		
@@ -520,8 +520,8 @@ src/libslic3r/Semver.cpp	8	todo
 src/libslic3r/Semver.hpp	222	todo		
 src/libslic3r/ShortEdgeCollapse.cpp	191	todo		
 src/libslic3r/ShortEdgeCollapse.hpp	17	todo		
-src/libslic3r/ShortestPath.cpp	2618	partial	crates/geometry	oracle/chain/run.sh
-src/libslic3r/ShortestPath.hpp	70	partial	crates/geometry	oracle/chain/run.sh
+src/libslic3r/ShortestPath.cpp	2618	partial	crates/geometry,crates/toolpath	oracle/chain/run.sh,oracle/toolpath/run.sh
+src/libslic3r/ShortestPath.hpp	70	partial	crates/geometry,crates/toolpath	oracle/chain/run.sh,oracle/toolpath/run.sh
 src/libslic3r/SlicesToTriangleMesh.cpp	146	todo		
 src/libslic3r/SlicesToTriangleMesh.hpp	27	todo		
 src/libslic3r/Slicing.cpp	1028	todo		

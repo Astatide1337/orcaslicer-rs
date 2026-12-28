@@ -1,3 +1,4 @@
+#include "libslic3r/Fill/FillTpmsFK.hpp"
 #include "libslic3r/Fill/FillRectilinear.hpp"
 #include "libslic3r/Fill/FillCrossHatch.hpp"
 #include "libslic3r/Fill/Fill3DHoneycomb.hpp"
@@ -42,15 +43,16 @@ int main() {
         FillConcentric concentric; FillHoneycomb honeycomb; FillLine line; FillTpmsD tpms;
         FillCrossHatch cross; Fill3DHoneycomb honey3; FillGyroid gyroid;
         FillHilbertCurve hilbert; FillOctagramSpiral octagram; FillArchimedeanChords arch; FillSpiralInset spiral;
-        FillGrid grid; FillTriangles triangles; FillStars stars; FillCubic cubic; FillQuarterCubic quarter;
+        FillTpmsFK fk; FillGrid grid; FillTriangles triangles; FillStars stars; FillCubic cubic; FillQuarterCubic quarter;
         FillLateralHoneycomb lateral; FillLateralLattice lattice; FillRectilinear rect; FillAlignedRectilinear aligned;
         FillMonotonic monotonic; FillMonotonicLines mono_lines; FillZigZag zig; FillCrossZag zag;
         Fill *patterns[] = {&concentric, &honeycomb, &line, &tpms, &cross, &honey3, &gyroid, &hilbert, &octagram, &arch, &spiral,
-            &grid, &triangles, &stars, &cubic, &quarter, &lateral, &lattice, &rect, &aligned, &monotonic, &mono_lines, &zig, &zag};
+            &grid, &triangles, &stars, &cubic, &quarter, &lateral, &lattice, &rect, &aligned, &monotonic, &mono_lines, &zig, &zag, &fk, &gyroid};
         InfillPattern ids[] = {ipGrid,ipTriangles,ipStars,ipCubic,ipQuarterCubic,ipLateralHoneycomb,ipLateralLattice,
-            ipRectilinear,ipAlignedRectilinear,ipMonotonic,ipMonotonicLine,ipZigZag,ipCrossZag};
+            ipRectilinear,ipAlignedRectilinear,ipMonotonic,ipMonotonicLine,ipZigZag,ipCrossZag,ipTpmsFK,ipGyroid};
         if (pattern >= 11) params.pattern = ids[pattern-11];
-        if (pattern >= 18) {
+        params.gyroid_optimized = pattern == 25;
+        if (pattern >= 18 && pattern <= 23) {
             patterns[pattern]->link_max_length = layer % 3 ? 0 : 1500000;
             params.horiz_move = pattern == 23 ? float(layer % 7) * 131031.2f : 0.f;
             params.symmetric_infill_y_axis = layer % 7 == 0;

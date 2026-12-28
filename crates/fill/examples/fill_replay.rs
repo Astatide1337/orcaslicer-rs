@@ -38,6 +38,10 @@ fn replay(line: &str) -> String {
     let spacing = f.spacing;
     let paths = if pattern == 0 {
         f.concentric(&surface, params)
+    } else if pattern == 24 {
+        f.tpms_fk(&surface, params, angle, z, surface.extents().center())
+    } else if pattern == 25 {
+        f.gyroid_optimized(&surface, params, angle, z, surface.extents().center(), 0.1 + 0.01 * (layer % 14) as f64)
     } else if pattern >= 11 {
         use orca_config::enums::InfillPattern::*;
         f.rectilinear(
