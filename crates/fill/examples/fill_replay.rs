@@ -38,6 +38,23 @@ fn replay(line: &str) -> String {
     let spacing = f.spacing;
     let paths = if pattern == 0 {
         f.concentric(&surface, params)
+    } else if pattern == 30 {
+        let outlines: Vec<_> = surface.paths().map(|p| Polygon::new(p.to_vec())).collect();
+        let wall = f.scale.scaled(0.1 + 0.01 * (layer % 14) as f64);
+        let settings = lightning::Settings {
+            wall,
+            radius: ((f.scale.scaled(spacing) * params.multiline as Coord) as f64 / (params.density as f64).min(0.22))
+                as Coord,
+            prune: wall,
+            straighten: wall,
+            scale: f.scale,
+        };
+        let mut trees = lightning::Layer::default();
+        trees.grow(&outlines, &offset(&outlines, -(wall as f32), Join::MITER), settings);
+        for _ in 0..layer % 3 {
+            trees = trees.below(&outlines, &[], settings)
+        }
+        f.lightning(&surface, params, &trees)
     } else if (27..=29).contains(&pattern) {
         use orca_config::enums::{AdaptiveInfillGradient, AdaptiveInfillMode, ConfigEnum};
         let origin = surface.extents().center();

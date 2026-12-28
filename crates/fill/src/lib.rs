@@ -1,11 +1,13 @@
 //! FillBase.cpp and constant-width FillConcentric.cpp.
 mod adaptive_tpms;
+pub mod lightning;
+mod random;
 pub use adaptive_tpms::{AdaptiveTpms, Equation};
 mod field;
 pub use field::{AdaptiveInfillField, FieldSlice};
 mod marching;
 mod rectilinear;
-pub use rectilinear::SweepLayer;
+pub use rectilinear::{SweepLayer, sample_grid_pattern};
 mod connect;
 mod spiral;
 pub use orca_config::enums::SurfaceFillOrder;

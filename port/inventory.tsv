@@ -207,8 +207,8 @@ src/libslic3r/Fill/FillGyroid.cpp	405	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillGyroid.hpp	47	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillHoneycomb.cpp	96	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillHoneycomb.hpp	65	partial	crates/fill	oracle/fill/run.sh
-src/libslic3r/Fill/FillLightning.cpp	59	todo		
-src/libslic3r/Fill/FillLightning.hpp	49	todo		
+src/libslic3r/Fill/FillLightning.cpp	59	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/FillLightning.hpp	49	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillLine.cpp	134	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillLine.hpp	55	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillPlanePath.cpp	427	partial	crates/fill	oracle/fill/run.sh
@@ -221,14 +221,14 @@ src/libslic3r/Fill/FillTpmsD.cpp	195	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillTpmsD.hpp	46	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillTpmsFK.cpp	197	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Fill/FillTpmsFK.hpp	40	partial	crates/fill	oracle/fill/run.sh
-src/libslic3r/Fill/Lightning/DistanceField.cpp	191	todo		
-src/libslic3r/Fill/Lightning/DistanceField.hpp	216	todo		
-src/libslic3r/Fill/Lightning/Generator.cpp	309	todo		
-src/libslic3r/Fill/Lightning/Generator.hpp	142	todo		
-src/libslic3r/Fill/Lightning/Layer.cpp	462	todo		
-src/libslic3r/Fill/Lightning/Layer.hpp	97	todo		
-src/libslic3r/Fill/Lightning/TreeNode.cpp	453	todo		
-src/libslic3r/Fill/Lightning/TreeNode.hpp	319	todo		
+src/libslic3r/Fill/Lightning/DistanceField.cpp	191	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/Lightning/DistanceField.hpp	216	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/Lightning/Generator.cpp	309	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/Lightning/Generator.hpp	142	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/Lightning/Layer.cpp	462	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/Lightning/Layer.hpp	97	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/Lightning/TreeNode.cpp	453	partial	crates/fill	oracle/fill/run.sh
+src/libslic3r/Fill/Lightning/TreeNode.hpp	319	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Flow.cpp	280	partial	crates/toolpath	oracle/toolpath/run.sh
 src/libslic3r/Flow.hpp	151	partial	crates/toolpath	oracle/toolpath/run.sh
 src/libslic3r/FlushVolCalc.cpp	133	todo		

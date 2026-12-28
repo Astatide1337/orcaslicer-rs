@@ -1,3 +1,8 @@
+#include "libslic3r/Fill/FillLightning.hpp"
+#include "libslic3r/Fill/Lightning/Layer.hpp"
+#include "libslic3r/Fill/Lightning/TreeNode.hpp"
+#include "libslic3r/Fill/FillCornerSmoothing.hpp"
+#include "libslic3r/ClipperUtils.hpp"
 #include "libslic3r/Fill/AdaptiveInfillField.hpp"
 #include "libslic3r/Fill/FillTpmsFK.hpp"
 #include "libslic3r/Fill/FillRectilinear.hpp"
@@ -15,6 +20,36 @@
 #include <iostream>
 #include <cstring>
 using namespace Slic3r;
+// Supply plain layer contours in place of the PrintObject constructor.
+struct LightningReplay : FillLightning::Filler {
+    FillLightning::Layer trees;
+    void build(const Surface& s, const FillParams& p, int layer, double width) {
+        auto contours = to_polygons(s.expolygon);
+        auto box = get_extents(contours);
+        EdgeGrid::Grid grid(box.inflated(SCALED_EPSILON));
+        grid.create(contours, scaled<coord_t>(4.));
+        coord_t wall = scaled<coord_t>(.1+.01*(layer%14));
+        coord_t radius = coord_t(scale_(width)) * p.multiline / std::min(.22,double(p.density));
+        trees.generateNewTrees(offset(contours,-float(wall)),contours,box,grid,radius,wall,[]{});
+        for(int i=0;i<layer%3;++i) {
+            FillLightning::Layer lower;
+            for(auto &tree:trees.tree_roots)
+                tree->propagateToNextLayer(lower.tree_roots,contours,grid,wall,wall,scaled<coord_t>(2.));
+            auto roots=lower.tree_roots;
+            lower.reconnectRoots(roots,contours,box,grid,radius,wall);
+            trees=std::move(lower);
+        }
+    }
+    void _fill_surface_single(const FillParams& p, unsigned, const std::pair<float,Point>&, ExPolygon region, Polylines& out) override {
+        auto lines=trees.convertToLines(to_polygons(region),scaled<coord_t>(.5*spacing-overlap));
+        double width=scaled<double>(spacing)*p.multiline;
+        smooth_polylines_corners(lines,p.corner_smoothing(),.5*(p.multiline>1?width:width/std::max(double(p.density),EPSILON)));
+        multiline_fill(lines,p,spacing);
+        lines=intersection_pl(std::move(lines),region);
+        join_cut_outlines(lines,p);
+        chain_or_connect_infill(std::move(lines),region,out,spacing,p);
+    }
+};
 template<class T> static uint64_t bits(T x) {
     uint64_t b=0;
     memcpy(&b,&x,sizeof(x));
@@ -44,13 +79,13 @@ int main() {
         FillConcentric concentric; FillHoneycomb honeycomb; FillLine line; FillTpmsD tpms;
         FillCrossHatch cross; Fill3DHoneycomb honey3; FillGyroid gyroid;
         FillHilbertCurve hilbert; FillOctagramSpiral octagram; FillArchimedeanChords arch; FillSpiralInset spiral;
-        FillSupportBase support; FillTpmsFK fk; FillGrid grid; FillTriangles triangles; FillStars stars; FillCubic cubic; FillQuarterCubic quarter;
+        LightningReplay lightning; FillSupportBase support; FillTpmsFK fk; FillGrid grid; FillTriangles triangles; FillStars stars; FillCubic cubic; FillQuarterCubic quarter;
         FillLateralHoneycomb lateral; FillLateralLattice lattice; FillRectilinear rect; FillAlignedRectilinear aligned;
         FillMonotonic monotonic; FillMonotonicLines mono_lines; FillZigZag zig; FillCrossZag zag;
         Fill *patterns[] = {&concentric, &honeycomb, &line, &tpms, &cross, &honey3, &gyroid, &hilbert, &octagram, &arch, &spiral,
-            &grid, &triangles, &stars, &cubic, &quarter, &lateral, &lattice, &rect, &aligned, &monotonic, &mono_lines, &zig, &zag, &fk, &gyroid, &support, &tpms, &gyroid, &fk};
+            &grid, &triangles, &stars, &cubic, &quarter, &lateral, &lattice, &rect, &aligned, &monotonic, &mono_lines, &zig, &zag, &fk, &gyroid, &support, &tpms, &gyroid, &fk, &lightning};
         InfillPattern ids[] = {ipGrid,ipTriangles,ipStars,ipCubic,ipQuarterCubic,ipLateralHoneycomb,ipLateralLattice,
-            ipRectilinear,ipAlignedRectilinear,ipMonotonic,ipMonotonicLine,ipZigZag,ipCrossZag,ipTpmsFK,ipGyroid,ipSupportBase,ipTpmsD,ipGyroid,ipTpmsFK};
+            ipRectilinear,ipAlignedRectilinear,ipMonotonic,ipMonotonicLine,ipZigZag,ipCrossZag,ipTpmsFK,ipGyroid,ipSupportBase,ipTpmsD,ipGyroid,ipTpmsFK,ipLightning};
         if (pattern >= 11) params.pattern = ids[pattern-11];
         params.gyroid_optimized = pattern == 25;
         if (pattern >= 18 && pattern <= 23) {
@@ -63,6 +98,7 @@ int main() {
         params.lateral_lattice_angle_2 = -double(layer%53);
         params.infill_overhang_angle = 15 + layer%60;
         Fill &f = *patterns[pattern];
+        if (pattern==30) lightning.build(s,params,layer,spacing);
         f.z = z;
         std::unique_ptr<AdaptiveInfillField> field;
         if (pattern >= 27 && pattern <= 29) {

@@ -1,42 +1,7 @@
 //! Ant colony search in chain_monotonic_regions. The low bit of a route
 //! entry selects the flipped orientation of its region.
 use super::*;
-struct Random {
-    state: [u64; 312],
-    i: usize,
-}
-impl Random {
-    fn new() -> Self {
-        let mut state = [0u64; 312];
-        state[0] = 5489;
-        for i in 1..312 {
-            let a = state[i - 1];
-            state[i] = 6364136223846793005u64.wrapping_mul(a ^ (a >> 62)).wrapping_add(i as u64)
-        }
-        Self { state, i: 0 }
-    }
-    fn draw(&mut self) -> u64 {
-        let i = self.i;
-        let j = (i + 1) % 312;
-        let bits = (self.state[i] & !0x7fffffff) | (self.state[j] & 0x7fffffff);
-        let mut x = self.state[(i + 156) % 312] ^ (bits >> 1) ^ if bits & 1 == 1 { 0xb5026f5aa96619e9 } else { 0 };
-        self.state[i] = x;
-        self.i = j;
-        x ^= (x >> 29) & 0x5555555555555555;
-        x ^= (x << 17) & 0x71d67fffeda60000;
-        x ^= (x << 37) & 0xfff7eee000000000;
-        x ^ (x >> 43)
-    }
-    fn index(&mut self, n: usize) -> usize {
-        let n = n as u64;
-        loop {
-            let product = self.draw() as u128 * n as u128;
-            if product as u64 >= n.wrapping_neg() % n {
-                return (product >> 64) as usize;
-            }
-        }
-    }
-}
+use crate::random::Random;
 #[derive(Clone, Copy, Default)]
 struct Edge {
     length: f32,
@@ -45,7 +10,7 @@ struct Edge {
 }
 pub(super) fn order(g: &Graph, regions: &[Region], scale: Scale) -> Vec<usize> {
     let n = regions.len();
-    let mut rng = Random::new();
+    let mut rng = Random::new(5489);
     let mut edges = vec![Edge::default(); 4 * n * n];
     let idx = |a: usize, b: usize| 2 * n * a + b;
     let cost = |code: usize| regions[code / 2].cost[code & 1];

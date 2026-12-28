@@ -258,3 +258,24 @@ impl Fill {
         lines
     }
 }
+
+/// Align every island to the same grid to keep lightning samples separated.
+pub fn sample_grid_pattern(region: &ExPolygon, step: Coord, bounds: BoundingBox) -> Vec<Point> {
+    let mut region = region.clone();
+    region.remove_sticks();
+    let rings: Vec<_> = region.paths().map(|p| Polygon::new(p.to_vec())).collect();
+    let count = ((bounds.size().x + step - 1) / step) as usize;
+    let mut out = vec![];
+    for (i, hits) in slice(&rings, bounds.min.x, step, count).into_iter().enumerate() {
+        let x = bounds.min.x + i as Coord * step;
+        for pair in hits.chunks_exact(2) {
+            let (a, b) = (pair[0].y(), pair[1].y());
+            for y in (a - a % step - step..b).step_by(step as usize) {
+                if y > a {
+                    out.push(Point::new(x, y))
+                }
+            }
+        }
+    }
+    out
+}
