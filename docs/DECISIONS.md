@@ -75,6 +75,7 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 - **Invalid values in list settings of a project** (`Config.hpp`, `get_at`): an item such as `2` for a switch leaves an empty list, and reading its first element returns leftover memory, which was the default in every run seen. The port uses the default. With replaced presets as well, the reference can crash (project 23 of seed 6, `project.py` ways `presets options old`); the port reports invalid settings.
 - **ConflictChecker** races on the shared flag in its parallel loop and reports whichever layer publishes a conflict first. The port visits layers from the bottom up and returns the first conflict in raster order.
 - **Prime tower box in exported projects** (`bbs_3mf.cpp`, plate JSON): the reference never sets the area and layer height of the tower's entry. The port writes 0.
+- **Short purge tables** (`ToolOrdering.cpp`): with several nozzles and `flush_volumes_matrix` for fewer, the reference reads past the list. The port reports "Invalid tool or flush matrix dimensions".
 - **Small pictures of plates that are not square** (`bbs_3mf.cpp`): shrinking to 128×128 reads past the picture. The port stays inside.
 
 Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text, and `diff_ex` with two single polygons (`ClipperUtils.cpp`), which ignores its safety offset. `PrintObject::clip_fill_surfaces` is not ported: the constant `infill_only_where_needed` turns it off.

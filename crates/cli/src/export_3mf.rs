@@ -67,7 +67,7 @@ fn bed_name(bed: BedType) -> &'static str {
 /// The first layer of everything on a plate.
 fn first_layer(print: &Print, sliced: &plate::Plate, plate: &PartPlate, config: &DynamicConfig) -> PlateBBoxData {
     let by_object = plate.get_real_print_seq(config).0 == PrintSequence::ByObject;
-    let first = if by_object { None } else { sliced.tools.first };
+    let first = sliced.tools.first;
     let bed = match plate.get_bed_type() {
         BedType::Default => config.enumeration("curr_bed_type").unwrap_or(BedType::Default),
         own => own,
