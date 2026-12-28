@@ -12,7 +12,7 @@ fn slopes(out: &mut String, ps: &[ExtrusionPathSloped]) {
     for p in ps {
         path(out, &p.path);
         for s in [p.begin, p.end] {
-            write!(out, " {} {}", s.z_ratio.to_bits(), s.e_ratio.to_bits()).unwrap()
+            write!(out, " {:x} {:x}", s.z_ratio.to_bits(), s.e_ratio.to_bits()).unwrap()
         }
     }
 }

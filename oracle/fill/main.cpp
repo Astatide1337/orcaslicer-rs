@@ -60,10 +60,14 @@ struct LightningReplay : FillLightning::Filler {
         chain_or_connect_infill(std::move(lines),region,out,spacing,p);
     }
 };
-template<class T> static uint64_t bits(T x) {
+struct FloatBits { uint64_t value; };
+static std::ostream &operator<<(std::ostream &out, FloatBits v) {
+    return out << std::hex << v.value << std::dec;
+}
+template<class T> static FloatBits bits(T x) {
     uint64_t b=0;
     memcpy(&b,&x,sizeof(x));
-    return b;
+    return {b};
 }
 #include "walls.hpp"
 int main(int argc, char **argv) {
@@ -207,8 +211,7 @@ int main(int argc, char **argv) {
             continue;
         }
         auto paths = f.fill_surface(&s,params);
-        uint64_t bits; memcpy(&bits,&f.spacing,sizeof(bits));
-        std::cout << bits << ' ' << paths.size();
+        std::cout << bits(f.spacing) << ' ' << paths.size();
         for (auto &p: paths) {
             std::cout << ' ' << p.size();
             for (auto &q:p.points) std::cout << ' ' << q.x() << ' ' << q.y();

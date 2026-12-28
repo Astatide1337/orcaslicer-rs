@@ -17,7 +17,7 @@ static void slopes(const std::vector<ExtrusionPathSloped> &ps) {
     for (auto &p:ps) {
         path(p);
         for(auto v:{p.slope_begin,p.slope_end})
-            std::cout << ' ' << bits(v.z_ratio) << ' ' << bits(v.e_ratio);
+            std::cout << ' ' << std::hex << bits(v.z_ratio) << ' ' << bits(v.e_ratio) << std::dec;
     }
 }
 int main() {

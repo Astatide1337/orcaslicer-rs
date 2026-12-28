@@ -82,7 +82,9 @@ fn replay(line: &str) -> String {
                         .map(|_| {
                             let n: usize = read!();
                             let path = Polyline::new((0..n).map(|_| Point::new(read!(), read!())).collect());
-                            let width = (0..2 * (n - 1)).map(|_| f64::from_bits(read!())).collect();
+                            let width = (0..2 * (n - 1))
+                                .map(|_| f64::from_bits(u64::from_str_radix(input.next().unwrap(), 16).unwrap()))
+                                .collect();
                             ThickPolyline { path, width, endpoints: [false; 2] }
                         })
                         .collect()
@@ -110,7 +112,9 @@ fn replay(line: &str) -> String {
                             let closed = input.next() == Some("1");
                             let n: usize = read!();
                             let path = Polyline::new((0..n).map(|_| Point::new(read!(), read!())).collect());
-                            let width = (0..2 * (n - 1)).map(|_| f64::from_bits(read!())).collect();
+                            let width = (0..2 * (n - 1))
+                                .map(|_| f64::from_bits(u64::from_str_radix(input.next().unwrap(), 16).unwrap()))
+                                .collect();
                             Wall { inset, closed, line: ThickPolyline { path, width, endpoints: [false; 2] } }
                         })
                         .collect()
@@ -160,7 +164,7 @@ fn replay(line: &str) -> String {
             for p in e.paths() {
                 write!(
                     out,
-                    " {} {} {} {}",
+                    " {:x} {:x} {:x} {}",
                     p.width.to_bits(),
                     p.height.to_bits(),
                     p.mm3_per_mm.to_bits(),
@@ -359,14 +363,14 @@ fn replay(line: &str) -> String {
         };
         let c =
             if pattern == 33 { f.locked_extrusion(locked, extrusion) } else { f.extrusion(paths, extrusion) }.unwrap();
-        let mut out = format!("{} {}", f.spacing.to_bits(), c.is_some() as u8);
+        let mut out = format!("{:x} {}", f.spacing.to_bits(), c.is_some() as u8);
         if let Some(c) = c {
             write!(out, " {} {}", c.no_sort as u8, c.entities.len()).unwrap();
             for e in c.entities {
                 let p = &e.paths()[0];
                 write!(
                     out,
-                    " {} {} {} {} {} {}",
+                    " {} {} {:x} {:x} {:x} {}",
                     p.role as u8,
                     p.can_reverse as u8,
                     p.width.to_bits(),
@@ -382,7 +386,7 @@ fn replay(line: &str) -> String {
         }
         return out;
     }
-    let mut out = format!("{} {}", f.spacing.to_bits(), paths.len());
+    let mut out = format!("{:x} {}", f.spacing.to_bits(), paths.len());
     for p in paths {
         write!(out, " {}", p.points.len()).unwrap();
         for q in p.points {

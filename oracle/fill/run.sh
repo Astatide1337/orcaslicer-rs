@@ -28,11 +28,13 @@ compare() {
     printf '%s %s matched, C++ %ss, Rust %ss\n' "$2" "$count" "$(cat "$base.cpp.time")" "$(cat "$base.rs.time")"
 }
 export -f compare
-# Wall cases time C++ generation plus capture versus Rust replay of the captured walls.
-# Longest comparisons start first.
-printf '%s\n' '27 AdaptiveD' '28 AdaptiveGyroid' '29 AdaptiveFK' \
-    '3 TPMS-D' '9 Archimedean' '8 Octagram' '7 Hilbert' '1 Honeycomb' '6 Gyroid' \
-    '4 CrossHatch' '5 Honeycomb3D' '2 Line' '0 Concentric' '10 SpiralInset' '11 Grid' '12 Triangles' '13 Stars' '14 Cubic' \
-    '15 QuarterCubic' '16 LateralHoneycomb' '17 LateralLattice' '18 Rectilinear' '19 AlignedRectilinear' '22 ZigZag' '23 CrossZag' '20 Monotonic' '21 MonotonicLines' '24 FischerKoch' '25 OptimizedGyroid' '26 SupportBase' '30 Lightning' '31 AdaptiveCubic' '32 SupportCubic' '33 LockedZag' '34 VariableWidth' \
-    '35 ConcentricWalls' '36 ConcentricInternal' '37 SpiralWalls' '38 GapFill' |
+# Wall and gap timings include C++ dependency generation and capture.
+# Start the slowest comparisons first to keep all four workers occupied.
+printf '%s\n' '27 AdaptiveD' '29 AdaptiveFK' '3 TPMS-D' '28 AdaptiveGyroid' \
+    '8 Octagram' '9 Archimedean' '24 FischerKoch' '25 OptimizedGyroid' '7 Hilbert' '38 GapFill' \
+    '14 Cubic' '13 Stars' '1 Honeycomb' '6 Gyroid' '5 Honeycomb3D' '12 Triangles' '32 SupportCubic' \
+    '11 Grid' '4 CrossHatch' '31 AdaptiveCubic' '2 Line' '15 QuarterCubic' '16 LateralHoneycomb' \
+    '17 LateralLattice' '0 Concentric' '36 ConcentricInternal' '30 Lightning' '35 ConcentricWalls' \
+    '37 SpiralWalls' '33 LockedZag' '18 Rectilinear' '19 AlignedRectilinear' '26 SupportBase' \
+    '21 MonotonicLines' '20 Monotonic' '10 SpiralInset' '22 ZigZag' '23 CrossZag' '34 VariableWidth' |
     xargs -P4 -n2 bash -c 'compare "$1" "$2"' _
