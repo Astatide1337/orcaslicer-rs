@@ -180,7 +180,7 @@ impl<const D: usize> AabbTreeIndirect<D> {
     pub fn new(src: &[(Aabb<D>, [f64; D])]) -> Self {
         Self::with_precision(src, false)
     }
-    fn with_precision(src: &[(Aabb<D>, [f64; D])], single: bool) -> Self {
+    pub fn with_precision(src: &[(Aabb<D>, [f64; D])], single: bool) -> Self {
         assert!(D > 0);
         let mut tree = Self { nodes: (0..2 * src.len().next_power_of_two()).map(|_| None).collect() };
         if !src.is_empty() {
@@ -291,8 +291,29 @@ impl<const D: usize> AabbTreeIndirect<D> {
     pub fn closest_by(
         &self,
         q: [f64; D],
+        limit: f64,
+        measure: impl Fn(usize) -> (f64, [f64; D]),
+    ) -> Option<(usize, f64, [f64; D])> {
+        self.closest_with_bounds(limit, measure, |b| b.distance_squared(q))
+    }
+    pub fn closest_by_f32(&self, q: [f32; D], measure: impl Fn(usize) -> f32) -> Option<(usize, f32)> {
+        self.closest_with_bounds(
+            f64::INFINITY,
+            |i| (measure(i) as f64, [0.; D]),
+            |b| {
+                (0..D).fold(0f32, |s, i| {
+                    let d = (b.min[i] as f32 - q[i]).max(q[i] - b.max[i] as f32).max(0.);
+                    s + d * d
+                }) as f64
+            },
+        )
+        .map(|(i, d, _)| (i, d as f32))
+    }
+    fn closest_with_bounds(
+        &self,
         mut limit: f64,
         measure: impl Fn(usize) -> (f64, [f64; D]),
+        lower_bound: impl Fn(Aabb<D>) -> f64,
     ) -> Option<(usize, f64, [f64; D])> {
         let mut best = None;
         let mut stack = vec![(0, 0.)];
@@ -311,7 +332,7 @@ impl<const D: usize> AabbTreeIndirect<D> {
                 }
             } else {
                 let [left, right] =
-                    [2 * n + 1, 2 * n + 2].map(|i| (i, self.nodes[i].as_ref().unwrap().bounds.distance_squared(q)));
+                    [2 * n + 1, 2 * n + 2].map(|i| (i, lower_bound(self.nodes[i].as_ref().unwrap().bounds)));
                 // Containing boxes are tested left first. Other equal distances prefer right.
                 if left.1 == 0. || left.1 < right.1 { stack.extend([right, left]) } else { stack.extend([left, right]) }
             }

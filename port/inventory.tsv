@@ -466,7 +466,7 @@ src/libslic3r/PrintBase.hpp	699	todo
 src/libslic3r/PrintConfig.cpp	14506	partial	crates/config	oracle/config/run.sh oracle/geometry/regions.sh
 src/libslic3r/PrintConfig.hpp	2836	partial	crates/config	oracle/config/run.sh
 src/libslic3r/PrintConfigConstants.hpp	7	done	crates/config/src/defs/table.rs	generated from the reference
-src/libslic3r/PrintObject.cpp	5620	partial	crates/slicer/src/print	oracle/print/run.sh oracle/layer_fill/run.sh
+src/libslic3r/PrintObject.cpp	5620	partial	crates/slicer/src/print	oracle/print/run.sh oracle/layer_fill/run.sh oracle/curled/run.sh
 src/libslic3r/PrintObjectSlice.cpp	1821	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/PrintRegion.cpp	120	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/PrinterBedAssets.hpp	20	todo		
@@ -537,8 +537,8 @@ src/libslic3r/Support/SupportLayer.hpp	150	todo
 src/libslic3r/Support/SupportMaterial.cpp	3483	todo		
 src/libslic3r/Support/SupportMaterial.hpp	102	todo		
 src/libslic3r/Support/SupportParameters.hpp	341	todo		
-src/libslic3r/Support/SupportSpotsGenerator.cpp	1295	todo		
-src/libslic3r/Support/SupportSpotsGenerator.hpp	160	todo		
+src/libslic3r/Support/SupportSpotsGenerator.cpp	1295	partial	crates/slicer/src/print/curled.rs	oracle/curled/run.sh
+src/libslic3r/Support/SupportSpotsGenerator.hpp	160	partial	crates/slicer/src/print/curled.rs	oracle/curled/run.sh
 src/libslic3r/Support/TreeModelVolumes.cpp	945	todo		
 src/libslic3r/Support/TreeModelVolumes.hpp	567	todo		
 src/libslic3r/Support/TreeSupport.cpp	4101	todo		

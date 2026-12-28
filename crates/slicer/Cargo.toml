@@ -34,3 +34,8 @@ test = true
 [[example]]
 name = "layer_fill"
 test = true
+
+[[example]]
+name = "curled"
+path = "../../oracle/curled/replay.rs"
+test = true
