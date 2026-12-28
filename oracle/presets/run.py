@@ -1,4 +1,5 @@
 """Run after building main with oracle/reference_program.sh and the release presets_replay example."""
+import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import json
 import random
 import os

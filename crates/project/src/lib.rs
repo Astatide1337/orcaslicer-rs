@@ -27,7 +27,7 @@ mod sliced;
 pub use amf::load_amf;
 pub use mesh::*;
 pub use picture::Picture;
-pub use sliced::{Sliced, UsedFilament, Warning};
+pub use sliced::{Sliced, UsedFilament, UsedNozzle, Warning};
 
 bitflags::bitflags! {
     #[derive(Clone, Copy, Debug, Default)]

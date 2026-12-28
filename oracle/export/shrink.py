@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """shrink.py CASE...: drops options of failing cases as long as the results still differ; leaves e2e/min_<case>."""
+import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import json, os, subprocess, sys, shutil
 from concurrent.futures import ThreadPoolExecutor
 here = os.environ.get('ORCA_ORACLE_CACHE', os.path.expanduser('~/.cache/orcaslicer-rs')) + '/export'; repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

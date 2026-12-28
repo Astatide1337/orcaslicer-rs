@@ -1,11 +1,11 @@
 //! What every layer prints with, from the tool ordering of the slicer.
 use crate::exporter::fail;
-use orca_config::Value;
-use orca_config::enums::PrintSequence;
+use orca_config::enums::{FilamentMapMode, PrintSequence};
 use orca_config::static_config::PrintConfig;
+use orca_slicer::print::grouping::Rules;
 use orca_slicer::print::tool_ordering::{BeltBrim, SupportLayer};
 pub use orca_slicer::print::tool_ordering::{LayerTools, ToolOrdering};
-use orca_slicer::print::{Error, Print, PrintObject, PrintSettings, Result};
+use orca_slicer::print::{Error, Print, PrintObject, Result};
 use orca_toolpath::{ExtrusionEntity, ExtrusionRole};
 
 fn support_layers(o: &PrintObject) -> Vec<SupportLayer> {
@@ -29,43 +29,47 @@ fn bands(o: &PrintObject) -> BeltBrim {
 pub fn of_print(print: &Print, primes: bool) -> Result<ToolOrdering> {
     let support: Vec<_> = print.objects.iter().map(support_layers).collect();
     let brims: Vec<_> = print.objects.iter().map(bands).collect();
-    check(print, ToolOrdering::for_print_with_bands(print, &support, &brims, None, primes)?)
+    check(ToolOrdering::for_print_with_bands(print, &support, &brims, None, primes)?)
 }
 
 /// One object on its own, after another one that ended with the filament `last`.
 pub fn of_object(print: &Print, object: usize, last: Option<usize>) -> Result<ToolOrdering> {
     let o = &print.objects[object];
-    check(
-        print,
-        ToolOrdering::for_object_with_bands(print, o, &support_layers(o), &bands(o), last.map(|f| f as u32), false)?,
-    )
+    check(ToolOrdering::for_object_with_bands(print, o, &support_layers(o), &bands(o), last.map(|f| f as u32), false)?)
 }
 
-fn check(print: &Print, order: ToolOrdering) -> Result<ToolOrdering> {
+fn check(order: ToolOrdering) -> Result<ToolOrdering> {
     if order.layers.iter().any(|l| !l.groups.is_empty() || !l.resolution.is_empty()) {
         return Err(Error::Unported("Mixed filaments"));
-    }
-    if order.all.len() > 1 && print.settings.config.nozzle_diameter.len() > 1 {
-        return Err(Error::Unported("Assigning several filaments to several nozzles"));
     }
     Ok(order)
 }
 
-/// `Print::update_filament_maps_to_config`: writes down which nozzle every filament ended up with.
-/// Every extruder has one nozzle here, so that is the extruder counted from zero.
-pub(crate) fn assign_nozzles(settings: &mut PrintSettings) {
-    let filaments = settings.config.filament_colour.len();
-    let sized = |map: &[i32], default| if map.len() == filaments { map.to_vec() } else { vec![default; filaments] };
-    let extruders = sized(&settings.config.filament_map, 1);
-    let volumes = sized(&settings.config.filament_volume_map, 0);
-    let nozzles: Vec<i32> = extruders.iter().map(|e| e - 1).collect();
-    for (key, map) in
-        [("filament_map", &extruders), ("filament_volume_map", &volumes), ("filament_nozzle_map", &nozzles)]
-    {
-        settings.full_config.insert(key, Value::Ints(map.clone()));
+/// What the layers of all objects need, when they print one after another. The order does not matter yet.
+pub(crate) fn before_objects(print: &Print, instances: &[(usize, usize)]) -> Vec<Vec<Vec<usize>>> {
+    let layers = |&(o, _): &(usize, usize)| {
+        let o = &print.objects[o];
+        let order = ToolOrdering::unsorted(print, o, &support_layers(o), &bands(o), None);
+        order.layers.iter().map(|l| filaments(&l.extruders)).collect()
+    };
+    instances.iter().map(layers).collect()
+}
+
+/// Decides which nozzle every filament prints with, for objects that print one after another.
+pub(crate) fn assign_by_object(print: &mut Print, objects: &[Vec<Vec<usize>>]) -> Result<()> {
+    let groups = match &print.objects[..] {
+        [_] => of_object(print, 0, None)?.groups.unwrap_or_default(),
+        _ => Rules::before_objects(print)?.group(&objects.concat(), print.settings.config.filament_map_mode)?,
+    };
+    // The settings already have the choice of the user.
+    if groups.map.is_empty() || print.objects.len() > 1 && !automatic(print) {
+        print.settings.nozzle_groups = Some(groups);
+        return Ok(());
     }
-    (settings.config.filament_map, settings.config.filament_volume_map) = (extruders, volumes);
-    settings.config.filament_nozzle_map = nozzles;
+    print.settings.assign_nozzles(groups)
+}
+fn automatic(print: &Print) -> bool {
+    (print.settings.config.filament_map_mode as i32) < FilamentMapMode::Manual as i32
 }
 
 pub fn filaments(ids: &[u32]) -> Vec<usize> {

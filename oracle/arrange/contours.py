@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """contours.py SEED COUNT STEP REPLAY: packs random selections of the real outlines in step.txt (and in the files named after REPLAY) on random beds with the original (STEP, built by step.sh) and with ours (REPLAY, the example arrange_step), and prints the requests whose places differ."""
+import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import math, random, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 

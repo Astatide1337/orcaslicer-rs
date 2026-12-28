@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 /// for changes without an explicit H argument.
 #[derive(Default)]
 pub struct NozzleGroup {
+    /// The time of a change of filament does not depend on nozzles. That is so while a file is written.
+    pub simple: bool,
     pub switcher: bool,
     pub dynamic: bool,
     pub hotend_as_extruder: bool,
@@ -31,6 +33,19 @@ impl GCodeProcessor {
         };
         let Ok(id) = text[..text.bytes().take_while(u8::is_ascii_digit).count()].parse::<usize>() else { return };
         let nozzle = h.map(|v| v as i32).filter(|&v| v >= 0).map(|v| v as usize);
+        if group.simple {
+            let target = nozzle.filter(|n| group.extruders.contains_key(n)).or_else(|| group.first.get(id).copied());
+            if let Some((target, &extruder)) = target.and_then(|t| Some((t, group.extruders.get(&t)?))) {
+                self.tags.rack.installed.insert(extruder, target);
+            }
+            let changes = self.tags.tool != Some(id);
+            self.tool(text);
+            let extruder = self.extruder();
+            if let Some(&target) = self.tags.rack.installed.get(&extruder).filter(|_| changes) {
+                self.use_limits(extruder, target);
+            }
+            return;
+        }
         if id >= self.tags.colors.len() || id >= 255 || (self.tags.tool == Some(id) && nozzle.is_none()) {
             return;
         }
@@ -78,16 +93,16 @@ impl GCodeProcessor {
         self.current.tool = id as u8;
         self.status.previous_tool = self.tags.last.get(&next).copied().unwrap_or(0);
         self.status.remaining = self.tags.remaining.get(&next).copied().unwrap_or(0.);
-        let slot = self.config.extruder_type.get(next).and_then(|&v| ExtruderType::from_i32(v)).map_or(0, |drive| {
-            get_config_index_base(
-                group.volumes.get(&target).copied().unwrap_or(NozzleVolumeType::Standard),
-                drive,
-                next as i32 + 1,
-                &self.config.printer_extruder_variant,
-                &self.config.printer_extruder_id,
-            )
-        });
         self.store_tool_change(id, time);
+        self.use_limits(next, target);
+    }
+    /// `get_machine_config_idx`: the limits of the machine depend on the kind of the nozzle.
+    fn use_limits(&mut self, extruder: usize, nozzle: usize) {
+        let volumes = self.result.nozzle_group.as_ref().map(|g| &g.volumes);
+        let volume = volumes.and_then(|v| v.get(&nozzle)).copied().unwrap_or(NozzleVolumeType::Standard);
+        let drive = self.config.extruder_type.get(extruder).and_then(|&v| ExtruderType::from_i32(v));
+        let (names, ids) = (&self.config.printer_extruder_variant, &self.config.printer_extruder_id);
+        let slot = drive.map_or(0, |drive| get_config_index_base(volume, drive, extruder as i32 + 1, names, ids));
         for limits in &mut self.limits {
             limits.slot = if slot < limits.axes.len() { slot } else { 0 };
         }

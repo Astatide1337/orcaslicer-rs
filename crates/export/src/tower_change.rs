@@ -213,7 +213,7 @@ impl Exporter<'_> {
         config.insert("filament_extruder_id", Value::Int(filament as i32));
         config.insert("current_filament_id", Value::Int(filament as i32));
         config.insert("current_nozzle_id", Value::Int(self.nozzle_id(filament)));
-        config.insert("nozzle_diameter_at_nozzle_id", Value::Floats(self.c.nozzle_diameter.clone()));
+        config.insert("nozzle_diameter_at_nozzle_id", Value::Floats(self.nozzle_diameters()));
         config.insert("nozzle_volume_types", Value::Strings(self.nozzle_volume_types()));
         config
     }
@@ -239,6 +239,7 @@ impl Exporter<'_> {
         filament: usize,
         start: Place,
         z: f64,
+        avoids: bool,
     ) -> Result<DynamicConfig> {
         let (c, frame) = (self.c, self.frame());
         let mut config = self.change_placeholders(filament, change.print_z.into())?;
@@ -264,7 +265,7 @@ impl Exporter<'_> {
             config.insert(&format!("wipe_tower_{name}_pos_valid"), Value::Bool(true));
         }
 
-        config.insert("wipe_avoid_perimeter", Value::Bool(c.prime_tower_skip_points));
+        config.insert("wipe_avoid_perimeter", Value::Bool(avoids));
         config.insert("is_prime_tower_interface", Value::Bool(change.contact));
         let i = self.filament_index(filament);
         let first = self.is_first_layer();
@@ -300,9 +301,8 @@ impl Exporter<'_> {
         let filament = filament.expect("this type of tower always prints with a filament");
         let old = self.filament();
         let (c, frame) = (self.c, self.frame());
-        if !change.nozzle.gcode.is_empty() && c.nozzle_diameter.len() > 1 {
-            return Err(fail("Changing the nozzle on a prime tower is not ported yet"));
-        }
+        let nozzle = Some(&change.nozzle).filter(|n| !n.gcode.is_empty() && c.nozzle_diameter.len() > 1);
+        let avoids = c.prime_tower_skip_points && nozzle.is_none_or(|n| n.extruder_change);
         let object_point = |e: &Self, p: Place| e.tower_point(add(p, frame.plate));
         let start = frame.apply(change.start);
         let change_start = if change.tool_change { frame.apply(change.change_start) } else { start };
@@ -330,19 +330,43 @@ impl Exporter<'_> {
         let below = skips && z >= 0. && f64::from(change.print_z) - z > EPSILON || joined_below;
 
         let mut ending = String::new();
+        let mut masked = false;
         let template = get_at(&c.filament_end_gcode, old);
         if !template.is_empty() {
             let config = self.tower_placeholders(change, old);
-            ending = self.custom_gcode("filament_end_gcode", template, old, Some(&config));
+            if let Some(mask) = self.state.change_mask.take() {
+                ending = format!("M624 {mask}\n");
+                masked = true;
+            }
+            ending += &self.custom_gcode("filament_end_gcode", template, old, Some(&config));
             end_line(&mut ending);
         }
         let hop = ZHopType::from_i32(*get_at(&c.z_hop_types, self.fi()));
         let lifts = matches!(hop, Some(ZHopType::Auto | ZHopType::Spiral | ZHopType::Slope));
         let lift = if lifts { LiftType::Spiral } else { LiftType::Normal };
         let mut before = String::new();
-        self.retract(&mut before, change.tool_change, false, lift, true, ExtrusionRole::None);
+        self.retract(&mut before, change.tool_change && nozzle.is_none(), false, lift, true, ExtrusionRole::None);
         end_line(&mut before);
         self.writer.add_object_end_label(&mut before);
+        if let Some(nozzle) = nozzle {
+            let [start, end, _] = nozzle.positions.unwrap_or_default();
+            // Over a tower that lies lower than the layer, the nozzle can stay down.
+            let stays_down = below && f64::from(change.print_z) - self.writer.position[2] > EPSILON;
+            let to = object_point(self, frame.apply(start));
+            const TRAVEL: &str = "Move to nozzle change start pos";
+            self.travel_to(&mut before, to, ExtrusionRole::Mixed, TRAVEL, stays_down.then_some(z))?;
+            end_line(&mut before);
+            if below && !stays_down {
+                before.push_str(&self.writer.travel_to_z(z, DESCEND, false));
+                end_line(&mut before);
+            }
+            self.unretract(&mut before);
+            before.push_str(&self.place_nozzle_change(nozzle, start));
+            self.set_last_pos(object_point(self, frame.apply(end)));
+            let path = nozzle.wipe_path.iter().map(|p| object_point(self, frame.apply(*p)));
+            self.wipe.path.points = path.collect();
+            self.retract(&mut before, change.tool_change, false, lift, true, ExtrusionRole::None);
+        }
         let ending = before + &ending;
 
         let extruder_changes = self.extruder_id(old) != self.extruder_id(filament);
@@ -354,7 +378,7 @@ impl Exporter<'_> {
 
         let mut change_gcode = String::new();
         if templated {
-            let config = self.bambu_change_placeholders(change, filament, change_start, z)?;
+            let config = self.bambu_change_placeholders(change, filament, change_start, z, avoids)?;
             change_gcode =
                 self.custom_gcode("change_filament_gcode", &c.change_filament_gcode, filament, Some(&config));
             end_line(&mut change_gcode);
@@ -376,7 +400,7 @@ impl Exporter<'_> {
         let mut arrival = String::new();
         let to = object_point(self, change_start);
         const TRAVEL: &str = "Move to start pos";
-        if templated && c.prime_tower_skip_points {
+        if templated && avoids {
             let mut at = [0, 1, 2].map(|i| was.get(i).map_or(0., |v| (v - f64::from(frame.plate[i])) as f32));
             last_position(&change_gcode, &mut at);
             let on_bed = |i: usize| f64::from(at[i]) + f64::from(frame.plate[i]);
@@ -388,7 +412,7 @@ impl Exporter<'_> {
             }
             self.travel_to(&mut arrival, path[path.len() - 1], ExtrusionRole::Mixed, TRAVEL, None)?;
             self.set_last_pos(to);
-        } else if templated || extruder_changes || !change.finish_first || joined_below {
+        } else if templated || extruder_changes || nozzle.is_none() && (!change.finish_first || joined_below) {
             self.travel_to(&mut arrival, to, ExtrusionRole::Mixed, TRAVEL, None)?;
         }
         end_line(&mut arrival);
@@ -407,6 +431,9 @@ impl Exporter<'_> {
         if !template.is_empty() {
             let config = self.tower_placeholders(change, filament);
             starting = self.custom_gcode("filament_start_gcode", template, filament, Some(&config));
+            if masked {
+                starting.push_str("M625\n");
+            }
             end_line(&mut starting);
         }
         starting.push_str(&arrival);

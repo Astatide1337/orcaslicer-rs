@@ -8,7 +8,7 @@ use orca_config::static_config::PrintConfig;
 use orca_geometry::*;
 use orca_slicer::print::Result;
 use orca_toolpath::ExtrusionRole;
-use orca_wipetower::{ToolChangeResult, compact_z, sparse, use_gap_wall};
+use orca_wipetower::{NozzleChange, ToolChangeResult, compact_z, sparse, use_gap_wall};
 use std::fmt::Write;
 
 /// A place on the bed or on the tower, in millimeters.
@@ -376,6 +376,22 @@ impl<'a> Exporter<'a> {
             }
         }
         if !change.gcode.is_empty() && !change.gcode.ends_with('\n') {
+            out.push('\n');
+        }
+        out
+    }
+
+    /// `transform_gcode`: moves the lines that empty a nozzle to the place of the tower.
+    pub(crate) fn place_nozzle_change(&self, change: &NozzleChange, start: Place) -> String {
+        let frame = self.frame();
+        let mut mover = Mover { angle: frame.angle, shift: frame.shift(), offset: [0.; 2], last: NOWHERE };
+        let mut pos = start;
+        let mut out = String::with_capacity(change.gcode.len() * 2);
+        for line in change.gcode.split('\n') {
+            let before = mover.last;
+            let moved = line.starts_with("G1 ").then(|| mover.line(line, &mut pos));
+            // Lines that stay in place keep what they had.
+            out.push_str(moved.as_deref().filter(|_| mover.last != before).unwrap_or(line));
             out.push('\n');
         }
         out

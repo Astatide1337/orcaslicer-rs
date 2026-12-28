@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """settings.py PREFIX [JOBS]: merges the settings of every case e2e/PREFIX* with both programs and compares what they export."""
+import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import glob, json, os, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

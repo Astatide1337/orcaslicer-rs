@@ -45,6 +45,7 @@ codes! {
     OBJECT_COLLISION_IN_LAYER_PRINT = -64, "Object conflicts were detected. Please verify the slicing of all plates in Orca Slicer before uploading.";
     FILAMENT_CAN_NOT_MAP = -66, "Some filaments cannot be mapped to correct extruders for multi-extruder Printer.";
     ONLY_ONE_TPU_SUPPORTED = -67, "Not support printing 2 or more TPU filaments.";
+    FILAMENTS_NOT_SUPPORTED_BY_EXTRUDER = -68, "Some filaments cannot be printed on the extruder mapped to.";
     MIXED_FILAMENT_INVALID = -69, "A mixed filament is invalid: its components are different filament types, or it has no filament of its own.";
     SLICING_ERROR = -100, "Failed slicing the model. Please verify the slicing of all plates on Orca Slicer before uploading.";
     GCODE_PATH_CONFLICTS = -101, " G-code conflicts detected after slicing. Please make sure the 3mf file can be successfully sliced in the latest Orca Slicer. If the file slices normally in Orca Slicer, try moving the wipe tower further from other models, as we use more conservative parameters for it during upload.";

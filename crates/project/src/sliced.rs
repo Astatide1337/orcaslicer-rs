@@ -27,13 +27,29 @@ pub struct Sliced {
     pub layers: Vec<(Vec<u32>, Vec<[usize; 2]>)>,
     /// The filament and nozzle after each change.
     pub changes: Vec<[u32; 2]>,
-    /// The nozzle of each filament.
-    pub nozzles: Vec<i32>,
+    /// The extruder of each filament, also of those without use.
+    pub extruders: Vec<i32>,
+    /// The nozzles in use.
+    pub nozzles: Vec<UsedNozzle>,
 }
-#[derive(Debug, Default)]
+#[derive(Clone, Debug)]
+pub struct UsedNozzle {
+    /// Counted from 0, as the extruder.
+    pub id: usize,
+    pub extruder: usize,
+    pub diameter: f64,
+    pub volume: NozzleVolumeType,
+}
+impl UsedNozzle {
+    fn volume_name(&self) -> &'static str {
+        NozzleVolumeType::MAP.name(self.volume.to_i32()).unwrap_or_default()
+    }
+}
+#[derive(Debug)]
 pub struct UsedFilament {
     /// Counted from 0.
     pub id: usize,
+    pub nozzle: UsedNozzle,
     pub meters: f32,
     pub grams: f32,
     pub for_object: bool,
@@ -86,7 +102,6 @@ impl Project {
     fn describe(&self, out: &mut String, index: usize, plate: &Plate, sliced: &Sliced, loaded: bool) {
         let c = &self.config;
         let numbers = |key: &str| c.enums(key).unwrap_or_default().to_vec();
-        let diameters = c.floats("nozzle_diameter").unwrap_or_default();
         let volumes = numbers("nozzle_volume_type");
         let maps: Vec<i32> = match plate.settings.get("filament_maps") {
             Some(text) if !text.is_empty() => text.split(' ').filter_map(|n| n.parse().ok()).collect(),
@@ -120,23 +135,14 @@ impl Project {
         }
         self.name_objects(out, plate, sliced, loaded);
 
-        let nozzle_of = |f: usize| maps.get(f).filter(|m| **m > 0).map_or(0, |m| *m as usize - 1);
-        let at = |list: &[f64], i: usize| list.get(i).or(list.first()).copied().unwrap_or_default();
-        let volume = |nozzle: usize| {
-            let known = volumes.get(nozzle).or(volumes.first()).and_then(|v| NozzleVolumeType::from_i32(*v));
-            NozzleVolumeType::MAP.name(known.unwrap_or(NozzleVolumeType::Standard).to_i32()).unwrap_or_default()
-        };
         let texts = |key: &str, i: usize| {
             let list = c.strings(key).unwrap_or_default();
             list.get(i).or(list.first()).cloned()
         };
-        let mut used = std::collections::BTreeSet::new();
         for f in &sliced.filaments {
-            let nozzle = nozzle_of(f.id);
-            used.insert(nozzle);
             *out += &format!(
                 "    <filament id=\"{}\" tray_info_idx=\"{}\" type=\"{}\" color=\"{}\" used_m=\"{:.2}\" used_g=\"{:.2}\" \
-                 group_id=\"{nozzle}\" nozzle_diameter=\"{:.2}\" volume_type=\"{}\" used_for_object=\"{}\" \
+                 group_id=\"{}\" nozzle_diameter=\"{:.2}\" volume_type=\"{}\" used_for_object=\"{}\" \
                  used_for_support=\"{}\"/>\n",
                 f.id + 1,
                 texts("filament_ids", f.id).unwrap_or_default(),
@@ -144,8 +150,9 @@ impl Project {
                 texts("filament_colour", f.id).unwrap_or_else(|| "#FFFFFF".into()),
                 f.meters,
                 f.grams,
-                at(diameters, nozzle),
-                volume(nozzle),
+                f.nozzle.id,
+                f.nozzle.diameter,
+                f.nozzle.volume_name(),
                 f.for_object,
                 f.for_support
             );
@@ -154,12 +161,13 @@ impl Project {
             let Warning { message, level, code } = w;
             *out += &format!("    <warning msg=\"{message}\" level=\"{level}\" error_code =\"{code}\"  />\n");
         }
-        for nozzle in used {
+        for nozzle in &sliced.nozzles {
             *out += &format!(
-                "    <nozzle id=\"{nozzle}\" extruder_id=\"{}\" nozzle_diameter=\"{}\" volume_type=\"{}\"/>\n",
-                nozzle + 1,
-                format_g(at(diameters, nozzle), 6),
-                volume(nozzle)
+                "    <nozzle id=\"{}\" extruder_id=\"{}\" nozzle_diameter=\"{}\" volume_type=\"{}\"/>\n",
+                nozzle.id,
+                nozzle.extruder + 1,
+                format_g(nozzle.diameter, 6),
+                nozzle.volume_name()
             );
         }
         if !sliced.layers.is_empty() {
@@ -202,10 +210,11 @@ impl Project {
     /// `_add_filament_sequence_file_to_archive`
     pub(crate) fn sequence_text(&self) -> String {
         let plates = self.plates.iter().enumerate().map(|(i, plate)| {
-            let (changes, nozzles) = plate.sliced.as_ref().map_or((&[][..], &[][..]), |s| (&s.changes, &s.nozzles));
+            let (changes, extruders) =
+                plate.sliced.as_ref().map_or((&[][..], &[][..]), |s| (&s.changes[..], &s.extruders[..]));
             let filaments: Vec<_> = changes.iter().map(|c| c[0] + 1).collect();
             let own: Vec<_> = changes.iter().map(|c| c[1]).collect();
-            let list = [joined(&own, ","), joined(nozzles, ","), joined(&filaments, ",")];
+            let list = [joined(&own, ","), joined(extruders, ","), joined(&filaments, ",")];
             let [own, best, filaments] = list;
             let text =
                 format!(r#"{{"nozzle_sequence":[{own}],"optimal_assignment":[{best}],"sequence":[{filaments}]}}"#);

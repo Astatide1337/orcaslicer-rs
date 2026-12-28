@@ -94,9 +94,9 @@ Two of the slices with several filaments differ or are refused:
 - In one of seed 21, `flush_multiplier` is below 1. The file holds the rounded product with the purge volumes, so the comparison cannot recover the volumes. Later seeds use 1 or more.
 - In one of seed 28, two objects lie beside the bed. The official command line leaves them out, which is not ported. The generator now skips such plates.
 
-The generator leaves out Bambu Lab printers and printers with more than one nozzle. Outside belt mode it skips belts when changing random options or using multiple filaments, and the filaments of a plate share their type. The file leaves out `bed_temperature_formula`, so the generator writes it to `hidden` beside the file. Fuzzy skin is not compared because upstream seeds it from the clock. Twenty-four slices are stored in `oracle/export/cases` and run with `cargo test`.
+Printers with several nozzles need the last argument `nozzles`, and Bambu Lab printers `bambu` or `bambu-nozzles`. For seeds 801–806 (Bambu Lab printers with one nozzle, up to 3 filaments, prime towers and up to 3 objects) 162 of 163 files are identical; in s802_9 one loop begins at another corner. For seeds 821–827 (up to 4 filaments on Bambu Lab printers with several nozzles, with towers, nozzle changes and maps chosen by hand) 190 of 192 are identical: s827_31 has random fuzzy skin, and s821_48 only fails in the replay program, while the command line program writes the same file. The original names objects by numbers from a count of everything it ever made, so comparisons only use their order. Outside belt mode it skips belts when changing random options or using multiple filaments, and the filaments of a plate share their type. The file leaves out `bed_temperature_formula`, so the generator writes it to `hidden` beside the file. Fuzzy skin is not compared because upstream seeds it from the clock. Slices are stored in `oracle/export/cases` and run with `cargo test`.
 
-The exporter refuses what is not ported, with an error: Bambu Lab and independent dual extruder (IMEX) printers, mixed filaments, several filaments on a printer with several nozzles, nozzle changes on a prime tower, prime towers for several copies that print one after another, bed exclusion volumes, wrapping detection and pipeline plug-ins. Before that, it runs `Print::validate` and reports its error.
+The exporter refuses what is not ported, with an error: independent dual extruder (IMEX) printers, mixed filaments, moving filaments to other nozzles during a print (`enable_filament_dynamic_map`), more than two Bambu Lab extruders, objects over excluded areas of printers with several nozzles, prime towers for several copies that print one after another, bed exclusion volumes and pipeline plug-ins. Before that, it runs `Print::validate` and reports its error.
 
 ### Belt printers
 
@@ -129,6 +129,10 @@ With the normal cache, `python3 oracle/cli/arrange.py 9001 40 3` matched 40/40, 
 | `export_3mf.py loose\|project ... repeat`, and projects of the `nozzles` cache | `--repetitions`, and printers with several nozzles | `repeat`: 72 of 72; several nozzles: slicing 64 of 64, export 60 of 60, projects 50 of 50 |
 | `python3 oracle/cli/project.py SEED COUNT JOBS update\|scripts [old]` | `--uptodate` and `--skip-modified-gcodes` with projects | 170 of 170 |
 | `python3 oracle/project/foreign.py SCRATCH SEED COUNT` | reading files of other programs, with both readers | seeds 1 to 7: 21,000 of 21,000; 8 to 10, with names of files in other letters: 9,000 of 9,000 |
+
+With filaments spread over several nozzles (`ORCA_CASES=s82`): `slice.py s82` 395 of 396, the other one being random fuzzy skin; `arrange.py` seeds 9101 and 9103 100 of 100; `export_3mf.py loose` seeds 9102 and 9104 79 of 80, where one place differs by 1 nm.
+
+The scripts run themselves again with at most 12 GB of memory (`oracle/limit.py`, `ORCA_MEMORY`), since many slices at once could make the system kill the whole session.
 
 The official program opens its window when a command line names no action. The scripts always name one and hide the display. They ignore the time of slicing, and count a file as "not compared" if its start code draws random numbers.
 

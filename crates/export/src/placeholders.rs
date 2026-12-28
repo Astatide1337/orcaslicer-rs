@@ -6,6 +6,7 @@ use orca_config::enums::{BedTempFormula, GCodeFlavor};
 use orca_config::option::{Value, get_at};
 use orca_config::placeholder::PlaceholderParser;
 use orca_geometry::{EPSILON, Point, Polygon, Polyline, intersection_pl, union};
+use orca_slicer::print::grouping::Nozzle;
 use orca_slicer::print::{Print, Result};
 use orca_toolpath::Flow;
 
@@ -248,8 +249,8 @@ impl Exporter<'_> {
         let fi = self.filament_index(filament);
         let (filament_id, non_support) = (filament as i32, start.non_support as i32);
         let hotends = start.first_non_support.iter();
-        let hotends = hotends.map(|f| if *f < 0 { -1 } else { self.extruder_id(*f as usize) as i32 }).collect();
-        let non_support_hotend = self.extruder_id(start.non_support) as i32;
+        let hotends = hotends.map(|f| if *f < 0 { -1 } else { self.hotend_id(*f as usize) }).collect();
+        let non_support_hotend = self.hotend_id(start.non_support);
         let volume = self.outer_wall_volumetric_speed(start.non_support)?;
         let holds = self.holds_chamber_temperature()?;
         let wait = if plate.tower.is_some() { self.place_to_wait() } else { [0.; 2] };
@@ -262,15 +263,13 @@ impl Exporter<'_> {
             ("initial_no_support_extruder", non_support),
             ("initial_no_support_hotend", non_support_hotend),
             ("current_extruder", filament_id),
-            ("current_hotend", extruder),
+            ("current_hotend", self.hotend_id(filament)),
             ("current_filament_id", filament_id),
             ("current_extruder_id", extruder),
-            ("current_nozzle_id", extruder),
+            ("current_nozzle_id", self.nozzle_id(filament)),
             ("initial_filament_id", filament_id),
             ("initial_no_support_filament_id", non_support),
-            ("initial_nozzle_id", extruder),
-            ("long_retraction_when_cut", (*get_at(&c.long_retractions_when_cut, fi)).into()),
-            ("long_retraction_when_ec", (*get_at(&c.long_retractions_when_ec, fi)).into()),
+            ("initial_nozzle_id", self.nozzle_id(filament)),
             ("total_layer_count", self.layer_count as i32),
             ("current_object_idx", 0),
             ("total_toolchanges", self.total_changes()),
@@ -310,6 +309,8 @@ impl Exporter<'_> {
             ("wipe_tower_center_pos_valid", plate.tower.is_some()),
             ("has_single_extruder_multi_material_priming", self.primes()),
             ("bbl_bed_temperature_gcode", false),
+            ("long_retraction_when_cut", on(&c.long_retractions_when_cut, fi)),
+            ("long_retraction_when_ec", on(&c.long_retractions_when_ec, fi)),
             // All filaments are always checked.
             ("enable_high_low_temp_mix", false),
             ("is_all_bbl_filament", plate.used_filaments.iter().all(brand)),
@@ -347,7 +348,7 @@ impl Exporter<'_> {
             set.insert(key, c.option(source).ok_or_else(|| fail(format!("No setting {source}")))?);
         }
         let nozzle_types = self.nozzle_volume_types();
-        set.insert("nozzle_diameter_at_nozzle_id", Value::Floats(c.nozzle_diameter.clone()));
+        set.insert("nozzle_diameter_at_nozzle_id", Value::Floats(self.nozzle_diameters()));
         set.insert("nozzle_volume_types", Value::Strings(nozzle_types));
         let mut used = vec![0; SLOTS.max(c.filament_diameter.len())];
         start.used.iter().for_each(|f| used[*f] = 1);
@@ -385,9 +386,10 @@ impl Exporter<'_> {
     /// The kinds of the nozzles up to the last one in use.
     pub(crate) fn nozzle_volume_types(&self) -> Vec<String> {
         use orca_config::enums::{ConfigEnum, NozzleVolumeType};
-        let last = self.plate.used_filaments.iter().map(|f| self.extruder_id(*f)).max().unwrap_or(0);
-        let name = |i| NozzleVolumeType::MAP.name(*get_at(&self.c.nozzle_volume_type, i)).unwrap_or_default().into();
-        (0..=last).map(name).collect()
+        let Some(groups) = &self.print.settings.nozzle_groups else { return vec![] };
+        let last = groups.used.iter().filter_map(|f| groups.map.get(*f).copied()).max().unwrap_or(0);
+        let volume = |i| groups.nozzles.get(i).map_or(NozzleVolumeType::Standard, |n: &Nozzle| n.volume);
+        (0..=last).map(|i| NozzleVolumeType::MAP.name(volume(i) as i32).unwrap_or_default().into()).collect()
     }
 
     /// Where the first layer lies on the bed.

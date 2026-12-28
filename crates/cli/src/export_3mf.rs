@@ -3,7 +3,7 @@
 use crate::project::Source;
 use crate::report::{EXPORT_3MF_ERROR, Result};
 use crate::run::Run;
-use orca_config::enums::{BedType, PrintSequence};
+use orca_config::enums::{BedType, NozzleVolumeType, PrintSequence};
 use orca_config::option::get_at;
 use orca_config::{DynamicConfig, nlohmann};
 use orca_export::{Export, plate, summary};
@@ -11,7 +11,7 @@ use orca_gcode::thumbnail::{BBoxData, PlateBBoxData};
 use orca_geometry::EPSILON;
 use orca_model::{Model, ObjectId};
 use orca_plates::{PartPlate, PartPlateList};
-use orca_project::{Picture, Plate, Project, SaveStrategy, Sliced, UsedFilament, Warning, store_bbs_3mf};
+use orca_project::{Picture, Plate, Project, SaveStrategy, Sliced, UsedFilament, UsedNozzle, Warning, store_bbs_3mf};
 use orca_slicer::print::Print;
 use std::collections::BTreeMap;
 
@@ -67,7 +67,7 @@ fn bed_name(bed: BedType) -> &'static str {
 /// The first layer of everything on a plate.
 fn first_layer(print: &Print, sliced: &plate::Plate, plate: &PartPlate, config: &DynamicConfig) -> PlateBBoxData {
     let by_object = plate.get_real_print_seq(config).0 == PrintSequence::ByObject;
-    let first = if by_object { None } else { sliced.tools.first };
+    let first = sliced.tools.first;
     let bed = match plate.get_bed_type() {
         BedType::Default => config.enumeration("curr_bed_type").unwrap_or(BedType::Default),
         own => own,
@@ -120,12 +120,27 @@ pub fn describe(
 ) -> Sliced {
     let settings = &print.settings;
     let usage = &export.result.filament.usage;
+    let groups = settings.nozzle_groups.clone().unwrap_or_default();
+    // Extruders with one nozzle tell its exact size.
+    let several = settings.config.extruder_max_nozzle_count.iter().any(|n| *n > 1);
+    let nozzle = |filament: usize| -> Option<UsedNozzle> {
+        let own = groups.nozzle(filament)?;
+        let exact = settings.config.nozzle_diameter.get(own.extruder).filter(|_| !several);
+        let diameter = exact.copied().unwrap_or(own.diameter);
+        Some(UsedNozzle { id: groups.map[filament], extruder: own.extruder, diameter, volume: own.volume })
+    };
     let used = |(&id, &volume): (&usize, &f64)| {
         let (diameter, density) = (f64::from(usage.diameters[id]), f64::from(usage.densities[id]));
         let area = std::f64::consts::PI * (0.5 * diameter * (0.5 * diameter));
         let some = |of: &BTreeMap<usize, f64>| of.get(&id).is_some_and(|v| *v > EPSILON);
         UsedFilament {
             id,
+            nozzle: nozzle(id).unwrap_or(UsedNozzle {
+                id: 0,
+                extruder: 0,
+                diameter: 0.4,
+                volume: NozzleVolumeType::Standard,
+            }),
             meters: if area < EPSILON { 0. } else { (0.001 * volume / area) as f32 },
             grams: (volume * density * 0.001) as f32,
             for_object: some(&usage.model),
@@ -138,7 +153,8 @@ pub fn describe(
     first_layer.filament_ids = filaments.iter().map(|f| f.id as i32).collect();
     let colour = |f: &UsedFilament| colours.map_or("#FFFFFF".into(), |c| get_at(c, f.id).clone());
     first_layer.filament_colors = filaments.iter().map(colour).collect();
-    let map = &settings.config.filament_map;
+    let map = groups.extruders();
+    let nozzles: BTreeMap<_, _> = groups.used.iter().filter_map(|f| nozzle(*f)).map(|n| (n.id, n)).collect();
     // Without what the start and end code say about it.
     let weight = usage.total.iter().map(|(&id, volume)| volume * get_at(&settings.config.filament_density, id) * 0.001);
     let weight = weight.fold(0., |a, b| a + b);
@@ -154,14 +170,16 @@ pub fn describe(
         weight,
         first_layer_time: export.result.initial_layer_time,
         support_used: settings.support_used,
-        objects_labeled: settings.config.exclude_object && !(run.flag("skip_useless_pick") && objects == 1),
+        objects_labeled: (settings.config.exclude_object || settings.is_bbl_printer)
+            && !(run.flag("skip_useless_pick") && objects == 1),
         is_bbl_printer: settings.is_bbl_printer,
         limits,
         filaments,
         warnings: export.result.warnings.iter().map(warning).collect(),
         layers: export.filaments.ranges(),
-        changes: export.filaments.changes(map),
-        nozzles: map.iter().map(|m| m - 1).collect(),
+        changes: export.filaments.changes(&map),
+        extruders: map.iter().map(|m| (m - 1).max(0)).collect(),
+        nozzles: nozzles.into_values().collect(),
         gcode: export.gcode.into_bytes(),
     }
 }

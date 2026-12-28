@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """arrange.py SEED COUNT [JOBS] [N]: places random models with the settings of random cases of e2e, slices all plates with both programs and compares every file. N runs only that case."""
+import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import glob, os, random, shutil, subprocess, sys
 from settings import arguments, cache, hidden, main, programs, report
 from slice import in_order, lines, random as has_random
 models = [m for m in sorted(glob.glob(os.path.expanduser('~/.local/share/orcaslicer-rs/reference/tests/data/*.obj')))]
 def case(seed, n):
-    rng = random.Random(f'{seed} {n}'); dirs = sorted(d for d in glob.glob(f'{cache}/export/e2e/s*') if os.path.exists(d + '/plate_1.gcode'))
+    rng = random.Random(f'{seed} {n}'); dirs = sorted(d for d in glob.glob(f'{cache}/export/e2e/{os.environ.get("ORCA_CASES", "s")}*') if os.path.exists(d + '/plate_1.gcode'))
     args = arguments(rng.choice(dirs)); args = [a for a in args[2:] if not a.endswith('.obj')]
     count = rng.choice([1, 1, 2, 2, 3, 4]); few = len(args[args.index('--load-filaments') + 1].split(';'))
     if rng.random() < .6: args.append('--clone-objects=' + ','.join(str(rng.choice([1, 1, 2, 3, 6])) for _ in range(count)))

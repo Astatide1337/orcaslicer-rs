@@ -5,6 +5,7 @@ use crate::report::*;
 use crate::run::Run;
 use crate::settings::Project;
 use orca_config::enums::{ConfigEnum, FilamentMapMode, NozzleVolumeType, PrintSequence};
+use orca_config::variants::get_extruder_nozzle_stats;
 use orca_config::{DynamicConfig, Value};
 use orca_export::{check, plate};
 use orca_gcode::statistics::statistics_path;
@@ -304,8 +305,14 @@ fn slice_plate(
     let plate = plate::process_valid(print, seed).map_err(failed)?;
     if project.nozzles > 1 {
         let c = &print.settings.config;
-        for (key, map) in [("filament_map", &c.filament_map), ("filament_volume_map", &c.filament_volume_map)] {
-            part.config.set(key, Value::Ints(map.clone())).map_err(internal)?;
+        let mode = c.filament_map_mode.to_i32();
+        let mut keep = |key, map: Vec<i32>| part.config.set(key, Value::Ints(map)).map_err(internal);
+        if mode < FilamentMapMode::Manual.to_i32() {
+            keep("filament_map", c.filament_map.clone())?;
+            keep("filament_volume_map", c.filament_volume_map.clone())?;
+        }
+        if mode != FilamentMapMode::NozzleManual.to_i32() {
+            keep("filament_nozzle_map", c.filament_nozzle_map.clone())?;
         }
     }
     let mut sliced = SlicedPlate { id: number, ..SlicedPlate::default() };
@@ -395,7 +402,7 @@ pub fn slice(
             if chosen != 0 || only_check || passes.len() == 1 {
                 let mut unprintable = vec![BTreeSet::new(); project.nozzles];
                 loads[index] = check_objects(&volume, model, project, limits, number, &mut unprintable)?;
-                check_filaments(run, project, plate, model, number, &unprintable)?;
+                check_filaments(run, project, plate, model, (number, chosen), &unprintable)?;
             }
             let c = &project.config;
             run.report.layer_height = c.float("layer_height").unwrap_or_default() as f32;
@@ -426,11 +433,11 @@ pub fn slice(
 
 /// Whether the plate can print with its filaments at all.
 fn check_filaments(
-    run: &Run,
+    run: &mut Run,
     project: &Project,
-    plate: &PartPlate,
+    plate: &mut PartPlate,
     model: &Model,
-    number: usize,
+    (number, chosen): (usize, usize),
     unprintable: &[BTreeSet<i32>],
 ) -> Result<()> {
     let config = &project.config;
@@ -450,8 +457,82 @@ fn check_filaments(
     let typed = run.extra.enumeration::<FilamentMapMode>("filament_map_mode");
     let mode = typed.unwrap_or_else(|| plate.get_real_filament_map_mode(config).0);
     if mode.to_i32() >= FilamentMapMode::Manual.to_i32() {
-        return Err(unported("Choosing the nozzle of each filament"));
+        return check_chosen_nozzles(run, project, plate, (number, chosen), unprintable, &used, mode);
     }
     let common = unprintable.iter().cloned().reduce(|a, b| &a & &b).unwrap_or_default();
     if common.is_empty() { Ok(()) } else { Err(stop(FILAMENT_CAN_NOT_MAP, number)) }
+}
+
+/// Completes the nozzles that the user chose for the filaments and checks that these can print there.
+fn check_chosen_nozzles(
+    run: &mut Run,
+    project: &Project,
+    plate: &mut PartPlate,
+    (number, chosen): (usize, usize),
+    unprintable: &[BTreeSet<i32>],
+    used: &[i32],
+    mode: FilamentMapMode,
+) -> Result<()> {
+    let config = &project.config;
+    let nozzles = project.nozzles as i32;
+    let set = |config: &mut DynamicConfig, key, v: &[i32]| config.set(key, Value::Ints(v.to_vec())).map_err(internal);
+    let mut map = if let Some(map) = run.extra.ints("filament_map") {
+        let first = map.iter().copied().find(|n| *n != -1).unwrap_or(1);
+        let map: Vec<i32> = map.iter().map(|n| if *n == -1 { first } else { *n }).collect();
+        set(&mut run.extra, "filament_map", &map)?;
+        set(&mut plate.config, "filament_map", &map)?;
+        map
+    } else {
+        plate.get_real_filament_maps(config).0.to_vec()
+    };
+    map.iter_mut().filter(|n| !(1..=nozzles).contains(*n)).for_each(|n| *n = 1);
+
+    // Such a printer has several nozzles for one extruder.
+    let changes_nozzles =
+        config.ints("extruder_max_nozzle_count").is_some_and(|v| v.iter().any(|n| *n > 1 && *n != i32::MAX));
+    let by_nozzle = mode == FilamentMapMode::NozzleManual;
+    if !changes_nozzles && by_nozzle {
+        return Err(stop(INVALID_PARAMS, number));
+    }
+    if changes_nozzles && chosen != 0 {
+        let keys = ["filament_volume_map", "filament_nozzle_map", "filament_map"];
+        if by_nozzle && !keys.iter().all(|k| run.extra.has(k)) {
+            return Err(stop(INVALID_PARAMS, number));
+        }
+        if !by_nozzle {
+            let stats = get_extruder_nozzle_stats(config.strings("extruder_nozzle_stats").unwrap_or_default());
+            let types = config.enums("nozzle_volume_type").unwrap_or_default();
+            let volume = |extruder: usize| {
+                let several = stats.get(extruder).is_some_and(|s| s.len() > 1);
+                let volume = types.get(extruder).copied().unwrap_or(NozzleVolumeType::Standard.to_i32());
+                (!several && volume != NozzleVolumeType::Hybrid.to_i32()).then_some(volume)
+            };
+            let mut volumes = run.extra.ints("filament_volume_map").unwrap_or_default().to_vec();
+            volumes.resize(project.filament_count, NozzleVolumeType::Standard.to_i32());
+            for (own, nozzle) in volumes.iter_mut().zip(&map) {
+                *own = volume(*nozzle as usize - 1).unwrap_or(*own);
+            }
+            set(&mut run.extra, "filament_volume_map", &volumes)?;
+        }
+        for key in &keys[..2] {
+            if let Some(map) = run.extra.ints(key) {
+                set(&mut plate.config, key, map)?;
+            }
+        }
+    }
+    let banned = |(i, nozzle): (usize, &i32)| unprintable[*nozzle as usize - 1].contains(&(i as i32 + 1));
+    if let Some(filament) = map.iter().enumerate().position(banned) {
+        // The original reports the number of the filament here instead of the plate.
+        return Err(stop(FILAMENT_CAN_NOT_MAP, filament + 1));
+    }
+    let printable = config.ints("filament_printable").unwrap_or_default();
+    let refused = |id: &&i32| {
+        let i = **id as usize - 1;
+        let nozzle = map.get(i).copied().unwrap_or(1);
+        i < project.filament_count && printable.get(i).is_some_and(|status| status >> (nozzle - 1) & 1 == 0)
+    };
+    match used.iter().find(refused) {
+        Some(_) => Err(stop(FILAMENTS_NOT_SUPPORTED_BY_EXTRUDER, number)),
+        None => Ok(()),
+    }
 }

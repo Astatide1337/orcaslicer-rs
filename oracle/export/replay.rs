@@ -123,7 +123,14 @@ fn paths(print: &Print, plate: &orca_export::plate::Plate) -> String {
 
 fn slice(config: DynamicConfig, model: Model, official: &str, dump: Option<&String>) -> orca_export::Export {
     let mut print = Print::default();
+    let mut model = model;
+    // Files for Bambu Lab printers name the objects by numbers that only count up.
+    let ids = official.lines().find_map(|l| l.strip_prefix("; model label id: ")).unwrap_or_default();
+    let instances = model.objects.iter_mut().flat_map(|o| &mut o.instances);
+    instances.zip(ids.split(',')).for_each(|(i, id)| i.loaded_id = id.parse().ok());
+    let bambu = config.string("printer_model").is_some_and(|m| m.starts_with("Bambu Lab"));
     print.apply(model, config).unwrap();
+    print.settings.is_bbl_printer = bambu;
     let plate = orca_export::plate::process(&mut print, 0).unwrap();
     if let Some(file) = dump {
         std::fs::write(file, paths(&print, &plate)).unwrap();

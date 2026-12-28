@@ -185,15 +185,16 @@ impl Exporter<'_> {
     }
 
     pub(crate) fn inline_photo(&mut self, out: &mut String, p: Point) {
-        if !self.state.photos.inline || self.c.time_lapse_gcode.is_empty() || self.tool() != self.most_used_extruder {
+        if !self.state.photos.inline || self.tool() != self.most_used_extruder {
             return;
         }
         let q = self.state.photos.farthest;
         let dx = self.scale.unscaled(p.x) + self.origin[0] - self.scale.unscaled(q.x);
         let dy = self.scale.unscaled(p.y) + self.origin[1] - self.scale.unscaled(q.y);
         if (dx * dx + dy * dy).sqrt() < 0.5 {
+            let before = out.len();
             self.insert_timelapse(out, self.current.unwrap().print_z, true);
-            self.state.photos.inline = false;
+            self.state.photos.inline = out.len() == before;
         }
     }
 }

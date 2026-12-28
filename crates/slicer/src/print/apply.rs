@@ -275,6 +275,54 @@ impl PrintSettings {
     }
 }
 
+impl PrintSettings {
+    /// `Print::update_filament_maps_to_config`: takes the settings that fit the nozzles of the filaments.
+    pub(super) fn update_filament_maps(&mut self, map: Vec<i32>, volumes: Vec<i32>, nozzles: Vec<i32>) -> Config<()> {
+        let original = &mut self.original_full_config;
+        for (key, value) in
+            [("filament_map", &map), ("filament_volume_map", &volumes), ("filament_nozzle_map", &nozzles)]
+        {
+            original.insert(key, Value::Ints(value.clone()));
+        }
+        let (different, extruders) = original.support_different_extruders();
+        let (total, _) = original.get_extruder_nozzle_volume_count(extruders);
+        let expands = extruders > 1 || different || original.has_multi_variant_filament();
+        let columns = self.process_columns(&self.original_full_config, &map, extruders, total);
+        let mut keys = FILAMENT.keys.to_vec();
+        keys.push(FILAMENT.id);
+        let mut full = self.original_full_config.clone();
+        if expands {
+            let columns = Columns { keys: &keys, ..FILAMENT };
+            full.update_values_to_printer_extruders_for_multiple_filaments(
+                &self.original_full_config,
+                columns,
+                extruders,
+                total,
+            )?;
+        }
+        let mut overrides = DynamicConfig::default();
+        for &key in EXTRUDER_RETRACT_KEYS {
+            if let (Some(old), Some(theirs), Some(filament)) =
+                (self.config.option(key), full.get(key), full.get(&format!("filament_{key}")))
+                && let Some(value) = compute_filament_override_value(key, &old, theirs, filament, &full, &columns)?
+            {
+                overrides.insert(key, value);
+            }
+        }
+        if expands {
+            self.config.apply_only(&full, &keys)?;
+        }
+        self.config.apply(&overrides)?;
+        self.filament_overrides.merge(&overrides);
+        self.full_config = full;
+        self.config.filament_map = map;
+        self.config.filament_volume_map = volumes;
+        self.config.filament_nozzle_map = nozzles;
+        self.config.filament_map_2 = columns;
+        Ok(())
+    }
+}
+
 /// Settings of a new print that depend on each other. Returns the columns of the process
 /// settings to use for each nozzle, and the number of nozzles and of their variants.
 fn expand_variants(new: &mut DynamicConfig, original: &mut DynamicConfig) -> Config<(Vec<i32>, usize, usize)> {
@@ -580,6 +628,7 @@ impl Print {
         settings.config.apply_only(&new, &diff)?;
         settings.config.apply(&overrides)?;
         settings.filament_overrides = overrides;
+        settings.nozzle_groups = None;
         let diff = settings.default_object_config.diff(&new)?;
         settings.default_object_config.apply_only(&new, &diff)?;
         let diff = settings.default_region_config.diff(&new)?;

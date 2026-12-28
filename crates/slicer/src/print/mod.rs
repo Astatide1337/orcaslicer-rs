@@ -7,6 +7,7 @@ pub mod curled;
 mod external;
 mod fills;
 mod group_fills;
+pub mod grouping;
 mod infill_data;
 mod ironing;
 mod layer;
@@ -121,6 +122,8 @@ pub struct PrintSettings {
     pub same_shrinkage: bool,
     pub shrinkage_compensation: Vec3d,
     pub support_used: bool,
+    /// Where every filament prints, once that is decided.
+    pub nozzle_groups: Option<grouping::NozzleGroups>,
 }
 
 /// A plate that is being sliced.
@@ -149,6 +152,7 @@ impl Default for Print {
                 same_shrinkage: false,
                 shrinkage_compensation: [1.; 3],
                 support_used: false,
+                nozzle_groups: None,
             },
             objects: vec![],
         }

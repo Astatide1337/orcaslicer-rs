@@ -154,14 +154,8 @@ fn check_ported(print: &Print) -> Result<()> {
                 && print.objects.iter().map(|o| o.instances.len()).sum::<usize>() > 1,
             "Prime towers for objects that print one after another",
         ),
-        (
-            full.bool("support_object_skip_flush").unwrap_or(false) && c.exclude_object,
-            "Skipping the flush of excluded objects",
-        ),
         (c.is_imex, "Printing with several gantries"),
-        (print.settings.is_bbl_printer, "G-code for Bambu Lab printers"),
         (full.has_bed_exclude_volumes(), "Bed exclusion volumes"),
-        (c.enable_wrapping_detection, "Wrapping detection"),
         (!c.slicing_pipeline_plugin.is_empty(), "Slicing pipeline plugins"),
     ];
     missing.iter().find(|m| m.0).map_or(Ok(()), |m| Err(Error::Unported(m.1)))
@@ -259,10 +253,12 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
     if print.settings.has_wipe_tower() {
         let kind = orca_wipetower::resolve_type(&print.settings.full_config);
         plate.tools = tools::of_print(print, kind == enums::WipeTowerType::Type2)?;
+        print.settings.assign_nozzles(plate.tools.groups.take().unwrap_or_default())?;
         plate.tower = tower_plan::make(print, &mut plate.tools, kind)?;
     } else if !by_object(&print.settings.config) {
         let prism = tower_plan::align_belt(print);
         plate.tools = tools::of_print(print, false)?;
+        print.settings.assign_nozzles(plate.tools.groups.take().unwrap_or_default())?;
         if let Some(prism) = prism {
             plate.belt_wiping = tower_plan::belt_purge(print, &plate.tools, prism);
         }
@@ -271,20 +267,18 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
         }
     }
     crate::run::layers_of_all(print, &mut plate.empty_layers)?;
-    tools::assign_nozzles(&mut print.settings);
     (plate.region_ids, plate.regions) = number_regions(print);
     let all: Vec<Instance> =
         print.objects.iter().enumerate().flat_map(|(i, o)| (0..o.instances.len()).map(move |j| (i, j))).collect();
     if by_object(&print.settings.config) {
         plate.instances = print.copies_in_turn();
+        let layers = tools::before_objects(print, &plate.instances);
+        plate.used_filaments = layers.iter().flatten().flatten().copied().collect();
+        plate.first_layer_filaments = layers.iter().filter_map(|o| o.first()).flatten().copied().collect();
+        tools::assign_by_object(print, &layers)?;
         let bottom = lowest_print_z(print);
         let mut last = None;
         for &(o, _) in &plate.instances {
-            let alone = tools::of_object(print, o, None)?;
-            plate.used_filaments.extend(tools::filaments(&alone.all));
-            plate
-                .first_layer_filaments
-                .extend(alone.layers.first().iter().flat_map(|l| tools::filaments(&l.extruders)));
             let order = tools::of_object(print, o, last)?;
             last = order.first.map(|f| f as usize);
             if last.is_some() {

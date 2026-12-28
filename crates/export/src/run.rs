@@ -1,18 +1,18 @@
 //! `GCode::_do_export`: from the finished plate to the text of the G-code.
 use crate::blocks::{Usage, plain};
-use crate::exporter::{Exporter, fail, on};
+use crate::exporter::{Exporter, Tag, fail, on};
 use crate::layer::{LayerResult, LayerToPrint};
 use crate::placeholders::{Start, parser_of};
-use crate::plate::{Plate, has_extrusions};
+use crate::plate::{Instance, Plate, has_extrusions};
 use crate::summary::FilamentUse;
 use crate::tool::ChangeOptions;
 use crate::tools::{self, ToolOrdering, by_object};
 use crate::tower::TowerState;
+use orca_config::DynamicConfig;
 use orca_config::enums::{
     GCodeFlavor, PowerLossRecoveryMode, PrintSequence, PrinterStructure, TimelapseType, WipeTowerType,
 };
 use orca_config::option::{Value, get_at};
-use orca_config::static_config::PrintConfig;
 use orca_gcode::processor::scan::last_filament;
 use orca_gcode::processor::{ExportValues, GCodeProcessor, NozzleGroup, ProcessorResult};
 use orca_gcode::{AdaptivePAProcessor, CoolingBuffer, FanMover, GCodeWriter, LiftType, PressureEqualizer, SpiralVase};
@@ -426,6 +426,10 @@ impl<'a> Exporter<'a> {
         let c = self.c;
         let filament = start.filament;
         self.set_placeholders(start)?;
+        if self.bbl() {
+            self.state.exclude_objects = true;
+            self.state.label_ids = self.label_ids();
+        }
         if !c.file_start_gcode.is_empty() {
             output.line(&self.custom_gcode("file_start_gcode", &c.file_start_gcode, filament, None));
         }
@@ -435,6 +439,9 @@ impl<'a> Exporter<'a> {
             let date = format!("{}-{}-{}", part(0..4), part(4..6), part(6..8));
             let time = format!("{}:{}:{}", part(9..11), part(11..13), part(13..15));
             self.header(&format!("{date} at {time}"))?.iter().for_each(|text| output.write(text));
+        }
+        if self.bbl() && !c.gcode_skip_config_block {
+            output.write(&self.settings_block(start.bed_temperature, start.nozzle_temperature)?);
         }
         output.write(&self.widths()?);
         output.write("; EXECUTABLE_BLOCK_START\n");
@@ -452,7 +459,7 @@ impl<'a> Exporter<'a> {
             self.first_bed(output, &gcode, filament, true);
             self.first_nozzles(output, &gcode, filament, false);
         }
-        output.write(";TYPE:Custom\n");
+        output.write(&format!(";{}Custom\n", self.tag(Tag::Role)));
         if let Some(temperature) = start.chamber.filter(|_| !sets_temperature(&gcode, [141, 191], false).0) {
             output.write(&self.writer.set_chamber_temperature(temperature, true));
         }
@@ -463,6 +470,22 @@ impl<'a> Exporter<'a> {
         self.writer.position_clear = false;
         // Scan the template itself. The newline added by output.line is not part of it.
         self.start_filament = last_filament(&gcode).map(usize::from);
+        if self.bbl() {
+            let own = start.non_support;
+            self.writer.init_extruder(own);
+            // The start G-code of the printer leaves it out.
+            let mut config = self.nozzle_placeholders();
+            self.name_filament(&mut config, own);
+            let template = get_at(&c.filament_start_gcode, own);
+            output.line(&self.custom_gcode("filament_start_gcode", template, own, Some(&config)));
+            // The number is a hotend for printers that change between several. They choose it themselves.
+            let hotend = if c.extruder_max_nozzle_count.iter().any(|n| *n > 1) { " H-1" } else { "" };
+            output.write(&format!(";VT{filament}{hotend}\n"));
+            let mut advance = String::new();
+            self.filament_pressure_advance(&mut advance, own);
+            output.write(&advance);
+            self.first_nozzles(output, &gcode, filament, true);
+        }
         if let Some(speed) =
             self.exhaust_fan(&c.activate_air_filtration_during_print, &c.during_print_exhaust_fan_speed)
         {
@@ -473,6 +496,9 @@ impl<'a> Exporter<'a> {
         // Priming selects every filament.
         if !self.primes() {
             output.write(&self.set_extruder(filament, 0., ChangeOptions::default())?);
+        }
+        if self.bbl() {
+            output.write("M981 S1 P20000 ;open spaghetti detector\n");
         }
         for brim in self.plate.skirts.iter().flat_map(|g| &g.brims).filter(|b| !b.paths.is_empty()) {
             self.state.brims.extend(&brim.instances);
@@ -505,13 +531,16 @@ impl<'a> Exporter<'a> {
     }
 
     /// Moves over to the next object when they print one after another.
-    fn next_object(&mut self, output: &mut Output, finished: usize, filament: usize) -> Result<()> {
+    fn next_object(&mut self, output: &mut Output, finished: usize, instance: Instance, filament: usize) -> Result<()> {
         self.cooling_markers = false;
         self.crossing.external_once = true;
         let mut gcode = String::new();
         let mut z = f64::from(self.state.max_layer_z) + get_at(&self.c.z_hop, self.filament_index(filament));
         let change = self.writer.need_toolchange(filament);
         if change {
+            if self.state.exclude_objects && self.c.support_object_skip_flush {
+                self.state.change_mask = Some(self.label_mask([self.label_id(instance)])?);
+            }
             gcode = self.set_extruder(
                 filament,
                 self.c.initial_layer_print_height,
@@ -555,7 +584,7 @@ impl<'a> Exporter<'a> {
             let shift = self.print.objects[o].instances[copy].shift;
             self.instance_origin(shift);
             if finished > 0 {
-                self.next_object(output, finished, filament)?;
+                self.next_object(output, finished, (o, copy), filament)?;
             }
             (filters.cooling.tool, filters.cooling.nozzle) = (filament, self.extruder_id(filament));
             filters.cooling.reset(self.writer.position);
@@ -580,6 +609,23 @@ impl<'a> Exporter<'a> {
         }
     }
 
+    fn nozzle_placeholders(&self) -> DynamicConfig {
+        let mut config = self.layer_placeholders(self.layer_index, self.writer.position[2] - self.c.z_offset);
+        config.insert("nozzle_diameter_at_nozzle_id", Value::Floats(self.nozzle_diameters()));
+        config.insert("nozzle_volume_types", Value::Strings(self.nozzle_volume_types()));
+        config
+    }
+    fn name_filament(&self, config: &mut DynamicConfig, filament: usize) {
+        for (key, value) in [
+            ("filament_extruder_id", filament as i32),
+            ("current_filament_id", filament as i32),
+            ("current_extruder_id", self.extruder_id(filament) as i32),
+            ("current_nozzle_id", self.nozzle_id(filament)),
+        ] {
+            config.insert(key, Value::Int(value));
+        }
+    }
+
     /// Everything after the last layer.
     fn end(&mut self, output: &mut Output, start: &Start) -> Result<Usage> {
         let c = self.c;
@@ -593,26 +639,19 @@ impl<'a> Exporter<'a> {
         if c.auxiliary_fan {
             output.write(&self.writer.set_additional_fan(0));
         }
-        output.write(";TYPE:Custom\n");
+        if self.bbl() {
+            output.write("M981 S0 P20000 ; close spaghetti detector\n");
+        }
+        output.write(&format!(";{}Custom\n", self.tag(Tag::Role)));
         if c.enable_pre_heating {
             output.write("; MACHINE_END_GCODE_START\n");
         }
-        let mut config = self.layer_placeholders(self.layer_index, self.writer.position[2] - c.z_offset);
-        config.insert("nozzle_diameter_at_nozzle_id", Value::Floats(c.nozzle_diameter.clone()));
-        config.insert("nozzle_volume_types", Value::Strings(self.nozzle_volume_types()));
+        let mut config = self.nozzle_placeholders();
         let current = self.filament();
         let ending =
             if c.single_extruder_multi_material { current..current + 1 } else { 0..c.filament_end_gcode.len() };
         for f in ending {
-            let extruder = self.extruder_id(f) as i32;
-            for (key, value) in [
-                ("filament_extruder_id", f as i32),
-                ("current_filament_id", f as i32),
-                ("current_extruder_id", extruder),
-                ("current_nozzle_id", self.nozzle_id(f)),
-            ] {
-                config.insert(key, Value::Int(value));
-            }
+            self.name_filament(&mut config, f);
             let template = get_at(&c.filament_end_gcode, f);
             output.line(&self.custom_gcode("filament_end_gcode", template, f, Some(&config)));
         }
@@ -629,11 +668,15 @@ impl<'a> Exporter<'a> {
         }
         output.write(";_GP_LAST_LINE_M73_PLACEHOLDER\n");
         output.write("; EXECUTABLE_BLOCK_END\n\n");
-        if !c.gcode_skip_config_block {
+        if !self.bbl() && !c.gcode_skip_config_block {
             output.write(&self.settings_block(start.bed_temperature, start.nozzle_temperature)?);
         }
         let (text, usage) = self.filament_statistics();
         output.write(&text);
+        if self.bbl() {
+            output.write("\n");
+            return Ok(usage);
+        }
         output.write(&format!("; total filament used [g] = {:.2}\n", usage.weight));
         output.write(&format!("; total filament cost = {:.2}\n", usage.cost));
         let changes = self.total_changes();
@@ -650,20 +693,30 @@ impl<'a> Exporter<'a> {
 
 /// Writes the G-code of a plate that went through `plate::process`. `seed` starts the random numbers of templates.
 pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
-    let c: &PrintConfig = &print.settings.config;
+    let mut own = print.settings.config.clone();
+    let groups = print.settings.nozzle_groups.clone().unwrap_or_default();
+    if !groups.map.is_empty() {
+        (own.filament_map, own.filament_volume_map) = (groups.extruders(), groups.volumes());
+        own.filament_nozzle_map = groups.nozzle_map();
+    }
+    let c = &own;
     // A prime tower among objects that print one after another means that there is only one.
     let single = by_object(c) && plate.tower.is_none();
-    let mut processor = GCodeProcessor::with_printer(c.clone(), print.settings.is_bbl_printer);
+    // The estimate of the time knows nothing of the nozzles that filaments without use would get.
+    let known = print.settings.config.clone();
+    let mut processor = GCodeProcessor::with_printer(known, print.settings.is_bbl_printer);
     processor.plate_offset = [print.settings.origin[0], print.settings.origin[1]];
     crate::masses::install(&mut processor, print);
     processor.result.nozzle_group = Some(NozzleGroup {
-        extruders: (0..c.nozzle_diameter.len()).map(|n| (n, n)).collect(),
-        first: c.filament_map.iter().map(|m| (*m - 1).max(0) as usize).collect(),
+        extruders: groups.nozzles.iter().map(|n| n.extruder).enumerate().collect(),
+        volumes: groups.nozzles.iter().map(|n| n.volume).enumerate().collect(),
+        first: groups.map,
+        simple: true,
         ..Default::default()
     });
     let mut output = Output { text: String::new(), processor };
 
-    let mut exporter = Exporter::new(print, plate, parser_of(print))?;
+    let mut exporter = Exporter::new(print, plate, parser_of(print), c)?;
     exporter.parser.context.seed(seed);
     let orders = if by_object(c) {
         let mut first = None;

@@ -2,6 +2,7 @@
 """foreign.py SCRATCH SEED COUNT: 3MF files as other programs write them, read by the original and by the port (see run.py for the program of the original).
 
 Half of the files name PrusaSlicer, which has a reader of its own."""
+import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import random, re, subprocess, sys, zipfile
 from pathlib import Path
 CPP, RUST = Path.home() / '.cache/orcaslicer-rs/project/main', Path('target/release/examples/project_replay')
