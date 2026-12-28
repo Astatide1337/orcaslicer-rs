@@ -163,7 +163,7 @@ pub fn describe(
     first_layer.filament_ids = filaments.iter().map(|f| f.id as i32).collect();
     let colour = |f: &UsedFilament| colours.map_or("#FFFFFF".into(), |c| get_at(c, f.id).clone());
     first_layer.filament_colors = filaments.iter().map(colour).collect();
-    let map = groups.extruders();
+    let map = &export.filament_map;
     let nozzles: BTreeMap<_, _> =
         groups.used.iter().flat_map(|f| groups.all_of(*f)).filter_map(|n| Some((n, nozzle(n)?))).collect();
     // Without what the start and end code say about it.
@@ -191,7 +191,7 @@ pub fn describe(
         mixed: export.filaments.mixed.iter().copied().collect(),
         warnings: export.result.warnings.iter().map(warning).collect(),
         layers: export.filaments.ranges(),
-        changes: export.filaments.changes(&map),
+        changes: export.filaments.changes(map),
         extruders: map.iter().map(|m| (m - 1).max(0)).collect(),
         nozzles: nozzles.into_values().collect(),
         moves: groups.moves,

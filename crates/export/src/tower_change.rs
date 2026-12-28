@@ -420,6 +420,10 @@ impl Exporter<'_> {
         let mut extra = 0.;
         if change.contact && c.enable_tower_interface_features {
             extra = *get_at(&c.filament_tower_interface_pre_extrusion_length, change.new_tool) as f32;
+        } else if get_at(&c.filament_type, change.new_tool) == "PETG"
+            && self.print.settings.full_config.bool("has_filament_switcher") == Some(true)
+        {
+            extra = 2.;
         }
         self.unretract_extra(&mut arrival, extra.max(0.));
         end_line(&mut arrival);

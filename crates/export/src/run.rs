@@ -35,6 +35,8 @@ pub struct Export {
     /// About everything else.
     pub notices: Vec<String>,
     pub filaments: FilamentUse,
+    /// The extruder of each filament on the last layer, counted from 1.
+    pub filament_map: Vec<i32>,
 }
 
 /// The file, and the processor that reads along to find out how long it takes.
@@ -783,5 +785,6 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
         | u8::from(c.timelapse_type == TimelapseType::Smooth && !c.enable_prime_tower) << 2;
     let values = ExportValues { tower_cost: usage.tower_cost, tower_filament: usage.tower };
     let (result, gcode) = processor.finalize_export(&text, &values);
-    Ok(Export { gcode, result, usage, warnings, notices, filaments: exporter.filament_use })
+    let filament_map = exporter.c.filament_map.clone();
+    Ok(Export { gcode, result, usage, warnings, notices, filaments: exporter.filament_use, filament_map })
 }
