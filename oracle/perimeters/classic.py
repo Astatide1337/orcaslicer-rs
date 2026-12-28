@@ -16,4 +16,4 @@ for i in range(int(sys.argv[2])):
         shape[4]+=h//4
     print(r.randrange(4),r.randrange(6),r.randrange(3),r.randrange(2),r.randrange(2),
           r.randrange(2),r.randrange(2),r.choice([0,0,0,1,2]),r.choice([.42,.45,.5]),r.choice([.4,.46,.53]),1+hole,*shape,r.randrange(2),r.randrange(2),r.randrange(2),r.randrange(2),
-          r.randrange(-w,w),r.randrange(-h,h),r.randrange(2),r.randrange(2))
+          r.randrange(-w,w),r.randrange(-h,h),r.choice([0,1,2]) if hole else 0,r.randrange(2),r.randrange(2))

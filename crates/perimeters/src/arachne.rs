@@ -235,7 +235,8 @@ impl PerimeterGenerator<'_> {
             .ok_or(FlowError::Missing("nozzle_diameter"))?;
         params.is_top_or_bottom_layer = self.upper.is_none() || self.layer == self.object.raft_layers;
         let mut support = self.support();
-        for surface in self.slices {
+        let all = self.counterbores(&mut out.fill);
+        for surface in all.iter() {
             let mut count = cfg.wall_loops + i32::from(surface.extra_perimeters);
             if cfg.alternate_extra_wall && self.layer % 2 == 1 && !self.spiral && cfg.sparse_infill_density as i32 > 0 {
                 count += 1

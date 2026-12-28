@@ -1,3 +1,4 @@
+#include <boost/log/core.hpp>
 #include "libslic3r/PerimeterGenerator.hpp"
 #include "libslic3r/SurfaceCollection.hpp"
 #include "libslic3r/ExtrusionEntityCollection.hpp"
@@ -21,6 +22,7 @@ static void emit(const ExtrusionEntityCollection &c){
     }
 }
 int main(int argc,char **){
+    boost::log::core::get()->set_logging_enabled(false);
     int layer,walls,order,direction,precise,thin,gap,one,n;
     float outer,inner;
     PrintConfig print;
@@ -73,6 +75,9 @@ int main(int argc,char **){
         region.overhang_reverse_threshold.percent=true;
         ExPolygons lower{ex};
         lower.front().translate(dx,dy);
+        int bore; std::cin>>bore;
+        region.counterbore_hole_bridging.value=CounterboreHoleBridgingOption(bore);
+        if(bore && !ex.holes.empty()){lower.front()=ex;auto box=ex.contour.bounding_box();for(auto &p:lower.front().holes[0].points)p+=((p-box.center())/2).eval();}
         g.lower_slices=&lower;
         int top,expand; std::cin >> top >> expand;
         region.top_surface_expansion.value=expand;

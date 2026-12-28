@@ -11,6 +11,7 @@ pub struct PerimeterGenerator<'a> {
     pub slices: &'a [Surface],
     pub layer: i32,
     pub layer_height: f64,
+    pub model_rotation_rad: f64,
     pub scale: Scale,
     pub outer: Flow,
     pub inner: Flow,
@@ -218,9 +219,10 @@ impl PerimeterGenerator<'_> {
         let resolution = s.scale(self.print.resolution.max(EPSILON));
         let tolerance =
             if self.print.enable_arc_fitting == ArcFittingMode::Enabled { 0.2 * resolution } else { resolution };
-        let surfaces: Vec<_> = self.slices.iter().map(|p| p.expolygon.clone()).collect();
+        let all = self.counterbores(&mut out.fill);
+        let surfaces: Vec<_> = all.iter().map(|p| p.expolygon.clone()).collect();
         for idx in chain_expolygons(&surfaces) {
-            let surface = &self.slices[idx];
+            let surface = &all[idx];
             let mut count = cfg.wall_loops + i32::from(surface.extra_perimeters);
             if cfg.alternate_extra_wall && self.layer % 2 == 1 && !self.spiral && cfg.sparse_infill_density as i32 > 0 {
                 count += 1

@@ -87,4 +87,5 @@ mod classic;
 pub mod fuzzy;
 pub use classic::*;
 mod arachne;
+mod counterbore;
 mod overhang;

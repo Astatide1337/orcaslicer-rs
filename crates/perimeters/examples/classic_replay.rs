@@ -88,6 +88,16 @@ impl Replay {
         let mut lower = expolygon.clone();
         let delta = Point::new(read!(), read!());
         lower.translate(delta);
+        region.counterbore_hole_bridging = CounterboreHoleBridgingOption::from_i32(read!()).unwrap();
+        if region.counterbore_hole_bridging != CounterboreHoleBridgingOption::None && !expolygon.holes.is_empty() {
+            lower = expolygon.clone();
+            let c = lower.extents().center();
+            for p in &mut lower.holes[0].points {
+                let d = *p - c;
+                p.x += d.x / 2;
+                p.y += d.y / 2
+            }
+        }
         let mut upper = expolygon.clone();
         upper.translate(Point::new(-delta.x / 2, -delta.y / 2));
         let has_top = it.next() == Some("1");
@@ -102,6 +112,7 @@ impl Replay {
             slices: &[Surface { expolygon, ..Default::default() }],
             layer,
             layer_height: 0.2,
+            model_rotation_rad: 0.,
             scale: Scale::Standard,
             outer,
             inner,
