@@ -64,7 +64,10 @@ impl BridgeGeometry<'_> {
 
 pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> Result<Vec<SupportLayer>> {
     let object = &o.layers;
-    if !o.has_support_material() || object.is_empty() {
+    if !o.has_support_material()
+        || object.is_empty()
+        || (o.config.enable_support && matches!(o.config.support_type, SupportType::Tree | SupportType::TreeAuto))
+    {
         return Ok(vec![]);
     }
     let p = &o.slicing;
@@ -88,7 +91,9 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         print.config.nozzle_diameter_for_filament(id, print.is_bbl_printer).ok_or(FlowError::Missing("nozzle_diameter"))
     };
     let width = scale.scale(c.line_width.abs_value(nozzle(c.support_interface_filament)?));
-    let mut sharp = if p.has_raft() { raft_sharp_tails(object, width) } else { vec![vec![]; object.len()] };
+    let mut sharp = vec![vec![]; object.len()];
+    let mut areas = vec![vec![]; object.len()];
+    let mut cantilevers = vec![vec![]; object.len()];
     let covered = if o.has_support() && c.support_on_build_plate_only { buildplate_covered(object) } else { vec![] };
     let surfaces: Vec<Vec<_>> = object
         .iter()
@@ -102,7 +107,7 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
                 .collect()
         })
         .collect();
-    let mut projected = vec![];
+    let mut inputs = vec![];
     for (i, l) in object.iter().enumerate().skip(usize::from(!p.has_raft())) {
         if i > 0 && !o.has_support() {
             break;
@@ -146,23 +151,58 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
                 bridges,
             });
         }
-        let detector = Detection {
-            regions: &regions,
-            blockers: masks.blockers.get(i).map_or(&[], Vec::as_slice),
-            enforcers: masks.enforcers.get(i).map_or(&[], Vec::as_slice),
-            covered: covered.get(i).map(Vec::as_slice),
-            automatic: c.support_type == SupportType::NormalAuto,
-            enforce: i < c.enforce_support_layers as usize,
-            angle: c.support_threshold_angle,
-            expansion: scale.scale(c.support_expansion) as f32,
-            raft_expansion: scale.scale(c.raft_expansion) as f32,
-        };
-        let lower = i.checked_sub(1).map(|j| (object[j].lslices.as_slice(), object[j].height));
-        let contact = detector.detect(&l.lslices, lower);
-        if i > 0 {
-            sharp[i].extend(contact.sharp);
+        inputs.push((i, regions));
+    }
+    let detectors: Vec<_> = inputs
+        .iter()
+        .map(|(i, regions)| {
+            let i = *i;
+            let detector = Detection {
+                regions,
+                blockers: masks.blockers.get(i).map_or(&[], Vec::as_slice),
+                enforcers: masks.enforcers.get(i).map_or(&[], Vec::as_slice),
+                covered: covered.get(i).map(Vec::as_slice),
+                automatic: c.support_type == SupportType::NormalAuto,
+                enforce: i < c.enforce_support_layers as usize,
+                angle: c.support_threshold_angle,
+                expansion: scale.scale(c.support_expansion) as f32,
+                raft_expansion: scale.scale(c.raft_expansion) as f32,
+            };
+            (i, detector)
+        })
+        .collect();
+    for (i, detector) in &detectors {
+        let i = *i;
+        let slices = &object[i].lslices;
+        if i == 0 {
+            sharp[i] = slices
+                .iter()
+                .filter(|ex| {
+                    let size = ex.extents().size();
+                    size.x <= 6_000_000 || size.y <= 6_000_000
+                })
+                .cloned()
+                .collect();
+            areas[i] =
+                orca_geometry::union_ex(&slices.iter().flat_map(ExPolygon::contours).cloned().collect::<Vec<_>>());
+        } else {
+            let lower = &object[i - 1];
+            let paths: Vec<_> = lower.lslices.iter().flat_map(ExPolygon::contours).cloned().collect();
+            areas[i] = detector.overhangs(&paths, &lower.lslices, lower.height, &mut sharp[i], &mut cantilevers[i]);
         }
-        if contact.contact.is_empty() {
+    }
+    if c.support_type == SupportType::NormalAuto && o.has_support() {
+        crate::base::propagate(object, width, &mut sharp, &masks.blockers, &mut areas);
+    }
+    if c.support_remove_small_overhang {
+        crate::detect::remove_small(&mut areas, &sharp, &cantilevers, width);
+    }
+    let mut projected = vec![];
+    for (i, detector) in detectors {
+        let l = &object[i];
+        let raw = areas[i].iter().flat_map(ExPolygon::contours).cloned().collect();
+        let contact = detector.contacts(&l.lslices, i.checked_sub(1).map(|j| object[j].lslices.as_slice()), raw);
+        if contact.contact.is_empty() && contact.overhang.is_empty() {
             continue;
         }
         let bridge = (c.thick_bridges

@@ -34,17 +34,19 @@ fn flatten(ex: &[ExPolygon]) -> Vec<Polygon> {
 }
 
 impl Detection<'_> {
-    fn overhangs(
+    pub(crate) fn overhangs(
         &self,
         lower: &[Polygon],
         below: &[ExPolygon],
         height: f64,
         sharp: &mut Vec<ExPolygon>,
-    ) -> Vec<Polygon> {
+        cantilevers: &mut Vec<ExPolygon>,
+    ) -> Vec<ExPolygon> {
         let rad = std::f64::consts::PI * (self.angle + 1).min(89) as f64 / 180.;
         let mut all = vec![];
         let supported = std::cell::OnceCell::new();
 
+        let mut last_offset = 0.;
         for r in self.regions {
             let w = r.width;
             let d = if self.enforce {
@@ -54,6 +56,7 @@ impl Detection<'_> {
             } else {
                 w - r.overlap
             };
+            last_offset = d;
             let mut paths = if d == 0. {
                 diff(&r.slices, lower)
             } else if self.automatic {
@@ -111,18 +114,32 @@ impl Detection<'_> {
             }
             all.extend(paths);
         }
-        flatten(&union_ex(&all))
+        let areas = union_ex(&all);
+        if !areas.is_empty() {
+            let distance = self.regions[0].width.max(last_offset) + 100_000.;
+            let grown = offset_ex(below, distance, Join::MITER);
+            for area in &areas {
+                let boundary = flatten(&intersection_ex(std::slice::from_ref(area), &grown));
+                if !boundary.is_empty()
+                    && area
+                        .contour
+                        .points
+                        .iter()
+                        .any(|&pt| boundary.iter().all(|p| p.point_projection(pt).distance_to(pt) > 3_000_000.))
+                {
+                    cantilevers.push(area.clone());
+                }
+            }
+        }
+        areas
     }
 
     pub fn detect(&self, slices: &[ExPolygon], lower: Option<(&[ExPolygon], f64)>) -> Contacts {
-        let Some((below, height)) = lower else {
-            let overhang = flatten(&union_ex(&flatten(slices)));
-            let contact = if self.raft_expansion > 0. {
-                offset(&overhang, self.raft_expansion, Join::MITER)
-            } else {
-                overhang.clone()
-            };
-            let sharp = slices
+        let mut sharp = vec![];
+        let overhang = if let Some((below, height)) = lower {
+            self.overhangs(&flatten(below), below, height, &mut sharp, &mut vec![])
+        } else {
+            sharp = slices
                 .iter()
                 .filter(|ex| {
                     let size = ex.extents().size();
@@ -130,14 +147,31 @@ impl Detection<'_> {
                 })
                 .cloned()
                 .collect();
-            return Contacts { overhang, contact, sharp, ..Default::default() };
+            union_ex(&flatten(slices))
+        };
+        let mut contacts = self.contacts(slices, lower.map(|(b, _)| b), flatten(&overhang));
+        contacts.sharp = sharp;
+        contacts
+    }
+
+    pub(crate) fn contacts(
+        &self,
+        slices: &[ExPolygon],
+        below: Option<&[ExPolygon]>,
+        overhang: Vec<Polygon>,
+    ) -> Contacts {
+        let Some(below) = below else {
+            let contact = if self.raft_expansion > 0. {
+                offset(&overhang, self.raft_expansion, Join::MITER)
+            } else {
+                overhang.clone()
+            };
+            return Contacts { overhang, contact, ..Default::default() };
         };
         if self.regions.is_empty() {
             return Contacts::default();
         }
         let lower = flatten(below);
-        let mut sharp = Vec::new();
-        let overhang = self.overhangs(&lower, below, height, &mut sharp);
         let min_width = self.regions.iter().map(|r| r.width).fold(f32::MAX, f32::min);
         let mut margin = lower.clone();
         if let Some(mask) = self.covered
@@ -165,7 +199,7 @@ impl Detection<'_> {
                 contact.extend(diff(&enforced, &margin));
             }
         }
-        Contacts { overhang, contact, enforced, sharp, min_width, margin }
+        Contacts { overhang, contact, enforced, min_width, margin, ..Default::default() }
     }
 }
 
@@ -249,4 +283,54 @@ pub fn top_contact_layers(
         }
     }
     out
+}
+
+/// Remove small groups only when they contain neither a sharp tail nor a cantilever.
+pub(crate) fn remove_small(
+    layers: &mut [Vec<ExPolygon>],
+    sharp: &[Vec<ExPolygon>],
+    cantilevers: &[Vec<ExPolygon>],
+    width: f64,
+) {
+    #[derive(Default)]
+    struct Cluster {
+        members: Vec<(usize, usize)>,
+        merged: Vec<ExPolygon>,
+        cantilever: bool,
+    }
+    let overlaps = |a: &[ExPolygon], b: &[ExPolygon]| a.iter().any(|x| b.iter().any(|y| x.overlaps(y)));
+    let mut groups = Vec::<Cluster>::new();
+    for (i, layer) in layers.iter().enumerate() {
+        for (j, ex) in layer.iter().enumerate() {
+            let one = std::slice::from_ref(ex);
+            let grown = if width > EPSILON { offset_ex(one, width as f32, Join::MITER) } else { one.to_vec() };
+            let index = groups
+                .iter()
+                .position(|g| i > 0 && i <= g.members.last().unwrap().0 + 1 && overlaps(&grown, &g.merged))
+                .unwrap_or_else(|| {
+                    groups.push(Cluster::default());
+                    groups.len() - 1
+                });
+            let g = &mut groups[index];
+            g.members.push((i, j));
+            g.merged = union_ex_pair(&g.merged, &grown);
+            g.cantilever |= overlaps(one, &cantilevers[i]);
+        }
+    }
+    for g in groups {
+        let range = g.members[0].0..=g.members.last().unwrap().0;
+        if g.cantilever || sharp[range].iter().any(|tails| overlaps(tails, &g.merged)) {
+            continue;
+        }
+        let eroded = offset_ex(&g.merged, -(width as f32), Join::MITER);
+        let size = eroded.extents().size();
+        if (size.x as f64) < 2. * width || (size.y as f64) < 2. * width {
+            for (i, j) in g.members {
+                layers[i][j] = ExPolygon::default();
+            }
+        }
+    }
+    for layer in layers {
+        layer.retain(|e| !e.contour.points.is_empty());
+    }
 }

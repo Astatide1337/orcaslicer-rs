@@ -189,14 +189,26 @@ pub fn raft_sharp_tails(object: &[Layer], width: f64) -> Vec<Vec<ExPolygon>> {
     let Some(first) = object.first() else { return tails };
     let narrow = |size: Point| size.x <= 6_000_000 || size.y <= 6_000_000;
     tails[0].extend(first.lslices.iter().filter(|e| narrow(e.extents().size())).cloned());
-    let mut heights = vec![first.height as f32; tails[0].len()];
+    propagate(object, width, &mut tails, &[], &mut []);
+    tails
+}
+pub(crate) fn propagate(
+    object: &[Layer],
+    width: f64,
+    tails: &mut [Vec<ExPolygon>],
+    blockers: &[Vec<Polygon>],
+    areas: &mut [Vec<ExPolygon>],
+) {
+    let narrow = |size: Point| size.x <= 6_000_000 || size.y <= 6_000_000;
+    let mut heights = vec![object[0].height as f32; tails[0].len()];
     for (i, l) in object.iter().enumerate().skip(1) {
         let (below, current) = tails.split_at_mut(i);
         let lower = &below[i - 1];
+        let mut next = vec![l.height as f32; current[0].len()];
         if lower.is_empty() {
-            break;
+            heights = next;
+            continue;
         }
-        let mut next = Vec::new();
         for ex in &l.lslices {
             let one = std::slice::from_ref(ex);
             let supported = intersection_ex(one, lower);
@@ -214,10 +226,16 @@ pub fn raft_sharp_tails(object: &[Layer], width: f64) -> Vec<Vec<ExPolygon>> {
             {
                 continue;
             }
+            if let Some(area) = areas.get_mut(i) {
+                let mut added = diff_ex(one, &object[i - 1].lslices);
+                if let Some(mask) = blockers.get(i).filter(|m| !m.is_empty()) {
+                    added = diff_ex(&added, mask);
+                }
+                area.extend(added);
+            }
             current[0].push(ex.clone());
             next.push(height);
         }
         heights = next;
     }
-    tails
 }
