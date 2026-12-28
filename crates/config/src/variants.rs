@@ -6,7 +6,7 @@ use crate::{
     ConfigOption, FloatOrPercent,
     enums::{ConfigEnum, ExtruderType as Drive, NozzleVolumeType as Volume},
     keys::*,
-    option::{NIL_INT, Value},
+    option::{NIL_BOOL, NIL_INT, Value},
     rules::{at, split_variants},
     static_config::{PrintConfig, StaticConfig},
 };
@@ -745,4 +745,122 @@ pub fn get_extruder_ams_count(data: &[String]) -> Result<Vec<BTreeMap<i32, i32>>
             Ok(counts)
         })
         .collect()
+}
+
+/// Lowers the values of another configuration, or switches them on, where these say so.
+fn restrict(new: &mut Value, old: &Value, to: usize, from: &[usize]) {
+    fn each<T: Copy>(new: &mut [T], old: &[T], to: usize, from: &[usize], wins: impl Fn(T, T) -> bool) {
+        let Some(new) = new.get_mut(to) else { return };
+        for &value in from.iter().filter_map(|i| old.get(*i)) {
+            if wins(value, *new) {
+                *new = value;
+            }
+        }
+    }
+    let below = |a: FloatOrPercent, b: FloatOrPercent| {
+        a.value < b.value || (a.value - b.value).abs() < 1e-4 && !a.percent && b.percent
+    };
+    match (new, old) {
+        (Value::Floats(new), Value::Floats(old)) => each(new, old, to, from, |a, b| a < b),
+        (Value::FloatsOrPercents(new), Value::FloatsOrPercents(old)) => each(new, old, to, from, below),
+        (Value::Bools(new), Value::Bools(old)) => each(new, old, to, from, |a, _| a != 0),
+        _ => {}
+    }
+}
+
+impl DynamicConfig {
+    /// `update_values_from_single_to_multi`: gives process settings for one nozzle the columns of `new`.
+    pub fn widen_process(&mut self, new: &DynamicConfig) -> Result<bool> {
+        let Some(count) = new.strings("print_extruder_variant").map(<[_]>::len) else { return Ok(false) };
+        for key in PRINT_OPTIONS_WITH_VARIANT {
+            let (Some(source), Some(own)) = (new.get(key), self.get_or_create(key)) else { continue };
+            if matches!(source.value, Value::Strings(_) | Value::Ints(_)) {
+                own.value.clone_from(&source.value);
+                continue;
+            }
+            own.resize(count, None)?;
+            match (&mut own.value, &source.value) {
+                (Value::Floats(own), Value::Floats(new)) => {
+                    own.iter_mut().zip(new).filter(|(a, b)| **a > **b).for_each(|(a, b)| *a = *b);
+                }
+                (Value::FloatsOrPercents(own), Value::FloatsOrPercents(new)) => {
+                    own.iter_mut().zip(new).filter(|(a, b)| a.value > b.value).for_each(|(a, b)| *a = *b);
+                }
+                _ => {}
+            }
+        }
+        Ok(true)
+    }
+
+    /// `update_values_from_multi_to_multi`: takes the process settings of `new`, but nothing faster than before.
+    /// `nozzles` holds the variant of each nozzle.
+    pub fn exchange_process(&mut self, new: &DynamicConfig, nozzles: &[String]) -> bool {
+        let variants = |c: &DynamicConfig| c.strings("print_extruder_variant").map(<[_]>::to_vec);
+        let (Some(old), Some(columns), Some(ids)) = (variants(self), variants(new), new.ints("print_extruder_id"))
+        else {
+            return false;
+        };
+        let pairs = nozzles.iter().enumerate().filter_map(|(i, variant)| {
+            let to = (0..columns.len()).find(|&j| ids.get(j) == Some(&(i as i32 + 1)) && columns[j] == *variant)?;
+            let mut from: Vec<_> = (0..old.len()).filter(|&j| old[j] == *variant).collect();
+            if from.is_empty() {
+                from = (0..old.len()).collect();
+            }
+            Some((to, from))
+        });
+        let pairs: Vec<_> = pairs.collect();
+        for key in PRINT_OPTIONS_WITH_VARIANT {
+            let (Some(source), Some(own)) = (new.get(key), self.get_or_create(key)) else { continue };
+            let before = std::mem::replace(&mut own.value, source.value.clone());
+            for (to, from) in &pairs {
+                restrict(&mut own.value, &before, *to, from);
+            }
+        }
+        true
+    }
+
+    /// `update_values_from_multi_to_multi_2`: moves the settings of an object to the columns of another printer.
+    /// What the object does not say for a variant comes from `print`.
+    pub fn exchange_object_columns(&mut self, from: &[String], to: &[String], print: &DynamicConfig) {
+        if to.is_empty() {
+            return;
+        }
+        let same: Vec<Vec<usize>> =
+            to.iter().map(|variant| (0..from.len()).filter(|&i| from[i] == *variant).collect()).collect();
+        fn columns<T: Copy>(
+            own: &mut Vec<T>,
+            print: &[T],
+            nil: T,
+            same: &[Vec<usize>],
+            is_nil: impl Fn(T) -> bool,
+            pick: impl Fn(T, T) -> T,
+        ) {
+            let mut out = print.to_vec();
+            out.resize(same.len(), nil);
+            for (value, from) in out.iter_mut().zip(same) {
+                let given = from.iter().filter_map(|i| own.get(*i)).copied().filter(|v| !is_nil(*v));
+                if let Some(given) = given.reduce(&pick) {
+                    *value = given;
+                }
+            }
+            *own = out;
+        }
+        for key in PRINT_OPTIONS_WITH_VARIANT {
+            let (Some(own), Some(print)) = (self.get_mut(key), print.get(key)) else { continue };
+            match (&mut own.value, &print.value) {
+                (Value::Floats(own), Value::Floats(print)) => {
+                    columns(own, print, f64::NAN, &same, f64::is_nan, |a, b| if b < a { b } else { a });
+                }
+                (Value::FloatsOrPercents(own), Value::FloatsOrPercents(print)) => {
+                    let nil = FloatOrPercent { value: f64::NAN, percent: false };
+                    let lower = |a: FloatOrPercent, b: FloatOrPercent| if b.value < a.value { b } else { a };
+                    columns(own, print, nil, &same, |v| v.value.is_nan(), lower);
+                }
+                (Value::Bools(own), Value::Bools(print)) => {
+                    columns(own, print, NIL_BOOL, &same, |v| v == NIL_BOOL, |a, _| a);
+                }
+                _ => {}
+            }
+        }
+    }
 }

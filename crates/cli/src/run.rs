@@ -304,6 +304,15 @@ impl Run {
         }
         source.presets.extend(project.process.take());
         let mut models = models::merge(models);
+        if let Some((from, to)) = &project.columns {
+            for object in models.iter_mut().flat_map(|m| &mut m.objects) {
+                let volumes = object.volumes.iter_mut().filter(|v| v.is_model_part() || v.is_modifier());
+                let layers = object.layer_config_ranges.configs_mut();
+                for config in std::iter::once(&mut object.config).chain(volumes.map(|v| &mut v.config)).chain(layers) {
+                    config.exchange_object_columns(from, to, &project.config);
+                }
+            }
+        }
         if self.flag("skip_modified_gcodes") {
             for gcodes in models.iter_mut().flat_map(|m| m.plates_custom_gcodes.values_mut()) {
                 gcodes.gcodes.retain(|g| g.kind != orca_model::custom_gcode::Type::Custom);

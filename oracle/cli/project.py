@@ -18,7 +18,7 @@ def make(seed, n):
         open(d + '/done', 'w')
     return d
 def age(source, target, rng):
-    """Copies a project with settings that no preset has any more and marks of another version."""
+    """Copies a project with settings that no preset has any more and marks of another version, `switch` brings another printer, mostly without a process, and gives settings to the objects."""
     version = rng.choice(['1.4.2', '1.5.9', '2.1.1', '2.2.0', '2.4.9', '2.5.9', '2.6.0', '3.0.0', None, None])
     with zipfile.ZipFile(source) as old, zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as new:
         for item in old.infolist():
@@ -60,9 +60,25 @@ def scripts(file, rng):
     parts['Metadata/custom_gcode_per_layer.xml'] = f'<?xml version="1.0" encoding="utf-8"?>\n<custom_gcodes_per_layer>\n<plate>\n<plate_info id="1"/>\n{layers}<mode value="SingleExtruder"/>\n</plate>\n</custom_gcodes_per_layer>\n'.encode()
     with zipfile.ZipFile(file, 'w', zipfile.ZIP_DEFLATED) as z:
         for name, data in parts.items(): z.writestr(name, data)
+def columns(file, rng):
+    """Gives the objects of a project settings that have a value for each nozzle variant."""
+    with zipfile.ZipFile(file) as z: parts = {i.filename: z.read(i) for i in z.infolist()}
+    c = json.loads(parts['Metadata/project_settings.config']); n = len(c.get('print_extruder_variant', [''])); name = 'Metadata/model_settings.config'
+    def some(match):
+        out = match[0]
+        for key, values in {'outer_wall_speed': ['41', '52', 'nil'], 'small_perimeter_speed': ['40%', '33', 'nil'], 'enable_overhang_speed': ['0', '1', 'nil'], 'top_solid_infill_flow_ratio': ['0.9', '1.1', 'nil'], 'default_acceleration': ['1500', '2500']}.items():
+            if rng.random() < .4: out += f'<metadata key="{key}" value="{",".join(rng.choice(values) for _ in range(n))}"/>'.encode()
+        return out
+    parts[name] = re.sub(rb'<(object|part) id="[^>]*>', some, parts[name])
+    with zipfile.ZipFile(file, 'w', zipfile.ZIP_DEFLATED) as z:
+        for part, data in parts.items(): z.writestr(part, data)
 def others(rng, ways, slicing, case):
     """Options that change a project."""
     out = []
+    if 'switch' in ways:
+        dirs = [d for d in sorted(arrange.glob.glob(f'{cache}/export/e2e/s8[0-9]*')) if os.path.exists(d + '/plate_1.gcode') and '/BBL/' in open(d + '/case.json').read()]
+        machine, process = (a := arguments(rng.choice(dirs)))[a.index('--load-settings') + 1].split(';')
+        out += ['--load-settings', ';'.join([machine] + [process] * (rng.random() < .3))]
     if 'presets' in ways:
         dirs = [d for d in sorted(arrange.glob.glob(f'{cache}/export/e2e/s*')) if os.path.exists(d + '/plate_1.gcode')]
         other = arguments(rng.choice(dirs)); at = lambda k: other[other.index(k) + 1]
@@ -101,6 +117,7 @@ def prepare(seed, n, ways=()):
         if 'old' in ways: age(whole + '/x.3mf', d + '/x.3mf', rng)
         else: shutil.copy(whole + '/x.3mf', d + '/x.3mf')
         if 'scripts' in ways: scripts(d + '/x.3mf', rng)
+        if 'switch' in ways: columns(d + '/x.3mf', rng)
     return d, args
 def compare(seed, n, ways=()):
     name = f's{seed}_{n}'; d, args = prepare(seed, n, ways)
