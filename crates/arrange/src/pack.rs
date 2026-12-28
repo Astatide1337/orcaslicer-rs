@@ -129,26 +129,10 @@ fn minkowski_difference(mut fixed: Polygon, moving: &Polygon) -> Polygon {
     }
     // libnest2d sorts both sets of edges together. Collinear edges
     // can have different lengths, so their order affects the optimizer.
-    #[derive(Clone, Copy)]
-    struct Direction(Point);
-    impl Ord for Direction {
-        fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-            let half = |d: Point| d.y < 0 || (d.y == 0 && d.x < 0);
-            half(self.0).cmp(&half(other.0)).then_with(|| cross_sign(other.0, self.0).cmp(&0))
-        }
-    }
-    impl PartialOrd for Direction {
-        fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-            Some(self.cmp(other))
-        }
-    }
-    impl PartialEq for Direction {
-        fn eq(&self, other: &Self) -> bool {
-            self.cmp(other).is_eq()
-        }
-    }
-    impl Eq for Direction {}
-    libstdcxx_sort::sort(&mut edges, |d| Direction(*d));
+    libstdcxx_sort::sort_by(&mut edges, |&a, &b| {
+        let half = |d: Point| d.y < 0 || (d.y == 0 && d.x < 0);
+        half(a).cmp(&half(b)).then_with(|| cross_sign(b, a).cmp(&0)).is_lt()
+    });
     let mut pts = vec![pos];
     for d in edges {
         pos += d;
@@ -573,21 +557,25 @@ pub fn arrange(
             }
         }
     }
-    order.sort_by(|&i, &j| {
+    libstdcxx_sort::sort_by(&mut order, |&i, &j| {
         let (a, b) = (&items[i], &items[j]);
-        b.priority.cmp(&a.priority).then(b.first_bed_temp.cmp(&a.first_bed_temp)).then_with(|| {
-            if p.is_seq_print {
-                a.height.total_cmp(&b.height).then_with(|| {
-                    if (areas[i] / areas[j] - 1.).abs() > 0.2 {
-                        areas[j].total_cmp(&areas[i])
-                    } else {
-                        a.extrude_ids.first().cmp(&b.extrude_ids.first())
-                    }
-                })
-            } else {
-                a.extrude_ids.first().cmp(&b.extrude_ids.first()).then(areas[j].total_cmp(&areas[i]))
+        if a.priority != b.priority {
+            return a.priority > b.priority;
+        }
+        if a.first_bed_temp != b.first_bed_temp {
+            return a.first_bed_temp > b.first_bed_temp;
+        }
+        if p.is_seq_print {
+            if a.height != b.height {
+                return a.height < b.height;
             }
-        })
+            if (areas[i] / areas[j] - 1.).abs() > 0.2 {
+                return areas[i] > areas[j];
+            }
+        } else if a.extrude_ids == b.extrude_ids {
+            return areas[i] > areas[j];
+        }
+        a.extrude_ids.first() < b.extrude_ids.first()
     });
     let mut plates = Vec::new();
     let mut count = 0;
