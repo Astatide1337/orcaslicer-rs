@@ -31,6 +31,11 @@ impl ModelVolume {
         self.transform.set_rotation(plus(self.transform.decompose().unwrap().angles(), r.rotation_angles()));
     }
     pub fn convex_hull(&self) -> Result<IndexedTriangleSet, HullMergeRequired> {
+        if let Some((source, hull)) = &self.centered_hull
+            && source.ptr_eq(&std::sync::Arc::downgrade(&self.mesh))
+        {
+            return Ok((**hull).clone());
+        }
         its_convex_hull(self.mesh.vertices())
     }
     pub fn convex_hull_2d(&self, instance: Transformation, scale: Scale) -> Result<Polygon, HullMergeRequired> {

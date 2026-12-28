@@ -85,7 +85,8 @@ pub struct TimelapsePosPicker {
     scale: Scale,
 }
 fn rectangle(b: BoundingBoxf3, s: Scale) -> Polygon {
-    BoundingBox::new(Point::new_scale(s, b.min[0], b.min[1]), Point::new_scale(s, b.max[0], b.max[1])).polygon()
+    let point = |v: [f64; 3]| Point::rounded(s.scale(v[0]), s.scale(v[1]));
+    BoundingBox::new(point(b.min), point(b.max)).polygon()
 }
 fn overlaps(b: BoundingBoxf3, lo: f32, hi: f32) -> bool {
     (b.min[2] as i32) <= hi as i32 && (lo as i32) <= b.max[2] as i32
@@ -171,7 +172,7 @@ impl TimelapsePosPicker {
     }
     fn camera(&self, ids: &[usize]) -> Vec<Polygon> {
         let mut zone = vec![];
-        let pt = |x: f64, y: f64| Point::new_scale(self.scale, x.max(0.), y.max(0.));
+        let pt = |x: f64, y: f64| Point::rounded(self.scale.scale(x.max(0.)), self.scale.scale(y.max(0.)));
         for &id in ids {
             if let Some(&mut_box) = self.boxes[id].first() {
                 let mut b = mut_box;
@@ -211,7 +212,7 @@ impl TimelapsePosPicker {
         if bands.last().unwrap().1 < self.height {
             bands.push((self.height, self.height));
         }
-        let y = (self.scale.unscaled(ctx.position.y) - self.offset.y as f64) as i64;
+        let y = (self.scale.unscaled(ctx.position.y) - self.offset.y as f64).round() as i64;
         let rect = |lo, hi| {
             BoundingBox::new(
                 Point::new_scale(self.scale, 0., lo as f64),
@@ -230,7 +231,7 @@ impl TimelapsePosPicker {
         let mut sum = [0.; 2];
         let mut n = 0;
         for b in ids.iter().flat_map(|&i| self.boxes[i].iter()) {
-            let mid = |i: usize| b.min[i] as i64 + b.max[i] as i64;
+            let mid = |i: usize| b.min[i].round() as i64 + b.max[i].round() as i64;
             if last {
                 return Point::new_scale(self.scale, (mid(0) / 2) as f64, (mid(1) / 2) as f64);
             }
@@ -288,7 +289,7 @@ impl TimelapsePosPicker {
             };
             pick_candidate(center, &safe, &blocked, self.by_object, ctx.farthest, self.scale)
         };
-        Point::new(self.scale.unscaled(q.x) as i64, self.scale.unscaled(q.y) as i64)
+        Point::rounded(self.scale.unscaled(q.x), self.scale.unscaled(q.y))
     }
     pub fn clear_to_x0(&self, ctx: &Context<'_>) -> bool {
         if !self.by_object {
@@ -297,7 +298,8 @@ impl TimelapsePosPicker {
         let all: Vec<_> = (0..self.boxes.len()).collect();
         let ids = ctx.printed.unwrap_or(&all);
         let p = ctx.position - Point::new_scale(self.scale, self.offset.x as f64, self.offset.y as f64);
-        for &i in ids.iter().take(ids.len().saturating_sub(1)) {
+        // All copies of the current object count as current in sequential mode.
+        for &i in ids.iter().filter(|i| Some(*i) != ids.last()) {
             for &b in &self.boxes[i] {
                 if overlaps(b, (ctx.print_z - 0.5) as f32, (ctx.print_z + 0.5) as f32) {
                     let poly = self.expand(&rectangle(b, self.scale), b.max[2] > ctx.print_z as f32 as f64);

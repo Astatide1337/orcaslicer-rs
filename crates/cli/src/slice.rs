@@ -1,5 +1,6 @@
 //! `--slice`: checks the plates, slices them and writes a G-code file for each.
 
+use crate::export_3mf;
 use crate::report::*;
 use crate::run::Run;
 use crate::settings::Project;
@@ -9,7 +10,8 @@ use orca_export::{check, plate};
 use orca_gcode::statistics::statistics_path;
 use orca_geometry::BoundingBoxf3;
 use orca_model::{Model, ModelObject, ModelVolume, ModelVolumeType, PrintVolumeState};
-use orca_plates::{BuildVolume, ObjectState, PartPlate, PartPlateList, Shapes};
+use orca_plates::{BuildVolume, ObjectState, PartPlate, PartPlateList};
+use orca_project::Sliced;
 use orca_slicer::print::validate::Kind;
 use orca_slicer::print::{Error, Print};
 use serde_json::json;
@@ -46,42 +48,6 @@ fn stop(code: i32, plate: usize) -> Exit {
 fn internal(error: impl std::fmt::Display) -> Exit {
     eprintln!("{error}");
     SLICING_ERROR.into()
-}
-
-fn shapes(config: &DynamicConfig) -> Shapes {
-    let points = |key| match config.get(key).map(|o| &o.value) {
-        Some(Value::Points(p)) => p.clone(),
-        _ => vec![],
-    };
-    let groups = match config.get("extruder_printable_area").map(|o| &o.value) {
-        Some(Value::PointsGroups(g)) => g.clone(),
-        _ => vec![],
-    };
-    let mut bed = points("printable_area");
-    let next = |i: usize| (i + 1) % bed.len();
-    let area: f64 = (0..bed.len()).map(|i| bed[i][0] * bed[next(i)][1] - bed[i][1] * bed[next(i)][0]).sum();
-    if area < 0. {
-        bed.reverse();
-    }
-    Shapes {
-        bed,
-        excluded: points("bed_exclude_area"),
-        areas: groups,
-        heights: config.floats("extruder_printable_height").unwrap_or_default().to_vec(),
-        ..Shapes::default()
-    }
-}
-
-/// The plates of the project. Nothing is on them yet: the original only looks which plate an object is on
-/// when it arranges or reads a project, so without either no prime tower is moved to a better place.
-pub fn plates(config: &DynamicConfig) -> PartPlateList {
-    let shapes = shapes(config);
-    let size = |axis: usize| {
-        let values = || shapes.bed.iter().map(|p| p[axis]);
-        (values().fold(f64::MIN, f64::max) - values().fold(f64::MAX, f64::min)).trunc()
-    };
-    let height = config.float("printable_height").unwrap_or_default().trunc();
-    PartPlateList::new([size(0), size(1), height], shapes)
 }
 
 fn by_object(plate: &PartPlate, config: &DynamicConfig) -> bool {
@@ -126,7 +92,14 @@ fn filaments_of(volume: &ModelVolume, object: &ModelObject) -> Vec<i32> {
     painted.chain(Some(volume.extruder_id(&object.config)).filter(|f| *f > 0)).collect()
 }
 
-/// Looks at what is on a plate. Returns the number of triangles.
+/// What is on a plate.
+#[derive(Default, Clone, Copy)]
+struct Load {
+    triangles: usize,
+    objects: usize,
+}
+
+/// Looks at what is on a plate.
 fn check_objects(
     volume: &BuildVolume,
     model: &Model,
@@ -134,8 +107,8 @@ fn check_objects(
     limits: Limits,
     number: usize,
     unprintable: &mut [BTreeSet<i32>],
-) -> Result<usize> {
-    let (mut triangles, mut printable) = (0, 0);
+) -> Result<Load> {
+    let (mut triangles, mut objects) = (0, 0);
     for object in &model.objects {
         for instance in &object.instances {
             if instance.print_volume_state == PrintVolumeState::PartlyOutside {
@@ -144,7 +117,7 @@ fn check_objects(
             if instance.print_volume_state != PrintVolumeState::Inside {
                 continue;
             }
-            printable += 1;
+            objects += 1;
             let filaments: BTreeSet<i32> = object.volumes.iter().flat_map(|v| filaments_of(v, object)).collect();
             for part in object.volumes.iter().filter(|v| v.is_model_part()) {
                 triangles += part.mesh.indices().len();
@@ -167,7 +140,7 @@ fn check_objects(
             }
         }
     }
-    if printable == 0 { Err(stop(NO_SUITABLE_OBJECTS_AFTER_SKIP, number)) } else { Ok(triangles) }
+    if objects == 0 { Err(stop(NO_SUITABLE_OBJECTS_AFTER_SKIP, number)) } else { Ok(Load { triangles, objects }) }
 }
 
 /// The settings for one plate.
@@ -309,19 +282,27 @@ fn system_text(error: &std::io::Error) -> String {
     text.split(" (os error").next().unwrap_or_default().into()
 }
 
-/// Slices a plate that passed all checks and writes its file.
+/// Slices a plate that passed all checks and writes its file. Returns what a project needs to know about it.
 fn slice_plate(
     run: &mut Run,
+    project: &Project,
     print: &mut Print,
     warnings: &mut Vec<Warning>,
     limits: Limits,
-    triangles: usize,
-) -> Result<()> {
+    load: Load,
+    part: &mut PartPlate,
+) -> Result<Option<Sliced>> {
     let start = Instant::now();
     let number = print.settings.plate_index + 1;
     let failed = |e| slicing_error(e, number);
     let seed = std::time::SystemTime::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs() as u32);
     let plate = plate::process_valid(print, seed).map_err(failed)?;
+    if project.nozzles > 1 {
+        let c = &print.settings.config;
+        for (key, map) in [("filament_map", &c.filament_map), ("filament_volume_map", &c.filament_volume_map)] {
+            part.config.set(key, Value::Ints(map.clone())).map_err(internal)?;
+        }
+    }
     let mut sliced = SlicedPlate { id: number, ..SlicedPlate::default() };
     if !limits.no_check && check::has_conflict(print, &plate) {
         return Err(stop(GCODE_PATH_CONFLICTS, number));
@@ -333,7 +314,7 @@ fn slice_plate(
     let empty = |text: &String| Warning { critical: true, stops: true, text: text.clone() };
     warnings.extend(plate.empty_layers.iter().map(empty));
     report_warnings(run, warnings, &mut sliced, limits)?;
-    sliced.triangles = triangles;
+    sliced.triangles = load.triangles;
 
     let file = match run.report.directory.as_str() {
         "" => None,
@@ -343,7 +324,8 @@ fn slice_plate(
     // The original shows these with the next plate.
     warnings.extend(export.warnings.iter().map(empty));
     let file = file.map(|f| f.finish(export.gcode.as_bytes())).transpose().map_err(failed)?;
-    if check::outside_bed(print, &export) != 0 {
+    let bed = check::bed(print, &export);
+    if bed.error_code != 0 {
         return Err(stop(GCODE_PATH_IN_UNPRINTABLE_AREA, number));
     }
     if let Some(file) = file.filter(|_| run.flag("export_statistics")) {
@@ -357,28 +339,49 @@ fn slice_plate(
             format!("plate {number}'s slice time {} exceeds the limit {}, return error.", sliced.time, limits.seconds);
     }
     run.report.plates.push(sliced);
-    if too_slow { Err(stop(SLICING_TIME_EXCEEDS_LIMIT, number)) } else { Ok(()) }
+    if too_slow {
+        return Err(stop(SLICING_TIME_EXCEEDS_LIMIT, number));
+    }
+    let limits = bed.limit_filament_maps;
+    let describe = || export_3mf::describe(run, &project.config, print, &plate, part, export, limits, load.objects);
+    Ok(run.has_action("export_3mf").then(describe))
 }
 
-/// `--slice N` for the plate `chosen`, or for all if it is 0.
+/// `--slice N` for the plate `chosen`, or for all if it is 0. Returns what a project needs to know about each plate.
 pub fn slice(
     run: &mut Run,
     project: &mut Project,
     model: &mut Model,
-    list: &PartPlateList,
+    list: &mut PartPlateList,
     chosen: usize,
     limits: Limits,
-) -> Result<()> {
+) -> Result<Vec<Option<Sliced>>> {
     let wanted = |index: usize| chosen == 0 || chosen == index + 1;
     fit_towers(list, model, &mut project.config, &wanted)?;
-    let mut triangles = vec![0; list.plates.len()];
+    let mut loads = vec![Load::default(); list.plates.len()];
+    let mut done: Vec<_> = list.plates.iter().map(|_| None).collect();
     let mut warnings = vec![];
     // Several plates are all checked before the first one is sliced.
     let passes: &[bool] = if chosen == 0 && list.plates.len() > 1 { &[true, false] } else { &[false] };
     for &only_check in passes {
-        for (index, plate) in list.plates.iter().enumerate().filter(|p| wanted(p.0)) {
+        for (index, plate) in list.plates.iter_mut().enumerate().filter(|p| wanted(p.0)) {
             let number = index + 1;
-            if plate.volume.update_print_volume_state(model).map_err(internal)? == 0 {
+            let mut volume = std::borrow::Cow::Borrowed(&plate.volume);
+            let config = &project.config;
+            if config.bool("belt_printer") == Some(true) && config.bool("belt_printer_infinite_y") != Some(false) {
+                use orca_config::enums::BeltRotationAxis::{X, Y};
+                use orca_plates::BedOpenEdge::*;
+                let axis = config.enumeration("belt_slice_rotation").unwrap_or(X);
+                let angle = config.float("belt_slice_rotation_angle").unwrap_or(45.);
+                let edge = match axis {
+                    Y if angle > orca_geometry::EPSILON => MinX,
+                    Y => MaxX,
+                    X if angle < -orca_geometry::EPSILON => MinY,
+                    _ => MaxY,
+                };
+                volume.to_mut().set_open_edge(Some(edge));
+            }
+            if volume.update_print_volume_state(model).map_err(internal)? == 0 {
                 if limits.arranged_upright {
                     eprintln!("plate {number}: {UPRIGHT}");
                     return Err(Exit { message: UPRIGHT.into(), ..stop(NO_SUITABLE_OBJECTS, number) });
@@ -387,7 +390,7 @@ pub fn slice(
             }
             if chosen != 0 || only_check || passes.len() == 1 {
                 let mut unprintable = vec![BTreeSet::new(); project.nozzles];
-                triangles[index] = check_objects(&plate.volume, model, project, limits, number, &mut unprintable)?;
+                loads[index] = check_objects(&volume, model, project, limits, number, &mut unprintable)?;
                 check_filaments(run, project, plate, model, number, &unprintable)?;
             }
             let c = &project.config;
@@ -396,6 +399,7 @@ pub fn slice(
             run.report.sparse_infill_density = c
                 .get("sparse_infill_density")
                 .map_or(0., |o| if let Value::Percent(p) = o.value { p as f32 } else { 0. });
+            model.custom_gcode = model.plates_custom_gcodes.get(&index).cloned().unwrap_or_default();
             let config = plate_config(run, project, plate)?;
             let bambu = is_bambu(&config, project);
             let mut print = Print::default();
@@ -409,11 +413,11 @@ pub fn slice(
                 return Err(stop(NO_SUITABLE_OBJECTS, number));
             }
             if !only_check {
-                slice_plate(run, &mut print, &mut warnings, limits, triangles[index])?;
+                done[index] = slice_plate(run, project, &mut print, &mut warnings, limits, loads[index], plate)?;
             }
         }
     }
-    Ok(())
+    Ok(done)
 }
 
 /// Whether the plate can print with its filaments at all.

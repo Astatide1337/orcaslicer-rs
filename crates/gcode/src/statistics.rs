@@ -234,15 +234,15 @@ impl Statistics {
                 support_weight: rounded(0.001 * o.support_mass, 10000.),
             })
             .collect();
-        serde_json::to_string_pretty(&Report {
+        let report = Report {
             version: 1,
             generator: concat!("OrcaSlicer ", env!("CARGO_PKG_VERSION")),
             units: Units { time: "s", length: "mm", volume: "mm3", weight: "g" },
             summary,
             layers,
             objects,
-        })
-        .unwrap()
+        };
+        orca_config::nlohmann::to_string_pretty(&report, "  ")
     }
     pub fn export(&self, path: &Path, moves: impl IntoIterator<Item = MoveUsage>) -> Result<(), GCodeError> {
         std::fs::write(path, self.json(moves))

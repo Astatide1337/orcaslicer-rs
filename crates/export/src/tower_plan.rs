@@ -249,3 +249,125 @@ pub(crate) fn combines_sparse_layers(c: &PrintConfig) -> bool {
 pub(crate) fn primes(c: &PrintConfig, kind: WipeTowerType) -> bool {
     kind == WipeTowerType::Type2 && c.single_extruder_multi_material_priming
 }
+
+/// A managed belt purge prism is a real model object. All participating objects
+/// have to agree on the phase of its layer grid before tool ordering.
+pub(crate) fn align_belt(print: &mut Print) -> Option<usize> {
+    let c = &print.settings.config;
+    if !c.belt_printer || !c.enable_belt_purge_tower || c.spiral_mode || c.filament_diameter.len() < 2 {
+        return None;
+    }
+    let prism = print.objects.iter().position(|o| o.config.belt_purge_tower_object && !o.layers.is_empty())?;
+    let h = print.objects[prism].config.layer_height;
+    if h <= EPSILON {
+        return Some(prism);
+    }
+    let phase = |z: f64| z - (z / h).floor() * h;
+    let mut top = f64::MIN;
+    let mut reference = None;
+    for o in print.objects.iter().filter(|o| !o.config.belt_purge_tower_object) {
+        if let Some(l) = o.layers.last().filter(|l| l.print_z > top) {
+            top = l.print_z;
+            reference = Some(phase(o.layers[0].print_z));
+        }
+    }
+    if let Some(reference) = reference {
+        for o in print.objects.iter_mut().filter(|o| !o.layers.is_empty()) {
+            let mut d = reference - phase(o.layers[0].print_z);
+            if d > 0.5 * h {
+                d -= h;
+            } else if d <= -0.5 * h {
+                d += h;
+            }
+            if d.abs() < EPSILON {
+                continue;
+            }
+            for l in o.layers.iter_mut().chain(&mut o.belt_prologue) {
+                l.print_z += d;
+            }
+            for l in o.support_layers.iter_mut() {
+                l.print_z += d;
+            }
+            o.slicing.belt_floor_z_shift += d;
+            o.belt_global_z += d;
+        }
+    }
+    Some(prism)
+}
+
+pub(crate) fn belt_purge(print: &mut Print, order: &tools::ToolOrdering, prism: usize) -> Vec<WipingExtrusions> {
+    let Some(first) = order.first else {
+        return vec![];
+    };
+    let mut current = first;
+    let mut changed = false;
+    let mut last = -1f64;
+    let top = print
+        .objects
+        .iter()
+        .filter(|o| !o.config.belt_purge_tower_object)
+        .flat_map(|o| [o.layers.last().map(|l| l.print_z), o.support_layers.last().map(|l| l.print_z)])
+        .flatten()
+        .fold(-1., f64::max);
+    for layer in &order.layers {
+        for &id in &layer.extruders {
+            if id != current {
+                changed = true;
+                current = id;
+                if top < 0. || layer.print_z <= top + EPSILON {
+                    last = layer.print_z;
+                }
+            }
+        }
+    }
+    if !changed {
+        return vec![];
+    }
+    if last >= 0. {
+        let layers = &mut print.objects[prism].layers;
+        let keep = layers.partition_point(|l| l.print_z <= last + EPSILON);
+        layers.truncate(keep);
+    }
+    let c = &print.settings.config;
+    let count = c.filament_colour.len();
+    current = first;
+    let mut total = 0f32;
+    let mut worst = (0f32, 0.);
+    let mut wiping = vec![];
+    for tools in &order.layers {
+        let mut w = WipingExtrusions::default();
+        let support = support_volumes(print, tools.print_z);
+        let mut left = 0.;
+        for &new in &tools.extruders {
+            if new == current {
+                continue;
+            }
+            let volume = if c.purge_in_prime_tower && c.single_extruder_multi_material {
+                let i = current as usize * count + new as usize;
+                c.flush_volumes_matrix.get(i).copied().unwrap_or_default() as f32
+                    * *get_at(&c.flush_multiplier, 0) as f32
+            } else {
+                c.prime_volume as f32
+            };
+            left += w.mark(print, tools, &support, current, new, volume);
+            current = new;
+        }
+        if let Some(layer) =
+            print.objects[prism].layers.iter_mut().find(|l| (l.print_z - tools.print_z).abs() <= EPSILON)
+        {
+            w.retain_purge_fills(prism, layer);
+        }
+        w.ensure_order(print, tools);
+        wiping.push(w);
+        if left > 0. {
+            total += left;
+        }
+        if left > worst.0 {
+            worst = (left, tools.print_z);
+        }
+    }
+    if total > 1. {
+        print.objects[prism].warnings.push(format!("The belt purge tower cannot absorb the full purge volume: {} mm³ in total could not be purged (worst layer: {} mm³ at height {:.2}). The print may show color bleeding. Increase the belt purge tower width, or reduce flushing volumes.",total.ceil() as i32,worst.0.ceil() as i32,worst.1));
+    }
+    wiping
+}

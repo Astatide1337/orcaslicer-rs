@@ -350,7 +350,7 @@ impl Modifiers {
             usage.insert(id, Usage::default());
             let mut params = MeshSlicingParamsEx::default();
             params.base.scale = s;
-            params.base.trafo = o.trafo_centered(s).compose(v.transform);
+            params.base.trafo = o.trafo_sliced(s).compose(v.transform);
             let slices = slice_mesh_ex(&v.mesh, &zs, params);
             match v.kind {
                 PreciseSeamLeft => strong.push((id, Strong::Left, slices)),

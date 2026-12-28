@@ -87,7 +87,7 @@ fn set_tower(c: &mut DynamicConfig, i: usize, [x, y]: [f64; 2]) -> Result<()> {
 
 fn default_tower(c: &DynamicConfig, with_brim: bool) -> [f64; 2] {
     let brim = c.float("prime_tower_brim_width").unwrap_or_default() as f32;
-    let margin = 15.
+    let margin = 1.
         + if !with_brim {
             0.
         } else if brim < 0. {
@@ -229,7 +229,8 @@ impl PartPlateList {
             }
             let mut a = obstacle(tower.polygon, if o.assemble.is_empty() { bed } else { i }, "WipeTower");
             a.is_wipe_tower = true;
-            a.priority = 1;
+            a.priority = i32::from(single);
+            a.height = 0.;
             if single {
                 a.rotation = c.float("wipe_tower_rotation_angle").unwrap_or_default() as f32 as f64;
             }
@@ -261,12 +262,13 @@ type Outcome = std::result::Result<(), ArrangeError>;
 /// For loose files, pass the new list without preloading object membership.
 /// A successful arrange rebuilds membership. Skipping it leaves loose files
 /// unassigned, including when only the filament colors changed.
+/// Returns how many copies `repetitions` added.
 pub fn arrange_cli(
     m: &mut Model,
     plates: &mut PartPlateList,
     c: &mut DynamicConfig,
     o: &ArrangeOptions,
-) -> std::result::Result<(), ArrangeError> {
+) -> std::result::Result<usize, ArrangeError> {
     let current = o.plate_to_slice.checked_sub(1);
     if plates.plates.is_empty()
         || current.is_some_and(|i| i >= plates.plates.len())
@@ -311,10 +313,10 @@ pub fn arrange_cli(
             p.locked = false;
         }
         plates.reload_all_objects(m)?;
-        return Ok(());
+        return Ok(0);
     }
     if !o.need_arrange {
-        return Ok(());
+        return Ok(0);
     }
     if let Some(i) = current
         && o.repetitions > 1
@@ -342,9 +344,9 @@ pub fn arrange_cli(
             *plates = list;
             *c = cfg;
         }
-        return Ok(());
+        return Ok(low);
     }
-    run(m, plates, c, o, current, 0)
+    run(m, plates, c, o, current, 0).map(|()| 0)
 }
 
 fn run(
@@ -379,7 +381,8 @@ fn run(
         clearance_height_to_lid: setting("extruder_clearance_height_to_lid"),
         clearance_radius: setting("extruder_clearance_radius"),
         nozzle_height: setting("nozzle_height"),
-        printable_height: list.size[2] as f32,
+        // Of the printer, while the plates may still have the size of another one that the project was made for.
+        printable_height: setting("printable_height"),
         ..Default::default()
     };
     let mut selected = vec![];

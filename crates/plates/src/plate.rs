@@ -1,6 +1,7 @@
 //! slic3r/GUI/PartPlate.cpp, null Plater branch.
 use super::*;
-use orca_config::DynamicConfig;
+use orca_config::enums::{ConfigEnum, FilamentMapMode};
+use orca_config::{DynamicConfig, Value};
 use orca_geometry::{BoundingBox, Polygon, Safety, Scale, intersection_clipped};
 use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug, Default)]
@@ -42,6 +43,8 @@ impl PartPlate {
             outside: Default::default(),
             excluded: vec![],
         };
+        let mode = Value::Enum(FilamentMapMode::AutoForFlush.to_i32());
+        plate.config.set("filament_map_mode", mode).expect("a setting of this kind");
         plate.set_shape(s);
         plate
     }

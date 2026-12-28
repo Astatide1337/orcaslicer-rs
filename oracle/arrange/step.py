@@ -26,3 +26,9 @@ for seed in sys.argv[1:]:
               rng.randrange(2), rng.randint(1, 90), rng.randint(1, 90))
         print(-4, rng.randint(15, 90), rng.randint(15, 90), rng.randint(8, 100),
               rng.randrange(3), rng.randint(-50, 120), rng.randint(-50, 120))
+
+# FirstFit std::sort partitions equal copies, probes the first item before
+# insertion on short runs and compares sequential areas with a 20% threshold.
+print(200, 200, 0, 0, 1, 2, 0, 20, 20, 20, 2, 20, 20, 20, 30)
+print(250, 250, 1, 0, 3, 3, 0, 20, 20, 10, 1, 26, 20, 10, 1, 32, 20, 10, 1)
+print(260, 260, 1, 0, 3, 3, 0, 20, 20, 10, 6, 23, 20, 10, 6, 26, 20, 10, 6)

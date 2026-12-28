@@ -181,7 +181,7 @@ impl Placer {
             visibility::collapse(&mut negative, 16000);
             let split = mesh.indices().len();
             mesh.merge(&negative);
-            mesh.transform(o.trafo_centered(scale), true);
+            mesh.transform(o.trafo_sliced(scale), true);
             check()?;
             if let Some(samples) =
                 visibility::sample(mesh.vertices(), mesh.indices(), split, mode, visibility::SAMPLE_COUNT)

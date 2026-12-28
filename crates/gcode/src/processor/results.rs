@@ -98,7 +98,7 @@ impl GCodeProcessor {
         let extent = bounds(a, b, [0., 0., h]);
         let belt = self.config.belt_printer.then(|| {
             let t = &self.belt;
-            bounds(t.apply(a), t.apply(b), t.apply([0., 0., h]).map(f64::abs))
+            bounds(t.transform_point(a), t.transform_point(b), t.transform_point([0., 0., h]).map(f64::abs))
         });
         let layer = self.status.layer.saturating_sub(1) as usize;
         self.result.plate_mass.add(layer, sum, extent, belt);

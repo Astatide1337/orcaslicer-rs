@@ -48,7 +48,7 @@ impl Facets {
             if !matches!(v.kind, ModelVolumeType::ModelPart | ModelVolumeType::NegativeVolume) {
                 continue;
             }
-            let transform = o.trafo_centered(s).compose(v.transform);
+            let transform = o.trafo_sliced(s).compose(v.transform);
             let selector = TriangleSelector::new(&v.mesh, &v.seam_facets);
             for state in 0..=2 {
                 let mut m = selector.get_facets(state);

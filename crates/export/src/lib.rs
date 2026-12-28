@@ -1,4 +1,6 @@
 //! GCode.cpp: turns a finished print into G-code.
+mod belt;
+mod belt_brim;
 mod blocks;
 pub mod check;
 mod exporter;
@@ -12,6 +14,8 @@ mod parser;
 mod placeholders;
 pub mod plate;
 pub mod run;
+pub mod summary;
+mod timelapse;
 mod tool;
 pub mod tools;
 mod tower;

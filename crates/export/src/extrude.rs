@@ -559,7 +559,7 @@ impl<'a> Exporter<'a> {
         let outer = *get_at(&o.outer_wall_acceleration, ni);
         let first = *get_at(&o.initial_layer_acceleration, ni);
         let own = match role {
-            _ if self.is_first_layer() && first > 0. => first,
+            _ if self.path_first() && first > 0. => first,
             role if role.is_bridge() => get_at(&o.bridge_acceleration, ni).abs_value(outer),
             InternalInfill => get_at(&o.sparse_infill_acceleration, ni).abs_value(default),
             SolidInfill => get_at(&o.internal_solid_infill_acceleration, ni).abs_value(default),
@@ -577,7 +577,7 @@ impl<'a> Exporter<'a> {
             return 0.;
         }
         let first = *get_at(&o.initial_layer_jerk, ni);
-        if self.is_first_layer() && first > 0. {
+        if self.path_first() && first > 0. {
             return first;
         }
         let infill = *get_at(&o.infill_jerk, ni);
@@ -618,7 +618,7 @@ impl<'a> Exporter<'a> {
                 SupportMaterialInterface => v *= o.support_interface_flow_ratio,
                 _ => {}
             }
-            if self.is_first_layer() && !matches!(path.role, Brim | Skirt) {
+            if self.path_first() && !matches!(path.role, Brim | Skirt) {
                 v *= r.first_layer_flow_ratio;
             }
         }
@@ -663,9 +663,9 @@ impl<'a> Exporter<'a> {
         }
         let first =
             |walls: bool| *get_at(if walls { &c.initial_layer_speed } else { &c.initial_layer_infill_speed }, ni);
-        let layer = if self.is_first_layer() { 0 } else { self.layer_id() };
+        let layer = self.state.belt_layer.unwrap_or_else(|| if self.path_first() { 0 } else { self.layer_id() });
         let above_raft = layer - o.raft_layers;
-        if self.is_first_layer() || self.object_layer_over_raft {
+        if self.path_first() || self.object_layer_over_raft {
             if path.role != BottomSurface {
                 speed = first(path.role.is_perimeter() || path.role == Brim);
             }
@@ -703,7 +703,7 @@ impl<'a> Exporter<'a> {
         let slows = on(&r.enable_overhang_speed, ni);
         let fan = on(&c.enable_overhang_bridge_fan, fi) && self.cooling_markers;
         if !(slows || fan)
-            || self.is_first_layer()
+            || self.path_first()
             || self.object_layer_over_raft
             || !(role.is_bridge() || role.is_perimeter())
         {
@@ -846,7 +846,11 @@ impl<'a> Exporter<'a> {
         if !self.compensates_small_areas(run.path) {
             return (e, text);
         }
-        let less = self.small_areas.as_ref().unwrap().modify_flow(length, e, run.path.role);
+        let less = self.small_areas.as_ref().unwrap().modify_flow(
+            self.state.original_length.unwrap_or(length),
+            e,
+            run.path.role,
+        );
         if self.c.gcode_comments && e > 0. && e != less {
             text = format!("{} | Old Flow Value: {e:.5} Length: {length:.5}", run.text).into();
         }
@@ -890,7 +894,39 @@ impl<'a> Exporter<'a> {
         lerp(self.nominal_z - f64::from(path.height), self.nominal_z, ratio)
     }
 
+    fn path_first(&self) -> bool {
+        self.state.belt_layer.map_or_else(|| self.is_first_layer(), |l| l == 0)
+    }
     fn extrude(
+        &mut self,
+        out: &mut String,
+        path: &ExtrusionPath,
+        sloped: Option<&ExtrusionPathSloped>,
+        text: &str,
+        speed: Option<f64>,
+    ) -> Result<()> {
+        if let Some(f) = self.floor() {
+            self.belt_travel(path);
+            if !path.z_contoured && sloped.is_none() {
+                let parts = f.split(path, self.c.slow_down_layers);
+                if parts.len() > 1 {
+                    for (part, lengths) in parts {
+                        self.state.uncut = lengths;
+                        self.state.belt_layer = Some(f.layer(&part));
+                        self.extrude_piece(out, &part, Option::None, text, speed)?;
+                    }
+                    self.state.uncut.clear();
+                    self.state.belt_layer = Option::None;
+                    return Ok(());
+                }
+            }
+            self.state.belt_layer = Some(f.layer(path));
+        }
+        let result = self.extrude_piece(out, path, sloped, text, speed);
+        self.state.belt_layer = Option::None;
+        result
+    }
+    fn extrude_piece(
         &mut self,
         out: &mut String,
         path: &ExtrusionPath,
@@ -1044,14 +1080,18 @@ impl<'a> Exporter<'a> {
         {
             let total = if run.sloped.is_some() { line.length() * factor } else { 0. };
             let mut along = 0.;
-            for l in line.lines() {
+            for (i, l) in line.lines().enumerate() {
                 let length = l.length() * factor;
                 if length < EPSILON {
                     continue;
                 }
                 along += length;
                 let to = self.point_to_gcode(l.b.xy());
+                self.belt_tag(out, path, l.midpoint());
+                self.state.original_length = self.state.uncut.get(i).copied();
                 self.line_to(out, run, to, l.b.z, length, along / total, true)?;
+                self.state.original_length = Option::None;
+                self.inline_photo(out, l.b.xy());
             }
             return Ok(());
         }
@@ -1065,6 +1105,7 @@ impl<'a> Exporter<'a> {
                     }
                     let to = self.point_to_gcode(l.b);
                     self.line_to(out, run, to, 0, length, 0., true)?;
+                    self.inline_photo(out, l.b);
                 }
                 continue;
             };
@@ -1078,6 +1119,7 @@ impl<'a> Exporter<'a> {
             let to = self.point_to_gcode(arc.end);
             let e = (!path.no_extrusion).then_some(e);
             self.writer.extrude_arc_to_xy(out, to, [cx - x, cy - y], e, arc.ccw, &text);
+            self.inline_photo(out, arc.end);
         }
         Ok(())
     }
@@ -1099,6 +1141,7 @@ impl<'a> Exporter<'a> {
         let mut along = 0.;
         for pair in points.windows(2) {
             let to = self.point_to_gcode_quantized(pair[1].p);
+            self.belt_tag(out, run.path, Line3::new(pair[0].p, pair[1].p).midpoint());
             let fan = self.cooling_markers && fan_at(&pair[1]);
             self.role_fans(out, run, fan_before && fan);
             if self.cooling_markers && run.fan.is_some() {
@@ -1122,6 +1165,7 @@ impl<'a> Exporter<'a> {
                 speed = whole;
             }
             self.line_to(out, run, [to[0], to[1]], pair[1].p.z, length, along / total, false)?;
+            self.inline_photo(out, pair[1].p.xy());
             from = to;
         }
         Ok(())

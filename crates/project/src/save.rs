@@ -16,7 +16,7 @@ const RELS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
  <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
 </Relationships>"#;
-const SLICE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+pub(crate) const SLICE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <config>
   <header>
     <header_item key="X-BBL-Client-Type" value="slicer"/>
@@ -25,15 +25,21 @@ const SLICE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
   </header>
 </config>
 "#;
-const XML: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
-fn escape(s: &str) -> String {
+pub(crate) const XML: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+pub(crate) fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
+}
+fn unescape(s: &str) -> String {
+    s.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 }
 fn transform(t: Transformation, precision: usize) -> String {
     (0..12).map(|i| format_g(t.matrix[i % 3][i / 3], precision)).collect::<Vec<_>>().join(" ")
 }
 fn meta(s: &mut String, indent: usize, key: &str, value: &str) {
     *s += &format!("{:indent$}<metadata key=\"{}\" value=\"{}\"/>\n", "", escape(key), escape(value));
+}
+fn field(key: &str, value: &str) -> String {
+    format!(" <metadata name=\"{}\">{}</metadata>\n", escape(key), escape(value))
 }
 fn config(s: &mut String, indent: usize, c: &DynamicConfig) -> Result<()> {
     for (key, v) in c.iter() {
@@ -136,66 +142,81 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
     };
     add("[Content_Types].xml", CONTENT.as_bytes())?;
     let mut emitted = std::collections::BTreeSet::new();
-    for i in 1..=if skip_static { 0 } else { p.plates.len() } {
+    let plates = if skip_static { &[][..] } else { &p.plates[..] };
+    for (plate, i) in plates.iter().zip(1..) {
+        let path = format!("Metadata/plate_{i}.png");
+        if let (Some(small), Some(data)) = (&plate.small_thumbnail, p.parts.get(&path)) {
+            add(&path, data)?;
+            emitted.insert(path);
+            add(&format!("Metadata/plate_{i}_small.png"), small)?;
+        }
+    }
+    for i in 1..=plates.len() {
         for prefix in ["plate", "plate_no_light", "top", "pick"] {
             let path = format!("Metadata/{prefix}_{i}.png");
-            if let Some(data) = p.parts.get(&path) {
+            if let Some(data) = p.parts.get(&path).filter(|_| !emitted.contains(&path)) {
                 add(&path, data)?;
                 emitted.insert(path);
             }
         }
     }
+    let sliced = || plates.iter().zip(1..).filter_map(|(p, i)| Some((p.sliced.as_ref()?, i)));
+    for (sliced, i) in sliced().filter(|s| !s.0.first_layer.is_empty()) {
+        let path = format!("Metadata/plate_{i}.json");
+        add(&path, sliced.first_layer.as_bytes())?;
+        emitted.insert(path);
+    }
     let production = flags.contains(SaveStrategy::PRODUCTION_EXT);
     let split = flags.contains(SaveStrategy::SPLIT_MODEL);
-    let uuid = |i: usize, s: &str| if production { format!(" p:UUID=\"{i:08x}-{s}\"") } else { String::new() };
+    let uuid = |i: usize, s: &str| if production { format!(" p:UUID=\"{:08x}-{s}\"", i as u32) } else { String::new() };
     let header = model_header(production);
     let mut root = header.clone();
-    if !minimal {
-        root += " <metadata name=\"Application\">BambuStudio-02.08.01.55</metadata>\n <metadata name=\"OrcaSlicer\">2.5.5</metadata>\n <metadata name=\"BambuStudio:3mfVersion\">1</metadata>\n";
-    }
+    const PROGRAM: &str = "Application";
     let mut fields = p.metadata.clone();
     if minimal {
-        fields.remove("OrcaSlicer");
-        fields.remove("bamboo_slicer:Version3mf");
-    }
-    fields.remove("Application");
-    fields.remove("BambuStudio:3mfVersion");
-    for k in [
-        "Copyright",
-        "CreationDate",
-        "Description",
-        "Designer",
-        "DesignerCover",
-        "DesignerUserId",
-        "License",
-        "ModificationDate",
-        "Origin",
-        "Title",
-    ] {
-        if matches!(k, "CreationDate" | "ModificationDate" | "DesignerUserId") {
-            fields.insert(k.to_string(), String::new());
-        } else {
-            fields.entry(k.to_string()).or_default();
+        for k in [PROGRAM, "OrcaSlicer", "BambuStudio:3mfVersion", "bamboo_slicer:Version3mf"] {
+            fields.remove(k);
         }
+    } else {
+        fields.insert(PROGRAM.into(), "BambuStudio-02.08.01.55".into());
+        fields.insert("BambuStudio:3mfVersion".into(), "1".into());
     }
+    fields.values_mut().for_each(|v| *v = unescape(v));
+    for k in ["CreationDate", "ModificationDate", "DesignerUserId"] {
+        fields.insert(k.into(), String::new());
+    }
+    // Reading undoes one more escape than XML itself, so these are escaped twice.
+    for k in ["Copyright", "Description", "Designer", "DesignerCover", "License", "Origin", "Title"] {
+        let value = fields.entry(k.into()).or_default();
+        *value = escape(value);
+    }
+    fields.extend(p.new_metadata.iter().map(|(k, value)| (k.clone(), escape(value))));
     for (k, value) in fields {
-        root += &format!(" <metadata name=\"{}\">{}</metadata>\n", escape(&k), escape(&value));
+        root += &field(&k, &value);
+        if k == PROGRAM && !minimal {
+            root += " <metadata name=\"OrcaSlicer\">2.5.5</metadata>\n";
+        }
     }
     root += " <resources>\n";
     let mut settings = format!("{XML}<config>\n");
     let mut groups = String::new();
     let mut build = String::new();
     let mut assemble = String::new();
+    let mut own_fields = BTreeMap::new();
+    if !minimal {
+        own_fields.insert("BambuStudio:3mfVersion".to_string(), "1".to_string());
+    }
+    own_fields.extend(p.new_metadata.iter().map(|(k, value)| (k.clone(), escape(value))));
+    let own_fields: String = own_fields.iter().map(|(k, value)| field(k, value)).collect();
     let mut subs = vec![];
     let mut object_ids = Vec::new();
     let mut next = 1;
 
     let mut shared = BTreeMap::<*const IndexedTriangleSet, (&orca_model::ModelVolume, usize, String)>::new();
-    for (index, o) in p.model.objects.iter().enumerate() {
+    for (o, backup) in p.model.objects.iter().zip(backup_ids(&p.model)) {
         if skip_model {
             break;
         }
-        let backup = index + 1;
         let path = object_path(o, backup);
         let mut volumes = Vec::with_capacity(o.volumes.len());
         let mut has_shared = false;
@@ -224,7 +245,7 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
         object_ids.push(id);
         let mut sub = String::new();
         if split {
-            sub = header.clone() + " <metadata name=\"BambuStudio:3mfVersion\">1</metadata>\n <resources>\n"
+            sub = header.clone() + &own_fields + " <resources>\n"
         }
         settings += &format!("  <object id=\"{id}\" auto_drop=\"{}\">\n", o.auto_drop as u8);
         if !o.name.is_empty() {
@@ -290,7 +311,7 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
         root += " </build>\n</model>\n";
     }
     add(ROOT, root.as_bytes())?;
-    if split {
+    if split && !skip_model {
         let mut rel = RELS.split(" <Relationship ").next().unwrap().to_string();
         for (i, (path, _)) in subs.iter().enumerate() {
             rel += &format!(
@@ -314,15 +335,24 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
             "plater_id",
             "plater_name",
             "locked",
+            "bed_type",
+            "print_sequence",
             "first_layer_print_sequence",
             "other_layers_print_sequence",
+            "other_layers_print_sequence_nums",
+            "spiral_mode",
+            "skirt_start_angle",
+            "imex_parallel_mode",
+            "imex_head_filament_map",
             "filament_map_mode",
             "filament_maps",
+            "filament_volume_maps",
             "gcode_file",
             "thumbnail_file",
             "thumbnail_no_light_file",
             "top_file",
             "pick_file",
+            "pattern_bbox_file",
         ];
         for k in keys {
             if k == "gcode_file" && !flags.contains(SaveStrategy::WITH_GCODE) {
@@ -341,12 +371,7 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
             if skip_model {
                 break;
             }
-            let instance = p.model.objects.get(i).and_then(|o| o.instances.get(j)).ok_or_else(bad)?;
-            let identify = if flags.contains(SaveStrategy::USE_LOADED_ID) {
-                instance.loaded_id.unwrap_or(instance.id.0)
-            } else {
-                instance.id.0
-            };
+            let identify = p.identify(i, j, flags.contains(SaveStrategy::USE_LOADED_ID)).ok_or_else(bad)?;
             settings += "    <model_instance>\n";
             for (k, id) in [("object_id", object_ids[i]), ("instance_id", j), ("identify_id", identify)] {
                 meta(&mut settings, 6, k, &id.to_string())
@@ -431,20 +456,28 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
     }
     const GCODE_RELS: &str = "Metadata/_rels/model_settings.config.rels";
     if !skip_static && flags.contains(SaveStrategy::WITH_GCODE) {
+        let kept = p.parts.iter().filter(|(name, _)| name.starts_with("Metadata/") && name.ends_with(".gcode"));
+        let mut files: BTreeMap<String, &Vec<u8>> = kept.map(|(name, data)| (name.clone(), data)).collect();
+        files.extend(sliced().map(|(sliced, i)| (format!("Metadata/plate_{i}.gcode"), &sliced.gcode)));
+        for (name, data) in &files {
+            let path = format!("{name}.md5");
+            add(&path, format!("{:X}", md5::compute(data)).as_bytes())?;
+            emitted.insert(path);
+        }
         let mut links = String::new();
-        let mut count = 0;
-        for (name, data) in &p.parts {
-            if name.starts_with("Metadata/") && name.ends_with(".gcode") {
-                add(name, data)?;
-                count += 1;
-                links += &format!(
-                    " <Relationship Target=\"/{}\" Id=\"rel-{count}\" Type=\"http://schemas.bambulab.com/package/2021/gcode\"/>\n",
-                    escape(name)
-                );
-                let md5 = format!("{name}.md5");
-                add(&md5, format!("{:X}", md5::compute(data)).as_bytes())?;
-                emitted.insert(name.clone());
-                emitted.insert(md5);
+        for ((name, data), count) in files.into_iter().zip(1..) {
+            add(&name, data)?;
+            links += &format!(
+                " <Relationship Target=\"/{}\" Id=\"rel-{count}\" Type=\"http://schemas.bambulab.com/package/2021/gcode\"/>\n",
+                escape(&name)
+            );
+            emitted.insert(name);
+        }
+        for (sliced, i) in sliced() {
+            if let Some(statistics) = &sliced.statistics {
+                let path = format!("Metadata/plate_{i}.statistics.json");
+                add(&path, statistics.as_bytes())?;
+                emitted.insert(path);
             }
         }
         if !links.is_empty() {
@@ -469,20 +502,22 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
     if !cut.is_empty() {
         add(extras::CUT, cut.as_bytes())?
     }
-    add(
-        "Metadata/slice_info.config",
-        if flags.intersects(SaveStrategy::WITH_SLICE_INFO | SaveStrategy::WITH_GCODE) {
-            p.parts.get("Metadata/slice_info.config").map_or(SLICE.as_bytes(), Vec::as_slice)
-        } else {
-            SLICE.as_bytes()
-        },
-    )?;
-    if !p.plates.is_empty() && !p.parts.contains_key("Metadata/filament_sequence.json") {
-        let sequence = (1..=p.plates.len())
-            .map(|i| format!(r#""plate_{i}":{{"nozzle_sequence":[],"optimal_assignment":[],"sequence":[]}}"#))
-            .collect::<Vec<_>>()
-            .join(",");
-        add("Metadata/filament_sequence.json", format!("{{{sequence}}}").as_bytes())?;
+    let fresh = sliced().next().is_some();
+    let info = p
+        .parts
+        .get("Metadata/slice_info.config")
+        .filter(|_| !fresh && flags.intersects(SaveStrategy::WITH_SLICE_INFO | SaveStrategy::WITH_GCODE));
+    match info {
+        Some(info) => add("Metadata/slice_info.config", info)?,
+        None => {
+            let text = p.slice_info_text(flags.contains(SaveStrategy::USE_LOADED_ID));
+            add("Metadata/slice_info.config", text.as_bytes())?;
+        }
+    }
+    const SEQUENCE: &str = "Metadata/filament_sequence.json";
+    if !p.plates.is_empty() && (fresh || !p.parts.contains_key(SEQUENCE)) {
+        add(SEQUENCE, p.sequence_text().as_bytes())?;
+        emitted.insert(SEQUENCE.into());
     }
     for (name, data) in &p.parts {
         if emitted.contains(name)
@@ -512,15 +547,45 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
         }
         add(name, data)?;
     }
-    let rels = if emitted.contains("Metadata/plate_1.png") {
-        RELS.replace("</Relationships>",concat!(
-" <Relationship Target=\"/Metadata/plate_1.png\" Id=\"rel-2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail\"/>\n",
-" <Relationship Target=\"/Metadata/plate_1.png\" Id=\"rel-4\" Type=\"http://schemas.bambulab.com/package/2021/cover-thumbnail-middle\"/>\n</Relationships>"))
-    } else {
-        RELS.into()
-    };
+    let has_covers = !skip_static && !flags.contains(SaveStrategy::SKIP_AUXILIARY);
+    let has_picture = emitted.contains(&format!("Metadata/plate_{}.png", p.export_plate.unwrap_or(0) + 1));
+    let rels = RELS.replace("</Relationships>", &(cover_links(p, has_covers, has_picture) + "</Relationships>"));
     add("_rels/.rels", rels.as_bytes())?;
     Ok(zip.finish()?.into_inner())
+}
+
+/// Where other programs find a picture of the project: its own covers, or that of the plate.
+fn cover_links(p: &Project, has_covers: bool, has_picture: bool) -> String {
+    const COVER: &str = "Auxiliaries/.thumbnails/thumbnail_3mf.png";
+    let shown = p.export_plate.unwrap_or(0) + 1;
+    let has_small = p.plates.get(shown - 1).is_some_and(|p| p.small_thumbnail.is_some());
+    let cover = |name: &str, usual: &str| {
+        // Only names that begin with a slash can be those of a file.
+        let name = p.metadata.get(name).map_or(usual, String::as_str).get(1..).unwrap_or_default().to_string();
+        let own = has_covers && p.export_plate.is_none() && name.starts_with("Auxiliaries/");
+        Some(name).filter(|n| own && n != COVER && p.parts.contains_key(n))
+    };
+    let whole = (has_covers && p.export_plate.is_none() && p.parts.contains_key(COVER)).then(|| COVER.to_string());
+    let middle = cover("Thumbnail_Middle", "/Auxiliaries/.thumbnails/thumbnail_middle.png");
+    let small = cover("Thumbnail_Small", "/Auxiliaries/.thumbnails/thumbnail_small.png");
+    let plate = || has_picture.then(|| format!("Metadata/plate_{shown}.png"));
+    let plate_small = (has_picture && has_small).then(|| format!("Metadata/plate_{shown}_small.png"));
+    // The original forgets the space before the last of these.
+    let indent = if small.is_none() && p.export_plate.is_none() { "" } else { " " };
+    let mut out = String::new();
+    for (indent, target, id, kind) in [
+        (" ", whole.or_else(plate), 2, "openxmlformats.org/package/2006/relationships/metadata/thumbnail"),
+        (" ", middle.or_else(plate), 4, "bambulab.com/package/2021/cover-thumbnail-middle"),
+        (indent, small.or(plate_small), 5, "bambulab.com/package/2021/cover-thumbnail-small"),
+    ] {
+        if let Some(target) = target {
+            out += &format!(
+                "{indent}<Relationship Target=\"/{}\" Id=\"rel-{id}\" Type=\"http://schemas.{kind}\"/>\n",
+                escape(&target)
+            );
+        }
+    }
+    out
 }
 
 fn details(s: &mut String, v: &orca_model::ModelVolume, flags: SaveStrategy) {
@@ -682,12 +747,26 @@ fn model_header(production: bool) -> String {
     header += ">\n";
     header
 }
+/// `Model::get_object_backup_id`: the numbers of the objects in the names of their files. New objects come after all
+/// others.
+pub fn backup_ids(model: &Model) -> Vec<usize> {
+    let mut used = std::collections::BTreeSet::new();
+    // Twice the same number would make two files with one name.
+    let mut own: Vec<_> =
+        model.objects.iter().map(|o| o.backup_id.map(|id| id as usize).filter(|id| used.insert(*id))).collect();
+    let mut next = used.last().map_or(1, |id| id + 1);
+    for id in own.iter_mut().filter(|id| id.is_none()) {
+        *id = Some(next);
+        next += 1;
+    }
+    own.into_iter().flatten().collect()
+}
 fn object_path(o: &orca_model::ModelObject, backup: usize) -> String {
     format!("3D/Objects/{}_{backup}.model", o.name.replace(['/', '\\', ':'], "_"))
 }
 
 /// Return the relative filename and standalone ZIP for one backup object.
-/// Pass the same one-based index as the corresponding BACKUP export.
+/// `backup` is its number in `backup_ids`.
 pub fn save_object_mesh(object: &orca_model::ModelObject, backup: usize) -> Result<(String, Vec<u8>)> {
     if !(1..=65535).contains(&backup) || object.volumes.len() > 65535 {
         return Err(bad());

@@ -34,6 +34,10 @@ Each unit has a C++ oracle in `oracle/` and a Rust replay program that reads the
 
 The arrangement oracle compares exact offsets, rotation matrices, object order and plate membership where applicable. Its headless C++ driver uses libslic3r directly and mirrors the plate grid and membership tests from the GUI. A virtual bed is a placement index. It maps to a stride offset using the current grid width. The unprintable plate has a separately computed origin, so an overflow copy can belong to neither a real plate nor the unprintable plate after rebuilding. Loose files start with no plate assignments. Skipping arrangement preserves that state and the saved tower coordinates.
 
+Build a volume's convex hull before translating its float vertices to the origin. Centering first can change which near-coplanar vertices survive. Keep the translated hull only while the source mesh is unchanged. During packing, match the clockwise input to the offsetter and the libstdc++ ordering of equal-angle edges. Moving a join by one scaled unit can change the winning placement. A zero-area wipe tower still sets the search origin. The CLI leaves tower coordinates alone on newly created plates because the default-position callback requires a GUI plater.
+
+FirstFit uses libstdc++ introsort. Its sequential comparison checks the area ratio against 20% before comparing filament IDs. This can violate the strict weak ordering required by C++ sort. For example, increasing areas of 100, 115 and 130 with increasing filament IDs put the first before the second and the second before the third, but the third before the first. Reproduce the reference partition and insertion decisions, including the first-element probe for the first 16 items, with explicit bounds on scans. The step oracle covers three sequential items, 18 mixed copies and 32 equal copies.
+
 ## 5. Unsafe code
 
 `unsafe_code` is denied for the workspace. A boundary that needs it (GPU, OS, vendor plug-ins) gets its own crate, an `#[allow]` with a reason, and an entry here. There are none so far.
@@ -67,13 +71,17 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 - **Shared extruders** (`Extruder.hpp`) leave the local position and retracted length uninitialized on construction. Rust initializes both to zero and preserves them on subsequent shared resets.
 - **Preheating a negative tool** (`GCodeProcessor.cpp`, `process_line_T`): for `T-2` in a script, `std::clamp` gets its arguments in the wrong order and lets the number through. The reference then reads in front of the list of temperatures and writes what it finds, such as `M104 S0 T-2`. The port writes no preheat line for such a tool and keeps the cooldown before it.
 - **PressureEqualizer** indexes the diameter vector without checking tool IDs. Finished Bambu files contain T1000 and T1100. Rust returns an error for an unknown tool. The replay provides diameters through index 1100 to both implementations to make this comparison defined.
+- **More filaments than the project has** (`OrcaSlicer.cpp`, `--load-filaments` with a project): the reference writes the settings of the extra filaments past the end of the project's lists. The port appends them.
+- **Invalid values in list settings of a project** (`Config.hpp`, `get_at`): an item such as `2` for a switch leaves an empty list, and reading its first element returns leftover memory, which was the default in every run seen. The port uses the default. With replaced presets as well, the reference can crash (project 23 of seed 6, `project.py` ways `presets options old`); the port reports invalid settings.
 - **ConflictChecker** races on the shared flag in its parallel loop and reports whichever layer publishes a conflict first. The port visits layers from the bottom up and returns the first conflict in raster order.
+- **Prime tower box in exported projects** (`bbs_3mf.cpp`, plate JSON): the reference never sets the area and layer height of the tower's entry. The port writes 0.
+- **Small pictures of plates that are not square** (`bbs_3mf.cpp`): shrinking to 128×128 reads past the picture. The port stays inside.
 
 Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text, and `diff_ex` with two single polygons (`ClipperUtils.cpp`), which ignores its safety offset. `PrintObject::clip_fill_surfaces` is not ported: the constant `infill_only_where_needed` turns it off.
 
 ## 7. Known differences
 
-Object mass follows nozzle midpoints in the sliced islands. The plate includes brim and support, each copy has separate support totals, and only assemblies with several connected bodies get body totals. Belt slicing remains an explicit export error. The CLI cannot yet load multiple instances or modifiers from 3MF, so the exporter test constructs them directly.
+Object mass follows nozzle midpoints in the sliced islands. The plate includes brim and support, each copy has separate support totals, and only assemblies with several connected bodies get body totals. Belt statistics undo the machine transform before mapping nozzle positions to model coordinates. The CLI cannot yet load multiple instances or modifiers from 3MF, so the exporter test constructs them directly.
 
 For `--inspect-mesh`, compute each input hull before centering its float vertices. Reversing those operations changes the first face normal on `extruder_idler.obj`. The third row of the dynamic point transform in `Point.cpp` sums from the right, observable on `V.obj`. Inspection uses Grisu2 for the same decimal tie choices as nlohmann JSON. The normals go through the inverse of a block of run-time size, for which Eigen uses LU decomposition, and a face that points down gets its frame from a singular value decomposition; `inspect.rs` rounds like both. Hull merges unsupported by the mesh crate return errors. Ground-face transforms remain separate work. The paint inspector takes a model from the project reader, including its split facets. General CLI 3MF loading remains separate.
 
@@ -203,3 +211,18 @@ The Rust importer reads preset JSON directly from the archive and rejects
 paths that escape its root. It limits the combined decompressed JSON to
 64 MiB so a small compressed file cannot exhaust memory through expansion.
 This is a Rust limit. Bed textures and models are not imported yet.
+
+### Vendor preset caches
+
+An `.opc` stores the settings declared by each preset. Inheritance and includes
+are applied after reading, using the installed filament library. The version
+stamp uses four fields while the vendor record stores three. Dictionary
+indices follow first use, and printer models retain manifest order.
+
+The CLI reads installed vendors without writing caches, and only from the
+`system` directory of the data directory. The shipped `resources/profiles`
+serve to refresh the presets named in a project.
+Explicit source files still use JSON. `PresetBundle::generate_vendor_cache`
+writes a cache on request. Rust checks both format versions, limits the body
+to 32 MiB and accepts up to 65,535 elements per sequence. The C++ reader
+checks the body version and ignores the redundant header version.

@@ -56,7 +56,7 @@ fn object_placeholders(print: &Print, config: &mut DynamicConfig) {
     let (mut first_name, mut input) = (None, String::new());
     for object in &print.model.objects {
         let mut printable = None;
-        for instance in object.instances.iter().filter(|i| i.printable && object.printable) {
+        for instance in object.instances.iter().filter(|i| i.is_printable(object)) {
             printable = Some(instance);
             instances += 1;
         }
@@ -441,4 +441,19 @@ impl Exporter<'_> {
         let active = c.support_chamber_temp_control && used.iter().any(|f| on(&c.activate_chamber_temp_control, *f));
         used.iter().map(|f| *get_at(&c.chamber_temperature, *f)).max().filter(|t| active && *t > 0)
     }
+}
+
+#[test]
+fn filename_comes_from_the_first_instance_on_this_plate() {
+    let mut print = Print::default();
+    for name in ["two_hollow_squares.obj", "A.obj"] {
+        let object = print.model.add_object();
+        object.name = name.into();
+        object.add_instance(Default::default());
+    }
+    print.model.objects[0].instances[0].print_volume_state = orca_model::PrintVolumeState::FullyOutside;
+    let mut config = DynamicConfig::default();
+    object_placeholders(&print, &mut config);
+    assert_eq!(config.string("input_filename_base"), Some("A"));
+    assert_eq!(config.int("num_instances"), Some(1));
 }

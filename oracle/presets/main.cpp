@@ -120,7 +120,7 @@ int main(int argc, char **argv) {
   for (int i = 4; i < argc; i++)
     sources.push_back({argv[i], argv[3]});
   auto result = bundle.load_vendors(
-      sources, ForwardCompatibilitySubstitutionRule::Enable, false);
+      sources, ForwardCompatibilitySubstitutionRule::Enable, std::getenv("OPC") != nullptr);
   std::cerr << result.second;
   for (const auto &[id, v] : bundle.vendors) {
     Json models = Json::object();

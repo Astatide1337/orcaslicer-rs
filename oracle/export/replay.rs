@@ -187,6 +187,20 @@ fn stored_cases_are_identical() {
     });
 }
 
+#[test]
+fn first_tool_change_only_sees_complete_start_lines() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../oracle/export/cases/s30_0");
+    let file = dir.join("plate_1.gcode");
+    let official = std::fs::read_to_string(&file).unwrap();
+    for (start, expected) in [("T1", "; previous -1"), ("T1\n", "; previous 1")] {
+        let mut config = settings(&file, &official);
+        config.set("machine_start_gcode", Value::String(start.into())).unwrap();
+        config.set("change_filament_gcode", Value::String("; previous {previous_extruder}".into())).unwrap();
+        let export = slice(config, read_model(&models(&dir)), &official, None);
+        assert_eq!(export.gcode.lines().find(|l| l.starts_with("; previous ")), Some(expected));
+    }
+}
+
 /// Whatever the official program does with these settings, none of it may come out silently different.
 #[test]
 fn unported_plates_are_refused() {
@@ -205,10 +219,6 @@ fn unported_plates_are_refused() {
         print.apply(model, config).unwrap();
         orca_export::plate::process(&mut print, 0).err().map(|e| e.to_string()).unwrap_or_default()
     };
-    let farthest = [("farthest_point_timelapse", "1")];
-    assert!(refusal(&farthest, &|_| {}).contains("Farthest point"));
-    let template = [("time_lapse_gcode", "M117 X{timelapse_pos_x}")];
-    assert!(refusal(&template, &|_| {}).contains("timelapse"));
     let by_object = [("print_sequence", "by object")];
     let copy = |m: &mut Model| {
         m.objects[0].add_instance(Transformation::default());

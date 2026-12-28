@@ -130,11 +130,45 @@ void layout(int mode, int side, int count, int small, int avoid, int x, int y, D
     }
     std::cout << std::endl;
 }
+// Replay the scaled contours just before the CLI calls arrange().
+void contours(int size, int n, int k, int seq, int rotate, int height) {
+    ArrangeParams p;
+    p.parallel = false;
+    p.is_seq_print = seq;
+    p.allow_rotations = rotate;
+    p.printable_height = height;
+    std::cin >> p.clearance_height_to_rod >> p.clearance_height_to_lid >> p.allow_multi_materials_on_same_plate;
+    Points bed(size);
+    for (auto &v : bed)
+        std::cin >> v.x() >> v.y();
+    ArrangePolygons a(n), b(k);
+    for (auto list : {&a, &b})
+        for (auto &item : *list) {
+            int id, count;
+            std::cin >> item.bed_idx >> item.inflation >> item.height >> item.rotation >> item.is_wipe_tower >>
+                item.first_bed_temp >> id >> count;
+            item.is_virt_object = list == &b;
+            item.extrude_ids = {id};
+            item.poly.contour.points.resize(count);
+            for (auto &v : item.poly.contour.points)
+                std::cin >> v.x() >> v.y();
+        }
+    arrange(a, b, bed, p);
+    std::cout << "RESULT";
+    for (auto &item : a)
+        std::cout << ' ' << item.bed_idx << ' ' << item.translation.x() << ' ' << item.translation.y() << ' '
+                  << bits(item.rotation);
+    std::cout << std::endl;
+}
 int main() {
     boost::log::core::get()->set_logging_enabled(false);
     auto defaults = DynamicPrintConfig::full_print_config();
     int width, depth, seq, exclude, tools, n, rotate;
     while (std::cin >> width >> depth >> seq >> exclude >> tools >> n >> rotate) {
+        if (width == -5) {
+            contours(depth, seq, exclude, tools, n, rotate);
+            continue;
+        }
         if (width < 0) {
             layout(width, depth, seq, exclude, tools, n, rotate, defaults);
             continue;

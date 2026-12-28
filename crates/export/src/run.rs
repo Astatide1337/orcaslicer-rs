@@ -4,10 +4,13 @@ use crate::exporter::{Exporter, fail, on};
 use crate::layer::{LayerResult, LayerToPrint};
 use crate::placeholders::{Start, parser_of};
 use crate::plate::{Plate, has_extrusions};
+use crate::summary::FilamentUse;
 use crate::tool::ChangeOptions;
 use crate::tools::{self, ToolOrdering, by_object};
 use crate::tower::TowerState;
-use orca_config::enums::{GCodeFlavor, PowerLossRecoveryMode, WipeTowerType};
+use orca_config::enums::{
+    GCodeFlavor, PowerLossRecoveryMode, PrintSequence, PrinterStructure, TimelapseType, WipeTowerType,
+};
 use orca_config::option::{Value, get_at};
 use orca_config::static_config::PrintConfig;
 use orca_gcode::processor::scan::last_filament;
@@ -28,6 +31,7 @@ pub struct Export {
     pub result: ProcessorResult,
     pub usage: Usage,
     pub warnings: Vec<String>,
+    pub filaments: FilamentUse,
 }
 
 /// The file, and the processor that reads along to find out how long it takes.
@@ -149,11 +153,17 @@ fn sets_temperature(gcode: &str, [set, wait]: [i64; 2], g10: bool) -> (bool, Opt
 }
 
 /// The number of different heights, where those that almost meet count once.
-fn count_heights<'a>(objects: impl IntoIterator<Item = &'a PrintObject>) -> usize {
+fn count_heights<'a>(belt: bool, objects: impl IntoIterator<Item = &'a PrintObject>) -> usize {
     let mut zs = vec![];
     for o in objects {
-        zs.extend(o.layers.iter().map(|l| l.print_z));
-        zs.extend(o.support_layers.iter().map(|l| l.print_z));
+        zs.extend(
+            o.layers
+                .iter()
+                .filter(|l| !belt || !l.belt_brim.is_empty() || l.regions.iter().any(has_extrusions))
+                .map(|l| l.print_z),
+        );
+        zs.extend(o.belt_prologue.iter().map(|l| l.print_z));
+        zs.extend(o.support_layers.iter().filter(|l| !belt || !l.fills.entities.is_empty()).map(|l| l.print_z));
     }
     zs.sort_by(f64::total_cmp);
     zs.dedup();
@@ -168,17 +178,28 @@ fn layers_of<'a>(print: &'a Print, object: usize, warnings: &mut Vec<String>) ->
     let mut out: Vec<LayerToPrint> = vec![];
     let mut gaps = vec![];
     let mut last: Option<(f64, bool)> = None;
+    let mut bands = o.belt_prologue.iter().peekable();
     let mut layers = o.layers.iter().peekable();
     let mut supports = o.support_layers.iter().peekable();
-    while layers.peek().is_some() || supports.peek().is_some() {
-        let z = layers.peek().map_or(f64::MAX, |l| l.print_z).min(supports.peek().map_or(f64::MAX, |s| s.print_z));
+    while layers.peek().is_some() || supports.peek().is_some() || bands.peek().is_some() {
+        let z = bands
+            .peek()
+            .map_or(f64::MAX, |l| l.print_z)
+            .min(layers.peek().map_or(f64::MAX, |l| l.print_z).min(supports.peek().map_or(f64::MAX, |s| s.print_z)));
         let at = LayerToPrint {
             object,
+            band: bands.next_if(|l| l.print_z <= z + EPSILON),
             layer: layers.next_if(|l| l.print_z <= z + EPSILON),
             support: supports.next_if(|s| s.print_z <= z + EPSILON),
         };
         let object_prints = at.layer.is_some_and(|l| l.regions.iter().any(has_extrusions));
-        let prints = object_prints || at.support.is_some_and(|s| !s.fills.entities.is_empty());
+        let prints = at.band.is_some() || object_prints || at.support.is_some_and(|s| !s.fills.entities.is_empty());
+        if print.settings.config.belt_printer && !prints {
+            if at.layer.is_some_and(|l| !l.belt_brim.is_empty()) {
+                out.push(at);
+            }
+            continue;
+        }
         if out.is_empty() && !prints {
             return Err(fail(
                 "One object has an empty first layer and can't be printed. Please Cut the bottom or enable supports.",
@@ -191,9 +212,15 @@ fn layers_of<'a>(print: &'a Print, object: usize, warnings: &mut Vec<String>) ->
             if last.is_some_and(|l| l.1) {
                 gap = gap.max(c.raft_contact_distance);
             }
-            let height = at.layer.map_or_else(|| at.support.map_or(0., |s| s.height), |l| l.height);
+            let height = at.layer.map_or_else(
+                || at.support.map_or_else(|| at.band.map_or(0., |b| b.height), |s| s.height),
+                |l| l.height,
+            );
             let below = last.map_or(0., |l| l.0);
-            if at.print_z() > below + height + gap.max(0.) + 2. * EPSILON {
+            if (object_prints || at.support.is_some())
+                && (!print.settings.config.belt_printer || last.is_some())
+                && at.print_z() > below + height + gap.max(0.) + 2. * EPSILON
+            {
                 gaps.push((below, at.print_z()));
             }
             last = Some((at.print_z(), at.support.is_some()));
@@ -430,7 +457,8 @@ impl<'a> Exporter<'a> {
             output.write("; MACHINE_START_GCODE_END\n");
         }
         self.writer.position_clear = false;
-        self.start_filament = last_filament(&(gcode + "\n")).map(usize::from);
+        // Scan the template itself. The newline added by output.line is not part of it.
+        self.start_filament = last_filament(&gcode).map(usize::from);
         if let Some(speed) =
             self.exhaust_fan(&c.activate_air_filtration_during_print, &c.during_print_exhaust_fan_speed)
         {
@@ -512,6 +540,7 @@ impl<'a> Exporter<'a> {
         // Which object the order is for, and the order.
         let mut plan: Option<(usize, ToolOrdering)> = None;
         for &(o, copy) in &self.plate.instances {
+            self.state.photos.printed.push(o);
             let last = plan.as_ref().and_then(|p| p.1.last);
             let known = plan.take_if(|p| p.0 == o && p.1.first == last);
             let order = match known {
@@ -520,7 +549,7 @@ impl<'a> Exporter<'a> {
             };
             let Some(filament) = order.first.map(|f| f as usize) else { continue };
             let shift = self.print.objects[o].instances[copy].shift;
-            self.set_origin([self.scale.unscaled(shift.x), self.scale.unscaled(shift.y)]);
+            self.instance_origin(shift);
             if finished > 0 {
                 self.next_object(output, finished, filament)?;
             }
@@ -530,8 +559,10 @@ impl<'a> Exporter<'a> {
             let layers = layers_of(self.print, o, warnings)?;
             let layers: Vec<_> = layers.into_iter().map(|l| (l.print_z(), vec![l])).collect();
             self.stream(output, filters, &layers, &order, Some(copy))?;
+            self.filament_use.add(&order);
             self.disable_recovery(output);
             self.state.second_layer_done = false;
+            self.state.belt_in_band = false;
             finished += 1;
             plan = Some((o, order));
         }
@@ -644,9 +675,9 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     };
     let orders = if by_object(c) { &orders[..] } else { std::slice::from_ref(&plate.tools) };
     exporter.layer_count = if single {
-        print.objects.iter().map(|o| count_heights([o]) * o.instances.len()).sum::<usize>()
+        print.objects.iter().map(|o| count_heights(c.belt_printer, [o]) * o.instances.len()).sum::<usize>()
     } else {
-        count_heights(&print.objects)
+        count_heights(c.belt_printer, &print.objects)
     } as u32;
     let start = exporter.start(orders)?;
     let mut writer = GCodeWriter::new(c.clone(), plate.filaments.clone());
@@ -670,6 +701,7 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     } else {
         exporter.most_used_extruder = orders[0].most_used_extruder(c);
         exporter.stream(&mut output, &mut filters, &layers, &orders[0], None)?;
+        exporter.filament_use.add(&orders[0]);
         exporter.disable_recovery(&mut output);
         if exporter.tower_state.is_some() {
             output.write(&exporter.finish_tower()?);
@@ -680,7 +712,12 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     let Output { text, mut processor } = output;
     processor.result.seam_gap = exporter.seam_totals.gap;
     processor.result.seam_scarf = exporter.seam_totals.scarf;
+    processor.support_traditional_timelapse = !exporter.flawed_photos;
+    let i3 = c.printer_structure == PrinterStructure::I3;
+    processor.timelapse_warning = u8::from(i3 && c.spiral_mode)
+        | u8::from(i3 && c.print_sequence == PrintSequence::ByObject) << 1
+        | u8::from(c.timelapse_type == TimelapseType::Smooth && !c.enable_prime_tower) << 2;
     let values = ExportValues { tower_cost: usage.tower_cost, tower_filament: usage.tower };
     let (result, gcode) = processor.finalize_export(&text, &values);
-    Ok(Export { gcode, result, usage, warnings })
+    Ok(Export { gcode, result, usage, warnings, filaments: exporter.filament_use })
 }

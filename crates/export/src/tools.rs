@@ -3,7 +3,7 @@ use crate::exporter::fail;
 use orca_config::Value;
 use orca_config::enums::PrintSequence;
 use orca_config::static_config::PrintConfig;
-use orca_slicer::print::tool_ordering::SupportLayer;
+use orca_slicer::print::tool_ordering::{BeltBrim, SupportLayer};
 pub use orca_slicer::print::tool_ordering::{LayerTools, ToolOrdering};
 use orca_slicer::print::{Error, Print, PrintObject, PrintSettings, Result};
 use orca_toolpath::{ExtrusionEntity, ExtrusionRole};
@@ -18,16 +18,27 @@ fn support_layers(o: &PrintObject) -> Vec<SupportLayer> {
     layers.collect()
 }
 
+fn bands(o: &PrintObject) -> BeltBrim {
+    BeltBrim {
+        prologue: o.belt_prologue.iter().map(|l| (l.print_z, true)).collect(),
+        coincident: o.layers.iter().enumerate().filter_map(|(i, l)| (!l.belt_brim.is_empty()).then_some(i)).collect(),
+    }
+}
+
 /// All objects, layer by layer. `primes` when a tower of the second type is allowed.
 pub fn of_print(print: &Print, primes: bool) -> Result<ToolOrdering> {
     let support: Vec<_> = print.objects.iter().map(support_layers).collect();
-    check(print, ToolOrdering::for_print(print, &support, None, primes)?)
+    let brims: Vec<_> = print.objects.iter().map(bands).collect();
+    check(print, ToolOrdering::for_print_with_bands(print, &support, &brims, None, primes)?)
 }
 
 /// One object on its own, after another one that ended with the filament `last`.
 pub fn of_object(print: &Print, object: usize, last: Option<usize>) -> Result<ToolOrdering> {
     let o = &print.objects[object];
-    check(print, ToolOrdering::for_object(print, o, &support_layers(o), last.map(|f| f as u32), false)?)
+    check(
+        print,
+        ToolOrdering::for_object_with_bands(print, o, &support_layers(o), &bands(o), last.map(|f| f as u32), false)?,
+    )
 }
 
 fn check(print: &Print, order: ToolOrdering) -> Result<ToolOrdering> {
@@ -43,7 +54,7 @@ fn check(print: &Print, order: ToolOrdering) -> Result<ToolOrdering> {
 /// `Print::update_filament_maps_to_config`: writes down which nozzle every filament ended up with.
 /// Every extruder has one nozzle here, so that is the extruder counted from zero.
 pub(crate) fn assign_nozzles(settings: &mut PrintSettings) {
-    let filaments = settings.config.filament_diameter.len();
+    let filaments = settings.config.filament_colour.len();
     let sized = |map: &[i32], default| if map.len() == filaments { map.to_vec() } else { vec![default; filaments] };
     let extruders = sized(&settings.config.filament_map, 1);
     let volumes = sized(&settings.config.filament_volume_map, 0);

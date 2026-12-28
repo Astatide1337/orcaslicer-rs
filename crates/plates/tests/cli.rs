@@ -66,6 +66,7 @@ fn project_plate_data() {
         .collect(),
         instances: vec![],
         objects_and_instances: vec![],
+        ..Default::default()
     };
     l.load_from_3mf_structure(&m, &[data]).unwrap();
     let p = &l.plates[0];

@@ -43,7 +43,15 @@ fn main() -> Result<()> {
         write!(out, "{}", if c.load_json_file(Path::new(&a[3]), &mut ctx, true).is_ok() { "ok" } else { "error" })?;
         return Ok(());
     }
+    if let Some(dir) = std::env::var_os("GENERATE_OPC") {
+        for id in &a[4..] {
+            PresetBundle::generate_vendor_cache(Path::new(&a[3]), id, Path::new(&dir))?;
+        }
+    }
     let mut b = PresetBundle::load_vendors(Path::new(&a[3]), &a[4..], &mut ctx)?;
+    if !b.failed_vendors.is_empty() {
+        return Err(format!("{:?}", b.failed_vendors).into());
+    }
     for (id, v) in &b.vendors {
         let models: BTreeMap<_, _> = v
             .models

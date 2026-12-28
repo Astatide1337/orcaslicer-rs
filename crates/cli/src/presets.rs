@@ -29,14 +29,16 @@ pub struct Presets {
     vendors: BTreeMap<PathBuf, PresetBundle>,
     /// The data directory. Without one the original looks in the current directory.
     data: PathBuf,
+    /// The vendors that come with the program.
+    profiles: PathBuf,
     installed: OnceCell<std::result::Result<PresetBundle, Reason>>,
 }
 
 type Reason = String;
 
 impl Presets {
-    pub fn new(data: PathBuf) -> Self {
-        Self { data, ..Self::default() }
+    pub fn new(data: PathBuf, profiles: PathBuf) -> Self {
+        Self { data, profiles, ..Self::default() }
     }
 
     /// Presets of the data directory: those installed and those of the user.
@@ -126,6 +128,22 @@ impl Presets {
         }
     }
 
+    /// `resolve_system_preset`: the settings that a vendor gives the preset now. None if no vendor has it.
+    pub fn current(&mut self, kind: Kind, name: &str) -> Option<&DynamicConfig> {
+        let vendor = PresetBundle::find_vendor(&self.profiles, kind, name)?;
+        let file =
+            |root: &Path, extension: &str| Some(root.join(format!("{vendor}.{extension}"))).filter(|f| f.is_file());
+        let system = self.data.join("system");
+        let installed = file(&system, "json").or_else(|| file(&system, "opc")).is_some();
+        let root = if installed { &system } else { &self.profiles };
+        let source = file(root, "json").or_else(|| file(root, "opc"))?;
+        if !self.vendors.contains_key(&source) {
+            let cached = source.extension().is_some_and(|e| e == "opc");
+            self.vendors.insert(source.clone(), load_vendor(root, &vendor, cached).ok()?);
+        }
+        self.vendors[&source].collection(kind).find(name).map(|p| &p.config)
+    }
+
     /// The preset that the data directory holds in `file`.
     fn user(&mut self, file: &Path, kind: Kind) -> std::result::Result<DynamicConfig, Reason> {
         let missing = "Preset was not found in the loaded bundle";
@@ -152,7 +170,7 @@ impl Presets {
                 continue;
             }
             if !self.vendors.contains_key(&manifest) {
-                self.vendors.insert(manifest.clone(), load_vendor(root, vendor)?);
+                self.vendors.insert(manifest.clone(), load_vendor(root, vendor, false)?);
             }
             let text = std::fs::read(&manifest).map_err(|e| e.to_string())?;
             let list: serde_json::Value = serde_json::from_slice(&text).map_err(|e| e.to_string())?;
@@ -203,13 +221,12 @@ fn load_installed(data: &Path) -> orca_presets::Result<PresetBundle> {
 }
 
 /// A vendor with the common filaments that its own may build on.
-fn load_vendor(root: &Path, vendor: &str) -> std::result::Result<PresetBundle, Reason> {
-    let library = "OrcaFilamentLibrary";
-    let mut names = vec![vendor.to_string()];
-    if vendor != library && root.join(format!("{library}.json")).is_file() {
-        names.push(library.into());
-    }
+fn load_vendor(root: &Path, vendor: &str, cached: bool) -> std::result::Result<PresetBundle, Reason> {
     let mut context = SubstitutionContext::new(SubstitutionRule::Enable);
-    PresetBundle::load_vendors(root, &names, &mut context)
-        .map_err(|e| format!("Vendor bundle contains invalid presets: {e}"))
+    let invalid = |e: &dyn std::fmt::Display| format!("Vendor bundle contains invalid presets: {e}");
+    let bundle = PresetBundle::load_source_vendor(root, vendor, cached, &mut context).map_err(|e| invalid(&e))?;
+    match bundle.failed_vendors.values().chain(&bundle.warnings).next() {
+        Some(error) => Err(invalid(error)),
+        None => Ok(bundle),
+    }
 }

@@ -1,8 +1,10 @@
 //! Merges printer, process and filaments with the options of the command line into the settings of a project.
 
 use crate::presets::Loaded;
+use crate::project::{Source, is_smooth_timelapse, kept_keys};
 use crate::report::{
-    CONFIG_FILE_ERROR, INVALID_PRINTER_TECH, INVALID_VALUES, MIXED_FILAMENT_INVALID, PROCESS_NOT_COMPATIBLE, Result,
+    CONFIG_FILE_ERROR, INVALID_PRINTER_TECH, INVALID_VALUES, MIXED_FILAMENT_INVALID, NEW_MACHINE_NOT_SUPPORTED,
+    PROCESS_NOT_COMPATIBLE, Result, unported,
 };
 use crate::run::Run;
 use orca_config::enums::{BedType, ConfigEnum, ExtruderType, NozzleVolumeType, PrinterTechnology};
@@ -10,18 +12,20 @@ use orca_config::escape::{escape_strings, unescape_strings};
 use orca_config::flush::{FLUSH_VOLUME_TO_SUPPORT, FlushVolumes, MIN_FLUSH_VOLUME_FROM_SUPPORT, parse_color4};
 use orca_config::keys::{FILAMENT_DEV_OPTIONS, FILAMENT_OPTIONS_WITH_VARIANT};
 use orca_config::option::get_at;
-use orca_config::variants::{MACHINE, get_extruder_variant_string, normalize_filament_values};
+use orca_config::variants::{MACHINE, PROCESS, get_extruder_variant_string, normalize_filament_values};
 use orca_config::{ConfigError, ConfigOption, DynamicConfig, Value};
 use orca_presets::{Kind, Preset, PresetBundle};
+use orca_project::{EmbeddedPreset, PresetKind};
+use std::collections::BTreeSet;
 use std::path::Path;
 
-fn invalid(e: impl std::fmt::Display) -> i32 {
+pub fn invalid(e: impl std::fmt::Display) -> i32 {
     eprintln!("{e}");
     CONFIG_FILE_ERROR
 }
 
 /// An option of a type that never fails to be created because the settings define it.
-fn option<'a>(config: &'a mut DynamicConfig, key: &str) -> &'a mut ConfigOption {
+pub fn option<'a>(config: &'a mut DynamicConfig, key: &str) -> &'a mut ConfigOption {
     config.get_or_create(key).unwrap_or_else(|| panic!("{key} is an option"))
 }
 fn strings<'a>(config: &'a mut DynamicConfig, key: &str) -> &'a mut Vec<String> {
@@ -48,13 +52,23 @@ fn floats<'a>(config: &'a mut DynamicConfig, key: &str) -> &'a mut Vec<f64> {
 pub struct Files {
     machine: Option<Loaded>,
     process: Option<Loaded>,
-    /// With the number of the slot from 1 up. A slot whose name is empty has none.
-    filaments: Vec<(usize, Loaded)>,
+    filaments: Vec<Slot>,
     filament_count: usize,
+    /// The process that the printer recommends.
+    default_process: String,
+}
+
+/// A filament and its number from 1 up. A slot whose name is empty has none.
+#[derive(Debug)]
+struct Slot {
+    number: usize,
+    loaded: Loaded,
+    /// The project names the filament, and its vendor may have changed it since.
+    refreshed: bool,
 }
 
 /// Only printers that melt filament are supported.
-fn check_technology(run: &Run, loaded: Option<&DynamicConfig>) -> Result<()> {
+pub fn check_technology(run: &Run, loaded: Option<&DynamicConfig>) -> Result<()> {
     let of = |c: &DynamicConfig| c.enumeration::<PrinterTechnology>("printer_technology");
     let typed = of(&run.given).unwrap_or(PrinterTechnology::Fff);
     let wrong = match loaded {
@@ -94,7 +108,7 @@ pub fn load_files(run: &mut Run) -> Result<Files> {
     }
     for (index, name) in names.iter().enumerate() {
         let loaded = if name.is_empty() { default.clone() } else { Some(load_filament(run, name)?) };
-        files.filaments.extend(loaded.map(|l| (index + 1, l)));
+        files.filaments.extend(loaded.map(|loaded| Slot { number: index + 1, loaded, refreshed: false }));
     }
     Ok(files)
 }
@@ -114,7 +128,7 @@ fn system_name(loaded: &Loaded) -> &str {
     if loaded.is_system { &loaded.name } else { loaded.inherits() }
 }
 
-fn check_compatible(files: &Files) -> Result<()> {
+fn is_compatible(process: &DynamicConfig, machine: &DynamicConfig, machine_name: &str) -> bool {
     let preset = |name: &str, kind, config: &DynamicConfig| Preset {
         name: name.into(),
         kind,
@@ -127,18 +141,42 @@ fn check_compatible(files: &Files) -> Result<()> {
         config: config.clone(),
         excluded_from: Default::default(),
     };
-    let named = |l: &Option<Loaded>| l.as_ref().is_some_and(|l| !l.name.is_empty());
-    let compatible = match (&files.process, &files.machine) {
-        (Some(process), machine) if named(&files.process) => {
-            let machine = match machine {
-                Some(m) if !m.name.is_empty() => preset(system_name(m), Kind::Machine, &m.config),
-                _ => preset("", Kind::Machine, &DynamicConfig::default()),
-            };
-            preset("__compat_check", Kind::Process, &process.config).compatible_with(&machine)
+    preset("__compat_check", Kind::Process, process).compatible_with(&preset(machine_name, Kind::Machine, machine))
+}
+
+/// Whether the printer replaces one that the process of the project was made for. Fails if they do not fit at all.
+fn check_compatible(machine: Option<&Loaded>, process: Option<&Loaded>, source: &Source) -> Result<bool> {
+    let compatible = match (machine, process) {
+        (Some(machine), Some(process)) => is_compatible(&process.config, &machine.config, system_name(machine)),
+        (Some(machine), None) => {
+            let mut process = source.config.clone();
+            if process.strings("compatible_printers").is_none_or(<[_]>::is_empty) && !source.printers.is_empty() {
+                process.insert("compatible_printers", Value::Strings(source.printers.clone()));
+            }
+            let group = process.strings("compatible_machine_expression_group").and_then(<[_]>::first).cloned();
+            if process.string("compatible_printers_condition").is_none_or(str::is_empty)
+                && let Some(condition) = group.filter(|c| !c.is_empty())
+            {
+                process.insert("compatible_printers_condition", Value::String(condition));
+            }
+            is_compatible(&process, &machine.config, system_name(machine))
         }
-        _ => true,
+        (None, Some(process)) => is_compatible(&process.config, &source.config, &source.printer.system),
+        (None, None) => source.printers.is_empty() || source.printers.contains(&source.printer.system),
     };
-    if compatible { Ok(()) } else { Err(PROCESS_NOT_COMPATIBLE.into()) }
+    if compatible {
+        return Ok(false);
+    }
+    let Some(machine) = machine.filter(|m| !source.printer.name.is_empty() && m.name != source.printer.name) else {
+        return Err(PROCESS_NOT_COMPATIBLE.into());
+    };
+    let upward = source.upward.iter().any(|name| name == system_name(machine));
+    match process {
+        _ if upward => Ok(true),
+        None => Ok(true),
+        Some(_) if !source.upward.is_empty() => Err(NEW_MACHINE_NOT_SUPPORTED.into()),
+        Some(_) => Err(PROCESS_NOT_COMPATIBLE.into()),
+    }
 }
 
 /// Kept in files but no settings of a project.
@@ -238,7 +276,7 @@ fn default_bed_type(config: &DynamicConfig, installed: &PresetBundle) -> BedType
 }
 
 /// One value per nozzle. A nozzle that the list leaves out takes the first.
-fn per_nozzle<E: ConfigEnum>(config: &DynamicConfig, keys: &[&str], nozzles: usize, default: E) -> Vec<E> {
+pub fn per_nozzle<E: ConfigEnum>(config: &DynamicConfig, keys: &[&str], nozzles: usize, default: E) -> Vec<E> {
     let list = keys.iter().find_map(|k| config.enums(k).filter(|v| !v.is_empty()));
     let value = |i| list.and_then(|v| E::from_i32(*get_at(v, i))).unwrap_or(default);
     (0..nozzles).map(value).collect()
@@ -279,53 +317,111 @@ pub struct Project {
     pub printer_name: String,
     pub filament_count: usize,
     pub nozzles: usize,
+    /// The command line gives a filament another colour than the project has.
+    pub recolored: bool,
+    /// The process of the project for its new printer.
+    pub process: Option<EmbeddedPreset>,
 }
 
-pub fn merge(run: &mut Run, files: Files) -> Result<Project> {
-    check_compatible(&files)?;
-    let count = files.filament_count;
-    let mut config = DynamicConfig::default();
-    strings(&mut config, "different_settings_to_system").resize(count + 2, String::new());
-    strings(&mut config, "inherits_group").resize(count + 2, String::new());
-    let given = files.process.as_ref().and_then(|p| p.config.strings("different_settings_to_system"));
-    if let Some(different) = given.and_then(<[String]>::first).cloned() {
-        strings(&mut config, "different_settings_to_system")[0] = different;
+/// Adds a setting to those that differ from a preset.
+fn add_key(list: &mut String, key: &str) {
+    let mut keys = vec![];
+    unescape_strings(list, &mut keys);
+    if list.is_empty() {
+        *list = key.into();
+    } else if !keys.iter().any(|k| k == key) {
+        list.push(';');
+        list.push_str(key);
+    }
+}
+
+/// The settings that the files, the project and the command line make together.
+pub fn merge(run: &mut Run, mut files: Files, source: &Source) -> Result<Project> {
+    let count = if source.filaments.is_empty() { files.filament_count } else { source.filaments.len() };
+    let mut config = source.config.clone();
+    let names: BTreeSet<&str> = files.filaments.iter().map(|s| s.loaded.name.as_str()).collect();
+    let mut one_filament = source.native && files.filament_count > 0 && names.len() == 1;
+    if source.native && run.flag("uptodate") {
+        return Err(unported("--uptodate with a project"));
+    }
+    // Without any change of its own the project keeps its settings even if the presets are different by now.
+    let keep = source.different.iter().all(String::is_empty);
+    let kept = if keep { kept_keys(&config) } else { BTreeSet::new() };
+
+    let has_files = [files.machine.is_some(), files.process.is_some()];
+    let machine = files.machine.take().filter(|m| !m.name.is_empty());
+    let process = files.process.take().filter(|p| !p.name.is_empty());
+    if source.native && machine.is_none() {
+        for number in 1..=source.filaments.len() {
+            if files.filaments.iter().all(|s| s.number != number)
+                && let Some(loaded) = source.current_filament(&mut run.presets, number - 1)
+            {
+                files.filaments.push(Slot { number, loaded, refreshed: true });
+            }
+        }
+        files.filaments.sort_by_key(|s| s.number);
+    }
+    let switched = check_compatible(machine.as_ref(), process.as_ref(), source)?;
+    run.report.upward_machines.clone_from(&source.upward);
+    let mut embedded = None;
+    if source.native && switched {
+        let preset = process_for(source, &config, machine.as_ref().map_or("", |m| system_name(m)))?;
+        config.set("print_settings_id", Value::String(preset.name.clone())).map_err(invalid)?;
+        embedded = Some(preset);
+    }
+    if !has_files[0] {
+        source.refresh(&mut run.presets, &mut config, Kind::Machine, count + 1, keep)?;
+    }
+    if !has_files[1] {
+        source.refresh(&mut run.presets, &mut config, Kind::Process, 0, keep)?;
     }
 
-    let mut printer_name = String::new();
-    if let Some(mut machine) = files.machine.filter(|m| !m.name.is_empty()) {
-        if !machine.is_system {
-            strings(&mut config, "inherits_group")[count + 1] = machine.inherits().into();
-        }
+    strings(&mut config, "different_settings_to_system").resize(count + 2, String::new());
+    strings(&mut config, "inherits_group").resize(count + 2, String::new());
+    let given = process.as_ref().filter(|_| !source.native);
+    let given = given.and_then(|p| p.config.strings("different_settings_to_system")?.first().cloned());
+    if let Some(different) = &given {
+        strings(&mut config, "different_settings_to_system")[0].clone_from(different);
+    }
+
+    let mut printer_name = source.printer.system.clone();
+    let new_machine = machine.as_ref().map(|m| system_name(m).to_string());
+    if let Some(mut machine) = machine {
+        let parent = if machine.is_system { "" } else { machine.inherits() };
+        strings(&mut config, "inherits_group")[count + 1] = parent.into();
         strings(&mut config, "different_settings_to_system")[count + 1] = run.presets.different_settings(&machine);
         add_empty_gcodes(&mut machine.config, Kind::Machine);
         take(&mut config, &machine.config)?;
-        let model = machine.config.string("printer_model").unwrap_or_default();
-        apply_safe_limits(&run.resources, model, &mut config);
-        if !run.given.has("curr_bed_type")
+        if machine.name != source.printer.name {
+            let model = machine.config.string("printer_model").unwrap_or_default();
+            apply_safe_limits(&run.resources, model, &mut config);
+        }
+        if source.printer.name.is_empty()
+            && !run.given.has("curr_bed_type")
             && let Ok(installed) = run.presets.installed()
         {
             let preset = installed.printers.find_parent(&machine.name).map_or(&machine.config, |p| &p.config);
             let bed = default_bed_type(preset, installed).to_i32();
             config.set("curr_bed_type", Value::Enum(bed)).map_err(invalid)?;
         }
+        let profile = machine.config.string("default_print_profile").unwrap_or_default();
+        files.default_process = profile.into();
         printer_name = machine.name;
     }
     let nozzles = config.floats("nozzle_diameter").map_or(1, <[f64]>::len);
 
     strings(&mut config, "print_compatible_printers");
-    if let Some(process) = files.process.filter(|p| !p.name.is_empty()) {
-        if !process.is_system {
-            strings(&mut config, "inherits_group")[0] = process.inherits().into();
-        }
-        if strings(&mut config, "different_settings_to_system")[0].is_empty() {
-            strings(&mut config, "different_settings_to_system")[0] = run.presets.different_settings(&process);
-        }
+    let new_process = process.is_some();
+    if let Some(process) = process {
+        let parent = if process.is_system { "" } else { process.inherits() };
+        strings(&mut config, "inherits_group")[0] = parent.into();
+        let different = given.filter(|d| !d.is_empty()).unwrap_or_else(|| run.presets.different_settings(&process));
+        strings(&mut config, "different_settings_to_system")[0] = different;
         let printers = process.config.strings("compatible_printers").unwrap_or_default().to_vec();
         *strings(&mut config, "print_compatible_printers") = printers;
         take(&mut config, &process.config)?;
     }
-    for key in ["printer_extruder_variant", "print_extruder_variant"] {
+    for key in [MACHINE.variant, PROCESS.variant] {
         option(&mut config, key);
     }
     // A preset may bring shorter lists.
@@ -335,9 +431,9 @@ pub fn merge(run: &mut Run, files: Files) -> Result<Project> {
     }
 
     let typed = run.extra.enums("nozzle_volume_type").is_some_and(|v| !v.is_empty());
-    let source = if typed { &run.extra } else { &config };
+    let from = if typed { &run.extra } else { &config };
     let keys = ["nozzle_volume_type", "default_nozzle_volume_type"];
-    let volumes: Vec<NozzleVolumeType> = per_nozzle(source, &keys, nozzles, NozzleVolumeType::Standard);
+    let volumes: Vec<NozzleVolumeType> = per_nozzle(from, &keys, nozzles, NozzleVolumeType::Standard);
     let numbers = Value::Enums(volumes.iter().map(|v| v.to_i32()).collect());
     if run.extra.has("nozzle_volume_type") {
         run.extra.set("nozzle_volume_type", numbers.clone()).map_err(invalid)?;
@@ -345,10 +441,32 @@ pub fn merge(run: &mut Run, files: Files) -> Result<Project> {
     config.set("nozzle_volume_type", numbers).map_err(invalid)?;
     let drives = per_nozzle(&config, &["extruder_type"], nozzles, ExtruderType::DirectDrive);
 
-    if count > 0 {
-        merge_filaments(run, &mut config, files.filaments, count)?;
+    if switched {
+        strings(&mut config, "print_compatible_printers").extend(new_machine);
+        add_key(&mut strings(&mut config, "different_settings_to_system")[0], "compatible_printers");
+        let variants = |c: &DynamicConfig, key| c.strings(key).map_or(0, <[_]>::len);
+        let of_process = if new_process { &config } else { &source.config };
+        if source.volumes.len() != nozzles
+            || variants(of_process, PROCESS.variant) != variants(&config, MACHINE.variant)
+        {
+            if !new_process {
+                if files.default_process.is_empty() {
+                    return Err(CONFIG_FILE_ERROR.into());
+                }
+                let file = run.resources.join(format!("profiles/BBL/process_full/{}.json", files.default_process));
+                run.presets.load(&file.to_string_lossy(), &mut run.report)?;
+            }
+            return Err(unported("Printing a project with another number of nozzles or nozzle variants"));
+        }
     }
-    flush_volumes(run, &mut config, count, &drives, &volumes)?;
+
+    if files.filament_count > 0 || !files.filaments.is_empty() {
+        merge_filaments(run, &mut config, files.filaments, count, keep, &kept)?;
+    }
+    if let Some(colours) = run.extra.strings("filament_colour") {
+        one_filament &= colours.iter().filter(|c| !c.is_empty()).collect::<BTreeSet<_>>().len() <= 1;
+    }
+    let recolored = flush_volumes(run, &mut config, count, &source.volumes, &drives, &volumes)?;
     override_settings(run, &mut config)?;
     config.normalize_fdm(0);
 
@@ -376,7 +494,50 @@ pub fn merge(run: &mut Run, files: Files) -> Result<Project> {
         errors.iter().for_each(|(key, error)| eprintln!("{key}: {error}"));
         return Err(INVALID_VALUES.into());
     }
-    Ok(Project { config, printer_name, filament_count: count, nozzles })
+    if source.has_unknown_wrapping_detection() {
+        config.set("enable_wrapping_detection", Value::Bool(false)).map_err(invalid)?;
+    }
+    if one_filament && !needs_tower(run, &config) {
+        config.set("enable_prime_tower", Value::Bool(false)).map_err(invalid)?;
+        add_key(&mut strings(&mut config, "different_settings_to_system")[0], "enable_prime_tower");
+    }
+    Ok(Project { config, printer_name, filament_count: count, nozzles, recolored, process: embedded })
+}
+
+/// The process of the project as a preset that works with another printer too.
+fn process_for(source: &Source, config: &DynamicConfig, printer: &str) -> Result<EmbeddedPreset> {
+    let name = &source.process.name;
+    let own = source.presets.iter().find(|p| p.name == *name).cloned();
+    let known = own.is_some();
+    let mut preset = own.unwrap_or_else(|| EmbeddedPreset {
+        kind: PresetKind::Process,
+        name: name.clone(),
+        version: "0.0.0".into(),
+        config: DynamicConfig::default(),
+    });
+    if !known {
+        let keys: Vec<_> = Kind::Process.keys().filter(|k| config.has(k)).collect();
+        preset.config.apply_only(config, keys, false).map_err(invalid)?;
+        *strings(&mut preset.config, "compatible_printers") = source.printers.clone();
+        if source.process.system != *name {
+            let parent = Value::String(source.process.system.clone());
+            preset.config.set("inherits", parent).map_err(invalid)?;
+        }
+    }
+    let printers = strings(&mut preset.config, "compatible_printers");
+    if !known || !printers.iter().any(|p| p == printer) {
+        printers.push(printer.into());
+    }
+    preset.name += "(auto)";
+    preset.config.set("print_settings_id", Value::String(preset.name.clone())).map_err(invalid)?;
+    Ok(preset)
+}
+
+/// Whether a project needs its prime tower even if all its filaments become the same.
+fn needs_tower(run: &Run, config: &DynamicConfig) -> bool {
+    let area = matches!(config.get("wrapping_exclude_area").map(|o| &o.value), Some(Value::Points(p)) if !p.is_empty());
+    let mixed = config.bools("filament_is_mixed").is_some_and(|m| m.iter().any(|m| *m != 0));
+    area && config.bool("enable_wrapping_detection") == Some(true) || mixed || is_smooth_timelapse(run, config)
 }
 
 /// Which values belong to a filament: where they start and how many there are.
@@ -408,40 +569,63 @@ fn set_text(config: &mut DynamicConfig, key: &str, count: usize, slot: usize, te
         let first = texts.first().map_or(text, String::as_str).to_string();
         texts.resize(count, first);
     }
+    if texts.len() <= slot {
+        let first = texts.first().cloned().unwrap_or_default();
+        texts.resize(slot + 1, first);
+    }
     texts[slot] = text.into();
 }
 
 fn merge_filaments(
     run: &Run,
     config: &mut DynamicConfig,
-    mut filaments: Vec<(usize, Loaded)>,
+    mut filaments: Vec<Slot>,
     count: usize,
+    keep: bool,
+    kept: &BTreeSet<String>,
 ) -> Result<()> {
-    let (mut starts, old_sizes) = slots(config, count);
+    let (mut starts, mut old_sizes) = slots(config, count);
+    // More filaments than the project has come after its own. The original reads and writes beyond its lists for them.
+    let last = filaments.iter().map(|s| s.number).max().unwrap_or(0);
+    let end = starts.last().map_or(0, |start| start + old_sizes[count - 1]);
+    starts.resize(count.max(last), end);
+    old_sizes.resize(count.max(last), 0);
     let mut new_sizes = old_sizes.clone();
     let variant = "filament_extruder_variant";
     let standard = get_extruder_variant_string(ExtruderType::DirectDrive, NozzleVolumeType::Standard);
-    for (_, loaded) in &filaments {
+    for loaded in filaments.iter().map(|s| &s.loaded) {
         for key in FILAMENT_OPTIONS_WITH_VARIANT.iter().filter(|k| **k != variant && loaded.config.has(k)) {
             option(config, key);
         }
     }
     normalize_filament_values(config).map_err(invalid)?;
-    for (index, (slot, loaded)) in filaments.iter_mut().enumerate() {
-        let filament = *slot - 1;
+    for (index, Slot { number, loaded, refreshed }) in filaments.iter_mut().enumerate() {
+        let filament = *number - 1;
         let applied = |key: &str, result: std::result::Result<(), ConfigError>| {
             result.map_err(|e| {
                 eprintln!("filament {}: option {key} could not be applied: {e}", filament + 1);
                 CONFIG_FILE_ERROR
             })
         };
-        let different = run.presets.different_settings(loaded);
+        let different = if *refreshed { String::new() } else { run.presets.different_settings(loaded) };
         add_empty_gcodes(&mut loaded.config, Kind::Filament);
-        set_text(config, "filament_settings_id", count, filament, &loaded.name);
-        loaded.config.remove("filament_settings_id");
-        strings(config, "different_settings_to_system")[filament + 1] = different;
-        let parent = if loaded.is_system { "" } else { loaded.inherits() };
-        strings(config, "inherits_group")[filament + 1] = parent.into();
+        let mut own = BTreeSet::new();
+        if !*refreshed {
+            set_text(config, "filament_settings_id", count, filament, &loaded.name);
+            loaded.config.remove("filament_settings_id");
+            let parent = if loaded.is_system { "" } else { loaded.inherits() };
+            for (key, text) in [("different_settings_to_system", different.as_str()), ("inherits_group", parent)] {
+                if let Some(slot) = strings(config, key).get_mut(filament + 1) {
+                    *slot = text.into();
+                }
+            }
+        } else if keep {
+            own.clone_from(kept);
+        } else {
+            let mut keys = vec![];
+            unescape_strings(&strings(config, "different_settings_to_system")[filament + 1], &mut keys);
+            own.extend(keys);
+        }
         set_text(config, "filament_ids", count, filament, &loaded.filament_id);
 
         if !config.has(variant) {
@@ -461,6 +645,18 @@ fn merge_filaments(
             .collect();
 
         for (key, source) in loaded.config.iter() {
+            if own.contains(key) {
+                // Only the values for other nozzles than those of the project are new.
+                if FILAMENT_OPTIONS_WITH_VARIANT.contains(&key) {
+                    let target = config.get_mut(key).ok_or(CONFIG_FILE_ERROR)?;
+                    let mut source = source.clone();
+                    if !source.is_empty() && target.len().unwrap_or(0) < start + old_size {
+                        applied(key, target.resize(start + old_size, Some(&source)))?;
+                    }
+                    applied(key, target.set_with_restore_2(&mut source, &old, start, old_size, keep))?;
+                }
+                continue;
+            }
             if !source.is_vector() {
                 let (group, size, at) = match key {
                     "compatible_printers_condition" => ("compatible_machine_expression_group", count + 2, filament + 1),
@@ -495,11 +691,11 @@ fn merge_filaments(
             }
         }
         // What the filament does not set keeps its values, and a new variant takes those of the first.
-        let kept: Vec<i32> = old.iter().map(|i| if *i < 0 { start as i32 } else { *i }).collect();
+        let places: Vec<i32> = old.iter().map(|i| if *i < 0 { start as i32 } else { *i }).collect();
         for key in FILAMENT_OPTIONS_WITH_VARIANT.iter().filter(|k| !loaded.config.has(k)) {
             if let Some(target) = config.get_mut(key).filter(|t| t.len().is_some_and(|n| n >= start + old_size)) {
                 let mut values = target.clone();
-                applied(key, target.set_with_restore_2(&mut values, &kept, start, old_size, true))?;
+                applied(key, target.set_with_restore_2(&mut values, &places, start, old_size, true))?;
             }
         }
         for later in starts.iter_mut().skip(index + 1) {
@@ -507,39 +703,49 @@ fn merge_filaments(
         }
     }
 
-    if (1..=count).all(|slot| filaments.iter().any(|f| f.0 == slot)) {
-        let configs: Vec<_> = filaments.iter().map(|f| &f.1.config).collect();
-        config.set_filament_dev_options(&configs, &[]).map_err(invalid)?;
+    let none = DynamicConfig::default();
+    let of = |number| filaments.iter().find(|f| f.number == number).map(|f| &f.loaded.config);
+    let all: Option<Vec<_>> = (1..=count).map(of).collect();
+    if !keep || filaments.iter().any(|f| !f.refreshed) {
+        if let Some(all) = all {
+            config.set_filament_dev_options(&all, &[]).map_err(invalid)?;
+        }
+    } else {
+        let all: Vec<_> = (1..=count).map(|number| of(number).unwrap_or(&none)).collect();
+        let kept: Vec<&str> = kept.iter().map(String::as_str).collect();
+        config.set_filament_dev_options(&all, &kept).map_err(invalid)?;
     }
     if let Some(size) = config.strings(variant).map(<[String]>::len) {
-        let owners = (1..).zip(&new_sizes).flat_map(|(i, n)| std::iter::repeat_n(i, *n));
+        let owners = (1..).zip(&new_sizes).take(count).flat_map(|(i, n)| std::iter::repeat_n(i, *n));
         *ints(config, "filament_self_index") = owners.chain(std::iter::repeat(1)).take(size).collect();
     }
     Ok(())
 }
 
-/// Colours of the filaments and the volumes to purge between them.
+/// Colours of the filaments and the volumes to purge between them. Returns whether a colour changes.
 fn flush_volumes(
     run: &mut Run,
     config: &mut DynamicConfig,
     count: usize,
+    old_volumes: &[NozzleVolumeType],
     drives: &[ExtruderType],
     volumes: &[NozzleVolumeType],
-) -> Result<()> {
+) -> Result<bool> {
     let nozzles = volumes.len();
     let grown = count > 0 && config.strings("filament_colour").is_none_or(|c| c.len() < count);
     if grown {
         strings(config, "filament_colour").resize(count, "#FFFFFF".into());
     }
     let typed = run.extra.has("filament_colour");
-    let standard = volumes.iter().all(|v| *v == NozzleVolumeType::Standard);
-    let changed = grown || typed || !config.has("flush_volumes_matrix") || nozzles != 1 || !standard;
+    let changed = grown || typed || !config.has("flush_volumes_matrix") || volumes != old_volumes;
     if !config.has("filament_colour") || !changed {
-        return Ok(());
+        return Ok(false);
     }
+    let mut recolored = false;
     if let Some(Value::Strings(colours)) = run.extra.remove("filament_colour").map(|o| o.value) {
         for (old, new) in strings(config, "filament_colour").iter_mut().zip(colours) {
             if !new.is_empty() {
+                recolored |= parse_color4(old) != parse_color4(&new);
                 *old = new;
             }
         }
@@ -547,7 +753,7 @@ fn flush_volumes(
     let colours: Vec<_> = strings(config, "filament_colour").iter().map(|c| parse_color4(c)).collect();
     let count = colours.len();
     if count == 0 {
-        return Ok(());
+        return Ok(recolored);
     }
     let diameters = option(config, "filament_diameter");
     if diameters.len().unwrap_or(0) < count {
@@ -587,7 +793,7 @@ fn flush_volumes(
         }
     }
     *floats(config, "flush_volumes_matrix") = matrix;
-    Ok(())
+    Ok(recolored)
 }
 
 /// Puts the options of the command line over the presets and records which of them make a difference.

@@ -21,7 +21,8 @@ use std::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectId(pub usize);
 impl ObjectId {
-    fn allocate(count: usize) -> Self {
+    /// Numbers for `count` things of which this is the first.
+    pub fn allocate(count: usize) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(1);
         Self(NEXT.fetch_add(count, Ordering::Relaxed))
     }
@@ -132,6 +133,7 @@ pub struct ModelVolume {
     pub name: String,
     pub kind: ModelVolumeType,
     pub mesh: Arc<IndexedTriangleSet>,
+    centered_hull: Option<(std::sync::Weak<IndexedTriangleSet>, Arc<IndexedTriangleSet>)>,
     /// What was found when the mesh was read and repaired, before it was moved to its center.
     pub loaded_stats: Option<orca_mesh::TriangleMeshStats>,
     pub transform: Transformation,
@@ -150,9 +152,18 @@ impl ModelVolume {
     fn new(mut mesh: IndexedTriangleSet, kind: ModelVolumeType) -> Self {
         let (lo, hi) = mesh.bounds();
         let shift = std::array::from_fn(|i| (lo[i] as f64 + hi[i] as f64) / 2.);
+        // ModelVolume constructs its hull before center_geometry_after_creation.
+        // Rounding the translated f32 vertices first changes coplanar membership.
+        let mut hull = None;
         if shift != [0.; 3] {
-            mesh.translate(shift.map(|x| -(x as f32)));
+            let delta = shift.map(|x| -(x as f32));
+            hull = orca_mesh::its_convex_hull(mesh.vertices()).ok().map(|mut h| {
+                h.translate(delta);
+                Arc::new(h)
+            });
+            mesh.translate(delta);
         }
+        let mesh = Arc::new(mesh);
         let mut transform = Transformation::default();
         transform.set_offset(shift);
         // Volume, config, four paint channels and eight displacement channels.
@@ -163,7 +174,8 @@ impl ModelVolume {
             emboss_shape: None,
             name: String::new(),
             kind,
-            mesh: Arc::new(mesh),
+            centered_hull: hull.map(|h| (Arc::downgrade(&mesh), h)),
+            mesh,
             loaded_stats: None,
             transform,
             source: Source { mesh_offset: shift, ..Default::default() },
@@ -231,6 +243,8 @@ pub struct BrimPoint {
 #[derive(Debug, Clone)]
 pub struct ModelObject {
     pub cut_id: Option<CutId>,
+    /// The number of the object in the names of files, if the project that it comes from says one.
+    pub backup_id: Option<u32>,
     pub id: ObjectId,
     pub name: String,
     pub input_file: String,
@@ -252,6 +266,7 @@ impl Default for ModelObject {
             name: String::new(),
             input_file: String::new(),
             cut_id: None,
+            backup_id: None,
             volumes: vec![],
             instances: vec![],
             config: DynamicConfig::default(),
@@ -365,6 +380,7 @@ impl ModelObject {
     pub fn duplicate(&self) -> Self {
         let mut copy = self.clone();
         copy.id = ObjectId::allocate(3);
+        copy.backup_id = None;
         copy.layer_height_profile.id = ObjectId(copy.id.0 + 2);
         for volume in &mut copy.volumes {
             volume.id = ObjectId::allocate(14);

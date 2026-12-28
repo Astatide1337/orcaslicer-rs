@@ -4,7 +4,7 @@ use crate::run::Export;
 use orca_config::enums::{WipeTowerType, WipeTowerWallType};
 use orca_config::option::get_at;
 use orca_gcode::conflict::{Bucket, Layer, check};
-use orca_gcode::processor::PrintLimits;
+use orca_gcode::processor::{PrintCheck, PrintLimits};
 use orca_geometry::{Coord, Point, Point3, Polygon, Polyline3, Scale, diff};
 use orca_slicer::print::Print;
 use orca_toolpath::{ExtrusionEntity, ExtrusionPath, ExtrusionRole};
@@ -156,8 +156,9 @@ pub fn has_conflict(print: &Print, plate: &Plate) -> bool {
     check(&buckets, scale).is_some()
 }
 
-/// `GCodeCheckResult::error_code`: 4 beside the bed, 8 too high, 1 and 2 the same for one of several nozzles.
-pub fn outside_bed(print: &Print, export: &Export) -> u32 {
+/// Whether the paths stay where the nozzles can print. The `error_code` is 4 beside the bed and 8 too high, 1 and 2 the
+/// same for one of several nozzles.
+pub fn bed(print: &Print, export: &Export) -> PrintCheck {
     let (c, scale) = (&print.settings.config, print.settings.scale);
     let polygon = |area: &[[f64; 2]]| Polygon::new(area.iter().map(|p| Point::new_scale(scale, p[0], p[1])).collect());
     let bed = vec![polygon(&c.printable_area)];
@@ -173,5 +174,5 @@ pub fn outside_bed(print: &Print, export: &Export) -> u32 {
         forbidden: &[],
         scale,
     };
-    export.result.check_multi_extruder_gcode_valid(c, &limits).error_code
+    export.result.check_multi_extruder_gcode_valid(c, &limits)
 }

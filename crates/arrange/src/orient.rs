@@ -361,9 +361,11 @@ fn map_order<T: Copy>(mut entries: Vec<T>, normal: impl Fn(&T) -> Vec3f) -> Vec<
 }
 
 // The ModelObject overload constructs AutoOrienter with only a TriangleMesh.
-// In this path preprocess() skips the convex hull and retains ASCENT = -0.5.
+// It still builds the hull, but retains the default ASCENT = -0.5.
 fn model_orientation(obj: &orca_model::ModelObject) -> Orientation {
-    evaluate(&obj.mesh(), &IndexedTriangleSet::default(), OrientParams { overhang_angle: 60., ..Default::default() })
+    let mesh = obj.mesh();
+    let hull = its_convex_hull(mesh.vertices()).unwrap_or_default();
+    evaluate(&mesh, &hull, OrientParams { overhang_angle: 60., ..Default::default() })
 }
 pub fn orient_object(obj: &mut orca_model::ModelObject) {
     let result = model_orientation(obj);
