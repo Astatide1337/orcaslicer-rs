@@ -296,29 +296,26 @@ pub fn is_valid_ael_order(
 /// Build a Path64 from an OutRec
 /// Direct port from clipper.engine.cpp GetCleanPath equivalent
 pub fn get_clean_path(op_start: Id, outpt_arena: &[OutPt]) -> Path64 {
-    let mut result = Path64::new();
+    let pt = |op: Id| outpt_arena[op].pt;
+    let next = |op: Id| outpt_arena[op].next;
+    // Inside a horizontal or vertical run. Slanted collinear points stay.
+    let redundant = |prev: Point64, op: Id| {
+        let (p, n) = (pt(op), pt(next(op)));
+        (p.x == n.x && p.x == prev.x) || (p.y == n.y && p.y == prev.y)
+    };
     let mut op = op_start;
-    loop {
-        let prev = outpt_arena[op].prev;
-        let next = outpt_arena[op].next;
-        if outpt_arena[op].pt == outpt_arena[prev].pt
-            || is_collinear(
-                outpt_arena[prev].pt,
-                outpt_arena[op].pt,
-                outpt_arena[next].pt,
-            )
-        {
-            op = next;
-            if op == op_start {
-                break;
-            }
-            continue;
+    while next(op) != op_start && redundant(pt(outpt_arena[op].prev), op) {
+        op = next(op);
+    }
+    let mut result = vec![pt(op)];
+    let mut prev = pt(op);
+    op = next(op);
+    while op != op_start {
+        if !redundant(prev, op) {
+            prev = pt(op);
+            result.push(prev);
         }
-        result.push(outpt_arena[op].pt);
-        op = next;
-        if op == op_start {
-            break;
-        }
+        op = next(op);
     }
     result
 }
