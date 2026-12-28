@@ -23,8 +23,8 @@ src/glad/include/glad/gl.h	5393	todo
 src/glad/src/gl.c	2660	todo		
 src/libslic3r/AABBMesh.cpp	330	todo		
 src/libslic3r/AABBMesh.hpp	146	todo		
-src/libslic3r/AABBTreeIndirect.hpp	997	todo		
-src/libslic3r/AABBTreeLines.hpp	379	todo		
+src/libslic3r/AABBTreeIndirect.hpp	997	partial	crates/geometry	oracle/geometry/run.sh
+src/libslic3r/AABBTreeLines.hpp	379	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/AStar.hpp	161	todo		
 src/libslic3r/Algorithm/LineSplit.cpp	322	todo		
 src/libslic3r/Algorithm/LineSplit.hpp	76	todo		
@@ -141,8 +141,8 @@ src/libslic3r/CutSurface.hpp	78	todo
 src/libslic3r/CutUtils.cpp	776	todo		
 src/libslic3r/CutUtils.hpp	76	todo		
 src/libslic3r/DropOldestQueue.hpp	71	todo		
-src/libslic3r/EdgeGrid.cpp	1645	todo		
-src/libslic3r/EdgeGrid.hpp	440	todo		
+src/libslic3r/EdgeGrid.cpp	1645	partial	crates/geometry	oracle/geometry/run.sh
+src/libslic3r/EdgeGrid.hpp	440	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/ElephantFootCompensation.cpp	653	todo		
 src/libslic3r/ElephantFootCompensation.hpp	18	todo		
 src/libslic3r/Emboss.cpp	2276	todo		
@@ -374,7 +374,7 @@ src/libslic3r/InstanceLock.hpp	60	todo
 src/libslic3r/Int128.hpp	301	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/IntersectionPoints.cpp	51	todo		
 src/libslic3r/IntersectionPoints.hpp	28	todo		
-src/libslic3r/KDTreeIndirect.hpp	409	todo		
+src/libslic3r/KDTreeIndirect.hpp	409	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/LayOnFace.cpp	244	todo		
 src/libslic3r/LayOnFace.hpp	55	todo		
 src/libslic3r/Layer.cpp	718	todo		

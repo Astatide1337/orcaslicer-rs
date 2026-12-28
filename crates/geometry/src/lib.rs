@@ -69,3 +69,7 @@ mod surface;
 pub use bounds::*;
 pub use geometry::*;
 pub use surface::*;
+mod spatial;
+pub use spatial::*;
+mod grid;
+pub use grid::*;

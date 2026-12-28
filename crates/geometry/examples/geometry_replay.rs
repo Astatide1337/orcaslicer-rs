@@ -177,6 +177,54 @@ fn replay(row: &str) -> String {
     {
         bits!(v)
     }
+    let mut cloud = ring.clone();
+    for i in 0..12 {
+        cloud.push(Line::new(cloud[i], cloud[i + 1]).midpoint())
+    }
+    let vec2 = |p: Point| [p.x as f64, p.y as f64];
+    let cloud = cloud.into_iter().map(vec2).collect::<Vec<_>>();
+    let origin = vec2(query);
+    let kd = KDTreeIndirect::new(&cloud);
+    macro_rules! ids {
+        ($v:expr) => {{
+            let list = $v;
+            emit!(list.len());
+            for id in list {
+                emit!(id)
+            }
+        }};
+    }
+    ids!(
+        kd.closest::<3>(origin, |_| true)
+            .map(|i| i.unwrap_or(usize::MAX))
+    );
+    ids!(kd.nearby(origin, 1e8));
+    ids!(kd.nearby(origin, 2e9));
+    let lines = cloud
+        .windows(2)
+        .map(|p| Linef::new(p[0], p[1]))
+        .collect::<Vec<_>>();
+    let tree = AabbTreeLines::new(&lines);
+    let (i, dist, nearest) = tree.closest(origin, f64::INFINITY).unwrap();
+    bits!(dist);
+    emit!(i);
+    bits!(nearest[0]);
+    bits!(nearest[1]);
+    ids!(tree.all_in_radius_squared(origin, 1e16));
+    let diagonal = Line::new(ring[0], ring[2]);
+    let grid = EdgeGrid::new(&[ring], 100000000, false).unwrap();
+    let (rows, cols) = grid.dimensions();
+    emit!(rows);
+    emit!(cols);
+    for (row, col) in grid.cells_on_line(diagonal) {
+        emit!(row);
+        emit!(col);
+        let cell = grid.cell(row, col).unwrap();
+        emit!(cell.len());
+        for &(_, segment) in cell {
+            emit!(segment)
+        }
+    }
     out.push_str("end");
     out
 }

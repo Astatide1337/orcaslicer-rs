@@ -1,3 +1,6 @@
+#include "AABBTreeLines.hpp"
+#include "KDTreeIndirect.hpp"
+#include "EdgeGrid.hpp"
 #include "Surface.hpp"
 #include "Geometry.hpp"
 #include "Geometry/ConvexHull.hpp"
@@ -79,6 +82,34 @@ int main() {
         for(int i=0;i<3;i++) for(int j=0;j<4;j++) emit(transform(i,j));
         auto euler=Geometry::extract_euler_angles(transform);
         for(int i=0;i<3;i++) emit(euler[i]);
+        Points cloud=ring;
+        for (size_t i=0;i<12;i++) cloud.push_back(Line(cloud[i],cloud[i+1]).midpoint());
+        auto coord=[&](size_t i,size_t j){return double(cloud[i][j]);};
+        KDTreeIndirect<2,double,decltype(coord)> kd(coord,cloud.size());
+        Vec2d origin=query.cast<double>();
+        auto indices=[](auto ids){std::cout << ids.size() << ' '; for(auto i:ids) std::cout << i << ' ';};
+        indices(find_closest_points<3>(kd,origin));
+        indices(find_nearby_points(kd,origin,1.e8));
+        indices(find_nearby_points(kd,origin,2.e9));
+        std::vector<Linef> lines;
+        for(size_t i=1;i<cloud.size();i++) lines.emplace_back(cloud[i-1].cast<double>(),cloud[i].cast<double>());
+        auto tree=AABBTreeLines::build_aabb_tree_over_indexed_lines(lines);
+        size_t idx=0; Vec2d closest(0,0);
+        emit(AABBTreeLines::squared_distance_to_indexed_lines(lines,tree,origin,idx,closest));
+        std::cout << idx << ' '; emit(closest.x()); emit(closest.y());
+        indices(AABBTreeLines::all_lines_in_radius(lines,tree,origin,1.e16));
+        EdgeGrid::Grid grid;
+        std::vector<Points> contours{ring};
+        grid.create(contours,100000000,false);
+        std::cout << grid.rows() << ' ' << grid.cols() << ' ';
+        auto visit=[&](size_t row,size_t col){
+            std::cout << row << ' ' << col << ' ';
+            auto [first,last]=grid.cell_data_range(row,col);
+            std::cout << (last-first) << ' ';
+            for(;first!=last;++first) std::cout << first->second << ' ';
+            return true;
+        };
+        grid.visit_cells_intersecting_line(ring[0],ring[2],visit);
         std::cout << "end";
         std::cout << '\n';
     }

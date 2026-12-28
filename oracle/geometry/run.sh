@@ -22,10 +22,10 @@ if [[ $deps == "$work" ]]; then
 fi
 # No version strings are used by these translation units.
 touch libslic3r_version.h
-flags=(-std=c++20 -O1 -DNDEBUG -ffunction-sections -fdata-sections -I. -I"$deps/eigen-5.0.1" -I"$deps/cereal-1.3.0/include" -I"$ref/src" -I"$lib" -I"$ref/deps_src")
+flags=(-std=c++20 -O1 -DNDEBUG -ffunction-sections -fdata-sections -I. -I"$deps/eigen-5.0.1" -I"$deps/cereal-1.3.0/include" -I"$ref/src" -I"$lib" -I"$ref/deps_src" -I"$ref/deps_src/libigl")
 for dir in "$deps"/boost-1.84.0/libs/{*,numeric/*}/include; do flags+=("-I$dir"); done
 pids=()
-for unit in Point Line MultiPoint Polygon Polyline ExPolygon Circle Geometry Geometry/ConvexHull BoundingBox; do
+for unit in Point Line MultiPoint Polygon Polyline ExPolygon Circle Geometry Geometry/ConvexHull BoundingBox EdgeGrid; do
     g++ "${flags[@]}" -c "$lib/$unit.cpp" &
     pids+=("$!")
     if (( ${#pids[@]} == 6 )); then wait "${pids[0]}"; pids=("${pids[@]:1}"); fi
