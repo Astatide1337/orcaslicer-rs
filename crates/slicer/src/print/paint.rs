@@ -4,8 +4,8 @@ use super::{Layer, PrintObject, PrintSettings, Result};
 use orca_config::option::get_at;
 use orca_config::static_config::{PrintObjectConfig, PrintRegionConfig};
 use orca_geometry::{
-    BoundingBox, EPSILON, ExPolygon, Extents, Join, Polygon, Scale, Surface, closing_ex, diff, intersection_ex, opening,
-    union_ex,
+    BoundingBox, EPSILON, ExPolygon, Extents, Join, Polygon, Scale, Surface, closing_ex, diff, intersection_ex,
+    opening, union_ex,
 };
 use orca_slices::painting::{
     self, Painting, Segmentation, fuzzy_skin_segmentation_by_painting, multi_material_segmentation_by_painting,

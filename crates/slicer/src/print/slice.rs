@@ -747,7 +747,7 @@ impl PrintObject {
 pub fn layer_height_profile(model: &ModelObject, slicing: &SlicingParameters) -> Vec<f64> {
     let own = model.layer_height_profile.get();
     let fits = own.len() >= 2
-        && own.len() % 2 == 0
+        && own.len().is_multiple_of(2)
         && (own[own.len() - 2] - slicing.object_print_z_uncompensated_max + slicing.object_print_z_min).abs() <= 1e-3
         && own[1] == slicing.first_object_layer_height;
     if fits { own.to_vec() } else { layer_height_profile_from_ranges(slicing, &model.layer_config_ranges) }

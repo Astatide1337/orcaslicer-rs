@@ -19,9 +19,13 @@ impl Extents {
         Self { min: p, max: p }
     }
     fn extend(&mut self, p: Vec3f) {
-        for i in 0..3 {
-            self.min[i] = if p[i] < self.min[i] { p[i] } else { self.min[i] };
-            self.max[i] = if p[i] > self.max[i] { p[i] } else { self.max[i] };
+        for ((v, min), max) in p.into_iter().zip(&mut self.min).zip(&mut self.max) {
+            if v < *min {
+                *min = v;
+            }
+            if v > *max {
+                *max = v;
+            }
         }
     }
     fn merge(&mut self, b: &Self) {
