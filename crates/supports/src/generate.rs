@@ -91,8 +91,14 @@ pub fn generate(print: &PrintSettings, o: &PrintObject, masks: &Annotations) -> 
         if q.style != SupportMaterialStyle::TreeOrganic {
             let mut levels = plan_tree_layers(o, q.independent, tree_contacts(o, &areas));
             if levels.iter().any(|l| !l.contacts.is_empty()) {
-                drop_polygon_nodes(o, &mut levels)?;
-                return crate::toolpaths::hybrid_columns(print, o, &q, &levels);
+                drop_nodes(print, o, &mut levels)?;
+                return crate::toolpaths::tree_columns(
+                    print,
+                    o,
+                    &q,
+                    &levels,
+                    &areas.into_iter().map(|l| l.sharp_slices).collect::<Vec<_>>(),
+                );
             }
             return if p.has_raft() { Ok(crate::toolpaths::tree_raft(o, &q, &[])?) } else { Ok(vec![]) };
         }

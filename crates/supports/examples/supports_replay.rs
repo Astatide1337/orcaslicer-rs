@@ -227,7 +227,7 @@ fn model_paths(
         let mut levels =
             plan_tree_layers(o, print.settings.config.independent_support_layer_height, tree_contacts(o, &areas));
         if r["tree_generation"] == "columns" {
-            drop_polygon_nodes(o, &mut levels).unwrap();
+            drop_nodes(&print.settings, o, &mut levels).unwrap();
         }
         *elapsed += started.elapsed();
         let mut result = vec![];

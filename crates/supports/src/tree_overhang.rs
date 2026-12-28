@@ -11,6 +11,7 @@ pub struct Overhangs {
     pub detected: Vec<ExPolygon>,
     pub enforced: Vec<ExPolygon>,
     pub tails: Vec<ExPolygon>,
+    pub sharp_slices: Vec<ExPolygon>,
 }
 impl Overhangs {
     pub fn areas(&self) -> impl Iterator<Item = &ExPolygon> {
@@ -204,6 +205,7 @@ pub fn tree_overhangs(print: &PrintSettings, o: &PrintObject, masks: &Annotation
         }
     }
     for (i, layer) in out.iter_mut().enumerate() {
+        layer.sharp_slices = std::mem::take(&mut sharp[i]);
         if let Some(mask) = masks.blockers.get(i).filter(|m| !m.is_empty()) {
             let blocker = offset_ex(&union(mask), 200_000., Join::MITER);
             layer.detected = diff_ex(&layer.detected, &blocker);

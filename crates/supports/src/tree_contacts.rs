@@ -8,6 +8,8 @@ use std::{collections::HashSet, slice::from_ref, sync::Arc};
 #[derive(Clone, Debug)]
 pub struct TreeContact {
     pub position: Point,
+    pub movement: Point,
+    pub smoothed: bool,
     pub print_z: f64,
     pub height: f64,
     pub radius: f64,
@@ -98,6 +100,8 @@ pub fn tree_contacts(o: &PrintObject, areas: &[Overhangs]) -> Vec<Vec<TreeContac
                 }
                 let radius = ex.extents().radius() * scale.factor();
                 let node = TreeContact {
+                    movement: Point::default(),
+                    smoothed: false,
                     position: p,
                     print_z: z,
                     height: gap,
@@ -269,6 +273,8 @@ pub fn drop_polygon_nodes(o: &PrintObject, levels: &mut [TreeLevel]) -> orca_sli
                 let Some(position) = poly.contour.centroid() else { continue };
                 let distance = parent.distance_mm + parent.height;
                 dst.contacts.push(TreeContact {
+                    movement: position - parent.position,
+                    smoothed: false,
                     position,
                     print_z: dst.print_z,
                     height: dst.height,

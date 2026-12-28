@@ -401,8 +401,8 @@ src/libslic3r/MeshRepair.hpp	28	todo
 src/libslic3r/MeshSplitImpl.hpp	290	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/MinAreaBoundingBox.cpp	114	partial	crates/geometry	oracle/geometry/boxes.sh
 src/libslic3r/MinAreaBoundingBox.hpp	55	partial	crates/geometry	oracle/geometry/boxes.sh
-src/libslic3r/MinimumSpanningTree.cpp	146	todo		
-src/libslic3r/MinimumSpanningTree.hpp	79	todo		
+src/libslic3r/MinimumSpanningTree.cpp	146	partial	crates/supports/src/tree_drop.rs	oracle/supports/run.sh; Prim adjacency and tie order, no separate leaves query
+src/libslic3r/MinimumSpanningTree.hpp	79	partial	crates/supports/src/tree_drop.rs	oracle/supports/run.sh; Prim adjacency and tie order, no separate leaves query
 src/libslic3r/Model.cpp	4469	partial	crates/model	oracle/model/run.sh oracle/model/place.sh oracle/model/parts.sh oracle/model/profile.sh
 src/libslic3r/Model.hpp	1986	partial	crates/model	oracle/model/run.sh oracle/model/place.sh oracle/model/parts.sh oracle/model/profile.sh
 src/libslic3r/ModelArrange.cpp	204	todo		
@@ -541,8 +541,8 @@ src/libslic3r/Support/SupportSpotsGenerator.cpp	1295	todo
 src/libslic3r/Support/SupportSpotsGenerator.hpp	160	todo		
 src/libslic3r/Support/TreeModelVolumes.cpp	945	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; whole columns cached per radius
 src/libslic3r/Support/TreeModelVolumes.hpp	567	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; whole columns cached per radius
-src/libslic3r/Support/TreeSupport.cpp	4101	partial	crates/supports/src/tree_contacts.rs	oracle/supports/run.sh; shared detection, contact and layer planning, polygon columns and raft paths, no circular branches
-src/libslic3r/Support/TreeSupport.hpp	555	partial	crates/supports/src/tree_contacts.rs	oracle/supports/run.sh; shared detection, contact and layer planning, polygon columns and raft paths, no circular branches
+src/libslic3r/Support/TreeSupport.cpp	4101	partial	crates/supports/src/tree_contacts.rs	oracle/supports/run.sh; circular and polygon branch dropping, smoothing, walls, infill and ironing, no belt or lightning
+src/libslic3r/Support/TreeSupport.hpp	555	partial	crates/supports/src/tree_contacts.rs	oracle/supports/run.sh; circular and polygon branch dropping, smoothing, walls, infill and ironing, no belt or lightning
 src/libslic3r/Support/TreeSupport3D.cpp	4358	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; organic rafts, continuous roofs and thin-strip tips with independent bed-rooted branches, no general routing
 src/libslic3r/Support/TreeSupport3D.hpp	344	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; organic rafts, continuous roofs and thin-strip tips with independent bed-rooted branches, no general routing
 src/libslic3r/Support/TreeSupportCommon.hpp	810	partial	crates/supports/src/tree.rs	oracle/supports/run.sh; branch geometry, layer heights and roof placement

@@ -71,11 +71,19 @@ for i in range(int(sys.argv[2])):
             request["tree_generation"] = "full"
             config.update(raft_layers="0" if sys.argv[3] == "hybrid" else str(extra.randint(1,5)), support_ironing="0",
                           support_base_pattern="rectilinear", support_interface_pattern="auto")
-        if sys.argv[3] == "contacts":
+        if sys.argv[3] in ("contacts", "branches"):
+            if sys.argv[3] == "branches":
+                request["tree_generation"] = "columns"
             config.update(support_style=["tree_slim", "tree_strong", "tree_hybrid"][i % 3],
                           tree_support_branch_distance=extra.choice(["2", "3", "4"]),
                           tree_support_branch_diameter=extra.choice(["1.6", "2", "2.5"]))
             request["w"] += extra.choice([0, 7])
+        if sys.argv[3] == "general":
+            request["tree_generation"] = "full"
+            config["support_style"] = ["tree_slim", "tree_strong", "tree_hybrid"][i % 3]
+        if sys.argv[3] == "organic":
+            request["tree_generation"] = "full"
+            config["support_style"] = "organic"
         if sys.argv[3] == "roof":
             request.update(tree_generation="full", ledge=False, h=extra.choice([0.8, 1.0, 1.2]))
             for key in ("modifier", "paint", "bridge"):
