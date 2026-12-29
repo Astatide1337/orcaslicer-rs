@@ -247,3 +247,12 @@ Nine configurations matched byte for byte in both read/write orders on Linux.
 `window.py PROGRAM CUBE OUTPUT` exercises second launch, history and recovery under Xvfb.
 Several preferences only persist values. The plug-in, network test, benchmark,
 CAD controls, native association dialogs and all platform defaults are incomplete.
+
+### CAD
+
+`orca-cad` reads full current feature records, writes v6 recipes and handles
+recipe history, profile and entity constraints. Older shortened records,
+interactive SolveSpace and expression evaluation remain open. Build
+`oracle/reference_program.sh oracle/cad/main.cpp /tmp/cad-ref` and
+`cargo build -p orca-cad --example cad_replay`, then run
+`python3 oracle/cad/compare.py /tmp/cad-ref target/debug/examples/cad_replay 255 128`.

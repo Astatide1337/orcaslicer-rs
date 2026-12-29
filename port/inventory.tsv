@@ -95,14 +95,14 @@ src/libslic3r/Brim.hpp	36	partial	crates/brim	oracle/brim/run.sh
 src/libslic3r/BrimEarsPoint.hpp	71	partial	crates/model	oracle/model/profile.sh
 src/libslic3r/BuildVolume.cpp	622	ported	crates/plates	oracle/plates/run.sh
 src/libslic3r/BuildVolume.hpp	198	ported	crates/plates	oracle/plates/run.sh
-src/libslic3r/CAD/CadDocument.cpp	4764	todo		
-src/libslic3r/CAD/CadDocument.hpp	920	todo		
+src/libslic3r/CAD/CadDocument.cpp	4764	partial	crates/cad	oracle/cad/compare.py,crates/cad/tests/document.rs
+src/libslic3r/CAD/CadDocument.hpp	920	partial	crates/cad	oracle/cad/compare.py,crates/cad/tests/document.rs
 src/libslic3r/CAD/GeometryEngine.cpp	734	todo		
 src/libslic3r/CAD/GeometryEngine.hpp	155	todo		
-src/libslic3r/CAD/SketchConstraints.cpp	312	todo		
-src/libslic3r/CAD/SketchConstraints.hpp	69	todo		
-src/libslic3r/CAD/SketchEngine.cpp	2577	todo		
-src/libslic3r/CAD/SketchEngine.hpp	359	todo		
+src/libslic3r/CAD/SketchConstraints.cpp	312	partial	crates/cad	oracle/cad/compare.py,crates/cad/tests/document.rs
+src/libslic3r/CAD/SketchConstraints.hpp	69	partial	crates/cad	oracle/cad/compare.py,crates/cad/tests/document.rs
+src/libslic3r/CAD/SketchEngine.cpp	2577	partial	crates/cad	oracle/cad/compare.py,crates/cad/tests/document.rs
+src/libslic3r/CAD/SketchEngine.hpp	359	partial	crates/cad	oracle/cad/compare.py,crates/cad/tests/document.rs
 src/libslic3r/CAD/SketchImport.cpp	159	todo		
 src/libslic3r/CAD/SketchImport.hpp	45	todo		
 src/libslic3r/CAD/SketchInference.cpp	255	todo		
