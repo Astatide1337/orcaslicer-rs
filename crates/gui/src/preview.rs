@@ -100,7 +100,7 @@ impl Tab {
         Ok(())
     }
     pub fn sliced(&mut self, out: &job::Output, editor: &Editor) -> Result<(), String> {
-        self.load(&out.path(), editor.scene.current + 1, Some(editor))?;
+        self.load(&out.path(editor.scene.current), editor.scene.current + 1, Some(editor))?;
         self.source = None;
         self.plates = (1..=editor.scene.plates.plates.len()).collect();
         Ok(())
@@ -236,7 +236,15 @@ impl App {
                 }
             } else {
                 self.editor.scene.current = plate - 1;
-                self.action("slice_plate", ui.ctx());
+                if let Some((_, out)) =
+                    self.output.as_ref().filter(|(rev, out)| rev.0 == self.editor.revision && out.contains(plate - 1))
+                {
+                    if let Err(e) = tab.sliced(out, &self.editor) {
+                        self.message = e;
+                    }
+                } else {
+                    self.action("slice_plate", ui.ctx());
+                }
             }
         }
     }

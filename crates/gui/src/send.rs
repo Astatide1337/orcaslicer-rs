@@ -386,7 +386,7 @@ impl Printers {
             });
             if let Some(a) = action {
                 if let Some(out) = output.filter(|_| revision == send.revision) {
-                    if let Err(e) = self.enqueue(&out.path(), &send, a) {
+                    if let Err(e) = self.enqueue(&out.path(revision.1), &send, a) {
                         self.notice = e;
                     }
                 } else {
@@ -449,7 +449,14 @@ impl App {
             }
         }
         let rev = (self.editor.revision, self.editor.scene.current);
-        p.draw(ctx, self.output.as_ref().filter(|o| o.0 == rev && !self.preview.external()).map(|o| &o.1), rev);
+        p.draw(
+            ctx,
+            self.output
+                .as_ref()
+                .filter(|o| o.0.0 == rev.0 && o.1.contains(rev.1) && !self.preview.external())
+                .map(|o| &o.1),
+            rev,
+        );
     }
     pub fn printer_buttons(&mut self, ui: &mut Ui) {
         if ui.button("Queue").clicked() {
