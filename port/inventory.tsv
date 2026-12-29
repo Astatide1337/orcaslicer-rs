@@ -789,7 +789,7 @@ src/slic3r/GUI/ColorDecomposeDialog.cpp	964	todo
 src/slic3r/GUI/ColorDecomposeDialog.hpp	155	todo		
 src/slic3r/GUI/ColorDecomposeSupport.cpp	427	todo		
 src/slic3r/GUI/ColorDecomposeSupport.hpp	105	todo		
-src/slic3r/GUI/ColorPickerDialog.cpp	1675	todo		
+src/slic3r/GUI/ColorPickerDialog.cpp	1675	partial	crates/gui	oracle/gui/colors.py,cargo test -p orca-gui
 src/slic3r/GUI/ColorPickerDialog.hpp	109	todo		
 src/slic3r/GUI/ConfigManipulation.cpp	1487	partial	crates/gui	oracle/gui/tables.py,oracle/gui/toggles.py,cargo test -p orca-gui
 src/slic3r/GUI/ConfigManipulation.hpp	129	todo		

@@ -22,6 +22,7 @@ pub struct Profiles {
     pub filament: usize,
     pub wizard: Option<Wizard>,
     pub flush: bool,
+    pub picker: Option<crate::colour::Picker>,
 }
 #[derive(Default)]
 pub struct Wizard {

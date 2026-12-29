@@ -54,17 +54,22 @@ impl App {
         colors.resize(n, "#26A69A".into());
         let mut changed = false;
         ui.horizontal_wrapped(|ui| {
-            for (i, color) in colors.iter_mut().enumerate() {
+            for i in 0..n {
                 ui.push_id(i, |ui| {
-                    let [r, g, b, _] = orca_config::flush::parse_color4(color);
-                    let mut rgb = [r, g, b];
-                    if ui
-                        .color_edit_button_srgb(&mut rgb)
+                    if crate::colour::button(ui, &b.project_config, i)
                         .on_hover_text(format!("{} {}", self.cat.tr("Filament"), i + 1))
-                        .changed()
+                        .clicked()
                     {
-                        *color = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]);
-                        changed = true;
+                        match crate::colour::Picker::open(
+                            &self.root,
+                            &mut self.desktop,
+                            &b.project_config,
+                            i,
+                            self.editor.revision,
+                        ) {
+                            Ok(picker) => self.settings.profiles.picker = Some(picker),
+                            Err(e) => self.message = e.to_string(),
+                        }
                     }
                 });
             }
@@ -87,9 +92,16 @@ impl App {
         });
         if changed {
             b.project_config.insert("filament_colour", Value::Strings(colors));
-            if let Err(e) = self.refresh_profiles() {
-                self.message = e.to_string();
+        }
+        if let Some(mut picker) = self.settings.profiles.picker.take() {
+            match picker.show(ui.ctx(), &self.cat, &mut self.desktop, &mut b.project_config, self.editor.revision) {
+                Ok(None) => self.settings.profiles.picker = Some(picker),
+                Ok(Some(applied)) => changed |= applied,
+                Err(e) => self.message = e.to_string(),
             }
+        }
+        if changed && let Err(e) = self.refresh_profiles() {
+            self.message = e.to_string();
         }
     }
     pub fn flush_dialog(&mut self, ctx: &Context) {

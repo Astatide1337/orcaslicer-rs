@@ -237,6 +237,14 @@ def drive():
                 capture('rechecked')
                 print('Rename, clone, drag, undo and instance printability verified')
                 return
+            if os.environ.get('ORCA_GUI_COLOR'):
+                click(29, 349)
+                flush(.6)
+                capture('color_picker')
+                click(749, 283)
+                flush(.6)
+                capture('gradient')
+                return
             if os.environ.get('ORCA_GUI_MODES'):
                 for x_pos, mode in [(161, 'expert'), (90, 'advanced'), (32, 'simple')]:
                     click(x_pos, 401)
