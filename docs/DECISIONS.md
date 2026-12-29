@@ -120,6 +120,13 @@ a partially restored plate.
 Linux progress has a single pending message. Consecutive callbacks may
 replace one another before the writer thread runs. The oracle checks each
 delivered step and its percentages, warning text and the final result.
+On s9302_120 the Rust worker omitted the cache-hit notification. Both
+programs still used the modified toolpaths, as verified by the probe. On
+s9302_59 the Rust worker delivered an extra T1001 warning during legacy
+reload. The official process delivered it in 14 of 15 repeats. In a
+separate probe the official worker wrote “Slicing finished” after the
+plate index and progress had reset to zero, with the old total of 93.
+These three callback differences are reported by the driver.
 
 
 ### Resin layers
