@@ -461,13 +461,7 @@ A cancelled Rust bake returns an error before the caller replaces its mesh.
 
 ### Orca Cloud sync
 
-The `orca-cloud` client uses caller-supplied tokens and a configured endpoint. HTTPS is required except for IPv4 loopback mock servers. Requests disallow redirects and the environment proxy. The client returns typed results and leaves applying or persisting a cursor to the preset consumer. The encrypted file uses the upstream AES-256-GCM and HMAC envelope with the platform-provided identities. Session storage has no plaintext fallback. Platform keychain, session refresh locking, complete preset merge logic and installing downloaded profile bundles remain open.
-### Painting between cursor samples
-
-The capsule uses the first sample's view direction for both ends. In
-screen space the middle uses two side planes. In 3D it uses a finite
-cylinder. The comparison checks serialized paint after clipping and
-nonuniform scaling, including a separate destination for each channel.
+The `orca-cloud` client uses caller-supplied tokens and a configured endpoint. HTTPS is required except for IPv4 loopback mock servers. Requests disallow redirects and the environment proxy. The client returns typed results and leaves applying or persisting a cursor to the preset consumer. The encrypted file uses the upstream AES-256-GCM and HMAC envelope with the platform-provided identities. Session storage has no plaintext fallback. Windows keychain support, complete preset merge logic and installing downloaded profile bundles remain open.
 
 The OAuth exchange checks the callback state supplied by its caller. It rejects
 a missing refresh token in an otherwise successful response so it cannot
@@ -475,3 +469,11 @@ replace a usable stored refresh session. The access token only lives in memory.
 Refresh scheduling and cross-process locking remain caller responsibilities.
 The Linux and macOS stores use native secret collections, with the encrypted
 file store available through the same trait.
+
+
+### Painting between cursor samples
+
+The capsule uses the first sample's view direction for both ends. In
+screen space the middle uses two side planes. In 3D it uses a finite
+cylinder. The comparison checks serialized paint after clipping and
+nonuniform scaling, including a separate destination for each channel.
