@@ -79,14 +79,14 @@ def drive():
                     break
             else:
                 raise RuntimeError('No OrcaSlicer window on Xvfb')
+            capture('setup')
+            click(380, 366)  # BBL
+            time.sleep(3)
+            click(724, 303)  # A1 0.4
+            click(388, 603)  # Finish
+            until(lambda: (root / 'OrcaSlicer/OrcaSlicer.conf').is_file())
+            time.sleep(3)
             capture('prepare')
-            click(48, 245)  # Vendor, BBL
-            click(32, 355)
-            time.sleep(9)
-            click(142, 267)  # Printer, A1 0.4
-            capture("printers")
-            click(142, 312)
-            time.sleep(4)
             click(657, 90)  # Arrange
             time.sleep(.5)
             capture('arranged')

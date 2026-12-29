@@ -33,7 +33,15 @@ impl Field<'_> {
         ui.horizontal(|ui| {
             let changed = fields::text(self.base, self.slot).as_ref() != Some(&original);
             if changed && !def.readonly {
-                if ui.small_button("↶").on_hover_text(self.cat.gettext("Reset")).clicked() {
+                let reset =
+                    ui.add(Button::new("").small().min_size(vec2(16., 16.))).on_hover_text(self.cat.gettext("Reset"));
+                let center = reset.rect.center();
+                let points = [(-6., -1.), (-2., -5.), (-2., -2.), (3., -2.), (5., 0.), (5., 3.), (3., 5.), (-2., 5.)];
+                ui.painter().add(Shape::line(
+                    points.map(|(x, y)| center + vec2(x, y)).to_vec(),
+                    Stroke::new(1.5, ui.visuals().text_color()),
+                ));
+                if reset.clicked() {
                     let mut reset = self.base.clone();
                     if self.option.is_vector()
                         && !matches!(
@@ -150,9 +158,17 @@ impl App {
         self.finish_field(change);
     }
     fn finish_field(&mut self, mut change: Change) {
+        let before = self.editor.scene.config.clone();
         match change.commit(&mut self.editor) {
             Ok(Some(prompt)) => self.settings.pending = Some((change, prompt)),
-            Ok(None) => self.message.clear(),
+            Ok(None) => {
+                self.message.clear();
+                if change.scope == fields::Scope::Global
+                    && let Err(e) = self.settings.sync_edits(&before, &self.editor.scene.config, change.kind)
+                {
+                    self.message = e.to_string();
+                }
+            }
             Err(e) => self.message = e,
         }
     }
