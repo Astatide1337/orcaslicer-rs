@@ -741,3 +741,7 @@ older saved reports without occupancy bits or preset IDs for sync. Recheck
 the tag and preset before sending an edit and wait for the printer to echo it.
 The replay compares command strings in order, including Resume only when
 recorded by C++. Require both outcomes among the LAN recordings.
+
+### Device transport boundaries
+
+Keep LIST_INFO and bed requests on an optional printer agent, outside the MQTT stream. The agent queues the call and forwards media replies with their own sequence. Print history covers observed LAN jobs only. Use the device crate for the firmware, rack, storage, track-switch and filament checks.

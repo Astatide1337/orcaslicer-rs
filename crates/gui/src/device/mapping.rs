@@ -79,6 +79,9 @@ pub(super) struct Dialog {
     trays: Vec<Tray>,
     selected: Vec<i32>,
     use_ams: bool,
+    switch: (bool, bool),
+    timelapse: bool,
+    leveling: bool,
 }
 impl Dialog {
     pub(super) fn new(e: &Editor, bundle: Option<&orca_presets::PresetBundle>, s: &MachineStatus) -> Self {
@@ -112,6 +115,12 @@ impl Dialog {
         Self {
             revision: (e.revision, e.scene.current),
             filaments,
+            switch: (
+                c.bool("enable_filament_dynamic_map").unwrap_or(false),
+                c.bool("has_filament_switcher").unwrap_or(false),
+            ),
+            timelapse: false,
+            leveling: false,
             use_ams: trays.iter().any(|t| t.ready),
             trays,
             selected,
@@ -136,7 +145,62 @@ impl Dialog {
                 self.filaments.len() == 1
             }
     }
-    pub(super) fn show(&mut self, ctx: &Context, cat: &Language) -> (bool, bool) {
+    pub(super) fn allowed(
+        &self,
+        s: &MachineStatus,
+        blacklist: &orca_device::FilamentBlacklist,
+        model: &str,
+        mut note: impl FnMut(&str),
+    ) -> bool {
+        let mut allowed = controls::can_send(s);
+        let ready = s.ams_inventory.stations.values().all(|u| u.switch_input.is_some() && u.extruders.contains(&true));
+        let (warning, blocker) = orca_device::track_switch_issues(
+            s.checks_track_switch,
+            self.switch.0 || self.switch.1,
+            s.has_filament_track_switch,
+            ready,
+            self.switch.0,
+        );
+        if let Some(w) = warning {
+            note(w.message());
+        }
+        if let Some(b) = blocker {
+            note(b.message());
+            allowed = false;
+        }
+        if s.rack_mapping.pending.is_some() {
+            note("The printer is calculating nozzle mapping.");
+        }
+        if self.use_ams {
+            for (i, f) in self.filaments.iter().enumerate() {
+                let Some(t) = self.mapped(i) else { continue };
+                let check = orca_device::FilamentCheck {
+                    model_id: model.into(),
+                    fila_id: f.filament_id.clone(),
+                    fila_type: f.material.clone(),
+                    ams_id: t.ams,
+                    slot_id: t.slot,
+                    has_filament_switch: s.has_filament_track_switch,
+                    ..Default::default()
+                };
+                for (kind, notices) in blacklist.check(&check, false) {
+                    allowed &= kind != "prohibition";
+                    for notice in notices {
+                        note(&notice.message);
+                    }
+                }
+            }
+        }
+        allowed && self.valid()
+    }
+    pub(super) fn show(
+        &mut self,
+        ctx: &Context,
+        cat: &Language,
+        s: &MachineStatus,
+        blacklist: &orca_device::FilamentBlacklist,
+        model: &str,
+    ) -> (bool, bool) {
         let mut open = true;
         let mut print = false;
         let mut cancel = false;
@@ -158,10 +222,20 @@ impl Dialog {
                     }
                 });
             }
+            let allowed = self.allowed(s, blacklist, model, |msg| {
+                ui.label(cat.tr(msg));
+            });
             ui.horizontal(|ui| {
-                print = ui.add_enabled(self.valid(), Button::new(cat.tr("Print"))).clicked();
+                print = ui.add_enabled(allowed, Button::new(cat.tr("Print"))).clicked();
                 cancel = ui.button(cat.tr("Cancel")).clicked();
             });
+            ui.checkbox(&mut self.leveling, cat.tr("Auto Bed Leveling"));
+            ui.checkbox(&mut self.timelapse, cat.tr("Timelapse"));
+            if s.storage.timelapse_requires_sdcard(true, self.timelapse, false, false) {
+                ui.label("Timelapse requires an SD card.");
+            } else if self.timelapse && s.storage.timelapse_storage_low("external") {
+                ui.label(cat.tr("Low external storage. This timelapse will overwrite the oldest video files."));
+            }
         });
         (open && !cancel, print)
     }
@@ -183,6 +257,8 @@ impl Dialog {
             dev_ip: printer.dev_ip.clone(),
             connection_type: "lan".into(),
             task_use_ams: self.use_ams,
+            task_record_timelapse: self.timelapse,
+            task_bed_leveling: self.leveling,
             ..Default::default()
         };
         if self.use_ams {

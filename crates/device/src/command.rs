@@ -164,6 +164,8 @@ pub enum Command {
     StopBuzzer,
     SetNozzle { extruder_index: i32, target_temp: i32 },
     RefreshNozzle,
+    ReadRack,
+    Extrude { index: i32, length: i32 },
     SetChamber(i32),
     PrintSpeed(i32),
     Fan { index: i32, speed: i32, legacy: bool },
@@ -262,6 +264,10 @@ impl Command {
             Self::StopBuzzer => ("buzzer_ctrl", json!({"mode":0})),
             Self::SetNozzle { extruder_index, target_temp } => {
                 ("set_nozzle_temp", json!({"extruder_index":extruder_index, "target_temp":target_temp}))
+            }
+            Self::ReadRack => ("holder_nozzle_refresh", json!({"id":255})),
+            Self::Extrude { index, length } => {
+                ("set_extrusion_length", json!({"extruder_index":index,"length":length}))
             }
             Self::RefreshNozzle => ("refresh_nozzle", json!({})),
             Self::SetChamber(temp) => ("set_ctt", json!({"ctt_val":temp})),

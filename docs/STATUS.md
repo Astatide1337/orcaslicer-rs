@@ -260,6 +260,8 @@ object name or layer number in the text.
 
 ### Bambu Device
 
+Device includes temperature, fan, light, extrusion and speed controls, firmware, rack readings and session history. An optional LAN agent handles bed settings and media lists. Media transfers, firmware installation and dynamic nozzle assignment remain open.
+
 An injected LAN session supports status, temperatures, fans, local HMS,
 pause/resume, stop and mapped printing. The shared inventory feeds slot
 cards, material editing, load/unload, sync and the 24-colour picker.

@@ -886,16 +886,16 @@ src/slic3r/GUI/DeviceManager.cpp	6207	partial	orca-device	AMS, camera and timela
 src/slic3r/GUI/DeviceManager.hpp	1016	todo		
 src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.cpp	1073	todo		
 src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.hpp	238	todo		
-src/slic3r/GUI/DeviceTab/uiAmsHumidityPopup.cpp	202	todo		
-src/slic3r/GUI/DeviceTab/uiAmsHumidityPopup.h	86	todo		
-src/slic3r/GUI/DeviceTab/uiDeviceUpdateVersion.cpp	123	todo		
-src/slic3r/GUI/DeviceTab/uiDeviceUpdateVersion.h	51	todo		
-src/slic3r/GUI/DeviceTab/wgtDeviceNozzleRack.cpp	1057	todo		
-src/slic3r/GUI/DeviceTab/wgtDeviceNozzleRack.h	262	todo		
+src/slic3r/GUI/DeviceTab/uiAmsHumidityPopup.cpp	202	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/DeviceTab/uiAmsHumidityPopup.h	86	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/DeviceTab/uiDeviceUpdateVersion.cpp	123	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/DeviceTab/uiDeviceUpdateVersion.h	51	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/DeviceTab/wgtDeviceNozzleRack.cpp	1057	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/DeviceTab/wgtDeviceNozzleRack.h	262	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/DeviceTab/wgtDeviceNozzleRackUpdate.cpp	725	todo		
 src/slic3r/GUI/DeviceTab/wgtDeviceNozzleRackUpdate.h	170	todo		
-src/slic3r/GUI/DeviceTab/wgtDeviceNozzleSelect.cpp	303	todo		
-src/slic3r/GUI/DeviceTab/wgtDeviceNozzleSelect.h	76	todo		
+src/slic3r/GUI/DeviceTab/wgtDeviceNozzleSelect.cpp	303	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/DeviceTab/wgtDeviceNozzleSelect.h	76	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/DeviceTab/wgtMsgBox.cpp	48	todo		
 src/slic3r/GUI/DeviceTab/wgtMsgBox.h	32	todo		
 src/slic3r/GUI/DeviceTab/wgtMsgPanel.cpp	169	todo		
@@ -1237,8 +1237,8 @@ src/slic3r/GUI/PrintHostDialogs.hpp	315	partial	crates/gui/src/send.rs	oracle/gu
 src/slic3r/GUI/PrintOptionsDialog.cpp	1913	todo		
 src/slic3r/GUI/PrintOptionsDialog.hpp	227	todo		
 src/slic3r/GUI/Printer/BambuTunnel.h	160	todo		
-src/slic3r/GUI/Printer/PrinterFileSystem.cpp	1910	todo		
-src/slic3r/GUI/Printer/PrinterFileSystem.h	417	todo		
+src/slic3r/GUI/Printer/PrinterFileSystem.cpp	1910	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/Printer/PrinterFileSystem.h	417	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/PrinterCloudAuthDialog.cpp	119	todo		
 src/slic3r/GUI/PrinterCloudAuthDialog.hpp	55	todo		
 src/slic3r/GUI/PrinterWebView.cpp	393	partial	crates/gui/src/send.rs	oracle/gui/tables.py
@@ -1281,8 +1281,8 @@ src/slic3r/GUI/SceneRaycaster.cpp	347	todo
 src/slic3r/GUI/SceneRaycaster.hpp	138	todo		
 src/slic3r/GUI/Search.cpp	957	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Search.hpp	278	todo		
-src/slic3r/GUI/SelectMachine.cpp	7272	partial	crates/device,crates/gui/src/device/mapping.rs	rack reading, track switch, timelapse SD preflight, oracle/gui/tables.py
-src/slic3r/GUI/SelectMachine.hpp	691	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
+src/slic3r/GUI/SelectMachine.cpp	7272	partial	crates/device,crates/gui/src/device/mapping.rs,crates/gui/src/device/controls.rs	rack reading, track switch, timelapse SD preflight, oracle/gui/tables.py
+src/slic3r/GUI/SelectMachine.hpp	691	partial	crates/gui/src/device/mapping.rs,crates/gui/src/device/controls.rs	oracle/gui/tables.py
 src/slic3r/GUI/SelectMachinePop.cpp	1113	todo		
 src/slic3r/GUI/SelectMachinePop.hpp	238	todo		
 src/slic3r/GUI/Selection.cpp	3465	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
@@ -1291,8 +1291,8 @@ src/slic3r/GUI/SendMultiMachinePage.cpp	1796	todo
 src/slic3r/GUI/SendMultiMachinePage.hpp	226	todo		
 src/slic3r/GUI/SendSystemInfoDialog.cpp	832	todo		
 src/slic3r/GUI/SendSystemInfoDialog.hpp	14	todo		
-src/slic3r/GUI/SendToPrinter.cpp	2098	todo		
-src/slic3r/GUI/SendToPrinter.hpp	243	todo		
+src/slic3r/GUI/SendToPrinter.cpp	2098	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/SendToPrinter.hpp	243	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/SequentialPrintClearance.hpp	63	todo		
 src/slic3r/GUI/SettingsIndex.cpp	269	todo		
 src/slic3r/GUI/SettingsIndex.hpp	127	todo		
@@ -1309,8 +1309,8 @@ src/slic3r/GUI/SlicingProgressNotification.hpp	92	todo
 src/slic3r/GUI/SpeedDialDialog.cpp	547	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/SpeedDialDialog.hpp	79	todo		
 src/slic3r/GUI/StagedBuild.hpp	62	todo		
-src/slic3r/GUI/StatusPanel.cpp	6372	partial	crates/gui/src/device.rs	oracle/gui/flow.py
-src/slic3r/GUI/StatusPanel.hpp	888	partial	crates/gui/src/device.rs	oracle/gui/flow.py
+src/slic3r/GUI/StatusPanel.cpp	6372	partial	crates/gui/src/device.rs,crates/gui/src/device/controls.rs	oracle/gui/flow.py
+src/slic3r/GUI/StatusPanel.hpp	888	partial	crates/gui/src/device.rs,crates/gui/src/device/controls.rs	oracle/gui/flow.py
 src/slic3r/GUI/StepMeshDialog.cpp	407	partial	crates/gui/src/import.rs,crates/gui/src/dialog.rs	cargo test -p orca-gui import::tests
 src/slic3r/GUI/StepMeshDialog.hpp	55	partial	crates/gui/src/import.rs,crates/gui/src/dialog.rs	cargo test -p orca-gui import::tests
 src/slic3r/GUI/SurfaceDrag.cpp	739	todo		
