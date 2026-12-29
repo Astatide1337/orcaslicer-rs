@@ -720,3 +720,12 @@ the integer intersections during merges. In s72641_10, clipping restores all
 Project each assembly instance separately. GLVolume::world_matrix translates
 after the volume transform, so apply the explosion offset in volume-local axes.
 Use that same preview scene for rendering, selection and measurement.
+
+### CAD feature replay
+
+Keep analytic volumes alongside triangulated boundaries. Construct planar
+caps with holes in the geometry crate and join the cap vertices directly to
+the walls. Restrict picked edge IDs to the measured rectangular extrusion
+case. Reject overlapping patterns and unsupported topology changes. A test
+name in the generated table counts only when its Rust scenario runs. The
+table reports scenario coverage, independently of the seeded C++ comparison.

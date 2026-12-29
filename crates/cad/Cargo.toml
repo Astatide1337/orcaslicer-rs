@@ -10,3 +10,5 @@ workspace = true
 
 [dependencies]
 glam = "0.30"
+orca-geometry.workspace = true
+orca-edit = { path = "../edit" }

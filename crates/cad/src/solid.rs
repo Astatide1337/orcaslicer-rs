@@ -2,7 +2,7 @@
 use super::*;
 use glam::{DVec2 as V, DVec3 as W};
 use std::f64::consts::{PI, TAU};
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Body {
     pub vertices: Vec<[f64; 3]>,
     pub triangles: Vec<[u32; 3]>,
@@ -84,6 +84,9 @@ impl Section {
 }
 impl Body {
     fn build(sk: &Feature, op: &Feature) -> Result<Self> {
+        if let Some(body) = prism::regions(sk, op)? {
+            return Ok(body);
+        }
         let p = Section::from(sk)?;
         let plane = &sk.plane;
         let [origin, u, v, w] = [plane.origin, plane.x_axis, plane.y_axis, plane.normal].map(W::from);
@@ -214,10 +217,33 @@ impl Document {
                     sk.solve_sketch()?;
                     bodies.push(Body::build(&sk, f)?);
                 }
-                CadFeatureType::Fillet | CadFeatureType::Chamfer => {
-                    return Err("Fillet and chamfer require edge topology");
+                CadFeatureType::Fillet
+                | CadFeatureType::Chamfer
+                | CadFeatureType::Hole
+                | CadFeatureType::Transform
+                | CadFeatureType::Pattern
+                | CadFeatureType::Mirror => {
+                    use CadFeatureType::*;
+                    let index = if f.target_body < 0 {
+                        bodies.len().checked_sub(1).ok_or("Feature needs a body")?
+                    } else {
+                        f.target_body as usize
+                    };
+                    let source = bodies.get(index).ok_or("Invalid body index")?;
+                    let next = match f.kind {
+                        Fillet | Chamfer => source.dress(f)?,
+                        Hole => source.bore(f)?,
+                        Pattern => source.patterned(f)?,
+                        Mirror if f.mode != BooleanMode::New => return Err("Mirror boolean requires the solid kernel"),
+                        _ => source.moved(f)?,
+                    };
+                    if (f.kind == Transform && f.xf_copy) || (f.kind == Mirror && f.mirror_keep_original) {
+                        bodies.push(next)
+                    } else {
+                        bodies[index] = next
+                    }
                 }
-                _ => return Err("Unsupported CAD operation: only sketches, extrude and revolve are implemented"),
+                _ => return Err("Unsupported CAD operation"),
             }
         }
         Ok(bodies)

@@ -323,10 +323,16 @@ interactive SolveSpace and automatic endpoint welding remain open. Build
 `cargo build -p orca-cad --example cad_replay`, then run
 `python3 oracle/cad/compare.py /tmp/cad-ref target/debug/examples/cad_replay 255 128 ~/.local/share/orcaslicer-rs/reference`.
 
-Extrude and Revolve support new bodies from strictly convex polygons and
-circles. Curves use 128 steps per turn for printing. Axis contact, mixed
-wires, holes, fillets, booleans, face selection and taper are unsupported.
-The replay also compares analytic volumes against OCCT.
+Extrude handles convex profiles, ordered line/arc loops and imported regions
+with holes. Revolve requires a convex profile clear of its axis. Boxes support
+all-edge fillets and four vertical fillets or chamfers. Upright prisms accept a
+single bore, including blind, countersunk and counterbored entries. Disjoint
+patterns, transforms and mirror copies are available. Boolean fusion, shell,
+sweep, loft, arbitrary dress-up, topology tracking, assemblies and the full
+constraint solver remain open. The table in crates/cad/tests/document.tsv
+indexes 233 upstream tests. Run the document test with --nocapture for the
+ported scenarios (54 at this revision, some cover a subset of sections).
+The C++ comparison includes volume and archive checks for feature chains.
 
 Enable **CAD feature (experimental)** in Preferences and restart to show Design.
 Drag a rectangle or circle, or connect line endpoints on the millimetre grid.

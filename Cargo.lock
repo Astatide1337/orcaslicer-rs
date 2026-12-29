@@ -2160,6 +2160,8 @@ name = "orca-cad"
 version = "2.5.5"
 dependencies = [
  "glam",
+ "orca-edit",
+ "orca-geometry",
 ]
 
 [[package]]
