@@ -249,7 +249,7 @@ src/libslic3r/Format/ModelIO.hpp	21	todo
 src/libslic3r/Format/ModelIO.mm	27	todo		
 src/libslic3r/Format/OBJ.cpp	419	partial	crates/mesh,crates/project	oracle/mesh/run.sh,oracle/formats/compare.py
 src/libslic3r/Format/OBJ.hpp	51	partial	crates/mesh,crates/project	oracle/mesh/run.sh,oracle/formats/compare.py
-src/libslic3r/Format/ProjectStrategy.hpp	78	todo		
+src/libslic3r/Format/ProjectStrategy.hpp	78	partial	crates/project	cargo test -p orca-project --example project_replay backup_and_archive_filters
 src/libslic3r/Format/ResourcePathUtils.hpp	243	todo		
 src/libslic3r/Format/SL1.cpp	543	partial	crates/sla/src/lib.rs,crates/sla/src/archive.rs	oracle/sla/run.sh,oracle/sla/stats.sh
 src/libslic3r/Format/SL1.hpp	73	todo		
@@ -260,7 +260,7 @@ src/libslic3r/Format/STL.hpp	21	partial	crates/project	oracle/formats/archives.p
 src/libslic3r/Format/ZipperArchiveImport.cpp	156	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ZipperArchiveImport.hpp	56	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/bbs_3mf.cpp	10221	partial	crates/project/src/bbs.rs,crates/project/src/extras.rs,crates/project/src/save.rs	cargo test -p orca-gui surface_text_edit_and_reopen
-src/libslic3r/Format/bbs_3mf.hpp	308	todo		
+src/libslic3r/Format/bbs_3mf.hpp	308	partial	crates/project	cargo test -p orca-project --example project_replay reference_split_project
 src/libslic3r/Format/objparser.cpp	971	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/Format/objparser.hpp	143	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/Format/svg.cpp	408	partial	crates/project	oracle/formats/tessellation.py
@@ -583,12 +583,12 @@ src/libslic3r/TexturePainting.cpp	758	partial	crates/project	oracle/formats/comp
 src/libslic3r/TexturePainting.hpp	137	partial	crates/project	oracle/formats/compare.py
 src/libslic3r/TextureToColor/Callbacks.hpp	15	todo		
 src/libslic3r/TextureToColor/CgalUtils.hpp	175	todo		
-src/libslic3r/TextureToColor/ColorUtils.cpp	1669	todo		
-src/libslic3r/TextureToColor/ColorUtils.hpp	208	todo		
+src/libslic3r/TextureToColor/ColorUtils.cpp	1669	partial	crates/project	oracle/texture/color.py
+src/libslic3r/TextureToColor/ColorUtils.hpp	208	partial	crates/project	oracle/texture/color.py
 src/libslic3r/TextureToColor/Repair.hpp	258	todo		
-src/libslic3r/TextureToColor/TextureToColor.cpp	1056	todo		
-src/libslic3r/TextureToColor/TextureToColor.hpp	110	todo		
-src/libslic3r/TextureToColor/TriMesh.hpp	31	todo		
+src/libslic3r/TextureToColor/TextureToColor.cpp	1056	partial	crates/project	oracle/texture/color.py split
+src/libslic3r/TextureToColor/TextureToColor.hpp	110	partial	crates/project	oracle/texture/color.py split
+src/libslic3r/TextureToColor/TriMesh.hpp	31	partial	crates/project	oracle/texture/color.py split
 src/libslic3r/Thread.cpp	289	todo		
 src/libslic3r/Thread.hpp	78	todo		
 src/libslic3r/Time.cpp	313	todo		
@@ -1329,10 +1329,10 @@ src/slic3r/GUI/TerminalDialog.cpp	185	todo
 src/slic3r/GUI/TerminalDialog.hpp	45	todo		
 src/slic3r/GUI/TextLines.cpp	372	todo		
 src/slic3r/GUI/TextLines.hpp	50	todo		
-src/slic3r/GUI/TextureImportDialog.cpp	4233	todo		
-src/slic3r/GUI/TextureImportDialog.hpp	410	todo		
-src/slic3r/GUI/TextureLibrary.cpp	487	todo		
-src/slic3r/GUI/TextureLibrary.hpp	92	todo		
+src/slic3r/GUI/TextureImportDialog.cpp	4233	partial	crates/gui	cargo test -p orca-gui two_color_texture_fixtures
+src/slic3r/GUI/TextureImportDialog.hpp	410	partial	crates/gui	cargo test -p orca-gui two_color_texture_fixtures
+src/slic3r/GUI/TextureLibrary.cpp	487	partial	crates/gui	cargo test -p orca-gui texture_import_keeps_original
+src/slic3r/GUI/TextureLibrary.hpp	92	partial	crates/gui	cargo test -p orca-gui texture_import_keeps_original
 src/slic3r/GUI/TextureProjectorFrame.cpp	106	todo		
 src/slic3r/GUI/TextureProjectorFrame.hpp	61	todo		
 src/slic3r/GUI/ThermalPreconditioningDialog.cpp	129	todo		

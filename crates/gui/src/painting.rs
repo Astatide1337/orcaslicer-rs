@@ -19,6 +19,7 @@ pub(super) struct Brush {
     overhang: f32,
     textures: Box<[Texture; 8]>,
     options: orca_edit::texture::Options,
+    library: texture_library::Library,
 }
 
 pub(super) fn facets(v: &ModelVolume, channel: Option<PaintChannel>, slot: usize) -> &FacetsAnnotation {
@@ -103,6 +104,7 @@ impl Brush {
             overhang: 0.,
             textures: Box::default(),
             options: Default::default(),
+            library: Default::default(),
         }
     }
     pub fn apply(&self, s: &mut scene::Scene, h: Hit, erase: bool, secondary: bool) -> Result<(), String> {
@@ -367,17 +369,17 @@ impl App {
                         .prefix(self.cat.tr("Depth"))
                         .suffix(" mm"),
                 );
-                if ui.button("Load PNG").clicked() {
-                    match dialog::pick("*.png *.PNG")
-                        .and_then(|p| p.map(|p| std::fs::read(p).map_err(|e| e.to_string())).transpose())
-                    {
-                        Ok(Some(bytes)) if resvg::tiny_skia::Pixmap::decode_png(&bytes).is_ok() => t.png = bytes,
-                        Ok(Some(_)) => self.message = "Invalid PNG".into(),
+                if let Err(e) = brush.library.picker(ui, &self.root, self.desktop.path.as_deref()) {
+                    self.message = e;
+                }
+                if ui.button("Load texture").clicked() {
+                    match brush.library.load() {
+                        Ok(Some(bytes)) => t.png = bytes,
                         Ok(None) => (),
                         Err(e) => self.message = e,
                     }
                 }
-                if !t.png.is_empty() && ui.button("Remove PNG").clicked() {
+                if !t.png.is_empty() && ui.button("Remove texture from slot").clicked() {
                     t.png.clear();
                 }
                 if ui

@@ -25,6 +25,8 @@ mod notifications;
 mod nozzles;
 mod pages;
 mod plate_controls;
+mod texture_import;
+mod texture_library;
 pub use links::is_link;
 mod object_rules;
 mod operations;

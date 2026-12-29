@@ -12,7 +12,7 @@ inside=/__w/OrcaSlicer/OrcaSlicer
 if [[ -z ${ORCA_REFERENCE_UTILS:-} && $output -nt $source && $output -nt $0 ]]; then exit; fi
 mkdir -p "$(dirname "$output")"
 limits=()
-if [[ -n ${ORCA_REFERENCE_UTILS:-} || ${ORCA_AGENT_TASK:-} == hosts || ${ORCA_AGENT_TASK:-} == i18n ]]; then limits=(--network none --memory 4g --cpus 2); fi
+if [[ -n ${ORCA_REFERENCE_UTILS:-} || ${ORCA_AGENT_TASK:-} == hosts || ${ORCA_AGENT_TASK:-} == i18n || ${ORCA_AGENT_TASK:-} == formats ]]; then limits=(--network none --memory 4g --cpus 2); fi
 if [[ -n ${ORCA_REFERENCE_CORES:-} ]]; then limits+=(--cpuset-cpus "$ORCA_REFERENCE_CORES"); fi
 docker run --rm -i "${limits[@]}" --label agent.task="${ORCA_AGENT_TASK:-orcaslicer-rs}" -u "$(id -u):$(id -g)" -v "$build:$inside:ro" \
     -v "$(dirname "$source"):/oracle:ro" -v "$(dirname "$output"):/out" -w "$inside/build" \
