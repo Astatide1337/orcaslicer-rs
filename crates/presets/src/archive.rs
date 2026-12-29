@@ -27,7 +27,16 @@ impl PresetBundle {
                 .get(name)
                 .filter(|p| p.vendor.is_none() && valid_name(name))
                 .ok_or("unknown user preset")?;
-            let mut data: Json = serde_json::from_str(&collection.user_json(p, version)?)?;
+            // Local bundles load before ordinary user profiles. They cannot rely
+            // on a user parent being installed on the receiving computer.
+            let mut portable = p.clone();
+            if collection.find(p.inherits()).is_some_and(|base| base.vendor.is_none()) {
+                portable.config.insert("inherits", Value::String(String::new()));
+            }
+            if kind == Kind::Machine {
+                Self::remove_host_settings(&mut portable.config);
+            }
+            let mut data: Json = serde_json::from_str(&collection.user_json(&portable, version)?)?;
             match kind {
                 Kind::Machine => data["printer_settings_id"] = json!(name),
                 Kind::Process => data["print_settings_id"] = json!(name),
@@ -183,6 +192,28 @@ impl PresetBundle {
     }
 }
 
+#[test]
+fn export_includes_local_parent_values() -> Result<()> {
+    let mut b = PresetBundle::default();
+    let mut ctx = SubstitutionContext::new(orca_config::SubstitutionRule::Enable);
+    for json in [
+        r#"{"name":"Source","version":"2.5.5","filament_cost":["17.25"]}"#,
+        r#"{"name":"Copy","version":"2.5.5","inherits":"Source","filament_type":["PETG"]}"#,
+    ] {
+        let p = b.filaments.parse_user(Kind::Filament, json.as_bytes(), &mut ctx)?;
+        b.filaments.presets.insert(p.name.clone(), p);
+    }
+    let path = std::env::temp_dir().join(format!("parent-{}.orca_filament", std::process::id()));
+    b.export_presets(&path, &[(Kind::Filament, "Copy")], "2.5.5")?;
+    let mut loaded = PresetBundle::default();
+    let names = loaded.import_presets(&path, &mut ctx)?;
+    fs::remove_file(path)?;
+    let p = &loaded.filaments.presets[&names[0].1];
+    assert_eq!(p.config.floats("filament_cost").unwrap(), [17.25]);
+    assert_eq!(p.config.strings("filament_type").unwrap(), ["PETG"]);
+    assert_eq!(b.filaments.presets["Copy"].inherits(), "Source");
+    Ok(())
+}
 #[test]
 fn local_bundle_formats() -> Result<()> {
     let mut b = PresetBundle::default();

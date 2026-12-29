@@ -357,6 +357,17 @@ subdomain helper is not applied to every download. Version checks are manual
 and omit the updater signature and machine identifier. The test server is
 restricted to loopback.
 
+The release compiles the JSON reader. The Rust desktop also offers a one-time
+import of OrcaSlicer.ini when no .conf exists. Preserve the INI, reject broken
+input and import enabled vendor variants. Stage the old Flatpak tree under
+the new parent and rename it only after copying regular files and directories.
+Explicit data directories bypass Flatpak migration. Do not follow symlinks.
+
+Shell registration is opt-in. Linux writes the icon and desktop entry under
+XDG data home and selects handlers with xdg-mime. Windows uses reg.exe under
+SystemRoot and per-user Classes keys. Never change UserChoice hashes. Keep
+a user's unrelated registrations when clearing a Windows association.
+
 ### Desktop print hosts
 
 Device opens the configured HTTP(S) page in the system browser. The original embeds
@@ -414,6 +425,22 @@ convex shell, including coincident vertices, duplicate triangles, winding
 and one triangular hole. Reject unsupported topology before replacing the
 volume. Face selection returns up to 254 planes as in GLGizmoFlatten.
 
+### Platform builds
+
+Use the executable location for release resources and portable data. Windows
+uses the executable directory. macOS uses Contents/Resources and looks for
+data_dir beside the bundle. Linux uses the bin and bin/Release layouts.
+Explicit --datadir wins. Enable the native Metal and Direct3D 12 backends
+for the desktop. Keep G-code bytes unchanged across platforms.
+
+Run oracle/platforms/check.sh on Linux with Clang, llvm-ar and the four
+Rust targets installed. The TLS dependency ring compiles freestanding C
+objects. The small TargetConditionals header derives its values from
+Clang's target for this check only. Apple linking still needs a real SDK.
+Build Linux packages with scripts/appimage.sh PROGRAM RESOURCES OUTPUT.AppImage
+and APPIMAGETOOL pointing at the local appimagetool AppImage. Stage the
+release icon and MIME handlers inside the image without registering them
+on the build host. No runner budget was confirmed for a CI matrix.
 ### Non-intersecting mesh boundaries
 
 In MeshBoolean.cpp, if mcut returns no fragments it concatenates both
@@ -442,6 +469,18 @@ differently from the dynamic block inverse used by the flatten tool.
 The plane extractor walks closed borders in facet order and fits circles
 with the existing Geometry/Circle.cpp sampler. Open or non-manifold
 boundaries return an explicit error when selected.
+
+### Thumbnail rendering
+
+The desktop supplies the thumbnail callback when it launches the slicer.
+The standalone CLI omits it, as in OrcaSlicer.cpp. Linux CLI project export
+uses DISPLAY as a proxy for GLFW availability and keeps the original images
+when headless. Rasterize transformed parts in software, preserving painted
+facets and instance IDs. Use four coverage samples except for picking, where
+interpolation would change IDs. GPU sample counts depend on the driver.
+Specular lighting uses the face centre. The headless release can re-encode
+existing images but cannot supply new GPU frames. Its bundled calibration
+projects contain older Bambu Studio renders with different framing.
 
 ### Native project pages
 
@@ -476,6 +515,17 @@ performed before painting. Both C++ and Rust replay subdivide first and
 then mark the same triangles. The live driver explicitly disables the v2
 pipeline, which has separate topology, refinement and decimation rules.
 A cancelled Rust bake returns an error before the caller replaces its mesh.
+
+### Notification targets and hints
+
+Discard slice messages and their links when the scene revision changes.
+Validate the single plate on the job thread before starting the CLI. For
+multiple plates the CLI owns the coordinate transforms and plate checks.
+Calibration already validates the transient model before export.
+The pinned NotificationManager::push_hint_notification returns immediately.
+Keep automatic display off and offer the requested hints through Help.
+Use the shipped texts, links and weighted selection without repeats within
+the session. No user hints.cereal file is written.
 
 
 ### Orca Cloud sync
@@ -525,6 +575,91 @@ the monitor. An accepted print must take a copy of the sliced project before
 returning. Recheck the plate revision and AMS slots at confirmation. Use
 the first three bytes of the device ID for local HMS messages, as in HMS.cpp.
 The standalone binary has no proprietary plugin or default LAN connection.
+The plane boundary extractor returns no boundary for rings needing curve
+fitting. Callers can also supply explicit world-space edges.
+
+### Local Python plug-ins
+
+Read package metadata without importing code. The GUI must get explicit trust
+before running any local code. A Python process is **not a sandbox**. Never
+enable a package based only on an imported project, a legacy sidecar, or a
+manifest. Do not install dependencies or download packages. Keep worker state
+between events. Run each trusted package with its own interpreter and provide
+the original `orca` module names. Communicate over stdin/stdout with one JSON
+object per line. Requests carry `op` and its arguments. Replies contain
+`result` or `error`. Route ordinary plug-in output to stderr. Shut down
+capabilities before stopping the interpreter. Apply G-code postprocessing to
+a private copy before replacing the requested export. The command line does
+not load GUI plug-ins, matching the upstream CLI.
+
+The host starts Python in isolated mode with bytecode writes disabled.
+`inspect(path)` reads metadata, `load(path, disabled)` returns a map from
+capability name to type, `event(event, name)` forwards window or slice
+notifications, `execute(name, version)` runs a script and `unload` ends the
+worker. Pipeline execution also includes the private G-code path, output_name
+and serialized configuration, excluding host credentials. A missing, ambiguous,
+failed or unresponsive configured capability stops export before replacement.
+The timeout is ten seconds per request. Package trust lasts for the session.
+Legacy auto-load permissions do not cause execution. Capability selections
+use the package sidecar. Global settings use the typed config.json entries.
+The slicer child reports lifecycle boundaries over its existing private
+progress pipe. These are notifications only. No Python process owns live
+geometry and the worker never sees a C++ pointer. OS process separation
+does not constrain a trusted script's filesystem or network access.
+
+Keep the integrated Prepare tools and their reference secondary-button and
+Shift bindings. The primary button also accepts an explicit Block state. In
+Simplify only recompute the count when the ratio or volume changes, so a
+typed integer survives subsequent frames even when the percentage rounds.
+
+### Preview estimates and tool marker
+
+Preview uses the processor estimate for the selected time mode, including
+preparation. All plates adds each estimate into a float accumulator as in
+GCodeViewer. Prefer the exported cost when present and compute a fallback
+from the four volume categories for standalone files. Summing rounded file
+costs can differ from summing the original in-memory print costs. The tool
+arrow uses the original 32 sectors, vertex normals and depth mask. Its
+lighting and overlay pixels have no exact comparison yet.
+
+For connector placement keep base positions in the local plane until Apply.
+Validate centres and the reference float perimeter samples against the sliced
+solid minus negatives, then transformed shape bounds and pairwise distances.
+Only then shift plug/snap centres or double dowel depths. The placement oracle
+uses the original GLGizmoCut conflict methods with a 20 mm cube clipper and
+TriangleMesh bounding boxes in place of the graphics objects.
+
+Cut contour selection follows GLGizmoCut3D::PartSelection. Split in reverse
+volume order without remapping paint, classify by the first vertex off the
+plane and reuse the canvas hit test on the temporary parts. Only Apply calls
+perform_by_contour and creates a history entry. Camera and preview state
+remain outside the document.
+
+Share ObjectClipper's plane between the camera uniform, ray hit test and local
+paint stroke. Use the instance offset and bounding radius for the section
+ratio. Cap triangles are view geometry only and never enter the project.
+
+BBS text and shape elements use an undeclared slic3rpe prefix. Supply its
+namespace only while parsing the model settings. Preserve attribute line
+breaks with the numeric escapes used by utils.cpp. Store text and projection
+metadata alongside the new volume. Use the upper envelope for surface text
+and reject any missed projection ray before committing a history entry.
+This is limited to top-facing work and is not a CutSurface parity claim.
+
+Keep displacement masks indexed by the original slot even when intermediate
+layers are empty. Bake loaded layers in slot order. Only clear those masks
+after displacement, leaving unused mask channels intact. Edge smoothing is
+per layer, while the final smoothing passes and border policy are shared.
+
+Use the nearest mesh hit in object coordinates for brim ear dragging. Keep
+the original local Z and radius, and commit the cached XY once on release.
+As in GLGizmoBrimEars, place new pointer-created ears at world Z -0.0001.
+
+Run one expensive Prepare edit at a time on a scene snapshot. Accept its
+result through Editor::edit only on the launching revision. Dropping or
+cancelling the job signals progress callbacks and suppresses its commit.
+Small plain cuts (up to 1000 source triangles) stay synchronous to avoid
+thread startup on tiny meshes. This threshold is a native UI choice.
 
 ### CAD kernel boundary
 
@@ -559,3 +694,29 @@ changes outside Design. Regenerate the supported descriptors with
 `python3 oracle/cad/tools.py ~/.local/share/orcaslicer-rs/reference > crates/gui/src/cad-tools.json`.
 Variable and expression recursion is limited to 64 levels. Invalid expressions
 reject the edit and preserve the prior document.
+### Local preset creation and interchange
+
+Use the existing PresetBundle and Desktop owners. Creation detaches the
+selected profile and copies the current process and material when the new
+printer needs compatible templates. Preserve the source selection while the
+new files are being written. Bundle export removes seven host fields and
+includes local parent values because the loader reads bundles before local
+user presets. For offline AMS sync the user can open a saved push_status JSON
+report. Mapping updates existing slots and overwriting resizes the list.
+No cloud login, polling or printer discovery is required.
+### Placement and seam rounding
+
+Use libnest2d's closing-edge-first trapezoid sum for the areas in the
+placement score. A different sum changed a Subplex comparison by about
+2e-16 before the contour lengths diverged. Keep the general polygon
+area routine unchanged. For aligned seams, evaluate the overhang tangent
+at float precision before promoting it. In s802_9 this restores all 2,321
+candidate records and all 148 chosen seams.
+
+Organic branch growth clips collision polygons to the expanded bounds of the
+current area when first subtracting them. Retaining distant vertices changes
+the integer intersections during merges. In s72641_10, clipping restores all
+7,321 influence regions and all branch locations before and after smoothing.
+Project each assembly instance separately. GLVolume::world_matrix translates
+after the volume transform, so apply the explosion offset in volume-local axes.
+Use that same preview scene for rendering, selection and measurement.

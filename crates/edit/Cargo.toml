@@ -60,3 +60,11 @@ test = true
 [[example]]
 name = "connector_replay"
 test = true
+
+[[example]]
+name = "adjust_replay"
+test = true
+
+[[example]]
+name = "adaptive_replay"
+test = true

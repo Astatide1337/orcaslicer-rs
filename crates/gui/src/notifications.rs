@@ -172,7 +172,10 @@ impl App {
                     break;
                 }
             }
-            self.settings.mode = orca_config::defs::Mode::Expert;
+            if self.settings.mode < orca_config::defs::Mode::Expert {
+                self.settings.mode = orca_config::defs::Mode::Expert;
+                self.desktop.select_mode(self.settings.mode);
+            }
             self.settings.query = j.setting;
             self.settings.focus_search = true;
         }

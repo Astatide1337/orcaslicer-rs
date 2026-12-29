@@ -62,6 +62,27 @@ impl Preset {
     }
 }
 impl PresetCollection {
+    /// CreatePresetsDialog::get_filament_id identifies the same material across printers.
+    pub fn filament_id_for(&self, alias: &str) -> String {
+        if let Some(p) = self.ordered().find(|p| {
+            p.name.split_once(" @").is_some_and(|(n, _)| n == alias)
+                && !p.filament_id.is_empty()
+                && p.filament_id != "null"
+        }) {
+            return p.filament_id.clone();
+        }
+        let make_id = |s: &str| {
+            let digest = format!("{:x}", md5::compute(s));
+            format!("P{}", &digest[..7])
+        };
+        let mut id = make_id(alias);
+        while self.ordered().any(|p| p.filament_id == id) {
+            let time =
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+            id = make_id(&format!("{alias}{time}"));
+        }
+        id
+    }
     pub fn by_alias<'a>(&'a self, alias: &'a str) -> impl Iterator<Item = &'a Preset> {
         self.ordered().filter(move |p| p.alias == alias)
     }

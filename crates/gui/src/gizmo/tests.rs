@@ -319,3 +319,206 @@ fn reference_controls_and_selection_rules() {
     app.editor.scene.selected.clear();
     assert!(tools().all(|t| !app.gizmo_enabled(t.0)));
 }
+
+#[test]
+fn paint_canvas_save_and_reopen() {
+    let temp = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut app = App::new(temp.path());
+    assert!(app.desktop.start(temp.path(), &[]).unwrap());
+    app.settings.profiles.data = Some(temp.path().into());
+    app.editor = cube();
+    app.camera.view("view_top");
+    app.camera.target = Vec3::from(app.editor.scene.model.objects[0].bounding_box_exact().center().map(|x| x as f32));
+    app.camera.zoom = 10.;
+    app.fit = false;
+    app.action("gizmo_seam", &ctx);
+    let frame = |app: &mut App, events| {
+        let _ = ctx.run(
+            RawInput {
+                events,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1100., 720.))),
+                ..Default::default()
+            },
+            |ctx| {
+                CentralPanel::default().show(ctx, |ui| app.canvas(ui, None));
+            },
+        );
+    };
+    let pos = pos2(570., 395.);
+    frame(&mut app, vec![]);
+    frame(&mut app, vec![Event::PointerMoved(pos)]);
+    for pressed in [true, false] {
+        frame(
+            &mut app,
+            vec![Event::PointerButton { pos, pressed, button: PointerButton::Primary, modifiers: Modifiers::NONE }],
+        );
+    }
+    let strings = |e: &Editor| {
+        let v = &e.scene.model.objects[0].volumes[0];
+        (0..v.mesh.indices().len()).map(|i| v.seam_facets.get_triangle_as_string(i)).collect::<Vec<_>>()
+    };
+    let expected = strings(&app.editor);
+    assert!(expected.iter().any(|s| !s.is_empty()), "{}", app.message);
+    let path = temp.path().join("paint.3mf");
+    app.write_file("save_project_as", &path).unwrap();
+    let mut reopened = Editor::default();
+    reopened.load(&path).unwrap();
+    assert_eq!(strings(&reopened), expected);
+}
+
+#[test]
+fn direct_triangle_count_survives_render() {
+    let mut e = cube();
+    let mut g = tool(&e, "simplify");
+    g.by_count = true;
+    g.target = 8;
+    let _ = Context::default().run(Default::default(), |ctx| {
+        CentralPanel::default().show(ctx, |ui| {
+            g.controls(ui, &e.scene).unwrap();
+        });
+    });
+    assert_eq!(g.target, 8);
+    e.edit(|s| g.apply(s)).unwrap();
+    assert_eq!(e.scene.model.objects[0].volumes[0].mesh.indices().len(), 8);
+    e.command("undo").unwrap();
+    assert_eq!(e.scene.model.objects[0].volumes[0].mesh.indices().len(), 12);
+    g.ratio = 25.;
+    g.count_by_ratio(14);
+    assert_eq!(g.target, 11);
+}
+
+#[test]
+fn connector_conflict_replay() {
+    let e = cube();
+    let o = &e.scene.model.objects[0];
+    let mut g = tool(&e, "gizmo_cut");
+    let plane = g.cut_plane();
+    let j = &mut g.joinery;
+    j.xy = [-4., 0.];
+    j.add_pin(ConnectorKind::Plug);
+    let path =
+        std::env::var_os("ORCA_PLACEMENT_CASES").unwrap_or_else(|| "../../oracle/edit/placement_expected.txt".into());
+    let cases = std::fs::read_to_string(path).unwrap();
+    assert!(!cases.is_empty());
+    for row in cases.lines() {
+        let mut fields = row.split_whitespace();
+        j.shape = fields.next().unwrap().parse().unwrap();
+        j.xy = std::array::from_fn(|_| fields.next().unwrap().parse().unwrap());
+        j.radius = fields.next().unwrap().parse().unwrap();
+        j.height = fields.next().unwrap().parse().unwrap();
+        let expected: u8 = fields.next().unwrap().parse().unwrap();
+        assert!(fields.next().is_none());
+        let actual = j.prepare(ConnectorKind::Plug, o, plane);
+        assert_eq!(u8::from(actual.is_err()), expected, "{row} {actual:?}");
+    }
+}
+
+#[test]
+fn mixed_connectors_and_holes() {
+    let mut e = cube();
+    let mut g = tool(&e, "gizmo_cut");
+    g.joinery.mode = Joint::Connector(ConnectorKind::Dowel);
+    g.joinery.xy = [-4., 0.];
+    g.joinery.add_pin(ConnectorKind::Plug);
+    g.joinery.xy = [4., 0.];
+    e.edit(|s| g.apply(s)).unwrap();
+    assert_eq!(e.scene.model.objects.len(), 3);
+    assert_eq!(e.scene.model.objects[0].cut_id.as_ref().unwrap().connectors_cnt, 2);
+    e.command("undo").unwrap();
+    assert_eq!(e.scene.model.objects.len(), 1);
+    let o = &mut e.scene.model.objects[0];
+    let mut hole = o.volumes[0].clone();
+    hole.kind = orca_model::ModelVolumeType::NegativeVolume;
+    hole.transform.set_scaling_factor([0.2, 0.2, 1.]);
+    o.volumes.push(hole);
+    g.joinery.xy = [0., 0.];
+    assert!(e.edit(|s| g.apply(s)).unwrap_err().contains("outside the cut contour"));
+    assert_eq!(e.scene.model.objects[0].volumes.len(), 2);
+    g.joinery.xy = [3., 0.];
+    assert!(e.edit(|s| g.apply(s)).unwrap_err().contains("outside the cut contour"));
+    g.angles[0] = 30.;
+    g.joinery.xy = [4., 0.];
+    e.edit(|s| g.apply(s)).unwrap();
+}
+
+#[test]
+fn connector_pointer_on_tilted_plane() {
+    let e = cube();
+    let mut g = tool(&e, "gizmo_cut");
+    g.angles = [30., 12., 0.];
+    let o = &e.scene.model.objects[0];
+    let offset = DVec3::from(o.instances[0].transform.offset());
+    let mut cam = camera::Camera::default();
+    cam.view("view_top");
+    cam.target = Vec3::from_array(o.bounding_box_exact().center().map(|x| x as f32));
+    cam.zoom = 10.;
+    let m = cam.matrix(V2::splat(400.));
+    let q = offset + DVec3::from(g.cut_plane().transform_point([4., -2., 0.]));
+    let p = m.project_point3(q.as_vec3()).truncate();
+    let [x, y] = connectors::plane_hit(m, p, offset, g.cut_plane()).unwrap();
+    assert!((x - 4.).abs() < 0.001 && (y + 2.).abs() < 0.001, "{x} {y}");
+}
+#[test]
+fn contour_switches_only_clicked_part() -> Result<(), String> {
+    let mut e = cube();
+    let o = &mut e.scene.model.objects[0];
+    let mut second = o.volumes[0].clone();
+    let mut offset = second.transform.offset();
+    offset[0] += 30.;
+    second.transform.set_offset(offset);
+    o.volumes.push(second);
+    let mut cam = camera::Camera::default();
+    cam.view("view_top");
+    cam.target = Vec3::from_array(o.bounding_box_exact().center().map(|x| x as f32));
+    cam.zoom = 5.;
+    let m = cam.matrix(V2::splat(500.));
+    let mut g = tool(&e, "gizmo_cut");
+    assert!(!g.contour_pick(&e.scene, m, V2::splat(0.97))?);
+    assert!(g.preview().is_none());
+    let p = V2::new(-0.3, 0.04);
+    assert!(g.contour_pick(&e.scene, m, p)?);
+    let preview = g.preview().unwrap();
+    assert_eq!(preview.model.objects.len(), 4);
+    assert_eq!(preview.selected.len(), 1);
+    assert_eq!(e.scene.model.objects.len(), 1);
+    g.cut.upper.place = false;
+    e.edit(|s| g.apply(s))?;
+    let parts = &e.scene.model.objects;
+    assert_eq!(parts.len(), 2);
+    assert!((parts[0].bounding_box_exact().size()[0] - 20.).abs() < 0.001);
+    assert!((parts[1].bounding_box_exact().size()[0] - 50.).abs() < 0.001);
+    e.command("undo")?;
+    assert_eq!(e.scene.model.objects[0].volumes.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn worker_simplify_commits_once_on_ui_thread() -> Result<(), String> {
+    let temp = tempfile::tempdir().unwrap();
+    let mut app = App::new(temp.path());
+    let ctx = Context::default();
+    app.editor = cube();
+    let mut g = tool(&app.editor, "simplify");
+    g.by_count = true;
+    g.target = 8;
+    let owner = std::thread::current().id();
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_edit(&ctx, move |s| {
+        assert_ne!(owner, std::thread::current().id());
+        let result = g.apply(s);
+        tx.send(()).unwrap();
+        result
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+    assert_eq!(app.editor.scene.model.objects[0].volumes[0].mesh.indices().len(), 12);
+    let start = std::time::Instant::now();
+    while app.prepare.pending.is_some() {
+        let _ = ctx.run(Default::default(), |ctx| app.poll_edit(ctx));
+        assert!(start.elapsed().as_secs() < 10);
+    }
+    assert_eq!(app.editor.scene.model.objects[0].volumes[0].mesh.indices().len(), 8);
+    app.editor.command("undo")?;
+    assert_eq!(app.editor.scene.model.objects[0].volumes[0].mesh.indices().len(), 12);
+    Ok(())
+}

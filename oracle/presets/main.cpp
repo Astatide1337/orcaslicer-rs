@@ -138,7 +138,8 @@ int main(int argc, char **argv) {
       out << values.dump();
       return 0;
     }
-    if (path.find("interchange.") != std::string::npos) {
+    const bool dialogs = path.size() >= 12 && path.substr(path.size() - 12) == "/dialogs.zip";
+    if (dialogs || path.find("interchange.") != std::string::npos) {
       save_main_thread_id();
       AppConfig app;
       bundle.setup_directories();
@@ -146,6 +147,23 @@ int main(int argc, char **argv) {
       bundle.import_presets(
           files, [](const std::string &) { return 3; },
           ForwardCompatibilitySubstitutionRule::Enable, app);
+      if (dialogs) {
+        Json rows = Json::object();
+        auto record = [&](auto &collection, const std::string &kind, const std::string &key) {
+          for (auto &preset : collection.get_presets()) {
+            if (preset.is_default) continue;
+            rows[kind] = Json::array({preset.name, preset.config.opt_serialize(key)});
+            auto copy = preset;
+            copy.file = std::string(argv[1]) + "/" + kind + ".json";
+            if (!copy.save(nullptr)) throw std::runtime_error("cannot save preset");
+          }
+        };
+        record(bundle.printers, "machine", "nozzle_diameter");
+        record(bundle.filaments, "filament", "filament_vendor");
+        record(bundle.prints, "process", "wall_loops");
+        out << rows.dump();
+        return 0;
+      }
       for (auto &p : bundle.filaments.get_presets()) {
         if (!p.is_default) {
           out << Json::array({p.config.opt_serialize("filament_cost"),

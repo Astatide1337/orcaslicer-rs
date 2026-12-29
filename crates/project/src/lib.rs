@@ -34,6 +34,8 @@ mod step;
 pub use step::{StepOptions, load_step, load_step_exact, load_step_with_options};
 mod fbx;
 pub use fbx::load_fbx;
+pub mod color;
+pub mod color_split;
 mod mesh;
 mod paint;
 mod texture;
@@ -69,6 +71,7 @@ pub fn paint_scene(path: &Path, palette: &mut ObjPalette) -> Result<Model> {
 
 mod picture;
 mod sliced;
+pub mod thumbnails;
 pub use amf::load_amf;
 pub use mesh::*;
 pub use picture::Picture;

@@ -20,12 +20,14 @@ pub struct Files {
     pub project: Option<PathBuf>,
     saved: u64,
     pending: Option<Next>,
+    pub import: Option<crate::import::Prompt>,
     multi: Option<(Vec<PathBuf>, bool)>,
     closing: bool,
+    remember_choice: bool,
 }
 impl Files {
     pub fn modal(&self) -> bool {
-        self.pending.is_some() || self.multi.is_some()
+        self.pending.is_some() || self.multi.is_some() || self.import.is_some()
     }
 }
 pub fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -54,7 +56,15 @@ impl App {
     }
     pub fn request(&mut self, next: Next, ctx: &Context) {
         if self.dirty() && self.editor.scene.calibration.is_none() {
-            self.files.pending = Some(next);
+            match self.desktop.text("save_project_choise") {
+                "yes" => match self.save_file("save_project") {
+                    Ok(true) => self.proceed(next, ctx),
+                    Ok(false) => (),
+                    Err(e) => self.message = e,
+                },
+                "no" => self.proceed(next, ctx),
+                _ => self.files.pending = Some(next),
+            }
         } else {
             self.proceed(next, ctx);
         }
@@ -62,11 +72,13 @@ impl App {
     fn proceed(&mut self, next: Next, ctx: &Context) {
         match next {
             Next::Close => {
+                self.plugins.event("ProjectClosed", "");
                 self.files.closing = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
             Next::Open(path) => self.load(&path),
             Next::New => {
+                self.plugins.event("NewProject", "");
                 let mut scene = Scene::default();
                 if let Some(b) = &mut self.settings.bundle {
                     b.reset_project_embedded_presets();
@@ -169,7 +181,12 @@ impl App {
                 if !self.enabled("export_sliced_file") {
                     return Err("Slice again before export".into());
                 }
-                self.output.as_ref().unwrap().1.export(path, id == "export_archive", self.editor.scene.current)?;
+                self.output.as_ref().unwrap().1.export(
+                    path,
+                    id == "export_archive",
+                    self.editor.scene.current,
+                    |tmp| self.plugins.process(tmp, path, &self.editor.scene.config),
+                )?;
             }
             "export_stl" => {
                 let mesh = orca_mesh::TriangleMesh::new(orca_project::model_mesh(&self.editor.scene.model));
@@ -194,7 +211,9 @@ impl App {
                 replace(path, json.as_bytes())?;
             }
             "save_project" | "save_project_as" => {
-                replace(path, &self.editor.scene.project()?)?;
+                self.plugins.event("ProjectBeforeSave", &path.to_string_lossy());
+                replace(path, &self.editor.scene.project_bytes(true)?)?;
+                self.plugins.event("ProjectAfterSave", &path.to_string_lossy());
                 self.remember_project(path);
                 self.desktop.saved();
                 self.desktop.save().map_err(|e| e.to_string())?;
@@ -224,12 +243,14 @@ impl App {
                 }
             }
         }
+        self.bundle_menu(ui);
     }
     pub fn file_dialogs(&mut self, ctx: &Context) {
         if let Some(next) = self.files.pending.take() {
             let mut choice = None;
             Modal::new(Id::new("save changes")).show(ctx, |ui| {
                 ui.label(self.tr("The current project has unsaved changes. Would you like to save before continuing?"));
+                ui.checkbox(&mut self.files.remember_choice, self.cat.tr("Remember my choice."));
                 ui.horizontal(|ui| {
                     for label in ["Save", "Don't save", "Cancel"] {
                         if ui.button(self.tr(label)).clicked() {
@@ -238,6 +259,14 @@ impl App {
                     }
                 });
             });
+            if let Some(answer) = choice
+                && std::mem::take(&mut self.files.remember_choice)
+                && answer != "Cancel"
+            {
+                self.desktop.config.settings["app"]["save_project_choise"] =
+                    if answer == "Save" { "yes" } else { "no" }.into();
+                self.desktop.dirty = true;
+            }
             match choice {
                 Some("Save") => match self.save_file("save_project") {
                     Ok(true) => self.proceed(next, ctx),
@@ -264,17 +293,11 @@ impl App {
             });
             match answer {
                 Some("Cancel") => {}
-                Some(choice) => match self.editor.load_many(&paths, choice == "Yes", auto) {
-                    Ok(()) => {
-                        self.home = false;
-                        self.preview.leave_file();
-                        self.fit = true;
-                        self.message.clear();
-                    }
-                    Err(e) => self.message = e,
-                },
+                Some(choice) => self.begin_import(paths, choice == "Yes", auto),
                 None => self.files.multi = Some((paths, auto)),
             }
+        } else {
+            self.import_dialog(ctx);
         }
     }
 }
@@ -284,6 +307,32 @@ mod tests {
     use super::*;
     fn cube() -> PathBuf {
         PathBuf::from("../../oracle/export/cases/s3913_29/20mm_cube.obj")
+    }
+    #[test]
+    fn saved_project_has_rendered_plates() -> Result<(), String> {
+        use orca_project::{LoadStrategy, Picture, read_archive};
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        app.load(&cube());
+        app.editor.command("arrange")?;
+        let id = app.editor.scene.model.objects[0].instances[0].id.0;
+        let file = temp.path().join("pictures.3mf");
+        app.write_file("save_project_as", &file)?;
+        let p = read_archive(&file, LoadStrategy::LOAD_MODEL | LoadStrategy::LOAD_CONFIG).unwrap();
+        let read = |name: &str| Picture::from_png(&p.parts[&format!("Metadata/{name}.png")]).unwrap();
+        for (key, prefix) in orca_project::thumbnails::PICTURES {
+            let name = format!("{prefix}_1");
+            assert_eq!(p.plates[0].settings[key], format!("Metadata/{name}.png"));
+            let pic = read(&name);
+            assert_eq!((pic.width, pic.height), (512, 512));
+            assert!(pic.pixels.chunks_exact(4).any(|p| p[3] != 0));
+            if prefix == "pick" {
+                assert!(pic.pixels.chunks_exact(4).filter(|p| p[3] != 0).all(|p| p[..3] == id.to_le_bytes()[..3]));
+            }
+        }
+        assert_eq!(read("plate_1").small(), read("plate_1_small"));
+        Ok(())
     }
     #[test]
     fn save_as_overwrite_reopen_and_close() -> Result<(), String> {

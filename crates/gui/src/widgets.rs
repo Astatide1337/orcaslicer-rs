@@ -16,6 +16,8 @@ pub enum Edit {
     Reset(ConfigOption),
 }
 pub struct Field<'a> {
+    pub labels: crate::mode::Labels,
+    pub system: Option<&'a ConfigOption>,
     pub cat: &'a Language,
     pub def: &'static OptionDef,
     pub option: &'a ConfigOption,
@@ -32,6 +34,8 @@ impl Field<'_> {
         let mut commit = None;
         ui.horizontal(|ui| {
             let changed = fields::text(self.base, self.slot).as_ref() != Some(&original);
+            let system = self.system.and_then(|v| fields::text(v, self.slot)).as_ref() == Some(&original);
+            let colour = self.labels.field(system, changed);
             if changed && !def.readonly {
                 let reset =
                     ui.add(Button::new("").small().min_size(vec2(16., 16.))).on_hover_text(self.cat.tr("Reset"));
@@ -61,11 +65,11 @@ impl Field<'_> {
                 ui.add_space(18.);
             }
             ui.add_enabled_ui(!def.readonly && self.enabled, |ui| {
-                ui.add_sized([ui.available_width() * 0.46, 20.], Label::new(label).truncate()).on_hover_text(format!(
-                    "{label}\n{}\n{}",
-                    self.cat.tr(def.tooltip),
-                    def.key
-                ));
+                ui.add_sized(
+                    [ui.available_width() * 0.46, 20.],
+                    Label::new(RichText::new(label).color(colour)).truncate(),
+                )
+                .on_hover_text(format!("{label}\n{}\n{}", self.cat.tr(def.tooltip), def.key));
                 if matches!(self.option.value, Value::Bool(_) | Value::Bools(_)) && original != "nil" {
                     let mut value = original == "1";
                     if ui.checkbox(&mut value, "").changed() {
