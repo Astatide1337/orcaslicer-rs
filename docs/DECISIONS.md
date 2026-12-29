@@ -26,6 +26,8 @@ The x86-64 build has no fused multiply-add. On aarch64 clang may fuse, so upstre
 
 Rounding also depends on the C library, whose sine and power functions change between versions. The reference takes them from the system, so its own results do too: 11 of 4,000 tower requests differ in the last digits between glibc 2.39 and 2.44. The port uses the same functions and agreed with the reference under both. An oracle therefore has to run both programs with one library, and stored answers have to be the same under both versions.
 
+Texture projection has the same constraint. For seeds 601 and 903 (1,000 iterations each), 270 of 4,024 C++ meshes differed between these libraries, 241 spherical and 29 cylindrical. In the sixth request of seed 601, rounding in atan2f changes the longitude, sampled height and finally vertex 5. Rust matched all 4,024 C++ results on each library. Keep that case in the live run and use another spherical projection (line 30 of seed 601) for the portable replay.
+
 ## 4. Tests
 
 Each unit has a C++ oracle in `oracle/` and a Rust replay program that reads the same input and prints the same format. Generated cases that matter are stored as fixtures so `cargo test` works without upstream. Large random runs use the live oracle.
@@ -365,3 +367,24 @@ angle arc, distance endpoints, and initialized assembly fields. The
 transform fields in AssemblyAction are uninitialized in get_assembly_action.
 The plane boundary extractor returns no boundary for rings needing curve
 fitting. Callers can also supply explicit world-space edges.
+
+### Emboss geometry
+
+Share the bounded SVG reader in project. Emboss uses NSVGUtils subdivision
+and integer rounding separately from the file importer's fixed samples.
+The TrueType path rounds implied on-curve points down before splitting
+quadratic curves, including the first point of closed contours. A first
+mixed-case run differed on 350 of 400 words before correcting that start
+point. Font files stay in the read-only reference. Stored offline cases
+cover SVG contours and orthogonal projection. Live comparison also uses
+Sarabun-Medium.ttf for centered text.
+
+### Classic displacement
+
+The mesh remains in the local bake frame. Classic displacement keeps the
+original triangle order and evaluates a slot's paint through the existing
+strict triangle selector. Uniform subdivision is a separate operation
+performed before painting. Both C++ and Rust replay subdivide first and
+then mark the same triangles. The live driver explicitly disables the v2
+pipeline, which has separate topology, refinement and decimation rules.
+A cancelled Rust bake returns an error before the caller replaces its mesh.
