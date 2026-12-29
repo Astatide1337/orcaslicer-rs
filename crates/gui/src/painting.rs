@@ -233,6 +233,7 @@ fn texture(s: &mut scene::Scene, png: &[u8], depth: f32, settings: &Texture) -> 
         }
         let layer = Layer {
             adjustments: settings.adjustments,
+            color_enabled: false,
             projection: [Projection::Triplanar, Projection::Cylindrical, Projection::Spherical][settings.projection],
             edge_smoothing: settings.smoothing,
             slot: 0,
