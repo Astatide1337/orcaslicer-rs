@@ -4,6 +4,7 @@ mod associations;
 mod bed;
 mod calibration;
 mod camera;
+mod colour;
 mod device;
 pub use device::LanSession;
 mod design;
