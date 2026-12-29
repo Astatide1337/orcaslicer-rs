@@ -207,7 +207,8 @@ impl<'a> Exporter<'a> {
             .iter()
             .map(|&p| {
                 let [x, y] = self.point_to_gcode(p);
-                Point::new_scale(self.scale, x, y)
+                // GCode.cpp constructs Point(double, double) here, which rounds.
+                Point::rounded(self.scale.scale(x), self.scale.scale(y))
             })
             .collect();
         let Some(route) = self.spaces.get_mut(tool).and_then(|space| space.route(path, heights)) else { return false };
