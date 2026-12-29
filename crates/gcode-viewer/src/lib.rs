@@ -1,9 +1,9 @@
 //! Native preview. Indices in layer and move intervals are inclusive, as in libvgcode.
 mod color;
 pub use color::*;
-#[cfg(any(feature = "render", feature = "desktop"))]
+#[cfg(feature = "desktop")]
 pub mod render;
-#[cfg(any(feature = "render", feature = "desktop"))]
+#[cfg(feature = "desktop")]
 pub mod widget;
 use orca_gcode::processor::{GCodeProcessor, ProcessorResult};
 pub use orca_gcode::processor::{MoveType as Kind, MoveVertex as Vertex};
@@ -91,6 +91,21 @@ pub struct Preview {
 fn add(sum: &mut [f32; 2], v: [f32; 2]) {
     sum[0] += v[0];
     sum[1] += v[1];
+}
+/// Read the archive index without assuming contiguous plate numbers.
+pub fn plate_numbers(path: &Path) -> Result<Vec<usize>, Box<dyn std::error::Error>> {
+    if !path.extension().is_some_and(|s| s.eq_ignore_ascii_case("3mf")) {
+        return Ok(vec![1]);
+    }
+    let archive = zip::ZipArchive::new(std::fs::File::open(path)?)?;
+    let mut plates: Vec<_> = archive
+        .file_names()
+        .filter_map(|name| {
+            name.ok()?.strip_prefix("Metadata/plate_")?.strip_suffix(".gcode")?.parse::<usize>().ok().filter(|&i| i > 0)
+        })
+        .collect();
+    plates.sort_unstable();
+    Ok(plates)
 }
 impl Preview {
     /// One-based plate number for an Orca .gcode.3mf. Never unpack archive paths.
