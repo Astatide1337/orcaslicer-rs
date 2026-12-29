@@ -440,8 +440,8 @@ src/libslic3r/PerimeterGenerator.cpp	3231	ported	crates/perimeters	oracle/perime
 src/libslic3r/PerimeterGenerator.hpp	194	ported	crates/perimeters	oracle/perimeters/run.sh,oracle/perimeters/classic.sh
 src/libslic3r/PlaceholderParser.cpp	2713	ported	crates/config/src/placeholder.rs	oracle/placeholder/run.sh
 src/libslic3r/PlaceholderParser.hpp	99	ported	crates/config/src/placeholder.rs	oracle/placeholder/run.sh
-src/libslic3r/Platform.cpp	177	todo		
-src/libslic3r/Platform.hpp	46	todo		
+src/libslic3r/Platform.cpp	177	partial	orca-config,orca-gui	OS and CPU labels and Linux flavor matched 128 pinned probes; macOS native probe and other desktop consumers unverified
+src/libslic3r/Platform.hpp	46	partial	orca-config	Platform flavor and updater labels; C++ initialization state has no Rust consumer
 src/libslic3r/Point.cpp	356	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Point.hpp	850	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Polygon.cpp	807	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/regions.sh
@@ -1588,13 +1588,13 @@ src/slic3r/Utils/WxFontUtils.hpp	78	todo
 src/slic3r/Utils/bambu_networking.hpp	567	partial	Codex	crates/device; PrintParams fields replayed against the C++ struct
 src/slic3r/Utils/json_diff.cpp	286	partial	Codex	crates/device; bed and fan reports restored from full and delta messages
 src/slic3r/Utils/json_diff.hpp	37	partial	Codex	orca-device PushDecoder covers full and delta printer status; remaining methods tracked on json_diff.cpp
-src/slic3r/Utils/minilzo_extension.cpp	55	todo		
-src/slic3r/Utils/minilzo_extension.hpp	16	todo		
-src/slic3r/Utils/wxInspectorPlugins/CustomWidgetsPlugin.cpp	283	todo		
-src/slic3r/Utils/wxInspectorPlugins/CustomWidgetsPlugin.hpp	37	todo		
-src/slic3r/Utils/wxInspectorPlugins/DPIAwarePlugin.cpp	89	todo		
-src/slic3r/Utils/wxInspectorPlugins/DPIAwarePlugin.hpp	21	todo		
-src/slic3r/Utils/wxInspectorPlugins/Registration.hpp	14	todo		
+src/slic3r/Utils/minilzo_extension.cpp	55	na		No source callers of lzo_compress or lzo_decompress in the pinned src tree
+src/slic3r/Utils/minilzo_extension.hpp	16	na		Only declares the two unused minilzo wrappers
+src/slic3r/Utils/wxInspectorPlugins/CustomWidgetsPlugin.cpp	283	na		wxInspector adapter for inspecting live wx-specific Orca controls; Rust GUI has no wx controls
+src/slic3r/Utils/wxInspectorPlugins/CustomWidgetsPlugin.hpp	37	na		Declarations of the wx-only custom-widget inspector adapter
+src/slic3r/Utils/wxInspectorPlugins/DPIAwarePlugin.cpp	89	na		wxInspector adapter for inspecting and resizing wx DPIAware dialogs and frames; Rust GUI has no wx controls
+src/slic3r/Utils/wxInspectorPlugins/DPIAwarePlugin.hpp	21	na		Declarations of the wx-only DPIAware inspector adapter
+src/slic3r/Utils/wxInspectorPlugins/Registration.hpp	14	na		Registers the wx-only inspection adapters when wxInspector is included
 src/slic3r/pchheader.cpp	1	todo		
 src/slic3r/pchheader.hpp	200	todo		
 src/slic3r/plugin/CloudPluginService.cpp	329	todo		

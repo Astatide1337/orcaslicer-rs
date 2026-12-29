@@ -42,10 +42,11 @@ impl App {
         if self.desktop.info {
             Window::new(self.tr("System Info")).open(&mut self.desktop.info).show(ctx, |ui| {
                 ui.monospace(format!(
-                    "OrcaSlicer {}\n{} {}\n{} CPUs\n{}",
+                    "OrcaSlicer {}\n{} {} ({})\n{} CPUs\n{}",
                     env!("CARGO_PKG_VERSION"),
-                    std::env::consts::OS,
-                    std::env::consts::ARCH,
+                    orca_config::platform::os_type(),
+                    orca_config::platform::architecture(),
+                    orca_config::platform::flavor().name(),
                     std::thread::available_parallelism().map_or(1, |n| n.get()),
                     self.root.display()
                 ));
