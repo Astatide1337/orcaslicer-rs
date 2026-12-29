@@ -42,3 +42,18 @@ impl Default for Params {
         }
     }
 }
+
+pub mod dialog;
+mod model;
+mod setup;
+pub use setup::*;
+
+pub struct Project {
+    pub model: orca_model::Model,
+    /// Merged printer, process and filament presets after Plater's edits.
+    pub settings: orca_config::DynamicConfig,
+    pub mode: Mode,
+    pub params: Params,
+}
+
+type Result<T> = std::result::Result<T, String>;

@@ -442,6 +442,7 @@ name = "orca-export"
 version = "2.5.5"
 dependencies = [
  "orca-brim",
+ "orca-calibration",
  "orca-clipper2",
  "orca-config",
  "orca-gcode",

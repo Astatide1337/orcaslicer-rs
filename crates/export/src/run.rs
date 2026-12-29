@@ -430,7 +430,7 @@ impl<'a> Exporter<'a> {
         let c = self.c;
         let filament = start.filament;
         self.set_placeholders(start)?;
-        if self.bbl() {
+        if self.bbl() && self.calibration.is_none() {
             self.state.exclude_objects = true;
             self.state.label_ids = self.label_ids();
         }
@@ -703,6 +703,18 @@ impl<'a> Exporter<'a> {
 
 /// Writes the G-code of a plate that went through `plate::process`. `seed` starts the random numbers of templates.
 pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
+    export_calibrated(print, plate, seed, None)
+}
+
+pub fn export_calibrated(
+    print: &Print,
+    plate: &Plate,
+    seed: u32,
+    calibration: Option<(orca_calibration::Mode, &orca_calibration::Params)>,
+) -> Result<Export> {
+    if calibration.is_some() && print.settings.config.belt_printer {
+        return Err(fail("Belt calibration is not supported"));
+    }
     let own = LayerNozzles::new(print);
     let groups = print.settings.nozzle_groups.clone().unwrap_or_default();
     let c = own.config(0);
@@ -726,6 +738,7 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     let mut output = Output { text: String::new(), processor };
 
     let mut exporter = Exporter::new(print, plate, parser_of(print), &own)?;
+    exporter.calibration = calibration;
     exporter.parser.context.seed(seed);
     let orders = if by_object(c) {
         let mut first = None;

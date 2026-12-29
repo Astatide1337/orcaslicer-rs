@@ -2,6 +2,7 @@
 mod belt;
 mod belt_brim;
 mod blocks;
+mod calibration;
 pub mod check;
 mod exporter;
 mod extrude;

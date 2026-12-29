@@ -637,7 +637,7 @@ impl<'a> Exporter<'a> {
             Some(v) => v,
             Option::None => match path.role {
                 Perimeter => scarf(*get_at(&r.inner_wall_speed, ni)),
-                ExternalPerimeter => scarf(*get_at(&r.outer_wall_speed, ni)),
+                ExternalPerimeter => scarf(self.calibration_speed.unwrap_or(*get_at(&r.outer_wall_speed, ni))),
                 InternalBridgeInfill => get_at(&r.internal_bridge_speed, ni).abs_value(*get_at(&r.bridge_speed, ni)),
                 OverhangPerimeter | SupportTransition | BridgeInfill => *get_at(&r.bridge_speed, ni),
                 InternalInfill => *get_at(&r.sparse_infill_speed, ni),
@@ -980,7 +980,9 @@ impl<'a> Exporter<'a> {
         let flow = self.flow(path, sloped.is_some());
         let speed = self.speed(path, sloped.is_some(), flow, speed)?;
         let (c, fi) = (self.c, self.fi());
-        let adaptive_pa = on(&c.adaptive_pressure_advance, fi) && on(&c.enable_pressure_advance, fi);
+        let adaptive_pa = !matches!(self.calibration, Some((orca_calibration::Mode::PressureTower, _)))
+            && on(&c.adaptive_pressure_advance, fi)
+            && on(&c.enable_pressure_advance, fi);
         let run = Run {
             path,
             sloped,
