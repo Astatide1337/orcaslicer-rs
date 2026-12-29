@@ -1,0 +1,111 @@
+"""Replay seeded state transitions and compare raw command JSON."""
+import argparse
+import json
+import random
+import subprocess
+from pathlib import Path
+
+
+def cases(seed, count):
+    rng = random.Random(seed)
+    for i in range(count):
+        reports = []
+        for j in range(rng.randint(2, 20)):
+            print_state = {"command": "push_status"}
+            for field, choice in [
+                ("mc_percent", lambda: rng.choice([rng.randrange(101), str(rng.randrange(101)), "20.5", "+10"])),
+                ("bed_temper", lambda: rng.randrange(401) / 4),
+                ("bed_target_temper", lambda: rng.randrange(110)),
+                ("fan_gear", lambda: rng.randrange(1 << 24)),
+                ("cooling_fan_speed", lambda: str(rng.randrange(16))),
+                ("big_fan1_speed", lambda: str(rng.randrange(16))),
+                ("big_fan2_speed", lambda: str(rng.randrange(16))),
+                ("heatbreak_fan_speed", lambda: str(rng.randrange(16))),
+                ("lights_report", lambda: [{"node":"status_led", "mode":"on"}, {"node":"chamber_light",
+                                     "mode":rng.choice(["on","off","flashing","unknown"])}]),
+                ("device", lambda: {"bed_temp":rng.randrange(100) | (rng.randrange(100) << 16)}),
+                ("hms", lambda: [{"attr":rng.randrange(1 << 32), "code":rng.randrange(1 << 19)}
+                                 for _ in range(rng.randrange(7))]),
+                ("job_attr", lambda: rng.randrange(64)),
+                ("mc_print_stage", lambda: rng.choice([rng.randrange(50), " +3 ready", "invalid"])),
+                ("mc_remaining_time", lambda: rng.choice([rng.randrange(50), "11 mins", "0"])),
+                ("print_error", lambda: rng.choice([0,-1,0x07ffc010])),
+                ("mc_print_error_code", lambda: rng.randrange(5)),
+                ("err2", lambda: {"img_id":f"mock-image-{j}"}),
+            ]:
+                if rng.random() < .4:
+                    print_state[field] = choice()
+            if i % 3 == 0:
+                print_state["msg"] = int(j % 4 != 0)
+            reports.append({"print": print_state})
+        reports.append({"print":{"command":"extrusion_cali_get_result","nozzle_diameter":"0.4",
+                        "filaments":[{"k_value":rng.choice(["0.025","0.038",-1,"11","0.02s"]),
+                                      "n_coef":"1.3","name":f"Calibration {i}","nozzle_id":rng.choice(["HS00-0.4","HH00-0.4"])}]}})
+        reports.append({"print":{"command":"flowrate_get_result","filaments":[{"flow_ratio":rng.choice(["1.1","1.06","0.99"]),
+                                                                             "nozzle_diameter":"0.4","tray_id":i % 4}]}})
+        materials = ["PLA", "PETG", "ABS"]
+        palette = [[255, 255, 255, 255], [12, 45, 87, 255], [150, 20, 30, 255], [0, 0, 0, 255]]
+        def filament(index):
+            return {"id":index, "material":rng.choice(materials), "filament_id":f"F{rng.randrange(3)}",
+                    "rgba":rng.choice(palette)}
+        sliced = [filament(index) for index in range(rng.randrange(1, 6))]
+        trays = []
+        for unit, count, kind, bound in [
+            (0, rng.randrange(5), "Ams", [True, False]),
+            (25, rng.randrange(2), "N3s", [False, True]),
+            (254, rng.randrange(2), "External", [False, True]),
+            (255, rng.randrange(2), "External", [True, False]),
+        ]:
+            for slot in range(count):
+                material = filament(slot)
+                trays.append({"station":kind, "ams":unit, "slot":slot, "extruders":bound,
+                              "ready":True, "loaded":rng.randrange(4) > 0, "filament":material,
+                              "color":"".join(f"{byte:02x}" for byte in material["rgba"]),
+                              "ctype":rng.randrange(3), "colors":[]})
+        mapping = {"sliced":sliced, "trays":trays, "options":{"ams":[True,i % 2 == 1],
+                   "external":[i % 3 != 0, True], "prefer_ams":i % 4 == 0}}
+        yield {"sequence":rng.randrange(1 << 30), "messages":reports, "mapping":mapping, "model":rng.choice(["BL-P001","C12","N2S","O1D"]), "firmware":"01.08.00.00",
+               "commands":[["pause"], ["resume"], ["stop"], ["cancel",f"é 漢 \"{i}"], ["skip",[i,42]],
+                           ["buzzer"], ["nozzle",i % 2,rng.randrange(180,290)], ["refresh"],
+                           ["chamber",rng.randrange(100)], ["speed",rng.randrange(1,5)], ["record",i % 2 == 0],
+                           ["timelapse",i % 3 == 1], ["resolution",rng.choice(["720p","1080p"])],
+                           ["fan",i % 3,rng.randrange(255),i % 2 == 1], ["light",i % 2 == 1], ["snapshot"],
+                           ["clear_error",f"job-{i}",0x07ffc010], ["version"], ["access"]],
+               "discovery":{"dev_name":f"É printer {i}", "dev_id":f"test-{i}", "dev_ip":"127.0.0.1",
+                            "dev_type":"BL-P001", "dev_signal":"-42", "bind_state":"bound",
+                            "connect_type":rng.choice(["farm","lan","cloud"]),
+                            **({"ssdp_version":"2", "sec_link":"secure"} if i % 2 else {})}}
+
+
+def run(binary, inputs):
+    text = "".join(json.dumps(case, ensure_ascii=False) + "\n" for case in inputs)
+    process = subprocess.run([binary], input=text, text=True, capture_output=True, timeout=30, check=True)
+    result = [json.loads(line) for line in process.stdout.splitlines()]
+    assert len(result) == len(inputs)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reference")
+    parser.add_argument("--rust", required=True)
+    parser.add_argument("--seed", type=int, default=61219)
+    parser.add_argument("--count", type=int, default=80)
+    parser.add_argument("--record", type=Path)
+    args = parser.parse_args()
+    if args.reference:
+        inputs = list(cases(args.seed, args.count))
+        expected = run(args.reference, inputs)
+    else:
+        inputs, expected = zip(*json.loads(Path(__file__).with_name("fixtures.json").read_text()), strict=True)
+    actual = run(args.rust, inputs)
+    for i, (left, right) in enumerate(zip(expected, actual, strict=True)):
+        assert left == right, (i, inputs[i], left, right)
+    if args.record:
+        assert args.reference
+        args.record.write_text(json.dumps(list(zip(inputs[:3], expected[:3], strict=True)), ensure_ascii=False) + "\n")
+    print(f"{len(inputs)}/{len(inputs)} device sequences matched")
+
+
+if __name__ == "__main__":
+    main()

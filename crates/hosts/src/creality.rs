@@ -33,6 +33,54 @@ impl CrealityPrint {
         crate::websocket::connect(self.host(), 9999, "/", "Boost.Beast/351 websocket-client-coro", true)
     }
 
+    /// Returns the unchanged boxsInfo reply and whether the printer reported
+    /// no CFS and ended the query without a slot reply.
+    pub fn query_boxes_info(&self) -> (String, bool) {
+        self.read_boxes_info().unwrap_or_default()
+    }
+
+    fn read_boxes_info(&self) -> Result<(String, bool)> {
+        let mut socket = self.socket()?;
+        let sent = Instant::now();
+        let mut deadline = sent + Duration::from_secs(5);
+        let mut no_cfs = false;
+        socket.get_mut().set_write_timeout(Some(Duration::from_secs(5))).map_err(io_error)?;
+        socket.send(Message::Text(r#"{"method":"get","params":{"boxsInfo":1}}"#.into())).map_err(ws_error)?;
+        while let Some(remaining) = deadline.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()) {
+            socket.get_mut().set_read_timeout(Some(remaining)).map_err(io_error)?;
+            let message = match socket.read() {
+                Ok(Message::Text(message)) => message,
+                Ok(_) => continue,
+                Err(tungstenite::Error::Io(error))
+                    if matches!(error.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) =>
+                {
+                    break;
+                }
+                Err(error) => return Err(ws_error(error)),
+            };
+            if message.contains("heart_beat") {
+                socket.send(Message::Text("ok".into())).map_err(ws_error)?;
+            } else if message.contains("boxsInfo") {
+                let _ = socket.close(None);
+                return Ok((message, false));
+            } else if let Ok(status) = serde_json::from_str::<Value>(&message) {
+                match status["cfsConnect"].as_f64() {
+                    Some(0.0) if !no_cfs => {
+                        no_cfs = true;
+                        deadline = deadline.min(Instant::now() + Duration::from_secs(2));
+                    }
+                    Some(1.0) => {
+                        no_cfs = false;
+                        deadline = sent + Duration::from_secs(10);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let _ = socket.close(None);
+        Ok((String::new(), no_cfs))
+    }
+
     fn listed_path(&self, remote_path: &str) -> Result<Option<String>> {
         let mut socket = self.socket()?;
         let deadline = Instant::now() + Duration::from_secs(3);
