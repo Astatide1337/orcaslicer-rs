@@ -3,6 +3,8 @@
 pub mod bonjour;
 mod console;
 mod creality;
+mod creality_cfs;
+pub use creality_cfs::{CrealityCfsSlot, parse_creality_cfs_response};
 mod digest;
 mod duet;
 mod elegoo;

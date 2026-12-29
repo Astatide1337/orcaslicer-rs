@@ -1,0 +1,82 @@
+[
+  {
+    "version": "",
+    "flags": "i",
+    "expected": "linux x86_64 GenericLinux"
+  },
+  {
+    "version": "Linux Chromium OS",
+    "flags": "i",
+    "expected": "linux x86_64 LinuxOnChromium"
+  },
+  {
+    "version": "Linux Microsoft",
+    "flags": "di",
+    "expected": "linux x86_64 WSL2"
+  },
+  {
+    "version": "Chromium OS microsoft",
+    "flags": "",
+    "expected": "linux x86_64 LinuxOnChromium"
+  },
+  {
+    "version": "LiNUX microsoft",
+    "flags": "",
+    "expected": "linux x86_64 WSL"
+  },
+  {
+    "version": "linux MICROSOFT",
+    "flags": "d",
+    "expected": "linux x86_64 GenericLinux"
+  },
+  {
+    "version": "linux\nChromium OS",
+    "flags": "",
+    "expected": "linux x86_64 GenericLinux"
+  },
+  {
+    "version": "linux\u0000Microsoft",
+    "flags": "",
+    "expected": "linux x86_64 GenericLinux"
+  },
+  {
+    "version": "LiNUX microsoft",
+    "flags": "i",
+    "expected": "linux x86_64 WSL"
+  },
+  {
+    "version": "linux\nChromium OS",
+    "flags": "i",
+    "expected": "linux x86_64 GenericLinux"
+  },
+  {
+    "version": "linux MICROSOFT",
+    "flags": "di",
+    "expected": "linux x86_64 GenericLinux"
+  },
+  {
+    "version": "LiNUX microsoft",
+    "flags": "di",
+    "expected": "linux x86_64 WSL2"
+  },
+  {
+    "version": "Chromium OS microsoft",
+    "flags": "d",
+    "expected": "linux x86_64 LinuxOnChromium"
+  },
+  {
+    "version": "Linux Chromium OS",
+    "flags": "d",
+    "expected": "linux x86_64 LinuxOnChromium"
+  },
+  {
+    "version": "linux\u0000Microsoft",
+    "flags": "di",
+    "expected": "linux x86_64 GenericLinux"
+  },
+  {
+    "version": "LiNUX microsoft",
+    "flags": "d",
+    "expected": "linux x86_64 WSL"
+  }
+]

@@ -109,10 +109,11 @@ pub fn run_with_lan(root: &Path, inputs: &[String], data: &str, lan: Option<LanS
                 })
                 .unwrap_or_default();
             app.desktop.system = format!(
-                "OrcaSlicer {}\nOS: {} {}\nCPU: {}\nGPU: {}\nResources: {}\nConfiguration: {}",
+                "OrcaSlicer {}\nOS: {} {} ({})\nCPU: {}\nGPU: {}\nResources: {}\nConfiguration: {}",
                 env!("CARGO_PKG_VERSION"),
-                std::env::consts::OS,
-                std::env::consts::ARCH,
+                orca_config::platform::os_type(),
+                orca_config::platform::architecture(),
+                orca_config::platform::flavor().name(),
                 std::thread::available_parallelism().map_or(1, |n| n.get()),
                 gpu,
                 root.display(),

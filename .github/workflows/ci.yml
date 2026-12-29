@@ -33,3 +33,11 @@ jobs:
       - run: python3 oracle/device/compare.py --rust target/release/examples/device_replay
       - run: cargo build --release -p orca-cloud --example cloud_replay
       - run: python3 oracle/cloud/compare.py --rust target/release/examples/cloud_replay
+      - run: rustc --edition 2024 -O oracle/utils/ascii_fold.rs -o target/ascii_fold
+      - run: python3 oracle/utils/ascii_fold.py --rust target/ascii_fold
+      - run: cargo build --release -p orca-hosts --example creality_cfs
+      - run: python3 oracle/utils/creality/compare.py --rust target/release/examples/creality_cfs
+      - run: cargo build --release -p orca-config --example platform_replay
+      - run: python3 oracle/utils/platform/compare.py --rust target/release/examples/platform_replay
+      - run: cargo build --release -p orca-geometry --example expolygon_replay
+      - run: python3 oracle/utils/expolygon/compare.py --rust target/release/examples/expolygon_replay

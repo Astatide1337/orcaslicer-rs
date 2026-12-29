@@ -164,7 +164,13 @@ impl App {
                     self.editor.scene.model.objects.first().and_then(|o| Path::new(&o.name).file_stem()?.to_str())
                 })
                 .unwrap_or("Untitled");
-            let Some(path) = dialog::save(&format!("{stem}.{ext}"), ext)? else { return Ok(false) };
+            let suggested = format!("{stem}.{ext}");
+            let suggested = if matches!(id, "export_sliced_file" | "export_archive") {
+                orca_i18n::fold_utf8_to_ascii(&suggested, false)
+            } else {
+                suggested
+            };
+            let Some(path) = dialog::save(&suggested, ext)? else { return Ok(false) };
             path
         };
         self.write_file(id, &path)?;
