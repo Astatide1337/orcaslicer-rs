@@ -62,6 +62,10 @@ impl Preset {
     }
 }
 impl PresetCollection {
+    /// Whether the preset exists in the open project only.
+    pub fn is_embedded(&self, name: &str) -> bool {
+        self.embedded.contains_key(name)
+    }
     pub fn by_alias<'a>(&'a self, alias: &'a str) -> impl Iterator<Item = &'a Preset> {
         self.ordered().filter(move |p| p.alias == alias)
     }

@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 orca-config.workspace = true
+orca-model.workspace = true
 orca-project = { path = "../project" }
 serde_json.workspace = true
 serde.workspace = true

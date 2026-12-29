@@ -11,6 +11,7 @@ use cache::{Entry, Vendor};
 mod folder;
 mod physical;
 mod project;
+pub mod publish;
 use orca_config::{
     DynamicConfig, SubstitutionContext, Value, escape::unescape_strings, keys::*, placeholder::PlaceholderParser,
     variants::is_filament_extruder_override_key,
