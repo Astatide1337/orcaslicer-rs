@@ -51,10 +51,34 @@ pub struct Editor {
     future: Vec<Scene>,
     clipboard: Vec<ModelObject>,
     pub revision: u64,
+    dragging: bool,
 }
 
 impl Editor {
+    pub fn end_drag(&mut self) {
+        self.dragging = false;
+    }
+    pub fn transform(&mut self, tool: Tool, axis: usize, delta: f64, drag: bool) -> Result<(), String> {
+        if delta == 0. {
+            return Ok(());
+        }
+        if drag && self.dragging {
+            let mut next = self.scene.clone();
+            next.transform(tool, axis, delta);
+            next.plates.reload_all_objects(&next.model)?;
+            self.scene = next;
+            self.revision += 1;
+        } else {
+            self.edit(|s| {
+                s.transform(tool, axis, delta);
+                Ok(())
+            })?;
+        }
+        self.dragging = drag;
+        Ok(())
+    }
     pub fn edit(&mut self, f: impl FnOnce(&mut Scene) -> Result<(), String>) -> Result<(), String> {
+        self.end_drag();
         let mut next = self.scene.clone();
         f(&mut next)?;
         next.plates.reload_all_objects(&next.model)?;
@@ -133,6 +157,7 @@ impl Editor {
         }
     }
     pub fn command(&mut self, id: &str) -> Result<(), String> {
+        self.end_drag();
         if !self.enabled(id) {
             return Err(format!("Unavailable: {id}"));
         }

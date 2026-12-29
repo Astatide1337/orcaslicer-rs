@@ -1,6 +1,7 @@
 //! Native MainFrame.cpp and Plater.cpp desktop entry.
 mod bed;
 mod camera;
+mod dialog;
 mod job;
 mod render;
 mod scene;
@@ -157,7 +158,12 @@ impl App {
                 }
                 Err(e) => self.message = e.to_string(),
             },
-            "open_project" | "import_model" | "save_project" | "save_project_as" | "export_sliced_file" => {
+            "open_project" | "import_model" => match dialog::open() {
+                Ok(Some(path)) => self.load(&path),
+                Ok(None) => {}
+                Err(e) => self.message = e,
+            },
+            "save_project" | "save_project_as" | "export_sliced_file" => {
                 self.dialog = Some(id);
                 self.focus_path = true;
                 self.path.clear();
@@ -351,11 +357,10 @@ impl App {
                         Tool::Scale => (d.scaling_factor()[axis] * 100., "%"),
                     };
                     let mut next = v;
-                    if ui.add(DragValue::new(&mut next).speed(0.2).prefix(format!("{label}   ")).suffix(unit)).changed()
-                        && let Err(e) = self.editor.edit(|s| {
-                            s.transform(tool, axis, next - v);
-                            Ok(())
-                        })
+                    let response =
+                        ui.add(DragValue::new(&mut next).speed(0.2).prefix(format!("{label}   ")).suffix(unit));
+                    if response.changed()
+                        && let Err(e) = self.editor.transform(tool, axis, next - v, response.dragged())
                     {
                         self.message = e;
                     }
@@ -474,10 +479,7 @@ impl App {
                 }
             }
             if let Some((axis, delta)) = edit
-                && let Err(e) = self.editor.edit(|s| {
-                    s.transform(self.tool, axis, delta);
-                    Ok(())
-                })
+                && let Err(e) = self.editor.transform(self.tool, axis, delta, true)
             {
                 self.message = e;
             }
@@ -509,9 +511,13 @@ impl App {
         }
     }
     fn draw(&mut self, ctx: &Context, rs: Option<&RenderState>) {
+        if ctx.input(|i| i.pointer.any_pressed() || !i.pointer.any_down()) {
+            self.editor.end_drag();
+        }
         let mut visuals = if self.dark { Visuals::dark() } else { Visuals::light() };
         visuals.selection.bg_fill =
             if self.dark { Color32::from_rgb(0, 103, 91) } else { Color32::from_rgb(0, 150, 136) };
+        visuals.selection.stroke.color = Color32::WHITE;
         visuals.panel_fill = if self.dark { Color32::from_rgb(45, 45, 49) } else { Color32::WHITE };
         ctx.set_visuals(visuals);
         for file in ctx.input(|i| i.raw.dropped_files.clone()) {
@@ -589,16 +595,9 @@ impl App {
         });
         self.keys = open;
         if let Some(id) = self.dialog {
-            let save = matches!(id, "save_project" | "save_project_as" | "export_sliced_file");
-            let label = if save { "Save" } else { "Open" };
+            let label = "Save";
             Window::new(self.tr(label)).collapsible(false).show(ctx, |ui| {
-                ui.label(if id == "export_sliced_file" {
-                    "G-code"
-                } else if save {
-                    "3MF"
-                } else {
-                    "STL / OBJ / 3MF"
-                });
+                ui.label(if id == "export_sliced_file" { "G-code" } else { "3MF" });
                 let response = ui.text_edit_singleline(&mut self.path);
                 if std::mem::take(&mut self.focus_path) {
                     response.request_focus();
@@ -607,27 +606,23 @@ impl App {
                     || response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
                 {
                     let mut path = PathBuf::from(&self.path);
-                    if save {
-                        let export = id == "export_sliced_file";
-                        if path.extension().is_none() {
-                            path.set_extension(if export { "gcode" } else { "3mf" });
-                        }
-                        let result = if export {
-                            if self.enabled(id) {
-                                self.output.as_ref().unwrap().1.export(&path)
-                            } else {
-                                Err("Slice again before export".into())
-                            }
-                        } else {
-                            self.editor.scene.project().and_then(|v| job::save_new(&path, &v))
-                        };
-                        self.message = match result {
-                            Ok(()) => format!("Saved {}", path.display()),
-                            Err(e) => e,
-                        };
-                    } else {
-                        self.load(&path);
+                    let export = id == "export_sliced_file";
+                    if path.extension().is_none() {
+                        path.set_extension(if export { "gcode" } else { "3mf" });
                     }
+                    let result = if export {
+                        if self.enabled(id) {
+                            self.output.as_ref().unwrap().1.export(&path)
+                        } else {
+                            Err("Slice again before export".into())
+                        }
+                    } else {
+                        self.editor.scene.project().and_then(|v| job::save_new(&path, &v))
+                    };
+                    self.message = match result {
+                        Ok(()) => format!("Saved {}", path.display()),
+                        Err(e) => e,
+                    };
                     self.dialog = None;
                 }
                 if ui.button(self.tr("Cancel")).clicked() {
@@ -737,5 +732,64 @@ mod project_tests {
         reopened.load(&path).unwrap();
         assert_eq!(reopened.scene.model.bounding_box_exact(), bounds);
         assert_eq!(reopened.scene.plates.find_instance((0, 0)), Some(0));
+    }
+}
+
+#[cfg(test)]
+mod drag_tests {
+    use super::*;
+    #[test]
+    fn pointer_drags_on_value_and_axis_undo_once() {
+        let ctx = Context::default();
+        let mut app = App::new(Path::new("."));
+        app.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"));
+        let start = app.editor.scene.model.bounding_box_exact();
+        let frame = |app: &mut App, events| {
+            let raw = RawInput {
+                events,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280., 820.))),
+                ..Default::default()
+            };
+            let _ = ctx.run(raw, |ctx| app.draw(ctx, None));
+        };
+        for pos in [pos2(40., 171.), pos2(871., 402.)] {
+            frame(&mut app, vec![]);
+            frame(&mut app, vec![Event::PointerMoved(pos)]);
+            let button = |pos, pressed| Event::PointerButton {
+                pos,
+                pressed,
+                button: PointerButton::Primary,
+                modifiers: Modifiers::NONE,
+            };
+            frame(&mut app, vec![button(pos, true)]);
+            for dx in [12., 20., 31., 45.] {
+                frame(&mut app, vec![Event::PointerMoved(pos + vec2(dx, 0.))]);
+            }
+            frame(&mut app, vec![button(pos + vec2(45., 0.), false)]);
+            assert_ne!(app.editor.scene.model.bounding_box_exact(), start, "{pos}");
+            app.editor.command("undo").unwrap();
+            assert_eq!(app.editor.scene.model.bounding_box_exact(), start, "{pos}");
+        }
+    }
+    #[test]
+    fn drag_is_one_undo_record_even_after_history_limit() {
+        let mut editor = Editor::default();
+        editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
+        let original = editor.scene.model.bounding_box_exact();
+        for tool in [Tool::Move, Tool::Rotate, Tool::Scale] {
+            for _ in 0..90 {
+                editor.transform(tool, 0, 0.25, true).unwrap();
+            }
+            editor.end_drag();
+            let after = editor.scene.model.bounding_box_exact();
+            assert_ne!(after, original);
+            editor.command("undo").unwrap();
+            assert_eq!(editor.scene.model.bounding_box_exact(), original);
+            editor.command("redo").unwrap();
+            assert_eq!(editor.scene.model.bounding_box_exact(), after);
+            editor.command("undo").unwrap();
+        }
+        editor.command("undo").unwrap();
+        assert!(editor.scene.model.objects.is_empty());
     }
 }
