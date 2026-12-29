@@ -7,7 +7,7 @@ use orca_model::{FacetsAnnotation, ModelVolume};
 
 pub(super) struct Brush {
     pub channel: Option<PaintChannel>,
-    depth: f32,
+    pub slot: usize,
     pub kind: &'static str,
     radius: f32,
     state: u8,
@@ -17,12 +17,13 @@ pub(super) struct Brush {
     angle: f32,
     split: bool,
     overhang: f32,
-    texture: Texture,
+    textures: Box<[Texture; 8]>,
+    options: orca_edit::texture::Options,
 }
 
-pub(super) fn facets(v: &ModelVolume, channel: Option<PaintChannel>) -> &FacetsAnnotation {
+pub(super) fn facets(v: &ModelVolume, channel: Option<PaintChannel>, slot: usize) -> &FacetsAnnotation {
     let Some(channel) = channel else {
-        return &v.texture_displacement_facets[0];
+        return &v.texture_displacement_facets[slot];
     };
     match channel {
         PaintChannel::Support => &v.supported_facets,
@@ -90,7 +91,7 @@ impl Brush {
         };
         Self {
             channel: (id != "gizmo_displacement").then_some(channel),
-            depth: 0.4,
+            slot: 0,
             kind: "paint_tool_circle",
             radius: 1.,
             state: 1,
@@ -100,7 +101,8 @@ impl Brush {
             angle: 30.,
             split: true,
             overhang: 0.,
-            texture: Texture::default(),
+            textures: Box::default(),
+            options: Default::default(),
         }
     }
     pub fn apply(&self, s: &mut scene::Scene, h: Hit, erase: bool, secondary: bool) -> Result<(), String> {
@@ -152,7 +154,7 @@ impl Brush {
         if let Some(channel) = self.channel {
             orca_edit::paint(v, channel, stroke, |_, _| true).map_err(str::to_owned)
         } else {
-            let mask = &mut v.texture_displacement_facets[0];
+            let mask = &mut v.texture_displacement_facets[self.slot];
             *mask = stroke.apply(&v.mesh, mask, |_, _| true)?;
             Ok(())
         }
@@ -169,7 +171,9 @@ struct Texture {
     midlevel: f32,
     smoothing: f32,
     adjustments: orca_edit::texture::Adjustments,
-    options: orca_edit::texture::Options,
+    png: Vec<u8>,
+    blend: usize,
+    depth: f32,
 }
 impl Default for Texture {
     fn default() -> Self {
@@ -183,12 +187,14 @@ impl Default for Texture {
             midlevel: 0.,
             smoothing: 0.,
             adjustments: Default::default(),
-            options: Default::default(),
+            png: vec![],
+            blend: 0,
+            depth: 0.4,
         }
     }
 }
 impl Texture {
-    fn controls(&mut self, ui: &mut Ui) {
+    fn controls(&mut self, ui: &mut Ui, options: &mut orca_edit::texture::Options) {
         for (label, index, choices) in [
             ("Projection", &mut self.projection, ["Triplanar", "Cylindrical", "Spherical"]),
             ("Tiling", &mut self.tile, ["Off", "Repeat", "Mirror"]),
@@ -217,42 +223,49 @@ impl Texture {
         }
         ui.add(Slider::new(&mut self.midlevel, 0.0..=1.).text("Midlevel"));
         ui.add(Slider::new(&mut self.smoothing, 0.0..=1.).text("Edge smoothing"));
-        ui.checkbox(&mut self.options.displace_border, "Displace border");
-        ui.add(DragValue::new(&mut self.options.smooth_iterations).range(0..=100).prefix("Smoothing iterations "));
-        ui.add(Slider::new(&mut self.options.smooth_strength, 0.0..=1.).text("Strength"));
+        ui.checkbox(&mut options.displace_border, "Displace border");
+        ui.add(DragValue::new(&mut options.smooth_iterations).range(0..=100).prefix("Smoothing iterations "));
+        ui.add(Slider::new(&mut options.smooth_strength, 0.0..=1.).text("Strength"));
     }
 }
-fn texture(s: &mut scene::Scene, png: &[u8], depth: f32, settings: &Texture) -> Result<(), String> {
+fn texture(s: &mut scene::Scene, settings: &[Texture], options: orca_edit::texture::Options) -> Result<(), String> {
     use orca_edit::texture::{self, Blend, Layer, Projection, Tile};
     let i = *s.selected.first().ok_or("Select an object")?;
     let o = &mut s.model.objects[i];
     let mut changed = false;
-    for v in &mut o.volumes {
-        if v.texture_displacement_facets[0].is_empty() {
-            continue;
-        }
-        let layer = Layer {
+    let layers: Vec<_> = settings
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| !t.png.is_empty())
+        .map(|(slot, settings)| Layer {
             adjustments: settings.adjustments,
             color_enabled: false,
             projection: [Projection::Triplanar, Projection::Cylindrical, Projection::Spherical][settings.projection],
             edge_smoothing: settings.smoothing,
-            slot: 0,
-            png,
-            depth_mm: depth,
+            slot,
+            png: &settings.png,
+            depth_mm: settings.depth,
             tile_mm: settings.scale,
             rotation_deg: settings.angle,
             offset: settings.offset,
             invert: settings.invert,
             midlevel: settings.midlevel,
             tile: [Tile::Off, Tile::Repeat, Tile::Mirror][settings.tile],
-            blend: Blend::Add,
-        };
-        let mesh = texture::displace(v, &[layer], settings.options, |_| true)?;
+            blend: [Blend::Add, Blend::Subtract, Blend::Multiply, Blend::Divide, Blend::Override][settings.blend],
+        })
+        .collect();
+    for v in &mut o.volumes {
+        if layers.iter().all(|l| v.texture_displacement_facets[l.slot].is_empty()) {
+            continue;
+        }
+        let mesh = texture::displace(v, &layers, options, |_| true)?;
         if mesh.vertices() == v.mesh.vertices() {
             return Err("No vertices displaced".into());
         }
         v.mesh = Arc::new(mesh);
-        v.texture_displacement_facets[0] = Default::default();
+        for l in &layers {
+            v.texture_displacement_facets[l.slot] = Default::default();
+        }
         v.loaded_stats = None;
         changed = true;
     }
@@ -323,25 +336,49 @@ impl App {
                 ui.add(DragValue::new(&mut brush.state).range(1..=n).prefix(self.cat.tr("Filament")));
             }
             if brush.channel.is_none() {
-                ui.menu_button("Texture", |ui| brush.texture.controls(ui));
+                for (index, t) in brush.textures.iter().enumerate() {
+                    let label = format!("{}{}", index + 1, if t.png.is_empty() { "" } else { " •" });
+                    if ui.selectable_value(&mut brush.slot, index, label).changed() {
+                        self.view = None;
+                        brush.previous = None;
+                    }
+                }
+                let t = &mut brush.textures[brush.slot];
+                ui.menu_button("Texture", |ui| {
+                    t.controls(ui, &mut brush.options);
+                    let names = ["Add", "Subtract", "Multiply", "Divide", "Override"];
+                    ComboBox::from_label("Blend").selected_text(names[t.blend]).show_ui(ui, |ui| {
+                        for (i, name) in names.into_iter().enumerate() {
+                            ui.selectable_value(&mut t.blend, i, name);
+                        }
+                    });
+                });
                 ui.add(
-                    DragValue::new(&mut brush.depth)
+                    DragValue::new(&mut t.depth)
                         .range(0.01..=10.)
                         .speed(0.01)
                         .prefix(self.cat.tr("Depth"))
                         .suffix(" mm"),
                 );
-                if ui.button(self.cat.tr("Apply")).clicked() {
+                if ui.button("Load PNG").clicked() {
                     match dialog::pick("*.png *.PNG")
                         .and_then(|p| p.map(|p| std::fs::read(p).map_err(|e| e.to_string())).transpose())
                     {
-                        Ok(Some(bytes)) => {
-                            match self.editor.edit(|s| texture(s, &bytes, brush.depth, &brush.texture)) {
-                                Ok(()) => done = true,
-                                Err(e) => self.message = e,
-                            }
-                        }
-                        Ok(None) => {}
+                        Ok(Some(bytes)) if resvg::tiny_skia::Pixmap::decode_png(&bytes).is_ok() => t.png = bytes,
+                        Ok(Some(_)) => self.message = "Invalid PNG".into(),
+                        Ok(None) => (),
+                        Err(e) => self.message = e,
+                    }
+                }
+                if !t.png.is_empty() && ui.button("Remove PNG").clicked() {
+                    t.png.clear();
+                }
+                if ui
+                    .add_enabled(brush.textures.iter().any(|t| !t.png.is_empty()), Button::new(self.cat.tr("Apply")))
+                    .clicked()
+                {
+                    match self.editor.edit(|s| texture(s, brush.textures.as_slice(), brush.options)) {
+                        Ok(()) => done = true,
                         Err(e) => self.message = e,
                     }
                 }
@@ -370,7 +407,7 @@ mod tests {
         let mut image = resvg::tiny_skia::Pixmap::new(4, 4).unwrap();
         image.fill(resvg::tiny_skia::Color::WHITE);
         let png = image.encode_png().unwrap();
-        e.edit(|s| texture(s, &png, 0.4, &Texture::default()))?;
+        e.edit(|s| texture(s, &[Texture { png, ..Default::default() }], Default::default()))?;
         assert_ne!(e.scene.model.objects[0].volumes[0].mesh.vertices(), original.vertices());
         e.command("undo")?;
         assert_eq!(e.scene.model.objects[0].volumes[0].mesh.vertices(), original.vertices());
@@ -388,16 +425,16 @@ mod tests {
             let brush = Brush::new(tool);
             let p = hit(&e.scene, m, m.project_point3(center).truncate()).ok_or("no mesh hit")?;
             e.edit(|s| brush.apply(s, p, false, false))?;
-            let painted = facets(&e.scene.model.objects[0].volumes[0], brush.channel);
+            let painted = facets(&e.scene.model.objects[0].volumes[0], brush.channel, brush.slot);
             assert!(painted.uses_state(1), "{tool}");
             let dir = tempfile::tempdir().unwrap();
             let file = dir.path().join("paint.3mf");
             job::save_new(&file, &e.scene.project()?)?;
             let mut copy = Editor::default();
             copy.load(&file)?;
-            assert_eq!(painted, facets(&copy.scene.model.objects[0].volumes[0], brush.channel), "{tool}");
+            assert_eq!(painted, facets(&copy.scene.model.objects[0].volumes[0], brush.channel, brush.slot), "{tool}");
             e.command("undo")?;
-            assert!(facets(&e.scene.model.objects[0].volumes[0], brush.channel).is_empty());
+            assert!(facets(&e.scene.model.objects[0].volumes[0], brush.channel, brush.slot).is_empty());
         }
         Ok(())
     }
@@ -434,6 +471,37 @@ mod tests {
             e.command("undo")?;
             assert!(e.scene.model.objects[0].volumes[0].seam_facets.is_empty(), "{kind}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn overlapping_texture_slots_undo_together() -> Result<(), String> {
+        let mut e = Editor::default();
+        e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
+        let v = &mut e.scene.model.objects[0].volumes[0];
+        let mut brush = Brush::new("gizmo_displacement");
+        let mut img = resvg::tiny_skia::Pixmap::new(4, 4).unwrap();
+        img.fill(resvg::tiny_skia::Color::WHITE);
+        for slot in [0, 7] {
+            for i in 0..v.mesh.indices().len() {
+                assert!(v.texture_displacement_facets[slot].set_triangle_from_string(i, "4"));
+            }
+            brush.textures[slot].png = img.encode_png().unwrap();
+        }
+        brush.textures[7].blend = 1;
+        brush.textures[7].depth = 0.2;
+        let original = v.mesh.clone();
+        let mut single = e.scene.clone();
+        texture(&mut single, &brush.textures[..1], brush.options)?;
+        e.edit(|s| texture(s, brush.textures.as_slice(), brush.options))?;
+        let v = &e.scene.model.objects[0].volumes[0];
+        assert_ne!(v.mesh.vertices(), original.vertices());
+        assert_ne!(v.mesh.vertices(), single.model.objects[0].volumes[0].mesh.vertices());
+        assert!(v.texture_displacement_facets.iter().all(|m| m.is_empty()));
+        e.command("undo")?;
+        let v = &e.scene.model.objects[0].volumes[0];
+        assert_eq!(v.mesh.vertices(), original.vertices());
+        assert!(!v.texture_displacement_facets[7].is_empty());
         Ok(())
     }
 }

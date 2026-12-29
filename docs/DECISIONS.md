@@ -549,3 +549,8 @@ breaks with the numeric escapes used by utils.cpp. Store text and projection
 metadata alongside the new volume. Use the upper envelope for surface text
 and reject any missed projection ray before committing a history entry.
 This is limited to top-facing work and is not a CutSurface parity claim.
+
+Keep displacement masks indexed by the original slot even when intermediate
+layers are empty. Bake loaded layers in slot order. Only clear those masks
+after displacement, leaving unused mask channels intact. Edge smoothing is
+per layer, while the final smoothing passes and border policy are shared.

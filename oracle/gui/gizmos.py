@@ -94,3 +94,8 @@ for token in ('mo->instance_bounding_box(active_inst).radius()', 'm_clp_ratio * 
 if 'normal = -wxGetApp().plater()->get_camera().get_dir_forward()' not in canvas:
     sys.exit('Section camera orientation changed')
 print('Section radius, ratio, cap colour and camera direction checked')
+
+texture_header = (gui.parent.parent/'libslic3r/TextureDisplacement.hpp').read_text()
+if 'TEXTURE_DISPLACEMENT_MAX_LAYERS = 8;' not in texture_header:
+    sys.exit('Texture layer limit changed')
+print('Eight displacement mask slots checked')

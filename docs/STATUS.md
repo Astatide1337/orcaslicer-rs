@@ -261,3 +261,8 @@ the new camera orientation. Caps use the sliced contours with negative holes.
 Text supports multiline TrueType/CFF outlines, 3MF text edits and top-down
 surface projection. Projection samples a subdivided extrusion and does not
 reproduce the reference surface triangulation or per-glyph placement.
+
+The displacement brush edits eight separate masks with per-slot PNG, blend,
+projection and tone settings. Apply bakes loaded layers in a single edit.
+The UI uses classic displacement. Adaptive splitting and model UV / colour
+sampling are available in the kernel, with v2 and LSCM still incomplete.

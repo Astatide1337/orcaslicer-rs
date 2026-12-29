@@ -182,7 +182,7 @@ impl View {
                     if let Some(brush) = brush
                         && scene.selected.contains(&i)
                     {
-                        let annotation = crate::painting::facets(vol, brush.channel);
+                        let annotation = crate::painting::facets(vol, brush.channel, brush.slot);
                         let selector = orca_model::TriangleSelector::new(&vol.mesh, annotation);
                         for state in 0..=32 {
                             if state == 0 || annotation.uses_state(state) {
