@@ -44,6 +44,8 @@ FirstFit uses libstdc++ introsort. Its sequential comparison checks the area rat
 
 ## 6. Reference defects that are not reproduced
 
+- **Malformed HMS items** (`DevHMS.cpp`). The original appends entries with uninitialized identifiers when `attr` or `code` is missing and asserts in a debug build on wrong JSON types. Rust drops malformed entries and applies the valid entries in the same report.
+
 - **Cutting with an assigned material** (CutUtils.cpp). With a 10 mm cube, PLA and a horizontal cut at 5 mm, the reference crashed twice in ModelMaterial copying through add_cut_volume. To reproduce, use `10 10 10 5 0 1031 0 0 0 0 0 -1 -` with the cut oracle. Rust retains the material ID on the new volumes.
 
 - **Removing a linked printer preset** (Preset.cpp). With two links, removing one passes the stored printer to save_printer, which moves the configuration onto itself. The reference writes a header-only file. Rust keeps the other link and host settings. It also refuses to delete a missing printer by name, since the reference can delete the next name in sorted order.
@@ -114,6 +116,15 @@ Duet sends literal quote delimiters in the legacy `rr_gcode` query. The bounded 
 The six additional hosts have headless upload implementations. Creality's file listing and start WebSocket messages matched on a loopback mock. UltiMaker transforms the Griffin header in memory and leaves the original file intact. Cloud login and browser navigation are split into host operations and caller-owned UI actions. Cloud tests map SimplyPrint's domain names to loopback inside an isolated namespace and use generated certificates and fake tokens. Further coverage is needed for OAuth authorization-code exchange, 3DPrinterOS login polling, SimplyPrint chunk retries and cleanup, Flashforge discovery and material slots, Creality slot queries and error paths, and UltiMaker pairing and DSF starts.
 
 The closed-source Bambu plug-in stays behind a vendor-provided implementation boundary. A future adapter takes the configured printer and its authenticated session plus the file, remote name and post-upload action. It reports transfer progress, cancellation and the final result through the same job interface. This crate supplies no Bambu transport, credentials, or plug-in loader.
+
+### Bambu device boundary
+
+`orca-device` accepts the printer's JSON and applies full status updates and deltas. It loads firmware-versioned settings from the pinned `resources/printers` JSON files. HMS text is available from a caller-provided upstream language bundle under `resources/hms`. Those catalogs are separate resources. The Rust transport trait takes the destination device ID, LAN or cloud mode, exact JSON, QoS and flags. It takes typed print parameters separately. The caller supplies the transport and credentials. The Rust defaults for fields left uninitialized in the C++ print parameter struct are empty, zero or false, with the explicit upstream defaults preserved.
+
+Upstream `GUI_App::download_plugin` looks up and downloads a matching network package. `BBLNetworkPlugin` loads its versioned shared library, while `NetworkAgent` delegates transport and callbacks to the loaded implementation. The proprietary library stays an open integration point. The device crate includes the open-source discovery callback format, and SSDP packet reception and plugin-specific transport remain open.
+
+The headless oracle compiles the pinned bed, lamp, HMS and delta units and unchanged device, mapping and calibration methods with headless substitutes for UI and state dependencies. The port covers core status, print and camera commands and filament assignment from decoded tray inputs. Full AMS inventory extraction and drying state, nozzle-rack and calibration-history behavior, modern auto-calibration tray remapping, device registry and callback lifecycles, firmware upgrade behavior and additional command builders need more coverage. Print parameters and HMS text lookup still need differential replay.
+
 
 ### Warnings of the command line
 

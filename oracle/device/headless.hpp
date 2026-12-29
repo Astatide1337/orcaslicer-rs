@@ -47,6 +47,10 @@ struct MachineObject {
     int command_set_chamber(int);
     int command_get_version(bool);
     int command_get_access_code();
+    int mc_print_stage = 0, mc_print_error_code = 0, mc_left_time = 0, print_error = 0;
+    std::string m_print_error_img_id;
+    static std::string get_error_code_str(int);
+    void apply_print_fields(const json&);
     void update_print_progress(const json&);
     int get_flag_bits(int, int, int, int = 10) const;
 };

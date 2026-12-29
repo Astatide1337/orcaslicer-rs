@@ -50,6 +50,18 @@ impl PrinterConfig {
         &self.0["00.00.00.00"]
     }
 
+    /// Device firmware definitions are applied in ascending version order.
+    pub fn settings_for_firmware(&self, firmware: &str) -> Value {
+        let mut settings = Value::Null;
+        let firmware = if firmware.is_empty() { "00.00.00.00" } else { firmware };
+        for (version, section) in self.0.as_object().into_iter().flatten() {
+            if version.as_str() <= firmware {
+                crate::decoder::overlay(&mut settings, section);
+            }
+        }
+        settings
+    }
+
     pub fn fan_text(&self, key: &str) -> Option<&str> {
         self.base()["fan"][key].as_str()
     }
@@ -57,8 +69,8 @@ impl PrinterConfig {
 
 #[derive(Default)]
 pub struct ErrorCatalog {
-    device: BTreeMap<(String, String), String>,
-    hms: BTreeMap<(String, String), String>,
+    device: BTreeMap<String, BTreeMap<String, String>>,
+    hms: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl ErrorCatalog {
@@ -79,9 +91,12 @@ impl ErrorCatalog {
         let data = doc.get("data").unwrap_or(&doc);
         for (field, catalog) in [("device_error", &mut self.device), ("device_hms", &mut self.hms)] {
             for (locale, entries) in data[field].as_object().into_iter().flatten() {
-                for entry in entries.as_array().into_iter().flatten() {
-                    if let (Some(code), Some(text)) = (entry["ecode"].as_str(), entry["intro"].as_str()) {
-                        catalog.insert((locale.clone(), code.to_ascii_uppercase()), text.into());
+                if let Some(entries) = entries.as_array() {
+                    let localized = catalog.entry(locale.clone()).or_default();
+                    for entry in entries {
+                        if let (Some(code), Some(text)) = (entry["ecode"].as_str(), entry["intro"].as_str()) {
+                            localized.entry(code.to_ascii_uppercase()).or_insert_with(|| text.into());
+                        }
                     }
                 }
             }
@@ -91,10 +106,19 @@ impl ErrorCatalog {
 
     pub fn print_error(&self, locale: &str, error: i32) -> Option<&str> {
         let code = format!("{:08X}", error as u32);
-        self.device.get(&(locale.into(), code)).map(String::as_str)
+        match self.device.get(locale) {
+            Some(localized) => localized.get(&code),
+            None => self.device.values().find_map(|localized| localized.get(&code)),
+        }
+        .map(String::as_str)
     }
 
     pub fn hms(&self, locale: &str, code: &str) -> Option<&str> {
-        self.hms.get(&(locale.into(), code.to_ascii_uppercase())).map(String::as_str)
+        let code = code.to_ascii_uppercase();
+        if locale.is_empty() {
+            self.hms.values().find_map(|localized| localized.get(&code)).map(String::as_str)
+        } else {
+            self.hms.get(locale)?.get(&code).map(String::as_str)
+        }
     }
 }

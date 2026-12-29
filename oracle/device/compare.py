@@ -27,10 +27,22 @@ def cases(seed, count):
                 ("hms", lambda: [{"attr":rng.randrange(1 << 32), "code":rng.randrange(1 << 19)}
                                  for _ in range(rng.randrange(7))]),
                 ("job_attr", lambda: rng.randrange(64)),
+                ("mc_print_stage", lambda: rng.choice([rng.randrange(50), " +3 ready", "invalid"])),
+                ("mc_remaining_time", lambda: rng.choice([rng.randrange(50), "11 mins", "0"])),
+                ("print_error", lambda: rng.choice([0,-1,0x07ffc010])),
+                ("mc_print_error_code", lambda: rng.randrange(5)),
+                ("err2", lambda: {"img_id":f"mock-image-{j}"}),
             ]:
                 if rng.random() < .4:
                     print_state[field] = choice()
+            if i % 3 == 0:
+                print_state["msg"] = int(j % 4 != 0)
             reports.append({"print": print_state})
+        reports.append({"print":{"command":"extrusion_cali_get_result","nozzle_diameter":"0.4",
+                        "filaments":[{"k_value":rng.choice(["0.025","0.038",-1,"11","0.02s"]),
+                                      "n_coef":"1.3","name":f"Calibration {i}","nozzle_id":rng.choice(["HS00-0.4","HH00-0.4"])}]}})
+        reports.append({"print":{"command":"flowrate_get_result","filaments":[{"flow_ratio":rng.choice(["1.1","1.06","0.99"]),
+                                                                             "nozzle_diameter":"0.4","tray_id":i % 4}]}})
         materials = ["PLA", "PETG", "ABS"]
         palette = [[255, 255, 255, 255], [12, 45, 87, 255], [150, 20, 30, 255], [0, 0, 0, 255]]
         def filament(index):
@@ -52,7 +64,7 @@ def cases(seed, count):
                               "ctype":rng.randrange(3), "colors":[]})
         mapping = {"sliced":sliced, "trays":trays, "options":{"ams":[True,i % 2 == 1],
                    "external":[i % 3 != 0, True], "prefer_ams":i % 4 == 0}}
-        yield {"sequence":rng.randrange(1 << 30), "messages":reports, "mapping":mapping,
+        yield {"sequence":rng.randrange(1 << 30), "messages":reports, "mapping":mapping, "model":rng.choice(["BL-P001","C12","N2S","O1D"]), "firmware":"01.08.00.00",
                "commands":[["pause"], ["resume"], ["stop"], ["cancel",f"é 漢 \"{i}"], ["skip",[i,42]],
                            ["buzzer"], ["nozzle",i % 2,rng.randrange(180,290)], ["refresh"],
                            ["chamber",rng.randrange(100)], ["speed",rng.randrange(1,5)], ["record",i % 2 == 0],

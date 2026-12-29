@@ -4,6 +4,9 @@
 #include "DevHMS.h"
 #include "DevLamp.h"
 #include "DevMapping.h"
+#include "calibration.hpp"
+#include "slic3r/Utils/json_diff.hpp"
+#include "libslic3r/Utils.hpp"
 #include <iostream>
 
 using namespace Slic3r;
@@ -50,8 +53,11 @@ json map_filaments(MachineObject& device, const json& input)
         filament.type = item["material"];
         filament.filament_id = item["filament_id"];
         const auto& c = item["rgba"];
-        auto color = wxColour(c[0].get<unsigned char>(), c[1].get<unsigned char>(), c[2].get<unsigned char>(), c[3].get<unsigned char>()).GetAsString(wxC2S_HTML_SYNTAX).ToUTF8();
-        filament.color = color.data();
+        auto color = wxString::Format("#%02X%02X%02X", c[0].get<int>(), c[1].get<int>(), c[2].get<int>());
+        filament.color = color.ToStdString();
+        const wxColour parsed(filament.color);
+        if (!parsed.IsOk() || parsed.Alpha() != c[3].get<int>() || parsed.Red() != c[0].get<int>())
+            throw std::runtime_error("wxColour parsing does not match the mapping fixture");
     }
     const auto& options = input["options"];
     std::vector<bool> flags{options["ams"][1], options["ams"][0], options["external"][1], options["external"][0]};
@@ -64,18 +70,56 @@ json map_filaments(MachineObject& device, const json& input)
     return {mapped, assignments};
 }
 
+json calibration_state(const DevCalib& cali)
+{
+    json pa = json::array(), flow = json::array();
+    for (const auto& row : cali.m_pa_calib_results) {
+        std::string kind = "Standard";
+        if (row.nozzle_volume_type == NozzleVolumeType::nvtHighFlow) kind = "HighFlow";
+        if (row.nozzle_volume_type == NozzleVolumeType::nvtTPUHighFlow) kind = "TpuHighFlow";
+        if (row.nozzle_volume_type == NozzleVolumeType::nvtE3DHighFlow) kind = "E3dHighFlow";
+        pa.push_back({{"extruder_id",row.extruder_id},{"nozzle_flow",kind},{"tray_id",row.tray_id},
+                      {"ams_id",row.ams_id},{"slot_id",row.slot_id},{"cali_idx",row.cali_idx},
+                      {"nozzle_pos",row.nozzle_pos_id},{"nozzle_diameter",row.nozzle_diameter},
+                      {"nozzle_sn",row.nozzle_sn},{"filament_id",row.filament_id},{"setting_id",row.setting_id},
+                      {"name",row.name},{"k_value",row.k_value},{"n_coef",row.n_coef},{"confidence",row.confidence}});
+    }
+    for (const auto& row : cali.m_flow_ratio_results)
+        flow.push_back({{"tray_id",row.tray_id},{"nozzle_diameter",row.nozzle_diameter},
+                        {"filament_id",row.filament_id},{"setting_id",row.setting_id},
+                        {"flow_ratio",row.flow_ratio},{"confidence",row.confidence}});
+    return {{"pa_result",pa},{"pa_finished",cali.m_pa_results_status == CalibStatus::FINISHED},
+            {"flow_result",flow},{"flow_finished",cali.m_flow_results_status == CalibStatus::FINISHED}};
+}
+
 json replay(const json& input)
 {
     MachineObject device;
     MachineObject::m_sequence_id = input.value("sequence", 0);
     DevBed bed(&device);
+    DevCalib calibration;
     DevFan fan;
     DevLamp lamp(&device);
     DevHMS hms(&device);
     json states = json::array();
-    for (const auto& report : input["messages"]) {
+    json_diff decoder;
+    if (input.contains("model"))
+        decoder.load_compatible_settings(input["model"], input["firmware"]);
+    for (auto report : input["messages"]) {
+        bool apply = true;
+        if (report.at("print").value("command", "") == "push_status") {
+            if (report["print"].value("msg", 0) == 0)
+                decoder.diff2all_base_reset(report);
+            else if (report["print"]["msg"] == 1) {
+                json restored;
+                apply = decoder.diff2all(report, restored) == 0;
+                if (apply)
+                    report = std::move(restored);
+            }
+        }
         const auto& print = report.at("print");
-        if (print.value("command", "") == "push_status") {
+        if (apply && print.value("command", "") == "push_status") {
+            device.apply_print_fields(report);
             if (print.contains("mc_percent"))
                 device.update_print_progress(print["mc_percent"]);
             DevBed::ParseV1_0(print, &bed);
@@ -92,6 +136,10 @@ json replay(const json& input)
             if (print.contains("job_attr"))
                 device.jobState_ = device.get_flag_bits(print["job_attr"], 4, 4);
         }
+        if (print.value("command", "") == "extrusion_cali_get_result")
+            calibration.ExtrusionCalibGetResultParse(print);
+        else if (print.value("command", "") == "flowrate_get_result")
+            calibration.FlowrateGetResultParse(print);
         json errors = json::array();
         for (const auto& item : hms.GetHMSItems())
             errors.push_back({{"level", item.get_level()}, {"long_code", item.get_long_error_code()}});
@@ -99,6 +147,10 @@ json replay(const json& input)
             {"progress", device.mc_print_percent}, {"bed", {bed.GetBedTemp(), bed.GetBedTempTarget()}},
             {"fans", {fan.cooling_fan_speed, fan.big_fan1_speed, fan.big_fan2_speed, fan.heatbreak_fan_speed}},
             {"chamber_light_on", lamp.IsChamberLightOn()}, {"hms", errors}, {"job_state", device.jobState_},
+            {"stage", device.mc_print_stage}, {"remaining_seconds", device.mc_left_time},
+            {"print_error", device.print_error}, {"mc_print_error_code", device.mc_print_error_code},
+            {"error_snapshot", device.m_print_error_img_id}, {"error_text_code", device.get_error_code_str(device.print_error)},
+            {"calibration",calibration_state(calibration)},
         });
     }
     for (const auto& command : input["commands"]) {
@@ -127,6 +179,7 @@ json replay(const json& input)
 int main()
 {
     boost::log::core::get()->set_logging_enabled(false);
+    Slic3r::set_data_dir("resources");
     std::string line;
     while (std::getline(std::cin, line))
         std::cout << replay(json::parse(line)).dump() << '\n';

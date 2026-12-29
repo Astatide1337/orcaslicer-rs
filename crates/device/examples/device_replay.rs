@@ -23,6 +23,10 @@ fn replay(input: Value) -> Value {
     let mut device = Device { id: "mock".into(), mode: ConnectionMode::Lan, status: MachineStatus::default() };
     let mut sequence = input["sequence"].as_i64().unwrap_or_default() as i32;
     let mut probe = Probe::default();
+    if let (Some(model), Some(firmware)) = (input["model"].as_str(), input["firmware"].as_str()) {
+        let path = std::path::Path::new("resources");
+        device.status.configure(&orca_device::PrinterConfig::read(path, model).unwrap(), firmware);
+    }
     let mut states = Vec::new();
     for message in input["messages"].as_array().unwrap() {
         device.status.apply(&message.to_string()).unwrap();
@@ -30,6 +34,10 @@ fn replay(input: Value) -> Value {
         states.push(json!({
             "progress":status["progress"], "bed":status["bed"], "fans":status["fans"],
             "chamber_light_on":status["chamber_light_on"], "hms":status["hms"], "job_state":status["job_state"],
+            "stage":status["stage"], "remaining_seconds":status["remaining_seconds"],
+            "print_error":status["print_error"], "mc_print_error_code":status["mc_print_error_code"],
+            "error_snapshot":status["error_snapshot"], "error_text_code":device.status.print_error_code(),
+            "calibration":status["calibration"],
         }));
     }
     for command in input["commands"].as_array().unwrap() {

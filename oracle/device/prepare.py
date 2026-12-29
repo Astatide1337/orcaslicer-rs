@@ -27,6 +27,12 @@ chunks = [function(device, re.search(r"^(?:int|void) MachineObject::" + re.escap
           for name in names]
 fan = (core / "DevFan.cpp").read_text()
 chunks.append(function(fan, "void Slic3r::DevFan::ParseV1_0"))
+chunks.append(function(device, "std::string MachineObject::get_error_code_str"))
+start = device.index('                    if (jj.contains("mc_print_stage"))')
+end = device.index("DevStorage::ParseV1_0", start)
+body = device[start:end]
+chunks.append('void MachineObject::apply_print_fields(const json& j) { const json& jj = j.at("print");\n' + body + "\n}")
+
 discovery = (core / "DevManager.cpp").read_text()
 start = discovery.index('            std::string dev_name        = j["dev_name"]')
 end = discovery.index("            MachineObject* obj;", start)
@@ -63,4 +69,17 @@ color_methods = [
     + "\n" + function(tray, "wxColour DevAmsTray::decode_color")
     + "\n}\n"
     + mapping
+)
+
+calibration = (core / "DevCalib.cpp").read_text()
+parser_start = calibration.index("static float string_to_float")
+parser_end = calibration.index("void DevCalib::ParseCalibVersion", parser_start)
+(destination / "Calibration.cpp").write_text(
+    '#include "calibration.hpp"\n#include <algorithm>\n#include <cassert>\n#include "fast_float/fast_float.h"\n'
+    + "namespace Slic3r {\nusing json = nlohmann::json;\n"
+    + calibration[parser_start:parser_end]
+    + function(calibration, "void DevCalib::ExtrusionCalibGetResultParse")
+    + "\n"
+    + function(calibration, "void DevCalib::FlowrateGetResultParse")
+    + "\n}\n"
 )
