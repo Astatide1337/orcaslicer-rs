@@ -1468,8 +1468,8 @@ src/slic3r/GUI/wxExtensions.hpp	382	todo
 src/slic3r/GUI/wxMediaCtrl3.cpp	656	todo		
 src/slic3r/GUI/wxMediaCtrl3.h	119	todo		
 src/slic3r/GeneratedConfig.hpp.in	6	todo		
-src/slic3r/Utils/3DPrinterOS.cpp	685	todo		
-src/slic3r/Utils/3DPrinterOS.hpp	83	todo		
+src/slic3r/Utils/3DPrinterOS.cpp	685	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/3DPrinterOS.hpp	83	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ASCIIFolding.cpp	1975	todo		
 src/slic3r/Utils/ASCIIFolding.hpp	19	todo		
 src/slic3r/Utils/AsioUtils.hpp	72	todo		
@@ -1495,16 +1495,16 @@ src/slic3r/Utils/CrealityCfs.cpp	89	todo
 src/slic3r/Utils/CrealityCfs.hpp	19	todo		
 src/slic3r/Utils/CrealityHostDiscovery.cpp	152	todo		
 src/slic3r/Utils/CrealityHostDiscovery.hpp	47	todo		
-src/slic3r/Utils/CrealityPrint.cpp	749	todo		
-src/slic3r/Utils/CrealityPrint.hpp	113	todo		
+src/slic3r/Utils/CrealityPrint.cpp	749	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/CrealityPrint.hpp	113	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/CrealityPrintAgent.cpp	568	todo		
 src/slic3r/Utils/CrealityPrintAgent.hpp	92	todo		
 src/slic3r/Utils/Duet.cpp	274	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Duet.hpp	48	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ESP3D.cpp	169	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ESP3D.hpp	41	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/ElegooLink.cpp	1309	todo		
-src/slic3r/Utils/ElegooLink.hpp	103	todo		
+src/slic3r/Utils/ElegooLink.cpp	1309	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/ElegooLink.hpp	103	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/EmbossStyleManager.cpp	861	todo		
 src/slic3r/Utils/EmbossStyleManager.hpp	325	todo		
 src/slic3r/Utils/FileHelp.cpp	30	todo		
@@ -1515,8 +1515,8 @@ src/slic3r/Utils/FixModelByCgal.cpp	118	todo
 src/slic3r/Utils/FixModelByCgal.hpp	21	todo		
 src/slic3r/Utils/FlashAir.cpp	227	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/FlashAir.hpp	42	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/Flashforge.cpp	711	todo		
-src/slic3r/Utils/Flashforge.hpp	80	todo		
+src/slic3r/Utils/Flashforge.cpp	711	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/Flashforge.hpp	80	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/FontConfigHelp.cpp	163	todo		
 src/slic3r/Utils/FontConfigHelp.hpp	26	todo		
 src/slic3r/Utils/HexFile.cpp	114	todo		
@@ -1572,14 +1572,14 @@ src/slic3r/Utils/Serial.cpp	517	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Serial.hpp	100	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/SerialMessage.hpp	22	todo		
 src/slic3r/Utils/SerialMessageType.hpp	9	todo		
-src/slic3r/Utils/SimplyPrint.cpp	522	todo		
-src/slic3r/Utils/SimplyPrint.hpp	77	todo		
+src/slic3r/Utils/SimplyPrint.cpp	522	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/SimplyPrint.hpp	77	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/SnapmakerPrinterAgent.cpp	238	todo		
 src/slic3r/Utils/SnapmakerPrinterAgent.hpp	26	todo		
 src/slic3r/Utils/TCPConsole.cpp	221	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/TCPConsole.hpp	112	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/UltiMaker.cpp	666	todo		
-src/slic3r/Utils/UltiMaker.hpp	71	todo		
+src/slic3r/Utils/UltiMaker.cpp	666	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/UltiMaker.hpp	71	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/UndoRedo.cpp	1402	todo		
 src/slic3r/Utils/UndoRedo.hpp	196	todo		
 src/slic3r/Utils/WebSocketClient.hpp	105	todo		
