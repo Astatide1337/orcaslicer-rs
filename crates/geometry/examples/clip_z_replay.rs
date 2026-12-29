@@ -7,7 +7,7 @@ use std::{
 use orca_clipper2::z::{ClipType, Path64, Paths64, Point64};
 use orca_geometry::{
     ExPolygon, Polygon, ZFill, append_from_zpaths, clip_zpaths, expolygons_to_zpaths, from_zpath, from_zpaths,
-    to_zpaths, track_z_intersection, z_area,
+    to_zpaths, track_z_intersection, z_area, zpoint_lower,
 };
 
 fn main() -> io::Result<()> {
@@ -65,6 +65,21 @@ fn main() -> io::Result<()> {
                 };
                 report.borrow_mut().push((label, 0));
                 paths
+            }
+            6 => {
+                let mut sorted = subject;
+                for path in &mut sorted {
+                    path.sort_by(|a, b| {
+                        if zpoint_lower(a, b) {
+                            std::cmp::Ordering::Less
+                        } else if zpoint_lower(b, a) {
+                            std::cmp::Ordering::Greater
+                        } else {
+                            std::cmp::Ordering::Equal
+                        }
+                    });
+                }
+                sorted
             }
             _ => {
                 let operation =

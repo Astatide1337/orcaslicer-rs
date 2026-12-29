@@ -57,6 +57,9 @@ int main()
             coord_t label = -13;
             result = open ? expolygons_to_zpaths<true>(shapes, label) : expolygons_to_zpaths<false>(shapes, label);
             crossings.emplace_back(label, 0);
+        } else if (op == 6) {
+            result = subject;
+            for (auto& path : result) std::sort(path.begin(), path.end(), zpoint_lower);
         } else {
             result = clip_zpaths(ops[op],subject,open,clip,visit ? visitor.clipper_callback() : ZFillCallback{},preserve);
         }
