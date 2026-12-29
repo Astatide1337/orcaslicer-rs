@@ -4,6 +4,7 @@ mod camera;
 mod dialog;
 mod job;
 mod render;
+mod rules;
 mod scene;
 mod settings;
 mod sidebar;
@@ -162,13 +163,19 @@ impl App {
         if matches!(id, "save_project" | "save_project_as") {
             return !self.editor.scene.model.objects.is_empty();
         }
-        matches!(id, "open_project" | "import_model" | "keyboard_shortcuts" | "quit" | "zoom_in" | "zoom_out")
-            || id.starts_with("view_")
+        matches!(
+            id,
+            "search" | "open_project" | "import_model" | "keyboard_shortcuts" | "quit" | "zoom_in" | "zoom_out"
+        ) || id.starts_with("view_")
             || self.editor.enabled(id)
     }
     fn action(&mut self, id: &'static str, ctx: &Context) {
         match id {
             "quit" => ctx.send_viewport_cmd(ViewportCommand::Close),
+            "search" => {
+                self.home = false;
+                self.settings.focus_search = true;
+            }
             "keyboard_shortcuts" => self.keys = true,
             "slice_plate" => match std::env::current_exe() {
                 Ok(exe) => {
