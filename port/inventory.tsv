@@ -153,8 +153,8 @@ src/libslic3r/ExPolygon.hpp	623	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/ExPolygonCollection.cpp	136	todo		
 src/libslic3r/ExPolygonCollection.hpp	44	todo		
 src/libslic3r/ExPolygonSerialize.hpp	29	todo		
-src/libslic3r/ExPolygonsIndex.cpp	89	todo		
-src/libslic3r/ExPolygonsIndex.hpp	76	todo		
+src/libslic3r/ExPolygonsIndex.cpp	89	verified	orca-geometry	oracle/utils/expolygon/run.sh seed 72329 matched 258 ordinary and empty-ring vertex-index sequences
+src/libslic3r/ExPolygonsIndex.hpp	76	verified	orca-geometry	oracle/utils/expolygon/run.sh seed 72329 matched 258 ordinary and empty-ring vertex-index sequences
 src/libslic3r/Exception.hpp	55	todo		
 src/libslic3r/ExclusionVolumeGeometry.cpp	186	partial	crates/export/src/exclusion.rs,crates/export/src/plate.rs	oracle/export/compare.py s930
 src/libslic3r/ExclusionVolumeGeometry.hpp	63	partial	crates/export/src/exclusion.rs,crates/export/src/plate.rs	oracle/export/compare.py s930
