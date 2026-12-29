@@ -7,6 +7,8 @@ use save::{SLICE, XML, escape};
 /// The G-code of a plate and what its slicing found out.
 #[derive(Debug, Default)]
 pub struct Sliced {
+    /// The numbers of objects on the plate that were left out.
+    pub left_out: Vec<usize>,
     pub gcode: Vec<u8>,
     /// Statistics as JSON.
     pub statistics: Option<String>,
@@ -219,7 +221,8 @@ impl Project {
             if as_in_gcode {
                 name = label(&format!("{}_id_{number}_copy_{copy}", label(&name)));
             }
-            *out += &format!("    <object identify_id=\"{id}\" name=\"{}\" skipped=\"false\" />\n", escape(&name));
+            let skipped = sliced.left_out.contains(&id);
+            *out += &format!("    <object identify_id=\"{id}\" name=\"{}\" skipped=\"{skipped}\" />\n", escape(&name));
         }
     }
 

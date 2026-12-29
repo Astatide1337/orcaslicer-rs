@@ -109,6 +109,9 @@ impl LayerConfigRanges {
     pub fn iter(&self) -> impl ExactSizeIterator<Item = &([f64; 2], DynamicConfig)> {
         self.0.iter()
     }
+    pub fn configs_mut(&mut self) -> impl Iterator<Item = &mut DynamicConfig> {
+        self.0.iter_mut().map(|(_, config)| config)
+    }
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
