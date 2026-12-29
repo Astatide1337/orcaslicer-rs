@@ -45,6 +45,26 @@ def compare(cpp, seed, count):
             lines = (ref / 'tests/data/20mm_cube.obj').read_text().splitlines()
             path.write_text('\n'.join('v '+' '.join(str(float(x)*s) for x,s in zip(line.split()[1:],scale))
                                       if line.startswith('v ') else line for line in lines)+'\n')
+            archive = folder / 'export.3mf'
+            packages = []
+            for exe in (cpp,rust):
+                archive.unlink(missing_ok=True)
+                subprocess.run([exe,'obj',archive,'prusa'],input=f'{path}\n'.encode(),capture_output=True,check=True,timeout=30)
+                with zipfile.ZipFile(archive) as z:
+                    packages.append({key:z.read(key) for key in z.namelist()})
+                check(f'prusa read {n} {exe}',dump(cpp,archive,'prusa'),dump(rust,archive,'prusa'))
+            for key in packages[0].keys() | packages[1].keys():
+                check(f'prusa {n} {key}', *(p.get(key,b'') for p in packages))
+            for ext in ['stl','ascii.stl']:
+                target = folder / ('export.'+ext)
+                subprocess.run([cpp,'obj',folder/'export'],input=f'{path}\n'.encode(),capture_output=True,check=True,timeout=30)
+                if ext == 'stl':
+                    buf = bytearray(target.read_bytes())
+                    buf[:10] = b'COLOR=\xff\x10\x20\xff'
+                    for j in range(132,len(buf),50):
+                        buf[j:j+2] = rng.randbytes(2)
+                    target.write_bytes(buf)
+                check(f'{ext} {n}',dump(cpp,target,'stl'),dump(rust,target,'stl'))
             bits, speed = rng.choice([0,8,12,16]),rng.choice([0,4,10])
             target = folder / 'part.drc'
             outputs = []

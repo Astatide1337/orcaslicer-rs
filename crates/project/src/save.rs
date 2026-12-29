@@ -32,7 +32,7 @@ pub(crate) fn escape(s: &str) -> String {
 fn unescape(s: &str) -> String {
     s.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 }
-fn transform(t: Transformation, precision: usize) -> String {
+pub(super) fn transform(t: Transformation, precision: usize) -> String {
     (0..12).map(|i| format_g(t.matrix[i % 3][i / 3], precision)).collect::<Vec<_>>().join(" ")
 }
 fn meta(s: &mut String, indent: usize, key: &str, value: &str) {

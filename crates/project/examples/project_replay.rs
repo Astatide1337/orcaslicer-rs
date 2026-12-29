@@ -171,6 +171,16 @@ fn main() {
             Ok(p) => {
                 print!("{}", dump(&p));
                 if let Some(path) = args.get(2) {
+                    if args.get(3).is_some_and(|a| a == "prusa") {
+                        let mut model = p.model;
+                        for o in &mut model.objects {
+                            if o.instances.is_empty() {
+                                o.add_instance(Transformation::default());
+                            }
+                        }
+                        std::fs::write(path, store_3mf(&model, Path::new(path), false).unwrap()).unwrap();
+                        continue;
+                    }
                     if args.get(3).is_some_and(|a| a == "drc") {
                         let mesh = &p.model.objects[0].volumes[0].mesh;
                         std::fs::write(
