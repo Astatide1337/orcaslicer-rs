@@ -257,3 +257,11 @@ midpoints includes neighbours across T-junctions. Gap fills use the lowest
 adjacent state and apply all patch changes together. The headless reference
 build extracts the patch methods from GLGizmoPainterBase.cpp and turns off
 wireframe vertex attributes.
+
+### Simplification and repair
+
+Preserve the 32-slot miniheap and its tie order for simplification. Store
+incident faces per vertex in their original order. Repair supports a single
+convex shell, including coincident vertices, duplicate triangles, winding
+and one triangular hole. Reject unsupported topology before replacing the
+volume. Face selection returns up to 254 planes as in GLGizmoFlatten.

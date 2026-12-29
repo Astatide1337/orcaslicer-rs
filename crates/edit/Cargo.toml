@@ -20,3 +20,15 @@ test = true
 [[example]]
 name = "brush_replay"
 test = true
+
+[[example]]
+name = "simplify_replay"
+test = true
+
+[[example]]
+name = "layout_replay"
+test = true
+
+[[example]]
+name = "repair_replay"
+test = true
