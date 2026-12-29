@@ -505,8 +505,9 @@ impl App {
             match (&self.settings.profiles.data, &mut self.settings.bundle) {
                 (Some(dir), Some(b)) => {
                     let preset = b.printers.edited.as_ref().map_or("", |v| v.name.as_str());
-                    if let Err(e) =
-                        p.persist(dir, &mut b.physical_printers, preset).and_then(|_| self.settings.persist())
+                    if let Err(e) = p
+                        .persist(dir, &mut b.physical_printers, preset)
+                        .and_then(|_| self.settings.persist(&mut self.desktop))
                     {
                         p.notice = e.to_string();
                     }

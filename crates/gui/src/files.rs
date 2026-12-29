@@ -4,7 +4,6 @@ use crate::{
     scene::{Editor, Scene},
 };
 use eframe::egui::*;
-use orca_presets::AppConfig;
 use std::{
     io::Write,
     path::{Path, PathBuf},
@@ -20,7 +19,6 @@ pub enum Next {
 pub struct Files {
     pub project: Option<PathBuf>,
     saved: u64,
-    pub recent: Vec<PathBuf>,
     pending: Option<Next>,
     multi: Option<(Vec<PathBuf>, bool)>,
     closing: bool,
@@ -28,40 +26,6 @@ pub struct Files {
 impl Files {
     pub fn modal(&self) -> bool {
         self.pending.is_some() || self.multi.is_some()
-    }
-    pub fn restore(&mut self, data: &Path) -> orca_presets::Result<()> {
-        let app = AppConfig::load(&data.join("OrcaSlicer.conf"))?;
-        self.recent = app.settings["recent_projects"]
-            .as_object()
-            .into_iter()
-            .flat_map(|m| m.values())
-            .filter_map(|p| p.as_str().map(PathBuf::from))
-            .collect();
-        Ok(())
-    }
-    fn remember(&mut self, data: Option<&Path>, path: &Path) -> orca_presets::Result<()> {
-        let path = path.canonicalize().unwrap_or_else(|_| path.into());
-        self.recent.retain(|p| p != &path);
-        self.recent.insert(0, path);
-        self.save_recent(data)
-    }
-    pub fn save_recent(&mut self, data: Option<&Path>) -> orca_presets::Result<()> {
-        if let Some(data) = data {
-            let config = data.join("OrcaSlicer.conf");
-            let mut app = AppConfig::load(&config)?;
-            let limit =
-                app.settings["app"]["max_recent_count"].as_str().and_then(|s| s.parse::<usize>().ok()).unwrap_or(18);
-            self.recent.truncate(limit);
-            let projects = self
-                .recent
-                .iter()
-                .enumerate()
-                .map(|(i, p)| (format!("{:03}", i + 1), serde_json::json!(p)))
-                .collect::<serde_json::Map<_, _>>();
-            app.settings["recent_projects"] = projects.into();
-            app.save(&config)?;
-        }
-        Ok(())
     }
 }
 pub fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -80,9 +44,7 @@ impl App {
         self.files.project = Some(path.into());
         self.files.saved = self.editor.revision;
         self.pages.covers.remove(&path.canonicalize().unwrap_or_else(|_| path.into()));
-        if let Err(e) = self.files.remember(self.settings.profiles.data.as_deref(), path) {
-            self.message = e.to_string();
-        }
+        self.desktop.remember(&path.canonicalize().unwrap_or_else(|_| path.into()));
     }
     pub fn dirty(&self) -> bool {
         self.files.saved != self.editor.revision
@@ -223,6 +185,8 @@ impl App {
             "save_project" | "save_project_as" => {
                 replace(path, &self.editor.scene.project()?)?;
                 self.remember_project(path);
+                self.desktop.saved();
+                self.desktop.save().map_err(|e| e.to_string())?;
             }
             _ => return Err("Unknown file action".into()),
         }
@@ -230,7 +194,7 @@ impl App {
     }
     pub fn file_menu(&mut self, ui: &mut Ui) {
         ui.menu_button(self.tr("Recent projects"), |ui| {
-            for p in self.files.recent.clone() {
+            for p in self.desktop.recent().into_iter().map(PathBuf::from) {
                 if ui.button(p.to_string_lossy()).clicked() {
                     ui.close();
                     self.request(Next::Open(p), ui.ctx());
@@ -314,7 +278,7 @@ mod tests {
     fn save_as_overwrite_reopen_and_close() -> Result<(), String> {
         let temp = tempfile::tempdir().unwrap();
         let mut app = App::new(temp.path());
-        app.settings.profiles.data = Some(temp.path().into());
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
         app.load(&cube());
         let a = temp.path().join("first.3mf");
         let b = temp.path().join("second.3mf");
@@ -331,8 +295,9 @@ mod tests {
         app.editor.command("delete_selected")?;
         app.save_file("save_project")?;
         let mut fresh = App::new(temp.path());
-        fresh.files.restore(temp.path()).unwrap();
-        assert_eq!(fresh.files.recent, [b.clone(), a.clone()]);
+        drop(app);
+        assert!(fresh.desktop.start(temp.path(), &[]).unwrap());
+        assert_eq!(fresh.desktop.recent().into_iter().map(PathBuf::from).collect::<Vec<_>>(), [b.clone(), a.clone()]);
         fresh.load(&a);
         assert_eq!(fresh.editor.scene.model.objects.len(), 2);
         assert_eq!(fresh.files.project, Some(a));

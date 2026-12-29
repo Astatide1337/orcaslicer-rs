@@ -114,11 +114,28 @@ def drive():
             else:
                 raise RuntimeError('No OrcaSlicer window on Xvfb')
             capture('setup')
+
+            def region(rect):
+                return subprocess.check_output(['import', '-window', 'root', '-crop', rect, 'rgb:-'])
+
+            title = region('125x15+367+211')
+            row = '160x12+657+297'
+            empty = region(row)
             click(380, 366)  # BBL
+            until(lambda: region(row) != empty)
             time.sleep(3)
+            available = region(row)
             click(724, 303)  # A1 0.4
+            until(lambda: region(row) != available)
             click(388, 603)  # Finish
-            until(lambda: (root / 'OrcaSlicer/OrcaSlicer.conf').is_file())
+            # Desktop can save its version before the wizard has installed a printer.
+            config = root / 'OrcaSlicer/OrcaSlicer.conf'
+            until(lambda: config.is_file() and json.loads(config.read_text()).get('models'))
+            machine = json.loads(config.read_text())['models'][0]
+            if (machine['vendor'], machine['model'], machine['nozzle_diameter']) != ('BBL', 'Bambu Lab A1', '0.4'):
+                raise RuntimeError('Wizard did not install the requested A1 preset')
+            # Reloading the installed vendor can take several frames after the config write.
+            until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
             if os.environ.get('ORCA_GUI_HINT'):
@@ -134,13 +151,33 @@ def drive():
                 click(45, 42)
                 capture('home')
                 return
+            if os.environ.get('ORCA_GUI_PREPARE'):
+                key('l')
+                time.sleep(1)
+                capture('painting')
+                key('Escape')
+                time.sleep(.6)
+                key('c')
+                time.sleep(1)
+                capture('cut_dialog')
+                key('Escape')
+                time.sleep(.6)
+                key('space')
+                time.sleep(1)
+                capture('speed_dial')
+                key('Escape')
+                time.sleep(.6)
             if os.environ.get('ORCA_GUI_ARCHIVE'):
                 click(45, 95)
                 time.sleep(.7)
                 capture('all')
                 click(42, 254)
-                click(147, 10)
-                click(130, 32)  # Preferences, Dark mode
+                click(94, 10)  # View
+                time.sleep(1.5)
+                capture('view_menu')
+                click(90, 330)  # Enable dark Mode
+                config = root / 'OrcaSlicer/OrcaSlicer.conf'
+                until(lambda: json.loads(config.read_text())['app'].get('dark_color_mode') == '1')
                 click(510, 440)
                 key('c')
                 key('Home')
@@ -169,9 +206,12 @@ def drive():
             click(657, 90)  # Arrange
             time.sleep(.5)
             capture('arranged')
+            preview_tab = '65x14+260+38'
+            inactive = region(preview_tab)
             click(1000, 45)  # Slice all
             until(lambda: list(root.glob('orca-gui-*/result.json')))
             time.sleep(4)
+            until(lambda: region(preview_tab) != inactive)
             capture('sliced')
             job, = root.glob('orca-gui-*/plate_1.gcode')
             if device:
@@ -203,6 +243,7 @@ def drive():
                 stream.close()
                 return
             click(1252, 329)  # Layer slider
+            time.sleep(1)
             click(1252, 306)  # Add command
             time.sleep(2)
             capture('commands')

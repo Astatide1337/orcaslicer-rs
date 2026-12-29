@@ -67,6 +67,7 @@ impl App {
             ui.hyperlink_to("OrcaCloud", "https://cloud.orcaslicer.com");
             ui.hyperlink_to("Wiki", "https://orcaslicer.com/wiki");
         });
+        let recent: Vec<_> = self.desktop.recent().into_iter().map(PathBuf::from).collect();
         let mut clear = false;
         let mut remove = None;
         ui.horizontal(|ui| {
@@ -79,13 +80,13 @@ impl App {
         ui.add_space(20.);
         ui.horizontal(|ui| {
             ui.heading(self.tr("Recently opened"));
-            if !self.files.recent.is_empty() {
+            if !recent.is_empty() {
                 clear = ui.button(self.tr("Clear all")).clicked();
             }
         });
         ScrollArea::vertical().show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                for path in self.files.recent.clone() {
+                for path in recent {
                     let tex = self.pages.covers.entry(path.clone()).or_insert_with(|| cover(ui.ctx(), &path));
                     let name = path.file_name().unwrap_or_default().to_string_lossy();
                     let button = Button::opt_image_and_text(
@@ -115,9 +116,8 @@ impl App {
             });
         });
         if clear || remove.is_some() {
-            self.files.recent.retain(|path| !clear && Some(path) != remove.as_ref());
-            self.pages.covers.retain(|path, _| self.files.recent.contains(path));
-            if let Err(e) = self.files.save_recent(self.settings.profiles.data.as_deref()) {
+            self.pages.covers.retain(|path, _| !clear && Some(path) != remove.as_ref());
+            if let Err(e) = self.desktop.forget(remove.as_deref()) {
                 self.message = e.to_string();
             }
         }

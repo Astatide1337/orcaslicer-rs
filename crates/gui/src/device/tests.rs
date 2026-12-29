@@ -71,8 +71,9 @@ fn loopback_lan() {
         let root = cli.parent().unwrap().parent().unwrap().join("resources");
         let temp = tempfile::tempdir().unwrap();
         let mut app = App::new(&root);
-        app.start_profiles(temp.path().to_str().unwrap()).unwrap();
-        app.settings.install(&root, "BBL", "Bambu Lab A1 0.4 nozzle", &mut app.editor.scene).unwrap();
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        app.start_profiles().unwrap();
+        app.settings.install(&mut app.desktop, &root, "BBL", "Bambu Lab A1 0.4 nozzle", &mut app.editor.scene).unwrap();
         app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
         app.editor.command("arrange").unwrap();
         let job = job::Job::start(app.editor.scene.clone(), app.editor.revision, cli, false);
