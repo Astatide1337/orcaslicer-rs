@@ -1,0 +1,25 @@
+; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+    FBXHeaderVersion: 1003
+    FBXVersion: 7400
+}
+Objects: {
+    Geometry: 1, "Geometry::Tetra", "Mesh" {
+        Vertices: *12 {
+            a: 0,0,0,10,0,0,0,10,0,0,0,10
+        }
+        PolygonVertexIndex: *12 {
+            a: 0,2,-2,0,1,-4,1,2,-4,2,0,-4
+        }
+    }
+    Model: 2, "Model::Tetra", "Mesh" {
+        Version: 232
+        Properties70:  {
+            P: "Lcl Translation", "Lcl Translation", "", "A",1,2,3
+        }
+    }
+}
+Connections: {
+    C: "OO",1,2
+    C: "OO",2,0
+}
