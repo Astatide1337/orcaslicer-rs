@@ -24,6 +24,10 @@ fn residual(x: &[f64], initial: &[f64], constraints: &[SketchConstraintDef]) -> 
                 let (u, v) = (c - a, d - b);
                 match k.kind {
                     Coincident => out.extend([-u, -v]),
+                    DistanceX => out.push(u - k.value),
+                    DistanceY => out.push(v - k.value),
+                    SymmetricAboutX => out.extend([u, b + d]),
+                    SymmetricAboutY => out.extend([v, a + c]),
                     Horizontal => out.push(-v),
                     Vertical => out.push(-u),
                     Distance => out.push(u.hypot(v) - k.value),
@@ -209,6 +213,27 @@ impl Feature {
                     t.a = id(a, Center)?;
                     t.b = id(b, Center)?
                 }
+                PointOnObject => {
+                    t.a = id(a, k.ra)?;
+                    if let Some(r) = round(b) {
+                        t.kind = Distance;
+                        t.b = id(b, Center)?;
+                        t.value = r;
+                    } else {
+                        t.kind = PointOnLine;
+                        t.b = id(b, P0)?;
+                        t.c = id(b, P1)?;
+                        t.value = 0.;
+                    }
+                }
+                Collinear => {
+                    t.kind = Parallel;
+                    t.a = id(a, P0)?;
+                    t.b = id(a, P1)?;
+                    t.c = id(b, P0)?;
+                    t.d = id(b, P1)?;
+                    cs.push(SketchConstraintDef { kind: PointOnLine, a: t.c, b: t.a, c: t.b, ..Default::default() });
+                }
                 Parallel | Perpendicular | Angle | EqualLength => {
                     t.a = id(a, P0)?;
                     t.b = id(a, P1)?;
@@ -244,7 +269,8 @@ impl Feature {
                     _ => return Err("Expected circle or arc for tangent"),
                 },
                 Fix | LockX | LockY => t.a = id(a, k.ra)?,
-                Coincident | Distance | Horizontal | Vertical => {
+                Coincident | Distance | Horizontal | Vertical | DistanceX | DistanceY | SymmetricAboutX
+                | SymmetricAboutY => {
                     t.a = id(a, k.ra)?;
                     t.b = id(b, k.rb)?
                 }

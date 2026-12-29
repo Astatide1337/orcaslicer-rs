@@ -272,6 +272,21 @@ impl TriangleSelector {
 }
 
 impl TriangleSelector {
+    /// Like set_facet on each nonzero entry, collapse any splits under
+    /// those roots. Unpainted faces retain their complete subdivision trees.
+    pub fn overlay_filaments(mut self, colors: &[u8]) -> Option<FacetsAnnotation> {
+        if colors.len() != self.original || colors.iter().any(|&c| c > 32) {
+            return None;
+        }
+        for (tr, &color) in self.triangles.iter_mut().zip(colors) {
+            if color != 0 {
+                tr.state = Some(color);
+                tr.children = 0..0;
+            }
+        }
+        Some(self.serialize())
+    }
+
     pub fn serialize(&self) -> FacetsAnnotation {
         let mut out = FacetsAnnotation::default();
         let mut stack = Vec::new();

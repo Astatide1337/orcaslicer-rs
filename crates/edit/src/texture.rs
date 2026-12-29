@@ -1,19 +1,23 @@
 //! TextureDisplacement.cpp. Topology-preserving bake in the mesh's local frame.
+mod palette;
+pub use palette::quantizer;
 mod adaptive;
+mod refined;
 pub use adaptive::*;
+pub use refined::refined;
 mod adjust;
 pub use adjust::Adjustments;
 use orca_mesh::IndexedTriangleSet as Mesh;
 use orca_model::{ModelVolume, TriangleSelector};
 use std::collections::HashMap;
 type V = [f32; 3];
-fn sub(a: V, b: V) -> V {
+pub(super) fn sub(a: V, b: V) -> V {
     std::array::from_fn(|i| a[i] - b[i])
 }
-fn sq([x, y, z]: V) -> f32 {
+pub(super) fn sq([x, y, z]: V) -> f32 {
     x * x + (y * y + z * z)
 }
-fn cross(a: V, b: V) -> V {
+pub(super) fn cross(a: V, b: V) -> V {
     std::array::from_fn(|i| {
         let j = (i + 1) % 3;
         let k = (i + 2) % 3;
@@ -340,6 +344,18 @@ pub fn bake(
     layers: &[Layer<'_>],
     opt: Options,
     model_uv: Option<&[[f32; 2]]>,
+    quantize: impl FnMut(V) -> Option<u8>,
+    progress: impl FnMut(usize) -> bool,
+) -> Result<Bake, &'static str> {
+    bake_slots(volume, layers, opt, model_uv, &HashMap::new(), quantize, progress)
+}
+/// One unwrapped coordinate per compact vertex per edited slot. Hand-edited seam copies take priority.
+pub fn bake_slots(
+    volume: &ModelVolume,
+    layers: &[Layer<'_>],
+    opt: Options,
+    model_uv: Option<&[[f32; 2]]>,
+    layouts: &HashMap<usize, Vec<[f32; 2]>>,
     mut quantize: impl FnMut(V) -> Option<u8>,
     mut progress: impl FnMut(usize) -> bool,
 ) -> Result<Bake, &'static str> {
@@ -387,7 +403,8 @@ pub fn bake(
         let corners = model_uv
             .filter(|uv| matches!(l.projection, Projection::ModelUv) && uv.len() == 3 * mesh.indices().len())
             .map(|uv| model_corners(&mesh, uv, &patch, &sources));
-        let mut vertex_uv = vec![];
+        let mut vertex_uv: Vec<Option<[f32; 2]>> =
+            layouts.get(&l.slot).map(|uv| uv.iter().copied().map(Some).collect()).unwrap_or_default();
         if let Some(c) = &corners {
             vertex_uv.resize(patch.vertices().len(), None);
             for (&v, &p) in patch.indices().iter().flatten().zip(c) {
@@ -570,4 +587,22 @@ fn model_corners(mesh: &Mesh, uv: &[[f32; 2]], patch: &Mesh, sources: &[usize]) 
         }
     }
     out
+}
+
+#[test]
+fn reject_truncated_and_high_depth_images() {
+    // test_texture_displacement.cpp, damaged and unsupported project images.
+    for (color, depth, n) in [
+        (png::ColorType::Rgb, png::BitDepth::Eight, 12),
+        (png::ColorType::Grayscale, png::BitDepth::Eight, 4),
+        (png::ColorType::Rgb, png::BitDepth::Sixteen, 24),
+    ] {
+        let mut bytes = vec![];
+        let mut encoder = png::Encoder::new(&mut bytes, 2, 2);
+        encoder.set_color(color);
+        encoder.set_depth(depth);
+        encoder.write_header().unwrap().write_image_data(&vec![128; n]).unwrap();
+        assert!(Image::decode(&bytes[..bytes.len() / 2], Adjustments::default()).is_none());
+        assert_eq!(Image::decode(&bytes, Adjustments::default()).is_none(), depth == png::BitDepth::Sixteen);
+    }
 }

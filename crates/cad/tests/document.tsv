@@ -1,0 +1,233 @@
+1	CadDocument profile sketch -> extrude -> solid
+2	CadDocument legacy Rectangle sketch still works
+3	CadDocument preview with profile on self-contained candidate
+4	CadDocument solve_sketch_feature snaps a rough quad to a rectangle
+5	sketch entities -> wire -> extrude
+6	construction flag survives recipe round-trip
+7	add_sketch_entities commit path -> extrude
+8	slot (line+arc closed wire) -> extrude
+9	entity constraints: solve on SketchEntity endpoints
+10	entity constraints: arc/circle registration + concentric
+11	entity constraints: radius/diameter dimensions
+12	entity constraints: point-on-line positions a centre onto an axis
+13	entity constraints: tangent/midpoint/symmetric/angle
+14	imported text glyphs all extrude without failing (charset sweep)
+15	imported regions: faces-with-holes extrude (Text/SVG carrier)
+16	tessellate tracks per-triangle face id
+17	extrude two-sided + through-all + intersect
+18	extrude taper + up-to-face distance
+19	internal thread cuts a visible groove into the bore wall
+20	revolve builds a solid of revolution about an in-plane axis
+21	sweep builds a solid by sweeping a profile along a path
+22	pattern replicates a body linearly and circularly
+23	pattern-on-curve: copies land on a line and bbox spans the curve length
+24	pattern-on-curve: bad refs are safe
+25	pattern-on-curve: round-trip through serialize/deserialize
+26	thread standards table carries correct ISO/UTS measures
+27	datum plane: offset + tilt resolution and sketching on it
+28	loft builds a solid skinning two profiles on parallel planes
+29	draft tapers a solid face about the body base
+30	a split renumbers the bodies a later feature indexes
+31	cut splits a body with a plane
+32	both-halves plane cut splits a body into two equal halves
+33	split by a body face divides a box into two halves via top-face offset
+34	split by face keep upper only
+35	split by face round-trip serialization
+36	mirror reflects a body about a plane
+37	mirror serialization round-trip
+38	mass properties: analytic cube
+39	mass properties: analytic cylinder
+40	mass properties: hollow body
+41	mass properties: invalid body index
+42	serialize_recipe roundtrip with two bodies
+43	deserialize_recipe rejects future version with error
+44	deserialize_recipe rejects older version with error
+45	deserialize_recipe handles truncated blob without throwing
+46	deserialize_recipe handles empty blob without throwing
+47	deserialize_recipe error is non-empty on every failure path
+48	a v4 project still opens
+49	a v5 project still opens
+50	an Import solid written by OCCT 7.6 still loads
+51	a v5 round trip is exact
+52	a truncated feature keeps what it could read
+53	a v3 recipe is refused with a message naming the version
+54	re-edit: editing a mid-timeline feature rebuilds downstream
+55	re-edit survives serialize -> deserialize
+56	re-edit: multi-type timeline replays all downstream features
+57	datum plane construction methods
+58	surface_deviation: identical solids ~0, shifted solid ~shift
+59	mesh_to_brep: watertight cube -> solid, coplanar merge gives 6 faces
+60	mesh_to_brep: an open mesh is reported as a shell, never a fake solid
+61	mesh_to_brep: degenerate triangles are rejected on a scale-independent test
+62	datum axis: two points direction is unit and analytic
+63	datum axis: degenerate two identical points fails cleanly
+64	datum axis: two parallel planes fail with error
+65	datum axis: intersection of two BASE planes gives the expected axis
+66	datum axis: base plane crossed with a datum plane
+67	datum axis: cylinder centreline from extruded circle
+68	datum coordinate system: non-perpendicular inputs produce orthonormal axes
+69	datum coordinate system: a face-only frame rotates with its body
+70	datum coordinate system: point_world gives world axes
+71	helix curve: arc length, bounding box, left-handed, conical
+72	helix: invalid inputs fail cleanly
+73	helix as sweep path: spring integration test
+74	helix serialization round-trip with distinctive values
+75	helix with sweep path from a non-sketch/non-helix feature errors
+76	transform translate shifts body bbox by the given vector
+77	transform rotate 90 about Z swaps XY bbox extents
+78	transform copy keeps original and appends transformed body
+79	transform degenerate axis errors
+80	transform moved body participates in later boolean at its new position
+81	transform round-trip preserves all xf_* fields
+82	thicken a planar face to a plate
+83	thicken flip offsets against face normal
+84	thicken bad face index returns error
+85	thicken zero thickness returns error
+86	thickened plate fuses with source
+87	thicken round-trip serialization
+88	project a box top face to 4 lines, extrudable
+89	project a cylinder top edge to 1 circle, extrudable
+90	project with no face and no edge selection projects every edge
+91	project bad face id returns error
+92	project round-trip serialization
+93	Use/Convert Entities: box top-face edges land as construction geometry
+94	Use/Convert Entities: construction references never become solid
+95	Use/Convert Entities: bad references return -1 and change nothing
+96	Use/Convert Entities: cylinder edge arrives as a Circle, not a polyline
+97	Project feature still emits non-construction entities (regression guard)
+98	regenerate golden recipe fixture
+99	a previous-format recipe is refused, not silently misread
+100	golden recipe v1 still deserialises
+101	rib adds material to a box
+102	rib accepts a Project feature as its sketch ref
+103	rib non-line entity rejected safely
+104	rib round-trip serialization
+105	bridge two collinear lines
+106	bridge closes a C profile and extrudes
+107	bridge bad indices throw
+108	bridge round-trip serialization
+109	delete_face removes a fillet face and restores volume
+110	delete_face with bad face index fails safely
+111	delete_face round-trip serialization
+112	hole: counterbore removes more material than a simple bore
+113	hole: countersink removes more material than a simple bore
+114	hole: standards table lookup
+115	hole: round-trip preserves styled counterbore hole
+116	variables drive a box (parametric sketch + extrude)
+117	function + pi in expression binding
+118	cycle detected fails recompute with error
+119	unknown parameter fails recompute
+120	unknown identifier fails recompute
+121	undo rolls back a bad variable, not just features
+122	undo removes a variable that did not exist before the checkpoint
+123	parametric recipe round-trips through serialize/deserialize
+124	surface-extrude makes an open shell
+125	surface-revolve makes an open shell
+126	surface-extrude bad ref safe
+127	surface round-trip serialize/deserialize
+128	thicken-surface makes a solid from a sheet
+129	mass properties of a sheet body report area only, never a volume
+130	thicken surface fills the corners of a closed-loop wall
+131	surface-offset creates another sheet shifted outward
+132	thicken-surface on non-sheet fails
+133	thicken-surface round-trip serialize/deserialize
+134	surface-loft makes an open shell
+135	surface-fill makes a one-face sheet
+136	surface-loft / surface-fill bad refs safe
+137	surface-loft round-trip serialize/deserialize
+138	fastened mate with zero offset/angle
+139	fastened mate with offset
+140	fastened mate with angle
+141	fastened mate with flip
+142	planar mate: normal distance becomes mate_offset
+143	mate round-trip serialization
+144	version 2 blob is rejected
+145	mate error: out of range connectors
+146	mate connectors survive deletion of an earlier feature
+147	mate connectors survive reordering of an earlier feature
+148	mate error: no associated body
+149	mate error: disabled connector
+150	mate conflicts: a clean assembly reports none
+151	mate conflicts: two mates driving the same body
+152	mate conflicts: a circular mate chain
+153	mate conflicts: a broken mate is left to apply_mate
+154	ordering: fillet after mate resolves face ids
+155	planar mate: antiparallel normals with asymmetric body
+156	planar mate: in-plane pose preserved
+157	mate with FaceAndDirection connectors on non-Z faces
+158	fastened mate with flip on asymmetric body
+159	revolute mate: position corrected, rotation about axis preserved
+160	revolute mate: no-op when already correct
+161	revolute mate: mate_angle applies additional rotation
+162	slider mate: rotation corrected, axial position preserved
+163	slider mate: mate_offset shifts axial position
+164	slider mate: no-op when already correct
+165	cylindrical mate: perpendicular corrected, rotation and axial preserved
+166	cylindrical mate: mate_offset and mate_angle applied on top
+167	cylindrical mate: no-op when already correct
+168	revolute mate with FaceAndDirection on non-Z faces
+169	slider mate with FaceAndDirection corrects rotation
+170	cylindrical mate with FaceAndDirection preserves rotation
+171	interference: overlapping bodies reported with overlap volume
+172	interference: disjoint and merely touching bodies are not reported
+173	interference: sheet bodies are skipped
+174	interference: reports every overlapping pair
+175	interference: detects a clash created by a mate
+176	CadDocument filleted solid tessellates watertight
+177	Failed sketch solve leaves geometry untouched
+178	A cut that removes no material is an error, not a silent success
+179	An entity sketch that forms no wire fails instead of extruding a default box
+180	a circle inside a rectangle extrudes to a plate with a hole
+181	two holes are both subtracted
+182	a lone circle still extrudes exactly as before
+183	a closed polygon still extrudes exactly as before
+184	two disjoint regions are refused, not guessed
+185	entities_to_wires returns one wire per loop
+186	plane_of_face gives a sketchable plane for a planar face only
+187	recompute on a healthy box + fillet leaves no body null and no error (positive contract)
+188	dressup: sequential chamfers, ids re-read after each, stay uniform
+189	dressup: four chamfer ids captured up-front drift as earlier chamfers run
+190	loop analysis: a closed loop that crosses or folds back names the point
+191	extrude: a profile that folds back on itself is refused with a reason
+192	text feature: its string, font and height survive a save and load
+193	dressup: one fillet on four picked edges equals the Top face group
+194	dressup: one chamfer on two picked edges, a single id still takes the one-edge path
+195	dressup: an edge list naming a missing edge fails with a reason
+196	a connector records its face fingerprint on first recompute
+197	a connector whose face index slides onto a different KIND of face is reported
+198	a resized body does not report drift
+199	mate_options always returns five entries in kind order
+200	a connector with no body dims every mate kind, with a reason
+201	a flat-face pair offers Fastened, Planar and Slider but not the axial types
+202	an unrecorded fingerprint does not make a type non-viable
+203	an invalid pair names which side is wrong
+204	add_extrude_entities builds a plate with a bore
+205	two disjoint circles are refused by name
+206	add_extrude_entities builds a plate with a bore (clockwise circle)
+207	A sketch-only document recomputes and round-trips
+208	A zero-depth extrude is an error on every path
+209	a body carries its own name, through recompute and the recipe
+210	deleting a feature remaps the references of every consumer, not just Extrude
+211	Partitioned solve keeps constraints onto the origin and the axes
+212	Deleting the feature that made an EARLIER body keeps later features on their body
+213	Deleting the feature that made a body a later feature works on is refused
+214	Hiding a body-making feature keeps later features on their body
+215	A hidden feature can be shown again once the feature that made its body is shown
+216	Datum-plane references follow their plane when an earlier plane is deleted
+217	clear() starts a document without the previous one's variables
+218	Expressions: trig takes degrees, deg()/rad() convert, pi is the number
+219	Every field the Design tab offers for an expression can be bound
+220	A circular pattern spans its whole angle
+221	Hole standards: inch sizes by either name, with their 82 degree countersink
+222	Body colours, the modeling origin and the weld rule survive a save and a load
+223	A new thread reads its radius as the nominal (major) radius
+224	CadDocument: a profile on a body face touches it, one in free space does not
+225	display edges: every real edge once, no seams, no degenerate apex
+226	revolve about a line of the sketch
+227	A fillet owns its round face, and the extrude keeps the faces it trimmed
+228	A chamfer owns its bevel
+229	A boss owns its wall and cap, not the face it stands on
+230	A body stacked on another still owns the face they share
+231	A Boolean union, which makes no face of its own, answers with the body it changed
+232	A Boolean subtract owns the walls its tool cut
+233	A hole owns its bore

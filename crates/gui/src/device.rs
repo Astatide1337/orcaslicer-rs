@@ -4,15 +4,26 @@ use orca_device::{Command, ConnectionMode, Device, Discovery, ErrorCatalog, Prin
 use std::sync::mpsc::{Receiver, TryRecvError};
 mod ams;
 mod controls;
+mod wizard;
 /// Optional printer-agent operations outside the MQTT command channel.
 /// Queue work immediately. Deliver LIST_INFO replies on the session report stream.
 pub trait LanAgent: Send {
+    /// Nonblocking media tunnel replies and decoded JPEG/PNG camera frames.
+    fn next_media(&mut self) -> Option<MediaPacket> {
+        None
+    }
+    fn start_storage_print(&mut self, _params: &PrintParams) -> Result<(), String> {
+        Err("Browsing file in storage is not supported in LAN Only Mode.".into())
+    }
     fn media(&mut self, request: &str) -> Result<(), String>;
     fn set_bed(&mut self, temperature: i32, sequence: i32) -> Result<(), String>;
 }
 mod mapping;
+mod media;
+mod multi;
 pub(crate) use ams::palette;
 pub(crate) use mapping::slot_name;
+pub(crate) use multi::Fleet;
 
 /// A connected local transport, its discovery identity and the incoming push stream.
 /// The transport must enqueue commands without waiting for a printer response.
@@ -57,9 +68,11 @@ pub(super) struct Monitor {
     submitted: bool,
     hms: ErrorCatalog,
     controls: controls::Controls,
+    wizard: wizard::Wizard,
     blacklist: orca_device::FilamentBlacklist,
     stop: bool,
     ams: ams::Panel,
+    media: media::Media,
     mapping: Option<mapping::Dialog>,
 }
 pub(super) fn report_trays(s: &orca_device::MachineStatus) -> Vec<orca_device::Tray> {
@@ -93,6 +106,7 @@ impl Monitor {
             .and_then(|prefix| ErrorCatalog::load(root, "en", prefix).ok())
             .unwrap_or_default();
         Self {
+            wizard: Default::default(),
             controls: controls::Controls::new(root, &link.printer.dev_type),
             blacklist: orca_device::FilamentBlacklist::read(root).unwrap_or_default(),
             link,
@@ -105,10 +119,20 @@ impl Monitor {
 
             stop: false,
             ams: Default::default(),
+            media: Default::default(),
             mapping: None,
         }
     }
     fn poll(&mut self) -> Result<(), String> {
+        if let Some(agent) = self.link.agent.as_mut() {
+            for _ in 0..16 {
+                let Some(packet) = agent.next_media() else { break };
+                match packet {
+                    MediaPacket::Frame(data) => self.media.frame = Some(data),
+                    MediaPacket::Reply { header, body } => self.media.packet(header, &body)?,
+                }
+            }
+        }
         for _ in 0..64 {
             match self.link.reports.try_recv() {
                 Ok(json) => {
@@ -117,7 +141,7 @@ impl Monitor {
                         && value.get("sequence").is_some()
                         && value.get("result").is_some()
                     {
-                        self.controls.reply(&json)?;
+                        self.media.receive(value)?;
                         continue;
                     }
                     self.device.status.apply(&json).map_err(|e| e.to_string())?;
@@ -183,8 +207,17 @@ impl Monitor {
             self.mapping = None;
             return Ok(());
         }
+        if self.controls.page == controls::Page::Media {
+            let idle = !self.submitted
+                && controls::can_send(s)
+                && matches!(s.print_state.as_str(), "IDLE" | "FINISH" | "FAILED");
+            if let Some(agent) = self.link.agent.as_mut() {
+                self.submitted |= self.media.show(ui, cat, agent.as_mut(), &self.link.printer, idle)?;
+            }
+            return Ok(());
+        }
         if !matches!(self.controls.page, controls::Page::Status | controls::Page::Assistant) {
-            if let Some(c) = self.controls.details(ui, cat, s, &mut self.link.agent)? {
+            if let Some(c) = self.controls.details(ui, cat, s)? {
                 self.send(c)?;
             }
             return Ok(());
@@ -219,9 +252,7 @@ impl Monitor {
             cols[0].group(|ui| {
                 ui.set_width(ui.available_width());
                 ui.heading(cat.tr("Camera"));
-                ui.add_space(72.);
-                ui.vertical_centered(|ui| ui.label("Camera streaming is unavailable without a video backend."));
-                ui.add_space(72.);
+                self.media.camera(ui, cat);
             });
             cols[0].group(|ui| {
                 ui.set_width(ui.available_width());
@@ -385,3 +416,9 @@ impl App {
 
 #[cfg(test)]
 mod tests;
+
+/// Binary channel supplied by the LAN backend. No proprietary DLL is loaded.
+pub enum MediaPacket {
+    Frame(Vec<u8>),
+    Reply { header: serde_json::Value, body: Vec<u8> },
+}

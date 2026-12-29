@@ -10,6 +10,11 @@ cases = [f"{i%4} {rng.randint(-50,50)} {rng.randint(-50,50)} "
          for i in range(int(count))]
 
 
+for i in range(int(count)//4):
+    cases.append(f"{4+i%2} {rng.randint(-50,50)} {rng.randint(-50,50)} "
+                 f"{rng.randint(12,60)} {rng.randint(12,60)} {rng.randint(2,25)}\n")
+
+
 def replay(executable):
     return subprocess.run([executable], input=''.join(cases), text=True,
                           capture_output=True, check=True).stdout.splitlines()
@@ -31,7 +36,7 @@ for case, left, right in zip(cases, replay(ref), replay(rust), strict=True):
     if (float(a), float(b)) != (float(x), float(y)):
         raise ValueError((case, a, b, x, y))
     size += len(actual)//2
-print(f"seed {seed}: {count} recipes ({size} bytes), {2*len(cases)} exact coordinates")
+print(f"seed {seed}: {len(cases)} recipes ({size} bytes), {2*len(cases)} exact coordinates")
 print(f"OCCT volume: {errors.count(0.)} exact, worst relative error {max(errors)}")
 
 if len(sys.argv) == 6:

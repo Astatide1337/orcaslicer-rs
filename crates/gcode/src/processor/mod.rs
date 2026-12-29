@@ -89,6 +89,8 @@ pub struct ProcessorResult {
     pub body_masses: Vec<ObjectMass>,
     pub support_masses: Vec<ObjectMass>,
     pub warnings: Vec<SliceWarning>,
+    /// Critical warnings sent to the CLI callback during final G-code processing.
+    pub postprocess_warnings: Vec<String>,
     pub flush_changes: u32,
     pub seam_gap: f32,
     pub seam_scarf: f32,

@@ -30,6 +30,8 @@ const UPRIGHT: &str = "No object is fully inside the print volume. Arrange ran w
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Limits {
     pub no_check: bool,
+    pub load_cache: bool,
+    pub export_cache: bool,
     pub triangles: usize,
     pub seconds: u64,
     /// Objects were arranged without turning them.
@@ -197,13 +199,14 @@ fn is_bambu(config: &DynamicConfig, project: &Project) -> bool {
 }
 
 /// Checks the settings against the objects, as the original does right before it slices.
-fn validate(run: &Run, print: &Print, limits: Limits, number: usize) -> Result<()> {
+fn validate(run: &Run, print: &Print, limits: Limits, number: usize) -> Result<String> {
     let result = print.validate_with_mixed_temperatures(run.flag("allow_mix_temp"));
+    let messages = || result.warnings.iter().map(|w| w.message.as_str()).collect::<Vec<_>>().join("\n");
     let Some(issue) = result.error.filter(|i| !(i.kind == Kind::LayerHeight && limits.no_check)) else {
-        return Ok(());
+        return Ok(messages());
     };
     if issue.message.is_empty() {
-        return Ok(());
+        return Ok(messages());
     }
     eprintln!("{}", issue.message);
     let code = match issue.kind {
@@ -328,6 +331,7 @@ fn slice_plate(
     let seed = std::time::SystemTime::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs() as u32);
     let interactive = std::env::var_os("ORCA_GUI_PROGRESS").is_some();
     let progress = |percent: u32, step: &str| {
+        run.pipe.progress(percent, step);
         if interactive {
             eprintln!("ORCA_PROGRESS {number} {percent} {step}");
         }
@@ -335,7 +339,17 @@ fn slice_plate(
     if interactive {
         eprintln!("ORCA_LIFECYCLE SliceStarted");
     }
-    let plate = plate::process_valid_with_progress(print, seed, progress).map_err(failed)?;
+    let cache = limits
+        .load_cache
+        .then(|| crate::cache::load(print, &Path::new(run.text("load_slicedata")).join(number.to_string())))
+        .flatten();
+    let plate = if let Some(loaded) = cache {
+        progress(69, "Cache data loaded");
+        plate::process_with_cache(print, seed, progress, &loaded)
+    } else {
+        plate::process_valid_with_progress(print, seed, progress)
+    }
+    .map_err(failed)?;
     if interactive {
         eprintln!("ORCA_LIFECYCLE SliceGeometryFinished");
     }
@@ -370,13 +384,21 @@ fn slice_plate(
     if interactive {
         eprintln!("ORCA_LIFECYCLE GCodeExportStarted");
     }
-    progress(80, "Generating G-code");
+    run.pipe.progress(80, "Generating G-code");
+    if interactive {
+        eprintln!("ORCA_PROGRESS {number} 80 Generating G-code");
+    }
     let exporter = if std::env::var_os("ORCA_GUI_THUMBNAILS").is_some() {
         orca_export::run::export_with_thumbnails
     } else {
         orca_export::export
     };
     let export = exporter(print, &plate, seed).map_err(failed)?;
+    for warning in
+        export.notices.iter().chain(export.precise_seam_warning.iter()).chain(&export.result.postprocess_warnings)
+    {
+        run.pipe.warning(warning);
+    }
     // The original shows these with the next plate.
     warnings.extend(export.precise_seam_warning.iter().map(gentle));
     warnings.extend(export.warnings.iter().map(empty));
@@ -401,6 +423,12 @@ fn slice_plate(
     if let Some(file) = file.filter(|_| run.flag("export_statistics")) {
         std::fs::write(statistics_path(Path::new(&file)), export.result.statistics_json())
             .map_err(|_| stop(EXPORT_STATISTICS_ERROR, number))?;
+    }
+    run.pipe.progress(100, "Slicing finished");
+    if limits.export_cache {
+        let directory = Path::new(run.text("export_slicedata")).join(number.to_string());
+        crate::cache::export(print, &directory, run.given.int("debug").unwrap_or_default() >= 4)
+            .map_err(|code| stop(code, number))?;
     }
     sliced.time = start.elapsed().as_secs();
     let too_slow = limits.seconds != 0 && sliced.time > limits.seconds;
@@ -430,7 +458,8 @@ pub fn slice(
     fit_towers(list, model, &mut project.config, &wanted)?;
     let mut loads = vec![Load::default(); list.plates.len()];
     let mut done: Vec<_> = list.plates.iter().map(|_| None).collect();
-    let mut warnings = vec![];
+    let mut warnings: Vec<Warning> = vec![];
+    let count = if chosen == 0 { list.plates.len() } else { 1 };
     // Several plates are all checked before the first one is sliced.
     let passes: &[bool] = if chosen == 0 && list.plates.len() > 1 { &[true, false] } else { &[false] };
     for &only_check in passes {
@@ -479,16 +508,23 @@ pub fn slice(
             print.apply(model.clone(), config).map_err(|e| slicing_error(e, number))?;
             print.settings.is_bbl_printer = bambu;
             print.settings.no_check = limits.no_check;
-            validate(run, &print, limits, number)?;
+            let validation = validate(run, &print, limits, number)?;
             if print.objects.is_empty() {
                 return Err(stop(NO_SUITABLE_OBJECTS, number));
             }
             if !only_check {
+                run.pipe.plate(number, count);
+                if validation.is_empty() {
+                    run.pipe.progress(4, "Slicing begins");
+                } else {
+                    run.pipe.warning(&validation);
+                }
                 done[index] =
                     slice_plate(run, project, &mut print, &mut warnings, limits, loads[index].clone(), plate)?;
             }
         }
     }
+    run.pipe.plate(0, count);
     Ok(done)
 }
 

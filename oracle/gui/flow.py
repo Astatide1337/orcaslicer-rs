@@ -5,6 +5,7 @@ and ImageMagick. Never inject input into the caller's display.
 """
 import ctypes
 import hashlib
+import html
 import json
 import os
 import re
@@ -49,6 +50,7 @@ def drive():
         end = time.monotonic() + 180
         while not condition():
             if app.poll() is not None or time.monotonic() > end:
+                capture('failed')
                 raise RuntimeError('Window closed or operation timed out')
             time.sleep(.2)
 
@@ -88,6 +90,13 @@ def drive():
                 env["ORCA_CAD_MCP"] = str(root/"design.sock")
             config.parent.mkdir()
             config.write_text(json.dumps({"app": {"version": "2.5.5", "enable_cad_feature": True, "backup_switch": True, "backup_interval": "1"}}))
+        if os.environ.get('ORCA_GUI_PUBLISH'):
+            # Accepts the suggested name in the working folder.
+            tool = root / 'tools/kdialog'
+            tool.parent.mkdir()
+            tool.write_text('#!/bin/sh\nprintf "%s\\n" "$2"\n')
+            tool.chmod(0o755)
+            env['PATH'] = f"{tool.parent}:{env['PATH']}"
         app = subprocess.Popen([program, cube], env=env, cwd=root)
         try:
             if device:
@@ -112,6 +121,16 @@ def drive():
                                                                  'tray_color': '00FF00FF'}, {'id': '2'}, {'id': '3'}]}]}}
                     client.sendall((json.dumps({'print': data}) + '\n').encode())
                 report('RUNNING')
+                if os.environ.get('ORCA_GUI_FLEET'):
+                    first = client
+                    client, _ = listener.accept()
+                    client.settimeout(10)
+                    second = client
+                    printer.update(dev_id='093-secondary', dev_name='Second')
+                    client.sendall((json.dumps(printer) + '\n').encode())
+                    report('IDLE')
+                    client = first
+                    report('IDLE')
             time.sleep(4)
             # Xvfb has no window manager to assign keyboard focus.
             x.XDefaultRootWindow.restype = ctypes.c_ulong
@@ -280,6 +299,72 @@ def drive():
                     raise RuntimeError('Cancelling an edit changed the saved gradient')
                 print('Favorite and saved gradient match', colors)
                 return
+            if os.environ.get('ORCA_GUI_OVERRIDES'):
+                click(160, 401)  # Expert
+                click(30, 309)  # Filament
+                capture('filament')
+                click(196, 443)
+                capture('overrides')
+                click(16, 522)
+                click(213, 522)
+                control = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
+                test.XTestFakeKeyEvent(display, control, 1, 0)
+                key('a')
+                test.XTestFakeKeyEvent(display, control, 0, 0)
+                for name in ['1', 'period', '2', 'Return']:
+                    key(name)
+                flush(.6)
+                capture('overridden')
+                click(16, 522)
+                flush(.6)
+                capture('inherited')
+                click(16, 522)
+                flush(.6)
+                capture('restored')
+                click(28, 287)
+                capture('printer')
+                click(223, 469)
+                flush(.6)
+                capture('extruder')
+                click(60, 422)
+                for c in 'retract':
+                    key(c)
+                flush(.7)
+                capture('retraction')
+                click(1000, 45)
+                until(lambda: list(root.glob('orca-gui-*/plate_1.gcode')))
+                job, = root.glob('orca-gui-*/plate_1.gcode')
+                with zipfile.ZipFile(job.with_name('project.3mf')) as model:
+                    data = json.loads(model.read('Metadata/project_settings.config'))
+                values = data.get('filament_retraction_length')
+                print('Filament retraction length', values, 'printer', data.get('retraction_length'))
+                if not values or float(values[0]) != 1.2 or values == data['retraction_length']:
+                    raise RuntimeError('Wrong override in slice project')
+                return
+            if os.environ.get('ORCA_GUI_CHOOSER'):
+                click(151, 287)
+                flush(.7)
+                capture('machines')
+                key('Escape')
+                click(151, 309)
+                flush(.7)
+                capture('materials')
+                test.XTestFakeMotionEvent(display, -1, 228, 376, 0)
+                flush(1.2)
+                capture('generic')
+                key('Escape')
+                key('Escape')
+                click(151, 331)
+                flush(.7)
+                capture('processes')
+                click(138, 416)
+                until(lambda: json.loads(config.read_text())['orca_presets'][0]['process'].startswith('0.12mm Fine'))
+                capture('fine')
+                chosen = json.loads(config.read_text())['orca_presets'][0]['process']
+                if '@' not in chosen:
+                    raise RuntimeError('Saved process alias instead of full name')
+                print('Selected 0.12mm Fine, saved', chosen)
+                return
             if os.environ.get('ORCA_GUI_MODES'):
                 for x_pos, mode in [(161, 'expert'), (90, 'advanced'), (32, 'simple')]:
                     click(x_pos, 401)
@@ -428,6 +513,48 @@ def drive():
                 click(45, 42)
                 capture('home')
                 return
+            if os.environ.get('ORCA_GUI_PUBLISH'):
+                modifiers = [x.XKeysymToKeycode(display, x.XStringToKeysym(name)) for name in (b'Control_L', b'Shift_L')]
+                for code in modifiers:
+                    test.XTestFakeKeyEvent(display, code, 1, 0)
+                key('e')
+                for code in modifiers:
+                    test.XTestFakeKeyEvent(display, code, 0, 0)
+                flush(1)
+                capture('publish')
+                click(337, 376)  # Retraction Length
+                click(425, 196)  # Filament
+                capture('publish_filament')
+                click(337, 251)  # Enable
+                flush(.5)
+                click(337, 313)  # Type
+                capture('publish_enabled')
+                click(494, 196)  # Process
+                click(470, 173)
+                for c in 'layer':
+                    key(c)
+                flush(.5)
+                capture('publish_filter')
+                click(337, 271)
+                capture('publish_checked')
+                click(882, 689)  # OK
+                until(lambda: list(root.glob('*.published.3mf')))
+                time.sleep(1)
+                file, = root.glob('*.published.3mf')
+                with zipfile.ZipFile(file) as saved:
+                    model = saved.read('3D/3dmodel.model').decode()
+                fields = dict(re.findall(r'<metadata name="(orca_published\w*)">([^<]*)<', model))
+                capture('published')
+                fields = {name: html.unescape(value) for name, value in fields.items()}
+                material, = json.loads(fields['orca_published_material_keys'])
+                keys = json.loads(fields['orca_published_keys'])
+                if keys != ['retraction_length#0', 'initial_layer_infill_speed#0'] or material['type'] != 'PLA':
+                    raise RuntimeError(f'Wrong published settings: {keys} {material}')
+                if material['publish_color'] or 'retraction_length = 0.8' not in fields['orca_published_config']:
+                    raise RuntimeError('Published values differ from the choices')
+                print('Published', keys, 'and required', material['type'])
+                (output / file.name).write_bytes(file.read_bytes())
+                return
             if os.environ.get('ORCA_GUI_OBJECTS'):
                 click(112, 145, 3)
                 capture('object_menu')
@@ -515,6 +642,8 @@ def drive():
             preview_tab = '65x14+260+38'
             inactive = region(preview_tab)
             click(1000, 45)  # Slice all
+            if os.environ.get("ORCA_GUI_FLEET"):
+                capture("dispatch")
             until(lambda: list(root.glob('orca-gui-*/result.json')))
             time.sleep(4)
             until(lambda: region(preview_tab) != inactive)
@@ -528,10 +657,52 @@ def drive():
                         raise RuntimeError('Wrong thumbnail dimensions for ' + name)
                     (output / (name + '.png')).write_bytes(png)
             if device:
+                if os.environ.get('ORCA_GUI_FLEET'):
+                    click(520, 45)
+                    capture('fleet')
+                    click(15, 158)
+                    click(15, 179)
+                    capture('choices')
+                    click(226, 200)
+                    capture('sending')
+                    click(180, 83)
+                    capture('sent')
+                    for socket_, expected in [(client, '093-loopback'), (second, '093-secondary')]:
+                        with socket_.makefile('rb') as f:
+                            reply = json.loads(f.readline())
+                        if (reply['params']['dev_id'] != expected or reply['params']['ams_mapping'] != '[1]'
+                                or reply['bytes'] != job.stat().st_size):
+                            raise RuntimeError(('Fleet routing differs', reply))
+                    second.close()
+                    print('Two LAN jobs verified', job.stat().st_size)
+                    return
+                if os.environ.get('ORCA_GUI_MEDIA'):
+                    import base64
+                    client.sendall(b'FRAME ' + base64.b64encode((output / 'plate_1.png').read_bytes()) + b'\n')
+                    report('IDLE')
                 click(415, 45)
                 time.sleep(1)
                 capture('device')
                 stream = client.makefile('rb')
+                if os.environ.get('ORCA_GUI_MEDIA'):
+                    click(522, 84)
+                    click(151, 118)
+                    req = json.loads(stream.readline())
+                    if req != {'cmdtype': 1, 'sequence': 0, 'req': {'api_version': 2, 'notify': 'DETAIL', 'type': 'model'}}:
+                        raise RuntimeError(('LIST_INFO mismatch', req))
+                    files = [{'name': 'cube.3mf', 'path': '/sdcard/cube.3mf', 'size': job.stat().st_size}]
+                    client.sendall((json.dumps({'sequence': 0, 'result': 0, 'reply': {'file_lists': files}}) + '\n').encode())
+                    time.sleep(1)
+                    capture('storage')
+                    click(312, 159)
+                    capture('storedialog')
+                    click(36, 165)
+                    sent = json.loads(stream.readline())['storage_print']
+                    if (sent['dst_file'], sent['plate_index'], sent['print_type']) != ('/sdcard/cube.3mf', 1, 'from_sdcard_view'):
+                        raise RuntimeError(('Stored print mismatch', sent))
+                    print('Camera, model list and stored print verified')
+                    stream.close()
+                    return
                 click(81, 424)
                 pause = json.loads(stream.readline())['print']
                 if pause['command'] != 'pause' or pause['sequence_id'] != '20000':
@@ -579,6 +750,20 @@ def drive():
                 if reply['params']['ams_mapping'] != '[1]' or reply['bytes'] != job.stat().st_size:
                     raise RuntimeError('Print job or AMS tray differs')
                 print('LAN pause, resume, mapped print verified, bytes', reply['bytes'])
+                click(658, 45)
+                capture('wizard')
+                click(300, 145)
+                capture('history')
+                query = json.loads(stream.readline())['print']
+                if query['command'] != 'extrusion_cali_get' or query['nozzle_diameter'] != '0.4':
+                    raise RuntimeError(('History query differs', query))
+                rows = [{'name': 'PLA test', 'filament_id': 'GFL99', 'k_value': '0.034', 'n_coef': '1.4',
+                         'cali_idx': 1, 'ams_id': 0, 'slot_id': 1, 'tray_id': 1}]
+                client.sendall((json.dumps({'print': {'command': 'extrusion_cali_get',
+                                                     'filaments': rows, 'nozzle_diameter': '0.4'}}) + '\n').encode())
+                time.sleep(1)
+                capture('results')
+                print('Calibration history queried')
                 stream.close()
                 return
             click(1252, 329)  # Layer slider
@@ -667,5 +852,5 @@ if __name__ == '__main__':
     if len(sys.argv) != 2:
         sys.exit('usage: python3 oracle/gui/flow.py SCREENSHOT_DIRECTORY')
     Path(sys.argv[1]).mkdir(parents=True, exist_ok=True)
-    subprocess.run(['xvfb-run', '-a', '-s', '-screen 0 1280x820x24', sys.executable, '-c',
+    subprocess.run(['xvfb-run', '-n', str(1000 + os.getpid() % 50000), '-s', '-screen 0 1280x820x24', sys.executable, '-c',
                     'from oracle.gui.flow import drive; drive()', sys.argv[1]], check=True)

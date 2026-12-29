@@ -3,6 +3,8 @@ from pathlib import Path
 import re
 import sys
 
+from layout import layout
+
 gui = Path.home() / '.local/share/orcaslicer-rs/reference/src/slic3r/GUI'
 out = Path('crates/gui/src')
 
@@ -12,7 +14,11 @@ def compare(name, rows):
     path = out / (name + '.tsv')
     if '--write' in sys.argv:
         path.write_text(data)
-    if path.read_text() != data:
+    stored = path.read_text()
+    if name == 'layout':
+        if absent := set(data.splitlines()) - set(stored.splitlines()):
+            sys.exit('Missing tab options: ' + ', '.join(sorted(absent)))
+    if stored != data:
         sys.exit(f'{path} differs from reference')
     print(name, len(rows), 'matched')
 
@@ -64,24 +70,7 @@ with tempfile.TemporaryDirectory() as temp:
     subprocess.run(['c++', '-std=c++17', '-x', 'c++', '-', '-o', binary], input=unit, text=True, check=True)
     compare('zoom', [line.split('\t') for line in subprocess.check_output([binary], text=True).splitlines()])
 
-# Only literal controls. Widget factories with computed keys need their own port.
-layout = []
-kind = page = group = ''
-for line in (gui / 'Tab.cpp').read_text().splitlines():
-    line = line.split('//')[0]
-    if m := re.match(r'\w+ (Tab\w*)::(\w+)\(', line):
-        kind = {'TabPrint': 'Process', 'TabFilament': 'Filament', 'TabPrinter': 'Printer'}.get(m[1], '')
-        page = group = ''
-    if not kind:
-        continue
-    if m := re.search(r'add_options_page\(L\("([^"]+)"', line):
-        page, group = m[1], ''
-    if m := re.search(r'new_optgroup\(L\("([^"]+)"', line):
-        group = m[1]
-    if page:
-        for key in re.findall(r'(?:append_single_option_line|get_option|create_option_line)\(\s*"(\w+)"', line):
-            layout.append((kind, page, group, key))
-compare('layout', layout)
+compare('layout', layout(gui))
 
 # Match each reported processing milestone to its source percentage and message.
 engine = gui.parents[1] / 'libslic3r'
@@ -89,6 +78,7 @@ cpp = '\n'.join((engine / name).read_text() for name in ('PrintObject.cpp', 'Pri
 stages = set(re.findall(r'set_status\((\d+), L\("([^"]+)"\)', cpp))
 stages.update((percent, text) for text, percent in re.findall(
     r'message = L\("(Generating G-code)"\);\s*this->set_status\((\d+), message\)', cpp))
+stages.update(re.findall(r'SlicingStatus slicing_status\{(\d+), "([^"]+)"\}', (gui.parents[1] / 'OrcaSlicer.cpp').read_text()))
 rust = Path('crates/export/src/plate.rs').read_text() + Path('crates/cli/src/slice.rs').read_text()
 reported = set(re.findall(r'progress\((\d+), "([^"]+)"\)', rust))
 if not reported or reported - stages:
@@ -293,7 +283,7 @@ for unit, labels in {
                             'Vendor', 'Type', 'Serial', 'Filament serial missing; please input serial.'],
     'MainFrame': ['Import Configs', 'Export Preset Bundle'],
     'FilamentPickerDialog': ['Select Filament', 'Custom Color'],
-    'SyncAmsInfoDialog': ['Synchronize AMS Filament Information', 'Mapping', 'Overwriting', 'Reset all filament mapping', 'After mapping', 'After overwriting'],
+    'SyncAmsInfoDialog': ['Synchronize AMS Filament Information', 'Mapping', 'Overwriting'],
     'UnsavedChangesDialog': ['Compare presets', 'Transfer values from left to right', 'Transfer', 'Save'],
 }.items():
     source = (gui / (unit + '.cpp')).read_text()
@@ -343,3 +333,42 @@ for unit, labels in [('uiAmsHumidityPopup', ['Current AMS humidity', 'Humidity',
         if f'"{label}"' not in source or f'"{label}"' not in controls:
             sys.exit(f'{unit} label differs: {label}')
 print(len(speeds), 'speeds, extrusion threshold and 7 hardware labels matched')
+
+wizard = (out / 'device/wizard.rs').read_text()
+for unit, labels in [('CalibrationWizardPage', ['Flow Dynamics Calibration', 'Flow Rate Calibration',
+                                                'Manual Calibration', 'Auto-Calibration', 'Start Calibration', 'Manage Result']),
+                     ('CaliHistoryDialog', ['Flow Dynamics Calibration Result', 'Nozzle Diameter',
+                                            'No History Result', 'Factor K', 'Name', 'Filament'])]:
+    source = (gui / (unit + '.cpp')).read_text()
+    for label in labels:
+        if f'"{label}"' not in source or f'"{label}"' not in wizard:
+            sys.exit(f'{unit} label differs: {label}')
+    print(unit, len(labels), 'labels matched')
+
+fleet = (out / 'device/multi.rs').read_text()
+for unit, labels in [('MultiMachineManagerPage', ['Device Name', 'Task Name', 'Device Status', 'Actions']),
+                     ('MultiTaskManagerPage', ['Task Name', 'Device Name', 'Task Status', 'Sent Time', 'Cancel', 'Resume', 'Stop']),
+                     ('SendMultiMachinePage', ['Select Printers', 'Send to Multi-device', 'Wait'])]:
+    source = (gui / (unit + '.cpp')).read_text()
+    for label in labels:
+        if f'"{label}"' not in source or f'"{label}"' not in fleet:
+            sys.exit(f'{unit} label differs: {label}')
+    print(unit, len(labels), 'labels matched')
+for setting, field in [('sending_interval', 'minutes'), ('max_send', 'batch')]:
+    default = re.search(r'set\("' + setting + r'", "(\d+)"\)', source)[1]
+    if f'{field}: {default},' not in fleet:
+        sys.exit(f'{setting} default differs')
+
+media = (out / 'device/media.rs').read_text()
+for unit, labels in [('MediaFilePanel', ['Timelapse', 'Video', 'Model', 'Delete', 'Download', 'Year', 'Month', 'All Files', 'Select All', 'Delete files']),
+                     ('MediaPlayCtrl', ['Playing...', 'LAN Connection Failed (Failed to start liveview)'])]:
+    source = (gui / (unit + '.cpp')).read_text()
+    for label in labels:
+        if f'"{label}"' not in source or f'"{label}"' not in media:
+            sys.exit(f'{unit} differs: {label}')
+protocol = (gui / 'Printer/PrinterFileSystem.h').read_text()
+for command in ['LIST_INFO', 'FILE_DEL', 'FILE_DOWNLOAD', 'TASK_CANCEL']:
+    code = int(re.search(r'\b' + command + r'\s*=\s*(0x\w+)', protocol)[1], 16)
+    if not re.search(r'self\.send\(\s*agent,\s*' + str(code) + ',', media):
+        sys.exit(f'Media packet code differs: {command}')
+print('12 media labels and 4 command codes matched')

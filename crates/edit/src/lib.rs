@@ -104,6 +104,8 @@ pub fn edit_object(
 
 mod boolean;
 pub use boolean::*;
+pub mod bake;
 pub mod emboss;
 pub mod measure;
 pub mod texture;
+pub mod uv;

@@ -174,29 +174,48 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
 }
 
 /// Report the same milestones as Print and PrintObject to interactive callers.
-pub fn process_valid_with_progress(print: &mut Print, seed: u32, mut progress: impl FnMut(u32, &str)) -> Result<Plate> {
+pub fn process_valid_with_progress(print: &mut Print, seed: u32, progress: impl FnMut(u32, &str)) -> Result<Plate> {
+    process_with_cache(print, seed, progress, &[])
+}
+
+/// Resume Print::process with the objects restored by Print::load_cached_data.
+/// The cache does not store shared duplicates or plate-level tool ordering.
+pub fn process_with_cache(
+    print: &mut Print,
+    seed: u32,
+    mut progress: impl FnMut(u32, &str),
+    loaded: &[bool],
+) -> Result<Plate> {
+    let cached = |i: usize| loaded.get(i).copied().unwrap_or(false);
+    let needs_slicing = |(i, o): &(usize, &mut PrintObject)| o.shared.is_none() && !cached(*i);
     if !print.settings.config.slicing_pipeline_plugin.is_empty() {
         return Err(Error::Unported("Slicing pipeline plugins"));
     }
     print.find_shared_objects();
+    for (i, object) in print.objects.iter_mut().enumerate() {
+        if cached(i) {
+            object.shared = None;
+        }
+    }
+
     let settings = &print.settings;
-    for o in print.objects.iter_mut().filter(|o| o.shared.is_none()) {
+    for (_, o) in print.objects.iter_mut().enumerate().filter(needs_slicing) {
         progress(5, "Slicing mesh");
         o.slice(settings)?;
     }
-    for o in print.objects.iter_mut().filter(|o| o.shared.is_none()) {
+    for (_, o) in print.objects.iter_mut().enumerate().filter(needs_slicing) {
         progress(15, "Generating walls");
         o.make_perimeters(settings, seed)?;
     }
-    print.estimate_curled_extrusions()?;
+    print.estimate_uncached_curled_extrusions(loaded)?;
     let settings = &print.settings;
-    for o in print.objects.iter_mut().filter(|o| o.shared.is_none()) {
+    for (_, o) in print.objects.iter_mut().enumerate().filter(needs_slicing) {
         progress(25, "Generating infill regions");
         let data = o.prepare_infill(settings)?;
         progress(35, "Generating infill toolpath");
         o.infill(settings, &data)?;
     }
-    for o in print.objects.iter_mut().filter(|o| o.shared.is_none()) {
+    for (_, o) in print.objects.iter_mut().enumerate().filter(needs_slicing) {
         o.ironing(settings)?;
         if o.need_z_contouring() {
             progress(40, "Z contouring");
@@ -205,7 +224,7 @@ pub fn process_valid_with_progress(print: &mut Print, seed: u32, mut progress: i
     }
     let contours = orca_supports::contour_layers(settings, &print.objects);
     let mut needs = vec![];
-    for o in print.objects.iter_mut().filter(|o| o.shared.is_none()) {
+    for (_, o) in print.objects.iter_mut().enumerate().filter(needs_slicing) {
         if !o.has_support() && !settings.no_check {
             progress(50, "Checking support necessity");
             needs.extend(orca_supports::support_need(settings, o).map(|need| support_warning(o, need)));
@@ -241,6 +260,7 @@ pub fn process_valid_with_progress(print: &mut Print, seed: u32, mut progress: i
                 }
             }
         }
+        progress(71, "Detect overhangs for auto-lift");
         o.detect_overhangs_for_lift(settings);
     }
 
@@ -320,7 +340,8 @@ pub fn process_valid_with_progress(print: &mut Print, seed: u32, mut progress: i
         o.support_layers = vec![].into();
     }
     let settings = &print.settings;
-    for o in print.objects.iter_mut().filter(|o| o.shared.is_none()) {
+    for (_, o) in print.objects.iter_mut().enumerate().filter(needs_slicing) {
+        progress(75, "Optimizing toolpath");
         o.simplify_extrusions(settings);
     }
     print.share_layers();

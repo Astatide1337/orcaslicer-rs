@@ -158,7 +158,10 @@ fn refuses_open_wires_and_unsupported_operations() {
     ] {
         assert!(solid(sk, Feature { kind: CadFeatureType::Extrude, ..Default::default() }).recompute().is_err());
     }
-    for kind in [CadFeatureType::Fillet, CadFeatureType::Revolve, CadFeatureType::Boolean] {
+    let mut no_body = Document::default();
+    no_body.recipe.features.push(Feature { kind: CadFeatureType::Fillet, ..Default::default() });
+    assert!(no_body.recompute().is_err());
+    for kind in [CadFeatureType::Revolve, CadFeatureType::Boolean] {
         assert!(solid(Feature::default(), Feature { kind, ..Default::default() }).recompute().is_err());
     }
 }
@@ -249,4 +252,461 @@ fn short_framed_record_preserves_following_features() {
         b[..4].copy_from_slice(&version.to_le_bytes());
         assert!(Document::decode(&b).is_err())
     }
+}
+
+// The IDs follow the pinned TEST_CASE order, including the hidden fixture
+// generator. Unported rows never contribute to the numerator.
+#[test]
+fn upstream_table() {
+    use CadFeatureType::*;
+    use std::f64::consts::PI;
+    let cases = include_str!("document.tsv");
+    let mut passed = 0;
+    for line in cases.lines() {
+        let (id, title) = line.split_once('\t').unwrap();
+        let id = id.parse::<usize>().unwrap();
+        let box_doc = || solid(Feature::default(), Feature { kind: Extrude, ..Default::default() });
+        let rect = |x: f64, y: f64| {
+            let a = [[-x, -y], [x, -y], [x, y], [-x, y]];
+            (0..4).map(|i| SketchEntity { p0: a[i], p1: a[(i + 1) % 4], ..Default::default() }).collect::<Vec<_>>()
+        };
+        let circle =
+            |x, radius| SketchEntity { kind: EntityType::Circle, center: [x, 0.], radius, ..Default::default() };
+        let mut d = box_doc();
+        match id {
+            1 | 2 => {
+                if id == 1 {
+                    d.recipe.features[0].profile =
+                        SketchProfile { closed: true, points: vec![[-10., -10.], [10., -10.], [10., 10.], [-10., 10.]] }
+                }
+                d.recipe.features[1].distance = 5.;
+                let b = d.recompute().unwrap();
+                assert_eq!(b[0].volume, 2000.);
+                check_mesh(&b[0]);
+            }
+            3 => {
+                let d = Document::default();
+                let b = d
+                    .preview(Feature {
+                        kind: Extrude,
+                        distance: 4.,
+                        profile: SketchProfile { points: vec![[0., 0.], [10., 0.], [5., 8.66]], closed: true },
+                        ..Default::default()
+                    })
+                    .unwrap();
+                assert!(!b[0].triangles.is_empty());
+                assert!(d.recipe.features.is_empty());
+            }
+            4 => rough_quad_to_rectangle(),
+            5 | 7 => {
+                let (x, y) = if id == 5 { (10., 10.) } else { (15., 8.) };
+                d.recipe.features[0].entities = rect(x, y);
+                d.recipe.features[1].distance = 5.;
+                let b = d.recompute().unwrap().remove(0);
+                check_mesh(&b);
+                assert_eq!(b.bounds(), [[-x, -y, 0.], [x, y, 5.]]);
+                if id == 5 {
+                    d.recipe.features[0].entities = vec![circle(0., 10.)];
+                    let b = d.recompute().unwrap().remove(0);
+                    check_mesh(&b);
+                    assert_eq!(b.bounds(), [[-10., -10., 0.], [10., 10., 5.]]);
+                }
+            }
+            8 => {
+                let mut entities = vec![];
+                for sign in [1., -1.] {
+                    let p = [10. * sign, 5. * sign];
+                    entities.push(SketchEntity { p0: [-p[0], p[1]], p1: p, ..Default::default() });
+                    entities.push(SketchEntity {
+                        kind: EntityType::Arc,
+                        center: [p[0], 0.],
+                        radius: 5.,
+                        p0: p,
+                        p1: [p[0], -p[1]],
+                        start_angle: sign * PI / 2.,
+                        end_angle: sign * PI / 2. - PI,
+                        ..Default::default()
+                    });
+                }
+                d.recipe.features[0].entities = entities;
+                d.recipe.features[1].distance = 4.;
+                let b = d.recompute().unwrap().remove(0);
+                check_mesh(&b);
+                assert!((b.bounds()[1][0] - 15.).abs() < 0.5);
+                assert_eq!(b.bounds()[1][1..], [5., 4.]);
+                assert!((b.volume - (200. + PI * 25.) * 4.).abs() < 1e-7);
+            }
+            11 => {
+                for (kind, value, expected) in [(Radius, 8., 8.), (Diameter, 20., 10.)] {
+                    let mut f = Feature {
+                        entities: vec![circle(0., 3.)],
+                        entity_constraints: vec![SketchEntityConstraintDef {
+                            kind,
+                            ea: 0,
+                            value,
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    };
+                    f.solve_sketch().unwrap();
+                    assert_eq!(f.entities[0].radius, expected);
+                }
+                concentric_and_diameter();
+            }
+            22 => {
+                d.recipe.features[0].entities = rect(5., 5.);
+                d.recipe.features.push(Feature { kind: Pattern, ..Default::default() });
+                let b = d.recompute().unwrap().remove(0);
+                check_mesh(&b);
+                assert_eq!(b.volume, 3000.);
+                for e in &mut d.recipe.features[0].entities {
+                    e.p0[0] += 30.;
+                    e.p1[0] += 30.;
+                }
+                d.recipe.features[2].pattern_circular = true;
+                d.recipe.features[2].pattern_count = 4;
+                let b = d.recompute().unwrap().remove(0);
+                check_mesh(&b);
+                assert_eq!(b.volume, 4000.);
+            }
+            37 => {
+                d.recipe.features[1].distance = 20.;
+                d.recipe.features.push(Feature {
+                    kind: Mirror,
+                    plane: SketchPlane { normal: [0., 1., 0.], y_axis: [0., 0., 1.], ..Default::default() },
+                    ..Default::default()
+                });
+                let back = Document::decode(&d.encode()).unwrap();
+                assert_eq!(back.recipe, d.recipe);
+                let b = back.recompute().unwrap();
+                assert_eq!(b.len(), 2);
+                check_mesh(&b[1]);
+                assert_eq!(b[1].volume, 8000.);
+            }
+            6 => construction_round_trip_and_history(),
+            12 => point_on_line_maintains_side_and_center(),
+            26 => {
+                use standards::*;
+                assert!(threads().count() > 40);
+                for s in threads() {
+                    assert!(s.major > 0. && s.pitch > 0. && s.minor() > 0. && s.minor() < s.major);
+                    assert_eq!(s.depth(), 0.6134 * s.pitch);
+                }
+                let m = find("M6").unwrap();
+                assert_eq!((m.major, m.pitch, m.series), (6., 1., Series::MetricCoarse));
+                assert!(!m.imperial());
+                assert!((m.minor() - 4.9175).abs() < 1e-9);
+                assert_eq!(find("M3").unwrap().pitch, 0.5);
+                let q = find("1/4-20 UNC").unwrap();
+                assert_eq!((q.major, q.pitch, q.series), (6.35, 1.27, Series::Unc));
+                assert!(q.imperial());
+                let fine = find("1/4-28 UNF").unwrap();
+                assert_eq!(fine.major, 6.35);
+                assert_eq!(fine.pitch, 25.4 / 28.);
+                assert!(fine.pitch < q.pitch);
+                assert!(find("M7.3 bogus").is_none())
+            }
+            42 | 51 | 54 | 55 | 187 => {
+                if matches!(id, 54 | 55) {
+                    d.recipe.features[0].height = 10.;
+                    d.recipe.features[1].distance = 5.;
+                }
+                d.recipe.features.push(Feature {
+                    kind: Fillet,
+                    dressup_size: if matches!(id, 54 | 55) { 1. } else { 2. },
+                    ..Default::default()
+                });
+                let original = d.recompute().unwrap();
+                check_mesh(&original[0]);
+                if matches!(id, 42 | 51) {
+                    let mut s = Feature { entities: vec![circle(0., 8.)], ..Default::default() };
+                    s.plane.normal = [0., 1., 0.];
+                    s.plane.y_axis = [0., 0., 1.];
+                    d.recipe
+                        .features
+                        .extend([s, Feature { kind: Extrude, sketch_ref: 3, distance: 6., ..Default::default() }]);
+                    let b = d.recompute().unwrap();
+                    assert_eq!(b.len(), 2);
+                    let bytes = d.encode();
+                    let fresh = Document::decode(&bytes).unwrap();
+                    assert_eq!(fresh.encode(), bytes);
+                    let again = fresh.recompute().unwrap();
+                    assert_eq!(again.len(), b.len());
+                    for (a, z) in b.iter().zip(again) {
+                        assert!((a.signed_mesh_volume() / z.signed_mesh_volume() - 1.).abs() < 1e-6);
+                    }
+                } else if matches!(id, 54 | 55) {
+                    if id == 55 {
+                        d = Document::decode(&d.encode()).unwrap();
+                    }
+                    d.recipe.features[1].distance = 12.;
+                    let b = d.recompute().unwrap();
+                    assert_eq!(b.len(), 1);
+                    assert!(b[0].bounds()[1][2] > original[0].bounds()[1][2] + 1.);
+                    d.recipe.features[0].width = 30.;
+                    let c = d.recompute().unwrap();
+                    assert!(c[0].bounds()[1][0] > b[0].bounds()[1][0] + 1.);
+                }
+            }
+            43..=47 | 144 => {
+                let mut b = d.encode();
+                b[..4].copy_from_slice(&if id == 43 { 7u32 } else { 2u32 }.to_le_bytes());
+                let data: &[u8] = match id {
+                    45 => b"this is not a valid cereal blob",
+                    46 => b"",
+                    _ => &b,
+                };
+                assert!(!Document::decode(data).unwrap_err().is_empty());
+                if id == 47 {
+                    for bad in [&7u32.to_le_bytes()[..], b"not a valid blob", b""] {
+                        assert!(!Document::decode(bad).unwrap_err().is_empty())
+                    }
+                }
+                if id == 144 {
+                    assert!(Document::decode(&b).unwrap_err().contains("older version"))
+                }
+            }
+            52 => short_framed_record_preserves_following_features(),
+            76..=79 | 81 => {
+                let mut f = Feature {
+                    kind: Transform,
+                    target_body: 0,
+                    xf_translate: [5., 0., 0.],
+                    xf_copy: id == 78,
+                    ..Default::default()
+                };
+                if id == 77 {
+                    f.xf_translate = [0.; 3];
+                    f.xf_angle_deg = 90.;
+                }
+                if id == 79 {
+                    f.xf_angle_deg = 45.;
+                    f.xf_axis = [0.; 3];
+                }
+                if id == 81 {
+                    f.xf_translate = [3., 4., 5.];
+                    f.xf_axis = [0., 1., 0.];
+                    f.xf_pivot = [1., 2., 3.];
+                    f.xf_angle_deg = 37.;
+                    f.xf_copy = true;
+                }
+                d.checkpoint();
+                d.recipe.features.push(f.clone());
+                if id == 79 {
+                    assert!(d.recompute().unwrap_err().contains("axis"))
+                } else {
+                    let b = d.recompute().unwrap();
+                    assert_eq!(b.len(), 1 + usize::from(f.xf_copy));
+                    if id == 81 {
+                        let fresh = Document::decode(&d.encode()).unwrap();
+                        assert_eq!(fresh.recipe.features[2], f);
+                        assert_eq!(fresh.recompute().unwrap().len(), b.len());
+                    } else {
+                        let last = b.last().unwrap();
+                        check_mesh(last);
+                        assert_eq!(last.volume, 4000.);
+                        let [a, z] = last.bounds();
+                        assert!((z[0] - a[0] - 20.).abs() < 1e-8 && (z[1] - a[1] - 20.).abs() < 1e-8);
+                        if id != 77 {
+                            assert_eq!(a, [-5., -10., 0.]);
+                            if id == 78 {
+                                assert_eq!(b[0].bounds()[0], [-10., -10., 0.]);
+                            }
+                        }
+                    }
+                    assert!(d.undo());
+                    assert_eq!(d.recompute().unwrap().len(), 1);
+                }
+            }
+            112 | 113 | 115 => {
+                d.recipe.features[0].width = 30.;
+                d.recipe.features[0].height = 30.;
+                d.recipe.features[1].distance = 15.;
+                let mut hole = Feature {
+                    kind: Hole,
+                    hole_through: false,
+                    hole_depth: 10.,
+                    hole_diameter: 6.,
+                    ..Default::default()
+                };
+                d.recipe.features.push(hole.clone());
+                let plain = d.recompute().unwrap().remove(0);
+                check_mesh(&plain);
+                assert!(plain.volume < 13500.);
+                hole.hole_style = if id == 113 { 2 } else { 1 };
+                hole.hole_standard = "M6".into();
+                hole.hole_cbore_diameter = 11.;
+                hole.hole_cbore_depth = 6.;
+                hole.hole_csink_diameter = 12.;
+                d.recipe.features[2] = hole;
+                let b = d.recompute().unwrap().remove(0);
+                check_mesh(&b);
+                assert!(b.volume < plain.volume);
+                if id == 115 {
+                    let back = Document::decode(&d.encode()).unwrap();
+                    assert_eq!(back.recipe, d.recipe);
+                    assert_eq!(back.recompute().unwrap()[0].volume, b.volume);
+                }
+            }
+            114 => {
+                let h = standards::hole("M6", 0).unwrap();
+                assert_eq!(h.hole_diameter, 6.6);
+                assert_eq!(h.hole_standard, "M6");
+                assert!(standards::hole("M999", 0).unwrap_err().contains("standard"));
+            }
+            116 => variables_drive_a_box_and_undo_rolls_back_errors(),
+            117 => {
+                d.recipe.features[0].shape = SketchShape::Circle;
+                for (expr, name, radius) in [("sqrt(16)+abs(-2)", "r", 6.), ("max(3, pi)", "r", PI), ("5", "d", 10.)] {
+                    d.recipe.variables = Variables::from([("r".into(), expr.into()), ("d".into(), "r*2".into())]);
+                    d.recipe.features[0].expr.insert("radius".into(), name.into());
+                    d.recompute().unwrap();
+                    assert!((d.recipe.evaluated().unwrap()[0].radius - radius).abs() < 1e-6);
+                }
+            }
+            121 | 122 => {
+                let key = if id == 121 {
+                    d.recipe.variables.insert("w".into(), "20".into());
+                    d.recipe.features[0].expr.insert("width".into(), "w".into());
+                    "w"
+                } else {
+                    "bogus"
+                };
+                d.recompute().unwrap();
+                d.checkpoint();
+                d.recipe.variables.insert(key.into(), "missing".into());
+                assert!(d.recompute().is_err());
+                assert!(d.undo());
+                assert_eq!(d.recipe.variables.get(key).map(String::as_str), (id == 121).then_some("20"));
+                d.recompute().unwrap();
+            }
+            123 => {
+                d.recipe.variables = Variables::from([("w".into(), "10".into()), ("h".into(), "w*2".into())]);
+                d.recipe.features[0].expr.insert("width".into(), "w".into());
+                d.recipe.features[1].expr.insert("distance".into(), "h".into());
+                let mut restored = Document::decode(&d.encode()).unwrap();
+                assert_eq!(restored.recipe, d.recipe);
+                restored.recipe.variables.insert("w".into(), "15".into());
+                assert_eq!(restored.recompute().unwrap()[0].volume, 9000.);
+            }
+            192 => {
+                let f=Feature{text_string:"AB".into(),text_font:"sample.ttf".into(),text_height:5.,imported_regions:import::svg(br#"<svg xmlns="http://www.w3.org/2000/svg" width="96" height="48"><rect width="96" height="48"/></svg>"#,1.).unwrap(),..Default::default()};
+                d.recipe.features = vec![f.clone()];
+                d.recompute().unwrap();
+                assert_eq!(Document::decode(&d.encode()).unwrap().recipe.features, vec![f]);
+            }
+            118..=120 => {
+                let (field, expr, expected) = match id {
+                    118 => ("width", "a", "cycle"),
+                    119 => ("nope", "1", "unknown parameter"),
+                    _ => ("width", "x", "unknown identifier"),
+                };
+                if id == 118 {
+                    d.recipe.variables = Variables::from([("a".into(), "b".into()), ("b".into(), "a".into())])
+                } else if id == 120 {
+                    d.recipe.variables.insert("x".into(), "y+1".into());
+                }
+                d.recipe.features[0].expr.insert(field.into(), expr.into());
+                assert!(d.recompute().unwrap_err().contains(expected));
+            }
+            180..=184 | 204..=206 => {
+                let mut e = rect(20., 15.);
+                let mut h = 10.;
+                let area = match id {
+                    180 => {
+                        e.push(circle(0., 5.));
+                        1200. - 25. * PI
+                    }
+                    181 => {
+                        e.extend([circle(-5., 3.), circle(5., 3.)]);
+                        1200. - 18. * PI
+                    }
+                    182 => {
+                        h = 5.;
+                        e = vec![circle(0., 8.)];
+                        64. * PI
+                    }
+                    183 => {
+                        e = rect(10., 10.);
+                        400.
+                    }
+                    184 | 205 => {
+                        let (x, r) = if id == 184 { (10., 5.) } else { (50., 20.) };
+                        e = vec![circle(-x, r), circle(x, r)];
+                        0.
+                    }
+                    _ => {
+                        e = rect(60., 80.);
+                        e.push(circle(0., 30.));
+                        19200. - 900. * PI
+                    }
+                };
+                if id >= 204 {
+                    d.recipe.features.remove(0);
+                    let op = &mut d.recipe.features[0];
+                    op.sketch_ref = -1;
+                    op.entities = e;
+                    if id == 206 {
+                        op.plane.normal[2] = -1.
+                    }
+                } else {
+                    d.recipe.features[0].entities = e;
+                    d.recipe.features[1].distance = h;
+                }
+                if area == 0. {
+                    assert!(d.recompute().unwrap_err().contains("disjoint"))
+                } else {
+                    let b = d.recompute().unwrap();
+                    assert_eq!(b.len(), 1);
+                    assert!((b[0].volume - area * h).abs() < 1e-6);
+                    assert!((b[0].signed_mesh_volume() / (area * h) - 1.).abs() < 0.01);
+                }
+            }
+            195 => {
+                d.recipe.features.push(Feature { kind: Fillet, dressup_edges: vec![0, 9999], ..Default::default() });
+                assert!(!d.recompute().unwrap_err().is_empty());
+            }
+            207 => {
+                d.recipe.features.truncate(1);
+                d.recipe.features[0].entities = rect(10., 10.);
+                d.recipe.features[0].name = "Profile".into();
+                assert!(d.recompute().unwrap().is_empty());
+                let mut fresh = Document::decode(&d.encode()).unwrap();
+                assert_eq!(fresh.recipe, d.recipe);
+                assert!(fresh.recompute().unwrap().is_empty());
+                fresh.recipe.features.push(Feature {
+                    kind: Extrude,
+                    distance: 0.,
+                    sketch_ref: 0,
+                    ..Default::default()
+                });
+                assert!(fresh.recompute().is_err())
+            }
+            217 => {
+                d.recipe.variables.insert("w".into(), "12".into());
+                d.clear();
+                assert!(d.recipe.variables.is_empty());
+            }
+            _ => continue,
+        }
+        passed += 1;
+        println!("{id} {title}");
+    }
+    println!("CadDocument {passed}/{} cases", cases.lines().count());
+}
+
+#[test]
+fn inference_priority_and_join() {
+    use inference::{Kind, axis, relations, snap};
+    let lines = [
+        SketchEntity { p0: [0.1, 0.], p1: [10., 0.], ..Default::default() },
+        SketchEntity { p0: [10., 0.], p1: [10.1, 5.], ..Default::default() },
+    ];
+    assert_eq!(snap(&lines, [0., 0.], 0.2, true).unwrap().kind, Kind::Endpoint);
+    assert_eq!(snap(&lines, [5., 0.], 0.2, true).unwrap().kind, Kind::Midpoint);
+    let hit = snap(&lines, [7., 0.1], 0.2, true).unwrap();
+    assert_eq!(hit.kind, Kind::OnEdge);
+    assert!((hit.point[0] - 7.).abs() <= f64::EPSILON * 7. && hit.point[1] == 0.);
+    assert_eq!(axis(lines[1].p0, lines[1].p1), Some(Vertical));
+    assert_eq!(relations(&lines, 1, 0.01)[0].kind, Perpendicular);
 }

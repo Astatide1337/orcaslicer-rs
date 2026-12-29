@@ -58,7 +58,7 @@ impl Pending {
             .map_err(|e| e.to_string())?;
         Ok(Self { receiver, revision: editor.revision, progress })
     }
-    fn poll(&mut self, editor: &mut Editor) -> Option<Result<(), String>> {
+    pub(super) fn poll(&mut self, editor: &mut Editor) -> Option<Result<(), String>> {
         let result = match self.receiver.try_recv() {
             Ok(result) => result,
             Err(TryRecvError::Disconnected) => Err("Edit worker stopped".into()),

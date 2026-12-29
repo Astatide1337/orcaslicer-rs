@@ -98,7 +98,36 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 
 Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text, and `diff_ex` with two single polygons (`ClipperUtils.cpp`), which ignores its safety offset. `PrintObject::clip_fill_surfaces` is not ported: the constant `infill_only_where_needed` turns it off.
 
+The CLI cache writer in Print.cpp recursively removes the numbered plate
+directory. Rust writes the requested object files and leaves unrelated files
+alone. It refuses symlink destinations. Use an empty parent directory when
+changing the set of object IDs, as stale cache files can otherwise remain.
+
 ## 7. Known differences
+
+### Stored slices and progress
+
+The v2.5.5 writer serializes `Polyline3` as XYZ triples, while the loader
+requests `Polyline` with a flat XY array under `points`. Loading the current
+writer's files triggers the ordinary slicing fallback in both programs.
+The legacy-format comparison converts those same triples to XY and checks
+that the reference actually announces a cache hit. Region matching uses
+the reference Linux libstdc++ and Boost 1.84 hash order, including two
+unconfigurable fields omitted by the settings generator. The loader stages
+all objects before applying any of them so a bad later file cannot leave
+a partially restored plate.
+
+Linux progress has a single pending message. Consecutive callbacks may
+replace one another before the writer thread runs. The oracle checks each
+delivered step and its percentages, warning text and the final result.
+On s9302_120 the Rust worker omitted the cache-hit notification. Both
+programs still used the modified toolpaths, as verified by the probe. On
+s9302_59 the Rust worker delivered an extra T1001 warning during legacy
+reload. The official process delivered it in 14 of 15 repeats. In a
+separate probe the official worker wrote “Slicing finished” after the
+plate index and progress had reset to zero, with the old total of 93.
+These three callback differences are reported by the driver.
+
 
 ### Resin layers
 
@@ -649,7 +678,10 @@ Cut contour selection follows GLGizmoCut3D::PartSelection. Split in reverse
 volume order without remapping paint, classify by the first vertex off the
 plane and reuse the canvas hit test on the temporary parts. Only Apply calls
 perform_by_contour and creates a history entry. Camera and preview state
-remain outside the document.
+remain outside the document. Flip the plane about its local X axis and
+invert the selected part set. Drag projects the press point onto the current
+mouse ray, then onto the plane normal. Shift rounds travel to 1 mm. Divide
+by the vector length component by component to preserve Eigen rounding.
 
 Share ObjectClipper's plane between the camera uniform, ray hit test and local
 paint stroke. Use the instance offset and bounding radius for the section
@@ -658,14 +690,25 @@ ratio. Cap triangles are view geometry only and never enter the project.
 BBS text and shape elements use an undeclared slic3rpe prefix. Supply its
 namespace only while parsing the model settings. Preserve attribute line
 breaks with the numeric escapes used by utils.cpp. Store text and projection
-metadata alongside the new volume. Use the upper envelope for surface text
-and reject any missed projection ray before committing a history entry.
-This is limited to top-facing work and is not a CutSurface parity claim.
+metadata alongside the new volume. Store the selected projection frame in
+the text volume transform. Anchor the local mesh at the alignment origin
+so changing character spacing or line length does not move the origin.
+Use font points for both gaps and half the ascent for their slider bounds.
+Clip glyphs against front-facing facets in that
+frame, sample visibility at triangle centroids and use the EmbossJob overlap
+of 0.015 mm. The planar grid and triangulation differ from CGAL corefinement.
+For a supplied patch, compare cut2model vertices, faces and contour walls
+separately from the outline-to-mesh comparison in oracle/edit/surface.py.
+Intersecting shells and partially occluded faces remain approximate.
 
 Keep displacement masks indexed by the original slot even when intermediate
 layers are empty. Bake loaded layers in slot order. Only clear those masks
 after displacement, leaving unused mask channels intact. Edge smoothing is
 per layer, while the final smoothing passes and border policy are shared.
+When Colors is checked, evaluate the C++ palette cube lazily at the same
+cell centers. Preserve the original filament indices when excluding mixed
+slots. A zero bake entry preserves the face and all its paint subdivisions.
+Automatic creation of mixed filaments remains open.
 
 Use the nearest mesh hit in object coordinates for brim ear dragging. Keep
 the original local Z and radius, and commit the cached XY once on release.
@@ -697,6 +740,23 @@ The existing occt triangulation and project STEP reader do not supply these
 solid operations. Keep new evaluation in cad. Unsupported operations must fail
 before returning geometry. Never substitute a legacy rectangle for an entity
 sketch that failed to form a wire.
+
+Store the committed recipe in the same immutable scene snapshots used by
+Prepare, shared across edits. Keep unrecognised recipes intact when opening
+and saving a project. Read the legacy SnapOrca member only when the current
+one is absent. A sketch without printable objects can be saved as a raw
+recipe. A body sent to Prepare becomes a new object so reevaluating Design
+cannot overwrite a user's plate edits.
+
+McpControl uses a private Unix socket and nonblocking reads on the GUI
+thread. Publish with a hard link after setting mode 0600 and refuse any
+existing destination (including stale sockets). This avoids unlinking
+another instance's endpoint. One client is served at a time, with a 60 s
+idle limit. The editor revision guards edits conservatively, including
+changes outside Design. Regenerate the supported descriptors with
+`python3 oracle/cad/tools.py ~/.local/share/orcaslicer-rs/reference > crates/gui/src/cad-tools.json`.
+Variable and expression recursion is limited to 64 levels. Invalid expressions
+reject the edit and preserve the prior document.
 ### Local preset creation and interchange
 
 Use the existing PresetBundle and Desktop owners. Creation detaches the
@@ -724,12 +784,7 @@ Project each assembly instance separately. GLVolume::world_matrix translates
 after the volume transform, so apply the explosion offset in volume-local axes.
 Use that same preview scene for rendering, selection and measurement.
 
-Store the committed recipe in the same immutable scene snapshots used by
-Prepare, shared across edits. Keep unrecognised recipes intact when opening
-and saving a project. Read the legacy SnapOrca member only when the current
-one is absent. A sketch without printable objects can be saved as a raw
-recipe. A body sent to Prepare becomes a new object so reevaluating Design
-cannot overwrite a user's plate edits.
+### CAD feature replay
 
 McpControl uses a private Unix socket and nonblocking reads on the GUI
 thread. Publish with a hard link after setting mode 0600 and refuse any
@@ -751,3 +806,29 @@ recorded by C++. Require both outcomes among the LAN recordings.
 ### Device transport boundaries
 
 Keep LIST_INFO and bed requests on an optional printer agent, outside the MQTT stream. The agent queues the call and forwards media replies with their own sequence. Print history covers observed LAN jobs only. Use the device crate for the firmware, rack, storage, track-switch and filament checks.
+Measure displays strict and infinite distances separately when they differ by
+more than 0.0001 mm. Apply the reference factor 0.0393700787 to display
+values only. Copy the label and formatted value together. Delete restarts
+selection within the tool and Escape drops the last pick before closing.
+
+### Printer calibration
+
+Bind calibration selections to each LAN session. Use the selected installed filament for temperatures and volumetric speed. Reuse the manual project dialogs. Only offer direct automatic starts on the X1 series. Keep flow-ratio changes in a new user preset and send pressure advance records through the device commands.
+
+### Multi-machine queue
+
+Use the discovery ID for routing even when the user sorts rows or changes the active Device. Queue the selected plate revision and resolved PrintParams. Recheck both at dispatch. Record Sent when the caller takes ownership of the archive, without implying that printing has finished.
+Keep analytic volumes alongside triangulated boundaries. Construct planar
+caps with holes in the geometry crate and join the cap vertices directly to
+the walls. Restrict picked edge IDs to the measured rectangular extrusion
+case. Reject overlapping patterns and unsupported topology changes. A test
+name in the generated table counts only when its Rust scenario runs. The
+table reports scenario coverage, independently of the seeded C++ comparison.
+SVG edits load the embedded bytes after reopening a project. Generate a
+3MF part name from the volume allocation rather than copying an external
+path into the archive. Keep reflection and rotation on the volume, and
+use the same six projection frames and clipping limits as surface text.
+
+### LAN media
+
+Accept separately framed image bytes and tunnel replies through LanAgent. Never use remote file paths as local download destinations. Check each offset, total and final MD5 before publishing the temporary file without overwriting an existing file. Use the storage-print callback for from_sdcard_view. The adapter owns stream decoding and printer access.

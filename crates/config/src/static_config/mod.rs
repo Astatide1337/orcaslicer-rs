@@ -76,6 +76,8 @@ macro_rules! static_config {
         }
 
         impl $name {
+            /// Iteration order used by the C++ configuration hash.
+            pub const DECLARATION_ORDER: &'static [&'static str] = &[$(stringify!($key),)*];
             /// The value of an option; `None` when it is not a member.
             pub fn option(&self, key: &str) -> Option<$crate::ConfigOption> {
                 let mut option = $crate::defs::PRINT_CONFIG.get(key)?.default_option();

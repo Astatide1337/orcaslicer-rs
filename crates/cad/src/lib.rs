@@ -239,7 +239,7 @@ impl Document {
             return Ok(d);
         }
         if version < 4 {
-            return Err("CAD recipe format v3 or earlier is unsupported");
+            return Err("older version of CAD recipe (v3 or earlier)");
         }
         if version > 6 {
             return Err("CAD recipe saved with a newer version");
@@ -268,3 +268,17 @@ impl Document {
 }
 mod solid;
 pub use solid::Body;
+pub mod import;
+pub mod inference;
+mod prism;
+pub mod standards;
+impl Document {
+    pub fn clear(&mut self) {
+        *self = Self::default()
+    }
+    pub fn preview(&self, candidate: Feature) -> Result<Vec<Body>> {
+        let mut tmp = Self { recipe: self.recipe.clone(), ..Default::default() };
+        tmp.recipe.features.push(candidate);
+        tmp.recompute()
+    }
+}

@@ -1,7 +1,7 @@
-//! StatusPanel controls, firmware and the read-only LIST_INFO media channel.
+//! StatusPanel controls, firmware.
 use super::*;
 use orca_device::{LightEffect, MachineStatus, PrinterConfig};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 const SPEEDS: [&str; 4] = ["Silent", "Standard", "Sport", "Ludicrous"];
 const MIN_EXTRUDE: f32 = 170.;
@@ -21,7 +21,6 @@ pub(super) struct Controls {
     target: [Option<i32>; 3],
     fans: [Option<i32>; 3],
     history: Vec<(String, String, i32)>,
-    media: Media,
     confirm: bool,
 }
 impl Controls {
@@ -43,16 +42,7 @@ impl Controls {
             }
         }
     }
-    pub fn reply(&mut self, packet: &str) -> Result<(), String> {
-        self.media.receive(serde_json::from_str(packet).map_err(|e| format!("{e}"))?)
-    }
-    pub fn details(
-        &mut self,
-        ui: &mut Ui,
-        cat: &Language,
-        s: &MachineStatus,
-        agent: &mut Option<Box<dyn LanAgent>>,
-    ) -> Result<Option<Command>, String> {
+    pub fn details(&mut self, ui: &mut Ui, cat: &Language, s: &MachineStatus) -> Result<Option<Command>, String> {
         let mut command = None;
         match self.page {
             Page::History => {
@@ -66,11 +56,6 @@ impl Controls {
                         ui.end_row();
                     }
                 });
-            }
-            Page::Media => {
-                if let Some(agent) = agent {
-                    self.media.show(ui, cat, agent.as_mut())?;
-                }
             }
             Page::Hardware => {
                 ui.heading(cat.tr("Firmware"));
@@ -247,70 +232,6 @@ impl Controls {
     }
 }
 
-#[derive(Default)]
-struct Media {
-    sequence: u32,
-    selected: usize,
-    pending: Option<(u32, usize)>,
-    files: Vec<(i64, String, u64)>,
-}
-impl Media {
-    fn receive(&mut self, root: Value) -> Result<(), String> {
-        let Some((seq, kind)) = self.pending else { return Ok(()) };
-        if root["sequence"] != seq {
-            return Ok(());
-        }
-        self.pending = None;
-        if kind != self.selected {
-            return Ok(());
-        }
-        if root["result"] != 0 {
-            return Err(format!("LIST_INFO {}", root["result"]));
-        }
-        let rows = root["reply"]["file_lists"].as_array().ok_or("Missing file list")?;
-        let mut files = Vec::new();
-        for f in rows {
-            if kind > 0 && f["path"].as_str().unwrap_or_default().is_empty() {
-                return Err("Unexpected file type".into());
-            }
-            files.push((
-                f["time"].as_i64().unwrap_or_default(),
-                f["name"].as_str().ok_or("Missing file name")?.to_owned(),
-                f["size"].as_u64().ok_or("Missing size")?,
-            ));
-        }
-        files.sort_by_key(|row| std::cmp::Reverse(row.0));
-        self.files = files;
-        Ok(())
-    }
-    fn show(&mut self, ui: &mut Ui, cat: &Language, agent: &mut dyn LanAgent) -> Result<(), String> {
-        let mut request = false;
-        ui.horizontal(|ui| {
-            for (i, label) in ["Timelapse", "Video", "Model"].iter().enumerate() {
-                request |= ui.selectable_value(&mut self.selected, i, cat.tr(label)).clicked();
-            }
-            request |= ui.button(cat.tr("Refresh")).clicked();
-        });
-        if request {
-            let seq = self.sequence;
-            self.sequence = seq.wrapping_add(1);
-            self.files.clear();
-            self.pending = None;
-            let kind = ["timelapse", "video", "model"][self.selected];
-            agent.media(
-                &json!({"cmdtype":1,"sequence":seq,"req":{"type":kind,"api_version":2,"notify":"DETAIL"}}).to_string(),
-            )?;
-            self.pending = Some((seq, self.selected));
-        }
-        if self.pending.is_some() {
-            ui.spinner();
-        }
-        for (_, name, size) in &self.files {
-            ui.label(format!("{name}   {size} B"));
-        }
-        Ok(())
-    }
-}
 pub(super) fn can_send(s: &MachineStatus) -> bool {
     s.nozzle_rack.allow_print(s.supports_nozzle_rack)
         && !s.upgrade.force_upgrade
@@ -324,11 +245,6 @@ mod tests {
     use super::*;
     #[test]
     fn list_reply_and_preflight() {
-        let mut media = Media { pending: Some((3, 0)), ..Default::default() };
-        media.receive(json!({"sequence":2,"result":0})).unwrap();
-        assert!(media.pending.is_some());
-        media.receive(json!({"sequence":3,"result":0,"reply":{"file_lists":[{"time":3,"size":9,"name":"old"},{"time":4,"size":11,"name":"new"}]}})).unwrap();
-        assert_eq!(media.files[0].1, "new");
         let mut s = MachineStatus::default();
         assert!(can_send(&s));
         s.supports_nozzle_rack = true;

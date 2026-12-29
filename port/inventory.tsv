@@ -1,5 +1,5 @@
 path	loc	status	rust	evidence
-src/OrcaSlicer.cpp	8677	partial	crates/cli,crates/plates/src/arrangement.rs	oracle/cli/slice.py,oracle/cli/options.py,oracle/arrange/step.sh,oracle/cli/arrange.py,oracle/platforms/check.sh,oracle/platforms/compare.py
+src/OrcaSlicer.cpp	8677	partial	crates/cli,crates/plates/src/arrangement.rs	oracle/cli/slice.py,oracle/cli/options.py,oracle/arrange/step.sh,oracle/cli/arrange.py,oracle/platforms/check.sh,oracle/platforms/compare.py; oracle/cli/slicedata.py
 src/OrcaSlicer.hpp	99	todo		
 src/OrcaSlicer_app_msvc.cpp	321	todo		
 src/dev-utils/BaseException.cpp	412	todo		
@@ -77,7 +77,7 @@ src/libslic3r/Arrange.cpp	1468	partial	crates/arrange	oracle/arrange/run.sh orac
 src/libslic3r/Arrange.hpp	266	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh
 src/libslic3r/BeltBrim.cpp	602	todo		
 src/libslic3r/BeltBrim.hpp	178	todo		
-src/libslic3r/BeltGCode.cpp	51	todo		
+src/libslic3r/BeltGCode.cpp	51	ported	orca-export,orca-gcode	Exporter installs belt kinematics and normal lift, emits four belt header values, and applies the plate-relative forward origin transform in layer.rs
 src/libslic3r/BeltGCode.hpp	25	todo		
 src/libslic3r/BeltPurge.cpp	433	todo		
 src/libslic3r/BeltSliceStrategy.cpp	82	partial	crates/slices/src/belt.rs	oracle/belt/run.sh
@@ -103,14 +103,14 @@ src/libslic3r/CAD/SketchConstraints.cpp	312	partial	crates/cad	oracle/cad/compar
 src/libslic3r/CAD/SketchConstraints.hpp	69	partial	crates/cad	oracle/cad/compare.py,crates/cad/tests/document.rs
 src/libslic3r/CAD/SketchEngine.cpp	2577	partial	crates/cad	oracle/cad/compare.py,crates/cad/tests/document.rs
 src/libslic3r/CAD/SketchEngine.hpp	359	partial	crates/cad	oracle/cad/compare.py,crates/cad/tests/document.rs
-src/libslic3r/CAD/SketchImport.cpp	159	todo		
-src/libslic3r/CAD/SketchImport.hpp	45	todo		
-src/libslic3r/CAD/SketchInference.cpp	255	todo		
-src/libslic3r/CAD/SketchInference.hpp	61	todo		
-src/libslic3r/CAD/SketchSolver.cpp	685	todo		
-src/libslic3r/CAD/SketchSolver.hpp	44	todo		
-src/libslic3r/CAD/ThreadStandards.cpp	97	todo		
-src/libslic3r/CAD/ThreadStandards.hpp	41	todo		
+src/libslic3r/CAD/SketchImport.cpp	159	partial	crates/cad/src/import.rs	crates/cad/tests/document.rs,oracle/cad/main.cpp
+src/libslic3r/CAD/SketchImport.hpp	45	partial	crates/cad/src/import.rs	crates/cad/tests/document.rs,oracle/cad/main.cpp
+src/libslic3r/CAD/SketchInference.cpp	255	partial	crates/cad/src/inference.rs	crates/cad/tests/document.rs,oracle/cad/main.cpp
+src/libslic3r/CAD/SketchInference.hpp	61	partial	crates/cad/src/inference.rs	crates/cad/tests/document.rs,oracle/cad/main.cpp
+src/libslic3r/CAD/SketchSolver.cpp	685	partial	crates/cad/src/solver.rs	crates/cad/tests/document.rs,oracle/cad/main.cpp
+src/libslic3r/CAD/SketchSolver.hpp	44	partial	crates/cad/src/solver.rs	crates/cad/tests/document.rs,oracle/cad/main.cpp
+src/libslic3r/CAD/ThreadStandards.cpp	97	partial	crates/cad/src/standards.rs	crates/cad/tests/document.rs,oracle/cad/main.cpp
+src/libslic3r/CAD/ThreadStandards.hpp	41	partial	crates/cad/src/standards.rs	crates/cad/tests/document.rs,oracle/cad/main.cpp
 src/libslic3r/CSGMesh/CSGMesh.hpp	125	todo		
 src/libslic3r/CSGMesh/CSGMeshCopy.hpp	84	todo		
 src/libslic3r/CSGMesh/ModelToCSGMesh.hpp	96	todo		
@@ -122,8 +122,8 @@ src/libslic3r/Circle.cpp	633	partial	crates/geometry	oracle/geometry/run.sh orac
 src/libslic3r/Circle.hpp	147	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/ClipperUtils.cpp	1578	ported	crates/geometry/src/clip.rs,crates/geometry	oracle/clip/run.sh,oracle/geometry/regions.sh
 src/libslic3r/ClipperUtils.hpp	618	ported	crates/geometry/src/clip.rs,crates/geometry	oracle/clip/run.sh,oracle/geometry/regions.sh
-src/libslic3r/ClipperZUtils.cpp	80	todo		
-src/libslic3r/ClipperZUtils.hpp	160	todo		
+src/libslic3r/ClipperZUtils.cpp	80	verified	orca-geometry	oracle/utils/clipz seed 73857: exact Z-labelled paths, signed areas and intersection visitation
+src/libslic3r/ClipperZUtils.hpp	160	verified	orca-geometry	Label conversion, repeat-start behavior and intersection visitor compared by oracle/utils/clipz seed 73857
 src/libslic3r/Color.cpp	436	todo		
 src/libslic3r/Color.hpp	188	todo		
 src/libslic3r/ColorDecomposeRecipe.cpp	532	partial	crates/config/src/mixer/color.rs	oracle/config/run.sh; measured blend lookup only
@@ -136,8 +136,8 @@ src/libslic3r/ConnectedBodies.hpp	63	partial	crates/slicer/src/print	oracle/prin
 src/libslic3r/ContourZ.cpp	252	ported	crates/slicer/src/print/contour_z.rs	oracle/contour_z/run.sh
 src/libslic3r/CustomGCode.cpp	117	partial	crates/model	oracle/model/run.sh
 src/libslic3r/CustomGCode.hpp	103	partial	crates/model	oracle/model/run.sh
-src/libslic3r/CutSurface.cpp	4129	todo		
-src/libslic3r/CutSurface.hpp	78	todo		
+src/libslic3r/CutSurface.cpp	4129	partial	crates/edit/src/emboss/surface.rs,crates/gui/src/operations.rs	oracle/edit/surface.py,cargo test -p orca-gui
+src/libslic3r/CutSurface.hpp	78	partial	crates/edit/src/emboss/surface.rs,crates/gui/src/operations.rs	oracle/edit/surface.py,cargo test -p orca-gui
 src/libslic3r/CutUtils.cpp	776	partial	crates/edit/src/cut.rs	oracle/edit/run.sh
 src/libslic3r/CutUtils.hpp	76	partial	crates/edit/src/cut.rs	oracle/edit/run.sh
 src/libslic3r/DropOldestQueue.hpp	71	todo		
@@ -288,7 +288,7 @@ src/libslic3r/GCode/ExclusionVolumeTravelAvoidance.hpp	78	partial	crates/export/
 src/libslic3r/GCode/ExtrusionProcessor.hpp	718	partial	crates/slicer/src/print/curled.rs	oracle/curled/run.sh
 src/libslic3r/GCode/FanMover.cpp	550	ported	crates/gcode/src/fan.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/FanMover.hpp	107	ported	crates/gcode/src/fan.rs	oracle/gcode/run.sh
-src/libslic3r/GCode/GCodeProcessor.cpp	8595	partial	crates/gcode/src/processor	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics
+src/libslic3r/GCode/GCodeProcessor.cpp	8595	partial	crates/gcode/src/processor	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics; oracle/cli/slicedata.py
 src/libslic3r/GCode/GCodeProcessor.hpp	1818	partial	crates/gcode/src/processor	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics
 src/libslic3r/GCode/GCodeStatistics.cpp	200	ported	crates/gcode/src/statistics.rs	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics
 src/libslic3r/GCode/GCodeStatistics.hpp	16	ported	crates/gcode/src/statistics.rs	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics
@@ -458,7 +458,7 @@ src/libslic3r/PresetCacheFormat.cpp	666	partial	crates/presets	oracle/presets/op
 src/libslic3r/PresetCacheFormat.hpp	213	partial	crates/presets	oracle/presets/opc.sh
 src/libslic3r/PrincipalComponents2D.cpp	146	partial	crates/perimeters	oracle/bridge/run.sh
 src/libslic3r/PrincipalComponents2D.hpp	23	partial	crates/perimeters	oracle/bridge/run.sh
-src/libslic3r/Print.cpp	7343	partial	crates/export/src/plate.rs	oracle/export/compare.py s7; first-layer islands, brims and skirts
+src/libslic3r/Print.cpp	7343	partial	crates/export/src/plate.rs,crates/cli/src/cache.rs	oracle/export/compare.py s7; first-layer islands, brims and skirts; oracle/cli/slicedata.py
 src/libslic3r/Print.hpp	1701	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/PrintApply.cpp	2341	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/PrintBase.cpp	171	partial	crates/export/src/placeholders.rs	oracle/cli/arrange.py 715 1 1 15
@@ -472,8 +472,8 @@ src/libslic3r/PrintRegion.cpp	120	partial	crates/slicer/src/print	oracle/print/r
 src/libslic3r/PrinterBedAssets.hpp	20	todo		
 src/libslic3r/ProjectTask.cpp	198	todo		
 src/libslic3r/ProjectTask.hpp	350	todo		
-src/libslic3r/PublishSettings.cpp	628	todo		
-src/libslic3r/PublishSettings.hpp	161	todo		
+src/libslic3r/PublishSettings.cpp	628	ported	crates/presets/src/publish.rs,crates/presets/src/publish/apply.rs,crates/presets/src/publish/metadata.rs	oracle/publish/compare.py,cargo test -p orca-presets --test publish
+src/libslic3r/PublishSettings.hpp	161	ported	crates/presets/src/publish.rs	oracle/publish/compare.py,cargo test -p orca-presets --test publish
 src/libslic3r/QuadricEdgeCollapse.cpp	983	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
 src/libslic3r/QuadricEdgeCollapse.hpp	30	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
 src/libslic3r/SLA/AGGRaster.hpp	233	partial	crates/sla/src/lib.rs	oracle/sla/run.sh
@@ -557,28 +557,28 @@ src/libslic3r/Tesselate.hpp	26	ported	crates/geometry/src/tessellate.rs	oracle/g
 src/libslic3r/TextConfiguration.hpp	189	partial	crates/model	metadata only
 src/libslic3r/TextureBake/TextureBakeDebug.cpp	227	todo		
 src/libslic3r/TextureBake/TextureBakeDebug.hpp	126	todo		
-src/libslic3r/TextureBake/TextureBakeDecimate.cpp	572	todo		
-src/libslic3r/TextureBake/TextureBakeDecimate.hpp	76	todo		
-src/libslic3r/TextureBake/TextureBakeDisplace.cpp	292	todo		
-src/libslic3r/TextureBake/TextureBakeDisplace.hpp	69	todo		
+src/libslic3r/TextureBake/TextureBakeDecimate.cpp	572	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakeDecimate.hpp	76	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakeDisplace.cpp	292	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakeDisplace.hpp	69	partial	crates/edit/src/bake	oracle/texture/bake.py
 src/libslic3r/TextureBake/TextureBakeFlip.cpp	219	todo		
 src/libslic3r/TextureBake/TextureBakeFlip.hpp	58	todo		
-src/libslic3r/TextureBake/TextureBakeIndex.cpp	28	todo		
-src/libslic3r/TextureBake/TextureBakeIndex.hpp	160	todo		
-src/libslic3r/TextureBake/TextureBakeMesh.cpp	78	todo		
-src/libslic3r/TextureBake/TextureBakeMesh.hpp	24	todo		
-src/libslic3r/TextureBake/TextureBakePipeline.cpp	403	todo		
-src/libslic3r/TextureBake/TextureBakePipeline.hpp	175	todo		
-src/libslic3r/TextureBake/TextureBakeRegularize.cpp	400	todo		
-src/libslic3r/TextureBake/TextureBakeRegularize.hpp	74	todo		
+src/libslic3r/TextureBake/TextureBakeIndex.cpp	28	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakeIndex.hpp	160	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakeMesh.cpp	78	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakeMesh.hpp	24	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakePipeline.cpp	403	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakePipeline.hpp	175	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakeRegularize.cpp	400	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakeRegularize.hpp	74	partial	crates/edit/src/bake	oracle/texture/bake.py
 src/libslic3r/TextureBake/TextureBakeRelocate.cpp	211	todo		
 src/libslic3r/TextureBake/TextureBakeRelocate.hpp	73	todo		
 src/libslic3r/TextureBake/TextureBakeRepair.cpp	241	todo		
 src/libslic3r/TextureBake/TextureBakeRepair.hpp	54	todo		
-src/libslic3r/TextureBake/TextureBakeSubdivide.cpp	492	todo		
-src/libslic3r/TextureBake/TextureBakeSubdivide.hpp	99	todo		
-src/libslic3r/TextureDisplacement.cpp	5980	partial	crates/edit/src/texture.rs,crates/edit/src/texture/adjust.rs,crates/edit/src/texture/adaptive.rs	oracle/edit/run.sh
-src/libslic3r/TextureDisplacement.hpp	1354	partial	crates/edit/src/texture.rs	oracle/edit/run.sh
+src/libslic3r/TextureBake/TextureBakeSubdivide.cpp	492	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakeSubdivide.hpp	99	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureDisplacement.cpp	5980	partial	crates/edit/src/texture.rs,crates/edit/src/texture/adjust.rs,crates/edit/src/texture/adaptive.rs	oracle/edit/run.sh,oracle/texture/uv.py
+src/libslic3r/TextureDisplacement.hpp	1354	partial	crates/edit/src/texture.rs	oracle/edit/run.sh,oracle/texture/uv.py
 src/libslic3r/TexturePainting.cpp	758	partial	crates/project	oracle/formats/compare.py
 src/libslic3r/TexturePainting.hpp	137	partial	crates/project	oracle/formats/compare.py
 src/libslic3r/TextureToColor/Callbacks.hpp	15	todo		
@@ -757,24 +757,24 @@ src/slic3r/GUI/CAD/McpControl.cpp	2304	partial	crates/gui/src/mcp.rs	oracle/cad/
 src/slic3r/GUI/CAD/McpControl.hpp	26	partial	crates/gui/src/mcp.rs	oracle/cad/control.py,oracle/cad/tools.py
 src/slic3r/GUI/CAD/SketchInlineEditor.cpp	257	todo		
 src/slic3r/GUI/CAD/SketchInlineEditor.hpp	115	todo		
-src/slic3r/GUI/CaliHistoryDialog.cpp	1037	todo		
-src/slic3r/GUI/CaliHistoryDialog.hpp	122	todo		
+src/slic3r/GUI/CaliHistoryDialog.cpp	1037	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CaliHistoryDialog.hpp	122	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/Calibration.cpp	374	todo		
 src/slic3r/GUI/Calibration.hpp	73	todo		
 src/slic3r/GUI/CalibrationPanel.cpp	739	todo		
 src/slic3r/GUI/CalibrationPanel.hpp	143	todo		
-src/slic3r/GUI/CalibrationWizard.cpp	1833	todo		
-src/slic3r/GUI/CalibrationWizard.hpp	208	todo		
-src/slic3r/GUI/CalibrationWizardCaliPage.cpp	555	todo		
-src/slic3r/GUI/CalibrationWizardCaliPage.hpp	59	todo		
-src/slic3r/GUI/CalibrationWizardPage.cpp	1019	todo		
-src/slic3r/GUI/CalibrationWizardPage.hpp	360	todo		
-src/slic3r/GUI/CalibrationWizardPresetPage.cpp	2851	todo		
-src/slic3r/GUI/CalibrationWizardPresetPage.hpp	396	todo		
-src/slic3r/GUI/CalibrationWizardSavePage.cpp	2084	todo		
-src/slic3r/GUI/CalibrationWizardSavePage.hpp	359	todo		
-src/slic3r/GUI/CalibrationWizardStartPage.cpp	405	todo		
-src/slic3r/GUI/CalibrationWizardStartPage.hpp	94	todo		
+src/slic3r/GUI/CalibrationWizard.cpp	1833	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizard.hpp	208	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardCaliPage.cpp	555	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardCaliPage.hpp	59	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardPage.cpp	1019	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardPage.hpp	360	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardPresetPage.cpp	2851	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardPresetPage.hpp	396	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardSavePage.cpp	2084	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardSavePage.hpp	359	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardStartPage.cpp	405	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardStartPage.hpp	94	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/Camera.cpp	778	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Camera.hpp	208	todo		
 src/slic3r/GUI/CameraPopup.cpp	657	todo		
@@ -992,9 +992,9 @@ src/slic3r/GUI/Gizmos/GLGizmoBase.cpp	551	todo
 src/slic3r/GUI/Gizmos/GLGizmoBase.hpp	300	todo		
 src/slic3r/GUI/Gizmos/GLGizmoBrimEars.cpp	1238	partial	crates/edit/src/layout.rs,crates/gui/src/operations.rs,crates/gui/src/ears.rs	oracle/edit/run.sh,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoBrimEars.hpp	208	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
-src/slic3r/GUI/Gizmos/GLGizmoCut.cpp	4166	partial	crates/edit/src/cut.rs,crates/gui/src/gizmo.rs,crates/gui/src/gizmo/connectors.rs,crates/gui/src/gizmo/contours.rs	oracle/edit/run.sh,oracle/gui/gizmos.py,oracle/edit/placement.py
+src/slic3r/GUI/Gizmos/GLGizmoCut.cpp	4166	partial	crates/edit/src/cut.rs,crates/gui/src/gizmo.rs,crates/gui/src/gizmo/connectors.rs,crates/gui/src/gizmo/contours.rs,crates/gui/src/gizmo/plane.rs	oracle/edit/run.sh,oracle/gui/gizmos.py,oracle/edit/placement.py,oracle/edit/plane_drag_source.py
 src/slic3r/GUI/Gizmos/GLGizmoCut.hpp	413	todo		
-src/slic3r/GUI/Gizmos/GLGizmoEmboss.cpp	3912	partial	crates/gui,crates/gui/src/operations.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
+src/slic3r/GUI/Gizmos/GLGizmoEmboss.cpp	3912	partial	crates/gui,crates/gui/src/operations.rs,crates/edit/src/emboss.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/emboss.py
 src/slic3r/GUI/Gizmos/GLGizmoEmboss.hpp	249	todo		
 src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.cpp	933	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.hpp	114	todo		
@@ -1002,7 +1002,7 @@ src/slic3r/GUI/Gizmos/GLGizmoFlatten.cpp	312	partial	crates/edit/src/face.rs,cra
 src/slic3r/GUI/Gizmos/GLGizmoFlatten.hpp	77	partial	crates/edit/src/face.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.cpp	416	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.hpp	66	todo		
-src/slic3r/GUI/Gizmos/GLGizmoMeasure.cpp	2756	partial	crates/gui,crates/gui/src/gizmo.rs,crates/gui/src/plate_controls.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
+src/slic3r/GUI/Gizmos/GLGizmoMeasure.cpp	2756	partial	crates/gui,crates/gui/src/gizmo.rs,crates/gui/src/gizmo/readout.rs,crates/gui/src/plate_controls.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/measure_rows_source.py
 src/slic3r/GUI/Gizmos/GLGizmoMeasure.hpp	348	todo		
 src/slic3r/GUI/Gizmos/GLGizmoMeshBoolean.cpp	539	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoMeshBoolean.hpp	104	todo		
@@ -1014,7 +1014,7 @@ src/slic3r/GUI/Gizmos/GLGizmoPainterBase.cpp	1974	partial	crates/gui,crates/gui/
 src/slic3r/GUI/Gizmos/GLGizmoPainterBase.hpp	417	todo		
 src/slic3r/GUI/Gizmos/GLGizmoRotate.cpp	784	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoRotate.hpp	221	todo		
-src/slic3r/GUI/Gizmos/GLGizmoSVG.cpp	2317	partial	crates/gui/src/operations.rs	oracle/gui/gizmos.py
+src/slic3r/GUI/Gizmos/GLGizmoSVG.cpp	2317	partial	crates/gui/src/operations/svg.rs	oracle/gui/gizmos.py,cargo test -p orca-gui edit_embedded_side_svg
 src/slic3r/GUI/Gizmos/GLGizmoSVG.hpp	206	todo		
 src/slic3r/GUI/Gizmos/GLGizmoScale.cpp	549	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoScale.hpp	121	todo		
@@ -1022,7 +1022,7 @@ src/slic3r/GUI/Gizmos/GLGizmoSeam.cpp	357	partial	crates/gui	oracle/gui/tables.p
 src/slic3r/GUI/Gizmos/GLGizmoSeam.hpp	67	todo		
 src/slic3r/GUI/Gizmos/GLGizmoSimplify.cpp	740	partial	crates/edit/src/simplify.rs,crates/gui/src/gizmo.rs,crates/gui/src/edit_worker.rs	oracle/edit/run.sh,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoSimplify.hpp	160	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
-src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.cpp	8990	partial	crates/gui,crates/gui/src/painting.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
+src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.cpp	8990	partial	crates/gui,crates/gui/src/painting.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/palette_source.py
 src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.hpp	1301	todo		
 src/slic3r/GUI/Gizmos/GLGizmoUtils.cpp	193	todo		
 src/slic3r/GUI/Gizmos/GLGizmoUtils.hpp	40	todo		
@@ -1063,8 +1063,8 @@ src/slic3r/GUI/ImGuiWrapper.cpp	3705	todo
 src/slic3r/GUI/ImGuiWrapper.hpp	469	todo		
 src/slic3r/GUI/ImageDPIFrame.cpp	164	todo		
 src/slic3r/GUI/ImageDPIFrame.hpp	42	todo		
-src/slic3r/GUI/ImageGrid.cpp	792	todo		
-src/slic3r/GUI/ImageGrid.h	164	todo		
+src/slic3r/GUI/ImageGrid.cpp	792	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/ImageGrid.h	164	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/InstanceCheck.cpp	697	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/InstanceCheck.hpp	113	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/InstanceCheckMac.h	12	todo		
@@ -1080,7 +1080,7 @@ src/slic3r/GUI/Jobs/CreateFontNameImageJob.cpp	180	todo
 src/slic3r/GUI/Jobs/CreateFontNameImageJob.hpp	85	todo		
 src/slic3r/GUI/Jobs/CreateFontStyleImagesJob.cpp	166	todo		
 src/slic3r/GUI/Jobs/CreateFontStyleImagesJob.hpp	36	todo		
-src/slic3r/GUI/Jobs/EmbossJob.cpp	1617	todo		
+src/slic3r/GUI/Jobs/EmbossJob.cpp	1617	partial	crates/edit/src/emboss/surface.rs,crates/gui/src/operations.rs	oracle/edit/surface.py,cargo test -p orca-gui
 src/slic3r/GUI/Jobs/EmbossJob.hpp	269	todo		
 src/slic3r/GUI/Jobs/FillBedJob.cpp	439	todo		
 src/slic3r/GUI/Jobs/FillBedJob.hpp	52	todo		
@@ -1102,8 +1102,8 @@ src/slic3r/GUI/Jobs/SLAImportJob.cpp	166	todo
 src/slic3r/GUI/Jobs/SLAImportJob.hpp	45	todo		
 src/slic3r/GUI/Jobs/SendJob.cpp	477	todo		
 src/slic3r/GUI/Jobs/SendJob.hpp	77	todo		
-src/slic3r/GUI/Jobs/TextureDisplacementBakeJob.cpp	372	todo		
-src/slic3r/GUI/Jobs/TextureDisplacementBakeJob.hpp	112	todo		
+src/slic3r/GUI/Jobs/TextureDisplacementBakeJob.cpp	372	partial	crates/gui/src/painting.rs,crates/model/src/selector.rs	oracle/gui/gizmos.py,cargo test -p orca-gui color_bake
+src/slic3r/GUI/Jobs/TextureDisplacementBakeJob.hpp	112	partial	crates/gui/src/edit_worker.rs	cargo test -p orca-gui texture_on_painted_cube
 src/slic3r/GUI/Jobs/TextureDisplacementDebugJob.cpp	135	todo		
 src/slic3r/GUI/Jobs/TextureDisplacementDebugJob.hpp	93	todo		
 src/slic3r/GUI/Jobs/TextureDisplacementPrepareJob.cpp	156	todo		
@@ -1132,10 +1132,10 @@ src/slic3r/GUI/MainFrame.cpp	4947	partial	crates/gui	oracle/gui/tables.py,cargo 
 src/slic3r/GUI/MainFrame.hpp	604	todo		
 src/slic3r/GUI/MarkdownTip.cpp	360	todo		
 src/slic3r/GUI/MarkdownTip.hpp	77	todo		
-src/slic3r/GUI/MediaFilePanel.cpp	721	todo		
-src/slic3r/GUI/MediaFilePanel.h	120	todo		
-src/slic3r/GUI/MediaPlayCtrl.cpp	1138	todo		
-src/slic3r/GUI/MediaPlayCtrl.h	153	todo		
+src/slic3r/GUI/MediaFilePanel.cpp	721	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/MediaFilePanel.h	120	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/MediaPlayCtrl.cpp	1138	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/MediaPlayCtrl.h	153	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/MeshUtils.cpp	609	todo		
 src/slic3r/GUI/MeshUtils.hpp	260	todo		
 src/slic3r/GUI/MixedFilamentDialog.cpp	1855	todo		
@@ -1155,18 +1155,18 @@ src/slic3r/GUI/MsgDialog.cpp	915	todo
 src/slic3r/GUI/MsgDialog.hpp	477	todo		
 src/slic3r/GUI/MultiChoiceDialog.cpp	71	todo		
 src/slic3r/GUI/MultiChoiceDialog.hpp	43	todo		
-src/slic3r/GUI/MultiMachine.cpp	251	todo		
-src/slic3r/GUI/MultiMachine.hpp	126	todo		
-src/slic3r/GUI/MultiMachineManagerPage.cpp	776	todo		
-src/slic3r/GUI/MultiMachineManagerPage.hpp	124	todo		
-src/slic3r/GUI/MultiMachinePage.cpp	524	partial	crates/gui/src/pages.rs	oracle/gui/tables.py
-src/slic3r/GUI/MultiMachinePage.hpp	117	partial	crates/gui/src/pages.rs	oracle/gui/tables.py
+src/slic3r/GUI/MultiMachine.cpp	251	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/MultiMachine.hpp	126	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/MultiMachineManagerPage.cpp	776	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/MultiMachineManagerPage.hpp	124	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/MultiMachinePage.cpp	524	partial	crates/gui/src/pages.rs,crates/gui/src/device/multi.rs	oracle/gui/tables.py
+src/slic3r/GUI/MultiMachinePage.hpp	117	partial	crates/gui/src/pages.rs,crates/gui/src/device/multi.rs	oracle/gui/tables.py
 src/slic3r/GUI/MultiPrintJob.cpp	7	todo		
 src/slic3r/GUI/MultiPrintJob.hpp	10	todo		
 src/slic3r/GUI/MultiSendMachineModel.cpp	38	todo		
 src/slic3r/GUI/MultiSendMachineModel.hpp	26	todo		
-src/slic3r/GUI/MultiTaskManagerPage.cpp	1557	todo		
-src/slic3r/GUI/MultiTaskManagerPage.hpp	215	todo		
+src/slic3r/GUI/MultiTaskManagerPage.cpp	1557	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/MultiTaskManagerPage.hpp	215	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/NativeCommands.cpp	680	todo		
 src/slic3r/GUI/NativeCommands.hpp	41	todo		
 src/slic3r/GUI/NetworkPluginDialog.cpp	352	todo		
@@ -1226,7 +1226,7 @@ src/slic3r/GUI/Preferences.cpp	2589	partial	crates/gui	oracle/app_config,cargo t
 src/slic3r/GUI/Preferences.hpp	142	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/PresetBundleDialog.cpp	441	todo		
 src/slic3r/GUI/PresetBundleDialog.hpp	102	todo		
-src/slic3r/GUI/PresetComboBoxes.cpp	2187	todo		
+src/slic3r/GUI/PresetComboBoxes.cpp	2187	partial	crates/gui/src/chooser.rs,crates/gui/src/profiles.rs	oracle/gui/chooser.py,cargo test -p orca-gui chooser::tests
 src/slic3r/GUI/PresetComboBoxes.hpp	295	todo		
 src/slic3r/GUI/PresetHints.cpp	318	todo		
 src/slic3r/GUI/PresetHints.hpp	37	todo		
@@ -1237,8 +1237,8 @@ src/slic3r/GUI/PrintHostDialogs.hpp	315	partial	crates/gui/src/send.rs	oracle/gu
 src/slic3r/GUI/PrintOptionsDialog.cpp	1913	todo		
 src/slic3r/GUI/PrintOptionsDialog.hpp	227	todo		
 src/slic3r/GUI/Printer/BambuTunnel.h	160	todo		
-src/slic3r/GUI/Printer/PrinterFileSystem.cpp	1910	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/Printer/PrinterFileSystem.h	417	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/Printer/PrinterFileSystem.cpp	1910	partial	crates/gui/src/device/controls.rs,crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py,oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/Printer/PrinterFileSystem.h	417	partial	crates/gui/src/device/controls.rs,crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py,oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/PrinterCloudAuthDialog.cpp	119	todo		
 src/slic3r/GUI/PrinterCloudAuthDialog.hpp	55	todo		
 src/slic3r/GUI/PrinterWebView.cpp	393	partial	crates/gui/src/send.rs	oracle/gui/tables.py
@@ -1255,8 +1255,8 @@ src/slic3r/GUI/Project.cpp	585	partial	crates/gui/src/pages/project.rs	oracle/gu
 src/slic3r/GUI/Project.hpp	119	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
 src/slic3r/GUI/ProjectDirtyStateManager.cpp	220	todo		
 src/slic3r/GUI/ProjectDirtyStateManager.hpp	70	todo		
-src/slic3r/GUI/PublishSettingsDialog.cpp	2488	todo		
-src/slic3r/GUI/PublishSettingsDialog.hpp	326	todo		
+src/slic3r/GUI/PublishSettingsDialog.cpp	2488	partial	crates/gui/src/publish.rs,crates/gui/src/publish/choices.rs	ORCA_GUI_PUBLISH=1 oracle/gui/flow.py,cargo test -p orca-gui publish
+src/slic3r/GUI/PublishSettingsDialog.hpp	326	partial	crates/gui/src/publish/choices.rs	ORCA_GUI_PUBLISH=1 oracle/gui/flow.py,cargo test -p orca-gui publish
 src/slic3r/GUI/PurgeModeDialog.cpp	272	todo		
 src/slic3r/GUI/PurgeModeDialog.hpp	72	todo		
 src/slic3r/GUI/RammingChart.cpp	346	todo		
@@ -1287,8 +1287,8 @@ src/slic3r/GUI/SelectMachinePop.cpp	1113	todo
 src/slic3r/GUI/SelectMachinePop.hpp	238	todo		
 src/slic3r/GUI/Selection.cpp	3465	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Selection.hpp	489	todo		
-src/slic3r/GUI/SendMultiMachinePage.cpp	1796	todo		
-src/slic3r/GUI/SendMultiMachinePage.hpp	226	todo		
+src/slic3r/GUI/SendMultiMachinePage.cpp	1796	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/SendMultiMachinePage.hpp	226	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/SendSystemInfoDialog.cpp	832	todo		
 src/slic3r/GUI/SendSystemInfoDialog.hpp	14	todo		
 src/slic3r/GUI/SendToPrinter.cpp	2098	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
@@ -1317,14 +1317,14 @@ src/slic3r/GUI/SurfaceDrag.cpp	739	todo
 src/slic3r/GUI/SurfaceDrag.hpp	171	todo		
 src/slic3r/GUI/SyncAmsInfoDialog.cpp	3401	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/SyncAmsInfoDialog.hpp	401	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/Tab.cpp	10197	partial	crates/gui	oracle/gui/tables.py,oracle/gui/toggles.py,cargo test -p orca-gui
+src/slic3r/GUI/Tab.cpp	10197	partial	crates/gui	oracle/gui/tables.py,oracle/gui/layout.py,oracle/gui/toggles.py,cargo test -p orca-gui
 src/slic3r/GUI/Tab.hpp	848	todo		
 src/slic3r/GUI/TabButton.cpp	245	todo		
 src/slic3r/GUI/TabButton.hpp	74	todo		
 src/slic3r/GUI/Tabbook.cpp	225	todo		
 src/slic3r/GUI/Tabbook.hpp	419	todo		
-src/slic3r/GUI/TaskManager.cpp	450	todo		
-src/slic3r/GUI/TaskManager.hpp	200	todo		
+src/slic3r/GUI/TaskManager.cpp	450	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/TaskManager.hpp	200	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/TerminalDialog.cpp	185	todo		
 src/slic3r/GUI/TerminalDialog.hpp	45	todo		
 src/slic3r/GUI/TextLines.cpp	372	todo		
@@ -1341,8 +1341,8 @@ src/slic3r/GUI/TickCode.cpp	212	todo
 src/slic3r/GUI/TickCode.hpp	62	todo		
 src/slic3r/GUI/TroubleshootDialog.cpp	1493	todo		
 src/slic3r/GUI/TroubleshootDialog.hpp	216	todo		
-src/slic3r/GUI/UVEditorCanvas.cpp	2309	todo		
-src/slic3r/GUI/UVEditorCanvas.hpp	460	todo		
+src/slic3r/GUI/UVEditorCanvas.cpp	2309	partial	crates/gui/src/painting/uv_editor.rs	cargo test -p orca-gui edit_cube_and_bake
+src/slic3r/GUI/UVEditorCanvas.hpp	460	partial	crates/gui/src/painting/uv_editor.rs	cargo test -p orca-gui edit_cube_and_bake
 src/slic3r/GUI/UnsavedChangesDialog.cpp	2649	partial	crates/gui/src/profiles.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
 src/slic3r/GUI/UnsavedChangesDialog.hpp	506	todo		
 src/slic3r/GUI/UpdateDialogs.cpp	409	todo		
@@ -1489,7 +1489,7 @@ src/slic3r/Utils/CalibUtils.hpp	110	todo
 src/slic3r/Utils/CloudDeleteQueue.cpp	205	todo		
 src/slic3r/Utils/CloudDeleteQueue.hpp	114	todo		
 src/slic3r/Utils/CloudProvider.hpp	11	todo		
-src/slic3r/Utils/ColorSpaceConvert.cpp	260	partial	Codex	orca-device mapping implements RGB to Lab and DeltaE76; other color conversions open
+src/slic3r/Utils/ColorSpaceConvert.cpp	260	partial	crates/device,crates/edit/src/texture/palette.rs	orca-device mapping implements RGB to Lab and DeltaE76; DeltaE00 via oracle/edit/palette_source.py, other conversions open
 src/slic3r/Utils/ColorSpaceConvert.hpp	26	partial	Codex	orca-device mapping implements RGB to Lab and DeltaE76; other color conversions open
 src/slic3r/Utils/CrealityCfs.cpp	89	verified	orca-hosts	oracle/utils/creality/run.sh seed 63121 matched all 203 CFS reports
 src/slic3r/Utils/CrealityCfs.hpp	19	verified	orca-hosts	CrealityCfsSlot and parse_creality_cfs_response; oracle/utils/creality
@@ -1717,7 +1717,7 @@ tests/libslic3r/test_assemble_list.cpp	272	todo
 tests/libslic3r/test_bambu_networking.cpp	101	todo		
 tests/libslic3r/test_belt_brim.cpp	435	todo		
 tests/libslic3r/test_buildvolume.cpp	89	todo		
-tests/libslic3r/test_caddocument.cpp	9305	todo		
+tests/libslic3r/test_caddocument.cpp	9305	partial	crates/cad/tests/document.rs	oracle/cad/cases.py
 tests/libslic3r/test_calib.cpp	115	todo		
 tests/libslic3r/test_clipper_offset.cpp	221	todo		
 tests/libslic3r/test_clipper_utils.cpp	813	todo		

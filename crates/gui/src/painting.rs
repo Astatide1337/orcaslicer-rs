@@ -1,4 +1,5 @@
 //! Mesh hit testing and editing in the volume's coordinate system.
+mod uv_editor;
 use super::*;
 use crate::section::Section;
 use glam::Mat4;
@@ -164,6 +165,13 @@ impl Brush {
 }
 
 struct Texture {
+    colors: bool,
+    has_color: bool,
+    uv: Option<uv_editor::Canvas>,
+    unwrap: bool,
+    seam: f32,
+    refine: bool,
+    edge: f64,
     projection: usize,
     tile: usize,
     scale: f32,
@@ -180,7 +188,14 @@ struct Texture {
 impl Default for Texture {
     fn default() -> Self {
         Self {
+            colors: false,
+            has_color: false,
             projection: 0,
+            uv: None,
+            unwrap: false,
+            seam: 30.,
+            refine: true,
+            edge: 1.,
             tile: 1,
             scale: 12.5,
             angle: 0.,
@@ -196,6 +211,15 @@ impl Default for Texture {
     }
 }
 impl Texture {
+    fn load(&mut self, png: Vec<u8>) {
+        // The library encodes monochrome sources as Luma8 and colour as RGB8.
+        self.has_color = image::ImageReader::with_format(std::io::Cursor::new(&png), image::ImageFormat::Png)
+            .into_decoder()
+            .is_ok_and(|d| image::ImageDecoder::color_type(&d).has_color());
+        self.colors &= self.has_color;
+        self.png = png;
+    }
+
     fn controls(&mut self, ui: &mut Ui, options: &mut orca_edit::texture::Options) {
         for (label, index, choices) in [
             ("Projection", &mut self.projection, ["Triplanar", "Cylindrical", "Spherical"]),
@@ -212,7 +236,10 @@ impl Texture {
         for (v, prefix) in self.offset.iter_mut().zip(["Offset X ", "Y "]) {
             ui.add(DragValue::new(v).speed(0.01).prefix(prefix));
         }
-        ui.checkbox(&mut self.invert, "Invert");
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.invert, "Invert");
+            ui.add_enabled(self.has_color, Checkbox::new(&mut self.colors, "Colors"));
+        });
         let a = &mut self.adjustments;
         for (field, label, range) in [
             (&mut a.brightness, "Brightness", -1.0..=1.),
@@ -224,6 +251,15 @@ impl Texture {
             ui.add(Slider::new(field, range).text(label));
         }
         ui.add(Slider::new(&mut self.midlevel, 0.0..=1.).text("Midlevel"));
+        if self.unwrap {
+            ui.label("UV edits use the original mesh");
+            return;
+        }
+        ui.checkbox(&mut self.refine, "Refine mesh");
+        if self.refine {
+            ui.add(DragValue::new(&mut self.edge).speed(0.05).range(0.01..=100.).prefix("Edge length ").suffix(" mm"));
+            return;
+        }
         ui.add(Slider::new(&mut self.smoothing, 0.0..=1.).text("Edge smoothing"));
         ui.checkbox(&mut options.displace_border, "Displace border");
         ui.add(DragValue::new(&mut options.smooth_iterations).range(0..=100).prefix("Smoothing iterations "));
@@ -241,7 +277,7 @@ fn texture(s: &mut scene::Scene, settings: &[Texture], options: orca_edit::textu
         .filter(|(_, t)| !t.png.is_empty())
         .map(|(slot, settings)| Layer {
             adjustments: settings.adjustments,
-            color_enabled: false,
+            color_enabled: settings.colors && settings.has_color,
             projection: [Projection::Triplanar, Projection::Cylindrical, Projection::Spherical][settings.projection],
             edge_smoothing: settings.smoothing,
             slot,
@@ -256,13 +292,64 @@ fn texture(s: &mut scene::Scene, settings: &[Texture], options: orca_edit::textu
             blend: [Blend::Add, Blend::Subtract, Blend::Multiply, Blend::Divide, Blend::Override][settings.blend],
         })
         .collect();
+    let mixed = s.config.bools("filament_is_mixed").unwrap_or_default();
+    let palette: Vec<_> = s
+        .config
+        .strings("filament_colour")
+        .unwrap_or_default()
+        .iter()
+        .take(32)
+        .enumerate()
+        .filter(|(index, _)| mixed.get(*index) != Some(&1))
+        .map(|(i, text)| {
+            let [r, g, b, _] = orca_config::flush::parse_color4(text);
+            (i as u8, ([r, g, b], false))
+        })
+        .collect();
+    if layers.iter().any(|l| l.color_enabled) && palette.is_empty() {
+        return Err("No physical filament colors".into());
+    }
+    let mut lookup = texture::quantizer(&palette.iter().map(|p| p.1).collect::<Vec<_>>());
     for v in &mut o.volumes {
         if layers.iter().all(|l| v.texture_displacement_facets[l.slot].is_empty()) {
             continue;
         }
-        let mesh = texture::displace(v, &layers, options, |percent| crate::edit_worker::progress(percent, 100))?;
-        if mesh.vertices() == v.mesh.vertices() {
-            return Err("No vertices displaced".into());
+        let progress = |percent| crate::edit_worker::progress(percent, 100);
+        let active = layers.iter().filter(|l| !v.texture_displacement_facets[l.slot].is_empty());
+        let mut layouts = std::collections::HashMap::new();
+        for l in active.clone().filter(|l| settings[l.slot].unwrap) {
+            let canvas = settings[l.slot].uv.as_ref().ok_or("Open UV Editor to unwrap the painted patch")?;
+            if !Arc::ptr_eq(&canvas.mesh, &v.mesh) || canvas.paint != v.texture_displacement_facets[l.slot] {
+                return Err("Paint changed. Unwrap the patch again.".into());
+            }
+            layouts.insert(l.slot, canvas.edits.per_vertex(&canvas.layout, v.mesh.vertices().len()));
+        }
+        // Colors belong to the original faces, so painted colors keep the topology.
+        let refine = active.clone().all(|l| settings[l.slot].refine && !l.color_enabled);
+        let refined = if layouts.is_empty() && refine {
+            let length = active.map(|l| settings[l.slot].edge).fold(f64::MAX, f64::min);
+            texture::refined(v, &layers, length, progress)?
+        } else {
+            None
+        };
+        let texture::Bake { mesh, colors } = match refined {
+            Some(mesh) => texture::Bake { mesh, colors: vec![] },
+            None => texture::bake_slots(
+                v,
+                &layers,
+                options,
+                None,
+                &layouts,
+                |rgb| lookup(rgb).map(|index| palette[index as usize].0),
+                progress,
+            )?,
+        };
+        if colors.iter().any(|&c| c != 0) {
+            v.mmu_segmentation_facets = orca_model::TriangleSelector::new(&mesh, &v.mmu_segmentation_facets)
+                .overlay_filaments(&colors)
+                .ok_or("Invalid texture colors")?;
+        } else if mesh.vertices() == v.mesh.vertices() {
+            continue;
         }
         v.mesh = Arc::new(mesh);
         for l in &layers {
@@ -272,7 +359,7 @@ fn texture(s: &mut scene::Scene, settings: &[Texture], options: orca_edit::textu
         changed = true;
     }
     if !changed {
-        return Err("No painted areas".into());
+        return Err("No displacement. The paint was kept.".into());
     }
     o.ensure_on_bed(false);
     Ok(())
@@ -353,6 +440,44 @@ impl App {
                     }
                 }
                 let t = &mut brush.textures[brush.slot];
+                ui.checkbox(&mut t.unwrap, "Unwrap");
+                if t.unwrap {
+                    if ui.add(DragValue::new(&mut t.seam).range(0.0..=180.).prefix("Seam angle ").suffix("°")).changed()
+                    {
+                        t.uv = None;
+                    }
+                    if ui.button("UV Editor").clicked() {
+                        let scene = &self.editor.scene;
+                        let volumes: Vec<_> = scene
+                            .selected
+                            .iter()
+                            .filter_map(|&i| scene.model.objects.get(i))
+                            .flat_map(|o| &o.volumes)
+                            .filter(|v| !v.texture_displacement_facets[brush.slot].is_empty())
+                            .collect();
+                        if let [v] = volumes.as_slice() {
+                            if let Some(c) = &mut t.uv
+                                && Arc::ptr_eq(&c.mesh, &v.mesh)
+                                && c.paint == v.texture_displacement_facets[brush.slot]
+                            {
+                                c.open = true
+                            } else {
+                                match uv_editor::Canvas::new(v, brush.slot, t.seam) {
+                                    Ok(c) => t.uv = Some(c),
+                                    Err(e) => self.message = e,
+                                }
+                            }
+                        } else {
+                            self.message = "Paint one part to edit its UV islands".into()
+                        }
+                    }
+                    if let Some(c) = &mut t.uv
+                        && c.open
+                    {
+                        c.show(ui.ctx(), t.scale, t.angle, t.offset, t.tile != 0)
+                    }
+                }
+
                 ui.menu_button("Texture", |ui| {
                     t.controls(ui, &mut brush.options);
                     let names = ["Add", "Subtract", "Multiply", "Divide", "Override"];
@@ -374,13 +499,13 @@ impl App {
                 }
                 if ui.button("Load texture").clicked() {
                     match brush.library.load() {
-                        Ok(Some(bytes)) => t.png = bytes,
+                        Ok(Some(bytes)) => t.load(bytes),
                         Ok(None) => (),
                         Err(e) => self.message = e,
                     }
                 }
                 if !t.png.is_empty() && ui.button("Remove texture from slot").clicked() {
-                    t.png.clear();
+                    t.load(vec![]);
                 }
                 if ui
                     .add_enabled(brush.textures.iter().any(|t| !t.png.is_empty()), Button::new(self.cat.tr("Apply")))
@@ -406,6 +531,43 @@ impl App {
 mod tests {
     use super::*;
     #[test]
+    fn worker_texture_on_painted_cube() -> Result<(), String> {
+        let mut e = Editor::default();
+        e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
+        let v = &mut e.scene.model.objects[0].volumes[0];
+        for i in 0..v.mesh.indices().len() {
+            assert!(v.texture_displacement_facets[0].set_triangle_from_string(i, "4"));
+        }
+        let original = v.mesh.clone();
+        let mut image = resvg::tiny_skia::Pixmap::new(4, 4).unwrap();
+        image.fill(resvg::tiny_skia::Color::WHITE);
+        let png = image.encode_png().unwrap();
+        let run = |editor: &mut Editor, stale: bool| -> Result<(), String> {
+            let png = png.clone();
+            let mut job = crate::edit_worker::Pending::start(editor, &Context::default(), move |s| {
+                texture(s, &[Texture { png, ..Default::default() }], Default::default())
+            })?;
+            if stale {
+                editor.edit(|_| Ok(()))?;
+            }
+            let start = std::time::Instant::now();
+            loop {
+                if let Some(r) = job.poll(editor) {
+                    return r;
+                }
+                assert!(start.elapsed().as_secs() < 20);
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        assert_eq!(run(&mut e, true).unwrap_err(), "The project changed during the edit");
+        assert_eq!(e.scene.model.objects[0].volumes[0].mesh.vertices(), original.vertices());
+        run(&mut e, false)?;
+        assert_ne!(e.scene.model.objects[0].volumes[0].mesh.vertices(), original.vertices());
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects[0].volumes[0].mesh.vertices(), original.vertices());
+        Ok(())
+    }
+    #[test]
     fn texture_on_painted_cube() -> Result<(), String> {
         let mut e = Editor::default();
         e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
@@ -421,6 +583,41 @@ mod tests {
         assert_ne!(e.scene.model.objects[0].volumes[0].mesh.vertices(), original.vertices());
         e.command("undo")?;
         assert_eq!(e.scene.model.objects[0].volumes[0].mesh.vertices(), original.vertices());
+        Ok(())
+    }
+    #[test]
+    fn color_bake_preserves_other_paint() -> Result<(), String> {
+        let mut e = Editor::default();
+        e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
+        e.scene.config.insert(
+            "filament_colour",
+            orca_config::Value::Strings(vec!["#FF0000".into(), "#0000FD".into(), "#0000FF".into()]),
+        );
+        e.scene.config.insert("filament_is_mixed", orca_config::Value::Bools(vec![0, 0, 1]));
+        let v = &mut e.scene.model.objects[0].volumes[0];
+        assert!(v.texture_displacement_facets[0].set_triangle_from_string(0, "4"));
+        for face in [0, 1] {
+            assert!(v.mmu_segmentation_facets.set_triangle_from_string(face, "841"));
+        }
+        let mut img = resvg::tiny_skia::Pixmap::new(2, 2).unwrap();
+        img.fill(resvg::tiny_skia::Color::from_rgba8(0, 0, 255, 255));
+        let mut t = Texture::default();
+        t.load(img.encode_png().unwrap());
+        assert!(t.has_color);
+        t.colors = true;
+        e.edit(|s| texture(s, &[t], Default::default()))?;
+        let mask = &e.scene.model.objects[0].volumes[0].mmu_segmentation_facets;
+        assert_eq!(mask.get_triangle_as_string(0), "8");
+        assert_eq!(mask.get_triangle_as_string(1), "841");
+        assert_eq!(mask.get_triangle_as_string(2), "");
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("texture.3mf");
+        job::save_new(&file, &e.scene.project()?)?;
+        let mut copy = Editor::default();
+        copy.load(&file)?;
+        assert_eq!(mask, &copy.scene.model.objects[0].volumes[0].mmu_segmentation_facets);
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects[0].volumes[0].mmu_segmentation_facets.get_triangle_as_string(0), "841");
         Ok(())
     }
     #[test]

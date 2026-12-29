@@ -152,7 +152,9 @@ impl App {
                             continue;
                         }
                     } else if !key.contains(&query)
-                        && !PRINT_CONFIG.get(key).is_some_and(|d| cat.tr(d.label).to_lowercase().contains(&query))
+                        && !PRINT_CONFIG.get(key).is_some_and(|d| {
+                            [d.label, d.full_label].iter().any(|label| cat.tr(label).to_lowercase().contains(&query))
+                        })
                     {
                         continue;
                     }
@@ -179,7 +181,7 @@ impl App {
                     } else {
                         parent.get(key).unwrap_or(&fallback)
                     };
-                    let slot = if option.is_vector() {
+                    let slot = if option.is_vector() && page != "Motion ability" {
                         let column = if columns.pairs.contains(&key) {
                             variant * 2
                         } else if columns.keys.contains(&key) {
@@ -205,7 +207,15 @@ impl App {
                             enabled: rules.enabled(key),
                             single_gantry: key == "imex_tool_layout" && c.int("imex_gantry_count").unwrap_or(1) < 2,
                         };
-                        if let Some(edit) = field.draw(ui, &mut self.settings.draft) {
+                        let state = (tab == "Filament" && page == "Setting Overrides")
+                            .then(|| crate::overrides::Override::new(c, key, slot))
+                            .flatten();
+                        if let Some(edit) = field.draw_inherited(
+                            ui,
+                            &mut self.settings.draft,
+                            state.as_ref(),
+                            saved.map_or("", |p| p.name.as_str()),
+                        ) {
                             action = Some((
                                 Change {
                                     key,

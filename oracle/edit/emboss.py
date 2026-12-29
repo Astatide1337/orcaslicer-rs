@@ -22,3 +22,6 @@ for face in [font, *sys.argv[3:]]:
         word = '|'.join(''.join(rng.choices('abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ~',
                                            k=rng.randrange(1,7))) for _ in range(rng.randrange(2,5)))
         print('text',face,rng.randrange(5,35),rng.randrange(-10,22),word)
+for i in range(int(sys.argv[2])):
+    word = '|'.join(''.join(rng.choices('AgyFoT2', k=rng.randrange(1, 6))) for _ in range(3))
+    print("align", font, rng.randrange(5, 30), rng.randrange(-40, 30), rng.randrange(-100, 100), i % 3, i // 3 % 3, word)

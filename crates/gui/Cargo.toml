@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+md5 = "0.8"
 chrono = {version="0.4",default-features=false,features=["clock"]}
 orca-cad = { path = "../cad" }
 orca-device = { path = "../device" }

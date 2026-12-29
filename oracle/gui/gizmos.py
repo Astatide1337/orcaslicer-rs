@@ -115,3 +115,41 @@ if ('abs(m_parent.get_explosion_ratio() - 1.0f) < 1e-2 && selection.volumes_coun
         or '##ratio_slider", &m_explosion_ratio, 1.0f, 3.0f' not in canvas):
     sys.exit("Assembly view controls or volume translation changed")
 print('Assembly ratio, measurement activation and local translation checked')
+texture = (src/'GLGizmoTextureDisplacement.cpp').read_text()
+job = (gui/'Jobs/TextureDisplacementBakeJob.cpp').read_text()
+if ('m_imgui->disabled_begin(!has_color)' not in texture
+        or 'bbl_checkbox(_L("Colors"), color_enabled)' not in texture
+        or 'if (is_mixed == nullptr || i >= is_mixed->values.size() || !is_mixed->values[i])' not in texture
+        or 'selector.set_facet(int(t), EnforcerBlockerType(filament_of[entry - 1] + 1))' not in job):
+    sys.exit("Texture color availability, physical palette or face assignment changed")
+print('Texture color availability, physical palette and one-based mask assignment checked')
+cut_source = (src/'GLGizmoCut.cpp').read_text()
+for action in ('m_rotation_m * rotation_transform(PI * Vec3d::UnitX())', 'm_part_selection.turn_over_selection()',
+               'part.selected = !part.selected', 'set_center(m_bb_center)', '_L("Flip cut plane")',
+               '_u8L("Reset cutting plane")', 'tbb.max.z() > -limit_val && tbb.min.z() < limit_val'):
+    if action not in cut_source:
+        sys.exit(f"Cut plane action changed {action}")
+print('Cut plane flip, reset and movement limits checked')
+emboss = (src/'GLGizmoEmboss.cpp').read_text()
+for control in ('tr.alignment = _u8L("Alignment")', 'tr.char_gap = _u8L("Char gap")',
+                'tr.line_gap = _u8L("Line gap")', 'int half_ascent = font_info.ascent / 2',
+                'int min_char_gap = -half_ascent', 'int max_char_gap = half_ascent',
+                'int min_line_gap = -half_ascent', 'int max_line_gap = half_ascent',
+                'm_imgui->disabled_begin(!is_multiline)'):
+    if control not in emboss:
+        sys.exit(f"Emboss layout control changed {control}")
+print('Alignment, gap labels, font-relative bounds and multiline gating checked')
+for action in ('_u8L("Perpendicular distance")', '_u8L("Direct distance")', '_u8L("Distance XYZ")',
+               'std::abs(measure.distance_strict->dist - measure.distance_infinite->dist) > EPSILON',
+               'measure.distance_xyz->norm() > EPSILON', 'col_1 + ": " + col_2',
+               '_L("Restart selection")', 'm_selected_features.first = m_selected_features.second'):
+    if action not in measure:
+        sys.exit(f"Measurement readout or selection changed {action}")
+print('Measure distances, clipboard and selection reset checked')
+svg = (src/'GLGizmoSVG.cpp').read_text()
+for action in ('_u8L("Depth")', '_u8L("Size")', '_u8L("Use surface")', '_u8L("From surface")',
+               '_u8L("Rotation")', '_u8L("Mirror vertically")', '_u8L("Mirror horizontally")',
+               '!use_surface && !m_volume->is_the_only_one_part()'):
+    if action not in svg:
+        sys.exit(f"SVG control changed {action}")
+print('SVG placement, mirroring and surface distance controls checked')

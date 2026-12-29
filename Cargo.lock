@@ -2160,6 +2160,8 @@ name = "orca-cad"
 version = "2.5.5"
 dependencies = [
  "glam",
+ "orca-edit",
+ "orca-geometry",
 ]
 
 [[package]]
@@ -2181,6 +2183,7 @@ dependencies = [
 name = "orca-cli"
 version = "2.5.5"
 dependencies = [
+ "libc",
  "orca-arrange",
  "orca-config",
  "orca-export",
@@ -2193,6 +2196,7 @@ dependencies = [
  "orca-presets",
  "orca-project",
  "orca-slicer",
+ "orca-toolpath",
  "serde",
  "serde_json",
  "url",
@@ -2352,6 +2356,7 @@ dependencies = [
  "flate2",
  "glam",
  "image",
+ "md5",
  "orca-arrange",
  "orca-cad",
  "orca-calibration",
@@ -2463,6 +2468,7 @@ dependencies = [
  "crc32fast",
  "md5",
  "orca-config",
+ "orca-model",
  "orca-project",
  "serde",
  "serde_json",

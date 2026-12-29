@@ -96,6 +96,7 @@ impl App {
                 self.editor.scene = scene;
                 self.editor.revision = revision;
                 self.files.project = None;
+                self.publish = Default::default();
                 self.files.saved = self.editor.revision;
                 self.output = None;
                 self.preview.leave_file();
@@ -134,6 +135,12 @@ impl App {
             self.files.multi = Some((paths, true));
         }
     }
+    /// The project's name, or that of its first object.
+    pub fn project_stem(&self) -> String {
+        let stem = |p: &Path| Some(p.file_stem()?.to_str()?.to_owned());
+        let object = || stem(Path::new(&self.editor.scene.model.objects.first()?.name));
+        self.files.project.as_deref().and_then(stem).or_else(object).unwrap_or_else(|| "Untitled".into())
+    }
     pub fn save_file(&mut self, id: &str) -> Result<bool, String> {
         if matches!(id, "save_project" | "save_project_as")
             && self.editor.scene.model.objects.is_empty()
@@ -155,15 +162,7 @@ impl App {
         let path = if let Some(p) = current.filter(|_| id == "save_project") {
             p
         } else {
-            let stem = self
-                .files
-                .project
-                .as_ref()
-                .and_then(|p| p.file_stem()?.to_str())
-                .or_else(|| {
-                    self.editor.scene.model.objects.first().and_then(|o| Path::new(&o.name).file_stem()?.to_str())
-                })
-                .unwrap_or("Untitled");
+            let stem = self.project_stem();
             let suggested = format!("{stem}.{ext}");
             let suggested = if matches!(id, "export_sliced_file" | "export_archive") {
                 orca_i18n::fold_utf8_to_ascii(&suggested, false)
