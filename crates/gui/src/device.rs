@@ -4,6 +4,7 @@ use orca_device::{Command, ConnectionMode, Device, Discovery, ErrorCatalog, Prin
 use std::sync::mpsc::{Receiver, TryRecvError};
 mod ams;
 mod controls;
+mod wizard;
 /// Optional printer-agent operations outside the MQTT command channel.
 /// Queue work immediately. Deliver LIST_INFO replies on the session report stream.
 pub trait LanAgent: Send {
@@ -57,6 +58,7 @@ pub(super) struct Monitor {
     submitted: bool,
     hms: ErrorCatalog,
     controls: controls::Controls,
+    wizard: wizard::Wizard,
     blacklist: orca_device::FilamentBlacklist,
     stop: bool,
     ams: ams::Panel,
@@ -93,6 +95,7 @@ impl Monitor {
             .and_then(|prefix| ErrorCatalog::load(root, "en", prefix).ok())
             .unwrap_or_default();
         Self {
+            wizard: Default::default(),
             controls: controls::Controls::new(root, &link.printer.dev_type),
             blacklist: orca_device::FilamentBlacklist::read(root).unwrap_or_default(),
             link,

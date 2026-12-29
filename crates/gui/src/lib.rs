@@ -638,7 +638,10 @@ impl App {
                     }
                     if ui
                         .add_enabled(
-                            matches!(name, "Home" | "Project" | "Multi-device" | "Prepare" | "Preview" | "Device"),
+                            matches!(
+                                name,
+                                "Home" | "Project" | "Multi-device" | "Prepare" | "Preview" | "Device" | "Calibration"
+                            ),
                             b,
                         )
                         .clicked()
@@ -647,7 +650,7 @@ impl App {
                             self.device(ctx);
                             continue;
                         }
-                        self.home = matches!(name, "Home" | "Project" | "Multi-device");
+                        self.home = matches!(name, "Home" | "Project" | "Multi-device" | "Calibration");
                         self.pages.selected = self.home.then_some(name);
                         self.preview.active = name == "Preview";
                     }
@@ -797,6 +800,7 @@ impl App {
             if self.home {
                 match self.pages.selected {
                     Some("Device") => self.device_page(ui),
+                    Some("Calibration") => self.wizard_page(ui),
                     Some("Project") => self.project_page(ui),
                     Some("Multi-device") => self.multiple(ui),
                     _ => self.homepage(ui),

@@ -334,3 +334,14 @@ for unit, labels in [('uiAmsHumidityPopup', ['Current AMS humidity', 'Humidity',
         if f'"{label}"' not in source or f'"{label}"' not in controls:
             sys.exit(f'{unit} label differs: {label}')
 print(len(speeds), 'speeds, extrusion threshold and 7 hardware labels matched')
+
+wizard = (out / 'device/wizard.rs').read_text()
+for unit, labels in [('CalibrationWizardPage', ['Flow Dynamics Calibration', 'Flow Rate Calibration',
+                                                'Manual Calibration', 'Auto-Calibration', 'Start Calibration', 'Manage Result']),
+                     ('CaliHistoryDialog', ['Flow Dynamics Calibration Result', 'Nozzle Diameter',
+                                            'No History Result', 'Factor K', 'Name', 'Filament'])]:
+    source = (gui / (unit + '.cpp')).read_text()
+    for label in labels:
+        if f'"{label}"' not in source or f'"{label}"' not in wizard:
+            sys.exit(f'{unit} label differs: {label}')
+    print(unit, len(labels), 'labels matched')

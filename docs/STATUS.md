@@ -253,6 +253,8 @@ object name or layer number in the text.
 
 ### Bambu Device
 
+Calibration includes manual project dialogs, X1 single-tray automatic calibration and pressure advance history over LAN. Multi-tray and dual nozzle wizard flows are open.
+
 Device includes temperature, fan, light, extrusion and speed controls, firmware, rack readings and session history. An optional LAN agent handles bed settings and media lists. Media transfers, firmware installation and dynamic nozzle assignment remain open.
 
 An injected LAN session supports status, temperatures, fans, local HMS,

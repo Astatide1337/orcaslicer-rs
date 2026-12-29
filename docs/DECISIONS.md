@@ -645,3 +645,7 @@ recorded by C++. Require both outcomes among the LAN recordings.
 ### Device transport boundaries
 
 Keep LIST_INFO and bed requests on an optional printer agent, outside the MQTT stream. The agent queues the call and forwards media replies with their own sequence. Print history covers observed LAN jobs only. Use the device crate for the firmware, rack, storage, track-switch and filament checks.
+
+### Printer calibration
+
+Bind calibration selections to each LAN session. Use the selected installed filament for temperatures and volumetric speed. Reuse the manual project dialogs. Only offer direct automatic starts on the X1 series. Keep flow-ratio changes in a new user preset and send pressure advance records through the device commands.

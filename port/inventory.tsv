@@ -757,24 +757,24 @@ src/slic3r/GUI/CAD/McpControl.cpp	2304	todo
 src/slic3r/GUI/CAD/McpControl.hpp	26	todo		
 src/slic3r/GUI/CAD/SketchInlineEditor.cpp	257	todo		
 src/slic3r/GUI/CAD/SketchInlineEditor.hpp	115	todo		
-src/slic3r/GUI/CaliHistoryDialog.cpp	1037	todo		
-src/slic3r/GUI/CaliHistoryDialog.hpp	122	todo		
+src/slic3r/GUI/CaliHistoryDialog.cpp	1037	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CaliHistoryDialog.hpp	122	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/Calibration.cpp	374	todo		
 src/slic3r/GUI/Calibration.hpp	73	todo		
 src/slic3r/GUI/CalibrationPanel.cpp	739	todo		
 src/slic3r/GUI/CalibrationPanel.hpp	143	todo		
-src/slic3r/GUI/CalibrationWizard.cpp	1833	todo		
-src/slic3r/GUI/CalibrationWizard.hpp	208	todo		
-src/slic3r/GUI/CalibrationWizardCaliPage.cpp	555	todo		
-src/slic3r/GUI/CalibrationWizardCaliPage.hpp	59	todo		
-src/slic3r/GUI/CalibrationWizardPage.cpp	1019	todo		
-src/slic3r/GUI/CalibrationWizardPage.hpp	360	todo		
-src/slic3r/GUI/CalibrationWizardPresetPage.cpp	2851	todo		
-src/slic3r/GUI/CalibrationWizardPresetPage.hpp	396	todo		
-src/slic3r/GUI/CalibrationWizardSavePage.cpp	2084	todo		
-src/slic3r/GUI/CalibrationWizardSavePage.hpp	359	todo		
-src/slic3r/GUI/CalibrationWizardStartPage.cpp	405	todo		
-src/slic3r/GUI/CalibrationWizardStartPage.hpp	94	todo		
+src/slic3r/GUI/CalibrationWizard.cpp	1833	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizard.hpp	208	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardCaliPage.cpp	555	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardCaliPage.hpp	59	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardPage.cpp	1019	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardPage.hpp	360	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardPresetPage.cpp	2851	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardPresetPage.hpp	396	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardSavePage.cpp	2084	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardSavePage.hpp	359	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardStartPage.cpp	405	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/CalibrationWizardStartPage.hpp	94	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/Camera.cpp	778	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Camera.hpp	208	todo		
 src/slic3r/GUI/CameraPopup.cpp	657	todo		

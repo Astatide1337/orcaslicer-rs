@@ -372,6 +372,20 @@ def drive():
                 if reply['params']['ams_mapping'] != '[1]' or reply['bytes'] != job.stat().st_size:
                     raise RuntimeError('Print job or AMS tray differs')
                 print('LAN pause, resume, mapped print verified, bytes', reply['bytes'])
+                click(658, 45)
+                capture('wizard')
+                click(300, 145)
+                capture('history')
+                query = json.loads(stream.readline())['print']
+                if query['command'] != 'extrusion_cali_get' or query['nozzle_diameter'] != '0.4':
+                    raise RuntimeError(('History query differs', query))
+                rows = [{'name': 'PLA test', 'filament_id': 'GFL99', 'k_value': '0.034', 'n_coef': '1.4',
+                         'cali_idx': 1, 'ams_id': 0, 'slot_id': 1, 'tray_id': 1}]
+                client.sendall((json.dumps({'print': {'command': 'extrusion_cali_get',
+                                                     'filaments': rows, 'nozzle_diameter': '0.4'}}) + '\n').encode())
+                time.sleep(1)
+                capture('results')
+                print('Calibration history queried')
                 stream.close()
                 return
             click(1252, 329)  # Layer slider
