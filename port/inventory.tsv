@@ -138,8 +138,8 @@ src/libslic3r/CustomGCode.cpp	117	partial	crates/model	oracle/model/run.sh
 src/libslic3r/CustomGCode.hpp	103	partial	crates/model	oracle/model/run.sh
 src/libslic3r/CutSurface.cpp	4129	todo		
 src/libslic3r/CutSurface.hpp	78	todo		
-src/libslic3r/CutUtils.cpp	776	todo		
-src/libslic3r/CutUtils.hpp	76	todo		
+src/libslic3r/CutUtils.cpp	776	partial	crates/edit/src/cut.rs	oracle/edit/run.sh
+src/libslic3r/CutUtils.hpp	76	partial	crates/edit/src/cut.rs	oracle/edit/run.sh
 src/libslic3r/DropOldestQueue.hpp	71	todo		
 src/libslic3r/EdgeGrid.cpp	1645	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/EdgeGrid.hpp	440	partial	crates/geometry	oracle/geometry/run.sh
@@ -375,8 +375,8 @@ src/libslic3r/Int128.hpp	301	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/IntersectionPoints.cpp	51	todo		
 src/libslic3r/IntersectionPoints.hpp	28	todo		
 src/libslic3r/KDTreeIndirect.hpp	409	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/queries.sh
-src/libslic3r/LayOnFace.cpp	244	partial	crates/cli/src/inspect.rs	oracle/cli/options.py 3
-src/libslic3r/LayOnFace.hpp	55	partial	crates/cli/src/inspect.rs	oracle/cli/options.py 3
+src/libslic3r/LayOnFace.cpp	244	partial	crates/cli/src/inspect.rs,crates/edit/src/face.rs	oracle/cli/options.py 3 oracle/edit/run.sh
+src/libslic3r/LayOnFace.hpp	55	partial	crates/cli/src/inspect.rs,crates/edit/src/face.rs	oracle/cli/options.py 3 oracle/edit/run.sh
 src/libslic3r/Layer.cpp	718	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/Layer.hpp	373	partial	crates/slicer/src/print/layer.rs	oracle/export/compare.py s7; SupportLayer tree contours and branch bases
 src/libslic3r/LayerRegion.cpp	1139	partial	crates/slicer/src/print	oracle/print/run.sh
@@ -396,8 +396,8 @@ src/libslic3r/Measure.hpp	239	todo
 src/libslic3r/MeasureUtils.hpp	393	todo		
 src/libslic3r/MeshBoolean.cpp	1028	todo		
 src/libslic3r/MeshBoolean.hpp	128	todo		
-src/libslic3r/MeshRepair.cpp	1215	todo		
-src/libslic3r/MeshRepair.hpp	28	todo		
+src/libslic3r/MeshRepair.cpp	1215	partial	crates/edit/src/repair.rs	oracle/edit/run.sh
+src/libslic3r/MeshRepair.hpp	28	partial	crates/edit/src/repair.rs	oracle/edit/run.sh
 src/libslic3r/MeshSplitImpl.hpp	290	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/MinAreaBoundingBox.cpp	114	partial	crates/geometry	oracle/geometry/boxes.sh
 src/libslic3r/MinAreaBoundingBox.hpp	55	partial	crates/geometry	oracle/geometry/boxes.sh
@@ -474,8 +474,8 @@ src/libslic3r/ProjectTask.cpp	198	todo
 src/libslic3r/ProjectTask.hpp	350	todo		
 src/libslic3r/PublishSettings.cpp	628	todo		
 src/libslic3r/PublishSettings.hpp	161	todo		
-src/libslic3r/QuadricEdgeCollapse.cpp	983	todo		
-src/libslic3r/QuadricEdgeCollapse.hpp	30	todo		
+src/libslic3r/QuadricEdgeCollapse.cpp	983	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
+src/libslic3r/QuadricEdgeCollapse.hpp	30	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
 src/libslic3r/SLA/AGGRaster.hpp	233	partial	crates/sla/src/lib.rs	oracle/sla/run.sh
 src/libslic3r/SLA/BoostAdapter.hpp	146	todo		
 src/libslic3r/SLA/Clustering.cpp	160	todo		
@@ -601,8 +601,8 @@ src/libslic3r/TriangleMeshDeal.cpp	43	todo
 src/libslic3r/TriangleMeshDeal.hpp	11	todo		
 src/libslic3r/TriangleMeshSlicer.cpp	2698	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/caps.sh
 src/libslic3r/TriangleMeshSlicer.hpp	142	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/caps.sh
-src/libslic3r/TriangleSelector.cpp	2617	partial	crates/model	oracle/model/paint.sh oracle/model/remap.sh
-src/libslic3r/TriangleSelector.hpp	603	partial	crates/model	oracle/model/paint.sh oracle/model/remap.sh
+src/libslic3r/TriangleSelector.cpp	2617	partial	crates/model	oracle/model/paint.sh oracle/model/remap.sh oracle/edit/run.sh
+src/libslic3r/TriangleSelector.hpp	603	partial	crates/model	oracle/model/paint.sh oracle/model/remap.sh oracle/edit/run.sh
 src/libslic3r/TriangleSetSampling.cpp	76	ported	crates/seams	oracle/seams/run.sh
 src/libslic3r/TriangleSetSampling.hpp	22	ported	crates/seams	oracle/seams/run.sh
 src/libslic3r/TriangulateWall.cpp	158	todo		
@@ -984,22 +984,22 @@ src/slic3r/GUI/GUI_Preview.hpp	213	todo
 src/slic3r/GUI/GUI_Utils.cpp	747	todo		
 src/slic3r/GUI/GUI_Utils.hpp	546	todo		
 src/slic3r/GUI/GUI_UtilsMac.mm	127	todo		
-src/slic3r/GUI/Gizmos/GLGizmoAlignment.cpp	767	todo		
-src/slic3r/GUI/Gizmos/GLGizmoAlignment.hpp	109	todo		
+src/slic3r/GUI/Gizmos/GLGizmoAlignment.cpp	767	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
+src/slic3r/GUI/Gizmos/GLGizmoAlignment.hpp	109	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoAssembly.cpp	203	todo		
 src/slic3r/GUI/Gizmos/GLGizmoAssembly.hpp	45	todo		
 src/slic3r/GUI/Gizmos/GLGizmoBase.cpp	551	todo		
 src/slic3r/GUI/Gizmos/GLGizmoBase.hpp	300	todo		
-src/slic3r/GUI/Gizmos/GLGizmoBrimEars.cpp	1238	todo		
-src/slic3r/GUI/Gizmos/GLGizmoBrimEars.hpp	208	todo		
+src/slic3r/GUI/Gizmos/GLGizmoBrimEars.cpp	1238	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
+src/slic3r/GUI/Gizmos/GLGizmoBrimEars.hpp	208	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoCut.cpp	4166	todo		
 src/slic3r/GUI/Gizmos/GLGizmoCut.hpp	413	todo		
 src/slic3r/GUI/Gizmos/GLGizmoEmboss.cpp	3912	todo		
 src/slic3r/GUI/Gizmos/GLGizmoEmboss.hpp	249	todo		
 src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.cpp	933	todo		
 src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.hpp	114	todo		
-src/slic3r/GUI/Gizmos/GLGizmoFlatten.cpp	312	todo		
-src/slic3r/GUI/Gizmos/GLGizmoFlatten.hpp	77	todo		
+src/slic3r/GUI/Gizmos/GLGizmoFlatten.cpp	312	partial	crates/edit/src/face.rs	oracle/edit/run.sh
+src/slic3r/GUI/Gizmos/GLGizmoFlatten.hpp	77	partial	crates/edit/src/face.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.cpp	416	todo		
 src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.hpp	66	todo		
 src/slic3r/GUI/Gizmos/GLGizmoMeasure.cpp	2756	todo		
@@ -1020,8 +1020,8 @@ src/slic3r/GUI/Gizmos/GLGizmoScale.cpp	549	todo
 src/slic3r/GUI/Gizmos/GLGizmoScale.hpp	121	todo		
 src/slic3r/GUI/Gizmos/GLGizmoSeam.cpp	357	todo		
 src/slic3r/GUI/Gizmos/GLGizmoSeam.hpp	67	todo		
-src/slic3r/GUI/Gizmos/GLGizmoSimplify.cpp	740	todo		
-src/slic3r/GUI/Gizmos/GLGizmoSimplify.hpp	160	todo		
+src/slic3r/GUI/Gizmos/GLGizmoSimplify.cpp	740	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
+src/slic3r/GUI/Gizmos/GLGizmoSimplify.hpp	160	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.cpp	8990	todo		
 src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.hpp	1301	todo		
 src/slic3r/GUI/Gizmos/GLGizmoUtils.cpp	193	todo		

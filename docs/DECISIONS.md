@@ -44,6 +44,8 @@ FirstFit uses libstdc++ introsort. Its sequential comparison checks the area rat
 
 ## 6. Reference defects that are not reproduced
 
+- **Cutting with an assigned material** (CutUtils.cpp). With a 10 mm cube, PLA and a horizontal cut at 5 mm, the reference crashed twice in ModelMaterial copying through add_cut_volume. To reproduce, use `10 10 10 5 0 1031 0 0 0 0 0 -1 -` with the cut oracle. Rust retains the material ID on the new volumes.
+
 - **Removing a linked printer preset** (Preset.cpp). With two links, removing one passes the stored printer to save_printer, which moves the configuration onto itself. The reference writes a header-only file. Rust keeps the other link and host settings. It also refuses to delete a missing printer by name, since the reference can delete the next name in sorted order.
 
 These depend on undefined behavior or hang, so there is nothing to match. Each entry says what the port does instead.
@@ -263,3 +265,31 @@ copies the resulting bytes only while both plate and edit revision still
 match. Save and export refuse existing paths. This keeps CLI validation in
 one place and avoids overwriting the input project while project metadata
 and attachments have incomplete round-trip support.
+
+### Editing cuts
+
+The window supplies a plane relative to the selected instance and the first
+new connector index. Existing connector volumes from project files are
+already processed. Preview parts keep their upper/lower marker for contour
+selection. Return owned objects so cancelling cannot change the source.
+In CutUtils.cpp the groove side shift uses float division and tan before
+promotion. ModelObject::delete_volume folds the last part's transform into
+all instances when merging the temporary cuts.
+
+### Painting strokes
+
+The selector keeps each subdivision in the model crate alongside the existing
+paint serializer. The edit crate chooses the channel. For bucket and gap
+fills, matching opposite edges after recursively splitting them at shared
+midpoints includes neighbours across T-junctions. Gap fills use the lowest
+adjacent state and apply all patch changes together. The headless reference
+build extracts the patch methods from GLGizmoPainterBase.cpp and turns off
+wireframe vertex attributes.
+
+### Simplification and repair
+
+Preserve the 32-slot miniheap and its tie order for simplification. Store
+incident faces per vertex in their original order. Repair supports a single
+convex shell, including coincident vertices, duplicate triangles, winding
+and one triangular hole. Reject unsupported topology before replacing the
+volume. Face selection returns up to 254 planes as in GLGizmoFlatten.
