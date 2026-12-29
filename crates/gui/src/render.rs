@@ -24,7 +24,7 @@ impl View {
         scene: &Scene,
         revision: u64,
         wireframe: bool,
-        channel: Option<orca_edit::PaintChannel>,
+        brush: Option<&crate::painting::Brush>,
     ) -> Self {
         let device = &rs.device;
         let shader = device.create_shader_module(include_wgsl!("view.wgsl"));
@@ -159,10 +159,10 @@ impl View {
                             }
                         }
                     };
-                    if let Some(channel) = channel
+                    if let Some(brush) = brush
                         && scene.selected.contains(&i)
                     {
-                        let annotation = crate::painting::facets(vol, channel);
+                        let annotation = crate::painting::facets(vol, brush.channel);
                         let selector = orca_model::TriangleSelector::new(&vol.mesh, annotation);
                         for state in 0..=32 {
                             if state == 0 || annotation.uses_state(state) {

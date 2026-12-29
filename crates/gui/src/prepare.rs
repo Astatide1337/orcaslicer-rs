@@ -7,6 +7,7 @@ pub(super) struct Prepare {
     pub zoom_to_mouse: bool,
     pub collapsed: bool,
     pub labels: bool,
+    pub object_focus: bool,
     pub brush: Option<painting::Brush>,
     pub measure: Option<Vec<Vec3>>,
     pub wireframe: bool,
@@ -105,6 +106,7 @@ impl App {
                                 if o.printable { label } else { format!("⊘ {label}") },
                             );
                             if response.clicked() || response.secondary_clicked() {
+                                self.prepare.object_focus = true;
                                 if valid && scene.current != plate {
                                     scene.current = plate;
                                     self.fit = true;

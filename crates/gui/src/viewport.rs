@@ -31,6 +31,9 @@ impl App {
             self.prepare.measure = None;
         }
         let (rect, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        if r.clicked() || r.drag_started() {
+            self.prepare.object_focus = false;
+        }
         if rect.width() < 1. || rect.height() < 1. {
             return;
         }
@@ -131,7 +134,7 @@ impl App {
                     scene,
                     self.editor.revision,
                     self.prepare.wireframe,
-                    self.prepare.brush.as_ref().map(|b| b.channel),
+                    self.prepare.brush.as_ref(),
                 )));
             }
             if let Some(view) = &self.view {

@@ -184,7 +184,7 @@ impl App {
         if id.starts_with("paint_tool_") {
             return self.prepare.brush.is_some() && !self.home && !self.preview.active;
         }
-        if id == "gizmo_mesh_boolean" {
+        if matches!(id, "gizmo_mesh_boolean" | "gizmo_assembly") {
             let s = &self.editor.scene;
             return !self.home
                 && !self.preview.active
@@ -200,6 +200,7 @@ impl App {
         if matches!(
             id,
             "gizmo_emboss"
+                | "gizmo_displacement"
                 | "gizmo_fdm_supports"
                 | "gizmo_seam"
                 | "gizmo_mmu_segmentation"
@@ -275,17 +276,18 @@ impl App {
         }
         match id {
             "gizmo_measure" => self.prepare.measure = Some(Vec::new()),
-            "gizmo_fdm_supports" | "gizmo_seam" | "gizmo_mmu_segmentation" | "gizmo_fuzzy_skin" => {
-                self.prepare.brush = Some(painting::Brush::new(id))
-            }
+            "gizmo_displacement"
+            | "gizmo_fdm_supports"
+            | "gizmo_seam"
+            | "gizmo_mmu_segmentation"
+            | "gizmo_fuzzy_skin" => self.prepare.brush = Some(painting::Brush::new(id)),
             key if key.starts_with("paint_tool_") => {
                 if let Some(brush) = &mut self.prepare.brush {
                     brush.kind = key;
                 }
             }
-            "gizmo_mesh_boolean" | "gizmo_emboss" | "gizmo_cut" | "gizmo_flatten" | "gizmo_brim_ears" => {
-                self.begin_operation(id)
-            }
+            "gizmo_assembly" | "gizmo_mesh_boolean" | "gizmo_emboss" | "gizmo_cut" | "gizmo_flatten"
+            | "gizmo_brim_ears" => self.begin_operation(id),
             "speed_dial" => self.prepare.search = Some(String::new()),
             "preferences" => self.prepare.preferences = true,
             "show_wireframe" => {
@@ -441,9 +443,11 @@ impl App {
                         "gizmo_cut",
                         "gizmo_flatten",
                         "gizmo_brim_ears",
+                        "gizmo_assembly",
                         "gizmo_mesh_boolean",
                         "gizmo_emboss",
                         "gizmo_measure",
+                        "gizmo_displacement",
                         "gizmo_fdm_supports",
                         "gizmo_seam",
                         "gizmo_mmu_segmentation",
@@ -596,6 +600,9 @@ impl App {
         {
             for (id, _, chord) in shortcuts().filter(|r| !r.2.is_empty()) {
                 if self.prepare.brush.is_some() && !id.starts_with("paint_tool_") && !chord.contains("Ctrl") {
+                    continue;
+                }
+                if id == "toggle_auto_drop" && !self.prepare.object_focus {
                     continue;
                 }
                 if !self.enabled(id) {

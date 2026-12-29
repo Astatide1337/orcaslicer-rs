@@ -6,6 +6,7 @@ use scene::Scene;
 pub(super) enum Operation {
     Face(Vec<orca_edit::Plane>),
     Boolean,
+    Assemble { planes: [Vec<orca_edit::Plane>; 2], selected: [usize; 2] },
     Text { value: String, font: PathBuf, size: f32, depth: f64, negative: bool },
     Cut { z: f64, limits: [f64; 2], upper: bool, lower: bool },
     Ears { radius: f32, detection: f32, angle: f32 },
@@ -15,6 +16,17 @@ impl Operation {
     fn new(id: &str, s: &Scene, i: usize) -> Result<Self, String> {
         let obj = &s.model.objects[i];
         Ok(match id {
+            "gizmo_assembly" => {
+                let planes = |idx: usize| {
+                    let faces = orca_edit::lay_on_face_planes(&s.model.objects[idx])
+                        .map_err(|_| "Unable to generate convex hull")?;
+                    if faces.is_empty() {
+                        return Err("No flat faces found");
+                    }
+                    Ok(faces)
+                };
+                Self::Assemble { planes: [planes(i)?, planes(*s.selected.last().unwrap())?], selected: [0, 0] }
+            }
             "gizmo_mesh_boolean" => Self::Boolean,
             "gizmo_flatten" => {
                 let faces = orca_edit::lay_on_face_planes(obj).map_err(|_| "Unable to generate convex hull")?;
@@ -46,6 +58,29 @@ impl Operation {
         })
     }
     fn apply(&self, s: &mut Scene, i: usize, choice: usize) -> Result<(), String> {
+        if let Self::Assemble { planes, selected } = self {
+            use glam::{DMat3, DQuat, DVec3};
+            let j = *s.selected.last().unwrap();
+            let plane = |side: usize, index: usize| {
+                let p = planes[side][selected[side]];
+                let t = s.model.objects[index].instances[0].transform;
+                // The inverse rows become columns for the normal transform.
+                let n = DMat3::from_cols_array_2d(&t.block_inverse()) * DVec3::from(p.normal);
+                (DVec3::from(t.transform_point(p.center)), n.normalize())
+            };
+            let (target, normal) = plane(0, i);
+            let (start, moving) = plane(1, j);
+            if !normal.is_finite() || !moving.is_finite() {
+                return Err("Invalid face normal".into());
+            }
+            let rotation = DQuat::from_rotation_arc(moving, -normal);
+            let rows = DMat3::from_quat(rotation).transpose().to_cols_array_2d();
+            let mut delta = orca_geometry::Transformation::from_linear(rows);
+            delta.set_offset((target - rotation * start).to_array());
+            let t = &mut s.model.objects[j].instances[0].transform;
+            *t = delta.compose(*t);
+            return Ok(());
+        }
         if matches!(self, Self::Boolean) {
             let j = *s.selected.last().unwrap();
             let (kind, name) = match choice {
@@ -75,7 +110,7 @@ impl Operation {
         }
         let obj = &mut s.model.objects[i];
         match self {
-            Self::Boolean => unreachable!(),
+            Self::Assemble { .. } | Self::Boolean => unreachable!(),
             Self::Text { value, font, size, depth, negative } => {
                 let bytes = std::fs::read(font).map_err(|e| e.to_string())?;
                 let shapes = orca_edit::emboss::text_shapes(&bytes, value, *size, 0, |_, _| true)?;
@@ -166,6 +201,29 @@ impl App {
         let tr = |label| self.cat.tr(label).to_owned();
         let response = Modal::new(Id::new("object tool")).show(ctx, |ui| {
             match &mut op {
+                Operation::Assemble { planes, selected: indices } => {
+                    ui.heading(tr("Assemble"));
+                    for (side, faces) in planes.iter().enumerate() {
+                        ui.label(
+                            &self.editor.scene.model.objects
+                                [if side == 0 { i } else { *self.editor.scene.selected.last().unwrap() }]
+                            .name,
+                        );
+                        ScrollArea::vertical().id_salt(side).max_height(145.).show(ui, |ui| {
+                            for (index, face) in faces.iter().enumerate() {
+                                let [x, y, z] = face.normal;
+                                ui.selectable_value(
+                                    &mut indices[side],
+                                    index,
+                                    format!("{:.2} mm²    ({x:.2}, {y:.2}, {z:.2})", face.area),
+                                );
+                            }
+                        });
+                    }
+                    if ui.button(tr("Coincide")).clicked() {
+                        selected = Some(0);
+                    }
+                }
                 Operation::Boolean => {
                     ui.heading(tr("Mesh boolean"));
                     for (index, label) in ["Union", "Difference", "Intersection"].iter().enumerate() {
@@ -290,11 +348,36 @@ mod tests {
         e.transform(scene::Tool::Move, 0, 50., false)?;
         e.command("select_all")?;
         let before = e.scene.model.bounding_box_exact();
+        let op = Operation::new("gizmo_assembly", &e.scene, 0)?;
+        e.edit(|s| op.apply(s, 0, 0))?;
+        let a = e.scene.model.objects[0].bounding_box_exact();
+        let b = e.scene.model.objects[1].bounding_box_exact();
+        let delta = glam::DVec3::from(a.center()) - glam::DVec3::from(b.center());
+        assert!((delta.length() - a.size()[0]).abs() < 1e-5);
+        e.command("undo")?;
+        assert_eq!(e.scene.model.bounding_box_exact(), before);
         e.edit(|s| Operation::Boolean.apply(s, 0, 0))?;
         assert_eq!(e.scene.model.objects.len(), 1);
         assert_eq!(e.scene.model.bounding_box_exact(), before);
         e.command("undo")?;
         assert_eq!(e.scene.model.objects.len(), 2);
+        Ok(())
+    }
+    #[test]
+    fn raised_text_on_cube() -> Result<(), String> {
+        let mut e = Editor::default();
+        e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
+        let fonts = FontDefinitions::default();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let font = &fonts.font_data[&fonts.families[&FontFamily::Monospace][0]];
+        std::fs::write(file.path(), font.font.as_ref()).unwrap();
+        let op = Operation::Text { font: file.path().into(), value: "Hi".into(), size: 5., depth: 1., negative: false };
+        let before = e.scene.model.bounding_box_exact();
+        e.edit(|s| op.apply(s, 0, 0))?;
+        assert_eq!(e.scene.model.objects[0].volumes.len(), 2);
+        assert!((e.scene.model.bounding_box_exact().max[2] - before.max[2] - 1.).abs() < 1e-4);
+        e.command("undo")?;
+        assert_eq!(e.scene.model.bounding_box_exact(), before);
         Ok(())
     }
     #[test]

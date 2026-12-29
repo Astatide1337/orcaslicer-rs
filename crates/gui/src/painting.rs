@@ -5,13 +5,17 @@ use orca_edit::{PaintChannel, PaintStroke, PaintTool};
 use orca_model::{FacetsAnnotation, ModelVolume};
 
 pub(super) struct Brush {
-    pub channel: PaintChannel,
+    pub channel: Option<PaintChannel>,
+    depth: f32,
     pub kind: &'static str,
     radius: f32,
     state: u8,
 }
 
-pub(super) fn facets(v: &ModelVolume, channel: PaintChannel) -> &FacetsAnnotation {
+pub(super) fn facets(v: &ModelVolume, channel: Option<PaintChannel>) -> &FacetsAnnotation {
+    let Some(channel) = channel else {
+        return &v.texture_displacement_facets[0];
+    };
     match channel {
         PaintChannel::Support => &v.supported_facets,
         PaintChannel::Seam => &v.seam_facets,
@@ -68,7 +72,13 @@ impl Brush {
             "gizmo_mmu_segmentation" => PaintChannel::Colour,
             _ => PaintChannel::FuzzySkin,
         };
-        Self { channel, kind: "paint_tool_circle", radius: 1., state: 1 }
+        Self {
+            channel: (id != "gizmo_displacement").then_some(channel),
+            depth: 0.4,
+            kind: "paint_tool_circle",
+            radius: 1.,
+            state: 1,
+        }
     }
     pub fn apply(&self, s: &mut scene::Scene, h: Hit, erase: bool, secondary: bool) -> Result<(), String> {
         let o = &mut s.model.objects[h.object];
@@ -85,7 +95,7 @@ impl Brush {
         };
         let state = if erase {
             0
-        } else if secondary && !matches!(self.channel, PaintChannel::Colour) {
+        } else if secondary && !matches!(self.channel, Some(PaintChannel::Colour)) {
             2
         } else {
             self.state
@@ -103,8 +113,53 @@ impl Brush {
             highlight_degrees: 0.,
             up: [0., 0., 1.],
         };
-        orca_edit::paint(v, self.channel, stroke, |_, _| true).map_err(str::to_owned)
+        if let Some(channel) = self.channel {
+            orca_edit::paint(v, channel, stroke, |_, _| true).map_err(str::to_owned)
+        } else {
+            let mask = &mut v.texture_displacement_facets[0];
+            *mask = stroke.apply(&v.mesh, mask, |_, _| true)?;
+            Ok(())
+        }
     }
+}
+
+fn texture(s: &mut scene::Scene, png: &[u8], depth: f32) -> Result<(), String> {
+    use orca_edit::texture::{self, Blend, Layer, Projection, Tile};
+    let i = *s.selected.first().ok_or("Select an object")?;
+    let o = &mut s.model.objects[i];
+    let mut changed = false;
+    for v in &mut o.volumes {
+        if v.texture_displacement_facets[0].is_empty() {
+            continue;
+        }
+        let layer = Layer {
+            projection: Projection::Triplanar,
+            edge_smoothing: 0.,
+            slot: 0,
+            png,
+            depth_mm: depth,
+            tile_mm: 12.5,
+            rotation_deg: 0.,
+            offset: [0.; 2],
+            invert: false,
+            midlevel: 0.,
+            tile: Tile::Repeat,
+            blend: Blend::Add,
+        };
+        let mesh = texture::displace(v, &[layer], texture::Options::default(), |_| true)?;
+        if mesh.vertices() == v.mesh.vertices() {
+            return Err("No vertices displaced".into());
+        }
+        v.mesh = Arc::new(mesh);
+        v.texture_displacement_facets[0] = Default::default();
+        v.loaded_stats = None;
+        changed = true;
+    }
+    if !changed {
+        return Err("No painted areas".into());
+    }
+    o.ensure_on_bed(false);
+    Ok(())
 }
 
 impl App {
@@ -118,9 +173,30 @@ impl App {
                 ui.selectable_value(&mut brush.kind, id, self.cat.tr(name));
             }
             ui.add(DragValue::new(&mut brush.radius).range(0.1..=100.).speed(0.1).suffix(" mm"));
-            if matches!(brush.channel, PaintChannel::Colour) {
+            if matches!(brush.channel, Some(PaintChannel::Colour)) {
                 let n = self.settings.bundle.as_ref().map_or(1, |b| b.filament_names.len()).clamp(1, 32) as u8;
                 ui.add(DragValue::new(&mut brush.state).range(1..=n).prefix(self.cat.tr("Filament")));
+            }
+            if brush.channel.is_none() {
+                ui.add(
+                    DragValue::new(&mut brush.depth)
+                        .range(0.01..=10.)
+                        .speed(0.01)
+                        .prefix(self.cat.tr("Depth"))
+                        .suffix(" mm"),
+                );
+                if ui.button(self.cat.tr("Apply")).clicked() {
+                    match dialog::pick("*.png *.PNG")
+                        .and_then(|p| p.map(|p| std::fs::read(p).map_err(|e| e.to_string())).transpose())
+                    {
+                        Ok(Some(bytes)) => match self.editor.edit(|s| texture(s, &bytes, brush.depth)) {
+                            Ok(()) => done = true,
+                            Err(e) => self.message = e,
+                        },
+                        Ok(None) => {}
+                        Err(e) => self.message = e,
+                    }
+                }
             }
             done |= ui.button(self.cat.tr("Done")).clicked();
         });
@@ -134,6 +210,24 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn texture_on_painted_cube() -> Result<(), String> {
+        let mut e = Editor::default();
+        e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
+        let v = &mut e.scene.model.objects[0].volumes[0];
+        for i in 0..v.mesh.indices().len() {
+            assert!(v.texture_displacement_facets[0].set_triangle_from_string(i, "4"));
+        }
+        let original = v.mesh.clone();
+        let mut image = resvg::tiny_skia::Pixmap::new(4, 4).unwrap();
+        image.fill(resvg::tiny_skia::Color::WHITE);
+        let png = image.encode_png().unwrap();
+        e.edit(|s| texture(s, &png, 0.4))?;
+        assert_ne!(e.scene.model.objects[0].volumes[0].mesh.vertices(), original.vertices());
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects[0].volumes[0].mesh.vertices(), original.vertices());
+        Ok(())
+    }
     #[test]
     fn paint_project_and_undo() -> Result<(), String> {
         let mut e = Editor::default();
