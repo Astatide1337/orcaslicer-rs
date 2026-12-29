@@ -83,6 +83,17 @@ for line in (gui / 'Tab.cpp').read_text().splitlines():
             layout.append((kind, page, group, key))
 compare('layout', layout)
 
+# Match each reported processing milestone to its source percentage and message.
+engine = gui.parents[1] / 'libslic3r'
+cpp = '\n'.join((engine / name).read_text() for name in ('PrintObject.cpp', 'PrintObjectSlice.cpp', 'Print.cpp'))
+stages = set(re.findall(r'set_status\((\d+), L\("([^"]+)"\)', cpp))
+stages.update((percent, text) for text, percent in re.findall(
+    r'message = L\("(Generating G-code)"\);\s*this->set_status\((\d+), message\)', cpp))
+rust = Path('crates/export/src/plate.rs').read_text() + Path('crates/cli/src/slice.rs').read_text()
+reported = set(re.findall(r'progress\((\d+), "([^"]+)"\)', rust))
+if not reported or reported - stages:
+    sys.exit(f'unmatched processing milestones: {reported - stages}')
+print(len(reported), 'processing milestones matched')
 viewer = (gui / 'GCodeViewer.cpp').read_text()
 labels = dict(re.findall(r'view_type == libvgcode::EViewType::(\w+)\)\s+return _u8L\("([^"]+)"\)', viewer))
 menu = viewer.split('void GCodeViewer::update_by_mode', 1)[1].split('for (int i', 1)[0]

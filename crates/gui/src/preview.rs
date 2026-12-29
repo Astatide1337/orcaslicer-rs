@@ -191,7 +191,7 @@ impl Tab {
         Ok(())
     }
     pub fn sliced(&mut self, out: &job::Output, editor: &Editor) -> Result<(), String> {
-        self.load(&out.path(), editor.scene.current + 1, Some(editor))?;
+        self.load(&out.path(editor.scene.current), editor.scene.current + 1, Some(editor))?;
         self.source = None;
         self.plates = editor
             .scene
@@ -207,8 +207,8 @@ impl Tab {
         for &id in &self.plates {
             let card = if id == self.plate {
                 plates::Card::from_preview(&self.data)
-            } else if out.all {
-                plates::Card::from_preview(&Preview::open(&out.plate_path(id), id).map_err(|e| e.to_string())?)
+            } else if out.contains(id - 1) {
+                plates::Card::from_preview(&Preview::open(&out.path(id - 1), id).map_err(|e| e.to_string())?)
             } else {
                 plates::Card::from_plate(&editor.scene, id)
             };
@@ -357,14 +357,8 @@ impl App {
             &mut self.previous_fit,
         );
         if tab.plates.len() > 1 && tab.plate_list(ui, rect, &mut plate, self.job.is_none(), &self.cat) {
-            match std::env::current_exe() {
-                Ok(exe) => {
-                    self.output = None;
-                    self.job = Some(job::Job::launch(self.editor.scene.clone(), self.editor.revision, exe, true));
-                    self.message.clear();
-                }
-                Err(e) => self.message = e.to_string(),
-            }
+            self.action("slice_all", ui.ctx());
+            return;
         }
         if tab.data.ticks != before {
             let result = self.editor.edit(|s| {
@@ -403,7 +397,15 @@ impl App {
                 }
             } else {
                 self.editor.scene.current = plate - 1;
-                self.action("slice_plate", ui.ctx());
+                if let Some((_, out)) =
+                    self.output.as_ref().filter(|(rev, out)| rev.0 == self.editor.revision && out.contains(plate - 1))
+                {
+                    if let Err(e) = tab.sliced(out, &self.editor) {
+                        self.message = e;
+                    }
+                } else {
+                    self.action("slice_plate", ui.ctx());
+                }
             }
         }
     }
