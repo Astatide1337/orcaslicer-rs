@@ -78,7 +78,7 @@ fn write(path: &Path, mesh: IndexedTriangleSet, bits: i32) -> Result<(), String>
     };
     files::replace(path, &bytes)
 }
-pub fn write_one(model: &Model, path: &Path, bits: i32) -> Result<(), String> {
+pub(crate) fn write_one(model: &Model, path: &Path, bits: i32) -> Result<(), String> {
     write(path, model_mesh(model), bits)
 }
 pub fn write_each(model: &Model, dir: &Path, ext: &str, bits: i32) -> Result<(), String> {

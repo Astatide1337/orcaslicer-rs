@@ -412,13 +412,23 @@ the three tabs, plates, recent projects and the commands of
 section. The replay in `crates/gui/src/dial/tests.rs` holds 40 cases that
 `oracle/gui/dial.mjs` recorded from the original page; `ORCA_DIAL_CASES` names
 a larger set (4,500 cases agree). `ORCA_GUI_DIAL=1` runs it in the window.
-Plug-in actions are not listed yet. These commands are left out because the
+Plug-in actions are not listed yet. Text and SVG need a selected object, while
+the original also makes new objects; the wall hint after adding Orca String Hell
+is missing. These commands are left out because the
 program cannot do them yet: toolpaths as OBJ, scaling to the print volume, AMS
 and preset synchronization, importing a ZIP archive, migrating filament
 presets, the network test, the 3D benchmark, plug-in refresh and installation,
 and resetting the window layout. Exporting objects into separate files replaces
 slashes in their names, so that a project cannot write outside the chosen
 folder as it could in the original.
+
+### Bed shape
+
+"Set …" beside Printable space opens the bed shape dialog: rectangular with
+size and origin, circular, or the outline of an STL file, with a custom
+texture (PNG or SVG) and model. A shape that differs from the preset and its
+parents drops the printer's own bed model, as `Bed3D::detect_type` does.
+`ORCA_GUI_BED=1` makes a round plate in the window and reads the saved project.
 
 ### CAD
 

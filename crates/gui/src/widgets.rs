@@ -14,6 +14,7 @@ pub enum Edit {
     Text(String),
     Code(String),
     Reset(ConfigOption),
+    Bed,
 }
 pub struct Field<'a> {
     pub labels: crate::mode::Labels,
@@ -132,6 +133,10 @@ impl Field<'_> {
                             }
                         }
                     });
+                } else if def.key == "printable_area" {
+                    if ui.button(format!("{} …", self.cat.tr("Set"))).on_hover_text(&original).clicked() {
+                        commit = Some(Edit::Bed);
+                    }
                 } else if def.is_code || def.multiline {
                     if ui.button(self.cat.tr("Edit")).on_hover_text(&original).clicked() {
                         commit = Some(Edit::Code(original));
@@ -187,6 +192,10 @@ impl App {
             Edit::Code(text) => {
                 let editor = crate::gcode_dialog::CodeEditor::new(text, change.key, &self.editor.scene.config);
                 self.settings.code = Some((change, editor));
+                return;
+            }
+            Edit::Bed => {
+                self.settings.bed = Some(crate::bed_shape::Dialog::new(&self.editor.scene.config));
                 return;
             }
             Edit::Reset(opt) => change.value = opt,

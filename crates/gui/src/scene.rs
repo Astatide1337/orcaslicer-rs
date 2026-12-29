@@ -209,7 +209,11 @@ impl Editor {
                     })
             }
             "delete_plate" => self.scene.plates.plates.len() > 1,
-            "add_instance" | "remove_instance" => self.scene.selected.len() == 1,
+            "add_instance" => self.scene.selected.len() == 1,
+            "remove_instance" => {
+                self.scene.selected.len() == 1
+                    && self.scene.selected.iter().all(|&i| self.scene.model.objects[i].instances.len() > 1)
+            }
             "toggle_printable" => self.scene.printable_target().is_some(),
             "toggle_auto_drop"
             | "clone_selected"
@@ -338,10 +342,6 @@ impl Editor {
                     let k = o.instances.iter().position(|v| Some(v.id) == s.focus).unwrap_or(o.instances.len() - 1);
                     o.instances.remove(k);
                     s.focus = None;
-                    if o.instances.is_empty() {
-                        s.model.objects.remove(i);
-                        s.selected.clear();
-                    }
                 }
                 "reload_from_disk" => {
                     for &i in &s.selected {

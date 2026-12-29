@@ -26,6 +26,7 @@ pub struct Settings {
     pub page: &'static str,
     pub scope: crate::fields::Scope,
     pub draft: Option<(eframe::egui::Id, String)>,
+    pub bed: Option<crate::bed_shape::Dialog>,
     pub code: Option<(crate::fields::Change, crate::gcode_dialog::CodeEditor)>,
     /// Former and new names of print modes since the program started.
     pub renamed_modes: Vec<[String; 2]>,
@@ -50,6 +51,7 @@ impl Settings {
             renamed_modes: vec![],
             question: None,
             scope: Default::default(),
+            bed: None,
             code: None,
             pending: None,
             wrapping_models: std::fs::read_dir(root.join("printers"))
@@ -137,7 +139,18 @@ impl Settings {
 pub fn artwork(root: &Path, b: &PresetBundle, c: &DynamicConfig) -> Option<std::sync::Arc<crate::bed::Artwork>> {
     let id = c.string("printer_model")?;
     let (vendor, model) = b.vendors.iter().find_map(|(name, v)| Some((name, v.models.get(id)?)))?;
-    Some(std::sync::Arc::new(crate::bed::Artwork::load(&root.join("profiles").join(vendor), model)))
+    // Another shape than that of the preset or its parents does not fit the model of the plate.
+    let printers = b.collection(Kind::Machine);
+    let area = c.points("printable_area");
+    let mut preset = printers.selected().ok();
+    let mut known = preset.is_none();
+    while let Some(p) = preset.filter(|_| !known) {
+        known = p.config.points("printable_area") == area;
+        preset = p.config.string("inherits").and_then(|name| printers.find(name));
+    }
+    let custom = |key| c.string(key).unwrap_or_default();
+    let art = crate::bed::Artwork::load(&root.join("profiles").join(vendor), model, known);
+    Some(std::sync::Arc::new(art.with_custom(custom("bed_custom_model"), custom("bed_custom_texture"))))
 }
 
 #[cfg(test)]

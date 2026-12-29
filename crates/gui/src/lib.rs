@@ -2,6 +2,7 @@
 #[cfg(any(windows, target_os = "linux", test))]
 mod associations;
 mod bed;
+mod bed_shape;
 mod calibration;
 mod camera;
 mod colour;
@@ -868,6 +869,7 @@ impl App {
             && self.settings.profiles.remove_mix.is_none()
             && self.settings.pending.is_none()
             && self.settings.code.is_none()
+            && self.settings.bed.is_none()
             && !ctx.wants_keyboard_input()
             && self.prepare.pending.is_none()
             && self.prepare.dial.is_none()
@@ -963,6 +965,7 @@ impl App {
         self.operation_dialog(ctx);
         self.poll_edit(ctx);
         self.speed_dial(ctx);
+        self.bed_shape(ctx);
     }
 }
 impl eframe::App for App {

@@ -141,6 +141,22 @@ impl App {
         let object = || stem(Path::new(&self.editor.scene.model.objects.first()?.name));
         self.files.project.as_deref().and_then(stem).or_else(object).unwrap_or_else(|| "Untitled".into())
     }
+    /// The name of a print job: that of the project, or the objects on the plate.
+    pub fn job_name(&self, plate: usize) -> String {
+        if self.files.project.is_some() {
+            return self.project_stem();
+        }
+        let s = &self.editor.scene;
+        let on_plate: std::collections::BTreeSet<_> =
+            s.plates.plates.get(plate).into_iter().flat_map(|p| p.instances()).map(|i| i.0).collect();
+        let names: Vec<_> = on_plate.iter().filter_map(|&i| Some(s.model.objects.get(i)?.name.as_str())).collect();
+        let name = names.join(" + ");
+        match name.char_indices().nth(97) {
+            _ if name.is_empty() => "Untitled".into(),
+            Some((at, _)) if name.len() > 100 => format!("{}...", &name[..at]),
+            _ => name,
+        }
+    }
     pub fn save_file(&mut self, id: &str) -> Result<bool, String> {
         if matches!(id, "save_project" | "save_project_as")
             && self.editor.scene.model.objects.is_empty()

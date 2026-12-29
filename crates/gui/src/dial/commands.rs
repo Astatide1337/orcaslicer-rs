@@ -218,16 +218,24 @@ impl App {
                 self.show_prepare();
                 let files = catalogue().find(|c| c.key == key).map_or("", |c| c.files);
                 let folder = self.root.join("handy_models");
-                self.import_paths(files.split(',').map(|f| folder.join(f)).collect(), ctx);
+                // Bundled projects are added as models: they must not take the place of the open project.
+                let objects = self.editor.scene.model.objects.len();
+                self.begin_import(files.split(',').map(|f| folder.join(f)).collect(), false, true);
+                let arranged = matches!(key, "add_handy_orca_cube" | "add_handy_orcasliced_combo");
+                if arranged && self.editor.scene.model.objects.len() > objects {
+                    self.action("arrange", ctx);
+                }
             }
             "plate_add" | "plate_delete" => {
                 let id = if key == "plate_add" { "add_plate" } else { "delete_plate" };
-                if !self.enabled(id) {
+                let full = self.editor.scene.plates.plates.len() >= orca_plates::MAX_PLATES;
+                if !self.editor.enabled(id) || key == "plate_add" && full {
                     return Some(match key {
                         "plate_add" => "Cannot add another plate (maximum reached).",
                         _ => "Cannot delete the only plate.",
                     });
                 }
+                self.show_prepare();
                 self.action(id, ctx);
             }
             "plate_duplicate" => {
@@ -241,7 +249,10 @@ impl App {
                 self.view = None;
                 self.fit = true;
             }
-            "plate_rename" => self.prepare.panels.request = Some(self.editor.scene.current),
+            "plate_rename" => {
+                self.show_prepare();
+                self.prepare.panels.request = Some(self.editor.scene.current);
+            }
             "plate_toggle_lock" => {
                 let locked = self.editor.edit(|s| {
                     s.plates.plates[s.current].locked ^= true;

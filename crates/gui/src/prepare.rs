@@ -414,7 +414,9 @@ mod tests {
         let o = &e.scene.model.objects[1];
         assert_eq!(o.instances.len(), 2);
         assert_ne!(o.instances[0].id, o.instances[1].id);
+        assert!(e.enabled("remove_instance"));
         e.command("remove_instance")?;
+        assert!(!e.enabled("remove_instance"));
         e.command("toggle_printable")?;
         assert!(!e.scene.model.objects[1].instances[0].printable);
         e.command("undo")?;

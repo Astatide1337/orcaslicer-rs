@@ -136,3 +136,34 @@ fn actions_name_known_things() {
         assert!(PRINT_CONFIG.get(key).is_some(), "{key}");
     }
 }
+/// Bundled models join the open project, also the two that are project files.
+#[test]
+fn bundled_projects_are_added_as_models() {
+    // Two small stand-ins: the repository does not hold the original's models.
+    let folder = tempfile::tempdir().unwrap();
+    let mut source = App::new(folder.path());
+    let cube = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+    source.editor.load(&cube).unwrap();
+    let models = folder.path().join("handy_models");
+    std::fs::create_dir(&models).unwrap();
+    for name in ["OrcaBadge.3mf", "OrcaSliced.3mf"] {
+        std::fs::write(models.join(name), source.editor.scene.project_bytes(true).unwrap()).unwrap();
+    }
+    for name in ["OrcaCube_v2.drc", "OrcaPlug_v2.drc"] {
+        mesh_export::write_one(&source.editor.scene.model, &models.join(name), 0).unwrap();
+    }
+    let mut app = App::new(folder.path());
+    let ctx = Context::default();
+    app.command("add_handy_orca_badge", "", &ctx);
+    let badge = app.editor.scene.model.objects.len();
+    assert!(badge > 0 && app.files.project.is_none(), "{}", app.message);
+    app.command("add_handy_orcasliced_combo", "", &ctx);
+    assert!(app.editor.scene.model.objects.len() >= badge + 3, "{}", app.message);
+    // One instance stays, and plates can be added from the preview.
+    app.editor.scene.selected = [0].into();
+    app.command("obj_instances_down", "", &ctx);
+    assert_eq!(app.editor.scene.model.objects[0].instances.len(), 1);
+    app.preview.active = true;
+    assert_eq!(app.command("plate_add", "", &ctx), None);
+    assert_eq!(app.editor.scene.plates.plates.len(), 2);
+}

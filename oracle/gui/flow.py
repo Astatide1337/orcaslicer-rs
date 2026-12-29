@@ -340,6 +340,17 @@ def drive():
             until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_BED'):
+                # A round plate from the bed shape dialog, seen in the saved project.
+                key('space')
+                flush(.7)
+                for c in 'printable space':
+                    key('space' if c == ' ' else c)
+                flush(.5)
+                key('Return')
+                flush(2.5)
+                capture('bed_setting')
+                return
             if os.environ.get('ORCA_GUI_DIAL'):
                 def chord(modifier, name):
                     held = x.XKeysymToKeycode(display, x.XStringToKeysym(modifier))

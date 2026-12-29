@@ -208,6 +208,7 @@ fn generic_family(material: &str) -> Option<String> {
 
 impl App {
     pub(super) fn show_moonraker(&mut self, ui: &mut Ui) -> bool {
+        let name = self.job_name(self.editor.scene.current);
         let Some((connection, snapmaker)) = self.printers.moonraker() else {
             self.moonraker = None;
             return false;
@@ -268,7 +269,6 @@ impl App {
                 let path = job.path(plate).with_file_name("sliced.gcode.3mf");
                 match fs::File::open(&path) {
                     Ok(file) => {
-                        let name = self.editor.scene.model.objects.first().map(|o| o.name.clone()).unwrap_or_default();
                         let accepts_3mf = self.editor.scene.config.bool("use_3mf").unwrap_or_default();
                         m.submitted = true;
                         m.work(move |agent| {
