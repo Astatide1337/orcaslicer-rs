@@ -99,6 +99,8 @@ json profile(const ProfileUpsert& item)
             {"created_time",item.created_time},{"content",item.content}};
 }
 
+#include "release.inc"
+
 json replay(const json& input)
 {
     const auto op = input.at("op").get<std::string>();
@@ -133,6 +135,7 @@ json replay(const json& input)
     }
     if (op == "id")
         return OrcaCloudServiceAgent::generate_uuid_for_setting_id(input["name"], input["user"]);
+    if (op == "release") return reference_release(input);
     if (op == "version")
         return candidate(*Semver::parse(input["current"].get<std::string>()),
                          *Semver::parse(input["offered"].get<std::string>()), input["patch"]);

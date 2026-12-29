@@ -33,6 +33,9 @@ def observe(command, case):
             body = self.rfile.read(length)
             traffic.append([self.command, self.path, self.headers.get("Authorization") == "Bearer mock-token",
                             self.headers.get("Content-Type"), self.headers.get("User-Agent"), body.decode()])
+            if case["op"] == "release":
+                traffic[-1] = [self.command, self.path, self.headers.get("Accept"),
+                               self.headers.get("X-Orca-Ts"), self.headers.get("X-Orca-Sig")]
             if case["op"] in ("pkce", "refresh_token"):
                 traffic[-1].extend([self.headers.get("apikey"), self.headers.get("Authorization") is None])
             status, reply = next(replies, (500, "Unexpected request"))
@@ -76,6 +79,13 @@ def cases(seed, count):
             {"name":profile_name,"id":"newer","time":30,"walls":4},
             {"name":profile_name,"id":"last","time":31,"walls":5,"parent":"Base"},
         ]}
+        versions = [{"tag_name": tag, "prerelease": pre, "html_url": f"https://example.invalid/{j}", "body": name}
+                    for j, (tag, pre) in enumerate([("v2.6", False), ("v2.6.0-dev", True), ("v2.6.0-beta", True),
+                                                   ("v2.6.0-beta.3", True), ("v2.5.0.12", False), ("v2.7.0+metadata", True)])]
+        rng.shuffle(versions)
+        yield {"op":"release","iid":f"Mock ?&=!{i}","os_info":name,"current":rng.choice(["2.5.5","2.6.0","2.8.0"]),
+               "stable":i%2==0,"signed":i%3==1,"replies":[
+                   (200, json.dumps(versions if i%5 else versions[0])) if i%7 else (503,"")]}
         yield {"op":"id","name":name,"user":f"mock-{i % 4}"}
         yield {"op":"version","current":"2.5.100","offered":f"2.{rng.randrange(4,7)}.{rng.randrange(80,220)}",
                "patch":i % 2 == 0}

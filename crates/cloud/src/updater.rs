@@ -221,7 +221,7 @@ fn active_version(root: &Path, vendor: &str, ctx: &mut SubstitutionContext) -> o
     Ok(None)
 }
 
-fn update_url(endpoint: &str) -> orca_presets::Result<url::Url> {
+pub(crate) fn update_url(endpoint: &str) -> orca_presets::Result<url::Url> {
     let url = url::Url::parse(endpoint)?;
     let loopback = matches!(url.host(), Some(url::Host::Ipv4(ip)) if ip.is_loopback());
     if url.host().is_none()

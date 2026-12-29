@@ -3,7 +3,9 @@
 
 mod auth;
 mod profiles;
+mod release;
 pub use profiles::{ApplyReport, ProfileFolder, apply_profiles};
+pub use release::{ReleaseOffer, ReleaseQuery, check_release, select_release};
 #[cfg(target_os = "macos")]
 mod macos_keychain;
 #[cfg(target_os = "linux")]

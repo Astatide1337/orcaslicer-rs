@@ -68,6 +68,18 @@ fn replay(case: &Value) -> Value {
             }
         }
         "id" => json!(profile_id(text("name"), text("user")).map(|id| id.to_string()).unwrap_or_default()),
+        "release" => {
+            let query = orca_cloud::ReleaseQuery {
+                installation: case["iid"].as_str().unwrap_or_default(),
+                version: case["current"].as_str().unwrap(),
+                os: "linux",
+                architecture: "x86_64",
+                os_info: case["os_info"].as_str().unwrap_or_default(),
+            };
+            let endpoint = format!("{}/latest?channel=demo", case["endpoint"].as_str().unwrap());
+            let signing = (case["signed"] == true).then_some((&b"mock"[..], 1700000000000));
+            json!(orca_cloud::check_release(&endpoint, query, case["stable"] == true, signing).unwrap_or_default())
+        }
         "version" => json!(resource_update_available(
             &text("current").parse().unwrap(),
             &text("offered").parse().unwrap(),

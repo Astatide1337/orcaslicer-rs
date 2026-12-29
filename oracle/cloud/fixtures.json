@@ -8,14 +8,14 @@
       "replies": [
         [
           200,
-          "{\"access_token\": \"mock-access\", \"refresh_token\": \"rotated-mock\", \"user\": {\"id\": \"mock-0\", \"user_metadata\": {\"username\": \"mock\", \"name\": \"\\\"  \\u03b3\\u03b3\\u05d1 \\u03b3\\u05d0\"}}}"
+          "{\"access_token\": \"mock-access\", \"refresh_token\": \"rotated-mock\", \"user\": {\"id\": \"mock-0\", \"user_metadata\": {\"username\": \"mock\", \"name\": \"\\u03b3\\u03b3\\\"\\\" \\\" \\u03b3\\u03b3\"}}}"
         ]
       ]
     },
     {
       "result": {
         "avatar": "",
-        "nickname": "\"  γγב γא",
+        "nickname": "γγ\"\" \" γγ",
         "user": "mock-0",
         "username": "mock"
       },
@@ -60,7 +60,7 @@
         {
           "name": "User 0",
           "id": "older",
-          "time": 10,
+          "time": 18,
           "walls": 9,
           "parent": "Base"
         },
@@ -128,19 +128,47 @@
   ],
   [
     {
+      "op": "release",
+      "iid": "Mock ?&=!0",
+      "os_info": "γγ\"\" \" γγ",
+      "current": "2.6.0",
+      "stable": true,
+      "signed": false,
+      "replies": [
+        [
+          503,
+          ""
+        ]
+      ]
+    },
+    {
+      "result": null,
+      "requests": [
+        [
+          "GET",
+          "/latest?channel=demo&arch=x86_64&iid=Mock%20%3F%26%3D!0&os=linux&os_info=%CE%B3%CE%B3%22%22%20%22%20%CE%B3%CE%B3&v=2.6.0",
+          "application/vnd.github.v3+json",
+          null,
+          null
+        ]
+      ]
+    }
+  ],
+  [
+    {
       "op": "id",
-      "name": "\"  γγב γא",
+      "name": "γγ\"\" \" γγ",
       "user": "mock-0"
     },
     {
-      "result": "91bc875f-b2f3-5ed4-801f-a5c5195c3822"
+      "result": "5c09bcfd-3cb4-58ff-8adc-42d4e39315bc"
     }
   ],
   [
     {
       "op": "version",
       "current": "2.5.100",
-      "offered": "2.4.199",
+      "offered": "2.6.87",
       "patch": true
     },
     {
@@ -150,11 +178,11 @@
   [
     {
       "op": "pull",
-      "cursor": 34091,
+      "cursor": 42347,
       "replies": [
         [
           200,
-          "{\"next_cursor\": 34091, \"deletes\": [\"12345678-0000-4000-8000-123456781234\"], \"upserts\": [{\"id\": \"12345678-0000-4000-8000-123456781234\", \"name\": \"\\\"  \\u03b3\\u03b3\\u05d1 \\u03b3\\u05d0\", \"updated_time\": 34091}]}"
+          "{\"next_cursor\": 42347, \"deletes\": [\"12345678-0000-4000-8000-123456781234\"], \"upserts\": [{\"id\": \"12345678-0000-4000-8000-123456781234\", \"name\": \"\\u03b3\\u03b3\\\"\\\" \\\" \\u03b3\\u03b3\", \"updated_time\": 42347}]}"
         ]
       ]
     },
@@ -163,21 +191,21 @@
         "deletes": [
           "12345678-0000-4000-8000-123456781234"
         ],
-        "next_cursor": 34091,
+        "next_cursor": 42347,
         "upserts": [
           {
             "content": null,
             "created_time": 0,
             "id": "12345678-0000-4000-8000-123456781234",
-            "name": "\"  γγב γא",
-            "updated_time": 34091
+            "name": "γγ\"\" \" γγ",
+            "updated_time": 42347
           }
         ]
       },
       "requests": [
         [
           "GET",
-          "/api/v1/sync/pull?cursor=34091",
+          "/api/v1/sync/pull?cursor=42347",
           true,
           null,
           "OrcaSlicer/2.5.5",
@@ -190,24 +218,24 @@
     {
       "op": "push",
       "id": "12345678-0000-4000-8000-123456781234",
-      "name": "\"  γγב γא",
+      "name": "γγ\"\" \" γγ",
       "content": {
-        "name": "\"  γγב γא",
+        "name": "γγ\"\" \" γγ",
         "type": "filament",
         "density": "0.1"
       },
-      "cursor": "34091",
+      "cursor": "42347",
       "force": false,
       "replies": [
         [
           200,
-          "{\"updated_time\": 34092}"
+          "{\"updated_time\": 42348}"
         ]
       ]
     },
     {
       "result": {
-        "Updated": 34092
+        "Updated": 42348
       },
       "requests": [
         [
@@ -216,7 +244,7 @@
           true,
           "application/json",
           "OrcaSlicer/2.5.5",
-          "{\"content\":{\"density\":\"0.1\",\"name\":\"\\\"  γγב γא\",\"type\":\"filament\"},\"id\":\"12345678-0000-4000-8000-123456781234\",\"name\":\"\\\"  γγב γא\",\"original_updated_time\":\"34091\"}"
+          "{\"content\":{\"density\":\"0.1\",\"name\":\"γγ\\\"\\\" \\\" γγ\",\"type\":\"filament\"},\"id\":\"12345678-0000-4000-8000-123456781234\",\"name\":\"γγ\\\"\\\" \\\" γγ\",\"original_updated_time\":\"42347\"}"
         ]
       ]
     }
@@ -255,14 +283,14 @@
       "replies": [
         [
           200,
-          "{\"access_token\": \"mock-access\", \"refresh_token\": \"rotated-mock\", \"user\": {\"id\": \"mock-1\", \"user_metadata\": {\"username\": \"mock\", \"full_name\": \"x\\u05d0\\\"\\u03b3   \\u05d0 \"}}}"
+          "{\"access_token\": \"mock-access\", \"refresh_token\": \"rotated-mock\", \"user\": {\"id\": \"mock-1\", \"user_metadata\": {\"username\": \"mock\", \"full_name\": \"x   \\u03b3\\u03b3\\u05d0\\u03b3 \"}}}"
         ]
       ]
     },
     {
       "result": {
         "avatar": "",
-        "nickname": "xא\"γ   א ",
+        "nickname": "x   γγאγ ",
         "user": "mock-1",
         "username": "mock"
       },
@@ -307,7 +335,7 @@
         {
           "name": "User 1",
           "id": "older",
-          "time": 9,
+          "time": 11,
           "walls": 9,
           "parent": "Base"
         },
@@ -375,19 +403,47 @@
   ],
   [
     {
+      "op": "release",
+      "iid": "Mock ?&=!1",
+      "os_info": "x   γγאγ ",
+      "current": "2.8.0",
+      "stable": false,
+      "signed": true,
+      "replies": [
+        [
+          200,
+          "[{\"tag_name\": \"v2.6\", \"prerelease\": false, \"html_url\": \"https://example.invalid/0\", \"body\": \"x   \\u03b3\\u03b3\\u05d0\\u03b3 \"}, {\"tag_name\": \"v2.6.0-beta.3\", \"prerelease\": true, \"html_url\": \"https://example.invalid/3\", \"body\": \"x   \\u03b3\\u03b3\\u05d0\\u03b3 \"}, {\"tag_name\": \"v2.7.0+metadata\", \"prerelease\": true, \"html_url\": \"https://example.invalid/5\", \"body\": \"x   \\u03b3\\u03b3\\u05d0\\u03b3 \"}, {\"tag_name\": \"v2.6.0-beta\", \"prerelease\": true, \"html_url\": \"https://example.invalid/2\", \"body\": \"x   \\u03b3\\u03b3\\u05d0\\u03b3 \"}, {\"tag_name\": \"v2.5.0.12\", \"prerelease\": false, \"html_url\": \"https://example.invalid/4\", \"body\": \"x   \\u03b3\\u03b3\\u05d0\\u03b3 \"}, {\"tag_name\": \"v2.6.0-dev\", \"prerelease\": true, \"html_url\": \"https://example.invalid/1\", \"body\": \"x   \\u03b3\\u03b3\\u05d0\\u03b3 \"}]"
+        ]
+      ]
+    },
+    {
+      "result": null,
+      "requests": [
+        [
+          "GET",
+          "/latest?channel=demo&arch=x86_64&iid=Mock%20%3F%26%3D!1&os=linux&os_info=x%20%20%20%CE%B3%CE%B3%D7%90%CE%B3%20&v=2.8.0",
+          "application/vnd.github.v3+json",
+          "1700000000000",
+          "v1:fhWxsfQZxhaq47rKtaUu0evkFyWWNwo6k5p1vcmOThc"
+        ]
+      ]
+    }
+  ],
+  [
+    {
       "op": "id",
-      "name": "xא\"γ   א ",
+      "name": "x   γγאγ ",
       "user": "mock-1"
     },
     {
-      "result": "00999d85-7a7c-542d-9e87-5944724e7cb9"
+      "result": "e74ab171-5745-5a77-a888-645596651fe7"
     }
   ],
   [
     {
       "op": "version",
       "current": "2.5.100",
-      "offered": "2.5.89",
+      "offered": "2.6.194",
       "patch": false
     },
     {
@@ -397,7 +453,7 @@
   [
     {
       "op": "pull",
-      "cursor": 54344,
+      "cursor": 55111,
       "replies": [
         [
           410,
@@ -405,7 +461,7 @@
         ],
         [
           200,
-          "{\"next_cursor\": 54344, \"deletes\": [\"12345678-0000-4000-8000-123456781234\"], \"upserts\": [{\"id\": \"12345678-0000-4000-8000-123456781234\", \"name\": \"x\\u05d0\\\"\\u03b3   \\u05d0 \", \"updated_time\": 54344}]}"
+          "{\"next_cursor\": 55111, \"deletes\": [\"12345678-0000-4000-8000-123456781234\"], \"upserts\": [{\"id\": \"12345678-0000-4000-8000-123456781234\", \"name\": \"x   \\u03b3\\u03b3\\u05d0\\u03b3 \", \"updated_time\": 55111}]}"
         ]
       ]
     },
@@ -414,21 +470,21 @@
         "deletes": [
           "12345678-0000-4000-8000-123456781234"
         ],
-        "next_cursor": 54344,
+        "next_cursor": 55111,
         "upserts": [
           {
             "content": null,
             "created_time": 0,
             "id": "12345678-0000-4000-8000-123456781234",
-            "name": "xא\"γ   א ",
-            "updated_time": 54344
+            "name": "x   γγאγ ",
+            "updated_time": 55111
           }
         ]
       },
       "requests": [
         [
           "GET",
-          "/api/v1/sync/pull?cursor=54344",
+          "/api/v1/sync/pull?cursor=55111",
           true,
           null,
           "OrcaSlicer/2.5.5",
@@ -449,13 +505,13 @@
     {
       "op": "push",
       "id": "12345678-0000-4000-8000-123456781234",
-      "name": "xא\"γ   א ",
+      "name": "x   γγאγ ",
       "content": {
-        "name": "xא\"γ   א ",
+        "name": "x   γγאγ ",
         "type": "filament",
         "density": "0.1"
       },
-      "cursor": "54344",
+      "cursor": "55111",
       "force": true,
       "replies": [
         [
@@ -479,52 +535,7 @@
           true,
           "application/json",
           "OrcaSlicer/2.5.5",
-          "{\"content\":{\"density\":\"0.1\",\"name\":\"xא\\\"γ   א \",\"type\":\"filament\"},\"id\":\"12345678-0000-4000-8000-123456781234\",\"name\":\"xא\\\"γ   א \",\"original_updated_time\":\"54344\"}"
-        ]
-      ]
-    }
-  ],
-  [
-    {
-      "op": "delete",
-      "id": "local-system-id",
-      "replies": []
-    },
-    {
-      "result": true,
-      "requests": []
-    }
-  ],
-  [
-    {
-      "op": "pkce",
-      "code": "mock-code-2",
-      "verifier": "mock-verifier-2",
-      "token": "mock-refresh-2",
-      "replies": [
-        [
-          200,
-          "{\"access_token\": \"mock-access\", \"refresh_token\": \"rotated-mock\", \"user\": {\"id\": \"mock-2\", \"user_metadata\": {\"username\": \"mock\", \"nickname\": \"\\u05d0  \\u05d1\\\"\\\"  \\\"\"}}}"
-        ]
-      ]
-    },
-    {
-      "result": {
-        "avatar": "",
-        "nickname": "א  ב\"\"  \"",
-        "user": "mock-2",
-        "username": "mock"
-      },
-      "requests": [
-        [
-          "POST",
-          "/auth/v1/token?grant_type=pkce",
-          false,
-          "application/json",
-          "OrcaSlicer/2.5.5",
-          "{\"auth_code\":\"mock-code-2\",\"code_verifier\":\"mock-verifier-2\"}",
-          "mock-key",
-          true
+          "{\"content\":{\"density\":\"0.1\",\"name\":\"x   γγאγ \",\"type\":\"filament\"},\"id\":\"12345678-0000-4000-8000-123456781234\",\"name\":\"x   γγאγ \",\"original_updated_time\":\"55111\"}"
         ]
       ]
     }

@@ -30,7 +30,7 @@ resvg = { version = "0.45", default-features = false }
 orca-gcode-viewer = { path = "../gcode-viewer", features = ["desktop"] }
 url = "2"
 percent-encoding = "2"
-semver = "1"
+orca-cloud = { path = "../cloud" }
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 orca-hosts = { path = "../hosts" }
 

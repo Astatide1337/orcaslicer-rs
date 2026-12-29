@@ -467,7 +467,7 @@ A cancelled Rust bake returns an error before the caller replaces its mesh.
 
 ### Orca Cloud sync
 
-The `orca-cloud` client uses caller-supplied tokens and a configured endpoint. HTTPS is required except for IPv4 loopback mock servers. Requests disallow redirects and the environment proxy. The client returns typed results and leaves applying or persisting a cursor to the preset consumer. The encrypted file uses the upstream AES-256-GCM and HMAC envelope with the platform-provided identities. Session storage has no plaintext fallback. The native Windows adapter uses Credential Locker. Migrating existing wx Credential Manager entries remains open.
+The `orca-cloud` client uses caller-supplied tokens and a configured endpoint. HTTPS is required except for IPv4 loopback mock servers. Requests disallow redirects and the environment proxy. The client returns typed results and applies remote profile changes through the preset bundle. The caller persists the returned cursor after successful application. The encrypted file uses the upstream AES-256-GCM and HMAC envelope with the platform-provided identities. Session storage has no plaintext fallback. The native Windows adapter uses Credential Locker. Migrating existing wx Credential Manager entries remains open.
 
 The OAuth exchange checks the callback state supplied by its caller. It rejects
 a missing refresh token in an otherwise successful response so it cannot

@@ -957,7 +957,7 @@ src/slic3r/GUI/GLToolbar.cpp	1702	todo
 src/slic3r/GUI/GLToolbar.hpp	471	todo		
 src/slic3r/GUI/GUI.cpp	705	todo		
 src/slic3r/GUI/GUI.hpp	96	todo		
-src/slic3r/GUI/GUI_App.cpp	10613	todo		
+src/slic3r/GUI/GUI_App.cpp	10613	partial	orca-cloud,orca-gui	Application release check query and selection from check_new_version_sf replayed; other methods unverified
 src/slic3r/GUI/GUI_App.hpp	943	todo		
 src/slic3r/GUI/GUI_AuxiliaryList.cpp	314	todo		
 src/slic3r/GUI/GUI_AuxiliaryList.hpp	64	todo		
