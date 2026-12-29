@@ -542,3 +542,10 @@ The existing occt triangulation and project STEP reader do not supply these
 solid operations. Keep new evaluation in cad. Unsupported operations must fail
 before returning geometry. Never substitute a legacy rectangle for an entity
 sketch that failed to form a wire.
+
+Store the committed recipe in the same immutable scene snapshots used by
+Prepare, shared across edits. Keep unrecognised recipes intact when opening
+and saving a project. Read the legacy SnapOrca member only when the current
+one is absent. A sketch without printable objects can be saved as a raw
+recipe. A body sent to Prepare becomes a new object so reevaluating Design
+cannot overwrite a user's plate edits.

@@ -4,6 +4,7 @@ mod calibration;
 mod camera;
 mod device;
 pub use device::LanSession;
+mod design;
 mod desktop;
 mod dialog;
 mod fields;
@@ -71,6 +72,7 @@ pub fn run_with_lan(root: &Path, inputs: &[String], data: &str, lan: Option<LanS
             let mut app = App::new(root);
             app.monitor = lan.map(|link| device::Monitor::new(link, root));
             app.desktop = desktop;
+            app.design.enabled = app.desktop.flag("enable_cad_feature");
             app.preview.apply_preferences(&app.desktop);
             app.dark = app.desktop.flag("dark_color_mode");
             app.camera.perspective = app.desktop.flag("use_perspective_camera");
@@ -98,6 +100,7 @@ fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str, &'static str
 }
 struct App {
     desktop: desktop::Desktop,
+    design: design::Design,
     requests: links::Requests,
     root: PathBuf,
     icons: HashMap<String, ImageSource<'static>>,
@@ -131,6 +134,7 @@ impl App {
         let cat = Language::load(root, &orca_i18n::system()).unwrap_or_else(|_| Language::load(root, "en").unwrap());
         Self {
             desktop: Default::default(),
+            design: Default::default(),
             requests: Default::default(),
             root: root.to_owned(),
             icons: Default::default(),
@@ -222,6 +226,9 @@ impl App {
         }
     }
     fn enabled(&self, id: &str) -> bool {
+        if id == "go_to_design" {
+            return self.design.enabled;
+        }
         if self.editor.scene.calibration.is_some()
             && matches!(
                 id,
@@ -282,6 +289,9 @@ impl App {
                 .as_ref()
                 .is_some_and(|o| o.0.0 == self.editor.revision && o.1.contains(self.editor.scene.current));
         }
+        if matches!(id, "save_project" | "save_project_as") && self.editor.scene.cad.is_some() {
+            return true;
+        }
         if matches!(id, "save_project" | "save_project_as" | "export_stl" | "export_config") {
             return !self.editor.scene.model.objects.is_empty();
         }
@@ -326,6 +336,11 @@ impl App {
                 self.view = None;
             }
             "switch_view" => self.preview.active = !self.preview.active,
+            "go_to_design" if self.design.enabled => {
+                self.home = true;
+                self.preview.active = false;
+                self.pages.selected = Some("Design");
+            }
             "go_to_home" | "go_to_prepare" | "go_to_preview" | "tab_next" | "tab_previous" => {
                 let tab = if self.home {
                     0
@@ -341,6 +356,7 @@ impl App {
                     "tab_next" => (tab + 1) % 3,
                     _ => (tab + 2) % 3,
                 };
+                self.pages.selected = None;
                 self.home = next == 0;
                 self.preview.active = next == 2;
             }
@@ -551,11 +567,11 @@ impl App {
         TopBottomPanel::top("tabs").frame(Frame::NONE.fill(bg).inner_margin(5)).show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
                 let multi = self.pages.multi;
+                let design = self.design.enabled;
                 for (name, icon) in std::iter::once(("Home", "tab_home_active")).chain(
-                    include_str!("tabs.tsv")
-                        .lines()
-                        .filter_map(|l| l.split_once('\t'))
-                        .filter(|(n, _)| !matches!(*n, "Design" | "Device (Web)") && (*n != "Multi-device" || multi)),
+                    include_str!("tabs.tsv").lines().filter_map(|l| l.split_once('\t')).filter(|(n, _)| {
+                        *n != "Device (Web)" && (*n != "Design" || design) && (*n != "Multi-device" || multi)
+                    }),
                 ) {
                     let active = if self.home {
                         self.pages.selected.unwrap_or("Home")
@@ -575,7 +591,10 @@ impl App {
                     }
                     if ui
                         .add_enabled(
-                            matches!(name, "Home" | "Project" | "Multi-device" | "Prepare" | "Preview" | "Device"),
+                            matches!(
+                                name,
+                                "Home" | "Design" | "Project" | "Multi-device" | "Prepare" | "Preview" | "Device"
+                            ),
                             b,
                         )
                         .clicked()
@@ -584,7 +603,7 @@ impl App {
                             self.device(ctx);
                             continue;
                         }
-                        self.home = matches!(name, "Home" | "Project" | "Multi-device");
+                        self.home = matches!(name, "Home" | "Design" | "Project" | "Multi-device");
                         self.pages.selected = self.home.then_some(name);
                         self.preview.active = name == "Preview";
                     }
@@ -714,6 +733,7 @@ impl App {
                 match self.pages.selected {
                     Some("Device") => self.device_page(ui),
                     Some("Project") => self.project_page(ui),
+                    Some("Design") => self.design_page(ui),
                     Some("Multi-device") => self.multiple(ui),
                     _ => self.homepage(ui),
                 }

@@ -76,6 +76,10 @@ def drive():
             listener.settimeout(30)
             env['ORCA_GUI_DEVICE'] = str(listener.getsockname()[1])
             program = program.parent / 'examples/lan_monitor'
+        if os.environ.get("ORCA_GUI_DESIGN"):
+            config = root / "OrcaSlicer/OrcaSlicer.conf"
+            config.parent.mkdir()
+            config.write_text(json.dumps({"app": {"version": "2.5.5", "enable_cad_feature": True, "backup_switch": True, "backup_interval": "1"}}))
         app = subprocess.Popen([program, cube], env=env, cwd=root)
         try:
             if device:
@@ -167,6 +171,48 @@ def drive():
             until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
+            if os.environ.get("ORCA_GUI_DESIGN"):
+                click(168, 43)
+                time.sleep(1)
+                capture("design")
+                test.XTestFakeMotionEvent(display, -1, 565, 320, 0)
+                flush(.3)
+                test.XTestFakeButtonEvent(display, 1, 1, 0)
+                flush(.3)
+                test.XTestFakeMotionEvent(display, -1, 765, 470, 0)
+                flush(.4)
+                test.XTestFakeButtonEvent(display, 1, 0, 0)
+                flush(.5)
+                capture("sketch")
+                click(278, 82)
+                time.sleep(.5)
+                capture("solid")
+                click(630, 82)
+                time.sleep(1)
+                capture("sent")
+                backup = root/"OrcaSlicer/cache/unsaved.3mf"
+                def sent():
+                    if not backup.exists():
+                        return False
+                    with zipfile.ZipFile(backup) as project:
+                        if "Metadata/orca_cad.bin" not in project.namelist():
+                            return False
+                        recipe = project.read("Metadata/orca_cad.bin")
+                        if int.from_bytes(recipe[4:8], "little") != 2:
+                            return False
+                        if len([p for p in project.namelist() if p.startswith("3D/Objects/")]) < 2:
+                            return False
+                        (output/"design.bin").write_bytes(recipe)
+                        return True
+                until(sent)
+                if ref := os.environ.get("ORCA_CAD_REFERENCE"):
+                    fields = subprocess.check_output([ref, output/"design.bin"], text=True).split()
+                    # 200 x 150 px at 5 px/mm, 10 mm deep.
+                    if fields[:2] != ["2", "1"] or abs(float(fields[2])-40*30*10) > 1e-8:
+                        raise ValueError(fields)
+                    print("C++ replay matched bytes, features, bodies, volume:", fields)
+                print("Design backup contains two features and the additional object")
+                return
             if os.environ.get('ORCA_GUI_HINT'):
                 click(285, 10)
                 capture('help')

@@ -7,7 +7,7 @@ macros = dict(re.findall(r'#define (SETTING_\w+)\s+"(.*?)"',(root / 'libslic3r/A
 source = re.sub(r'^\s*//.*','', source,flags=re.M)
 source = re.sub(r'#if (?:0|!BBL_RELEASE_TO_PUBLIC).*?#endif','',source,flags=re.S)
 source = re.sub(r'#if __APPLE__.*?#else(.*?)#endif',r'\1',source,flags=re.S)
-source = re.sub(r'#ifdef SLIC3R_CAD.*?#endif','',source,flags=re.S)
+source = re.sub(r'#ifdef SLIC3R_CAD(.*?)#endif',lambda m: m[1] if 'item_cad_feature' in m[1] else '',source,flags=re.S)
 source = re.sub(r'if \(is_running_in_msix\(\)\) \{.*?\} else \{','',source,flags=re.S)
 quoted=r'"(?:[^"\\]|\\.)*"'
 special={'language_combobox':'language','downloads':'download_path','backup':'backup_switch','auto_reslice':'auto_slice_after_change','orbit':'camera_orbit_mult','loglevel_combobox':'log_severity_level','region_combobox':'region','network_plugin_version':'network_plugin_version','bambu_cloud':'cloud_providers'}

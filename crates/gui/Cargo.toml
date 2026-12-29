@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+orca-cad = { path = "../cad" }
 orca-device = { path = "../device" }
 image = { version = "0.25", default-features = false, features = ["png","jpeg","webp"] }
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

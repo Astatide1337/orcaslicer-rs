@@ -48,7 +48,9 @@ impl App {
     }
     pub fn dirty(&self) -> bool {
         self.files.saved != self.editor.revision
-            && (!self.editor.scene.model.objects.is_empty() || self.files.project.is_some())
+            && (!self.editor.scene.model.objects.is_empty()
+                || self.files.project.is_some()
+                || self.editor.scene.cad.is_some())
     }
     pub fn request(&mut self, next: Next, ctx: &Context) {
         if self.dirty() && self.editor.scene.calibration.is_none() {
@@ -121,6 +123,15 @@ impl App {
         }
     }
     pub fn save_file(&mut self, id: &str) -> Result<bool, String> {
+        if matches!(id, "save_project" | "save_project_as")
+            && self.editor.scene.model.objects.is_empty()
+            && let Some(cad) = &self.editor.scene.cad
+        {
+            let Some(path) = dialog::save("Design.bin", "bin")? else { return Ok(false) };
+            replace(&path, cad)?;
+            self.files.saved = self.editor.revision;
+            return Ok(true);
+        }
         let ext = match id {
             "export_stl" => "stl",
             "export_config" => "json",

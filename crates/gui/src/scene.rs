@@ -7,6 +7,7 @@ use std::{collections::BTreeSet, path::Path};
 
 #[derive(Clone)]
 pub struct Scene {
+    pub cad: Option<std::sync::Arc<Vec<u8>>>,
     pub details: crate::pages::Details,
     pub calibration: Option<(orca_calibration::Mode, orca_calibration::Params)>,
     pub original: Option<std::sync::Arc<project::Project>>,
@@ -24,6 +25,7 @@ impl Default for Scene {
         let config = DynamicConfig::full_print_config();
         let plates = bed(&config);
         Self {
+            cad: None,
             calibration: None,
             original: None,
             details: Default::default(),
@@ -134,6 +136,12 @@ impl Editor {
                         if !p.plates.is_empty() {
                             s.plates.load_from_3mf_structure(&s.model, &p.plates)?;
                         }
+                        s.cad = [crate::design::RECIPE, "Metadata/SnapOrca_cad.bin"].into_iter().find_map(|path| {
+                            p.parts
+                                .iter()
+                                .find(|(key, _)| key.eq_ignore_ascii_case(path))
+                                .map(|(_, data)| std::sync::Arc::new(data.clone()))
+                        });
                         p.parts.retain(|name, _| name.starts_with("Auxiliaries/"));
                         s.original = Some(std::sync::Arc::new(p));
                         return Ok(());

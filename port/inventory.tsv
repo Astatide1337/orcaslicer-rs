@@ -741,16 +741,16 @@ src/slic3r/GUI/BonjourDialog.cpp	297	todo
 src/slic3r/GUI/BonjourDialog.hpp	75	todo		
 src/slic3r/GUI/BuildCommit.cpp	9	todo		
 src/slic3r/GUI/BuildCommit.hpp	15	todo		
-src/slic3r/GUI/CAD/DesignCanvas.cpp	1704	todo		
-src/slic3r/GUI/CAD/DesignCanvas.hpp	470	todo		
+src/slic3r/GUI/CAD/DesignCanvas.cpp	1704	partial	crates/gui/src/design.rs	oracle/gui/flow.py,oracle/cad/main.cpp
+src/slic3r/GUI/CAD/DesignCanvas.hpp	470	partial	crates/gui/src/design.rs	oracle/gui/flow.py,oracle/cad/main.cpp
 src/slic3r/GUI/CAD/DesignInteraction.hpp	59	todo		
 src/slic3r/GUI/CAD/DesignOffer.hpp	212	todo		
-src/slic3r/GUI/CAD/DesignPanel.cpp	12677	todo		
-src/slic3r/GUI/CAD/DesignPanel.hpp	1059	todo		
+src/slic3r/GUI/CAD/DesignPanel.cpp	12677	partial	crates/gui/src/design.rs	oracle/gui/flow.py,oracle/cad/main.cpp
+src/slic3r/GUI/CAD/DesignPanel.hpp	1059	partial	crates/gui/src/design.rs	oracle/gui/flow.py,oracle/cad/main.cpp
 src/slic3r/GUI/CAD/DesignRowList.cpp	397	todo		
 src/slic3r/GUI/CAD/DesignRowList.hpp	126	todo		
-src/slic3r/GUI/CAD/DesignSketchTool.cpp	12375	todo		
-src/slic3r/GUI/CAD/DesignSketchTool.hpp	1674	todo		
+src/slic3r/GUI/CAD/DesignSketchTool.cpp	12375	partial	crates/gui/src/design.rs	oracle/gui/flow.py,oracle/cad/main.cpp
+src/slic3r/GUI/CAD/DesignSketchTool.hpp	1674	partial	crates/gui/src/design.rs	oracle/gui/flow.py,oracle/cad/main.cpp
 src/slic3r/GUI/CAD/DesignTextDialog.cpp	316	todo		
 src/slic3r/GUI/CAD/DesignTextDialog.hpp	81	todo		
 src/slic3r/GUI/CAD/McpControl.cpp	2304	todo		

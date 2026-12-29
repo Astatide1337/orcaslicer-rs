@@ -32,6 +32,9 @@ impl Scene {
             p.presets.clone_from(&source.presets);
             p.parts.clone_from(&source.parts);
         }
+        if let Some(bytes) = &self.cad {
+            p.parts.insert(crate::design::RECIPE.into(), (**bytes).clone());
+        }
         self.details.apply(&mut p);
         store_bbs_3mf(&p, SaveStrategy::SPLIT_MODEL | SaveStrategy::SHARE_MESH).map_err(|e| e.to_string())
     }
