@@ -16,6 +16,7 @@ mod dialog;
 mod ears;
 mod edit_worker;
 mod fields;
+mod filament_grouping;
 mod filaments;
 mod files;
 mod gcode_dialog;
@@ -205,6 +206,7 @@ struct App {
     keys: bool,
     files: files::Files,
     prepare: prepare::Prepare,
+    grouping: Option<filament_grouping::Grouping>,
     publish: publish::Publish,
     message: String,
     notices: notifications::Manager,
@@ -246,6 +248,7 @@ impl App {
             keys: false,
             files: Default::default(),
             prepare: Default::default(),
+            grouping: None,
             publish: Default::default(),
             message: String::new(),
             notices: Default::default(),
@@ -435,7 +438,13 @@ impl App {
                     self.message = err;
                     return;
                 }
-                self.job = Some(job::Job::start(snapshot, self.editor.revision, exe, id == "slice_all"));
+                self.job = Some(job::Job::with_inventory(
+                    snapshot,
+                    self.editor.revision,
+                    exe,
+                    id == "slice_all",
+                    self.grouping_inventory(),
+                ));
                 self.message.clear();
             }
             Err(e) => self.message = e.to_string(),
@@ -510,7 +519,7 @@ impl App {
             "publish_3mf" => self.open_publish(),
             "keyboard_shortcuts" => self.keys = true,
             "slice_plate" | "slice_all" => {
-                if !self.question_modes(id) {
+                if !self.before_grouped_slice(id) && !self.question_modes(id) {
                     self.start_slicing(id);
                 }
             }
@@ -946,6 +955,7 @@ impl App {
         self.notifications(ctx);
         self.settings_dialogs(ctx);
         self.filament_dialogs(ctx);
+        self.filament_grouping_dialog(ctx);
         self.modes_question(ctx);
         self.profile_dialog(ctx);
         self.preset_tools(ctx);

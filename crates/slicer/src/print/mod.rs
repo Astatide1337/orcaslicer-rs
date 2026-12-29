@@ -112,6 +112,7 @@ pub struct PrintSettings {
     /// Before the values of filaments were expanded.
     pub original_full_config: DynamicConfig,
     pub is_bbl_printer: bool,
+    pub ams_slots: Option<grouping::AmsSlots>,
     /// Skips checks that only lead to warnings.
     pub no_check: bool,
     pub scale: Scale,
@@ -145,6 +146,7 @@ impl Default for Print {
                 full_config: DynamicConfig::default(),
                 original_full_config: DynamicConfig::default(),
                 is_bbl_printer: false,
+                ams_slots: None,
                 no_check: false,
                 scale: Scale::Standard,
                 plate_index: 0,

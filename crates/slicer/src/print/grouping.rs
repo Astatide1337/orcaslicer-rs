@@ -11,7 +11,22 @@ use orca_config::variants::{
 use orca_geometry::{BoundingBox, MultiPoint, Point, Polygon, diff, intersection};
 use orca_toolorder::filament::{Set, max_group_size, remove_intersection, unprintable_limits, update_used};
 use orca_toolorder::flow::Assignment;
-use orca_toolorder::grouping::{Budget, ChangeTimes, Grouping, used_filaments};
+use orca_toolorder::{
+    filament::{Color, Filament, Slot, filament_type, machine_filaments},
+    grouping::{Budget, ChangeTimes, Grouping, Inventory, used_filaments},
+};
+
+/// An occupied AMS slot from the connected printer, scoped to a slice job.
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+pub struct AmsSlot {
+    pub color: String,
+    pub material: String,
+    pub tray: String,
+    pub id: String,
+    pub support: bool,
+}
+
+pub type AmsSlots = [Vec<AmsSlot>; 2];
 use orca_toolorder::{FlushMatrix, Layers, Sequence, Status};
 use std::collections::BTreeMap;
 
@@ -304,6 +319,7 @@ pub struct Rules<'a> {
     /// Kinds of nozzles that a filament does not go through.
     volumes: Vec<Set>,
     switcher: bool,
+    ams_slots: Option<&'a AmsSlots>,
     /// `is_dynamic_group_reorder`: filaments may move to other nozzles from one layer to the next.
     pub moves: bool,
 }
@@ -319,6 +335,7 @@ impl<'a> Rules<'a> {
             support_only: vec![false; n],
             volumes: vec![Set::new(); n],
             switcher: false,
+            ams_slots: None,
             moves: false,
         }
     }
@@ -331,6 +348,7 @@ impl<'a> Rules<'a> {
     pub fn before_objects(print: &'a Print) -> Result<Self> {
         let settings = &print.settings;
         let mut rules = Self::of_config(&settings.config, settings.is_bbl_printer);
+        rules.ams_slots = settings.ams_slots.as_ref();
         let c = rules.c;
         let mixed = |f: &u32| c.filament_is_mixed.get(*f as usize).is_some_and(|v| *v != 0);
         rules.moves = settings.full_config.bool("enable_filament_dynamic_map") == Some(true)
@@ -661,11 +679,51 @@ impl<'a> Rules<'a> {
                 return Err(Error::Slicing("Group error in manual mode. Please check nozzle count or regroup.".into()));
             }
             map
-        } else if several && mode == FilamentMapMode::AutoForMatch {
-            // Nothing tells which filaments the printer holds.
-            return Err(Error::Slicing("Empty ams filament in For-Match mode.".into()));
         } else if !several && master < 2 && used.iter().any(is_tpu) {
             (0..n).map(|f| if used.contains(&f) && is_tpu(&f) { master } else { 1 - master }).collect()
+        } else if mode == FilamentMapMode::AutoForMatch && (several || self.ams_slots.is_some()) {
+            let model: Vec<_> = (0..n)
+                .map(|i| Filament {
+                    color: Color::parse(&c.filament_colour[i]),
+                    material: filament_type(get_at(&c.filament_type, i).as_str()).into(),
+                    support: *get_at(&c.filament_is_support, i) != 0,
+                })
+                .collect();
+            let slots: Vec<Vec<_>> = self
+                .ams_slots
+                .into_iter()
+                .flatten()
+                .map(|slots| {
+                    slots
+                        .iter()
+                        .map(|slot| Slot {
+                            color: &slot.color,
+                            material: &slot.material,
+                            tray: &slot.tray,
+                            id: &slot.id,
+                            support: slot.support,
+                        })
+                        .collect()
+                })
+                .collect();
+            let machine = machine_filaments(&slots, false);
+            let inventory =
+                Inventory { switcher: self.switcher, model: &model, ids: &c.filament_ids, machine: &machine };
+            let matched = grouping
+                .match_slots(&inventory)
+                .ok_or_else(|| Error::Slicing("Empty ams filament in For-Match mode.".into()))?;
+            if several {
+                let mut forbidden = forbidden.clone();
+                for &f in &used {
+                    forbidden[1 - matched[f]].insert(f);
+                }
+                let capacity = [i32::MAX as usize; 2];
+                Grouping { forbidden_extruders: &forbidden, capacity: &capacity, ..grouping }
+                    .solve(Budget::default())
+                    .map
+            } else {
+                matched
+            }
         } else {
             let map = grouping.solve(Budget::default()).map;
             if mode == FilamentMapMode::AutoForMatch { map } else { self.prefer_master(&grouping, &used, map) }
@@ -760,4 +818,28 @@ impl PrintSettings {
         self.nozzle_groups = Some(groups);
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn matches_the_connected_ams_colors() -> Result<()> {
+    let c = PrintConfig {
+        nozzle_diameter: vec![0.4, 0.4],
+        filament_colour: vec!["#FF0000".into(), "#00FF00".into()],
+        filament_type: vec!["PLA".into(), "PLA".into()],
+        filament_printable: vec![3, 3],
+        ..PrintConfig::default()
+    };
+    let slot = |color: &str| AmsSlot {
+        color: color.into(),
+        material: "PLA".into(),
+        tray: "A1".into(),
+        id: String::new(),
+        support: false,
+    };
+    let inventory = [vec![slot("#00FF00")], vec![slot("#FF0000")]];
+    let mut rules = Rules::of_config(&c, true);
+    rules.ams_slots = Some(&inventory);
+    assert_eq!(rules.group(&vec![vec![0, 1]], FilamentMapMode::AutoForMatch)?.extruders(), [2, 1]);
+    Ok(())
 }

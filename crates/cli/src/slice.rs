@@ -507,6 +507,10 @@ pub fn slice(
             print.settings.origin = plate.origin;
             print.apply(model.clone(), config).map_err(|e| slicing_error(e, number))?;
             print.settings.is_bbl_printer = bambu;
+            if let Some(path) = std::env::var_os("ORCA_GUI_AMS_SLOTS") {
+                let file = std::fs::File::open(path).map_err(internal)?;
+                print.settings.ams_slots = Some(serde_json::from_reader(file).map_err(internal)?);
+            }
             print.settings.no_check = limits.no_check;
             let validation = validate(run, &print, limits, number)?;
             if print.objects.is_empty() {

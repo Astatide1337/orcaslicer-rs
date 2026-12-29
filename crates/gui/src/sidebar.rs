@@ -28,6 +28,20 @@ impl App {
         self.preset_controls(ui);
         self.nozzle_controls(ui);
         self.parameters(ui);
+        let scene = &self.editor.scene;
+        if scene.config.floats("nozzle_diameter").is_some_and(|v| v.len() == 2) {
+            let plate = scene.current;
+            ui.menu_button(self.tr("Filament grouping"), |ui| {
+                if ui.button(self.tr("Global settings")).clicked() {
+                    self.open_grouping(crate::filament_grouping::Scope::Global);
+                    ui.close();
+                }
+                if ui.button(self.tr("Plate settings")).clicked() {
+                    self.open_grouping(crate::filament_grouping::Scope::Plate(plate));
+                    ui.close();
+                }
+            });
+        }
         ui.horizontal(|ui| {
             for (mode, name) in [(Mode::Simple, "Simple"), (Mode::Advanced, "Advanced"), (Mode::Expert, "Expert")] {
                 let label = self.cat.context("Settings Mode", name);

@@ -44,6 +44,18 @@ def drive():
         if count > 1:
             flush(.35)
 
+    def drag(start, end):
+        test.XTestFakeMotionEvent(display, -1, *start, 0)
+        flush(.2)
+        test.XTestFakeButtonEvent(display, 1, 1, 0)
+        flush(.2)
+        for i in range(1, 9):
+            point = tuple(a + (b - a) * i // 8 for a, b in zip(start, end))
+            test.XTestFakeMotionEvent(display, -1, *point, 0)
+            flush(.08)
+        test.XTestFakeButtonEvent(display, 1, 0, 0)
+        flush(.4)
+
     def key(name):
         code = x.XKeysymToKeycode(display, x.XStringToKeysym(name.encode()))
         for on in (1, 0):
@@ -125,8 +137,22 @@ def drive():
                 env["ORCA_CAD_MCP"] = str(root/"design.sock")
             config.parent.mkdir()
             config.write_text(json.dumps({"app": {"version": "2.5.5", "enable_cad_feature": True, "backup_switch": True, "backup_interval": "1"}}))
+        grouping = os.environ.get('ORCA_GUI_GROUPING') == '1'
+        if grouping:
+            data = root / 'OrcaSlicer'
+            system = data / 'system'
+            system.mkdir(parents=True)
+            profiles = cube.parents[2] / 'resources/profiles'
+            for name in ('BBL', 'BBL.json', 'OrcaFilamentLibrary', 'OrcaFilamentLibrary.json'):
+                (system / name).symlink_to(profiles / name)
+            (data / 'OrcaSlicer.conf').write_text(json.dumps({
+                'app': {'version': '2.5.5'},
+                'presets': {'machine': 'Bambu Lab H2D 0.4 nozzle',
+                            'process': '0.20mm Standard @BBL H2D',
+                            'filament': 'Bambu PLA Basic @BBL H2D'},
+            }))
         filament_flow = any(os.environ.get(f'ORCA_GUI_{mode}') for mode in ('MIXED', 'DECOMPOSE', 'GCODE_EDITOR', 'BED'))
-        if filament_flow or os.environ.get('ORCA_GUI_PUBLISH'):
+        if grouping or filament_flow or os.environ.get('ORCA_GUI_PUBLISH'):
             # Accepts the suggested name in the working folder.
             tool = root / 'tools/kdialog'
             tool.parent.mkdir()
@@ -245,6 +271,43 @@ def drive():
                 return min(pixels('8x8+300+600')) > 240 and max(pixels('8x8+500+6')) < 230
 
             until(focus_main_window)
+            if grouping:
+                import xml.etree.ElementTree as xml
+
+                capture('grouping-prepare')
+                click(1109, 44)  # Slice plate
+                capture('grouping-before-slice')
+                key('Escape')
+                assert not list(root.glob('orca-gui-*/project.3mf'))
+                click(1109, 44)
+                click(445, 358)  # Custom
+                capture('grouping-manual')
+                drag((436, 436), (700, 436))  # PLA, left to right
+                capture('grouping-dragged')
+                click(388, 495)  # OK
+                until(lambda: list(root.glob('orca-gui-*/result.json')))
+                capture('grouping-sliced')
+                job, = root.glob('orca-gui-*/plate_1.gcode')
+                with zipfile.ZipFile(job.with_name('sliced.gcode.3mf')) as sliced:
+                    filament = xml.fromstring(sliced.read('Metadata/slice_info.config')).find('plate/filament')
+                    assert filament is not None and filament.attrib['id'] == '1'
+                    groups = json.loads(sliced.read('Metadata/filament_sequence.json'))
+                    assert groups['plate_1']['optimal_assignment'] == [1], groups
+                control = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
+                test.XTestFakeKeyEvent(display, control, 1, 0)
+                key('s')
+                test.XTestFakeKeyEvent(display, control, 0, 0)
+                until(lambda: list(root.glob('*.3mf')))
+                saved, = root.glob('*.3mf')
+                with zipfile.ZipFile(saved) as archive:
+                    model = xml.fromstring(archive.read('Metadata/model_settings.config'))
+                    plate = model.find('plate')
+                    settings = {entry.attrib['key']: entry.attrib['value'] for entry in plate.findall('metadata')}
+                    assert settings['filament_map_mode'] == 'Manual', settings
+                    assert settings['filament_maps'] == '2', settings
+                    assert settings['filament_volume_maps'] == '0', settings
+                print('H2D grouping: Cancel prevented slicing, dragged PLA to Right Nozzle, sliced and saved Manual/2/0')
+                return
             if moonraker:
                 def text(name):
                     capture(name)
@@ -1154,15 +1217,18 @@ def drive():
                     flush(.6)
                     click(137, 587)
                     capture('skip_objects')
+                    click(94, 132)  # Zoom In
+                    capture('skip_zoom')
+                    click(31, 132)  # Zoom Out to the original crop
                     pixel = subprocess.check_output(['convert', str(output / 'pick_1.png'),
                                                      '-crop', '1x1+250+232', '-depth', '8', 'rgba:-'])
                     if len(pixel) != 4 or pixel[3] != 255:
                         raise RuntimeError('No object at the selected position in the sliced pick image')
                     selected = int.from_bytes(pixel[:3], 'little')
-                    click(160, 250)
-                    click(43, 478)
+                    click(160, 272)
+                    click(39, 517)
                     capture('skip_confirm')
-                    click(47, 513)
+                    click(47, 552)
                     expect('print', command='skip_objects', sequence_id='20001', obj_list=[selected])
 
                     dialog_report('IDLE')

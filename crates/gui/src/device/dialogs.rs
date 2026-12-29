@@ -283,6 +283,7 @@ pub(super) struct Parts {
     confirm: bool,
     was_skipped: Vec<i32>,
     rendered_selection: BTreeSet<i32>,
+    canvas: SkipCanvas,
     started: bool,
 }
 
@@ -303,6 +304,7 @@ impl Parts {
             started: false,
             was_skipped: Vec::new(),
             rendered_selection: BTreeSet::new(),
+            canvas: SkipCanvas::default(),
         })
     }
 
@@ -371,27 +373,18 @@ impl Parts {
                     TextureOptions::NEAREST,
                 )
             });
-            let response = ui.add(Image::new((texture.id(), vec2(280., 280.))).sense(Sense::click()));
-            if !self.confirm
-                && response.clicked()
-                && let Some(pos) = response.interact_pointer_pos()
+            if let Some(id) = self.canvas.show(ui, cat, texture.id(), pick, !self.confirm)
+                && parts.contains_key(&id)
+                && !skipped.contains(&id)
+                && !self.selected.remove(&id)
             {
-                let fraction = (pos - response.rect.min) / response.rect.size();
-                let x = (fraction.x * pick.width() as f32) as u32;
-                let y = (fraction.y * pick.height() as f32) as u32;
-                if let Some(id) = pick.get_pixel_checked(x, y).copied().and_then(pick_id)
-                    && parts.contains_key(&id)
-                    && !skipped.contains(&id)
-                    && !self.selected.remove(&id)
-                {
-                    self.selected.insert(id);
-                }
+                self.selected.insert(id);
             }
         }
         ui.add_enabled_ui(!self.confirm, |ui| {
             ScrollArea::vertical().max_height(150.).show(ui, |ui| {
                 let mut all = parts.keys().all(|id| skipped.contains(id) || self.selected.contains(id));
-                if !parts.is_empty() && ui.checkbox(&mut all, cat.tr("Select all")).changed() {
+                if !parts.is_empty() && ui.checkbox(&mut all, cat.tr("Select All")).changed() {
                     self.selected = if all {
                         parts.keys().copied().filter(|id| !skipped.contains(id)).collect()
                     } else {
@@ -411,6 +404,8 @@ impl Parts {
                 }
             });
         });
+        let total = parts.keys().filter(|id| !skipped.contains(id)).count();
+        ui.label(format!("{}{}", self.selected.len(), cat.tr("/%d Selected").replace("%d", &total.to_string())));
         let action = orca_device::skip_objects(parts, &self.selected, skipped, self.plate_data.labeled);
         if self.confirm {
             if matches!(action, Ok(Command::Stop)) {
@@ -432,7 +427,7 @@ impl Parts {
                 self.confirm = false;
             }
         } else {
-            let mut apply = ui.add_enabled(action.is_ok(), Button::new(cat.tr("Apply")));
+            let mut apply = ui.add_enabled(action.is_ok(), Button::new(cat.tr("Skip")));
             if let Err(reason) = action {
                 apply = apply.on_disabled_hover_text(cat.tr(reason));
             }
@@ -440,6 +435,98 @@ impl Parts {
         }
         None
     }
+}
+
+/// SkipPartCanvas.cpp. Keep the displayed crop and the pick image in the same coordinates.
+struct SkipCanvas {
+    zoom: i32,
+    offset: Vec2,
+    pan: bool,
+}
+
+impl Default for SkipCanvas {
+    fn default() -> Self {
+        Self { zoom: 100, offset: Vec2::ZERO, pan: false }
+    }
+}
+
+impl SkipCanvas {
+    fn crop(&mut self) -> Rect {
+        let span = 100. / self.zoom as f32;
+        self.offset = self.offset.clamp(Vec2::ZERO, Vec2::splat(1. - span));
+        Rect::from_min_size(self.offset.to_pos2(), Vec2::splat(span))
+    }
+
+    fn show(
+        &mut self,
+        ui: &mut Ui,
+        cat: &Language,
+        texture: TextureId,
+        pick: &image::RgbaImage,
+        enabled: bool,
+    ) -> Option<i32> {
+        ui.add_enabled_ui(enabled, |ui| {
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(self.zoom > 100, Button::new("−"))
+                    .on_disabled_hover_text(cat.tr("Zoom Out"))
+                    .on_hover_text(cat.tr("Zoom Out"))
+                    .clicked()
+                {
+                    self.zoom = (self.zoom - 20).max(100);
+                }
+                ui.label(format!("{}%", self.zoom));
+                if ui
+                    .add_enabled(self.zoom < 1000, Button::new("+"))
+                    .on_disabled_hover_text(cat.tr("Zoom In"))
+                    .on_hover_text(cat.tr("Zoom In"))
+                    .clicked()
+                {
+                    self.zoom = (self.zoom + 20).min(1000);
+                }
+                ui.toggle_value(&mut self.pan, cat.tr("Drag"));
+            });
+        });
+        let aspect = vec2(pick.width() as f32, pick.height() as f32);
+        let sense = if self.pan { Sense::drag() } else { Sense::click() };
+        let (rect, response) = ui.allocate_exact_size(aspect * (280. / aspect.max_elem()), sense);
+        if enabled && response.hovered() {
+            let wheel = ui.input_mut(|input| std::mem::take(&mut input.smooth_scroll_delta.y));
+            if wheel != 0. {
+                self.zoom = (self.zoom + wheel.signum() as i32 * 10).clamp(100, 1000);
+            }
+        }
+        if enabled && self.pan && response.dragged() {
+            self.offset -= response.drag_delta() / rect.size() * (100. / self.zoom as f32);
+        }
+        let crop = self.crop();
+        ui.painter().image(texture, rect, crop, Color32::WHITE);
+        if enabled && !self.pan && response.clicked() {
+            let pos = response.interact_pointer_pos()?;
+            let fraction = (pos - rect.min) / rect.size();
+            return pick_object(pick, crop, fraction);
+        }
+        None
+    }
+}
+
+fn pick_object(pick: &image::RgbaImage, crop: Rect, fraction: Vec2) -> Option<i32> {
+    let uv = crop.min + crop.size() * fraction;
+    let x = (uv.x * pick.width() as f32) as u32;
+    let y = (uv.y * pick.height() as f32) as u32;
+    pick.get_pixel_checked(x, y).copied().and_then(pick_id)
+}
+
+#[cfg(test)]
+#[test]
+fn picking_respects_crop_and_alpha() {
+    let mut pick = image::RgbaImage::new(4, 4);
+    pick.put_pixel(3, 2, image::Rgba([67, 4, 0, 255]));
+    let mut canvas = SkipCanvas { zoom: 200, offset: vec2(0.7, 0.5), pan: true };
+    let crop = canvas.crop();
+    assert_eq!(crop.min, pos2(0.5, 0.5));
+    assert_eq!(pick_object(&pick, crop, vec2(0.8, 0.2)), Some(1091));
+    assert_eq!(pick_object(&pick, crop, vec2(0.2, 0.2)), None);
 }
 
 fn pick_id(pixel: image::Rgba<u8>) -> Option<i32> {

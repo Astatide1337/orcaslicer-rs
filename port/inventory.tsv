@@ -674,8 +674,8 @@ src/libvgcode/src/ViewRange.hpp	57	partial	crates/gcode-viewer	oracle/gcode_view
 src/libvgcode/src/Viewer.cpp	499	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/src/ViewerImpl.cpp	2782	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/src/ViewerImpl.hpp	655	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
-src/slic3r/Config/Snapshot.cpp	620	todo		
-src/slic3r/Config/Snapshot.hpp	143	todo		
+src/slic3r/Config/Snapshot.cpp	620	na		Included, but nothing in the program calls it
+src/slic3r/Config/Snapshot.hpp	143	na		Included, but nothing in the program calls it
 src/slic3r/Config/Version.cpp	345	todo		
 src/slic3r/Config/Version.hpp	95	todo		
 src/slic3r/GUI/2DBed.cpp	288	partial	crates/gui/src/bed_shape.rs	cargo test -p orca-gui bed_shape
@@ -884,8 +884,8 @@ src/slic3r/GUI/DeviceErrorDialog.cpp	701	todo
 src/slic3r/GUI/DeviceErrorDialog.hpp	142	todo		
 src/slic3r/GUI/DeviceManager.cpp	6207	partial	orca-device	AMS, camera and timelapse reports with holds and calibration command JSON; other methods remain open
 src/slic3r/GUI/DeviceManager.hpp	1016	partial	orca-device	AMS, camera and timelapse reports with holds and calibration command JSON; other methods remain open
-src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.cpp	1073	todo		
-src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.hpp	238	todo		
+src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.cpp	1073	partial	crates/gui/src/device/{ams_position,mapping}.rs	oracle/gui/ams_position.py (256 placement and timing cases); native artwork and live popup replay open
+src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.hpp	238	partial	crates/gui/src/device/{ams_position,mapping}.rs	oracle/gui/ams_position.py (256 placement and timing cases); native artwork and live popup replay open
 src/slic3r/GUI/DeviceTab/uiAmsHumidityPopup.cpp	202	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/DeviceTab/uiAmsHumidityPopup.h	86	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/DeviceTab/uiDeviceUpdateVersion.cpp	123	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
@@ -910,8 +910,8 @@ src/slic3r/GUI/DownloaderFileGet.cpp	454	todo
 src/slic3r/GUI/DownloaderFileGet.hpp	45	todo		
 src/slic3r/GUI/DragCanvas.cpp	265	todo		
 src/slic3r/GUI/DragCanvas.hpp	80	todo		
-src/slic3r/GUI/DragDropPanel.cpp	674	todo		
-src/slic3r/GUI/DragDropPanel.hpp	124	todo		
+src/slic3r/GUI/DragDropPanel.cpp	674	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; left/right and flow drop targets, stock widget animation open
+src/slic3r/GUI/DragDropPanel.hpp	124	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; left/right and flow drop targets, stock widget animation open
 src/slic3r/GUI/EditGCodeDialog.cpp	929	partial	crates/gui/src/gcode_dialog.rs	ORCA_GUI_GCODE_EDITOR; oracle/gui/placeholders.py
 src/slic3r/GUI/EditGCodeDialog.hpp	273	partial	crates/gui/src/gcode_dialog.rs	ORCA_GUI_GCODE_EDITOR; oracle/gui/placeholders.py
 src/slic3r/GUI/EncodedFilament.cpp	247	todo		
@@ -929,10 +929,10 @@ src/slic3r/GUI/FilamentBitmapUtils.cpp	1021	todo
 src/slic3r/GUI/FilamentBitmapUtils.hpp	177	todo		
 src/slic3r/GUI/FilamentGroupPopup.cpp	518	todo		
 src/slic3r/GUI/FilamentGroupPopup.hpp	92	todo		
-src/slic3r/GUI/FilamentMapDialog.cpp	480	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/FilamentMapDialog.hpp	108	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/FilamentMapPanel.cpp	773	todo		
-src/slic3r/GUI/FilamentMapPanel.hpp	131	todo		
+src/slic3r/GUI/FilamentMapDialog.cpp	480	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; scope and Linux pre-slice dialog, non-Linux hover path open
+src/slic3r/GUI/FilamentMapDialog.hpp	108	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; scope and Linux pre-slice dialog, non-Linux hover path open
+src/slic3r/GUI/FilamentMapPanel.cpp	773	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; manual and auto modes, nozzle-count setup link and live match replay open
+src/slic3r/GUI/FilamentMapPanel.hpp	131	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; manual and auto modes, nozzle-count setup link and live match replay open
 src/slic3r/GUI/FilamentPickerDialog.cpp	856	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/FilamentPickerDialog.hpp	126	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/FileArchiveDialog.cpp	425	todo		
@@ -1195,9 +1195,9 @@ src/slic3r/GUI/ParamsPanel.cpp	907	todo
 src/slic3r/GUI/ParamsPanel.hpp	198	todo		
 src/slic3r/GUI/PartPlate.cpp	9337	partial	crates/plates	oracle/plates/run.sh oracle/arrange/step.sh oracle/cli/arrange.py
 src/slic3r/GUI/PartPlate.hpp	1204	partial	crates/plates	oracle/plates/run.sh
-src/slic3r/GUI/PartSkipCommon.hpp	20	todo		
-src/slic3r/GUI/PartSkipDialog.cpp	1035	partial	crates/gui/src/device/dialogs.rs	Sliced archive pick image and object IDs, selection limit and skip/stop; printer-side archive downloads open
-src/slic3r/GUI/PartSkipDialog.hpp	173	partial	crates/gui/src/device/dialogs.rs	LAN job selection and confirmation state
+src/slic3r/GUI/PartSkipCommon.hpp	20	partial	crates/gui/src/device/dialogs.rs	Selection and already-skipped IDs for local jobs; printer-side package retrieval open
+src/slic3r/GUI/PartSkipDialog.cpp	1035	partial	crates/gui/src/device/dialogs.rs	ORCA_GUI_DIALOGS=1; local jobs, pick/list selection, zoom/pan and skip/stop path. Printer-side package retrieval open
+src/slic3r/GUI/PartSkipDialog.hpp	173	partial	crates/gui/src/device/dialogs.rs	ORCA_GUI_DIALOGS=1; local jobs, pick/list selection, zoom/pan and skip/stop path. Printer-side package retrieval open
 src/slic3r/GUI/PhysicalPrinterDialog.cpp	847	partial	crates/gui/src/send.rs	oracle/gui/tables.py
 src/slic3r/GUI/PhysicalPrinterDialog.hpp	82	partial	crates/gui/src/send.rs	oracle/gui/tables.py
 src/slic3r/GUI/PlateSettingsDialog.cpp	770	partial	crates/gui	oracle/gui/flow.py,cargo test -p orca-gui
@@ -1300,8 +1300,8 @@ src/slic3r/GUI/Shortcuts.cpp	412	partial	crates/gui	oracle/gui/tables.py,cargo t
 src/slic3r/GUI/Shortcuts.hpp	134	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/SingleChoiceDialog.cpp	55	todo		
 src/slic3r/GUI/SingleChoiceDialog.hpp	29	todo		
-src/slic3r/GUI/SkipPartCanvas.cpp	719	todo		
-src/slic3r/GUI/SkipPartCanvas.hpp	180	todo		
+src/slic3r/GUI/SkipPartCanvas.cpp	719	partial	crates/gui/src/device/dialogs.rs	ORCA_GUI_DIALOGS=1 and picking_respects_crop_and_alpha; original image processing and canvas parity open
+src/slic3r/GUI/SkipPartCanvas.hpp	180	partial	crates/gui/src/device/dialogs.rs	ORCA_GUI_DIALOGS=1 and picking_respects_crop_and_alpha; original image processing and canvas parity open
 src/slic3r/GUI/SliceInfoPanel.cpp	360	todo		
 src/slic3r/GUI/SliceInfoPanel.hpp	104	todo		
 src/slic3r/GUI/SlicingProgressNotification.cpp	508	todo		

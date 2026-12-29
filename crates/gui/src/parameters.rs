@@ -1,7 +1,7 @@
 //! Parameter table and cross-preset search use the same scopes and validators as the sidebar.
 use super::*;
 use fields::{Change, Scope};
-use orca_config::{Value, defs::PRINT_CONFIG, enums::FilamentMapMode};
+use orca_config::{Value, defs::PRINT_CONFIG};
 use orca_presets::Kind;
 use widgets::Field;
 
@@ -24,42 +24,6 @@ pub(super) struct Parameters {
     query: String,
     filter: String,
     group: &'static str,
-    mapping: Option<Mapping>,
-}
-struct Mapping {
-    mode: FilamentMapMode,
-    plate: usize,
-    revision: u64,
-    slots: Vec<i32>,
-    count: usize,
-}
-impl Mapping {
-    fn new(e: &Editor) -> Self {
-        let s = &e.scene;
-        let p = &s.plates.plates[s.current];
-        let mut slots = p.get_real_filament_maps(&s.config).0.to_vec();
-        slots.resize(s.config.strings("filament_colour").map_or(1, |c| c.len().max(1)), 1);
-        let count = s.config.floats("nozzle_diameter").map_or(1, |v| v.len().max(1));
-        for v in &mut slots {
-            *v = (*v).clamp(1, count as i32);
-        }
-        Self { mode: p.get_real_filament_map_mode(&s.config).0, plate: s.current, revision: e.revision, slots, count }
-    }
-    fn apply(self, e: &mut Editor) -> Result<(), String> {
-        if self.revision != e.revision {
-            return Err("Project changed while editing settings".into());
-        }
-        e.edit(|s| {
-            let p = &mut s.plates.plates[self.plate];
-            if self.mode == FilamentMapMode::Manual {
-                p.config.insert("filament_map", Value::Ints(self.slots));
-            } else {
-                p.config.remove("filament_map");
-            }
-            p.config.insert("filament_map_mode", Value::Enum(self.mode as i32));
-            Ok(())
-        })
-    }
 }
 fn matches_query(cat: &Language, q: &str, page: &str, group: &str, key: &str) -> bool {
     let Some(def) = PRINT_CONFIG.get(key) else { return false };
@@ -82,54 +46,7 @@ impl App {
             {
                 params.table = true;
             }
-            if ui
-                .add_enabled(
-                    self.editor.scene.config.floats("nozzle_diameter").is_some_and(|v| v.len() > 1),
-                    Button::new(cat.tr("Filament grouping")),
-                )
-                .clicked()
-            {
-                params.mapping = Some(Mapping::new(&self.editor));
-            }
         });
-        if let Some(mut mapping) = params.mapping.take() {
-            let mut save = false;
-            let r = Modal::new(Id::new("filament-map")).show(ui.ctx(), |ui| {
-                ui.heading(cat.tr("Filament grouping"));
-                ui.horizontal_wrapped(|ui| {
-                    for (name, mode) in [
-                        ("Same as Global", FilamentMapMode::Default),
-                        ("Auto", FilamentMapMode::AutoForFlush),
-                        ("Custom", FilamentMapMode::Manual),
-                    ] {
-                        ui.selectable_value(&mut mapping.mode, mode, cat.tr(name));
-                    }
-                });
-                if mapping.mode == FilamentMapMode::Manual {
-                    for (i, slot) in mapping.slots.iter_mut().enumerate() {
-                        ui.horizontal(|ui| {
-                            ui.label(format!("{} {}", cat.tr("Filament"), i + 1));
-                            for n in 1..=mapping.count {
-                                ui.selectable_value(slot, n as i32, format!("{} {n}", cat.tr("Extruder")));
-                            }
-                        });
-                    }
-                }
-                ui.horizontal(|ui| {
-                    save = ui.button(cat.tr("OK")).clicked();
-                    if ui.button(cat.tr("Cancel")).clicked() {
-                        ui.close();
-                    }
-                });
-            });
-            if save {
-                if let Err(e) = mapping.apply(&mut self.editor) {
-                    self.message = e;
-                }
-            } else if !r.should_close() {
-                params.mapping = Some(mapping);
-            }
-        }
         if params.search {
             let mut picked = None;
             let mut target = None;
@@ -432,20 +349,5 @@ mod tests {
         assert!(matches_query(&app.cat, "quality height", "Quality", "Layer height", "layer_height"));
         assert!(matches_query(&app.cat, "layer_height", "Quality", "Layer height", "layer_height"));
         assert!(!matches_query(&app.cat, "strength height", "Quality", "Layer height", "layer_height"));
-    }
-    #[test]
-    fn mapping_and_undo() -> Result<(), String> {
-        let mut e = Editor::default();
-        e.scene.config.insert("filament_colour", Value::Strings(vec!["#000000".into(), "#ffffff".into()]));
-        e.scene.config.insert("nozzle_diameter", Value::Floats(vec![0.4, 0.6]));
-        let mut map = Mapping::new(&e);
-        map.mode = FilamentMapMode::Manual;
-        map.slots = vec![2, 1];
-        map.apply(&mut e)?;
-        assert_eq!(Mapping::new(&e).slots, [2, 1]);
-        assert_eq!(e.scene.plates.plates[0].get_real_filament_map_mode(&e.scene.config).0, FilamentMapMode::Manual);
-        e.command("undo")?;
-        assert!(e.scene.plates.plates[0].config.ints("filament_map").is_none());
-        Ok(())
     }
 }
