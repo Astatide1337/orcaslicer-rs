@@ -777,8 +777,8 @@ src/slic3r/GUI/CalibrationWizardStartPage.cpp	405	partial	crates/gui/src/device/
 src/slic3r/GUI/CalibrationWizardStartPage.hpp	94	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/Camera.cpp	778	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Camera.hpp	208	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/CameraPopup.cpp	657	todo		
-src/slic3r/GUI/CameraPopup.hpp	148	todo		
+src/slic3r/GUI/CameraPopup.cpp	657	partial	crates/gui/src/device/camera.rs	oracle/gui/flow.py
+src/slic3r/GUI/CameraPopup.hpp	148	partial	crates/gui/src/device/camera.rs	oracle/gui/flow.py
 src/slic3r/GUI/CameraUtils.cpp	143	todo		
 src/slic3r/GUI/CameraUtils.hpp	71	todo		
 src/slic3r/GUI/CapsuleButton.cpp	136	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
@@ -805,8 +805,8 @@ src/slic3r/GUI/CrealityDiscoveryDialog.cpp	128	todo
 src/slic3r/GUI/CrealityDiscoveryDialog.hpp	51	todo		
 src/slic3r/GUI/CreatePresetsDialog.cpp	5191	partial	crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
 src/slic3r/GUI/CreatePresetsDialog.hpp	407	partial	crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
-src/slic3r/GUI/DailyTips.cpp	651	todo		
-src/slic3r/GUI/DailyTips.hpp	75	todo		
+src/slic3r/GUI/DailyTips.cpp	651	ported	crates/gui/src/notifications/hints.rs	oracle/gui/flow.py
+src/slic3r/GUI/DailyTips.hpp	75	ported	crates/gui/src/notifications/hints.rs	oracle/gui/flow.py
 src/slic3r/GUI/DeepLinkHandlerMac.h	16	todo		
 src/slic3r/GUI/DeepLinkHandlerMac.mm	46	todo		
 src/slic3r/GUI/DesktopIntegrationDialog.cpp	689	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
@@ -1304,8 +1304,8 @@ src/slic3r/GUI/SkipPartCanvas.cpp	719	partial	crates/gui/src/device/dialogs.rs	O
 src/slic3r/GUI/SkipPartCanvas.hpp	180	partial	crates/gui/src/device/dialogs.rs	ORCA_GUI_DIALOGS=1 and picking_respects_crop_and_alpha; original image processing and canvas parity open
 src/slic3r/GUI/SliceInfoPanel.cpp	360	todo		
 src/slic3r/GUI/SliceInfoPanel.hpp	104	todo		
-src/slic3r/GUI/SlicingProgressNotification.cpp	508	todo		
-src/slic3r/GUI/SlicingProgressNotification.hpp	92	todo		
+src/slic3r/GUI/SlicingProgressNotification.cpp	508	ported	crates/gui/src/notifications.rs	oracle/gui/flow.py
+src/slic3r/GUI/SlicingProgressNotification.hpp	92	ported	crates/gui/src/notifications.rs	oracle/gui/flow.py
 src/slic3r/GUI/SpeedDialDialog.cpp	547	partial	crates/gui/src/dial.rs	cargo test -p orca-gui dial,oracle/gui/dial.mjs,oracle/gui/flow.py
 src/slic3r/GUI/SpeedDialDialog.hpp	79	partial	crates/gui/src/dial.rs	cargo test -p orca-gui dial,oracle/gui/dial.mjs,oracle/gui/flow.py
 src/slic3r/GUI/StagedBuild.hpp	62	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)

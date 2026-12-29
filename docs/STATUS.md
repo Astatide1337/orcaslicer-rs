@@ -271,14 +271,14 @@ to compare every uncompressed file in the edited cube project.
 ### Desktop notifications
 
 The notification stack displays slice progress, validation links and export
-actions. Help opens hints from the release data. Run the desktop flow with
+actions. Help opens the Daily Tips from the release data, which also fold under the slicing progress. Run the desktop flow with
 `ORCA_GUI_HINT=1` to inspect a hint. Linux eject and external links have not
 been exercised. Object and layer links from plain CLI warnings require an
 object name or layer number in the text.
 
 ### Bambu Device
 
-LAN media accepts camera frames, lists and transfers storage files, deletes selected items and submits a stored plate. Camera decoding from the proprietary stream and hardware testing remain open.
+LAN media accepts camera frames, lists and transfers storage files, deletes selected items and submits a stored plate. The camera menu sets recording and resolution and can show an MJPEG stream or picture of the user's own camera; web pages as a camera, Go Live and the virtual camera are open. Camera decoding from the proprietary stream and hardware testing remain open.
 
 Multi-device accepts caller-owned LAN sessions. Select up to six printers, send the current plate in batches and inspect queued or sent tasks. No cloud queue, persistence or transfer progress.
 

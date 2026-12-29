@@ -3,7 +3,9 @@ use super::*;
 use orca_device::{Command, ConnectionMode, Device, Discovery, ErrorCatalog, PrintParams, Transport};
 use std::sync::mpsc::{Receiver, TryRecvError};
 mod ams;
+mod camera;
 mod controls;
+pub(crate) use camera::SECTION as CAMERA;
 mod dialogs;
 mod extrusion;
 mod fans;
@@ -84,6 +86,7 @@ pub(super) struct Monitor {
     stop: bool,
     ams: ams::Panel,
     media: media::Media,
+    camera: camera::Camera,
     mapping: Option<mapping::Dialog>,
 }
 pub(super) fn report_trays(s: &orca_device::MachineStatus) -> Vec<orca_device::Tray> {
@@ -140,6 +143,7 @@ impl Monitor {
             stop: false,
             ams: Default::default(),
             media: Default::default(),
+            camera: Default::default(),
             mapping: None,
         }
     }
@@ -239,6 +243,7 @@ impl Monitor {
         cat: &Language,
         job: Option<(&job::Output, &Editor)>,
         bundle: Option<&orca_presets::PresetBundle>,
+        settings: &mut serde_json::Value,
     ) -> Result<(), String> {
         let s = &self.device.status;
         let page_was_firmware = self.controls.page == controls::Page::Firmware;
@@ -306,8 +311,14 @@ impl Monitor {
         ui.columns(2, |cols| {
             cols[0].group(|ui| {
                 ui.set_width(ui.available_width());
-                ui.heading(cat.tr("Camera"));
-                self.media.camera(ui, cat);
+                ui.horizontal(|ui| {
+                    ui.heading(cat.tr("Camera"));
+                    self.camera.menu(ui, cat, s, self.controls.capabilities(), settings, &mut cmd);
+                });
+                match self.camera.frame(settings) {
+                    None => self.media.printer(ui, cat),
+                    Some(frame) => self.media.custom(ui, cat, frame),
+                }
             });
             cols[0].group(|ui| {
                 ui.set_width(ui.available_width());
@@ -527,8 +538,9 @@ impl App {
                     && o.contains(self.editor.scene.current)
             })
             .map(|(_, out)| (out, &self.editor));
+        let camera = &mut self.desktop.config.settings[CAMERA];
         ScrollArea::vertical().show(ui, |ui| {
-            if let Err(e) = monitor.show(ui, &self.cat, job, self.settings.bundle.as_ref()) {
+            if let Err(e) = monitor.show(ui, &self.cat, job, self.settings.bundle.as_ref(), camera) {
                 self.message = e;
             }
         });
@@ -537,6 +549,7 @@ impl App {
         if let Some(monitor) = &mut self.monitor
             && !monitor.disconnected
         {
+            monitor.camera.rest();
             if let Err(e) = monitor.poll() {
                 self.message = e;
             }

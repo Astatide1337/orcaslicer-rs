@@ -29,6 +29,9 @@ impl Controls {
         let capabilities = PrinterConfig::read(root, model).map(|c| c.base()["print"].clone()).unwrap_or_default();
         Self { capabilities, ..Default::default() }
     }
+    pub fn capabilities(&self) -> &Value {
+        &self.capabilities
+    }
     pub fn observe(&mut self, s: &MachineStatus) {
         let Some(name) = s.job.get("subtask_name").and_then(Value::as_str) else { return };
         if matches!(s.print_state.as_str(), "RUNNING" | "PREPARE" | "PAUSE" | "FINISH" | "FAILED") {

@@ -16,6 +16,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, 'oracle')
@@ -565,6 +566,59 @@ def drive():
                 print('Searched and inserted current_extruder at the start of the saved G-code')
                 return
             if controls:
+                def camera_source():
+                    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+                    from io import BytesIO
+                    from PIL import Image
+                    pictures = []
+                    for color in ('red', 'lime'):
+                        out = BytesIO()
+                        Image.new('RGB', (320, 180), color).save(out, 'JPEG')
+                        pictures.append(out.getvalue())
+
+                    class Stream(BaseHTTPRequestHandler):
+                        def do_GET(self):
+                            self.send_response(200)
+                            self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=x')
+                            self.end_headers()
+                            for picture in pictures:
+                                self.wfile.write(b'--x\r\nContent-Type: image/jpeg\r\n\r\n' + picture + b'\r\n')
+                            time.sleep(20)
+
+                        def log_message(self, *_):
+                            pass
+
+                    server = ThreadingHTTPServer(('127.0.0.1', 0), Stream)
+                    server.daemon_threads = True
+                    threading.Thread(target=server.serve_forever, daemon=True).start()
+                    capture('camera_before')
+                    click(94, 125)
+                    click(190, 189)
+                    shift = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Shift_L'))
+                    for char in f'127.0.0.1:{server.server_port}':
+                        test.XTestFakeKeyEvent(display, shift, char == ':', 0)
+                        key({'.': 'period', ':': 'colon'}.get(char, char))
+                    test.XTestFakeKeyEvent(display, shift, 0, 0)
+                    capture('camera_menu')
+                    click(328, 189)
+                    flush(1.5)
+                    capture('camera_custom')
+
+                    def pixel(name):
+                        with Image.open(output / (name + '.png')) as image:
+                            return image.convert('RGB').getpixel((322, 260))
+
+                    red, green, blue = pixel('camera_custom')
+                    if red > 10 or green < 245 or blue > 10:
+                        raise RuntimeError(('The last picture of the stream is not shown', red, green, blue))
+                    key('Escape')
+                    click(94, 125)  # Back to the printer's own picture
+                    flush(1)
+                    capture('camera_own')
+                    if pixel('camera_own')[0] < 200:
+                        raise RuntimeError('The printer picture did not return')
+                    server.shutdown()
+
                 report('IDLE', support_update_remain=True, support_filament_backup=True, home_flag=1 << 29)
                 click(415, 45)
                 stream = client.makefile('rb')
@@ -607,6 +661,7 @@ def drive():
                             'command': 'set_fan', 'sequence_id': '20000', 'fan_index': 1, 'speed': 60}:
                         raise RuntimeError('Modern fan command did not reach the selected LAN printer')
                 capture('controls_selected')
+                camera_source()
                 stream.close()
                 print('LAN fan steps, AMS startup and backup, extrusion start and stop, and printer selection verified')
                 return
@@ -959,6 +1014,10 @@ def drive():
                 click(289, 53)
                 time.sleep(1)
                 capture('hint')
+                key('Escape')
+                click(1000, 45)  # Slice all
+                until(lambda: list(root.glob('orca-gui-*/result.json')))
+                capture('tip_folded')
                 return
             if os.environ.get('ORCA_GUI_PAGES'):
                 click(522, 42)
