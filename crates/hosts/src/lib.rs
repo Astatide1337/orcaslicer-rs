@@ -18,7 +18,7 @@ mod printeros;
 mod prusa;
 mod queue;
 mod repetier;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub mod serial;
 mod settings;
 mod simplyprint;
@@ -34,7 +34,7 @@ pub use duet::Duet;
 pub use elegoo::ElegooLink;
 pub use esp3d::Esp3d;
 pub use flashair::FlashAir;
-pub use flashforge::Flashforge;
+pub use flashforge::{Flashforge, FlashforgeDiscoveredPrinter, FlashforgeDiscovery, FlashforgeMaterialSlot};
 pub use mks::Mks;
 pub use moonraker::Moonraker;
 pub use obico::Obico;
@@ -44,7 +44,7 @@ pub use prusa::{PrusaHost, PrusaService};
 pub use queue::{Job, JobEvent, JobQueue};
 pub use repetier::Repetier;
 pub use settings::{from_config, web_ui_url};
-pub use simplyprint::{SimplyPrint, SimplyPrintLogin, SimplyPrintTokens};
+pub use simplyprint::{SimplyPrint, SimplyPrintCallback, SimplyPrintLogin, SimplyPrintTokens};
 pub use ultimaker::UltiMaker;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

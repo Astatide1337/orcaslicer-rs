@@ -145,8 +145,8 @@ src/libslic3r/EdgeGrid.cpp	1645	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/EdgeGrid.hpp	440	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/ElephantFootCompensation.cpp	653	ported	crates/slices/src/elephant.rs	oracle/elephant/run.sh
 src/libslic3r/ElephantFootCompensation.hpp	18	ported	crates/slices/src/elephant.rs	oracle/elephant/run.sh
-src/libslic3r/Emboss.cpp	2276	todo		
-src/libslic3r/Emboss.hpp	481	todo		
+src/libslic3r/Emboss.cpp	2276	partial	crates/edit/src/emboss.rs	oracle/edit/run.sh
+src/libslic3r/Emboss.hpp	481	partial	crates/edit/src/emboss.rs	oracle/edit/run.sh
 src/libslic3r/EmbossShape.hpp	145	partial	crates/model	metadata only
 src/libslic3r/ExPolygon.cpp	559	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/regions.sh
 src/libslic3r/ExPolygon.hpp	623	partial	crates/geometry	oracle/geometry/run.sh
@@ -416,8 +416,8 @@ src/libslic3r/MultiPoint.hpp	200	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/MutablePolygon.cpp	391	partial	crates/supports/src/smooth.rs	oracle/export/compare.py s72_4; smooth_outward
 src/libslic3r/MutablePolygon.hpp	379	todo		
 src/libslic3r/MutablePriorityQueue.hpp	457	partial	crates/geometry	oracle/chain/run.sh
-src/libslic3r/NSVGUtils.cpp	555	todo		
-src/libslic3r/NSVGUtils.hpp	85	todo		
+src/libslic3r/NSVGUtils.cpp	555	partial	crates/edit/src/emboss.rs	oracle/edit/run.sh
+src/libslic3r/NSVGUtils.hpp	85	partial	crates/edit/src/emboss.rs	oracle/edit/run.sh
 src/libslic3r/NormalUtils.cpp	147	partial	crates/seams/src/visibility.rs	oracle/seams/run.sh
 src/libslic3r/NormalUtils.hpp	70	partial	crates/seams/src/visibility.rs	oracle/seams/run.sh
 src/libslic3r/ObjColorUtils.cpp	17	partial	crates/project	oracle/formats/compare.py
@@ -577,8 +577,8 @@ src/libslic3r/TextureBake/TextureBakeRepair.cpp	241	todo
 src/libslic3r/TextureBake/TextureBakeRepair.hpp	54	todo		
 src/libslic3r/TextureBake/TextureBakeSubdivide.cpp	492	todo		
 src/libslic3r/TextureBake/TextureBakeSubdivide.hpp	99	todo		
-src/libslic3r/TextureDisplacement.cpp	5980	todo		
-src/libslic3r/TextureDisplacement.hpp	1354	todo		
+src/libslic3r/TextureDisplacement.cpp	5980	partial	crates/edit/src/texture.rs	oracle/edit/run.sh
+src/libslic3r/TextureDisplacement.hpp	1354	partial	crates/edit/src/texture.rs	oracle/edit/run.sh
 src/libslic3r/TexturePainting.cpp	758	partial	crates/project	oracle/formats/compare.py
 src/libslic3r/TexturePainting.hpp	137	partial	crates/project	oracle/formats/compare.py
 src/libslic3r/TextureToColor/Callbacks.hpp	15	todo		
@@ -1042,7 +1042,7 @@ src/slic3r/GUI/HMSPanel.cpp	293	todo
 src/slic3r/GUI/HMSPanel.hpp	87	todo		
 src/slic3r/GUI/HintNotification.cpp	1191	todo		
 src/slic3r/GUI/HintNotification.hpp	145	todo		
-src/slic3r/GUI/HttpServer.cpp	461	todo		
+src/slic3r/GUI/HttpServer.cpp	461	partial	Codex	crates/hosts; loopback OAuth callback server
 src/slic3r/GUI/HttpServer.hpp	182	todo		
 src/slic3r/GUI/I18N.cpp	15	partial	crates/i18n,crates/gui	oracle/i18n/compare.py
 src/slic3r/GUI/I18N.hpp	99	partial	crates/i18n,crates/gui	oracle/i18n/compare.py
@@ -1087,7 +1087,7 @@ src/slic3r/GUI/Jobs/FillBedJob.hpp	52	todo
 src/slic3r/GUI/Jobs/Job.hpp	70	todo		
 src/slic3r/GUI/Jobs/NotificationProgressIndicator.cpp	49	todo		
 src/slic3r/GUI/Jobs/NotificationProgressIndicator.hpp	30	todo		
-src/slic3r/GUI/Jobs/OAuthJob.cpp	133	todo		
+src/slic3r/GUI/Jobs/OAuthJob.cpp	133	partial	Codex	crates/hosts; loopback OAuth callback and token replay
 src/slic3r/GUI/Jobs/OAuthJob.hpp	72	todo		
 src/slic3r/GUI/Jobs/OrientJob.cpp	332	todo		
 src/slic3r/GUI/Jobs/OrientJob.hpp	68	todo		
@@ -1468,7 +1468,7 @@ src/slic3r/GUI/wxExtensions.hpp	382	todo
 src/slic3r/GUI/wxMediaCtrl3.cpp	656	todo		
 src/slic3r/GUI/wxMediaCtrl3.h	119	todo		
 src/slic3r/GeneratedConfig.hpp.in	6	todo		
-src/slic3r/Utils/3DPrinterOS.cpp	685	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/3DPrinterOS.cpp	685	partial	Codex	crates/hosts; login polling replay
 src/slic3r/Utils/3DPrinterOS.hpp	83	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ASCIIFolding.cpp	1975	todo		
 src/slic3r/Utils/ASCIIFolding.hpp	19	todo		
@@ -1481,7 +1481,7 @@ src/slic3r/Utils/BBLNetworkPlugin.cpp	972	todo
 src/slic3r/Utils/BBLNetworkPlugin.hpp	571	todo		
 src/slic3r/Utils/BBLPrinterAgent.cpp	856	todo		
 src/slic3r/Utils/BBLPrinterAgent.hpp	132	todo		
-src/slic3r/Utils/Bonjour.cpp	1228	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/Bonjour.cpp	1228	partial	Codex	crates/hosts; IPv4 and IPv6 loopback replay
 src/slic3r/Utils/Bonjour.hpp	301	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/BoostProcessCompat.hpp	23	todo		
 src/slic3r/Utils/CalibUtils.cpp	2075	partial	crates/calibration/src/flow.rs,crates/calibration/src/setup.rs	oracle/calibration/compare.py DIR 9200 3 --extended
@@ -1495,11 +1495,11 @@ src/slic3r/Utils/CrealityCfs.cpp	89	todo
 src/slic3r/Utils/CrealityCfs.hpp	19	todo		
 src/slic3r/Utils/CrealityHostDiscovery.cpp	152	todo		
 src/slic3r/Utils/CrealityHostDiscovery.hpp	47	todo		
-src/slic3r/Utils/CrealityPrint.cpp	749	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/CrealityPrint.cpp	749	partial	Codex	crates/hosts; CFS queries and start replay
 src/slic3r/Utils/CrealityPrint.hpp	113	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/CrealityPrintAgent.cpp	568	todo		
 src/slic3r/Utils/CrealityPrintAgent.hpp	92	todo		
-src/slic3r/Utils/Duet.cpp	274	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/Duet.cpp	274	partial	Codex	crates/hosts; RRF and DSF start and simulation replay
 src/slic3r/Utils/Duet.hpp	48	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ESP3D.cpp	169	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ESP3D.hpp	41	partial	Codex	crates/hosts; see docs/STATUS.md
@@ -1515,13 +1515,13 @@ src/slic3r/Utils/FixModelByCgal.cpp	118	todo
 src/slic3r/Utils/FixModelByCgal.hpp	21	todo		
 src/slic3r/Utils/FlashAir.cpp	227	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/FlashAir.hpp	42	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/Flashforge.cpp	711	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/Flashforge.cpp	711	partial	Codex	crates/hosts; discovery, material slots, legacy and local API replay
 src/slic3r/Utils/Flashforge.hpp	80	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/FontConfigHelp.cpp	163	todo		
 src/slic3r/Utils/FontConfigHelp.hpp	26	todo		
 src/slic3r/Utils/HexFile.cpp	114	todo		
 src/slic3r/Utils/HexFile.hpp	35	todo		
-src/slic3r/Utils/Http.cpp	1066	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/Http.cpp	1066	partial	Codex	crates/hosts; Digest auth and auth-int replay
 src/slic3r/Utils/Http.hpp	222	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ICameraSignalingChannel.hpp	39	todo		
 src/slic3r/Utils/ICloudServiceAgent.hpp	495	todo		
@@ -1568,17 +1568,17 @@ src/slic3r/Utils/Repetier.cpp	297	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Repetier.hpp	50	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/RetinaHelper.hpp	31	todo		
 src/slic3r/Utils/RetinaHelperImpl.mm	115	todo		
-src/slic3r/Utils/Serial.cpp	517	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/Serial.cpp	517	partial	Codex	crates/hosts; Linux PTY plus macOS and Windows type checks
 src/slic3r/Utils/Serial.hpp	100	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/SerialMessage.hpp	22	todo		
 src/slic3r/Utils/SerialMessageType.hpp	9	todo		
-src/slic3r/Utils/SimplyPrint.cpp	522	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/SimplyPrint.cpp	522	partial	Codex	crates/hosts; OAuth, chunk retry and cleanup replay
 src/slic3r/Utils/SimplyPrint.hpp	77	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/SnapmakerPrinterAgent.cpp	238	todo		
 src/slic3r/Utils/SnapmakerPrinterAgent.hpp	26	todo		
 src/slic3r/Utils/TCPConsole.cpp	221	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/TCPConsole.hpp	112	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/UltiMaker.cpp	666	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/UltiMaker.cpp	666	partial	Codex	crates/hosts; credential request replay
 src/slic3r/Utils/UltiMaker.hpp	71	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/UndoRedo.cpp	1402	todo		
 src/slic3r/Utils/UndoRedo.hpp	196	todo		
