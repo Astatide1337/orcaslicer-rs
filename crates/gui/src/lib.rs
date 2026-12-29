@@ -21,10 +21,10 @@ mod job;
 mod layers;
 mod links;
 mod logging;
-mod migrate;
-mod mode;
 #[cfg(unix)]
 mod mcp;
+mod migrate;
+mod mode;
 mod notifications;
 mod nozzles;
 mod pages;
