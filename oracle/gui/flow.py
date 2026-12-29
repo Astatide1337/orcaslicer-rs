@@ -5,6 +5,7 @@ and ImageMagick. Never inject input into the caller's display.
 """
 import ctypes
 import hashlib
+import html
 import json
 import os
 import re
@@ -521,6 +522,30 @@ def drive():
                     test.XTestFakeKeyEvent(display, code, 0, 0)
                 flush(1)
                 capture('publish')
+                click(337, 376)  # Retraction Length
+                click(425, 196)  # Filament
+                capture('publish_filament')
+                click(337, 251)  # Enable
+                flush(.5)
+                capture('publish_enabled')
+                click(494, 196)  # Process
+                click(470, 173)
+                for c in 'layer':
+                    key(c)
+                flush(.5)
+                capture('publish_filter')
+                click(337, 271)
+                capture('publish_checked')
+                click(882, 689)  # OK
+                until(lambda: list(root.glob('*.published.3mf')))
+                time.sleep(1)
+                file, = root.glob('*.published.3mf')
+                with zipfile.ZipFile(file) as saved:
+                    model = saved.read('3D/3dmodel.model').decode()
+                fields = dict(re.findall(r'<metadata name="(orca_published\w*)">([^<]*)<', model))
+                capture('published')
+                print({name: html.unescape(value)[:300] for name, value in fields.items()})
+                (output / file.name).write_bytes(file.read_bytes())
                 return
             if os.environ.get('ORCA_GUI_OBJECTS'):
                 click(112, 145, 3)
