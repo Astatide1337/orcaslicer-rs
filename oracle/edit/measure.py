@@ -22,3 +22,9 @@ for i in range(int(sys.argv[2])):
             b = n
         return [t,*a,*b,rng.randrange(1, 40)]
     print(rng.randrange(2), *feature(x), *feature(y))
+# Additional independently oriented circles, retaining the original feature corpus.
+for _ in range(int(sys.argv[2])):
+    n = axis()
+    a = feature(4)
+    n = axis()
+    print(0, *a, *feature(4))

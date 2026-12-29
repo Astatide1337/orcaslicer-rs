@@ -297,8 +297,22 @@ on demand. Standalone G-code and compressed G-code plates are read-only.
 The layer menu edits the model's plate commands and sends a new 3MF snapshot to the CLI.
 A colour change records the tick but does not insert M600. GCode.cpp disables that block
 with `#if 0`. Use explicit custom G-code for machine instructions.
-The legend and sliders use a scrollable side panel. The original slider placement,
-belt transforms, remembered view preferences and simultaneous all-plate rendering remain open.
+Preview shares the Prepare camera, textured bed and grid. GLCanvas3D supplies the
+same colour to both gradient stops in this release. The transparent toolpath pass
+has its own depth buffer, so looking through the bed from below can differ.
+The docked sidebar stays visible in project Preview. The standalone viewer uses
+the file's bed dimensions and a generic grid. The legend, sliders and windows
+overlay the canvas. Preferences stores automatic, last used or a fixed view in
+OrcaSlicer.conf. Slider labels and tick icons approximate ImGui's styling.
+
+All plates opens combined filament, cost and time statistics for nonempty plates.
+Slice all invokes the Rust CLI with plate zero. The toolbar draws sampled paths
+or mesh edges in place of upstream rendered thumbnails. Opening an archive reads
+additional plates sequentially for their thumbnails and totals.
+Belt mode swaps raw and back-transformed positions, preserving the original layer
+index and compensating for G-code Z origin. The model anchor excludes supports,
+skirts, brims and tower where possible. Nozzle tilt, mass overlays and exact
+belt placement against a C++ rendering are unverified.
 
 ### Desktop language
 
@@ -311,8 +325,10 @@ in their source language. Translate complete messages at display time.
 ### Desktop print hosts
 
 Device opens the configured HTTP(S) page in the system browser. The original embeds
-a web view. The desktop reads the selected physical printer, keeps subsequent dialog
-edits in memory and never puts host secrets in project snapshots. It clears credentials
+a web view. Physical Printer saves named local printers with the active machine
+preset through the presets collection. The app config stores the selection.
+Host credentials stay in the local printer JSON and out of project snapshots.
+The dialog clears credentials
 on host changes. Queue entries own private copies until completion so reslicing cannot
 replace a pending upload. The OctoPrint GUI queue test replays the C++ fixture 1555:2
 on 127.0.0.1. Check the remaining host limitations above.
@@ -338,6 +354,12 @@ selection. Return owned objects so cancelling cannot change the source.
 In CutUtils.cpp the groove side shift uses float division and tan before
 promotion. ModelObject::delete_volume folds the last part's transform into
 all instances when merging the temporary cuts.
+
+The connector oracle extracts the two GLGizmoCut methods from the fixed
+source without initializing a window. It checks the negative volume mesh,
+name, tolerances, counter and pose after placement. Snap profiles can
+round differently across glibc versions. Replay only cases whose C++ dumps
+agreed on both versions and keep all shapes in the live comparison.
 
 ### Painting strokes
 
@@ -377,8 +399,14 @@ the stack, preserving duplicate facet IDs on Prusa.stl. Both details affect
 the tool output. The oracle includes every facet ID in order, the entire
 angle arc, distance endpoints, and initialized assembly fields. The
 transform fields in AssemblyAction are uninitialized in get_assembly_action.
-The plane boundary extractor returns no boundary for rings needing curve
-fitting. Callers can also supply explicit world-space edges.
+Circle extrema follow the Geometric Tools adaptation in Measure.cpp and
+MeasureUtils.hpp, including normalized derivative coefficients and 128
+bisection steps. The cursor tests local distances before transforming the
+picked feature. Plane normals use the fixed-size inverse, which rounds
+differently from the dynamic block inverse used by the flatten tool.
+The plane extractor walks closed borders in facet order and fits circles
+with the existing Geometry/Circle.cpp sampler. Open or non-manifold
+boundaries return an explicit error when selected.
 
 ### Emboss geometry
 
@@ -405,3 +433,9 @@ A cancelled Rust bake returns an error before the caller replaces its mesh.
 ### Orca Cloud sync
 
 The `orca-cloud` client uses caller-supplied tokens and a configured endpoint. HTTPS is required except for IPv4 loopback mock servers. Requests disallow redirects and the environment proxy. The client returns typed results and leaves applying or persisting a cursor to the preset consumer. The encrypted file uses the upstream AES-256-GCM and HMAC envelope with the platform-provided identities. Session storage has no plaintext fallback. Platform keychain, session refresh locking, complete preset merge logic and installing downloaded profile bundles remain open.
+### Painting between cursor samples
+
+The capsule uses the first sample's view direction for both ends. In
+screen space the middle uses two side planes. In 3D it uses a finite
+cylinder. The comparison checks serialized paint after clipping and
+nonuniform scaling, including a separate destination for each channel.
