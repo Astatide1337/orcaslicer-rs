@@ -1,4 +1,5 @@
 //! Mesh hit testing and editing in the volume's coordinate system.
+mod uv_editor;
 use super::*;
 use glam::Mat4;
 use orca_edit::{PaintChannel, PaintStroke, PaintTool};
@@ -160,6 +161,9 @@ impl Brush {
 }
 
 struct Texture {
+    uv: Option<uv_editor::Canvas>,
+    unwrap: bool,
+    seam: f32,
     projection: usize,
     tile: usize,
     scale: f32,
@@ -174,6 +178,9 @@ impl Default for Texture {
     fn default() -> Self {
         Self {
             projection: 0,
+            uv: None,
+            unwrap: false,
+            seam: 30.,
             tile: 1,
             scale: 12.5,
             angle: 0.,
@@ -233,7 +240,16 @@ fn texture(s: &mut scene::Scene, png: &[u8], depth: f32, settings: &Texture) -> 
             tile: [Tile::Off, Tile::Repeat, Tile::Mirror][settings.tile],
             blend: Blend::Add,
         };
-        let mesh = texture::displace(v, &[layer], settings.options, |_| true)?;
+        let uv = if settings.unwrap {
+            let canvas = settings.uv.as_ref().ok_or("Open UV Editor to unwrap the painted patch")?;
+            if !Arc::ptr_eq(&canvas.mesh, &v.mesh) || canvas.paint != v.texture_displacement_facets[0] {
+                return Err("Paint changed. Unwrap the patch again.".into());
+            }
+            Some(canvas.edits.per_vertex(&canvas.layout, v.mesh.vertices().len()))
+        } else {
+            None
+        };
+        let mesh = texture::displace_uv(v, &[layer], settings.options, uv.as_deref(), |_| true)?;
         if mesh.vertices() == v.mesh.vertices() {
             return Err("No vertices displaced".into());
         }
@@ -308,6 +324,46 @@ impl App {
             }
             if brush.channel.is_none() {
                 ui.menu_button("Texture", |ui| brush.texture.controls(ui));
+                let tex = &mut brush.texture;
+                ui.checkbox(&mut tex.unwrap, "Unwrap");
+                if tex.unwrap {
+                    if ui
+                        .add(DragValue::new(&mut tex.seam).range(0.0..=180.).prefix("Seam angle ").suffix("°"))
+                        .changed()
+                    {
+                        tex.uv = None;
+                    }
+                    if ui.button("UV Editor").clicked() {
+                        let scene = &self.editor.scene;
+                        let volumes: Vec<_> = scene
+                            .selected
+                            .iter()
+                            .filter_map(|&i| scene.model.objects.get(i))
+                            .flat_map(|o| &o.volumes)
+                            .filter(|v| !v.texture_displacement_facets[0].is_empty())
+                            .collect();
+                        if let [v] = volumes.as_slice() {
+                            if let Some(c) = &mut tex.uv
+                                && Arc::ptr_eq(&c.mesh, &v.mesh)
+                                && c.paint == v.texture_displacement_facets[0]
+                            {
+                                c.open = true
+                            } else {
+                                match uv_editor::Canvas::new(v, tex.seam) {
+                                    Ok(c) => tex.uv = Some(c),
+                                    Err(e) => self.message = e,
+                                }
+                            }
+                        } else {
+                            self.message = "Paint one part to edit its UV islands".into()
+                        }
+                    }
+                    if let Some(c) = &mut tex.uv
+                        && c.open
+                    {
+                        c.show(ui.ctx(), tex.scale, tex.angle, tex.offset, tex.tile != 0)
+                    }
+                }
                 ui.add(
                     DragValue::new(&mut brush.depth)
                         .range(0.01..=10.)

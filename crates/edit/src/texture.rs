@@ -186,7 +186,7 @@ impl Image {
         let row = |y| at(x, y) * (1. - tx) + at(x1, y) * tx;
         row(y) * (1. - ty) + row(y1) * ty
     }
-    fn height(&self, l: &Layer<'_>, [x, y, z]: V, n: V, frame: &Frame) -> f32 {
+    fn height(&self, l: &Layer<'_>, [x, y, z]: V, n: V, frame: &Frame, uv: Option<[f32; 2]>) -> f32 {
         let scale = if l.tile_mm <= 1e-6 { 1. } else { 1. / l.tile_mm };
         let angle = l.rotation_deg * std::f32::consts::PI / 180.;
         let (s, c) = angle.sin_cos();
@@ -197,6 +197,9 @@ impl Image {
                 l.tile,
             )
         };
+        if let Some([u, v]) = uv {
+            return sample(u, v);
+        }
         let p = [x, y, z];
         let rel = sub(p, frame.center);
         match l.projection {
@@ -292,6 +295,16 @@ pub fn displace(
     volume: &ModelVolume,
     layers: &[Layer<'_>],
     opt: Options,
+    progress: impl FnMut(usize) -> bool,
+) -> Result<Mesh, &'static str> {
+    displace_uv(volume, layers, opt, None, progress)
+}
+/// The unwrap is indexed by source vertex, with hand-edited seam copies first.
+pub fn displace_uv(
+    volume: &ModelVolume,
+    layers: &[Layer<'_>],
+    opt: Options,
+    uvs: Option<&[[f32; 2]]>,
     mut progress: impl FnMut(usize) -> bool,
 ) -> Result<Mesh, &'static str> {
     if !progress(0) {
@@ -340,7 +353,7 @@ pub fn displace(
                 continue;
             }
             skip[v] = true;
-            let h = image.height(l, mesh.vertices()[v], ns[v], &frame);
+            let h = image.height(l, mesh.vertices()[v], ns[v], &frame, uvs.and_then(|uv| uv.get(v).copied()));
             let value = (h - l.midlevel) * l.depth_mm * if l.invert { -1. } else { 1. };
             let a = delta[v];
             let b = if moved[v] { l.blend } else { Blend::Add }.apply(a, value);
