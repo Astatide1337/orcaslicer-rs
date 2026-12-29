@@ -12,18 +12,19 @@ inside=/__w/OrcaSlicer/OrcaSlicer
 if [[ -z ${ORCA_REFERENCE_UTILS:-} && $output -nt $source && $output -nt $0 ]]; then exit; fi
 mkdir -p "$(dirname "$output")"
 limits=()
-if [[ -n ${ORCA_REFERENCE_UTILS:-} || ${ORCA_AGENT_TASK:-} == hosts ]]; then limits=(--network none --memory 4g --cpus 2); fi
+if [[ -n ${ORCA_REFERENCE_UTILS:-} || ${ORCA_AGENT_TASK:-} == hosts || ${ORCA_AGENT_TASK:-} == i18n ]]; then limits=(--network none --memory 4g --cpus 2); fi
 if [[ -n ${ORCA_REFERENCE_CORES:-} ]]; then limits+=(--cpuset-cpus "$ORCA_REFERENCE_CORES"); fi
 docker run --rm -i "${limits[@]}" --label agent.task="${ORCA_AGENT_TASK:-orcaslicer-rs}" -u "$(id -u):$(id -g)" -v "$build:$inside:ro" \
     -v "$(dirname "$source"):/oracle:ro" -v "$(dirname "$output"):/out" -w "$inside/build" \
-    -e ORCA_REFERENCE_UTILS -e ORCA_REFERENCE_ORACLE_UNITS -e SOURCE="$(basename "$source")" -e OUTPUT="$(basename "$output")" "$image" python3 - <<'EOF'
+    -e ORCA_REFERENCE_WX -e ORCA_REFERENCE_UTILS -e ORCA_REFERENCE_ORACLE_UNITS -e SOURCE="$(basename "$source")" -e OUTPUT="$(basename "$output")" "$image" python3 - <<'EOF'
 import os, re, shlex, subprocess
 utils = os.environ.get("ORCA_REFERENCE_UTILS", "").split()
-suite = "slic3rutils" if utils else "libslic3r"
+wx = bool(utils) or bool(os.environ.get("ORCA_REFERENCE_WX"))
+suite = "slic3rutils" if wx else "libslic3r"
 commands = subprocess.run(["ninja", "-f", "build-Release.ninja", "-t", "commands", f"{suite}_tests"], check=True, capture_output=True, text=True).stdout
 commands = commands.splitlines()
 source, output = os.environ["SOURCE"], "/out/" + os.environ["OUTPUT"]
-unit = next(c for c in commands if c.endswith("/Utils/Http.cpp" if utils else "test_clipper_utils.cpp"))
+unit = next(c for c in commands if c.endswith("/Utils/Http.cpp" if wx else "test_clipper_utils.cpp"))
 flags, skip = [], 0
 args = shlex.split(unit)
 for i, arg in enumerate(args):
@@ -36,7 +37,7 @@ for i, arg in enumerate(args):
     elif arg not in ("-MD", "-Werror", "-Winvalid-pch", "-fpch-instantiate-templates"):
         flags.append(arg)
 units = ["/oracle/" + source]
-if utils:
+if wx:
     if any(not re.fullmatch(r"[A-Za-z0-9_]+", name) for name in utils):
         raise ValueError("Expected reference Utils source names")
     units += ["../src/slic3r/Utils/" + name + ".cpp" for name in utils]
@@ -56,7 +57,7 @@ own = [a for a in link if a.startswith(f"tests/{suite}/CMakeFiles/")]
 drop = set(own) | {a for a in link if "Catch2" in a or "dependency-file" in a or a == "-Xlinker"}
 link = [a for a in link if a not in drop]
 link[link.index("-o") + 1] = output
-if utils:
+if wx:
     link.remove("src/slic3r/Release/liblibslic3r_gui.a")
     link.insert(1, "-Wl,--as-needed,--gc-sections,--threads=2")
 link[link.index("-o"):link.index("-o")] = objects

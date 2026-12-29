@@ -1,18 +1,26 @@
 //! Native MainFrame.cpp and Plater.cpp desktop entry.
 mod bed;
+mod calibration;
 mod camera;
 mod dialog;
+mod fields;
+mod filaments;
+mod files;
 mod job;
 mod preview;
+mod profiles;
 mod render;
+mod rules;
 mod scene;
 mod send;
 mod settings;
 mod sidebar;
+mod update;
+mod widgets;
 
 use eframe::{egui::*, egui_wgpu::RenderState};
-use gettext_rs::Catalog;
 use glam::{Vec2 as V2, Vec3};
+use orca_i18n::Language;
 use scene::{Editor, Tool};
 use std::{
     collections::HashMap,
@@ -40,16 +48,7 @@ pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
             }
             cc.egui_ctx.set_fonts(fonts);
             let mut app = App::new(root);
-            let mut startup_error = None;
-            if !data.is_empty() {
-                let scene = &mut app.editor.scene;
-                if let Err(e) = app.settings.restore(Path::new(data), scene) {
-                    startup_error = Some(e.to_string());
-                }
-                if let Some(b) = &app.settings.bundle {
-                    scene.artwork = settings::artwork(root, b, &scene.config);
-                }
-            }
+            let startup_error = app.start_profiles(data).err().map(|e| e.to_string());
             for path in inputs {
                 app.load(Path::new(path));
             }
@@ -70,9 +69,8 @@ fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str, &'static str
 struct App {
     root: PathBuf,
     icons: HashMap<String, ImageSource<'static>>,
-    lang: String,
-    languages: Vec<String>,
-    cat: Catalog,
+    languages: Vec<(&'static str, &'static str)>,
+    cat: Language,
     editor: Editor,
     job: Option<job::Job>,
     output: Option<((u64, usize), job::Output)>,
@@ -83,33 +81,23 @@ struct App {
     previous_fit: Option<f64>,
     tool: Tool,
     dark: bool,
+    calibration: Option<calibration::Dialog>,
     printers: send::Printers,
     preview: preview::Tab,
     home: bool,
     keys: bool,
-    focus_path: bool,
-    dialog: Option<&'static str>,
-    path: String,
+    files: files::Files,
     message: String,
 }
 impl App {
     fn new(root: &Path) -> Self {
-        let mut languages: Vec<_> = std::fs::read_dir(root.join("i18n"))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| e.path().join("OrcaSlicer.mo").is_file())
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect();
-        languages.push("en".into());
-        languages.sort();
-        languages.dedup();
+        let languages = orca_i18n::available(root);
+        let cat = Language::load(root, &orca_i18n::system()).unwrap_or_else(|_| Language::load(root, "en").unwrap());
         Self {
             root: root.to_owned(),
             icons: Default::default(),
-            lang: "en".into(),
             languages,
-            cat: Catalog::empty(),
+            cat,
             editor: Editor::default(),
             job: None,
             output: None,
@@ -120,18 +108,17 @@ impl App {
             previous_fit: None,
             tool: Tool::Move,
             dark: false,
+            calibration: None,
             printers: Default::default(),
             preview: Default::default(),
             home: false,
             keys: false,
-            focus_path: false,
-            dialog: None,
-            path: String::new(),
+            files: Default::default(),
             message: String::new(),
         }
     }
     fn tr(&self, msg: &str) -> String {
-        self.cat.gettext(msg).to_owned()
+        self.cat.tr(msg).to_owned()
     }
     fn icon(&mut self, name: &str) -> Option<Image<'static>> {
         if !self.icons.contains_key(name) {
@@ -155,22 +142,36 @@ impl App {
             }
             return;
         }
+        let previous = self.editor.scene.original.clone();
         match self.editor.load(path) {
             Ok(()) => {
                 self.home = false;
                 self.preview.leave_file();
                 self.fit = true;
                 self.message.clear();
-                if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("3mf"))
-                    && let Err(error) = self.settings.project(&self.root, &mut self.editor.scene)
+                if self
+                    .editor
+                    .scene
+                    .original
+                    .as_ref()
+                    .is_some_and(|p| previous.as_ref().is_none_or(|old| !Arc::ptr_eq(p, old)))
                 {
-                    self.message = error.to_string();
+                    self.editor.clear_history();
+                    self.remember_project(path);
+                    if let Err(error) = self.settings.project(&self.root, &mut self.editor.scene) {
+                        self.message = error.to_string();
+                    }
                 }
             }
             Err(e) => self.message = format!("{} — {e}", path.display()),
         }
     }
     fn enabled(&self, id: &str) -> bool {
+        if self.editor.scene.calibration.is_some()
+            && matches!(id, "add_plate" | "save_project" | "save_project_as" | "import_model" | "export_archive")
+        {
+            return false;
+        }
         if id == "print_plate" {
             return self.can_send();
         }
@@ -178,7 +179,16 @@ impl App {
             return true;
         }
         if self.preview.external()
-            && matches!(id, "slice_plate" | "export_sliced_file" | "save_project" | "save_project_as")
+            && matches!(
+                id,
+                "slice_plate"
+                    | "export_sliced_file"
+                    | "export_archive"
+                    | "export_stl"
+                    | "export_config"
+                    | "save_project"
+                    | "save_project_as"
+            )
         {
             return false;
         }
@@ -188,21 +198,28 @@ impl App {
         if id == "slice_plate" {
             return self.job.is_none() && !self.editor.scene.model.objects.is_empty();
         }
-        if id == "export_sliced_file" {
+        if matches!(id, "export_sliced_file" | "export_archive") {
             return self.output.as_ref().is_some_and(|o| o.0 == (self.editor.revision, self.editor.scene.current));
         }
-        if matches!(id, "save_project" | "save_project_as") {
+        if matches!(id, "save_project" | "save_project_as" | "export_stl" | "export_config") {
             return !self.editor.scene.model.objects.is_empty();
         }
-        matches!(id, "open_project" | "import_model" | "keyboard_shortcuts" | "quit" | "zoom_in" | "zoom_out")
-            || id.starts_with("view_")
+        matches!(
+            id,
+            "search" | "open_project" | "import_model" | "keyboard_shortcuts" | "quit" | "zoom_in" | "zoom_out"
+        ) || id.starts_with("view_")
             || self.editor.enabled(id)
     }
     fn action(&mut self, id: &'static str, ctx: &Context) {
         match id {
             "print_host_queue" => self.queue(),
             "print_plate" => self.print(),
-            "quit" => ctx.send_viewport_cmd(ViewportCommand::Close),
+            "quit" => self.request(files::Next::Close, ctx),
+            "new_project" => self.request(files::Next::New, ctx),
+            "search" => {
+                self.home = false;
+                self.settings.focus_search = true;
+            }
             "keyboard_shortcuts" => self.keys = true,
             "slice_plate" => match std::env::current_exe() {
                 Ok(exe) => {
@@ -213,14 +230,13 @@ impl App {
                 Err(e) => self.message = e.to_string(),
             },
             "open_project" | "import_model" => match dialog::open() {
-                Ok(Some(path)) => self.load(&path),
-                Ok(None) => {}
+                Ok(paths) => self.import_paths(paths, ctx),
                 Err(e) => self.message = e,
             },
             "save_project" | "save_project_as" | "export_sliced_file" => {
-                self.dialog = Some(id);
-                self.focus_path = true;
-                self.path.clear();
+                if let Err(e) = self.save_file(id) {
+                    self.message = e;
+                }
             }
             "gizmo_move" => self.tool = Tool::Move,
             "gizmo_rotate" => self.tool = Tool::Rotate,
@@ -250,19 +266,25 @@ impl App {
         }
     }
     fn menu(&mut self, ui: &mut Ui, title: &str, ids: &[&str]) {
-        ui.menu_button(self.tr(title), |ui| {
-            for &id in ids {
-                if let Some((id, label, key)) = shortcuts().find(|row| row.0 == id)
-                    && ui.add_enabled(self.enabled(id), Button::new(self.tr(label)).shortcut_text(key)).clicked()
-                {
-                    self.action(id, ui.ctx());
-                    ui.close();
+        ui.menu_button(
+            if title == "Edit" { self.cat.context("Menu", title).to_owned() } else { self.tr(title) },
+            |ui| {
+                for &id in ids {
+                    if let Some((id, label, key)) = shortcuts().find(|row| row.0 == id)
+                        && ui.add_enabled(self.enabled(id), Button::new(self.tr(label)).shortcut_text(key)).clicked()
+                    {
+                        self.action(id, ui.ctx());
+                        ui.close();
+                    }
                 }
-            }
-            if title == "View" {
-                ui.checkbox(&mut self.camera.perspective, "Perspective");
-            }
-        });
+                if title == "File" {
+                    self.file_menu(ui);
+                }
+                if title == "View" {
+                    ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective"));
+                }
+            },
+        );
     }
     fn top(&mut self, ctx: &Context) {
         TopBottomPanel::top("menu").show(ctx, |ui| {
@@ -304,24 +326,19 @@ impl App {
                     ],
                 );
                 ui.menu_button(self.tr("Preferences"), |ui| {
-                    let dark = self.tr("Dark mode");
+                    let dark = self.tr("Enable dark Mode");
                     ui.checkbox(&mut self.dark, dark);
-                    for lang in &self.languages {
-                        if ui.selectable_label(self.lang == *lang, lang).clicked() {
-                            let f = self.root.join("i18n").join(lang).join("OrcaSlicer.mo");
-                            if lang == "en" {
-                                self.cat = Catalog::empty();
-                                self.lang.clone_from(lang);
-                            } else if let Some(c) = std::fs::File::open(f).ok().and_then(|f| Catalog::parse(f).ok()) {
-                                self.lang.clone_from(lang);
-                                self.cat = c;
-                            } else {
-                                self.message = format!("Cannot load catalogue {lang}");
+                    for &(lang, name) in &self.languages {
+                        if ui.selectable_label(self.cat.code == lang, name).clicked() {
+                            match Language::load(&self.root, lang) {
+                                Ok(cat) => self.cat = cat,
+                                Err(e) => self.message = e,
                             }
                             ui.close();
                         }
                     }
                 });
+                self.calibration_menu(ui);
                 self.menu(ui, "Help", &["keyboard_shortcuts"]);
             });
         });
@@ -392,7 +409,11 @@ impl App {
                         self.fit = true;
                     }
                 }
-                if ui.button("+").on_hover_text(self.tr("Add plate")).clicked() {
+                if ui
+                    .add_enabled(self.enabled("add_plate"), Button::new("+"))
+                    .on_hover_text(self.tr("Add plate"))
+                    .clicked()
+                {
                     self.action("add_plate", ctx);
                 }
             });
@@ -450,7 +471,7 @@ impl App {
             for (id, name, icon) in [
                 ("import_model", "Add", "open"),
                 ("add_plate", "Add plate", "add_plate"),
-                ("orient", "Auto orient", "orient"),
+                ("orient", "Auto orientation", "orient"),
                 ("arrange", "Arrange", "arrange"),
                 ("gizmo_move", "Move", "move"),
                 ("gizmo_rotate", "Rotate", "rotate"),
@@ -574,7 +595,7 @@ impl App {
                 } else {
                     match result {
                         Ok(output) => {
-                            self.message = format!("Slicing completed. {}", output.warnings);
+                            self.message = format!("Slicing complete\n{}", output.warnings);
                             if !self.preview.external() {
                                 self.home = false;
                                 if let Err(e) = self.preview.sliced(&output, &self.editor) {
@@ -605,12 +626,16 @@ impl App {
         visuals.selection.stroke.color = Color32::WHITE;
         visuals.panel_fill = if self.dark { Color32::from_rgb(45, 45, 49) } else { Color32::WHITE };
         ctx.set_visuals(visuals);
-        for file in ctx.input(|i| i.raw.dropped_files.clone()) {
-            if let Some(p) = file.path {
-                self.load(&p);
-            }
-        }
-        if !ctx.wants_keyboard_input() && self.dialog.is_none() && !self.keys {
+        self.file_input(ctx);
+        if self.settings.profiles.modal.is_none()
+            && self.settings.profiles.wizard.is_none()
+            && !self.settings.profiles.flush
+            && self.settings.pending.is_none()
+            && self.settings.code.is_none()
+            && !ctx.wants_keyboard_input()
+            && !self.files.modal()
+            && !self.keys
+        {
             if !self.home && ctx.input(|i| i.key_pressed(Key::Tab)) {
                 self.preview.active = !self.preview.active;
             }
@@ -634,12 +659,13 @@ impl App {
         }
         self.poll_job();
         self.printer_ui(ctx);
+        self.calibration_dialog(ctx);
         self.top(ctx);
         if let Some(job) = &self.job {
             TopBottomPanel::bottom("progress").show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(if job.slicing { "Slicing plate…" } else { "Preparing project…" });
+                    ui.label(self.tr(if job.slicing { "Slicing" } else { "Preparing 3MF file..." }));
                 });
             });
             ctx.request_repaint_after(std::time::Duration::from_millis(80));
@@ -650,7 +676,7 @@ impl App {
                     if ui.button("×").clicked() {
                         self.message.clear();
                     }
-                    ui.label(&self.message);
+                    ui.label(self.message.split('\n').map(|line| self.cat.tr(line)).collect::<Vec<_>>().join("\n"));
                 });
             });
         }
@@ -674,6 +700,9 @@ impl App {
                 self.canvas(ui, rs);
             }
         });
+        self.settings_dialogs(ctx);
+        self.profile_dialog(ctx);
+        self.flush_dialog(ctx);
         let mut open = self.keys;
         Window::new(self.tr("Keyboard Shortcuts")).open(&mut open).vscroll(true).show(ctx, |ui| {
             Grid::new("keys").striped(true).show(ui, |ui| {
@@ -685,42 +714,7 @@ impl App {
             });
         });
         self.keys = open;
-        if let Some(id) = self.dialog {
-            let label = "Save";
-            Window::new(self.tr(label)).collapsible(false).show(ctx, |ui| {
-                ui.label(if id == "export_sliced_file" { "G-code" } else { "3MF" });
-                let response = ui.text_edit_singleline(&mut self.path);
-                if std::mem::take(&mut self.focus_path) {
-                    response.request_focus();
-                }
-                if ui.button(self.tr(label)).clicked()
-                    || response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
-                {
-                    let mut path = PathBuf::from(&self.path);
-                    let export = id == "export_sliced_file";
-                    if path.extension().is_none() {
-                        path.set_extension(if export { "gcode" } else { "3mf" });
-                    }
-                    let result = if export {
-                        if self.enabled(id) {
-                            self.output.as_ref().unwrap().1.export(&path)
-                        } else {
-                            Err("Slice again before export".into())
-                        }
-                    } else {
-                        self.editor.scene.project().and_then(|v| job::save_new(&path, &v))
-                    };
-                    self.message = match result {
-                        Ok(()) => format!("Saved {}", path.display()),
-                        Err(e) => e,
-                    };
-                    self.dialog = None;
-                }
-                if ui.button(self.tr("Cancel")).clicked() {
-                    self.dialog = None;
-                }
-            });
-        }
+        self.file_dialogs(ctx);
     }
 }
 impl eframe::App for App {

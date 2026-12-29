@@ -7,6 +7,7 @@ use std::{collections::BTreeSet, path::Path};
 
 #[derive(Clone)]
 pub struct Scene {
+    pub calibration: Option<(orca_calibration::Mode, orca_calibration::Params)>,
     pub original: Option<std::sync::Arc<project::Project>>,
     pub artwork: Option<std::sync::Arc<crate::bed::Artwork>>,
     pub model: Model,
@@ -21,6 +22,7 @@ impl Default for Scene {
         let config = DynamicConfig::full_print_config();
         let plates = bed(&config);
         Self {
+            calibration: None,
             original: None,
             artwork: None,
             model: Model::default(),
@@ -32,7 +34,7 @@ impl Default for Scene {
     }
 }
 
-fn bed(c: &DynamicConfig) -> PartPlateList {
+pub(super) fn bed(c: &DynamicConfig) -> PartPlateList {
     let bed = c.points("printable_area").to_vec();
     let span = |i: usize| {
         bed.iter().map(|p| p[i]).fold(f64::NEG_INFINITY, f64::max)
@@ -94,6 +96,9 @@ impl Editor {
     pub fn load(&mut self, path: &Path) -> Result<(), String> {
         self.edit(|s| {
             let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+            if s.calibration.is_some() && ext != "3mf" {
+                return Err("Start a new project before importing into a calibration print".into());
+            }
             let index = s.model.objects.len();
             match ext.as_str() {
                 "obj" => {
@@ -124,6 +129,9 @@ impl Editor {
                         p.parts.retain(|name, _| name.starts_with("Auxiliaries/"));
                         s.original = Some(std::sync::Arc::new(p));
                         return Ok(());
+                    }
+                    if s.calibration.is_some() {
+                        return Err("Start a new project before importing into a calibration print".into());
                     }
                     s.model.objects.extend(p.model.objects);
                 }
@@ -278,5 +286,49 @@ impl Scene {
         }
         self.plates.set_shapes(next.shapes);
         self.plates.reset_size(&mut self.model, next.size, true)
+    }
+}
+
+impl Editor {
+    pub fn load_many(&mut self, paths: &[std::path::PathBuf], multipart: bool, auto: bool) -> Result<(), String> {
+        self.edit(|s| {
+            let first = s.model.objects.len();
+            for path in paths {
+                let result = match path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase().as_str()
+                {
+                    "stl" => project::load_stl(&mut s.model, path, None, 80),
+                    "obj" => project::load_obj(&mut s.model, path, None).map(|_| ()),
+                    _ => return Err(format!("Unsupported model: {}", path.display())),
+                };
+                result.map_err(|e| format!("{}: {e}", path.display()))?;
+            }
+            if multipart && s.model.objects.len() > first + 1 {
+                let rest = s.model.objects.split_off(first + 1);
+                for object in rest {
+                    s.model.objects[first].volumes.extend(object.volumes);
+                }
+            }
+            let [x, y, _] = s.center();
+            for o in &mut s.model.objects[first..] {
+                o.auto_drop = auto;
+                if auto {
+                    o.center_around_origin(true);
+                }
+                o.add_instance(Default::default());
+                if auto {
+                    let [cx, cy, _] = o.bounding_box_exact().center();
+                    o.translate_instances([x - cx, y - cy, 0.]);
+                    o.ensure_on_bed(false);
+                } else {
+                    o.translate_instances([x, y, 0.]);
+                }
+            }
+            s.selected = (first..s.model.objects.len()).collect();
+            Ok(())
+        })
+    }
+    pub fn clear_history(&mut self) {
+        self.past.clear();
+        self.future.clear();
     }
 }

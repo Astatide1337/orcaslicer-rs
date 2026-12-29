@@ -107,6 +107,12 @@ The macro language and preset conditions use `orca-regex` on bytes, including em
 
 `expand_expolygons` and `expand_merge_expolygons` of `RegionExpansion.cpp` are not ported: v2.5.5 never calls them.
 
+### Exclusion volumes and sequential prints
+
+PrintObject.cpp checks the transformed mesh of each instance against each nozzle's exclusion volumes. A collision rules out all of the object's printing filaments for that nozzle, including explicit support assignments. The first-layer brim follows its owner filament when nozzles have different obstacles. Travel routing operates in G-code coordinates before subtracting the plate offset. The startup position is valid only until the first model position is known. The final path checker tests the actual configured volume without the routing clearance.
+
+PrintApply.cpp passes the number of instances to `normalize_fdm_2`. More than one sequential instance switches off a requested prime tower. Smooth timelapse and wrapping detection bypass that normalization but fail sequential validation. The exporter leaves this decision to normalization and validation.
+
 ### Network print hosts
 
 The headless `PrintHost` trait takes an upload path, destination, settings and an observer for progress and info. The queue borrows no UI and leaves the source file owned by the submitting caller. It sends completion after the host acknowledges any post-upload action and reserves 100% for that completion. Upload cancellation is checked during body streaming and cannot interrupt a blocked response read. The optional deadline applies to each HTTP request. Generic transport and some malformed JSON messages still differ from the original's libcurl and Boost diagnostics. The config factory selects an available host and reports unsupported types explicitly. PrusaLink, Prusa Connect and SL1 support API keys and HTTP Digest with MD5 and SHA-256 variants. The Digest replay validates both sides against the same mock password and challenge before comparing stable fields. The random client nonce and response hash differ. The loopback oracle exercises MD5 Digest auth and auth-int. For authenticated bodies, Rust spools the entity only when auth-int is selected, then hashes and streams exactly those bytes. MD5-sess, SHA-256 and auth-int uploads need further libcurl replay. Repetier and Obico list parsing has further error paths to compare. The comparison covers cancellation before body transmission. Mid-upload cancellation, progress timing, redirects beyond refusal, and platform-specific connection behavior need more evidence.
@@ -118,6 +124,8 @@ The six additional hosts have headless upload implementations. Creality's file l
 The closed-source Bambu plug-in stays behind a vendor-provided implementation boundary. A future adapter takes the configured printer and its authenticated session plus the file, remote name and post-upload action. It reports transfer progress, cancellation and the final result through the same job interface. This crate supplies no Bambu transport, credentials, or plug-in loader.
 
 ### Warnings of the command line
+
+OrcaSlicer.cpp consumes typed warnings before export. A precise seam warning from export therefore appears on the next plate, where strict mode can stop the run. A collision reported during export also reaches the next plate's warning message. The CLI only stops on critical warnings for empty layers or G-code overlap.
 
 The check for missing supports stops after 30 seconds in the official program, and one thread can then switch it off for the others, so its answer depends on the speed of the computer. The port has no time limit. Threads check several objects at once, so the order of their warnings and which one is stored as the last message depend on chance. The port uses the order of the objects, and `oracle/cli/slice.py` sorts these warnings before it compares.
 
@@ -264,9 +272,10 @@ Read the installed resources alongside the binary using the CLI resource path.
 The desktop slices a private 3MF snapshot using the same Rust executable with
 an explicit slice action. The job owns the temporary output directory. Export
 copies the resulting bytes only while both plate and edit revision still
-match. Save and export refuse existing paths. This keeps CLI validation in
-one place and avoids overwriting the input project while project metadata
-and attachments have incomplete round-trip support.
+match. Save replaces the open project atomically. Save As and exports use
+the native overwrite prompt. If completing a missing extension would
+overwrite another file, the user must select that file explicitly.
+Project metadata and attachments have incomplete round-trip support.
 
 ### Desktop Preview
 
@@ -279,6 +288,14 @@ with `#if 0`. Use explicit custom G-code for machine instructions.
 The legend and sliders use a scrollable side panel. The original slider placement,
 belt transforms, remembered view preferences and simultaneous all-plate rendering remain open.
 
+### Desktop language
+
+Read the release's sorted little-endian MO tables directly. The previous
+gettext reader returned the wrong form in 4,478 Czech, Lithuanian, Polish
+and Russian lookups. Use the pinned catalogues' integer plural rules.
+Keep locale-sensitive scalar editing in the window. As in the original
+CLI without a GUI translation callback, slicing messages and G-code stay
+in their source language. Translate complete messages at display time.
 ### Desktop print hosts
 
 Device opens the configured HTTP(S) page in the system browser. The original embeds
@@ -288,6 +305,18 @@ on host changes. Queue entries own private copies until completion so reslicing 
 replace a pending upload. The OctoPrint GUI queue test replays the C++ fixture 1555:2
 on 127.0.0.1. Check the remaining host limitations above.
 Discovery uses IPv4 Bonjour on explicit Browse. No vendor cloud sign-in is implemented.
+
+### Desktop calibration
+
+A calibration replaces the plate in one undoable edit. The scene retains its mode
+and parameters through undo and reslicing. The background job calls
+`export_calibrated` directly because the usual CLI snapshot does not carry
+per-layer calibration settings. Export G-code for these projects. Adding plates,
+importing and saving 3MF are unavailable while that mode is active. Flow uses
+ordinary project slicing. The Calibration menu is separate from the vendor
+calibration tab. Dialog layout, profile-switch behavior, flow wizard images,
+multi-nozzle tests and integration with devices remain open.
+
 ### Editing cuts
 
 The window supplies a plane relative to the selected instance and the first
@@ -315,3 +344,26 @@ incident faces per vertex in their original order. Repair supports a single
 convex shell, including coincident vertices, duplicate triangles, winding
 and one triangular hole. Reject unsupported topology before replacing the
 volume. Face selection returns up to 254 planes as in GLGizmoFlatten.
+
+### Non-intersecting mesh boundaries
+
+In MeshBoolean.cpp, if mcut returns no fragments it concatenates both
+operands for union, retains the split source for difference and returns
+no intersection. This applies even to strictly nested boxes. CGAL instead
+keeps a reversed inner shell on subtraction. Its patch copy numbers
+vertices by incoming halfedge. Both are observable in the output.
+For overlapping boxes, three runs of the C++ driver on
+`python3 oracle/edit/boolean.py 601 20 overlap` matched each other
+on 120 results. The missing boundary intersection and triangulation paths
+are port gaps. No rounding tolerance or reordered comparison is used.
+
+### Measurement order
+
+The pair overload in Measure.hpp tests parallel edges using unnormalized
+differences. The mesh traversal in Measure.cpp marks faces when popping
+the stack, preserving duplicate facet IDs on Prusa.stl. Both details affect
+the tool output. The oracle includes every facet ID in order, the entire
+angle arc, distance endpoints, and initialized assembly fields. The
+transform fields in AssemblyAction are uninitialized in get_assembly_action.
+The plane boundary extractor returns no boundary for rings needing curve
+fitting. Callers can also supply explicit world-space edges.
