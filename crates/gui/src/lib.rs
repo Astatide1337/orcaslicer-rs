@@ -15,6 +15,7 @@ mod edit_worker;
 mod fields;
 mod filaments;
 mod files;
+mod gcode_dialog;
 mod gizmo;
 mod import;
 mod job;
@@ -24,6 +25,7 @@ mod logging;
 #[cfg(unix)]
 mod mcp;
 mod migrate;
+mod mixed_dialog;
 mod mode;
 mod notifications;
 mod nozzles;
@@ -823,6 +825,9 @@ impl App {
             && self.settings.profiles.wizard.is_none()
             && !self.settings.profiles.tools.active()
             && !self.settings.profiles.flush
+            && self.settings.profiles.mix.is_none()
+            && self.settings.profiles.decompose.is_none()
+            && self.settings.profiles.remove_mix.is_none()
             && self.settings.pending.is_none()
             && self.settings.code.is_none()
             && !ctx.wants_keyboard_input()
@@ -898,6 +903,7 @@ impl App {
         });
         self.notifications(ctx);
         self.settings_dialogs(ctx);
+        self.filament_dialogs(ctx);
         self.profile_dialog(ctx);
         self.preset_tools(ctx);
         self.flush_dialog(ctx);

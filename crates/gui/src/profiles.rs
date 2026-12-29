@@ -26,6 +26,9 @@ pub struct Profiles {
     pub wizard: Option<Wizard>,
     pub flush: bool,
     pub picker: Option<crate::colour::Picker>,
+    pub mix: Option<crate::mixed_dialog::Mixed>,
+    pub decompose: Option<crate::colour::decompose_dialog::Decompose>,
+    pub remove_mix: Option<usize>,
 }
 #[derive(Default)]
 pub struct Wizard {
@@ -485,6 +488,9 @@ impl App {
             let dirty = !coll.dirty_options().is_empty();
             let rows = if kind == Kind::Filament { b.filament_names.len().max(1) } else { 1 };
             for slot in 0..rows {
+                if kind == Kind::Filament && b.is_mixed_filament(slot) {
+                    continue;
+                }
                 ui.push_id((label, slot), |ui| {
                     ui.horizontal(|ui| {
                         let name = if kind == Kind::Filament {

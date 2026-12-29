@@ -25,7 +25,7 @@ pub struct Settings {
     pub page: &'static str,
     pub scope: crate::fields::Scope,
     pub draft: Option<(eframe::egui::Id, String)>,
-    pub code: Option<(crate::fields::Change, String)>,
+    pub code: Option<(crate::fields::Change, crate::gcode_dialog::CodeEditor)>,
     pub pending: Option<(crate::fields::Change, crate::update::Prompt)>,
     pub wrapping_models: std::collections::BTreeSet<String>,
 }

@@ -1,6 +1,6 @@
 //! "Publish 3MF": writes chosen settings into a project for others, and applies those of an
 //! opened file to the user's own presets (PublishSettingsDialog.cpp, Plater::export_published_3mf).
-mod choices;
+pub(crate) mod choices;
 use super::*;
 use choices::{Area, Choices, Filter, Missing, Need, Selection};
 use orca_config::{DynamicConfig, mixer};
@@ -33,12 +33,12 @@ enum Answer {
     Cancel,
 }
 
-fn rgb(hex: &str) -> Color32 {
+pub(crate) fn rgb(hex: &str) -> Color32 {
     let hex = if hex.is_empty() { "#D9D9D9" } else { hex };
     let [r, g, b, _] = orca_config::flush::parse_color4(hex);
     Color32::from_rgb(r, g, b)
 }
-fn chip(ui: &mut Ui, color: Color32, text: &str) -> Response {
+pub(crate) fn chip(ui: &mut Ui, color: Color32, text: &str) -> Response {
     let ink = if color.intensity() > 0.5 { Color32::BLACK } else { Color32::WHITE };
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(18.), Sense::hover());
     ui.painter().rect_filled(rect, 3., color);
@@ -55,7 +55,7 @@ fn ramp(c: &DynamicConfig, slot: usize, steps: usize) -> Vec<Color32> {
         let range = mixer::scan_gradient_range(text("filament_mixed_gradient_range"))
             .filter(|r| r.iter().all(|v| *v > 0. && *v < 1.))
             .unwrap_or([0.1, 0.9]);
-        curve = mixer::parse_gradient_curve(&format!("0:{}|1:{}", range[0], range[1]));
+        curve = mixer::parse_gradient_curve(&format!("0,{}|1,{}", range[0], range[1]));
     }
     let hex = |id: u32| {
         let color = choices::color(c, (id as usize).wrapping_sub(1));
@@ -69,12 +69,12 @@ fn ramp(c: &DynamicConfig, slot: usize, steps: usize) -> Vec<Color32> {
         .collect()
 }
 /// The shares of the components, or the course of a gradient.
-fn mixed_visual(ui: &mut Ui, c: &DynamicConfig, slot: usize) {
+pub(crate) fn mixed_visual(ui: &mut Ui, c: &DynamicConfig, slot: usize) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().min(420.), 28.), Sense::hover());
     let part = |from: f32, to: f32| {
         Rect::from_x_y_ranges(rect.left() + rect.width() * from..=rect.left() + rect.width() * to, rect.y_range())
     };
-    if choices::is_gradient(c, slot) {
+    if choices::is_gradient(c, slot) && choices::components(c, slot).len() == 2 {
         let colors = ramp(c, slot, 64);
         let n = colors.len() as f32;
         for (i, color) in colors.into_iter().enumerate() {
