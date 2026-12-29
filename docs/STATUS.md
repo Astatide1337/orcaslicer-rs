@@ -274,6 +274,12 @@ BTT_TFT and COLPIC blocks with the pinned writer. Build CPP from
 pictures and reports pixel differences. All three pick buffers matched in
 the shipped pressure-advance projects. Lit and unlit views still differ.
 
+### Toolpaths as OBJ
+
+Export toolpaths as OBJ writes the visible extrusions and a material file. `oracle/gcode_viewer/compare.py ORACLE SEED COUNT`
+compares both files with the original's exporter for every plate below 20,000 path vertices, along with the preview data.
+As in the original, a view that starts inside a path refers to vertices that do not exist.
+
 ### Home and Project
 
 Home opens recent projects with embedded covers. Project edits model details
@@ -438,8 +444,7 @@ a larger set (4,500 cases agree). `ORCA_GUI_DIAL=1` runs it in the window.
 Plug-in actions are not listed yet. Text and SVG need a selected object, while
 the original also makes new objects; the wall hint after adding Orca String Hell
 is missing. These commands are left out because the
-program cannot do them yet: toolpaths as OBJ, scaling to the print volume, AMS
-and preset synchronization, importing a ZIP archive, migrating filament
+program cannot do them yet: AMS and preset synchronization, migrating filament
 presets, the network test, the 3D benchmark, plug-in refresh and installation,
 and resetting the window layout. Exporting objects into separate files replaces
 slashes in their names, so that a project cannot write outside the chosen

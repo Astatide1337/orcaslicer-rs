@@ -635,7 +635,7 @@ src/libvgcode/glad/include/KHR/khrplatform.h	311	na		Bundled library, replaced: 
 src/libvgcode/glad/include/glad/gles2.h	1637	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
 src/libvgcode/glad/src/gles2.c	877	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
 src/libvgcode/include/ColorPrint.hpp	24	todo		
-src/libvgcode/include/ColorRange.hpp	110	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/libvgcode/include/ColorRange.hpp	110	partial	crates/gcode-viewer,crates/gui/src/preview.rs	oracle/gcode_viewer/compare.py
 src/libvgcode/include/GCodeInputData.hpp	38	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/include/PathVertex.hpp	142	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/include/Types.hpp	241	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
