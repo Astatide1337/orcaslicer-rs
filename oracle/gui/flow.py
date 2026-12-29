@@ -111,7 +111,7 @@ def drive():
             click(657, 90)  # Arrange
             time.sleep(.5)
             capture('arranged')
-            click(1109, 45)  # Slice plate
+            click(1000, 45)  # Slice all
             until(lambda: list(root.glob('orca-gui-*/result.json')))
             time.sleep(4)
             capture('sliced')

@@ -403,7 +403,7 @@ mod tests {
             dialog.p.nozzle_based_resize = args[5] == "1";
             let project = dialog.project(&app, false).unwrap().unwrap();
             app.install(project).unwrap();
-            let job = job::Job::start(app.editor.scene.clone(), app.editor.revision, PathBuf::new());
+            let job = job::Job::start(app.editor.scene.clone(), app.editor.revision, PathBuf::new(), false);
             assert!(matches!(job.events.recv().unwrap(), job::Event::Slicing));
             let job::Event::Done(result) = job.events.recv().unwrap() else { panic!() };
             let output = result.unwrap();
@@ -411,7 +411,7 @@ mod tests {
             flate2::read::GzDecoder::new(std::fs::File::open(dir.join("cpp.gcode.gz")).unwrap())
                 .read_to_string(&mut expected)
                 .unwrap();
-            let got = unstamped(std::fs::read_to_string(output.path()).unwrap());
+            let got = unstamped(std::fs::read_to_string(output.path(0)).unwrap());
             let expected = unstamped(expected);
             assert!(
                 got == expected,
