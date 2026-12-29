@@ -434,7 +434,7 @@ src/libslic3r/Orient.hpp	129	partial	crates/arrange	oracle/arrange/run.sh oracle
 src/libslic3r/PNGReadWrite.cpp	416	partial	orca-project	picture.rs PNG plate decoding and encoding; remaining image operations still open
 src/libslic3r/PNGReadWrite.hpp	112	todo		
 src/libslic3r/ParallelResolve.hpp	65	todo		
-src/libslic3r/ParameterUtils.cpp	143	todo		
+src/libslic3r/ParameterUtils.cpp	143	partial	orca-plates,orca-config	Other-layer grouping settings and per-extruder option index covered. Process column creation remains to reconcile.
 src/libslic3r/ParameterUtils.hpp	22	todo		
 src/libslic3r/PerimeterGenerator.cpp	3231	ported	crates/perimeters	oracle/perimeters/run.sh,oracle/perimeters/classic.sh
 src/libslic3r/PerimeterGenerator.hpp	194	ported	crates/perimeters	oracle/perimeters/run.sh,oracle/perimeters/classic.sh
@@ -446,8 +446,8 @@ src/libslic3r/Point.cpp	356	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Point.hpp	850	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Polygon.cpp	807	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/regions.sh
 src/libslic3r/Polygon.hpp	398	partial	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/PolygonTrimmer.cpp	62	todo		
-src/libslic3r/PolygonTrimmer.hpp	29	todo		
+src/libslic3r/PolygonTrimmer.cpp	62	na	Codex	trim_loop and trim_loops have no callers in pinned src and the visitor never emits intersections.
+src/libslic3r/PolygonTrimmer.hpp	29	na	Codex	Only declares trim_loop and trim_loops, which have no production callers.
 src/libslic3r/Polyline.cpp	1052	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Polyline.hpp	363	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Preset.cpp	5316	partial	crates/presets	oracle/presets
@@ -1491,8 +1491,8 @@ src/slic3r/Utils/CloudDeleteQueue.hpp	114	todo
 src/slic3r/Utils/CloudProvider.hpp	11	todo		
 src/slic3r/Utils/ColorSpaceConvert.cpp	260	partial	Codex	orca-device mapping implements RGB to Lab and DeltaE76; other color conversions open
 src/slic3r/Utils/ColorSpaceConvert.hpp	26	partial	Codex	orca-device mapping implements RGB to Lab and DeltaE76; other color conversions open
-src/slic3r/Utils/CrealityCfs.cpp	89	todo		
-src/slic3r/Utils/CrealityCfs.hpp	19	todo		
+src/slic3r/Utils/CrealityCfs.cpp	89	verified	orca-hosts	oracle/utils/creality/run.sh seed 63121 matched all 203 CFS reports
+src/slic3r/Utils/CrealityCfs.hpp	19	verified	orca-hosts	CrealityCfsSlot and parse_creality_cfs_response; oracle/utils/creality
 src/slic3r/Utils/CrealityHostDiscovery.cpp	152	todo		
 src/slic3r/Utils/CrealityHostDiscovery.hpp	47	todo		
 src/slic3r/Utils/CrealityPrint.cpp	749	partial	Codex	crates/hosts; CFS queries and start replay
