@@ -30,3 +30,17 @@ static bool texture(const std::string &path, Model &m, ObjInfo &info, std::strin
     for (auto c : colors) printf("@sample %zu %zu %zu\n", c[0], c[1], c[2]);
     return true;
 }
+
+static bool scene_samples(const std::string& path, Model &m, bool apply) {
+    m = Model::read_from_file(path, nullptr, nullptr, LoadStrategy::LoadModel);
+    std::vector<std::array<size_t,3>> colors;
+    if (!m.texture_mesh || !sample_original_face_colors(*m.texture_mesh, colors)) return false;
+    if (apply) {
+        ObjInfo info;
+        for (auto c : colors)
+            info.face_colors.push_back({float(c[0])/255.f,float(c[1])/255.f,float(c[2])/255.f,1.f});
+        return paint(m,info);
+    }
+    for (auto c : colors) printf("@sample %zu %zu %zu\n", c[0], c[1], c[2]);
+    return true;
+}

@@ -1,4 +1,4 @@
-//! Geometry path of AssimpImport.cpp for embedded glTF 2.0 triangle primitives.
+//! Geometry path of AssimpImport.cpp for glTF 2.0 triangle primitives.
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::Value as Json;
@@ -23,7 +23,24 @@ fn chunk<'a>(data: &mut &'a [u8], kind: &[u8]) -> Result<&'a [u8]> {
     *data = tail;
     Ok(part)
 }
-fn parse(data: &[u8]) -> Result<(Json, Vec<u8>)> {
+pub(super) fn external(path: &Path, uri: &str, budget: &mut usize) -> Result<Vec<u8>> {
+    // Assimp opens the buffer URI as a relative filename, including literal percent signs.
+    let name = uri;
+    if name.contains([':', '\\']) || Path::new(name).components().any(|p| !matches!(p, std::path::Component::Normal(_)))
+    {
+        return Err(bad());
+    }
+    let root = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).canonicalize()?;
+    let file = root.join(name).canonicalize()?;
+    if !file.starts_with(&root) || !file.is_file() {
+        return Err(bad());
+    }
+    let mut out = vec![];
+    std::fs::File::open(file)?.take(*budget as u64 + 1).read_to_end(&mut out)?;
+    *budget = budget.checked_sub(out.len()).ok_or_else(bad)?;
+    Ok(out)
+}
+fn parse(path: &Path, data: &[u8]) -> Result<(Json, Vec<u8>)> {
     let (json, bin) = if data.starts_with(b"glTF") {
         if data.get(4..8) != Some(&2u32.to_le_bytes()) || u32::from_le_bytes(read(&data[8..])?) as usize != data.len() {
             return Err(bad());
@@ -34,27 +51,45 @@ fn parse(data: &[u8]) -> Result<(Json, Vec<u8>)> {
     } else {
         (data, None)
     };
-    let doc: Json = serde_json::from_slice(json).map_err(|_| bad())?;
-    if doc["asset"]["version"] != "2.0" || doc["buffers"].as_array().is_none_or(|v| v.len() != 1) {
+    let mut doc: Json = serde_json::from_slice(json).map_err(|_| bad())?;
+    let buffers = doc["buffers"].as_array().ok_or_else(bad)?;
+    if doc["asset"]["version"] != "2.0" || !(1..=1024).contains(&buffers.len()) {
         return Err(bad());
     }
-    let buffer = &doc["buffers"][0];
-    let mut bytes = match bin {
-        Some(b) => b.to_vec(),
-        None => {
+    let mut bytes = Vec::new();
+    let mut ranges = vec![];
+    let mut budget = 128usize << 20;
+    for (i, buffer) in buffers.iter().enumerate() {
+        let len = index(&buffer["byteLength"])?;
+        if len > budget {
+            return Err(bad());
+        }
+        let raw = if i == 0 && bin.is_some() && buffer.get("uri").is_none() {
+            bin.ok_or_else(bad)?.to_vec()
+        } else {
             let uri = buffer["uri"].as_str().ok_or_else(bad)?;
-            let encoded = uri
+            if let Some(encoded) = uri
                 .strip_prefix("data:application/octet-stream;base64,")
                 .or_else(|| uri.strip_prefix("data:application/gltf-buffer;base64,"))
-                .ok_or_else(bad)?;
-            STANDARD.decode(encoded).map_err(|_| bad())?
-        }
-    };
-    let len = index(&buffer["byteLength"])?;
-    if len > bytes.len() {
-        return Err(bad());
+            {
+                STANDARD.decode(encoded).map_err(|_| bad())?
+            } else {
+                external(path, uri, &mut budget)?
+            }
+        };
+        ranges.push((bytes.len(), len));
+        bytes.extend_from_slice(raw.get(..len).ok_or_else(bad)?);
+        budget = budget.min((128 << 20) - bytes.len());
     }
-    bytes.truncate(len);
+    for view in doc["bufferViews"].as_array_mut().ok_or_else(bad)? {
+        let &(base, len) = ranges.get(index(&view["buffer"])?).ok_or_else(bad)?;
+        let start = offset(view, "byteOffset")?;
+        if start > len || index(&view["byteLength"])? > len - start {
+            return Err(bad());
+        }
+        view["byteOffset"] = Json::from(base + start);
+        view["buffer"] = Json::from(0);
+    }
     Ok((doc, bytes))
 }
 struct Accessor<'a> {
@@ -64,17 +99,18 @@ struct Accessor<'a> {
     width: usize,
 }
 impl<'a> Accessor<'a> {
-    fn new(doc: &Json, bin: &'a [u8], id: &Json, position: bool) -> Result<Self> {
+    fn new(doc: &Json, bin: &'a [u8], id: &Json, kind: &str) -> Result<Self> {
         let a = &doc["accessors"][index(id)?];
         let view = &doc["bufferViews"][index(&a["bufferView"])?];
         if a.get("sparse").is_some() || index(&view["buffer"])? != 0 {
             return Err(bad());
         }
-        let width = match (position, a["type"].as_str(), index(&a["componentType"])?) {
-            (true, Some("VEC3"), 5126) => 12,
-            (false, Some("SCALAR"), 5121) => 1,
-            (false, Some("SCALAR"), 5123) => 2,
-            (false, Some("SCALAR"), 5125) => 4,
+        let width = match (kind, a["type"].as_str(), index(&a["componentType"])?) {
+            ("VEC2", Some("VEC2"), 5126) => 8,
+            ("VEC3", Some("VEC3"), 5126) => 12,
+            ("SCALAR", Some("SCALAR"), 5121) => 1,
+            ("SCALAR", Some("SCALAR"), 5123) => 2,
+            ("SCALAR", Some("SCALAR"), 5125) => 4,
             _ => return Err(bad()),
         };
         let bytes = bin
@@ -139,14 +175,19 @@ fn transform(node: &Json, parent: Matrix) -> Result<Matrix> {
         })
     }))
 }
-/// Read a single embedded buffer. External resources, skins, morphs and materials are excluded.
 pub fn load_gltf(path: &Path) -> Result<Model> {
+    Ok(read_scene(path, false)?.0)
+}
+pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3]>)> {
+    let mut samples = vec![];
+    let mut textures = std::collections::HashMap::new();
+    let mut budget = 128usize << 20;
     let mut data = Vec::new();
     std::fs::File::open(path)?.take((32 << 20) + 1).read_to_end(&mut data)?;
     if data.len() > 32 << 20 {
         return Err(bad());
     }
-    let (doc, bin) = parse(&data)?;
+    let (doc, bin) = parse(path, &data)?;
     let roots = doc["scenes"][offset(&doc, "scene")?]["nodes"].as_array().ok_or_else(bad)?;
     if roots.len() > 100_000 {
         return Err(bad());
@@ -182,13 +223,64 @@ pub fn load_gltf(path: &Path) -> Result<Model> {
             if p.get("mode").is_some_and(|mode| mode != 4) || p.get("targets").is_some() {
                 return Err(bad());
             }
-            let pos = Accessor::new(&doc, &bin, &p["attributes"]["POSITION"], true)?;
-            let ids = p.get("indices").map(|id| Accessor::new(&doc, &bin, id, false)).transpose()?;
+            let pos = Accessor::new(&doc, &bin, &p["attributes"]["POSITION"], "VEC3")?;
+            let ids = p.get("indices").map(|id| Accessor::new(&doc, &bin, id, "SCALAR")).transpose()?;
             let n = ids.as_ref().map_or(pos.count, |a| a.count);
             if !n.is_multiple_of(3) || vertices.len() + n > 6_000_000 {
                 return Err(bad());
             }
+            let mut uv = [[0.; 2]; 3];
+            let mut coords = None;
+            let mut solid = [255; 3];
+            let mut texture = None;
+            if colors && let Some(mat) = p.get("material") {
+                let pbr = &doc["materials"][index(mat)?]["pbrMetallicRoughness"];
+                let base = array(&pbr["baseColorFactor"], [1.; 4])?;
+                solid = std::array::from_fn(|i| (255. * base[i]) as u8);
+                if let Some(info) = pbr.get("baseColorTexture") {
+                    let image = index(&doc["textures"][index(&info["index"])?]["source"])?;
+                    if let std::collections::hash_map::Entry::Vacant(e) = textures.entry(image) {
+                        let img = &doc["images"][image];
+                        let bytes = if let Some(uri) = img["uri"].as_str() {
+                            if let Some(encoded) = uri
+                                .strip_prefix("data:image/png;base64,")
+                                .or_else(|| uri.strip_prefix("data:image/jpeg;base64,"))
+                            {
+                                STANDARD.decode(encoded).map_err(|_| bad())?
+                            } else {
+                                external(path, uri, &mut budget)?
+                            }
+                        } else {
+                            let view = &doc["bufferViews"][index(&img["bufferView"])?];
+                            let i = offset(view, "byteOffset")?;
+                            let len = index(&view["byteLength"])?;
+                            bin.get(i..).and_then(|b| b.get(..len)).ok_or_else(bad)?.to_vec()
+                        };
+                        e.insert(super::texture::Texture::scene(bytes, &mut budget)?);
+                    }
+                    texture = textures.get(&image);
+                    coords = p["attributes"]
+                        .get("TEXCOORD_0")
+                        .map(|id| Accessor::new(&doc, &bin, id, "VEC2"))
+                        .transpose()?;
+                }
+            }
             for j in 0..n {
+                if let Some(attr) = &coords {
+                    let b = attr.at(match &ids {
+                        None => j,
+                        Some(a) => a.vertex(j)?,
+                    })?;
+                    let u = f32::from_le_bytes(read(b)?);
+                    let v = 1. - f32::from_le_bytes(read(&b[4..])?);
+                    uv[j % 3] = [u, if data.starts_with(b"glTF") { 1. - v } else { v }];
+                }
+                if colors && j % 3 == 2 {
+                    if mirror {
+                        uv.swap(0, 2);
+                    }
+                    samples.push(texture.map_or(solid, |t| t.sample(uv)));
+                }
                 let b = pos.at(match &ids {
                     None => j,
                     Some(a) => a.vertex(j)?,
@@ -206,7 +298,7 @@ pub fn load_gltf(path: &Path) -> Result<Model> {
             }
         }
     }
-    import(path, vertices, faces)
+    Ok((import(path, vertices, faces)?, samples))
 }
 pub(super) fn import(path: &Path, vertices: Vec<[f32; 3]>, faces: Vec<[usize; 3]>) -> Result<Model> {
     let mut mesh = IndexedTriangleSet::new(vertices, faces).map_err(|_| bad())?;
@@ -216,4 +308,19 @@ pub(super) fn import(path: &Path, vertices: Vec<[f32; 3]>, faces: Vec<[usize; 3]
     let mut model = Model::default();
     add_imported_mesh(&mut model, path, None, orca_mesh::TriangleMesh::new(mesh))?;
     Ok(model)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn external_files_stay_in_scene_directory() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/external.gltf");
+        let mut budget = 80;
+        for name in ["../../Cargo.toml", "/etc/hosts", "file:///etc/hosts", "https://example.org", "..\\Cargo.toml"] {
+            assert!(external(&path, name, &mut budget).is_err());
+        }
+        assert_eq!(external(&path, "mesh data.bin", &mut budget).unwrap().len(), 80);
+        assert!(external(&path, "indices.bin", &mut budget).is_err());
+    }
 }
