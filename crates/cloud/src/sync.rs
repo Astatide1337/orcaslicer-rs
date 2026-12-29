@@ -18,6 +18,7 @@ pub enum CloudError {
     Http(u16),
     InvalidResponse,
     SessionStorage,
+    Callback,
 }
 
 impl fmt::Display for CloudError {
@@ -26,6 +27,7 @@ impl fmt::Display for CloudError {
             Self::Url => f.write_str("Invalid Orca cloud URL"),
             Self::Transport => f.write_str("Orca cloud request failed"),
             Self::Http(code) => write!(f, "Orca cloud returned HTTP {code}"),
+            Self::Callback => f.write_str("Orca sign-in callback failed"),
             Self::SessionStorage => f.write_str("Could not access Orca session storage"),
             Self::InvalidResponse => f.write_str("Invalid Orca cloud response"),
         }
@@ -123,6 +125,33 @@ impl Cloud {
         Ok((status, data))
     }
 
+    pub(crate) fn endpoint_url(&self, path: &str) -> Result<url::Url, CloudError> {
+        self.endpoint.join(path).map_err(|_| CloudError::Url)
+    }
+
+    pub(crate) fn revoke_session(&self, api_key: &str, token: &str, refresh: &str) -> Result<(), CloudError> {
+        if [api_key, token]
+            .into_iter()
+            .any(|value| value.is_empty() || value.bytes().any(|byte| byte <= b' ' || byte >= 127))
+        {
+            return Err(CloudError::Transport);
+        }
+        let url = self.endpoint_url("/auth/v1/logout?scope=local")?;
+        let response = self
+            .agent
+            .post(url.as_str())
+            .set("User-Agent", "OrcaSlicer/2.5.5")
+            .set("apikey", api_key)
+            .set("Authorization", &format!("Bearer {token}"))
+            .set("Content-Type", "application/json")
+            .send_string(&json!({"refresh_token":refresh}).to_string())
+            .map_err(|error| match error {
+                ureq::Error::Status(code, _) => CloudError::Http(code),
+                _ => CloudError::Transport,
+            })?;
+        if (200..300).contains(&response.status()) { Ok(()) } else { Err(CloudError::Http(response.status())) }
+    }
+
     pub(crate) fn token_request(&self, grant: &str, api_key: &str, body: &str) -> Result<Value, CloudError> {
         let url = self.endpoint.join(&format!("/auth/v1/token?grant_type={grant}")).map_err(|_| CloudError::Url)?;
         if api_key.is_empty() || api_key.bytes().any(|byte| byte <= b' ' || byte >= 127) {
@@ -151,14 +180,20 @@ impl Cloud {
     }
 
     pub fn pull(&self, token: &str, cursor: i64) -> Result<Pull, CloudError> {
+        self.pull_snapshot(token, cursor).map(|(pull, _)| pull)
+    }
+
+    pub(crate) fn pull_snapshot(&self, token: &str, cursor: i64) -> Result<(Pull, bool), CloudError> {
         let path = if cursor == 0 { PULL.to_owned() } else { format!("{PULL}?cursor={cursor}") };
         let (mut status, mut body) = self.request("GET", &path, token, None)?;
+        let mut complete = cursor == 0;
         if status == 410 {
             (status, body) = self.request("GET", PULL, token, None)?;
+            complete = true;
         }
         match status {
-            200 => serde_json::from_str(&body).map_err(|_| CloudError::InvalidResponse),
-            304 => Ok(Pull::default()),
+            200 => serde_json::from_str(&body).map(|pull| (pull, complete)).map_err(|_| CloudError::InvalidResponse),
+            304 => Ok((Pull::default(), false)),
             status => Err(CloudError::Http(status)),
         }
     }

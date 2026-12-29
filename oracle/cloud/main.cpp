@@ -1,5 +1,8 @@
 #include "slic3r/Utils/Http.hpp"
 #include "libslic3r/Semver.hpp"
+#include "libslic3r/PresetBundle.hpp"
+#include "libslic3r/Utils.hpp"
+#include <filesystem>
 #include <nlohmann/json.hpp>
 #include <boost/log/trivial.hpp>
 #include <boost/log/core.hpp>
@@ -25,8 +28,6 @@ constexpr int BAMBU_NETWORK_SUCCESS = 0;
 constexpr int BAMBU_NETWORK_ERR_GET_SETTING_LIST_FAILED = -1;
 constexpr int BAMBU_NETWORK_ERR_INVALID_RESULT = -2;
 constexpr int BAMBU_NETWORK_ERR_DEL_SETTING_FAILED = -3;
-constexpr auto ORCA_JSON_KEY_UPDATE_TIME = "updated_time";
-constexpr auto ORCA_JSON_KEY_CREATED_TIME = "created_time";
 
 bool is_uuid(const std::string& value)
 {
@@ -98,11 +99,43 @@ json profile(const ProfileUpsert& item)
             {"created_time",item.created_time},{"content",item.content}};
 }
 
+#include "release.inc"
+
 json replay(const json& input)
 {
     const auto op = input.at("op").get<std::string>();
+    if (op == "profile_conflict") {
+        const std::string root = input["scratch"];
+        if (root.find("/tmp/") != 0) throw std::runtime_error("Expected an isolated profile folder");
+        Slic3r::set_data_dir(root);
+        Slic3r::PresetBundle bundle;
+        Slic3r::PresetsConfigSubstitutions substitutions;
+        std::map<std::string,std::string> removed;
+        json states = json::array();
+        for (const auto& row : input["profiles"]) {
+            const std::string name = row.at("name");
+            std::map<std::string,std::string> fields{{"version","02.05.00.01"},{"type","print"},
+                {"name",name},{"user_id","mock"},{"setting_id",row.at("id")},{"inherits",row.value("parent","")},
+                {"updated_time",std::to_string(row.at("time").get<int>())},
+                {"wall_loops",std::to_string(row.at("walls").get<int>())}};
+            bundle.prints.load_user_preset(name, fields, substitutions,
+                Slic3r::ForwardCompatibilitySubstitutionRule::Enable,
+                Slic3r::PresetOrigin(Slic3r::PresetOrigin::Kind::User));
+            bundle.prints.save_user_presets(root,"process",removed);
+            const auto* preset = bundle.prints.find_preset(name, false, true);
+            if (!preset) {
+                states.push_back(nullptr);
+                continue;
+            }
+            states.push_back({{"id",preset->setting_id},{"time",preset->updated_time},{"sync",preset->sync_info},
+                {"walls",preset->config.opt_int("wall_loops")},
+                {"path",std::filesystem::path(preset->file).lexically_relative(root).generic_string()}});
+        }
+        return states;
+    }
     if (op == "id")
         return OrcaCloudServiceAgent::generate_uuid_for_setting_id(input["name"], input["user"]);
+    if (op == "release") return reference_release(input);
     if (op == "version")
         return candidate(*Semver::parse(input["current"].get<std::string>()),
                          *Semver::parse(input["offered"].get<std::string>()), input["patch"]);

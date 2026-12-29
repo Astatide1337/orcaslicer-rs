@@ -24,6 +24,41 @@ impl SessionStore for MockStore {
 fn replay(case: &Value) -> Value {
     let text = |key| case[key].as_str().unwrap_or_default();
     match text("op") {
+        "profile_conflict" => {
+            let root = std::path::Path::new(text("scratch"));
+            let mut bundle = orca_presets::PresetBundle::default();
+            let mut context = orca_config::SubstitutionContext::new(orca_config::SubstitutionRule::Enable);
+            let mut states = Vec::new();
+            for row in case["profiles"].as_array().unwrap() {
+                let name = row["name"].as_str().unwrap();
+                let profile = orca_cloud::Profile {
+                    id: row["id"].as_str().unwrap().into(),
+                    name: name.into(),
+                    updated_time: row["time"].as_i64().unwrap(),
+                    created_time: 0,
+                    content: json!({"type":"print","version":"02.05.00.01",
+                        "inherits":row["parent"].as_str().unwrap_or_default(),
+                        "wall_loops":row["walls"].as_i64().unwrap().to_string()}),
+                };
+                let pull = orca_cloud::Pull { upserts: vec![profile], ..orca_cloud::Pull::default() };
+                orca_cloud::apply_profiles(&mut bundle, root, "mock", &pull, false, &mut context).unwrap();
+                let Some(preset) = bundle.prints.presets.get(name) else {
+                    states.push(Value::Null);
+                    continue;
+                };
+                let path = if preset.inherits().is_empty() {
+                    format!("process/base/{name}.json")
+                } else {
+                    format!("process/{name}.json")
+                };
+                let info = std::fs::read_to_string(root.join(&path).with_extension("info")).unwrap();
+                let info: std::collections::BTreeMap<_, _> =
+                    info.lines().filter_map(|line| line.split_once(" = ")).collect();
+                states.push(json!({"id":preset.setting_id,"time":info["updated_time"].parse::<i64>().unwrap(),
+                    "sync":info["sync_info"],"walls":preset.config.int("wall_loops"),"path":path}));
+            }
+            json!(states)
+        }
         "seal" | "open" => {
             let token = TokenFile::new("unused".into(), "mock-host", "mock-user").unwrap();
             if text("op") == "seal" {
@@ -33,6 +68,18 @@ fn replay(case: &Value) -> Value {
             }
         }
         "id" => json!(profile_id(text("name"), text("user")).map(|id| id.to_string()).unwrap_or_default()),
+        "release" => {
+            let query = orca_cloud::ReleaseQuery {
+                installation: case["iid"].as_str().unwrap_or_default(),
+                version: case["current"].as_str().unwrap(),
+                os: "linux",
+                architecture: "x86_64",
+                os_info: case["os_info"].as_str().unwrap_or_default(),
+            };
+            let endpoint = format!("{}/latest?channel=demo", case["endpoint"].as_str().unwrap());
+            let signing = (case["signed"] == true).then_some((&b"mock"[..], 1700000000000));
+            json!(orca_cloud::check_release(&endpoint, query, case["stable"] == true, signing).unwrap_or_default())
+        }
         "version" => json!(resource_update_available(
             &text("current").parse().unwrap(),
             &text("offered").parse().unwrap(),

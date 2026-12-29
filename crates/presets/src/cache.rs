@@ -416,6 +416,13 @@ impl PresetBundle {
     }
 }
 
+/// Parse the complete cache before installing it as a vendor profile.
+pub fn validate_vendor_cache(path: &Path, vendor: &str) -> Result<String> {
+    let mut bytes = Vec::new();
+    fs::File::open(path)?.take(MAX_BODY + 21).read_to_end(&mut bytes)?;
+    Ok(decode(&bytes, vendor, None)?.vendor.version)
+}
+
 #[test]
 fn cache_selection_and_damage() -> Result<()> {
     let root = std::env::temp_dir().join(format!("opc-{}", Uuid::new_v4()));
