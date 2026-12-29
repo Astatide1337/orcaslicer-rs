@@ -181,6 +181,9 @@ impl App {
         {
             return false;
         }
+        if id == "show_collision_volumes" {
+            return !self.home && !self.preview.active;
+        }
         if id.starts_with("paint_tool_") {
             return self.prepare.brush.is_some() && !self.home && !self.preview.active;
         }
@@ -313,6 +316,7 @@ impl App {
                 self.home = next == 0;
                 self.preview.active = next == 2;
             }
+            "show_collision_volumes" => self.prepare.collisions = !self.prepare.collisions,
             "show_labels" => self.prepare.labels = !self.prepare.labels,
             "collapse_sidebar" => self.prepare.collapsed = !self.prepare.collapsed,
             "print_host_queue" => self.queue(),
@@ -467,6 +471,9 @@ impl App {
                         "view_left",
                         "view_right",
                         "view_plate",
+                        "show_labels",
+                        "show_wireframe",
+                        "show_collision_volumes",
                         "zoom_in",
                         "zoom_out",
                     ],

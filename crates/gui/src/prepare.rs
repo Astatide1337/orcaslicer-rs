@@ -7,6 +7,7 @@ pub(super) struct Prepare {
     pub zoom_to_mouse: bool,
     pub collapsed: bool,
     pub labels: bool,
+    pub collisions: bool,
     pub object_focus: bool,
     pub brush: Option<painting::Brush>,
     pub measure: Option<Vec<Vec3>>,
@@ -28,6 +29,9 @@ pub(super) fn shortcut(chord: &str) -> Option<Key> {
         "UP" => Key::ArrowUp,
         "DOWN" => Key::ArrowDown,
         "PAGEUP" => Key::PageUp,
+        "HOME" => Key::Home,
+        "END" => Key::End,
+        "?" => Key::Questionmark,
         "PAGEDOWN" => Key::PageDown,
         _ => match chord.rsplit('+').next()? {
             "RETURN" => Key::Enter,
@@ -209,6 +213,17 @@ pub(super) fn select_rect(scene: &mut scene::Scene, m: glam::Mat4, min: V2, max:
 mod tests {
     use super::*;
     #[test]
+    fn collision_prism_and_shortcut_keys() {
+        let mut scene = scene::Scene::default();
+        scene.config.append_bed_exclude_volumes("2..9;0x0,5x0,5x8,0x8");
+        let edges = collision_edges(&scene);
+        assert_eq!(edges.len(), 12);
+        assert!(edges.contains(&[Vec3::new(5., 8., 2.), Vec3::new(5., 8., 9.)]));
+        for (id, _, chord) in shortcuts().filter(|r| !r.2.is_empty()) {
+            assert!(shortcut(chord).is_some(), "{id} {chord}");
+        }
+    }
+    #[test]
     fn plate_selection_instances_and_history() -> Result<(), String> {
         let mut e = Editor::default();
         let cube = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
@@ -312,4 +327,26 @@ impl App {
             self.settings_panel(ui);
         });
     }
+}
+
+/// Full-height PartPlate exclusion prisms, including the per-extruder groups
+/// selected by DynamicConfig. PrintConfig uses 1e-6 mm coordinate units.
+pub(super) fn collision_edges(scene: &scene::Scene) -> Vec<[Vec3; 2]> {
+    let mut edges = Vec::new();
+    for r in scene.config.get_bed_excluded_regions().iter().filter(|r| r.collision) {
+        let bottom = if r.has_z_range { r.z_min } else { 0. };
+        for plate in &scene.plates.plates {
+            let [x, y, _] = plate.origin;
+            let point = |i: usize, z: f64| {
+                let [a, b] = r.polygon[i % r.polygon.len()];
+                Vec3::new((x + a as f64 * 1e-6) as f32, (y + b as f64 * 1e-6) as f32, z as f32)
+            };
+            for i in 0..r.polygon.len() {
+                edges.push([point(i, bottom), point(i + 1, bottom)]);
+                edges.push([point(i, r.z_max), point(i + 1, r.z_max)]);
+                edges.push([point(i, bottom), point(i, r.z_max)]);
+            }
+        }
+    }
+    edges
 }

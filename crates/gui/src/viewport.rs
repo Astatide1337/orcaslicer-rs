@@ -146,6 +146,12 @@ impl App {
             let q = m.project_point3(p);
             rect.center() + vec2(q.x, -q.y) * rect.size() * 0.5
         };
+        if self.prepare.collisions {
+            let painter = ui.painter_at(rect);
+            for edge in prepare::collision_edges(scene) {
+                painter.line_segment(edge.map(project), Stroke::new(1.5, Color32::from_rgb(225, 89, 42)));
+            }
+        }
         if let Some(points) = &self.prepare.measure {
             let painter = ui.painter_at(rect);
             for p in points {
