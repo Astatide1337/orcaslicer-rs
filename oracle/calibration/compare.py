@@ -1,4 +1,6 @@
-"""compare.py BUILD_DIR SEED COUNT [--extended] runs both slicers on single-nozzle calibrations."""
+"""compare.py BUILD_DIR SEED COUNT [--extended | --presets PRESETS_ORACLE]
+Build PRESETS_ORACLE from oracle/presets/main.cpp with oracle/reference_program.sh.
+"""
 import os
 from pathlib import Path
 import random
@@ -90,6 +92,12 @@ def compare(case, mode, request):
 
 
 def cases(s):
+    if "--presets" in sys.argv:
+        from profiles import merged
+        exe = Path(sys.argv[sys.argv.index("--presets") + 1]).resolve()
+        config = merged(root.parent / "profiles", work, exe, s)
+        yield "preset", 3, "3 0 0.02 0.01 0 1 20 60 25 65 mzv\n" + config
+        return
     rng = random.Random(s)
     for mode, flow in [(m, None) for m in modes] + [(5, i) for i in range(4)]:
         yield str(mode) if flow is None else f"flow{flow}", mode, generate(rng, mode, flow)
