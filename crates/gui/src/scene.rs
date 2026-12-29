@@ -7,6 +7,7 @@ use std::{collections::BTreeSet, path::Path};
 
 #[derive(Clone)]
 pub struct Scene {
+    pub calibration: Option<(orca_calibration::Mode, orca_calibration::Params)>,
     pub original: Option<std::sync::Arc<project::Project>>,
     pub artwork: Option<std::sync::Arc<crate::bed::Artwork>>,
     pub model: Model,
@@ -21,6 +22,7 @@ impl Default for Scene {
         let config = DynamicConfig::full_print_config();
         let plates = bed(&config);
         Self {
+            calibration: None,
             original: None,
             artwork: None,
             model: Model::default(),
@@ -32,7 +34,7 @@ impl Default for Scene {
     }
 }
 
-fn bed(c: &DynamicConfig) -> PartPlateList {
+pub(super) fn bed(c: &DynamicConfig) -> PartPlateList {
     let bed = c.points("printable_area").to_vec();
     let span = |i: usize| {
         bed.iter().map(|p| p[i]).fold(f64::NEG_INFINITY, f64::max)
@@ -94,6 +96,9 @@ impl Editor {
     pub fn load(&mut self, path: &Path) -> Result<(), String> {
         self.edit(|s| {
             let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+            if s.calibration.is_some() && ext != "3mf" {
+                return Err("Start a new project before importing into a calibration print".into());
+            }
             let index = s.model.objects.len();
             match ext.as_str() {
                 "obj" => {
@@ -124,6 +129,9 @@ impl Editor {
                         p.parts.retain(|name, _| name.starts_with("Auxiliaries/"));
                         s.original = Some(std::sync::Arc::new(p));
                         return Ok(());
+                    }
+                    if s.calibration.is_some() {
+                        return Err("Start a new project before importing into a calibration print".into());
                     }
                     s.model.objects.extend(p.model.objects);
                 }

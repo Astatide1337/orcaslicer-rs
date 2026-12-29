@@ -44,6 +44,8 @@ FirstFit uses libstdc++ introsort. Its sequential comparison checks the area rat
 
 ## 6. Reference defects that are not reproduced
 
+- **Cutting with an assigned material** (CutUtils.cpp). With a 10 mm cube, PLA and a horizontal cut at 5 mm, the reference crashed twice in ModelMaterial copying through add_cut_volume. To reproduce, use `10 10 10 5 0 1031 0 0 0 0 0 -1 -` with the cut oracle. Rust retains the material ID on the new volumes.
+
 - **Removing a linked printer preset** (Preset.cpp). With two links, removing one passes the stored printer to save_printer, which moves the configuration onto itself. The reference writes a header-only file. Rust keeps the other link and host settings. It also refuses to delete a missing printer by name, since the reference can delete the next name in sorted order.
 
 These depend on undefined behavior or hang, so there is nothing to match. Each entry says what the port does instead.
@@ -111,9 +113,11 @@ PrintApply.cpp passes the number of instances to `normalize_fdm_2`. More than on
 
 ### Network print hosts
 
-The headless `PrintHost` trait takes an upload path, destination, settings and an observer for progress and info. The queue borrows no UI and leaves the source file owned by the submitting caller. It sends completion after the host acknowledges any post-upload action and reserves 100% for that completion. Upload cancellation is checked during body streaming and cannot interrupt a blocked response read. The optional deadline applies to each HTTP request. Generic transport and some malformed JSON messages still differ from the original's libcurl and Boost diagnostics. The config factory selects an available host and reports unsupported types explicitly. PrusaLink, Prusa Connect and SL1 accept API keys only so far. Repetier and Obico list parsing has further error paths to compare. The comparison covers cancellation before body transmission. Mid-upload cancellation, progress timing, redirects beyond refusal, and platform-specific connection behavior need more evidence.
+The headless `PrintHost` trait takes an upload path, destination, settings and an observer for progress and info. The queue borrows no UI and leaves the source file owned by the submitting caller. It sends completion after the host acknowledges any post-upload action and reserves 100% for that completion. Upload cancellation is checked during body streaming and cannot interrupt a blocked response read. The optional deadline applies to each HTTP request. Generic transport and some malformed JSON messages still differ from the original's libcurl and Boost diagnostics. The config factory selects an available host and reports unsupported types explicitly. PrusaLink, Prusa Connect and SL1 support API keys and HTTP Digest with MD5 and SHA-256 variants. The Digest replay validates both sides against the same mock password and challenge before comparing stable fields. The random client nonce and response hash differ. Digest auth-int, MD5-sess and SHA-256 interop need further replay. Repetier and Obico list parsing has further error paths to compare. The comparison covers cancellation before body transmission. Mid-upload cancellation, progress timing, redirects beyond refusal, and platform-specific connection behavior need more evidence.
 
-Duet legacy print and simulation percent-encode the double quote delimiters in the `rr_gcode` query. The original sends literal double quotes. All other compared Duet request targets and bodies matched. `oracle/hosts/run.sh --count 0 --duet` retains the strict comparison for these two open cases. MKS connection testing and FlashAir upload sequences matched the reference on loopback. MKS upload and start still need C++ comparisons. TCPConsole exchanges commands and acknowledgments over a loopback mock. Bonjour encodes the upstream PTR, A and AAAA queries and supports explicitly selected IPv4 and IPv6 interfaces. Query packets are captured from the original builders and used by the UDP test. The test runs discovery and resolution on loopback, so multicast joining and interface selection remain unverified. Rust rejects malformed address records and bounds DNS name decompression instead of interpreting records beyond their declared lengths. Discovery adds brackets to IPv6 URLs. Linux serial supports device enumeration and standard baud settings. The pseudoterminal test covers port setup at 115200 baud. Arbitrary baud rates and non-Linux serial remain pending, as do UltiMaker, CrealityPrint, Flashforge, SimplyPrint, ElegooLink and 3DPrinterOS.
+Duet sends literal quote delimiters in the legacy `rr_gcode` query. The bounded HTTP exchange also supports Elegoo CC2's UTF-8 filename header, which the normal client's header validator rejects. MKS connection, upload and start, and both Flashforge upload protocols matched the original. The SDCP replay validates generated UUIDs and millisecond timestamps before comparing the otherwise byte-identical multipart and WebSocket payloads. Rust escapes the filename in the SDCP start JSON so quotes in a name cannot change the command structure. Linux Bonjour joins multicast and sends a packet on the IPv4 loopback interface inside an isolated network namespace. The C++ query fixture covers PTR, A and AAAA; IPv6 multicast remains unverified. Serial configuration includes exact nonstandard Linux baud rates. The pseudoterminal replay exercises 250000 baud. Windows and macOS serial behavior remains unported.
+
+The six additional hosts have headless upload implementations. Creality's file listing and start WebSocket messages matched on a loopback mock. UltiMaker transforms the Griffin header in memory and leaves the original file intact. Cloud login and browser navigation are split into host operations and caller-owned UI actions. Cloud tests map SimplyPrint's domain names to loopback inside an isolated namespace and use generated certificates and fake tokens. Further coverage is needed for OAuth authorization-code exchange, 3DPrinterOS login polling, SimplyPrint chunk retries and cleanup, Flashforge discovery and material slots, Creality slot queries and error paths, and UltiMaker pairing and DSF starts.
 
 The closed-source Bambu plug-in stays behind a vendor-provided implementation boundary. A future adapter takes the configured printer and its authenticated session plus the file, remote name and post-upload action. It reports transfer progress, cancellation and the final result through the same job interface. This crate supplies no Bambu transport, credentials, or plug-in loader.
 
@@ -269,3 +273,94 @@ copies the resulting bytes only while both plate and edit revision still
 match. Save and export refuse existing paths. This keeps CLI validation in
 one place and avoids overwriting the input project while project metadata
 and attachments have incomplete round-trip support.
+
+### Desktop Preview
+
+The desktop widget and the offscreen renderer share egui 0.33 and wgpu 27.
+Preview reads the CLI output before export. Selecting another project plate slices it
+on demand. Standalone G-code and compressed G-code plates are read-only.
+The layer menu edits the model's plate commands and sends a new 3MF snapshot to the CLI.
+A colour change records the tick but does not insert M600. GCode.cpp disables that block
+with `#if 0`. Use explicit custom G-code for machine instructions.
+The legend and sliders use a scrollable side panel. The original slider placement,
+belt transforms, remembered view preferences and simultaneous all-plate rendering remain open.
+
+### Desktop language
+
+Read the release's sorted little-endian MO tables directly. The previous
+gettext reader returned the wrong form in 4,478 Czech, Lithuanian, Polish
+and Russian lookups. Use the pinned catalogues' integer plural rules.
+Keep locale-sensitive scalar editing in the window. As in the original
+CLI without a GUI translation callback, slicing messages and G-code stay
+in their source language. Translate complete messages at display time.
+### Desktop print hosts
+
+Device opens the configured HTTP(S) page in the system browser. The original embeds
+a web view. The desktop reads the selected physical printer, keeps subsequent dialog
+edits in memory and never puts host secrets in project snapshots. It clears credentials
+on host changes. Queue entries own private copies until completion so reslicing cannot
+replace a pending upload. The OctoPrint GUI queue test replays the C++ fixture 1555:2
+on 127.0.0.1. Check the remaining host limitations above.
+Discovery uses IPv4 Bonjour on explicit Browse. No vendor cloud sign-in is implemented.
+
+### Desktop calibration
+
+A calibration replaces the plate in one undoable edit. The scene retains its mode
+and parameters through undo and reslicing. The background job calls
+`export_calibrated` directly because the usual CLI snapshot does not carry
+per-layer calibration settings. Export G-code for these projects. Adding plates,
+importing and saving 3MF are unavailable while that mode is active. Flow uses
+ordinary project slicing. The Calibration menu is separate from the vendor
+calibration tab. Dialog layout, profile-switch behavior, flow wizard images,
+multi-nozzle tests and integration with devices remain open.
+
+### Editing cuts
+
+The window supplies a plane relative to the selected instance and the first
+new connector index. Existing connector volumes from project files are
+already processed. Preview parts keep their upper/lower marker for contour
+selection. Return owned objects so cancelling cannot change the source.
+In CutUtils.cpp the groove side shift uses float division and tan before
+promotion. ModelObject::delete_volume folds the last part's transform into
+all instances when merging the temporary cuts.
+
+### Painting strokes
+
+The selector keeps each subdivision in the model crate alongside the existing
+paint serializer. The edit crate chooses the channel. For bucket and gap
+fills, matching opposite edges after recursively splitting them at shared
+midpoints includes neighbours across T-junctions. Gap fills use the lowest
+adjacent state and apply all patch changes together. The headless reference
+build extracts the patch methods from GLGizmoPainterBase.cpp and turns off
+wireframe vertex attributes.
+
+### Simplification and repair
+
+Preserve the 32-slot miniheap and its tie order for simplification. Store
+incident faces per vertex in their original order. Repair supports a single
+convex shell, including coincident vertices, duplicate triangles, winding
+and one triangular hole. Reject unsupported topology before replacing the
+volume. Face selection returns up to 254 planes as in GLGizmoFlatten.
+
+### Non-intersecting mesh boundaries
+
+In MeshBoolean.cpp, if mcut returns no fragments it concatenates both
+operands for union, retains the split source for difference and returns
+no intersection. This applies even to strictly nested boxes. CGAL instead
+keeps a reversed inner shell on subtraction. Its patch copy numbers
+vertices by incoming halfedge. Both are observable in the output.
+For overlapping boxes, three runs of the C++ driver on
+`python3 oracle/edit/boolean.py 601 20 overlap` matched each other
+on 120 results. The missing boundary intersection and triangulation paths
+are port gaps. No rounding tolerance or reordered comparison is used.
+
+### Measurement order
+
+The pair overload in Measure.hpp tests parallel edges using unnormalized
+differences. The mesh traversal in Measure.cpp marks faces when popping
+the stack, preserving duplicate facet IDs on Prusa.stl. Both details affect
+the tool output. The oracle includes every facet ID in order, the entire
+angle arc, distance endpoints, and initialized assembly fields. The
+transform fields in AssemblyAction are uninitialized in get_assembly_action.
+The plane boundary extractor returns no boundary for rings needing curve
+fitting. Callers can also supply explicit world-space edges.

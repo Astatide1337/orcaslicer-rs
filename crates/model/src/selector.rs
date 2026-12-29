@@ -1,5 +1,7 @@
 //! Model.cpp FacetsAnnotation and TriangleSelector.cpp split-tree traversal.
+mod brush;
 mod remap;
+pub use brush::*;
 use orca_geometry::Vec3f;
 use orca_mesh::{Face, IndexedTriangleSet};
 use std::collections::{BTreeMap, HashMap};

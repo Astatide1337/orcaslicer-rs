@@ -71,18 +71,22 @@ impl Duet {
             _ => return Ok(()),
         };
         let argument = if command == "M37" { "P" } else { "" };
-        let reply = match firmware {
+        match firmware {
             Firmware::Dsf => {
                 let body = format!("{command} {argument}\"0:/gcodes/{}\"", upload.destination);
-                self.request(agent, "POST", "machine/code")
-                    .set("Content-Type", "application/x-www-form-urlencoded")
-                    .send_bytes(body.as_bytes())
+                http::response(
+                    self.request(agent, "POST", "machine/code")
+                        .set("Content-Type", "application/x-www-form-urlencoded")
+                        .send_bytes(body.as_bytes()),
+                )?;
             }
-            Firmware::Rrf => self
-                .request(agent, "GET", &format!("rr_gcode?gcode={command}%20{argument}\"0:/gcodes/{encoded}\""))
-                .call(),
-        };
-        http::response(reply)?;
+            Firmware::Rrf => {
+                http::get_legacy_target(
+                    &self.0,
+                    &format!("rr_gcode?gcode={command}%20{argument}\"0:/gcodes/{encoded}\""),
+                )?;
+            }
+        }
         Ok(())
     }
 }

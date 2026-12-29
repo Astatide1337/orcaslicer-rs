@@ -1,0 +1,46 @@
+[package]
+name = "orca-edit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+orca-model.workspace = true
+orca-geometry.workspace = true
+orca-mesh.workspace = true
+
+[[example]]
+name = "cut_replay"
+test = true
+
+[[example]]
+name = "brush_replay"
+test = true
+
+[[example]]
+name = "simplify_replay"
+test = true
+
+[[example]]
+name = "layout_replay"
+test = true
+
+[[example]]
+name = "repair_replay"
+test = true
+
+[[example]]
+name = "boolean_replay"
+test = true
+
+[[example]]
+name = "measure_replay"
+test = true
+
+[[example]]
+name = "planes_replay"
+test = true

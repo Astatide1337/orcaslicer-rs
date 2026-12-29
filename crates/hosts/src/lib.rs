@@ -2,35 +2,50 @@
 
 pub mod bonjour;
 mod console;
+mod creality;
+mod digest;
 mod duet;
+mod elegoo;
 mod esp3d;
 mod flashair;
+mod flashforge;
 mod http;
 mod mks;
 mod moonraker;
 mod obico;
 mod octoprint;
+mod printeros;
 mod prusa;
 mod queue;
 mod repetier;
 #[cfg(target_os = "linux")]
 pub mod serial;
 mod settings;
+mod simplyprint;
+mod ultimaker;
+mod websocket;
 
 use std::{collections::BTreeMap, fmt, path::PathBuf, time::Duration};
 
 pub use console::{ConsoleMessage, TcpConsole};
+pub use creality::CrealityPrint;
+pub use digest::DigestCredentials;
 pub use duet::Duet;
+pub use elegoo::ElegooLink;
 pub use esp3d::Esp3d;
 pub use flashair::FlashAir;
+pub use flashforge::Flashforge;
 pub use mks::Mks;
 pub use moonraker::Moonraker;
 pub use obico::Obico;
 pub use octoprint::{AstroBox, OctoPrint};
+pub use printeros::PrinterOs;
 pub use prusa::{PrusaHost, PrusaService};
 pub use queue::{Job, JobEvent, JobQueue};
 pub use repetier::Repetier;
 pub use settings::{from_config, web_ui_url};
+pub use simplyprint::{SimplyPrint, SimplyPrintLogin, SimplyPrintTokens};
+pub use ultimaker::UltiMaker;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PostUploadAction {
@@ -43,6 +58,8 @@ pub enum PostUploadAction {
 
 #[derive(Clone, Default)]
 pub struct Upload {
+    /// The payload is a 3MF project rather than standalone G-code.
+    pub use_3mf: bool,
     /// The caller retains ownership of the source file.
     pub source: PathBuf,
     pub destination: String,
