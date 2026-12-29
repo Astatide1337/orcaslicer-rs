@@ -15,6 +15,21 @@ struct Vertex {
 @vertex fn vs(@location(0) p: vec3f, @location(1) color: vec4f, @location(2) uv: vec2f) -> Vertex {
     return Vertex(uv, camera.projection * vec4f(p, 1.), color.rgb, p, color.a);
 }
+// A part of a mesh, placed by its own matrix. The normals belong to whole triangles.
+struct Part {
+    place: mat4x4f,
+    turn: mat3x3f,
+    color: vec4f,
+}
+@group(1) @binding(0) var<uniform> part: Part;
+@vertex fn vs_part(@builtin(vertex_index) i: u32, @location(0) p: vec3f, @location(1) n: vec3f) -> Vertex {
+    let world = (part.place * vec4f(p, 1.)).xyz;
+    let turned = part.turn * n;
+    let normal = turned / max(length(turned), 1e-30);
+    let light = 0.46 + 0.54 * max(dot(normal, vec3f(-0.35, -0.45, 0.82)), 0.);
+    let corner = vec2f(f32(i % 3u == 1u), f32(i % 3u == 2u));
+    return Vertex(corner, camera.projection * vec4f(world, 1.), part.color.rgb * light, world, part.color.a);
+}
 @fragment fn fs(v: Vertex) -> @location(0) vec4f {
     let uv = v.world.xy / 10.;
     let d = abs(fract(uv - 0.5) - 0.5) / max(fwidth(uv), vec2f(0.00001));

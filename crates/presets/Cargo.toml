@@ -12,6 +12,7 @@ workspace = true
 orca-config.workspace = true
 orca-model.workspace = true
 orca-project = { path = "../project" }
+rayon.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 uuid = { version = "1", features = ["v4","v5"] }

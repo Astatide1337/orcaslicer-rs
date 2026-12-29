@@ -10,13 +10,7 @@ impl Print {
         let tilt = c.belt_slice_rotation_angle.abs();
         let tilted =
             matches!(c.belt_slice_rotation, BeltRotationAxis::X | BeltRotationAxis::Y) && (1.0..=85.).contains(&tilt);
-        let wants = |o: &PrintObject| {
-            let b = &o.config;
-            b.brim_type != NoBrim
-                && (b.brim_width > 0.
-                    || b.brim_type != InnerOnly && (b.leading_brim_length > 0. || b.extra_brim_width > 0.))
-        };
-        let brim = tilted && self.objects.iter().any(|o| wants(o) && !o.config.belt_purge_tower_object);
+        let brim = self.objects.iter().any(|o| o.has_belt_brim(c));
         if c.belt_printer {
             if self.objects.iter().any(PrintObject::has_raft) {
                 return Err(issue("Raft is not compatible with belt printer mode.", ""));
@@ -43,7 +37,7 @@ impl Print {
                 }
                 continue;
             }
-            if !wants(o) {
+            if !o.wants_belt_brim() {
                 continue;
             }
             if !tilted {

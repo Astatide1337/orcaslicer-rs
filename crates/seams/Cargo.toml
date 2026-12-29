@@ -17,6 +17,7 @@ orca-fill = { path = "../fill" }
 orca-mesh.workspace = true
 orca-config.workspace = true
 orca-model.workspace = true
+rayon.workspace = true
 
 [[example]]
 name = "seams_replay"

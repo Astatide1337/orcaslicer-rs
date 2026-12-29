@@ -428,7 +428,12 @@ impl<'a> Exporter<'a> {
         if if first_layer { infill_first } else { r.is_infill_first != infill_first } {
             return Ok(());
         }
+        // GCode.cpp reapplies this calibration override after object and region settings.
+        use orca_calibration::Mode::{PressureLine, PressurePattern, PressureTower, Retraction};
+        let calibration_disables_inward =
+            matches!(self.calibration, Some((PressureLine | PressurePattern | PressureTower | Retraction, _)));
         let mut inward = (self.wipes()
+            && !calibration_disables_inward
             && r.wipe_inward
             && r.wipe_inward_distance.value > 0.
             && self.scale.scale(*get_at(&self.c.wipe_distance, self.fi())) > self.scale.scaled_epsilon())
