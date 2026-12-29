@@ -157,6 +157,7 @@ int main(int argc, char **argv) {
     out << (reason.empty() ? "ok" : "error");
     return 0;
   }
+  save_main_thread_id();
   std::vector<PresetBundle::VendorSource> sources;
   for (int i = 4; i < argc; i++)
     sources.push_back({argv[i], argv[3]});
@@ -235,6 +236,14 @@ int main(int argc, char **argv) {
     }
     if (req.size() > 4 && req[4].is_string()) {
       std::string name = req[4], dir = argv[1];
+      AppConfig app;
+      app.set("app", "slicer_uuid", "00112233-4455-4677-8899-000011112222");
+      bundle.export_selections(app);
+      app.save();
+      std::ifstream settings(dir + "/OrcaSlicer.conf");
+      if (!settings)
+        return 9;
+      out << Json(std::string((std::istreambuf_iterator<char>(settings)), {})).dump() << '\n';
       auto user = edit;
       user.is_system = false;
       user.vendor = nullptr;
@@ -286,6 +295,10 @@ int main(int argc, char **argv) {
         delete item;
       }
       bundle.reset_project_embedded_presets();
+      bundle.prints.update_user_presets_directory(dir, "saved-cpp");
+      bundle.prints.save_current_preset(name, false, false);
+      out << Json::array({bundle.prints.get_selected_preset_name(),
+                          bundle.prints.current_dirty_options()}).dump() << '\n';
     }
   }
 }

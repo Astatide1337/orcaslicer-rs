@@ -51,6 +51,10 @@ for i in range(0,count,5):
     filename=f"test-{i}.json"
     if (root/"home"/"cpp"/filename).read_bytes()!=(root/"home"/"rust"/filename).read_bytes():
         raise ValueError(("preset bytes",filename))
+    for suffix in ("json", "info"):
+        file = f"test-{i}.{suffix}"
+        if (root/"home"/"saved-cpp"/file).read_bytes() != (root/"home"/"saved-rust"/file).read_bytes():
+            raise ValueError(("save_current_preset bytes", file))
 
 # Each writer reads the other writer's file, including a stable ID provided as input.
 for source in [{}, {"legacy_networking": True, "angle_defletion":"1.7","main_frame_pos":"3"},

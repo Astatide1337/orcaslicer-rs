@@ -35,6 +35,18 @@ fn user_alias(kind: Kind, name: &str, config: &DynamicConfig) -> String {
     name.into()
 }
 impl Preset {
+    pub(super) fn read_info(&mut self, path: &Path) {
+        if let Ok(info) = fs::read_to_string(path.with_extension("info"))
+            && let Some(id) = info
+                .lines()
+                .filter_map(|line| line.split_once('='))
+                .find_map(|(k, v)| (k.trim() == "setting_id").then_some(v.trim()))
+            && id != "null"
+        {
+            self.setting_id = id.into();
+        }
+    }
+
     fn set_user_name(&mut self, name: &str) {
         self.name = name.into();
         self.alias = user_alias(self.kind, name, &self.config);
@@ -122,6 +134,17 @@ impl PresetCollection {
         }
         Ok(delta)
     }
+    /// Save relative to a type directory, placing parentless profiles in base/.
+    pub fn save_current_preset(&mut self, dir: &Path, name: &str, version: &str, detach: bool) -> Result<()> {
+        let p = self.selected()?;
+        if detach || (name == p.name && p.inherits().is_empty()) {
+            self.save_as(&dir.join("base"), name, version, detach)
+        } else {
+            self.save_as(dir, name, version, detach)
+        }
+    }
+
+    /// Save into an explicit destination directory.
     pub fn save_as(&mut self, dir: &Path, name: &str, version: &str, detach: bool) -> Result<()> {
         if !valid_name(name) || self.embedded.contains_key(name) || self.find(name).is_some_and(|p| p.vendor.is_some())
         {
@@ -130,7 +153,7 @@ impl PresetCollection {
         let mut p = self.selected()?.clone();
         let parent = if detach {
             String::new()
-        } else if p.vendor.is_some() {
+        } else if p.vendor.is_some() || (p.name != name && p.inherits().is_empty()) {
             p.name.clone()
         } else {
             p.inherits().to_owned()
@@ -139,9 +162,18 @@ impl PresetCollection {
         p.vendor = None;
         p.set_user_name(name);
         p.renamed_from.clear();
-        p.setting_id.clear();
+        p.setting_id = self.presets.get(name).map(|p| p.setting_id.clone()).unwrap_or_default();
         p.excluded_from.clear();
-        write_atomic(&dir.join(format!("{name}.json")), self.user_json(&p, version)?.as_bytes())?;
+        let path = dir.join(format!("{name}.json"));
+        let info = path.with_extension("info");
+        let base_id = self.find(p.inherits()).map_or("", |parent| parent.setting_id.as_str());
+        let metadata =
+            format!("sync_info = \nuser_id = \nsetting_id = {}\nbase_id = {base_id}\nupdated_time = 0\n", p.setting_id);
+        write_atomic(&path, self.user_json(&p, version)?.as_bytes())?;
+        // Keep existing sync metadata intact when editing a local copy.
+        if !info.try_exists()? {
+            write_atomic(&info, metadata.as_bytes())?;
+        }
         self.presets.insert(name.into(), p.clone());
         self.edited = Some(p);
         Ok(())
@@ -198,7 +230,8 @@ impl PresetCollection {
         })
     }
     pub fn load_user(&mut self, kind: Kind, path: &Path, ctx: &mut SubstitutionContext) -> Result<()> {
-        let p = self.parse_user(kind, &fs::read(path)?, ctx)?;
+        let mut p = self.parse_user(kind, &fs::read(path)?, ctx)?;
+        p.read_info(path);
         if self.embedded.contains_key(&p.name) || self.find(&p.name).is_some_and(|p| p.vendor.is_some()) {
             return Err("protected system preset".into());
         }
@@ -217,7 +250,21 @@ impl PresetCollection {
     }
     pub fn delete(&mut self, dir: &Path, name: &str) -> Result<()> {
         self.check_user(name)?;
+        let info = dir.join(format!("{name}.info"));
         fs::remove_file(dir.join(format!("{name}.json")))?;
+        if info.try_exists()? {
+            if self.presets[name].setting_id.is_empty() {
+                fs::remove_file(info)?;
+            } else {
+                let data = fs::read_to_string(&info)?;
+                let mut lines = String::from("sync_info = delete\n");
+                for line in data.lines().filter(|line| !line.starts_with("sync_info")) {
+                    lines.push_str(line);
+                    lines.push('\n');
+                }
+                write_atomic(&info, lines.as_bytes())?;
+            }
+        }
         self.presets.remove(name);
         if self.edited.as_ref().is_some_and(|p| p.name == name) {
             let next = self.ordered().next().cloned();
@@ -228,13 +275,23 @@ impl PresetCollection {
     pub fn rename(&mut self, dir: &Path, old: &str, new: &str, version: &str) -> Result<()> {
         self.check_user(old)?;
         let path = dir.join(format!("{new}.json"));
-        if !valid_name(new) || self.find(new).is_some() || path.try_exists()? {
+        let old_info = dir.join(format!("{old}.info"));
+        let new_info = path.with_extension("info");
+        if !valid_name(new) || self.find(new).is_some() || path.try_exists()? || new_info.try_exists()? {
             return Err("invalid or duplicate preset name".into());
         }
         let mut p = self.presets[old].clone();
         p.set_user_name(new);
         write_atomic(&path, self.user_json(&p, version)?.as_bytes())?;
+        let move_info = old_info.try_exists()?;
+        if move_info && let Err(e) = fs::rename(&old_info, &new_info) {
+            let _ = fs::remove_file(path);
+            return Err(e.into());
+        }
         if let Err(e) = fs::remove_file(dir.join(format!("{old}.json"))) {
+            if move_info {
+                let _ = fs::rename(new_info, old_info);
+            }
             let _ = fs::remove_file(path);
             return Err(e.into());
         }

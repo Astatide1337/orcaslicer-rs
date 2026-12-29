@@ -26,6 +26,7 @@ impl PresetCollection {
 
     fn read_user(&self, kind: Kind, path: &Path, name: &str, ctx: &mut SubstitutionContext) -> Result<Preset> {
         let mut preset = self.parse_user(kind, &fs::read(path)?, ctx)?;
+        preset.read_info(path);
         name.clone_into(&mut preset.name);
         let config = &mut preset.config;
         if !config.string("inherits").unwrap_or_default().is_empty() {

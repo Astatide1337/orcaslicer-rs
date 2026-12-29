@@ -150,7 +150,8 @@ fn main() -> Result<()> {
             b.export_selections(&mut app)?;
             writeln!(out, "{}", serde_json::json!(app.encode(false)?))?;
             let version = &b.vendors[process.vendor.as_ref().unwrap()].version;
-            b.prints.save_as(&home.join("rust"), name, version, false)?;
+            let version = version.clone();
+            b.prints.save_as(&home.join("rust"), name, &version, false)?;
             if std::env::var_os("PREPARE").is_none() {
                 let u = b.prints.parse_user(
                     Kind::Process,
@@ -191,6 +192,14 @@ fn main() -> Result<()> {
                     dump(&b.collection(kind).presets[name].filament_id, &preset.config)?;
                 }
                 b.reset_project_embedded_presets();
+                b.prints
+                    .edited
+                    .as_mut()
+                    .unwrap()
+                    .config
+                    .insert("wall_loops", Value::Int(req[3].as_i64().unwrap() as i32));
+                b.prints.save_current_preset(&home.join("saved-rust"), name, &version, false)?;
+                writeln!(out, "{}", serde_json::json!([b.prints.selected()?.name, b.prints.dirty_options()]))?;
             }
         }
     }
