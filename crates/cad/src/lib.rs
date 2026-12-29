@@ -232,3 +232,5 @@ impl Document {
         Ok(d)
     }
 }
+mod solid;
+pub use solid::Body;

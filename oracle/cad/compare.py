@@ -16,9 +16,14 @@ def replay(executable):
 
 
 size = 0
+errors = []
 for case, left, right in zip(cases, replay(ref), replay(rust), strict=True):
     expected, a, b, volume = left.split()
-    actual, x, y = right.split()
+    actual, x, y, solid = right.split()
+    error = abs(float(volume)-float(solid))/float(volume)
+    if not error < 1e-12:
+        raise ValueError((case, volume, solid))
+    errors.append(error)
     if expected != actual:
         offset = next(i for i, pair in enumerate(zip(expected, actual, strict=True))
                       if pair[0] != pair[1])
@@ -27,3 +32,4 @@ for case, left, right in zip(cases, replay(ref), replay(rust), strict=True):
         raise ValueError((case, a, b, x, y))
     size += len(actual)//2
 print(f"seed {seed}: {count} recipes ({size} bytes), {2*len(cases)} exact coordinates")
+print(f"OCCT volume: {errors.count(0.)} exact, worst relative error {max(errors)}")

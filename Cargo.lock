@@ -2105,6 +2105,9 @@ dependencies = [
 [[package]]
 name = "orca-cad"
 version = "2.5.5"
+dependencies = [
+ "glam",
+]
 
 [[package]]
 name = "orca-calibration"

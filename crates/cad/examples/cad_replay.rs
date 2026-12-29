@@ -47,6 +47,6 @@ fn main() {
             &[SketchConstraintDef { kind: SketchConstraintType::Horizontal, a: 0, b: 1, ..Default::default() }],
         )
         .unwrap();
-        println!(" {} {}", p[0][1], p[1][1]);
+        println!(" {} {} {}", p[0][1], p[1][1], d.recompute().unwrap()[0].volume);
     }
 }

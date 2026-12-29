@@ -256,3 +256,8 @@ interactive SolveSpace and expression evaluation remain open. Build
 `oracle/reference_program.sh oracle/cad/main.cpp /tmp/cad-ref` and
 `cargo build -p orca-cad --example cad_replay`, then run
 `python3 oracle/cad/compare.py /tmp/cad-ref target/debug/examples/cad_replay 255 128`.
+
+Extrude and Revolve support new bodies from strictly convex polygons and
+circles. Curves use 128 steps per turn for printing. Axis contact, mixed
+wires, holes, fillets, booleans, face selection and taper are unsupported.
+The replay also compares analytic volumes against OCCT.
