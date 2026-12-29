@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 mod blacklist;
 mod calibration;
+mod calibration_command;
+pub use calibration_command::{CalibrationCommand, CalibrationFilament};
 mod camera;
 mod command;
 pub use camera::CameraState;

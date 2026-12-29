@@ -816,7 +816,7 @@ src/slic3r/GUI/DeviceCore/DevAxis.h	40	todo
 src/slic3r/GUI/DeviceCore/DevAxisCtrl.cpp	65	todo		
 src/slic3r/GUI/DeviceCore/DevBed.cpp	28	partial	Codex	crates/device; bed temperature snapshots and deltas
 src/slic3r/GUI/DeviceCore/DevBed.h	29	todo		
-src/slic3r/GUI/DeviceCore/DevCalib.cpp	350	partial	Codex	crates/device; legacy calibration replay, newer tray-index remapping, and PA history request, parse and filter
+src/slic3r/GUI/DeviceCore/DevCalib.cpp	350	partial	orca-device	PA history and remapping, flow results; calibration workflow remains open
 src/slic3r/GUI/DeviceCore/DevCalib.h	128	todo		
 src/slic3r/GUI/DeviceCore/DevChamber.cpp	53	todo		
 src/slic3r/GUI/DeviceCore/DevChamber.h	44	todo		
@@ -830,7 +830,7 @@ src/slic3r/GUI/DeviceCore/DevCtrl.h	54	todo
 src/slic3r/GUI/DeviceCore/DevDefs.h	199	todo		
 src/slic3r/GUI/DeviceCore/DevExtensionTool.cpp	39	todo		
 src/slic3r/GUI/DeviceCore/DevExtensionTool.h	68	todo		
-src/slic3r/GUI/DeviceCore/DevExtruderSystem.cpp	353	partial	Codex	crates/device; legacy and active extruder temperatures
+src/slic3r/GUI/DeviceCore/DevExtruderSystem.cpp	353	partial	orca-device	Active nozzle temperature and backup groups; other extruder state remains open
 src/slic3r/GUI/DeviceCore/DevExtruderSystem.h	214	todo		
 src/slic3r/GUI/DeviceCore/DevExtruderSystemCtrl.cpp	19	todo		
 src/slic3r/GUI/DeviceCore/DevFan.cpp	210	partial	Codex	crates/device; legacy fan status replay
@@ -842,9 +842,9 @@ src/slic3r/GUI/DeviceCore/DevFilaBlackList.cpp	433	partial	Codex	crates/device; 
 src/slic3r/GUI/DeviceCore/DevFilaBlackList.h	73	todo		
 src/slic3r/GUI/DeviceCore/DevFilaSwitch.cpp	142	todo		
 src/slic3r/GUI/DeviceCore/DevFilaSwitch.h	81	todo		
-src/slic3r/GUI/DeviceCore/DevFilaSystem.cpp	1028	partial	Codex	crates/device; AMS station and tray membership, masks and retained calibration fields
+src/slic3r/GUI/DeviceCore/DevFilaSystem.cpp	1028	partial	orca-device	Push and agent inventory, masks, pull-mode trays and drying state; hold integration and remaining device methods open
 src/slic3r/GUI/DeviceCore/DevFilaSystem.h	437	todo		
-src/slic3r/GUI/DeviceCore/DevFilaSystemCtrl.cpp	59	todo		
+src/slic3r/GUI/DeviceCore/DevFilaSystemCtrl.cpp	59	verified	orca-device	AMS reset and start/stop by hours matched in oracle/device seed 88367
 src/slic3r/GUI/DeviceCore/DevFirmware.cpp	1	partial	Codex	crates/device; firmware module fields in device state
 src/slic3r/GUI/DeviceCore/DevFirmware.h	69	todo		
 src/slic3r/GUI/DeviceCore/DevHMS.cpp	75	partial	Codex	crates/device; HMS decode and malformed input handling
@@ -858,8 +858,8 @@ src/slic3r/GUI/DeviceCore/DevManager.cpp	1347	partial	Codex	crates/device; SSDP 
 src/slic3r/GUI/DeviceCore/DevManager.h	186	todo		
 src/slic3r/GUI/DeviceCore/DevMapping.cpp	415	partial	Codex	crates/device; decoded AMS tray mapping replay
 src/slic3r/GUI/DeviceCore/DevMapping.h	33	todo		
-src/slic3r/GUI/DeviceCore/DevMappingNozzle.cpp	467	todo		
-src/slic3r/GUI/DeviceCore/DevMappingNozzle.h	109	todo		
+src/slic3r/GUI/DeviceCore/DevMappingNozzle.cpp	467	partial	orca-device	V0/V1 mapping requests, replies and position resolution; manual mapping and flush-weight computation remain open
+src/slic3r/GUI/DeviceCore/DevMappingNozzle.h	109	partial	orca-device	Rust rack request, reply and position types; remaining methods open
 src/slic3r/GUI/DeviceCore/DevNozzleRack.cpp	116	partial	Codex	crates/device; rack states and validation replay
 src/slic3r/GUI/DeviceCore/DevNozzleRack.h	135	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleRackCtrl.cpp	290	todo		
@@ -873,7 +873,7 @@ src/slic3r/GUI/DeviceCore/DevStatus.cpp	35	todo
 src/slic3r/GUI/DeviceCore/DevStatus.h	41	todo		
 src/slic3r/GUI/DeviceCore/DevStorage.cpp	63	partial	Codex	crates/device; SD card and timelapse free-space checks
 src/slic3r/GUI/DeviceCore/DevStorage.h	46	todo		
-src/slic3r/GUI/DeviceCore/DevUpgrade.cpp	139	partial	Codex	crates/device; firmware upgrade status replay
+src/slic3r/GUI/DeviceCore/DevUpgrade.cpp	139	partial	orca-device	Firmware state, error captions and progress; legacy acknowledgement workflow open
 src/slic3r/GUI/DeviceCore/DevUpgrade.h	111	todo		
 src/slic3r/GUI/DeviceCore/DevUpgradeCtrl.cpp	60	partial	Codex	orca-device publishes start and both upgrade confirmations; retry and UI workflow open
 src/slic3r/GUI/DeviceCore/DevUtil.cpp	198	todo		
@@ -882,7 +882,7 @@ src/slic3r/GUI/DeviceCore/DevUtilBackend.cpp	138	todo
 src/slic3r/GUI/DeviceCore/DevUtilBackend.h	51	todo		
 src/slic3r/GUI/DeviceErrorDialog.cpp	701	todo		
 src/slic3r/GUI/DeviceErrorDialog.hpp	142	todo		
-src/slic3r/GUI/DeviceManager.cpp	6207	partial	Codex	crates/device; status and selected JSON commands
+src/slic3r/GUI/DeviceManager.cpp	6207	partial	orca-device	AMS, camera and timelapse reports with holds and calibration command JSON; other methods remain open
 src/slic3r/GUI/DeviceManager.hpp	1016	todo		
 src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.cpp	1073	todo		
 src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.hpp	238	todo		
@@ -1281,7 +1281,7 @@ src/slic3r/GUI/SceneRaycaster.cpp	347	todo
 src/slic3r/GUI/SceneRaycaster.hpp	138	todo		
 src/slic3r/GUI/Search.cpp	957	todo		
 src/slic3r/GUI/Search.hpp	278	todo		
-src/slic3r/GUI/SelectMachine.cpp	7272	partial	Codex	crates/device; headless rack-reading and timelapse SD-card preflight checks
+src/slic3r/GUI/SelectMachine.cpp	7272	partial	orca-device	Headless rack-reading, timelapse SD-card and track-switch gates; remaining guards open
 src/slic3r/GUI/SelectMachine.hpp	691	todo		
 src/slic3r/GUI/SelectMachinePop.cpp	1113	todo		
 src/slic3r/GUI/SelectMachinePop.hpp	238	todo		
@@ -1557,7 +1557,7 @@ src/slic3r/Utils/PresetUpdater.cpp	1927	partial	Codex	crates/cloud; resource ver
 src/slic3r/Utils/PresetUpdater.hpp	87	partial	Codex	crates/cloud; resource version gate
 src/slic3r/Utils/PrintHost.cpp	514	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/PrintHost.hpp	171	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/PrinterNetworkTypes.hpp	34	todo		
+src/slic3r/Utils/PrinterNetworkTypes.hpp	34	verified	orca-device	Camera report replay verifies liveview and file protocol numeric modes
 src/slic3r/Utils/Process.cpp	167	todo		
 src/slic3r/Utils/Process.hpp	25	todo		
 src/slic3r/Utils/QidiPrinterAgent.cpp	623	todo		

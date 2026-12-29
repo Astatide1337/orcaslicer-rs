@@ -45,7 +45,7 @@ def cases(seed, count):
         steps = []
         for j in range(8):
             status = {"upgrade_state":{"status":rng.choice(["DOWNLOADING", "FLASHING", "UPGRADE_SUCCESS", "IDLE"]),
-                                       "progress":str(rng.randrange(101)), "new_version_state":j % 3}}
+                                       "progress":str(rng.randrange(101)), "new_version_state":j % 3, "err_code":-(j%5)}}
             if rng.randrange(2):
                 status["upgrade_state"]["dis_state"] = rng.randrange(4)
             if rng.randrange(2):
@@ -55,7 +55,7 @@ def cases(seed, count):
             if rng.randrange(2):
                 status["cfg"] = rng.choice(["00","04"])
             steps.append(status)
-        yield {"upgrade":steps,"lan":i % 2 == 0}
+        yield {"upgrade":steps,"lan":i % 2 == 0,"upgrade_metrics":True}
     for i in range(count):
         reports = []
         for j in range(rng.randint(2, 20)):
@@ -206,6 +206,12 @@ def cases(seed, count):
                  "inventory":inventory,"filaments":filaments,"calibration":i%3,"pa":i%2,
                  "order":[2,1,0,2,3,1] if i%4 else [],"replies":[reply(sequence-1),reply(sequence),reply(sequence)],
                  **({"replacement":17} if i%3 else {})}}
+    for i in range(24):
+        yield {"calibration_commands":[
+            {"extruder":j%2,"tray":j,"ams":j//4,"slot":j%4,"bed":55,"temp":210,"diameter":rng.choice([0.2,0.4,0.6,0.8]),
+             "flow":(i+j)%4,"filament":f"材料-{j}","setting":f"GFA00-{j}","speed":12.8125,
+             "ratio":0.984375,"name":f"PA {i}","index":j-1,"k":0.046875,"n":1.5,"pos":j-1,"sn":f"ABC-{j}"}
+            for j in range(1+i%4)],"mode":i%3,"auto":i%2==1,"sequence":200+i*10}
     for bits in range(32):
         yield {"track_gate": [bool(bits & (1 << i)) for i in range(5)]}
 
@@ -255,6 +261,7 @@ def main():
         indices += [i for i, entry in enumerate(inputs) if "camera_steps" in entry][-4:]
         indices += [i for i, entry in enumerate(inputs) if "rack_mapping" in entry][-4:]
         indices += [i for i, entry in enumerate(inputs) if "track_gate" in entry][-4:]
+        indices += [i for i, entry in enumerate(inputs) if "calibration_commands" in entry][-4:]
         selected = [(inputs[i], expected[i]) for i in indices]
         args.record.write_text(json.dumps(selected, ensure_ascii=False) + "\n")
 

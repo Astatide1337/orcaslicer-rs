@@ -7,6 +7,7 @@
 #include "calibration.hpp"
 #include "slic3r/Utils/json_diff.hpp"
 #include "libslic3r/Utils.hpp"
+#include "libslic3r/LocalesUtils.hpp"
 #include <iostream>
 
 using namespace Slic3r;
@@ -114,6 +115,69 @@ json calibration_state(const DevCalib& cali)
 
 json replay(const json& input)
 {
+    if (input.contains("calibration_commands")) {
+        MachineObject printer;
+        MachineObject::m_sequence_id = input["sequence"];
+        const NozzleVolumeType flows[] = {NozzleVolumeType::nvtStandard, NozzleVolumeType::nvtHighFlow,
+            NozzleVolumeType::nvtTPUHighFlow, NozzleVolumeType::nvtE3DHighFlow};
+        X1CCalibInfos data;
+        std::vector<PACalibResult> values;
+        std::vector<PACalibIndexInfo> callbacks;
+        for (const auto& fila : input["calibration_commands"]) {
+            X1CCalibInfos::X1CCalibInfo item;
+            item.extruder_id = fila["extruder"];
+            item.tray_id = fila["tray"];
+            item.ams_id = fila["ams"];
+            item.slot_id = fila["slot"];
+            item.bed_temp = fila["bed"];
+            item.nozzle_temp = fila["temp"];
+            item.nozzle_diameter = fila["diameter"];
+            item.nozzle_volume_type = flows[fila["flow"].get<int>()];
+            item.filament_id = fila["filament"];
+            item.setting_id = fila["setting"];
+            item.max_volumetric_speed = fila["speed"];
+            item.flow_rate = fila["ratio"];
+            data.calib_datas.push_back(item);
+            PACalibResult value;
+            value.extruder_id = item.extruder_id;
+            value.tray_id = item.tray_id;
+            value.ams_id = item.ams_id;
+            value.slot_id = item.slot_id;
+            value.nozzle_volume_type = item.nozzle_volume_type;
+            value.nozzle_diameter = item.nozzle_diameter;
+            value.filament_id = item.filament_id;
+            value.setting_id = item.setting_id;
+            value.name = fila["name"];
+            value.cali_idx = fila["index"];
+            value.k_value = fila["k"];
+            value.n_coef = fila["n"];
+            value.nozzle_pos_id = fila["pos"];
+            value.nozzle_sn = fila["sn"];
+            values.push_back(value);
+            PACalibIndexInfo callback;
+            callback.extruder_id = value.extruder_id;
+            callback.tray_id = value.tray_id;
+            callback.ams_id = value.ams_id;
+            callback.slot_id = value.slot_id;
+            callback.nozzle_volume_type = value.nozzle_volume_type;
+            callback.nozzle_diameter = value.nozzle_diameter;
+            callback.filament_id = value.filament_id;
+            callback.cali_idx = value.cali_idx;
+            callback.nozzle_pos_id = value.nozzle_pos_id;
+            callback.nozzle_sn = value.nozzle_sn;
+            callbacks.push_back(callback);
+        }
+        printer.command_start_pa_calibration(data,input["mode"]);
+        printer.command_start_flow_ratio_calibration(data);
+        printer.command_set_pa_calibration(values,input["auto"]);
+        for (const auto& fila : callbacks) {
+            printer.command_delete_pa_calibration(fila);
+            printer.commnad_select_pa_calibration(fila);
+            printer.command_get_pa_calibration_result(fila.nozzle_diameter);
+            printer.command_get_flow_ratio_calibration_result(fila.nozzle_diameter);
+        }
+        return printer.sent;
+    }
     if (input.contains("track_gate")) {
         auto flags = input["track_gate"].get<std::vector<bool>>();
         PrintDevice printer;
@@ -208,6 +272,10 @@ json replay(const json& input)
                 {"versions",versions},{"refresh",printer.sent.size() > count},
                 {"rack",{rack.m_status,rack.m_position,rack.m_cali_status}},
             });
+            if (input.value("upgrade_metrics",false)) {
+                output.back()["metrics"] = {state->GetUpgradeProgressInt(), std::string(state->GetUpgradeErrCodeStr().ToUTF8()),
+                    state->IsUpgrading(),state->IsUpgradeAvaliable()};
+            }
         }
         return output;
     }

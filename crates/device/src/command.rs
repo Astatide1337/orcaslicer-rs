@@ -28,6 +28,7 @@ pub trait Transport {
 #[derive(Debug, PartialEq, Eq)]
 pub enum DispatchError<E> {
     ResumeRequiresPrinter,
+    CalibrationRequiresFilament,
     Transport(E),
 }
 
@@ -89,6 +90,11 @@ impl Device {
         if matches!(command, Command::Resume) && self.status.job_state > 1 {
             return Err(DispatchError::ResumeRequiresPrinter);
         }
+        if let Command::Calibration(calibration) = &command
+            && !calibration.has_required_rows()
+        {
+            return Err(DispatchError::CalibrationRequiresFilament);
+        }
         let (payload, qos) = command.message(*sequence);
         *sequence = sequence.wrapping_add(1);
         transport.publish(self.mode, &self.id, &payload.to_string(), qos, 0).map_err(DispatchError::Transport)
@@ -143,6 +149,7 @@ pub struct AmsDryingRequest {
 }
 
 pub enum Command {
+    Calibration(crate::CalibrationCommand),
     ResetAms,
     AmsDrying { ams_id: i32, request: Option<AmsDryingRequest> },
     PaHistory(PaHistoryQuery),
@@ -178,6 +185,7 @@ impl Command {
     pub fn message(self, sequence: i32) -> (Value, i32) {
         let sequence = sequence.to_string();
         let (command, mut fields) = match self {
+            Self::Calibration(command) => return command.message(sequence),
             Self::ResetAms => return (json!({"print":{"command":"ams_reset","sequence_id":sequence}}), 0),
             Self::AmsDrying { ams_id, request } => {
                 let mut fields = json!({"command":"ams_filament_drying","sequence_id":sequence,
@@ -202,12 +210,7 @@ impl Command {
                     print["extruder_id"] = json!(extruder_id);
                 }
                 if let Some(nozzle_flow) = query.nozzle_flow {
-                    let code = match nozzle_flow {
-                        NozzleFlow::Standard => 'S',
-                        NozzleFlow::E3dHighFlow => 'B',
-                        NozzleFlow::HighFlow | NozzleFlow::TpuHighFlow => 'H',
-                    };
-                    print["nozzle_id"] = json!(format!("H{code}00-{diameter}"));
+                    print["nozzle_id"] = json!(nozzle_id(nozzle_flow, query.nozzle_diameter));
                 }
                 if let Some((position, serial)) = query.rack_nozzle {
                     print["nozzle_pos"] = json!(position);
@@ -331,9 +334,18 @@ fn upgrade(command: &str, sequence: String, mut fields: Value) -> (Value, i32) {
     (json!({"upgrade": fields}), 0)
 }
 
-fn nozzle_diameter(diameter: f32) -> &'static str {
+pub(crate) fn nozzle_diameter(diameter: f32) -> &'static str {
     [(0.2, "0.2"), (0.4, "0.4"), (0.6, "0.6"), (0.8, "0.8")]
         .into_iter()
         .find_map(|(specific, name)| ((f64::from(diameter) - specific).abs() < f64::from(0.001_f32)).then_some(name))
         .unwrap_or("0")
+}
+
+pub(crate) fn nozzle_id(flow: NozzleFlow, diameter: f32) -> String {
+    let code = match flow {
+        NozzleFlow::Standard => 'S',
+        NozzleFlow::E3dHighFlow => 'B',
+        NozzleFlow::HighFlow | NozzleFlow::TpuHighFlow => 'H',
+    };
+    format!("H{code}00-{}", nozzle_diameter(diameter))
 }

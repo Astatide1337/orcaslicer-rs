@@ -21,6 +21,9 @@ names = (
     "command_task_cancel", "command_task_partskip", "command_stop_buzzer",
     "command_set_nozzle_new", "command_refresh_nozzle", "command_set_chamber",
     "command_ams_filament_settings", "command_ams_drying_stop", "command_get_pa_calibration_tab",
+    "command_start_pa_calibration", "command_set_pa_calibration", "command_delete_pa_calibration",
+    "commnad_select_pa_calibration", "command_start_flow_ratio_calibration",
+    "command_get_flow_ratio_calibration_result", "command_get_pa_calibration_result",
     "command_get_version", "command_get_access_code", "update_print_progress",
     "get_flag_bits(int", "command_set_printing_speed", "command_ipcam_record",
     "command_ipcam_timelapse", "command_ipcam_resolution_set",
@@ -193,7 +196,7 @@ struct DevNozzleRack {
 };
 """ + function(rack, "void DevNozzleRack::ParseRackInfoV1_0") + "\n}\n"
     + "\n".join(line for line in upgrade_header.splitlines() if not line.startswith("#include")) + "\n"
-    + upgrade[upgrade.index("namespace Slic3r {"):])
+    + upgrade[upgrade.index("namespace Slic3r {"):].replace("_L(", "wxString("))
 
 upgrade_ctrl = (core / "DevUpgradeCtrl.cpp").read_text()
 with (destination / "upgrade.inc").open("a") as output:

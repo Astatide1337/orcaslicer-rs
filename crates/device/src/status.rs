@@ -74,6 +74,7 @@ pub struct MachineStatus {
     pub rack_mapping: crate::RackMapping,
     pub storage: Storage,
     pub extruders: Value,
+    pub filament_backup: Vec<(i32, Vec<u32>)>,
     pub calibration: Calibration,
     pub supports_modern_calibration: bool,
     pub supports_nozzle_rack: bool,
@@ -92,6 +93,17 @@ impl MachineStatus {
 
     pub fn needs_snapshot(&self) -> bool {
         self.decoder.needs_snapshot()
+    }
+
+    pub fn backup_slots_except(&self, current: (i32, i32)) -> Vec<(i32, i32)> {
+        let slots = self.ams_inventory.tray_slots();
+        self.filament_backup
+            .iter()
+            .flat_map(|(_, groups)| groups)
+            .flat_map(|mask| crate::backup_tray_ids(*mask))
+            .filter_map(|tray| slots.get(&tray).copied())
+            .filter(|slot| *slot != current)
+            .collect()
     }
 
     pub fn configure(&mut self, config: &PrinterConfig, firmware: &str) {
@@ -198,6 +210,21 @@ impl MachineStatus {
         }
         if let Some(extruders) = device.get("extruder") {
             self.extruders.clone_from(extruders);
+            self.filament_backup = extruders["info"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|row| {
+                    let id = int(&row["id"])?;
+                    let backup = row["filam_bak"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|id| id.as_i64().map(|id| id as u32).or_else(|| id.as_u64().map(|id| id as u32)))
+                        .collect();
+                    Some((id, backup))
+                })
+                .collect();
             if let Some(extruder) = int(&extruders["state"])
                 .map(|bits| (bits >> 4) & 15)
                 .and_then(|active| extruders["info"].as_array()?.iter().find(|ext| int(&ext["id"]) == Some(active)))
@@ -319,7 +346,7 @@ fn progress(input: &str) -> Option<i32> {
     if input.starts_with('+') { None } else { input.parse().ok() }
 }
 
-fn decimal_prefix(input: &str) -> Option<i32> {
+pub(crate) fn decimal_prefix(input: &str) -> Option<i32> {
     let input = input.trim_start_matches(|c: char| c.is_ascii_whitespace());
     let digits = input.trim_start_matches(['+', '-']).bytes().take_while(u8::is_ascii_digit).count();
     let sign = usize::from(input.starts_with(['+', '-']));

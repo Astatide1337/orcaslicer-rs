@@ -125,6 +125,10 @@ impl AmsInventory {
     /// Reverse lookup used by newer auto-calibration results. Walk the map in
     /// ascending printer tray order, as in DevFilaSystem::GetTrayIndexMap.
     pub fn tray_index(&self, station: i32, slot: i32) -> Option<i32> {
+        self.tray_slots().into_iter().find_map(|(index, pair)| (pair == (station, slot)).then_some(index))
+    }
+
+    pub(crate) fn tray_slots(&self) -> BTreeMap<i32, (i32, i32)> {
         let mut indices = BTreeMap::from([(254, (254, 0)), (255, (255, 0))]);
         for (id, ams) in &self.stations {
             let Ok(id) = id.parse::<i32>() else { continue };
@@ -138,7 +142,7 @@ impl AmsInventory {
                 indices.insert(index, (id, slot_id));
             }
         }
-        indices.into_iter().find_map(|(index, pair)| (pair == (station, slot)).then_some(index))
+        indices
     }
 
     /// Updates only inventories included in this status. Absent station or tray

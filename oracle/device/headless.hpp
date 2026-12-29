@@ -10,6 +10,7 @@
 #include <boost/log/core.hpp>
 #include <nlohmann/json.hpp>
 #include "mapping.hpp"
+#include "libslic3r/calib.hpp"
 #include "slic3r/Utils/PrinterNetworkTypes.hpp"
 
 using json = nlohmann::json;
@@ -17,6 +18,9 @@ using json = nlohmann::json;
 namespace Slic3r {
 using DevPrintingSpeedLevel = int;
 struct PACalibExtruderInfo;
+struct PACalibIndexInfo;
+class PACalibResult;
+class X1CCalibInfos;
 struct MachineObject {
     static inline int m_sequence_id;
     static constexpr int GET_VERSION_RETRYS = 5;
@@ -64,6 +68,14 @@ struct MachineObject {
                                       int, const std::vector<std::string>&, int);
     int command_ams_drying_stop();
     int command_get_pa_calibration_tab(const PACalibExtruderInfo&);
+    int command_start_pa_calibration(const X1CCalibInfos&, int);
+    int command_set_pa_calibration(const std::vector<PACalibResult>&, bool);
+    int command_delete_pa_calibration(const PACalibIndexInfo&);
+    int commnad_select_pa_calibration(const PACalibIndexInfo&);
+    int command_start_flow_ratio_calibration(const X1CCalibInfos&);
+    int command_get_flow_ratio_calibration_result(float);
+    int command_get_pa_calibration_result(float);
+    std::vector<PACalibResult> pa_calib_results;
     // The DevCalib replay checks the table rather than the old MachineObject UI cache.
     void reset_pa_cali_history_result() {}
     bool request_tab_from_bbs = false;
