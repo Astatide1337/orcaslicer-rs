@@ -443,6 +443,18 @@ The plane extractor walks closed borders in facet order and fits circles
 with the existing Geometry/Circle.cpp sampler. Open or non-manifold
 boundaries return an explicit error when selected.
 
+### Thumbnail rendering
+
+The desktop supplies the thumbnail callback when it launches the slicer.
+The standalone CLI omits it, as in OrcaSlicer.cpp. Linux CLI project export
+uses DISPLAY as a proxy for GLFW availability and keeps the original images
+when headless. Rasterize transformed parts in software, preserving painted
+facets and instance IDs. Use four coverage samples except for picking, where
+interpolation would change IDs. GPU sample counts depend on the driver.
+Specular lighting uses the face centre. The headless release can re-encode
+existing images but cannot supply new GPU frames. Its bundled calibration
+projects contain older Bambu Studio renders with different framing.
+
 ### Native project pages
 
 Use the local homepage labels and desktop file actions. Store edits to 3MF

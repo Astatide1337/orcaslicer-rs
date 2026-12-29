@@ -43,9 +43,11 @@ fn pictures() {
             bed[1][i] = bed[1][i].max(v);
         }
     }
-    for axis in 0..2 {
-        bed[0][axis] -= orca_geometry::EPSILON;
-        bed[1][axis] += orca_geometry::EPSILON;
+    for v in &mut bed[0][..2] {
+        *v -= orca_geometry::EPSILON;
+    }
+    for v in &mut bed[1][..2] {
+        *v += orca_geometry::EPSILON;
     }
     bed[0][2] = 0.;
     bed[1][2] = p.config.float("printable_height").unwrap();
