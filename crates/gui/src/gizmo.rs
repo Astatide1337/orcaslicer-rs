@@ -277,7 +277,7 @@ impl Gizmo {
             points: false,
             centers: false,
             offset: 0.,
-            target: (o.volumes[volume].mesh.indices().len() / 2).max(4),
+            target: o.volumes[volume].mesh.indices().len().div_ceil(2),
             volume,
         })
     }
@@ -286,6 +286,9 @@ impl Gizmo {
         self.joinery.groove.depth = depth.max(1.);
         self.joinery.groove.width = 4. * self.joinery.groove.depth;
         self
+    }
+    fn count_by_ratio(&mut self, count: usize) {
+        self.target = (count as f32 * (100. - self.ratio) / 100.).round() as usize;
     }
     fn intersects(&self, o: &orca_model::ModelObject) -> bool {
         let Some(bounds) = o.raw_bounding_box() else { return false };
@@ -452,7 +455,7 @@ impl Gizmo {
                         )
                         .changed()
                     {
-                        self.target = (v.mesh.indices().len() / 2).max(4)
+                        self.count_by_ratio(v.mesh.indices().len())
                     }
                 }
                 let count = o.volumes[self.volume].mesh.indices().len();
@@ -465,8 +468,15 @@ impl Gizmo {
                     }
                 });
                 ui.radio_value(&mut self.by_count, true, "Decimate ratio");
-                ui.add_enabled(self.by_count, Slider::new(&mut self.ratio, 0.0..=100.).suffix("%"));
-                self.target = (count as f32 * (100. - self.ratio) / 100.).round() as usize;
+                if ui.add_enabled(self.by_count, Slider::new(&mut self.ratio, 0.0..=100.).suffix("%")).changed() {
+                    self.count_by_ratio(count);
+                }
+                if ui
+                    .add_enabled(self.by_count, DragValue::new(&mut self.target).range(0..=count).suffix(" triangles"))
+                    .changed()
+                {
+                    self.ratio = 100. * (1. - self.target as f32 / count.max(1) as f32);
+                }
                 ui.checkbox(&mut self.cut.keep_paint, "Keep painting");
                 return Ok(ui.add_enabled(!self.by_count || self.target < count, Button::new("Apply")).clicked());
             }

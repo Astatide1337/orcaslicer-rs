@@ -319,3 +319,71 @@ fn reference_controls_and_selection_rules() {
     app.editor.scene.selected.clear();
     assert!(tools().all(|t| !app.gizmo_enabled(t.0)));
 }
+
+#[test]
+fn paint_canvas_save_and_reopen() {
+    let temp = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut app = App::new(temp.path());
+    assert!(app.desktop.start(temp.path(), &[]).unwrap());
+    app.settings.profiles.data = Some(temp.path().into());
+    app.editor = cube();
+    app.camera.view("view_top");
+    app.camera.target = Vec3::from(app.editor.scene.model.objects[0].bounding_box_exact().center().map(|x| x as f32));
+    app.camera.zoom = 10.;
+    app.fit = false;
+    app.action("gizmo_seam", &ctx);
+    let frame = |app: &mut App, events| {
+        let _ = ctx.run(
+            RawInput {
+                events,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1100., 720.))),
+                ..Default::default()
+            },
+            |ctx| {
+                CentralPanel::default().show(ctx, |ui| app.canvas(ui, None));
+            },
+        );
+    };
+    let pos = pos2(570., 395.);
+    frame(&mut app, vec![]);
+    frame(&mut app, vec![Event::PointerMoved(pos)]);
+    for pressed in [true, false] {
+        frame(
+            &mut app,
+            vec![Event::PointerButton { pos, pressed, button: PointerButton::Primary, modifiers: Modifiers::NONE }],
+        );
+    }
+    let strings = |e: &Editor| {
+        let v = &e.scene.model.objects[0].volumes[0];
+        (0..v.mesh.indices().len()).map(|i| v.seam_facets.get_triangle_as_string(i)).collect::<Vec<_>>()
+    };
+    let expected = strings(&app.editor);
+    assert!(expected.iter().any(|s| !s.is_empty()), "{}", app.message);
+    let path = temp.path().join("paint.3mf");
+    app.write_file("save_project_as", &path).unwrap();
+    let mut reopened = Editor::default();
+    reopened.load(&path).unwrap();
+    assert_eq!(strings(&reopened), expected);
+}
+
+#[test]
+fn direct_triangle_count_survives_render() {
+    let mut e = cube();
+    let mut g = tool(&e, "simplify");
+    g.by_count = true;
+    g.target = 8;
+    let _ = Context::default().run(Default::default(), |ctx| {
+        CentralPanel::default().show(ctx, |ui| {
+            g.controls(ui, &e.scene).unwrap();
+        });
+    });
+    assert_eq!(g.target, 8);
+    e.edit(|s| g.apply(s)).unwrap();
+    assert_eq!(e.scene.model.objects[0].volumes[0].mesh.indices().len(), 8);
+    e.command("undo").unwrap();
+    assert_eq!(e.scene.model.objects[0].volumes[0].mesh.indices().len(), 12);
+    g.ratio = 25.;
+    g.count_by_ratio(14);
+    assert_eq!(g.target, 11);
+}

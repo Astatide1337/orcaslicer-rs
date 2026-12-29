@@ -247,3 +247,7 @@ Nine configurations matched byte for byte in both read/write orders on Linux.
 `window.py PROGRAM CUBE OUTPUT` exercises second launch, history and recovery under Xvfb.
 Several preferences only persist values. The plug-in, network test, benchmark,
 CAD controls, native association dialogs and all platform defaults are incomplete.
+
+Prepare supports direct simplify counts, height-range triangle splitting and a
+primary-button Enforce/Block choice. GUI tests reopen a canvas-painted 3MF and
+check engraving and undo.

@@ -525,3 +525,8 @@ the monitor. An accepted print must take a copy of the sliced project before
 returning. Recheck the plate revision and AMS slots at confirmation. Use
 the first three bytes of the device ID for local HMS messages, as in HMS.cpp.
 The standalone binary has no proprietary plugin or default LAN connection.
+
+Keep the integrated Prepare tools and their reference secondary-button and
+Shift bindings. The primary button also accepts an explicit Block state. In
+Simplify only recompute the count when the ratio or volume changes, so a
+typed integer survives subsequent frames even when the percentage rounds.
