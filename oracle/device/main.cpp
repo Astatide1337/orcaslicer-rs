@@ -178,6 +178,28 @@ json replay(const json& input)
         }
         return printer.sent;
     }
+    if (input.contains("filament_advisories")) {
+        const auto& args = input["filament_advisories"];
+        WarningReference::PrintDevice printer;
+        WarningReference::PresetBundle presets;
+        WarningReference::SelectMachineDialog dialog;
+        printer.ext.count = args["extruders"];
+        if (args["detect"].is_array())
+            printer.opts.detection = WarningReference::PrintDevice::Detection{args["detect"][0],args["detect"][1]};
+        presets.diameters.values = args["diameters"].get<std::vector<double>>();
+        WarningReference::GUI::wxGetApp().preset_bundle = &presets;
+        dialog.m_print_type = args["normal"] == true ? WarningReference::PrintFromType::FROM_NORMAL : WarningReference::PrintFromType::FROM_SD_CARD;
+        for (const auto& mapped : args["mapped"]) {
+            int id = dialog.mapped.size();
+            dialog.m_ams_mapping_result.push_back({id,""});
+            dialog.mapped.emplace_back();
+            for (const auto& nozzle : mapped)
+                dialog.mapped.back().push_back({0,{nozzle.is_null() ? std::nullopt : std::optional<int>(nozzle.get<int>())}});
+        }
+        for (const auto& id : args["filaments"])
+            dialog.m_filaments.push_back({0,id});
+        return {!dialog.CheckWarningFilamentCrossExtruder(&printer),!dialog.CheckWarningSmartNozzleBlobAuto(&printer)};
+    }
     if (input.contains("track_gate")) {
         auto flags = input["track_gate"].get<std::vector<bool>>();
         PrintDevice printer;

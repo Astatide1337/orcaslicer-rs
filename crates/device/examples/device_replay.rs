@@ -87,6 +87,17 @@ fn replay(input: Value) -> Value {
         }
         return json!(probe.0);
     }
+    if let Some(args) = input.get("filament_advisories") {
+        let normal = args["normal"] == true;
+        let mapped = serde_json::from_value::<Vec<Vec<Option<i32>>>>(args["mapped"].clone()).unwrap();
+        let detect = serde_json::from_value::<Option<(bool, i32)>>(args["detect"].clone()).unwrap();
+        let filaments = serde_json::from_value::<Vec<String>>(args["filaments"].clone()).unwrap();
+        let diameters = serde_json::from_value::<Vec<f64>>(args["diameters"].clone()).unwrap();
+        return json!([
+            orca_device::warns_cross_extruder(normal, args["extruders"].as_u64().unwrap() as usize, &mapped),
+            orca_device::warns_smart_blob_auto(normal, detect, &filaments, &diameters)
+        ]);
+    }
     if let Some(flags) = input["track_gate"].as_array() {
         let f = |i: usize| flags[i].as_bool().unwrap_or_default();
         let (advisory, blocker) = orca_device::track_switch_issues(f(0), f(1), f(2), f(3), f(4));

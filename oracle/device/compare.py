@@ -219,6 +219,14 @@ def cases(seed, count):
              "flow":(i+j)%4,"filament":f"材料-{j}","setting":f"GFA00-{j}","speed":12.8125,
              "ratio":0.984375,"name":f"PA {i}","index":j-1,"k":0.046875,"n":1.5,"pos":j-1,"sn":f"ABC-{j}"}
             for j in range(1+i%4)],"mode":i%3,"auto":i%2==1,"sequence":200+i*10}
+    for i in range(48):
+        yield {"filament_advisories":{
+            "normal":i%4!=1,"extruders":2 if i%3 else 1,
+            "mapped":[[rng.choice([None,0,1]) for _ in range(i%4)] for _ in range(i%3+1)],
+            "detect":[i%5!=0,i%3] if i%4 else None,
+            "filaments":[rng.choice(["","GFU00","GFA11","GFU98","GFS01"]) for _ in range(i%5)],
+            "diameters":[rng.choice([0.2,0.29999,0.3,0.4,0.49999,0.5,0.6]) for _ in range(i%3)]
+        }}
     for bits in range(32):
         yield {"track_gate": [bool(bits & (1 << i)) for i in range(5)]}
 
@@ -268,6 +276,7 @@ def main():
         indices += [i for i, entry in enumerate(inputs) if "camera_steps" in entry][-4:]
         indices += [i for i, entry in enumerate(inputs) if "rack_mapping" in entry][-4:]
         indices += [i for i, entry in enumerate(inputs) if "track_gate" in entry][-4:]
+        indices += [i for i, entry in enumerate(inputs) if "filament_advisories" in entry][-4:]
         indices += [i for i, entry in enumerate(inputs) if "calibration_commands" in entry][-4:]
         selected = [(inputs[i], expected[i]) for i in indices]
         args.record.write_text(json.dumps(selected, ensure_ascii=False) + "\n")

@@ -1281,7 +1281,7 @@ src/slic3r/GUI/SceneRaycaster.cpp	347	todo
 src/slic3r/GUI/SceneRaycaster.hpp	138	todo		
 src/slic3r/GUI/Search.cpp	957	todo		
 src/slic3r/GUI/Search.hpp	278	todo		
-src/slic3r/GUI/SelectMachine.cpp	7272	partial	orca-device	Headless rack-reading, timelapse SD-card and track-switch gates; remaining guards open
+src/slic3r/GUI/SelectMachine.cpp	7272	partial	orca-device	Headless rack, timelapse, track-switch, cross-extruder and blob-detection gates; remaining guards open
 src/slic3r/GUI/SelectMachine.hpp	691	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
 src/slic3r/GUI/SelectMachinePop.cpp	1113	todo		
 src/slic3r/GUI/SelectMachinePop.hpp	238	todo		

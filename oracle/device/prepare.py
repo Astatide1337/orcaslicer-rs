@@ -133,6 +133,14 @@ select = (reference / "SelectMachine.cpp").read_text()
     function(select, "bool SelectMachineDialog::check_sdcard_for_timelpase").replace("MachineObject*", "PrintDevice*") + "\n"
     + function(select, "bool SelectMachineDialog::CheckErrorRackStatus").replace("MachineObject*", "PrintDevice*") + "\n"
     + function(select, "bool SelectMachineDialog::CheckErrorDynamicSwitchNozzle").replace("MachineObject*", "PrintDevice*")
+    + "\nnamespace WarningReference {\n"
+    + device[device.index("const std::unordered_set<std::string> g_stringing_prone_for_0_4"):
+             device.index("} // namespace\n\nbool Slic3r::is_stringing_prone_filament")]
+    + function(device, "bool Slic3r::is_stringing_prone_filament").replace("Slic3r::", "") + "\n"
+    + function(select, "bool SelectMachineDialog::CheckWarningFilamentCrossExtruder").replace("MachineObject*", "PrintDevice*") + "\n"
+    + function(select, "bool SelectMachineDialog::CheckWarningSmartNozzleBlobAuto")
+        .replace("MachineObject*", "PrintDevice*").replace("Slic3r::", "")
+    + "\n}\n"
 )
 
 networking = (reference.parent / "Utils/bambu_networking.hpp").read_text()

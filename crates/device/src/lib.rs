@@ -11,6 +11,8 @@ mod decoder;
 mod inventory;
 mod job;
 mod mapping;
+mod preflight;
+pub use preflight::{is_stringing_prone_filament, warns_cross_extruder, warns_smart_blob_auto};
 mod rack_mapping;
 pub use rack_mapping::{
     LogicalNozzle, MappingFilament, PhysicalNozzle, RackFlushData, RackMapping, RackMappingRequest, TrackSwitchIssue,
