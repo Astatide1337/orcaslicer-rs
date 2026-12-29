@@ -94,9 +94,7 @@ fn replay(input: Value) -> Value {
         return json!([blocker.is_none(), messages]);
     }
     if let Some(rack) = input.get("rack_mapping") {
-        use orca_device::{
-            LogicalNozzle, MappingFilament, NozzleFlow, PhysicalNozzle, RackMapping, RackMappingRequest,
-        };
+        use orca_device::{LogicalNozzle, MappingFilament, NozzleFlow, PhysicalNozzle, RackMappingRequest};
         let int = |value: &Value| value.as_i64().unwrap() as i32;
         let text = |value: &Value| value.as_str().unwrap().to_owned();
         let groups = |value: &Value| {
@@ -148,13 +146,49 @@ fn replay(input: Value) -> Value {
                     .collect(),
             }
         };
-        let mut state = RackMapping::default();
+        let mut machine = MachineStatus::default();
         let replacement = rack.get("replacement").map(int);
-        let commands = [state.request(int(&rack["sequence"]), request, replacement).unwrap().to_string()];
+        let volume = serde_json::from_value::<Vec<Vec<Vec<f32>>>>(rack["volume"].clone()).ok();
+        let changes = serde_json::from_value::<Vec<i32>>(rack["order"].clone()).unwrap();
+        let groups = filaments.iter().map(|fila| (i32::from(fila.id), fila.nozzles.clone())).collect();
+        let nozzles = rack["inventory"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|nozzle| {
+                let pos = int(&nozzle["position"]);
+                (pos, usize::from(pos != 1))
+            })
+            .collect();
+        let commands =
+            [machine.rack_mapping.request(int(&rack["sequence"]), request, replacement).unwrap().to_string()];
         let mut results = Vec::new();
         for reply in rack["replies"].as_array().unwrap() {
-            state.apply(reply);
+            if let Some(volume) = &volume {
+                let flush = orca_device::RackFlushData {
+                    changes: &changes,
+                    groups: &groups,
+                    nozzles: &nozzles,
+                    volume,
+                    replacement,
+                };
+                if let Some(edit) = reply.get("edit") {
+                    machine.rack_mapping.set_manual_position(int(&edit[0]), int(&edit[1]), &flush);
+                } else {
+                    machine.apply_at_with_rack_flush(&json!({"print": reply}).to_string(), 0, Some(&flush)).unwrap();
+                }
+            } else {
+                machine.apply(&json!({"print": reply}).to_string()).unwrap();
+            }
+            let state = &machine.rack_mapping;
             let mut snapshot = json!(state);
+            if volume.is_some() {
+                snapshot["raw_positions"] = json!(state.raw_positions);
+                snapshot["weights_mg"] = json!([
+                    (state.base_weight.unwrap_or(-1.0) * 1000.0).round() as i32,
+                    (state.current_weight.unwrap_or(-1.0) * 1000.0).round() as i32,
+                ]);
+            }
             snapshot["effective"] = json!(
                 filaments
                     .iter()

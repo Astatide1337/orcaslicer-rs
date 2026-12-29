@@ -227,8 +227,13 @@ rack_methods_begin = rack_mapping.index("int DevNozzleMappingCtrl::CtrlGetAutoNo
 rack_methods_end = rack_mapping.index("wxString DevNozzleMappingCtrl::GetMappedNozzlePosStrByFilaId")
 begin = util.index("static std::string s_get_diameter_str(float")
 end = util.index("\n}", util.index("static std::string s_get_diameter_str(const")) + 2
+recorder = (core.parents[2] / "libslic3r" / "MultiNozzleUtils.cpp").read_text()
+flush = function(rack_mapping, "float DevNozzleMappingCtrl::GetFlushWeight").replace("Slic3r::", "")
 (destination / "rack.inc").write_text("namespace RackReference {\n" + parser + "\n" + util[begin:end] + "\n" +
-    rack_mapping[rack_methods_begin:rack_methods_end].replace("Slic3r::GUI::Plater", "GUI::Plater") + "\n}\n")
+    rack_mapping[rack_methods_begin:rack_methods_end].replace("Slic3r::GUI::Plater", "GUI::Plater") + "\n" + flush + "\n" +
+    "\n".join(function(recorder, signature).replace("NozzleStatusRecorder::", "MultiNozzleUtils::NozzleStatusRecorder::")
+        for signature in ("int NozzleStatusRecorder::get_filament_in_nozzle", "void NozzleStatusRecorder::set_nozzle_status"))
+    + "\n}\n")
 
 track_switch = (core / "DevFilaSwitch.cpp").read_text()
 with (destination / "ams.inc").open("a") as out:

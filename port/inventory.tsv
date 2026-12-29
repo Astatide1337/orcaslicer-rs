@@ -858,7 +858,7 @@ src/slic3r/GUI/DeviceCore/DevManager.cpp	1347	partial	Codex	crates/device; SSDP 
 src/slic3r/GUI/DeviceCore/DevManager.h	186	todo		
 src/slic3r/GUI/DeviceCore/DevMapping.cpp	415	partial	Codex	crates/device; decoded AMS tray mapping replay
 src/slic3r/GUI/DeviceCore/DevMapping.h	33	todo		
-src/slic3r/GUI/DeviceCore/DevMappingNozzle.cpp	467	partial	orca-device	V0/V1 mapping requests, replies and position resolution; manual mapping and flush-weight computation remain open
+src/slic3r/GUI/DeviceCore/DevMappingNozzle.cpp	467	partial	orca-device	V0/V1 mapping requests, replies, manual edits, raw positions and flush weight matched oracle/device seed 88397
 src/slic3r/GUI/DeviceCore/DevMappingNozzle.h	109	partial	orca-device	Rust rack request, reply and position types; remaining methods open
 src/slic3r/GUI/DeviceCore/DevNozzleRack.cpp	116	partial	Codex	crates/device; rack states and validation replay
 src/slic3r/GUI/DeviceCore/DevNozzleRack.h	135	todo		

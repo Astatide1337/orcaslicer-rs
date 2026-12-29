@@ -5,7 +5,10 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::{AmsInventory, Calibration, NozzleRackState, PrinterConfig, Storage, UpgradeState, decoder::PushDecoder};
+use crate::{
+    AmsInventory, Calibration, NozzleRackState, PrinterConfig, RackFlushData, Storage, UpgradeState,
+    decoder::PushDecoder,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct HmsItem {
@@ -116,6 +119,15 @@ impl MachineStatus {
     }
 
     pub fn apply_at(&mut self, source: &str, now: i64) -> Result<(), serde_json::Error> {
+        self.apply_at_with_rack_flush(source, now, None)
+    }
+
+    pub fn apply_at_with_rack_flush(
+        &mut self,
+        source: &str,
+        now: i64,
+        flush: Option<&RackFlushData<'_>>,
+    ) -> Result<(), serde_json::Error> {
         let Some(message) = self.decoder.restore(serde_json::from_str(source)?) else {
             return Ok(());
         };
@@ -145,7 +157,11 @@ impl MachineStatus {
             self.camera_state.apply(print, now);
             self.push_status(print);
         }
-        self.rack_mapping.apply(print);
+        if let Some(flush) = flush {
+            self.rack_mapping.apply_with_flush(print, flush);
+        } else {
+            self.rack_mapping.apply(print);
+        }
         self.camera_state.apply_reply(&message["camera"], now);
         self.calibration.apply(print, self.supports_modern_calibration.then_some(&self.ams_inventory));
         Ok(())

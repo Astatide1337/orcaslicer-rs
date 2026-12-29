@@ -13,7 +13,7 @@ mod job;
 mod mapping;
 mod rack_mapping;
 pub use rack_mapping::{
-    LogicalNozzle, MappingFilament, PhysicalNozzle, RackMapping, RackMappingRequest, TrackSwitchIssue,
+    LogicalNozzle, MappingFilament, PhysicalNozzle, RackFlushData, RackMapping, RackMappingRequest, TrackSwitchIssue,
     track_switch_issues,
 };
 mod resources;

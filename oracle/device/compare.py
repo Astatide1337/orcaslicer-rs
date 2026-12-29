@@ -208,7 +208,10 @@ def cases(seed, count):
                     "version":int(dynamic),"errno":0,"reason":"","type":"auto","mapping":[17,1,18,0],"detail":{"mock":i}}
         yield {"rack_mapping":{"sequence":sequence,"dynamic":dynamic,"groups":groups + groups[:1],
                  "inventory":inventory,"filaments":filaments,"calibration":i%3,"pa":i%2,
-                 "order":[2,1,0,2,3,1] if i%4 else [],"replies":[reply(sequence-1),reply(sequence),reply(sequence)],
+                 "order":[2,1,0,2,3,1] if i%4 else [],
+                 "volume":[[[rng.randrange(25,400) for _ in range(4)] for _ in range(4)] for _ in range(2)],
+                 "replies":[reply(sequence-1),reply(sequence),reply(sequence),
+                            {"edit":[0,1]},{"edit":[2,0]},{"edit":[3,18]},{"edit":[9,0]}],
                  **({"replacement":17} if i%3 else {})}}
     for i in range(24):
         yield {"calibration_commands":[
