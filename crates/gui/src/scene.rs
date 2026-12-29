@@ -228,3 +228,14 @@ impl Scene {
         }
     }
 }
+
+impl Scene {
+    pub fn refresh_bed(&mut self) -> Result<(), String> {
+        let next = bed(&self.config);
+        if next.size.iter().any(|x| !x.is_finite() || *x <= 0.) {
+            return Err("Invalid bed dimensions".into());
+        }
+        self.plates.set_shapes(next.shapes);
+        self.plates.reset_size(&mut self.model, next.size, true)
+    }
+}

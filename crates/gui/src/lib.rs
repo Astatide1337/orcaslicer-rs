@@ -2,6 +2,8 @@
 mod camera;
 mod render;
 mod scene;
+mod settings;
+mod sidebar;
 
 use eframe::{egui::*, egui_wgpu::RenderState};
 use gettext_rs::Catalog;
@@ -54,6 +56,7 @@ struct App {
     languages: Vec<String>,
     cat: Catalog,
     editor: Editor,
+    settings: settings::Settings,
     camera: camera::Camera,
     view: Option<Arc<render::View>>,
     fit: bool,
@@ -84,6 +87,7 @@ impl App {
             languages,
             cat: Catalog::empty(),
             editor: Editor::default(),
+            settings: settings::Settings::new(root),
             camera: Default::default(),
             view: None,
             fit: true,
@@ -264,7 +268,7 @@ impl App {
         });
     }
     fn side(&mut self, ctx: &Context) {
-        SidePanel::left("sidebar").default_width(290.).show(ctx, |ui| {
+        SidePanel::left("sidebar").default_width(345.).show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
                 for i in 0..self.editor.scene.plates.plates.len() {
                     if ui
@@ -324,8 +328,11 @@ impl App {
                     }
                 }
             }
+            ui.separator();
+            self.settings_panel(ui);
         });
     }
+
     fn canvas(&mut self, ui: &mut Ui, rs: Option<&RenderState>) {
         ui.horizontal_wrapped(|ui| {
             for (id, name, icon) in [

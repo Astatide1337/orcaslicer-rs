@@ -21,3 +21,6 @@ orca-plates = { path = "../plates" }
 orca-arrange = { path = "../arrange" }
 bytemuck = "1"
 egui_extras = { version = "0.33", features = ["svg"] }
+orca-presets = { path = "../presets" }
+tempfile = "3"
+serde_json.workspace = true
