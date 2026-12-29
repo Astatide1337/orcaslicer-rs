@@ -86,6 +86,17 @@ fn main() {
                 },
             )
         }
+        "dsf-start" => {
+            connection.host = connection.host.trim_start_matches("http://").into();
+            let host = UltiMaker {
+                connection: connection.clone(),
+                credentials: DigestCredentials { username: "mock-user".into(), password: "mock-password".into() },
+            };
+            Some(match host.start_dsf_print(&args[6]) {
+                Ok(()) => json!({"ok":true, "storages":[], "events":[]}),
+                Err(error) => json!({"ok":false, "storages":[], "events":[["error",error.to_string()]]}),
+            })
+        }
         "pair" => {
             connection.host = connection.host.trim_start_matches("http://").into();
             let host = UltiMaker {

@@ -3,7 +3,10 @@
 #include "slic3r/Utils/CrealityPrint.hpp"
 #include "slic3r/Utils/Flashforge.hpp"
 #include "slic3r/Utils/ElegooLink.hpp"
+// Expose the pinned start method to bypass libcurl's crashing DSF upload.
+#define private public
 #include "slic3r/Utils/UltiMaker.hpp"
+#undef private
 #include "slic3r/Utils/Duet.hpp"
 #include "stubs/slic3r/GUI/GUI_App.hpp"
 #include "libslic3r/PrintConfig.hpp"
@@ -82,7 +85,13 @@ int main(int argc, char **argv)
     result["events"] = nlohmann::json::array();
     result["storages"] = nlohmann::json::array();
     std::string operation = argv[4];
-    if (operation == "discover") {
+    if (operation == "dsf-start") {
+        wxString message;
+        result["ok"] = static_cast<Slic3r::UltiMaker&>(*host).start_print(
+            message, argv[6], Slic3r::UltiMaker::ConnectionType::dsf);
+        if (!result["ok"].get<bool>())
+            result["events"].push_back({"error", Slic3r::GUI::into_u8(message)});
+    } else if (operation == "discover") {
         wxString error;
         std::vector<Slic3r::FlashforgeDiscoveredPrinter> printers;
         result["ok"] = Slic3r::Flashforge::discover_printers(printers, error, 250, 100, 3);
