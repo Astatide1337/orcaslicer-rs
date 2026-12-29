@@ -9,6 +9,8 @@ pub(super) struct Prepare {
     pub labels: bool,
     pub wireframe: bool,
     pub preferences: bool,
+    pub search: Option<String>,
+    pub operation: Option<(usize, u64, operations::Operation)>,
     #[cfg(test)]
     pub x_field: Option<Id>,
     pub start: Option<Pos2>,
@@ -28,6 +30,7 @@ pub(super) fn shortcut(chord: &str) -> Option<Key> {
             "RETURN" => Key::Enter,
             "DELETE" => Key::Delete,
             "TAB" => Key::Tab,
+            "SPACE" => Key::Space,
             k => Key::from_name(k)?,
         },
     })

@@ -7,6 +7,7 @@ mod fields;
 mod filaments;
 mod files;
 mod job;
+mod operations;
 mod prepare;
 mod preview;
 mod profiles;
@@ -178,7 +179,15 @@ impl App {
         {
             return false;
         }
-        if matches!(id, "preferences" | "go_to_home" | "go_to_prepare" | "go_to_preview") {
+        if matches!(id, "gizmo_cut" | "gizmo_flatten" | "gizmo_brim_ears") {
+            let s = &self.editor.scene;
+            return !self.home
+                && !self.preview.active
+                && s.calibration.is_none()
+                && s.selected.len() == 1
+                && s.model.objects[*s.selected.first().unwrap()].instances.len() == 1;
+        }
+        if matches!(id, "speed_dial" | "preferences" | "go_to_home" | "go_to_prepare" | "go_to_preview") {
             return true;
         }
         if matches!(id, "tab_next" | "tab_previous") {
@@ -232,6 +241,8 @@ impl App {
     }
     fn action(&mut self, id: &'static str, ctx: &Context) {
         match id {
+            "gizmo_cut" | "gizmo_flatten" | "gizmo_brim_ears" => self.begin_operation(id),
+            "speed_dial" => self.prepare.search = Some(String::new()),
             "preferences" => self.prepare.preferences = true,
             "show_wireframe" => {
                 self.prepare.wireframe = !self.prepare.wireframe;
@@ -374,7 +385,20 @@ impl App {
                 self.menu(
                     ui,
                     "Edit",
-                    &["undo", "redo", "cut", "copy", "paste", "delete_selected", "delete_all", "select_all"],
+                    &[
+                        "undo",
+                        "redo",
+                        "cut",
+                        "copy",
+                        "paste",
+                        "delete_selected",
+                        "delete_all",
+                        "select_all",
+                        "gizmo_cut",
+                        "gizmo_flatten",
+                        "gizmo_brim_ears",
+                        "speed_dial",
+                    ],
                 );
                 self.menu(
                     ui,
@@ -744,6 +768,8 @@ impl App {
             && self.settings.pending.is_none()
             && self.settings.code.is_none()
             && !ctx.wants_keyboard_input()
+            && self.prepare.search.is_none()
+            && self.prepare.operation.is_none()
             && !self.files.modal()
             && !self.keys
         {
@@ -837,6 +863,8 @@ impl App {
             ui.checkbox(&mut self.prepare.zoom_to_mouse, self.cat.tr("Zoom to mouse position"));
         });
         self.file_dialogs(ctx);
+        self.operation_dialog(ctx);
+        self.speed_dial(ctx);
     }
 }
 impl eframe::App for App {
