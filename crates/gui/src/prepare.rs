@@ -56,6 +56,7 @@ impl App {
     pub(super) fn objects(&mut self, ui: &mut Ui) {
         let mut command = None;
         let reload = self.editor.enabled("reload_from_disk");
+        let fillable = self.editor.enabled("fill_copies");
         let mut choices = tree::Choices::new(self);
         let scene = &mut self.editor.scene;
         let side = scene.primitive_side();
@@ -214,6 +215,24 @@ impl App {
                                         )
                                         .clicked()
                                     {
+                                        command = Some(id);
+                                        ui.close();
+                                    }
+                                }
+                                for (id, name, about) in [
+                                    (
+                                        "fill_copies",
+                                        "Fill bed with copies",
+                                        "Fill the remaining area of bed with copies of the selected object",
+                                    ),
+                                    (
+                                        "fill_instances",
+                                        "Fill bed with instances",
+                                        "Fill the remaining area of bed with instances of the selected object",
+                                    ),
+                                ] {
+                                    let button = ui.add_enabled(fillable, Button::new(self.cat.tr(name)));
+                                    if button.on_hover_text(self.cat.tr(about)).clicked() {
                                         command = Some(id);
                                         ui.close();
                                     }

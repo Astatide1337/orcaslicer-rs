@@ -363,6 +363,7 @@ mod tests {
         let mut app = App::new(temp.path());
         assert!(app.desktop.start(temp.path(), &[]).unwrap());
         app.load(&cube());
+        app.load_arrange_options();
         app.editor.command("arrange")?;
         let id = app.editor.scene.model.objects[0].instances[0].id.0;
         let file = temp.path().join("pictures.3mf");

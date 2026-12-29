@@ -64,7 +64,7 @@ impl Default for ArrangeOptions {
     }
 }
 
-fn obstacle(poly: Polygon, bed: usize, name: &str) -> ArrangePolygon {
+pub(crate) fn obstacle(poly: Polygon, bed: usize, name: &str) -> ArrangePolygon {
     ArrangePolygon {
         poly: orca_geometry::ExPolygon { contour: poly, holes: vec![] },
         bed_idx: bed as i32,
@@ -74,14 +74,14 @@ fn obstacle(poly: Polygon, bed: usize, name: &str) -> ArrangePolygon {
         ..Default::default()
     }
 }
-fn rectangle(points: &[[f64; 2]], s: Scale) -> Polygon {
+pub(crate) fn rectangle(points: &[[f64; 2]], s: Scale) -> Polygon {
     BoundingBox::from_points(&points.iter().map(|&[x, y]| Point::new_scale(s, x, y)).collect::<Vec<_>>(), true)
         .polygon()
 }
 
 /// `init_arrange_params`: a rotation about X prints toward +Y and one about Y toward -X, a negative angle flips that,
 /// and a leaning layer reaches past the far edge of a part.
-fn belt_params(c: &DynamicConfig, p: &mut ArrangeParams) {
+pub(crate) fn belt_params(c: &DynamicConfig, p: &mut ArrangeParams) {
     let axis = c.enumeration("belt_slice_rotation").unwrap_or(BeltRotationAxis::X);
     let angle = c.float("belt_slice_rotation_angle").unwrap_or_default();
     let tilted = matches!(axis, BeltRotationAxis::X | BeltRotationAxis::Y) && angle.abs() > EPSILON;
@@ -93,7 +93,7 @@ fn belt_params(c: &DynamicConfig, p: &mut ArrangeParams) {
 }
 
 /// `prepare_belt_regions`: the strip of the purge bar and the brim along each edge.
-fn belt_regions(c: &DynamicConfig, axis: usize, filaments: usize) -> Vec<[[f64; 2]; 2]> {
+pub(crate) fn belt_regions(c: &DynamicConfig, axis: usize, filaments: usize) -> Vec<[[f64; 2]; 2]> {
     let area = c.points("printable_area");
     let edge = |a: usize, end: f64, pick: fn(f64, f64) -> f64| area.iter().map(|p| p[a]).fold(end, pick);
     let min = [0, 1].map(|a| edge(a, f64::INFINITY, f64::min));
@@ -145,11 +145,11 @@ fn default_tower(c: &DynamicConfig, with_brim: bool) -> [f64; 2] {
 }
 
 impl PartPlateList {
-    fn bed_offset(&self, i: usize) -> Point {
+    pub(crate) fn bed_offset(&self, i: usize) -> Point {
         let [x, y] = self.compute_shape_position(i, self.columns());
         Point::new_scale(self.shapes.scale, x, y)
     }
-    fn selected_bed(&self, mut i: usize) -> usize {
+    pub(crate) fn selected_bed(&self, mut i: usize) -> usize {
         for (j, p) in self.plates.iter().enumerate() {
             if p.locked {
                 i += 1
@@ -159,7 +159,7 @@ impl PartPlateList {
         }
         i
     }
-    fn exclusions(&self, c: &DynamicConfig, o: &ArrangeOptions) -> Vec<ArrangePolygon> {
+    pub(crate) fn exclusions(&self, c: &DynamicConfig, o: &ArrangeOptions) -> Vec<ArrangePolygon> {
         let s = self.shapes.scale;
         let mut out = vec![];
         if !o.wrapping_exclude_area.is_empty() {

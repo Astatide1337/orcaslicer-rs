@@ -783,8 +783,8 @@ src/slic3r/GUI/CameraUtils.cpp	143	todo
 src/slic3r/GUI/CameraUtils.hpp	71	todo		
 src/slic3r/GUI/CapsuleButton.cpp	136	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/CapsuleButton.hpp	37	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/CloneDialog.cpp	167	partial	crates/gui/src/clone.rs	unit test; oracle/gui/flow.py CLONE; no Fill button
-src/slic3r/GUI/CloneDialog.hpp	34	partial	crates/gui/src/clone.rs	unit test; oracle/gui/flow.py CLONE; no Fill button
+src/slic3r/GUI/CloneDialog.cpp	167	ported	crates/gui/src/clone.rs	cargo test -p orca-gui copies_go; ORCA_GUI_CLONE flow
+src/slic3r/GUI/CloneDialog.hpp	34	ported	crates/gui/src/clone.rs	cargo test -p orca-gui copies_go; ORCA_GUI_CLONE flow
 src/slic3r/GUI/ColorDecomposeDialog.cpp	964	partial	crates/gui/src/colour/decompose_dialog.rs	ORCA_GUI_DECOMPOSE; headless recipe parity
 src/slic3r/GUI/ColorDecomposeDialog.hpp	155	partial	crates/gui/src/colour/decompose_dialog.rs	ORCA_GUI_DECOMPOSE; headless recipe parity
 src/slic3r/GUI/ColorDecomposeSupport.cpp	427	partial	crates/gui/src/colour/decompose_dialog.rs	standard base color and preset resolution
@@ -1069,8 +1069,8 @@ src/slic3r/GUI/InstanceCheck.cpp	697	partial	crates/gui	oracle/app_config,cargo 
 src/slic3r/GUI/InstanceCheck.hpp	113	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/InstanceCheckMac.h	12	todo		
 src/slic3r/GUI/InstanceCheckMac.mm	102	todo		
-src/slic3r/GUI/Jobs/ArrangeJob.cpp	1100	todo		
-src/slic3r/GUI/Jobs/ArrangeJob.hpp	124	todo		
+src/slic3r/GUI/Jobs/ArrangeJob.cpp	1100	partial	crates/plates/src/window.rs crates/gui/src/arranging.rs	cargo test -p orca-plates window; ORCA_GUI_CLONE flow; dual-carriage zones are not connected yet
+src/slic3r/GUI/Jobs/ArrangeJob.hpp	124	partial	crates/plates/src/window.rs crates/gui/src/arranging.rs	cargo test -p orca-plates window; ORCA_GUI_CLONE flow; dual-carriage zones are not connected yet
 src/slic3r/GUI/Jobs/BindJob.cpp	174	todo		
 src/slic3r/GUI/Jobs/BindJob.hpp	53	todo		
 src/slic3r/GUI/Jobs/BoostThreadWorker.cpp	193	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
@@ -1082,8 +1082,8 @@ src/slic3r/GUI/Jobs/CreateFontStyleImagesJob.cpp	166	todo
 src/slic3r/GUI/Jobs/CreateFontStyleImagesJob.hpp	36	todo		
 src/slic3r/GUI/Jobs/EmbossJob.cpp	1617	partial	crates/edit/src/emboss/surface.rs,crates/gui/src/operations.rs	oracle/edit/surface.py,cargo test -p orca-gui
 src/slic3r/GUI/Jobs/EmbossJob.hpp	269	partial	crates/edit/src/emboss/surface.rs,crates/gui/src/operations.rs	oracle/edit/surface.py,cargo test -p orca-gui
-src/slic3r/GUI/Jobs/FillBedJob.cpp	439	todo		
-src/slic3r/GUI/Jobs/FillBedJob.hpp	52	todo		
+src/slic3r/GUI/Jobs/FillBedJob.cpp	439	ported	crates/plates/src/window.rs crates/gui/src/arranging.rs	cargo test -p orca-plates window; ORCA_GUI_CLONE flow
+src/slic3r/GUI/Jobs/FillBedJob.hpp	52	ported	crates/plates/src/window.rs crates/gui/src/arranging.rs	cargo test -p orca-plates window; ORCA_GUI_CLONE flow
 src/slic3r/GUI/Jobs/Job.hpp	70	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Jobs/NotificationProgressIndicator.cpp	49	todo		
 src/slic3r/GUI/Jobs/NotificationProgressIndicator.hpp	30	todo		

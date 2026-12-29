@@ -14,14 +14,15 @@ impl App {
                 ("arrange", "Arrange", "arrange"),
             ] {
                 let image = self.icon(&format!("toolbar_{icon}{}", if self.dark { "_dark" } else { "" }));
-                if ui
-                    .add_enabled(
-                        self.enabled(id),
-                        Button::opt_image_and_text(image, Some(self.tr(name).into())).min_size(vec2(0., 32.)),
-                    )
-                    .clicked()
-                {
+                let button = Button::opt_image_and_text(image, Some(self.tr(name).into())).min_size(vec2(0., 32.));
+                let button = ui.add_enabled(self.enabled(id), button);
+                if button.clicked() {
                     self.action(id, ui.ctx());
+                }
+                if id == "arrange" {
+                    let menu = Popup::context_menu(&button)
+                        .close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+                    menu.show(|ui| self.arrange_menu(ui));
                 }
             }
             self.placement_controls(ui);

@@ -97,6 +97,12 @@ impl PartPlate {
         b.offset(EPSILON);
         b
     }
+    pub(crate) fn excluded_boxes(&self) -> impl Iterator<Item = [[f64; 2]; 2]> + '_ {
+        self.excluded.iter().map(|p| {
+            let b = BoundingBox::from_points(&p.points, false);
+            [b.min, b.max].map(|p| [self.scale.unscaled(p.x), self.scale.unscaled(p.y)])
+        })
+    }
     pub fn instances(&self) -> impl Iterator<Item = Key> + '_ {
         self.members.iter().copied()
     }

@@ -154,7 +154,7 @@ impl App {
     }
     pub(super) fn clone_dialog(&mut self, ctx: &Context) {
         let Some(mut form) = self.cloning.take() else { return };
-        let mut go = false;
+        let (mut go, mut fill) = (false, false);
         let answer = Modal::new(Id::new("clone")).show(ctx, |ui| {
             ui.set_width(330.);
             ui.heading(self.tr("Clone"));
@@ -171,18 +171,22 @@ impl App {
                 ui.end_row();
             });
             ui.horizontal(|ui| {
+                let button = ui.add_enabled(self.editor.enabled("fill_instances"), Button::new(self.tr("Fill")));
+                fill = button.on_hover_text(self.tr("Fill bed with instances")).clicked();
                 go |= ui.button(self.tr("OK")).clicked();
                 ui.button(self.tr("Cancel")).clicked()
             })
             .inner
         });
-        if go {
+        if fill {
+            self.action("fill_instances", ctx);
+        } else if go {
             if let Err(e) = self.editor.clone_selected(form.count) {
                 self.message = e;
             } else {
                 self.view = None;
                 if form.arrange {
-                    self.action("arrange", ctx);
+                    self.action("arrange_plate", ctx);
                 }
             }
         } else if !answer.inner && !answer.should_close() {

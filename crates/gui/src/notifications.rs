@@ -13,6 +13,8 @@ enum Level {
     #[expect(dead_code, reason = "the original switches this notification off")]
     Hint,
     Regular,
+    #[expect(dead_code, reason = "notices of this kind are not shown yet")]
+    PrintInfo,
     PrintInfoShort,
     Important,
     Warning,
@@ -25,6 +27,7 @@ impl Level {
             Self::ProgressBar => 2,
             Self::Hint => 300,
             Self::Regular => 10,
+            Self::PrintInfo => 10,
             Self::PrintInfoShort => 5,
             Self::Important => 20,
             Self::Warning => 0,

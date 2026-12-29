@@ -1,4 +1,5 @@
 //! Native MainFrame.cpp and Plater.cpp desktop entry.
+mod arranging;
 #[cfg(any(windows, target_os = "linux", test))]
 mod associations;
 mod bed;
@@ -597,6 +598,7 @@ impl App {
             }
             _ => {
                 let current = self.editor.scene.current;
+                self.load_arrange_options();
                 match self.editor.command(id) {
                     Ok(()) => {
                         self.view = None;
@@ -996,6 +998,7 @@ impl App {
                 self.canvas(ui, rs);
             }
         });
+        self.arrange_notices();
         self.notifications(ctx);
         self.settings_dialogs(ctx);
         self.filament_dialogs(ctx);

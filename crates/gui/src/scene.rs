@@ -2,7 +2,7 @@
 use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule};
 use orca_geometry::Transformation;
 use orca_model::{Model, ModelObject};
-use orca_plates::{ArrangeOptions, PartPlateList, Shapes, arrange_cli};
+use orca_plates::{PartPlateList, Shapes};
 use orca_presets::publish;
 use orca_project::{self as project, LoadStrategy as Load};
 use std::{collections::BTreeSet, path::Path};
@@ -21,7 +21,6 @@ pub struct Scene {
     pub config: DynamicConfig,
     pub plates: PartPlateList,
     pub current: usize,
-    pub placement: crate::plate_controls::Placement,
     pub focus: Option<orca_model::ObjectId>,
     pub selected: BTreeSet<usize>,
     /// What the purge bar of each plate was made for.
@@ -42,7 +41,6 @@ impl Default for Scene {
             config,
             plates,
             current: 0,
-            placement: Default::default(),
             focus: None,
             selected: BTreeSet::new(),
             purge: vec![],
@@ -71,6 +69,9 @@ pub struct Editor {
     part_clipboard: Option<ModelObject>,
     pub revision: u64,
     dragging: bool,
+    pub placement: crate::arranging::Placement,
+    /// What the last arranging has to say.
+    pub notices: Vec<orca_plates::Notice>,
 }
 
 impl Editor {
@@ -215,6 +216,7 @@ impl Editor {
                         obj.volumes.len() == 1 && matches!(ext.as_str(), "obj" | "stl")
                     })
             }
+            "fill_copies" | "fill_instances" => self.fill_source().is_some(),
             "delete_plate" => self.scene.plates.plates.len() > 1,
             "add_instance" => self.scene.selected.len() == 1,
             "remove_instance" => {
@@ -294,8 +296,12 @@ impl Editor {
                 return self.edit(|s| s.paste_objects(&objects, 1));
             }
             "clone_selected" => return self.clone_selected(1),
+            "arrange" => return self.arrange(None),
+            "arrange_plate" => return self.arrange(Some(self.scene.current)),
+            "fill_copies" | "fill_instances" => return self.fill(id == "fill_instances"),
             _ => {}
         }
+        let orient = self.placement.orient;
         self.edit(|s| {
             match id {
                 "new_project" => *s = Scene::default(),
@@ -404,18 +410,6 @@ impl Editor {
                     }
                     s.selected.clear();
                 }
-                "arrange" | "arrange_plate" => {
-                    let opts = ArrangeOptions {
-                        allow_rotations: s.placement.rotations,
-                        allow_multicolor_oneplate: s.placement.multi,
-                        avoid_extrusion_cali_region: s.placement.avoid,
-                        align_to_y_axis: s.placement.align,
-                        purge_tower: true,
-                        plate_to_slice: if id == "arrange_plate" { s.current + 1 } else { 0 },
-                        ..Default::default()
-                    };
-                    arrange_cli(&mut s.model, &mut s.plates, &mut s.config, &opts).map_err(|e| e.message)?;
-                }
                 "orient" | "orient_plate" => {
                     let selected = if id == "orient_plate" { s.objects_on_plate() } else { s.selected.clone() };
                     for (i, o) in s.model.objects.iter_mut().enumerate() {
@@ -427,15 +421,8 @@ impl Editor {
                             {
                                 continue;
                             }
-                            let opt = &s.placement;
-                            let params = orca_arrange::OrientParams {
-                                overhang_angle: opt.angle,
-                                min_volume: opt.min_volume,
-                                use_low_angle_face: opt.low_angle,
-                                ..Default::default()
-                            };
                             let result =
-                                orca_arrange::orient_mesh(&o.mesh(), params).map_err(|_| "Could not orient mesh")?;
+                                orca_arrange::orient_mesh(&o.mesh(), orient).map_err(|_| "Could not orient mesh")?;
                             for volume in &mut o.volumes {
                                 volume.rotate(result.angle, result.axis);
                             }

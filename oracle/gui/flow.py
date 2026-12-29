@@ -1005,6 +1005,16 @@ def drive():
                 key('Return')
                 flush(1.5)
                 capture('cloned')
+                click(700, 93, 3)  # Arrange options
+                flush(.5)
+                capture('arrange')
+                click(1100, 700)
+                click(815, 500)
+                ctrl('k')
+                flush(.7)
+                click(484, 449)  # Fill
+                flush(3)
+                capture('filled')
                 return
             if os.environ.get('ORCA_GUI_SAVE'):
                 folder = root / 'OrcaSlicer/user/default/process'

@@ -8,6 +8,7 @@ mod plate;
 mod settings;
 mod tower;
 mod volume;
+mod window;
 
 pub use list::*;
 use orca_geometry::{BoundingBoxf3 as Box3, EPSILON};
@@ -16,6 +17,7 @@ use orca_model::{Model, ModelInstance, ModelObject};
 pub use plate::*;
 pub use tower::*;
 pub use volume::*;
+pub use window::*;
 pub type Key = (usize, usize);
 pub type Result<T> = std::result::Result<T, String>;
 
