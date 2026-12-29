@@ -404,7 +404,8 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
         add(CONFIG, p.config.to_json("project_settings", "project", "02.08.01.55").map_err(|_| bad())?.as_bytes())?;
     }
     let mut counts = [0; 3];
-    for preset in &p.presets {
+    // The author did not choose to publish the presets that came with the project.
+    for preset in p.presets.iter().filter(|_| !minimal) {
         let count = &mut counts[preset.kind as usize];
         *count += 1;
         let name = format!("{}{count}.config", preset.kind.prefix());

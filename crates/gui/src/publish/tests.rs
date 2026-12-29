@@ -137,6 +137,43 @@ fn published_project_keeps_the_readers_presets() -> orca_presets::Result<()> {
     let copy = to.editor.scene.saved(false)?;
     assert!(!copy.metadata.keys().any(|k| k.starts_with("orca_published")));
 
+    // Nothing that the author did not select may leave with the file.
+    let hidden = orca_project::EmbeddedPreset {
+        name: "Secret".into(),
+        kind: orca_project::PresetKind::Process,
+        version: "2.5.5".into(),
+        config: from.editor.scene.config.clone(),
+    };
+    from.editor.scene.original =
+        Some(std::sync::Arc::new(orca_project::Project { presets: vec![hidden], ..Default::default() }));
+    let mut selection = selection;
+    selection.materials = vec![publish::Material {
+        slot: Some(0),
+        preset_name: "Author's PLA".into(),
+        filament_type: "PLA".into(),
+        full: true,
+        ..Default::default()
+    }];
+    from.write_published(&file, &selection)?;
+    let sent = orca_project::load_bbs_3mf(
+        &file,
+        orca_project::LoadStrategy::LOAD_CONFIG | orca_project::LoadStrategy::LOAD_MODEL,
+    )?;
+    assert!(sent.presets.is_empty() && !sent.model.objects.is_empty());
+
+    // A complete filament of the author is part of the project that the reader saves.
+    let mut whole = app(reader.path(), "2")?;
+    whole.load(&file);
+    let name = whole.settings.bundle.as_ref().unwrap().filament_names[0].clone();
+    assert!(name != "Red PLA @Local", "{name}");
+    let saved = reader.path().join("mine.3mf");
+    std::fs::write(&saved, whole.editor.scene.project_bytes(false)?)?;
+    let mut again = app(reader.path(), "2")?;
+    again.load(&saved);
+    assert!(again.message.is_empty(), "{}", again.message);
+    let bundle = again.settings.bundle.as_ref().unwrap();
+    assert!(bundle.filaments.is_embedded(&name) && bundle.filament_names[0] == name);
+
     // Geometry alone leaves every setting.
     let mut plain = app(reader.path(), "2")?;
     assert!(plain.editor.load_project(&file, true)?.is_none());

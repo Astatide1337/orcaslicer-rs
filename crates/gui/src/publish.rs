@@ -428,6 +428,13 @@ impl App {
         let applied = bundle.apply_published(&values, &published, &visible)?;
         let config = bundle.full_config_secure()?;
         let scene = &mut self.editor.scene;
+        // Complete filaments of the author stay with the project when the reader saves it.
+        let mut project = orca_project::Project { presets: bundle.project_embedded_presets()?, ..Default::default() };
+        if let Some(opened) = &scene.original {
+            project.metadata.clone_from(&opened.metadata);
+            project.parts.clone_from(&opened.parts);
+        }
+        scene.original = Some(project.into());
         scene.artwork = settings::artwork(&self.root, bundle, &config);
         scene.config = config;
         publish::remap_filaments(&mut scene.model, &applied.relocations);
