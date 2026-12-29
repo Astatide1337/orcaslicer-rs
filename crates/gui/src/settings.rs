@@ -18,8 +18,8 @@ pub struct Settings {
     pub mode: orca_config::defs::Mode,
     pub query: String,
     pub focus_search: bool,
-    /// The setting to scroll to.
-    pub show: Option<&'static str>,
+    /// The setting to scroll to and mark, and when that began.
+    pub show: Option<(&'static str, Option<f64>)>,
     pub profiles: crate::profiles::Profiles,
     pub bundle: Option<PresetBundle>,
     pub tab: &'static str,

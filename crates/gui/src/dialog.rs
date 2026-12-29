@@ -22,6 +22,57 @@ pub fn save(name: &str, ext: &str) -> Result<Option<PathBuf>, String> {
 pub fn pick(filter: &str) -> Result<Option<PathBuf>, String> {
     Ok(choose(None, filter, false)?.pop())
 }
+pub fn folder() -> Result<Option<PathBuf>, String> {
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    let mut helpers: [(&str, &[&str]); 2] =
+        [("kdialog", &["--getexistingdirectory", "."]), ("zenity", &["--file-selection", "--directory"])];
+    if desktop.contains("GNOME") {
+        helpers.reverse();
+    }
+    for (helper, args) in helpers {
+        let mut cmd = Command::new(helper);
+        cmd.args(args);
+        if let Some(paths) = run(cmd, helper, false)? {
+            return Ok(paths.into_iter().next());
+        }
+    }
+    Err(MISSING.into())
+}
+const MISSING: &str = "Install KDialog or Zenity to choose a file.";
+/// The chosen paths, or none if this helper is not installed.
+fn run(mut cmd: Command, helper: &str, multiple: bool) -> Result<Option<Vec<PathBuf>>, String> {
+    let output = match cmd.output() {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+        Ok(o) => o,
+    };
+    if output.status.code() == Some(1) {
+        return Ok(Some(vec![]));
+    }
+    if !output.status.success() {
+        return Err(format!("{helper}: {}", String::from_utf8_lossy(&output.stderr)));
+    }
+    let mut bytes = output.stdout;
+    if bytes.last() == Some(&b'\n') {
+        bytes.pop();
+    }
+    bytes
+        .split(|b| *b == b'\n' && multiple)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            #[cfg(unix)]
+            {
+                use std::os::unix::ffi::OsStrExt;
+                Ok(PathBuf::from(std::ffi::OsStr::from_bytes(s)))
+            }
+            #[cfg(not(unix))]
+            {
+                std::str::from_utf8(s).map(PathBuf::from).map_err(|e| e.to_string())
+            }
+        })
+        .collect::<Result<_, _>>()
+        .map(Some)
+}
 fn choose(save: Option<(&str, &str)>, filter: &str, multiple: bool) -> Result<Vec<PathBuf>, String> {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let mut helpers = ["kdialog", "zenity"];
@@ -47,36 +98,9 @@ fn choose(save: Option<(&str, &str)>, filter: &str, multiple: bool) -> Result<Ve
             (_, None) if !multiple => cmd.args(["--file-selection", "--file-filter", filter]),
             (_, None) => cmd.args(["--file-selection", "--multiple", "--separator=\n", "--file-filter", filter]),
         };
-        let output = match cmd.output() {
-            Err(e) if e.kind() == ErrorKind::NotFound => continue,
-            Err(e) => return Err(e.to_string()),
-            Ok(o) => o,
-        };
-        if output.status.code() == Some(1) {
-            return Ok(vec![]);
+        if let Some(paths) = run(cmd, helper, multiple)? {
+            return Ok(paths);
         }
-        if !output.status.success() {
-            return Err(format!("{helper}: {}", String::from_utf8_lossy(&output.stderr)));
-        }
-        let mut bytes = output.stdout;
-        if bytes.last() == Some(&b'\n') {
-            bytes.pop();
-        }
-        return bytes
-            .split(|b| *b == b'\n' && multiple)
-            .filter(|s| !s.is_empty())
-            .map(|s| {
-                #[cfg(unix)]
-                {
-                    use std::os::unix::ffi::OsStrExt;
-                    Ok(PathBuf::from(std::ffi::OsStr::from_bytes(s)))
-                }
-                #[cfg(not(unix))]
-                {
-                    std::str::from_utf8(s).map(PathBuf::from).map_err(|e| e.to_string())
-                }
-            })
-            .collect();
     }
-    Err("Install KDialog or Zenity to choose a file.".into())
+    Err(MISSING.into())
 }

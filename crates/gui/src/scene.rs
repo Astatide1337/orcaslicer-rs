@@ -1,5 +1,6 @@
 //! Plater.cpp, Selection.cpp. History snapshots share immutable mesh storage.
 use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule};
+use orca_geometry::Transformation;
 use orca_model::{Model, ModelObject};
 use orca_plates::{ArrangeOptions, PartPlateList, Shapes, arrange_cli};
 use orca_presets::publish;
@@ -490,6 +491,67 @@ impl Scene {
     }
     pub fn objects_on_plate(&self) -> BTreeSet<usize> {
         self.plates.plates[self.current].instances().map(|k| k.0).collect()
+    }
+    /// One instance is selected, and it is not a part of a cut object.
+    pub fn can_mirror(&self) -> bool {
+        let [i] = self.selected.iter().copied().collect::<Vec<_>>()[..] else { return false };
+        let o = &self.model.objects[i];
+        o.cut_id.is_none() && (o.instances.len() == 1 || o.instances.iter().any(|v| Some(v.id) == self.focus()))
+    }
+    /// `Selection::mirror` about the middle of the selected instance, or part of it.
+    pub fn mirror(&mut self, axis: usize) -> Result<(), String> {
+        let focus = self.focus();
+        let o = &mut self.model.objects[*self.selected.first().ok_or("Select an object first.")?];
+        let one = o.instances.iter().position(|v| Some(v.id) == focus).unwrap_or(0);
+        let part = o.volumes.iter().position(|v| Some(v.id) == focus);
+        let old = o.instances.get(one).ok_or("Missing instance")?.transform;
+        let bounds = match part {
+            Some(p) => orca_mesh::TriangleMesh::new((*o.volumes[p].mesh).clone())
+                .transformed_bounding_box(old.compose(o.volumes[p].transform)),
+            None => o.instance_bounding_box(&o.instances[one], false),
+        };
+        let mut mirror = Transformation::default();
+        mirror.matrix[axis][axis] = -1.;
+        mirror.matrix[axis][3] = bounds.min[axis] + bounds.max[axis];
+        let low: Vec<_> = o.instances.iter().map(|i| o.instance_bounding_box(i, false).min[2]).collect();
+        if let Some(p) = part {
+            let t = &mut o.volumes[p].transform;
+            *t = old.inverse().compose(mirror).compose(old).compose(*t);
+        } else {
+            let new = mirror.compose(old);
+            for (i, instance) in o.instances.iter_mut().enumerate() {
+                if i == one {
+                    instance.transform = new;
+                    continue;
+                }
+                // The other instances keep their place and their turn to this one.
+                let mut offset = instance.transform.offset();
+                offset[2] = new.offset()[2];
+                let turn = instance.transform.without_offset().compose(old.without_offset().inverse());
+                instance.transform = turn.compose(new.without_offset());
+                instance.transform.set_offset(offset);
+            }
+        }
+        const SINKING: f64 = -0.001f32 as f64;
+        for (i, before) in low.into_iter().enumerate().filter(|_| o.auto_drop) {
+            let z = o.instance_bounding_box(&o.instances[i], false).min[2];
+            if before >= SINKING || z > SINKING {
+                o.instances[i].translate([0., 0., -z]);
+            }
+        }
+        Ok(())
+    }
+    /// `PartPlateList::duplicate_plate`
+    pub fn duplicate_plate(&mut self) -> Result<(), String> {
+        let from = self.current;
+        let to = self.plates.create_plate(&mut self.model, true)?;
+        let [a, b] = [from, to].map(|i| self.plates.plates[i].origin);
+        for i in self.plates.plates[from].instances().map(|(o, _)| o).collect::<BTreeSet<_>>() {
+            let mut copy = self.model.objects[i].duplicate();
+            copy.translate_instances(std::array::from_fn(|k| b[k] - a[k]));
+            self.model.objects.push(copy);
+        }
+        Ok(())
     }
     /// The usual size of a new shape.
     pub fn primitive_side(&self) -> f64 {

@@ -127,7 +127,13 @@ impl App {
                 }
             }
         });
-        let show = self.settings.show.take();
+        // The mark fades within two seconds.
+        let now = ui.input(|i| i.time);
+        let show = self.settings.show.filter(|(_, since)| since.is_none_or(|t| now - t < 2.));
+        self.settings.show = show.map(|(key, since)| (key, since.or(Some(now))));
+        if show.is_some() {
+            ui.ctx().request_repaint();
+        }
         let mut action = None;
         let mut modes = None;
         let mut warnings = None;
@@ -216,10 +222,13 @@ impl App {
                     } else {
                         0
                     };
-                    if show == Some(key) {
+                    if let Some((_, since)) = show.filter(|s| s.0 == key) {
                         let place = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 24.));
-                        ui.painter().rect_filled(place, 3., ui.visuals().warn_fg_color.gamma_multiply(0.3));
-                        ui.scroll_to_rect(place, Some(Align::Center));
+                        let fade = 0.4 * (1. - since.map_or(0., |t| now - t) / 2.) as f32;
+                        ui.painter().rect_filled(place, 3., ui.visuals().warn_fg_color.gamma_multiply(fade));
+                        if since.is_none() {
+                            ui.scroll_to_rect(place, Some(Align::Center));
+                        }
                     }
                     ui.push_id((tab, index, key, scope, slot), |ui| {
                         let field = widgets::Field {

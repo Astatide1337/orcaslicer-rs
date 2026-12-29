@@ -10,21 +10,12 @@ pub struct Command {
     files: &'static str,
 }
 /// Commands of the original whose function this program does not have yet. The list leaves them out.
-pub const MISSING: [&str; 22] = [
-    "export_3mf",
-    "export_all_sliced_file",
-    "obj_mirror_x",
-    "obj_mirror_y",
-    "obj_mirror_z",
+pub const MISSING: [&str; 13] = [
     "obj_fit_volume",
-    "plate_duplicate",
     "sync_ams",
     "preset_bundle",
     "sync_presets",
     "import_zip_archive",
-    "export_stl_multi",
-    "export_drc_single",
-    "export_drc_multi",
     "export_toolpaths_obj",
     "help_migrate_filament_presets",
     "help_network_test",
@@ -125,8 +116,21 @@ impl App {
                 self.settings.mode = self.desktop.effective_mode();
                 return Some(if on { "Developer mode enabled." } else { "Developer mode disabled." });
             }
-            "export_gcode" | "export_sliced_file" | "export_stl" => {
+            "export_all_sliced_file" if !self.output.as_ref().is_some_and(|o| o.1.all) => {}
+            "export_stl_multi" | "export_drc_multi" => {
+                if self.enabled("export_stl") {
+                    self.export_each(if key == "export_stl_multi" { "stl" } else { "drc" });
+                }
+            }
+            "export_gcode"
+            | "export_sliced_file"
+            | "export_all_sliced_file"
+            | "export_stl"
+            | "export_drc_single"
+            | "export_3mf" => {
                 let id = match key {
+                    "export_drc_single" => "export_drc",
+                    "export_3mf" => "export_project",
                     "export_gcode" => "export_sliced_file",
                     "export_stl" => "export_stl",
                     _ => "export_archive",
@@ -169,6 +173,14 @@ impl App {
                     return Some("Select an object first.");
                 }
                 self.prepare.tree.split(key == "obj_split_objects", self.editor.revision);
+            }
+            "obj_mirror_x" | "obj_mirror_y" | "obj_mirror_z" => {
+                let axis = ["obj_mirror_x", "obj_mirror_y"].iter().position(|k| *k == key).unwrap_or(2);
+                if !self.editor.scene.can_mirror() {
+                    self.show_prepare();
+                    return Some("Select an object first.");
+                }
+                return self.edit_selected(|s| s.mirror(axis));
             }
             "obj_center" => {
                 return self.edit_selected(|s| {
@@ -217,6 +229,17 @@ impl App {
                     });
                 }
                 self.action(id, ctx);
+            }
+            "plate_duplicate" => {
+                if self.job.is_some() || self.editor.scene.plates.plates.len() >= orca_plates::MAX_PLATES {
+                    return Some("Cannot duplicate a plate (maximum reached).");
+                }
+                self.show_prepare();
+                if let Err(e) = self.editor.edit(scene::Scene::duplicate_plate) {
+                    self.message = e;
+                }
+                self.view = None;
+                self.fit = true;
             }
             "plate_rename" => self.prepare.panels.request = Some(self.editor.scene.current),
             "plate_toggle_lock" => {

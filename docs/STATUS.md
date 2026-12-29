@@ -413,11 +413,12 @@ section. The replay in `crates/gui/src/dial/tests.rs` holds 40 cases that
 `oracle/gui/dial.mjs` recorded from the original page; `ORCA_DIAL_CASES` names
 a larger set (4,500 cases agree). `ORCA_GUI_DIAL=1` runs it in the window.
 Plug-in actions are not listed yet. These commands are left out because the
-program cannot do them yet: exporting all plates, STL or DRC files of several
-objects and toolpaths as OBJ, mirroring, scaling to the print volume,
-duplicating a plate, AMS and preset synchronization, importing a ZIP archive,
-migrating filament presets, the network test, the 3D benchmark, plug-in
-refresh and installation, and resetting the window layout.
+program cannot do them yet: toolpaths as OBJ, scaling to the print volume, AMS
+and preset synchronization, importing a ZIP archive, migrating filament
+presets, the network test, the 3D benchmark, plug-in refresh and installation,
+and resetting the window layout. Exporting objects into separate files replaces
+slashes in their names, so that a project cannot write outside the chosen
+folder as it could in the original.
 
 ### CAD
 

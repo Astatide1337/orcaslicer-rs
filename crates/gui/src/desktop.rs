@@ -258,6 +258,13 @@ impl Desktop {
                         current.settings["app"][key] = value.clone();
                     }
                 }
+                // The Speed Dial keeps its favourites and history in a section of its own.
+                let dial = &self.config.settings[dial::SECTION];
+                for (key, value) in dial.as_object().into_iter().flatten() {
+                    if self.baseline[dial::SECTION][key] != *value {
+                        current.settings[dial::SECTION][key] = value.clone();
+                    }
+                }
                 for key in self.baseline["app"].as_object().unwrap().keys() {
                     if self.config.settings["app"].get(key).is_none() {
                         current.settings["app"].as_object_mut().unwrap().remove(key);

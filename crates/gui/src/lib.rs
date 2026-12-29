@@ -27,6 +27,7 @@ mod links;
 mod logging;
 #[cfg(unix)]
 mod mcp;
+mod mesh_export;
 mod migrate;
 mod mixed_dialog;
 mod mode;
@@ -373,6 +374,7 @@ impl App {
                     | "export_sliced_file"
                     | "export_archive"
                     | "export_stl"
+                    | "export_drc"
                     | "export_config"
                     | "publish_3mf"
                     | "save_project"
@@ -396,7 +398,16 @@ impl App {
         if matches!(id, "save_project" | "save_project_as") && self.editor.scene.cad.is_some() {
             return true;
         }
-        if matches!(id, "save_project" | "save_project_as" | "export_stl" | "export_config" | "publish_3mf") {
+        if matches!(
+            id,
+            "export_project"
+                | "save_project"
+                | "save_project_as"
+                | "export_stl"
+                | "export_drc"
+                | "export_config"
+                | "publish_3mf"
+        ) {
             return !self.editor.scene.model.objects.is_empty();
         }
         matches!(

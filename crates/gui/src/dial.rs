@@ -10,7 +10,7 @@ mod search;
 #[cfg(test)]
 mod tests;
 
-const SECTION: &str = "speed_dial";
+pub const SECTION: &str = "speed_dial";
 const FAVOURITES: usize = 10;
 const ORCA: &str = "OrcaSlicer";
 
@@ -364,6 +364,6 @@ impl App {
         s.query.clear();
         (s.tab, s.page) = (tab, page);
         s.scope = fields::Scope::Global;
-        s.show = Some(key);
+        s.show = Some((key, None));
     }
 }

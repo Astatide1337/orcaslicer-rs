@@ -112,6 +112,18 @@ fn favourites_are_kept() {
     // Actions that no longer exist leave the favourites.
     assert_eq!(d.favourites(), ["9"]);
 }
+/// The history is in a section of its own, and must reach the file.
+#[test]
+fn history_is_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = desktop::Desktop::default();
+    d.start(dir.path(), &[]).unwrap();
+    d.set_favourite("a", true);
+    d.save().unwrap();
+    let mut other = desktop::Desktop::default();
+    other.start(dir.path(), &[]).unwrap();
+    assert_eq!(other.favourites(), ["a"]);
+}
 #[test]
 fn actions_name_known_things() {
     let commands: Vec<_> = commands::catalogue().collect();

@@ -1,6 +1,6 @@
 //! Project identity, open/save prompts, recent projects and atomic exports.
 use crate::{
-    App, dialog,
+    App, dialog, mesh_export,
     scene::{Editor, Scene},
 };
 use eframe::egui::*;
@@ -153,6 +153,7 @@ impl App {
         }
         let ext = match id {
             "export_stl" => "stl",
+            "export_drc" => "drc",
             "export_config" => "json",
             "export_sliced_file" => "gcode",
             "export_archive" => "gcode.3mf",
@@ -193,12 +194,8 @@ impl App {
                     |tmp| self.plugins.process(tmp, path, &self.editor.scene.config),
                 )?;
             }
-            "export_stl" => {
-                let mesh = orca_mesh::TriangleMesh::new(orca_project::model_mesh(&self.editor.scene.model));
-                let mut bytes = vec![];
-                orca_project::store_stl(&mesh, &mut bytes, true).map_err(|e| e.to_string())?;
-                replace(path, &bytes)?;
-            }
+            "export_stl" | "export_drc" => mesh_export::write_one(&self.editor.scene.model, path, self.drc_bits())?,
+            "export_project" => replace(path, &self.editor.scene.project_bytes(true)?)?,
             "export_config" => {
                 let mut c = self.editor.scene.config.clone();
                 for key in [
@@ -237,7 +234,8 @@ impl App {
             }
         });
         for (id, label) in [
-            ("export_stl", "Export as STL"),
+            ("export_stl", "Export all objects as one STL"),
+            ("export_drc", "Export all objects as one DRC"),
             ("export_config", "Export Config"),
             ("export_archive", "Export plate sliced file"),
         ] {
@@ -246,6 +244,12 @@ impl App {
                 if let Err(e) = self.save_file(id) {
                     self.message = e;
                 }
+            }
+        }
+        for (ext, label) in [("stl", "Export all objects as STLs"), ("drc", "Export all objects as DRCs")] {
+            if ui.add_enabled(self.enabled("export_stl"), Button::new(self.tr(label))).clicked() {
+                ui.close();
+                self.export_each(ext);
             }
         }
         self.bundle_menu(ui);
