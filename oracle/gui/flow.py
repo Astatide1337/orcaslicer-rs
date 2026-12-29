@@ -95,6 +95,20 @@ def drive():
             until(lambda: (root / 'OrcaSlicer/OrcaSlicer.conf').is_file())
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_LAYERS'):
+                click(970, 90)
+                capture('placement')
+                click(1010, 185)
+                flush(.8)
+                capture('layers')
+                key('Escape')
+                flush(.6)
+                click(49, 125, 3)
+                capture('plate_menu')
+                click(87, 141)
+                flush(.7)
+                capture('plate_settings')
+                return
             if os.environ.get('ORCA_GUI_OBJECTS'):
                 click(112, 145, 3)
                 capture('object_menu')
