@@ -141,8 +141,8 @@ fn extrude(mut rings: Vec<Polygon>) -> Result<IndexedTriangleSet> {
     IndexedTriangleSet::new(vertices, faces).map_err(|_| bad())
 }
 
-/// Shared parser for model import and emboss. External resource resolution is disabled.
-pub fn parse_svg(data: &[u8]) -> Result<usvg::Tree> {
+/// Parses the XML and refuses oversized, deeply nested and unsupported documents.
+fn document(data: &[u8]) -> Result<usvg::roxmltree::Document<'_>> {
     if data.len() > 8 << 20 {
         return Err(bad());
     }
@@ -153,9 +153,15 @@ pub fn parse_svg(data: &[u8]) -> Result<usvg::Tree> {
     {
         return Err(bad());
     }
-    if let Some(model) = super::nano::parse(&doc, path) {
-        return Ok(model);
-    }
+    Ok(doc)
+}
+
+/// Shared parser for model import and emboss. External resource resolution is disabled.
+pub fn parse_svg(data: &[u8]) -> Result<usvg::Tree> {
+    outlines(&document(data)?)
+}
+
+fn outlines(doc: &usvg::roxmltree::Document) -> Result<usvg::Tree> {
     let options = usvg::Options {
         image_href_resolver: usvg::ImageHrefResolver {
             resolve_data: Box::new(|_, _, _| None),
@@ -163,7 +169,7 @@ pub fn parse_svg(data: &[u8]) -> Result<usvg::Tree> {
         },
         ..Default::default()
     };
-    usvg::Tree::from_xmltree(&doc, &options).map_err(|_| bad())
+    usvg::Tree::from_xmltree(doc, &options).map_err(|_| bad())
 }
 
 /// Import filled SVG outlines for geometry inspection. This uses a different
@@ -171,7 +177,11 @@ pub fn parse_svg(data: &[u8]) -> Result<usvg::Tree> {
 pub fn load_svg(path: &Path) -> Result<Model> {
     let mut data = vec![];
     std::fs::File::open(path)?.take((8 << 20) + 1).read_to_end(&mut data)?;
-    let tree = parse_svg(&data)?;
+    let doc = document(&data)?;
+    if let Some(model) = super::nano::parse(&doc, path) {
+        return Ok(model);
+    }
+    let tree = outlines(&doc)?;
     let mut model = Model::default();
     let obj = model.add_object();
     obj.input_file = path.to_string_lossy().into_owned();
