@@ -166,6 +166,8 @@ impl Brush {
 struct Texture {
     colors: bool,
     has_color: bool,
+    refine: bool,
+    edge: f64,
     projection: usize,
     tile: usize,
     scale: f32,
@@ -185,6 +187,8 @@ impl Default for Texture {
             colors: false,
             has_color: false,
             projection: 0,
+            refine: true,
+            edge: 1.,
             tile: 1,
             scale: 12.5,
             angle: 0.,
@@ -240,6 +244,11 @@ impl Texture {
             ui.add(Slider::new(field, range).text(label));
         }
         ui.add(Slider::new(&mut self.midlevel, 0.0..=1.).text("Midlevel"));
+        ui.checkbox(&mut self.refine, "Refine mesh");
+        if self.refine {
+            ui.add(DragValue::new(&mut self.edge).speed(0.05).range(0.01..=100.).prefix("Edge length ").suffix(" mm"));
+            return;
+        }
         ui.add(Slider::new(&mut self.smoothing, 0.0..=1.).text("Edge smoothing"));
         ui.checkbox(&mut options.displace_border, "Displace border");
         ui.add(DragValue::new(&mut options.smooth_iterations).range(0..=100).prefix("Smoothing iterations "));
@@ -294,20 +303,33 @@ fn texture(s: &mut scene::Scene, settings: &[Texture], options: orca_edit::textu
         if layers.iter().all(|l| v.texture_displacement_facets[l.slot].is_empty()) {
             continue;
         }
-        let texture::Bake { mesh, colors } = texture::bake(
-            v,
-            &layers,
-            options,
-            None,
-            |rgb| lookup(rgb).map(|index| palette[index as usize].0),
-            |percent| crate::edit_worker::progress(percent, 100),
-        )?;
+        let progress = |percent| crate::edit_worker::progress(percent, 100);
+        let active = layers.iter().filter(|l| !v.texture_displacement_facets[l.slot].is_empty());
+        // Colors belong to the original faces, so painted colors keep the topology.
+        let refine = active.clone().all(|l| settings[l.slot].refine && !l.color_enabled);
+        let refined = if refine {
+            let length = active.map(|l| settings[l.slot].edge).fold(f64::MAX, f64::min);
+            texture::refined(v, &layers, length, progress)?
+        } else {
+            None
+        };
+        let texture::Bake { mesh, colors } = match refined {
+            Some(mesh) => texture::Bake { mesh, colors: vec![] },
+            None => texture::bake(
+                v,
+                &layers,
+                options,
+                None,
+                |rgb| lookup(rgb).map(|index| palette[index as usize].0),
+                progress,
+            )?,
+        };
         if colors.iter().any(|&c| c != 0) {
             v.mmu_segmentation_facets = orca_model::TriangleSelector::new(&mesh, &v.mmu_segmentation_facets)
                 .overlay_filaments(&colors)
                 .ok_or("Invalid texture colors")?;
         } else if mesh.vertices() == v.mesh.vertices() {
-            return Err("No vertices displaced".into());
+            continue;
         }
         v.mesh = Arc::new(mesh);
         for l in &layers {
@@ -317,7 +339,7 @@ fn texture(s: &mut scene::Scene, settings: &[Texture], options: orca_edit::textu
         changed = true;
     }
     if !changed {
-        return Err("No painted areas".into());
+        return Err("No displacement. The paint was kept.".into());
     }
     o.ensure_on_bed(false);
     Ok(())
@@ -450,6 +472,43 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn worker_texture_on_painted_cube() -> Result<(), String> {
+        let mut e = Editor::default();
+        e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
+        let v = &mut e.scene.model.objects[0].volumes[0];
+        for i in 0..v.mesh.indices().len() {
+            assert!(v.texture_displacement_facets[0].set_triangle_from_string(i, "4"));
+        }
+        let original = v.mesh.clone();
+        let mut image = resvg::tiny_skia::Pixmap::new(4, 4).unwrap();
+        image.fill(resvg::tiny_skia::Color::WHITE);
+        let png = image.encode_png().unwrap();
+        let run = |editor: &mut Editor, stale: bool| -> Result<(), String> {
+            let png = png.clone();
+            let mut job = crate::edit_worker::Pending::start(editor, &Context::default(), move |s| {
+                texture(s, &[Texture { png, ..Default::default() }], Default::default())
+            })?;
+            if stale {
+                editor.edit(|_| Ok(()))?;
+            }
+            let start = std::time::Instant::now();
+            loop {
+                if let Some(r) = job.poll(editor) {
+                    return r;
+                }
+                assert!(start.elapsed().as_secs() < 20);
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        assert_eq!(run(&mut e, true).unwrap_err(), "The project changed during the edit");
+        assert_eq!(e.scene.model.objects[0].volumes[0].mesh.vertices(), original.vertices());
+        run(&mut e, false)?;
+        assert_ne!(e.scene.model.objects[0].volumes[0].mesh.vertices(), original.vertices());
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects[0].volumes[0].mesh.vertices(), original.vertices());
+        Ok(())
+    }
     #[test]
     fn texture_on_painted_cube() -> Result<(), String> {
         let mut e = Editor::default();

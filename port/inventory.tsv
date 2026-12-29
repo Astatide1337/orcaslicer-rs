@@ -557,26 +557,26 @@ src/libslic3r/Tesselate.hpp	26	ported	crates/geometry/src/tessellate.rs	oracle/g
 src/libslic3r/TextConfiguration.hpp	189	partial	crates/model	metadata only
 src/libslic3r/TextureBake/TextureBakeDebug.cpp	227	todo		
 src/libslic3r/TextureBake/TextureBakeDebug.hpp	126	todo		
-src/libslic3r/TextureBake/TextureBakeDecimate.cpp	572	todo		
-src/libslic3r/TextureBake/TextureBakeDecimate.hpp	76	todo		
-src/libslic3r/TextureBake/TextureBakeDisplace.cpp	292	todo		
-src/libslic3r/TextureBake/TextureBakeDisplace.hpp	69	todo		
+src/libslic3r/TextureBake/TextureBakeDecimate.cpp	572	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakeDecimate.hpp	76	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakeDisplace.cpp	292	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakeDisplace.hpp	69	partial	crates/edit/src/bake	oracle/texture/bake.py
 src/libslic3r/TextureBake/TextureBakeFlip.cpp	219	todo		
 src/libslic3r/TextureBake/TextureBakeFlip.hpp	58	todo		
-src/libslic3r/TextureBake/TextureBakeIndex.cpp	28	todo		
-src/libslic3r/TextureBake/TextureBakeIndex.hpp	160	todo		
-src/libslic3r/TextureBake/TextureBakeMesh.cpp	78	todo		
-src/libslic3r/TextureBake/TextureBakeMesh.hpp	24	todo		
-src/libslic3r/TextureBake/TextureBakePipeline.cpp	403	todo		
-src/libslic3r/TextureBake/TextureBakePipeline.hpp	175	todo		
-src/libslic3r/TextureBake/TextureBakeRegularize.cpp	400	todo		
-src/libslic3r/TextureBake/TextureBakeRegularize.hpp	74	todo		
+src/libslic3r/TextureBake/TextureBakeIndex.cpp	28	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakeIndex.hpp	160	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakeMesh.cpp	78	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakeMesh.hpp	24	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakePipeline.cpp	403	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakePipeline.hpp	175	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakeRegularize.cpp	400	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakeRegularize.hpp	74	partial	crates/edit/src/bake	oracle/texture/bake.py
 src/libslic3r/TextureBake/TextureBakeRelocate.cpp	211	todo		
 src/libslic3r/TextureBake/TextureBakeRelocate.hpp	73	todo		
 src/libslic3r/TextureBake/TextureBakeRepair.cpp	241	todo		
 src/libslic3r/TextureBake/TextureBakeRepair.hpp	54	todo		
-src/libslic3r/TextureBake/TextureBakeSubdivide.cpp	492	todo		
-src/libslic3r/TextureBake/TextureBakeSubdivide.hpp	99	todo		
+src/libslic3r/TextureBake/TextureBakeSubdivide.cpp	492	partial	crates/edit/src/bake	oracle/texture/bake.py
+src/libslic3r/TextureBake/TextureBakeSubdivide.hpp	99	partial	crates/edit/src/bake	oracle/texture/bake.py
 src/libslic3r/TextureDisplacement.cpp	5980	partial	crates/edit/src/texture.rs,crates/edit/src/texture/adjust.rs,crates/edit/src/texture/adaptive.rs	oracle/edit/run.sh
 src/libslic3r/TextureDisplacement.hpp	1354	partial	crates/edit/src/texture.rs	oracle/edit/run.sh
 src/libslic3r/TexturePainting.cpp	758	partial	crates/project	oracle/formats/compare.py
@@ -1103,7 +1103,7 @@ src/slic3r/GUI/Jobs/SLAImportJob.hpp	45	todo
 src/slic3r/GUI/Jobs/SendJob.cpp	477	todo		
 src/slic3r/GUI/Jobs/SendJob.hpp	77	todo		
 src/slic3r/GUI/Jobs/TextureDisplacementBakeJob.cpp	372	partial	crates/gui/src/painting.rs,crates/model/src/selector.rs	oracle/gui/gizmos.py,cargo test -p orca-gui color_bake
-src/slic3r/GUI/Jobs/TextureDisplacementBakeJob.hpp	112	todo		
+src/slic3r/GUI/Jobs/TextureDisplacementBakeJob.hpp	112	partial	crates/gui/src/edit_worker.rs	cargo test -p orca-gui texture_on_painted_cube
 src/slic3r/GUI/Jobs/TextureDisplacementDebugJob.cpp	135	todo		
 src/slic3r/GUI/Jobs/TextureDisplacementDebugJob.hpp	93	todo		
 src/slic3r/GUI/Jobs/TextureDisplacementPrepareJob.cpp	156	todo		
