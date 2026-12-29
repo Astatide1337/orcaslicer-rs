@@ -605,3 +605,21 @@ mod tests {
         assert_eq!(ordering.max_additional_fan(resolved), 6.);
     }
 }
+
+#[cfg(test)]
+mod upstream_writer {
+    use super::*;
+
+    #[test]
+    fn generator_origin_can_be_set_and_translated() {
+        let print = Print::default();
+        let plate = Plate::default();
+        let nozzles = LayerNozzles::new(&print);
+        let mut exporter = Exporter::new(&print, &plate, PlaceholderParser::default(), &nozzles).unwrap();
+        exporter.set_origin([10., 0.]);
+        assert_eq!(exporter.origin, [10., 0.]);
+        let [x, y] = exporter.origin;
+        exporter.set_origin([x + 5., y + 5.]);
+        assert_eq!(exporter.origin, [15., 5.]);
+    }
+}

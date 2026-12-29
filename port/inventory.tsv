@@ -1662,7 +1662,7 @@ tests/fff_print/test_calib.cpp	149	todo
 tests/fff_print/test_cooling.cpp	160	todo		
 tests/fff_print/test_exclusion_volumes.cpp	885	todo		
 tests/fff_print/test_extrusion_entity.cpp	242	todo		
-tests/fff_print/test_extrusion_processor.cpp	1105	todo		
+tests/fff_print/test_extrusion_processor.cpp	1105	ported	crates/export/src/overhang/upstream.rs,crates/export/tests/upstream_fff/extrusion_processor.rs	20 scenarios; three C++ precompute cases and one Catch2 benchmark (docs/STATUS.md)
 tests/fff_print/test_fan_mover.cpp	48	todo		
 tests/fff_print/test_fill.cpp	2802	verified	crates/export/tests/upstream_fff/fill.rs,crates/fill/src/adaptive/multi.rs	All 61 active cases compared with pinned fff_print_tests [Fill] (41109 assertions); 65 Rust integration tests and 2 adaptive cubic junction tests.
 tests/fff_print/test_flow.cpp	108	todo		
@@ -1671,7 +1671,7 @@ tests/fff_print/test_gcode_processor.cpp	168	todo
 tests/fff_print/test_gcode_statistics.cpp	124	todo		
 tests/fff_print/test_gcode_timing.cpp	940	todo		
 tests/fff_print/test_gcodeprocessor.cpp	1311	todo		
-tests/fff_print/test_gcodewriter.cpp	2253	todo		
+tests/fff_print/test_gcodewriter.cpp	2253	ported	crates/gcode/tests/upstream_writer.rs,crates/export/tests/upstream_fff/gcodewriter.rs,crates/export/src/exporter.rs	43 scenarios; config generation cache is C++-specific (docs/STATUS.md)
 tests/fff_print/test_helpers.cpp	528	todo		
 tests/fff_print/test_helpers.hpp	141	todo		
 tests/fff_print/test_imex_mode_gcode.cpp	390	todo		

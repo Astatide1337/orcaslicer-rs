@@ -7,7 +7,7 @@ use super::{
 use orca_mesh::its_make_cube;
 use std::collections::BTreeSet;
 
-fn multifilament_config(n: usize, options: &[(&str, &str)]) -> DynamicConfig {
+pub(super) fn multifilament_config(n: usize, options: &[(&str, &str)]) -> DynamicConfig {
     let mut config = settings(&[("nozzle_diameter", "0.4")]);
     config.insert("filament_diameter", Value::Floats(vec![1.75; n]));
     config.set_num_filaments(n);
