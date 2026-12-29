@@ -82,3 +82,33 @@ for line in (gui / 'Tab.cpp').read_text().splitlines():
         for key in re.findall(r'(?:append_single_option_line|get_option|create_option_line)\(\s*"(\w+)"', line):
             layout.append((kind, page, group, key))
 compare('layout', layout)
+
+viewer = (gui / 'GCodeViewer.cpp').read_text()
+labels = dict(re.findall(r'view_type == libvgcode::EViewType::(\w+)\)\s+return _u8L\("([^"]+)"\)', viewer))
+menu = viewer.split('void GCodeViewer::update_by_mode', 1)[1].split('for (int i', 1)[0]
+order = re.findall(r'^    view_type_items.push_back\(libvgcode::EViewType::(\w+)\);', menu, re.M)
+widget = Path('crates/gcode-viewer/src/widget.rs').read_text()
+actual = re.findall(r'\(View::(\w+), "([^"]+)"\)', widget)
+if not order or actual != [(key, labels[key]) for key in order]:
+    sys.exit('Preview view labels or order differ')
+default = re.search(r'multi_material \? libvgcode::EViewType::(\w+) : libvgcode::EViewType::(\w+)', viewer)
+if not default or not re.search(r'if multi\s*\{\s*View::%s\s*\} else \{\s*View::%s' % default.groups(),
+                                (out / 'preview.rs').read_text()):
+    sys.exit('Automatic preview modes differ')
+slider = (gui / 'IMSlider.cpp').read_text().split('void IMSlider::render_add_menu()', 1)[1]
+commands = re.findall(r'menu_item_with_icon\(_u8L\("([^"]+)"', slider.split('void IMSlider::render_edit_menu', 1)[0])
+positions = [widget.index('"' + name + '"', widget.index('let mut menu =')) for name in commands]
+if not positions or positions != sorted(positions):
+    sys.exit('Layer command order differs')
+print(len(order), 'view labels in order, automatic defaults and', len(commands), 'layer commands matched')
+
+hosts = (gui / 'PrintHostDialogs.cpp').read_text()
+send = (out / 'send.rs').read_text()
+columns = re.findall(r'(?:append_text_column|AppendProgressColumn)\((?:_L_CONTEXT\(L_CONTEXT|_L)\("([^"]+)"',
+                     hosts.split('// Note: Keep these in sync with Column', 1)[1].split('//append_text_column', 1)[0])
+if not columns or columns != re.findall(r'"([^"]+)"', send.split('for label in [', 1)[1].split(']', 1)[0]):
+    sys.exit('Print queue column order differs')
+states = re.findall(r'case ST_\w+:\s+job_list->SetValue\(_L\("([^"]+)"', hosts)
+if not states or any(f'"{state}"' not in send for state in states):
+    sys.exit('Print queue status differs')
+print(len(columns), 'print queue columns in order and', len(states), 'status labels matched')

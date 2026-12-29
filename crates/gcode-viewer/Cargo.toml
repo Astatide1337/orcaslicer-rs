@@ -9,20 +9,16 @@ publish.workspace = true
 workspace = true
 
 [features]
-# Same public controls and renderer for the workspace GUI and current stable eframe.
-desktop = ["dep:egui-desktop", "dep:wgpu-desktop", "dep:bytemuck"]
-render = ["dep:egui", "dep:wgpu", "dep:bytemuck", "dep:pollster"]
+desktop = ["dep:egui", "dep:wgpu", "dep:bytemuck", "dep:pollster"]
 
 [dependencies]
-egui-desktop = { package = "egui", version = "0.33", optional = true }
-wgpu-desktop = { package = "wgpu", version = "27", default-features = false, features = ["vulkan", "gles", "wgsl"], optional = true }
+egui = { package = "egui", version = "0.33", optional = true }
+wgpu = { package = "wgpu", version = "27", default-features = false, features = ["vulkan", "gles", "wgsl"], optional = true }
 orca-model.workspace = true
 orca-gcode = { path = "../gcode" }
 orca-toolpath = { path = "../toolpath" }
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tempfile = "3"
-egui = { version = "0.38.1", optional = true }
-wgpu = { version = "30", optional = true }
 bytemuck = { version = "1", optional = true }
 pollster = { version = "0.4", optional = true }
 
@@ -32,4 +28,4 @@ test = true
 
 [[example]]
 name = "viewer_image"
-required-features = ["render"]
+required-features = ["desktop"]
