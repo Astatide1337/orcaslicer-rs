@@ -156,11 +156,14 @@ impl App {
         }
     }
     fn enabled(&self, id: &str) -> bool {
-        if id == "slice_plate" {
+        if matches!(id, "slice_plate" | "slice_all") {
             return self.job.is_none() && !self.editor.scene.model.objects.is_empty();
         }
         if matches!(id, "export_sliced_file" | "export_archive") {
-            return self.output.as_ref().is_some_and(|o| o.0 == (self.editor.revision, self.editor.scene.current));
+            return self
+                .output
+                .as_ref()
+                .is_some_and(|o| o.0.0 == self.editor.revision && o.1.contains(self.editor.scene.current));
         }
         if matches!(id, "save_project" | "save_project_as" | "export_stl" | "export_config") {
             return !self.editor.scene.model.objects.is_empty();
@@ -180,10 +183,11 @@ impl App {
                 self.settings.focus_search = true;
             }
             "keyboard_shortcuts" => self.keys = true,
-            "slice_plate" => match std::env::current_exe() {
+            "slice_plate" | "slice_all" => match std::env::current_exe() {
                 Ok(exe) => {
                     self.output = None;
-                    self.job = Some(job::Job::start(self.editor.scene.clone(), self.editor.revision, exe));
+                    self.job =
+                        Some(job::Job::start(self.editor.scene.clone(), self.editor.revision, exe, id == "slice_all"));
                     self.message.clear();
                 }
                 Err(e) => self.message = e.to_string(),
@@ -331,6 +335,7 @@ impl App {
                             ("print_plate", "Print plate")
                         },
                         ("slice_plate", "Slice plate"),
+                        ("slice_all", "Slice all"),
                     ] {
                         if ui
                             .add_enabled(self.enabled(id), Button::new(self.tr(label)).min_size(vec2(105., 32.)))
@@ -530,14 +535,18 @@ impl App {
     fn poll_job(&mut self) {
         let Some(job) = &mut self.job else { return };
         match job.events.try_recv() {
-            Ok(job::Event::Slicing) => job.slicing = true,
+            Ok(job::Event::Progress(n, p, msg)) => job.progress = Some((n, p, msg)),
             Ok(job::Event::Done(result)) => {
-                if job.revision != (self.editor.revision, self.editor.scene.current) {
+                if job.revision.0 != self.editor.revision {
                     self.message = "Plate changed. Slice again.".into();
                 } else {
                     match result {
                         Ok(output) => {
-                            self.message = format!("Slicing completed. {}", output.warnings);
+                            self.message = if output.warnings.is_empty() {
+                                "Slicing completed".into()
+                            } else {
+                                format!("⚠ {}", output.warnings)
+                            };
                             self.output = Some((job.revision, output));
                         }
                         Err(e) => self.message = e,
@@ -595,11 +604,19 @@ impl App {
         if let Some(job) = &self.job {
             TopBottomPanel::bottom("progress").show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(if job.slicing { "Slicing plate…" } else { "Preparing project…" });
+                    if ui.button(self.tr("Cancel")).clicked() {
+                        job.cancel();
+                    }
+                    if let Some((n, p, msg)) = &job.progress {
+                        ui.add(ProgressBar::new(*p as f32 / 100.).desired_width(200.).show_percentage());
+                        ui.label(format!("{} {n} · {}", self.tr("Plate"), self.tr(msg)));
+                    } else {
+                        ui.spinner();
+                        ui.label(self.tr("Preparing project…"));
+                    }
                 });
             });
-            ctx.request_repaint_after(std::time::Duration::from_millis(80));
+            ctx.request_repaint_after(std::time::Duration::from_millis(32));
         }
         if !self.message.is_empty() {
             TopBottomPanel::bottom("message").show(ctx, |ui| {

@@ -82,3 +82,15 @@ for line in (gui / 'Tab.cpp').read_text().splitlines():
         for key in re.findall(r'(?:append_single_option_line|get_option|create_option_line)\(\s*"(\w+)"', line):
             layout.append((kind, page, group, key))
 compare('layout', layout)
+
+# Match each reported processing milestone to its source percentage and message.
+engine = gui.parents[1] / 'libslic3r'
+cpp = '\n'.join((engine / name).read_text() for name in ('PrintObject.cpp', 'PrintObjectSlice.cpp', 'Print.cpp'))
+stages = set(re.findall(r'set_status\((\d+), L\("([^"]+)"\)', cpp))
+stages.update((percent, text) for text, percent in re.findall(
+    r'message = L\("(Generating G-code)"\);\s*this->set_status\((\d+), message\)', cpp))
+rust = Path('crates/export/src/plate.rs').read_text() + Path('crates/cli/src/slice.rs').read_text()
+reported = set(re.findall(r'progress\((\d+), "([^"]+)"\)', rust))
+if not reported or reported - stages:
+    sys.exit(f'unmatched processing milestones: {reported - stages}')
+print(len(reported), 'processing milestones matched')

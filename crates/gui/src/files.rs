@@ -183,7 +183,7 @@ impl App {
                 if !self.enabled("export_sliced_file") {
                     return Err("Slice again before export".into());
                 }
-                self.output.as_ref().unwrap().1.export(path, id == "export_archive")?;
+                self.output.as_ref().unwrap().1.export(path, id == "export_archive", self.editor.scene.current)?;
             }
             "export_stl" => {
                 let mesh = orca_mesh::TriangleMesh::new(orca_project::model_mesh(&self.editor.scene.model));
