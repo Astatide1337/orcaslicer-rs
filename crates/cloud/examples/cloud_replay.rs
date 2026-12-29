@@ -1,7 +1,25 @@
 use std::io::{self, BufRead};
 
-use orca_cloud::{Cloud, CloudError, TokenFile, profile_id, resource_update_available};
+use orca_cloud::{Cloud, CloudError, OAuth, SessionStore, TokenFile, profile_id, resource_update_available};
 use serde_json::{Value, json};
+
+struct MockStore(std::cell::RefCell<Vec<u8>>);
+
+impl SessionStore for MockStore {
+    fn load(&self) -> io::Result<Vec<u8>> {
+        Ok(self.0.borrow().clone())
+    }
+
+    fn save(&self, value: &[u8]) -> io::Result<()> {
+        *self.0.borrow_mut() = value.to_vec();
+        Ok(())
+    }
+
+    fn clear(&self) -> io::Result<()> {
+        self.0.borrow_mut().clear();
+        Ok(())
+    }
+}
 
 fn replay(case: &Value) -> Value {
     let text = |key| case[key].as_str().unwrap_or_default();
@@ -24,6 +42,19 @@ fn replay(case: &Value) -> Value {
             assert!(text("endpoint").starts_with("http://127.0.0.1:"));
             let cloud = Cloud::new(text("endpoint")).unwrap();
             let result = match op {
+                "pkce" | "refresh_token" => {
+                    let store = MockStore(std::cell::RefCell::new(text("token").as_bytes().to_vec()));
+                    let mut oauth = OAuth::new(text("endpoint"), "mock-key".into(), store).unwrap();
+                    let result = if op == "pkce" {
+                        oauth.exchange_code(text("code"), text("verifier"), "mock-state", "mock-state")
+                    } else {
+                        oauth.refresh()
+                    };
+                    result.map(|session| {
+                        json!({"user":session.user_id(),"username":session.username(),
+                        "nickname":session.nickname(),"avatar":session.avatar})
+                    })
+                }
                 "pull" => {
                     cloud.pull("mock-token", case["cursor"].as_i64().unwrap_or_default()).map(|value| json!(value))
                 }

@@ -114,6 +114,12 @@ The macro language and preset conditions use `orca-regex` on bytes, including em
 
 `expand_expolygons` and `expand_merge_expolygons` of `RegionExpansion.cpp` are not ported: v2.5.5 never calls them.
 
+### Independent gantries and extra extruders
+
+The active IMEX mode comes from the first print object. The printer supplies its script and active physical tools. Filament overrides are one-based and the physical tool map is zero-based. A missing mode or empty active-tool list falls back to primary. Firmware-managed zones shift the writer, first layer hull and object labels, while the processor retains the plate origin.
+
+ToolOrdering.cpp accepts more than two nozzle diameters. It builds the support preferences per head but bounds volume restrictions by its two left/right groups. ToolOrderUtils.cpp puts only indices 0 and 1 into static flush sequences. A used filament assigned to a further group would disappear, so the port rejects that unsafe assignment. A third or fourth nozzle in the list alone does not prevent slicing. The bundled Bambu profiles have no such printer, so seed 9320 extends their nozzle lists and supplies a complete matrix for each head.
+
 ### Exclusion volumes and sequential prints
 
 PrintObject.cpp checks the transformed mesh of each instance against each nozzle's exclusion volumes. A collision rules out all of the object's printing filaments for that nozzle, including explicit support assignments. The first-layer brim follows its owner filament when nozzles have different obstacles. Travel routing operates in G-code coordinates before subtracting the plate offset. The startup position is valid only until the first model position is known. The final path checker tests the actual configured volume without the routing clearance.
@@ -461,7 +467,16 @@ A cancelled Rust bake returns an error before the caller replaces its mesh.
 
 ### Orca Cloud sync
 
-The `orca-cloud` client uses caller-supplied tokens and a configured endpoint. HTTPS is required except for IPv4 loopback mock servers. Requests disallow redirects and the environment proxy. The client returns typed results and leaves applying or persisting a cursor to the preset consumer. The encrypted file uses the upstream AES-256-GCM and HMAC envelope with the platform-provided identities. Session storage has no plaintext fallback. Platform keychain, session refresh locking, complete preset merge logic and installing downloaded profile bundles remain open.
+The `orca-cloud` client uses caller-supplied tokens and a configured endpoint. HTTPS is required except for IPv4 loopback mock servers. Requests disallow redirects and the environment proxy. The client returns typed results and leaves applying or persisting a cursor to the preset consumer. The encrypted file uses the upstream AES-256-GCM and HMAC envelope with the platform-provided identities. Session storage has no plaintext fallback. Windows keychain support, complete preset merge logic and installing downloaded profile bundles remain open.
+
+The OAuth exchange checks the callback state supplied by its caller. It rejects
+a missing refresh token in an otherwise successful response so it cannot
+replace a usable stored refresh session. The access token only lives in memory.
+Refresh scheduling and cross-process locking remain caller responsibilities.
+The Linux and macOS stores use native secret collections, with the encrypted
+file store available through the same trait.
+
+
 ### Painting between cursor samples
 
 The capsule uses the first sample's view direction for both ends. In

@@ -181,10 +181,12 @@ impl Exporter<'_> {
             let first_layer = self.is_first_layer() || f64::from(change.print_z.abs()) < EPSILON;
             let usual =
                 *get_at(if first_layer { &c.nozzle_temperature_initial_layer } else { &c.nozzle_temperature }, i);
-            let tool = format!(" T{filament}");
+            let heater = crate::imex::heater(c, filament);
+            let tool = format!(" T{heater}");
             change_gcode = drop_waits(&change_gcode, usual, None, |line| {
-                line.contains(&tool) || number_behind(line, 'T') == Some(filament as i32)
+                line.contains(&tool) || number_behind(line, 'T') == Some(heater)
             });
+            let tool = format!(" T{filament}");
             let sync = if c.gcode_flavor == GCodeFlavor::Klipper { "M400\n" } else { "G4 S0\n" };
             gcode = drop_waits(&gcode, contact, Some(sync), |line| {
                 !line.contains(";_WAIT_FOR_TEMP_ON_WIPE_TOWER") && (!line.contains('T') || line.contains(&tool))

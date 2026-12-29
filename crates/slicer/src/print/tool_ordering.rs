@@ -720,8 +720,10 @@ impl ToolOrdering {
         self.filament_map = groups.extruders_of_used(&c.filament_map);
         let map: Vec<_> =
             (0..n).map(|x| (x, if bambu { (at(&self.filament_map, x) - 1) as usize } else { 0 })).collect();
-        if map.iter().any(|&(_, g)| g >= count || g > 1) {
-            return Err(super::Error::Unported("dynamic nozzle grouping"));
+        // ToolOrderUtils.cpp has two static sequence groups. Extra
+        // unmapped slots do not participate in either of them.
+        if map.iter().any(|&(f, g)| groups.used.contains(&f) && (g >= count || g > 1)) {
+            return Err(super::Error::Slicing("Invalid tool or flush matrix dimensions".into()));
         }
         self.groups = Some(groups);
         let status = Status::default();
