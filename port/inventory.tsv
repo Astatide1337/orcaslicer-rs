@@ -241,8 +241,8 @@ src/libslic3r/Format/AMF.cpp	1405	partial	crates/project	oracle/formats/archives
 src/libslic3r/Format/AMF.hpp	20	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/AssembleList.cpp	211	partial	crates/project,crates/cli	oracle/cli/assembly.py
 src/libslic3r/Format/AssembleList.hpp	60	partial	crates/project,crates/cli	oracle/cli/assembly.py
-src/libslic3r/Format/AssimpImport.cpp	336	partial	crates/project	oracle/formats/scene.py
-src/libslic3r/Format/AssimpImport.hpp	11	partial	crates/project	oracle/formats/scene.py
+src/libslic3r/Format/AssimpImport.cpp	336	partial	crates/project	oracle/formats/scene.py,oracle/formats/scenes.py,oracle/formats/materials.py
+src/libslic3r/Format/AssimpImport.hpp	11	partial	crates/project	oracle/formats/scene.py,oracle/formats/scenes.py,oracle/formats/materials.py
 src/libslic3r/Format/DRC.cpp	192	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/DRC.hpp	26	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ModelIO.hpp	21	todo		
@@ -253,8 +253,8 @@ src/libslic3r/Format/ProjectStrategy.hpp	78	todo
 src/libslic3r/Format/ResourcePathUtils.hpp	243	todo		
 src/libslic3r/Format/SL1.cpp	543	partial	crates/sla/src/lib.rs,crates/sla/src/archive.rs	oracle/sla/run.sh,oracle/sla/stats.sh
 src/libslic3r/Format/SL1.hpp	73	todo		
-src/libslic3r/Format/STEP.cpp	793	partial	crates/project	oracle/formats/tessellation.py,oracle/formats/planar.py
-src/libslic3r/Format/STEP.hpp	133	partial	crates/project	oracle/formats/tessellation.py,oracle/formats/planar.py
+src/libslic3r/Format/STEP.cpp	793	partial	crates/project	oracle/formats/tessellation.py,oracle/formats/planar.py,oracle/formats/solids.py
+src/libslic3r/Format/STEP.hpp	133	partial	crates/project	oracle/formats/tessellation.py,oracle/formats/planar.py,oracle/formats/solids.py
 src/libslic3r/Format/STL.cpp	65	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/STL.hpp	21	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ZipperArchiveImport.cpp	156	partial	crates/project	oracle/formats/archives.py
@@ -816,7 +816,7 @@ src/slic3r/GUI/DeviceCore/DevAxis.h	40	todo
 src/slic3r/GUI/DeviceCore/DevAxisCtrl.cpp	65	todo		
 src/slic3r/GUI/DeviceCore/DevBed.cpp	28	partial	Codex	crates/device; bed temperature snapshots and deltas
 src/slic3r/GUI/DeviceCore/DevBed.h	29	todo		
-src/slic3r/GUI/DeviceCore/DevCalib.cpp	350	partial	Codex	crates/device; pressure-advance and flow-ratio results
+src/slic3r/GUI/DeviceCore/DevCalib.cpp	350	partial	Codex	crates/device; legacy calibration replay and newer tray-index remapping
 src/slic3r/GUI/DeviceCore/DevCalib.h	128	todo		
 src/slic3r/GUI/DeviceCore/DevChamber.cpp	53	todo		
 src/slic3r/GUI/DeviceCore/DevChamber.h	44	todo		
@@ -838,11 +838,11 @@ src/slic3r/GUI/DeviceCore/DevFan.h	164	todo
 src/slic3r/GUI/DeviceCore/DevFilaAmsSetting.cpp	72	todo		
 src/slic3r/GUI/DeviceCore/DevFilaAmsSetting.h	106	todo		
 src/slic3r/GUI/DeviceCore/DevFilaAmsSettingCtrl.cpp	34	todo		
-src/slic3r/GUI/DeviceCore/DevFilaBlackList.cpp	433	todo		
+src/slic3r/GUI/DeviceCore/DevFilaBlackList.cpp	433	partial	Codex	crates/device; resource blacklist rules and warning demotion; preset compatibility open
 src/slic3r/GUI/DeviceCore/DevFilaBlackList.h	73	todo		
 src/slic3r/GUI/DeviceCore/DevFilaSwitch.cpp	142	todo		
 src/slic3r/GUI/DeviceCore/DevFilaSwitch.h	81	todo		
-src/slic3r/GUI/DeviceCore/DevFilaSystem.cpp	1028	todo		
+src/slic3r/GUI/DeviceCore/DevFilaSystem.cpp	1028	partial	Codex	crates/device; AMS station and tray membership, masks and retained calibration fields
 src/slic3r/GUI/DeviceCore/DevFilaSystem.h	437	todo		
 src/slic3r/GUI/DeviceCore/DevFilaSystemCtrl.cpp	59	todo		
 src/slic3r/GUI/DeviceCore/DevFirmware.cpp	1	partial	Codex	crates/device; firmware module fields in device state
@@ -860,7 +860,7 @@ src/slic3r/GUI/DeviceCore/DevMapping.cpp	415	partial	Codex	crates/device; decode
 src/slic3r/GUI/DeviceCore/DevMapping.h	33	todo		
 src/slic3r/GUI/DeviceCore/DevMappingNozzle.cpp	467	todo		
 src/slic3r/GUI/DeviceCore/DevMappingNozzle.h	109	todo		
-src/slic3r/GUI/DeviceCore/DevNozzleRack.cpp	116	todo		
+src/slic3r/GUI/DeviceCore/DevNozzleRack.cpp	116	partial	Codex	crates/device; rack states and validation replay
 src/slic3r/GUI/DeviceCore/DevNozzleRack.h	135	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleRackCtrl.cpp	290	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleSystem.cpp	609	partial	Codex	crates/device; legacy and modern nozzle readings
@@ -871,9 +871,9 @@ src/slic3r/GUI/DeviceCore/DevPrintTaskInfo.cpp	1	todo
 src/slic3r/GUI/DeviceCore/DevPrintTaskInfo.h	27	todo		
 src/slic3r/GUI/DeviceCore/DevStatus.cpp	35	todo		
 src/slic3r/GUI/DeviceCore/DevStatus.h	41	todo		
-src/slic3r/GUI/DeviceCore/DevStorage.cpp	63	todo		
+src/slic3r/GUI/DeviceCore/DevStorage.cpp	63	partial	Codex	crates/device; SD card and timelapse free-space checks
 src/slic3r/GUI/DeviceCore/DevStorage.h	46	todo		
-src/slic3r/GUI/DeviceCore/DevUpgrade.cpp	139	todo		
+src/slic3r/GUI/DeviceCore/DevUpgrade.cpp	139	partial	Codex	crates/device; firmware upgrade status replay
 src/slic3r/GUI/DeviceCore/DevUpgrade.h	111	todo		
 src/slic3r/GUI/DeviceCore/DevUpgradeCtrl.cpp	60	todo		
 src/slic3r/GUI/DeviceCore/DevUtil.cpp	198	todo		
@@ -1036,7 +1036,7 @@ src/slic3r/GUI/GradientCurveEditor.cpp	524	todo
 src/slic3r/GUI/GradientCurveEditor.hpp	124	todo		
 src/slic3r/GUI/GuiColor.cpp	46	todo		
 src/slic3r/GUI/GuiColor.hpp	20	todo		
-src/slic3r/GUI/HMS.cpp	753	partial	Codex	crates/device; HMS and print error text resources
+src/slic3r/GUI/HMS.cpp	753	partial	Codex	crates/device; locale and code lookup replay
 src/slic3r/GUI/HMS.hpp	93	todo		
 src/slic3r/GUI/HMSPanel.cpp	293	partial	crates/gui/src/device.rs	oracle/gui/flow.py
 src/slic3r/GUI/HMSPanel.hpp	87	partial	crates/gui/src/device.rs	oracle/gui/flow.py
@@ -1281,7 +1281,7 @@ src/slic3r/GUI/SceneRaycaster.cpp	347	todo
 src/slic3r/GUI/SceneRaycaster.hpp	138	todo		
 src/slic3r/GUI/Search.cpp	957	todo		
 src/slic3r/GUI/Search.hpp	278	todo		
-src/slic3r/GUI/SelectMachine.cpp	7272	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
+src/slic3r/GUI/SelectMachine.cpp	7272	partial	crates/device,crates/gui/src/device/mapping.rs	rack reading, timelapse SD preflight, oracle/gui/tables.py
 src/slic3r/GUI/SelectMachine.hpp	691	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
 src/slic3r/GUI/SelectMachinePop.cpp	1113	todo		
 src/slic3r/GUI/SelectMachinePop.hpp	238	todo		
@@ -1521,7 +1521,7 @@ src/slic3r/Utils/FontConfigHelp.cpp	163	todo
 src/slic3r/Utils/FontConfigHelp.hpp	26	todo		
 src/slic3r/Utils/HexFile.cpp	114	todo		
 src/slic3r/Utils/HexFile.hpp	35	todo		
-src/slic3r/Utils/Http.cpp	1066	partial	Codex	crates/hosts; Digest auth and auth-int replay
+src/slic3r/Utils/Http.cpp	1066	partial	Codex	crates/hosts; MD5-sess, SHA-256 and auth-int upload replay
 src/slic3r/Utils/Http.hpp	222	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ICameraSignalingChannel.hpp	39	todo		
 src/slic3r/Utils/ICloudServiceAgent.hpp	495	todo		
@@ -1547,14 +1547,14 @@ src/slic3r/Utils/Obico.cpp	220	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Obico.hpp	51	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/OctoPrint.cpp	1176	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/OctoPrint.hpp	143	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/OrcaCloudServiceAgent.cpp	3982	todo		
-src/slic3r/Utils/OrcaCloudServiceAgent.hpp	515	todo		
+src/slic3r/Utils/OrcaCloudServiceAgent.cpp	3982	partial	Codex	crates/cloud; profile UUIDs, loopback sync CRUD and encrypted token format; OAuth lifecycle open
+src/slic3r/Utils/OrcaCloudServiceAgent.hpp	515	partial	Codex	crates/cloud; profile sync records and authenticated request client
 src/slic3r/Utils/OrcaPrinterAgent.cpp	190	todo		
 src/slic3r/Utils/OrcaPrinterAgent.hpp	94	todo		
 src/slic3r/Utils/PaintCLI.cpp	208	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
 src/slic3r/Utils/PaintCLI.hpp	31	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
-src/slic3r/Utils/PresetUpdater.cpp	1927	todo		
-src/slic3r/Utils/PresetUpdater.hpp	87	todo		
+src/slic3r/Utils/PresetUpdater.cpp	1927	partial	Codex	crates/cloud; resource version eligibility; update installation open
+src/slic3r/Utils/PresetUpdater.hpp	87	partial	Codex	crates/cloud; resource version gate
 src/slic3r/Utils/PrintHost.cpp	514	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/PrintHost.hpp	171	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/PrinterNetworkTypes.hpp	34	todo		
@@ -1578,14 +1578,14 @@ src/slic3r/Utils/SnapmakerPrinterAgent.cpp	238	todo
 src/slic3r/Utils/SnapmakerPrinterAgent.hpp	26	todo		
 src/slic3r/Utils/TCPConsole.cpp	221	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/TCPConsole.hpp	112	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/UltiMaker.cpp	666	partial	Codex	crates/hosts; credential request replay
+src/slic3r/Utils/UltiMaker.cpp	666	partial	Codex	crates/hosts; credential request and isolated DSF start replay
 src/slic3r/Utils/UltiMaker.hpp	71	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/UndoRedo.cpp	1402	todo		
 src/slic3r/Utils/UndoRedo.hpp	196	todo		
 src/slic3r/Utils/WebSocketClient.hpp	105	todo		
 src/slic3r/Utils/WxFontUtils.cpp	393	todo		
 src/slic3r/Utils/WxFontUtils.hpp	78	todo		
-src/slic3r/Utils/bambu_networking.hpp	567	partial	Codex	crates/device; print job parameter fields
+src/slic3r/Utils/bambu_networking.hpp	567	partial	Codex	crates/device; PrintParams fields replayed against the C++ struct
 src/slic3r/Utils/json_diff.cpp	286	partial	Codex	crates/device; bed and fan reports restored from full and delta messages
 src/slic3r/Utils/json_diff.hpp	37	todo		
 src/slic3r/Utils/minilzo_extension.cpp	55	todo		

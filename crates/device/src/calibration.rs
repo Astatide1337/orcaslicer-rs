@@ -49,7 +49,7 @@ pub struct Calibration {
 }
 
 impl Calibration {
-    pub(crate) fn apply(&mut self, report: &Value) {
+    pub(crate) fn apply(&mut self, report: &Value, modern: Option<&crate::AmsInventory>) {
         match report["command"].as_str() {
             Some("extrusion_cali_get_result") => {
                 self.pa_finished =
@@ -59,7 +59,15 @@ impl Calibration {
                     .and_then(|items| {
                         items
                             .iter()
-                            .map(|item| pressure(item, report.get("nozzle_diameter")))
+                            .map(|item| {
+                                let mut row = pressure(item, report.get("nozzle_diameter"))?;
+                                if let Some(inventory) = modern
+                                    && item.get("tray_id").is_some()
+                                {
+                                    row.tray_id = inventory.tray_index(row.ams_id, row.slot_id).unwrap_or(-1);
+                                }
+                                Some(row)
+                            })
                             .collect::<Option<Vec<_>>>()
                     })
                     .unwrap_or_default();

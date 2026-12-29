@@ -2152,6 +2152,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-cloud"
+version = "2.5.5"
+dependencies = [
+ "base64",
+ "ring",
+ "semver",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "orca-config"
 version = "2.5.5"
 dependencies = [
@@ -2410,6 +2425,7 @@ dependencies = [
  "stepmesh",
  "usvg",
  "zip",
+ "zune-jpeg",
 ]
 
 [[package]]

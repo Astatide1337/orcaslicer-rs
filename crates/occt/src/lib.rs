@@ -346,7 +346,16 @@ pub fn prism(points: &[Point], height: f64) -> Option<Vec<Face>> {
     }
     let u = if area < 0. { -1. } else { 1. };
     let [x, y] = center.map(|c| c / weight);
-    let uv: Vec<_> = points.iter().map(|p| [(p[0] - x) * u, p[1] - y]).collect();
+    let mut uv: Vec<_> = points.iter().map(|p| [(p[0] - x) * u, p[1] - y]).collect();
+    // ModelHealer::fixFaceBoundaries visits the first edge first. Its
+    // start is replaced by the previous pcurve's end. Later joins take
+    // the following edge's start. ProjLib_Plane normalizes the projected
+    // gp_Dir again when constructing gp_Dir2d.
+    let closing = sub(points[0], points[n - 1]);
+    let len = norm2(closing).sqrt();
+    let projected = [closing[0] / len * u, closing[1] / len];
+    let norm = norm2(projected).sqrt();
+    uv[0] = [0, 1].map(|i| uv[n - 1][i] + len * (projected[i] / norm));
     let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
     for p in &uv {
         for k in 0..2 {
