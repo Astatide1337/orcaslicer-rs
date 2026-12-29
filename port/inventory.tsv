@@ -1521,7 +1521,7 @@ src/slic3r/Utils/FontConfigHelp.cpp	163	todo
 src/slic3r/Utils/FontConfigHelp.hpp	26	todo		
 src/slic3r/Utils/HexFile.cpp	114	todo		
 src/slic3r/Utils/HexFile.hpp	35	todo		
-src/slic3r/Utils/Http.cpp	1066	partial	Codex	crates/hosts; Digest auth and auth-int replay
+src/slic3r/Utils/Http.cpp	1066	partial	Codex	crates/hosts; MD5-sess, SHA-256 and auth-int upload replay
 src/slic3r/Utils/Http.hpp	222	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ICameraSignalingChannel.hpp	39	todo		
 src/slic3r/Utils/ICloudServiceAgent.hpp	495	todo		
@@ -1578,7 +1578,7 @@ src/slic3r/Utils/SnapmakerPrinterAgent.cpp	238	todo
 src/slic3r/Utils/SnapmakerPrinterAgent.hpp	26	todo		
 src/slic3r/Utils/TCPConsole.cpp	221	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/TCPConsole.hpp	112	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/UltiMaker.cpp	666	partial	Codex	crates/hosts; credential request replay
+src/slic3r/Utils/UltiMaker.cpp	666	partial	Codex	crates/hosts; credential request and isolated DSF start replay
 src/slic3r/Utils/UltiMaker.hpp	71	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/UndoRedo.cpp	1402	todo		
 src/slic3r/Utils/UndoRedo.hpp	196	todo		
