@@ -1,9 +1,9 @@
 use std::{env, path::PathBuf};
 
 use orca_hosts::{
-    AstroBox, Connection, CrealityPrint, DigestCredentials, Duet, ElegooLink, Esp3d, FlashAir, Flashforge, HostError,
-    Mks, Moonraker, Obico, OctoPrint, PostUploadAction, PrintHost, PrinterOs, Progress, PrusaHost, PrusaService,
-    Repetier, SimplyPrint, SimplyPrintTokens, UltiMaker, Upload, UploadObserver,
+    AstroBox, Connection, CrealityPrint, DigestCredentials, Duet, ElegooLink, Esp3d, FlashAir, Flashforge,
+    FlashforgeDiscovery, HostError, Mks, Moonraker, Obico, OctoPrint, PostUploadAction, PrintHost, PrinterOs, Progress,
+    PrusaHost, PrusaService, Repetier, SimplyPrint, SimplyPrintTokens, UltiMaker, Upload, UploadObserver,
 };
 use serde_json::json;
 
@@ -37,6 +37,98 @@ fn main() {
         ca_file: (!args[10].is_empty()).then(|| PathBuf::from(&args[10])),
         timeout: (args[4] == "timeout").then(|| std::time::Duration::from_secs(1)),
     };
+    let operation = args[4].as_str();
+    let specialized = match operation {
+        "discover" => {
+            let loopback = std::net::Ipv4Addr::LOCALHOST;
+            let discovery = FlashforgeDiscovery {
+                timeout: std::time::Duration::from_millis(250),
+                idle_timeout: std::time::Duration::from_millis(100),
+                ..Default::default()
+            };
+            Some(match discovery.discover(loopback, &[loopback]) {
+                Ok(printers) => json!({"ok":true, "storages":[], "events":[], "list":printers.iter()
+                    .map(|p| json!([p.name,p.serial_number,p.ip_address])).collect::<Vec<_>>()}),
+                Err(error) => json!({"ok":false, "storages":[], "events":[["error", error.to_string()]], "list":[]}),
+            })
+        }
+        "oauth" => {
+            let host = SimplyPrint {
+                api: connection.host.clone(),
+                connection: Connection { host: "https://simplyprint.io".into(), ..connection.clone() },
+                tokens: Default::default(),
+            };
+            let callback = host.listen_for_login().unwrap();
+            println!("{}", callback.authorization_url());
+            use std::io::Write as _;
+            std::io::stdout().flush().unwrap();
+            Some(match callback.wait(&host, std::time::Duration::from_secs(10), || false) {
+                Ok(()) => {
+                    let tokens = host.tokens.lock().unwrap();
+                    json!({"ok":true, "storages":[], "events":[], "list":[tokens.access_token, tokens.refresh_token]})
+                }
+                Err(error) => json!({"ok":false, "storages":[], "events":[["error",error.to_string()]]}),
+            })
+        }
+        "login" => {
+            let host = PrinterOs { connection: connection.clone(), printer_model: "Mock Model".into() };
+            let mut events = Vec::new();
+            Some(
+                match host.begin_login().and_then(|(token, url)| {
+                    events.push(("open_url", url));
+                    host.wait_for_login(&token, || false)
+                }) {
+                    Ok((session, email)) => json!({"ok":true, "storages":[], "events":events, "list":[session,email]}),
+                    Err(error) => {
+                        events.push(("error", error.to_string()));
+                        json!({"ok":false, "storages":[], "events":events})
+                    }
+                },
+            )
+        }
+        "pair" => {
+            connection.host = connection.host.trim_start_matches("http://").into();
+            let host = UltiMaker {
+                connection: connection.clone(),
+                credentials: DigestCredentials { username: String::new(), password: String::new() },
+            };
+            Some(match host.request_credentials() {
+                Ok(pair) => json!({"ok":true, "storages":[], "events":[["pairing",
+                    format!("Username: {}  Password: {}", pair.username, pair.password)]]}),
+                Err(HostError::Rejected) => {
+                    json!({"ok":false, "storages":[], "events":[["error","generate_auth_creds"]]})
+                }
+                Err(error) => json!({"ok":false, "storages":[], "events":[["error",error.to_string()]]}),
+            })
+        }
+        "boxes" => {
+            let (reply, no_cfs) = CrealityPrint(connection.clone()).query_boxes_info();
+            Some(json!({"ok":true, "storages":[], "events":[], "list":[reply, no_cfs.to_string()]}))
+        }
+        "materials" => {
+            let host =
+                Flashforge { connection: connection.clone(), serial_number: "dummy-serial".into(), klipper: false };
+            Some(match host.material_slots() {
+                Ok((station, slots)) => {
+                    let mut list = vec![json!(station)];
+                    list.extend(
+                        slots.into_iter().map(|slot| {
+                            json!([slot.slot_id, slot.has_filament, slot.material_name, slot.material_color])
+                        }),
+                    );
+                    json!({"ok":true, "storages":[], "events":[], "list":list})
+                }
+                Err(error) => {
+                    json!({"ok":false, "storages":[], "events":[["error",error.to_string()]], "list":[false]})
+                }
+            })
+        }
+        _ => None,
+    };
+    if let Some(result) = specialized {
+        println!("{result}");
+        return;
+    }
     let host: Box<dyn PrintHost> = match args[1].as_str() {
         "creality" => Box::new(CrealityPrint(connection)),
         "ultimaker" => {
@@ -109,7 +201,6 @@ fn main() {
     let mut observer = Observer { cancel: args[9] == "cancel", ..Observer::default() };
     let mut storages = Vec::new();
     let mut list = None;
-    let operation = args[4].as_str();
     let result = match operation {
         "test" | "timeout" => host.test(),
         "groups" => host.groups().map(|items| list = Some(items)),

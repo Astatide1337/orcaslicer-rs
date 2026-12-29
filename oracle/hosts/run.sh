@@ -20,8 +20,13 @@ for option in "$@"; do
             record=1
             ;;
         --advanced)
-            main=oracle/hosts/advanced.cpp
-            export ORCA_REFERENCE_UTILS='Http PrintHost OctoPrint CrealityPrint UltiMaker ElegooLink Flashforge TCPConsole'
+            main="$work/source/advanced.cpp"
+            mkdir -p "$work/source"
+            cp oracle/hosts/advanced.cpp "$main"
+            cp -r oracle/hosts/stubs "$work/source/stubs"
+            python3 oracle/hosts/stub_discovery.py "${ORCA_REFERENCE_SOURCE:-$HOME/.local/share/orcaslicer-rs/reference}" "$work/source"
+            export ORCA_REFERENCE_UTILS='Http PrintHost OctoPrint CrealityPrint UltiMaker ElegooLink Duet TCPConsole'
+            export ORCA_REFERENCE_ORACLE_UNITS=Flashforge.cpp
             args+=(--count 0)
             ;;
         --cloud)
@@ -30,7 +35,7 @@ for option in "$@"; do
             cp oracle/hosts/cloud.cpp "$main"
             python3 oracle/hosts/stub_cloud_ui.py "${ORCA_REFERENCE_SOURCE:-$HOME/.local/share/orcaslicer-rs/reference}" "$work/source"
             export ORCA_REFERENCE_UTILS='Http PrintHost'
-            export ORCA_REFERENCE_ORACLE_UNITS='SimplyPrint.cpp 3DPrinterOS.cpp OAuthJob.cpp'
+            export ORCA_REFERENCE_ORACLE_UNITS='SimplyPrint.cpp 3DPrinterOS.cpp OAuthJob.cpp HttpServer.cpp'
             args+=(--count 0)
             ;;
     esac
