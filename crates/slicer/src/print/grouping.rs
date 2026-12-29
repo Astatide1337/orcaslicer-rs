@@ -459,8 +459,10 @@ impl<'a> Rules<'a> {
         let (_, mut forbidden) = unprintable_limits(physical, &self.geometric);
         if !self.several() {
             for nozzle in nozzles {
-                forbidden[nozzle.extruder]
-                    .extend(used.iter().filter(|f| self.volumes[**f].contains(&(nozzle.volume as usize))));
+                // ToolOrdering.cpp bounds the volume exclusions by the two
+                // left/right limits even when the nozzle list is longer.
+                let Some(limit) = forbidden.get_mut(nozzle.extruder) else { continue };
+                limit.extend(used.iter().filter(|f| self.volumes[**f].contains(&(nozzle.volume as usize))));
             }
             let [a, b] = &mut forbidden;
             let both: Set = used.iter().copied().filter(|f| a.contains(f) && b.contains(f)).collect();
@@ -473,11 +475,7 @@ impl<'a> Rules<'a> {
     /// what the nozzles hold by then. `custom` has the orders that the settings give, counted from 1.
     pub(super) fn plan(&self, layers: &Layers, custom: &Layers, status: &mut Status) -> Result<NozzleGroups> {
         let c = self.c;
-        if c.nozzle_diameter.len() > 2 {
-            return Err(Error::Unported(
-                "Moving filaments between more than two extruders, which crashes the original,",
-            ));
-        }
+
         let master = (c.master_extruder_id - 1).max(0) as usize;
         let used = used_filaments(layers);
         let physical = self.physical(&used);
@@ -602,9 +600,7 @@ impl<'a> Rules<'a> {
         let c = self.c;
         let n = c.filament_colour.len();
         let several = self.several();
-        if c.nozzle_diameter.len() > 2 {
-            return Err(Error::Unported("Assigning filaments to more than two extruders, which crashes the original,"));
-        }
+
         let nozzles = all_nozzles(c);
         if nozzles.is_empty() {
             return Err(Error::Slicing("No valid nozzle found. Please check nozzle count.".into()));
@@ -624,7 +620,7 @@ impl<'a> Rules<'a> {
         let heads: Vec<usize> = nozzles.iter().map(|n| n.extruder).collect();
         let kinds: Vec<usize> = nozzles.iter().map(|n| n.volume as usize).collect();
         let bowden = |e: usize| c.extruder_type.get(e) == Some(&(ExtruderType::Bowden as i32));
-        let prefer_support = [bowden(0), bowden(1)];
+        let prefer_support: Vec<_> = (0..c.nozzle_diameter.len()).map(bowden).collect();
         let (load, unload) = (c.machine_load_filament_time, c.machine_unload_filament_time);
         let matrices = flush_matrices(c, true)?;
         let custom: Layers = (0..layers.len()).map(|i| custom_order(c, i).unwrap_or_default()).collect();
@@ -636,7 +632,7 @@ impl<'a> Rules<'a> {
             forbidden_extruders: &forbidden,
             forbidden_volumes: &self.volumes,
             support_only: &self.support_only,
-            prefer_support: &prefer_support[..c.nozzle_diameter.len()],
+            prefer_support: &prefer_support,
             capacity: &capacity,
             master,
             best_fit: false,
@@ -668,7 +664,7 @@ impl<'a> Rules<'a> {
         } else if several && mode == FilamentMapMode::AutoForMatch {
             // Nothing tells which filaments the printer holds.
             return Err(Error::Slicing("Empty ams filament in For-Match mode.".into()));
-        } else if !several && used.iter().any(is_tpu) {
+        } else if !several && master < 2 && used.iter().any(is_tpu) {
             (0..n).map(|f| if used.contains(&f) && is_tpu(&f) { master } else { 1 - master }).collect()
         } else {
             let map = grouping.solve(Budget::default()).map;
@@ -715,7 +711,7 @@ impl<'a> Rules<'a> {
     pub(super) fn check(&self, used: &[usize], map: &[i32]) -> Result<()> {
         for &f in used.iter().filter(|_| self.bambu) {
             let extruder = map[f] - 1;
-            if *get_at(&self.c.filament_printable, f) >> extruder & 1 == 0 {
+            if !(0..32).contains(&extruder) || *get_at(&self.c.filament_printable, f) >> extruder & 1 == 0 {
                 let (name, side) = (get_at(&self.c.filament_type, f), if extruder == 0 { "left" } else { "right" });
                 return Err(Error::Slicing(format!("Grouping error: {name} cannot be placed in the {side} nozzle")));
             }

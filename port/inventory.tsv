@@ -253,8 +253,8 @@ src/libslic3r/Format/ProjectStrategy.hpp	78	todo
 src/libslic3r/Format/ResourcePathUtils.hpp	243	todo		
 src/libslic3r/Format/SL1.cpp	543	partial	crates/sla/src/lib.rs,crates/sla/src/archive.rs	oracle/sla/run.sh,oracle/sla/stats.sh
 src/libslic3r/Format/SL1.hpp	73	todo		
-src/libslic3r/Format/STEP.cpp	793	partial	crates/project	oracle/formats/tessellation.py,oracle/formats/planar.py,oracle/formats/solids.py
-src/libslic3r/Format/STEP.hpp	133	partial	crates/project	oracle/formats/tessellation.py,oracle/formats/planar.py,oracle/formats/solids.py
+src/libslic3r/Format/STEP.cpp	793	partial	crates/project	oracle/formats/tessellation.py,oracle/formats/planar.py,oracle/formats/solids.py,oracle/formats/step_options.py
+src/libslic3r/Format/STEP.hpp	133	partial	crates/project	oracle/formats/tessellation.py,oracle/formats/planar.py,oracle/formats/solids.py,oracle/formats/step_options.py
 src/libslic3r/Format/STL.cpp	65	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/STL.hpp	21	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ZipperArchiveImport.cpp	156	partial	crates/project	oracle/formats/archives.py
@@ -325,7 +325,7 @@ src/libslic3r/GCode/TimelapsePosPicker.cpp	685	ported	crates/gcode/src/timelapse
 src/libslic3r/GCode/TimelapsePosPicker.hpp	93	ported	crates/gcode/src/timelapse.rs	oracle/gcode/timelapse.cpp seeds 113 and 968, oracle/export/compare.py s39
 src/libslic3r/GCode/ToolOrderUtils.cpp	1493	ported	crates/toolorder	oracle/toolorder/run.sh
 src/libslic3r/GCode/ToolOrderUtils.hpp	216	ported	crates/toolorder	oracle/toolorder/run.sh
-src/libslic3r/GCode/ToolOrdering.cpp	3756	partial	crates/slicer/src/print/tool_ordering.rs	oracle/toolordering/run.sh
+src/libslic3r/GCode/ToolOrdering.cpp	3756	partial	crates/slicer/src/print/tool_ordering.rs	oracle/toolordering/run.sh; oracle/export/compare.py s9320_ expanded head lists
 src/libslic3r/GCode/ToolOrdering.hpp	451	partial	crates/slicer/src/print/tool_ordering.rs	oracle/toolordering/run.sh
 src/libslic3r/GCode/WipePathHelpers.cpp	962	ported	crates/export/src/wipe_path.rs	oracle/wipe_path/run.sh
 src/libslic3r/GCode/WipePathHelpers.hpp	101	ported	crates/export/src/wipe_path.rs	oracle/wipe_path/run.sh
@@ -335,7 +335,7 @@ src/libslic3r/GCode/WipeTower2.cpp	2806	partial	crates/wipetower	oracle/wipetowe
 src/libslic3r/GCode/WipeTower2.hpp	462	partial	crates/wipetower	oracle/wipetower/run.sh
 src/libslic3r/GCode/WipeTowerEstimate.cpp	285	ported	crates/wipetower	oracle/wipetower/run.sh
 src/libslic3r/GCode/WipeTowerEstimate.hpp	73	ported	crates/wipetower	oracle/wipetower/run.sh
-src/libslic3r/GCode.cpp	11845	partial	crates/seams/src/wall.rs,crates/export/src/timelapse.rs,crates/export/src/calibration.rs	oracle/seams/run.sh oracle/export/compare.py s7; crates/export/src/travel.rs tree retraction; crates/export/src/masses.rs oracle/cli/options.py 3; oracle/export/compare.py s39 timelapse and initial tool; oracle/calibration/compare.py DIR 9200 3 --extended; oracle/cli/project.py 9306 120 1 seams; oracle/export/compare.py s9304_
+src/libslic3r/GCode.cpp	11845	partial	crates/seams/src/wall.rs,crates/export/src/timelapse.rs,crates/export/src/calibration.rs	oracle/seams/run.sh oracle/export/compare.py s7; crates/export/src/travel.rs tree retraction; crates/export/src/masses.rs oracle/cli/options.py 3; oracle/export/compare.py s39 timelapse and initial tool; oracle/calibration/compare.py DIR 9200 3 --extended; oracle/cli/project.py 9306 120 1 seams; oracle/export/compare.py s9304_; oracle/export/compare.py s931 IMEX
 src/libslic3r/GCode.hpp	1092	todo		
 src/libslic3r/GCodeReader.cpp	382	ported	crates/gcode/src/reader.rs	oracle/gcode/run.sh
 src/libslic3r/GCodeReader.hpp	217	ported	crates/gcode/src/reader.rs	oracle/gcode/run.sh
@@ -365,10 +365,10 @@ src/libslic3r/Geometry.hpp	580	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/I18N.hpp	37	partial	crates/i18n,crates/gui	oracle/i18n/compare.py
 src/libslic3r/IMEXArrange.cpp	220	todo		
 src/libslic3r/IMEXArrange.hpp	101	todo		
-src/libslic3r/IMEXHelpers.cpp	689	todo		
-src/libslic3r/IMEXHelpers.hpp	597	todo		
-src/libslic3r/IMEXZones.cpp	379	todo		
-src/libslic3r/IMEXZones.hpp	94	todo		
+src/libslic3r/IMEXHelpers.cpp	689	partial	crates/export/src/imex.rs	oracle/export/compare.py s931
+src/libslic3r/IMEXHelpers.hpp	597	partial	crates/export/src/imex.rs	oracle/export/compare.py s931
+src/libslic3r/IMEXZones.cpp	379	partial	crates/export/src/imex.rs	oracle/export/compare.py s931
+src/libslic3r/IMEXZones.hpp	94	partial	crates/export/src/imex.rs	oracle/export/compare.py s931
 src/libslic3r/InstanceLock.cpp	170	todo		
 src/libslic3r/InstanceLock.hpp	60	todo		
 src/libslic3r/Int128.hpp	301	partial	crates/geometry	oracle/geometry/run.sh
@@ -613,7 +613,7 @@ src/libslic3r/TryCatchSignal.cpp	5	todo
 src/libslic3r/TryCatchSignal.hpp	20	todo		
 src/libslic3r/TryCatchSignalSEH.cpp	43	todo		
 src/libslic3r/TryCatchSignalSEH.hpp	27	todo		
-src/libslic3r/Utils.hpp	866	todo		
+src/libslic3r/Utils.hpp	866	partial	Codex	crates/gcode processor/export.rs covers print-duration formatting; remaining utility functions still open
 src/libslic3r/VariableWidth.cpp	248	ported	crates/fill	oracle/fill/run.sh,oracle/perimeters/classic.sh
 src/libslic3r/VariableWidth.hpp	15	ported	crates/fill	oracle/fill/run.sh,oracle/perimeters/classic.sh
 src/libslic3r/Zipper.cpp	155	todo		
@@ -1483,14 +1483,14 @@ src/slic3r/Utils/BBLPrinterAgent.cpp	856	todo
 src/slic3r/Utils/BBLPrinterAgent.hpp	132	todo		
 src/slic3r/Utils/Bonjour.cpp	1228	partial	Codex	crates/hosts; IPv4 and IPv6 loopback replay
 src/slic3r/Utils/Bonjour.hpp	301	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/BoostProcessCompat.hpp	23	todo		
+src/slic3r/Utils/BoostProcessCompat.hpp	23	ported	Codex	Boost header/version selection has no Rust equivalent; process creation uses std::process::Command. Original media and GUI process callers remain separate ports.
 src/slic3r/Utils/CalibUtils.cpp	2075	partial	crates/calibration/src/flow.rs,crates/calibration/src/setup.rs	oracle/calibration/compare.py DIR 9200 3 --extended
 src/slic3r/Utils/CalibUtils.hpp	110	todo		
 src/slic3r/Utils/CloudDeleteQueue.cpp	205	todo		
 src/slic3r/Utils/CloudDeleteQueue.hpp	114	todo		
 src/slic3r/Utils/CloudProvider.hpp	11	todo		
-src/slic3r/Utils/ColorSpaceConvert.cpp	260	todo		
-src/slic3r/Utils/ColorSpaceConvert.hpp	26	todo		
+src/slic3r/Utils/ColorSpaceConvert.cpp	260	partial	Codex	orca-device mapping implements RGB to Lab and DeltaE76; other color conversions open
+src/slic3r/Utils/ColorSpaceConvert.hpp	26	partial	Codex	orca-device mapping implements RGB to Lab and DeltaE76; other color conversions open
 src/slic3r/Utils/CrealityCfs.cpp	89	todo		
 src/slic3r/Utils/CrealityCfs.hpp	19	todo		
 src/slic3r/Utils/CrealityHostDiscovery.cpp	152	todo		
@@ -1507,8 +1507,8 @@ src/slic3r/Utils/ElegooLink.cpp	1309	partial	Codex	crates/hosts; see docs/STATUS
 src/slic3r/Utils/ElegooLink.hpp	103	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/EmbossStyleManager.cpp	861	todo		
 src/slic3r/Utils/EmbossStyleManager.hpp	325	todo		
-src/slic3r/Utils/FileHelp.cpp	30	todo		
-src/slic3r/Utils/FileHelp.hpp	13	todo		
+src/slic3r/Utils/FileHelp.cpp	30	partial	Codex	orca-presets bed asset size and slash helpers; GUI callers open
+src/slic3r/Utils/FileHelp.hpp	13	partial	Codex	orca-presets bed asset size and slash helpers; GUI callers open
 src/slic3r/Utils/FileTransferUtils.cpp	231	todo		
 src/slic3r/Utils/FileTransferUtils.hpp	254	todo		
 src/slic3r/Utils/FixModelByCgal.cpp	118	todo		
@@ -1519,8 +1519,8 @@ src/slic3r/Utils/Flashforge.cpp	711	partial	Codex	crates/hosts; discovery, mater
 src/slic3r/Utils/Flashforge.hpp	80	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/FontConfigHelp.cpp	163	todo		
 src/slic3r/Utils/FontConfigHelp.hpp	26	todo		
-src/slic3r/Utils/HexFile.cpp	114	todo		
-src/slic3r/Utils/HexFile.hpp	35	todo		
+src/slic3r/Utils/HexFile.cpp	114	todo	Codex	Only listed by CMake; no constructor/type callers elsewhere in pinned src. No used behavior to port.
+src/slic3r/Utils/HexFile.hpp	35	todo	Codex	Only included by HexFile.cpp; no callers in pinned src.
 src/slic3r/Utils/Http.cpp	1066	partial	Codex	crates/hosts; MD5-sess, SHA-256 and auth-int upload replay
 src/slic3r/Utils/Http.hpp	222	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ICameraSignalingChannel.hpp	39	todo		
@@ -1547,8 +1547,8 @@ src/slic3r/Utils/Obico.cpp	220	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Obico.hpp	51	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/OctoPrint.cpp	1176	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/OctoPrint.hpp	143	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/OrcaCloudServiceAgent.cpp	3982	partial	Codex	crates/cloud; profile UUIDs, loopback sync CRUD and encrypted token format; OAuth lifecycle open
-src/slic3r/Utils/OrcaCloudServiceAgent.hpp	515	partial	Codex	crates/cloud; profile sync records and authenticated request client
+src/slic3r/Utils/OrcaCloudServiceAgent.cpp	3982	partial	Codex	orca-cloud sync, encrypted sessions, PKCE token exchange and refresh; Windows keychain, browser lifecycle and cross-process coordination open
+src/slic3r/Utils/OrcaCloudServiceAgent.hpp	515	partial	Codex	orca-cloud sync and token exchange APIs; GUI and keychain integration open
 src/slic3r/Utils/OrcaPrinterAgent.cpp	190	todo		
 src/slic3r/Utils/OrcaPrinterAgent.hpp	94	todo		
 src/slic3r/Utils/PaintCLI.cpp	208	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
@@ -1587,7 +1587,7 @@ src/slic3r/Utils/WxFontUtils.cpp	393	todo
 src/slic3r/Utils/WxFontUtils.hpp	78	todo		
 src/slic3r/Utils/bambu_networking.hpp	567	partial	Codex	crates/device; PrintParams fields replayed against the C++ struct
 src/slic3r/Utils/json_diff.cpp	286	partial	Codex	crates/device; bed and fan reports restored from full and delta messages
-src/slic3r/Utils/json_diff.hpp	37	todo		
+src/slic3r/Utils/json_diff.hpp	37	partial	Codex	orca-device PushDecoder covers full and delta printer status; remaining methods tracked on json_diff.cpp
 src/slic3r/Utils/minilzo_extension.cpp	55	todo		
 src/slic3r/Utils/minilzo_extension.hpp	16	todo		
 src/slic3r/Utils/wxInspectorPlugins/CustomWidgetsPlugin.cpp	283	todo		

@@ -14,6 +14,7 @@
 #include <openssl/sha.h>
 #include <iostream>
 #include <random>
+#include <mutex>
 
 using json = nlohmann::json;
 using Slic3r::Http;
@@ -39,7 +40,22 @@ std::string get_json_string_field(const json& body, const std::string& key)
     return body.is_object() && body.contains(key) && body[key].is_string() ? body[key].get<std::string>() : "";
 }
 
+namespace auth_constants { constexpr auto TOKEN_PATH = "/auth/v1/token"; }
 struct OrcaCloudServiceAgent {
+    std::string auth_base_url;
+    std::mutex headers_mutex;
+    std::recursive_mutex state_mutex;
+    std::map<std::string, std::string> extra_headers{{"apikey","mock-key"}};
+    std::map<std::string, std::string> auth_headers;
+    std::function<void(bool, const std::string&)> on_login_complete_handler;
+    json session;
+    bool http_post_token(const std::string&, std::string*, unsigned*, const std::string&);
+    bool set_user_session(const json&, bool);
+    bool set_user_session(const std::string&, const std::string& id, const std::string& username,
+                          const std::string& nickname, const std::string& avatar, const std::string&) {
+        session = {{"user",id},{"username",username},{"nickname",nickname},{"avatar",avatar}};
+        return true;
+    }
     std::string base;
     SyncState sync_state;
     static std::string generate_uuid_for_setting_id(const std::string&, const std::string&);
@@ -107,6 +123,17 @@ json replay(const json& input)
     agent.base = input.at("endpoint");
     if (agent.base.rfind("http://127.0.0.1:", 0) != 0 || agent.base.find_first_not_of("0123456789", sizeof("http://127.0.0.1:") - 1) != std::string::npos)
         throw std::runtime_error("Expected numeric loopback endpoint");
+    if (op == "pkce" || op == "refresh_token") {
+        agent.auth_base_url = agent.base;
+        json body = op == "pkce" ? json{{"auth_code",input.at("code")},{"code_verifier",input.at("verifier")}}
+                                 : json{{"refresh_token",input.at("token")}};
+        unsigned status = 0;
+        std::string response;
+        agent.http_post_token(body.dump(), &response, &status, agent.base + auth_constants::TOKEN_PATH + "?grant_type=" + op);
+        if (status < 200 || status >= 300) return {{"status",status}};
+        const auto reply = json::parse(response, nullptr, false);
+        return agent.set_user_session(reply, false) ? agent.session : json();
+    }
     if (op == "pull") {
         agent.sync_state.last_sync_timestamp = input.value("cursor", 0);
         json result;
