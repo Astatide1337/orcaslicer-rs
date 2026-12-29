@@ -117,7 +117,7 @@ fn replay(case: &Value, expected: &Value, recorded: bool) {
         let mut app = App::new(&root);
         assert!(app.desktop.start(temp.path(), &[]).unwrap());
         app.start_profiles().unwrap();
-        app.settings.install(&mut app.desktop, &root, "BBL", "Bambu Lab A1 0.4 nozzle", &mut app.editor.scene).unwrap();
+        app.install_printer("BBL", "Bambu Lab A1", "0.4").unwrap();
         app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
         app.editor.command("arrange").unwrap();
         let job = job::Job::start(app.editor.scene.clone(), app.editor.revision, cli, false);

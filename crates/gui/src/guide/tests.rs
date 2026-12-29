@@ -1,0 +1,136 @@
+use super::*;
+use crate::guide::pages::{card_name, vendor_title};
+use serde_json::Value as Json;
+
+fn text(v: &Json) -> String {
+    v.as_str().unwrap().to_owned()
+}
+fn split(v: &Json) -> Vec<String> {
+    text(v).split(';').filter(|s| !s.is_empty()).map(String::from).collect()
+}
+fn guide(profile: &Json, selected: &Json) -> Guide {
+    let mut c = Catalogue::default();
+    for (m, selected) in profile["model"].as_array().unwrap().iter().zip(selected.as_array().unwrap()) {
+        c.models.push(Model {
+            vendor: text(&m["vendor"]),
+            id: text(&m["model"]),
+            name: text(&m["name"]),
+            nozzles: split(&m["nozzle_diameter"]),
+            materials: split(&m["materials"]),
+            cover: PathBuf::new(),
+            selected: split(selected),
+        });
+    }
+    for (name, f) in profile["filament"].as_object().unwrap() {
+        let f = Filament {
+            vendor: text(&f["vendor"]),
+            material: text(&f["type"]),
+            models: text(&f["models"]),
+            selected: f["selected"] == 1,
+        };
+        c.filaments.insert(name.clone(), f);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut g = Guide::new(Page::Printers, true, dir.path(), dir.path(), &AppConfig::default());
+    g.loading = None;
+    g.catalogue = c;
+    g.open(Page::Printers);
+    g
+}
+fn cards(g: &Guide) -> Json {
+    let shown = g.shown();
+    let vendor = |group: &[usize]| {
+        let models = &g.catalogue.models;
+        let vendor = &models[group[0]].vendor;
+        let cards: Vec<_> = group
+            .iter()
+            .map(|i| serde_json::json!([models[*i].id, card_name(vendor, &models[*i].name), g.marked_in(&[*i]) == 1]))
+            .collect();
+        let count = format!("{} / {}", g.marked_in(group), group.len());
+        serde_json::json!([vendor, vendor_title(vendor), count, cards])
+    };
+    g.groups(&shown).into_iter().map(vendor).collect()
+}
+fn items(b: &Browser) -> Json {
+    let rows: Vec<_> = b.items.iter().map(|i| serde_json::json!([i.name, i.on, b.visible(i)])).collect();
+    serde_json::json!([b.count(), rows])
+}
+/// The same clicks as in the original pages, which `oracle/guide/pages.mjs` runs.
+#[test]
+fn pages_match_the_reference() {
+    let stored = include_str!("../../../../oracle/guide/pages.jsonl");
+    let more = std::env::var_os("ORCA_GUIDE_PAGES").map(|path| fs::read_to_string(path).unwrap());
+    for (n, line) in more.as_deref().unwrap_or(stored).lines().enumerate() {
+        let case: Json = serde_json::from_str(line).unwrap();
+        let mut g = guide(&case["profile"], &case["selected"]);
+        for step in case["printers"].as_array().unwrap() {
+            let (action, shown) = (&step[0], g.shown());
+            match action[0].as_str().unwrap() {
+                "search" => g.search = text(&action[1]),
+                "vendor" => {
+                    let groups = g.groups(&shown);
+                    let group = groups.iter().find(|i| g.catalogue.models[i[0]].vendor == action[1]).unwrap();
+                    g.toggle_vendor(group);
+                }
+                "model" => {
+                    let same = |i: &&usize| g.key(**i) == (text(&action[1]), text(&action[2]));
+                    g.toggle(*shown.iter().find(same).unwrap());
+                }
+                _ => {}
+            }
+            assert_eq!(cards(&g), step[1], "case {n} {action}");
+        }
+        let marked: BTreeSet<_> = g.marked.iter().map(|(_, id)| id.as_str()).collect();
+        assert_eq!(serde_json::json!(marked), case["models"], "case {n}");
+        let any = !marked.is_empty();
+        assert_eq!(g.take_printers(), any);
+
+        g.open(Page::Filaments);
+        let b = &mut g.browser;
+        let columns = [&b.printers, &b.types, &b.vendors].map(|c| c.rows.iter().map(|r| &r.label).collect::<Vec<_>>());
+        assert_eq!(serde_json::json!(columns), case["columns"], "case {n}");
+        for step in case["filaments"].as_array().unwrap() {
+            let action = &step[0];
+            let index = |i: usize| action[i].as_u64().unwrap() as usize;
+            match action[0].as_str().unwrap() {
+                name @ ("toggle" | "column") => {
+                    let column = match index(1) {
+                        0 => &mut b.printers,
+                        1 => &mut b.types,
+                        _ => &mut b.vendors,
+                    };
+                    b.narrowed = true;
+                    if name == "toggle" {
+                        let row = &mut column.rows[index(2)];
+                        row.on = !row.on;
+                    } else {
+                        let all = !column.all();
+                        column.rows.iter_mut().for_each(|r| r.on = all);
+                    }
+                }
+                "text" => {
+                    b.filter = text(&action[1]);
+                    b.refilter();
+                }
+                "all" => b.check_visible(action[1] == 1),
+                "item" => b.items[index(1)].on ^= true,
+                "usual" => b.choose_usual(),
+                _ => {}
+            }
+            assert_eq!(items(b), step[1], "case {n} {action}");
+        }
+        let chosen = g.take_filaments().then(|| g.browser.chosen());
+        assert_eq!(serde_json::json!(chosen), case["chosen"], "case {n}");
+    }
+}
+
+/// The guide for printers alone does not show the stealth page, and must not change the choice.
+#[test]
+fn stealth_choice_is_kept() {
+    let mut app = AppConfig::default();
+    assert!(!stealth(&app));
+    for (value, on) in [("true".into(), true), (true.into(), true), ("1".into(), true), ("false".into(), false)] {
+        app.settings["app"]["stealth_mode"] = value;
+        assert_eq!(stealth(&app), on);
+    }
+}

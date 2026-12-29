@@ -144,6 +144,7 @@ pub(crate) fn make(print: &mut Print, order: &mut tools::ToolOrdering, kind: Wip
     if order.first.is_none() || order.layers.first().is_none_or(|l| !l.has_wipe_tower) {
         return Ok(None);
     }
+    print.validate_support_wipe_tower_layering()?;
     add_virtual_layers(print, order);
     let settings = &print.settings;
     let c = &settings.config;

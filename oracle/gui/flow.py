@@ -7,6 +7,7 @@ import ctypes
 import hashlib
 import html
 import json
+import math
 import os
 import re
 import socket
@@ -33,11 +34,14 @@ def drive():
         x.XFlush(display)
         time.sleep(delay)
 
-    def click(a, b, button=1):
+    def click(a, b, button=1, count=1):
         test.XTestFakeMotionEvent(display, -1, a, b, 0)
         flush(.35)
-        for on in (1, 0):
-            test.XTestFakeButtonEvent(display, button, on, 0)
+        for _ in range(count):
+            for on in (1, 0):
+                test.XTestFakeButtonEvent(display, button, on, 0)
+                flush(.07 if count > 1 else .35)
+        if count > 1:
             flush(.35)
 
     def key(name):
@@ -45,6 +49,14 @@ def drive():
         for on in (1, 0):
             test.XTestFakeKeyEvent(display, code, on, 0)
             flush(.08)
+
+    def select_all():
+        ctrl = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
+        test.XTestFakeKeyEvent(display, ctrl, 1, 0)
+        flush(.08)
+        key('a')
+        test.XTestFakeKeyEvent(display, ctrl, 0, 0)
+        flush(.08)
 
     def until(condition):
         end = time.monotonic() + 180
@@ -58,6 +70,7 @@ def drive():
         subprocess.run(['import', '-window', 'root', str(output / (name + '.png'))], check=True)
 
     output = Path(sys.argv[1]).resolve()
+    help_flow = bool(os.environ.get("ORCA_GUI_HELP"))
     cube = Path.home() / '.local/share/orcaslicer-rs/reference/tests/data/20mm_cube.obj'
     program = Path(os.environ.get('CARGO_TARGET_DIR', 'target'), 'release/orca-slicer').resolve()
     with tempfile.TemporaryDirectory(prefix='desktop-') as temp:
@@ -71,7 +84,11 @@ def drive():
                     archive.write(f'crates/gcode-viewer/tests/{name}.gcode', f'Metadata/plate_{plate}.gcode')
         env.pop('DBUS_SESSION_BUS_ADDRESS', None)
         env.update(XDG_CURRENT_DESKTOP='KDE', QT_QPA_PLATFORM='xcb', GDK_BACKEND='x11')
-        device = os.environ.get('ORCA_GUI_DEVICE')
+        dialogs = os.environ.get('ORCA_GUI_DIALOGS')
+        device = os.environ.get('ORCA_GUI_DEVICE') or dialogs
+        controls = device and os.environ.get('ORCA_GUI_DEVICE_CONTROLS')
+        if controls:
+            env['ORCA_GUI_FLEET'] = '1'
         if device:
             listener = socket.socket()
             listener.bind(('127.0.0.1', 0))
@@ -79,24 +96,77 @@ def drive():
             listener.settimeout(30)
             env['ORCA_GUI_DEVICE'] = str(listener.getsockname()[1])
             program = program.parent / 'examples/lan_monitor'
+        moonraker = None
+        if os.environ.get('ORCA_GUI_MOONRAKER'):
+            from oracle.gui.moonraker import Printer
+            moonraker = Printer(root, cube.parents[2] / 'resources')
         plugin = None
         if os.environ.get('ORCA_GUI_PLUGIN'):
             plugin = root / 'OrcaSlicer/orca_plugins/Probe'
             plugin.mkdir(parents=True)
             (plugin / 'Probe.py').write_bytes(Path('oracle/plugins/fixture.py').read_bytes())
+        plugins_dialog = os.environ.get('ORCA_GUI_PLUGINS')
+        if plugins_dialog:
+            wheel = root / 'probe-1-py3-none-any.whl'
+            with zipfile.ZipFile(wheel, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+                source = Path('oracle/plugins/fixture.py').read_text()
+                archive.writestr('probe.py', source.replace('Path(__file__).parent', 'Path(__file__).parent.parent'))
+                archive.writestr('probe-1.dist-info/METADATA', 'Name: Probe\nVersion: 1\nSummary: Local fixture\n')
+                archive.writestr('probe-1.dist-info/WHEEL', 'Wheel-Version: 1.0\nTag: py3-none-any\n')
+                archive.writestr('probe-1.dist-info/RECORD', 'probe.py,,\n')
+            tool = root / 'tools/kdialog'
+            tool.parent.mkdir()
+            tool.write_text('#!/bin/sh\ntest "$1" = --getopenfilename || exit 1\nprintf "%s\\n" "$PWD/probe-1-py3-none-any.whl"\n')
+            tool.chmod(0o700)
+            env['PATH'] = f"{tool.parent}:{env['PATH']}"
         if os.environ.get("ORCA_GUI_DESIGN"):
             config = root / "OrcaSlicer/OrcaSlicer.conf"
             if os.environ.get("ORCA_GUI_MCP"):
                 env["ORCA_CAD_MCP"] = str(root/"design.sock")
             config.parent.mkdir()
             config.write_text(json.dumps({"app": {"version": "2.5.5", "enable_cad_feature": True, "backup_switch": True, "backup_interval": "1"}}))
-        if os.environ.get('ORCA_GUI_PUBLISH'):
+        filament_flow = any(os.environ.get(f'ORCA_GUI_{mode}') for mode in ('MIXED', 'DECOMPOSE', 'GCODE_EDITOR', 'BED'))
+        if filament_flow or os.environ.get('ORCA_GUI_PUBLISH'):
             # Accepts the suggested name in the working folder.
             tool = root / 'tools/kdialog'
             tool.parent.mkdir()
             tool.write_text('#!/bin/sh\nprintf "%s\\n" "$2"\n')
             tool.chmod(0o755)
             env['PATH'] = f"{tool.parent}:{env['PATH']}"
+        help_server = None
+        requests = []
+        if help_flow:
+            from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+            from threading import Thread
+
+            class Releases(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    requests.append(self.path)
+                    body = json.dumps([{"tag_name": "v2.5.6", "prerelease": False,
+                                        "html_url": "https://github.com/OrcaSlicer/OrcaSlicer/releases/tag/v2.5.6",
+                                        "body": "## Loopback release notes\nA fixture for Check for Updates."}]).encode()
+                    if len(requests) > 1:
+                        body = b"[]"
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+                def log_message(self, *args):
+                    pass
+
+            help_server = ThreadingHTTPServer(("127.0.0.1", 0), Releases)
+            Thread(target=help_server.serve_forever, daemon=True).start()
+            config = root / "OrcaSlicer/OrcaSlicer.conf"
+            config.parent.mkdir(exist_ok=True)
+            config.write_text(json.dumps({"app": {"version": "2.5.5",
+                "version_check_url": f"http://127.0.0.1:{help_server.server_port}/latest"}}))
+            tools = root / "tools"
+            tools.mkdir()
+            chooser = tools / "kdialog"
+            chooser.write_text('#!/bin/sh\nprintf "%s\\n" "$2"\n')
+            chooser.chmod(0o755)
+            env["PATH"] = f"{tools}:{env['PATH']}"
         app = subprocess.Popen([program, cube], env=env, cwd=root)
         try:
             if device:
@@ -107,7 +177,7 @@ def drive():
                 # HMS.cpp selects its local resource by the three-byte device ID prefix.
                 printer.update(dev_id='093-loopback', dev_type='N2S')
                 client.sendall((json.dumps(printer) + '\n').encode())
-                def report(state):
+                def report(state, **overrides):
                     data = {'command': 'push_status', 'gcode_state': state, 'mc_percent': 45,
                             'bed_temper': 54.5, 'bed_target_temper': 55, 'nozzle_temper': 218,
                             'nozzle_target_temper': 220, 'chamber_temper': 32, 'fan_gear': 4210816,
@@ -119,16 +189,17 @@ def drive():
                                                        'tray_info_idx': 'GFL99', 'remain': 67,
                                                        'nozzle_temp_min': '190', 'nozzle_temp_max': '230',
                                                                  'tray_color': '00FF00FF'}, {'id': '2'}, {'id': '3'}]}]}}
+                    data.update(overrides)
                     client.sendall((json.dumps({'print': data}) + '\n').encode())
                 report('RUNNING')
-                if os.environ.get('ORCA_GUI_FLEET'):
+                if env.get('ORCA_GUI_FLEET'):
                     first = client
                     client, _ = listener.accept()
                     client.settimeout(10)
                     second = client
                     printer.update(dev_id='093-secondary', dev_name='Second')
                     client.sendall((json.dumps(printer) + '\n').encode())
-                    report('IDLE')
+                    report('IDLE', **({'cfg': '0', 'fun': '0', 'aux': '0', 'stat': '0'} if controls else {}))
                     client = first
                     report('IDLE')
             time.sleep(4)
@@ -165,16 +236,52 @@ def drive():
                             return True
                 return False
 
-            # Loading a vendor can take several frames on a busy machine.
-            # Wait for the wizard background and the second printer row.
             def pixels(crop):
                 return subprocess.check_output(['import', '-window', 'root', '-crop', crop,
                                                 '-depth', '8', 'gray:-'])
 
             def wizard_visible():
-                return min(pixels('8x8+654+261')) > 240
+                # A white page over a dimmed menu bar.
+                return min(pixels('8x8+300+600')) > 240 and max(pixels('8x8+500+6')) < 230
 
             until(focus_main_window)
+            if moonraker:
+                def text(name):
+                    capture(name)
+                    return subprocess.check_output(['tesseract', str(output / (name + '.png')), 'stdout'],
+                                                   text=True, stderr=subprocess.DEVNULL)
+
+                # Slice a real job through the desktop, then start it from the Device page.
+                capture('moonraker-prepare')
+                click(1000, 45)
+                until(lambda: list(root.glob('orca-gui-*/result.json')))
+                capture('moonraker-sliced')
+                click(415, 45)
+                until(lambda: all(word in text('moonraker-idle') for word in ['Loopback', 'PLA', '218.5', '12 min']))
+                click(25, 188)
+                until(lambda: len(moonraker.calls) >= 1)
+                path, args = moonraker.calls[0]
+                assert path == '/printer/print/start' and args == {'filename': '20mm_cube.obj.gcode'}, moonraker.calls
+                assert b'name="print"\r\n\r\nfalse' in moonraker.upload
+                job, = root.glob('orca-gui-*/plate_1.gcode')
+                assert job.read_bytes() in moonraker.upload
+                until(lambda: 'RUNNING' in text('moonraker-running'))
+                click(71, 188)
+                until(lambda: 'PAUSE' in text('moonraker-paused'))
+                click(74, 188)
+                until(lambda: 'RUNNING' in text('moonraker-resumed'))
+                click(119, 188)
+                capture('moonraker-confirm')
+                click(41, 150)
+                until(lambda: 'FAILED' in text('moonraker-cancelled'))
+                assert moonraker.calls[1:] == [('/printer/gcode/script', {'script': cmd})
+                                              for cmd in ['PAUSE', 'RESUME', 'CANCEL_PRINT']], moonraker.calls
+                click(218, 85)
+                until(lambda: moonraker.close_frame)
+                assert not moonraker.errors, moonraker.errors
+                capture('moonraker-disconnected')
+                print('Moonraker Device: live status and PLA slot, G-code upload, start, pause, resume, stop, close frame')
+                return
             until(wizard_visible)
             capture('setup')
 
@@ -182,26 +289,305 @@ def drive():
                 return subprocess.check_output(['import', '-window', 'root', '-crop', rect, 'rgb:-'])
 
             title = region('125x15+367+211')
-            row = '160x12+657+297'
-            empty = region(row)
-            click(380, 366)  # BBL
-            until(lambda: region(row) != empty and min(pixels('170x14+652+295')) < 180)
-            time.sleep(3)
-            available = region(row)
-            click(724, 303)  # A1 0.4
-            until(lambda: region(row) != available)
-            click(388, 603)  # Finish
+            imex = os.environ.get('ORCA_GUI_IMEX')
+            advance = 995, 664  # Get Started, Next, Finish
+            first_card = '180x140+240+225'
+            click(*advance)
+            flush(1)
+            click(640, 330)  # Region
+            click(*advance)
+            # All vendors are read before the printers appear.
+            # The selected view button is green only on that page.
+            until(lambda: max(pixels('6x2+708+166')) < 160)
+            flush(2)
+            click(500, 179)
+            shown = region(first_card)
+            for c in ['v', 'i', 'v', 'e', 'd'] if imex else ['l', 'a', 'b', 'space', 'a', '1']:
+                key(c)
+            until(lambda: region(first_card) != shown)
+            flush(1)
+            click(*((950, 290) if imex else (330, 290)))
+            flush(.5)
+            capture('guide')
             # Desktop can save its version before the wizard has installed a printer.
             config = root / 'OrcaSlicer/OrcaSlicer.conf'
-            until(lambda: config.is_file() and json.loads(config.read_text()).get('models')
-                  and not wizard_visible())
+
+            def installed():
+                return config.is_file() and json.loads(config.read_text()).get('models')
+
+            for _ in range(6):
+                click(*advance)
+                flush(2)
+                if installed():
+                    break
+            until(lambda: installed() and not wizard_visible())
             machine = json.loads(config.read_text())['models'][0]
-            if (machine['vendor'], machine['model'], machine['nozzle_diameter']) != ('BBL', 'Bambu Lab A1', '0.4'):
+            if imex:
+                time.sleep(3)
+                capture('printer')
+                click(32, 290)  # Printer
+                click(159, 446)  # Expert
+                flush(.5)
+                click(145, 552)  # Multimaterial
+                flush(1)
+                capture('settings')
+                print(machine)
+                return
+            if ((machine['vendor'], machine['model']) != ('BBL', 'Bambu Lab A1')
+                    or '0.4' not in machine['nozzle_diameter'].split(';')):
                 raise RuntimeError('Wizard did not install the requested A1 preset')
             # Reloading the installed vendor can take several frames after the config write.
             until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_DIAL'):
+                def chord(modifier, name):
+                    held = x.XKeysymToKeycode(display, x.XStringToKeysym(modifier))
+                    test.XTestFakeKeyEvent(display, held, 1, 0)
+                    key(name)
+                    test.XTestFakeKeyEvent(display, held, 0, 0)
+                    flush(.3)
+
+                def write(text):
+                    for c in text:
+                        key('space' if c == ' ' else c)
+                    flush(.3)
+
+                def stored(name):
+                    return json.loads(json.loads(config.read_text()).get('speed_dial', {}).get(name, 'null'))
+
+                before = region('1280x770+0+50')
+                key('space')
+                until(lambda: region('1280x770+0+50') != before)
+                flush(.5)
+                capture('dial')
+                write('sparse infill dens')
+                capture('dial_search')
+                key('Return')
+                flush(1)
+                capture('dial_setting')
+                setting = 'orca_setting:sparse_infill_density:1'
+                until(lambda: setting in (stored('stats') or {}))
+                key('space')
+                flush(.5)
+                write('auto orient')
+                chord(b'Control_L', 'b')
+                until(lambda: len(stored('favourite_actions') or []) == 1)
+                capture('dial_favourite')
+                key('Escape')
+                key('Escape')
+                flush(.5)
+                key('space')
+                flush(.5)
+                write('go to tab')
+                key('Return')
+                flush(.7)
+                write('calib')
+                capture('dial_tab')
+                key('Return')
+                flush(1)
+                capture('dial_calibration')
+                key('space')
+                flush(.5)
+                chord(b'Alt_L', '1')
+                flush(1)
+                capture('dial_oriented')
+                until(lambda: len(stored('stats')) == 3)
+                stats, pinned = stored('stats'), stored('favourite_actions')
+                if pinned[0] not in stats or any(s['count'] != 1 for s in stats.values()):
+                    raise RuntimeError(('Wrong Speed Dial history', stats, pinned))
+                print('Speed Dial ran', sorted(stats), 'with favourite', pinned)
+                return
+            if filament_flow:
+                def save_settings():
+                    control = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
+                    before = {p: p.stat().st_mtime_ns for p in root.glob('*.3mf')}
+                    test.XTestFakeKeyEvent(display, control, 1, 0)
+                    key('s')
+                    test.XTestFakeKeyEvent(display, control, 0, 0)
+                    def changed():
+                        return [p for p in root.glob('*.3mf') if p.stat().st_mtime_ns != before.get(p)]
+                    until(changed)
+                    with zipfile.ZipFile(changed()[0]) as archive:
+                        return json.loads(archive.read('Metadata/project_settings.config'))
+
+            if os.environ.get('ORCA_GUI_BED'):
+                # A round plate from the bed shape dialog, seen in the saved project.
+                key('space')
+                flush(.7)
+                for c in 'printable area':
+                    key('space' if c == ' ' else c)
+                flush(.5)
+                key('Return')
+                flush(.7)
+                capture('bed_mode')
+                click(450, 439)  # Switch the settings mode
+                flush(2.5)
+                click(198, 522)  # Printable area: Set …
+                capture('bed_shape')
+                click(435, 274)
+                click(380, 318)  # Circular
+                capture('bed_circle')
+                click(349, 589)  # OK
+                flush(1)
+                capture('bed_round')
+                area = save_settings()['printable_area']
+                points = [tuple(map(float, p.split('x'))) for p in area]
+                if len(points) != 72 or any(abs(math.hypot(*p) - 100) > 1e-3 for p in points):
+                    raise RuntimeError(('Wrong round plate', area))
+                print('Round plate of 200 mm saved with 72 points')
+                return
+            if os.environ.get('ORCA_GUI_MIXED'):
+                click(61, 353)  # Add a physical filament
+                click(207, 374)
+                capture('mixed_open')
+                click(426, 507)
+                created = save_settings()
+                if (created['filament_is_mixed'][-1] != '1'
+                        or created['filament_mixed_components'][-1] != '1,2'
+                        or created['filament_mixed_sublayer_ratios'][-1] != '0.5000,0.5000'):
+                    raise RuntimeError(('Wrong mixed filament defaults', created['filament_mixed_components']))
+                click(118, 374)  # Virtual filament swatch
+                click(422, 478)  # Gradient Effect
+                click(623, 455, count=2)  # Add a custom curve anchor
+                click(421, 561)  # Per-part gradient
+                capture('mixed_gradient')
+                click(428, 591)
+                edited = save_settings()
+                if (edited['filament_mixed_gradient_range'][-1] != '0.9000,0.1000'
+                        or edited['filament_mixed_gradient_per_part'][-1] != '1'
+                        or edited['filament_mixed_gradient_curve'][-1].count('|') != 2):
+                    raise RuntimeError(('Wrong gradient settings', edited['filament_mixed_gradient_curve']))
+                click(118, 374)
+                click(563, 591)  # Delete mixed filament
+                capture('mixed_delete')
+                click(586, 430)
+                removed = save_settings()
+                if removed['filament_is_mixed'] != ['0', '0'] or len(removed['filament_colour']) != 2:
+                    raise RuntimeError(('Mixed slot survived deletion', removed['filament_is_mixed']))
+                print('Mixed filament defaults, custom gradient and deletion saved')
+                return
+            if os.environ.get('ORCA_GUI_DECOMPOSE'):
+                click(61, 353)
+                click(106, 374)
+                click(26, 395, 3)
+                click(79, 408)
+                capture('decompose')
+                click(434, 503)
+                saved = save_settings()
+                actual = (saved['filament_mixed_components'][-1], saved['filament_mixed_sublayer_ratios'][-1],
+                          saved['filament_colour'][-1])
+                # ColorDecomposeRecipe.cpp for target #F2754E and two #26A69A PLA Basic slots.
+                if actual != ('2,3', '0.2500,0.7500', '#26A699'):
+                    raise RuntimeError(('Wrong color decomposition', actual))
+                print('Material List recipe saved', actual)
+                return
+            if os.environ.get('ORCA_GUI_GCODE_EDITOR'):
+                click(160, 404)  # Expert
+                click(28, 289)  # Printer settings
+                click(176, 447)  # Machine G-code
+                click(193, 577)  # Start G-code
+                capture('gcode_editor')
+                click(600, 266)  # Cursor before the first character
+                click(431, 266)  # Placeholder search
+                for char in 'current':
+                    key(char)
+                capture('gcode_placeholders')
+                click(419, 309, count=2)  # Insert current_extruder
+                capture('gcode_inserted')
+                click(358, 579)
+                saved = save_settings()
+                if not saved['machine_start_gcode'].startswith('current_extruder;===== machine: A1'):
+                    raise RuntimeError(('Placeholder missing at the cursor', saved['machine_start_gcode'][:90]))
+                print('Searched and inserted current_extruder at the start of the saved G-code')
+                return
+            if controls:
+                report('IDLE', support_update_remain=True, support_filament_backup=True, home_flag=1 << 29)
+                click(415, 45)
+                stream = client.makefile('rb')
+                click(211, 526)
+                payload = json.loads(stream.readline())['print']
+                if payload != {'command': 'gcode_line', 'param': 'M106 P1 S153 \n', 'sequence_id': '20000'}:
+                    raise RuntimeError('Legacy fan step differs')
+                click(50, 608)
+                click(30, 132)
+                settings = json.loads(stream.readline())['print']
+                if settings != {'command': 'ams_user_setting', 'sequence_id': '20001', 'ams_id': -1,
+                                'startup_read_option': True, 'tray_read_option': False,
+                                'calibrate_remain_flag': False}:
+                    raise RuntimeError('AMS startup setting differs')
+                click(30, 173)
+                if json.loads(stream.readline())['print'] != {
+                        'command': 'print_option', 'sequence_id': '20002', 'auto_switch_filament': True}:
+                    raise RuntimeError('AMS backup setting differs')
+                capture('controls_ams')
+                click(73, 629)
+                click(176, 277)
+                click(98, 319)
+                click(133, 344)
+                capture('controls_calibration')
+                click(52, 381)
+                start = json.loads(stream.readline())['print']
+                if start != {'command': 'extrusion_cali', 'sequence_id': '20003', 'tray_id': 1,
+                             'nozzle_temp': 270, 'bed_temp': 100, 'max_volumetric_speed': 15.0}:
+                    raise RuntimeError('Legacy extrusion calibration did not start for the selected tray')
+                capture('controls_calibrating')
+                click(46, 299)
+                if json.loads(stream.readline())['print'] != {'command': 'stop', 'sequence_id': '20004', 'param': ''}:
+                    raise RuntimeError('Legacy extrusion calibration did not stop')
+                click(661, 85)
+                capture('controls_picker')
+                click(60, 418)
+                click(211, 526)
+                with second.makefile('rb') as second_stream:
+                    if json.loads(second_stream.readline())['print'] != {
+                            'command': 'set_fan', 'sequence_id': '20000', 'fan_index': 1, 'speed': 60}:
+                        raise RuntimeError('Modern fan command did not reach the selected LAN printer')
+                capture('controls_selected')
+                stream.close()
+                print('LAN fan steps, AMS startup and backup, extrusion start and stop, and printer selection verified')
+                return
+            if help_flow:
+                assert not requests, "Update check ran without a click"
+                click(285, 10)
+                capture("help_menu")
+                click(343, 114)
+                capture("troubleshoot")
+                click(824, 425)  # Export profile overview
+                profile = root / "ProfilesOverview.json"
+                until(profile.is_file)
+                overview = json.loads(profile.read_bytes())
+                assert overview["printers_enabled"] == ["Bambu Lab A1"]
+                assert overview["Overview"]["printers__act"] == 1
+                capture("profile_export")
+                key("Escape")
+                click(746, 351)  # Pack current session
+                capture("logs_only")
+                click(466, 433)  # Acknowledge that no project is open
+                until(lambda: list(root.glob("OrcaSlicer_PackedDebugInfo_*.zip")))
+                archive, = root.glob("OrcaSlicer_PackedDebugInfo_*.zip")
+                with zipfile.ZipFile(archive) as packed:
+                    log, = packed.namelist()
+                    assert log.startswith("debug_") and log.endswith(".log.0")
+                    assert packed.read(log) == (root / "OrcaSlicer/log" / log).read_bytes()
+                key("Escape")
+                click(1010, 195)  # Close Troubleshoot Center
+                assert not requests, "Local Help actions contacted the release endpoint"
+                click(285, 10)
+                click(351, 142)  # Check for Updates
+                until(lambda: len(requests) == 1)
+                flush(1)
+                capture("release")
+                key("Escape")
+                click(285, 10)
+                click(351, 142)
+                until(lambda: len(requests) == 2)
+                flush(1)
+                capture("current_release")
+                assert all(path.startswith("/latest?") and "iid=" not in path for path in requests)
+                print("Help: profile JSON, exact session log bytes, release offer and current-version response")
+                return
+
             if os.environ.get('ORCA_GUI_ROWS'):
                 click(112, 145, 3)
                 capture('row_menu')
@@ -451,7 +837,6 @@ def drive():
                             return True
                     until(committed)
                     if ref := os.environ.get("ORCA_CAD_REFERENCE"):
-                        import math
                         fields = subprocess.check_output([ref, output/"mcp.bin"], text=True).split()
                         if (fields[:2] != ["5", "2"] or abs(float(fields[2])-8*6*12) > 1e-8
                                 or abs(float(fields[3])-math.pi*(20**2-10**2)*10) > 1e-8):
@@ -462,11 +847,15 @@ def drive():
                 click(168, 43)
                 time.sleep(1)
                 capture("design")
+                slot = bool(os.environ.get("ORCA_GUI_DESIGN_SLOT"))
+                if slot:
+                    click(204, 113)
+                    capture("slot_tool")
                 test.XTestFakeMotionEvent(display, -1, 565, 320, 0)
                 flush(.3)
                 test.XTestFakeButtonEvent(display, 1, 1, 0)
                 flush(.3)
-                test.XTestFakeMotionEvent(display, -1, 765, 470, 0)
+                test.XTestFakeMotionEvent(display, -1, 765, 345 if slot else 470, 0)
                 flush(.4)
                 test.XTestFakeButtonEvent(display, 1, 0, 0)
                 flush(.5)
@@ -494,8 +883,9 @@ def drive():
                 until(sent)
                 if ref := os.environ.get("ORCA_CAD_REFERENCE"):
                     fields = subprocess.check_output([ref, output/"design.bin"], text=True).split()
-                    # 200 x 150 px at 5 px/mm, 10 mm deep.
-                    if fields[:2] != ["2", "1"] or abs(float(fields[2])-40*30*10) > 1e-8:
+                    # 5 px/mm. The slot has 40 mm between centres and 5 mm radius.
+                    expected = (40*10 + math.pi*25 if slot else 40*30)*10
+                    if fields[:2] != ["2", "1"] or abs(float(fields[2])-expected) > 1e-8:
                         raise ValueError(fields)
                     print("C++ replay matched bytes, features, bodies, volume:", fields)
                 print("Design backup contains two features and the additional object")
@@ -584,6 +974,53 @@ def drive():
                 capture('speed_dial')
                 key('Escape')
                 time.sleep(.6)
+            if plugins_dialog:
+                catalog = root / 'OrcaSlicer/orca_plugins'
+                package = catalog / wheel.stem
+                sidecar = package / '.install_state.json'
+                settings = catalog / 'config.json'
+                until(lambda: (root / 'OrcaSlicer/OrcaSlicer.conf').exists()
+                      and json.loads((root / 'OrcaSlicer/OrcaSlicer.conf').read_text()).get('models'))
+                time.sleep(3)
+                click(286, 10)
+                click(304, 78)
+                capture('plugins-empty')
+                click(88, 138)
+                capture('plugins-installed')
+                until(sidecar.exists)
+                assert (package / wheel.name).read_bytes() == wheel.read_bytes()
+                assert json.loads(sidecar.read_text())['enabled'] is False
+                assert not (package / 'loaded').exists()
+                click(247, 190)
+                capture('plugins-trust')
+                click(452, 431)
+                capture('plugins-enabled')
+                until(lambda: (package / 'loaded').exists()
+                      and json.loads(sidecar.read_text())['enabled'] is True)
+                click(120, 250)
+                capture('plugins-settings')
+                click(452, 382)
+                select_all()
+                key('7')
+                click(443, 447)
+                capture('plugins-saved')
+                until(settings.exists)
+                assert json.loads(settings.read_text())['config'] == [{
+                    'plugin_key': wheel.stem, 'capability': 'Echo', 'capability_type': 'script',
+                    'plugin_version': '1', 'cap_config': 7}]
+                click(245, 190)
+                until(lambda: (package / 'unloaded').exists()
+                      and json.loads(sidecar.read_text())['enabled'] is False)
+                capture('plugins-disabled')
+                click(123, 229)
+                capture('plugins-delete')
+                click(519, 431)
+                capture('plugins-uninstalled')
+                until(lambda: not package.exists())
+                assert settings.is_file() and wheel.is_file()
+                print('Installed, enabled, configured, disabled and uninstalled the local wheel')
+                return
+
             if plugin:
                 until(lambda: json.loads((root / 'OrcaSlicer/OrcaSlicer.conf').read_text()).get('models'))
                 time.sleep(3)
@@ -592,13 +1029,14 @@ def drive():
                 time.sleep(1)
                 capture('plugins')
                 assert not (plugin / 'loaded').exists()
-                click(66, 219)  # Trust and load
+                click(290, 190)  # Enabled
+                click(452, 431)  # Trust and load
                 until(lambda: (plugin / 'loaded').exists())
-                click(91, 255)  # Echo
+                click(170, 271)  # Run Echo
                 until(lambda: (plugin.parent / 'config.json').exists())
-                click(85, 276)  # Enable Mark for post-processing
+                click(201, 291)  # Enable Mark for post-processing
                 capture('plugins_active')
-                click(551, 99)
+                click(669, 105)
 
             if os.environ.get('ORCA_GUI_ARCHIVE'):
                 click(45, 95)
@@ -636,6 +1074,9 @@ def drive():
                 result, = root.glob('orca-gui-*/plate_1.gcode')
                 print(result.stat().st_size, 'calibration G-code bytes')
                 return
+            if dialogs:
+                click(105, 145)
+                key('KP_Add')
             click(690, 90)  # Arrange
             time.sleep(.5)
             capture('arranged')
@@ -675,6 +1116,97 @@ def drive():
                             raise RuntimeError(('Fleet routing differs', reply))
                     second.close()
                     print('Two LAN jobs verified', job.stat().st_size)
+                    return
+                if dialogs:
+                    def dialog_report(state, **overrides):
+                        ams = {'id': '0', 'info': '3', 'display_name': 'Loopback AMS',
+                               'humidity_raw': '29', 'temp': '25.5', 'dry_time': 47, 'dry_sf_reason': []}
+                        ams.update(overrides.pop('unit', {}))
+                        report(state, cfg='0', fun=f'{(1 << 49) | (1 << 31):x}', fun2='24', aux='0', stat='0',
+                               xcam={'cfg': 1 << 20}, plate_idx=1, subtask_id='4242',
+                               ams={'ams_exist_bits': '1', 'tray_exist_bits': '0', 'ams': [ams]}, **overrides)
+
+                    def expect(section, **fields):
+                        raw = json.loads(stream.readline())
+                        payload = raw[section]
+                        if payload != fields:
+                            raise RuntimeError(('Dialog payload differs', raw, fields))
+
+                    dialog_report('IDLE')
+                    client.sendall((json.dumps({'info': {'command': 'get_version', 'module': [
+                        {'name': 'ota', 'sw_ver': '01.02.03.04'}, {'name': 'ams/0', 'sw_ver': '02.03.04.05'}]
+                    }}) + '\n').encode())
+                    click(415, 45)
+                    time.sleep(1)
+                    capture('dialogs_status')
+                    stream = client.makefile('rb')
+                    click(49, 587)
+                    capture('print_options')
+                    click(36, 133)
+                    expect('xcam', command='xcam_control_set', sequence_id='20000', module_name='plate_offset_switch',
+                           control=False, enable=False, print_halt=True)
+                    key('Escape')
+
+                    click(33, 427)
+                    click(39, 198)
+                    sent = json.loads(stream.readline())
+                    dialog_report('RUNNING', subtask_name=sent['params']['task_name'])
+                    flush(.6)
+                    click(137, 587)
+                    capture('skip_objects')
+                    pixel = subprocess.check_output(['convert', str(output / 'pick_1.png'),
+                                                     '-crop', '1x1+250+232', '-depth', '8', 'rgba:-'])
+                    if len(pixel) != 4 or pixel[3] != 255:
+                        raise RuntimeError('No object at the selected position in the sliced pick image')
+                    selected = int.from_bytes(pixel[:3], 'little')
+                    click(160, 250)
+                    click(43, 478)
+                    capture('skip_confirm')
+                    click(47, 513)
+                    expect('print', command='skip_objects', sequence_id='20001', obj_list=[selected])
+
+                    dialog_report('IDLE')
+                    flush(.6)
+                    click(261, 587)
+                    capture('drying_idle')
+                    click(39, 267)
+                    capture('drying_confirm')
+                    click(39, 286)
+                    expect('print', command='ams_filament_drying', sequence_id='20002', ams_id=0,
+                           mode=1, filament='PLA', temp=45, duration=12, humidity=0, rotate_tray=False,
+                           cooling_temp=50, close_power_conflict=False)
+                    dialog_report('IDLE', unit={'info': '400023', 'dry_sf_reason': [6],
+                                              'dry_setting': {'dry_filament': 'PLA', 'dry_temperature': 45,
+                                                              'dry_duration': 12}})
+                    flush(.6)
+                    capture('drying_active')
+                    click(40, 240)
+                    expect('print', command='ams_filament_drying', sequence_id='20003', ams_id=0,
+                           mode=0, filament='', temp=0, duration=0, humidity=0, rotate_tray=False,
+                           cooling_temp=0, close_power_conflict=False)
+                    dialog_report('IDLE', unit={'dry_sf_reason': [1, 2]})
+                    flush(.6)
+                    capture('drying_blocked')
+                    key('Escape')
+
+                    dialog_report('IDLE', upgrade_state={'status': 'IDLE', 'progress': '0', 'new_version_state': 1,
+                                                        'ota_new_version_number': '02.00.00.00'})
+                    click(579, 85)
+                    expect('info', command='get_version', sequence_id='20004')
+                    capture('firmware_available')
+                    click(60, 221)
+                    capture('firmware_confirm')
+                    click(48, 179)
+                    expect('upgrade', command='upgrade_confirm', sequence_id='20005', src_id=1)
+                    for _ in range(3):
+                        dialog_report('IDLE', upgrade_state={'status': 'FLASHING', 'progress': '42', 'dis_state': 2})
+                    flush(.6)
+                    capture('firmware_updating')
+                    dialog_report('IDLE', upgrade_state={'status': 'UPGRADE_SUCCESS', 'progress': '100', 'dis_state': 3})
+                    expect('info', command='get_version', sequence_id='20006')
+                    capture('firmware_finished')
+                    stream.close()
+                    print('Four device dialogs verified over LAN loopback')
                     return
                 if os.environ.get('ORCA_GUI_MEDIA'):
                     import base64
@@ -842,6 +1374,12 @@ def drive():
             if app.poll() is None:
                 app.terminate()
             app.wait()
+            if help_server:
+                help_server.shutdown()
+                help_server.server_close()
+            if moonraker:
+                moonraker.shutdown()
+                moonraker.server_close()
             if device:
                 listener.close()
                 if 'client' in locals():

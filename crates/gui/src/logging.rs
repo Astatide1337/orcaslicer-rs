@@ -22,6 +22,9 @@ impl Log {
         let base = dir.join(format!("{}{}.log", Local::now().format("debug_%a_%b_%d_%H_%M_%S_"), std::process::id()));
         Self::open(base, 0)
     }
+    pub fn paths(&self) -> Vec<PathBuf> {
+        (0..=self.index).map(|i| self.base.with_added_extension(i.to_string())).collect()
+    }
     fn open(base: PathBuf, index: u32) -> io::Result<Self> {
         let file = File::options().create(true).append(true).open(base.with_added_extension(index.to_string()))?;
         let bytes = file.metadata()?.len();

@@ -128,6 +128,23 @@ def cases(seed, count):
                             "connect_type":rng.choice(["farm","lan","cloud"]),
                             **({"ssdp_version":"2", "sec_link":"secure"} if i % 2 else {})}}
 
+    for step in range(11):
+        modes = [[0, -1], [0, 0], [0, 1], [1, -1], [3, -1]]
+        tray = rng.choice([0, 3, 7, 15, 255])
+        nozzle, bed = rng.randrange(180, 270), rng.randrange(35, 110)
+        speed, k = rng.choice([9.4, 12.0, 24.3]), rng.choice([0.026, 0.1, 1.987])
+        yield {"sequence": rng.randrange(1 << 30), "messages": [{"print": {"command": "push_status", "gcode_state": "RUNNING"}}],
+               "control_packets": True,
+               "discovery": {"dev_name": "Controls", "dev_id": "loopback-controls", "dev_ip": "127.0.0.1",
+                             "dev_type": "C12", "dev_signal": "-42", "bind_state": "bound", "connect_type": "lan"},
+               "commands": [["pause"], ["resume"], ["stop"], ["fan_step", 1 + step % 3, step, True], ["fan_step", step % 7, step, False],
+                            *[["air_duct", *mode] for mode in modes],
+                            ["ams_read", bool(step & 1), bool(step & 2), bool(step & 4)],
+                            ["ams_refill", bool(step & 1)], ["ams_air_print", bool(step & 2)], ["ams_type", step % 2],
+                            ["extrusion_start", tray, nozzle, bed, speed], ["extrusion_stop", False],
+                            ["extrusion_stop", True], ["extrusion_save", tray, nozzle, bed, speed, k],
+                            ["extrusion_save", tray, nozzle, -1, speed, k]]}
+
     for i in range(20):
         query = {"filament": f"測試 {i}", "diameter": rng.choice([0.2, 0.4, 0.6, 0.8, 0.5992, 0.41])}
         if i % 2 == 0:
@@ -234,6 +251,18 @@ def cases(seed, count):
             "filaments":[rng.choice(["","GFU00","GFA11","GFU98","GFS01"]) for _ in range(i%5)],
             "diameters":[rng.choice([0.2,0.29999,0.3,0.4,0.49999,0.5,0.6]) for _ in range(i%3)]
         }}
+    for i in range(24):
+        yield {"print_dialog": {"sequence": rng.randrange(20_000), "on": bool(i % 2),
+               "mode": i % 3, "level": rng.choice(["low", "medium", "high"]),
+               "report": {"command": "push_status", "cfg": f"{rng.randrange(1 << 48):x}",
+                          "fun2": f"{rng.getrandbits(96):x}", "xcam": {"cfg": rng.randrange(1 << 24)}}}}
+        count = [1, 2, 3, 63, 64, 65][i % 6]
+        yield {"skip_dialog": {"sequence": rng.randrange(20_000), "count": count,
+               "selected": list(range(count)) if i % 4 == 0 else [rng.randrange(count)] if i % 4 != 1 else [],
+               "skipped": [count - 1] if i % 3 == 0 else [], "labeled": i % 5 != 0}}
+        yield {"dry_dialog": {"kind": i % 6, "remote": i % 3 != 1, "status": i % 7,
+               "substatus": i % 3, "reasons": rng.choices(range(11), k=i % 6)}}
+
     for bits in range(32):
         yield {"track_gate": [bool(bits & (1 << i)) for i in range(5)]}
 
@@ -286,6 +315,7 @@ def main():
         indices += [i for i, entry in enumerate(inputs) if "filament_advisories" in entry][-4:]
         indices += [i for i, entry in enumerate(inputs) if "axis_move" in entry][-4:]
         indices += [i for i, entry in enumerate(inputs) if "calibration_commands" in entry][-4:]
+        indices += [i for i, entry in enumerate(inputs) if "control_packets" in entry]
         # The window test replays local printers and needs one that resumes and one that refuses.
         local = [i for i, entry in enumerate(inputs)
                  if entry.get("discovery", {}).get("connect_type", "cloud") != "cloud"]

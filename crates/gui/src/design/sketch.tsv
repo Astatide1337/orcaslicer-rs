@@ -1,0 +1,34 @@
+1	Fit frames the picked sketch region, not the other sketches
+2	Fit frames every sketch when nothing is picked
+3	Fit frames the sketch being drawn along with the committed ones
+4	Fit gives a flat sketch depth, so it can be framed edge-on
+5	Fit frames nothing when the Design tab shows nothing
+6	A sketch's box lies on its own plane
+7	A face's box comes from the pick mesh, on a hidden body too
+8	Padding a box to frame gives every axis a small extent and leaves a long one alone
+9	Crossing base planes are drawn back to front from any viewpoint
+10	Datum planes are drawn back to front among the base planes
+11	Cutting the base planes along each other keeps every plane whole
+12	Base reference planes sit in the octant their names face, clear of the axes
+13	From the front no base reference plane stands behind another
+14	A datum's reference square stays centred on its origin
+15	Base reference planes are drawn back to front without being cut
+16	A click takes the nearest reference square along the ray
+17	A base plane's name lies inside its own square
+18	A move arrow drag moves the body by the cursor's travel, wherever the arrow is grabbed
+19	A move arrow pressed while looking down its axis does not jump on the first move
+20	A click on a constraint badge selects that constraint and keeps it
+21	A click off every constraint badge selects no constraint
+22	A badge click reports the constraint it selected
+23	Deleting the selected constraint removes only that one and drops the selection
+24	Picking geometry drops the selected constraint
+25	Selecting a constraint drops the picked geometry
+26	Clearing the sketch selection drops a selected constraint
+27	The selected constraint stays selected when an earlier one is deleted
+28	Undoing the geometry a selected constraint binds drops the selection
+29	Switching tools drops the selected constraint
+30	Selecting a constraint in Constrain mode drops the entity picks
+31	A Constrain-mode pick drops the selected constraint
+32	A Constrain-mode click on empty space drops the selected constraint
+33	A sketch value reads a point or a comma as the decimal separator in a comma locale
+34	A sketch value refuses text that is not only a number

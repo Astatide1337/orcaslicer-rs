@@ -15,6 +15,9 @@ mod http;
 mod loopback_callback;
 mod mks;
 mod moonraker;
+mod moonraker_agent;
+mod moonraker_filament;
+mod moonraker_status;
 mod obico;
 mod octoprint;
 mod printeros;
@@ -41,13 +44,15 @@ pub use flashair::FlashAir;
 pub use flashforge::{Flashforge, FlashforgeDiscoveredPrinter, FlashforgeDiscovery, FlashforgeMaterialSlot};
 pub use mks::Mks;
 pub use moonraker::Moonraker;
+pub use moonraker_agent::{MoonrakerAgent, MoonrakerEvent, MoonrakerJob, MoonrakerStream};
+pub use moonraker_status::MoonrakerStatus;
 pub use obico::Obico;
 pub use octoprint::{AstroBox, OctoPrint};
 pub use printeros::PrinterOs;
 pub use prusa::{PrusaHost, PrusaService};
 pub use queue::{Job, JobEvent, JobQueue};
 pub use repetier::Repetier;
-pub use settings::{from_config, web_ui_url};
+pub use settings::{connection, from_config, web_ui_url};
 pub use simplyprint::{SimplyPrint, SimplyPrintCallback, SimplyPrintLogin, SimplyPrintTokens};
 pub use ultimaker::UltiMaker;
 
@@ -83,7 +88,7 @@ impl Upload {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Connection {
     pub host: String,
     pub api_key: String,

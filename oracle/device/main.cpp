@@ -26,6 +26,7 @@ using namespace Slic3r;
 #include "rack.inc"
 #include "rack_replay.inc"
 #include "axis.inc"
+#include "dialogs.hpp"
 #include <fstream>
 
 json map_filaments(MachineObject& device, const json& input)
@@ -116,6 +117,9 @@ json calibration_state(const DevCalib& cali)
 
 json replay(const json& input)
 {
+    if (input.contains("print_dialog")) return PrintDialogReference::replay(input["print_dialog"]);
+    if (input.contains("skip_dialog")) return SkipDialogReference::replay(input["skip_dialog"]);
+    if (input.contains("dry_dialog")) return AmsReference::replay_dry_dialog(input["dry_dialog"]);
     if (input.contains("calibration_commands")) {
         MachineObject printer;
         MachineObject::m_sequence_id = input["sequence"];
@@ -440,6 +444,7 @@ json replay(const json& input)
             {"calibration",calibration_state(calibration)},
         });
     }
+    device.fan_for_controls = &fan;
     const auto upgrade = DevUpgrade::Create(&device);
     for (const auto& command : input["commands"]) {
         const auto name = command.at(0).get<std::string>();
@@ -456,6 +461,27 @@ json replay(const json& input)
         else if (name == "record") device.command_ipcam_record(command.at(1));
         else if (name == "timelapse") device.command_ipcam_timelapse(command.at(1));
         else if (name == "resolution") device.command_ipcam_resolution_set(command.at(1));
+        else if (name == "fan_step") {
+            device.is_enable_np = !command.at(3).get<bool>();
+            GUI::FanControlNew{&device, command.at(1), command.at(2)}.command_control_fan();
+        }
+        else if (name == "air_duct") fan.command_control_air_duct(command.at(1), command.at(2), {});
+        else if (name == "ams_read") device.command_ams_user_settings(command.at(1), command.at(2), command.at(3));
+        else if (name == "ams_type") {
+            DevAmsSystemFirmwareSwitch::Owner owner{&device};
+            DevAmsSystemFirmwareSwitch{&owner, {}, {}}.CrtlSwitchFirmware(command.at(1));
+        }
+        else if (name == "ams_refill") device.command_ams_switch_filament(command.at(1));
+        else if (name == "ams_air_print") device.command_ams_air_print_detect(command.at(1));
+        else if (name == "extrusion_start")
+            device.command_start_extrusion_cali(command.at(1), command.at(2), command.at(3), command.at(4), "");
+        else if (name == "extrusion_stop") {
+            device.in_extrusion_cali = command.at(1);
+            device.command_stop_extrusion_cali();
+        }
+        else if (name == "extrusion_save")
+            device.command_extrusion_cali_set(command.at(1), "", "", command.at(5), 1.4f,
+                                             command.at(3), command.at(2), command.at(4));
         else if (name == "fan") {
             if (command.at(3).get<bool>()) fan.command_control_fan(command.at(1), command.at(2));
             else fan.command_control_fan_new(command.at(1), command.at(2));

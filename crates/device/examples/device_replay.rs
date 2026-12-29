@@ -20,6 +20,64 @@ impl Transport for Probe {
 }
 
 fn replay(input: Value) -> Value {
+    if let Some(data) = input.get("print_dialog") {
+        use orca_device::{PrintOption as O, Sensitivity};
+        let mut device = Device { id: "mock".into(), mode: ConnectionMode::Lan, status: MachineStatus::default() };
+        device.status.apply_at(&json!({"print":data["report"]}).to_string(), 100).unwrap();
+        let options = &device.status.print_options;
+        let snapshot: Vec<_> = [
+            O::PlateAlign,
+            O::Purify,
+            O::ForeignObject,
+            O::Displacement,
+            O::SmartBlob,
+            O::Snapshot,
+            O::FirstLayer,
+            O::Ai,
+            O::Recovery,
+            O::Sound,
+            O::Tangle,
+        ]
+        .into_iter()
+        .map(|opt| {
+            let support = (opt as usize >= O::PlateAlign as usize) && options.visible(opt, &Value::Null);
+            json!([options.value(opt), support, options.sensitivity(opt).map_or("", Sensitivity::name)])
+        })
+        .collect();
+        let mut probe = Probe::default();
+        let mut sequence = data["sequence"].as_i64().unwrap() as i32;
+        for option in O::ALL {
+            let value = if matches!(option, O::Door | O::SmartBlob | O::Purify) {
+                data["mode"].as_u64().unwrap() as u8
+            } else {
+                u8::from(data["on"] == true)
+            };
+            let level = Sensitivity::ALL.into_iter().find(|s| option.has_sensitivity() && data["level"] == s.name());
+            device.send(&mut probe, &mut sequence, Command::SetPrintOption(option, value, level)).unwrap();
+        }
+        return json!([snapshot, probe.0]);
+    }
+    if let Some(data) = input.get("skip_dialog") {
+        let parts = (0..data["count"].as_i64().unwrap() as i32).map(|id| (id, id.to_string())).collect();
+        let selected = serde_json::from_value(data["selected"].clone()).unwrap();
+        let skipped: Vec<i32> = serde_json::from_value(data["skipped"].clone()).unwrap();
+        return match orca_device::skip_objects(&parts, &selected, &skipped, data["labeled"] == true) {
+            Ok(command) => {
+                let (payload, qos) = command.message(data["sequence"].as_i64().unwrap() as i32);
+                json!(["", [[payload.to_string(), qos, 0]]])
+            }
+            Err(reason) => json!([reason, []]),
+        };
+    }
+    if let Some(data) = input.get("dry_dialog") {
+        let mut ams =
+            orca_device::AmsStation { kind: data["kind"].as_u64().unwrap() as u8, exists: true, ..Default::default() };
+        ams.drying.status = Some(data["status"].as_u64().unwrap() as u8);
+        ams.drying.substatus = Some(data["substatus"].as_u64().unwrap() as u8);
+        ams.drying.cannot_dry = Some(serde_json::from_value(data["reasons"].clone()).unwrap());
+        return json!([ams.supports_drying(data["remote"] == true), ams.drying_idle(), ams.drying_blocker_text()]);
+    }
+
     if let Some(filaments) = input["calibration_commands"].as_array() {
         use orca_device::{CalibrationCommand, CalibrationFilament, NozzleFlow, PressureAdvance};
         let device = Device { id: "mock".into(), mode: ConnectionMode::Lan, status: MachineStatus::default() };
@@ -491,7 +549,28 @@ fn replay(input: Value) -> Value {
             device.set_chamber_light(&mut probe, &mut sequence, effect).unwrap();
             continue;
         }
+        use orca_device::lan_controls::{ExtrusionFilament, LanControl};
+        let toggle = |i: usize| command[i].as_bool().unwrap();
+        let filament = || ExtrusionFilament { nozzle: int(2), bed: int(3), speed: command[4].as_f64().unwrap() as f32 };
         let command = match command[0].as_str().unwrap() {
+            "fan_step" => Command::LanControl(LanControl::FanStep { index: int(1), step: int(2), legacy: toggle(3) }),
+            "air_duct" => Command::LanControl(LanControl::AirDuct { mode: int(1), submode: int(2) }),
+            "ams_read" => Command::LanControl(LanControl::AmsRead {
+                startup: toggle(1),
+                insertion: toggle(2),
+                remaining: toggle(3),
+            }),
+            "ams_type" => Command::LanControl(LanControl::AmsType(int(1))),
+            "ams_refill" => Command::LanControl(LanControl::AmsRefill(toggle(1))),
+            "ams_air_print" => Command::LanControl(LanControl::AmsAirPrint(toggle(1))),
+            "extrusion_start" => Command::LanControl(LanControl::ExtrusionStart { tray: int(1), filament: filament() }),
+            "extrusion_stop" if toggle(1) => Command::Stop,
+            "extrusion_stop" => continue,
+            "extrusion_save" => Command::LanControl(LanControl::ExtrusionSave {
+                tray: int(1),
+                k: command[5].as_f64().unwrap() as f32,
+                filament: Some(filament()),
+            }),
             "pause" => Command::Pause,
             "resume" => Command::Resume,
             "stop" => Command::Stop,

@@ -8,6 +8,22 @@ use eframe::egui::*;
 use orca_config::defs::{Mode, PRINT_CONFIG};
 use orca_presets::Kind;
 impl App {
+    /// Whether the printer is one of Bambu Lab, and whether it can detect wrapped nozzles.
+    pub fn printer_kind(&self, c: &orca_config::DynamicConfig) -> (bool, bool) {
+        let bambu = self
+            .settings
+            .bundle
+            .as_ref()
+            .and_then(|b| b.vendors.get("BBL"))
+            .is_some_and(|v| v.models.contains_key(c.string("printer_model").unwrap_or_default()));
+        let wrapping = self.settings.bundle.as_ref().is_some_and(|b| {
+            b.vendors
+                .values()
+                .filter_map(|v| v.models.get(c.string("printer_model").unwrap_or_default()))
+                .any(|model| self.settings.wrapping_models.contains(&model.model_id))
+        });
+        (bambu, wrapping)
+    }
     pub fn settings_panel(&mut self, ui: &mut Ui) {
         self.preset_controls(ui);
         self.nozzle_controls(ui);
@@ -93,18 +109,7 @@ impl App {
             });
         }
         let variant = self.settings.variant;
-        let bambu = self
-            .settings
-            .bundle
-            .as_ref()
-            .and_then(|b| b.vendors.get("BBL"))
-            .is_some_and(|v| v.models.contains_key(c.string("printer_model").unwrap_or_default()));
-        let wrapping = self.settings.bundle.as_ref().is_some_and(|b| {
-            b.vendors
-                .values()
-                .filter_map(|v| v.models.get(c.string("printer_model").unwrap_or_default()))
-                .any(|model| self.settings.wrapping_models.contains(&model.model_id))
-        });
+        let (bambu, wrapping) = self.printer_kind(c);
         let rules = match self.settings.tab {
             "Printer" => rules::printer(c, variant, bambu, self.settings.mode >= Mode::Expert, wrapping),
             "Filament" => rules::filament(c, variant, bambu),
@@ -122,7 +127,16 @@ impl App {
                 }
             }
         });
+        // The mark fades within two seconds.
+        let now = ui.input(|i| i.time);
+        let show = self.settings.show.filter(|(_, since)| since.is_none_or(|t| now - t < 2.));
+        self.settings.show = show.map(|(key, since)| (key, since.or(Some(now))));
+        if show.is_some() {
+            ui.ctx().request_repaint();
+        }
         let mut action = None;
+        let mut modes = None;
+        let mut warnings = None;
         let saved = self.settings.bundle.as_ref().and_then(|b| {
             let collection = b.collection(kind);
             collection.find(&collection.edited.as_ref()?.name)
@@ -171,6 +185,19 @@ impl App {
                         ui.add_enabled(false, Label::new(key));
                         continue;
                     };
+                    if orca_config::imex::KEYS.contains(&key) {
+                        if key == "imex_mode_names" && c.bool("is_imex") == Some(true) {
+                            if self.settings.mode >= Mode::Advanced {
+                                let mut warn = self.desktop.text("imex_pre_slice_warnings") != "false";
+                                let tip = "Show a warning dialog before slicing if IDEX/IQEX parallel mode concerns are detected (bed temperature conflicts, filament type mismatches, multi-material conflicts). Can be suppressed from the dialog itself. Re-enable here if suppressed accidentally.";
+                                let field = ui.checkbox(&mut warn, cat.tr("Pre-slice warnings"));
+                                warnings = field.on_hover_text(cat.tr(tip)).changed().then_some(warn);
+                            }
+                            let saved = saved.map(|p| &p.config);
+                            modes = crate::modes_editor::draw(ui, c, saved, &mut self.settings.draft, cat);
+                        }
+                        continue;
+                    }
                     let Some(option) = c.get(key) else {
                         ui.add_enabled(false, Label::new(cat.tr(def.label)));
                         continue;
@@ -195,6 +222,14 @@ impl App {
                     } else {
                         0
                     };
+                    if let Some((_, since)) = show.filter(|s| s.0 == key) {
+                        let place = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 24.));
+                        let fade = 0.4 * (1. - since.map_or(0., |t| now - t) / 2.) as f32;
+                        ui.painter().rect_filled(place, 3., ui.visuals().warn_fg_color.gamma_multiply(fade));
+                        if since.is_none() {
+                            ui.scroll_to_rect(place, Some(Align::Center));
+                        }
+                    }
                     ui.push_id((tab, index, key, scope, slot), |ui| {
                         let field = widgets::Field {
                             labels,
@@ -238,6 +273,12 @@ impl App {
         self.parameter_table(ui.ctx(), bambu, wrapping);
         if let Some((change, edit)) = action {
             self.apply_field(change, edit);
+        }
+        if let Some(on) = warnings {
+            self.desktop.config.settings["app"]["imex_pre_slice_warnings"] = if on { "true" } else { "false" }.into();
+        }
+        if let Some(action) = modes {
+            self.change_modes(action);
         }
     }
 }

@@ -11,6 +11,7 @@ pub mod enums;
 pub mod error;
 pub mod escape;
 pub mod flush;
+pub mod imex;
 pub mod json;
 pub mod keys;
 pub mod legacy;

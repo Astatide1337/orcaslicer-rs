@@ -8,6 +8,8 @@ use serde_json::Value;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct UpgradeState {
     pub display: i32,
+    #[serde(skip)]
+    confirmation_hold: u8,
     pub status: String,
     pub progress: String,
     pub message: String,
@@ -24,6 +26,7 @@ impl Default for UpgradeState {
     fn default() -> Self {
         Self {
             display: -1,
+            confirmation_hold: 0,
             status: String::new(),
             progress: String::new(),
             message: String::new(),
@@ -58,6 +61,12 @@ impl UpgradeState {
 
     pub fn has_available_upgrade(&self) -> bool {
         self.display == 1
+    }
+
+    /// UpgradePanel holds its optimistic display across three incoming reports.
+    pub fn confirmation_sent(&mut self) {
+        self.display = 2;
+        self.confirmation_hold = 3;
     }
 
     /// Returns whether upstream would request a fresh firmware version report.
@@ -97,9 +106,12 @@ impl UpgradeState {
                 }
                 self.versions.insert(name.into(), (current.into(), new.into()));
             }
-            if let Some(display) = update["dis_state"].as_i64().and_then(|value| i32::try_from(value).ok()) {
+            let display = update["dis_state"].as_i64().and_then(|value| i32::try_from(value).ok());
+            refresh = display == Some(3) && self.display != 3;
+            if self.confirmation_hold != 0 {
+                self.confirmation_hold -= 1;
+            } else if let Some(display) = display {
                 if display != self.display {
-                    refresh = display == 3;
                     self.display = if display == 1 && lan { 0 } else { display };
                 }
             } else if update.get("dis_state").is_none() {

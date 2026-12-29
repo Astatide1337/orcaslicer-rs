@@ -1,0 +1,101 @@
+slice_and_preview	Slice and Preview	Slice & Export		media_play
+go_to_layer	Go to layer (percent)	Commands	percent	height_range_layer
+go_to_tab	Go to tab...	Commands	tab	
+load_project	Load Project	Commands		menu_open
+save_project	Save Project	Commands		menu_save
+save_project_as	Save Project As	Commands		menu_save
+open_preferences	Preferences	Commands		cog
+mode_simple	Mode: Simple	Mode		advanced
+mode_advanced	Mode: Advanced	Mode		advanced
+mode_expert	Mode: Expert	Mode		advanced
+toggle_developer_mode	Toggle Developer Mode	Mode		advanced
+export_gcode	Export G-code	Slice & Export		custom-gcode_gcode
+export_stl	Export STL	Slice & Export		save
+export_3mf	Export 3MF	Slice & Export		menu_save
+export_sliced_file	Export Sliced File	Slice & Export		save
+export_all_sliced_file	Export All Sliced Files	Slice & Export		save
+calib_temperature	Temperature Calibration	Calibration		param_temperature
+calib_max_volumetric	Max Volumetric Speed Calibration	Calibration		param_volumetric_speed
+calib_pressure_advance	Pressure Advance Calibration	Calibration		param_flow_ratio_and_pressure_advance
+calib_flow_ratio	Flow Ratio Calibration	Calibration		param_flow_ratio_and_pressure_advance
+calib_retraction	Retraction Calibration	Calibration		param_retraction
+calib_cornering	Cornering Calibration	Calibration		param_precision
+calib_input_shaping_freq	Input Shaping Frequency Calibration	Calibration		param_resonance_avoidance
+calib_input_shaping_damp	Input Shaping Damping Calibration	Calibration		param_resonance_avoidance
+calib_vfa	VFA Calibration	Calibration		param_speed
+view_top	View: Top	View		
+view_bottom	View: Bottom	View		
+view_front	View: Front	View		
+view_rear	View: Rear	View		
+view_left	View: Left	View		
+view_right	View: Right	View		
+view_iso	View: Isometric	View		
+view_default	View: Default	View		
+view_fit_bed	Fit Bed to View	View		
+view_toggle_perspective	Toggle Perspective	View		
+reset_window_layout	Reset Window Layout	View		toolbar_reset
+obj_delete	Delete Selected	Object		delete
+obj_delete_all	Delete All Objects	Object		delete
+obj_mirror_x	Mirror X	Object		menu_mirror_x
+obj_mirror_y	Mirror Y	Object		menu_mirror_y
+obj_mirror_z	Mirror Z	Object		menu_mirror_z
+obj_split_objects	Split to Objects	Object		menu_split_objects
+obj_split_parts	Split to Parts	Object		menu_split_parts
+obj_center	Center Selected on Plate	Object		
+obj_drop	Drop to Bed	Object		toolbar_flatten
+obj_fit_volume	Scale to Fit Print Volume	Object		
+obj_instances_up	Increase Instances	Object		instance_add
+obj_instances_down	Decrease Instances	Object		instance_remove
+obj_arrange	Auto-Arrange	Object		toolbar_arrange
+obj_orient	Auto-Orient	Object		toolbar_orient
+add_primitive_cube	Cube	Add Primitive		menu_obj_cube
+add_primitive_cylinder	Cylinder	Add Primitive		menu_obj_cylinder
+add_primitive_sphere	Sphere	Add Primitive		menu_obj_sphere
+add_primitive_cone	Cone	Add Primitive		menu_obj_cone
+add_primitive_disc	Disc	Add Primitive		menu_obj_disc
+add_primitive_torus	Torus	Add Primitive		menu_obj_torus
+add_primitive_text	Text	Add Primitive		menu_obj_text
+add_primitive_svg	SVG	Add Primitive		menu_obj_svg
+add_handy_orca_cube	Orca Cube	Add Handy models			OrcaCube_v2.drc,OrcaPlug_v2.drc
+add_handy_orcasliced_combo	OrcaSliced Combo	Add Handy models			OrcaSliced.3mf,OrcaCube_v2.drc,OrcaPlug_v2.drc
+add_handy_orca_badge	Orca Badge	Add Handy models			OrcaBadge.3mf
+add_handy_orca_tolerance_test	Orca Tolerance Test	Add Handy models			OrcaToleranceTest.drc
+add_handy_3dbenchy	3DBenchy	Add Handy models			3DBenchy.drc
+add_handy_cali_cat	Cali Cat	Add Handy models			calicat.drc
+add_handy_autodesk_fdm_test	Autodesk FDM Test	Add Handy models			ksr_fdmtest_v4.drc
+add_handy_voron_cube	Voron Cube	Add Handy models			Voron_Design_Cube_v7.drc
+add_handy_stanford_bunny	Stanford Bunny	Add Handy models			Stanford_Bunny.drc
+add_handy_orca_string_hell	Orca String Hell	Add Handy models			Orca_stringhell.drc
+plate_add	Add Plate	Plate		toolbar_add_plate
+plate_duplicate	Duplicate Plate	Plate		menu_copy
+plate_delete	Delete Plate	Plate		delete
+plate_rename	Rename Plate	Plate		plate_name_edit
+plate_toggle_lock	Toggle Plate Lock	Plate		lock_normal
+plate_goto	Go to Plate	Plate		go_next_plate
+sync_ams	Synchronize Filament List from AMS	Printer		ams_fila_sync
+preset_bundle	Open Preset Bundle	Presets		menu_edit_preset
+sync_presets	Sync Presets	Presets		printer_sync_ok
+import_file	Import 3MF/STL/STEP/SVG/OBJ/AMF	Import		menu_open
+import_zip_archive	Import ZIP Archive	Import		menu_open
+import_configs	Import Configs	Import		menu_open
+export_stl_multi	Export All Objects as STLs	Export		save
+export_drc_single	Export All Objects as DRC (one file)	Export		save
+export_drc_multi	Export All Objects as DRCs	Export		save
+export_toolpaths_obj	Export Toolpaths as OBJ	Export		custom-gcode_gcode
+export_config	Export Preset Bundle	Export		save
+help_keyboard_shortcuts	Keyboard Shortcuts	Help		
+help_setup_wizard	Setup Wizard	Help		
+help_open_config_folder	Show Configuration Folder	Help		open_project
+help_migrate_filament_presets	Migrate Filament Presets	Help		
+help_troubleshoot	Troubleshoot Center	Help		
+help_network_test	Open Network Test	Help		
+help_benchmark_3d_scene	Benchmark 3D Scene	Help		
+help_tip_of_the_day	Show Tip of the Day	Help		info
+help_check_updates	Check for Updates	Help		refresh
+help_about	About OrcaSlicer	Help		OrcaSlicer_gradient_circle
+open_wiki	Open Wiki	Help		link_wiki_img
+open_youtube	Open YouTube Channel	Help		
+open_plugins	Open Plugins	Plugins		
+refresh_plugins	Refresh Plugins	Plugins		
+install_plugin	Install Plugin	Plugins		
+install_local_plugin	Install Local Plugin	Plugins		

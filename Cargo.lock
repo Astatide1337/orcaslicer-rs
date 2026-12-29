@@ -2275,6 +2275,7 @@ name = "orca-export"
 version = "2.5.5"
 dependencies = [
  "flate2",
+ "orca-arrange",
  "orca-brim",
  "orca-calibration",
  "orca-clipper2",
@@ -2377,6 +2378,8 @@ dependencies = [
  "orca-slicer",
  "percent-encoding",
  "resvg",
+ "semver",
+ "serde",
  "serde_json",
  "tempfile",
  "ureq",
@@ -2407,6 +2410,7 @@ dependencies = [
  "url",
  "uuid",
  "webpki-roots 1.0.12",
+ "zip",
 ]
 
 [[package]]

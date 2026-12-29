@@ -1,0 +1,10 @@
+ReleaseNote.cpp	New version of Orca Slicer
+ReleaseNote.cpp	Click to download new version in default browser: %s
+GUI_App.cpp	This is the newest version.
+StatusPanel.cpp	Are you sure you want to stop this print?
+TroubleshootDialog.cpp	Troubleshoot Center
+TroubleshootDialog.cpp	We need information for diagnosing source of the issue. Check wiki page for detailed guide.
+TroubleshootDialog.cpp	Pack button collects project file and logs of current session onto a ZIP archive.
+TroubleshootDialog.cpp	Any additional visual examples like images or screen recordings might be helpful while reporting the issue.
+TroubleshootDialog.cpp	No project file on current session. Only logs will be included to package
+MainFrame.cpp	%s will be closed before creating a new model. Do you want to continue?

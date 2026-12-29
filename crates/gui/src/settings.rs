@@ -18,46 +18,40 @@ pub struct Settings {
     pub mode: orca_config::defs::Mode,
     pub query: String,
     pub focus_search: bool,
+    /// The setting to scroll to and mark, and when that began.
+    pub show: Option<(&'static str, Option<f64>)>,
     pub profiles: crate::profiles::Profiles,
-    pub vendors: Vec<String>,
     pub bundle: Option<PresetBundle>,
     pub tab: &'static str,
     pub page: &'static str,
     pub scope: crate::fields::Scope,
     pub draft: Option<(eframe::egui::Id, String)>,
-    pub code: Option<(crate::fields::Change, String)>,
+    pub bed: Option<crate::bed_shape::Dialog>,
+    pub code: Option<(crate::fields::Change, crate::gcode_dialog::CodeEditor)>,
+    /// Former and new names of print modes since the program started.
+    pub renamed_modes: Vec<[String; 2]>,
+    pub question: Option<crate::modes_editor::Question>,
     pub pending: Option<(crate::fields::Change, crate::update::Prompt)>,
     pub wrapping_models: std::collections::BTreeSet<String>,
 }
 impl Settings {
     pub fn new(root: &Path) -> Self {
-        let mut vendors: Vec<_> = std::fs::read_dir(root.join("profiles"))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|f| {
-                let p = f.path();
-                if !matches!(p.extension()?.to_str()?, "opc" | "json") {
-                    return None;
-                }
-                Some(p.file_stem()?.to_str()?.to_owned())
-            })
-            .collect();
-        vendors.sort();
-        vendors.dedup();
         Self {
             variant: 0,
             // Profile-free editors expose the full tool set. Native startup applies Desktop::effective_mode.
             mode: orca_config::defs::Mode::Expert,
             query: String::new(),
             focus_search: false,
+            show: None,
             profiles: Default::default(),
-            vendors,
             bundle: None,
             tab: "Process",
             page: "Quality",
             draft: None,
+            renamed_modes: vec![],
+            question: None,
             scope: Default::default(),
+            bed: None,
             code: None,
             pending: None,
             wrapping_models: std::fs::read_dir(root.join("printers"))
@@ -145,7 +139,18 @@ impl Settings {
 pub fn artwork(root: &Path, b: &PresetBundle, c: &DynamicConfig) -> Option<std::sync::Arc<crate::bed::Artwork>> {
     let id = c.string("printer_model")?;
     let (vendor, model) = b.vendors.iter().find_map(|(name, v)| Some((name, v.models.get(id)?)))?;
-    Some(std::sync::Arc::new(crate::bed::Artwork::load(&root.join("profiles").join(vendor), model)))
+    // Another shape than that of the preset or its parents does not fit the model of the plate.
+    let printers = b.collection(Kind::Machine);
+    let area = c.points("printable_area");
+    let mut preset = printers.selected().ok();
+    let mut known = preset.is_none();
+    while let Some(p) = preset.filter(|_| !known) {
+        known = p.config.points("printable_area") == area;
+        preset = p.config.string("inherits").and_then(|name| printers.find(name));
+    }
+    let custom = |key| c.string(key).unwrap_or_default();
+    let art = crate::bed::Artwork::load(&root.join("profiles").join(vendor), model, known);
+    Some(std::sync::Arc::new(art.with_custom(custom("bed_custom_model"), custom("bed_custom_texture"))))
 }
 
 #[cfg(test)]

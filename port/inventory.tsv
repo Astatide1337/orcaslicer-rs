@@ -1,6 +1,6 @@
 path	loc	status	rust	evidence
 src/OrcaSlicer.cpp	8677	partial	crates/cli,crates/plates/src/arrangement.rs	oracle/cli/slice.py,oracle/cli/options.py,oracle/arrange/step.sh,oracle/cli/arrange.py,oracle/platforms/check.sh,oracle/platforms/compare.py; oracle/cli/slicedata.py
-src/OrcaSlicer.hpp	99	todo		
+src/OrcaSlicer.hpp	99	partial	crates/cli,crates/plates/src/arrangement.rs	oracle/cli/slice.py,oracle/cli/options.py,oracle/arrange/step.sh,oracle/cli/arrange.py,oracle/platforms/check.sh,oracle/platforms/compare.py; oracle/cli/slicedata.py
 src/OrcaSlicer_app_msvc.cpp	321	todo		
 src/dev-utils/BaseException.cpp	412	todo		
 src/dev-utils/BaseException.h	33	todo		
@@ -18,9 +18,9 @@ src/dev-utils/platform/unix/build_linux_image.sh.in	467	todo
 src/dev-utils/platform/unix/fhs.hpp.in	2	todo		
 src/dev-utils/profile_include_dump.cpp	222	todo		
 src/dev-utils/texture_unwrap_dump.cpp	292	todo		
-src/glad/include/KHR/khrplatform.h	311	todo		
-src/glad/include/glad/gl.h	5393	todo		
-src/glad/src/gl.c	2660	todo		
+src/glad/include/KHR/khrplatform.h	311	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
+src/glad/include/glad/gl.h	5393	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
+src/glad/src/gl.c	2660	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
 src/libslic3r/AABBMesh.cpp	330	done	crates/mesh	oracle/geometry/queries.sh
 src/libslic3r/AABBMesh.hpp	146	done	crates/mesh	oracle/geometry/queries.sh
 src/libslic3r/AABBTreeIndirect.hpp	997	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/queries.sh
@@ -78,7 +78,7 @@ src/libslic3r/Arrange.hpp	266	partial	crates/arrange	oracle/arrange/run.sh oracl
 src/libslic3r/BeltBrim.cpp	602	todo		
 src/libslic3r/BeltBrim.hpp	178	todo		
 src/libslic3r/BeltGCode.cpp	51	ported	orca-export,orca-gcode	Exporter installs belt kinematics and normal lift, emits four belt header values, and applies the plate-relative forward origin transform in layer.rs
-src/libslic3r/BeltGCode.hpp	25	todo		
+src/libslic3r/BeltGCode.hpp	25	ported	orca-export,orca-gcode	Exporter installs belt kinematics and normal lift, emits four belt header values, and applies the plate-relative forward origin transform in layer.rs
 src/libslic3r/BeltPurge.cpp	433	todo		
 src/libslic3r/BeltSliceStrategy.cpp	82	partial	crates/slices/src/belt.rs	oracle/belt/run.sh
 src/libslic3r/BeltSliceStrategy.hpp	34	partial	crates/slices/src/belt.rs	oracle/belt/run.sh
@@ -126,8 +126,8 @@ src/libslic3r/ClipperZUtils.cpp	80	verified	orca-geometry	oracle/utils/clipz see
 src/libslic3r/ClipperZUtils.hpp	160	verified	orca-geometry	Label conversion, repeat-start behavior and intersection visitor compared by oracle/utils/clipz seed 73857
 src/libslic3r/Color.cpp	436	todo		
 src/libslic3r/Color.hpp	188	todo		
-src/libslic3r/ColorDecomposeRecipe.cpp	532	partial	crates/config/src/mixer/color.rs	oracle/config/run.sh; measured blend lookup only
-src/libslic3r/ColorDecomposeRecipe.hpp	64	partial	crates/config/src/mixer/color.rs	oracle/config/run.sh; measured blend lookup only
+src/libslic3r/ColorDecomposeRecipe.cpp	532	partial	crates/config/src/mixer/color.rs; crates/gui/src/colour/decompose.rs	oracle/gui/color_decompose.py; seed 42, 500 exact recipes
+src/libslic3r/ColorDecomposeRecipe.hpp	64	partial	crates/config/src/mixer/color.rs; crates/gui/src/colour/decompose.rs	oracle/gui/color_decompose.py; seed 42, 500 exact recipes
 src/libslic3r/CommonDefs.hpp	22	todo		
 src/libslic3r/Config.cpp	2204	partial	crates/config	oracle/config/run.sh; plugin manifest and diff report missing
 src/libslic3r/Config.hpp	3154	partial	crates/config	oracle/config/run.sh; includes set_with_restore_2
@@ -252,7 +252,7 @@ src/libslic3r/Format/OBJ.hpp	51	partial	crates/mesh,crates/project	oracle/mesh/r
 src/libslic3r/Format/ProjectStrategy.hpp	78	partial	crates/project	cargo test -p orca-project --example project_replay backup_and_archive_filters
 src/libslic3r/Format/ResourcePathUtils.hpp	243	todo		
 src/libslic3r/Format/SL1.cpp	543	partial	crates/sla/src/lib.rs,crates/sla/src/archive.rs	oracle/sla/run.sh,oracle/sla/stats.sh
-src/libslic3r/Format/SL1.hpp	73	todo		
+src/libslic3r/Format/SL1.hpp	73	partial	crates/sla/src/lib.rs,crates/sla/src/archive.rs	oracle/sla/run.sh,oracle/sla/stats.sh
 src/libslic3r/Format/STEP.cpp	793	partial	crates/project	oracle/formats/tessellation.py,oracle/formats/planar.py,oracle/formats/solids.py,oracle/formats/step_options.py
 src/libslic3r/Format/STEP.hpp	133	partial	crates/project	oracle/formats/tessellation.py,oracle/formats/planar.py,oracle/formats/solids.py,oracle/formats/step_options.py
 src/libslic3r/Format/STL.cpp	65	partial	crates/project	oracle/formats/archives.py
@@ -336,7 +336,7 @@ src/libslic3r/GCode/WipeTower2.hpp	462	partial	crates/wipetower	oracle/wipetower
 src/libslic3r/GCode/WipeTowerEstimate.cpp	285	ported	crates/wipetower	oracle/wipetower/run.sh
 src/libslic3r/GCode/WipeTowerEstimate.hpp	73	ported	crates/wipetower	oracle/wipetower/run.sh
 src/libslic3r/GCode.cpp	11845	partial	crates/seams/src/wall.rs,crates/export/src/timelapse.rs,crates/export/src/calibration.rs	oracle/seams/run.sh oracle/export/compare.py s7; crates/export/src/travel.rs tree retraction; crates/export/src/masses.rs oracle/cli/options.py 3; oracle/export/compare.py s39 timelapse and initial tool; oracle/calibration/compare.py DIR 9200 3 --extended; oracle/cli/project.py 9306 120 1 seams; oracle/export/compare.py s9304_; oracle/export/compare.py s931 IMEX
-src/libslic3r/GCode.hpp	1092	todo		
+src/libslic3r/GCode.hpp	1092	partial	crates/seams/src/wall.rs,crates/export/src/timelapse.rs,crates/export/src/calibration.rs	oracle/seams/run.sh oracle/export/compare.py s7; crates/export/src/travel.rs tree retraction; crates/export/src/masses.rs oracle/cli/options.py 3; oracle/export/compare.py s39 timelapse and initial tool; oracle/calibration/compare.py DIR 9200 3 --extended; oracle/cli/project.py 9306 120 1 seams; oracle/export/compare.py s9304_; oracle/export/compare.py s931 IMEX
 src/libslic3r/GCodeReader.cpp	382	ported	crates/gcode/src/reader.rs	oracle/gcode/run.sh
 src/libslic3r/GCodeReader.hpp	217	ported	crates/gcode/src/reader.rs	oracle/gcode/run.sh
 src/libslic3r/GCodeWriter.cpp	1751	ported	crates/gcode/src/writer.rs	oracle/gcode/run.sh
@@ -414,7 +414,7 @@ src/libslic3r/MultiNozzleUtils.hpp	298	partial	crates/slicer/src/print/grouping.
 src/libslic3r/MultiPoint.cpp	662	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/MultiPoint.hpp	200	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/MutablePolygon.cpp	391	partial	crates/supports/src/smooth.rs	oracle/export/compare.py s72_4; smooth_outward
-src/libslic3r/MutablePolygon.hpp	379	todo		
+src/libslic3r/MutablePolygon.hpp	379	partial	crates/supports/src/smooth.rs	oracle/export/compare.py s72_4; smooth_outward
 src/libslic3r/MutablePriorityQueue.hpp	457	partial	crates/geometry	oracle/chain/run.sh
 src/libslic3r/NSVGUtils.cpp	555	partial	crates/edit/src/emboss.rs	oracle/edit/run.sh
 src/libslic3r/NSVGUtils.hpp	85	partial	crates/edit/src/emboss.rs	oracle/edit/run.sh
@@ -432,10 +432,10 @@ src/libslic3r/Optimize/Optimizer.hpp	184	todo
 src/libslic3r/Orient.cpp	740	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh oracle/cli/arrange.py
 src/libslic3r/Orient.hpp	129	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh
 src/libslic3r/PNGReadWrite.cpp	416	partial	orca-project	picture.rs PNG plate decoding and encoding; remaining image operations still open
-src/libslic3r/PNGReadWrite.hpp	112	todo		
+src/libslic3r/PNGReadWrite.hpp	112	partial	orca-project	picture.rs PNG plate decoding and encoding; remaining image operations still open
 src/libslic3r/ParallelResolve.hpp	65	todo		
 src/libslic3r/ParameterUtils.cpp	143	partial	orca-plates,orca-config	Other-layer grouping settings and per-extruder option index covered. Process column creation remains to reconcile.
-src/libslic3r/ParameterUtils.hpp	22	todo		
+src/libslic3r/ParameterUtils.hpp	22	partial	orca-plates,orca-config	Other-layer grouping settings and per-extruder option index covered. Process column creation remains to reconcile.
 src/libslic3r/PerimeterGenerator.cpp	3231	ported	crates/perimeters	oracle/perimeters/run.sh,oracle/perimeters/classic.sh
 src/libslic3r/PerimeterGenerator.hpp	194	ported	crates/perimeters	oracle/perimeters/run.sh,oracle/perimeters/classic.sh
 src/libslic3r/PlaceholderParser.cpp	2713	ported	crates/config/src/placeholder.rs	oracle/placeholder/run.sh
@@ -458,11 +458,11 @@ src/libslic3r/PresetCacheFormat.cpp	666	partial	crates/presets	oracle/presets/op
 src/libslic3r/PresetCacheFormat.hpp	213	partial	crates/presets	oracle/presets/opc.sh
 src/libslic3r/PrincipalComponents2D.cpp	146	partial	crates/perimeters	oracle/bridge/run.sh
 src/libslic3r/PrincipalComponents2D.hpp	23	partial	crates/perimeters	oracle/bridge/run.sh
-src/libslic3r/Print.cpp	7343	partial	crates/export/src/plate.rs,crates/cli/src/cache.rs	oracle/export/compare.py s7; first-layer islands, brims and skirts; oracle/cli/slicedata.py
+src/libslic3r/Print.cpp	7343	partial	crates/export/src/plate.rs,crates/export/src/tower_plan.rs,crates/slicer/src/print/validate.rs,crates/cli/src/cache.rs	oracle/export/compare.py s7; first-layer islands, brims and skirts; oracle/cli/slicedata.py; upstream support-triggered prime tower layering
 src/libslic3r/Print.hpp	1701	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/PrintApply.cpp	2341	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/PrintBase.cpp	171	partial	crates/export/src/placeholders.rs	oracle/cli/arrange.py 715 1 1 15
-src/libslic3r/PrintBase.hpp	699	todo		
+src/libslic3r/PrintBase.hpp	699	partial	crates/export/src/placeholders.rs	oracle/cli/arrange.py 715 1 1 15
 src/libslic3r/PrintConfig.cpp	14506	partial	crates/config	oracle/config/run.sh oracle/geometry/regions.sh
 src/libslic3r/PrintConfig.hpp	2836	partial	crates/config	oracle/config/run.sh
 src/libslic3r/PrintConfigConstants.hpp	7	done	crates/config/src/defs/table.rs	generated from the reference
@@ -513,7 +513,7 @@ src/libslic3r/SLA/SupportTreeMesher.hpp	133	todo
 src/libslic3r/SLAPrint.cpp	1289	todo		
 src/libslic3r/SLAPrint.hpp	616	todo		
 src/libslic3r/SLAPrintSteps.cpp	1172	partial	crates/sla/src/statistics.rs	oracle/sla/stats.sh
-src/libslic3r/SLAPrintSteps.hpp	75	todo		
+src/libslic3r/SLAPrintSteps.hpp	75	partial	crates/sla/src/statistics.rs	oracle/sla/stats.sh
 src/libslic3r/SVG.cpp	453	todo		
 src/libslic3r/SVG.hpp	190	todo		
 src/libslic3r/Semver.cpp	8	na	Cargo	Only defines global SLIC3R_VERSION. Rust consumers use Cargo package version or a supplied profile version.
@@ -617,7 +617,7 @@ src/libslic3r/Utils.hpp	866	partial	Codex	crates/gcode processor/export.rs cover
 src/libslic3r/VariableWidth.cpp	248	ported	crates/fill	oracle/fill/run.sh,oracle/perimeters/classic.sh
 src/libslic3r/VariableWidth.hpp	15	ported	crates/fill	oracle/fill/run.sh,oracle/perimeters/classic.sh
 src/libslic3r/Zipper.cpp	155	partial	zip,orca-project,orca-presets	native zip writer and archive operations; legacy standalone helpers still open
-src/libslic3r/Zipper.hpp	95	todo		
+src/libslic3r/Zipper.hpp	95	partial	zip,orca-project,orca-presets	native zip writer and archive operations; legacy standalone helpers still open
 src/libslic3r/calib.cpp	1008	partial	crates/calibration/src/drawing.rs,crates/calibration/src/pattern.rs,crates/export/src/pa_line.rs	oracle/calibration/compare.py DIR 9200 3 --extended
 src/libslic3r/calib.hpp	398	partial	crates/calibration/src/lib.rs	oracle/calibration/compare.py DIR 9200 3 --extended
 src/libslic3r/clonable_ptr.hpp	170	todo		
@@ -631,9 +631,9 @@ src/libslic3r/miniz_extension.hpp	43	todo
 src/libslic3r/pchheader.cpp	1	na	rustc	Translation unit only includes pchheader.hpp for CMake precompiled C++ headers. No runtime code.
 src/libslic3r/pchheader.hpp	129	na	rustc	C++ precompiled-header list for reference builds. Rust modules import names directly.
 src/libslic3r/utils.cpp	2405	todo		
-src/libvgcode/glad/include/KHR/khrplatform.h	311	todo		
-src/libvgcode/glad/include/glad/gles2.h	1637	todo		
-src/libvgcode/glad/src/gles2.c	877	todo		
+src/libvgcode/glad/include/KHR/khrplatform.h	311	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
+src/libvgcode/glad/include/glad/gles2.h	1637	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
+src/libvgcode/glad/src/gles2.c	877	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
 src/libvgcode/include/ColorPrint.hpp	24	todo		
 src/libvgcode/include/ColorRange.hpp	110	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/include/GCodeInputData.hpp	38	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
@@ -665,7 +665,7 @@ src/libvgcode/src/Settings.hpp	85	partial	crates/gcode-viewer	oracle/gcode_viewe
 src/libvgcode/src/Shaders.hpp	700	partial	crates/gcode-viewer	oracle/gcode_viewer/image.sh
 src/libvgcode/src/ShadersES.hpp	641	todo		
 src/libvgcode/src/ToolMarker.cpp	173	partial	crates/gcode-viewer/src/render.rs	oracle/gui/flow.py
-src/libvgcode/src/ToolMarker.hpp	75	todo		
+src/libvgcode/src/ToolMarker.hpp	75	partial	crates/gcode-viewer/src/render.rs	oracle/gui/flow.py
 src/libvgcode/src/Types.cpp	43	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/src/Utils.cpp	71	todo		
 src/libvgcode/src/Utils.hpp	33	todo		
@@ -678,24 +678,24 @@ src/slic3r/Config/Snapshot.cpp	620	todo
 src/slic3r/Config/Snapshot.hpp	143	todo		
 src/slic3r/Config/Version.cpp	345	todo		
 src/slic3r/Config/Version.hpp	95	todo		
-src/slic3r/GUI/2DBed.cpp	288	todo		
-src/slic3r/GUI/2DBed.hpp	44	todo		
+src/slic3r/GUI/2DBed.cpp	288	partial	crates/gui/src/bed_shape.rs	cargo test -p orca-gui bed_shape
+src/slic3r/GUI/2DBed.hpp	44	partial	crates/gui/src/bed_shape.rs	cargo test -p orca-gui bed_shape
 src/slic3r/GUI/3DBed.cpp	877	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/3DBed.hpp	198	todo		
+src/slic3r/GUI/3DBed.hpp	198	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/3DScene.cpp	2466	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/3DScene.hpp	601	todo		
-src/slic3r/GUI/AMSDryControl.cpp	1886	todo		
-src/slic3r/GUI/AMSDryControl.hpp	265	todo		
+src/slic3r/GUI/3DScene.hpp	601	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/AMSDryControl.cpp	1886	partial	crates/gui/src/device/dialogs.rs	AMS2 and AMS-S availability, filament limits, timed commands and reported errors; graphics and progress animation open
+src/slic3r/GUI/AMSDryControl.hpp	265	partial	crates/gui/src/device/dialogs.rs	LAN drying form and live station state
 src/slic3r/GUI/AMSMaterialsSetting.cpp	2371	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/AMSMaterialsSetting.hpp	265	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/AMSSetting.cpp	809	todo		
-src/slic3r/GUI/AMSSetting.hpp	165	todo		
+src/slic3r/GUI/AMSSetting.cpp	809	partial	Codex	LAN RFID, remaining capacity, backup, air print and AMS firmware selection; AMSSettingArrangeAMSOrder is compiled out in the reference.
+src/slic3r/GUI/AMSSetting.hpp	165	partial	Codex	LAN RFID, remaining capacity, backup, air print and AMS firmware selection; AMSSettingArrangeAMSOrder is compiled out in the reference.
 src/slic3r/GUI/AVVideoDecoder.cpp	205	todo		
 src/slic3r/GUI/AVVideoDecoder.hpp	60	todo		
 src/slic3r/GUI/AboutDialog.cpp	433	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/AboutDialog.hpp	90	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
-src/slic3r/GUI/ActionRegistry.cpp	1070	todo		
-src/slic3r/GUI/ActionRegistry.hpp	261	todo		
+src/slic3r/GUI/ActionRegistry.cpp	1070	partial	crates/gui/src/dial.rs	cargo test -p orca-gui dial,oracle/gui/dial.mjs,oracle/gui/flow.py
+src/slic3r/GUI/ActionRegistry.hpp	261	partial	crates/gui/src/dial.rs	cargo test -p orca-gui dial,oracle/gui/dial.mjs,oracle/gui/flow.py
 src/slic3r/GUI/AmsMappingPopup.cpp	2763	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
 src/slic3r/GUI/AmsMappingPopup.hpp	583	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
 src/slic3r/GUI/AmsMappingPopupUpdate.cpp	725	todo		
@@ -703,10 +703,10 @@ src/slic3r/GUI/AmsWidgets.cpp	204	todo
 src/slic3r/GUI/AmsWidgets.hpp	105	todo		
 src/slic3r/GUI/AnimatedTexture.cpp	240	todo		
 src/slic3r/GUI/AnimatedTexture.hpp	75	todo		
-src/slic3r/GUI/AuiMgr.cpp	114	todo		
-src/slic3r/GUI/AuiMgr.hpp	27	todo		
-src/slic3r/GUI/AuiPaneLayout.cpp	22	todo		
-src/slic3r/GUI/AuiPaneLayout.hpp	11	todo		
+src/slic3r/GUI/AuiMgr.cpp	114	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/AuiMgr.hpp	27	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/AuiPaneLayout.cpp	22	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/AuiPaneLayout.hpp	11	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Auxiliary.cpp	1257	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
 src/slic3r/GUI/Auxiliary.hpp	259	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
 src/slic3r/GUI/AuxiliaryDataViewModel.cpp	513	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
@@ -725,18 +725,18 @@ src/slic3r/GUI/BBLTopbar.cpp	815	todo
 src/slic3r/GUI/BBLTopbar.hpp	116	todo		
 src/slic3r/GUI/BackgroundSlicingProcess.cpp	1055	todo		
 src/slic3r/GUI/BackgroundSlicingProcess.hpp	331	todo		
-src/slic3r/GUI/BaseTransparentDPIFrame.cpp	307	todo		
-src/slic3r/GUI/BaseTransparentDPIFrame.hpp	89	todo		
-src/slic3r/GUI/BedShapeDialog.cpp	664	todo		
-src/slic3r/GUI/BedShapeDialog.hpp	125	todo		
+src/slic3r/GUI/BaseTransparentDPIFrame.cpp	307	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/BaseTransparentDPIFrame.hpp	89	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/BedShapeDialog.cpp	664	partial	crates/gui/src/bed_shape.rs	cargo test -p orca-gui bed_shape,oracle/gui/flow.py
+src/slic3r/GUI/BedShapeDialog.hpp	125	partial	crates/gui/src/bed_shape.rs	cargo test -p orca-gui bed_shape,oracle/gui/flow.py
 src/slic3r/GUI/BeltPurgeTower.cpp	465	todo		
 src/slic3r/GUI/BeltPurgeTower.hpp	48	todo		
-src/slic3r/GUI/BindDialog.cpp	1153	todo		
-src/slic3r/GUI/BindDialog.hpp	172	todo		
-src/slic3r/GUI/BitmapCache.cpp	637	todo		
-src/slic3r/GUI/BitmapCache.hpp	73	todo		
-src/slic3r/GUI/BitmapComboBox.cpp	288	todo		
-src/slic3r/GUI/BitmapComboBox.hpp	66	todo		
+src/slic3r/GUI/BindDialog.cpp	1153	na	Codex	Pin binding, account binding and unbinding require cloud login or its network agent. LAN access-code entry uses ConnectPrinter.cpp instead.
+src/slic3r/GUI/BindDialog.hpp	172	na	Codex	Pin binding, account binding and unbinding require cloud login or its network agent. LAN access-code entry uses ConnectPrinter.cpp instead.
+src/slic3r/GUI/BitmapCache.cpp	637	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/BitmapCache.hpp	73	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/BitmapComboBox.cpp	288	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/BitmapComboBox.hpp	66	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/BonjourDialog.cpp	297	todo		
 src/slic3r/GUI/BonjourDialog.hpp	75	todo		
 src/slic3r/GUI/BuildCommit.cpp	9	todo		
@@ -749,14 +749,14 @@ src/slic3r/GUI/CAD/DesignPanel.cpp	12677	partial	crates/gui/src/design.rs	oracle
 src/slic3r/GUI/CAD/DesignPanel.hpp	1059	partial	crates/gui/src/design.rs	oracle/gui/flow.py,oracle/cad/main.cpp
 src/slic3r/GUI/CAD/DesignRowList.cpp	397	todo		
 src/slic3r/GUI/CAD/DesignRowList.hpp	126	todo		
-src/slic3r/GUI/CAD/DesignSketchTool.cpp	12375	partial	crates/gui/src/design.rs	oracle/gui/flow.py,oracle/cad/main.cpp
-src/slic3r/GUI/CAD/DesignSketchTool.hpp	1674	partial	crates/gui/src/design.rs	oracle/gui/flow.py,oracle/cad/main.cpp
-src/slic3r/GUI/CAD/DesignTextDialog.cpp	316	todo		
-src/slic3r/GUI/CAD/DesignTextDialog.hpp	81	todo		
+src/slic3r/GUI/CAD/DesignSketchTool.cpp	12375	partial	crates/gui/src/design/tools.rs	oracle/gui/flow.py,crates/gui/src/design/sketch.tsv
+src/slic3r/GUI/CAD/DesignSketchTool.hpp	1674	partial	crates/gui/src/design/tools.rs	oracle/gui/flow.py,crates/gui/src/design/sketch.tsv
+src/slic3r/GUI/CAD/DesignTextDialog.cpp	316	partial	crates/gui/src/design/tools.rs	oracle/gui/flow.py,crates/gui/src/design/sketch.tsv
+src/slic3r/GUI/CAD/DesignTextDialog.hpp	81	partial	crates/gui/src/design/tools.rs	oracle/gui/flow.py,crates/gui/src/design/sketch.tsv
 src/slic3r/GUI/CAD/McpControl.cpp	2304	partial	crates/gui/src/mcp.rs	oracle/cad/control.py,oracle/cad/tools.py
 src/slic3r/GUI/CAD/McpControl.hpp	26	partial	crates/gui/src/mcp.rs	oracle/cad/control.py,oracle/cad/tools.py
-src/slic3r/GUI/CAD/SketchInlineEditor.cpp	257	todo		
-src/slic3r/GUI/CAD/SketchInlineEditor.hpp	115	todo		
+src/slic3r/GUI/CAD/SketchInlineEditor.cpp	257	partial	crates/gui/src/design/tools.rs	oracle/gui/flow.py,crates/gui/src/design/sketch.tsv
+src/slic3r/GUI/CAD/SketchInlineEditor.hpp	115	partial	crates/gui/src/design/tools.rs	oracle/gui/flow.py,crates/gui/src/design/sketch.tsv
 src/slic3r/GUI/CaliHistoryDialog.cpp	1037	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/CaliHistoryDialog.hpp	122	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/Calibration.cpp	374	todo		
@@ -776,35 +776,35 @@ src/slic3r/GUI/CalibrationWizardSavePage.hpp	359	partial	crates/gui/src/device/w
 src/slic3r/GUI/CalibrationWizardStartPage.cpp	405	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/CalibrationWizardStartPage.hpp	94	partial	crates/gui/src/device/wizard.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/Camera.cpp	778	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/Camera.hpp	208	todo		
+src/slic3r/GUI/Camera.hpp	208	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/CameraPopup.cpp	657	todo		
 src/slic3r/GUI/CameraPopup.hpp	148	todo		
 src/slic3r/GUI/CameraUtils.cpp	143	todo		
 src/slic3r/GUI/CameraUtils.hpp	71	todo		
-src/slic3r/GUI/CapsuleButton.cpp	136	todo		
-src/slic3r/GUI/CapsuleButton.hpp	37	todo		
+src/slic3r/GUI/CapsuleButton.cpp	136	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/CapsuleButton.hpp	37	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/CloneDialog.cpp	167	todo		
 src/slic3r/GUI/CloneDialog.hpp	34	todo		
-src/slic3r/GUI/ColorDecomposeDialog.cpp	964	todo		
-src/slic3r/GUI/ColorDecomposeDialog.hpp	155	todo		
-src/slic3r/GUI/ColorDecomposeSupport.cpp	427	todo		
-src/slic3r/GUI/ColorDecomposeSupport.hpp	105	todo		
+src/slic3r/GUI/ColorDecomposeDialog.cpp	964	partial	crates/gui/src/colour/decompose_dialog.rs	ORCA_GUI_DECOMPOSE; headless recipe parity
+src/slic3r/GUI/ColorDecomposeDialog.hpp	155	partial	crates/gui/src/colour/decompose_dialog.rs	ORCA_GUI_DECOMPOSE; headless recipe parity
+src/slic3r/GUI/ColorDecomposeSupport.cpp	427	partial	crates/gui/src/colour/decompose_dialog.rs	standard base color and preset resolution
+src/slic3r/GUI/ColorDecomposeSupport.hpp	105	partial	crates/gui/src/colour/decompose_dialog.rs	standard base color and preset resolution
 src/slic3r/GUI/ColorPickerDialog.cpp	1675	partial	crates/gui	oracle/gui/colors.py,cargo test -p orca-gui
-src/slic3r/GUI/ColorPickerDialog.hpp	109	todo		
+src/slic3r/GUI/ColorPickerDialog.hpp	109	partial	crates/gui	oracle/gui/colors.py,cargo test -p orca-gui
 src/slic3r/GUI/ConfigManipulation.cpp	1487	partial	crates/gui	oracle/gui/tables.py,oracle/gui/toggles.py,cargo test -p orca-gui
-src/slic3r/GUI/ConfigManipulation.hpp	129	todo		
+src/slic3r/GUI/ConfigManipulation.hpp	129	partial	crates/gui	oracle/gui/tables.py,oracle/gui/toggles.py,cargo test -p orca-gui
 src/slic3r/GUI/ConfigValueFormatter.cpp	273	todo		
 src/slic3r/GUI/ConfigValueFormatter.hpp	26	todo		
-src/slic3r/GUI/ConfigWizard.cpp	2868	todo		
-src/slic3r/GUI/ConfigWizard.hpp	50	todo		
-src/slic3r/GUI/ConfigWizardTypes.hpp	25	todo		
-src/slic3r/GUI/ConfigWizard_private.hpp	634	todo		
+src/slic3r/GUI/ConfigWizard.cpp	2868	na		Never opened: both constructor calls are commented out (GUI_App.cpp:10056, Plater.cpp:2843); WebGuideDialog took its place
+src/slic3r/GUI/ConfigWizard.hpp	50	na		Never opened: both constructor calls are commented out (GUI_App.cpp:10056, Plater.cpp:2843); WebGuideDialog took its place
+src/slic3r/GUI/ConfigWizardTypes.hpp	25	na		Never opened: both constructor calls are commented out (GUI_App.cpp:10056, Plater.cpp:2843); WebGuideDialog took its place
+src/slic3r/GUI/ConfigWizard_private.hpp	634	na		Never opened: both constructor calls are commented out (GUI_App.cpp:10056, Plater.cpp:2843); WebGuideDialog took its place
 src/slic3r/GUI/ConnectPrinter.cpp	199	todo		
 src/slic3r/GUI/ConnectPrinter.hpp	59	todo		
 src/slic3r/GUI/CrealityDiscoveryDialog.cpp	128	todo		
 src/slic3r/GUI/CrealityDiscoveryDialog.hpp	51	todo		
 src/slic3r/GUI/CreatePresetsDialog.cpp	5191	partial	crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
-src/slic3r/GUI/CreatePresetsDialog.hpp	407	todo		
+src/slic3r/GUI/CreatePresetsDialog.hpp	407	partial	crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
 src/slic3r/GUI/DailyTips.cpp	651	todo		
 src/slic3r/GUI/DailyTips.hpp	75	todo		
 src/slic3r/GUI/DeepLinkHandlerMac.h	16	todo		
@@ -815,66 +815,66 @@ src/slic3r/GUI/DeviceCore/DevAxis.cpp	29	verified	orca-device	Homing flags and M
 src/slic3r/GUI/DeviceCore/DevAxis.h	40	verified	orca-device	Homing flags and MQTT and G-code commands match oracle/device seed 88427
 src/slic3r/GUI/DeviceCore/DevAxisCtrl.cpp	65	verified	orca-device	Homing flags and MQTT and G-code commands match oracle/device seed 88427
 src/slic3r/GUI/DeviceCore/DevBed.cpp	28	partial	Codex	crates/device; bed temperature snapshots and deltas
-src/slic3r/GUI/DeviceCore/DevBed.h	29	todo		
+src/slic3r/GUI/DeviceCore/DevBed.h	29	partial	Codex	crates/device; bed temperature snapshots and deltas
 src/slic3r/GUI/DeviceCore/DevCalib.cpp	350	partial	orca-device	PA history and remapping, flow results; calibration workflow remains open
-src/slic3r/GUI/DeviceCore/DevCalib.h	128	todo		
+src/slic3r/GUI/DeviceCore/DevCalib.h	128	partial	orca-device	PA history and remapping, flow results; calibration workflow remains open
 src/slic3r/GUI/DeviceCore/DevChamber.cpp	53	todo		
 src/slic3r/GUI/DeviceCore/DevChamber.h	44	todo		
 src/slic3r/GUI/DeviceCore/DevChamberCtrl.cpp	20	todo		
 src/slic3r/GUI/DeviceCore/DevConfig.cpp	69	todo		
 src/slic3r/GUI/DeviceCore/DevConfig.h	85	todo		
 src/slic3r/GUI/DeviceCore/DevConfigUtil.cpp	437	partial	Codex	crates/device; printer configuration reading
-src/slic3r/GUI/DeviceCore/DevConfigUtil.h	238	todo		
+src/slic3r/GUI/DeviceCore/DevConfigUtil.h	238	partial	Codex	crates/device; printer configuration reading
 src/slic3r/GUI/DeviceCore/DevCtrl.cpp	74	todo		
 src/slic3r/GUI/DeviceCore/DevCtrl.h	54	todo		
 src/slic3r/GUI/DeviceCore/DevDefs.h	199	todo		
 src/slic3r/GUI/DeviceCore/DevExtensionTool.cpp	39	todo		
 src/slic3r/GUI/DeviceCore/DevExtensionTool.h	68	todo		
 src/slic3r/GUI/DeviceCore/DevExtruderSystem.cpp	353	partial	orca-device	Active nozzle temperature and backup groups; other extruder state remains open
-src/slic3r/GUI/DeviceCore/DevExtruderSystem.h	214	todo		
+src/slic3r/GUI/DeviceCore/DevExtruderSystem.h	214	partial	orca-device	Active nozzle temperature and backup groups; other extruder state remains open
 src/slic3r/GUI/DeviceCore/DevExtruderSystemCtrl.cpp	19	todo		
 src/slic3r/GUI/DeviceCore/DevFan.cpp	210	partial	Codex	crates/device; legacy fan status replay
-src/slic3r/GUI/DeviceCore/DevFan.h	164	todo		
+src/slic3r/GUI/DeviceCore/DevFan.h	164	partial	Codex	crates/device; legacy fan status replay
 src/slic3r/GUI/DeviceCore/DevFilaAmsSetting.cpp	72	todo		
 src/slic3r/GUI/DeviceCore/DevFilaAmsSetting.h	106	todo		
 src/slic3r/GUI/DeviceCore/DevFilaAmsSettingCtrl.cpp	34	todo		
 src/slic3r/GUI/DeviceCore/DevFilaBlackList.cpp	433	partial	Codex	crates/device; resource blacklist rules and warning demotion; preset compatibility open
-src/slic3r/GUI/DeviceCore/DevFilaBlackList.h	73	todo		
+src/slic3r/GUI/DeviceCore/DevFilaBlackList.h	73	partial	Codex	crates/device; resource blacklist rules and warning demotion; preset compatibility open
 src/slic3r/GUI/DeviceCore/DevFilaSwitch.cpp	142	partial	orca-device	Track switch reset, packet decoding and readiness matched pinned oracle seed 88377; slot and extruder lookups open
 src/slic3r/GUI/DeviceCore/DevFilaSwitch.h	81	partial	orca-device	Track switch reset, packet decoding and readiness matched pinned oracle seed 88377; slot and extruder lookups open
 src/slic3r/GUI/DeviceCore/DevFilaSystem.cpp	1028	partial	orca-device	Push and agent inventory, masks, pull-mode trays and drying state; hold integration and remaining device methods open
-src/slic3r/GUI/DeviceCore/DevFilaSystem.h	437	todo		
+src/slic3r/GUI/DeviceCore/DevFilaSystem.h	437	partial	orca-device	Push and agent inventory, masks, pull-mode trays and drying state; hold integration and remaining device methods open
 src/slic3r/GUI/DeviceCore/DevFilaSystemCtrl.cpp	59	verified	orca-device	AMS reset and start/stop by hours matched in oracle/device seed 88367
 src/slic3r/GUI/DeviceCore/DevFirmware.cpp	1	partial	Codex	crates/device; firmware module fields in device state
-src/slic3r/GUI/DeviceCore/DevFirmware.h	69	todo		
+src/slic3r/GUI/DeviceCore/DevFirmware.h	69	partial	Codex	crates/device; firmware module fields in device state
 src/slic3r/GUI/DeviceCore/DevHMS.cpp	75	partial	Codex	crates/device; HMS decode and malformed input handling
-src/slic3r/GUI/DeviceCore/DevHMS.h	85	todo		
+src/slic3r/GUI/DeviceCore/DevHMS.h	85	partial	Codex	crates/device; HMS decode and malformed input handling
 src/slic3r/GUI/DeviceCore/DevInfo.cpp	6	todo		
 src/slic3r/GUI/DeviceCore/DevInfo.h	39	todo		
 src/slic3r/GUI/DeviceCore/DevLamp.cpp	19	partial	Codex	crates/device; chamber light state replay
-src/slic3r/GUI/DeviceCore/DevLamp.h	44	todo		
+src/slic3r/GUI/DeviceCore/DevLamp.h	44	partial	Codex	crates/device; chamber light state replay
 src/slic3r/GUI/DeviceCore/DevLampCtrl.cpp	65	todo		
 src/slic3r/GUI/DeviceCore/DevManager.cpp	1347	partial	Codex	crates/device; SSDP discovery callback payload
-src/slic3r/GUI/DeviceCore/DevManager.h	186	todo		
+src/slic3r/GUI/DeviceCore/DevManager.h	186	partial	Codex	crates/device; SSDP discovery callback payload
 src/slic3r/GUI/DeviceCore/DevMapping.cpp	415	partial	Codex	crates/device; decoded AMS tray mapping replay
-src/slic3r/GUI/DeviceCore/DevMapping.h	33	todo		
+src/slic3r/GUI/DeviceCore/DevMapping.h	33	partial	Codex	crates/device; decoded AMS tray mapping replay
 src/slic3r/GUI/DeviceCore/DevMappingNozzle.cpp	467	partial	orca-device	V0/V1 mapping requests, replies, manual edits, raw positions and flush weight matched oracle/device seed 88397
 src/slic3r/GUI/DeviceCore/DevMappingNozzle.h	109	partial	orca-device	Rust rack request, reply and position types; remaining methods open
 src/slic3r/GUI/DeviceCore/DevNozzleRack.cpp	116	partial	Codex	crates/device; rack states and validation replay
-src/slic3r/GUI/DeviceCore/DevNozzleRack.h	135	todo		
+src/slic3r/GUI/DeviceCore/DevNozzleRack.h	135	partial	Codex	crates/device; rack states and validation replay
 src/slic3r/GUI/DeviceCore/DevNozzleRackCtrl.cpp	290	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleSystem.cpp	609	partial	Codex	crates/device; legacy and modern nozzle readings
-src/slic3r/GUI/DeviceCore/DevNozzleSystem.h	200	todo		
-src/slic3r/GUI/DeviceCore/DevPrintOptions.cpp	440	todo		
-src/slic3r/GUI/DeviceCore/DevPrintOptions.h	143	todo		
+src/slic3r/GUI/DeviceCore/DevNozzleSystem.h	200	partial	Codex	crates/device; legacy and modern nozzle readings
+src/slic3r/GUI/DeviceCore/DevPrintOptions.cpp	440	partial	crates/device/src/print_options.rs	Reported detection settings and wire packets; idle-heating control open
+src/slic3r/GUI/DeviceCore/DevPrintOptions.h	143	partial	crates/device/src/print_options.rs	Print option capabilities and values
 src/slic3r/GUI/DeviceCore/DevPrintTaskInfo.cpp	1	todo		
 src/slic3r/GUI/DeviceCore/DevPrintTaskInfo.h	27	todo		
 src/slic3r/GUI/DeviceCore/DevStatus.cpp	35	todo		
 src/slic3r/GUI/DeviceCore/DevStatus.h	41	todo		
 src/slic3r/GUI/DeviceCore/DevStorage.cpp	63	partial	Codex	crates/device; SD card and timelapse free-space checks
-src/slic3r/GUI/DeviceCore/DevStorage.h	46	todo		
+src/slic3r/GUI/DeviceCore/DevStorage.h	46	partial	Codex	crates/device; SD card and timelapse free-space checks
 src/slic3r/GUI/DeviceCore/DevUpgrade.cpp	139	partial	orca-device	Firmware state, error captions and progress; legacy acknowledgement workflow open
-src/slic3r/GUI/DeviceCore/DevUpgrade.h	111	todo		
+src/slic3r/GUI/DeviceCore/DevUpgrade.h	111	partial	orca-device	Firmware state, error captions and progress; legacy acknowledgement workflow open
 src/slic3r/GUI/DeviceCore/DevUpgradeCtrl.cpp	60	partial	Codex	orca-device publishes start and both upgrade confirmations; retry and UI workflow open
 src/slic3r/GUI/DeviceCore/DevUtil.cpp	198	todo		
 src/slic3r/GUI/DeviceCore/DevUtil.h	216	todo		
@@ -883,7 +883,7 @@ src/slic3r/GUI/DeviceCore/DevUtilBackend.h	51	todo
 src/slic3r/GUI/DeviceErrorDialog.cpp	701	todo		
 src/slic3r/GUI/DeviceErrorDialog.hpp	142	todo		
 src/slic3r/GUI/DeviceManager.cpp	6207	partial	orca-device	AMS, camera and timelapse reports with holds and calibration command JSON; other methods remain open
-src/slic3r/GUI/DeviceManager.hpp	1016	todo		
+src/slic3r/GUI/DeviceManager.hpp	1016	partial	orca-device	AMS, camera and timelapse reports with holds and calibration command JSON; other methods remain open
 src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.cpp	1073	todo		
 src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.hpp	238	todo		
 src/slic3r/GUI/DeviceTab/uiAmsHumidityPopup.cpp	202	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
@@ -900,8 +900,8 @@ src/slic3r/GUI/DeviceTab/wgtMsgBox.cpp	48	todo
 src/slic3r/GUI/DeviceTab/wgtMsgBox.h	32	todo		
 src/slic3r/GUI/DeviceTab/wgtMsgPanel.cpp	169	todo		
 src/slic3r/GUI/DeviceTab/wgtMsgPanel.h	75	todo		
-src/slic3r/GUI/DockPanel.cpp	107	todo		
-src/slic3r/GUI/DockPanel.hpp	57	todo		
+src/slic3r/GUI/DockPanel.cpp	107	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/DockPanel.hpp	57	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/DownloadProgressDialog.cpp	230	todo		
 src/slic3r/GUI/DownloadProgressDialog.hpp	66	todo		
 src/slic3r/GUI/Downloader.cpp	271	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
@@ -912,47 +912,47 @@ src/slic3r/GUI/DragCanvas.cpp	265	todo
 src/slic3r/GUI/DragCanvas.hpp	80	todo		
 src/slic3r/GUI/DragDropPanel.cpp	674	todo		
 src/slic3r/GUI/DragDropPanel.hpp	124	todo		
-src/slic3r/GUI/EditGCodeDialog.cpp	929	todo		
-src/slic3r/GUI/EditGCodeDialog.hpp	273	todo		
+src/slic3r/GUI/EditGCodeDialog.cpp	929	partial	crates/gui/src/gcode_dialog.rs	ORCA_GUI_GCODE_EDITOR; oracle/gui/placeholders.py
+src/slic3r/GUI/EditGCodeDialog.hpp	273	partial	crates/gui/src/gcode_dialog.rs	ORCA_GUI_GCODE_EDITOR; oracle/gui/placeholders.py
 src/slic3r/GUI/EncodedFilament.cpp	247	todo		
 src/slic3r/GUI/EncodedFilament.hpp	243	todo		
-src/slic3r/GUI/Event.hpp	116	todo		
+src/slic3r/GUI/Event.hpp	116	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/ExportPresetBundleDialog.cpp	525	partial	crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
-src/slic3r/GUI/ExportPresetBundleDialog.hpp	89	todo		
-src/slic3r/GUI/ExtraRenderers.cpp	417	todo		
-src/slic3r/GUI/ExtraRenderers.hpp	205	todo		
-src/slic3r/GUI/ExtrusionCalibration.cpp	835	todo		
-src/slic3r/GUI/ExtrusionCalibration.hpp	154	todo		
+src/slic3r/GUI/ExportPresetBundleDialog.hpp	89	partial	crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
+src/slic3r/GUI/ExtraRenderers.cpp	417	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/ExtraRenderers.hpp	205	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/ExtrusionCalibration.cpp	835	partial	Codex	Legacy LAN single-tray calibration and K result; upstream example image and model-specific preset filtering remain open.
+src/slic3r/GUI/ExtrusionCalibration.hpp	154	partial	Codex	Legacy LAN single-tray calibration and K result; upstream example image and model-specific preset filtering remain open.
 src/slic3r/GUI/Field.cpp	3029	partial	crates/gui	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/Field.hpp	739	todo		
+src/slic3r/GUI/Field.hpp	739	partial	crates/gui	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/FilamentBitmapUtils.cpp	1021	todo		
 src/slic3r/GUI/FilamentBitmapUtils.hpp	177	todo		
 src/slic3r/GUI/FilamentGroupPopup.cpp	518	todo		
 src/slic3r/GUI/FilamentGroupPopup.hpp	92	todo		
 src/slic3r/GUI/FilamentMapDialog.cpp	480	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/FilamentMapDialog.hpp	108	todo		
+src/slic3r/GUI/FilamentMapDialog.hpp	108	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/FilamentMapPanel.cpp	773	todo		
 src/slic3r/GUI/FilamentMapPanel.hpp	131	todo		
 src/slic3r/GUI/FilamentPickerDialog.cpp	856	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/FilamentPickerDialog.hpp	126	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/FileArchiveDialog.cpp	425	todo		
 src/slic3r/GUI/FileArchiveDialog.hpp	137	todo		
-src/slic3r/GUI/FrameProfiler.cpp	157	todo		
-src/slic3r/GUI/FrameProfiler.hpp	66	todo		
+src/slic3r/GUI/FrameProfiler.cpp	157	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/FrameProfiler.hpp	66	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/GCodeViewer.cpp	5661	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/slic3r/GUI/GCodeViewer.hpp	565	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/slic3r/GUI/GLCanvas3D.cpp	13255	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/GLCanvas3D.hpp	1698	todo		
-src/slic3r/GUI/GLModel.cpp	1558	todo		
-src/slic3r/GUI/GLModel.hpp	265	todo		
+src/slic3r/GUI/GLCanvas3D.hpp	1698	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/GLModel.cpp	1558	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/GLModel.hpp	265	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/GLSelectionRectangle.cpp	197	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/GLSelectionRectangle.hpp	63	todo		
-src/slic3r/GUI/GLShader.cpp	397	todo		
-src/slic3r/GUI/GLShader.hpp	112	todo		
-src/slic3r/GUI/GLShadersManager.cpp	147	todo		
-src/slic3r/GUI/GLShadersManager.hpp	31	todo		
-src/slic3r/GUI/GLTexture.cpp	1147	todo		
-src/slic3r/GUI/GLTexture.hpp	159	todo		
+src/slic3r/GUI/GLSelectionRectangle.hpp	63	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/GLShader.cpp	397	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/GLShader.hpp	112	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/GLShadersManager.cpp	147	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/GLShadersManager.hpp	31	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/GLTexture.cpp	1147	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/GLTexture.hpp	159	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/GLToolbar.cpp	1702	todo		
 src/slic3r/GUI/GLToolbar.hpp	471	todo		
 src/slic3r/GUI/GUI.cpp	705	todo		
@@ -964,7 +964,7 @@ src/slic3r/GUI/GUI_AuxiliaryList.hpp	64	todo
 src/slic3r/GUI/GUI_Colors.cpp	39	todo		
 src/slic3r/GUI/GUI_Colors.hpp	46	todo		
 src/slic3r/GUI/GUI_Factories.cpp	2878	partial	crates/gui	oracle/gui/tables.py,oracle/gui/objects.py
-src/slic3r/GUI/GUI_Factories.hpp	218	todo		
+src/slic3r/GUI/GUI_Factories.hpp	218	partial	crates/gui	oracle/gui/tables.py,oracle/gui/objects.py
 src/slic3r/GUI/GUI_Geometry.cpp	8	todo		
 src/slic3r/GUI/GUI_Geometry.hpp	78	todo		
 src/slic3r/GUI/GUI_Init.cpp	91	todo		
@@ -972,11 +972,11 @@ src/slic3r/GUI/GUI_Init.hpp	45	todo
 src/slic3r/GUI/GUI_ObjectLayers.cpp	483	todo		
 src/slic3r/GUI/GUI_ObjectLayers.hpp	116	todo		
 src/slic3r/GUI/GUI_ObjectList.cpp	7393	partial	crates/gui	oracle/gui/objects.py,oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/GUI_ObjectList.hpp	556	todo		
+src/slic3r/GUI/GUI_ObjectList.hpp	556	partial	crates/gui	oracle/gui/objects.py,oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/GUI_ObjectSettings.cpp	460	todo		
 src/slic3r/GUI/GUI_ObjectSettings.hpp	79	todo		
 src/slic3r/GUI/GUI_ObjectTable.cpp	3603	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/GUI_ObjectTable.hpp	658	todo		
+src/slic3r/GUI/GUI_ObjectTable.hpp	658	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/GUI_ObjectTableSettings.cpp	586	todo		
 src/slic3r/GUI/GUI_ObjectTableSettings.hpp	96	todo		
 src/slic3r/GUI/GUI_Preview.cpp	861	partial	crates/gui/src/preview.rs	oracle/gui/flow.py
@@ -987,82 +987,82 @@ src/slic3r/GUI/GUI_UtilsMac.mm	127	todo
 src/slic3r/GUI/Gizmos/GLGizmoAlignment.cpp	767	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoAlignment.hpp	109	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoAssembly.cpp	203	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
-src/slic3r/GUI/Gizmos/GLGizmoAssembly.hpp	45	todo		
+src/slic3r/GUI/Gizmos/GLGizmoAssembly.hpp	45	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoBase.cpp	551	todo		
 src/slic3r/GUI/Gizmos/GLGizmoBase.hpp	300	todo		
 src/slic3r/GUI/Gizmos/GLGizmoBrimEars.cpp	1238	partial	crates/edit/src/layout.rs,crates/gui/src/operations.rs,crates/gui/src/ears.rs	oracle/edit/run.sh,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoBrimEars.hpp	208	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoCut.cpp	4166	partial	crates/edit/src/cut.rs,crates/gui/src/gizmo.rs,crates/gui/src/gizmo/connectors.rs,crates/gui/src/gizmo/contours.rs,crates/gui/src/gizmo/plane.rs	oracle/edit/run.sh,oracle/gui/gizmos.py,oracle/edit/placement.py,oracle/edit/plane_drag_source.py
-src/slic3r/GUI/Gizmos/GLGizmoCut.hpp	413	todo		
+src/slic3r/GUI/Gizmos/GLGizmoCut.hpp	413	partial	crates/edit/src/cut.rs,crates/gui/src/gizmo.rs,crates/gui/src/gizmo/connectors.rs,crates/gui/src/gizmo/contours.rs,crates/gui/src/gizmo/plane.rs	oracle/edit/run.sh,oracle/gui/gizmos.py,oracle/edit/placement.py,oracle/edit/plane_drag_source.py
 src/slic3r/GUI/Gizmos/GLGizmoEmboss.cpp	3912	partial	crates/gui,crates/gui/src/operations.rs,crates/edit/src/emboss.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/emboss.py
-src/slic3r/GUI/Gizmos/GLGizmoEmboss.hpp	249	todo		
+src/slic3r/GUI/Gizmos/GLGizmoEmboss.hpp	249	partial	crates/gui,crates/gui/src/operations.rs,crates/edit/src/emboss.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/emboss.py
 src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.cpp	933	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
-src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.hpp	114	todo		
+src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.hpp	114	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoFlatten.cpp	312	partial	crates/edit/src/face.rs,crates/gui/src/gizmo.rs	oracle/edit/run.sh,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoFlatten.hpp	77	partial	crates/edit/src/face.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.cpp	416	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
-src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.hpp	66	todo		
+src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.hpp	66	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoMeasure.cpp	2756	partial	crates/gui,crates/gui/src/gizmo.rs,crates/gui/src/gizmo/readout.rs,crates/gui/src/plate_controls.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/measure_rows_source.py
-src/slic3r/GUI/Gizmos/GLGizmoMeasure.hpp	348	todo		
+src/slic3r/GUI/Gizmos/GLGizmoMeasure.hpp	348	partial	crates/gui,crates/gui/src/gizmo.rs,crates/gui/src/gizmo/readout.rs,crates/gui/src/plate_controls.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/measure_rows_source.py
 src/slic3r/GUI/Gizmos/GLGizmoMeshBoolean.cpp	539	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
-src/slic3r/GUI/Gizmos/GLGizmoMeshBoolean.hpp	104	todo		
+src/slic3r/GUI/Gizmos/GLGizmoMeshBoolean.hpp	104	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoMmuSegmentation.cpp	1190	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
-src/slic3r/GUI/Gizmos/GLGizmoMmuSegmentation.hpp	188	todo		
+src/slic3r/GUI/Gizmos/GLGizmoMmuSegmentation.hpp	188	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoMove.cpp	470	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
-src/slic3r/GUI/Gizmos/GLGizmoMove.hpp	93	todo		
+src/slic3r/GUI/Gizmos/GLGizmoMove.hpp	93	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoPainterBase.cpp	1974	partial	crates/gui,crates/gui/src/painting.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
-src/slic3r/GUI/Gizmos/GLGizmoPainterBase.hpp	417	todo		
+src/slic3r/GUI/Gizmos/GLGizmoPainterBase.hpp	417	partial	crates/gui,crates/gui/src/painting.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoRotate.cpp	784	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
-src/slic3r/GUI/Gizmos/GLGizmoRotate.hpp	221	todo		
+src/slic3r/GUI/Gizmos/GLGizmoRotate.hpp	221	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoSVG.cpp	2317	partial	crates/gui/src/operations/svg.rs	oracle/gui/gizmos.py,cargo test -p orca-gui edit_embedded_side_svg
-src/slic3r/GUI/Gizmos/GLGizmoSVG.hpp	206	todo		
+src/slic3r/GUI/Gizmos/GLGizmoSVG.hpp	206	partial	crates/gui/src/operations/svg.rs	oracle/gui/gizmos.py,cargo test -p orca-gui edit_embedded_side_svg
 src/slic3r/GUI/Gizmos/GLGizmoScale.cpp	549	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
-src/slic3r/GUI/Gizmos/GLGizmoScale.hpp	121	todo		
+src/slic3r/GUI/Gizmos/GLGizmoScale.hpp	121	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoSeam.cpp	357	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
-src/slic3r/GUI/Gizmos/GLGizmoSeam.hpp	67	todo		
+src/slic3r/GUI/Gizmos/GLGizmoSeam.hpp	67	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoSimplify.cpp	740	partial	crates/edit/src/simplify.rs,crates/gui/src/gizmo.rs,crates/gui/src/edit_worker.rs	oracle/edit/run.sh,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoSimplify.hpp	160	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.cpp	8990	partial	crates/gui,crates/gui/src/painting.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/palette_source.py
-src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.hpp	1301	todo		
+src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.hpp	1301	partial	crates/gui,crates/gui/src/painting.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/palette_source.py
 src/slic3r/GUI/Gizmos/GLGizmoUtils.cpp	193	todo		
 src/slic3r/GUI/Gizmos/GLGizmoUtils.hpp	40	todo		
 src/slic3r/GUI/Gizmos/GLGizmosCommon.cpp	445	partial	crates/gui/src/section.rs,crates/gui/src/render.rs	cargo test -p orca-gui section
-src/slic3r/GUI/Gizmos/GLGizmosCommon.hpp	273	todo		
+src/slic3r/GUI/Gizmos/GLGizmosCommon.hpp	273	partial	crates/gui/src/section.rs,crates/gui/src/render.rs	cargo test -p orca-gui section
 src/slic3r/GUI/Gizmos/GLGizmosManager.cpp	1580	partial	crates/gui/src/gizmo.rs	oracle/gui/gizmos.py
-src/slic3r/GUI/Gizmos/GLGizmosManager.hpp	396	todo		
+src/slic3r/GUI/Gizmos/GLGizmosManager.hpp	396	partial	crates/gui/src/gizmo.rs	oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GizmoObjectManipulation.cpp	1559	todo		
 src/slic3r/GUI/Gizmos/GizmoObjectManipulation.hpp	207	todo		
 src/slic3r/GUI/GradientCurveEditor.cpp	524	todo		
 src/slic3r/GUI/GradientCurveEditor.hpp	124	todo		
-src/slic3r/GUI/GuiColor.cpp	46	todo		
-src/slic3r/GUI/GuiColor.hpp	20	todo		
+src/slic3r/GUI/GuiColor.cpp	46	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/GuiColor.hpp	20	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/HMS.cpp	753	partial	Codex	crates/device; locale and code lookup replay
-src/slic3r/GUI/HMS.hpp	93	todo		
+src/slic3r/GUI/HMS.hpp	93	partial	Codex	crates/device; locale and code lookup replay
 src/slic3r/GUI/HMSPanel.cpp	293	partial	crates/gui/src/device.rs	oracle/gui/flow.py
 src/slic3r/GUI/HMSPanel.hpp	87	partial	crates/gui/src/device.rs	oracle/gui/flow.py
 src/slic3r/GUI/HintNotification.cpp	1191	partial	crates/gui/src/notifications.rs	oracle/gui/tables.py
 src/slic3r/GUI/HintNotification.hpp	145	partial	crates/gui/src/notifications.rs	oracle/gui/tables.py
 src/slic3r/GUI/HttpServer.cpp	461	partial	Codex	crates/hosts; loopback OAuth callback server
-src/slic3r/GUI/HttpServer.hpp	182	todo		
+src/slic3r/GUI/HttpServer.hpp	182	partial	Codex	crates/hosts; loopback OAuth callback server
 src/slic3r/GUI/I18N.cpp	15	partial	crates/i18n,crates/gui	oracle/i18n/compare.py
 src/slic3r/GUI/I18N.hpp	99	partial	crates/i18n,crates/gui	oracle/i18n/compare.py
 src/slic3r/GUI/IMEXFilamentPickerPopover.cpp	147	todo		
 src/slic3r/GUI/IMEXFilamentPickerPopover.hpp	50	todo		
-src/slic3r/GUI/IMEXModesCtrl.cpp	908	todo		
-src/slic3r/GUI/IMEXModesCtrl.hpp	269	todo		
+src/slic3r/GUI/IMEXModesCtrl.cpp	908	partial	gui	Mode table, roles, names, reset, plate choice and warnings before slicing with unit tests; the placeholder browser and the zones drawn on the plate are open
+src/slic3r/GUI/IMEXModesCtrl.hpp	269	partial	gui	Mode table, roles, names, reset, plate choice and warnings before slicing with unit tests; the placeholder browser and the zones drawn on the plate are open
 src/slic3r/GUI/IMSlider.cpp	1866	partial	crates/gcode-viewer/src/widget/slider.rs	oracle/gui/flow.py
 src/slic3r/GUI/IMSlider.hpp	247	partial	crates/gcode-viewer/src/widget/slider.rs	oracle/gui/tables.py
-src/slic3r/GUI/IMToolbar.cpp	102	todo		
-src/slic3r/GUI/IMToolbar.hpp	94	todo		
+src/slic3r/GUI/IMToolbar.cpp	102	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/IMToolbar.hpp	94	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/IMediaController.hpp	27	todo		
-src/slic3r/GUI/IconManager.cpp	427	todo		
-src/slic3r/GUI/IconManager.hpp	135	todo		
-src/slic3r/GUI/IdleScheduler.cpp	112	todo		
-src/slic3r/GUI/IdleScheduler.hpp	43	todo		
-src/slic3r/GUI/ImGuiWrapper.cpp	3705	todo		
-src/slic3r/GUI/ImGuiWrapper.hpp	469	todo		
-src/slic3r/GUI/ImageDPIFrame.cpp	164	todo		
-src/slic3r/GUI/ImageDPIFrame.hpp	42	todo		
+src/slic3r/GUI/IconManager.cpp	427	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/IconManager.hpp	135	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/IdleScheduler.cpp	112	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/IdleScheduler.hpp	43	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/ImGuiWrapper.cpp	3705	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/ImGuiWrapper.hpp	469	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/ImageDPIFrame.cpp	164	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/ImageDPIFrame.hpp	42	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/ImageGrid.cpp	792	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/ImageGrid.h	164	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/InstanceCheck.cpp	697	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
@@ -1073,28 +1073,28 @@ src/slic3r/GUI/Jobs/ArrangeJob.cpp	1100	todo
 src/slic3r/GUI/Jobs/ArrangeJob.hpp	124	todo		
 src/slic3r/GUI/Jobs/BindJob.cpp	174	todo		
 src/slic3r/GUI/Jobs/BindJob.hpp	53	todo		
-src/slic3r/GUI/Jobs/BoostThreadWorker.cpp	193	todo		
-src/slic3r/GUI/Jobs/BoostThreadWorker.hpp	168	todo		
-src/slic3r/GUI/Jobs/BusyCursorJob.hpp	55	todo		
+src/slic3r/GUI/Jobs/BoostThreadWorker.cpp	193	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Jobs/BoostThreadWorker.hpp	168	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Jobs/BusyCursorJob.hpp	55	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Jobs/CreateFontNameImageJob.cpp	180	todo		
 src/slic3r/GUI/Jobs/CreateFontNameImageJob.hpp	85	todo		
 src/slic3r/GUI/Jobs/CreateFontStyleImagesJob.cpp	166	todo		
 src/slic3r/GUI/Jobs/CreateFontStyleImagesJob.hpp	36	todo		
 src/slic3r/GUI/Jobs/EmbossJob.cpp	1617	partial	crates/edit/src/emboss/surface.rs,crates/gui/src/operations.rs	oracle/edit/surface.py,cargo test -p orca-gui
-src/slic3r/GUI/Jobs/EmbossJob.hpp	269	todo		
+src/slic3r/GUI/Jobs/EmbossJob.hpp	269	partial	crates/edit/src/emboss/surface.rs,crates/gui/src/operations.rs	oracle/edit/surface.py,cargo test -p orca-gui
 src/slic3r/GUI/Jobs/FillBedJob.cpp	439	todo		
 src/slic3r/GUI/Jobs/FillBedJob.hpp	52	todo		
-src/slic3r/GUI/Jobs/Job.hpp	70	todo		
+src/slic3r/GUI/Jobs/Job.hpp	70	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Jobs/NotificationProgressIndicator.cpp	49	todo		
 src/slic3r/GUI/Jobs/NotificationProgressIndicator.hpp	30	todo		
 src/slic3r/GUI/Jobs/OAuthJob.cpp	133	partial	Codex	crates/hosts; loopback OAuth callback and token replay
-src/slic3r/GUI/Jobs/OAuthJob.hpp	72	todo		
+src/slic3r/GUI/Jobs/OAuthJob.hpp	72	partial	Codex	crates/hosts; loopback OAuth callback and token replay
 src/slic3r/GUI/Jobs/OrientJob.cpp	332	todo		
 src/slic3r/GUI/Jobs/OrientJob.hpp	68	todo		
-src/slic3r/GUI/Jobs/PlaterWorker.hpp	171	todo		
+src/slic3r/GUI/Jobs/PlaterWorker.hpp	171	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Jobs/PrintJob.cpp	796	todo		
 src/slic3r/GUI/Jobs/PrintJob.hpp	151	todo		
-src/slic3r/GUI/Jobs/ProgressIndicator.hpp	32	todo		
+src/slic3r/GUI/Jobs/ProgressIndicator.hpp	32	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Jobs/RotoptimizeJob.cpp	130	todo		
 src/slic3r/GUI/Jobs/RotoptimizeJob.hpp	84	todo		
 src/slic3r/GUI/Jobs/SLAImportDialog.hpp	107	todo		
@@ -1110,26 +1110,26 @@ src/slic3r/GUI/Jobs/TextureDisplacementPrepareJob.cpp	156	todo
 src/slic3r/GUI/Jobs/TextureDisplacementPrepareJob.hpp	95	todo		
 src/slic3r/GUI/Jobs/TextureDisplacementPreviewJob.cpp	85	todo		
 src/slic3r/GUI/Jobs/TextureDisplacementPreviewJob.hpp	98	todo		
-src/slic3r/GUI/Jobs/ThreadSafeQueue.hpp	127	todo		
+src/slic3r/GUI/Jobs/ThreadSafeQueue.hpp	127	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Jobs/UpgradeNetworkJob.cpp	149	todo		
 src/slic3r/GUI/Jobs/UpgradeNetworkJob.hpp	64	todo		
-src/slic3r/GUI/Jobs/Worker.hpp	122	todo		
+src/slic3r/GUI/Jobs/Worker.hpp	122	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/KBShortcutsDialog.cpp	577	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/KBShortcutsDialog.hpp	140	todo		
+src/slic3r/GUI/KBShortcutsDialog.hpp	140	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/KeyChord.cpp	363	todo		
 src/slic3r/GUI/KeyChord.hpp	71	todo		
-src/slic3r/GUI/Lazy.cpp	30	todo		
-src/slic3r/GUI/Lazy.hpp	199	todo		
-src/slic3r/GUI/LazyPage.cpp	14	todo		
-src/slic3r/GUI/LazyPage.hpp	83	todo		
+src/slic3r/GUI/Lazy.cpp	30	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Lazy.hpp	199	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/LazyPage.cpp	14	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/LazyPage.hpp	83	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.cpp	893	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.hpp	86	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
-src/slic3r/GUI/LinuxDisplayBackend.cpp	53	todo		
-src/slic3r/GUI/LinuxDisplayBackend.hpp	19	todo		
-src/slic3r/GUI/MacIME.hpp	26	todo		
-src/slic3r/GUI/MacIME.mm	194	todo		
+src/slic3r/GUI/LinuxDisplayBackend.cpp	53	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/LinuxDisplayBackend.hpp	19	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/MacIME.hpp	26	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/MacIME.mm	194	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/MainFrame.cpp	4947	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/MainFrame.hpp	604	todo		
+src/slic3r/GUI/MainFrame.hpp	604	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/MarkdownTip.cpp	360	todo		
 src/slic3r/GUI/MarkdownTip.hpp	77	todo		
 src/slic3r/GUI/MediaFilePanel.cpp	721	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
@@ -1138,8 +1138,8 @@ src/slic3r/GUI/MediaPlayCtrl.cpp	1138	partial	crates/gui/src/device/media.rs	ora
 src/slic3r/GUI/MediaPlayCtrl.h	153	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/MeshUtils.cpp	609	todo		
 src/slic3r/GUI/MeshUtils.hpp	260	todo		
-src/slic3r/GUI/MixedFilamentDialog.cpp	1855	todo		
-src/slic3r/GUI/MixedFilamentDialog.hpp	186	todo		
+src/slic3r/GUI/MixedFilamentDialog.cpp	1855	partial	crates/gui/src/mixed_dialog.rs	ORCA_GUI_MIXED; project keys and slot deletion
+src/slic3r/GUI/MixedFilamentDialog.hpp	186	partial	crates/gui/src/mixed_dialog.rs	ORCA_GUI_MIXED; project keys and slot deletion
 src/slic3r/GUI/ModelMall.cpp	226	todo		
 src/slic3r/GUI/ModelMall.hpp	74	todo		
 src/slic3r/GUI/Monitor.cpp	624	partial	crates/gui/src/device.rs	oracle/gui/flow.py
@@ -1167,28 +1167,28 @@ src/slic3r/GUI/MultiSendMachineModel.cpp	38	todo
 src/slic3r/GUI/MultiSendMachineModel.hpp	26	todo		
 src/slic3r/GUI/MultiTaskManagerPage.cpp	1557	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/MultiTaskManagerPage.hpp	215	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/NativeCommands.cpp	680	todo		
-src/slic3r/GUI/NativeCommands.hpp	41	todo		
+src/slic3r/GUI/NativeCommands.cpp	680	partial	crates/gui/src/dial.rs	cargo test -p orca-gui dial,oracle/gui/dial.mjs,oracle/gui/flow.py
+src/slic3r/GUI/NativeCommands.hpp	41	partial	crates/gui/src/dial.rs	cargo test -p orca-gui dial,oracle/gui/dial.mjs,oracle/gui/flow.py
 src/slic3r/GUI/NetworkPluginDialog.cpp	352	todo		
 src/slic3r/GUI/NetworkPluginDialog.hpp	85	todo		
 src/slic3r/GUI/NetworkTestDialog.cpp	391	todo		
 src/slic3r/GUI/NetworkTestDialog.hpp	115	todo		
-src/slic3r/GUI/Notebook.cpp	327	todo		
-src/slic3r/GUI/Notebook.hpp	524	todo		
+src/slic3r/GUI/Notebook.cpp	327	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Notebook.hpp	524	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/NotificationManager.cpp	3727	partial	crates/gui/src/notifications.rs	oracle/gui/tables.py
 src/slic3r/GUI/NotificationManager.hpp	1168	partial	crates/gui/src/notifications.rs	oracle/gui/tables.py
 src/slic3r/GUI/OAuthDialog.cpp	93	todo		
 src/slic3r/GUI/OAuthDialog.hpp	38	todo		
-src/slic3r/GUI/OG_CustomCtrl.cpp	1113	todo		
-src/slic3r/GUI/OG_CustomCtrl.hpp	145	todo		
+src/slic3r/GUI/OG_CustomCtrl.cpp	1113	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/OG_CustomCtrl.hpp	145	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/ObjectDataViewModel.cpp	2533	partial	crates/gui	oracle/gui/rows.py,cargo test -p orca-gui
-src/slic3r/GUI/ObjectDataViewModel.hpp	569	todo		
-src/slic3r/GUI/OpenGLManager.cpp	613	todo		
-src/slic3r/GUI/OpenGLManager.hpp	121	todo		
+src/slic3r/GUI/ObjectDataViewModel.hpp	569	partial	crates/gui	oracle/gui/rows.py,cargo test -p orca-gui
+src/slic3r/GUI/OpenGLManager.cpp	613	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/OpenGLManager.hpp	121	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/OptionStateRegistry.cpp	24	todo		
 src/slic3r/GUI/OptionStateRegistry.hpp	54	todo		
 src/slic3r/GUI/OptionsGroup.cpp	1474	partial	crates/gui	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/OptionsGroup.hpp	421	todo		
+src/slic3r/GUI/OptionsGroup.hpp	421	partial	crates/gui	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/ParamsDialog.cpp	137	todo		
 src/slic3r/GUI/ParamsDialog.hpp	54	todo		
 src/slic3r/GUI/ParamsPanel.cpp	907	todo		
@@ -1196,46 +1196,46 @@ src/slic3r/GUI/ParamsPanel.hpp	198	todo
 src/slic3r/GUI/PartPlate.cpp	9337	partial	crates/plates	oracle/plates/run.sh oracle/arrange/step.sh oracle/cli/arrange.py
 src/slic3r/GUI/PartPlate.hpp	1204	partial	crates/plates	oracle/plates/run.sh
 src/slic3r/GUI/PartSkipCommon.hpp	20	todo		
-src/slic3r/GUI/PartSkipDialog.cpp	1035	todo		
-src/slic3r/GUI/PartSkipDialog.hpp	173	todo		
+src/slic3r/GUI/PartSkipDialog.cpp	1035	partial	crates/gui/src/device/dialogs.rs	Sliced archive pick image and object IDs, selection limit and skip/stop; printer-side archive downloads open
+src/slic3r/GUI/PartSkipDialog.hpp	173	partial	crates/gui/src/device/dialogs.rs	LAN job selection and confirmation state
 src/slic3r/GUI/PhysicalPrinterDialog.cpp	847	partial	crates/gui/src/send.rs	oracle/gui/tables.py
 src/slic3r/GUI/PhysicalPrinterDialog.hpp	82	partial	crates/gui/src/send.rs	oracle/gui/tables.py
 src/slic3r/GUI/PlateSettingsDialog.cpp	770	partial	crates/gui	oracle/gui/flow.py,cargo test -p orca-gui
-src/slic3r/GUI/PlateSettingsDialog.hpp	212	todo		
+src/slic3r/GUI/PlateSettingsDialog.hpp	212	partial	crates/gui	oracle/gui/flow.py,cargo test -p orca-gui
 src/slic3r/GUI/Plater.cpp	24356	partial	crates/gui,crates/calibration/src/setup.rs,crates/calibration/src/flow.rs,crates/calibration/src/belt.rs	oracle/gui/tables.py,cargo test -p orca-gui; oracle/calibration/compare.py DIR 9200 3 --extended
-src/slic3r/GUI/Plater.hpp	1158	todo		
-src/slic3r/GUI/PluginPermissionValidation.cpp	374	todo		
-src/slic3r/GUI/PluginPermissionValidation.hpp	43	todo		
+src/slic3r/GUI/Plater.hpp	1158	partial	crates/gui,crates/calibration/src/setup.rs,crates/calibration/src/flow.rs,crates/calibration/src/belt.rs	oracle/gui/tables.py,cargo test -p orca-gui; oracle/calibration/compare.py DIR 9200 3 --extended
+src/slic3r/GUI/PluginPermissionValidation.cpp	374	partial	crates/gui/src/plugin_permissions.rs	cargo test -p orca-gui plugin_permissions
+src/slic3r/GUI/PluginPermissionValidation.hpp	43	partial	crates/gui/src/plugin_permissions.rs	cargo test -p orca-gui plugin_permissions
 src/slic3r/GUI/PluginPickerDialog.cpp	230	todo		
 src/slic3r/GUI/PluginPickerDialog.hpp	64	todo		
 src/slic3r/GUI/PluginProgressDialog.cpp	139	todo		
 src/slic3r/GUI/PluginProgressDialog.hpp	76	todo		
-src/slic3r/GUI/PluginSort.hpp	211	todo		
+src/slic3r/GUI/PluginSort.hpp	211	partial	crates/gui/src/plugins.rs	cargo test -p orca-gui reference_sort_and_status
 src/slic3r/GUI/PluginSource.hpp	31	todo		
-src/slic3r/GUI/PluginStatus.hpp	49	todo		
+src/slic3r/GUI/PluginStatus.hpp	49	partial	crates/gui/src/plugins.rs	cargo test -p orca-gui reference_sort_and_status
 src/slic3r/GUI/PluginsConfigDialog.cpp	246	todo		
 src/slic3r/GUI/PluginsConfigDialog.hpp	58	todo		
-src/slic3r/GUI/PluginsDialog.cpp	1739	todo		
-src/slic3r/GUI/PluginsDialog.hpp	332	todo		
+src/slic3r/GUI/PluginsDialog.cpp	1739	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_permissions.rs	ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
+src/slic3r/GUI/PluginsDialog.hpp	332	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_permissions.rs	ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
 src/slic3r/GUI/PostProcessor.cpp	538	partial	crates/gcode/src/post.rs	cargo test -p orca-gcode --lib
 src/slic3r/GUI/PostProcessor.hpp	42	partial	crates/gcode/src/post.rs	cargo test -p orca-gcode --lib
 src/slic3r/GUI/PrePrintChecker.cpp	397	todo		
 src/slic3r/GUI/PrePrintChecker.hpp	233	todo		
-src/slic3r/GUI/PrebuildQueue.hpp	89	todo		
+src/slic3r/GUI/PrebuildQueue.hpp	89	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Preferences.cpp	2589	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/Preferences.hpp	142	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/PresetBundleDialog.cpp	441	todo		
 src/slic3r/GUI/PresetBundleDialog.hpp	102	todo		
 src/slic3r/GUI/PresetComboBoxes.cpp	2187	partial	crates/gui/src/chooser.rs,crates/gui/src/profiles.rs	oracle/gui/chooser.py,cargo test -p orca-gui chooser::tests
-src/slic3r/GUI/PresetComboBoxes.hpp	295	todo		
+src/slic3r/GUI/PresetComboBoxes.hpp	295	partial	crates/gui/src/chooser.rs,crates/gui/src/profiles.rs	oracle/gui/chooser.py,cargo test -p orca-gui chooser::tests
 src/slic3r/GUI/PresetHints.cpp	318	todo		
 src/slic3r/GUI/PresetHints.hpp	37	todo		
 src/slic3r/GUI/PrimitiveSizeDialog.cpp	169	todo		
 src/slic3r/GUI/PrimitiveSizeDialog.hpp	50	todo		
 src/slic3r/GUI/PrintHostDialogs.cpp	2289	partial	crates/gui/src/send.rs	oracle/gui/tables.py
 src/slic3r/GUI/PrintHostDialogs.hpp	315	partial	crates/gui/src/send.rs	oracle/gui/tables.py
-src/slic3r/GUI/PrintOptionsDialog.cpp	1913	todo		
-src/slic3r/GUI/PrintOptionsDialog.hpp	227	todo		
+src/slic3r/GUI/PrintOptionsDialog.cpp	1913	partial	crates/gui/src/device/dialogs.rs	Capability-gated options and LAN commands; printer parts editor open
+src/slic3r/GUI/PrintOptionsDialog.hpp	227	partial	crates/gui/src/device/dialogs.rs	Print options state and controls; printer parts editor open
 src/slic3r/GUI/Printer/BambuTunnel.h	160	todo		
 src/slic3r/GUI/Printer/PrinterFileSystem.cpp	1910	partial	crates/gui/src/device/controls.rs,crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py,oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/Printer/PrinterFileSystem.h	417	partial	crates/gui/src/device/controls.rs,crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py,oracle/gui/tables.py,oracle/gui/flow.py
@@ -1263,8 +1263,8 @@ src/slic3r/GUI/RammingChart.cpp	346	todo
 src/slic3r/GUI/RammingChart.hpp	127	todo		
 src/slic3r/GUI/RecenterDialog.cpp	178	todo		
 src/slic3r/GUI/RecenterDialog.hpp	46	todo		
-src/slic3r/GUI/ReleaseNote.cpp	2313	todo		
-src/slic3r/GUI/ReleaseNote.hpp	394	todo		
+src/slic3r/GUI/ReleaseNote.cpp	2313	partial	crates/gui/src/release_dialogs.rs	ORCA_GUI_HELP=1 python3 oracle/gui/flow.py; application update notes, external Preview and print-stop confirmations. Firmware notes and networking plug-in OTA require vendor backends. PrintErrorDialog na: no constructor call outside its definition.
+src/slic3r/GUI/ReleaseNote.hpp	394	partial	crates/gui/src/release_dialogs.rs	ReleaseNote.cpp coverage; PrintErrorDialog na: no constructor call. InputIpAddressDialog has upstream callers and is outside the Help port.
 src/slic3r/GUI/RemovableDriveManager.cpp	567	todo		
 src/slic3r/GUI/RemovableDriveManager.hpp	145	todo		
 src/slic3r/GUI/RemovableDriveManagerMM.h	12	todo		
@@ -1280,24 +1280,24 @@ src/slic3r/GUI/SceneCache.hpp	57	todo
 src/slic3r/GUI/SceneRaycaster.cpp	347	todo		
 src/slic3r/GUI/SceneRaycaster.hpp	138	todo		
 src/slic3r/GUI/Search.cpp	957	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/Search.hpp	278	todo		
+src/slic3r/GUI/Search.hpp	278	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/SelectMachine.cpp	7272	partial	orca-device,crates/gui/src/device/mapping.rs	Headless rack, timelapse, track-switch, cross-extruder and blob-detection gates; oracle/gui/tables.py; remaining guards open
 src/slic3r/GUI/SelectMachine.hpp	691	partial	crates/gui/src/device/mapping.rs,crates/gui/src/device/controls.rs	oracle/gui/tables.py
-src/slic3r/GUI/SelectMachinePop.cpp	1113	todo		
-src/slic3r/GUI/SelectMachinePop.hpp	238	todo		
+src/slic3r/GUI/SelectMachinePop.cpp	1113	partial	Codex	Select and search caller-attached LAN sessions. Access-code connection and local credential removal require a discovery/authentication provider.
+src/slic3r/GUI/SelectMachinePop.hpp	238	partial	Codex	Select and search caller-attached LAN sessions. Access-code connection and local credential removal require a discovery/authentication provider.
 src/slic3r/GUI/Selection.cpp	3465	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/Selection.hpp	489	todo		
+src/slic3r/GUI/Selection.hpp	489	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/SendMultiMachinePage.cpp	1796	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/SendMultiMachinePage.hpp	226	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/SendSystemInfoDialog.cpp	832	todo		
-src/slic3r/GUI/SendSystemInfoDialog.hpp	14	todo		
+src/slic3r/GUI/SendSystemInfoDialog.cpp	832	na	Codex	The only constructor call is in show_send_system_info_dialog_if_needed, which has no caller in pinned src.
+src/slic3r/GUI/SendSystemInfoDialog.hpp	14	na	Codex	Declares show_send_system_info_dialog_if_needed, which has no caller in pinned src.
 src/slic3r/GUI/SendToPrinter.cpp	2098	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/SendToPrinter.hpp	243	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/SequentialPrintClearance.hpp	63	todo		
 src/slic3r/GUI/SettingsIndex.cpp	269	todo		
 src/slic3r/GUI/SettingsIndex.hpp	127	todo		
 src/slic3r/GUI/Shortcuts.cpp	412	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/Shortcuts.hpp	134	todo		
+src/slic3r/GUI/Shortcuts.hpp	134	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/SingleChoiceDialog.cpp	55	todo		
 src/slic3r/GUI/SingleChoiceDialog.hpp	29	todo		
 src/slic3r/GUI/SkipPartCanvas.cpp	719	todo		
@@ -1306,9 +1306,9 @@ src/slic3r/GUI/SliceInfoPanel.cpp	360	todo
 src/slic3r/GUI/SliceInfoPanel.hpp	104	todo		
 src/slic3r/GUI/SlicingProgressNotification.cpp	508	todo		
 src/slic3r/GUI/SlicingProgressNotification.hpp	92	todo		
-src/slic3r/GUI/SpeedDialDialog.cpp	547	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/SpeedDialDialog.hpp	79	todo		
-src/slic3r/GUI/StagedBuild.hpp	62	todo		
+src/slic3r/GUI/SpeedDialDialog.cpp	547	partial	crates/gui/src/dial.rs	cargo test -p orca-gui dial,oracle/gui/dial.mjs,oracle/gui/flow.py
+src/slic3r/GUI/SpeedDialDialog.hpp	79	partial	crates/gui/src/dial.rs	cargo test -p orca-gui dial,oracle/gui/dial.mjs,oracle/gui/flow.py
+src/slic3r/GUI/StagedBuild.hpp	62	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/StatusPanel.cpp	6372	partial	crates/gui/src/device.rs,crates/gui/src/device/controls.rs	oracle/gui/flow.py
 src/slic3r/GUI/StatusPanel.hpp	888	partial	crates/gui/src/device.rs,crates/gui/src/device/controls.rs	oracle/gui/flow.py
 src/slic3r/GUI/StepMeshDialog.cpp	407	partial	crates/gui/src/import.rs,crates/gui/src/dialog.rs	cargo test -p orca-gui import::tests
@@ -1318,11 +1318,11 @@ src/slic3r/GUI/SurfaceDrag.hpp	171	todo
 src/slic3r/GUI/SyncAmsInfoDialog.cpp	3401	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/SyncAmsInfoDialog.hpp	401	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/Tab.cpp	10197	partial	crates/gui	oracle/gui/tables.py,oracle/gui/layout.py,oracle/gui/toggles.py,cargo test -p orca-gui
-src/slic3r/GUI/Tab.hpp	848	todo		
-src/slic3r/GUI/TabButton.cpp	245	todo		
-src/slic3r/GUI/TabButton.hpp	74	todo		
-src/slic3r/GUI/Tabbook.cpp	225	todo		
-src/slic3r/GUI/Tabbook.hpp	419	todo		
+src/slic3r/GUI/Tab.hpp	848	partial	crates/gui	oracle/gui/tables.py,oracle/gui/layout.py,oracle/gui/toggles.py,cargo test -p orca-gui
+src/slic3r/GUI/TabButton.cpp	245	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/TabButton.hpp	74	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Tabbook.cpp	225	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Tabbook.hpp	419	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/TaskManager.cpp	450	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/TaskManager.hpp	200	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/TerminalDialog.cpp	185	todo		
@@ -1339,24 +1339,24 @@ src/slic3r/GUI/ThermalPreconditioningDialog.cpp	129	todo
 src/slic3r/GUI/ThermalPreconditioningDialog.hpp	49	todo		
 src/slic3r/GUI/TickCode.cpp	212	todo		
 src/slic3r/GUI/TickCode.hpp	62	todo		
-src/slic3r/GUI/TroubleshootDialog.cpp	1493	todo		
-src/slic3r/GUI/TroubleshootDialog.hpp	216	todo		
+src/slic3r/GUI/TroubleshootDialog.cpp	1493	partial	crates/gui/src/help.rs	ORCA_GUI_HELP=1 python3 oracle/gui/flow.py; profile JSON, local ZIP and Help actions. Cache is rebuilt from bundled profiles and requires manual restart. Hardware details use native renderer and current monitor.
+src/slic3r/GUI/TroubleshootDialog.hpp	216	partial	crates/gui/src/help.rs	TroubleshootDialog.cpp coverage.
 src/slic3r/GUI/UVEditorCanvas.cpp	2309	partial	crates/gui/src/painting/uv_editor.rs	cargo test -p orca-gui edit_cube_and_bake
 src/slic3r/GUI/UVEditorCanvas.hpp	460	partial	crates/gui/src/painting/uv_editor.rs	cargo test -p orca-gui edit_cube_and_bake
 src/slic3r/GUI/UnsavedChangesDialog.cpp	2649	partial	crates/gui/src/profiles.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
-src/slic3r/GUI/UnsavedChangesDialog.hpp	506	todo		
+src/slic3r/GUI/UnsavedChangesDialog.hpp	506	partial	crates/gui/src/profiles.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
 src/slic3r/GUI/UpdateDialogs.cpp	409	todo		
 src/slic3r/GUI/UpdateDialogs.hpp	143	todo		
-src/slic3r/GUI/UpgradePanel.cpp	1989	todo		
-src/slic3r/GUI/UpgradePanel.hpp	334	todo		
+src/slic3r/GUI/UpgradePanel.cpp	1989	partial	crates/gui/src/device/dialogs.rs	LAN firmware versions, progress and confirmations; cloud release notes and model-specific accessory presentation open
+src/slic3r/GUI/UpgradePanel.hpp	334	partial	crates/gui/src/device/dialogs.rs	Firmware page and confirmation state
 src/slic3r/GUI/UserManager.cpp	82	todo		
 src/slic3r/GUI/UserManager.hpp	33	todo		
 src/slic3r/GUI/UserNotification.cpp	5	todo		
 src/slic3r/GUI/UserNotification.hpp	20	todo		
 src/slic3r/GUI/WebDialog.cpp	238	todo		
 src/slic3r/GUI/WebDialog.hpp	102	todo		
-src/slic3r/GUI/WebGuideDialog.cpp	2056	todo		
-src/slic3r/GUI/WebGuideDialog.hpp	191	todo		
+src/slic3r/GUI/WebGuideDialog.cpp	2056	partial	orca-gui	guide: all pages, search, layouts, filament browser and installation; the online vendor check and editing a custom filament are open
+src/slic3r/GUI/WebGuideDialog.hpp	191	partial	orca-gui	guide: all pages, search, layouts, filament browser and installation; the online vendor check and editing a custom filament are open
 src/slic3r/GUI/WebMediaController.cpp	93	todo		
 src/slic3r/GUI/WebMediaController.hpp	32	todo		
 src/slic3r/GUI/WebPanel.cpp	118	todo		
@@ -1375,77 +1375,77 @@ src/slic3r/GUI/Widgets/AnimaController.cpp	99	todo
 src/slic3r/GUI/Widgets/AnimaController.hpp	36	todo		
 src/slic3r/GUI/Widgets/AxisCtrlButton.cpp	385	todo		
 src/slic3r/GUI/Widgets/AxisCtrlButton.hpp	85	todo		
-src/slic3r/GUI/Widgets/Button.cpp	601	todo		
-src/slic3r/GUI/Widgets/Button.hpp	150	todo		
-src/slic3r/GUI/Widgets/CheckBox.cpp	146	todo		
-src/slic3r/GUI/Widgets/CheckBox.hpp	61	todo		
-src/slic3r/GUI/Widgets/CheckList.cpp	240	todo		
-src/slic3r/GUI/Widgets/CheckList.hpp	67	todo		
-src/slic3r/GUI/Widgets/ComboBox.cpp	492	todo		
-src/slic3r/GUI/Widgets/ComboBox.hpp	137	todo		
-src/slic3r/GUI/Widgets/DialogButtons.cpp	204	todo		
-src/slic3r/GUI/Widgets/DialogButtons.hpp	130	todo		
-src/slic3r/GUI/Widgets/DropDown.cpp	965	todo		
-src/slic3r/GUI/Widgets/DropDown.hpp	162	todo		
-src/slic3r/GUI/Widgets/ErrorMsgStaticText.cpp	60	todo		
-src/slic3r/GUI/Widgets/ErrorMsgStaticText.hpp	30	todo		
-src/slic3r/GUI/Widgets/FanControl.cpp	1142	todo		
-src/slic3r/GUI/Widgets/FanControl.hpp	290	todo		
+src/slic3r/GUI/Widgets/Button.cpp	601	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/Button.hpp	150	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/CheckBox.cpp	146	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/CheckBox.hpp	61	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/CheckList.cpp	240	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/CheckList.hpp	67	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/ComboBox.cpp	492	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/ComboBox.hpp	137	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/DialogButtons.cpp	204	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/DialogButtons.hpp	130	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/DropDown.cpp	965	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/DropDown.hpp	162	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/ErrorMsgStaticText.cpp	60	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/ErrorMsgStaticText.hpp	30	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/FanControl.cpp	1142	partial	Codex	Ten-step fan commands, print warning, air duct mode and filter; model-specific illustrations and layout remain open.
+src/slic3r/GUI/Widgets/FanControl.hpp	290	partial	Codex	Ten-step fan commands, print warning, air duct mode and filter; model-specific illustrations and layout remain open.
 src/slic3r/GUI/Widgets/FilamentLoad.cpp	278	todo		
 src/slic3r/GUI/Widgets/FilamentLoad.hpp	74	todo		
-src/slic3r/GUI/Widgets/HyperLink.cpp	57	todo		
-src/slic3r/GUI/Widgets/HyperLink.hpp	28	todo		
-src/slic3r/GUI/Widgets/ImageSwitchButton.cpp	422	todo		
-src/slic3r/GUI/Widgets/ImageSwitchButton.hpp	108	todo		
-src/slic3r/GUI/Widgets/Label.cpp	382	todo		
-src/slic3r/GUI/Widgets/Label.hpp	68	todo		
-src/slic3r/GUI/Widgets/LabeledStaticBox.cpp	210	todo		
-src/slic3r/GUI/Widgets/LabeledStaticBox.hpp	81	todo		
+src/slic3r/GUI/Widgets/HyperLink.cpp	57	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/HyperLink.hpp	28	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/ImageSwitchButton.cpp	422	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/ImageSwitchButton.hpp	108	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/Label.cpp	382	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/Label.hpp	68	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/LabeledStaticBox.cpp	210	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/LabeledStaticBox.hpp	81	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Widgets/MultiNozzleSync.cpp	1410	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/Widgets/MultiNozzleSync.hpp	269	todo		
-src/slic3r/GUI/Widgets/PopupWindow.cpp	174	todo		
-src/slic3r/GUI/Widgets/PopupWindow.hpp	46	todo		
-src/slic3r/GUI/Widgets/ProgressBar.cpp	245	todo		
-src/slic3r/GUI/Widgets/ProgressBar.hpp	70	todo		
+src/slic3r/GUI/Widgets/MultiNozzleSync.hpp	269	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/Widgets/PopupWindow.cpp	174	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/PopupWindow.hpp	46	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/ProgressBar.cpp	245	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/ProgressBar.hpp	70	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Widgets/ProgressDialog.cpp	947	todo		
 src/slic3r/GUI/Widgets/ProgressDialog.hpp	252	todo		
-src/slic3r/GUI/Widgets/RadioBox.cpp	80	todo		
-src/slic3r/GUI/Widgets/RadioBox.hpp	42	todo		
-src/slic3r/GUI/Widgets/RadioGroup.cpp	198	todo		
-src/slic3r/GUI/Widgets/RadioGroup.hpp	79	todo		
-src/slic3r/GUI/Widgets/RoundedRectangle.cpp	41	todo		
-src/slic3r/GUI/Widgets/RoundedRectangle.hpp	24	todo		
-src/slic3r/GUI/Widgets/Scrollbar.cpp	318	todo		
-src/slic3r/GUI/Widgets/Scrollbar.hpp	62	todo		
-src/slic3r/GUI/Widgets/ScrolledWindow.cpp	228	todo		
-src/slic3r/GUI/Widgets/ScrolledWindow.hpp	55	todo		
-src/slic3r/GUI/Widgets/SideButton.cpp	364	todo		
-src/slic3r/GUI/Widgets/SideButton.hpp	103	todo		
-src/slic3r/GUI/Widgets/SideMenuPopup.cpp	127	todo		
-src/slic3r/GUI/Widgets/SideMenuPopup.hpp	39	todo		
+src/slic3r/GUI/Widgets/RadioBox.cpp	80	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/RadioBox.hpp	42	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/RadioGroup.cpp	198	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/RadioGroup.hpp	79	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/RoundedRectangle.cpp	41	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/RoundedRectangle.hpp	24	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/Scrollbar.cpp	318	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/Scrollbar.hpp	62	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/ScrolledWindow.cpp	228	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/ScrolledWindow.hpp	55	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/SideButton.cpp	364	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/SideButton.hpp	103	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/SideMenuPopup.cpp	127	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/SideMenuPopup.hpp	39	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Widgets/SideTools.cpp	577	todo		
 src/slic3r/GUI/Widgets/SideTools.hpp	137	todo		
-src/slic3r/GUI/Widgets/SpinInput.cpp	367	todo		
-src/slic3r/GUI/Widgets/SpinInput.hpp	123	todo		
+src/slic3r/GUI/Widgets/SpinInput.cpp	367	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/SpinInput.hpp	123	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Widgets/StateColor.cpp	331	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Widgets/StateColor.hpp	116	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
-src/slic3r/GUI/Widgets/StateHandler.cpp	140	todo		
-src/slic3r/GUI/Widgets/StateHandler.hpp	67	todo		
-src/slic3r/GUI/Widgets/StaticBox.cpp	270	todo		
-src/slic3r/GUI/Widgets/StaticBox.hpp	80	todo		
-src/slic3r/GUI/Widgets/StaticLine.cpp	126	todo		
-src/slic3r/GUI/Widgets/StaticLine.hpp	39	todo		
-src/slic3r/GUI/Widgets/StepCtrl.cpp	500	todo		
-src/slic3r/GUI/Widgets/StepCtrl.hpp	142	todo		
-src/slic3r/GUI/Widgets/SwitchButton.cpp	962	todo		
-src/slic3r/GUI/Widgets/SwitchButton.hpp	222	todo		
-src/slic3r/GUI/Widgets/TabCtrl.cpp	381	todo		
-src/slic3r/GUI/Widgets/TabCtrl.hpp	98	todo		
+src/slic3r/GUI/Widgets/StateHandler.cpp	140	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/StateHandler.hpp	67	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/StaticBox.cpp	270	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/StaticBox.hpp	80	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/StaticLine.cpp	126	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/StaticLine.hpp	39	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/StepCtrl.cpp	500	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/StepCtrl.hpp	142	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/SwitchButton.cpp	962	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/SwitchButton.hpp	222	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/TabCtrl.cpp	381	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/TabCtrl.hpp	98	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Widgets/TempInput.cpp	695	todo		
 src/slic3r/GUI/Widgets/TempInput.hpp	172	todo		
-src/slic3r/GUI/Widgets/TextCtrl.h	15	todo		
-src/slic3r/GUI/Widgets/TextInput.cpp	371	todo		
-src/slic3r/GUI/Widgets/TextInput.hpp	98	todo		
+src/slic3r/GUI/Widgets/TextCtrl.h	15	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/TextInput.cpp	371	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/Widgets/TextInput.hpp	98	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Widgets/WebHosting.cpp	69	todo		
 src/slic3r/GUI/Widgets/WebHosting.hpp	25	todo		
 src/slic3r/GUI/Widgets/WebView.cpp	546	todo		
@@ -1453,18 +1453,18 @@ src/slic3r/GUI/Widgets/WebView.hpp	50	todo
 src/slic3r/GUI/Widgets/WebViewHostDialog.cpp	316	todo		
 src/slic3r/GUI/Widgets/WebViewHostDialog.hpp	114	todo		
 src/slic3r/GUI/WipeTowerDialog.cpp	721	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/WipeTowerDialog.hpp	82	todo		
+src/slic3r/GUI/WipeTowerDialog.hpp	82	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/calib_dlg.cpp	1891	partial	crates/calibration/src/dialog.rs,crates/gui/src/calibration.rs	oracle/gui/tables.py, cargo test -p orca-gui dialog_to_preview_matches_cpp
 src/slic3r/GUI/calib_dlg.hpp	210	partial	crates/calibration/src/dialog.rs,crates/gui/src/calibration.rs	oracle/gui/tables.py, cargo test -p orca-gui dialog_to_preview_matches_cpp
-src/slic3r/GUI/dark_mode/IatHook.hpp	97	todo		
-src/slic3r/GUI/dark_mode/UAHMenuBar.hpp	74	todo		
-src/slic3r/GUI/dark_mode/dark_mode.hpp	276	todo		
-src/slic3r/GUI/dark_mode.cpp	824	todo		
-src/slic3r/GUI/dark_mode.hpp	50	todo		
-src/slic3r/GUI/format.hpp	86	todo		
+src/slic3r/GUI/dark_mode/IatHook.hpp	97	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/dark_mode/UAHMenuBar.hpp	74	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/dark_mode/dark_mode.hpp	276	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/dark_mode.cpp	824	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/dark_mode.hpp	50	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/format.hpp	86	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/fts_fuzzy_match.h	262	todo		
-src/slic3r/GUI/wxExtensions.cpp	1279	todo		
-src/slic3r/GUI/wxExtensions.hpp	382	todo		
+src/slic3r/GUI/wxExtensions.cpp	1279	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
+src/slic3r/GUI/wxExtensions.hpp	382	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/wxMediaCtrl3.cpp	656	todo		
 src/slic3r/GUI/wxMediaCtrl3.h	119	todo		
 src/slic3r/GeneratedConfig.hpp.in	6	todo		
@@ -1485,7 +1485,7 @@ src/slic3r/Utils/Bonjour.cpp	1228	partial	Codex	crates/hosts; IPv4 and IPv6 loop
 src/slic3r/Utils/Bonjour.hpp	301	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/BoostProcessCompat.hpp	23	ported	Codex	Boost header/version selection has no Rust equivalent; process creation uses std::process::Command. Original media and GUI process callers remain separate ports.
 src/slic3r/Utils/CalibUtils.cpp	2075	partial	crates/calibration/src/flow.rs,crates/calibration/src/setup.rs	oracle/calibration/compare.py DIR 9200 3 --extended
-src/slic3r/Utils/CalibUtils.hpp	110	todo		
+src/slic3r/Utils/CalibUtils.hpp	110	partial	crates/calibration/src/flow.rs,crates/calibration/src/setup.rs	oracle/calibration/compare.py DIR 9200 3 --extended
 src/slic3r/Utils/CloudDeleteQueue.cpp	205	todo		
 src/slic3r/Utils/CloudDeleteQueue.hpp	114	todo		
 src/slic3r/Utils/CloudProvider.hpp	11	todo		
@@ -1497,8 +1497,8 @@ src/slic3r/Utils/CrealityHostDiscovery.cpp	152	todo
 src/slic3r/Utils/CrealityHostDiscovery.hpp	47	todo		
 src/slic3r/Utils/CrealityPrint.cpp	749	partial	Codex	crates/hosts; CFS queries and start replay
 src/slic3r/Utils/CrealityPrint.hpp	113	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/CrealityPrintAgent.cpp	568	todo		
-src/slic3r/Utils/CrealityPrintAgent.hpp	92	todo		
+src/slic3r/Utils/CrealityPrintAgent.cpp	568	todo		K2 Moonraker endpoint, CFS preset matching and print mapping open
+src/slic3r/Utils/CrealityPrintAgent.hpp	92	todo		Creality agent interface open
 src/slic3r/Utils/Duet.cpp	274	partial	Codex	crates/hosts; RRF and DSF start and simulation replay
 src/slic3r/Utils/Duet.hpp	48	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ESP3D.cpp	169	partial	Codex	crates/hosts; see docs/STATUS.md
@@ -1536,11 +1536,11 @@ src/slic3r/Utils/MeshInspect.cpp	67	ported	crates/cli/src/inspect.rs	oracle/cli/
 src/slic3r/Utils/MeshInspect.hpp	21	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
 src/slic3r/Utils/Moonraker.cpp	338	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Moonraker.hpp	67	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/MoonrakerFilamentSources.hpp	44	todo		
-src/slic3r/Utils/MoonrakerPrinterAgent.cpp	2664	todo		
-src/slic3r/Utils/MoonrakerPrinterAgent.hpp	274	todo		
+src/slic3r/Utils/MoonrakerFilamentSources.hpp	44	ported	crates/hosts/src/moonraker_filament.rs	Six source-selection scenarios reproduced
+src/slic3r/Utils/MoonrakerPrinterAgent.cpp	2664	partial	crates/hosts/src/moonraker_agent.rs	Native status, filament, upload and print controls; C++ payload oracle. Binding, discovery and full lifecycle parity open
+src/slic3r/Utils/MoonrakerPrinterAgent.hpp	274	partial	crates/hosts/src/moonraker_agent.rs	Native LAN stream and job interface; plugin callbacks open
 src/slic3r/Utils/NetworkAgent.cpp	1146	partial	Codex	crates/device; open-source transport boundary
-src/slic3r/Utils/NetworkAgent.hpp	234	todo		
+src/slic3r/Utils/NetworkAgent.hpp	234	partial	Codex	crates/device; open-source transport boundary
 src/slic3r/Utils/NetworkAgentFactory.cpp	513	todo		
 src/slic3r/Utils/NetworkAgentFactory.hpp	201	todo		
 src/slic3r/Utils/Obico.cpp	220	partial	Codex	crates/hosts; see docs/STATUS.md
@@ -1560,8 +1560,8 @@ src/slic3r/Utils/PrintHost.hpp	171	partial	Codex	crates/hosts; see docs/STATUS.m
 src/slic3r/Utils/PrinterNetworkTypes.hpp	34	verified	orca-device	Camera report replay verifies liveview and file protocol numeric modes
 src/slic3r/Utils/Process.cpp	167	todo		
 src/slic3r/Utils/Process.hpp	25	todo		
-src/slic3r/Utils/QidiPrinterAgent.cpp	623	todo		
-src/slic3r/Utils/QidiPrinterAgent.hpp	101	todo		
+src/slic3r/Utils/QidiPrinterAgent.cpp	623	todo		Qidi box, external spool, dictionary and print mapping open
+src/slic3r/Utils/QidiPrinterAgent.hpp	101	todo		Qidi agent interface open
 src/slic3r/Utils/RaycastManager.cpp	395	todo		
 src/slic3r/Utils/RaycastManager.hpp	185	todo		
 src/slic3r/Utils/Repetier.cpp	297	partial	Codex	crates/hosts; see docs/STATUS.md
@@ -1574,8 +1574,8 @@ src/slic3r/Utils/SerialMessage.hpp	22	ported	orca-hosts	console.rs ConsoleMessag
 src/slic3r/Utils/SerialMessageType.hpp	9	ported	orca-hosts	console.rs ConsoleMessage::Command and ::Data preserve distinct acknowledgement rules
 src/slic3r/Utils/SimplyPrint.cpp	522	partial	Codex	crates/hosts; OAuth, chunk retry and cleanup replay
 src/slic3r/Utils/SimplyPrint.hpp	77	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/SnapmakerPrinterAgent.cpp	238	todo		
-src/slic3r/Utils/SnapmakerPrinterAgent.hpp	26	todo		
+src/slic3r/Utils/SnapmakerPrinterAgent.cpp	238	partial	crates/hosts/src/moonraker_filament.rs	Slot and NFC parsing and vendor/type/color lookup; firmware comparison open
+src/slic3r/Utils/SnapmakerPrinterAgent.hpp	26	partial	crates/hosts/src/moonraker_agent.rs	Snapmaker filament query; agent registration open
 src/slic3r/Utils/TCPConsole.cpp	221	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/TCPConsole.hpp	112	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/UltiMaker.cpp	666	partial	Codex	crates/hosts; credential request and isolated DSF start replay
@@ -1599,23 +1599,23 @@ src/slic3r/pchheader.cpp	1	todo
 src/slic3r/pchheader.hpp	200	todo		
 src/slic3r/plugin/CloudPluginService.cpp	329	todo		
 src/slic3r/plugin/CloudPluginService.hpp	47	todo		
-src/slic3r/plugin/PluginAuditManager.cpp	2263	todo		
-src/slic3r/plugin/PluginAuditManager.hpp	293	todo		
+src/slic3r/plugin/PluginAuditManager.cpp	2263	partial	crates/gui/src/plugin_permissions.rs	HTTP grant normalization only, cargo test -p orca-gui reference_network_permissions
+src/slic3r/plugin/PluginAuditManager.hpp	293	partial	crates/gui/src/plugin_permissions.rs	HTTP grant normalization only, cargo test -p orca-gui reference_network_permissions
 src/slic3r/plugin/PluginBindingUtils.hpp	109	todo		
-src/slic3r/plugin/PluginConfig.cpp	724	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
-src/slic3r/plugin/PluginConfig.hpp	130	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
+src/slic3r/plugin/PluginConfig.cpp	724	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
+src/slic3r/plugin/PluginConfig.hpp	130	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
 src/slic3r/plugin/PluginDescriptor.hpp	219	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
-src/slic3r/plugin/PluginFsUtils.cpp	1584	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
-src/slic3r/plugin/PluginFsUtils.hpp	181	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
+src/slic3r/plugin/PluginFsUtils.cpp	1584	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
+src/slic3r/plugin/PluginFsUtils.hpp	181	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
 src/slic3r/plugin/PluginHooks.cpp	144	todo		
 src/slic3r/plugin/PluginHooks.hpp	22	todo		
-src/slic3r/plugin/PluginJsonPy.hpp	88	todo		
-src/slic3r/plugin/PluginLoader.cpp	809	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
-src/slic3r/plugin/PluginLoader.hpp	51	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
-src/slic3r/plugin/PluginManager.cpp	2641	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
-src/slic3r/plugin/PluginManager.hpp	539	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
-src/slic3r/plugin/PluginResolver.cpp	495	todo		
-src/slic3r/plugin/PluginResolver.hpp	92	todo		
+src/slic3r/plugin/PluginJsonPy.hpp	88	partial	crates/gui/src/plugin_worker.py	cargo test -p orca-gui reference_json_conversion_depth
+src/slic3r/plugin/PluginLoader.cpp	809	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
+src/slic3r/plugin/PluginLoader.hpp	51	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
+src/slic3r/plugin/PluginManager.cpp	2641	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
+src/slic3r/plugin/PluginManager.hpp	539	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
+src/slic3r/plugin/PluginResolver.cpp	495	partial	crates/gui/src/plugins.rs	cargo test -p orca-gui plugin
+src/slic3r/plugin/PluginResolver.hpp	92	partial	crates/gui/src/plugins.rs	cargo test -p orca-gui plugin
 src/slic3r/plugin/PyPluginPackage.hpp	27	todo		
 src/slic3r/plugin/PyPluginTrampoline.hpp	238	todo		
 src/slic3r/plugin/PythonInterpreter.cpp	1274	todo		
@@ -1682,7 +1682,7 @@ tests/fff_print/test_multifilament.cpp	2686	todo
 tests/fff_print/test_multimaterial_segmentation.cpp	90	todo		
 tests/fff_print/test_perimeters.cpp	1729	todo		
 tests/fff_print/test_precise_seam.cpp	1550	todo		
-tests/fff_print/test_print.cpp	3335	todo		
+tests/fff_print/test_print.cpp	3335	partial	crates/export/tests/upstream_fff.rs	43 scenarios checked with upstream fff_print_tests and Rust integration tests; validation, export, shrinkage, height ranges and prime tower layering
 tests/fff_print/test_printobject.cpp	1073	todo		
 tests/fff_print/test_seam_placer.cpp	1590	todo		
 tests/fff_print/test_skirt_brim.cpp	1710	todo		
@@ -1820,7 +1820,7 @@ tests/slic3rutils/test_colour_picker_field.cpp	47	todo
 tests/slic3rutils/test_config_value_formatter.cpp	70	todo		
 tests/slic3rutils/test_creality_cfs_match.cpp	237	todo		
 tests/slic3rutils/test_creality_print.cpp	804	todo		
-tests/slic3rutils/test_design_sketch_tool.cpp	707	todo		
+tests/slic3rutils/test_design_sketch_tool.cpp	707	partial	crates/gui/src/design/tools.rs	oracle/gui/flow.py,crates/gui/src/design/sketch.tsv
 tests/slic3rutils/test_dev_extruder_system.cpp	66	todo		
 tests/slic3rutils/test_dev_mapping.cpp	256	todo		
 tests/slic3rutils/test_device_access.cpp	177	todo		
@@ -1879,17 +1879,17 @@ tests/slic3rutils/test_timelapse_codecs.cpp	100	todo
 tests/slic3rutils/test_user_manager.cpp	25	todo		
 tests/slic3rutils/test_web_media_controller.cpp	126	todo		
 tests/test_utils.hpp	294	todo		
-deps_src/Shiny/	2655	todo		
+deps_src/Shiny/	2655	na		Developer profiler, off in release builds
 deps_src/admesh/	2684	partial	crates/mesh	oracle/mesh/run.sh
 deps_src/agg/	13766	todo		
-deps_src/ankerl/	2101	todo		
+deps_src/ankerl/	2101	na		Bundled library, replaced: std::collections::HashMap
 deps_src/clipper2/	10003	verified	crates/clipper2	oracle/clipper2/run.sh
 deps_src/earcut/	814	todo		
-deps_src/fast_float/	2449	todo		
+deps_src/fast_float/	2449	na		Bundled library, replaced: std number parsing
 deps_src/glu-libtess/	6336	ported	crates/geometry/src/tessellate	oracle/geometry/tess.sh oracle/geometry/caps.sh
 deps_src/hidapi/	3397	todo		
 deps_src/hints/	84	todo		
-deps_src/imgui/	49975	todo		
+deps_src/imgui/	49975	na		Bundled library, replaced: egui draws the interface
 deps_src/imguizmo/	3482	todo		
 deps_src/libigl/	138706	todo		
 deps_src/libnest2d/	8649	todo		
@@ -1897,10 +1897,10 @@ deps_src/mcut/	38650	todo
 deps_src/md4c/	9788	todo		
 deps_src/mdns/	3176	todo		
 deps_src/minilzo/	10340	todo		
-deps_src/miniz/	9467	todo		
+deps_src/miniz/	9467	na		Bundled library, replaced: zip, flate2 and miniz_oxide
 deps_src/nanosvg/	4603	partial	crates/project/src/nano.rs	oracle/formats/svg_profiles.py
-deps_src/nlohmann/	26634	todo		
-deps_src/pybind11/	24403	todo		
+deps_src/nlohmann/	26634	na		Bundled library, replaced: serde_json, with orca_config::nlohmann for the number format
+deps_src/pybind11/	24403	na		C++ binding generator: plug-ins run in a separate Python process (crates/gui/src/plugin_worker.py)
 deps_src/qhull/	76058	partial	crates/mesh	oracle/geometry/hulls.sh (linked 2020.2 Qt, 3D)
 deps_src/qoi/	677	todo		
 deps_src/semver/	768	todo		
@@ -1909,34 +1909,34 @@ deps/Assimp/	0	todo
 deps/Blosc/	0	todo		
 deps/Boost/	0	partial	crates/voronoi	oracle/voronoi/run.sh (Boost.Polygon Voronoi 1.84.0)
 deps/CGAL/	0	todo		
-deps/CURL/	0	todo		
+deps/CURL/	0	na		Bundled library, replaced: ureq
 deps/Cereal/	0	todo		
 deps/DataChannel/	0	todo		
 deps/Draco/	0	todo		
 deps/EXPAT/	0	todo		
-deps/Eigen/	0	todo		
+deps/Eigen/	0	na		Bundled library, replaced: plain arrays and glam
 deps/FFMPEG/	0	todo		
-deps/GLFW/	0	todo		
+deps/GLFW/	0	na		Bundled library, replaced: winit through eframe
 deps/GMP/	2280	todo		
-deps/JPEG/	0	todo		
+deps/JPEG/	0	na		Bundled library, replaced: image
 deps/MPFR/	1085	todo		
 deps/NLopt/	0	todo		
 deps/NanoSVG/	0	todo		
 deps/OCCT/	0	partial	crates/occt	oracle/occt/compare.py
 deps/OpenCV/	0	todo		
 deps/OpenEXR/	0	todo		
-deps/OpenSSL/	0	todo		
+deps/OpenSSL/	0	na		Bundled library, replaced: rustls
 deps/OpenVDB/	0	todo		
-deps/PNG/	0	todo		
+deps/PNG/	0	na		Bundled library, replaced: png and image
 deps/Qhull/	0	todo		
 deps/SLVS/	65	todo		
-deps/TBB/	0	todo		
-deps/WebView2/	61838	todo		
-deps/ZLIB/	0	todo		
+deps/TBB/	0	na		Bundled library, replaced: rayon and std threads
+deps/WebView2/	61838	na		Microsoft web view headers for the wxWidgets build
+deps/ZLIB/	0	na		Bundled library, replaced: flate2
 deps/libnoise/	0	todo		
 deps/python3/	0	todo		
-deps/wxInspector/	0	todo		
-deps/wxWidgets/	0	todo		
+deps/wxInspector/	0	na		Bundled library, replaced: debugging aid of wxWidgets
+deps/wxWidgets/	0	na		Bundled library, replaced: egui and eframe
 resources/Icon.icns	0	todo		
 resources/calib/	0	todo		
 resources/cert/	0	todo		

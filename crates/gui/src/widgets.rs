@@ -14,6 +14,7 @@ pub enum Edit {
     Text(String),
     Code(String),
     Reset(ConfigOption),
+    Bed,
 }
 pub struct Field<'a> {
     pub labels: crate::mode::Labels,
@@ -132,6 +133,10 @@ impl Field<'_> {
                             }
                         }
                     });
+                } else if def.key == "printable_area" {
+                    if ui.button(format!("{} …", self.cat.tr("Set"))).on_hover_text(&original).clicked() {
+                        commit = Some(Edit::Bed);
+                    }
                 } else if def.is_code || def.multiline {
                     if ui.button(self.cat.tr("Edit")).on_hover_text(&original).clicked() {
                         commit = Some(Edit::Code(original));
@@ -185,7 +190,12 @@ impl App {
     pub fn apply_field(&mut self, mut change: Change, edit: Edit) {
         match edit {
             Edit::Code(text) => {
-                self.settings.code = Some((change, text));
+                let editor = crate::gcode_dialog::CodeEditor::new(text, change.key, &self.editor.scene.config);
+                self.settings.code = Some((change, editor));
+                return;
+            }
+            Edit::Bed => {
+                self.settings.bed = Some(crate::bed_shape::Dialog::new(&self.editor.scene.config));
                 return;
             }
             Edit::Reset(opt) => change.value = opt,
@@ -215,13 +225,20 @@ impl App {
         }
     }
     pub fn settings_dialogs(&mut self, ctx: &Context) {
-        if let Some((change, mut text)) = self.settings.code.take() {
+        if let Some((change, mut editor)) = self.settings.code.take() {
             let mut result = None;
             Modal::new(Id::new("gcode editor")).show(ctx, |ui| {
-                ui.heading(self.tr(PRINT_CONFIG.get(change.key).unwrap().label));
-                ScrollArea::vertical().max_height(400.).show(ui, |ui| {
-                    ui.add(TextEdit::multiline(&mut text).code_editor().desired_width(560.).desired_rows(16));
-                });
+                if change.key.ends_with("_gcode") {
+                    ui.heading(format!("Edit Custom G-code ({})", change.key));
+                    editor.show(ui);
+                } else {
+                    ui.heading(self.tr(PRINT_CONFIG.get(change.key).unwrap().label));
+                    ScrollArea::vertical().max_height(400.).show(ui, |ui| {
+                        ui.add(
+                            TextEdit::multiline(&mut editor.text).code_editor().desired_width(560.).desired_rows(16),
+                        );
+                    });
+                }
                 ui.horizontal(|ui| {
                     if ui.button(self.tr("OK")).clicked() {
                         result = Some(true);
@@ -232,9 +249,9 @@ impl App {
                 });
             });
             match result {
-                Some(true) => self.apply_field(change, Edit::Text(text)),
+                Some(true) => self.apply_field(change, Edit::Text(editor.text)),
                 Some(false) => {}
-                None => self.settings.code = Some((change, text)),
+                None => self.settings.code = Some((change, editor)),
             }
         }
         if let Some((mut change, prompt)) = self.settings.pending.take() {

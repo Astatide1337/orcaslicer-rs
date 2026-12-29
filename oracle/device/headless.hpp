@@ -21,7 +21,32 @@ struct PACalibExtruderInfo;
 struct PACalibIndexInfo;
 class PACalibResult;
 class X1CCalibInfos;
+struct DevFan;
 struct MachineObject {
+    struct Settings {
+        void SetDetectOnInsertEnabled(bool) {}
+        void SetDetectOnPowerupEnabled(bool) {}
+        void SetDetectRemainEnabled(bool) {}
+        void SetAutoRefillEnabled(bool) {}
+    };
+    struct FilamentSystem {
+        Settings settings;
+        Settings& GetAmsSystemSetting() { return settings; }
+    };
+    FilamentSystem fsettings;
+    FilamentSystem* m_fila_system = &fsettings;
+    std::time_t ams_user_setting_start = 0, ams_switch_filament_start = 0;
+    bool ams_air_print_status = false, in_extrusion_cali = false, is_enable_np = false;
+    std::chrono::system_clock::time_point last_extrusion_cali_start_time;
+    DevFan* fan_for_controls = nullptr;
+    DevFan* GetFan() { return fan_for_controls; }
+    bool is_in_extrusion_cali() const { return in_extrusion_cali; }
+    int command_ams_user_settings(bool, bool, bool);
+    int command_ams_switch_filament(bool);
+    int command_ams_air_print_detect(bool);
+    int command_start_extrusion_cali(int, int, int, float, std::string);
+    int command_stop_extrusion_cali();
+    int command_extrusion_cali_set(int, std::string, std::string, float, float, int, int, float);
     static inline int m_sequence_id;
     static constexpr int GET_VERSION_RETRYS = 5;
     static constexpr int HOLD_COUNT_CAMERA = 3;
@@ -99,6 +124,20 @@ struct MachineObject {
     void update_print_progress(const json&);
     int get_flag_bits(int, int, int, int = 10) const;
 };
+struct DevCtrlInfo {
+    DevCtrlInfo() = default;
+    DevCtrlInfo(MachineObject*, int, const json&, int, int) {}
+};
+struct DevAmsSystemFirmwareSwitch {
+    struct Owner {
+        MachineObject* machine;
+        MachineObject* GetOwner() const { return machine; }
+    };
+    Owner* m_owner;
+    std::string m_status;
+    DevCtrlInfo m_ctrl_switching;
+    int CrtlSwitchFirmware(int);
+};
 struct DevFan {
     MachineObject* m_owner = nullptr;
     int command_control_fan(int, int);
@@ -106,5 +145,17 @@ struct DevFan {
     unsigned fan_gear = 0;
     int cooling_fan_speed = 0, big_fan1_speed = 0, big_fan2_speed = 0, heatbreak_fan_speed = 0;
     void ParseV1_0(const json&);
+    using CommandCallBack = std::function<void(const json&)>;
+    std::map<std::string, CommandCallBack> m_callback_list;
+    int command_control_air_duct(int, int, const CommandCallBack&);
 };
+namespace GUI {
+struct FanControlNew {
+    MachineObject* m_obj;
+    int m_part_id;
+    int m_current_speed;
+    void post_event() {}
+    void command_control_fan();
+};
+}
 }

@@ -59,10 +59,18 @@ pub struct MachineStatus {
     pub chamber: [f32; 2],
     pub nozzle: [f32; 2],
     pub fans: [i32; 4],
+    #[serde(skip)]
+    pub lan_controls: crate::lan_controls::LanControlsStatus,
     pub chamber_light_on: bool,
     pub hms: Vec<HmsItem>,
     pub firmware: BTreeMap<String, FirmwareModule>,
     pub upgrade: UpgradeState,
+    #[serde(skip)]
+    pub print_options: crate::PrintOptions,
+    #[serde(skip)]
+    pub skipped_objects: Vec<i32>,
+    #[serde(skip)]
+    pub print_plate: Option<i32>,
     pub lan_mode: bool,
     pub firmware_refresh_requested: bool,
     pub camera: BTreeMap<String, Value>,
@@ -136,6 +144,9 @@ impl MachineStatus {
             return Ok(());
         };
         let info = &message["info"];
+        if info["command"] == "get_capabilities" {
+            self.print_options.apply_capabilities(&info["capabilities"]["flags"]);
+        }
         if info["command"] == "get_version" {
             self.firmware.clear();
             for module in info["module"].as_array().into_iter().flatten() {
@@ -160,6 +171,12 @@ impl MachineStatus {
         if print["command"] == "push_status" {
             self.camera_state.apply(print, now);
             self.push_status(print);
+            self.lan_controls.apply(print, now);
+            self.print_options.apply(print, now, false);
+        }
+        let xcam = &message["xcam"];
+        if xcam["command"] == "xcam_control_set" {
+            self.print_options.apply(xcam, now, true);
         }
         if let Some(flush) = flush {
             self.rack_mapping.apply_with_flush(print, flush);
@@ -173,6 +190,12 @@ impl MachineStatus {
 
     fn push_status(&mut self, print: &Value) {
         self.axis.apply(print);
+        if let Some(ids) = print["s_obj"].as_array() {
+            self.skipped_objects = ids.iter().filter_map(int).collect();
+        }
+        if let Some(plate) = int(&print["plate_idx"]).or_else(|| print["plate_idx"].as_str().and_then(decimal_prefix)) {
+            self.print_plate = Some(plate);
+        }
         if let Some(flags) = print["fun"].as_str().filter(|flags| !flags.is_empty()) {
             let bits = u64::from_str_radix(flags.trim_start_matches("0x"), 16).unwrap_or_default();
             self.supports_modern_calibration = bits & (1 << 40) != 0;

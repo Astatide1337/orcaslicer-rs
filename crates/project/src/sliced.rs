@@ -250,3 +250,31 @@ impl Project {
         format!("{{{}}}", list.join(","))
     }
 }
+
+/// PartSkipDialog reads the object IDs and names from the sliced plate's
+/// slice_info.config. The pick image encodes those same IDs in RGB.
+pub struct SkipPlate {
+    pub labeled: bool,
+    pub objects: BTreeMap<i32, String>,
+    pub pick: Option<Vec<u8>>,
+    pub top: Option<Vec<u8>>,
+}
+
+pub fn read_skip_plate(path: &Path, plate: i32) -> Result<SkipPlate> {
+    let pick = format!("Metadata/pick_{plate}.png");
+    let top = format!("Metadata/top_{plate}.png");
+    let info = "Metadata/slice_info.config";
+    let mut parts = read_parts(path, |name| name == info || name == pick || name == top)?;
+    let document = xml(parts.get(info).ok_or_else(bad)?)?;
+    let plate = children(document.root_element(), "plate")
+        .find(|node| {
+            children(*node, "metadata").any(|m| attr(m, "key") == "index" && attr(m, "value").parse() == Ok(plate))
+        })
+        .ok_or_else(bad)?;
+    let labeled =
+        children(plate, "metadata").any(|m| attr(m, "key") == "label_object_enabled" && attr(m, "value") == "true");
+    let objects = children(plate, "object")
+        .map(|node| Ok((attr(node, "identify_id").parse().map_err(|_| bad())?, attr(node, "name").into())))
+        .collect::<Result<_>>()?;
+    Ok(SkipPlate { labeled, objects, pick: parts.remove(&pick), top: parts.remove(&top) })
+}

@@ -81,6 +81,19 @@ impl Device {
         self.send(transport, sequence, command)
     }
 
+    pub fn set_print_option<T: Transport>(
+        &mut self,
+        transport: &mut T,
+        sequence: &mut i32,
+        option: crate::PrintOption,
+        value: u8,
+        sensitivity: Option<crate::Sensitivity>,
+    ) -> Result<(), DispatchError<T::Error>> {
+        self.send(transport, sequence, Command::SetPrintOption(option, value, sensitivity))?;
+        self.status.print_options.record_change(option, value, sensitivity, crate::camera::now_seconds());
+        Ok(())
+    }
+
     pub fn send<T: Transport>(
         &self,
         transport: &mut T,
@@ -161,6 +174,7 @@ pub enum Command {
     Stop,
     Cancel { job_id: String },
     SkipObjects(Vec<i32>),
+    SetPrintOption(crate::PrintOption, u8, Option<crate::Sensitivity>),
     StopBuzzer,
     SetNozzle { extruder_index: i32, target_temp: i32 },
     RefreshNozzle,
@@ -168,6 +182,7 @@ pub enum Command {
     Extrude { index: i32, length: i32 },
     SetChamber(i32),
     PrintSpeed(i32),
+    LanControl(crate::lan_controls::LanControl),
     Fan { index: i32, speed: i32, legacy: bool },
     ChamberLed { secondary: bool, effect: LightEffect },
     RequestSnapshot,
@@ -185,9 +200,10 @@ pub enum Command {
 }
 
 impl Command {
-    pub fn message(self, sequence: i32) -> (Value, i32) {
-        let sequence = sequence.to_string();
+    pub fn message(self, sequence_number: i32) -> (Value, i32) {
+        let sequence = sequence_number.to_string();
         let (command, mut fields) = match self {
+            Self::SetPrintOption(option, value, sensitivity) => return option.message(sequence, value, sensitivity),
             Self::Calibration(command) => return command.message(sequence),
             Self::ChangeAmsFilament { load, ams_id, slot_id, temps } => {
                 let tray = if ams_id < 16 { ams_id.wrapping_mul(4).wrapping_add(slot_id) } else { 0 };
@@ -299,6 +315,7 @@ impl Command {
                     0,
                 );
             }
+            Self::LanControl(action) => return action.message(sequence_number),
             Self::Fan { index, speed, legacy: true } => {
                 return (
                     json!({"print":{"command":"gcode_line","sequence_id":sequence,"param":format!("M106 P{index} S{speed} \n")}}),

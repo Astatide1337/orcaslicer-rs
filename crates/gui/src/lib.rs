@@ -2,6 +2,7 @@
 #[cfg(any(windows, target_os = "linux", test))]
 mod associations;
 mod bed;
+mod bed_shape;
 mod calibration;
 mod camera;
 mod colour;
@@ -9,13 +10,17 @@ mod device;
 pub use device::{LanAgent, LanSession, MediaPacket};
 mod design;
 mod desktop;
+mod dial;
 mod dialog;
 mod ears;
 mod edit_worker;
 mod fields;
 mod filaments;
 mod files;
+mod gcode_dialog;
 mod gizmo;
+mod guide;
+mod help;
 mod import;
 mod job;
 mod layers;
@@ -23,8 +28,11 @@ mod links;
 mod logging;
 #[cfg(unix)]
 mod mcp;
+mod mesh_export;
 mod migrate;
+mod mixed_dialog;
 mod mode;
+mod modes_editor;
 mod notifications;
 mod nozzles;
 mod pages;
@@ -38,6 +46,7 @@ mod operations;
 mod overrides;
 mod painting;
 mod parameters;
+mod plugin_permissions;
 mod plugins;
 mod preferences;
 mod prepare;
@@ -45,6 +54,7 @@ mod preset_dialogs;
 mod preview;
 mod profiles;
 mod publish;
+mod release_dialogs;
 mod render;
 mod rules;
 mod scene;
@@ -168,6 +178,7 @@ struct App {
     #[cfg(unix)]
     control: Option<mcp::Server>,
     requests: links::Requests,
+    help: help::Help,
     root: PathBuf,
     icons: HashMap<String, ImageSource<'static>>,
     languages: Vec<(&'static str, &'static str)>,
@@ -187,6 +198,7 @@ struct App {
     preview: preview::Tab,
     home: bool,
     monitor: Option<device::Monitor>,
+    moonraker: Option<device::Moonraker>,
     fleet: device::Fleet,
     pages: pages::Pages,
     keys: bool,
@@ -207,6 +219,7 @@ impl App {
             #[cfg(unix)]
             control: None,
             requests: Default::default(),
+            help: Default::default(),
             root: root.to_owned(),
             icons: Default::default(),
             languages,
@@ -226,6 +239,7 @@ impl App {
             preview: Default::default(),
             home: false,
             monitor: None,
+            moonraker: None,
             fleet: Default::default(),
             pages: Default::default(),
             keys: false,
@@ -361,6 +375,7 @@ impl App {
                     | "export_sliced_file"
                     | "export_archive"
                     | "export_stl"
+                    | "export_drc"
                     | "export_config"
                     | "publish_3mf"
                     | "save_project"
@@ -384,7 +399,16 @@ impl App {
         if matches!(id, "save_project" | "save_project_as") && self.editor.scene.cad.is_some() {
             return true;
         }
-        if matches!(id, "save_project" | "save_project_as" | "export_stl" | "export_config" | "publish_3mf") {
+        if matches!(
+            id,
+            "export_project"
+                | "save_project"
+                | "save_project_as"
+                | "export_stl"
+                | "export_drc"
+                | "export_config"
+                | "publish_3mf"
+        ) {
             return !self.editor.scene.model.objects.is_empty();
         }
         matches!(
@@ -400,6 +424,21 @@ impl App {
                 | "zoom_out"
         ) || id.starts_with("view_")
             || self.editor.enabled(id)
+    }
+    fn start_slicing(&mut self, id: &str) {
+        match std::env::current_exe() {
+            Ok(exe) => {
+                self.output = None;
+                let mut snapshot = self.editor.scene.clone();
+                if let Err(err) = self.plugins.prepare_slice(&mut snapshot.config) {
+                    self.message = err;
+                    return;
+                }
+                self.job = Some(job::Job::start(snapshot, self.editor.revision, exe, id == "slice_all"));
+                self.message.clear();
+            }
+            Err(e) => self.message = e.to_string(),
+        }
     }
     fn action(&mut self, id: &'static str, ctx: &Context) {
         if id.starts_with("gizmo_") || matches!(id, "svg" | "simplify") {
@@ -423,7 +462,7 @@ impl App {
             }
             "gizmo_assembly" | "gizmo_mesh_boolean" | "svg" | "gizmo_emboss" | "gizmo_cut" | "gizmo_flatten"
             | "gizmo_brim_ears" => self.begin_operation(id),
-            "speed_dial" => self.prepare.search = Some(String::new()),
+            "speed_dial" => self.open_dial(),
             "show_wireframe" => {
                 self.prepare.wireframe = !self.prepare.wireframe;
                 self.view = None;
@@ -460,7 +499,7 @@ impl App {
             "print_plate" if self.monitor.is_some() => self.device(ctx),
             "print_plate" => self.print(),
             "quit" => self.request(files::Next::Close, ctx),
-            "new_project" => self.request(files::Next::New, ctx),
+            "new_project" => self.confirm_new_project(ctx),
             "search" => {
                 self.home = false;
                 self.settings.focus_search = true;
@@ -469,19 +508,11 @@ impl App {
             "preferences" => self.desktop.preferences = true,
             "publish_3mf" => self.open_publish(),
             "keyboard_shortcuts" => self.keys = true,
-            "slice_plate" | "slice_all" => match std::env::current_exe() {
-                Ok(exe) => {
-                    self.output = None;
-                    let mut snapshot = self.editor.scene.clone();
-                    if let Err(err) = self.plugins.prepare_slice(&mut snapshot.config) {
-                        self.message = err;
-                        return;
-                    }
-                    self.job = Some(job::Job::start(snapshot, self.editor.revision, exe, id == "slice_all"));
-                    self.message.clear();
+            "slice_plate" | "slice_all" => {
+                if !self.question_modes(id) {
+                    self.start_slicing(id);
                 }
-                Err(e) => self.message = e.to_string(),
-            },
+            }
             "open_project" | "import_model" => match dialog::open() {
                 Ok(paths) => self.import_paths(paths, ctx),
                 Err(e) => self.message = e,
@@ -566,6 +597,7 @@ impl App {
                         self.desktop.integration = true;
                         ui.close();
                     }
+                    self.help_menu(ui);
                     if ui.button(self.tr("Check for Updates")).clicked() {
                         self.update_check();
                         ui.close();
@@ -599,6 +631,27 @@ impl App {
                 }
             },
         );
+    }
+    /// The tabs in their order, with their pictures.
+    fn tabs(&self) -> Vec<(&'static str, &'static str)> {
+        let multi = self.pages.multi || !self.fleet.others.is_empty();
+        let design = self.design.enabled;
+        let tabs = include_str!("tabs.tsv").lines().filter_map(|l| l.split_once('\t'));
+        let tabs =
+            tabs.filter(|(n, _)| *n != "Device (Web)" && (*n != "Design" || design) && (*n != "Multi-device" || multi));
+        std::iter::once(("Home", "tab_home_active")).chain(tabs).collect()
+    }
+    fn open_tab(&mut self, name: &str, ctx: &Context) {
+        let Some((name, _)) = self.tabs().into_iter().find(|t| t.0 == name) else { return };
+        if name == "Prepare" && self.preview.external() {
+            self.confirm_new_project(ctx);
+        } else if name == "Device" {
+            self.device(ctx);
+        } else {
+            self.home = matches!(name, "Home" | "Design" | "Project" | "Multi-device" | "Calibration");
+            self.pages.selected = self.home.then_some(name);
+            self.preview.active = name == "Preview";
+        }
     }
     fn top(&mut self, ctx: &Context) {
         TopBottomPanel::top("menu").show(ctx, |ui| {
@@ -675,13 +728,7 @@ impl App {
         let bg = if self.dark { Color32::from_rgb(45, 45, 48) } else { Color32::from_rgb(59, 68, 70) };
         TopBottomPanel::top("tabs").frame(Frame::NONE.fill(bg).inner_margin(5)).show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
-                let multi = self.pages.multi || !self.fleet.others.is_empty();
-                let design = self.design.enabled;
-                for (name, icon) in std::iter::once(("Home", "tab_home_active")).chain(
-                    include_str!("tabs.tsv").lines().filter_map(|l| l.split_once('\t')).filter(|(n, _)| {
-                        *n != "Device (Web)" && (*n != "Design" || design) && (*n != "Multi-device" || multi)
-                    }),
-                ) {
+                for (name, icon) in self.tabs() {
                     let active = if self.home {
                         self.pages.selected.unwrap_or("Home")
                     } else if self.preview.active {
@@ -715,13 +762,7 @@ impl App {
                         )
                         .clicked()
                     {
-                        if name == "Device" {
-                            self.device(ctx);
-                            continue;
-                        }
-                        self.home = matches!(name, "Home" | "Design" | "Project" | "Multi-device" | "Calibration");
-                        self.pages.selected = self.home.then_some(name);
-                        self.preview.active = name == "Preview";
+                        self.open_tab(name, ctx);
                     }
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -741,7 +782,7 @@ impl App {
                             self.action(id, ctx);
                         }
                     }
-                    if multi && ui.available_width() < 210. {
+                    if self.tabs().iter().any(|t| t.0 == "Multi-device") && ui.available_width() < 210. {
                         ui.menu_button(self.tr("Printer"), |ui| self.printer_buttons(ui));
                     } else {
                         self.printer_buttons(ui);
@@ -823,11 +864,15 @@ impl App {
             && self.settings.profiles.wizard.is_none()
             && !self.settings.profiles.tools.active()
             && !self.settings.profiles.flush
+            && self.settings.profiles.mix.is_none()
+            && self.settings.profiles.decompose.is_none()
+            && self.settings.profiles.remove_mix.is_none()
             && self.settings.pending.is_none()
             && self.settings.code.is_none()
+            && self.settings.bed.is_none()
             && !ctx.wants_keyboard_input()
             && self.prepare.pending.is_none()
-            && self.prepare.search.is_none()
+            && self.prepare.dial.is_none()
             && (self.prepare.operation.is_none() || self.prepare.window().is_some())
             && !self.files.modal()
             && !self.keys
@@ -877,6 +922,7 @@ impl App {
         self.desktop_frame(ctx);
         self.plugin_dialog(ctx);
         self.poll_requests(ctx);
+        self.help_dialogs(ctx);
         if !self.home && !self.preview.external() && !self.prepare.collapsed {
             self.side(ctx);
         }
@@ -898,6 +944,8 @@ impl App {
         });
         self.notifications(ctx);
         self.settings_dialogs(ctx);
+        self.filament_dialogs(ctx);
+        self.modes_question(ctx);
         self.profile_dialog(ctx);
         self.preset_tools(ctx);
         self.flush_dialog(ctx);
@@ -917,6 +965,7 @@ impl App {
         self.operation_dialog(ctx);
         self.poll_edit(ctx);
         self.speed_dial(ctx);
+        self.bed_shape(ctx);
     }
 }
 impl eframe::App for App {
