@@ -49,6 +49,7 @@ def drive():
         end = time.monotonic() + 180
         while not condition():
             if app.poll() is not None or time.monotonic() > end:
+                capture('failed')
                 raise RuntimeError('Window closed or operation timed out')
             time.sleep(.2)
 
@@ -88,6 +89,13 @@ def drive():
                 env["ORCA_CAD_MCP"] = str(root/"design.sock")
             config.parent.mkdir()
             config.write_text(json.dumps({"app": {"version": "2.5.5", "enable_cad_feature": True, "backup_switch": True, "backup_interval": "1"}}))
+        if os.environ.get('ORCA_GUI_PUBLISH'):
+            # Accepts the suggested name in the working folder.
+            tool = root / 'tools/kdialog'
+            tool.parent.mkdir()
+            tool.write_text('#!/bin/sh\nprintf "%s\\n" "$2"\n')
+            tool.chmod(0o755)
+            env['PATH'] = f"{tool.parent}:{env['PATH']}"
         app = subprocess.Popen([program, cube], env=env, cwd=root)
         try:
             if device:
@@ -503,6 +511,16 @@ def drive():
                 capture('project')
                 click(45, 42)
                 capture('home')
+                return
+            if os.environ.get('ORCA_GUI_PUBLISH'):
+                modifiers = [x.XKeysymToKeycode(display, x.XStringToKeysym(name)) for name in (b'Control_L', b'Shift_L')]
+                for code in modifiers:
+                    test.XTestFakeKeyEvent(display, code, 1, 0)
+                key('e')
+                for code in modifiers:
+                    test.XTestFakeKeyEvent(display, code, 0, 0)
+                flush(1)
+                capture('publish')
                 return
             if os.environ.get('ORCA_GUI_OBJECTS'):
                 click(112, 145, 3)

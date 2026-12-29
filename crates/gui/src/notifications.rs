@@ -87,6 +87,9 @@ impl Manager {
             None,
         );
     }
+    pub fn warn(&mut self, text: String) {
+        self.push(Level::Warning, text, Action::None, None);
+    }
     pub fn result(&mut self, s: &scene::Scene, revision: u64, warnings: &str) {
         self.push(Level::ProgressBar, "Slicing complete".into(), Action::None, Some(revision));
         for line in warnings.lines().map(str::trim).filter(|s| !s.is_empty()) {

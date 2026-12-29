@@ -1,6 +1,10 @@
 //! Selection, edits and local user files (Preset.cpp).
 use super::*;
-use orca_config::variants::{self, Columns};
+use orca_config::{
+    ConfigOption,
+    defs::GuiType,
+    variants::{self, Columns},
+};
 use std::io::Write;
 
 impl Kind {
@@ -62,6 +66,10 @@ impl Preset {
     }
 }
 impl PresetCollection {
+    /// Whether the preset exists in the open project only.
+    pub fn is_embedded(&self, name: &str) -> bool {
+        self.embedded.contains_key(name)
+    }
     /// CreatePresetsDialog::get_filament_id identifies the same material across printers.
     pub fn filament_id_for(&self, alias: &str) -> String {
         if let Some(p) = self.ordered().find(|p| {
@@ -121,6 +129,41 @@ impl PresetCollection {
                 })
             })
             .unwrap_or_default()
+    }
+    /// `current_dirty_options(true)`: lists report each changed element as `key#index`.
+    pub fn dirty_elements(&self) -> Vec<String> {
+        let Some((now, saved)) = self.edited.as_ref().and_then(|e| Some((e, self.presets.get(&e.name)?))) else {
+            return vec![];
+        };
+        let keys: BTreeSet<_> = now.config.keys().chain(saved.config.keys()).collect();
+        let mut out = vec![];
+        for key in keys {
+            let (a, b) = (now.config.get(key), saved.config.get(key));
+            let Some(some) = a.or(b) else { continue };
+            if a.zip(b).is_some_and(|(a, b)| a.equals(b).unwrap_or(false) || key == "default_filament_profile") {
+                continue;
+            }
+            let def = now.config.def().get(key);
+            let whole = matches!(
+                key,
+                "printable_area"
+                    | "bed_exclude_area"
+                    | "compatible_prints"
+                    | "compatible_printers"
+                    | "thumbnails"
+                    | "wrapping_exclude_area"
+            ) || def.is_some_and(|d| d.gui_flags == "serialized" || d.gui_type == GuiType::PluginPicker);
+            let items = |o: Option<&ConfigOption>| o.and_then(|o| o.serialize_items().ok()).unwrap_or_default();
+            if whole || !some.is_vector() {
+                out.push(key.into());
+            } else if a.is_some() && b.is_some() {
+                let (a, b) = (items(a), items(b));
+                out.extend((0..a.len()).filter(|&i| b.get(i) != Some(&a[i])).map(|i| format!("{key}#{i}")));
+            } else {
+                out.extend((0..some.len().unwrap_or(0)).map(|i| format!("{key}#{i}")));
+            }
+        }
+        out
     }
     pub fn user_json(&self, p: &Preset, version: &str) -> Result<String> {
         Ok(self.delta(p)?.to_json(&p.name, "User", version)?)
