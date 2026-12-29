@@ -117,7 +117,7 @@ def drive():
                 capture('all')
                 click(42, 254)
                 click(94, 10)  # View
-                click(90, 267)  # Enable dark Mode
+                click(90, 330)  # Enable dark Mode
                 config = root / 'OrcaSlicer/OrcaSlicer.conf'
                 until(lambda: json.loads(config.read_text())['app'].get('dark_color_mode') == '1')
                 click(510, 440)

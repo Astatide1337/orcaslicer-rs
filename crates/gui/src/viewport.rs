@@ -55,22 +55,12 @@ impl App {
         {
             self.prepare.start = ui.input(|i| i.pointer.press_origin());
         }
-        if self.prepare.start.is_none() && (self.prepare.brush.is_none() || r.dragged_by(PointerButton::Middle)) {
+        if self.prepare.start.is_none()
+            && (r.dragged_by(PointerButton::Middle) || self.prepare.brush.is_none() && r.dragged())
+        {
             cam.drag(&r, &self.desktop);
         }
-        if r.hovered() {
-            let offset = if self.prepare.zoom_to_mouse {
-                r.hover_pos().unwrap_or(rect.center()) - rect.center()
-            } else {
-                Vec2::ZERO
-            };
-            cam.wheel_at(
-                ui.input(|i| i.raw_scroll_delta.y) as f64
-                    / if self.desktop.flag("reverse_mouse_wheel_zoom") { -40. } else { 40. },
-                0.2 * fit,
-                V2::new(offset.x, offset.y),
-            );
-        }
+        cam.scroll(ui, &r, 0.2 * fit, &self.desktop);
         let m = cam.matrix(V2::new(rect.width(), rect.height()));
         if let Some(brush) = &self.prepare.brush {
             if (r.clicked()
