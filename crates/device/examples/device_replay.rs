@@ -37,6 +37,7 @@ fn replay(input: Value) -> Value {
             O::Recovery,
             O::Sound,
             O::Tangle,
+            O::IdleHeating,
         ]
         .into_iter()
         .map(|opt| {

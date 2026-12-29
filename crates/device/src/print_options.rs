@@ -21,10 +21,12 @@ pub enum PrintOption {
     Purify,
     SmartBlob,
     Snapshot,
+    /// Shown among the safety options; 2 while the heating for maintenance makes it unavailable.
+    IdleHeating,
 }
 
 impl PrintOption {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Ai,
         Self::Spaghetti,
         Self::Pileup,
@@ -43,6 +45,7 @@ impl PrintOption {
         Self::Purify,
         Self::SmartBlob,
         Self::Snapshot,
+        Self::IdleHeating,
     ];
 
     pub fn has_sensitivity(self) -> bool {
@@ -67,6 +70,12 @@ impl PrintOption {
             Self::Tangle => return print(sequence, json!({"filament_tangle_detect":on})),
             Self::Purify => return print(sequence, json!({"air_purification":value})),
             Self::SmartBlob => return print(sequence, json!({"nozzle_blob_detect_v2":value})),
+            Self::IdleHeating => {
+                return (
+                    json!({"print":{"command":"set_against_continued_heating_mode","sequence_id":sequence,"enable":on}}),
+                    0,
+                );
+            }
             Self::Door => {
                 return (json!({"system":{"command":"set_door_stat","sequence_id":sequence,"config":value}}), 0);
             }
@@ -119,11 +128,13 @@ impl Sensitivity {
 
 #[derive(Clone, Debug, Default)]
 pub struct PrintOptions {
-    support: [bool; 18],
-    values: [u8; 18],
+    support: [bool; 19],
+    values: [u8; 19],
     sensitivity: [Sensitivity; 5],
-    changed_at: [Option<i64>; 18],
+    changed_at: [Option<i64>; 19],
     refined_ai: bool,
+    /// The plate marker tells the type of the plate and not only its position.
+    pub detects_plate_type: bool,
     pub exhaust_fan: bool,
     pub supports_skip: bool,
     pub supports_task_media: bool,
@@ -138,8 +149,25 @@ impl PrintOptions {
             FirstLayer => configured("support_first_layer_inspect"),
             Cache => configured("support_save_remote_print_file_to_storage"),
             Door => self.support[option as usize] && model["support_safety_options"] != true,
+            IdleHeating => false,
             _ => self.support[option as usize],
         }
+    }
+
+    /// Whether the printer has the Safety Options dialog, and whether it can stop idle heating.
+    pub fn safety(&self, model: &Value) -> Option<bool> {
+        (self.support[PrintOption::Door as usize] && model["support_safety_options"] == true)
+            .then_some(self.support[PrintOption::IdleHeating as usize])
+    }
+
+    /// StatusPanel::update: the printer has the Print Options dialog.
+    pub fn has_dialog(&self, model: &Value) -> bool {
+        use PrintOption::*;
+        let configured = |key: &str| model["print"][key] == true;
+        configured("support_ai_monitoring")
+            || configured("support_first_layer_inspect")
+            || self.support[PlateMarker as usize]
+            || self.support[Recovery as usize]
     }
 
     pub fn value(&self, option: PrintOption) -> u8 {
@@ -169,6 +197,9 @@ impl PrintOptions {
             if let Some(supported) = report[key].as_bool() {
                 self.support[option as usize] = supported;
             }
+        }
+        if let Some(kind) = report["support_build_plate_marker_detect_type"].as_i64() {
+            self.detects_plate_type = kind == 2;
         }
     }
 
@@ -225,6 +256,7 @@ impl PrintOptions {
                 (Door, 20, 2),
                 (Sound, 22, 1),
                 (Tangle, 23, 1),
+                (IdleHeating, 32, 2),
                 (Purify, 36, 2),
                 (Snapshot, 38, 2),
                 (SmartBlob, 43, 2),
@@ -289,9 +321,16 @@ impl PrintOptions {
         }
         self.apply_capabilities(report);
         if let Some(fun) = flags("fun") {
-            for (option, bit) in
-                [(Sound, 8), (Tangle, 9), (Door, 12), (Spaghetti, 42), (Pileup, 43), (Clumping, 44), (AirPrinting, 45)]
-            {
+            for (option, bit) in [
+                (Sound, 8),
+                (Tangle, 9),
+                (Door, 12),
+                (Spaghetti, 42),
+                (Pileup, 43),
+                (Clumping, 44),
+                (AirPrinting, 45),
+                (IdleHeating, 62),
+            ] {
                 self.support[option as usize] = bits(fun, bit, 1) != 0;
             }
             self.supports_skip = bits(fun, 49, 1) != 0;

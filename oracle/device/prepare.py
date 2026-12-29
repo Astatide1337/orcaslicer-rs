@@ -317,6 +317,7 @@ options_commands = (
     "command_xcam_control(std", "command_set_printing_option", "command_set_prompt_sound",
     "command_set_filament_tangle_detect", "command_set_purify_air_at_print_end",
     "command_set_snapshot_control", "command_smart_nozzle_blob_detect_mode",
+    "command_set_against_continued_heating_mode",
 )
 option_methods = [function(options, "int DevPrintOptions::" + name) for name in options_commands]
 option_methods.extend(function(device, "void MachineObject::" + name) for name in
