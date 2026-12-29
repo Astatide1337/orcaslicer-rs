@@ -454,3 +454,16 @@ fn worker_simplify_commits_once_on_ui_thread() -> Result<(), String> {
     assert_eq!(app.editor.scene.model.objects[0].volumes[0].mesh.indices().len(), 12);
     Ok(())
 }
+
+#[test]
+fn open_plane_cannot_enter_assembly() {
+    let mut e = cube();
+    let mut g = tool(&e, "gizmo_assembly");
+    let mut h = top(&e, V2::new(0.1, 0.2));
+    let v = &mut e.scene.model.objects[0].volumes[0];
+    let vertices = v.mesh.indices()[h.face].map(|idx| v.mesh.vertices()[idx]);
+    v.mesh = Arc::new(orca_mesh::IndexedTriangleSet::new(vertices.to_vec(), vec![[0, 1, 2]]).unwrap());
+    h.face = 0;
+    assert!(g.select(&e.scene, h).unwrap_err().contains("open boundary"));
+    assert!(g.picks.is_empty());
+}
