@@ -13,9 +13,10 @@ if [[ -z ${ORCA_REFERENCE_UTILS:-} && $output -nt $source && $output -nt $0 ]]; 
 mkdir -p "$(dirname "$output")"
 limits=()
 if [[ -n ${ORCA_REFERENCE_UTILS:-} || ${ORCA_AGENT_TASK:-} == hosts ]]; then limits=(--network none --memory 4g --cpus 2); fi
+if [[ -n ${ORCA_REFERENCE_CORES:-} ]]; then limits+=(--cpuset-cpus "$ORCA_REFERENCE_CORES"); fi
 docker run --rm -i "${limits[@]}" --label agent.task="${ORCA_AGENT_TASK:-orcaslicer-rs}" -u "$(id -u):$(id -g)" -v "$build:$inside:ro" \
     -v "$(dirname "$source"):/oracle:ro" -v "$(dirname "$output"):/out" -w "$inside/build" \
-    -e ORCA_REFERENCE_UTILS -e SOURCE="$(basename "$source")" -e OUTPUT="$(basename "$output")" "$image" python3 - <<'EOF'
+    -e ORCA_REFERENCE_UTILS -e ORCA_REFERENCE_ORACLE_UNITS -e SOURCE="$(basename "$source")" -e OUTPUT="$(basename "$output")" "$image" python3 - <<'EOF'
 import os, re, shlex, subprocess
 utils = os.environ.get("ORCA_REFERENCE_UTILS", "").split()
 suite = "slic3rutils" if utils else "libslic3r"
@@ -39,6 +40,10 @@ if utils:
     if any(not re.fullmatch(r"[A-Za-z0-9_]+", name) for name in utils):
         raise ValueError("Expected reference Utils source names")
     units += ["../src/slic3r/Utils/" + name + ".cpp" for name in utils]
+    extras = os.environ.get("ORCA_REFERENCE_ORACLE_UNITS", "").split()
+    if any(not re.fullmatch(r"[A-Za-z0-9_]+[.]cpp", name) for name in extras):
+        raise ValueError("Expected oracle source names")
+    units += ["/oracle/" + name for name in extras]
     flags += ["-ffunction-sections", "-fdata-sections", "-O1"]
 objects = []
 for index, unit in enumerate(units):
