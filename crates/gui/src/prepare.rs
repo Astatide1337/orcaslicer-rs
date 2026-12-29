@@ -209,55 +209,6 @@ pub(super) fn select_rect(scene: &mut scene::Scene, m: glam::Mat4, min: V2, max:
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn collision_prism_and_shortcut_keys() {
-        let mut scene = scene::Scene::default();
-        scene.config.append_bed_exclude_volumes("2..9;0x0,5x0,5x8,0x8");
-        let edges = collision_edges(&scene);
-        assert_eq!(edges.len(), 12);
-        assert!(edges.contains(&[Vec3::new(5., 8., 2.), Vec3::new(5., 8., 9.)]));
-        for (id, _, chord) in shortcuts().filter(|r| !r.2.is_empty()) {
-            assert!(shortcut(chord).is_some(), "{id} {chord}");
-        }
-    }
-    #[test]
-    fn plate_selection_instances_and_history() -> Result<(), String> {
-        let mut e = Editor::default();
-        let cube = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
-        e.load(cube)?;
-        e.command("add_plate")?;
-        e.load(cube)?;
-        e.command("select_all")?;
-        assert_eq!(e.scene.selected, [1].into());
-        let first = e.scene.model.objects[0].bounding_box_exact();
-        e.command("add_instance")?;
-        let o = &e.scene.model.objects[1];
-        assert_eq!(o.instances.len(), 2);
-        assert_ne!(o.instances[0].id, o.instances[1].id);
-        e.command("remove_instance")?;
-        e.command("toggle_printable")?;
-        assert!(!e.scene.model.objects[1].instances[0].printable);
-        e.command("undo")?;
-        assert!(e.scene.model.objects[1].instances[0].printable);
-        e.command("arrange_plate")?;
-        assert_eq!(e.scene.model.objects[0].bounding_box_exact(), first);
-        e.command("select_all_plates")?;
-        assert_eq!(e.scene.selected.len(), 2);
-        e.scene.selected.clear();
-        let center = V2::from_array([first.center()[0] as f32, first.center()[1] as f32]);
-        select_rect(&mut e.scene, glam::Mat4::IDENTITY, center - V2::ONE, center + V2::ONE);
-        assert_eq!(e.scene.selected, [0].into());
-        e.command("delete_plate")?;
-        assert_eq!(e.scene.plates.plates.len(), 1);
-        e.command("undo")?;
-        assert_eq!(e.scene.plates.plates.len(), 2);
-        Ok(())
-    }
-}
-
 impl App {
     pub(super) fn side(&mut self, ctx: &Context) {
         SidePanel::left("sidebar").default_width(345.).show(ctx, |ui| {
@@ -349,4 +300,53 @@ pub(super) fn collision_edges(scene: &scene::Scene) -> Vec<[Vec3; 2]> {
         }
     }
     edges
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn collision_prism_and_shortcut_keys() {
+        let mut scene = scene::Scene::default();
+        scene.config.append_bed_exclude_volumes("2..9;0x0,5x0,5x8,0x8");
+        let edges = collision_edges(&scene);
+        assert_eq!(edges.len(), 12);
+        assert!(edges.contains(&[Vec3::new(5., 8., 2.), Vec3::new(5., 8., 9.)]));
+        for (id, _, chord) in shortcuts().filter(|r| !r.2.is_empty()) {
+            assert!(shortcut(chord).is_some(), "{id} {chord}");
+        }
+    }
+    #[test]
+    fn plate_selection_instances_and_history() -> Result<(), String> {
+        let mut e = Editor::default();
+        let cube = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+        e.load(cube)?;
+        e.command("add_plate")?;
+        e.load(cube)?;
+        e.command("select_all")?;
+        assert_eq!(e.scene.selected, [1].into());
+        let first = e.scene.model.objects[0].bounding_box_exact();
+        e.command("add_instance")?;
+        let o = &e.scene.model.objects[1];
+        assert_eq!(o.instances.len(), 2);
+        assert_ne!(o.instances[0].id, o.instances[1].id);
+        e.command("remove_instance")?;
+        e.command("toggle_printable")?;
+        assert!(!e.scene.model.objects[1].instances[0].printable);
+        e.command("undo")?;
+        assert!(e.scene.model.objects[1].instances[0].printable);
+        e.command("arrange_plate")?;
+        assert_eq!(e.scene.model.objects[0].bounding_box_exact(), first);
+        e.command("select_all_plates")?;
+        assert_eq!(e.scene.selected.len(), 2);
+        e.scene.selected.clear();
+        let center = V2::from_array([first.center()[0] as f32, first.center()[1] as f32]);
+        select_rect(&mut e.scene, glam::Mat4::IDENTITY, center - V2::ONE, center + V2::ONE);
+        assert_eq!(e.scene.selected, [0].into());
+        e.command("delete_plate")?;
+        assert_eq!(e.scene.plates.plates.len(), 1);
+        e.command("undo")?;
+        assert_eq!(e.scene.plates.plates.len(), 2);
+        Ok(())
+    }
 }
