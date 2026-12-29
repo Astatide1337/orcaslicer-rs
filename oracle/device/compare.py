@@ -165,6 +165,10 @@ def cases(seed, count):
                                    "tray_reading_bits":"2", "tray_is_bbl_bits":"3",
                                    "insert_flag":True, "power_on_flag":False, "cali_stat":j,
                                    "cfs":[1,2,9] if j == 0 else [], "version":1}, "key_only":j == 1})
+        if i % 2 == 0:
+            reports[0]["aux"] = "20000000"
+            reports[0]["device"] = {"fila_switch":{"in":[-1,(int(unit_id)<<8)|1],"out":[14,1],"stat":1,"info":i%3}}
+            reports[4]["aux"] = "0"
         reports.extend([{"agent":{"units":[{"id":"6","type":"n3s","extruder":1,
                             "humidity_percent":20,"dry_time_min":12,
                             "slots":[{"index":0,"loaded":True,"material":"PETG","preset_id":"test",
@@ -172,7 +176,7 @@ def cases(seed, count):
                             "external":[{"extruder":1,"loaded":True,"material":"ASA","color":"FFFFAAFF"}]}},
                         {"agent":{"units":[{"id":"6","type":"ams"}]}},
                         {"agent":{"units":[],"external":[]}}])
-        yield {"ams_reports":reports,"remote":i % 3 != 0,"track":i % 2 == 0,"lite":i % 2 == 1,
+        yield {"ams_reports":reports,"observe_switch":True,"remote":i % 3 != 0,"track":i % 2 == 0,"lite":i % 2 == 1,
                "backup":[rng.randrange(1 << 32),0,15 << 24], "sequence":i + 100,
                "dry_controls":[[], [int(unit_id), "PLA", 54, 6, i % 2 == 0, 40, False], [int(unit_id)]]}
 
@@ -204,7 +208,10 @@ def cases(seed, count):
                     "version":int(dynamic),"errno":0,"reason":"","type":"auto","mapping":[17,1,18,0],"detail":{"mock":i}}
         yield {"rack_mapping":{"sequence":sequence,"dynamic":dynamic,"groups":groups + groups[:1],
                  "inventory":inventory,"filaments":filaments,"calibration":i%3,"pa":i%2,
-                 "order":[2,1,0,2,3,1] if i%4 else [],"replies":[reply(sequence-1),reply(sequence),reply(sequence)],
+                 "order":[2,1,0,2,3,1] if i%4 else [],
+                 "volume":[[[rng.randrange(25,400) for _ in range(4)] for _ in range(4)] for _ in range(2)],
+                 "replies":[reply(sequence-1),reply(sequence),reply(sequence),
+                            {"edit":[0,1]},{"edit":[2,0]},{"edit":[3,18]},{"edit":[9,0]}],
                  **({"replacement":17} if i%3 else {})}}
     for i in range(24):
         yield {"calibration_commands":[
@@ -212,6 +219,21 @@ def cases(seed, count):
              "flow":(i+j)%4,"filament":f"材料-{j}","setting":f"GFA00-{j}","speed":12.8125,
              "ratio":0.984375,"name":f"PA {i}","index":j-1,"k":0.046875,"n":1.5,"pos":j-1,"sn":f"ABC-{j}"}
             for j in range(1+i%4)],"mode":i%3,"auto":i%2==1,"sequence":200+i*10}
+    for i in range(48):
+        yield {"axis_move":{
+            "sequence":rng.randrange(10000),"core_xy":i%2==0,"printing":i%3!=0,
+            "reports":[{"fun":"0","home_flag":i%8},{"home_flag":(i+1)%8},{"fun":format(1<<32,"x")},
+                       {"fun":format(1<<38,"x")},{"fun":format((1<<32) | (1<<38),"x")},{}],
+            "move":[["X","Y","Z","E","U"][i%5],rng.choice([1,0.5,2.0]),rng.choice([-10,-2.5,-1,0,0.25,1,10,25]),rng.randrange(300,4000)]
+        }}
+    for i in range(48):
+        yield {"filament_advisories":{
+            "normal":i%4!=1,"extruders":2 if i%3 else 1,
+            "mapped":[[rng.choice([None,0,1]) for _ in range(i%4)] for _ in range(i%3+1)],
+            "detect":[i%5!=0,i%3] if i%4 else None,
+            "filaments":[rng.choice(["","GFU00","GFA11","GFU98","GFS01"]) for _ in range(i%5)],
+            "diameters":[rng.choice([0.2,0.29999,0.3,0.4,0.49999,0.5,0.6]) for _ in range(i%3)]
+        }}
     for bits in range(32):
         yield {"track_gate": [bool(bits & (1 << i)) for i in range(5)]}
 
@@ -261,6 +283,8 @@ def main():
         indices += [i for i, entry in enumerate(inputs) if "camera_steps" in entry][-4:]
         indices += [i for i, entry in enumerate(inputs) if "rack_mapping" in entry][-4:]
         indices += [i for i, entry in enumerate(inputs) if "track_gate" in entry][-4:]
+        indices += [i for i, entry in enumerate(inputs) if "filament_advisories" in entry][-4:]
+        indices += [i for i, entry in enumerate(inputs) if "axis_move" in entry][-4:]
         indices += [i for i, entry in enumerate(inputs) if "calibration_commands" in entry][-4:]
         selected = [(inputs[i], expected[i]) for i in indices]
         args.record.write_text(json.dumps(selected, ensure_ascii=False) + "\n")

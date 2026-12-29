@@ -1,5 +1,7 @@
 //! Open-source Bambu device state and commands, with caller-owned transport.
 #![forbid(unsafe_code)]
+mod axis;
+pub use axis::{AxisMove, AxisState};
 mod blacklist;
 mod calibration;
 mod calibration_command;
@@ -11,14 +13,18 @@ mod decoder;
 mod inventory;
 mod job;
 mod mapping;
+mod preflight;
+pub use preflight::{is_stringing_prone_filament, warns_cross_extruder, warns_smart_blob_auto};
 mod rack_mapping;
 pub use rack_mapping::{
-    LogicalNozzle, MappingFilament, PhysicalNozzle, RackMapping, RackMappingRequest, TrackSwitchIssue,
+    LogicalNozzle, MappingFilament, PhysicalNozzle, RackFlushData, RackMapping, RackMappingRequest, TrackSwitchIssue,
     track_switch_issues,
 };
 mod resources;
 mod status;
 mod storage;
+mod track_switch;
+pub use track_switch::TrackSwitch;
 mod upgrade;
 
 pub use blacklist::{FilamentBlacklist, FilamentCheck, FilamentNotice};

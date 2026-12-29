@@ -133,6 +133,14 @@ select = (reference / "SelectMachine.cpp").read_text()
     function(select, "bool SelectMachineDialog::check_sdcard_for_timelpase").replace("MachineObject*", "PrintDevice*") + "\n"
     + function(select, "bool SelectMachineDialog::CheckErrorRackStatus").replace("MachineObject*", "PrintDevice*") + "\n"
     + function(select, "bool SelectMachineDialog::CheckErrorDynamicSwitchNozzle").replace("MachineObject*", "PrintDevice*")
+    + "\nnamespace WarningReference {\n"
+    + device[device.index("const std::unordered_set<std::string> g_stringing_prone_for_0_4"):
+             device.index("} // namespace\n\nbool Slic3r::is_stringing_prone_filament")]
+    + function(device, "bool Slic3r::is_stringing_prone_filament").replace("Slic3r::", "") + "\n"
+    + function(select, "bool SelectMachineDialog::CheckWarningFilamentCrossExtruder").replace("MachineObject*", "PrintDevice*") + "\n"
+    + function(select, "bool SelectMachineDialog::CheckWarningSmartNozzleBlobAuto")
+        .replace("MachineObject*", "PrintDevice*").replace("Slic3r::", "")
+    + "\n}\n"
 )
 
 networking = (reference.parent / "Utils/bambu_networking.hpp").read_text()
@@ -227,5 +235,70 @@ rack_methods_begin = rack_mapping.index("int DevNozzleMappingCtrl::CtrlGetAutoNo
 rack_methods_end = rack_mapping.index("wxString DevNozzleMappingCtrl::GetMappedNozzlePosStrByFilaId")
 begin = util.index("static std::string s_get_diameter_str(float")
 end = util.index("\n}", util.index("static std::string s_get_diameter_str(const")) + 2
+recorder = (core.parents[2] / "libslic3r" / "MultiNozzleUtils.cpp").read_text()
+flush = function(rack_mapping, "float DevNozzleMappingCtrl::GetFlushWeight").replace("Slic3r::", "")
 (destination / "rack.inc").write_text("namespace RackReference {\n" + parser + "\n" + util[begin:end] + "\n" +
-    rack_mapping[rack_methods_begin:rack_methods_end].replace("Slic3r::GUI::Plater", "GUI::Plater") + "\n}\n")
+    rack_mapping[rack_methods_begin:rack_methods_end].replace("Slic3r::GUI::Plater", "GUI::Plater") + "\n" + flush + "\n" +
+    "\n".join(function(recorder, signature).replace("NozzleStatusRecorder::", "MultiNozzleUtils::NozzleStatusRecorder::")
+        for signature in ("int NozzleStatusRecorder::get_filament_in_nozzle", "void NozzleStatusRecorder::set_nozzle_status"))
+    + "\n}\n")
+
+track_switch = (core / "DevFilaSwitch.cpp").read_text()
+with (destination / "ams.inc").open("a") as out:
+    out.write("\nnamespace AmsReference {\n" + function(util_impl, "int DevUtil::get_flag_bits(int num") + "\n" +
+              "\n".join(function(track_switch, name) for name in (
+                  "void DevFilaSwitch::Reset", "bool DevFilaSwitch::IsReady", "void DevFilaSwitch::ParseFilaSwitchInfo"
+              )) + "\n}\n")
+
+axis = (core / "DevAxis.cpp").read_text()
+axis_ctrl = (core / "DevAxisCtrl.cpp").read_text()
+axis_header = (core / "DevAxis.h").read_text()
+begin = axis_header.index("class DevAxis\n")
+end = axis_header.index("};", begin) + 2
+axis_methods = (axis_header[begin:end], *(function(axis, sig) for sig in (
+    "void DevAxis::ParseAxis", "bool DevAxis::IsArchCoreXY",
+)), *(function(axis_ctrl, sig) for sig in (
+    "int DevAxis::Ctrl_GoHome", "int DevAxis::Ctrl_Axis",
+)))
+(destination / "axis.inc").write_text("""
+namespace AxisReference {
+enum class PrinterArch { ARCH_CORE_XY, OTHER };
+struct MachineObject {
+    static inline int m_sequence_id;
+    bool printing{}, core_xy{};
+    json sent = json::array();
+    bool is_in_printing() const { return printing; }
+    PrinterArch get_printer_arch() const { return core_xy ? PrinterArch::ARCH_CORE_XY : PrinterArch::OTHER; }
+    int publish_json(const json& value) { sent.push_back(value.dump()); return 0; }
+    int publish_gcode(std::string gcode_str);
+};
+struct DevUtil {
+    static int get_flag_bits(const std::string& bits, int bit) {
+        return int((std::stoull(bits,nullptr,16) >> bit) & 1);
+    }
+};
+struct DevJsonValParser {
+    template <class T> static void ParseVal(const json& root, const std::string& key,T& output) {
+        if (root.contains(key)) root.at(key).get_to(output);
+    }
+};
+""" + "\n".join(axis_methods) + "\n" + function(device, "int MachineObject::publish_gcode") + """
+json replay_axis(const json& input) {
+    MachineObject printer;
+    MachineObject::m_sequence_id = input["sequence"];
+    printer.core_xy = input["core_xy"];
+    printer.printing = input["printing"];
+    auto axis = DevAxis::Create(&printer);
+    json steps = json::array();
+    for (const auto& step : input["reports"]) {
+        axis->ParseAxis(step);
+        axis->Ctrl_GoHome();
+        const auto& move = input["move"];
+        int result = axis->Ctrl_Axis(move[0],move[1],move[2],move[3]);
+        steps.push_back({{"home",{axis->IsAxisAtHomeX(),axis->IsAxisAtHomeY(),axis->IsAxisAtHomeZ()}},
+                         {"sent_move",result == 0}});
+    }
+    return {{"steps",steps},{"sent",printer.sent}};
+}
+}
+""")

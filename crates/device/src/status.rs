@@ -5,7 +5,10 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::{AmsInventory, Calibration, NozzleRackState, PrinterConfig, Storage, UpgradeState, decoder::PushDecoder};
+use crate::{
+    AmsInventory, Calibration, NozzleRackState, PrinterConfig, RackFlushData, Storage, UpgradeState,
+    decoder::PushDecoder,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct HmsItem {
@@ -42,6 +45,8 @@ pub struct NozzleReading {
 pub struct MachineStatus {
     #[serde(skip)]
     decoder: PushDecoder,
+    #[serde(skip)]
+    pub axis: crate::AxisState,
     pub progress: i32,
     pub remaining_seconds: i32,
     pub stage: i32,
@@ -67,6 +72,7 @@ pub struct MachineStatus {
     pub legacy_ams_lite: bool,
     pub has_filament_track_switch: bool,
     pub checks_track_switch: bool,
+    pub track_switch: crate::TrackSwitch,
     pub supports_remote_dry: bool,
     pub supports_filament_edit_during_print: bool,
     pub external_trays: Value,
@@ -117,6 +123,15 @@ impl MachineStatus {
     }
 
     pub fn apply_at(&mut self, source: &str, now: i64) -> Result<(), serde_json::Error> {
+        self.apply_at_with_rack_flush(source, now, None)
+    }
+
+    pub fn apply_at_with_rack_flush(
+        &mut self,
+        source: &str,
+        now: i64,
+        flush: Option<&RackFlushData<'_>>,
+    ) -> Result<(), serde_json::Error> {
         let Some(message) = self.decoder.restore(serde_json::from_str(source)?) else {
             return Ok(());
         };
@@ -146,13 +161,18 @@ impl MachineStatus {
             self.camera_state.apply(print, now);
             self.push_status(print);
         }
-        self.rack_mapping.apply(print);
+        if let Some(flush) = flush {
+            self.rack_mapping.apply_with_flush(print, flush);
+        } else {
+            self.rack_mapping.apply(print);
+        }
         self.camera_state.apply_reply(&message["camera"], now);
         self.calibration.apply(print, self.supports_modern_calibration.then_some(&self.ams_inventory));
         Ok(())
     }
 
     fn push_status(&mut self, print: &Value) {
+        self.axis.apply(print);
         if let Some(flags) = print["fun"].as_str().filter(|flags| !flags.is_empty()) {
             let bits = u64::from_str_radix(flags.trim_start_matches("0x"), 16).unwrap_or_default();
             self.supports_modern_calibration = bits & (1 << 40) != 0;
@@ -181,6 +201,9 @@ impl MachineStatus {
         if let Some(flags) = int(&print["flag3"]) {
             self.supports_filament_edit_during_print = flags & (1 << 3) != 0;
         }
+        self.track_switch.installed = self.has_filament_track_switch;
+        self.track_switch.apply(print);
+        self.has_filament_track_switch = self.track_switch.installed;
         self.storage.apply(print);
         self.firmware_refresh_requested = self.upgrade.apply(print, self.lan_mode);
         self.nozzle_rack.apply(print);

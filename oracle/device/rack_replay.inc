@@ -8,7 +8,7 @@ json replay_rack(const json& input) {
         auto& inventory = position >= 16 ? printer.nozzles.rack : printer.nozzles.mounted;
         int id = position >= 16 ? position - 16 : position;
         inventory.emplace(id, DevNozzle{id,std::stof(item["diameter"].get<std::string>()),item["wear"],
-            item["flow"],item["category"],item["color"]});
+            item["flow"],item["category"],item["color"],position,position == 1 ? 0 : 1});
     }
     auto load = [](const json& input) {
         std::vector<NozzleInfo> groups;
@@ -28,12 +28,15 @@ json replay_rack(const json& input) {
             std::to_string(fila["slot"].get<int>()),fila["category"],fila["color"]});
     }
     RackReference::GUI::Plater plater{{&group,input["order"]}};
+    RackReference::GUI::Presets presets{input.value("volume", std::vector<std::vector<std::vector<float>>>{})};
+    RackReference::GUI::wxGetApp() = {&plater, input.contains("volume") ? &presets : nullptr};
     DevNozzleMappingCtrl mapping{&printer};
     if (input["dynamic"].get<bool>()) mapping.CtrlGetAutoNozzleMappingV1(&plater);
     else mapping.CtrlGetAutoNozzleMappingV0(&plater,filaments,input["calibration"],input["pa"]);
     json results = json::array();
     for (const auto& reply : input["replies"]) {
-        mapping.ParseAutoNozzleMapping(reply);
+        if (reply.contains("edit")) mapping.SetManualNozzleMappingByFila(reply["edit"][0], reply["edit"][1]);
+        else mapping.ParseAutoNozzleMapping(reply);
         json positions = json::object(), effective = json::object();
         for (const auto& [key,value] : mapping.m_nozzle_mapping) positions[std::to_string(key)] = value;
         for (const auto& fila : filaments)
@@ -42,6 +45,11 @@ json replay_rack(const json& input) {
             {"result",mapping.m_result},{"reason",mapping.m_mqtt_reason},{"errno",mapping.m_errno},
             {"detail",mapping.m_detail_json},{"kind",mapping.m_type},{"version",mapping.m_ack_version},
             {"positions",positions},{"effective",effective}});
+        if (input.contains("volume")) {
+            results.back()["raw_positions"] = mapping.m_nozzle_mapping_json;
+            results.back()["weights_mg"] = {int(std::round(mapping.m_flush_weight_base*1000)),
+                                            int(std::round(mapping.m_flush_weight_current*1000))};
+        }
     }
     return {{"commands",printer.sent},{"results",results}};
 }

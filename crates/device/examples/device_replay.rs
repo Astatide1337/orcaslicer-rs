@@ -87,6 +87,40 @@ fn replay(input: Value) -> Value {
         }
         return json!(probe.0);
     }
+    if let Some(args) = input.get("axis_move") {
+        let mut printer = Device { id: "mock".into(), mode: ConnectionMode::Lan, status: MachineStatus::default() };
+        let mut transport = Probe::default();
+        let mut sequence = args["sequence"].as_i64().unwrap() as i32;
+        let mut steps = Vec::new();
+        for report in args["reports"].as_array().unwrap() {
+            let mut print = report.clone();
+            print["command"] = json!("push_status");
+            printer.status.apply(&json!({"print":print}).to_string()).unwrap();
+            printer.home_axis(&mut transport, &mut sequence, args["printing"] == true).unwrap();
+            let movement = &args["move"];
+            let movement = orca_device::AxisMove {
+                name: movement[0].as_str().unwrap(),
+                unit: movement[1].as_f64().unwrap(),
+                distance: movement[2].as_f64().unwrap(),
+                speed: movement[3].as_i64().unwrap() as i32,
+            };
+            let sent = printer.move_axis(&mut transport, &mut sequence, args["core_xy"] == true, movement).unwrap();
+            steps.push(json!({"home":printer.status.axis.at_home(),"sent_move":sent}));
+        }
+        let sent: Vec<_> = transport.0.into_iter().map(|row| row[0].clone()).collect();
+        return json!({"steps":steps,"sent":sent});
+    }
+    if let Some(args) = input.get("filament_advisories") {
+        let normal = args["normal"] == true;
+        let mapped = serde_json::from_value::<Vec<Vec<Option<i32>>>>(args["mapped"].clone()).unwrap();
+        let detect = serde_json::from_value::<Option<(bool, i32)>>(args["detect"].clone()).unwrap();
+        let filaments = serde_json::from_value::<Vec<String>>(args["filaments"].clone()).unwrap();
+        let diameters = serde_json::from_value::<Vec<f64>>(args["diameters"].clone()).unwrap();
+        return json!([
+            orca_device::warns_cross_extruder(normal, args["extruders"].as_u64().unwrap() as usize, &mapped),
+            orca_device::warns_smart_blob_auto(normal, detect, &filaments, &diameters)
+        ]);
+    }
     if let Some(flags) = input["track_gate"].as_array() {
         let f = |i: usize| flags[i].as_bool().unwrap_or_default();
         let (advisory, blocker) = orca_device::track_switch_issues(f(0), f(1), f(2), f(3), f(4));
@@ -94,9 +128,7 @@ fn replay(input: Value) -> Value {
         return json!([blocker.is_none(), messages]);
     }
     if let Some(rack) = input.get("rack_mapping") {
-        use orca_device::{
-            LogicalNozzle, MappingFilament, NozzleFlow, PhysicalNozzle, RackMapping, RackMappingRequest,
-        };
+        use orca_device::{LogicalNozzle, MappingFilament, NozzleFlow, PhysicalNozzle, RackMappingRequest};
         let int = |value: &Value| value.as_i64().unwrap() as i32;
         let text = |value: &Value| value.as_str().unwrap().to_owned();
         let groups = |value: &Value| {
@@ -148,13 +180,49 @@ fn replay(input: Value) -> Value {
                     .collect(),
             }
         };
-        let mut state = RackMapping::default();
+        let mut machine = MachineStatus::default();
         let replacement = rack.get("replacement").map(int);
-        let commands = [state.request(int(&rack["sequence"]), request, replacement).unwrap().to_string()];
+        let volume = serde_json::from_value::<Vec<Vec<Vec<f32>>>>(rack["volume"].clone()).ok();
+        let changes = serde_json::from_value::<Vec<i32>>(rack["order"].clone()).unwrap();
+        let groups = filaments.iter().map(|fila| (i32::from(fila.id), fila.nozzles.clone())).collect();
+        let nozzles = rack["inventory"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|nozzle| {
+                let pos = int(&nozzle["position"]);
+                (pos, usize::from(pos != 1))
+            })
+            .collect();
+        let commands =
+            [machine.rack_mapping.request(int(&rack["sequence"]), request, replacement).unwrap().to_string()];
         let mut results = Vec::new();
         for reply in rack["replies"].as_array().unwrap() {
-            state.apply(reply);
+            if let Some(volume) = &volume {
+                let flush = orca_device::RackFlushData {
+                    changes: &changes,
+                    groups: &groups,
+                    nozzles: &nozzles,
+                    volume,
+                    replacement,
+                };
+                if let Some(edit) = reply.get("edit") {
+                    machine.rack_mapping.set_manual_position(int(&edit[0]), int(&edit[1]), &flush);
+                } else {
+                    machine.apply_at_with_rack_flush(&json!({"print": reply}).to_string(), 0, Some(&flush)).unwrap();
+                }
+            } else {
+                machine.apply(&json!({"print": reply}).to_string()).unwrap();
+            }
+            let state = &machine.rack_mapping;
             let mut snapshot = json!(state);
+            if volume.is_some() {
+                snapshot["raw_positions"] = json!(state.raw_positions);
+                snapshot["weights_mg"] = json!([
+                    (state.base_weight.unwrap_or(-1.0) * 1000.0).round() as i32,
+                    (state.current_weight.unwrap_or(-1.0) * 1000.0).round() as i32,
+                ]);
+            }
             snapshot["effective"] = json!(
                 filaments
                     .iter()
@@ -207,16 +275,21 @@ fn replay(input: Value) -> Value {
     if let Some(steps) = input["ams_reports"].as_array() {
         use orca_device::{AmsDryingRequest, AmsInventory, backup_tray_ids};
         let mut inventory = AmsInventory::default();
+        let mut track_machine = MachineStatus::default();
         let enabled = |key| input[key].as_bool().unwrap_or_default();
+        track_machine.has_filament_track_switch = enabled("track");
         let mut reports = Vec::new();
         for step in steps {
+            let mut update = step.clone();
+            update["command"] = json!("push_status");
+            track_machine.apply(&json!({"print":update}).to_string()).unwrap();
             if let Some(agent) = step.get("agent") {
                 inventory.apply_agent(agent);
             } else {
                 inventory.apply_report(
                     &step["ams"],
                     enabled("lite"),
-                    enabled("track"),
+                    track_machine.has_filament_track_switch,
                     enabled("remote"),
                     step["key_only"].as_bool().unwrap_or_default(),
                 );
@@ -233,6 +306,10 @@ fn replay(input: Value) -> Value {
                     projected["trays"][id]["k"] = json!(f64::from(tray.k));
                     projected["trays"][id]["n"] = json!(f64::from(tray.n));
                 }
+            }
+            if enabled("observe_switch") {
+                state["track"] = json!(track_machine.track_switch);
+                state["track"]["ready"] = json!(track_machine.track_switch.ready(&inventory));
             }
             reports.push(state);
         }

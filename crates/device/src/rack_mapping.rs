@@ -46,6 +46,15 @@ pub enum RackMappingRequest {
     Dynamic(Vec<LogicalNozzle>),
 }
 
+/// Slicing results and installed nozzles required to estimate material waste.
+pub struct RackFlushData<'a> {
+    pub changes: &'a [i32],
+    pub groups: &'a BTreeMap<i32, Vec<LogicalNozzle>>,
+    pub nozzles: &'a BTreeMap<i32, usize>,
+    pub volume: &'a [Vec<Vec<f32>>],
+    pub replacement: Option<i32>,
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct RackMapping {
     pub pending: Option<String>,
@@ -56,11 +65,18 @@ pub struct RackMapping {
     pub kind: String,
     pub version: i32,
     pub positions: BTreeMap<i32, i32>,
+    #[serde(skip)]
+    pub raw_positions: Option<Vec<i32>>,
+    #[serde(skip)]
+    pub base_weight: Option<f32>,
+    #[serde(skip)]
+    pub current_weight: Option<f32>,
 }
 
 impl RackMapping {
     pub fn clear(&mut self) {
-        *self = Self::default();
+        let raw_positions = self.raw_positions.take().map(|_| Vec::new());
+        *self = Self { raw_positions, ..Self::default() };
     }
 
     pub fn request(
@@ -164,8 +180,53 @@ impl RackMapping {
                 .enumerate()
                 .filter_map(|(index, value)| Some((i32::try_from(index).ok()?, i32::try_from(value.as_i64()?).ok()?)))
                 .collect();
+            self.raw_positions = mapping.iter().map(|value| i32::try_from(value.as_i64()?).ok()).collect();
         }
         true
+    }
+
+    pub fn apply_with_flush(&mut self, print: &Value, flush: &RackFlushData<'_>) -> bool {
+        if !self.apply(print) {
+            return false;
+        }
+        self.base_weight = self.flush_weight(flush);
+        true
+    }
+
+    pub fn set_manual_position(&mut self, filament: i32, position: i32, flush: &RackFlushData<'_>) {
+        let position = if position == 0 { flush.replacement.unwrap_or(0) } else { position };
+        if *self.positions.entry(filament).or_default() != position {
+            self.positions.insert(filament, position);
+            self.current_weight = self.flush_weight(flush);
+        }
+        if let Ok(index) = usize::try_from(filament)
+            && let Some(raw) = self.raw_positions.as_mut().and_then(|mapping| mapping.get_mut(index))
+        {
+            *raw = position;
+        }
+    }
+
+    pub fn flush_weight(&self, data: &RackFlushData<'_>) -> Option<f32> {
+        if data.changes.is_empty() {
+            return None;
+        }
+        let mut total = 0.0f32;
+        let mut last_in_nozzle = BTreeMap::new();
+        for &fila in data.changes {
+            let groups = data.groups.get(&fila).map(Vec::as_slice).unwrap_or_default();
+            let positions = self.positions_for(fila, groups, data.replacement);
+            let Some(&pos) = positions.first().filter(|&&pos| pos != -1) else { continue };
+            let Some(&extruder) = data.nozzles.get(&pos) else { continue };
+            if let Some(last) = last_in_nozzle.insert(pos, fila)
+                && last != fila
+                && let (Ok(last), Ok(fila)) = (usize::try_from(last), usize::try_from(fila))
+                && let Some(value) =
+                    data.volume.get(extruder).and_then(|row| row.get(last)).and_then(|row| row.get(fila))
+            {
+                total += value;
+            }
+        }
+        Some((f64::from(total) * 1.26 * 0.001) as f32)
     }
 
     pub fn positions_for(&self, filament: i32, groups: &[LogicalNozzle], replacement: Option<i32>) -> Vec<i32> {

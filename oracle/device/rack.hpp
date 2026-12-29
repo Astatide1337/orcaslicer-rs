@@ -7,6 +7,11 @@ namespace RackReference {
 using Slic3r::NozzleVolumeType;
 constexpr int LOGIC_L_EXTRUDER_ID = 0;
 struct MultiNozzleUtils {
+    struct NozzleStatusRecorder {
+        std::map<int,int> nozzle_filament_status, extruder_nozzle_status;
+        int get_filament_in_nozzle(int) const;
+        void set_nozzle_status(int, int, int = -1);
+    };
     struct NozzleInfo {
         int group_id, extruder_id;
         std::string diameter;
@@ -28,11 +33,21 @@ struct GCodeProcessorResult {
     std::vector<int> filament_change_sequence;
 };
 namespace GUI {
+struct Presets {
+    std::vector<std::vector<std::vector<float>>> volume;
+    const auto& get_full_flush_matrix() const { return volume; }
+};
 struct Plater {
     GCodeProcessorResult result;
     Plater& background_process() { return *this; }
     GCodeProcessorResult* get_current_gcode_result() { return &result; }
 };
+struct App {
+    Plater* active{};
+    Presets* preset_bundle{};
+    auto plater() { return active; }
+};
+inline App& wxGetApp() { static App app; return app; }
 }
 struct DevUtilBackend {
     static Group* GetNozzleGroupResult(GUI::Plater* plater) { return plater->result.nozzle_group_result; }
@@ -53,6 +68,11 @@ struct DevNozzle {
     const std::string& GetFilamentColor() const { return color; }
     static const std::string& ToNozzleFlowString(const std::string& flow) { return flow; }
     bool IsNormal() const { return true; }
+    int pos_id{-1};
+    int extruder{};
+    bool IsEmpty() const { return pos_id == -1; }
+    int GetLogicExtruderId() const { return extruder; }
+    int GetNozzlePosId() const { return pos_id; }
 };
 struct NozzleSystem {
     std::optional<int> replacement;
@@ -61,6 +81,11 @@ struct NozzleSystem {
     const auto& GetRackNozzles() const { return rack; }
     const NozzleSystem* GetNozzleRack() const { return this; }
     auto GetReplaceNozzleTar() const { return replacement; }
+    DevNozzle GetNozzleByPosId(int pos) const {
+        const auto& inventory = pos < 16 ? mounted : rack;
+        auto item = inventory.find(pos < 16 ? pos : pos - 16);
+        return item == inventory.end() ? DevNozzle{} : item->second;
+    }
 };
 struct MachineObject {
     static inline int m_sequence_id = 0;
@@ -85,7 +110,6 @@ struct DevNozzleMappingCtrl {
     void SetManualNozzleMappingByFila(int, int);
     void Clear();
     std::vector<int> GetMappedNozzlePosVecByFilaId(int) const;
-    // There is no G-code extrusion/flush computation in this mapping replay.
-    float GetFlushWeight(MachineObject*) const { return -1; }
+    float GetFlushWeight(MachineObject*) const;
 };
 }

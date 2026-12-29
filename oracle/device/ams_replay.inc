@@ -4,10 +4,12 @@ json replay_ams(const json& input)
     AmsReference::MachineObject printer;
     AmsReference::MachineObject::m_sequence_id = input.value("sequence", 0);
     printer.lite = input.value("lite", false);
-    printer.track.installed = input.value("track", false);
+    printer.track.m_is_installed = input.value("track", false);
     printer.is_support_remote_dry = input.value("remote", false);
     AmsReference::DevFilaSystem system;
     system.m_owner = &printer;
+    printer.track.m_owner = &printer;
+    printer.fila_system = &system;
     auto tray = [](const AmsReference::DevAmsTray& item) {
         return json{{"exists",item.is_exists},{"placeholder",item.is_slot_placeholder},
             {"color",item.color},{"material",item.m_fila_type},{"filament_id",item.setting_id},
@@ -22,6 +24,7 @@ json replay_ams(const json& input)
     auto optional = [](auto value) -> json { return value ? json(*value) : json(); };
     json reports = json::array();
     for (const auto& report : input["ams_reports"]) {
+        printer.track.ParseFilaSwitchInfo(report);
         if (report.contains("agent"))
             DevFilaSystemParser::ParseAgentFilament(report["agent"], &printer, &system);
         else
@@ -55,6 +58,14 @@ json replay_ams(const json& input)
             {"change_steps",system.m_filament_change_steps},{"detect_on_insert",optional(system.m_ams_system_setting.insert)},
             {"detect_on_power_up",optional(system.m_ams_system_setting.power)},
             {"detect_remaining",optional(system.m_ams_system_setting.remain)},{"stations",stations},{"external",external}});
+        if (input.value("observe_switch",false)) {
+            const auto& t = printer.track;
+            reports.back()["track"] = {{"installed",t.IsInstalled()},{"ready",t.IsReady()},
+                {"filament",{optional(t.m_in_b_has_filament),optional(t.m_in_a_has_filament)}},
+                {"slots",{optional(t.m_in_b_slot),optional(t.m_in_a_slot)}},
+                {"extruders",{optional(t.m_out_b_extruder_id),optional(t.m_out_a_extruder_id)}},
+                {"calibration",t.m_cali_status}};
+        }
     }
     for (const auto& command : input["dry_controls"]) {
         if (command.size() == 1) system.CtrlAmsStopDrying(command[0]);
