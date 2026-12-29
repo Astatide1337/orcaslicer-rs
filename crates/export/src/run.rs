@@ -428,7 +428,7 @@ impl<'a> Exporter<'a> {
     }
 
     /// Everything before the first layer.
-    fn begin(&mut self, output: &mut Output, start: &Start) -> Result<()> {
+    fn begin(&mut self, output: &mut Output, start: &Start, thumbnails: bool) -> Result<()> {
         let c = self.c;
         let filament = start.filament;
         self.set_placeholders(start)?;
@@ -448,6 +448,14 @@ impl<'a> Exporter<'a> {
         }
         if self.bbl() && !c.gcode_skip_config_block {
             output.write(&self.settings_block(start.bed_temperature, start.nozzle_temperature)?);
+        } else if thumbnails && !c.thumbnails.is_empty() {
+            use orca_project::thumbnails::{Scene, View, blocks};
+            let mut scene = Scene::default();
+            for &(o, copy) in &self.plate.instances {
+                let object = &self.print.objects[o];
+                scene.add(&object.model, object.instances[copy].instance, &self.print.settings.full_config, false);
+            }
+            output.write(&blocks(&c.thumbnails, |w, h| scene.render(w, h, View::Plate, [[0.; 3]; 2])).map_err(fail)?);
         }
         output.write(&self.widths()?);
         output.write("; EXECUTABLE_BLOCK_START\n");
@@ -723,6 +731,21 @@ pub fn export_calibrated(
     seed: u32,
     calibration: Option<(orca_calibration::Mode, &orca_calibration::Params)>,
 ) -> Result<Export> {
+    write_plate(print, plate, seed, calibration, false)
+}
+
+/// The CLI does not supply the thumbnail callback used by the desktop.
+pub fn export_with_thumbnails(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
+    write_plate(print, plate, seed, None, true)
+}
+
+fn write_plate(
+    print: &Print,
+    plate: &Plate,
+    seed: u32,
+    calibration: Option<(orca_calibration::Mode, &orca_calibration::Params)>,
+    thumbnails: bool,
+) -> Result<Export> {
     let own = LayerNozzles::new(print);
     let groups = print.settings.nozzle_groups.clone().unwrap_or_default();
     let c = own.config(0);
@@ -776,7 +799,7 @@ pub fn export_calibrated(
     (filters.cooling.tool, filters.cooling.nozzle) = (start.filament, exporter.extruder_id(start.filament));
 
     let (mut warnings, mut notices) = (vec![], vec![]);
-    exporter.begin(&mut output, &start)?;
+    exporter.begin(&mut output, &start, thumbnails)?;
     let seam = orca_seams::precise::warning(print, &exporter.placers);
     let precise_seam_warning = (!seam.is_empty()).then_some(seam);
     let layers = if single { vec![] } else { layers_of_all(print, &mut warnings)? };

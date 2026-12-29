@@ -214,6 +214,13 @@ def drive():
             until(lambda: region(preview_tab) != inactive)
             capture('sliced')
             job, = root.glob('orca-gui-*/plate_1.gcode')
+            with zipfile.ZipFile(job.with_name('sliced.gcode.3mf')) as archive:
+                for name in ['plate_1', 'plate_no_light_1', 'top_1', 'pick_1', 'plate_1_small']:
+                    png = archive.read('Metadata/' + name + '.png')
+                    size = 128 if name.endswith('_small') else 512
+                    if png[16:24] != size.to_bytes(4, 'big') * 2:
+                        raise RuntimeError('Wrong thumbnail dimensions for ' + name)
+                    (output / (name + '.png')).write_bytes(png)
             if device:
                 click(415, 45)
                 time.sleep(1)

@@ -362,7 +362,12 @@ fn slice_plate(
         directory => Some(NewFile::open(directory, print).map_err(failed)?),
     };
     progress(80, "Generating G-code");
-    let export = orca_export::export(print, &plate, seed).map_err(failed)?;
+    let exporter = if std::env::var_os("ORCA_GUI_THUMBNAILS").is_some() {
+        orca_export::run::export_with_thumbnails
+    } else {
+        orca_export::export
+    };
+    let export = exporter(print, &plate, seed).map_err(failed)?;
     // The original shows these with the next plate.
     warnings.extend(export.precise_seam_warning.iter().map(gentle));
     warnings.extend(export.warnings.iter().map(empty));

@@ -42,6 +42,7 @@ mod quantize;
 pub use paint::ObjPalette;
 mod picture;
 mod sliced;
+pub mod thumbnails;
 pub use amf::load_amf;
 pub use mesh::*;
 pub use picture::Picture;

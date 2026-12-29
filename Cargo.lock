@@ -1485,6 +1485,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
+name = "libjpeg-turbo-rs"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "88a85588171f164ac78f59a0c5edecdbdd7353c7ce5ddd6696d56d1fe83d905a"
+dependencies = [
+ "thiserror 2.0.27",
+]
+
+[[package]]
 name = "libloading"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2187,6 +2196,7 @@ dependencies = [
  "orca-geometry",
  "orca-mesh",
  "orca-model",
+ "orca-project",
  "orca-seams",
  "orca-slicer",
  "orca-supports",
@@ -2383,6 +2393,8 @@ dependencies = [
  "bitflags 2.13.2",
  "crc32fast",
  "draco-core",
+ "glam",
+ "libjpeg-turbo-rs",
  "md5",
  "miniz_oxide 0.8.9",
  "orca-config",
@@ -2391,6 +2403,7 @@ dependencies = [
  "orca-model",
  "orca-occt",
  "png 0.18.1",
+ "qoi",
  "roxmltree",
  "serde",
  "serde_json",
@@ -2758,6 +2771,15 @@ name = "pxfm"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "740e594f0899d249fa3a476bb2bdb6e1854ab64aa7729113a19b16db138a0a1c"
+
+[[package]]
+name = "qoi"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f6d64c71eb498fe9eae14ce4ec935c555749aef511cca85b5568910d6e48001"
+dependencies = [
+ "bytemuck",
+]
 
 [[package]]
 name = "quick-error"
