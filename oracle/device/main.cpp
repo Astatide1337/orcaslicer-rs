@@ -287,6 +287,10 @@ json replay(const json& input)
             lamp.CtrlSetChamberLight(command.at(1).get<bool>() ? DevLamp::LIGHT_EFFECT_FLASHING : DevLamp::LIGHT_EFFECT_OFF);
         else if (name == "snapshot") device.command_request_push_all(true);
         else if (name == "clear_error") device.command_clean_print_error(command.at(1), command.at(2));
+        else if (name == "dry_stop") device.command_ams_drying_stop();
+        else if (name == "filament") device.command_ams_filament_settings(
+            command.at(1), command.at(2), command.at(3), command.at(4), command.at(5),
+            command.at(6), command.at(7), command.at(8), command.at(9).get<std::vector<std::string>>(), command.at(10));
         else if (name == "upgrade_confirm") upgrade->CtrlUpgradeConfirm();
         else if (name == "consistency_confirm") upgrade->CtrlUpgradeConsistencyConfirm();
         else if (name == "upgrade_start") upgrade->CtrlUpgradeModule(command.at(1), command.at(2), command.at(3));

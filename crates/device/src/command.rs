@@ -91,7 +91,22 @@ impl LightEffect {
     }
 }
 
+pub struct AmsFilamentSettings {
+    pub ams_id: i32,
+    pub slot_id: i32,
+    pub filament_id: String,
+    pub setting_id: String,
+    pub color: String,
+    pub material: String,
+    pub nozzle_temp_min: i32,
+    pub nozzle_temp_max: i32,
+    pub colors: Vec<String>,
+    pub color_type: i32,
+}
+
 pub enum Command {
+    SetAmsFilament(AmsFilamentSettings),
+    StopAmsDrying,
     Pause,
     Resume,
     Stop,
@@ -120,6 +135,24 @@ impl Command {
     pub fn message(self, sequence: i32) -> (Value, i32) {
         let sequence = sequence.to_string();
         let (command, mut fields) = match self {
+            Self::SetAmsFilament(settings) => {
+                let tray_id = if matches!(settings.ams_id, 254 | 255) { 254 } else { settings.slot_id };
+                let mut print = json!({
+                    "command":"ams_filament_setting","sequence_id":sequence,
+                    "ams_id":settings.ams_id,"slot_id":settings.slot_id,"tray_id":tray_id,
+                    "tray_info_idx":settings.filament_id,"setting_id":settings.setting_id,
+                    "tray_color":settings.color,"tray_type":settings.material,
+                    "nozzle_temp_min":settings.nozzle_temp_min,"nozzle_temp_max":settings.nozzle_temp_max,
+                });
+                if !settings.colors.is_empty() {
+                    print["cols"] = json!(settings.colors);
+                    print["ctype"] = json!(settings.color_type);
+                }
+                return (json!({"print":print}), 0);
+            }
+            Self::StopAmsDrying => {
+                return (json!({"print":{"command":"auto_stop_ams_dry","sequence_id":sequence}}), 0);
+            }
             Self::Pause => ("pause", json!({"param":""})),
             Self::Resume => ("resume", json!({"param":""})),
             Self::Stop => ("stop", json!({"param":""})),

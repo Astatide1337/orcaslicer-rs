@@ -14,7 +14,7 @@ mod upgrade;
 
 pub use blacklist::{FilamentBlacklist, FilamentCheck, FilamentNotice};
 pub use calibration::{Calibration, FlowRatio, NozzleFlow, PressureAdvance};
-pub use command::{Command, ConnectionMode, Device, DispatchError, LightEffect, Transport};
+pub use command::{AmsFilamentSettings, Command, ConnectionMode, Device, DispatchError, LightEffect, Transport};
 pub use inventory::{AmsInventory, AmsStation, AmsTray};
 pub use job::PrintParams;
 pub use mapping::{Assignment, Filament, MappingOptions, Station, Tray, ams_filament_mapping};
