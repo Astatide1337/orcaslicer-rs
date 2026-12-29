@@ -168,7 +168,10 @@ impl App {
     }
     fn enabled(&self, id: &str) -> bool {
         if self.editor.scene.calibration.is_some()
-            && matches!(id, "add_plate" | "save_project" | "save_project_as" | "import_model" | "export_archive")
+            && matches!(
+                id,
+                "slice_all" | "add_plate" | "save_project" | "save_project_as" | "import_model" | "export_archive"
+            )
         {
             return false;
         }
@@ -182,6 +185,7 @@ impl App {
             && matches!(
                 id,
                 "slice_plate"
+                    | "slice_all"
                     | "export_sliced_file"
                     | "export_archive"
                     | "export_stl"
@@ -195,11 +199,14 @@ impl App {
         if self.preview.active && self.editor.enabled(id) && !matches!(id, "new_project" | "undo" | "redo") {
             return false;
         }
-        if id == "slice_plate" {
+        if matches!(id, "slice_plate" | "slice_all") {
             return self.job.is_none() && !self.editor.scene.model.objects.is_empty();
         }
         if matches!(id, "export_sliced_file" | "export_archive") {
-            return self.output.as_ref().is_some_and(|o| o.0 == (self.editor.revision, self.editor.scene.current));
+            return self
+                .output
+                .as_ref()
+                .is_some_and(|o| o.0.0 == self.editor.revision && o.1.contains(self.editor.scene.current));
         }
         if matches!(id, "save_project" | "save_project_as" | "export_stl" | "export_config") {
             return !self.editor.scene.model.objects.is_empty();
@@ -221,10 +228,11 @@ impl App {
                 self.settings.focus_search = true;
             }
             "keyboard_shortcuts" => self.keys = true,
-            "slice_plate" => match std::env::current_exe() {
+            "slice_plate" | "slice_all" => match std::env::current_exe() {
                 Ok(exe) => {
                     self.output = None;
-                    self.job = Some(job::Job::start(self.editor.scene.clone(), self.editor.revision, exe));
+                    self.job =
+                        Some(job::Job::start(self.editor.scene.clone(), self.editor.revision, exe, id == "slice_all"));
                     self.message.clear();
                 }
                 Err(e) => self.message = e.to_string(),
@@ -328,6 +336,7 @@ impl App {
                 ui.menu_button(self.tr("Preferences"), |ui| {
                     let dark = self.tr("Enable dark Mode");
                     ui.checkbox(&mut self.dark, dark);
+                    self.preview_preferences(ui);
                     for &(lang, name) in &self.languages {
                         if ui.selectable_label(self.cat.code == lang, name).clicked() {
                             match Language::load(&self.root, lang) {
@@ -384,6 +393,7 @@ impl App {
                             ("print_plate", "Print plate")
                         },
                         ("slice_plate", "Slice plate"),
+                        ("slice_all", "Slice all"),
                     ] {
                         if ui
                             .add_enabled(self.enabled(id), Button::new(self.tr(label)).min_size(vec2(105., 32.)))
@@ -494,29 +504,8 @@ impl App {
             return;
         }
         let scene = &mut self.editor.scene;
-        let [w, h, _] = scene.plates.size;
-        let fit = 0.7 * (rect.width() as f64 / w).min(rect.height() as f64 / h);
         let cam = &mut self.camera;
-        if self.fit {
-            cam.target = Vec3::from_array(scene.center().map(|x| x as f32));
-            cam.zoom = fit;
-            self.fit = false;
-        } else if let Some(previous) = self.previous_fit {
-            // Preserve the user's zoom relative to the available canvas when
-            // translated labels wrap or the sidebar is resized.
-            cam.zoom *= fit / previous;
-        }
-        self.previous_fit = Some(fit);
-        let d = r.drag_delta();
-        if r.dragged_by(PointerButton::Primary) {
-            cam.yaw += d.x * 0.5;
-            cam.zenith = (cam.zenith + d.y * 0.5).clamp(0., 180.);
-        } else if r.dragged() {
-            cam.pan(d.x, d.y);
-        }
-        if r.hovered() {
-            cam.wheel(ui.input(|i| i.raw_scroll_delta.y) as f64 / 40., 0.2 * fit);
-        }
+        cam.navigate(ui, &r, scene, &mut self.fit, &mut self.previous_fit);
         let m = cam.matrix(V2::new(rect.width(), rect.height()));
         if r.clicked()
             && let Some(pos) = r.interact_pointer_pos()
@@ -588,15 +577,16 @@ impl App {
     fn poll_job(&mut self) {
         let Some(job) = &mut self.job else { return };
         match job.events.try_recv() {
-            Ok(job::Event::Slicing) => job.slicing = true,
+            Ok(job::Event::Slicing) => job.progress = Some((1, 0, "Slicing".into())),
+            Ok(job::Event::Progress(n, p, msg)) => job.progress = Some((n, p, msg)),
             Ok(job::Event::Done(result)) => {
-                if job.revision != (self.editor.revision, self.editor.scene.current) {
+                if job.revision.0 != self.editor.revision {
                     self.message = "Plate changed. Slice again.".into();
                 } else {
                     match result {
                         Ok(output) => {
                             self.message = format!("Slicing complete\n{}", output.warnings);
-                            if !self.preview.external() {
+                            if !self.preview.external() && output.contains(self.editor.scene.current) {
                                 self.home = false;
                                 if let Err(e) = self.preview.sliced(&output, &self.editor) {
                                     self.message = e;
@@ -664,11 +654,19 @@ impl App {
         if let Some(job) = &self.job {
             TopBottomPanel::bottom("progress").show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(self.tr(if job.slicing { "Slicing" } else { "Preparing 3MF file..." }));
+                    if self.editor.scene.calibration.is_none() && ui.button(self.tr("Cancel")).clicked() {
+                        job.cancel();
+                    }
+                    if let Some((n, p, msg)) = &job.progress {
+                        ui.add(ProgressBar::new(*p as f32 / 100.).desired_width(200.).show_percentage());
+                        ui.label(format!("{} {n} · {}", self.tr("Plate"), self.tr(msg)));
+                    } else {
+                        ui.spinner();
+                        ui.label(self.tr("Preparing project…"));
+                    }
                 });
             });
-            ctx.request_repaint_after(std::time::Duration::from_millis(80));
+            ctx.request_repaint_after(std::time::Duration::from_millis(32));
         }
         if !self.message.is_empty() {
             TopBottomPanel::bottom("message").show(ctx, |ui| {
@@ -680,7 +678,7 @@ impl App {
                 });
             });
         }
-        if !self.home && !self.preview.active {
+        if !self.home && !self.preview.external() {
             self.side(ctx);
         }
         CentralPanel::default().show(ctx, |ui| {

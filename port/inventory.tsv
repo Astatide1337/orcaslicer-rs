@@ -145,8 +145,8 @@ src/libslic3r/EdgeGrid.cpp	1645	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/EdgeGrid.hpp	440	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/ElephantFootCompensation.cpp	653	ported	crates/slices/src/elephant.rs	oracle/elephant/run.sh
 src/libslic3r/ElephantFootCompensation.hpp	18	ported	crates/slices/src/elephant.rs	oracle/elephant/run.sh
-src/libslic3r/Emboss.cpp	2276	todo		
-src/libslic3r/Emboss.hpp	481	todo		
+src/libslic3r/Emboss.cpp	2276	partial	crates/edit/src/emboss.rs	oracle/edit/run.sh
+src/libslic3r/Emboss.hpp	481	partial	crates/edit/src/emboss.rs	oracle/edit/run.sh
 src/libslic3r/EmbossShape.hpp	145	partial	crates/model	metadata only
 src/libslic3r/ExPolygon.cpp	559	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/regions.sh
 src/libslic3r/ExPolygon.hpp	623	partial	crates/geometry	oracle/geometry/run.sh
@@ -393,7 +393,7 @@ src/libslic3r/MaterialType.cpp	173	todo
 src/libslic3r/MaterialType.hpp	32	todo		
 src/libslic3r/Measure.cpp	1452	partial	crates/edit/src/measure.rs	oracle/edit/run.sh
 src/libslic3r/Measure.hpp	239	partial	crates/edit/src/measure.rs	oracle/edit/run.sh
-src/libslic3r/MeasureUtils.hpp	393	partial	crates/edit/src/measure.rs	oracle/edit/run.sh
+src/libslic3r/MeasureUtils.hpp	393	partial	crates/edit/src/measure/circles.rs	oracle/edit/run.sh
 src/libslic3r/MeshBoolean.cpp	1028	partial	crates/edit/src/boolean.rs	oracle/edit/run.sh
 src/libslic3r/MeshBoolean.hpp	128	partial	crates/edit/src/boolean.rs	oracle/edit/run.sh
 src/libslic3r/MeshRepair.cpp	1215	partial	crates/edit/src/repair.rs	oracle/edit/run.sh
@@ -416,8 +416,8 @@ src/libslic3r/MultiPoint.hpp	200	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/MutablePolygon.cpp	391	partial	crates/supports/src/smooth.rs	oracle/export/compare.py s72_4; smooth_outward
 src/libslic3r/MutablePolygon.hpp	379	todo		
 src/libslic3r/MutablePriorityQueue.hpp	457	partial	crates/geometry	oracle/chain/run.sh
-src/libslic3r/NSVGUtils.cpp	555	todo		
-src/libslic3r/NSVGUtils.hpp	85	todo		
+src/libslic3r/NSVGUtils.cpp	555	partial	crates/edit/src/emboss.rs	oracle/edit/run.sh
+src/libslic3r/NSVGUtils.hpp	85	partial	crates/edit/src/emboss.rs	oracle/edit/run.sh
 src/libslic3r/NormalUtils.cpp	147	partial	crates/seams/src/visibility.rs	oracle/seams/run.sh
 src/libslic3r/NormalUtils.hpp	70	partial	crates/seams/src/visibility.rs	oracle/seams/run.sh
 src/libslic3r/ObjColorUtils.cpp	17	partial	crates/project	oracle/formats/compare.py
@@ -577,8 +577,8 @@ src/libslic3r/TextureBake/TextureBakeRepair.cpp	241	todo
 src/libslic3r/TextureBake/TextureBakeRepair.hpp	54	todo		
 src/libslic3r/TextureBake/TextureBakeSubdivide.cpp	492	todo		
 src/libslic3r/TextureBake/TextureBakeSubdivide.hpp	99	todo		
-src/libslic3r/TextureDisplacement.cpp	5980	todo		
-src/libslic3r/TextureDisplacement.hpp	1354	todo		
+src/libslic3r/TextureDisplacement.cpp	5980	partial	crates/edit/src/texture.rs	oracle/edit/run.sh
+src/libslic3r/TextureDisplacement.hpp	1354	partial	crates/edit/src/texture.rs	oracle/edit/run.sh
 src/libslic3r/TexturePainting.cpp	758	partial	crates/project	oracle/formats/compare.py
 src/libslic3r/TexturePainting.hpp	137	partial	crates/project	oracle/formats/compare.py
 src/libslic3r/TextureToColor/Callbacks.hpp	15	todo		
@@ -814,26 +814,26 @@ src/slic3r/GUI/DesktopIntegrationDialog.hpp	43	todo
 src/slic3r/GUI/DeviceCore/DevAxis.cpp	29	todo		
 src/slic3r/GUI/DeviceCore/DevAxis.h	40	todo		
 src/slic3r/GUI/DeviceCore/DevAxisCtrl.cpp	65	todo		
-src/slic3r/GUI/DeviceCore/DevBed.cpp	28	todo		
+src/slic3r/GUI/DeviceCore/DevBed.cpp	28	partial	Codex	crates/device; bed temperature snapshots and deltas
 src/slic3r/GUI/DeviceCore/DevBed.h	29	todo		
-src/slic3r/GUI/DeviceCore/DevCalib.cpp	350	todo		
+src/slic3r/GUI/DeviceCore/DevCalib.cpp	350	partial	Codex	crates/device; pressure-advance and flow-ratio results
 src/slic3r/GUI/DeviceCore/DevCalib.h	128	todo		
 src/slic3r/GUI/DeviceCore/DevChamber.cpp	53	todo		
 src/slic3r/GUI/DeviceCore/DevChamber.h	44	todo		
 src/slic3r/GUI/DeviceCore/DevChamberCtrl.cpp	20	todo		
 src/slic3r/GUI/DeviceCore/DevConfig.cpp	69	todo		
 src/slic3r/GUI/DeviceCore/DevConfig.h	85	todo		
-src/slic3r/GUI/DeviceCore/DevConfigUtil.cpp	437	todo		
+src/slic3r/GUI/DeviceCore/DevConfigUtil.cpp	437	partial	Codex	crates/device; printer configuration reading
 src/slic3r/GUI/DeviceCore/DevConfigUtil.h	238	todo		
 src/slic3r/GUI/DeviceCore/DevCtrl.cpp	74	todo		
 src/slic3r/GUI/DeviceCore/DevCtrl.h	54	todo		
 src/slic3r/GUI/DeviceCore/DevDefs.h	199	todo		
 src/slic3r/GUI/DeviceCore/DevExtensionTool.cpp	39	todo		
 src/slic3r/GUI/DeviceCore/DevExtensionTool.h	68	todo		
-src/slic3r/GUI/DeviceCore/DevExtruderSystem.cpp	353	todo		
+src/slic3r/GUI/DeviceCore/DevExtruderSystem.cpp	353	partial	Codex	crates/device; legacy and active extruder temperatures
 src/slic3r/GUI/DeviceCore/DevExtruderSystem.h	214	todo		
 src/slic3r/GUI/DeviceCore/DevExtruderSystemCtrl.cpp	19	todo		
-src/slic3r/GUI/DeviceCore/DevFan.cpp	210	todo		
+src/slic3r/GUI/DeviceCore/DevFan.cpp	210	partial	Codex	crates/device; legacy fan status replay
 src/slic3r/GUI/DeviceCore/DevFan.h	164	todo		
 src/slic3r/GUI/DeviceCore/DevFilaAmsSetting.cpp	72	todo		
 src/slic3r/GUI/DeviceCore/DevFilaAmsSetting.h	106	todo		
@@ -845,25 +845,25 @@ src/slic3r/GUI/DeviceCore/DevFilaSwitch.h	81	todo
 src/slic3r/GUI/DeviceCore/DevFilaSystem.cpp	1028	todo		
 src/slic3r/GUI/DeviceCore/DevFilaSystem.h	437	todo		
 src/slic3r/GUI/DeviceCore/DevFilaSystemCtrl.cpp	59	todo		
-src/slic3r/GUI/DeviceCore/DevFirmware.cpp	1	todo		
+src/slic3r/GUI/DeviceCore/DevFirmware.cpp	1	partial	Codex	crates/device; firmware module fields in device state
 src/slic3r/GUI/DeviceCore/DevFirmware.h	69	todo		
-src/slic3r/GUI/DeviceCore/DevHMS.cpp	75	todo		
+src/slic3r/GUI/DeviceCore/DevHMS.cpp	75	partial	Codex	crates/device; HMS decode and malformed input handling
 src/slic3r/GUI/DeviceCore/DevHMS.h	85	todo		
 src/slic3r/GUI/DeviceCore/DevInfo.cpp	6	todo		
 src/slic3r/GUI/DeviceCore/DevInfo.h	39	todo		
-src/slic3r/GUI/DeviceCore/DevLamp.cpp	19	todo		
+src/slic3r/GUI/DeviceCore/DevLamp.cpp	19	partial	Codex	crates/device; chamber light state replay
 src/slic3r/GUI/DeviceCore/DevLamp.h	44	todo		
 src/slic3r/GUI/DeviceCore/DevLampCtrl.cpp	65	todo		
-src/slic3r/GUI/DeviceCore/DevManager.cpp	1347	todo		
+src/slic3r/GUI/DeviceCore/DevManager.cpp	1347	partial	Codex	crates/device; SSDP discovery callback payload
 src/slic3r/GUI/DeviceCore/DevManager.h	186	todo		
-src/slic3r/GUI/DeviceCore/DevMapping.cpp	415	todo		
+src/slic3r/GUI/DeviceCore/DevMapping.cpp	415	partial	Codex	crates/device; decoded AMS tray mapping replay
 src/slic3r/GUI/DeviceCore/DevMapping.h	33	todo		
 src/slic3r/GUI/DeviceCore/DevMappingNozzle.cpp	467	todo		
 src/slic3r/GUI/DeviceCore/DevMappingNozzle.h	109	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleRack.cpp	116	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleRack.h	135	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleRackCtrl.cpp	290	todo		
-src/slic3r/GUI/DeviceCore/DevNozzleSystem.cpp	609	todo		
+src/slic3r/GUI/DeviceCore/DevNozzleSystem.cpp	609	partial	Codex	crates/device; legacy and modern nozzle readings
 src/slic3r/GUI/DeviceCore/DevNozzleSystem.h	200	todo		
 src/slic3r/GUI/DeviceCore/DevPrintOptions.cpp	440	todo		
 src/slic3r/GUI/DeviceCore/DevPrintOptions.h	143	todo		
@@ -882,7 +882,7 @@ src/slic3r/GUI/DeviceCore/DevUtilBackend.cpp	138	todo
 src/slic3r/GUI/DeviceCore/DevUtilBackend.h	51	todo		
 src/slic3r/GUI/DeviceErrorDialog.cpp	701	todo		
 src/slic3r/GUI/DeviceErrorDialog.hpp	142	todo		
-src/slic3r/GUI/DeviceManager.cpp	6207	todo		
+src/slic3r/GUI/DeviceManager.cpp	6207	partial	Codex	crates/device; status and selected JSON commands
 src/slic3r/GUI/DeviceManager.hpp	1016	todo		
 src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.cpp	1073	todo		
 src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.hpp	238	todo		
@@ -992,7 +992,7 @@ src/slic3r/GUI/Gizmos/GLGizmoBase.cpp	551	todo
 src/slic3r/GUI/Gizmos/GLGizmoBase.hpp	300	todo		
 src/slic3r/GUI/Gizmos/GLGizmoBrimEars.cpp	1238	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoBrimEars.hpp	208	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
-src/slic3r/GUI/Gizmos/GLGizmoCut.cpp	4166	todo		
+src/slic3r/GUI/Gizmos/GLGizmoCut.cpp	4166	partial	crates/edit/src/cut.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoCut.hpp	413	todo		
 src/slic3r/GUI/Gizmos/GLGizmoEmboss.cpp	3912	todo		
 src/slic3r/GUI/Gizmos/GLGizmoEmboss.hpp	249	todo		
@@ -1036,7 +1036,7 @@ src/slic3r/GUI/GradientCurveEditor.cpp	524	todo
 src/slic3r/GUI/GradientCurveEditor.hpp	124	todo		
 src/slic3r/GUI/GuiColor.cpp	46	todo		
 src/slic3r/GUI/GuiColor.hpp	20	todo		
-src/slic3r/GUI/HMS.cpp	753	todo		
+src/slic3r/GUI/HMS.cpp	753	partial	Codex	crates/device; HMS and print error text resources
 src/slic3r/GUI/HMS.hpp	93	todo		
 src/slic3r/GUI/HMSPanel.cpp	293	todo		
 src/slic3r/GUI/HMSPanel.hpp	87	todo		
@@ -1050,8 +1050,8 @@ src/slic3r/GUI/IMEXFilamentPickerPopover.cpp	147	todo
 src/slic3r/GUI/IMEXFilamentPickerPopover.hpp	50	todo		
 src/slic3r/GUI/IMEXModesCtrl.cpp	908	todo		
 src/slic3r/GUI/IMEXModesCtrl.hpp	269	todo		
-src/slic3r/GUI/IMSlider.cpp	1866	partial	crates/gcode-viewer	crates/gcode-viewer/examples/viewer_replay.rs
-src/slic3r/GUI/IMSlider.hpp	247	partial	crates/gcode-viewer	crates/gcode-viewer/examples/viewer_replay.rs
+src/slic3r/GUI/IMSlider.cpp	1866	partial	crates/gcode-viewer/src/widget/slider.rs	oracle/gui/flow.py
+src/slic3r/GUI/IMSlider.hpp	247	partial	crates/gcode-viewer/src/widget/slider.rs	oracle/gui/tables.py
 src/slic3r/GUI/IMToolbar.cpp	102	todo		
 src/slic3r/GUI/IMToolbar.hpp	94	todo		
 src/slic3r/GUI/IMediaController.hpp	27	todo		
@@ -1539,7 +1539,7 @@ src/slic3r/Utils/Moonraker.hpp	67	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/MoonrakerFilamentSources.hpp	44	todo		
 src/slic3r/Utils/MoonrakerPrinterAgent.cpp	2664	todo		
 src/slic3r/Utils/MoonrakerPrinterAgent.hpp	274	todo		
-src/slic3r/Utils/NetworkAgent.cpp	1146	todo		
+src/slic3r/Utils/NetworkAgent.cpp	1146	partial	Codex	crates/device; open-source transport boundary
 src/slic3r/Utils/NetworkAgent.hpp	234	todo		
 src/slic3r/Utils/NetworkAgentFactory.cpp	513	todo		
 src/slic3r/Utils/NetworkAgentFactory.hpp	201	todo		
@@ -1585,8 +1585,8 @@ src/slic3r/Utils/UndoRedo.hpp	196	todo
 src/slic3r/Utils/WebSocketClient.hpp	105	todo		
 src/slic3r/Utils/WxFontUtils.cpp	393	todo		
 src/slic3r/Utils/WxFontUtils.hpp	78	todo		
-src/slic3r/Utils/bambu_networking.hpp	567	todo		
-src/slic3r/Utils/json_diff.cpp	286	todo		
+src/slic3r/Utils/bambu_networking.hpp	567	partial	Codex	crates/device; print job parameter fields
+src/slic3r/Utils/json_diff.cpp	286	partial	Codex	crates/device; bed and fan reports restored from full and delta messages
 src/slic3r/Utils/json_diff.hpp	37	todo		
 src/slic3r/Utils/minilzo_extension.cpp	55	todo		
 src/slic3r/Utils/minilzo_extension.hpp	16	todo		

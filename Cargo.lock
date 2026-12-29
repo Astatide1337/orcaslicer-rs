@@ -2141,12 +2141,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-device"
+version = "2.5.5"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "orca-edit"
 version = "2.5.5"
 dependencies = [
  "orca-geometry",
  "orca-mesh",
  "orca-model",
+ "orca-project",
+ "png 0.18.1",
+ "ttf-parser",
+ "usvg",
 ]
 
 [[package]]

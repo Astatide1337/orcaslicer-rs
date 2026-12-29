@@ -1,4 +1,6 @@
 //! GUI_Preview.cpp, Plater.cpp: one active plate and a read-only standalone viewer.
+mod belt;
+mod plates;
 use super::*;
 use glam::Mat4;
 use orca_gcode_viewer::{Kind, Preview, View, render as gpu, widget::Controls};
@@ -6,15 +8,22 @@ use orca_gcode_viewer::{Kind, Preview, View, render as gpu, widget::Controls};
 #[derive(Default)]
 pub(super) struct Tab {
     pub active: bool,
+    preference: String,
+    last: Option<View>,
+    applied: Option<String>,
     data: Preview,
     controls: Controls,
     source: Option<PathBuf>,
     plates: Vec<usize>,
+    cards: std::collections::BTreeMap<usize, plates::Card>,
+    all: bool,
     plate: usize,
     revision: Option<u64>,
     shells: Vec<[[f32; 3]; 3]>,
     target: Option<Target>,
-    camera: camera::Camera,
+    bed: Option<Arc<render::View>>,
+    standalone: Option<scene::Scene>,
+    belt: belt::Belt,
     fit: bool,
 }
 struct Target {
@@ -40,11 +49,71 @@ impl Target {
             })
             .create_view(&Default::default());
         let id = rs.renderer.write().register_native_texture(&rs.device, &view, wgpu::FilterMode::Linear);
-        Self { size, view, id, renderer: gpu::Renderer::new(&rs.device, format) }
+        Self { size, view, id, renderer: gpu::Renderer::overlay(&rs.device, format) }
     }
 }
 
+const VIEW_NAMES: &[(View, &str)] = &[
+    (View::Summary, "summary"),
+    (View::FeatureType, "feature_type"),
+    (View::ColorPrint, "color_print"),
+    (View::Speed, "speed"),
+    (View::ActualSpeed, "actual_speed"),
+    (View::Acceleration, "acceleration"),
+    (View::Jerk, "jerk"),
+    (View::Height, "height"),
+    (View::Width, "width"),
+    (View::VolumetricFlowRate, "volumetric_flow_rate"),
+    (View::ActualVolumetricFlowRate, "actual_volumetric_flow_rate"),
+    (View::LayerTimeLinear, "layer_time_linear"),
+    (View::LayerTimeLogarithmic, "layer_time_logarithmic"),
+    (View::FanSpeed, "fan_speed"),
+    (View::Temperature, "temperature"),
+    (View::PressureAdvance, "pressure_advance"),
+];
+fn view_for(name: &str) -> Option<View> {
+    VIEW_NAMES.iter().find(|v| v.1 == name).map(|v| v.0)
+}
 impl Tab {
+    pub fn restore(&mut self, dir: &Path) -> orca_presets::Result<()> {
+        let app = orca_presets::AppConfig::load(&dir.join("OrcaSlicer.conf"))?;
+        let settings = &app.settings["app"];
+        self.preference = settings["preview_default_view_type"].as_str().unwrap_or("auto").to_owned();
+        self.last = settings["preview_last_view_type"].as_str().and_then(view_for);
+        self.controls.collapsed = settings["preview_collapsed"].as_bool().unwrap_or(false);
+        if let Ok(opts) = serde_json::from_value(settings["preview_options"].clone()) {
+            self.controls.settings.options = opts;
+        }
+        Ok(())
+    }
+    fn save(&self, dir: &Path) -> orca_presets::Result<()> {
+        let mut app = orca_presets::AppConfig::load(&dir.join("OrcaSlicer.conf"))?;
+        let prefs = &mut app.settings["app"];
+        if !self.preference.is_empty() {
+            prefs["preview_default_view_type"] = self.preference.clone().into();
+        }
+        prefs["preview_last_view_type"] =
+            serde_json::json!(self.last.and_then(|v| VIEW_NAMES.iter().find(|p| p.0 == v).map(|p| p.1)));
+        prefs["preview_collapsed"] = self.controls.collapsed.into();
+        prefs["preview_options"] = serde_json::json!(self.controls.settings.options);
+        app.save(&dir.join("OrcaSlicer.conf"))
+    }
+    fn defaults(&mut self, multi: bool) {
+        let mut key = self.preference.clone();
+        let view = if key == "last" {
+            self.last.unwrap_or(View::FeatureType)
+        } else if let Some(v) = view_for(&key) {
+            v
+        } else {
+            key = if multi { "auto_multi_material" } else { "auto_single_material" }.into();
+            if multi { View::ColorPrint } else { View::FeatureType }
+        };
+        if self.applied.as_ref() != Some(&key) {
+            self.controls.settings.view = view;
+            self.applied = Some(key);
+        }
+    }
+
     pub fn leave_file(&mut self) {
         self.active = false;
         self.source = None;
@@ -57,6 +126,7 @@ impl Tab {
         if data.layers.is_empty() {
             return Err("No moves".into());
         }
+        self.bed = None;
         self.shells.clear();
         self.controls.read_only = editor.is_none();
         self.revision = editor.map(|e| e.revision);
@@ -77,11 +147,24 @@ impl Tab {
                 );
             }
         }
+        self.standalone = editor.is_none().then(|| {
+            let mut scene = scene::Scene::default();
+            let mut ctx = orca_config::SubstitutionContext::new(orca_config::SubstitutionRule::EnableSilent);
+            if data.lines.iter().any(|l| l.starts_with("; CONFIG_BLOCK_START"))
+                && scene.config.load_gcode(data.lines.join("\n").as_bytes(), &mut ctx).is_ok()
+            {
+                let _ = scene.refresh_bed();
+            }
+            scene
+        });
+        let scene = editor.map(|e| &e.scene).or(self.standalone.as_ref()).unwrap();
+        self.belt = belt::Belt::new(&data, scene, &self.shells)?;
+        self.belt.select(&mut data, !self.controls.raw_belt);
         let mut tools = data.vertices.iter().filter(|v| v.kind == Kind::Extrude).map(|v| v.tool);
         let first = tools.next();
         let multi = tools.any(|t| Some(t) != first);
+        self.defaults(multi);
         if self.plate != plate || !self.active || self.source.is_some() || editor.is_none() {
-            self.controls.settings.view = if multi { View::ColorPrint } else { View::FeatureType };
             self.controls.settings.layers = [0, usize::MAX];
             self.fit = true;
         }
@@ -95,49 +178,85 @@ impl Tab {
     pub fn open(&mut self, path: &Path) -> Result<(), String> {
         let plates = orca_gcode_viewer::plate_numbers(path).map_err(|e| e.to_string())?;
         self.load(path, *plates.first().ok_or("No G-code found")?, None)?;
+        self.cards.clear();
+        self.all = false;
+        self.cards.insert(self.plate, plates::Card::from_preview(&self.data));
+        for &id in plates.iter().skip(1) {
+            if let Ok(data) = Preview::open(path, id) {
+                self.cards.insert(id, plates::Card::from_preview(&data));
+            }
+        }
         self.plates = plates;
         self.source = Some(path.to_owned());
         Ok(())
     }
     pub fn sliced(&mut self, out: &job::Output, editor: &Editor) -> Result<(), String> {
-        self.load(&out.path(), editor.scene.current + 1, Some(editor))?;
+        self.load(&out.path(editor.scene.current), editor.scene.current + 1, Some(editor))?;
         self.source = None;
-        self.plates = (1..=editor.scene.plates.plates.len()).collect();
+        self.plates = editor
+            .scene
+            .plates
+            .plates
+            .iter()
+            .enumerate()
+            .filter(|(_, plate)| plate.instances().next().is_some())
+            .map(|(id, _)| id + 1)
+            .collect();
+        self.cards.clear();
+        self.all = out.all;
+        for &id in &self.plates {
+            let card = if id == self.plate {
+                plates::Card::from_preview(&self.data)
+            } else if out.contains(id - 1) {
+                plates::Card::from_preview(&Preview::open(&out.path(id - 1), id).map_err(|e| e.to_string())?)
+            } else {
+                plates::Card::from_plate(&editor.scene, id)
+            };
+            self.cards.insert(id, card);
+        }
         Ok(())
     }
-    fn paint(&mut self, ui: &mut Ui, rs: &RenderState, frame: &orca_gcode_viewer::Frame) {
-        let (rect, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+    fn paint(
+        &mut self,
+        ui: &mut Ui,
+        rs: &RenderState,
+        scene: &scene::Scene,
+        camera: &camera::Camera,
+        rect: Rect,
+        cat: &orca_i18n::Language,
+    ) {
+        let scene = self.standalone.as_ref().unwrap_or(scene);
         let size = V2::new(rect.width(), rect.height()).max(V2::ONE);
-        let camera = &mut self.camera;
-        if self.fit || r.double_clicked() {
-            let (mut min, mut max) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
-            for v in self.data.vertices.iter().filter(|v| v.kind == Kind::Extrude) {
-                let p = Vec3::from(v.position);
-                min = min.min(p);
-                max = max.max(p);
+        let m = camera.matrix(size);
+        // GLCanvas3D::_render_background sends bottom_color to both gradient stops.
+        let background = if ui.visuals().dark_mode { Color32::from_rgb(84, 84, 90) } else { Color32::from_gray(231) };
+        ui.painter().rect_filled(rect, 0., background);
+        let bed = self
+            .bed
+            .get_or_insert_with(|| Arc::new(render::View::build(rs, scene, self.revision.unwrap_or_default(), true)));
+        bed.paint(rs, ui.painter(), rect, m);
+        let origin = Vec3::from_array(scene.plates.plates[scene.current].origin.map(|x| x as f32));
+        let project = |p| {
+            let q = m.project_point3(p);
+            rect.center() + vec2(q.x, -q.y) * rect.size() * 0.5
+        };
+        let start = project(origin);
+        for (axis, color) in
+            [(Vec3::X, Color32::RED), (Vec3::Y, Color32::from_rgb(29, 165, 65)), (Vec3::Z, Color32::BLUE)]
+        {
+            let d = project(origin + axis * 25.) - start;
+            if d.length_sq() > 1. {
+                ui.painter().arrow(start, d, Stroke::new(2., color));
             }
-            if min.is_finite() && max.is_finite() {
-                camera.target = (min + max) * 0.5;
-                camera.zoom = (size.min_element() * 0.86 / (max - min).length().max(1.)) as f64;
-            }
-            self.fit = false;
         }
-        let d = r.drag_delta();
-        if r.dragged_by(PointerButton::Primary) {
-            camera.yaw += d.x * 0.5;
-            camera.zenith = (camera.zenith + d.y * 0.5).clamp(0., 180.);
-        } else if r.dragged() {
-            camera.pan(d.x, d.y);
-        }
-        if r.hovered() {
-            camera.wheel(ui.input(|i| i.smooth_scroll_delta.y as f64) / 50., 0.01);
-        }
-        let rotation =
-            Mat4::from_rotation_x(-camera.zenith.to_radians()) * Mat4::from_rotation_z(camera.yaw.to_radians());
-        let eye = camera.target + rotation.transpose().transform_vector3(Vec3::Z * 1000.);
-        let view = rotation * Mat4::from_translation(-eye);
-        let h = size * 0.5 / camera.zoom as f32;
-        let projection = Mat4::orthographic_rh_gl(-h.x, h.x, -h.y, h.y, 0.01, 2000.);
+        let slot = ui.painter().add(Shape::Noop);
+        let frame = self.controls.show_translated(ui, &mut self.data, &|s| cat.tr(s).to_owned());
+        self.belt.select(&mut self.data, !self.controls.raw_belt);
+        let eye = camera.target + camera.rotation().transpose().transform_vector3(Vec3::Z * 1000.) - origin;
+        let view = camera.rotation() * Mat4::from_translation(-eye);
+        // The viewer's shader expects OpenGL depth, Prepare uses WebGPU depth.
+        let gl = Mat4::from_translation(-Vec3::Z) * Mat4::from_scale(Vec3::new(1., 1., 2.));
+        let projection = gl * m * Mat4::from_translation(origin) * view.inverse();
         let cam =
             gpu::Camera { eye: eye.to_array(), view: view.to_cols_array(), projection: projection.to_cols_array() };
         let size = (size * ui.pixels_per_point()).as_uvec2().to_array();
@@ -153,19 +272,46 @@ impl Tab {
             size,
             &gpu::Scene {
                 preview: &self.data,
-                frame,
+                frame: &frame,
                 camera: &cam,
                 shells: if self.controls.show_shells { &self.shells } else { &[] },
                 show_marker: self.controls.show_marker,
             },
         );
         rs.queue.submit([encoder.finish()]);
-        ui.painter().image(target.id, rect, Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)), Color32::WHITE);
+        ui.painter()
+            .set(slot, Shape::image(target.id, rect, Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)), Color32::WHITE));
     }
 }
 
 impl App {
+    pub fn preview_preferences(&mut self, ui: &mut Ui) {
+        ui.menu_button(self.cat.tr("Default view type"), |ui| {
+            let choices = [("auto", "Automatic"), ("last", "Last used")].into_iter().chain(
+                VIEW_NAMES
+                    .iter()
+                    .zip(orca_gcode_viewer::widget::VIEWS_MENU)
+                    .map(|((_, key), (_, label))| (*key, *label)),
+            );
+            for (name, label) in choices {
+                if ui.selectable_label(self.preview.preference == name, self.cat.tr(label)).clicked() {
+                    self.preview.preference = name.to_owned();
+                    if let Some(dir) = self.settings.profiles.data.as_ref()
+                        && let Err(e) = self.preview.save(dir)
+                    {
+                        self.message = e.to_string();
+                    }
+                    ui.close();
+                }
+            }
+        });
+    }
+
     pub fn show_preview(&mut self, ui: &mut Ui, rs: Option<&RenderState>) {
+        let state = if self.preview.controls.one_layer { "on" } else { "off" };
+        let mode = if self.dark { "_dark" } else { "" };
+        self.preview.controls.lock_icon =
+            self.icon(&format!("one_layer_{state}{mode}")).map(|icon| icon.fit_to_exact_size(Vec2::splat(33.6)));
         let tab = &mut self.preview;
         if tab.source.is_none()
             && (tab.revision != Some(self.editor.revision) || tab.plate != self.editor.scene.current + 1)
@@ -181,23 +327,38 @@ impl App {
         }
         let mut plate = tab.plate;
         let before = tab.data.ticks.clone();
-        let frame = SidePanel::right("legend")
-            .default_width(325.)
-            .show_inside(ui, |ui| {
-                ui.add_enabled_ui(self.job.is_none(), |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        for &i in &tab.plates {
-                            ui.selectable_value(&mut plate, i, format!("{} {i}", self.cat.tr("Plate")));
-                        }
-                    })
-                });
-                ScrollArea::vertical()
-                    .show(ui, |ui| tab.controls.show_translated(ui, &mut tab.data, &|s| self.cat.tr(s).to_owned()))
-                    .inner
-            })
-            .inner;
-        if let Some(rs) = rs {
-            tab.paint(ui, rs, &frame);
+        let previous = (tab.controls.settings.view, tab.controls.collapsed, tab.controls.settings.options);
+        let rect = ui.available_rect_before_wrap();
+        let r = ui.interact(rect, ui.id().with("preview canvas"), Sense::click_and_drag());
+        ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+            if let Some(rs) = rs {
+                tab.paint(ui, rs, &self.editor.scene, &self.camera, rect, &self.cat);
+            } else {
+                tab.controls.show_translated(ui, &mut tab.data, &|s| self.cat.tr(s).to_owned());
+            }
+        });
+        if previous.0 != tab.controls.settings.view {
+            tab.last = Some(tab.controls.settings.view);
+        }
+        if previous != (tab.controls.settings.view, tab.controls.collapsed, tab.controls.settings.options)
+            && let Some(dir) = &self.settings.profiles.data
+            && let Err(e) = tab.save(dir)
+        {
+            self.message = e.to_string();
+        }
+        if tab.fit || r.dragged() || r.double_clicked() || r.hovered() && ui.input(|i| i.raw_scroll_delta.y != 0.) {
+            ui.ctx().request_repaint();
+        }
+        self.camera.navigate(
+            ui,
+            &r,
+            tab.standalone.as_ref().unwrap_or(&self.editor.scene),
+            &mut tab.fit,
+            &mut self.previous_fit,
+        );
+        if tab.plates.len() > 1 && tab.plate_list(ui, rect, &mut plate, self.job.is_none(), &self.cat) {
+            self.action("slice_all", ui.ctx());
+            return;
         }
         if tab.data.ticks != before {
             let result = self.editor.edit(|s| {
@@ -236,7 +397,15 @@ impl App {
                 }
             } else {
                 self.editor.scene.current = plate - 1;
-                self.action("slice_plate", ui.ctx());
+                if let Some((_, out)) =
+                    self.output.as_ref().filter(|(rev, out)| rev.0 == self.editor.revision && out.contains(plate - 1))
+                {
+                    if let Err(e) = tab.sliced(out, &self.editor) {
+                        self.message = e;
+                    }
+                } else {
+                    self.action("slice_plate", ui.ctx());
+                }
             }
         }
     }
@@ -245,6 +414,22 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn remember_view() -> orca_presets::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut app = orca_presets::AppConfig::default();
+        app.settings["app"]["preview_default_view_type"] = "last".into();
+        app.save(&dir.path().join("OrcaSlicer.conf"))?;
+        let mut tab = Tab { last: Some(View::Jerk), ..Default::default() };
+        tab.controls.collapsed = true;
+        tab.save(dir.path())?;
+        let mut restored = Tab::default();
+        restored.restore(dir.path())?;
+        restored.defaults(false);
+        assert_eq!(restored.controls.settings.view, View::Jerk);
+        assert!(restored.controls.collapsed);
+        Ok(())
+    }
     #[test]
     fn standalone_scrub() {
         let mut app = App::new(Path::new("."));
