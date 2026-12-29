@@ -57,6 +57,15 @@ impl App {
                     let result = settings::select(b, kind, &name).map_err(|e| e.to_string()).and_then(|next| {
                         self.editor.edit(|s| {
                             if kind == Kind::Machine {
+                                s.artwork = next
+                                    .string("printer_model")
+                                    .and_then(|id| b.vendors.values().find_map(|v| v.models.get(id)))
+                                    .map(|model| {
+                                        std::sync::Arc::new(crate::bed::Artwork::load(
+                                            &self.root.join("profiles").join(&self.settings.vendor),
+                                            model,
+                                        ))
+                                    });
                                 s.config = next;
                             } else {
                                 for k in kind.keys() {
@@ -131,7 +140,10 @@ impl App {
                     ComboBox::from_id_salt(key).width(100.).selected_text(&original).show_ui(ui, |ui| {
                         for (i, &v) in def.enum_values.iter().enumerate() {
                             if ui
-                                .selectable_label(v == original, self.cat.gettext(def.enum_labels.get(i).copied().unwrap_or(v)))
+                                .selectable_label(
+                                    v == original,
+                                    self.cat.gettext(def.enum_labels.get(i).copied().unwrap_or(v)),
+                                )
                                 .clicked()
                             {
                                 commit = Some(v.to_owned());

@@ -1,5 +1,7 @@
 //! Native MainFrame.cpp and Plater.cpp desktop entry.
+mod bed;
 mod camera;
+mod job;
 mod render;
 mod scene;
 mod settings;
@@ -56,6 +58,8 @@ struct App {
     languages: Vec<String>,
     cat: Catalog,
     editor: Editor,
+    job: Option<job::Job>,
+    output: Option<((u64, usize), job::Output)>,
     settings: settings::Settings,
     camera: camera::Camera,
     view: Option<Arc<render::View>>,
@@ -64,6 +68,7 @@ struct App {
     dark: bool,
     home: bool,
     keys: bool,
+    focus_path: bool,
     dialog: Option<&'static str>,
     path: String,
     message: String,
@@ -87,6 +92,8 @@ impl App {
             languages,
             cat: Catalog::empty(),
             editor: Editor::default(),
+            job: None,
+            output: None,
             settings: settings::Settings::new(root),
             camera: Default::default(),
             view: None,
@@ -95,6 +102,7 @@ impl App {
             dark: false,
             home: false,
             keys: false,
+            focus_path: false,
             dialog: None,
             path: String::new(),
             message: String::new(),
@@ -124,6 +132,15 @@ impl App {
         }
     }
     fn enabled(&self, id: &str) -> bool {
+        if id == "slice_plate" {
+            return self.job.is_none() && !self.editor.scene.model.objects.is_empty();
+        }
+        if id == "export_sliced_file" {
+            return self.output.as_ref().is_some_and(|o| o.0 == (self.editor.revision, self.editor.scene.current));
+        }
+        if matches!(id, "save_project" | "save_project_as") {
+            return !self.editor.scene.model.objects.is_empty();
+        }
         matches!(id, "open_project" | "import_model" | "keyboard_shortcuts" | "quit" | "zoom_in" | "zoom_out")
             || id.starts_with("view_")
             || self.editor.enabled(id)
@@ -132,8 +149,17 @@ impl App {
         match id {
             "quit" => ctx.send_viewport_cmd(ViewportCommand::Close),
             "keyboard_shortcuts" => self.keys = true,
-            "open_project" | "import_model" => {
+            "slice_plate" => match std::env::current_exe() {
+                Ok(exe) => {
+                    self.output = None;
+                    self.job = Some(job::Job::start(self.editor.scene.clone(), self.editor.revision, exe));
+                    self.message.clear();
+                }
+                Err(e) => self.message = e.to_string(),
+            },
+            "open_project" | "import_model" | "save_project" | "save_project_as" | "export_sliced_file" => {
                 self.dialog = Some(id);
+                self.focus_path = true;
                 self.path.clear();
             }
             "gizmo_move" => self.tool = Tool::Move,
@@ -255,7 +281,14 @@ impl App {
                     }
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    for (id, label) in [("print_plate", "Print plate"), ("slice_plate", "Slice plate")] {
+                    for (id, label) in [
+                        if self.enabled("export_sliced_file") {
+                            ("export_sliced_file", "Export G-code")
+                        } else {
+                            ("print_plate", "Print plate")
+                        },
+                        ("slice_plate", "Slice plate"),
+                    ] {
                         if ui
                             .add_enabled(self.enabled(id), Button::new(self.tr(label)).min_size(vec2(105., 32.)))
                             .clicked()
@@ -450,6 +483,31 @@ impl App {
             }
         }
     }
+    fn poll_job(&mut self) {
+        let Some(job) = &mut self.job else { return };
+        match job.events.try_recv() {
+            Ok(job::Event::Slicing) => job.slicing = true,
+            Ok(job::Event::Done(result)) => {
+                if job.revision != (self.editor.revision, self.editor.scene.current) {
+                    self.message = "Plate changed. Slice again.".into();
+                } else {
+                    match result {
+                        Ok(output) => {
+                            self.message = format!("Slicing completed. {}", output.warnings);
+                            self.output = Some((job.revision, output));
+                        }
+                        Err(e) => self.message = e,
+                    }
+                }
+                self.job = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(_) => {
+                self.message = "Slicing worker stopped".into();
+                self.job = None;
+            }
+        }
+    }
     fn draw(&mut self, ctx: &Context, rs: Option<&RenderState>) {
         let mut visuals = if self.dark { Visuals::dark() } else { Visuals::light() };
         visuals.selection.bg_fill =
@@ -479,7 +537,17 @@ impl App {
                 }
             }
         }
+        self.poll_job();
         self.top(ctx);
+        if let Some(job) = &self.job {
+            TopBottomPanel::bottom("progress").show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(if job.slicing { "Slicing plate…" } else { "Preparing project…" });
+                });
+            });
+            ctx.request_repaint_after(std::time::Duration::from_millis(80));
+        }
         if !self.message.is_empty() {
             TopBottomPanel::bottom("message").show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -519,14 +587,46 @@ impl App {
             });
         });
         self.keys = open;
-        if self.dialog.is_some() {
-            Window::new(self.tr("Open")).collapsible(false).show(ctx, |ui| {
-                ui.label("STL / OBJ / 3MF");
+        if let Some(id) = self.dialog {
+            let save = matches!(id, "save_project" | "save_project_as" | "export_sliced_file");
+            let label = if save { "Save" } else { "Open" };
+            Window::new(self.tr(label)).collapsible(false).show(ctx, |ui| {
+                ui.label(if id == "export_sliced_file" {
+                    "G-code"
+                } else if save {
+                    "3MF"
+                } else {
+                    "STL / OBJ / 3MF"
+                });
                 let response = ui.text_edit_singleline(&mut self.path);
-                if ui.button(self.tr("Open")).clicked()
+                if std::mem::take(&mut self.focus_path) {
+                    response.request_focus();
+                }
+                if ui.button(self.tr(label)).clicked()
                     || response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
                 {
-                    self.load(&PathBuf::from(&self.path));
+                    let mut path = PathBuf::from(&self.path);
+                    if save {
+                        let export = id == "export_sliced_file";
+                        if path.extension().is_none() {
+                            path.set_extension(if export { "gcode" } else { "3mf" });
+                        }
+                        let result = if export {
+                            if self.enabled(id) {
+                                self.output.as_ref().unwrap().1.export(&path)
+                            } else {
+                                Err("Slice again before export".into())
+                            }
+                        } else {
+                            self.editor.scene.project().and_then(|v| job::save_new(&path, &v))
+                        };
+                        self.message = match result {
+                            Ok(()) => format!("Saved {}", path.display()),
+                            Err(e) => e,
+                        };
+                    } else {
+                        self.load(&path);
+                    }
                     self.dialog = None;
                 }
                 if ui.button(self.tr("Cancel")).clicked() {
@@ -616,5 +716,25 @@ mod editing {
             e.command("undo").unwrap();
             assert_eq!(e.scene.model.objects[1].bounding_box_exact(), before);
         }
+    }
+}
+
+#[cfg(test)]
+mod project_tests {
+    use super::*;
+    #[test]
+    fn project_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("project.3mf");
+        let mut e = Editor::default();
+        e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
+        e.command("arrange").unwrap();
+        let bounds = e.scene.model.bounding_box_exact();
+        job::save_new(&path, &e.scene.project().unwrap()).unwrap();
+        assert!(job::save_new(&path, &[]).is_err());
+        let mut reopened = Editor::default();
+        reopened.load(&path).unwrap();
+        assert_eq!(reopened.scene.model.bounding_box_exact(), bounds);
+        assert_eq!(reopened.scene.plates.find_instance((0, 0)), Some(0));
     }
 }

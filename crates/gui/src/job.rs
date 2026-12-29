@@ -1,0 +1,104 @@
+//! Plater background processing. Pass a private project snapshot to our own
+//! CLI so validation, warnings, preset loading and export use one code path.
+use crate::scene::Scene;
+use orca_project::{Project, SaveStrategy, store_bbs_3mf};
+use std::{fs, io::Write, path::Path, process::Command, sync::mpsc};
+use tempfile::{NamedTempFile, TempDir};
+
+pub fn save_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut file = NamedTempFile::new_in(path.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
+    file.write_all(bytes).map_err(|e| e.to_string())?;
+    file.persist_noclobber(path).map_err(|e| e.to_string())?;
+    Ok(())
+}
+impl Scene {
+    pub fn project(&self) -> Result<Vec<u8>, String> {
+        let p = Project {
+            model: self.model.clone(),
+            config: self.config.clone(),
+            plates: self.plates.store_to_3mf_structure()?,
+            ..Default::default()
+        };
+        store_bbs_3mf(&p, SaveStrategy::SPLIT_MODEL | SaveStrategy::SHARE_MESH).map_err(|e| e.to_string())
+    }
+}
+
+pub struct Output {
+    pub warnings: String,
+    dir: TempDir,
+    plate: usize,
+}
+impl Output {
+    pub fn export(&self, path: &Path) -> Result<(), String> {
+        let input = self.dir.path().join(format!("plate_{}.gcode", self.plate));
+        let mut file = NamedTempFile::new_in(path.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
+        std::io::copy(&mut fs::File::open(input).map_err(|e| e.to_string())?, &mut file).map_err(|e| e.to_string())?;
+        file.persist_noclobber(path).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+}
+pub enum Event {
+    Slicing,
+    Done(Result<Output, String>),
+}
+pub struct Job {
+    pub revision: (u64, usize),
+    pub events: mpsc::Receiver<Event>,
+    pub slicing: bool,
+}
+
+fn slice(scene: Scene, exe: &Path, tx: &mpsc::Sender<Event>) -> Result<Output, String> {
+    let dir = tempfile::Builder::new().prefix("orca-gui-").tempdir().map_err(|e| e.to_string())?;
+    let path = dir.path().join("project.3mf");
+    save_new(&path, &scene.project()?)?;
+    let plate = scene.current + 1;
+    tx.send(Event::Slicing).map_err(|e| e.to_string())?;
+    let result = Command::new(exe)
+        .current_dir(dir.path())
+        .arg("--slice")
+        .arg(plate.to_string())
+        .arg("--outputdir")
+        .arg(dir.path())
+        .arg(path)
+        .output()
+        .map_err(|e| e.to_string())?;
+    let report = fs::read(dir.path().join("result.json"))
+        .ok()
+        .and_then(|v| serde_json::from_slice::<serde_json::Value>(&v).ok())
+        .unwrap_or_default();
+    let log = String::from_utf8_lossy(&result.stderr);
+    if !result.status.success() {
+        return Err(format!(
+            "{} {} {}",
+            report["error_string"].as_str().unwrap_or("Slice failed"),
+            log,
+            String::from_utf8_lossy(&result.stdout)
+        ));
+    }
+    let mut warnings = log.into_owned();
+    if let Some(items) = report["warnings"].as_array() {
+        for item in items {
+            warnings.push_str(&item.to_string());
+        }
+    }
+    if let Some(items) = report["sliced_plates"].as_array() {
+        for item in items {
+            warnings.push_str(item["warning_message"].as_str().unwrap_or_default());
+        }
+    }
+    if !dir.path().join(format!("plate_{plate}.gcode")).is_file() {
+        return Err("Slice produced no G-code".into());
+    }
+    Ok(Output { dir, plate, warnings })
+}
+impl Job {
+    pub fn start(scene: Scene, revision: u64, exe: std::path::PathBuf) -> Self {
+        let (tx, events) = mpsc::channel();
+        let revision = (revision, scene.current);
+        std::thread::spawn(move || {
+            let result = slice(scene, &exe, &tx);
+            let _ = tx.send(Event::Done(result));
+        });
+        Self { revision, events, slicing: false }
+    }
+}

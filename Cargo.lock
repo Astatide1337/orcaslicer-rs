@@ -2115,6 +2115,7 @@ dependencies = [
  "orca-plates",
  "orca-presets",
  "orca-project",
+ "resvg",
  "serde_json",
  "tempfile",
  "wgpu",

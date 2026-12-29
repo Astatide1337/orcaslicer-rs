@@ -7,6 +7,7 @@ use std::{collections::BTreeSet, path::Path};
 
 #[derive(Clone)]
 pub struct Scene {
+    pub artwork: Option<std::sync::Arc<crate::bed::Artwork>>,
     pub model: Model,
     pub config: DynamicConfig,
     pub plates: PartPlateList,
@@ -18,7 +19,7 @@ impl Default for Scene {
     fn default() -> Self {
         let config = DynamicConfig::full_print_config();
         let plates = bed(&config);
-        Self { model: Model::default(), config, plates, current: 0, selected: BTreeSet::new() }
+        Self { artwork: None, model: Model::default(), config, plates, current: 0, selected: BTreeSet::new() }
     }
 }
 
