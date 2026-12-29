@@ -432,6 +432,12 @@ impl<'a> Exporter<'a> {
         let c = self.c;
         let filament = start.filament;
         self.set_placeholders(start)?;
+        // Globals defined in the mode script are visible to later templates.
+        let mode_script = if self.imex.script.is_empty() {
+            String::new()
+        } else {
+            self.custom_gcode("imex_mode_gcode", &self.imex.script.clone(), filament, None)
+        };
         if self.bbl() && self.calibration.is_none() {
             self.state.exclude_objects = true;
             self.state.label_ids = self.label_ids();
@@ -468,6 +474,9 @@ impl<'a> Exporter<'a> {
         output.write(&format!(";{}Custom\n", self.tag(Tag::Role)));
         if let Some(temperature) = start.chamber.filter(|_| !sets_temperature(&gcode, [141, 191], false).0) {
             output.write(&self.writer.set_chamber_temperature(temperature, true));
+        }
+        if !mode_script.is_empty() {
+            output.line(&mode_script);
         }
         output.line(&gcode);
         if c.enable_pre_heating {
@@ -508,6 +517,16 @@ impl<'a> Exporter<'a> {
         // Priming selects every filament.
         if !self.primes() {
             output.write(&self.set_extruder(filament, 0., ChangeOptions::default())?);
+            for &(head, slot) in &self.imex.heads {
+                if c.physical_extruder_map.is_empty() || c.physical_extruder_map.get(filament) == Some(&head) {
+                    continue;
+                }
+                let Some(slot) = slot.filter(|&f| f < c.filament_diameter.len()) else { continue };
+                let i = self.filament_index(slot);
+                if on(&c.enable_pressure_advance, i) {
+                    output.write(&self.writer.set_pressure_advance(*get_at(&c.pressure_advance, i), head));
+                }
+            }
         }
         if self.bbl() && !self.pa_line() {
             output.write("M981 S1 P20000 ;open spaghetti detector\n");

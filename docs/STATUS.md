@@ -123,7 +123,7 @@ Mixed filaments, which other filaments print together, need the last argument `m
 
 Seeds 9302–9305 matched all 561 G-code files from printers with nozzle-specific limits (139), common exclusions (160), startup detours (120) and sequential copies requesting a prime tower (142). The original switches the tower off for these copies. Older seeds 30 and 75 matched all 38 files.
 
-The exporter refuses what is not ported, with an error: independent dual extruder (IMEX) printers, more than two Bambu Lab extruders, and pipeline plug-ins. Before that, it runs `Print::validate` and reports its error.
+IMEX replay matched 105 slices each in copy, mirror, primary, iq-copy, iq-mirror, mc-copy and mc-mirror modes (seeds 9311–9317), plus seven two-filament mc-copy slices (9318). The `bambu-extra` mode extends shipped Bambu profiles to three or four heads with complete flush tables. All 133 successful slices on 9320 matched. This exercises longer nozzle lists with ordinary left/right assignments. Static ordering cannot safely print from a third group. Pipeline plug-ins remain unsupported.
 
 ### Belt printers
 
