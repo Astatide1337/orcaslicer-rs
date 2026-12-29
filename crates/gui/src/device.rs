@@ -7,9 +7,9 @@ mod controls;
 mod dialogs;
 mod extrusion;
 mod fans;
+mod moonraker;
 mod picker;
 mod preferences;
-mod moonraker;
 pub(super) use moonraker::Moonraker;
 mod wizard;
 /// Optional printer-agent operations outside the MQTT command channel.
