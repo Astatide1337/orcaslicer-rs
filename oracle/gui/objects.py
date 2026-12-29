@@ -33,14 +33,12 @@ struct ObjectList {
     ItemType GetSelection() {return item;}
     ItemType GetItemType(ItemType t) {return t;}
     ItemType GetParent(ItemType) {return itObject;}
-    bool get_volume_by_item(ItemType t, ModelVolume*& v) {
-        v = volumes.front();
-        return t == itVolume || volumes.size() == 1;
-    }
+    int GetVolumeIdByItem(ItemType t){return t==itVolume ? 0 : -1;}
+    bool get_volume_by_item(const wxDataViewItem&, ModelVolume*&);
     bool is_splittable(bool);
     bool can_merge_to_single_object() const;
 };
-''' + body('static double primitive_angle_step(') + '\n' + body('bool ObjectList::is_splittable(') + '\n' + body(
+''' + body('static double primitive_angle_step(') + '\n' + body('bool ObjectList::get_volume_by_item(') + '\n' + body('bool ObjectList::is_splittable(') + '\n' + body(
     'bool ObjectList::can_merge_to_single_object(') + r'''
 int main(){
     for(int n=1;n<=32;n++)

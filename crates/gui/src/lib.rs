@@ -10,13 +10,13 @@ mod files;
 mod job;
 mod layers;
 mod links;
+mod plate_controls;
+pub use links::is_link;
 mod object_rules;
 mod operations;
 mod painting;
-mod plate_controls;
-mod prepare;
-pub use links::is_link;
 mod preferences;
+mod prepare;
 mod preview;
 mod profiles;
 mod render;
@@ -335,7 +335,6 @@ impl App {
             "gizmo_assembly" | "gizmo_mesh_boolean" | "gizmo_emboss" | "gizmo_cut" | "gizmo_flatten"
             | "gizmo_brim_ears" => self.begin_operation(id),
             "speed_dial" => self.prepare.search = Some(String::new()),
-            "preferences" => self.prepare.preferences = true,
             "show_wireframe" => {
                 self.prepare.wireframe = !self.prepare.wireframe;
                 self.view = None;
@@ -467,13 +466,17 @@ impl App {
                     self.file_menu(ui);
                 }
                 if title == "View" {
-                    ui.checkbox(&mut self.prepare.zoom_to_mouse, self.cat.tr("Zoom to mouse position"));
                     if ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective")).changed() {
                         self.desktop.config.settings["app"]["use_perspective_camera"] = self.camera.perspective.into();
                         self.desktop.dirty = true;
                     }
                     if !cfg!(windows) && ui.checkbox(&mut self.dark, self.cat.tr("Enable dark Mode")).changed() {
                         self.desktop.config.settings["app"]["dark_color_mode"] = u8::from(self.dark).to_string().into();
+                        self.desktop.dirty = true;
+                    }
+                    let mut zoom = self.desktop.flag("zoom_to_mouse");
+                    if ui.checkbox(&mut zoom, self.cat.tr("Zoom to mouse position")).changed() {
+                        self.desktop.config.settings["app"]["zoom_to_mouse"] = zoom.into();
                         self.desktop.dirty = true;
                     }
                 }
@@ -754,11 +757,6 @@ impl App {
             });
         });
         self.keys = open;
-        Window::new(self.tr("Preferences")).open(&mut self.prepare.preferences).show(ctx, |ui| {
-            ui.checkbox(&mut self.dark, self.cat.tr("Dark mode"));
-            ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective"));
-            ui.checkbox(&mut self.prepare.zoom_to_mouse, self.cat.tr("Zoom to mouse position"));
-        });
         self.file_dialogs(ctx);
         self.operation_dialog(ctx);
         self.speed_dial(ctx);

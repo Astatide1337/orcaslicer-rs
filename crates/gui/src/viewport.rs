@@ -44,7 +44,7 @@ impl App {
         }
         if self.prepare.brush.is_none() {
             r.context_menu(|ui| {
-                ui.menu_button(self.cat.tr("View"), |ui| {
+                ui.menu_button(self.tr("View"), |ui| {
                     for (id, label, chord) in shortcuts().filter(|(id, _, _)| id.starts_with("view_")) {
                         if ui.add(Button::new(self.cat.tr(label)).shortcut_text(chord)).clicked() {
                             self.action(id, ui.ctx());
@@ -56,7 +56,11 @@ impl App {
                     self.desktop.config.settings["app"]["use_perspective_camera"] = self.camera.perspective.into();
                     self.desktop.dirty = true;
                 }
-                ui.checkbox(&mut self.prepare.zoom_to_mouse, self.cat.tr("Zoom to mouse position"));
+                let mut zoom = self.desktop.flag("zoom_to_mouse");
+                if ui.checkbox(&mut zoom, self.cat.tr("Zoom to mouse position")).changed() {
+                    self.desktop.config.settings["app"]["zoom_to_mouse"] = zoom.into();
+                    self.desktop.dirty = true;
+                }
                 ui.checkbox(&mut self.prepare.labels, self.cat.tr("Show labels"));
                 if ui.checkbox(&mut self.prepare.wireframe, self.cat.tr("Show wireframe")).changed() {
                     self.view = None;
@@ -85,46 +89,16 @@ impl App {
             cam.zoom *= fit / cam.fit_box(previous, span, 1.25);
         }
         self.previous_size = Some(size);
-        let d = r.drag_delta();
         if self.prepare.brush.is_none() && r.drag_started_by(PointerButton::Primary) && ui.input(|i| i.modifiers.shift)
         {
             self.prepare.start = ui.input(|i| i.pointer.press_origin());
         }
-        let action = if r.dragged_by(PointerButton::Primary) {
-            self.desktop.number("left_mouse_drag_action", 2)
-        } else if r.dragged_by(PointerButton::Middle) {
-            self.desktop.number("middle_mouse_drag_action", 1)
-        } else {
-            self.desktop.number("right_mouse_drag_action", 1)
-        };
-        if r.dragged()
-            && self.prepare.start.is_none()
-            && (self.prepare.brush.is_none() || r.dragged_by(PointerButton::Middle))
+        if self.prepare.start.is_none()
+            && (r.dragged_by(PointerButton::Middle) || self.prepare.brush.is_none() && r.dragged())
         {
-            if action == 2 {
-                let speed = self.desktop.text("camera_orbit_mult").parse::<f32>().unwrap_or(1.) * 0.5;
-                cam.yaw += d.x * speed;
-                cam.zenith += d.y * speed;
-                if !self.desktop.flag("use_free_camera") {
-                    cam.zenith = cam.zenith.clamp(0., 180.);
-                }
-            } else if action == 1 {
-                cam.pan(d.x, d.y);
-            }
+            cam.drag(&r, &self.desktop);
         }
-        if r.hovered() {
-            let offset = if self.prepare.zoom_to_mouse {
-                r.hover_pos().unwrap_or(rect.center()) - rect.center()
-            } else {
-                Vec2::ZERO
-            };
-            cam.wheel_at(
-                ui.input(|i| i.raw_scroll_delta.y) as f64
-                    / if self.desktop.flag("reverse_mouse_wheel_zoom") { -40. } else { 40. },
-                0.2 * fit,
-                V2::new(offset.x, offset.y),
-            );
-        }
+        cam.scroll(ui, &r, 0.2 * fit, &self.desktop);
         let m = cam.matrix(V2::new(rect.width(), rect.height()));
         if let Some(brush) = &self.prepare.brush {
             if (r.clicked()

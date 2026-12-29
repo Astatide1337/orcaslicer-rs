@@ -28,6 +28,7 @@ fn primitive(name: &str, [x, y, z]: [f64; 3]) -> orca_mesh::IndexedTriangleSet {
 }
 #[derive(Clone, Copy)]
 enum Action {
+    Command(&'static str),
     Shape(Option<Kind>, &'static str, [f64; 3]),
     Type(Kind),
     DeletePart,
@@ -39,6 +40,8 @@ enum Action {
     Range([f64; 2]),
     RemoveRange(usize),
     Replace,
+    Import(Kind),
+    ResizeRange(usize, [f64; 2]),
     Separate,
 }
 impl Scene {
@@ -181,12 +184,42 @@ impl Scene {
                 );
                 o.layer_config_ranges.insert([lo, hi], cfg);
             }
+            Action::ResizeRange(n, [lo, hi]) => {
+                if lo < 0.
+                    || hi <= lo
+                    || o.layer_config_ranges.iter().enumerate().any(|(j, ([a, b], _))| j != n && lo < *b && hi > *a)
+                {
+                    return Err("Invalid layer range".into());
+                }
+                let old = std::mem::take(&mut o.layer_config_ranges);
+                for (idx, (range, cfg)) in old.iter().enumerate() {
+                    o.layer_config_ranges.insert(if idx == n { [lo, hi] } else { *range }, cfg.clone());
+                }
+            }
             Action::RemoveRange(n) => {
                 let ranges = std::mem::take(&mut o.layer_config_ranges);
                 for (idx, (range, cfg)) in ranges.iter().enumerate() {
                     if idx != n {
                         o.layer_config_ranges.insert(*range, cfg.clone())
                     }
+                }
+            }
+            Action::Import(kind) => {
+                let mut m = orca_model::Model::default();
+                let path = path.ok_or("Select a file")?;
+                if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("obj")) {
+                    orca_project::load_obj(&mut m, path, None).map_err(|e| e.to_string())?;
+                } else {
+                    orca_project::load_stl(&mut m, path, None, 80).map_err(|e| e.to_string())?;
+                }
+                if m.objects.iter().all(|o| o.volumes.is_empty()) {
+                    return Err("Empty file".into());
+                }
+                for mut v in m.objects.into_iter().flat_map(|o| o.volumes) {
+                    v.kind = kind;
+                    v.translate(o.origin_translation);
+                    self.focus = Some(v.id);
+                    o.volumes.push(v);
                 }
             }
             Action::Replace => {
@@ -230,6 +263,9 @@ impl Choices {
         }
     }
     pub fn shapes(&mut self, ui: &mut Ui, cat: &Language, side: f64, kind: Option<Kind>) {
+        if let Some(k) = kind {
+            self.item(ui, cat.tr("Load...").into(), true, Action::Import(k));
+        }
         for name in SHAPES {
             let size = match name {
                 "Disc" => [side, 0.2, side],
@@ -316,7 +352,20 @@ impl Choices {
                     *scope = fields::Scope::Object(o.id);
                     focus = Some(Some(inst.id))
                 }
-                r.context_menu(|ui| self.item(ui, cat.tr("Set as a separate object").into(), true, Action::Separate));
+                r.context_menu(|ui| {
+                    self.item(ui, cat.tr("Set as a separate object").into(), true, Action::Separate);
+                    for (id, label, key) in shortcuts().filter(|(id, _, _)| {
+                        matches!(
+                            *id,
+                            "copy" | "cut" | "clone_selected" | "toggle_printable" | "add_instance" | "delete_selected"
+                        )
+                    }) {
+                        if ui.add(Button::new(cat.tr(label)).shortcut_text(key)).clicked() {
+                            self.0 = Some(Action::Command(id));
+                            ui.close();
+                        }
+                    }
+                });
             }
         }
         if o.volumes.len() > 1 {
@@ -343,7 +392,10 @@ impl Choices {
                 *scope = target;
                 focus = Some(None)
             }
-            r.context_menu(|ui| self.item(ui, cat.tr("Delete").into(), true, Action::RemoveRange(n)));
+            r.context_menu(|ui| {
+                self.item(ui, cat.tr("Edit").into(), true, Action::ResizeRange(n, [*lo, *hi]));
+                self.item(ui, cat.tr("Delete").into(), true, Action::RemoveRange(n));
+            });
         }
         focus
     }
@@ -358,6 +410,10 @@ impl Choices {
 }
 impl App {
     pub(super) fn tree_dialog(&mut self, ctx: &Context, choice: Choices) {
+        if let Some(Action::Command(id)) = choice.0 {
+            self.action(id, ctx);
+            return;
+        }
         if let Some(action) = choice.0 {
             self.prepare.tree.pending = Some((action, self.editor.revision));
         }
@@ -368,7 +424,7 @@ impl App {
         let title = match a {
             Action::Shape(_, name, _) => Some(name),
             Action::Simplify(_) => Some("Simplify Model"),
-            Action::Range(_) => Some("Height Range Modifier"),
+            Action::Range(_) | Action::ResizeRange(..) => Some("Height Range Modifier"),
             _ => None,
         };
         if let Some(title) = title {
@@ -390,7 +446,7 @@ impl App {
                             });
                         }
                     }
-                    Action::Range(range) => {
+                    Action::Range(range) | Action::ResizeRange(_, range) => {
                         for v in range {
                             ui.add(DragValue::new(v).speed(0.1).range(0.0..=10000.).suffix(" mm"));
                         }
@@ -415,8 +471,8 @@ impl App {
                 return;
             }
         }
-        let path = if matches!(a, Action::Replace) {
-            match dialog::pick("*.stl *.STL") {
+        let path = if matches!(a, Action::Replace | Action::Import(_)) {
+            match dialog::pick(if matches!(a, Action::Replace) { "*.stl *.STL" } else { "*.stl *.STL *.obj *.OBJ" }) {
                 Ok(Some(p)) => Some(p),
                 Ok(None) => return,
                 Err(e) => {
@@ -431,7 +487,7 @@ impl App {
             self.message = e;
         } else {
             self.view = None;
-            if matches!(a, Action::RemoveRange(_)) {
+            if matches!(a, Action::RemoveRange(_) | Action::ResizeRange(..)) {
                 self.settings.scope = fields::Scope::Global;
             }
         }
@@ -453,6 +509,26 @@ mod tests {
         let mut copy = Editor::default();
         copy.load(&file)?;
         Ok(copy)
+    }
+    #[test]
+    fn original_archives_keep_placements_after_edit() -> Result<(), String> {
+        for file in ["saved.3mf", "split.3mf"] {
+            let mut e = Editor::default();
+            e.load(&Path::new("../project/examples/fixtures").join(file))?;
+            let obj = &e.scene.model.objects[0];
+            assert_eq!(obj.name, "part210");
+            let original = obj.instances[0].transform.offset();
+            e.command("select_all_plates")?;
+            e.edit(|s| s.tree_action(Action::Shape(Some(Kind::ParameterModifier), "Cube", [2.; 3]), None))?;
+            let r = reopen(&e)?;
+            let obj = &r.scene.model.objects[0];
+            assert_eq!(obj.volumes.len(), 2);
+            assert_eq!(obj.volumes[1].kind, Kind::ParameterModifier);
+            assert_eq!(obj.instances[0].transform.offset(), original);
+            e.command("undo")?;
+            assert_eq!(e.scene.model.objects[0].volumes.len(), 1);
+        }
+        Ok(())
     }
     #[test]
     fn instance_isolation_and_separation() -> Result<(), String> {
@@ -501,6 +577,29 @@ mod tests {
         assert_eq!(cfg.float("layer_height"), e.scene.config.float("layer_height"));
         e.command("undo")?;
         assert!(e.scene.model.objects[0].layer_config_ranges.is_empty());
+        Ok(())
+    }
+    #[test]
+    fn part_clipboard_and_range_resize_are_atomic() -> Result<(), String> {
+        let mut e = cube()?;
+        let path = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+        e.edit(|s| s.tree_action(Action::Import(Kind::SupportEnforcer), Some(path)))?;
+        let first = e.scene.focus().unwrap();
+        e.command("copy")?;
+        e.command("paste")?;
+        assert_ne!(first, e.scene.focus().unwrap());
+        assert_eq!(e.scene.model.objects[0].volumes.len(), 3);
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects[0].volumes.len(), 2);
+        e.edit(|s| s.tree_action(Action::Type(Kind::NegativeVolume), None))?;
+        assert_eq!(e.scene.model.objects[0].volumes[1].kind, Kind::NegativeVolume);
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects[0].volumes[1].kind, Kind::SupportEnforcer);
+        e.edit(|s| s.tree_action(Action::Range([1., 2.]), None))?;
+        e.edit(|s| s.tree_action(Action::ResizeRange(0, [3., 4.]), None))?;
+        assert_eq!(e.scene.model.objects[0].layer_config_ranges.iter().next().unwrap().0, [3., 4.]);
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects[0].layer_config_ranges.iter().next().unwrap().0, [1., 2.]);
         Ok(())
     }
     #[test]
