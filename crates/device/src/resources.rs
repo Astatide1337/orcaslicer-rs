@@ -114,11 +114,14 @@ impl ErrorCatalog {
     }
 
     pub fn hms(&self, locale: &str, code: &str) -> Option<&str> {
-        let code = code.to_ascii_uppercase();
-        if locale.is_empty() {
-            self.hms.values().find_map(|localized| localized.get(&code)).map(String::as_str)
-        } else {
-            self.hms.get(locale)?.get(&code).map(String::as_str)
+        if code.is_empty() {
+            return None;
         }
+        match self.hms.get(locale) {
+            Some(localized) => localized.get(code),
+            None if locale.is_empty() => self.hms.values().find_map(|localized| localized.get(code)),
+            None => None,
+        }
+        .map(String::as_str)
     }
 }

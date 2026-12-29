@@ -816,7 +816,7 @@ src/slic3r/GUI/DeviceCore/DevAxis.h	40	todo
 src/slic3r/GUI/DeviceCore/DevAxisCtrl.cpp	65	todo		
 src/slic3r/GUI/DeviceCore/DevBed.cpp	28	partial	Codex	crates/device; bed temperature snapshots and deltas
 src/slic3r/GUI/DeviceCore/DevBed.h	29	todo		
-src/slic3r/GUI/DeviceCore/DevCalib.cpp	350	partial	Codex	crates/device; pressure-advance and flow-ratio results
+src/slic3r/GUI/DeviceCore/DevCalib.cpp	350	partial	Codex	crates/device; legacy calibration replay and newer tray-index remapping
 src/slic3r/GUI/DeviceCore/DevCalib.h	128	todo		
 src/slic3r/GUI/DeviceCore/DevChamber.cpp	53	todo		
 src/slic3r/GUI/DeviceCore/DevChamber.h	44	todo		
@@ -838,11 +838,11 @@ src/slic3r/GUI/DeviceCore/DevFan.h	164	todo
 src/slic3r/GUI/DeviceCore/DevFilaAmsSetting.cpp	72	todo		
 src/slic3r/GUI/DeviceCore/DevFilaAmsSetting.h	106	todo		
 src/slic3r/GUI/DeviceCore/DevFilaAmsSettingCtrl.cpp	34	todo		
-src/slic3r/GUI/DeviceCore/DevFilaBlackList.cpp	433	todo		
+src/slic3r/GUI/DeviceCore/DevFilaBlackList.cpp	433	partial	Codex	crates/device; resource blacklist rules and warning demotion; preset compatibility open
 src/slic3r/GUI/DeviceCore/DevFilaBlackList.h	73	todo		
 src/slic3r/GUI/DeviceCore/DevFilaSwitch.cpp	142	todo		
 src/slic3r/GUI/DeviceCore/DevFilaSwitch.h	81	todo		
-src/slic3r/GUI/DeviceCore/DevFilaSystem.cpp	1028	todo		
+src/slic3r/GUI/DeviceCore/DevFilaSystem.cpp	1028	partial	Codex	crates/device; AMS station and tray membership, masks and retained calibration fields
 src/slic3r/GUI/DeviceCore/DevFilaSystem.h	437	todo		
 src/slic3r/GUI/DeviceCore/DevFilaSystemCtrl.cpp	59	todo		
 src/slic3r/GUI/DeviceCore/DevFirmware.cpp	1	partial	Codex	crates/device; firmware module fields in device state
@@ -860,7 +860,7 @@ src/slic3r/GUI/DeviceCore/DevMapping.cpp	415	partial	Codex	crates/device; decode
 src/slic3r/GUI/DeviceCore/DevMapping.h	33	todo		
 src/slic3r/GUI/DeviceCore/DevMappingNozzle.cpp	467	todo		
 src/slic3r/GUI/DeviceCore/DevMappingNozzle.h	109	todo		
-src/slic3r/GUI/DeviceCore/DevNozzleRack.cpp	116	todo		
+src/slic3r/GUI/DeviceCore/DevNozzleRack.cpp	116	partial	Codex	crates/device; rack states and validation replay
 src/slic3r/GUI/DeviceCore/DevNozzleRack.h	135	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleRackCtrl.cpp	290	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleSystem.cpp	609	partial	Codex	crates/device; legacy and modern nozzle readings
@@ -871,9 +871,9 @@ src/slic3r/GUI/DeviceCore/DevPrintTaskInfo.cpp	1	todo
 src/slic3r/GUI/DeviceCore/DevPrintTaskInfo.h	27	todo		
 src/slic3r/GUI/DeviceCore/DevStatus.cpp	35	todo		
 src/slic3r/GUI/DeviceCore/DevStatus.h	41	todo		
-src/slic3r/GUI/DeviceCore/DevStorage.cpp	63	todo		
+src/slic3r/GUI/DeviceCore/DevStorage.cpp	63	partial	Codex	crates/device; SD card and timelapse free-space checks
 src/slic3r/GUI/DeviceCore/DevStorage.h	46	todo		
-src/slic3r/GUI/DeviceCore/DevUpgrade.cpp	139	todo		
+src/slic3r/GUI/DeviceCore/DevUpgrade.cpp	139	partial	Codex	crates/device; firmware upgrade status replay
 src/slic3r/GUI/DeviceCore/DevUpgrade.h	111	todo		
 src/slic3r/GUI/DeviceCore/DevUpgradeCtrl.cpp	60	todo		
 src/slic3r/GUI/DeviceCore/DevUtil.cpp	198	todo		
@@ -1036,7 +1036,7 @@ src/slic3r/GUI/GradientCurveEditor.cpp	524	todo
 src/slic3r/GUI/GradientCurveEditor.hpp	124	todo		
 src/slic3r/GUI/GuiColor.cpp	46	todo		
 src/slic3r/GUI/GuiColor.hpp	20	todo		
-src/slic3r/GUI/HMS.cpp	753	partial	Codex	crates/device; HMS and print error text resources
+src/slic3r/GUI/HMS.cpp	753	partial	Codex	crates/device; locale and code lookup replay
 src/slic3r/GUI/HMS.hpp	93	todo		
 src/slic3r/GUI/HMSPanel.cpp	293	todo		
 src/slic3r/GUI/HMSPanel.hpp	87	todo		
@@ -1281,7 +1281,7 @@ src/slic3r/GUI/SceneRaycaster.cpp	347	todo
 src/slic3r/GUI/SceneRaycaster.hpp	138	todo		
 src/slic3r/GUI/Search.cpp	957	todo		
 src/slic3r/GUI/Search.hpp	278	todo		
-src/slic3r/GUI/SelectMachine.cpp	7272	todo		
+src/slic3r/GUI/SelectMachine.cpp	7272	partial	Codex	crates/device; headless rack-reading and timelapse SD-card preflight checks
 src/slic3r/GUI/SelectMachine.hpp	691	todo		
 src/slic3r/GUI/SelectMachinePop.cpp	1113	todo		
 src/slic3r/GUI/SelectMachinePop.hpp	238	todo		
@@ -1585,7 +1585,7 @@ src/slic3r/Utils/UndoRedo.hpp	196	todo
 src/slic3r/Utils/WebSocketClient.hpp	105	todo		
 src/slic3r/Utils/WxFontUtils.cpp	393	todo		
 src/slic3r/Utils/WxFontUtils.hpp	78	todo		
-src/slic3r/Utils/bambu_networking.hpp	567	partial	Codex	crates/device; print job parameter fields
+src/slic3r/Utils/bambu_networking.hpp	567	partial	Codex	crates/device; PrintParams fields replayed against the C++ struct
 src/slic3r/Utils/json_diff.cpp	286	partial	Codex	crates/device; bed and fan reports restored from full and delta messages
 src/slic3r/Utils/json_diff.hpp	37	todo		
 src/slic3r/Utils/minilzo_extension.cpp	55	todo		
