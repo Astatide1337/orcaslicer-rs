@@ -211,6 +211,33 @@ and the Rust example with `cargo build -p orca-i18n --example catalog`.
 Unmatched dynamic messages remain in English. OS locale selection, numeric
 formatting and complex-script shaping have not been compared with wxWidgets.
 
+### Home and Project
+
+Home opens recent projects with embedded covers. Project edits model details
+and attachments. Multi-device uses local printers and tasks when enabled.
+Cloud task history and the embedded web views are absent. Build the reference
+probe with `oracle/reference_program.sh oracle/gui/pages.cpp /tmp/pages-ref`
+and run `ORCA_PAGES_REF=/tmp/pages-ref cargo test --release -p orca-gui project_details_and_auxiliaries`
+to compare every uncompressed file in the edited cube project.
+
+### Desktop notifications
+
+The notification stack displays slice progress, validation links and export
+actions. Help opens hints from the release data. Run the desktop flow with
+`ORCA_GUI_HINT=1` to inspect a hint. Linux eject and external links have not
+been exercised. Object and layer links from plain CLI warnings require an
+object name or layer number in the text.
+
+### Bambu Device
+
+An injected LAN session supports status, temperatures, fans, local HMS,
+pause/resume, stop and printing with standard four-slot AMS mapping.
+The camera is a placeholder. Pairing, live network transport, dual-nozzle
+mapping and hardware verification remain open. With release resources
+and the release CLI, build `cargo build --release -p orca-gui --example lan_monitor`
+and run `ORCA_GUI_DEVICE=1 python3 oracle/gui/flow.py /tmp/orca-screens`
+for the Xvfb loopback flow. The example talks only to 127.0.0.1.
+
 ### Desktop settings (partial)
 
 `oracle/app_config/compare.py CPP RUST` uses the presets replay programs.

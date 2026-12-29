@@ -43,6 +43,7 @@ impl App {
     pub fn remember_project(&mut self, path: &Path) {
         self.files.project = Some(path.into());
         self.files.saved = self.editor.revision;
+        self.pages.covers.remove(&path.canonicalize().unwrap_or_else(|_| path.into()));
         self.desktop.remember(&path.canonicalize().unwrap_or_else(|_| path.into()));
     }
     pub fn dirty(&self) -> bool {
@@ -144,7 +145,11 @@ impl App {
             path
         };
         self.write_file(id, &path)?;
-        self.message = format!("Saved {}", path.display());
+        if id.starts_with("export_") {
+            self.notices.exported(&path);
+        } else {
+            self.message = format!("Saved {}", path.display());
+        }
         Ok(true)
     }
     pub fn write_file(&mut self, id: &str, path: &Path) -> Result<(), String> {

@@ -2,6 +2,8 @@
 mod bed;
 mod calibration;
 mod camera;
+mod device;
+pub use device::LanSession;
 mod desktop;
 mod dialog;
 mod fields;
@@ -10,6 +12,8 @@ mod files;
 mod gizmo;
 mod job;
 mod links;
+mod notifications;
+mod pages;
 pub use links::is_link;
 mod operations;
 mod painting;
@@ -38,6 +42,10 @@ use std::{
 };
 
 pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
+    run_with_lan(root, inputs, data, None)
+}
+/// Embed the desktop with a caller-owned Bambu LAN connection.
+pub fn run_with_lan(root: &Path, inputs: &[String], data: &str, lan: Option<LanSession>) -> eframe::Result {
     let mut desktop = desktop::Desktop::default();
     if let Some(dir) = desktop::directory(data)
         && !desktop.start(&dir, inputs).map_err(eframe::Error::AppCreation)?
@@ -59,6 +67,7 @@ pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
             }
             cc.egui_ctx.set_fonts(fonts);
             let mut app = App::new(root);
+            app.monitor = lan.map(|link| device::Monitor::new(link, root));
             app.desktop = desktop;
             app.preview.apply_preferences(&app.desktop);
             app.dark = app.desktop.flag("dark_color_mode");
@@ -106,10 +115,13 @@ struct App {
     printers: send::Printers,
     preview: preview::Tab,
     home: bool,
+    monitor: Option<device::Monitor>,
+    pages: pages::Pages,
     keys: bool,
     files: files::Files,
     prepare: prepare::Prepare,
     message: String,
+    notices: notifications::Manager,
 }
 impl App {
     fn new(root: &Path) -> Self {
@@ -136,10 +148,13 @@ impl App {
             printers: Default::default(),
             preview: Default::default(),
             home: false,
+            monitor: None,
+            pages: Default::default(),
             keys: false,
             files: Default::default(),
             prepare: Default::default(),
             message: String::new(),
+            notices: Default::default(),
         }
     }
     fn tr(&self, msg: &str) -> String {
@@ -331,6 +346,7 @@ impl App {
             "show_labels" => self.prepare.labels = !self.prepare.labels,
             "collapse_sidebar" => self.prepare.collapsed = !self.prepare.collapsed,
             "print_host_queue" => self.queue(),
+            "print_plate" if self.monitor.is_some() => self.device(ctx),
             "print_plate" => self.print(),
             "quit" => self.request(files::Next::Close, ctx),
             "new_project" => self.request(files::Next::New, ctx),
@@ -415,6 +431,13 @@ impl App {
                         self.action(id, ui.ctx());
                         ui.close();
                     }
+                }
+                if title == "Help"
+                    && self.root.join("data/hints.ini").is_file()
+                    && ui.button(self.tr("Did you know?")).clicked()
+                {
+                    self.hint();
+                    ui.close();
                 }
                 if title == "Help" {
                     if ui.button(self.tr("Check for Updates")).clicked() {
@@ -525,14 +548,15 @@ impl App {
         let bg = if self.dark { Color32::from_rgb(45, 45, 48) } else { Color32::from_rgb(59, 68, 70) };
         TopBottomPanel::top("tabs").frame(Frame::NONE.fill(bg).inner_margin(5)).show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
+                let multi = self.pages.multi;
                 for (name, icon) in std::iter::once(("Home", "tab_home_active")).chain(
                     include_str!("tabs.tsv")
                         .lines()
                         .filter_map(|l| l.split_once('\t'))
-                        .filter(|(n, _)| !matches!(*n, "Design" | "Multi-device" | "Device (Web)")),
+                        .filter(|(n, _)| !matches!(*n, "Design" | "Device (Web)") && (*n != "Multi-device" || multi)),
                 ) {
                     let active = if self.home {
-                        "Home"
+                        self.pages.selected.unwrap_or("Home")
                     } else if self.preview.active {
                         "Preview"
                     } else {
@@ -547,12 +571,19 @@ impl App {
                     if name == active {
                         b = b.fill(ui.visuals().selection.bg_fill);
                     }
-                    if ui.add_enabled(matches!(name, "Home" | "Prepare" | "Preview" | "Device"), b).clicked() {
+                    if ui
+                        .add_enabled(
+                            matches!(name, "Home" | "Project" | "Multi-device" | "Prepare" | "Preview" | "Device"),
+                            b,
+                        )
+                        .clicked()
+                    {
                         if name == "Device" {
                             self.device(ctx);
                             continue;
                         }
-                        self.home = name == "Home";
+                        self.home = matches!(name, "Home" | "Project" | "Multi-device");
+                        self.pages.selected = self.home.then_some(name);
                         self.preview.active = name == "Preview";
                     }
                 }
@@ -581,6 +612,14 @@ impl App {
     fn poll_job(&mut self) {
         let Some(job) = &mut self.job else { return };
         match job.events.try_recv() {
+            Ok(job::Event::Issue(text, jump, warning)) => {
+                if job.revision.0 == self.editor.revision {
+                    self.notices.issue(job.revision.0, text, jump, warning);
+                }
+                if !warning {
+                    self.job = None;
+                }
+            }
             Ok(job::Event::Slicing) => job.progress = Some((1, 0, "Slicing".into())),
             Ok(job::Event::Progress(n, p, msg)) => job.progress = Some((n, p, msg)),
             Ok(job::Event::Done(result)) => {
@@ -589,7 +628,7 @@ impl App {
                 } else {
                     match result {
                         Ok(output) => {
-                            self.message = format!("Slicing complete\n{}", output.warnings);
+                            self.notices.result(&self.editor.scene, job.revision.0, &output.warnings);
                             if !self.preview.external() && output.contains(self.editor.scene.current) {
                                 self.home = false;
                                 if let Err(e) = self.preview.sliced(&output, &self.editor) {
@@ -598,7 +637,7 @@ impl App {
                             }
                             self.output = Some((job.revision, output));
                         }
-                        Err(e) => self.message = e,
+                        Err(e) => self.notices.failed(e, job.revision.0),
                     }
                 }
                 self.job = None;
@@ -657,6 +696,7 @@ impl App {
                 }
             }
         }
+        self.poll_device(ctx);
         self.poll_job();
         self.printer_ui(ctx);
         self.calibration_dialog(ctx);
@@ -664,53 +704,24 @@ impl App {
         self.preferences(ctx);
         self.desktop_frame(ctx);
         self.poll_requests(ctx);
-        if let Some(job) = &self.job {
-            TopBottomPanel::bottom("progress").show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    if self.editor.scene.calibration.is_none() && ui.button(self.tr("Cancel")).clicked() {
-                        job.cancel();
-                    }
-                    if let Some((n, p, msg)) = &job.progress {
-                        ui.add(ProgressBar::new(*p as f32 / 100.).desired_width(200.).show_percentage());
-                        ui.label(format!("{} {n} · {}", self.tr("Plate"), self.tr(msg)));
-                    } else {
-                        ui.spinner();
-                        ui.label(self.tr("Preparing project…"));
-                    }
-                });
-            });
-            ctx.request_repaint_after(std::time::Duration::from_millis(32));
-        }
-        if !self.message.is_empty() {
-            TopBottomPanel::bottom("message").show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    if ui.button("×").clicked() {
-                        self.message.clear();
-                    }
-                    ui.label(self.message.split('\n').map(|line| self.cat.tr(line)).collect::<Vec<_>>().join("\n"));
-                });
-            });
-        }
         if !self.home && !self.preview.external() && !self.prepare.collapsed {
             self.side(ctx);
         }
         CentralPanel::default().show(ctx, |ui| {
             if self.home {
-                ui.vertical_centered(|ui| {
-                    ui.add_space(60.);
-                    ui.heading("OrcaSlicer");
-                    for (id, label) in [("new_project", "New Project"), ("open_project", "Open Project")] {
-                        if ui.button(self.tr(label)).clicked() {
-                            self.action(id, ctx);
-                        }
-                    }
-                });
+                match self.pages.selected {
+                    Some("Device") => self.device_page(ui),
+                    Some("Project") => self.project_page(ui),
+                    Some("Multi-device") => self.multiple(ui),
+                    _ => self.homepage(ui),
+                }
             } else if self.preview.active {
                 self.show_preview(ui, rs);
             } else {
                 self.canvas(ui, rs);
             }
         });
+        self.notifications(ctx);
         self.settings_dialogs(ctx);
         self.profile_dialog(ctx);
         self.flush_dialog(ctx);

@@ -443,6 +443,19 @@ The plane extractor walks closed borders in facet order and fits circles
 with the existing Geometry/Circle.cpp sampler. Open or non-manifold
 boundaries return an explicit error when selected.
 
+### Native project pages
+
+Use the local homepage labels and desktop file actions. Store edits to 3MF
+metadata and Auxiliaries in the scene history, retaining unrelated members.
+Opening an attachment writes a temporary file with an allowed extension and
+uses the Linux desktop opener. Multi-device shows configured physical
+printers and the local queue, without a cloud task service.
+
+PresetBundle::load_selections selects the printer's default bed after the
+wizard, then prefers its saved override. Both CLI and desktop use the same
+lookup. Updating the typed option in place preserves the enum map needed to
+write the bed name in project_settings.config.
+
 ### Emboss geometry
 
 Share the bounded SVG reader in project. Emboss uses NSVGUtils subdivision
@@ -476,6 +489,16 @@ Refresh scheduling and cross-process locking remain caller responsibilities.
 The Linux and macOS stores use native secret collections, with the encrypted
 file store available through the same trait.
 
+### Notification targets and hints
+
+Discard slice messages and their links when the scene revision changes.
+Validate the single plate on the job thread before starting the CLI. For
+multiple plates the CLI owns the coordinate transforms and plate checks.
+Calibration already validates the transient model before export.
+The pinned NotificationManager::push_hint_notification returns immediately.
+Keep automatic display off and offer the requested hints through Help.
+Use the shipped texts, links and weighted selection without repeats within
+the session. No user hints.cereal file is written.
 
 ### Painting between cursor samples
 
@@ -493,3 +516,12 @@ With the release presets next to the build directory, set ORCA_GIZMO_CLI to the 
 ### Painting and relief controls
 
 Prepare accumulates a continuous circle or sphere drag with the selector's two-point cursor, resetting on a miss, changed instance or changed part. The section height is world Z for drawing and picking. Its plane uses the third row of the volume-to-world transform for selection. This supports horizontal sections only, without section caps. Color painting requires a second filament. Tests cover a clipped pick through a cube, one undo per stroke, project round trips, raised and engraved SVG scale, and adding and removing individual brim points. The SVG tool imports filled outlines at 96 dpi and places a relief on the top plane. Texture controls bake a single painted slot. Interactive surface wrapping, multi-layer texture management, palette-accurate overlays and brim-point dragging remain open.
+### LAN monitor
+
+The desktop accepts an orca_device transport, discovery record and report
+receiver through run_with_lan. The embedding caller owns pairing, network
+access, transfer and connection lifetime. Closing the sender disconnects
+the monitor. An accepted print must take a copy of the sliced project before
+returning. Recheck the plate revision and AMS slots at confirmation. Use
+the first three bytes of the device ID for local HMS messages, as in HMS.cpp.
+The standalone binary has no proprietary plugin or default LAN connection.
