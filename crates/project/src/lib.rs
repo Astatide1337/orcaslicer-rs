@@ -75,7 +75,7 @@ pub mod thumbnails;
 pub use amf::load_amf;
 pub use mesh::*;
 pub use picture::Picture;
-pub use sliced::{Sliced, UsedFilament, UsedNozzle, Warning};
+pub use sliced::{SkipPlate, Sliced, UsedFilament, UsedNozzle, Warning, read_skip_plate};
 
 bitflags::bitflags! {
     #[derive(Clone, Copy, Debug, Default)]

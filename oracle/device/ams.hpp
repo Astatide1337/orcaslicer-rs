@@ -69,6 +69,9 @@ struct DevAms {
     const auto& GetBindedExtruderSet() const { return m_binded_extruder_set; }
     auto GetSwitcherPos() const { return m_binded_switcher_pos; }
     auto GetDryStatus() const { return m_dry_status; }
+    auto GetDrySubStatus() const { return m_dry_sub_status; }
+    bool SupportDrying() const { return m_ams_type == N3F || m_ams_type == N3S; }
+    bool IsSupportRemoteDry(const MachineObject*) const;
     bool AmsIsDrying();
 };
 struct MachineObject {

@@ -234,6 +234,18 @@ def cases(seed, count):
             "filaments":[rng.choice(["","GFU00","GFA11","GFU98","GFS01"]) for _ in range(i%5)],
             "diameters":[rng.choice([0.2,0.29999,0.3,0.4,0.49999,0.5,0.6]) for _ in range(i%3)]
         }}
+    for i in range(24):
+        yield {"print_dialog": {"sequence": rng.randrange(20_000), "on": bool(i % 2),
+               "mode": i % 3, "level": rng.choice(["low", "medium", "high"]),
+               "report": {"command": "push_status", "cfg": f"{rng.randrange(1 << 48):x}",
+                          "fun2": f"{rng.getrandbits(96):x}", "xcam": {"cfg": rng.randrange(1 << 24)}}}}
+        count = [1, 2, 3, 63, 64, 65][i % 6]
+        yield {"skip_dialog": {"sequence": rng.randrange(20_000), "count": count,
+               "selected": list(range(count)) if i % 4 == 0 else [rng.randrange(count)] if i % 4 != 1 else [],
+               "skipped": [count - 1] if i % 3 == 0 else [], "labeled": i % 5 != 0}}
+        yield {"dry_dialog": {"kind": i % 6, "remote": i % 3 != 1, "status": i % 7,
+               "substatus": i % 3, "reasons": rng.choices(range(11), k=i % 6)}}
+
     for bits in range(32):
         yield {"track_gate": [bool(bits & (1 << i)) for i in range(5)]}
 

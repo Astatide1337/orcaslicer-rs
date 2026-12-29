@@ -11,6 +11,7 @@ pub(super) enum Page {
     Status,
     Assistant,
     Hardware,
+    Firmware,
     History,
     Media,
 }
