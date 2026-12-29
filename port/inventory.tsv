@@ -1069,8 +1069,8 @@ src/slic3r/GUI/InstanceCheck.cpp	697	partial	crates/gui	oracle/app_config,cargo 
 src/slic3r/GUI/InstanceCheck.hpp	113	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/InstanceCheckMac.h	12	todo		
 src/slic3r/GUI/InstanceCheckMac.mm	102	todo		
-src/slic3r/GUI/Jobs/ArrangeJob.cpp	1100	partial	crates/plates/src/window.rs crates/gui/src/arranging.rs	cargo test -p orca-plates window; ORCA_GUI_CLONE flow; dual-carriage zones are not connected yet
-src/slic3r/GUI/Jobs/ArrangeJob.hpp	124	partial	crates/plates/src/window.rs crates/gui/src/arranging.rs	cargo test -p orca-plates window; ORCA_GUI_CLONE flow; dual-carriage zones are not connected yet
+src/slic3r/GUI/Jobs/ArrangeJob.cpp	1100	ported	crates/plates/src/window.rs crates/gui/src/arranging.rs	cargo test -p orca-plates window; ORCA_GUI_CLONE flow
+src/slic3r/GUI/Jobs/ArrangeJob.hpp	124	ported	crates/plates/src/window.rs crates/gui/src/arranging.rs	cargo test -p orca-plates window; ORCA_GUI_CLONE flow
 src/slic3r/GUI/Jobs/BindJob.cpp	174	todo		
 src/slic3r/GUI/Jobs/BindJob.hpp	53	todo		
 src/slic3r/GUI/Jobs/BoostThreadWorker.cpp	193	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)

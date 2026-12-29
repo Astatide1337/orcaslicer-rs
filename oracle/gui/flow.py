@@ -98,6 +98,15 @@ def drive():
             with zipfile.ZipFile(cube, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
                 for plate, name in [(1, 'small'), (3, 'offset')]:
                     archive.write(f'crates/gcode-viewer/tests/{name}.gcode', f'Metadata/plate_{plate}.gcode')
+        if os.environ.get('ORCA_GUI_TOWER'):
+            # Two cubes with a filament each make the plate need a prime tower.
+            profiles = cube.parents[2] / 'resources/profiles/BBL'
+            settings = [profiles / 'machine/Bambu Lab A1 0.4 nozzle.json', profiles / 'process/0.20mm Standard @BBL A1.json']
+            filament = str(profiles / 'filament/Bambu PLA Basic @BBL A1.json')
+            subprocess.run([program, '--load-settings', ';'.join(map(str, settings)), '--load-filaments', f'{filament};{filament}',
+                            '--load-filament-ids', '1,2', '--arrange', '1', '--outputdir', root, '--export-3mf', 'two.3mf', cube, cube],
+                           check=True, stdout=subprocess.DEVNULL)
+            cube = root / 'two.3mf'
         env.pop('DBUS_SESSION_BUS_ADDRESS', None)
         env.update(XDG_CURRENT_DESKTOP='KDE', QT_QPA_PLATFORM='xcb', GDK_BACKEND='x11')
         dialogs = os.environ.get('ORCA_GUI_DIALOGS')
@@ -421,6 +430,8 @@ def drive():
                 flush(2)
                 if installed():
                     break
+            if os.environ.get('ORCA_GUI_TOWER'):
+                click(322, 263)  # Discard
             until(lambda: installed() and not wizard_visible())
             machine = json.loads(config.read_text())['models'][0]
             if imex:
@@ -432,6 +443,25 @@ def drive():
                 click(145, 552)  # Multimaterial
                 flush(1)
                 capture('settings')
+                click(747, 90)  # Plate settings
+                flush(.7)
+                click(789, 118)
+                flush(.7)
+                capture('plate_settings')
+                for i, name in enumerate(['copy', 'mirror']):
+                    if i:
+                        click(747, 90)
+                        flush(.5)
+                        click(789, 118)
+                        flush(.7)
+                    click(708, 445)  # IDEX/IQEX mode
+                    flush(.5)
+                    capture('modes')
+                    click(640, 490 + 22 * i)
+                    flush(.5)
+                    click(464, 514)
+                    flush(1)
+                    capture(name)
                 print(machine)
                 return
             if ((machine['vendor'], machine['model']) != ('BBL', 'Bambu Lab A1')
@@ -800,6 +830,8 @@ def drive():
                     flush(.6)
 
                 shortcut('k')
+                key('Return')  # One copy
+                flush(1.5)
                 click(68, 166, 3)
                 click(112, 351)
                 shortcut('a')
@@ -976,6 +1008,8 @@ def drive():
                 capture('plate_menu')
                 click(87, 141)
                 flush(.7)
+                click(789, 118)
+                flush(.7)
                 capture('plate_settings')
                 return
             if os.environ.get('ORCA_GUI_BENCHMARK'):
@@ -993,6 +1027,25 @@ def drive():
                 for i in range(int(os.environ['ORCA_GUI_BENCHMARK'])):
                     time.sleep(10)
                     capture(f'run{i:02}')
+                return
+            if os.environ.get('ORCA_GUI_TOWER'):
+                click(63, 299)  # The second filament
+                flush(1.5)
+                capture('tower')
+                corner, middle = '60x60+490+420', '60x60+798+440'
+                tower, cube_pixels = region(corner), region(middle)
+                drag((522, 468), (850, 640))
+                flush(1)
+                capture('tower_moved')
+                drag((845, 465), (700, 600))
+                flush(1)
+                capture('part_moved')
+                if region(corner) == tower or region(middle) == cube_pixels:
+                    raise RuntimeError('Dragging left the prime tower or the part in place')
+                click(1109, 44)  # Slice plate
+                until(lambda: max(pixels('10x10+240+40')) < 200 and region('200x60+850+80') != b'')
+                time.sleep(25)
+                capture('sliced')
                 return
             if os.environ.get('ORCA_GUI_CLONE'):
                 click(815, 526)
@@ -1299,7 +1352,7 @@ def drive():
                 click(94, 10)  # View
                 time.sleep(1.5)
                 capture('view_menu')
-                click(90, 330)  # Enable dark Mode
+                click(90, 351)  # Enable dark Mode
                 config = root / 'OrcaSlicer/OrcaSlicer.conf'
                 until(lambda: json.loads(config.read_text())['app'].get('dark_color_mode') == '1')
                 click(510, 440)

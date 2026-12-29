@@ -2378,6 +2378,7 @@ dependencies = [
  "orca-presets",
  "orca-project",
  "orca-slicer",
+ "orca-wipetower",
  "percent-encoding",
  "resvg",
  "rustix 1.1.7",

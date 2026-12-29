@@ -22,6 +22,7 @@ pub(super) struct Prepare {
     #[cfg(test)]
     pub x_field: Option<Id>,
     pub start: Option<Pos2>,
+    pub drag: Option<prime_tower::Drag>,
 }
 
 pub(super) fn shortcut(chord: &str) -> Option<Key> {

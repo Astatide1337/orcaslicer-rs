@@ -59,6 +59,7 @@ mod preferences;
 mod prepare;
 mod preset_dialogs;
 mod preview;
+mod prime_tower;
 mod profiles;
 mod publish;
 mod release_dialogs;
@@ -999,6 +1000,7 @@ impl App {
             }
         });
         self.arrange_notices();
+        self.tower_notices();
         self.notifications(ctx);
         self.settings_dialogs(ctx);
         self.filament_dialogs(ctx);

@@ -12,6 +12,24 @@ pub struct Shapes {
     pub heights: Vec<f64>,
     pub scale: Scale,
 }
+impl Shapes {
+    /// The bed and the reach of every nozzle.
+    pub fn read(c: &DynamicConfig) -> Self {
+        let points = |key| c.points(key).to_vec();
+        let mut bed = points("printable_area");
+        let next = |i: usize| bed[(i + 1) % bed.len()];
+        let area: f64 = (0..bed.len()).map(|i| bed[i][0] * next(i)[1] - bed[i][1] * next(i)[0]).sum();
+        if area < 0. {
+            bed.reverse();
+        }
+        let areas = match c.get("extruder_printable_area").map(|o| &o.value) {
+            Some(Value::PointsGroups(g)) => g.clone(),
+            _ => vec![],
+        };
+        let heights = c.floats("extruder_printable_height").unwrap_or_default().to_vec();
+        Self { bed, excluded: points("bed_exclude_area"), areas, heights, ..Default::default() }
+    }
+}
 #[derive(Clone)]
 pub struct PartPlate {
     pub index: usize,

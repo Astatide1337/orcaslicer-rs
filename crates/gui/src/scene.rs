@@ -1,4 +1,5 @@
 //! Plater.cpp, Selection.cpp. History snapshots share immutable mesh storage.
+use crate::prime_tower::{Relocated, Tower};
 use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule};
 use orca_geometry::Transformation;
 use orca_model::{Model, ModelObject};
@@ -25,6 +26,8 @@ pub struct Scene {
     pub selected: BTreeSet<usize>,
     /// What the purge bar of each plate was made for.
     pub purge: Vec<Option<[i64; 15]>>,
+    /// The prime tower that each plate shows.
+    pub towers: Vec<Option<Tower>>,
 }
 
 impl Default for Scene {
@@ -44,6 +47,7 @@ impl Default for Scene {
             focus: None,
             selected: BTreeSet::new(),
             purge: vec![],
+            towers: vec![],
         }
     }
 }
@@ -54,10 +58,7 @@ pub(super) fn bed(c: &DynamicConfig) -> PartPlateList {
         bed.iter().map(|p| p[i]).fold(f64::NEG_INFINITY, f64::max)
             - bed.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min)
     };
-    PartPlateList::new(
-        [span(0), span(1), c.float("printable_height").unwrap_or_default()],
-        Shapes { bed, excluded: c.points("bed_exclude_area").to_vec(), ..Default::default() },
-    )
+    PartPlateList::new([span(0), span(1), c.float("printable_height").unwrap_or_default()], Shapes::read(c))
 }
 
 #[derive(Default)]
@@ -72,13 +73,18 @@ pub struct Editor {
     pub placement: crate::arranging::Placement,
     /// What the last arranging has to say.
     pub notices: Vec<orca_plates::Notice>,
+    pub relocated: Vec<Relocated>,
 }
 
 impl Editor {
     pub fn end_drag(&mut self) {
         // The purge bar waits until the parts are let go.
-        if std::mem::take(&mut self.dragging) && self.scene.sync_purge_tower().unwrap_or(true) {
-            self.revision += 1;
+        if std::mem::take(&mut self.dragging) {
+            let purge = self.scene.sync_purge_tower().unwrap_or(true);
+            let moved = self.settle(true);
+            if purge || moved {
+                self.revision += 1;
+            }
         }
     }
     pub fn transform(&mut self, tool: Tool, axis: usize, delta: f64, drag: bool) -> Result<(), String> {
@@ -103,6 +109,15 @@ impl Editor {
         self.dragging = drag;
         Ok(())
     }
+    /// Says whether a tower changed.
+    fn settle(&mut self, compare: bool) -> bool {
+        let before = compare.then(|| (self.scene.towers.clone(), self.scene.config.clone()));
+        match self.scene.settle_towers() {
+            Ok(moved) => self.relocated.extend(moved),
+            Err(_) => return true,
+        }
+        before.is_some_and(|(towers, c)| towers != self.scene.towers || !c.diff(&self.scene.config).is_empty())
+    }
     pub fn edit(&mut self, f: impl FnOnce(&mut Scene) -> Result<(), String>) -> Result<(), String> {
         self.end_drag();
         let mut next = self.scene.clone();
@@ -110,7 +125,15 @@ impl Editor {
         next.plates.reload_all_objects(&next.model)?;
         next.current = next.current.min(next.plates.plates.len() - 1);
         next.sync_purge_tower()?;
+        let count = self.scene.plates.plates.len();
+        // An opened project brings the places of its towers along.
+        let opened = next.original.as_ref().map(std::sync::Arc::as_ptr)
+            != self.scene.original.as_ref().map(std::sync::Arc::as_ptr);
+        if next.plates.plates.len() > count && !opened {
+            next.default_towers(count, true)?;
+        }
         self.past.push(std::mem::replace(&mut self.scene, next));
+        self.settle(false);
         if self.past.len() > 64 {
             self.past.remove(0);
         }
@@ -311,6 +334,13 @@ impl Editor {
                 }
                 "delete_plate" => {
                     s.plates.delete_plate(&mut s.model, s.current)?;
+                    for key in ["wipe_tower_x", "wipe_tower_y"] {
+                        let mut v = s.config.floats(key).unwrap_or_default().to_vec();
+                        if v.len() > 1 && s.current < v.len() {
+                            v.remove(s.current);
+                            s.config.set(key, orca_config::Value::Floats(v)).map_err(|e| e.to_string())?;
+                        }
+                    }
                     s.selected.clear();
                 }
                 "rotate_selection_left" => s.transform(Tool::Rotate, 2, 45.),
@@ -586,8 +616,12 @@ impl Scene {
         if next.size.iter().any(|x| !x.is_finite() || *x <= 0.) {
             return Err("Invalid bed dimensions".into());
         }
+        let changed = next.size != self.plates.size
+            || next.shapes.bed != self.plates.shapes.bed
+            || next.shapes.areas != self.plates.shapes.areas;
         self.plates.set_shapes(next.shapes);
-        self.plates.reset_size(&mut self.model, next.size, true)
+        self.plates.reset_size(&mut self.model, next.size, true)?;
+        if changed { self.default_towers(0, true) } else { Ok(()) }
     }
 }
 

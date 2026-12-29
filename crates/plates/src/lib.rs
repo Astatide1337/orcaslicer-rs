@@ -3,6 +3,7 @@ mod arrangement;
 pub use arrangement::*;
 mod circle;
 pub use circle::enclosing;
+mod imex;
 mod list;
 mod plate;
 mod settings;

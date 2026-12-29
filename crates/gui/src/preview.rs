@@ -196,6 +196,9 @@ impl Tab {
             scene
         });
         let scene = editor.map(|e| &e.scene).or(self.standalone.as_ref()).unwrap();
+        if let Some(colors) = scene.config.strings("filament_colour").filter(|v| !v.is_empty()) {
+            data.set_filaments(colors);
+        }
         self.belt = belt::Belt::new(&data, scene, &self.shells)?;
         self.belt.select(&mut data, !self.controls.raw_belt);
         let mut tools = data.vertices.iter().filter(|v| v.kind == Kind::Extrude).map(|v| v.tool);

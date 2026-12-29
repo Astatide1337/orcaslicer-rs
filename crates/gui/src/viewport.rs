@@ -20,8 +20,7 @@ impl App {
                     self.action(id, ui.ctx());
                 }
                 if id == "arrange" {
-                    let menu = Popup::context_menu(&button)
-                        .close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+                    let menu = Popup::context_menu(&button).close_behavior(PopupCloseBehavior::CloseOnClickOutside);
                     menu.show(|ui| self.arrange_menu(ui));
                 }
             }
@@ -102,7 +101,19 @@ impl App {
         } else {
             false
         };
+        let held = !plane
+            && !ears
+            && self.prepare.start.is_none()
+            && self.prepare.window().is_none()
+            && self.prepare.brush.is_none()
+            && {
+                let m = cam.matrix(size);
+                self.drag_parts(ui, &r, m)
+            };
+        let cam = &mut self.camera;
+        let scene = &mut self.editor.scene;
         if !plane
+            && !held
             && self.prepare.start.is_none()
             && (r.dragged_by(PointerButton::Middle) || self.prepare.brush.is_none() && !ears && r.dragged())
         {
@@ -235,6 +246,39 @@ impl App {
             let bounds = scene.model.objects[i].bounding_box_exact();
             let center = Vec3::from_array(bounds.center().map(|x| x as f32));
             let start = project(center);
+            // `Selection::render_bounding_box`: the corners of the box around the selection.
+            let mut around = bounds;
+            for &i in &scene.selected {
+                let b = scene.model.objects[i].bounding_box_exact();
+                around.merge(b.min);
+                around.merge(b.max);
+            }
+            let [low, high] = [around.min, around.max].map(|p| Vec3::from_array(p.map(|x| x as f32)));
+            let painter = ui.painter_at(rect);
+            for corner in 0..8 {
+                let upper = [corner & 1 != 0, corner & 2 != 0, corner & 4 != 0];
+                let at = Vec3::from_array(std::array::from_fn(|k| if upper[k] { high[k] } else { low[k] }));
+                for (k, up) in upper.into_iter().enumerate() {
+                    let step = 0.2 * (high[k] - low[k]) * if up { -1. } else { 1. };
+                    let line = [at, at + Vec3::AXES[k] * step].map(project);
+                    painter.line_segment(line, Stroke::new(1., Color32::WHITE));
+                }
+            }
+            // Parts that may float have an arrow below each corner.
+            if !scene.selected.iter().all(|&i| scene.model.objects[i].auto_drop) {
+                for (x, y) in [(low.x, low.y), (high.x, low.y), (high.x, high.y), (low.x, high.y)] {
+                    let tip = Vec3::new(x, y, low.z - 1.);
+                    let inward = |v: f32, low: f32| if v == low { 2. } else { -2. };
+                    let ends = [
+                        Vec3::new(0., 0., -5.),
+                        Vec3::new(inward(x, low.x), 0., -2.),
+                        Vec3::new(0., inward(y, low.y), -2.),
+                    ];
+                    for end in ends {
+                        painter.line_segment([tip, tip + end].map(project), Stroke::new(1., Color32::WHITE));
+                    }
+                }
+            }
             let mut edit = None;
             for (axis, color) in [Color32::RED, Color32::from_rgb(29, 165, 65), Color32::BLUE].into_iter().enumerate() {
                 let direction = project(center + Vec3::AXES[axis]) - start;

@@ -339,20 +339,6 @@ fn failed(error: impl std::fmt::Display) -> i32 {
     SLICING_ERROR
 }
 
-fn shapes(config: &DynamicConfig) -> Shapes {
-    let areas = match config.get("extruder_printable_area").map(|o| &o.value) {
-        Some(Value::PointsGroups(g)) => g.clone(),
-        _ => vec![],
-    };
-    Shapes {
-        bed: counter_clockwise(points(config, "printable_area")),
-        excluded: points(config, "bed_exclude_area"),
-        areas,
-        heights: config.floats("extruder_printable_height").unwrap_or_default().to_vec(),
-        ..Shapes::default()
-    }
-}
-
 fn counter_clockwise(mut bed: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
     let next = |i: usize| (i + 1) % bed.len();
     let area: f64 = (0..bed.len()).map(|i| bed[i][0] * bed[next(i)][1] - bed[i][1] * bed[next(i)][0]).sum();
@@ -400,7 +386,7 @@ enum Move {
 /// Without a project nothing is on them yet: the original only looks which plate an object is on when it arranges or
 /// reads a project, so without either no prime tower is moved to a better place.
 pub fn plates(run: &Run, source: &Source, model: Option<&mut Model>, config: &mut DynamicConfig) -> Result<Beds> {
-    let shapes = shapes(config);
+    let shapes = Shapes::read(config);
     let [width, depth] = bed_size(&shapes.bed);
     let size = [width, depth, config.float("printable_height").unwrap_or_default().trunc()];
     let excluded = |config| points(config, "bed_exclude_area");

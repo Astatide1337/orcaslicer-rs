@@ -4,6 +4,7 @@ use crate::arrangement::{belt_params, belt_regions, obstacle, rectangle};
 use orca_arrange::{
     ArrangeParams, ArrangePolygon, Bed, Callbacks, apply_arrange_result, arrange, bed_exclusion_applies,
     compacted_tower_arrange_clearance, configured_instance, get_shrink_bedpts, has_bed_exclusion_regions,
+    imex::{ImexArrangeInput, ImexArranger, imex_arrange_zones},
     update_arrange_items, update_arrange_params, update_selected_items_inflation, update_unselected_items_inflation,
 };
 use orca_config::{
@@ -410,6 +411,13 @@ pub fn arrange_window(
             }
         }
     }
+    let plates = list.plates.iter().filter(|p| current.map_or(!p.locked, |i| p.index == i));
+    let mut zones = ImexArrangeInput {
+        beds: plates.map(|p| imex_arrange_zones(&p.imex_zones(c))).collect(),
+        adds_plates: current.is_none(),
+        ..Default::default()
+    };
+    zones.read_config(c);
     let unlock = |list: &mut PartPlateList| kept.iter().for_each(|&i| list.plates[i].locked = false);
     let (mut selected, mut unprintable, mut locked) = (vec![], vec![], vec![]);
     for (j, obj) in m.objects.iter().enumerate() {
@@ -474,9 +482,14 @@ pub fn arrange_window(
     fixed.extend(list.calibration_regions(c, o));
     update_arrange_items(&mut selected, &mut fixed, c, &mut params);
     let bed = Bed::from_points(get_shrink_bedpts(c.get_bed_shape_with_share(true), &params), s);
+    // Parts for a printer with several gantries stay in the zone of the head that prints them.
+    let imex = ImexArranger::new(&zones, &params, &bed);
+    imex.add_keep_outs(&mut fixed);
     params.excluded_regions = list.exclusions(c, &wrapping(c));
     params.excluded_regions.iter_mut().for_each(|a| a.inflation = s.scaled(1.));
-    arrange(&mut selected, &fixed, &bed, &params, &mut ());
+    let before = if imex.active() { selected.clone() } else { vec![] };
+    arrange(&mut selected, &fixed, &imex.bed_shape(), &params, &mut ());
+    imex.finish(&mut selected, &before, &fixed, &params);
 
     if selected.iter().any(|a| a.bed_idx < 0) {
         notices.push(Notice::Unpackable);
@@ -785,6 +798,39 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn parts_for_two_heads_stay_in_their_zone() {
+        let o = WindowOptions::default();
+        let (mut m, mut list, mut c) = scene(&[60., 60., 60.]);
+        let names = |v: &[&str]| Value::Strings(v.iter().map(|s| s.to_string()).collect());
+        for (key, value) in [
+            ("is_imex", Value::Bool(true)),
+            ("imex_tools_per_gantry", Value::Int(2)),
+            ("imex_gantry_count", Value::Int(1)),
+            ("imex_mode_names", names(&["Copy", "Mirror"])),
+            ("imex_mode_active_tools", names(&["0:P,1:C", "0:P,1:M"])),
+            ("imex_mode_gcodes", names(&["", ""])),
+            ("imex_parallel_mode", Value::String("Copy".into())),
+        ] {
+            c.set(key, value).unwrap();
+        }
+        arrange_window(&mut m, &mut list, &c, None, &o).unwrap();
+        for plate in &list.plates {
+            for key in plate.instances() {
+                let x = bounds(&m, key).unwrap().max[0] - plate.origin[0];
+                assert!(x <= 100., "{key:?} reaches {x}");
+            }
+        }
+        // The other head copies the part half a bed further, or mirrors it at the middle.
+        let at = |list: &PartPlateList| {
+            let ghosts = list.plates[0].imex_ghosts(&c);
+            let [(1, t)] = ghosts[..] else { panic!("{ghosts:?}") };
+            t.transform_point([30., 40., 5.])
+        };
+        assert_eq!(at(&list), [130., 40., 5.]);
+        list.plates[0].config.set("imex_parallel_mode", Value::String("Mirror".into())).unwrap();
+        assert_eq!(at(&list), [170., 40., 5.]);
     }
     #[test]
     fn a_prime_tower_keeps_its_place() {
