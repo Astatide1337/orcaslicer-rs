@@ -360,6 +360,10 @@ mod tests {
                 assert!((a[0] - b[0]).abs() < 1e-5 && (a[1] - b[1]).abs() < 1e-5, "{a:?} {b:?}");
             }
         }
+        let mut s = scene::Scene::default();
+        s.config.set("printable_area", Value::Points(circle(180.))).unwrap();
+        s.refresh_bed().unwrap();
+        assert!(s.center().iter().all(|v| v.abs() < 1e-9), "{:?}", s.center());
         c.set("printable_area", Value::Points(rectangle([220., 250.], [10., 0.]))).unwrap();
         let d = Dialog::new(&c);
         assert_eq!((d.size, d.origin), ([220., 250.], [10., 0.]));

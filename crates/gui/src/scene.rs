@@ -560,7 +560,9 @@ impl Scene {
     pub fn center(&self) -> [f64; 3] {
         let [x, y, _] = self.plates.plates[self.current].origin;
         let [w, h, _] = self.plates.size;
-        [x + w / 2., y + h / 2., 0.]
+        // The middle of a round plate is usually its origin.
+        let low = |i: usize| self.plates.shapes.bed.iter().map(|p| p[i]).reduce(f64::min).unwrap_or(0.);
+        [x + low(0) + w / 2., y + low(1) + h / 2., 0.]
     }
     pub fn transform(&mut self, tool: Tool, axis: usize, delta: f64) {
         let focus = self.focus();

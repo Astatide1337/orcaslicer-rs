@@ -125,7 +125,7 @@ def drive():
                 env["ORCA_CAD_MCP"] = str(root/"design.sock")
             config.parent.mkdir()
             config.write_text(json.dumps({"app": {"version": "2.5.5", "enable_cad_feature": True, "backup_switch": True, "backup_interval": "1"}}))
-        filament_flow = any(os.environ.get(f'ORCA_GUI_{mode}') for mode in ('MIXED', 'DECOMPOSE', 'GCODE_EDITOR'))
+        filament_flow = any(os.environ.get(f'ORCA_GUI_{mode}') for mode in ('MIXED', 'DECOMPOSE', 'GCODE_EDITOR', 'BED'))
         if filament_flow or os.environ.get('ORCA_GUI_PUBLISH'):
             # Accepts the suggested name in the working folder.
             tool = root / 'tools/kdialog'
@@ -340,17 +340,6 @@ def drive():
             until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
-            if os.environ.get('ORCA_GUI_BED'):
-                # A round plate from the bed shape dialog, seen in the saved project.
-                key('space')
-                flush(.7)
-                for c in 'printable space':
-                    key('space' if c == ' ' else c)
-                flush(.5)
-                key('Return')
-                flush(2.5)
-                capture('bed_setting')
-                return
             if os.environ.get('ORCA_GUI_DIAL'):
                 def chord(modifier, name):
                     held = x.XKeysymToKeycode(display, x.XStringToKeysym(modifier))
@@ -422,6 +411,32 @@ def drive():
                     with zipfile.ZipFile(changed()[0]) as archive:
                         return json.loads(archive.read('Metadata/project_settings.config'))
 
+            if os.environ.get('ORCA_GUI_BED'):
+                # A round plate from the bed shape dialog, seen in the saved project.
+                key('space')
+                flush(.7)
+                for c in 'printable area':
+                    key('space' if c == ' ' else c)
+                flush(.5)
+                key('Return')
+                flush(.7)
+                capture('bed_mode')
+                click(450, 439)  # Switch the settings mode
+                flush(2.5)
+                click(198, 522)  # Printable area: Set …
+                capture('bed_shape')
+                click(435, 274)
+                click(380, 318)  # Circular
+                capture('bed_circle')
+                click(349, 589)  # OK
+                flush(1)
+                capture('bed_round')
+                area = save_settings()['printable_area']
+                points = [tuple(map(float, p.split('x'))) for p in area]
+                if len(points) != 72 or any(abs(math.hypot(*p) - 100) > 1e-3 for p in points):
+                    raise RuntimeError(('Wrong round plate', area))
+                print('Round plate of 200 mm saved with 72 points')
+                return
             if os.environ.get('ORCA_GUI_MIXED'):
                 click(61, 353)  # Add a physical filament
                 click(207, 374)
@@ -822,7 +837,6 @@ def drive():
                             return True
                     until(committed)
                     if ref := os.environ.get("ORCA_CAD_REFERENCE"):
-                        import math
                         fields = subprocess.check_output([ref, output/"mcp.bin"], text=True).split()
                         if (fields[:2] != ["5", "2"] or abs(float(fields[2])-8*6*12) > 1e-8
                                 or abs(float(fields[3])-math.pi*(20**2-10**2)*10) > 1e-8):
