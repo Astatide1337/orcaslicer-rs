@@ -7,14 +7,14 @@ use crate::report::{
     NEW_MACHINE_NOT_SUPPORTED, PROCESS_NOT_COMPATIBLE, Result,
 };
 use crate::run::Run;
-use orca_config::enums::{BedType, ConfigEnum, ExtruderType, NozzleVolumeType, PrinterTechnology};
+use orca_config::enums::{ConfigEnum, ExtruderType, NozzleVolumeType, PrinterTechnology};
 use orca_config::escape::{escape_strings, unescape_strings};
 use orca_config::flush::{FLUSH_VOLUME_TO_SUPPORT, FlushVolumes, MIN_FLUSH_VOLUME_FROM_SUPPORT, parse_color4};
 use orca_config::keys::{FILAMENT_DEV_OPTIONS, FILAMENT_OPTIONS_WITH_VARIANT};
 use orca_config::option::get_at;
 use orca_config::variants::{MACHINE, PROCESS, get_extruder_variant_string, normalize_filament_values};
 use orca_config::{ConfigError, ConfigOption, DynamicConfig, Value};
-use orca_presets::{Kind, Preset, PresetBundle};
+use orca_presets::{Kind, Preset};
 use orca_project::{EmbeddedPreset, PresetKind};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -340,23 +340,6 @@ fn apply_safe_limits(resources: &Path, model: &str, config: &mut DynamicConfig) 
     }
 }
 
-/// `Preset::get_default_bed_type`
-fn default_bed_type(config: &DynamicConfig, installed: &PresetBundle) -> BedType {
-    let name = config.string("default_bed_type").unwrap_or_default();
-    if name.is_empty() {
-        let model = config.string("printer_model").unwrap_or_default();
-        let mut models = installed.vendors.values().flat_map(|v| v.models.values());
-        let id = models.find(|m| m.name == model).map_or("", |m| &m.model_id);
-        return if matches!(id, "BL-P001" | "BL-P002" | "C13") { BedType::Pc } else { BedType::Pei };
-    }
-    let number = || {
-        let digits: String = name.trim_start().chars().take_while(char::is_ascii_digit).collect();
-        digits.parse().ok()
-    };
-    let known = BedType::MAP.value(name).filter(|v| *v > 0).or_else(number);
-    known.filter(|v| *v > 0).and_then(BedType::from_i32).unwrap_or(BedType::Pei)
-}
-
 /// One value per nozzle. A nozzle that the list leaves out takes the first.
 pub fn per_nozzle<E: ConfigEnum>(config: &DynamicConfig, keys: &[&str], nozzles: usize, default: E) -> Vec<E> {
     let list = keys.iter().find_map(|k| config.enums(k).filter(|v| !v.is_empty()));
@@ -485,7 +468,7 @@ pub fn merge(run: &mut Run, mut files: Files, source: &Source) -> Result<Project
             && let Ok(installed) = run.presets.installed()
         {
             let preset = installed.printers.find_parent(&machine.name).map_or(&machine.config, |p| &p.config);
-            let bed = default_bed_type(preset, installed).to_i32();
+            let bed = installed.default_bed_type(preset).to_i32();
             config.set("curr_bed_type", Value::Enum(bed)).map_err(invalid)?;
         }
         let profile = machine.config.string("default_print_profile").unwrap_or_default();
