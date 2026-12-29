@@ -55,6 +55,9 @@ struct Plane {
 impl Plane {
     fn read(x: &Exchange, p: &Param, scale: f64) -> Result<Self> {
         let [_, axis] = record(x, p, "PLANE")? else { return Err(bad()) };
+        Self::frame(x, axis, scale)
+    }
+    fn frame(x: &Exchange, axis: &Param, scale: f64) -> Result<Self> {
         let [_, o, z, d] = record(x, axis, "AXIS2_PLACEMENT_3D")? else { return Err(bad()) };
         let origin = point(x, o, "CARTESIAN_POINT")?.map(|k| k * scale);
         let normal = unit(point(x, z, "DIRECTION")?)?;
@@ -98,7 +101,37 @@ fn either<'a>(x: &'a Exchange, p: &Param, names: &[&str]) -> Result<&'a [Param]>
         )
     })
 }
-fn transfer(x: &Exchange, solid: &Param, scale: f64, budget: &mut usize) -> Result<IndexedTriangleSet> {
+// XCAF locations compose from the parent to the referred shape. Keep the
+// placement in double precision until the STL facet is emitted.
+#[derive(Clone, Copy)]
+struct Placement {
+    axes: [V; 3],
+    origin: V,
+}
+impl Placement {
+    const ID: Self = Self { axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], origin: [0.; 3] };
+    fn apply(self, p: V) -> V {
+        std::array::from_fn(|i| self.origin[i] + dot(self.axes[i], p))
+    }
+    fn between(from: Plane, to: Plane) -> Self {
+        let a = [from.u, from.v, cross(from.u, from.v)];
+        let b = [to.u, to.v, cross(to.u, to.v)];
+        let axes = std::array::from_fn(|i| std::array::from_fn(|j| dot(b.map(|v| v[i]), a.map(|v| v[j]))));
+        let origin = std::array::from_fn(|i| to.origin[i] - dot(axes[i], from.origin));
+        Self { axes, origin }
+    }
+    fn compose(self, child: Self) -> Self {
+        let axes = self.axes.map(|row| std::array::from_fn(|j| dot(row, child.axes.map(|v| v[j]))));
+        Self { axes, origin: self.apply(child.origin) }
+    }
+}
+fn transfer(
+    x: &Exchange,
+    solid: &Param,
+    scale: f64,
+    location: Placement,
+    budget: &mut usize,
+) -> Result<IndexedTriangleSet> {
     let mut vertices = Vec::new();
     let mut faces = Vec::new();
     let mut shared = std::collections::HashMap::new();
@@ -190,7 +223,7 @@ fn transfer(x: &Exchange, solid: &Param, scale: f64, budget: &mut usize) -> Resu
             }
             let i = vertices.len();
             for k in f {
-                vertices.push(finite(nodes[k])?);
+                vertices.push(finite(location.apply(nodes[k]))?);
             }
             faces.push([i, i + 1, i + 2]);
         }
@@ -223,6 +256,22 @@ fn planar(data: &[u8]) -> Result<Vec<(String, IndexedTriangleSet)>> {
         }
     }
     let scale = scale.ok_or_else(bad)?;
+    let mut graph = std::collections::BTreeMap::<u64, Vec<(u64, Placement)>>::new();
+    let mut children = std::collections::BTreeSet::new();
+    for r in x.entities.values().flat_map(|e| &e.records).filter(|r| r.name == "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION")
+    {
+        let [rel, _] = r.params.as_slice() else { return Err(bad()) };
+        let [_, _, from, to] = record(&x, rel, "REPRESENTATION_RELATIONSHIP")? else { return Err(bad()) };
+        let [op] = either(&x, rel, &["REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION"])? else { return Err(bad()) };
+        let [_, _, source, dest] = either(&x, op, &["ITEM_DEFINED_TRANSFORMATION"])? else { return Err(bad()) };
+        let source = Plane::frame(&x, source, scale)?;
+        let dest = Plane::frame(&x, dest, scale)?;
+        let transform = Placement::between(source, dest);
+        graph.entry(id(to)?).or_default().push((id(from)?, transform));
+        children.insert(id(from)?);
+    }
+    let mut roots = vec![];
+    let mut labels = std::collections::BTreeMap::new();
     for link in x.entities.values().flat_map(|e| &e.records).filter(|r| r.name == "SHAPE_DEFINITION_REPRESENTATION") {
         let [def, repr] = link.params.as_slice() else { return Err(bad()) };
         let [_, _, product] = record(&x, def, "PRODUCT_DEFINITION_SHAPE")? else { return Err(bad()) };
@@ -235,6 +284,32 @@ fn planar(data: &[u8]) -> Result<Vec<(String, IndexedTriangleSet)>> {
         .get(2)
         .ok_or_else(bad)?;
         let Some(Param::Str(name)) = record(&x, product, "PRODUCT")?.get(1) else { return Err(bad()) };
+        let k = id(repr)?;
+        if labels.insert(k, name).is_some() {
+            return Err(bad());
+        }
+        if !children.contains(&k) {
+            roots.push((k, Placement::ID, 0));
+        }
+    }
+    roots.reverse();
+    let mut remaining = 100000usize;
+    let mut visited = std::collections::BTreeSet::new();
+    while let Some((k, location, depth)) = roots.pop() {
+        remaining = remaining.checked_sub(1).ok_or_else(bad)?;
+        if depth > 64 {
+            return Err(bad());
+        }
+        visited.insert(k);
+        let name = *labels.get(&k).ok_or_else(bad)?;
+        if let Some(components) = graph.get(&k) {
+            if components.len() + roots.len() > remaining {
+                return Err(bad());
+            }
+            roots.extend(components.iter().rev().map(|&(child, t)| (child, location.compose(t), depth + 1)));
+            continue;
+        }
+        let repr = &Param::Ref(k);
         let [_, Param::List(items), _] = either(
             &x,
             repr,
@@ -254,10 +329,10 @@ fn planar(data: &[u8]) -> Result<Vec<(String, IndexedTriangleSet)>> {
             if name.len() > 4096 || volumes.len() >= 4096 {
                 return Err(bad());
             }
-            volumes.push((name.clone(), transfer(&x, item, scale, &mut budget)?));
+            volumes.push((name.clone(), transfer(&x, item, scale, location, &mut budget)?));
         }
     }
-    if volumes.is_empty() {
+    if volumes.is_empty() || visited.len() != labels.len() {
         return Err(bad());
     }
     Ok(volumes)
