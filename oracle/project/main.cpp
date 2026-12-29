@@ -79,6 +79,8 @@ int main(int argc, char **argv) {
 #ifdef FORMATS
                       mode == "paint" ? load_obj(path.c_str(), &m, info, msg) && paint(m, info)
                     : mode == "drc" ? load_drc(path.c_str(), &m)
+                    : mode == "step" ? (m = Model::read_from_step(path, LoadStrategy::LoadModel, nullptr, nullptr, nullptr, 0.003, 0.5, false), true)
+                    : mode == "assimp" ? (m = Model::read_from_file(path, nullptr, nullptr, LoadStrategy::LoadModel), true)
                     : mode == "svg" ? load_svg(path.c_str(), &m, msg)
                     : mode == "texture" ? texture(path, m, info, msg)
                     :

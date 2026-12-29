@@ -12,7 +12,7 @@ workspace = true
 eframe = { version = "0.33", default-features = false, features = ["wgpu", "x11", "wayland", "default_fonts"] }
 wgpu = { version = "27", default-features = false, features = ["vulkan", "gles", "wgsl"] }
 glam = "0.30"
-gettext-rs = { package = "gettext", version = "0.4" }
+orca-i18n = { path = "../i18n" }
 orca-config.workspace = true
 orca-mesh.workspace = true
 orca-model.workspace = true
@@ -25,3 +25,14 @@ orca-presets = { path = "../presets" }
 tempfile = "3"
 serde_json.workspace = true
 resvg = { version = "0.45", default-features = false }
+orca-gcode-viewer = { path = "../gcode-viewer", features = ["desktop"] }
+orca-hosts = { path = "../hosts" }
+url = "2"
+
+orca-calibration = { path = "../calibration" }
+orca-export = { path = "../export" }
+orca-slicer.workspace = true
+
+[dev-dependencies]
+base64 = "0.22"
+flate2 = "1"
