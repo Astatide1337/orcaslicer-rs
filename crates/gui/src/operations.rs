@@ -122,15 +122,11 @@ impl Operation {
                 if paths.is_empty() {
                     return Err("No printable characters".into());
                 }
-                let mut mesh =
-                    orca_edit::emboss::polygons_to_model(&paths, Default::default(), [0., 0., *depth], |_, _| true)?;
-                let (lo, hi) = mesh.bounds();
-                let scale = *size / (hi[1] - lo[1]);
-                if !scale.is_finite() {
-                    return Err("Invalid text size".into());
-                }
+                let scale = orca_edit::emboss::text_scale(&bytes, *size)?;
                 let mut t = orca_geometry::Transformation::default();
-                t.set_scaling_factor([scale as f64, scale as f64, 1.]);
+                t.set_scaling_factor([scale, scale, 1.]);
+                let mut mesh = orca_edit::emboss::polygons_to_model(&paths, t, [0., 0., *depth], |_, _| true)?;
+                let mut t = orca_geometry::Transformation::default();
                 let bounds = obj.bounding_box_exact();
                 let [x, y, _] = bounds.center();
                 t.set_offset([x, y, bounds.max[2] - if *negative { *depth } else { 0. }]);
@@ -272,9 +268,9 @@ impl App {
                 }
                 Operation::Text { value, font, size, depth, negative } => {
                     ui.heading(tr("Text"));
-                    ui.text_edit_singleline(value);
+                    ui.text_edit_multiline(value);
                     if ui.button(font.file_name().unwrap_or_default().to_string_lossy()).clicked() {
-                        match dialog::pick("*.ttf *.TTF") {
+                        match dialog::pick("*.ttf *.TTF *.otf *.OTF") {
                             Ok(Some(path)) => *font = path,
                             Err(e) => self.message = e,
                             _ => {}
@@ -419,6 +415,26 @@ mod tests {
         e.command("undo")?;
         assert_eq!(e.scene.model.objects.len(), 2);
         Ok(())
+    }
+    #[test]
+    fn multiline_font_matches_cpp() {
+        use std::fmt::Write;
+        let fonts = FontDefinitions::default();
+        let font = &fonts.font_data[&fonts.families[&FontFamily::Monospace][0]];
+        let mut out = String::from("text");
+        for glyph in orca_edit::emboss::text_shapes(font.font.as_ref(), "Hi\nII", 5., 0, |_, _| true).unwrap() {
+            write!(out, " g{}", glyph.letter as u32).unwrap();
+            for poly in glyph.shape {
+                for ring in std::iter::once(poly.contour).chain(poly.holes) {
+                    out.push_str(" p");
+                    for p in ring.points {
+                        write!(out, " {} {}", p.x, p.y).unwrap();
+                    }
+                }
+            }
+        }
+        out.push('\n');
+        assert_eq!(out, include_str!("../../../oracle/edit/multiline_expected.txt"));
     }
     #[test]
     fn raised_text_on_cube() -> Result<(), String> {
