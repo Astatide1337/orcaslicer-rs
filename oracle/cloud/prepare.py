@@ -18,6 +18,9 @@ methods = [
     "bool aes256gcm_decrypt", "std::string OrcaCloudServiceAgent::generate_uuid_for_setting_id",
     "int OrcaCloudServiceAgent::sync_pull", "SyncPushResult OrcaCloudServiceAgent::sync_push",
     "int OrcaCloudServiceAgent::delete_setting_as",
+    "std::string resolve_display_name", "bool OrcaCloudServiceAgent::http_post_token",
+    "bool OrcaCloudServiceAgent::set_user_session(const json&",
+
 ]
 out.joinpath("methods.inc").write_text("\n".join(re.findall(r"^constexpr .* ORCA_SYNC_.*?;", source, re.M)) +
     "\n" + "\n".join(method(signature) for signature in methods))
