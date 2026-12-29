@@ -258,7 +258,7 @@ fn texture(s: &mut scene::Scene, settings: &[Texture], options: orca_edit::textu
         if layers.iter().all(|l| v.texture_displacement_facets[l.slot].is_empty()) {
             continue;
         }
-        let mesh = texture::displace(v, &layers, options, |_| true)?;
+        let mesh = texture::displace(v, &layers, options, |percent| crate::edit_worker::progress(percent, 100))?;
         if mesh.vertices() == v.mesh.vertices() {
             return Err("No vertices displaced".into());
         }
@@ -281,6 +281,7 @@ impl App {
         let Some(brush) = &mut self.prepare.brush else {
             return;
         };
+        let mut bake = None;
         let mut done = ui.input(|i| i.key_pressed(Key::Escape)) || self.editor.scene.selected.len() != 1;
         ui.horizontal_wrapped(|ui| {
             for (id, name, _) in shortcuts().filter(|r| r.0.starts_with("paint_tool_")) {
@@ -377,14 +378,15 @@ impl App {
                     .add_enabled(brush.textures.iter().any(|t| !t.png.is_empty()), Button::new(self.cat.tr("Apply")))
                     .clicked()
                 {
-                    match self.editor.edit(|s| texture(s, brush.textures.as_slice(), brush.options)) {
-                        Ok(()) => done = true,
-                        Err(e) => self.message = e,
-                    }
+                    bake = Some((std::mem::take(&mut brush.textures), brush.options));
+                    done = true;
                 }
             }
             done |= ui.button(self.cat.tr("Done")).clicked();
         });
+        if let Some((layers, options)) = bake {
+            self.run_edit(ui.ctx(), move |s| texture(s, layers.as_slice(), options));
+        }
         if done {
             self.prepare.brush = None;
             self.view = None;

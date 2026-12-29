@@ -558,3 +558,9 @@ per layer, while the final smoothing passes and border policy are shared.
 Use the nearest mesh hit in object coordinates for brim ear dragging. Keep
 the original local Z and radius, and commit the cached XY once on release.
 As in GLGizmoBrimEars, place new pointer-created ears at world Z -0.0001.
+
+Run one expensive Prepare edit at a time on a scene snapshot. Accept its
+result through Editor::edit only on the launching revision. Dropping or
+cancelling the job signals progress callbacks and suppresses its commit.
+Small plain cuts (up to 1000 source triangles) stay synchronous to avoid
+thread startup on tiny meshes. This threshold is a native UI choice.

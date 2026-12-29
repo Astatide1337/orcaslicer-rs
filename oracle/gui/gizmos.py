@@ -105,3 +105,6 @@ drag = ears.split('void GLGizmoBrimEars::on_dragging(',1)[1].split('\n}',1)[0]
 if re.findall(r'brim_point.pos\[(\d)\] = pos_and_normal.first.([xy])\(\)',drag) != [('0','x'),('1','y')] or 'world_pos[2]     = -0.0001;' not in ears:
     sys.exit('Brim ear drag coordinates changed')
 print('Brim ear local XY and placement height checked')
+if 'm_worker = std::thread(' not in panel or 'stop_worker_thread_request();' not in panel:
+    sys.exit('Simplify worker model changed')
+print('Simplify worker launch and cancellation checked')

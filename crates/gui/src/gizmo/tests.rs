@@ -424,3 +424,33 @@ fn contour_switches_only_clicked_part() -> Result<(), String> {
     assert_eq!(e.scene.model.objects[0].volumes.len(), 2);
     Ok(())
 }
+
+#[test]
+fn worker_simplify_commits_once_on_ui_thread() -> Result<(), String> {
+    let temp = tempfile::tempdir().unwrap();
+    let mut app = App::new(temp.path());
+    let ctx = Context::default();
+    app.editor = cube();
+    let mut g = tool(&app.editor, "simplify");
+    g.by_count = true;
+    g.target = 8;
+    let owner = std::thread::current().id();
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_edit(&ctx, move |s| {
+        assert_ne!(owner, std::thread::current().id());
+        let result = g.apply(s);
+        tx.send(()).unwrap();
+        result
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+    assert_eq!(app.editor.scene.model.objects[0].volumes[0].mesh.indices().len(), 12);
+    let start = std::time::Instant::now();
+    while app.prepare.pending.is_some() {
+        let _ = ctx.run(Default::default(), |ctx| app.poll_edit(ctx));
+        assert!(start.elapsed().as_secs() < 10);
+    }
+    assert_eq!(app.editor.scene.model.objects[0].volumes[0].mesh.indices().len(), 8);
+    app.editor.command("undo")?;
+    assert_eq!(app.editor.scene.model.objects[0].volumes[0].mesh.indices().len(), 12);
+    Ok(())
+}

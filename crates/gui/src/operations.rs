@@ -97,7 +97,7 @@ impl Operation {
                 &s.model.objects[j].mesh(),
                 kind,
                 orca_edit::BooleanBackend::Cgal,
-                |_, _| true,
+                crate::edit_worker::progress,
             )?;
             if mesh.indices().is_empty() {
                 return Err("Empty result".into());
@@ -117,7 +117,7 @@ impl Operation {
             Self::Assemble { .. } | Self::Boolean => unreachable!(),
             Self::Text { target, surface, value, font, size, depth, negative } => {
                 let bytes = std::fs::read(font).map_err(|e| e.to_string())?;
-                let shapes = orca_edit::emboss::text_shapes(&bytes, value, *size, 0, |_, _| true)?;
+                let shapes = orca_edit::emboss::text_shapes(&bytes, value, *size, 0, crate::edit_worker::progress)?;
                 let paths = shapes.into_iter().flat_map(|g| g.shape).collect::<Vec<_>>();
                 if paths.is_empty() {
                     return Err("No printable characters".into());
@@ -125,7 +125,8 @@ impl Operation {
                 let scale = orca_edit::emboss::text_scale(&bytes, *size)?;
                 let mut t = orca_geometry::Transformation::default();
                 t.set_scaling_factor([scale, scale, 1.]);
-                let mut mesh = orca_edit::emboss::polygons_to_model(&paths, t, [0., 0., *depth], |_, _| true)?;
+                let mut mesh =
+                    orca_edit::emboss::polygons_to_model(&paths, t, [0., 0., *depth], crate::edit_worker::progress)?;
                 let previous = target.map(|index| obj.volumes.remove(index));
                 let instance = obj.instances[0].transform;
                 let bounds = obj.instance_bounding_box(&obj.instances[0], false);
@@ -137,7 +138,7 @@ impl Operation {
                 if *surface {
                     let mut base = obj.raw_mesh();
                     base.transform(instance, true);
-                    mesh = orca_edit::emboss::project_text(&mesh, &base, |_, _| true)?;
+                    mesh = orca_edit::emboss::project_text(&mesh, &base, crate::edit_worker::progress)?;
                 } else {
                     mesh.translate([0., 0., bounds.max[2] as f32]);
                 }
@@ -176,14 +177,17 @@ impl Operation {
             Self::Svg { file, depth, negative, scale } => {
                 use orca_edit::emboss;
                 let data = std::fs::read(file).map_err(|e| e.to_string())?;
-                let paths = orca_geometry::union_ex(&emboss::svg_polygons(&data, 1000., 0.1, |_| true)?);
+                let paths = orca_geometry::union_ex(&emboss::svg_polygons(&data, 1000., 0.1, |_| {
+                    crate::edit_worker::progress(0, 0)
+                })?);
                 if paths.is_empty() {
                     return Err("No filled outlines".into());
                 }
                 let factor = scale * 25.4 / 9600000.;
                 let matrix =
                     orca_geometry::Transformation::from_linear([[factor, 0., 0.], [0., factor, 0.], [0., 0., 1.]]);
-                let mut mesh = emboss::polygons_to_model(&paths, matrix, [0., 0., depth + 0.01], |_, _| true)?;
+                let mut mesh =
+                    emboss::polygons_to_model(&paths, matrix, [0., 0., depth + 0.01], crate::edit_worker::progress)?;
                 let (lo, hi) = mesh.bounds();
                 let bounds = obj.bounding_box_exact();
                 let [x, y, _] = bounds.center();
@@ -217,7 +221,7 @@ impl Operation {
                 if choice == 0 {
                     obj.brim_points.clear();
                 } else {
-                    orca_edit::auto_brim_ears(obj, 0, *detection, *angle, *radius, |_, _| true)?;
+                    orca_edit::auto_brim_ears(obj, 0, *detection, *angle, *radius, crate::edit_worker::progress)?;
                 }
             }
         }
@@ -416,7 +420,11 @@ impl App {
             Modal::new(Id::new("object tool")).show(ctx, controls).should_close()
         };
         if let Some(choice) = selected {
-            if let Err(e) = self.editor.edit(|s| op.apply(s, i, choice)) {
+            if matches!(op, Operation::Text { .. } | Operation::Svg { .. } | Operation::Boolean)
+                || (ears && choice == 1)
+            {
+                self.run_edit(ctx, move |s| op.apply(s, i, choice));
+            } else if let Err(e) = self.editor.edit(|s| op.apply(s, i, choice)) {
                 self.message = e;
             }
         } else if !closed && !dismiss {

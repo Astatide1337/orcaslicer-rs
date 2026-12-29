@@ -269,3 +269,7 @@ sampling are available in the kernel, with v2 and LSCM still incomplete.
 
 Brim ears can be placed and dragged on the Prepare canvas. Release commits
 one point move. Multi-point rectangle selection is not implemented.
+
+Prepare runs expensive Apply operations on a worker with progress and cancel.
+Painting strokes, feature picking, preview splitting and small plain cuts are
+synchronous. Cancellation can wait for a kernel callback.
