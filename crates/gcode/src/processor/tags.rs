@@ -172,7 +172,7 @@ impl GCodeProcessor {
     }
     pub(super) fn seam(&mut self, kind: MoveType) {
         let mut point = self.result.moves.last().unwrap().position;
-        let offset = get_at(&self.config.extruder_offset, self.extruder());
+        let offset = self.preview_offset();
         point[0] -= offset[0] as f32;
         point[0] -= self.plate_offset[0] as f32;
         point[1] -= offset[1] as f32;

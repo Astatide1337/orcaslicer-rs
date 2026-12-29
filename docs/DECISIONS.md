@@ -48,6 +48,8 @@ FirstFit uses libstdc++ introsort. Its sequential comparison checks the area rat
 
 These depend on undefined behavior or hang, so there is nothing to match. Each entry says what the port does instead.
 
+- **Assembly lists**. With seed 9102 case 3, a height range with only `wall_loops` segfaults during slicing. Rust reports a model data error for missing or invalid layer heights. Copy positions follow the X array index and broadcast missing Y and Z values safely. Assembly expansion stops at 65,536 copies or eight million triangles.
+
 - **First-layer seam support distance** (`GCode/SeamPlacer.cpp`). The candidate constructor leaves `unsupported_dist` uninitialized. Only layers with a previous slice receive a value. Two one-core C++ replays of the 1,000 placement requests from seed 9958 with `ORCA_SEAM_TRACE_FIRST=1` differed on 636 of 4,006 first-layer reads. All seam choices, loop starts, later distances and scarf decisions matched. Rust initializes this distance to zero. The first layer cannot use a scarf.
 
 - **Unit conversion with an assigned material** (`ModelObject::convert_units`) clears the destination model pointer before `ModelVolume::set_material` calls its `add_material`. The first seeded model edit with PLA assigned exits with SIGSEGV. Rust copies the material ID and leaves ownership with the model.
@@ -86,6 +88,12 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text, and `diff_ex` with two single polygons (`ClipperUtils.cpp`), which ignores its safety offset. `PrintObject::clip_fill_surfaces` is not ported: the constant `infill_only_where_needed` turns it off.
 
 ## 7. Known differences
+
+### Resin layers
+
+SLAPrintSteps.cpp appends exposure and tilt times as workers acquire a lock. Two workers produced different orders on repeated slices of the same box. The Rust merge processes layers in print order, matching one worker. Automatic supports varied even with one worker, so the merge comparison uses each run’s actual model and support sections.
+
+SL1 and SL1S use the same archive code. Compare entry order, names, uncompressed INI and PNG bytes, then import both archives with the original. ZIP headers and deflate streams differ. Rust limits archive input and extracted entries together to 256 MiB each, and each raster to 64 Mi pixels. It returns errors for missing profiles during reconstruction, malformed grayscale images and oversized coordinates.
 
 Object mass follows nozzle midpoints in the sliced islands. The plate includes brim and support, each copy has separate support totals, and only assemblies with several connected bodies get body totals. Belt statistics undo the machine transform before mapping nozzle positions to model coordinates. The CLI cannot yet load multiple instances or modifiers from 3MF, so the exporter test constructs them directly.
 
@@ -248,3 +256,10 @@ checks the body version and ignores the redundant header version.
 Use eframe with the wgpu renderer and custom egui controls in `crates/gui`.
 Keep scene editing, camera math and settings rules independent of the window.
 Read the installed resources alongside the binary using the CLI resource path.
+
+The desktop slices a private 3MF snapshot using the same Rust executable with
+an explicit slice action. The job owns the temporary output directory. Export
+copies the resulting bytes only while both plate and edit revision still
+match. Save and export refuse existing paths. This keeps CLI validation in
+one place and avoids overwriting the input project while project metadata
+and attachments have incomplete round-trip support.
