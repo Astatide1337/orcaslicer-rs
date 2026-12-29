@@ -1,6 +1,8 @@
 //! Instanced SegmentTemplate.cpp and OptionTemplate.cpp. Matrices are column-major OpenGL matrices.
 use crate::{Frame, Kind, Preview, Rgba, Vertex};
 use wgpu::{self as gpu, util::DeviceExt};
+#[cfg(not(feature = "render"))]
+use wgpu_desktop as wgpu;
 
 pub struct Camera {
     pub view: [f32; 16],
@@ -102,6 +104,11 @@ impl Renderer {
     pub fn new(device: &gpu::Device, format: gpu::TextureFormat) -> Self {
         let module = device.create_shader_module(gpu::include_wgsl!("preview.wgsl"));
         let attrs = gpu::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4,3=>Float32x4,4=>Float32x4,5=>Float32x4,6=>Float32x4];
+        let layout = gpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Instance>() as u64,
+            step_mode: gpu::VertexStepMode::Instance,
+            attributes: &attrs,
+        };
         let pipeline = device.create_render_pipeline(&gpu::RenderPipelineDescriptor {
             label: Some("G-code preview"),
             layout: None,
@@ -109,16 +116,21 @@ impl Renderer {
                 module: &module,
                 entry_point: Some("vertex"),
                 compilation_options: Default::default(),
-                buffers: &[Some(gpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<Instance>() as u64,
-                    step_mode: gpu::VertexStepMode::Instance,
-                    attributes: &attrs,
-                })],
+                #[cfg(feature = "render")]
+                buffers: &[Some(layout)],
+                #[cfg(not(feature = "render"))]
+                buffers: &[layout],
             },
             primitive: Default::default(),
             depth_stencil: Some(gpu::DepthStencilState {
                 format: gpu::TextureFormat::Depth32Float,
+                #[cfg(feature = "render")]
                 depth_write_enabled: Some(true),
+                #[cfg(not(feature = "render"))]
+                depth_write_enabled: true,
+                #[cfg(not(feature = "render"))]
+                depth_compare: gpu::CompareFunction::Less,
+                #[cfg(feature = "render")]
                 depth_compare: Some(gpu::CompareFunction::Less),
                 stencil: Default::default(),
                 bias: Default::default(),
@@ -134,7 +146,10 @@ impl Renderer {
                     write_mask: gpu::ColorWrites::ALL,
                 })],
             }),
+            #[cfg(feature = "render")]
             multiview_mask: None,
+            #[cfg(not(feature = "render"))]
+            multiview: None,
             cache: None,
         });
         Self { pipeline }

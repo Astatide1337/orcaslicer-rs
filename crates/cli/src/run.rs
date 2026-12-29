@@ -304,9 +304,13 @@ impl Run {
     fn execute(&mut self) -> std::result::Result<i32, Stop> {
         self.check_arguments()?;
         if self.actions.is_empty() && !self.flag("downward_check") {
-            eprintln!("The graphical interface is not implemented yet.\n");
-            help();
-            return Err(Stop::Quiet(1));
+            return Err(Stop::Quiet(match orca_gui::run(&self.resources, &self.inputs) {
+                Ok(()) => SUCCESS,
+                Err(error) => {
+                    eprintln!("{error}");
+                    1
+                }
+            }));
         }
         let start = Instant::now();
         self.check_lists()?;

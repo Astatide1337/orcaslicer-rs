@@ -1,9 +1,9 @@
 //! Native preview. Indices in layer and move intervals are inclusive, as in libvgcode.
 mod color;
 pub use color::*;
-#[cfg(feature = "render")]
+#[cfg(any(feature = "render", feature = "desktop"))]
 pub mod render;
-#[cfg(feature = "render")]
+#[cfg(any(feature = "render", feature = "desktop"))]
 pub mod widget;
 use orca_gcode::processor::{GCodeProcessor, ProcessorResult};
 pub use orca_gcode::processor::{MoveType as Kind, MoveVertex as Vertex};

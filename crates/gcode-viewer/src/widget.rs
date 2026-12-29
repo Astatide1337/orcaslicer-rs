@@ -1,6 +1,8 @@
 //! Embeddable egui controls for an eframe host. Pass the returned frame to render::Scene.
 use super::*;
 use egui::{Color32, ComboBox, RichText, Slider, Ui, Window};
+#[cfg(not(feature = "render"))]
+use egui_desktop as egui;
 #[derive(Default)]
 pub struct Controls {
     pub settings: Settings,
@@ -215,10 +217,16 @@ mod tests {
         for view in VIEWS {
             controls.settings.view = view;
             let expected = preview.frame(&controls.settings);
-            let output = ctx.run_ui(Default::default(), |ui| {
+            let mut draw = |ui: &mut Ui| {
                 let f = controls.show(ui, &mut preview);
                 assert_eq!(f.segments, expected.segments);
                 assert_eq!(f.colors, expected.colors);
+            };
+            #[cfg(feature = "render")]
+            let output = ctx.run_ui(Default::default(), &mut draw);
+            #[cfg(not(feature = "render"))]
+            let output = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, &mut draw);
             });
             assert!(!output.shapes.is_empty());
         }

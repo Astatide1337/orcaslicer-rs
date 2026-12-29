@@ -680,9 +680,9 @@ src/slic3r/Config/Version.cpp	345	todo
 src/slic3r/Config/Version.hpp	95	todo		
 src/slic3r/GUI/2DBed.cpp	288	todo		
 src/slic3r/GUI/2DBed.hpp	44	todo		
-src/slic3r/GUI/3DBed.cpp	877	todo		
+src/slic3r/GUI/3DBed.cpp	877	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/3DBed.hpp	198	todo		
-src/slic3r/GUI/3DScene.cpp	2466	todo		
+src/slic3r/GUI/3DScene.cpp	2466	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/3DScene.hpp	601	todo		
 src/slic3r/GUI/AMSDryControl.cpp	1886	todo		
 src/slic3r/GUI/AMSDryControl.hpp	265	todo		
@@ -775,7 +775,7 @@ src/slic3r/GUI/CalibrationWizardSavePage.cpp	2084	todo
 src/slic3r/GUI/CalibrationWizardSavePage.hpp	359	todo		
 src/slic3r/GUI/CalibrationWizardStartPage.cpp	405	todo		
 src/slic3r/GUI/CalibrationWizardStartPage.hpp	94	todo		
-src/slic3r/GUI/Camera.cpp	778	todo		
+src/slic3r/GUI/Camera.cpp	778	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Camera.hpp	208	todo		
 src/slic3r/GUI/CameraPopup.cpp	657	todo		
 src/slic3r/GUI/CameraPopup.hpp	148	todo		
@@ -941,7 +941,7 @@ src/slic3r/GUI/FrameProfiler.cpp	157	todo
 src/slic3r/GUI/FrameProfiler.hpp	66	todo		
 src/slic3r/GUI/GCodeViewer.cpp	5661	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/slic3r/GUI/GCodeViewer.hpp	565	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
-src/slic3r/GUI/GLCanvas3D.cpp	13255	todo		
+src/slic3r/GUI/GLCanvas3D.cpp	13255	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/GLCanvas3D.hpp	1698	todo		
 src/slic3r/GUI/GLModel.cpp	1558	todo		
 src/slic3r/GUI/GLModel.hpp	265	todo		
@@ -971,7 +971,7 @@ src/slic3r/GUI/GUI_Init.cpp	91	todo
 src/slic3r/GUI/GUI_Init.hpp	45	todo		
 src/slic3r/GUI/GUI_ObjectLayers.cpp	483	todo		
 src/slic3r/GUI/GUI_ObjectLayers.hpp	116	todo		
-src/slic3r/GUI/GUI_ObjectList.cpp	7393	todo		
+src/slic3r/GUI/GUI_ObjectList.cpp	7393	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/GUI_ObjectList.hpp	556	todo		
 src/slic3r/GUI/GUI_ObjectSettings.cpp	460	todo		
 src/slic3r/GUI/GUI_ObjectSettings.hpp	79	todo		
@@ -1044,7 +1044,7 @@ src/slic3r/GUI/HintNotification.cpp	1191	todo
 src/slic3r/GUI/HintNotification.hpp	145	todo		
 src/slic3r/GUI/HttpServer.cpp	461	todo		
 src/slic3r/GUI/HttpServer.hpp	182	todo		
-src/slic3r/GUI/I18N.cpp	15	todo		
+src/slic3r/GUI/I18N.cpp	15	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/I18N.hpp	99	todo		
 src/slic3r/GUI/IMEXFilamentPickerPopover.cpp	147	todo		
 src/slic3r/GUI/IMEXFilamentPickerPopover.hpp	50	todo		
@@ -1114,7 +1114,7 @@ src/slic3r/GUI/Jobs/ThreadSafeQueue.hpp	127	todo
 src/slic3r/GUI/Jobs/UpgradeNetworkJob.cpp	149	todo		
 src/slic3r/GUI/Jobs/UpgradeNetworkJob.hpp	64	todo		
 src/slic3r/GUI/Jobs/Worker.hpp	122	todo		
-src/slic3r/GUI/KBShortcutsDialog.cpp	577	todo		
+src/slic3r/GUI/KBShortcutsDialog.cpp	577	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/KBShortcutsDialog.hpp	140	todo		
 src/slic3r/GUI/KeyChord.cpp	363	todo		
 src/slic3r/GUI/KeyChord.hpp	71	todo		
@@ -1128,7 +1128,7 @@ src/slic3r/GUI/LinuxDisplayBackend.cpp	53	todo
 src/slic3r/GUI/LinuxDisplayBackend.hpp	19	todo		
 src/slic3r/GUI/MacIME.hpp	26	todo		
 src/slic3r/GUI/MacIME.mm	194	todo		
-src/slic3r/GUI/MainFrame.cpp	4947	todo		
+src/slic3r/GUI/MainFrame.cpp	4947	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/MainFrame.hpp	604	todo		
 src/slic3r/GUI/MarkdownTip.cpp	360	todo		
 src/slic3r/GUI/MarkdownTip.hpp	77	todo		
@@ -1202,7 +1202,7 @@ src/slic3r/GUI/PhysicalPrinterDialog.cpp	847	todo
 src/slic3r/GUI/PhysicalPrinterDialog.hpp	82	todo		
 src/slic3r/GUI/PlateSettingsDialog.cpp	770	todo		
 src/slic3r/GUI/PlateSettingsDialog.hpp	212	todo		
-src/slic3r/GUI/Plater.cpp	24356	todo		
+src/slic3r/GUI/Plater.cpp	24356	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Plater.hpp	1158	todo		
 src/slic3r/GUI/PluginPermissionValidation.cpp	374	todo		
 src/slic3r/GUI/PluginPermissionValidation.hpp	43	todo		
@@ -1285,7 +1285,7 @@ src/slic3r/GUI/SelectMachine.cpp	7272	todo
 src/slic3r/GUI/SelectMachine.hpp	691	todo		
 src/slic3r/GUI/SelectMachinePop.cpp	1113	todo		
 src/slic3r/GUI/SelectMachinePop.hpp	238	todo		
-src/slic3r/GUI/Selection.cpp	3465	todo		
+src/slic3r/GUI/Selection.cpp	3465	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Selection.hpp	489	todo		
 src/slic3r/GUI/SendMultiMachinePage.cpp	1796	todo		
 src/slic3r/GUI/SendMultiMachinePage.hpp	226	todo		
@@ -1296,7 +1296,7 @@ src/slic3r/GUI/SendToPrinter.hpp	243	todo
 src/slic3r/GUI/SequentialPrintClearance.hpp	63	todo		
 src/slic3r/GUI/SettingsIndex.cpp	269	todo		
 src/slic3r/GUI/SettingsIndex.hpp	127	todo		
-src/slic3r/GUI/Shortcuts.cpp	412	todo		
+src/slic3r/GUI/Shortcuts.cpp	412	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Shortcuts.hpp	134	todo		
 src/slic3r/GUI/SingleChoiceDialog.cpp	55	todo		
 src/slic3r/GUI/SingleChoiceDialog.hpp	29	todo		
@@ -1427,7 +1427,7 @@ src/slic3r/GUI/Widgets/SideTools.cpp	577	todo
 src/slic3r/GUI/Widgets/SideTools.hpp	137	todo		
 src/slic3r/GUI/Widgets/SpinInput.cpp	367	todo		
 src/slic3r/GUI/Widgets/SpinInput.hpp	123	todo		
-src/slic3r/GUI/Widgets/StateColor.cpp	331	todo		
+src/slic3r/GUI/Widgets/StateColor.cpp	331	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Widgets/StateColor.hpp	116	todo		
 src/slic3r/GUI/Widgets/StateHandler.cpp	140	todo		
 src/slic3r/GUI/Widgets/StateHandler.hpp	67	todo		
