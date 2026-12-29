@@ -2311,6 +2311,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-calibration"
+version = "2.5.5"
+dependencies = [
+ "flate2",
+ "orca-arrange",
+ "orca-config",
+ "orca-gcode",
+ "orca-geometry",
+ "orca-mesh",
+ "orca-model",
+ "orca-project",
+ "orca-toolpath",
+]
+
+[[package]]
 name = "orca-cli"
 version = "2.5.5"
 dependencies = [
@@ -2360,7 +2375,9 @@ dependencies = [
 name = "orca-export"
 version = "2.5.5"
 dependencies = [
+ "flate2",
  "orca-brim",
+ "orca-calibration",
  "orca-clipper2",
  "orca-config",
  "orca-gcode",
@@ -2443,7 +2460,11 @@ dependencies = [
  "orca-mesh",
  "orca-model",
  "orca-plates",
+ "orca-presets",
  "orca-project",
+ "resvg",
+ "serde_json",
+ "tempfile",
  "wgpu 27.0.1",
 ]
 

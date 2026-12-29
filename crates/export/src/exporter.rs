@@ -110,6 +110,8 @@ pub struct Exporter<'a> {
     pub current: Option<Current<'a>>,
     pub object_layer_over_raft: bool,
     pub layer_count: u32,
+    pub(crate) calibration: Option<(orca_calibration::Mode, &'a orca_calibration::Params)>,
+    pub(crate) calibration_speed: Option<f64>,
     pub layer_index: i32,
     pub nominal_z: f64,
     /// The share of a layer that prints now, and its height.
@@ -237,6 +239,8 @@ impl<'a> Exporter<'a> {
             current: None,
             object_layer_over_raft: false,
             layer_count: 0,
+            calibration: None,
+            calibration_speed: None,
             layer_index: -1,
             nominal_z: 0.,
             sublayer: None,

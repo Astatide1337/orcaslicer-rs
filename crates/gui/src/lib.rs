@@ -1,7 +1,12 @@
 //! Native MainFrame.cpp and Plater.cpp desktop entry.
+mod bed;
 mod camera;
+mod dialog;
+mod job;
 mod render;
 mod scene;
+mod settings;
+mod sidebar;
 
 use eframe::{egui::*, egui_wgpu::RenderState};
 use gettext_rs::Catalog;
@@ -13,7 +18,7 @@ use std::{
     sync::Arc,
 };
 
-pub fn run(root: &Path, inputs: &[String]) -> eframe::Result {
+pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
     let options = eframe::NativeOptions {
         depth_buffer: 24,
         viewport: ViewportBuilder::default().with_inner_size([1280., 820.]),
@@ -33,8 +38,21 @@ pub fn run(root: &Path, inputs: &[String]) -> eframe::Result {
             }
             cc.egui_ctx.set_fonts(fonts);
             let mut app = App::new(root);
+            let mut startup_error = None;
+            if !data.is_empty() {
+                let scene = &mut app.editor.scene;
+                if let Err(e) = app.settings.restore(Path::new(data), scene) {
+                    startup_error = Some(e.to_string());
+                }
+                if let Some(b) = &app.settings.bundle {
+                    scene.artwork = settings::artwork(root, b, &scene.config);
+                }
+            }
             for path in inputs {
                 app.load(Path::new(path));
+            }
+            if let Some(e) = startup_error {
+                app.message = format!("{e} {}", app.message);
             }
             Ok(Box::new(app))
         }),
@@ -54,13 +72,18 @@ struct App {
     languages: Vec<String>,
     cat: Catalog,
     editor: Editor,
+    job: Option<job::Job>,
+    output: Option<((u64, usize), job::Output)>,
+    settings: settings::Settings,
     camera: camera::Camera,
     view: Option<Arc<render::View>>,
     fit: bool,
+    previous_fit: Option<f64>,
     tool: Tool,
     dark: bool,
     home: bool,
     keys: bool,
+    focus_path: bool,
     dialog: Option<&'static str>,
     path: String,
     message: String,
@@ -84,13 +107,18 @@ impl App {
             languages,
             cat: Catalog::empty(),
             editor: Editor::default(),
+            job: None,
+            output: None,
+            settings: settings::Settings::new(root),
             camera: Default::default(),
             view: None,
             fit: true,
+            previous_fit: None,
             tool: Tool::Move,
             dark: false,
             home: false,
             keys: false,
+            focus_path: false,
             dialog: None,
             path: String::new(),
             message: String::new(),
@@ -115,11 +143,25 @@ impl App {
                 self.home = false;
                 self.fit = true;
                 self.message.clear();
+                if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("3mf"))
+                    && let Err(error) = self.settings.project(&self.root, &mut self.editor.scene)
+                {
+                    self.message = error.to_string();
+                }
             }
             Err(e) => self.message = format!("{} — {e}", path.display()),
         }
     }
     fn enabled(&self, id: &str) -> bool {
+        if id == "slice_plate" {
+            return self.job.is_none() && !self.editor.scene.model.objects.is_empty();
+        }
+        if id == "export_sliced_file" {
+            return self.output.as_ref().is_some_and(|o| o.0 == (self.editor.revision, self.editor.scene.current));
+        }
+        if matches!(id, "save_project" | "save_project_as") {
+            return !self.editor.scene.model.objects.is_empty();
+        }
         matches!(id, "open_project" | "import_model" | "keyboard_shortcuts" | "quit" | "zoom_in" | "zoom_out")
             || id.starts_with("view_")
             || self.editor.enabled(id)
@@ -128,8 +170,22 @@ impl App {
         match id {
             "quit" => ctx.send_viewport_cmd(ViewportCommand::Close),
             "keyboard_shortcuts" => self.keys = true,
-            "open_project" | "import_model" => {
+            "slice_plate" => match std::env::current_exe() {
+                Ok(exe) => {
+                    self.output = None;
+                    self.job = Some(job::Job::start(self.editor.scene.clone(), self.editor.revision, exe));
+                    self.message.clear();
+                }
+                Err(e) => self.message = e.to_string(),
+            },
+            "open_project" | "import_model" => match dialog::open() {
+                Ok(Some(path)) => self.load(&path),
+                Ok(None) => {}
+                Err(e) => self.message = e,
+            },
+            "save_project" | "save_project_as" | "export_sliced_file" => {
                 self.dialog = Some(id);
+                self.focus_path = true;
                 self.path.clear();
             }
             "gizmo_move" => self.tool = Tool::Move,
@@ -147,6 +203,11 @@ impl App {
                         self.fit |= current != self.editor.scene.current || matches!(id, "new_project" | "arrange");
                         self.home = false;
                         self.message.clear();
+                        if matches!(id, "undo" | "redo" | "new_project")
+                            && let Err(e) = self.settings.project(&self.root, &mut self.editor.scene)
+                        {
+                            self.message = e.to_string();
+                        }
                     }
                     Err(e) => self.message = e,
                 }
@@ -251,7 +312,14 @@ impl App {
                     }
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    for (id, label) in [("print_plate", "Print plate"), ("slice_plate", "Slice plate")] {
+                    for (id, label) in [
+                        if self.enabled("export_sliced_file") {
+                            ("export_sliced_file", "Export G-code")
+                        } else {
+                            ("print_plate", "Print plate")
+                        },
+                        ("slice_plate", "Slice plate"),
+                    ] {
                         if ui
                             .add_enabled(self.enabled(id), Button::new(self.tr(label)).min_size(vec2(105., 32.)))
                             .clicked()
@@ -264,7 +332,7 @@ impl App {
         });
     }
     fn side(&mut self, ctx: &Context) {
-        SidePanel::left("sidebar").default_width(290.).show(ctx, |ui| {
+        SidePanel::left("sidebar").default_width(345.).show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
                 for i in 0..self.editor.scene.plates.plates.len() {
                     if ui
@@ -314,18 +382,20 @@ impl App {
                         Tool::Scale => (d.scaling_factor()[axis] * 100., "%"),
                     };
                     let mut next = v;
-                    if ui.add(DragValue::new(&mut next).speed(0.2).prefix(format!("{label}   ")).suffix(unit)).changed()
-                        && let Err(e) = self.editor.edit(|s| {
-                            s.transform(tool, axis, next - v);
-                            Ok(())
-                        })
+                    let response =
+                        ui.add(DragValue::new(&mut next).speed(0.2).prefix(format!("{label}   ")).suffix(unit));
+                    if response.changed()
+                        && let Err(e) = self.editor.transform(tool, axis, next - v, response.dragged())
                     {
                         self.message = e;
                     }
                 }
             }
+            ui.separator();
+            self.settings_panel(ui);
         });
     }
+
     fn canvas(&mut self, ui: &mut Ui, rs: Option<&RenderState>) {
         ui.horizontal_wrapped(|ui| {
             for (id, name, icon) in [
@@ -361,7 +431,12 @@ impl App {
             cam.target = Vec3::from_array(scene.center().map(|x| x as f32));
             cam.zoom = fit;
             self.fit = false;
+        } else if let Some(previous) = self.previous_fit {
+            // Preserve the user's zoom relative to the available canvas when
+            // translated labels wrap or the sidebar is resized.
+            cam.zoom *= fit / previous;
         }
+        self.previous_fit = Some(fit);
         let d = r.drag_delta();
         if r.dragged_by(PointerButton::Primary) {
             cam.yaw += d.x * 0.5;
@@ -434,19 +509,45 @@ impl App {
                 }
             }
             if let Some((axis, delta)) = edit
-                && let Err(e) = self.editor.edit(|s| {
-                    s.transform(self.tool, axis, delta);
-                    Ok(())
-                })
+                && let Err(e) = self.editor.transform(self.tool, axis, delta, true)
             {
                 self.message = e;
             }
         }
     }
+    fn poll_job(&mut self) {
+        let Some(job) = &mut self.job else { return };
+        match job.events.try_recv() {
+            Ok(job::Event::Slicing) => job.slicing = true,
+            Ok(job::Event::Done(result)) => {
+                if job.revision != (self.editor.revision, self.editor.scene.current) {
+                    self.message = "Plate changed. Slice again.".into();
+                } else {
+                    match result {
+                        Ok(output) => {
+                            self.message = format!("Slicing completed. {}", output.warnings);
+                            self.output = Some((job.revision, output));
+                        }
+                        Err(e) => self.message = e,
+                    }
+                }
+                self.job = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(_) => {
+                self.message = "Slicing worker stopped".into();
+                self.job = None;
+            }
+        }
+    }
     fn draw(&mut self, ctx: &Context, rs: Option<&RenderState>) {
+        if ctx.input(|i| i.pointer.any_pressed() || !i.pointer.any_down()) {
+            self.editor.end_drag();
+        }
         let mut visuals = if self.dark { Visuals::dark() } else { Visuals::light() };
         visuals.selection.bg_fill =
             if self.dark { Color32::from_rgb(0, 103, 91) } else { Color32::from_rgb(0, 150, 136) };
+        visuals.selection.stroke.color = Color32::WHITE;
         visuals.panel_fill = if self.dark { Color32::from_rgb(45, 45, 49) } else { Color32::WHITE };
         ctx.set_visuals(visuals);
         for file in ctx.input(|i| i.raw.dropped_files.clone()) {
@@ -462,17 +563,28 @@ impl App {
                 let key = chord.rsplit('+').next().unwrap_or_default();
                 let Some(key) = Key::from_name(if key == "DELETE" { "Delete" } else { key }) else { continue };
                 if ctx.input(|i| {
-                    i.key_pressed(key)
-                        && i.modifiers.command == chord.contains("Ctrl")
-                        && i.modifiers.shift == chord.contains("Shift")
-                        && !i.modifiers.alt
+                    i.events.iter().any(|event| {
+                        matches!(event,Event::Key{key:pressed,pressed:true,modifiers,..}
+                        if *pressed==key && modifiers.command==chord.contains("Ctrl")
+                        && (key==Key::Questionmark||modifiers.shift==chord.contains("Shift"))&&!modifiers.alt)
+                    })
                 }) {
                     self.action(id, ctx);
                     break;
                 }
             }
         }
+        self.poll_job();
         self.top(ctx);
+        if let Some(job) = &self.job {
+            TopBottomPanel::bottom("progress").show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(if job.slicing { "Slicing plate…" } else { "Preparing project…" });
+                });
+            });
+            ctx.request_repaint_after(std::time::Duration::from_millis(80));
+        }
         if !self.message.is_empty() {
             TopBottomPanel::bottom("message").show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -512,14 +624,35 @@ impl App {
             });
         });
         self.keys = open;
-        if self.dialog.is_some() {
-            Window::new(self.tr("Open")).collapsible(false).show(ctx, |ui| {
-                ui.label("STL / OBJ / 3MF");
+        if let Some(id) = self.dialog {
+            let label = "Save";
+            Window::new(self.tr(label)).collapsible(false).show(ctx, |ui| {
+                ui.label(if id == "export_sliced_file" { "G-code" } else { "3MF" });
                 let response = ui.text_edit_singleline(&mut self.path);
-                if ui.button(self.tr("Open")).clicked()
+                if std::mem::take(&mut self.focus_path) {
+                    response.request_focus();
+                }
+                if ui.button(self.tr(label)).clicked()
                     || response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
                 {
-                    self.load(&PathBuf::from(&self.path));
+                    let mut path = PathBuf::from(&self.path);
+                    let export = id == "export_sliced_file";
+                    if path.extension().is_none() {
+                        path.set_extension(if export { "gcode" } else { "3mf" });
+                    }
+                    let result = if export {
+                        if self.enabled(id) {
+                            self.output.as_ref().unwrap().1.export(&path)
+                        } else {
+                            Err("Slice again before export".into())
+                        }
+                    } else {
+                        self.editor.scene.project().and_then(|v| job::save_new(&path, &v))
+                    };
+                    self.message = match result {
+                        Ok(()) => format!("Saved {}", path.display()),
+                        Err(e) => e,
+                    };
                     self.dialog = None;
                 }
                 if ui.button(self.tr("Cancel")).clicked() {
@@ -609,5 +742,84 @@ mod editing {
             e.command("undo").unwrap();
             assert_eq!(e.scene.model.objects[1].bounding_box_exact(), before);
         }
+    }
+}
+
+#[cfg(test)]
+mod project_tests {
+    use super::*;
+    #[test]
+    fn project_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("project.3mf");
+        let mut e = Editor::default();
+        e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
+        e.command("arrange").unwrap();
+        let bounds = e.scene.model.bounding_box_exact();
+        job::save_new(&path, &e.scene.project().unwrap()).unwrap();
+        assert!(job::save_new(&path, &[]).is_err());
+        let mut reopened = Editor::default();
+        reopened.load(&path).unwrap();
+        assert_eq!(reopened.scene.model.bounding_box_exact(), bounds);
+        assert_eq!(reopened.scene.plates.find_instance((0, 0)), Some(0));
+    }
+}
+
+#[cfg(test)]
+mod drag_tests {
+    use super::*;
+    #[test]
+    fn pointer_drags_on_value_and_axis_undo_once() {
+        let ctx = Context::default();
+        let mut app = App::new(Path::new("."));
+        app.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"));
+        let start = app.editor.scene.model.bounding_box_exact();
+        let frame = |app: &mut App, events| {
+            let raw = RawInput {
+                events,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280., 820.))),
+                ..Default::default()
+            };
+            let _ = ctx.run(raw, |ctx| app.draw(ctx, None));
+        };
+        for pos in [pos2(40., 171.), pos2(871., 402.)] {
+            frame(&mut app, vec![]);
+            frame(&mut app, vec![Event::PointerMoved(pos)]);
+            let button = |pos, pressed| Event::PointerButton {
+                pos,
+                pressed,
+                button: PointerButton::Primary,
+                modifiers: Modifiers::NONE,
+            };
+            frame(&mut app, vec![button(pos, true)]);
+            for dx in [12., 20., 31., 45.] {
+                frame(&mut app, vec![Event::PointerMoved(pos + vec2(dx, 0.))]);
+            }
+            frame(&mut app, vec![button(pos + vec2(45., 0.), false)]);
+            assert_ne!(app.editor.scene.model.bounding_box_exact(), start, "{pos}");
+            app.editor.command("undo").unwrap();
+            assert_eq!(app.editor.scene.model.bounding_box_exact(), start, "{pos}");
+        }
+    }
+    #[test]
+    fn drag_is_one_undo_record_even_after_history_limit() {
+        let mut editor = Editor::default();
+        editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
+        let original = editor.scene.model.bounding_box_exact();
+        for tool in [Tool::Move, Tool::Rotate, Tool::Scale] {
+            for _ in 0..90 {
+                editor.transform(tool, 0, 0.25, true).unwrap();
+            }
+            editor.end_drag();
+            let after = editor.scene.model.bounding_box_exact();
+            assert_ne!(after, original);
+            editor.command("undo").unwrap();
+            assert_eq!(editor.scene.model.bounding_box_exact(), original);
+            editor.command("redo").unwrap();
+            assert_eq!(editor.scene.model.bounding_box_exact(), after);
+            editor.command("undo").unwrap();
+        }
+        editor.command("undo").unwrap();
+        assert!(editor.scene.model.objects.is_empty());
     }
 }

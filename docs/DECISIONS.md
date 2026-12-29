@@ -262,3 +262,10 @@ checks the body version and ignores the redundant header version.
 Use eframe with the wgpu renderer and custom egui controls in `crates/gui`.
 Keep scene editing, camera math and settings rules independent of the window.
 Read the installed resources alongside the binary using the CLI resource path.
+
+The desktop slices a private 3MF snapshot using the same Rust executable with
+an explicit slice action. The job owns the temporary output directory. Export
+copies the resulting bytes only while both plate and edit revision still
+match. Save and export refuse existing paths. This keeps CLI validation in
+one place and avoids overwriting the input project while project metadata
+and attachments have incomplete round-trip support.
