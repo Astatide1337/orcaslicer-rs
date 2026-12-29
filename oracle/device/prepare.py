@@ -229,3 +229,10 @@ begin = util.index("static std::string s_get_diameter_str(float")
 end = util.index("\n}", util.index("static std::string s_get_diameter_str(const")) + 2
 (destination / "rack.inc").write_text("namespace RackReference {\n" + parser + "\n" + util[begin:end] + "\n" +
     rack_mapping[rack_methods_begin:rack_methods_end].replace("Slic3r::GUI::Plater", "GUI::Plater") + "\n}\n")
+
+track_switch = (core / "DevFilaSwitch.cpp").read_text()
+with (destination / "ams.inc").open("a") as out:
+    out.write("\nnamespace AmsReference {\n" + function(util_impl, "int DevUtil::get_flag_bits(int num") + "\n" +
+              "\n".join(function(track_switch, name) for name in (
+                  "void DevFilaSwitch::Reset", "bool DevFilaSwitch::IsReady", "void DevFilaSwitch::ParseFilaSwitchInfo"
+              )) + "\n}\n")

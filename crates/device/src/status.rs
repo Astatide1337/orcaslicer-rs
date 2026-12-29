@@ -66,6 +66,7 @@ pub struct MachineStatus {
     pub ams_inventory: AmsInventory,
     pub legacy_ams_lite: bool,
     pub has_filament_track_switch: bool,
+    pub track_switch: crate::TrackSwitch,
     pub supports_remote_dry: bool,
     pub external_trays: Value,
     pub nozzles: Vec<NozzleReading>,
@@ -165,6 +166,9 @@ impl MachineStatus {
                 .and_then(|digit| char::from(*digit).to_digit(16))
                 .is_some_and(|digit| digit & 2 != 0);
         }
+        self.track_switch.installed = self.has_filament_track_switch;
+        self.track_switch.apply(print);
+        self.has_filament_track_switch = self.track_switch.installed;
         self.storage.apply(print);
         self.firmware_refresh_requested = self.upgrade.apply(print, self.lan_mode);
         self.nozzle_rack.apply(print);

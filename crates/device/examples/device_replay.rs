@@ -207,16 +207,21 @@ fn replay(input: Value) -> Value {
     if let Some(steps) = input["ams_reports"].as_array() {
         use orca_device::{AmsDryingRequest, AmsInventory, backup_tray_ids};
         let mut inventory = AmsInventory::default();
+        let mut track_machine = MachineStatus::default();
         let enabled = |key| input[key].as_bool().unwrap_or_default();
+        track_machine.has_filament_track_switch = enabled("track");
         let mut reports = Vec::new();
         for step in steps {
+            let mut update = step.clone();
+            update["command"] = json!("push_status");
+            track_machine.apply(&json!({"print":update}).to_string()).unwrap();
             if let Some(agent) = step.get("agent") {
                 inventory.apply_agent(agent);
             } else {
                 inventory.apply_report(
                     &step["ams"],
                     enabled("lite"),
-                    enabled("track"),
+                    track_machine.has_filament_track_switch,
                     enabled("remote"),
                     step["key_only"].as_bool().unwrap_or_default(),
                 );
@@ -233,6 +238,10 @@ fn replay(input: Value) -> Value {
                     projected["trays"][id]["k"] = json!(f64::from(tray.k));
                     projected["trays"][id]["n"] = json!(f64::from(tray.n));
                 }
+            }
+            if enabled("observe_switch") {
+                state["track"] = json!(track_machine.track_switch);
+                state["track"]["ready"] = json!(track_machine.track_switch.ready(&inventory));
             }
             reports.push(state);
         }

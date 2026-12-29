@@ -100,7 +100,7 @@ pub struct AmsTray {
     pub calibration_index: Option<i32>,
 }
 
-fn hex(value: &Value) -> Option<u64> {
+pub(crate) fn hex(value: &Value) -> Option<u64> {
     let text = value.as_str()?.trim().trim_start_matches("0x").trim_start_matches("0X");
     u64::from_str_radix(text, 16).ok()
 }

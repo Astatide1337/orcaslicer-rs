@@ -10,10 +10,22 @@ constexpr int Main = 0;
 constexpr float INVALID_AMS_TEMPERATURE = std::numeric_limits<float>::min();
 constexpr int HOLD_TIME_3SEC = 3, HOLD_TIMEOUT = 10000;
 using DevFilamentStep = int;
+using DevAmsSlotId = std::pair<int,int>;
+struct MachineObject;
+struct DevFilaSystem;
 struct DevFilaSwitch {
     enum class SwitchPos { POS_IN_B, POS_IN_A };
-    bool installed = false;
-    bool IsInstalled() const { return installed; }
+    MachineObject* m_owner = nullptr;
+    bool m_is_installed = false;
+    enum class CaliStatus : int { CALI_IDLE, CALI_STEPING };
+    CaliStatus m_cali_status = CaliStatus::CALI_IDLE;
+    std::optional<bool> m_in_a_has_filament, m_in_b_has_filament;
+    std::optional<DevAmsSlotId> m_in_a_slot, m_in_b_slot;
+    std::optional<int> m_out_a_extruder_id, m_out_b_extruder_id;
+    bool IsInstalled() const { return m_is_installed; }
+    bool IsReady() const;
+    void Reset();
+    void ParseFilaSwitchInfo(const json&);
 };
 struct DevAmsTray {
     explicit DevAmsTray(std::string value) : id(std::move(value)) {}
@@ -54,6 +66,8 @@ struct DevAms {
     void SetAmsType(int type) { m_ams_type = type; }
     int GetExtruderId() const { return m_ext_id; }
     const auto& GetTrays() const { return m_trays; }
+    const auto& GetBindedExtruderSet() const { return m_binded_extruder_set; }
+    auto GetSwitcherPos() const { return m_binded_switcher_pos; }
     auto GetDryStatus() const { return m_dry_status; }
     bool AmsIsDrying();
 };
@@ -65,6 +79,8 @@ struct MachineObject {
     std::time_t ams_user_setting_start = 0;
     std::chrono::system_clock::time_point extrusion_cali_set_hold_start;
     DevFilaSwitch track;
+    DevFilaSystem* fila_system;
+    auto GetFilaSystem() const { return fila_system; }
     std::vector<DevAmsTray> vt_slot;
     json sent = json::array();
     auto GetFilaSwitch() { return &track; }
@@ -89,6 +105,7 @@ struct DevFilaSystem {
     std::map<std::string, DevAms*> amsList;
     std::vector<DevFilamentStep> m_filament_change_steps;
     MachineObject* m_owner;
+    const auto& GetAmsList() const { return amsList; }
     ~DevFilaSystem() { for (auto& [id, unit] : amsList) delete unit; }
     int CtrlAmsReset() const;
     int CtrlAmsStartDryingHour(int, std::string, int, int, bool, int, bool) const;
@@ -103,6 +120,7 @@ struct DevExtder {
 };
 struct DevUtil {
     static int get_flag_bits(std::string, int, int = 1);
+    static int get_flag_bits(int, int, int=1, int=10);
     static int get_flag_bits(long value, int start) { return (value >> start) & 1; }
     static float string_to_float(const std::string&);
 };

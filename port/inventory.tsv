@@ -840,8 +840,8 @@ src/slic3r/GUI/DeviceCore/DevFilaAmsSetting.h	106	todo
 src/slic3r/GUI/DeviceCore/DevFilaAmsSettingCtrl.cpp	34	todo		
 src/slic3r/GUI/DeviceCore/DevFilaBlackList.cpp	433	partial	Codex	crates/device; resource blacklist rules and warning demotion; preset compatibility open
 src/slic3r/GUI/DeviceCore/DevFilaBlackList.h	73	todo		
-src/slic3r/GUI/DeviceCore/DevFilaSwitch.cpp	142	todo		
-src/slic3r/GUI/DeviceCore/DevFilaSwitch.h	81	todo		
+src/slic3r/GUI/DeviceCore/DevFilaSwitch.cpp	142	partial	orca-device	Track switch reset, packet decoding and readiness matched pinned oracle seed 88377; slot and extruder lookups open
+src/slic3r/GUI/DeviceCore/DevFilaSwitch.h	81	partial	orca-device	Track switch reset, packet decoding and readiness matched pinned oracle seed 88377; slot and extruder lookups open
 src/slic3r/GUI/DeviceCore/DevFilaSystem.cpp	1028	partial	orca-device	Push and agent inventory, masks, pull-mode trays and drying state; hold integration and remaining device methods open
 src/slic3r/GUI/DeviceCore/DevFilaSystem.h	437	todo		
 src/slic3r/GUI/DeviceCore/DevFilaSystemCtrl.cpp	59	verified	orca-device	AMS reset and start/stop by hours matched in oracle/device seed 88367

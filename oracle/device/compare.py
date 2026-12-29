@@ -165,6 +165,10 @@ def cases(seed, count):
                                    "tray_reading_bits":"2", "tray_is_bbl_bits":"3",
                                    "insert_flag":True, "power_on_flag":False, "cali_stat":j,
                                    "cfs":[1,2,9] if j == 0 else [], "version":1}, "key_only":j == 1})
+        if i % 2 == 0:
+            reports[0]["aux"] = "20000000"
+            reports[0]["device"] = {"fila_switch":{"in":[-1,(int(unit_id)<<8)|1],"out":[14,1],"stat":1,"info":i%3}}
+            reports[4]["aux"] = "0"
         reports.extend([{"agent":{"units":[{"id":"6","type":"n3s","extruder":1,
                             "humidity_percent":20,"dry_time_min":12,
                             "slots":[{"index":0,"loaded":True,"material":"PETG","preset_id":"test",
@@ -172,7 +176,7 @@ def cases(seed, count):
                             "external":[{"extruder":1,"loaded":True,"material":"ASA","color":"FFFFAAFF"}]}},
                         {"agent":{"units":[{"id":"6","type":"ams"}]}},
                         {"agent":{"units":[],"external":[]}}])
-        yield {"ams_reports":reports,"remote":i % 3 != 0,"track":i % 2 == 0,"lite":i % 2 == 1,
+        yield {"ams_reports":reports,"observe_switch":True,"remote":i % 3 != 0,"track":i % 2 == 0,"lite":i % 2 == 1,
                "backup":[rng.randrange(1 << 32),0,15 << 24], "sequence":i + 100,
                "dry_controls":[[], [int(unit_id), "PLA", 54, 6, i % 2 == 0, 40, False], [int(unit_id)]]}
 

@@ -19,6 +19,8 @@ pub use rack_mapping::{
 mod resources;
 mod status;
 mod storage;
+mod track_switch;
+pub use track_switch::TrackSwitch;
 mod upgrade;
 
 pub use blacklist::{FilamentBlacklist, FilamentCheck, FilamentNotice};
