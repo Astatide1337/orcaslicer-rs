@@ -1,5 +1,6 @@
 //! The command-line program (`OrcaSlicer.cpp`).
 
+mod assembly;
 mod export;
 mod export_3mf;
 mod inspect;

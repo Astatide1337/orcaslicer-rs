@@ -145,7 +145,9 @@ The official program opens its window when a command line names no action. The s
 
 The reference now and then dies with `free(): invalid pointer` (exit 134) when many programs run at once. Repeat such a case alone.
 
-The program refuses what is missing, with "Unsupported CLI instruction.": `--pipe`, stored slicing data and assembly lists. A project that moves to a printer with other nozzles without a process preset needs `BBL/process_full/*.json`, which the official release does not contain; both programs then report a missing file. The warning about precise seams is missing too.
+The program refuses what is missing, with "Unsupported CLI instruction.": `--pipe` and stored slicing data. A project that moves to a printer with other nozzles without a process preset needs `BBL/process_full/*.json`, which the official release does not contain; both programs then report a missing file. The warning about precise seams is missing too.
+
+Assembly lists load STL and OBJ copies, merged volumes, plate settings and height ranges. Vertex and MTL colours become painted filaments. As upstream, textured OBJ assemblies keep their assigned filament. The project library samples PNG textures separately. `oracle/formats/compare.py CPP 9101 300` matched 422 model dumps including 37 errors. `oracle/cli/assembly.py 9102 14 2` matched 13 runs through slicing and 3MF export. Case 3 crashes upstream and returns a data error here (DECISIONS §6). JPEG sampling, texture subdivision and exhaustive large palettes remain open.
 
 The command line reads the files of PrusaSlicer like those of any other program. The reader made for them (`load_3mf`) is for the window. Unlike the original it refuses vertices that are not numbers. Files that use an XML prefix without declaring it are refused too. So are files whose overlapping parts or repeated model files would grow past fixed limits.
 
