@@ -4,6 +4,7 @@ use crate::fields::Scope;
 
 #[derive(Default)]
 pub(super) struct Prepare {
+    pub tree: tree::Tree,
     pub zoom_to_mouse: bool,
     pub collapsed: bool,
     pub labels: bool,
@@ -46,7 +47,10 @@ pub(super) fn shortcut(chord: &str) -> Option<Key> {
 impl App {
     pub(super) fn objects(&mut self, ui: &mut Ui) {
         let mut command = None;
+        let reload = self.editor.enabled("reload_from_disk");
+        let mut choices = tree::Choices::default();
         let scene = &mut self.editor.scene;
+        let side = 0.1 * scene.plates.size[0].max(scene.plates.size[1]);
         let mut rows = vec![Vec::new(); scene.plates.plates.len() + 1];
         for (i, o) in scene.model.objects.iter().enumerate() {
             let mut plates = std::collections::BTreeSet::new();
@@ -71,11 +75,15 @@ impl App {
                         );
                         if response.clicked() || response.secondary_clicked() {
                             scene.current = plate;
+                            scene.focus = None;
                             scene.selected.clear();
                             self.fit = true;
                             self.view = None;
                         }
                         response.context_menu(|ui| {
+                            ui.menu_button(self.cat.tr("Add Primitive"), |ui| {
+                                choices.shapes(ui, &self.cat, side, None)
+                            });
                             for (id, label) in [
                                 ("select_all", "Select all objects"),
                                 ("arrange_plate", "Arrange"),
@@ -110,6 +118,7 @@ impl App {
                                 if o.printable { label } else { format!("⊘ {label}") },
                             );
                             if response.clicked() || response.secondary_clicked() {
+                                scene.focus = None;
                                 self.prepare.object_focus = true;
                                 if valid && scene.current != plate {
                                     scene.current = plate;
@@ -118,6 +127,7 @@ impl App {
                                 if !(ui.input(|i| i.modifiers.command)
                                     || response.secondary_clicked() && scene.selected.contains(&i))
                                 {
+                                    scene.focus = None;
                                     scene.selected.clear();
                                 }
                                 if !scene.selected.insert(i) && response.clicked() {
@@ -127,10 +137,13 @@ impl App {
                                 self.view = None;
                             }
                             response.context_menu(|ui| {
+                                choices.object(ui, &self.cat, o, scene, side);
+                                choices.filament(ui, &self.cat, scene);
                                 for (id, name, key) in shortcuts().filter(|(id, _, _)| {
                                     matches!(
                                         *id,
                                         "copy"
+                                            | "reload_from_disk"
                                             | "cut"
                                             | "clone_selected"
                                             | "add_instance"
@@ -143,7 +156,8 @@ impl App {
                                     let single = matches!(id, "add_instance" | "remove_instance");
                                     if ui
                                         .add_enabled(
-                                            !single || scene.selected.len() == 1,
+                                            (!single || scene.selected.len() == 1)
+                                                && (id != "reload_from_disk" || reload),
                                             Button::new(self.cat.tr(name)).shortcut_text(key),
                                         )
                                         .clicked()
@@ -153,23 +167,23 @@ impl App {
                                     }
                                 }
                             });
-                            if o.volumes.len() > 1 {
-                                ui.indent("parts", |ui| {
-                                    for part in &o.volumes {
-                                        let scope = Scope::Part(o.id, part.id);
-                                        if ui.selectable_label(scope == self.settings.scope, &part.name).clicked() {
-                                            self.settings.scope = scope;
-                                            scene.selected = [i].into();
-                                            self.view = None;
-                                        }
-                                    }
-                                });
+                            if let Some(focus) = ui
+                                .indent("children", |ui| {
+                                    choices.children(ui, &self.cat, plate, i, scene, &mut self.settings.scope)
+                                })
+                                .inner
+                            {
+                                scene.selected = [i].into();
+                                scene.focus = focus;
+                                self.view = None;
+                                self.prepare.object_focus = true;
                             }
                         });
                     }
                 });
             }
         });
+        self.tree_dialog(ui.ctx(), choices);
         if let Some(id) = command {
             self.action(id, ui.ctx());
         }
@@ -219,7 +233,8 @@ impl App {
                         .clicked()
                     {
                         self.editor.scene.current = i;
-                        self.editor.scene.selected.clear();
+                        self.editor.scene.focus = None;
+                        scene.selected.clear();
                         self.view = None;
                         self.fit = true;
                     }
@@ -253,7 +268,15 @@ impl App {
                 for (axis, label) in ["X", "Y", "Z"].into_iter().enumerate() {
                     let i = *self.editor.scene.selected.first().unwrap();
                     let Some(inst) = self.editor.scene.model.objects[i].instances.first() else { continue };
-                    let t = inst.transform;
+                    let obj = &self.editor.scene.model.objects[i];
+                    let focus = self.editor.scene.focus();
+                    let t = obj
+                        .volumes
+                        .iter()
+                        .find(|v| Some(v.id) == focus)
+                        .map(|v| v.transform)
+                        .or_else(|| obj.instances.iter().find(|v| Some(v.id) == focus).map(|v| v.transform))
+                        .unwrap_or(inst.transform);
                     let Some(d) = t.decompose() else { continue };
                     let (v, unit) = match tool {
                         Tool::Move => (t.offset()[axis], " mm"),
@@ -339,7 +362,8 @@ mod tests {
         assert_eq!(e.scene.model.objects[0].bounding_box_exact(), first);
         e.command("select_all_plates")?;
         assert_eq!(e.scene.selected.len(), 2);
-        e.scene.selected.clear();
+        e.scene.focus = None;
+        scene.selected.clear();
         let center = V2::from_array([first.center()[0] as f32, first.center()[1] as f32]);
         select_rect(&mut e.scene, glam::Mat4::IDENTITY, center - V2::ONE, center + V2::ONE);
         assert_eq!(e.scene.selected, [0].into());

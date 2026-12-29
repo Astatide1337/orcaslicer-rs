@@ -112,6 +112,7 @@ impl App {
         {
             let p = (pos - rect.center()) / rect.size();
             if !ui.input(|i| i.modifiers.command) {
+                scene.focus = None;
                 scene.selected.clear();
             }
             if let Some(i) = render::pick(scene, m, V2::new(2. * p.x, -2. * p.y))
