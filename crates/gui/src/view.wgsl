@@ -22,9 +22,10 @@ struct Vertex {
     let tex = textureSample(artwork, filtering, v.uv) * v.bed;
     let barycentric = vec3f(v.uv, 1. - v.uv.x - v.uv.y);
     let distance = barycentric / max(fwidth(barycentric), vec3f(0.00001));
-    if (v.bed == 3.) { return vec4f(v.color, 0.66); }
+    // Interpolation may miss the exact number.
+    if (v.bed > 2.5) { return vec4f(v.color, 0.66); }
     if (v.bed <= 0. && dot(v.world,camera.section.xyz) > camera.section.w) { discard; }
-    if (v.bed == 2.) { if (v.world.z < -0.001) { discard; } return vec4f(v.color, 1.); }
+    if (v.bed > 1.5) { if (v.world.z < -0.001) { discard; } return vec4f(v.color, 1.); }
     if (v.bed < 0.) {
         let interior = smoothstep(0., 1., min(distance.x, min(distance.y, distance.z)));
         return vec4f(mix(vec3f(0.04), v.color, interior), 1.);
