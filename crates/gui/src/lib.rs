@@ -4,6 +4,7 @@ mod camera;
 mod dialog;
 mod job;
 mod render;
+mod rules;
 mod scene;
 mod settings;
 mod sidebar;

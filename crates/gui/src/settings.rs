@@ -1,5 +1,5 @@
 //! Tab.cpp page, group and field order. ConfigManipulation.cpp dependencies.
-use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule, Value};
+use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule};
 use orca_presets::{Kind, PresetBundle};
 use std::path::Path;
 
@@ -13,50 +13,8 @@ pub fn fields(kind: &str) -> impl Iterator<Item = (&'static str, &'static str, &
     })
 }
 
-pub fn enabled(c: &DynamicConfig, k: &str) -> bool {
-    let n = |key| c.int(key).unwrap_or_default();
-    let percent = |key| matches!(c.get(key).map(|v|&v.value),Some(Value::Percent(x)) if *x>0.);
-    let spiral = c.bool("spiral_mode") == Some(true);
-    let top = n("top_shell_layers") > 0 || (spiral && n("bottom_shell_layers") > 1);
-    match k {
-        "extra_perimeters_on_overhangs"
-        | "ensure_vertical_shell_thickness"
-        | "detect_thin_wall"
-        | "detect_overhang_wall"
-        | "seam_position"
-        | "staggered_inner_seams"
-        | "wall_sequence"
-        | "outer_wall_line_width"
-        | "inner_wall_speed"
-        | "outer_wall_speed"
-        | "small_perimeter_speed"
-        | "small_perimeter_threshold"
-        | "gap_infill_speed" => n("wall_loops") > 0,
-        "infill_combination"
-        | "sparse_infill_pattern"
-        | "fill_multiline"
-        | "infill_direction"
-        | "infill_complete_top"
-        | "minimum_sparse_infill_area"
-        | "sparse_infill_filament_id"
-        | "infill_shift_step"
-        | "sparse_infill_rotate_template"
-        | "symmetric_infill_y_axis" => percent("sparse_infill_density"),
-        "top_surface_pattern" | "top_layer_direction" | "top_surface_speed" | "top_surface_line_width" => {
-            top && percent("top_surface_density")
-        }
-        "top_surface_density" => top,
-        "top_shell_thickness" => top && !spiral,
-        "bottom_shell_thickness" | "bottom_surface_pattern" | "bottom_surface_density" | "bottom_layer_direction" => {
-            n("bottom_shell_layers") > 0
-        }
-        "spiral_starting_flow_ratio" | "spiral_finishing_flow_ratio" => spiral,
-        "spiral_mode_max_xy_smoothing" => spiral && c.bool("spiral_mode_smooth") == Some(true),
-        _ => true,
-    }
-}
-
 pub struct Settings {
+    pub variant: usize,
     pub mode: orca_config::defs::Mode,
     pub query: String,
     pub focus_search: bool,
@@ -84,6 +42,7 @@ impl Settings {
         vendors.sort();
         vendors.dedup();
         Self {
+            variant: 0,
             mode: orca_config::defs::Mode::Expert,
             query: String::new(),
             focus_search: false,
@@ -182,6 +141,8 @@ mod tests {
     use super::*;
     #[test]
     fn wall_and_shell_dependencies() {
+        use orca_config::Value;
+        let enabled = |c: &DynamicConfig, k: &str| crate::rules::process(c, 0, true, false, false).enabled(k);
         let mut c = DynamicConfig::full_print_config();
         for layers in 0..=3 {
             c.insert("wall_loops", Value::Int(layers));
@@ -197,6 +158,7 @@ mod tests {
 
 #[cfg(test)]
 mod projects {
+    use orca_config::Value;
     use super::*;
     use orca_project::{EmbeddedPreset, PresetKind, Project};
     #[test]

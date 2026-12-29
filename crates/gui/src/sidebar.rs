@@ -1,5 +1,5 @@
 //! egui equivalents of Tab, OptionsGroup and Field.
-use crate::{App, settings};
+use crate::{App, rules, settings};
 use eframe::egui::*;
 use orca_config::{
     Value,
@@ -130,6 +130,29 @@ impl App {
         if response.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
             self.settings.query.clear();
         }
+        let c = &self.editor.scene.config;
+        let count = c.floats("nozzle_diameter").map_or(1, |v| v.len().max(1));
+        self.settings.variant = self.settings.variant.min(count - 1);
+        if count > 1 {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(self.cat.gettext("Extruder"));
+                for i in 0..count {
+                    ui.selectable_value(&mut self.settings.variant, i, (i + 1).to_string());
+                }
+            });
+        }
+        let variant = self.settings.variant;
+        let bambu = self
+            .settings
+            .bundle
+            .as_ref()
+            .and_then(|b| b.vendors.get("BBL"))
+            .is_some_and(|v| v.models.contains_key(c.string("printer_model").unwrap_or_default()));
+        let rules = match self.settings.tab {
+            "Printer" => rules::printer(c, variant, bambu, self.settings.mode >= Mode::Expert, false),
+            "Filament" => rules::filament(c, variant, bambu),
+            _ => rules::process(c, variant, true, bambu, false),
+        };
         let query = self.settings.query.trim().to_lowercase();
         let tab = self.settings.tab;
         ui.horizontal_wrapped(|ui| {
@@ -145,7 +168,7 @@ impl App {
         ScrollArea::vertical().id_salt("fields").auto_shrink([false, false]).show(ui, |ui| {
             let mut last = "";
             for (index, (page, group, key)) in settings::fields(tab).enumerate() {
-                if PRINT_CONFIG.get(key).is_some_and(|d| d.mode > self.settings.mode) {
+                if !rules.visible(key) || PRINT_CONFIG.get(key).is_some_and(|d| d.mode > self.settings.mode) {
                     continue;
                 }
                 if query.is_empty() {
@@ -166,11 +189,11 @@ impl App {
                     ui.separator();
                     last = group;
                 }
-                ui.push_id(index, |ui| self.field(ui, key));
+                ui.push_id(index, |ui| self.field(ui, key, rules.enabled(key), bambu));
             }
         });
     }
-    fn field(&mut self, ui: &mut Ui, key: &'static str) {
+    fn field(&mut self, ui: &mut Ui, key: &'static str, enabled: bool, bambu: bool) {
         let Some(def) = PRINT_CONFIG.get(key) else {
             ui.add_enabled(false, Label::new(key));
             return;
@@ -183,7 +206,7 @@ impl App {
         };
         let Ok(original) = option.serialize() else { return };
         let mut commit = None;
-        ui.add_enabled_ui(!def.readonly && settings::enabled(c, key), |ui| {
+        ui.add_enabled_ui(!def.readonly && enabled, |ui| {
             ui.horizontal(|ui| {
                 ui.add_sized([ui.available_width() * 0.5, 20.], Label::new(&label).truncate())
                     .on_hover_text(format!("{label}\n{}", self.cat.gettext(def.tooltip)));
@@ -231,6 +254,20 @@ impl App {
                 let opt = s.config.get_mut(key).ok_or("Missing option")?;
                 if !opt.deserialize(&value, false).map_err(|e| e.to_string())? {
                     return Err(format!("Invalid value for {key}"));
+                }
+                let rules = match self.settings.tab {
+                    "Printer" => rules::printer(
+                        &s.config,
+                        self.settings.variant,
+                        bambu,
+                        self.settings.mode >= Mode::Expert,
+                        false,
+                    ),
+                    "Filament" => rules::filament(&s.config, self.settings.variant, bambu),
+                    _ => rules::process(&s.config, self.settings.variant, true, bambu, false),
+                };
+                for (key, value) in rules.corrections {
+                    s.config.set(key, value).map_err(|e| e.to_string())?;
                 }
                 if let Some(error) = s.config.validate(false).get(key) {
                     return Err(format!("{key}: {error}"));
