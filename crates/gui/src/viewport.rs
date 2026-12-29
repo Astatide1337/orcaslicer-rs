@@ -243,11 +243,8 @@ impl App {
             }
         }
         if let Some(&i) = scene.selected.first() {
-            let bounds = scene.model.objects[i].bounding_box_exact();
-            let center = Vec3::from_array(bounds.center().map(|x| x as f32));
-            let start = project(center);
             // `Selection::render_bounding_box`: the corners of the box around the selection.
-            let mut around = bounds;
+            let mut around = scene.model.objects[i].bounding_box_exact();
             for &i in &scene.selected {
                 let b = scene.model.objects[i].bounding_box_exact();
                 around.merge(b.min);
@@ -279,38 +276,8 @@ impl App {
                     }
                 }
             }
-            let mut edit = None;
-            for (axis, color) in [Color32::RED, Color32::from_rgb(29, 165, 65), Color32::BLUE].into_iter().enumerate() {
-                let direction = project(center + Vec3::AXES[axis]) - start;
-                if direction.length() < 0.05 {
-                    continue;
-                }
-                let unit = direction.normalized();
-                let end =
-                    project(center + Vec3::AXES[axis] * (bounds.size()[axis] as f32 * 0.5 + 20. / cam.zoom as f32));
-                let handle =
-                    ui.interact(Rect::from_center_size(end, Vec2::splat(20.)), Id::new(("axis", axis)), Sense::drag());
-                let painter = ui.painter_at(rect);
-                painter.line_segment([start, end], Stroke::new(2., color));
-                match self.tool {
-                    Tool::Move => painter.arrow(end - unit * 18., unit * 18., Stroke::new(3., color)),
-                    Tool::Rotate => {
-                        painter.circle_stroke(end, 7., Stroke::new(3., color));
-                    }
-                    Tool::Scale => {
-                        painter.rect_filled(Rect::from_center_size(end, Vec2::splat(13.)), 1., color);
-                    }
-                }
-                if handle.dragged() {
-                    let scale = if self.tool == Tool::Move { direction.length() } else { 1. };
-                    edit = Some((axis, (handle.drag_delta().dot(unit) / scale) as f64));
-                }
-            }
-            if let Some((axis, delta)) = edit
-                && let Err(e) = self.editor.transform(self.tool, axis, delta, true)
-            {
-                self.message = e;
-            }
         }
+        self.tool_canvas(ui, rect, m);
+        self.tool_window(ui.ctx(), rect);
     }
 }

@@ -32,6 +32,7 @@ mod job;
 mod layers;
 mod links;
 mod logging;
+mod manipulation;
 #[cfg(unix)]
 mod mcp;
 mod mesh_export;
@@ -204,7 +205,7 @@ struct App {
     view: Option<Arc<render::View>>,
     fit: bool,
     previous_size: Option<V2>,
-    tool: Tool,
+    tool: Option<Tool>,
     dark: bool,
     calibration: Option<calibration::Dialog>,
     cloning: Option<clone::Form>,
@@ -248,7 +249,7 @@ impl App {
             view: None,
             fit: true,
             previous_size: None,
-            tool: Tool::Move,
+            tool: None,
             dark: false,
             calibration: None,
             cloning: None,
@@ -581,17 +582,18 @@ impl App {
                 };
                 let d = self.camera.step(direction, mods.shift, mods.command);
                 if let Err(e) = self.editor.edit(|scene| {
-                    for &i in &scene.selected {
-                        scene.model.objects[i].translate_instances(d);
+                    if let Some(places) = scene.places() {
+                        scene.translate(&places, d.into(), manipulation::Space::World);
+                        scene.land(&places, Tool::Move);
                     }
                     Ok(())
                 }) {
                     self.message = e;
                 }
             }
-            "gizmo_move" => self.tool = Tool::Move,
-            "gizmo_rotate" => self.tool = Tool::Rotate,
-            "gizmo_scale" => self.tool = Tool::Scale,
+            "gizmo_move" => self.toggle_tool(Tool::Move),
+            "gizmo_rotate" => self.toggle_tool(Tool::Rotate),
+            "gizmo_scale" => self.toggle_tool(Tool::Scale),
             "zoom_in" | "zoom_out" => self.camera.wheel(if id == "zoom_in" { 1. } else { -1. }, 0.01),
             key if key.starts_with("view_") => {
                 self.camera.view(key);
@@ -1156,7 +1158,7 @@ mod project_tests {
 mod drag_tests {
     use super::*;
     #[test]
-    fn pointer_drags_on_value_and_axis_undo_once() {
+    fn pointer_drags_on_handles_undo_once() {
         let ctx = Context::default();
         let mut app = App::new(Path::new("."));
         app.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"));
@@ -1169,11 +1171,16 @@ mod drag_tests {
             };
             let _ = ctx.run(raw, |ctx| app.draw(ctx, None));
         };
-        frame(&mut app, vec![]);
-        for id in [app.prepare.x_field.unwrap(), Id::new(("axis", 0usize))] {
+        for (tool, id) in [
+            (Tool::Move, Id::new(("axis", 0usize))),
+            (Tool::Rotate, Id::new(("axis", 2usize))),
+            (Tool::Scale, Id::new(("size", 1usize))),
+            (Tool::Scale, Id::new(("size", 8usize))),
+        ] {
+            app.tool = Some(tool);
             frame(&mut app, vec![]);
             frame(&mut app, vec![]);
-            let pos = ctx.read_response(id).expect("visible field or handle").rect.center();
+            let pos = ctx.read_response(id).expect("visible handle").rect.center();
             frame(&mut app, vec![Event::PointerMoved(pos)]);
             let button = |pos, pressed| Event::PointerButton {
                 pos,

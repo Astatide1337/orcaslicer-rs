@@ -74,12 +74,19 @@ pub struct Editor {
     /// What the last arranging has to say.
     pub notices: Vec<orca_plates::Notice>,
     pub relocated: Vec<Relocated>,
+    /// Parts that a tool holds, and the tool.
+    pub landing: Option<(crate::manipulation::Places, Tool)>,
 }
 
 impl Editor {
     pub fn end_drag(&mut self) {
         // The purge bar waits until the parts are let go.
         if std::mem::take(&mut self.dragging) {
+            if let Some((places, tool)) = self.landing.take() {
+                self.scene.land(&places, tool);
+                let _ = self.scene.plates.reload_all_objects(&self.scene.model);
+                self.revision += 1;
+            }
             let purge = self.scene.sync_purge_tower().unwrap_or(true);
             let moved = self.settle(true);
             if purge || moved {
@@ -87,6 +94,7 @@ impl Editor {
             }
         }
     }
+    #[cfg(test)]
     pub fn transform(&mut self, tool: Tool, axis: usize, delta: f64, drag: bool) -> Result<(), String> {
         if delta == 0. {
             return Ok(());
@@ -468,12 +476,20 @@ impl Editor {
     }
 }
 
-#[derive(Default, PartialEq, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Tool {
-    #[default]
     Move,
     Rotate,
     Scale,
+}
+impl Tool {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Move => "gizmo_move",
+            Self::Rotate => "gizmo_rotate",
+            Self::Scale => "gizmo_scale",
+        }
+    }
 }
 impl Scene {
     /// The selected objects, or one object holding only the selected part.
@@ -572,41 +588,17 @@ impl Scene {
         let low = |i: usize| self.plates.shapes.bed.iter().map(|p| p[i]).reduce(f64::min).unwrap_or(0.);
         [x + low(0) + w / 2., y + low(1) + h / 2., 0.]
     }
+    /// Moves by mm, turns by degrees or grows by percent.
     pub fn transform(&mut self, tool: Tool, axis: usize, delta: f64) {
-        let focus = self.focus();
-        for &i in &self.selected {
-            let o = &mut self.model.objects[i];
-            let part = o.volumes.iter().position(|v| Some(v.id) == focus);
-            let one = o.instances.iter().any(|v| Some(v.id) == focus);
-            let targets = o
-                .instances
-                .iter_mut()
-                .filter(|v| part.is_none() && (!one || Some(v.id) == focus))
-                .map(|v| &mut v.transform)
-                .chain(o.volumes.iter_mut().filter(|v| Some(v.id) == focus).map(|v| &mut v.transform));
-            for t in targets {
-                match tool {
-                    Tool::Move => {
-                        let mut v = t.offset();
-                        v[axis] += delta;
-                        t.set_offset(v);
-                    }
-                    Tool::Rotate => {
-                        let mut v = t.decompose().map_or([0.; 3], |d| d.angles());
-                        v[axis] += delta.to_radians();
-                        t.set_rotation(v);
-                    }
-                    Tool::Scale => {
-                        let mut v = t.decompose().map_or([1.; 3], |d| d.scaling_factor());
-                        v[axis] = (v[axis] + delta / 100.).max(0.001);
-                        t.set_scaling_factor(v);
-                    }
-                }
-            }
-            if tool != Tool::Move && part.is_none() && !one {
-                o.ensure_on_bed(false);
-            }
+        use crate::manipulation::Space::World;
+        let Some(places) = self.places() else { return };
+        let by = glam::DVec3::AXES[axis];
+        match tool {
+            Tool::Move => self.translate(&places, by * delta, World),
+            Tool::Rotate => self.rotate(&places, (by * delta.to_radians()).into(), World, false),
+            Tool::Scale => self.resize(&places, (by * delta / 100. + 1.).into(), glam::DVec3::ZERO, World),
         }
+        self.land(&places, tool);
     }
 }
 

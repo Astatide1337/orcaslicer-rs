@@ -189,7 +189,7 @@ pub(super) struct Drag {
 }
 
 /// Two points under the pointer. The far end of a perspective view has no place of its own.
-fn ray(m: Mat4, p: V2) -> (Vec3, Vec3) {
+pub(crate) fn ray(m: Mat4, p: V2) -> (Vec3, Vec3) {
     let back = m.inverse();
     (back.project_point3(p.extend(0.)), back.project_point3(p.extend(0.5)))
 }
@@ -245,7 +245,9 @@ impl App {
                 Held::Tower(plate, place) => s.drag_tower(plate, (place + to - drag.start).xy()),
                 Held::Parts => {
                     let by = to - drag.last;
-                    (0..3).filter(|&k| by[k] != 0.).for_each(|k| s.transform(Tool::Move, k, by[k].into()));
+                    if let Some(places) = s.places() {
+                        s.translate(&places, by.as_dvec3(), manipulation::Space::World);
+                    }
                     Ok(())
                 }
             });

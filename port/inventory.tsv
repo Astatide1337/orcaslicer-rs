@@ -984,8 +984,8 @@ src/slic3r/GUI/GUI_Preview.hpp	213	partial	crates/gui/src/preview.rs	oracle/gui/
 src/slic3r/GUI/GUI_Utils.cpp	747	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/GUI_Utils.hpp	546	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/GUI_UtilsMac.mm	127	todo		
-src/slic3r/GUI/Gizmos/GLGizmoAlignment.cpp	767	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
-src/slic3r/GUI/Gizmos/GLGizmoAlignment.hpp	109	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
+src/slic3r/GUI/Gizmos/GLGizmoAlignment.cpp	767	ported	crates/gui/src/manipulation.rs,crates/gui/src/manipulation/tools.rs	cargo test -p orca-gui,oracle/gui/flow.py
+src/slic3r/GUI/Gizmos/GLGizmoAlignment.hpp	109	ported	crates/gui/src/manipulation.rs,crates/gui/src/manipulation/tools.rs	cargo test -p orca-gui,oracle/gui/flow.py
 src/slic3r/GUI/Gizmos/GLGizmoAssembly.cpp	203	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoAssembly.hpp	45	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoBase.cpp	551	todo		
@@ -1008,30 +1008,30 @@ src/slic3r/GUI/Gizmos/GLGizmoMeshBoolean.cpp	539	partial	crates/gui,crates/gui/s
 src/slic3r/GUI/Gizmos/GLGizmoMeshBoolean.hpp	104	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoMmuSegmentation.cpp	1190	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoMmuSegmentation.hpp	188	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
-src/slic3r/GUI/Gizmos/GLGizmoMove.cpp	470	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
-src/slic3r/GUI/Gizmos/GLGizmoMove.hpp	93	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
+src/slic3r/GUI/Gizmos/GLGizmoMove.cpp	470	partial	crates/gui,crates/gui/src/gizmo.rs,crates/gui/src/manipulation.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
+src/slic3r/GUI/Gizmos/GLGizmoMove.hpp	93	partial	crates/gui,crates/gui/src/gizmo.rs,crates/gui/src/manipulation.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoPainterBase.cpp	1974	partial	crates/gui,crates/gui/src/painting.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoPainterBase.hpp	417	partial	crates/gui,crates/gui/src/painting.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
-src/slic3r/GUI/Gizmos/GLGizmoRotate.cpp	784	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
-src/slic3r/GUI/Gizmos/GLGizmoRotate.hpp	221	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
+src/slic3r/GUI/Gizmos/GLGizmoRotate.cpp	784	partial	crates/gui,crates/gui/src/gizmo.rs,crates/gui/src/manipulation.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
+src/slic3r/GUI/Gizmos/GLGizmoRotate.hpp	221	partial	crates/gui,crates/gui/src/gizmo.rs,crates/gui/src/manipulation.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoSVG.cpp	2317	partial	crates/gui/src/operations/svg.rs	oracle/gui/gizmos.py,cargo test -p orca-gui edit_embedded_side_svg
 src/slic3r/GUI/Gizmos/GLGizmoSVG.hpp	206	partial	crates/gui/src/operations/svg.rs	oracle/gui/gizmos.py,cargo test -p orca-gui edit_embedded_side_svg
-src/slic3r/GUI/Gizmos/GLGizmoScale.cpp	549	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
-src/slic3r/GUI/Gizmos/GLGizmoScale.hpp	121	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
+src/slic3r/GUI/Gizmos/GLGizmoScale.cpp	549	partial	crates/gui,crates/gui/src/gizmo.rs,crates/gui/src/manipulation.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
+src/slic3r/GUI/Gizmos/GLGizmoScale.hpp	121	partial	crates/gui,crates/gui/src/gizmo.rs,crates/gui/src/manipulation.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoSeam.cpp	357	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoSeam.hpp	67	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoSimplify.cpp	740	partial	crates/edit/src/simplify.rs,crates/gui/src/gizmo.rs,crates/gui/src/edit_worker.rs	oracle/edit/run.sh,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoSimplify.hpp	160	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.cpp	8990	partial	crates/gui,crates/gui/src/painting.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/palette_source.py
 src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.hpp	1301	partial	crates/gui,crates/gui/src/painting.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/palette_source.py
-src/slic3r/GUI/Gizmos/GLGizmoUtils.cpp	193	todo		
-src/slic3r/GUI/Gizmos/GLGizmoUtils.hpp	40	todo		
+src/slic3r/GUI/Gizmos/GLGizmoUtils.cpp	193	partial	crates/gui/src/manipulation.rs,crates/gui/src/manipulation/tools.rs	cargo test -p orca-gui,oracle/gui/flow.py
+src/slic3r/GUI/Gizmos/GLGizmoUtils.hpp	40	partial	crates/gui/src/manipulation.rs,crates/gui/src/manipulation/tools.rs	cargo test -p orca-gui,oracle/gui/flow.py
 src/slic3r/GUI/Gizmos/GLGizmosCommon.cpp	445	partial	crates/gui/src/section.rs,crates/gui/src/render.rs	cargo test -p orca-gui section
 src/slic3r/GUI/Gizmos/GLGizmosCommon.hpp	273	partial	crates/gui/src/section.rs,crates/gui/src/render.rs	cargo test -p orca-gui section
 src/slic3r/GUI/Gizmos/GLGizmosManager.cpp	1580	partial	crates/gui/src/gizmo.rs	oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmosManager.hpp	396	partial	crates/gui/src/gizmo.rs	oracle/gui/gizmos.py
-src/slic3r/GUI/Gizmos/GizmoObjectManipulation.cpp	1559	todo		
-src/slic3r/GUI/Gizmos/GizmoObjectManipulation.hpp	207	todo		
+src/slic3r/GUI/Gizmos/GizmoObjectManipulation.cpp	1559	ported	crates/gui/src/manipulation.rs,crates/gui/src/manipulation/tools.rs	cargo test -p orca-gui,oracle/gui/flow.py
+src/slic3r/GUI/Gizmos/GizmoObjectManipulation.hpp	207	ported	crates/gui/src/manipulation.rs,crates/gui/src/manipulation/tools.rs	cargo test -p orca-gui,oracle/gui/flow.py
 src/slic3r/GUI/GradientCurveEditor.cpp	524	todo		
 src/slic3r/GUI/GradientCurveEditor.hpp	124	todo		
 src/slic3r/GUI/GuiColor.cpp	46	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
@@ -1285,8 +1285,8 @@ src/slic3r/GUI/SelectMachine.cpp	7272	partial	orca-device,crates/gui/src/device/
 src/slic3r/GUI/SelectMachine.hpp	691	partial	crates/gui/src/device/mapping.rs,crates/gui/src/device/controls.rs	oracle/gui/tables.py
 src/slic3r/GUI/SelectMachinePop.cpp	1113	partial	Codex	Select and search caller-attached LAN sessions. Access-code connection and local credential removal require a discovery/authentication provider.
 src/slic3r/GUI/SelectMachinePop.hpp	238	partial	Codex	Select and search caller-attached LAN sessions. Access-code connection and local credential removal require a discovery/authentication provider.
-src/slic3r/GUI/Selection.cpp	3465	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/Selection.hpp	489	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/Selection.cpp	3465	partial	crates/gui,crates/gui/src/manipulation.rs	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/Selection.hpp	489	partial	crates/gui,crates/gui/src/manipulation.rs	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/SendMultiMachinePage.cpp	1796	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/SendMultiMachinePage.hpp	226	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/SendSystemInfoDialog.cpp	832	na	Codex	The only constructor call is in show_send_system_info_dialog_if_needed, which has no caller in pinned src.
