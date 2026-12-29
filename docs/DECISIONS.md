@@ -26,6 +26,8 @@ The x86-64 build has no fused multiply-add. On aarch64 clang may fuse, so upstre
 
 Rounding also depends on the C library, whose sine and power functions change between versions. The reference takes them from the system, so its own results do too: 11 of 4,000 tower requests differ in the last digits between glibc 2.39 and 2.44. The port uses the same functions and agreed with the reference under both. An oracle therefore has to run both programs with one library, and stored answers have to be the same under both versions.
 
+Texture projection has the same constraint. For seeds 601 and 903 (1,000 iterations each), 270 of 4,024 C++ meshes differed between these libraries, 241 spherical and 29 cylindrical. In the sixth request of seed 601, rounding in atan2f changes the longitude, sampled height and finally vertex 5. Rust matched all 4,024 C++ results on each library. Keep that case in the live run and use another spherical projection (line 30 of seed 601) for the portable replay.
+
 ## 4. Tests
 
 Each unit has a C++ oracle in `oracle/` and a Rust replay program that reads the same input and prints the same format. Generated cases that matter are stored as fixtures so `cargo test` works without upstream. Large random runs use the live oracle.
