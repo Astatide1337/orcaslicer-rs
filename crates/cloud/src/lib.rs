@@ -1,9 +1,15 @@
 //! Open-source Orca preset sync and encrypted session persistence.
 #![forbid(unsafe_code)]
 
+mod auth;
+#[cfg(target_os = "linux")]
+mod secret_service;
 mod secrets;
 mod sync;
 
+pub use auth::{OAuth, Session, SessionStore};
+#[cfg(target_os = "linux")]
+pub use secret_service::SecretService;
 pub use secrets::TokenFile;
 pub use sync::{Cloud, CloudError, CreatedProfile, Profile, Pull, Push, profile_id};
 
