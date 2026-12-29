@@ -43,8 +43,8 @@ impl GCodeProcessor {
         let bbl = config.printer_model.is_empty() || config.printer_model.starts_with("Bambu Lab");
         let mut p = Self::with_printer(config, bbl);
         if orca {
-            p.result.settings.load(&dynamic);
-            if dynamic.bool("single_extruder_multi_material") == Some(true) {
+            p.result.settings.load(&dynamic, &p.config);
+            if p.config.single_extruder_multi_material {
                 p.config.extruder_offset.truncate(1);
             } else {
                 p.status.file_offsets_by_filament = true;
