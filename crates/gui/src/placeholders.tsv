@@ -1,219 +1,216 @@
-[Global] Slicing State/Read Only	zhop
-[Global] Slicing State/Read Write	e_position[]
-[Global] Slicing State/Read Write	e_restart_extra[]
-[Global] Slicing State/Read Write	e_retracted[]
-[Global] Slicing State/Read Write	position[]
-Slicing State	curr_bed_type
-Slicing State	current_extruder
-Slicing State	current_object_idx
-Slicing State	has_single_extruder_multi_material_priming
-Slicing State	has_wipe_tower
-Slicing State	imex_mode
-Slicing State	imex_mode_gcode
-Slicing State	imex_mode_index
-Slicing State	in_head_wrap_detect_zone
-Slicing State	initial_extruder
-Slicing State	initial_filament_type
-Slicing State	initial_no_support_extruder
-Slicing State	initial_tool
-Slicing State	is_extruder_used[]
-Slicing State	num_extruders
-Print Statistics	extruded_volume[]
-Print Statistics	extruded_volume_total
-Print Statistics	extruded_weight[]
-Print Statistics	extruded_weight_total
-Print Statistics	normal_print_time
-Print Statistics	num_printing_extruders
-Print Statistics	print_time
-Print Statistics	print_time_day
-Print Statistics	print_time_hour
-Print Statistics	print_time_minute
-Print Statistics	print_time_sec
-Print Statistics	print_time_total_sec
-Print Statistics	printing_filament_types
-Print Statistics	silent_print_time
-Print Statistics	total_cost
-Print Statistics	total_layer_count
-Print Statistics	total_toolchanges
-Print Statistics	total_weight
-Print Statistics	total_wipe_tower_cost
-Print Statistics	total_wipe_tower_filament
-Print Statistics	used_filament
-Print Statistics	used_filament_length
-Objects Info	input_filename
-Objects Info	input_filename_base
-Objects Info	num_instances
-Objects Info	num_objects
-Objects Info	plate_name
-Objects Info	scale[]
-Dimensions	first_layer_center_no_wipe_tower[]
-Dimensions	first_layer_height
-Dimensions	first_layer_print_convex_hull[]
-Dimensions	first_layer_print_max[]
-Dimensions	first_layer_print_min[]
-Dimensions	first_layer_print_size[]
-Dimensions	print_bed_max[]
-Dimensions	print_bed_min[]
-Dimensions	print_bed_size[]
-Temperatures	bed_temperature[]
-Temperatures	bed_temperature_initial_layer[]
-Temperatures	bed_temperature_initial_layer_single
-Temperatures	chamber_minimal_temperature[]
-Temperatures	chamber_temperature[]
-Temperatures	first_layer_bed_temperature[]
-Temperatures	first_layer_temperature[]
-Temperatures	overall_chamber_temperature
-Timestamps	day
-Timestamps	hour
-Timestamps	minute
-Timestamps	month
-Timestamps	second
-Timestamps	timestamp
-Timestamps	year
-Presets	filament_preset
-Presets	physical_printer_preset
-Presets	print_preset
-Presets	printer_preset
-@machine_end_gcode	layer_num
-@machine_end_gcode	layer_z
-@machine_end_gcode	max_layer_z
-@machine_end_gcode	filament_extruder_id
-@machine_end_gcode	current_filament_id
-@machine_end_gcode	current_extruder_id
-@machine_end_gcode	current_nozzle_id
-@machine_end_gcode	nozzle_diameter_at_nozzle_id[]
-@machine_end_gcode	nozzle_volume_types[]
-@before_layer_change_gcode	layer_num
-@before_layer_change_gcode	layer_z
-@before_layer_change_gcode	max_layer_z
-@layer_change_gcode	layer_num
-@layer_change_gcode	layer_z
-@layer_change_gcode	max_layer_z
-@layer_change_gcode	most_used_physical_extruder_id
-@layer_change_gcode	current_filament_id
-@layer_change_gcode	current_nozzle_id
-@layer_change_gcode	curr_y_acceleration_limit
-@layer_change_gcode	curr_accumulated_mass
-@layer_change_gcode	previous_layer_mass
-@layer_change_gcode	curr_layer_mass
-@time_lapse_gcode	layer_num
-@time_lapse_gcode	layer_z
-@time_lapse_gcode	max_layer_z
-@time_lapse_gcode	most_used_physical_extruder_id
-@time_lapse_gcode	curr_physical_extruder_id
-@time_lapse_gcode	timelapse_pos_x
-@time_lapse_gcode	timelapse_pos_y
-@time_lapse_gcode	has_timelapse_safe_pos
-@time_lapse_gcode	timelapse_inline_photo
-@time_lapse_gcode	farthest_point_timelapse_enabled
-@time_lapse_gcode	clear_to_x0
-@wrapping_detection_gcode	layer_num
-@wrapping_detection_gcode	layer_z
-@wrapping_detection_gcode	max_layer_z
-@wrapping_detection_gcode	most_used_physical_extruder_id
-@wrapping_detection_gcode	curr_physical_extruder_id
-@change_filament_gcode	layer_num
-@change_filament_gcode	layer_z
-@change_filament_gcode	max_layer_z
-@change_filament_gcode	next_extruder
-@change_filament_gcode	previous_extruder
-@change_filament_gcode	current_hotend
-@change_filament_gcode	next_hotend
-@change_filament_gcode	current_nozzle_id
-@change_filament_gcode	next_nozzle_id
-@change_filament_gcode	current_filament_id
-@change_filament_gcode	next_filament_id
-@change_filament_gcode	old_extruder_variant
-@change_filament_gcode	new_extruder_variant
-@change_filament_gcode	nozzle_diameter_at_nozzle_id[]
-@change_filament_gcode	nozzle_volume_types[]
-@change_filament_gcode	filament_retract_length_nc
-@change_filament_gcode	new_extruder_retracted_length
-@change_filament_gcode	outer_wall_volumetric_speed
-@change_filament_gcode	first_flush_volume
-@change_filament_gcode	flush_length_1
-@change_filament_gcode	flush_length_2
-@change_filament_gcode	flush_length_3
-@change_filament_gcode	flush_length_4
-@change_filament_gcode	flush_length
-@change_filament_gcode	flush_volumetric_speeds[]
-@change_filament_gcode	flush_temperatures[]
-@change_filament_gcode	filament_cooling_before_tower[]
-@change_filament_gcode	wipe_avoid_perimeter
-@change_filament_gcode	wipe_avoid_pos_x
-@change_filament_gcode	is_prime_tower_interface
-@change_filament_gcode	filament_tower_interface_purge_volume
-@change_filament_gcode	filament_tower_interface_print_temp
-@change_filament_gcode	wipe_tower_wait_pos_x
-@change_filament_gcode	wipe_tower_wait_pos_y
-@change_filament_gcode	wipe_tower_wait_pos_valid
-@change_filament_gcode	wipe_tower_center_pos_x
-@change_filament_gcode	wipe_tower_center_pos_y
-@change_filament_gcode	wipe_tower_center_pos_valid
-@change_filament_gcode	temperature[]
-@change_filament_gcode	nozzle_temperature[]
-@change_filament_gcode	first_layer_temperature[]
-@change_filament_gcode	nozzle_temperature_initial_layer[]
-@change_filament_gcode	new_filament_e_feedrate
-@change_filament_gcode	new_filament_temp
-@change_filament_gcode	new_retract_length
-@change_filament_gcode	new_retract_length_toolchange
-@change_filament_gcode	old_filament_e_feedrate
-@change_filament_gcode	old_filament_temp
-@change_filament_gcode	old_retract_length
-@change_filament_gcode	old_retract_length_toolchange
-@change_filament_gcode	relative_e_axis
-@change_filament_gcode	second_flush_volume
-@change_filament_gcode	toolchange_count
-@change_filament_gcode	toolchange_z
-@change_filament_gcode	travel_point_1_x
-@change_filament_gcode	travel_point_1_y
-@change_filament_gcode	travel_point_2_x
-@change_filament_gcode	travel_point_2_y
-@change_filament_gcode	travel_point_3_x
-@change_filament_gcode	travel_point_3_y
-@change_filament_gcode	x_after_toolchange
-@change_filament_gcode	y_after_toolchange
-@change_filament_gcode	z_after_toolchange
-@change_extrusion_role_gcode	layer_num
-@change_extrusion_role_gcode	layer_z
-@change_extrusion_role_gcode	extrusion_role
-@change_extrusion_role_gcode	last_extrusion_role
-@filament_change_extrusion_role_gcode	layer_num
-@filament_change_extrusion_role_gcode	layer_z
-@filament_change_extrusion_role_gcode	extrusion_role
-@filament_change_extrusion_role_gcode	last_extrusion_role
-@process_change_extrusion_role_gcode	layer_num
-@process_change_extrusion_role_gcode	layer_z
-@process_change_extrusion_role_gcode	extrusion_role
-@process_change_extrusion_role_gcode	last_extrusion_role
-@filament_start_gcode	layer_num
-@filament_start_gcode	layer_z
-@filament_start_gcode	max_layer_z
-@filament_start_gcode	filament_extruder_id
-@filament_start_gcode	current_filament_id
-@filament_start_gcode	current_extruder_id
-@filament_start_gcode	current_nozzle_id
-@filament_start_gcode	nozzle_diameter_at_nozzle_id[]
-@filament_start_gcode	nozzle_volume_types[]
-@filament_start_gcode	retraction_distance_when_cut
-@filament_start_gcode	long_retraction_when_cut
-@filament_start_gcode	temperature[]
-@filament_start_gcode	nozzle_temperature[]
-@filament_start_gcode	first_layer_temperature[]
-@filament_start_gcode	nozzle_temperature_initial_layer[]
-@filament_end_gcode	layer_num
-@filament_end_gcode	layer_z
-@filament_end_gcode	max_layer_z
-@filament_end_gcode	filament_extruder_id
-@filament_end_gcode	current_filament_id
-@filament_end_gcode	current_extruder_id
-@filament_end_gcode	current_nozzle_id
-@filament_end_gcode	nozzle_diameter_at_nozzle_id[]
-@filament_end_gcode	nozzle_volume_types[]
-@filament_end_gcode	retraction_distance_when_cut
-@filament_end_gcode	long_retraction_when_cut
-@filament_end_gcode	temperature[]
-@filament_end_gcode	nozzle_temperature[]
-@filament_end_gcode	first_layer_temperature[]
-@filament_end_gcode	nozzle_temperature_initial_layer[]
+[Global] Slicing State/Read Only	zhop	float	Current Z-hop	Contains Z-hop present at the beginning of the custom G-code block.
+[Global] Slicing State/Read Write	e_position	float[]	Absolute E position	Current position of the extruder axis. Only used with absolute extruder addressing.
+[Global] Slicing State/Read Write	e_restart_extra	float[]	Extra de-retraction	Currently planned extra extruder priming after de-retraction.
+[Global] Slicing State/Read Write	e_retracted	float[]	Retraction	Retraction state at the beginning of the custom G-code block. If the custom G-code moves the extruder axis, it should write to this variable so OrcaSlicer de-retracts correctly when it gets control back.
+[Global] Slicing State/Read Write	position	float[]	Position	Position of the extruder at the beginning of the custom G-code block. If the custom G-code travels somewhere else, it should write to this variable so OrcaSlicer knows where it travels from when it gets control back.
+Slicing State	curr_bed_type	string	Current bed type	Name of the currently selected bed plate type (e.g. 'Textured PEI Plate', 'Smooth High Temp Plate').
+Slicing State	current_extruder	integer	Current extruder	Zero-based index of currently used extruder.
+Slicing State	current_object_idx	integer	Current object index	Specific for sequential printing. Zero-based index of currently printed object.
+Slicing State	has_single_extruder_multi_material_priming	bool	Has single extruder MM priming	Are the extra multi-material priming regions used in this print?
+Slicing State	has_wipe_tower	bool	Has wipe tower	Whether or not wipe tower is being generated in the print.
+Slicing State	imex_mode	string	IDEX/IQEX active mode	Name of the active IDEX/IQEX parallel print mode for this plate (e.g. 'primary', 'mirror', 'copy'). Empty string if IDEX/IQEX is not enabled.
+Slicing State	imex_mode_gcode	string	IDEX/IQEX active mode G-code	The raw mode G-code template for the active IDEX/IQEX parallel print mode, after placeholder evaluation. Globals defined here flow into machine_start_gcode.
+Slicing State	imex_mode_index	integer	IDEX/IQEX active mode index	Zero-based index of the active IDEX/IQEX parallel print mode within imex_mode_names.
+Slicing State	in_head_wrap_detect_zone	bool	In head wrap detect zone	Indicates if the first layer overlaps with the head wrap zone.
+Slicing State	initial_extruder	integer	Initial extruder	Zero-based index of the first extruder used in the print. Same as initial_tool.
+Slicing State	initial_no_support_extruder	integer	Initial no support extruder	Zero-based index of the first extruder used for printing without support. Same as initial_no_support_tool.
+Slicing State	initial_tool	integer	Initial tool	Zero-based index of the first extruder used in the print. Same as initial_extruder.
+Slicing State	is_extruder_used	bool[]	Is extruder used?	Vector of booleans stating whether a given extruder is used in the print.
+Slicing State	num_extruders	integer	Number of extruders	Total number of extruders, regardless of whether they are used in the current print.
+Print Statistics	extruded_volume	float[]	Volume per extruder	Total filament volume extruded per extruder during the entire print.
+Print Statistics	extruded_volume_total	float	Total volume	Total volume of filament used during the entire print.
+Print Statistics	extruded_weight	float[]	Weight per extruder	Weight per extruder extruded during the entire print. Calculated from filament_density value in Filament Settings.
+Print Statistics	extruded_weight_total	float	Total weight	Total weight of the print. Calculated from filament_density value in Filament Settings.
+Print Statistics	normal_print_time	string	Print time (normal mode)	Estimated print time when printed in normal mode (i.e. not in silent mode). Same as print_time.
+Print Statistics	print_time	string	Print time (normal mode)	Estimated print time when printed in normal mode (i.e. not in silent mode). Same as normal_print_time.
+Print Statistics	print_time_day	string	Print time (days component)	Estimated print time day component (normal mode). Replaced with actual value during post-processing.
+Print Statistics	print_time_hour	string	Print time (hours component)	Estimated print time hour component (normal mode). Replaced with actual value during post-processing.
+Print Statistics	print_time_minute	string	Print time (minutes component)	Estimated print time minute component (normal mode). Replaced with actual value during post-processing.
+Print Statistics	print_time_sec	string	Print time (seconds component)	Estimated print time second component (normal mode). Replaced with actual value during post-processing.
+Print Statistics	print_time_total_sec	string	Print time (total seconds)	Total estimated print time in seconds. Replaced with actual value during post-processing.
+Print Statistics	silent_print_time	string	Print time (silent mode)	Estimated print time when printed in silent mode.
+Print Statistics	total_cost	float	Total cost	Total cost of all material used in the print. Calculated from filament_cost value in Filament Settings.
+Print Statistics	total_layer_count	integer	Total layer count	Number of layers in the entire print.
+Print Statistics	total_toolchanges	integer	Total tool changes	Number of tool changes during the print.
+Print Statistics	total_weight	float	Total weight	Total weight of the print. Calculated from filament_density value in Filament Settings.
+Print Statistics	total_wipe_tower_cost	float	Total wipe tower cost	Total cost of the material wasted on the wipe tower. Calculated from filament_cost value in Filament Settings.
+Print Statistics	total_wipe_tower_filament	float	Total wipe tower filament	Total length of filament used on the wipe tower, in mm.
+Print Statistics	used_filament	float	Used filament	Total length of filament used in the print.
+Print Statistics	used_filament_length	string	Filament length (meters)	Total filament length used in meters. Replaced with actual value during post-processing.
+Objects Info	input_filename	string	Full input filename	Source filename of the first object.
+Objects Info	input_filename_base	string	Input filename without extension	Source filename of the first object, without extension.
+Objects Info	num_instances	integer	Number of instances	Total number of object instances in the print, summed over all objects.
+Objects Info	num_objects	integer	Number of objects	Total number of objects in the print.
+Objects Info	plate_name	string	Plate name	Name of the plate sliced.
+Objects Info	scale	string[]	Scale per object	Contains a string with the information about what scaling was applied to the individual objects. Indexing of the objects is zero-based (first object has index 0).\nExample: 'x:100% y:50% z:100%'.
+Dimensions	first_layer_center_no_wipe_tower	float[]	First layer center without wipe tower	The vector has two elements: X and Y coordinate of the point. Values in mm.
+Dimensions	first_layer_height	float	First layer height	Height of the first layer.
+Dimensions	first_layer_print_convex_hull	point[]	First layer convex hull	Vector of points of the first layer convex hull. Each element has the following format:'[x, y]' (x and y are floating-point numbers in mm).
+Dimensions	first_layer_print_max	float[]	Top-right corner of the first layer bounding box	The vector has two elements: X and Y coordinate of the point. Values in mm.
+Dimensions	first_layer_print_min	float[]	Bottom-left corner of the first layer bounding box	The vector has two elements: X and Y coordinate of the point. Values in mm.
+Dimensions	first_layer_print_size	float[]	Size of the first layer bounding box	The vector has two elements: X and Y dimension of the bounding box. Values in mm.
+Dimensions	print_bed_max	float[]	Top-right corner of print bed bounding box	The vector has two elements: X and Y coordinate of the point. Values in mm.
+Dimensions	print_bed_min	float[]	Bottom-left corner of print bed bounding box	The vector has two elements: X and Y coordinate of the point. Values in mm.
+Dimensions	print_bed_size	float[]	Size of the print bed bounding box	The vector has two elements: X and Y dimension of the bounding box. Values in mm.
+Temperatures	bed_temperature	integer[]	Bed temperature	Vector of bed temperatures for each extruder/filament.
+Temperatures	bed_temperature_initial_layer	integer[]	First layer bed temperature	Vector of first layer bed temperatures for each extruder/filament. Provides the same value as first_layer_bed_temperature.
+Temperatures	bed_temperature_initial_layer_single	integer	First layer bed temperature (initial extruder)	First layer bed temperature for the initial extruder. Same as bed_temperature_initial_layer[initial_extruder]
+Temperatures	chamber_minimal_temperature	integer[]	Chamber minimal temperature	Vector of minimal chamber temperatures for each extruder/filament.
+Temperatures	chamber_temperature	integer[]	Chamber temperature	Vector of chamber temperatures for each extruder/filament.
+Temperatures	first_layer_bed_temperature	integer[]	First layer bed temperature	Vector of first layer bed temperatures for each extruder/filament. Provides the same value as bed_temperature_initial_layer.
+Temperatures	first_layer_temperature	integer[]	First layer temperature	Vector of first layer temperatures for each extruder/filament.
+Temperatures	overall_chamber_temperature	integer	Overall chamber temperature	Overall chamber temperature. This value is the maximum chamber temperature of any extruder/filament used.
+Timestamps	day	integer	Day	
+Timestamps	hour	integer	Hour	
+Timestamps	minute	integer	Minute	
+Timestamps	month	integer	Month	
+Timestamps	second	integer	Second	
+Timestamps	timestamp	string	Timestamp	String containing current time in yyyyMMdd-hhmmss format.
+Timestamps	year	integer	Year	
+Presets	filament_preset	string	Filament preset name	Names of the filament presets used for slicing. The variable is a vector containing one name for each extruder.
+Presets	physical_printer_preset	string	Physical printer name	Name of the physical printer used for slicing.
+Presets	print_preset	string	Print preset name	Name of the print preset used for slicing.
+Presets	printer_preset	string	Printer preset name	Name of the printer preset used for slicing.
+@before_layer_change_gcode	layer_num	integer	Layer number	Index of the current layer. The index is zero-based (first layer has index 0). Before the first layer starts, it is -1. In extrusion role change G-code, the index is one-based (first layer has index 1).
+@before_layer_change_gcode	layer_z	float	Layer Z	Height of the current layer above the print bed, measured to the top of the layer.
+@before_layer_change_gcode	max_layer_z	float	Maximal layer Z	Height of the last layer above the print bed.
+@change_extrusion_role_gcode	layer_num	integer	Layer number	Index of the current layer. The index is zero-based (first layer has index 0). Before the first layer starts, it is -1. In extrusion role change G-code, the index is one-based (first layer has index 1).
+@change_extrusion_role_gcode	layer_z	float	Layer Z	Height of the current layer above the print bed, measured to the top of the layer.
+@change_extrusion_role_gcode	extrusion_role	string	Extrusion role	The new extrusion role/type that is going to be used\nPossible values:\n["Perimeter", "ExternalPerimeter", "OverhangPerimeter", "InternalInfill", "SolidInfill", "TopSolidInfill", "BottomSurface", "BridgeInfill", "GapFill", "Ironing", "Skirt", "Brim", "SupportMaterial", "SupportMaterialInterface", "SupportTransition", "WipeTower", "Mixed"]
+@change_extrusion_role_gcode	last_extrusion_role	string	Last extrusion role	The previously used extrusion role/type\nPossible values:\n["Perimeter", "ExternalPerimeter", "OverhangPerimeter", "InternalInfill", "SolidInfill", "TopSolidInfill", "BottomSurface", "BridgeInfill", "GapFill", "Ironing", "Skirt", "Brim", "SupportMaterial", "SupportMaterialInterface", "SupportTransition", "WipeTower", "Mixed"]
+@change_filament_gcode	layer_num	integer	Layer number	Index of the current layer. The index is zero-based (first layer has index 0). Before the first layer starts, it is -1. In extrusion role change G-code, the index is one-based (first layer has index 1).
+@change_filament_gcode	layer_z	float	Layer Z	Height of the current layer above the print bed, measured to the top of the layer.
+@change_filament_gcode	max_layer_z	float	Maximal layer Z	Height of the last layer above the print bed.
+@change_filament_gcode	next_extruder	integer	Next extruder	Index of the filament that is being loaded. The index is zero-based (first filament has index 0).
+@change_filament_gcode	previous_extruder	integer	Previous extruder	Index of the filament that is being unloaded. The index is zero-based (first filament has index 0). At the start of the print, when no filament is loaded yet, it is -1.
+@change_filament_gcode	current_hotend	integer	Current hotend	Hotend of the outgoing filament, given as its zero-based extruder index. On Bambu printers it is -1, or the nozzle ID when a filament moves between nozzles across layers.
+@change_filament_gcode	next_hotend	integer	Next hotend	Hotend of the incoming filament, given as its zero-based extruder index. On Bambu printers it is -1, or the nozzle ID when a filament moves between nozzles across layers.
+@change_filament_gcode	current_nozzle_id	integer	Current nozzle ID	Index of the currently active nozzle. The index is zero-based (first nozzle has index 0).
+@change_filament_gcode	next_nozzle_id	integer	Next nozzle ID	Index of the nozzle associated with the incoming filament. The index is zero-based (first nozzle has index 0).
+@change_filament_gcode	current_filament_id	integer	Current filament ID	Index of the currently active filament. The index is zero-based (first filament has index 0).
+@change_filament_gcode	next_filament_id	integer	Next filament ID	Index of the incoming filament. The index is zero-based (first filament has index 0).
+@change_filament_gcode	old_extruder_variant	string	Old extruder variant	Extruder type and nozzle volume type of the outgoing extruder, such as "Direct Drive High Flow".
+@change_filament_gcode	new_extruder_variant	string	New extruder variant	Extruder type and nozzle volume type of the incoming extruder, such as "Direct Drive High Flow".
+@change_filament_gcode	nozzle_diameter_at_nozzle_id	float[]	Nozzle diameters	Nozzle diameters indexed by nozzle ID.
+@change_filament_gcode	nozzle_volume_types	string[]	Nozzle volume types	Nozzle volume types indexed by nozzle ID, such as "Standard" or "High Flow".
+@change_filament_gcode	filament_retract_length_nc	float	Filament nozzle-change retract length	Nozzle-change retraction length of the outgoing filament.
+@change_filament_gcode	new_extruder_retracted_length	float	New extruder retracted length	Retraction length still applied to the incoming extruder from when it was parked.
+@change_filament_gcode	outer_wall_volumetric_speed	float	Outer wall volumetric speed	Volumetric speed used for the outer wall.
+@change_filament_gcode	first_flush_volume	float	First flush volume	First half of the planned purge length, in mm of filament.
+@change_filament_gcode	flush_length_1	float	Flush Length 1	The first flush length.
+@change_filament_gcode	flush_length_2	float	Flush Length 2	The second flush length.
+@change_filament_gcode	flush_length_3	float	Flush Length 3	The third flush length.
+@change_filament_gcode	flush_length_4	float	Flush Length 4	The fourth flush length.
+@change_filament_gcode	flush_length	float	Flush length	Total flush length.
+@change_filament_gcode	flush_volumetric_speeds	float[]	Flush volumetric speeds	Flush volumetric speeds for each filament.
+@change_filament_gcode	flush_temperatures	integer[]	Flush temperatures	Flush temperatures for each filament.
+@change_filament_gcode	filament_cooling_before_tower	float[]	Filament cooling before tower	Temperature drop before entering the wipe tower.
+@change_filament_gcode	wipe_avoid_perimeter	bool	Avoid wipe perimeter	Whether travel should avoid the wipe perimeter.
+@change_filament_gcode	wipe_avoid_pos_x	float	Wipe tower avoidance X	X position just beside the wipe tower that the nozzle moves to so it stays clear of the tower.
+@change_filament_gcode	is_prime_tower_interface	bool	Prime tower interface	Whether the current purge is for the prime tower interface layer (where different materials meet).
+@change_filament_gcode	filament_tower_interface_purge_volume	float	Interface layer purge length	Purge length for prime tower interface layer (where different materials meet).
+@change_filament_gcode	filament_tower_interface_print_temp	integer	Interface layer print temperature	Print temperature for prime tower interface layer (where different materials meet).
+@change_filament_gcode	wipe_tower_wait_pos_x	float	Wipe tower wait position X	X coordinate of the nozzle's wipe-tower wait position, 2 mm outside the tower edge.
+@change_filament_gcode	wipe_tower_wait_pos_y	float	Wipe tower wait position Y	Y coordinate of the nozzle's wipe-tower wait position.
+@change_filament_gcode	wipe_tower_wait_pos_valid	bool	Wipe tower wait position valid	Whether the wait position is set, which is the case when the print has a wipe tower.
+@change_filament_gcode	wipe_tower_center_pos_x	float	Wipe tower wait position X	Same as wipe_tower_wait_pos_x. Bambu Studio uses this name.
+@change_filament_gcode	wipe_tower_center_pos_y	float	Wipe tower wait position Y	Same as wipe_tower_wait_pos_y. Bambu Studio uses this name.
+@change_filament_gcode	wipe_tower_center_pos_valid	bool	Wipe tower wait position valid	Same as wipe_tower_wait_pos_valid. Bambu Studio uses this name.
+@change_filament_gcode	temperature	integer[]	Temperature	Nozzle temperatures indexed by filament.
+@change_filament_gcode	nozzle_temperature	integer[]	Nozzle temperature	Nozzle temperatures indexed by filament.
+@change_filament_gcode	first_layer_temperature	integer[]	First layer temperature	First-layer nozzle temperatures indexed by filament.
+@change_filament_gcode	nozzle_temperature_initial_layer	integer[]	First layer nozzle temperature	First-layer nozzle temperatures indexed by filament.
+@change_filament_gcode	new_filament_e_feedrate	integer	New filament e feedrate	The new filament extruder feedrate.
+@change_filament_gcode	new_filament_temp	integer	New filament temp	The new filament temp.
+@change_filament_gcode	new_retract_length	float	New retract length	The retraction length of the new filament.
+@change_filament_gcode	new_retract_length_toolchange	float	New retract length toolchange	The toolchange retraction length of the new filament.
+@change_filament_gcode	old_filament_e_feedrate	integer	Old filament e feedrate	The old filament extruder feedrate.
+@change_filament_gcode	old_filament_temp	integer	Old filament temp	The old filament temp.
+@change_filament_gcode	old_retract_length	float	Old retract length	The retraction length of the previous filament.
+@change_filament_gcode	old_retract_length_toolchange	float	Old retract length toolchange	The toolchange retraction length of the previous filament.
+@change_filament_gcode	relative_e_axis	bool	Relative e-axis	Indicates if relative positioning is being used.
+@change_filament_gcode	second_flush_volume	float	Second flush volume	Second half of the planned purge length, in mm of filament.
+@change_filament_gcode	toolchange_count	integer	Toolchange count	The number of toolchanges throughout the print.
+@change_filament_gcode	toolchange_z	float	Toolchange Z	The Z position during the toolchange.
+@change_filament_gcode	travel_point_1_x	float	Travel point 1 X	The travel point 1 X.
+@change_filament_gcode	travel_point_1_y	float	Travel point 1 Y	The travel point 1 Y.
+@change_filament_gcode	travel_point_2_x	float	Travel point 2 X	The travel point 2 X.
+@change_filament_gcode	travel_point_2_y	float	Travel point 2 Y	The travel point 2 Y.
+@change_filament_gcode	travel_point_3_x	float	Travel point 3 X	The travel point 3 X.
+@change_filament_gcode	travel_point_3_y	float	Travel point 3 Y	The travel point 3 Y.
+@change_filament_gcode	x_after_toolchange	float	X after toolchange	The X pos after toolchange.
+@change_filament_gcode	y_after_toolchange	float	Y after toolchange	The Y pos after toolchange.
+@change_filament_gcode	z_after_toolchange	float	Z after toolchange	The Z pos after toolchange.
+@filament_change_extrusion_role_gcode	layer_num	integer	Layer number	Index of the current layer. The index is zero-based (first layer has index 0). Before the first layer starts, it is -1. In extrusion role change G-code, the index is one-based (first layer has index 1).
+@filament_change_extrusion_role_gcode	layer_z	float	Layer Z	Height of the current layer above the print bed, measured to the top of the layer.
+@filament_change_extrusion_role_gcode	extrusion_role	string	Extrusion role	The new extrusion role/type that is going to be used\nPossible values:\n["Perimeter", "ExternalPerimeter", "OverhangPerimeter", "InternalInfill", "SolidInfill", "TopSolidInfill", "BottomSurface", "BridgeInfill", "GapFill", "Ironing", "Skirt", "Brim", "SupportMaterial", "SupportMaterialInterface", "SupportTransition", "WipeTower", "Mixed"]
+@filament_change_extrusion_role_gcode	last_extrusion_role	string	Last extrusion role	The previously used extrusion role/type\nPossible values:\n["Perimeter", "ExternalPerimeter", "OverhangPerimeter", "InternalInfill", "SolidInfill", "TopSolidInfill", "BottomSurface", "BridgeInfill", "GapFill", "Ironing", "Skirt", "Brim", "SupportMaterial", "SupportMaterialInterface", "SupportTransition", "WipeTower", "Mixed"]
+@filament_end_gcode	layer_num	integer	Layer number	Index of the current layer. The index is zero-based (first layer has index 0). Before the first layer starts, it is -1. In extrusion role change G-code, the index is one-based (first layer has index 1).
+@filament_end_gcode	layer_z	float	Layer Z	Height of the current layer above the print bed, measured to the top of the layer.
+@filament_end_gcode	max_layer_z	float	Maximal layer Z	Height of the last layer above the print bed.
+@filament_end_gcode	filament_extruder_id	integer	Filament extruder ID	In filament start G-code, the index of the filament that is being loaded. In filament end G-code, the index of the filament that is being unloaded. The index is zero-based (first filament has index 0). At a tool change, filament end G-code gets the extruder index instead, unless the Type 1 wipe tower does the tool change. Machine end G-code gets the value from the last filament end G-code at the end of the print.
+@filament_end_gcode	current_filament_id	integer	Current filament ID	Index of the currently active filament. The index is zero-based (first filament has index 0).
+@filament_end_gcode	current_extruder_id	integer	Current extruder ID	Index of the currently active physical extruder. The index is zero-based (first extruder has index 0).
+@filament_end_gcode	current_nozzle_id	integer	Current nozzle ID	Index of the currently active nozzle. The index is zero-based (first nozzle has index 0).
+@filament_end_gcode	nozzle_diameter_at_nozzle_id	float[]	Nozzle diameters	Nozzle diameters indexed by nozzle ID.
+@filament_end_gcode	nozzle_volume_types	string[]	Nozzle volume types	Nozzle volume types indexed by nozzle ID, such as "Standard" or "High Flow".
+@filament_end_gcode	retraction_distance_when_cut	float	Retraction distance when cut	Retraction distance used when cutting filament.
+@filament_end_gcode	long_retraction_when_cut	bool	Long retraction when cut	Whether long retraction is used when cutting filament.
+@filament_end_gcode	temperature	integer[]	Temperature	Nozzle temperatures indexed by filament.
+@filament_end_gcode	nozzle_temperature	integer[]	Nozzle temperature	Nozzle temperatures indexed by filament.
+@filament_end_gcode	first_layer_temperature	integer[]	First layer temperature	First-layer nozzle temperatures indexed by filament.
+@filament_end_gcode	nozzle_temperature_initial_layer	integer[]	First layer nozzle temperature	First-layer nozzle temperatures indexed by filament.
+@filament_start_gcode	layer_num	integer	Layer number	Index of the current layer. The index is zero-based (first layer has index 0). Before the first layer starts, it is -1. In extrusion role change G-code, the index is one-based (first layer has index 1).
+@filament_start_gcode	layer_z	float	Layer Z	Height of the current layer above the print bed, measured to the top of the layer.
+@filament_start_gcode	max_layer_z	float	Maximal layer Z	Height of the last layer above the print bed.
+@filament_start_gcode	filament_extruder_id	integer	Filament extruder ID	In filament start G-code, the index of the filament that is being loaded. In filament end G-code, the index of the filament that is being unloaded. The index is zero-based (first filament has index 0). At a tool change, filament end G-code gets the extruder index instead, unless the Type 1 wipe tower does the tool change. Machine end G-code gets the value from the last filament end G-code at the end of the print.
+@filament_start_gcode	current_filament_id	integer	Current filament ID	Index of the currently active filament. The index is zero-based (first filament has index 0).
+@filament_start_gcode	current_extruder_id	integer	Current extruder ID	Index of the currently active physical extruder. The index is zero-based (first extruder has index 0).
+@filament_start_gcode	current_nozzle_id	integer	Current nozzle ID	Index of the currently active nozzle. The index is zero-based (first nozzle has index 0).
+@filament_start_gcode	nozzle_diameter_at_nozzle_id	float[]	Nozzle diameters	Nozzle diameters indexed by nozzle ID.
+@filament_start_gcode	nozzle_volume_types	string[]	Nozzle volume types	Nozzle volume types indexed by nozzle ID, such as "Standard" or "High Flow".
+@filament_start_gcode	retraction_distance_when_cut	float	Retraction distance when cut	Retraction distance used when cutting filament.
+@filament_start_gcode	long_retraction_when_cut	bool	Long retraction when cut	Whether long retraction is used when cutting filament.
+@filament_start_gcode	temperature	integer[]	Temperature	Nozzle temperatures indexed by filament.
+@filament_start_gcode	nozzle_temperature	integer[]	Nozzle temperature	Nozzle temperatures indexed by filament.
+@filament_start_gcode	first_layer_temperature	integer[]	First layer temperature	First-layer nozzle temperatures indexed by filament.
+@filament_start_gcode	nozzle_temperature_initial_layer	integer[]	First layer nozzle temperature	First-layer nozzle temperatures indexed by filament.
+@layer_change_gcode	layer_num	integer	Layer number	Index of the current layer. The index is zero-based (first layer has index 0). Before the first layer starts, it is -1. In extrusion role change G-code, the index is one-based (first layer has index 1).
+@layer_change_gcode	layer_z	float	Layer Z	Height of the current layer above the print bed, measured to the top of the layer.
+@layer_change_gcode	max_layer_z	float	Maximal layer Z	Height of the last layer above the print bed.
+@layer_change_gcode	most_used_physical_extruder_id	integer	Most-used physical extruder ID	Index of the physical extruder used most often on the current layer. The index is zero-based (first extruder has index 0).
+@layer_change_gcode	current_filament_id	integer	Current filament ID	Index of the currently active filament. The index is zero-based (first filament has index 0).
+@layer_change_gcode	current_nozzle_id	integer	Current nozzle ID	Index of the currently active nozzle. The index is zero-based (first nozzle has index 0).
+@layer_change_gcode	curr_y_acceleration_limit	float	Current Y acceleration limit	Current Y-axis acceleration limit after the bed-mass adjustment.
+@layer_change_gcode	curr_accumulated_mass	float	Current accumulated mass	Accumulated printed mass at the current layer.
+@layer_change_gcode	previous_layer_mass	float	Previous layer mass	Printed mass of the previous layer.
+@layer_change_gcode	curr_layer_mass	float	Previous layer mass	Same as previous_layer_mass. Bambu Studio uses this name.
+@machine_end_gcode	layer_num	integer	Layer number	Index of the current layer. The index is zero-based (first layer has index 0). Before the first layer starts, it is -1. In extrusion role change G-code, the index is one-based (first layer has index 1).
+@machine_end_gcode	layer_z	float	Layer Z	Height of the current layer above the print bed, measured to the top of the layer.
+@machine_end_gcode	max_layer_z	float	Maximal layer Z	Height of the last layer above the print bed.
+@machine_end_gcode	filament_extruder_id	integer	Filament extruder ID	In filament start G-code, the index of the filament that is being loaded. In filament end G-code, the index of the filament that is being unloaded. The index is zero-based (first filament has index 0). At a tool change, filament end G-code gets the extruder index instead, unless the Type 1 wipe tower does the tool change. Machine end G-code gets the value from the last filament end G-code at the end of the print.
+@machine_end_gcode	current_filament_id	integer	Current filament ID	Index of the currently active filament. The index is zero-based (first filament has index 0).
+@machine_end_gcode	current_extruder_id	integer	Current extruder ID	Index of the currently active physical extruder. The index is zero-based (first extruder has index 0).
+@machine_end_gcode	current_nozzle_id	integer	Current nozzle ID	Index of the currently active nozzle. The index is zero-based (first nozzle has index 0).
+@machine_end_gcode	nozzle_diameter_at_nozzle_id	float[]	Nozzle diameters	Nozzle diameters indexed by nozzle ID.
+@machine_end_gcode	nozzle_volume_types	string[]	Nozzle volume types	Nozzle volume types indexed by nozzle ID, such as "Standard" or "High Flow".
+@process_change_extrusion_role_gcode	layer_num	integer	Layer number	Index of the current layer. The index is zero-based (first layer has index 0). Before the first layer starts, it is -1. In extrusion role change G-code, the index is one-based (first layer has index 1).
+@process_change_extrusion_role_gcode	layer_z	float	Layer Z	Height of the current layer above the print bed, measured to the top of the layer.
+@process_change_extrusion_role_gcode	extrusion_role	string	Extrusion role	The new extrusion role/type that is going to be used\nPossible values:\n["Perimeter", "ExternalPerimeter", "OverhangPerimeter", "InternalInfill", "SolidInfill", "TopSolidInfill", "BottomSurface", "BridgeInfill", "GapFill", "Ironing", "Skirt", "Brim", "SupportMaterial", "SupportMaterialInterface", "SupportTransition", "WipeTower", "Mixed"]
+@process_change_extrusion_role_gcode	last_extrusion_role	string	Last extrusion role	The previously used extrusion role/type\nPossible values:\n["Perimeter", "ExternalPerimeter", "OverhangPerimeter", "InternalInfill", "SolidInfill", "TopSolidInfill", "BottomSurface", "BridgeInfill", "GapFill", "Ironing", "Skirt", "Brim", "SupportMaterial", "SupportMaterialInterface", "SupportTransition", "WipeTower", "Mixed"]
+@time_lapse_gcode	layer_num	integer	Layer number	Index of the current layer. The index is zero-based (first layer has index 0). Before the first layer starts, it is -1. In extrusion role change G-code, the index is one-based (first layer has index 1).
+@time_lapse_gcode	layer_z	float	Layer Z	Height of the current layer above the print bed, measured to the top of the layer.
+@time_lapse_gcode	max_layer_z	float	Maximal layer Z	Height of the last layer above the print bed.
+@time_lapse_gcode	most_used_physical_extruder_id	integer	Most-used physical extruder ID	Index of the physical extruder used most often on the current layer. The index is zero-based (first extruder has index 0).
+@time_lapse_gcode	curr_physical_extruder_id	integer	Current physical extruder ID	Index of the physical extruder active for the current layer. The index is zero-based (first extruder has index 0).
+@time_lapse_gcode	timelapse_pos_x	integer	Timelapse position X	Selected X position for timelapse capture.
+@time_lapse_gcode	timelapse_pos_y	integer	Timelapse position Y	Selected Y position for timelapse capture.
+@time_lapse_gcode	has_timelapse_safe_pos	bool	Has timelapse safe position	Whether a safe timelapse position was found.
+@time_lapse_gcode	timelapse_inline_photo	bool	Timelapse inline photo	Whether the photo is taken where the nozzle already is, without moving to a safe timelapse position first.
+@time_lapse_gcode	farthest_point_timelapse_enabled	bool	Farthest-point timelapse enabled	Whether farthest-point timelapse positioning is active.
+@time_lapse_gcode	clear_to_x0	bool	Clear path to X0	Whether the nozzle can move to X0 at the current height without hitting another printed object.
+@wrapping_detection_gcode	layer_num	integer	Layer number	Index of the current layer. The index is zero-based (first layer has index 0). Before the first layer starts, it is -1. In extrusion role change G-code, the index is one-based (first layer has index 1).
+@wrapping_detection_gcode	layer_z	float	Layer Z	Height of the current layer above the print bed, measured to the top of the layer.
+@wrapping_detection_gcode	max_layer_z	float	Maximal layer Z	Height of the last layer above the print bed.
+@wrapping_detection_gcode	most_used_physical_extruder_id	integer	Most-used physical extruder ID	Index of the physical extruder used most often on the current layer. The index is zero-based (first extruder has index 0).
+@wrapping_detection_gcode	curr_physical_extruder_id	integer	Current physical extruder ID	Index of the physical extruder active for the current layer. The index is zero-based (first extruder has index 0).

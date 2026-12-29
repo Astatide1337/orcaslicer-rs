@@ -912,8 +912,8 @@ src/slic3r/GUI/DragCanvas.cpp	265	todo
 src/slic3r/GUI/DragCanvas.hpp	80	todo		
 src/slic3r/GUI/DragDropPanel.cpp	674	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; left/right and flow drop targets, stock widget animation open
 src/slic3r/GUI/DragDropPanel.hpp	124	partial	crates/gui/src/filament_grouping.rs	ORCA_GUI_GROUPING=1; left/right and flow drop targets, stock widget animation open
-src/slic3r/GUI/EditGCodeDialog.cpp	929	partial	crates/gui/src/gcode_dialog.rs	ORCA_GUI_GCODE_EDITOR; oracle/gui/placeholders.py
-src/slic3r/GUI/EditGCodeDialog.hpp	273	partial	crates/gui/src/gcode_dialog.rs	ORCA_GUI_GCODE_EDITOR; oracle/gui/placeholders.py
+src/slic3r/GUI/EditGCodeDialog.cpp	929	ported	crates/gui/src/gcode_dialog.rs	ORCA_GUI_GCODE_EDITOR; oracle/gui/placeholders.py
+src/slic3r/GUI/EditGCodeDialog.hpp	273	ported	crates/gui/src/gcode_dialog.rs	ORCA_GUI_GCODE_EDITOR; oracle/gui/placeholders.py
 src/slic3r/GUI/EncodedFilament.cpp	247	todo		
 src/slic3r/GUI/EncodedFilament.hpp	243	todo		
 src/slic3r/GUI/Event.hpp	116	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)

@@ -797,14 +797,14 @@ def drive():
                 side(176, 447)  # Machine G-code
                 side(193, 577)  # Start G-code
                 capture('gcode_editor')
-                click(600, 266)  # Cursor before the first character
-                click(431, 266)  # Placeholder search
+                click(658, 218)  # Cursor before the first character
+                click(431, 218)  # Placeholder search
                 for char in 'current':
                     key(char)
                 capture('gcode_placeholders')
-                click(419, 309, count=2)  # Insert current_extruder
+                click(450, 261, count=2)  # Insert current_extruder
                 capture('gcode_inserted')
-                click(358, 579)
+                click(359, 644)
                 saved = save_settings()
                 if not saved['machine_start_gcode'].startswith('current_extruder;===== machine: A1'):
                     raise RuntimeError(('Placeholder missing at the cursor', saved['machine_start_gcode'][:90]))
