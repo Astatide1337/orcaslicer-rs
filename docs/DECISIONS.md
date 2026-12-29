@@ -828,3 +828,7 @@ SVG edits load the embedded bytes after reopening a project. Generate a
 3MF part name from the volume allocation rather than copying an external
 path into the archive. Keep reflection and rotation on the volume, and
 use the same six projection frames and clipping limits as surface text.
+
+### LAN media
+
+Accept separately framed image bytes and tunnel replies through LanAgent. Never use remote file paths as local download destinations. Check each offset, total and final MD5 before publishing the temporary file without overwriting an existing file. Use the storage-print callback for from_sdcard_view. The adapter owns stream decoding and printer access.

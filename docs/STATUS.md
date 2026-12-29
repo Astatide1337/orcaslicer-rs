@@ -270,17 +270,19 @@ object name or layer number in the text.
 
 ### Bambu Device
 
+LAN media accepts camera frames, lists and transfers storage files, deletes selected items and submits a stored plate. Camera decoding from the proprietary stream and hardware testing remain open.
+
 Multi-device accepts caller-owned LAN sessions. Select up to six printers, send the current plate in batches and inspect queued or sent tasks. No cloud queue, persistence or transfer progress.
 
 Calibration includes manual project dialogs, X1 single-tray automatic calibration and pressure advance history over LAN. Multi-tray and dual nozzle wizard flows are open.
 
-Device includes temperature, fan, light, extrusion and speed controls, firmware, rack readings and session history. An optional LAN agent handles bed settings and media lists. Media transfers, firmware installation and dynamic nozzle assignment remain open.
+Device includes temperature, fan, light, extrusion and speed controls, firmware, rack readings and session history. An optional LAN agent handles bed settings and media lists. Firmware installation and dynamic nozzle assignment remain open.
 
 An injected LAN session supports status, temperatures, fans, local HMS,
 pause/resume, stop and mapped printing. The shared inventory feeds slot
 cards, material editing, load/unload, sync and the 24-colour picker.
 Track-switch loading, drying controls and the vendor colour catalogue remain open.
-The camera is a placeholder. Pairing, live network transport, dual-nozzle
+Pairing, live network transport, dual-nozzle
 mapping and hardware verification remain open. With release resources
 and the release CLI, build `cargo build --release -p orca-gui --example lan_monitor`
 and run `ORCA_GUI_DEVICE=1 python3 oracle/gui/flow.py /tmp/orca-screens`

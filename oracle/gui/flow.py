@@ -625,10 +625,33 @@ def drive():
                     second.close()
                     print('Two LAN jobs verified', job.stat().st_size)
                     return
+                if os.environ.get('ORCA_GUI_MEDIA'):
+                    import base64
+                    client.sendall(b'FRAME ' + base64.b64encode((output / 'plate_1.png').read_bytes()) + b'\n')
+                    report('IDLE')
                 click(415, 45)
                 time.sleep(1)
                 capture('device')
                 stream = client.makefile('rb')
+                if os.environ.get('ORCA_GUI_MEDIA'):
+                    click(522, 84)
+                    click(151, 118)
+                    req = json.loads(stream.readline())
+                    if req != {'cmdtype': 1, 'sequence': 0, 'req': {'api_version': 2, 'notify': 'DETAIL', 'type': 'model'}}:
+                        raise RuntimeError(('LIST_INFO mismatch', req))
+                    files = [{'name': 'cube.3mf', 'path': '/sdcard/cube.3mf', 'size': job.stat().st_size}]
+                    client.sendall((json.dumps({'sequence': 0, 'result': 0, 'reply': {'file_lists': files}}) + '\n').encode())
+                    time.sleep(1)
+                    capture('storage')
+                    click(312, 159)
+                    capture('storedialog')
+                    click(36, 165)
+                    sent = json.loads(stream.readline())['storage_print']
+                    if (sent['dst_file'], sent['plate_index'], sent['print_type']) != ('/sdcard/cube.3mf', 1, 'from_sdcard_view'):
+                        raise RuntimeError(('Stored print mismatch', sent))
+                    print('Camera, model list and stored print verified')
+                    stream.close()
+                    return
                 click(81, 424)
                 pause = json.loads(stream.readline())['print']
                 if pause['command'] != 'pause' or pause['sequence_id'] != '20000':

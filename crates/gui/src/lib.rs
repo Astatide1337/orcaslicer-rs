@@ -6,7 +6,7 @@ mod calibration;
 mod camera;
 mod colour;
 mod device;
-pub use device::{LanAgent, LanSession};
+pub use device::{LanAgent, LanSession, MediaPacket};
 mod design;
 mod desktop;
 mod dialog;
