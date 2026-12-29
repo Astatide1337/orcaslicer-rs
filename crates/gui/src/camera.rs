@@ -58,14 +58,9 @@ impl Camera {
         }
         *previous_size = Some(size);
         cam.drag(r, desktop);
-        if r.hovered() {
-            cam.wheel(
-                ui.input(|i| i.raw_scroll_delta.y) as f64
-                    / if desktop.flag("reverse_mouse_wheel_zoom") { -40. } else { 40. },
-                0.2 * fit,
-            );
-        }
+        cam.scroll(ui, r, 0.2 * fit, desktop);
     }
+    /// Orbits or pans with the action that Preferences gives to the held button.
     pub fn drag(&mut self, r: &eframe::egui::Response, desktop: &crate::desktop::Desktop) {
         use eframe::egui::PointerButton;
         let d = r.drag_delta();
@@ -86,6 +81,24 @@ impl Camera {
         } else if r.dragged() && action == 1 {
             self.pan(d.x, d.y);
         }
+    }
+    pub fn scroll(
+        &mut self,
+        ui: &eframe::egui::Ui,
+        r: &eframe::egui::Response,
+        min: f64,
+        desktop: &crate::desktop::Desktop,
+    ) {
+        if !r.hovered() {
+            return;
+        }
+        let center = r.rect.center();
+        let offset = match r.hover_pos() {
+            Some(pos) if desktop.flag("zoom_to_mouse") => pos - center,
+            _ => eframe::egui::Vec2::ZERO,
+        };
+        let notch = if desktop.flag("reverse_mouse_wheel_zoom") { -40. } else { 40. };
+        self.wheel_at(ui.input(|i| i.raw_scroll_delta.y) as f64 / notch, min, Vec2::new(offset.x, offset.y));
     }
     pub fn rotation(&self) -> Mat4 {
         Mat4::from_rotation_x(-self.zenith.to_radians()) * Mat4::from_rotation_z(self.yaw.to_radians())

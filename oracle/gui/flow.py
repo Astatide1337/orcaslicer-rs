@@ -76,23 +76,50 @@ def drive():
             parent, ancestor = ctypes.c_ulong(), ctypes.c_ulong()
             children = ctypes.POINTER(ctypes.c_ulong)()
             count = ctypes.c_uint()
-            x.XQueryTree(display, window, ctypes.byref(ancestor), ctypes.byref(parent),
-                         ctypes.byref(children), ctypes.byref(count))
-            for child in children[:count.value]:
-                name = ctypes.c_char_p()
-                x.XFetchName(display, ctypes.c_ulong(child), ctypes.byref(name))
-                if name.value == b'OrcaSlicer':
-                    x.XSetInputFocus(display, ctypes.c_ulong(child), 2, 0)
-                    flush(.2)
-                    break
-            else:
-                raise RuntimeError('No OrcaSlicer window on Xvfb')
+            class WindowAttributes(ctypes.Structure):
+                # Xlib.h XWindowAttributes. A titled window may not yet be mapped.
+                _fields_ = [
+                    ('x', ctypes.c_int), ('y', ctypes.c_int), ('width', ctypes.c_int),
+                    ('height', ctypes.c_int), ('border', ctypes.c_int), ('depth', ctypes.c_int),
+                    ('visual', ctypes.c_void_p), ('root', ctypes.c_ulong),
+                    ('gravity_and_backing', ctypes.c_int * 4), ('planes', ctypes.c_ulong),
+                    ('pixel', ctypes.c_ulong), ('save_under', ctypes.c_int), ('colormap', ctypes.c_ulong),
+                    ('installed', ctypes.c_int), ('map_state', ctypes.c_int),
+                    ('masks', ctypes.c_long * 3), ('override', ctypes.c_int), ('screen', ctypes.c_void_p),
+                ]
+
+            def focus_main_window():
+                x.XQueryTree(display, window, ctypes.byref(ancestor), ctypes.byref(parent),
+                             ctypes.byref(children), ctypes.byref(count))
+                for child in children[:count.value]:
+                    name = ctypes.c_char_p()
+                    x.XFetchName(display, ctypes.c_ulong(child), ctypes.byref(name))
+                    if name.value == b'OrcaSlicer':
+                        attributes = WindowAttributes()
+                        x.XGetWindowAttributes(display, ctypes.c_ulong(child), ctypes.byref(attributes))
+                        if attributes.map_state == 2:
+                            x.XSetInputFocus(display, ctypes.c_ulong(child), 2, 0)
+                            flush(.2)
+                            return True
+                return False
+
+            # Loading a vendor can take several frames on a busy machine.
+            # Wait for the wizard background and the second printer row.
+            def pixels(crop):
+                return subprocess.check_output(['import', '-window', 'root', '-crop', crop,
+                                                '-depth', '8', 'gray:-'])
+
+            def wizard_visible():
+                return min(pixels('8x8+654+261')) > 240
+
+            until(focus_main_window)
+            until(wizard_visible)
             capture('setup')
             click(380, 366)  # BBL
-            time.sleep(3)
+            until(lambda: min(pixels('170x14+652+295')) < 180)
             click(724, 303)  # A1 0.4
             click(388, 603)  # Finish
-            until(lambda: (root / 'OrcaSlicer/OrcaSlicer.conf').is_file())
+            until(lambda: (root / 'OrcaSlicer/OrcaSlicer.conf').is_file() and not wizard_visible())
             time.sleep(3)
             capture('prepare')
             if os.environ.get('ORCA_GUI_PREPARE'):
@@ -117,7 +144,7 @@ def drive():
                 capture('all')
                 click(42, 254)
                 click(94, 10)  # View
-                click(90, 267)  # Enable dark Mode
+                click(90, 330)  # Enable dark Mode
                 config = root / 'OrcaSlicer/OrcaSlicer.conf'
                 until(lambda: json.loads(config.read_text())['app'].get('dark_color_mode') == '1')
                 click(510, 440)
@@ -145,7 +172,7 @@ def drive():
                 result, = root.glob('orca-gui-*/plate_1.gcode')
                 print(result.stat().st_size, 'calibration G-code bytes')
                 return
-            click(657, 90)  # Arrange
+            click(690, 90)  # Arrange
             time.sleep(.5)
             capture('arranged')
             click(1000, 45)  # Slice all
@@ -183,18 +210,6 @@ def drive():
                 if sliced.read('Metadata/plate_1.gcode') != job.read_bytes():
                     raise RuntimeError('Sliced archive differs from CLI G-code')
             click(1224, 44)
-
-            class WindowAttributes(ctypes.Structure):
-                # Xlib.h XWindowAttributes. A titled window may not yet be mapped.
-                _fields_ = [
-                    ('x', ctypes.c_int), ('y', ctypes.c_int), ('width', ctypes.c_int),
-                    ('height', ctypes.c_int), ('border', ctypes.c_int), ('depth', ctypes.c_int),
-                    ('visual', ctypes.c_void_p), ('root', ctypes.c_ulong),
-                    ('gravity_and_backing', ctypes.c_int * 4), ('planes', ctypes.c_ulong),
-                    ('pixel', ctypes.c_ulong), ('save_under', ctypes.c_int), ('colormap', ctypes.c_ulong),
-                    ('installed', ctypes.c_int), ('map_state', ctypes.c_int),
-                    ('masks', ctypes.c_long * 3), ('override', ctypes.c_int), ('screen', ctypes.c_void_p),
-                ]
 
             def focus_save_dialog():
                 x.XQueryTree(display, window, ctypes.byref(ancestor), ctypes.byref(parent),

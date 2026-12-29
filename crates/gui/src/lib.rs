@@ -10,11 +10,11 @@ mod files;
 mod gizmo;
 mod job;
 mod links;
+pub use links::is_link;
 mod operations;
 mod painting;
-mod prepare;
-pub use links::is_link;
 mod preferences;
+mod prepare;
 mod preview;
 mod profiles;
 mod render;
@@ -434,13 +434,17 @@ impl App {
                     self.file_menu(ui);
                 }
                 if title == "View" {
-                    ui.checkbox(&mut self.prepare.zoom_to_mouse, self.cat.tr("Zoom to mouse position"));
                     if ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective")).changed() {
                         self.desktop.config.settings["app"]["use_perspective_camera"] = self.camera.perspective.into();
                         self.desktop.dirty = true;
                     }
                     if !cfg!(windows) && ui.checkbox(&mut self.dark, self.cat.tr("Enable dark Mode")).changed() {
                         self.desktop.config.settings["app"]["dark_color_mode"] = u8::from(self.dark).to_string().into();
+                        self.desktop.dirty = true;
+                    }
+                    let mut zoom = self.desktop.flag("zoom_to_mouse");
+                    if ui.checkbox(&mut zoom, self.cat.tr("Zoom to mouse position")).changed() {
+                        self.desktop.config.settings["app"]["zoom_to_mouse"] = zoom.into();
                         self.desktop.dirty = true;
                     }
                 }
