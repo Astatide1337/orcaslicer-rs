@@ -2,12 +2,15 @@
 mod bed;
 mod camera;
 mod dialog;
+mod fields;
 mod job;
 mod render;
 mod rules;
 mod scene;
 mod settings;
 mod sidebar;
+mod update;
+mod widgets;
 
 use eframe::{egui::*, egui_wgpu::RenderState};
 use gettext_rs::Catalog;
@@ -562,7 +565,12 @@ impl App {
                 self.load(&p);
             }
         }
-        if !ctx.wants_keyboard_input() && self.dialog.is_none() && !self.keys {
+        if self.settings.pending.is_none()
+            && self.settings.code.is_none()
+            && !ctx.wants_keyboard_input()
+            && self.dialog.is_none()
+            && !self.keys
+        {
             for (id, _, chord) in shortcuts().filter(|r| !r.2.is_empty()) {
                 if !self.enabled(id) {
                     continue;
@@ -620,6 +628,7 @@ impl App {
                 self.canvas(ui, rs);
             }
         });
+        self.settings_dialogs(ctx);
         let mut open = self.keys;
         Window::new(self.tr("Keyboard Shortcuts")).open(&mut open).vscroll(true).show(ctx, |ui| {
             Grid::new("keys").striped(true).show(ui, |ui| {

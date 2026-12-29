@@ -1,0 +1,204 @@
+//! Widgets draw one option at a time. Edits are validated and committed after drawing.
+use crate::{
+    App,
+    fields::{self, Change},
+};
+use eframe::egui::*;
+use gettext_rs::Catalog;
+use orca_config::{
+    ConfigOption, Value,
+    defs::{GuiType, OptionDef, PRINT_CONFIG},
+};
+
+pub enum Edit {
+    Text(String),
+    Code(String),
+    Reset(ConfigOption),
+}
+pub struct Field<'a> {
+    pub cat: &'a Catalog,
+    pub def: &'static OptionDef,
+    pub option: &'a ConfigOption,
+    pub base: &'a ConfigOption,
+    pub slot: usize,
+    pub enabled: bool,
+}
+impl Field<'_> {
+    pub fn draw(&self, ui: &mut Ui, draft: &mut Option<(Id, String)>) -> Option<Edit> {
+        let def = self.def;
+        let original = fields::text(self.option, self.slot)?;
+        let label = self.cat.gettext(if def.label.is_empty() { def.key } else { def.label });
+        let mut commit = None;
+        ui.horizontal(|ui| {
+            let changed = fields::text(self.base, self.slot).as_ref() != Some(&original);
+            if changed && !def.readonly {
+                if ui.small_button("↶").on_hover_text(self.cat.gettext("Reset")).clicked() {
+                    let mut reset = self.base.clone();
+                    if self.option.is_vector()
+                        && !matches!(
+                            self.option.value,
+                            Value::Points(_) | Value::PointsGroups(_) | Value::IntsGroups(_)
+                        )
+                        && self.base.len().is_some_and(|n| n > 0)
+                    {
+                        reset = self.option.clone();
+                        if reset.set_at(self.base, self.slot, self.slot.min(self.base.len().unwrap() - 1)).is_err() {
+                            return;
+                        }
+                    }
+                    commit = Some(Edit::Reset(reset));
+                }
+            } else {
+                ui.add_space(18.);
+            }
+            ui.add_enabled_ui(!def.readonly && self.enabled, |ui| {
+                ui.add_sized([ui.available_width() * 0.46, 20.], Label::new(label).truncate()).on_hover_text(format!(
+                    "{label}\n{}\n{}",
+                    self.cat.gettext(def.tooltip),
+                    def.key
+                ));
+                if matches!(self.option.value, Value::Bool(_) | Value::Bools(_)) && original != "nil" {
+                    let mut value = original == "1";
+                    if ui.checkbox(&mut value, "").changed() {
+                        commit = Some(Edit::Text(u8::from(value).to_string()));
+                    }
+                } else if !def.enum_values.is_empty() && matches!(self.option.value, Value::Enum(_) | Value::Enums(_)) {
+                    let label =
+                        |i: usize| self.cat.gettext(def.enum_labels.get(i).copied().unwrap_or(def.enum_values[i]));
+                    let name = def.enum_values.iter().position(|v| *v == original).map_or(original.as_str(), label);
+                    ComboBox::from_id_salt(def.key).width(100.).selected_text(name).show_ui(ui, |ui| {
+                        for (i, &v) in def.enum_values.iter().enumerate() {
+                            if ui.selectable_label(v == original, label(i)).clicked() {
+                                commit = Some(Edit::Text(v.into()));
+                            }
+                        }
+                    });
+                } else if def.is_code || def.multiline {
+                    if ui.button(self.cat.gettext("Edit")).on_hover_text(&original).clicked() {
+                        commit = Some(Edit::Code(original));
+                    }
+                } else if def.gui_type == GuiType::Color || def.key.ends_with("_colour") {
+                    let mut rgb = Color32::from_hex(&original)
+                        .map(|c| c.to_array()[..3].try_into().unwrap())
+                        .unwrap_or([255; 3]);
+                    if ui.color_edit_button_srgb(&mut rgb).changed() {
+                        commit = Some(Edit::Text(format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2])));
+                    }
+                } else {
+                    let id = ui.id().with("value");
+                    let mut text =
+                        draft.as_ref().filter(|d| d.0 == id).map_or_else(|| original.clone(), |d| d.1.clone());
+                    let response = ui.add(TextEdit::singleline(&mut text).id(id).desired_width(72.));
+                    if response.changed() {
+                        *draft = Some((id, text.clone()));
+                    }
+                    if response.lost_focus() && draft.as_ref().is_some_and(|d| d.0 == id) {
+                        *draft = None;
+                        if !ui.input(|i| i.key_pressed(Key::Escape)) {
+                            commit = Some(Edit::Text(text));
+                        }
+                    }
+                    if matches!(self.option.value, Value::FloatOrPercent(_) | Value::FloatsOrPercents(_)) {
+                        let percent = original.ends_with('%');
+                        if ui
+                            .small_button(if percent {
+                                "%"
+                            } else {
+                                def.sidetext.split_whitespace().next().unwrap_or("mm")
+                            })
+                            .clicked()
+                        {
+                            commit = Some(Edit::Text(if percent {
+                                original.trim_end_matches('%').into()
+                            } else {
+                                format!("{original}%")
+                            }));
+                        }
+                    } else {
+                        ui.small(self.cat.gettext(def.sidetext));
+                    }
+                }
+            });
+        });
+        commit
+    }
+}
+impl App {
+    pub fn apply_field(&mut self, mut change: Change, edit: Edit) {
+        match edit {
+            Edit::Code(text) => {
+                self.settings.code = Some((change, text));
+                return;
+            }
+            Edit::Reset(opt) => change.value = opt,
+            Edit::Text(text) => match fields::parse(&change.value, change.index, &text) {
+                Ok(v) => change.value = v,
+                Err(e) => {
+                    self.message = e;
+                    return;
+                }
+            },
+        }
+        self.finish_field(change);
+    }
+    fn finish_field(&mut self, mut change: Change) {
+        match change.commit(&mut self.editor) {
+            Ok(Some(prompt)) => self.settings.pending = Some((change, prompt)),
+            Ok(None) => self.message.clear(),
+            Err(e) => self.message = e,
+        }
+    }
+    pub fn settings_dialogs(&mut self, ctx: &Context) {
+        if let Some((change, mut text)) = self.settings.code.take() {
+            let mut result = None;
+            Modal::new(Id::new("gcode editor")).show(ctx, |ui| {
+                ui.heading(self.tr(PRINT_CONFIG.get(change.key).unwrap().label));
+                ScrollArea::vertical().max_height(400.).show(ui, |ui| {
+                    ui.add(TextEdit::multiline(&mut text).code_editor().desired_width(560.).desired_rows(16));
+                });
+                ui.horizontal(|ui| {
+                    if ui.button(self.tr("OK")).clicked() {
+                        result = Some(true);
+                    }
+                    if ui.button(self.tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                        result = Some(false);
+                    }
+                });
+            });
+            match result {
+                Some(true) => self.apply_field(change, Edit::Text(text)),
+                Some(false) => {}
+                None => self.settings.code = Some((change, text)),
+            }
+        }
+        if let Some((mut change, prompt)) = self.settings.pending.take() {
+            let mut answer = None;
+            Modal::new(Id::new("configuration warning")).show(ctx, |ui| {
+                ui.set_max_width(440.);
+                ui.heading(self.tr("Warning"));
+                let mut message = self.tr(prompt.text);
+                if !prompt.note.is_empty() {
+                    message.push_str(&self.tr(prompt.note));
+                }
+                ui.label(message);
+                if !prompt.choice.is_empty() {
+                    ui.label(self.tr(prompt.choice));
+                }
+                ui.horizontal(|ui| {
+                    if ui.button(self.tr(if prompt.choice.is_empty() { "OK" } else { "Yes" })).clicked() {
+                        answer = Some(true);
+                    }
+                    if !prompt.choice.is_empty() && ui.button(self.tr("No")).clicked() {
+                        answer = Some(false);
+                    }
+                });
+            });
+            if let Some(yes) = answer {
+                change.answers.history.push(yes);
+                self.finish_field(change);
+            } else {
+                self.settings.pending = Some((change, prompt));
+            }
+        }
+    }
+}

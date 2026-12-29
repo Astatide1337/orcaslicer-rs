@@ -23,7 +23,11 @@ pub struct Settings {
     pub bundle: Option<PresetBundle>,
     pub tab: &'static str,
     pub page: &'static str,
-    pub draft: Option<(&'static str, String)>,
+    pub scope: crate::fields::Scope,
+    pub draft: Option<(eframe::egui::Id, String)>,
+    pub code: Option<(crate::fields::Change, String)>,
+    pub pending: Option<(crate::fields::Change, crate::update::Prompt)>,
+    pub wrapping_models: std::collections::BTreeSet<String>,
 }
 impl Settings {
     pub fn new(root: &Path) -> Self {
@@ -52,6 +56,21 @@ impl Settings {
             tab: "Process",
             page: "Quality",
             draft: None,
+            scope: Default::default(),
+            code: None,
+            pending: None,
+            wrapping_models: std::fs::read_dir(root.join("printers"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|entry| {
+                    let bytes = std::fs::read(entry.path()).ok()?;
+                    let json: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+                    let base = &json["00.00.00.00"];
+                    (base["support_wrapping_detection"] == true)
+                        .then(|| base["model_id"].as_str().unwrap_or_default().to_owned())
+                })
+                .collect(),
         }
     }
     pub fn load(&mut self, root: &Path, name: String) -> Result<(), String> {
@@ -158,8 +177,8 @@ mod tests {
 
 #[cfg(test)]
 mod projects {
-    use orca_config::Value;
     use super::*;
+    use orca_config::Value;
     use orca_project::{EmbeddedPreset, PresetKind, Project};
     #[test]
     fn project_only_process_is_removed_on_new_project() -> orca_presets::Result<()> {

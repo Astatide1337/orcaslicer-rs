@@ -1,10 +1,11 @@
 //! egui equivalents of Tab, OptionsGroup and Field.
-use crate::{App, rules, settings};
-use eframe::egui::*;
-use orca_config::{
-    Value,
-    defs::{Mode, PRINT_CONFIG},
+use crate::{
+    App,
+    fields::{Change, Scope},
+    rules, settings, widgets,
 };
+use eframe::egui::*;
+use orca_config::defs::{Mode, PRINT_CONFIG};
 use orca_presets::Kind;
 impl App {
     pub fn settings_panel(&mut self, ui: &mut Ui) {
@@ -130,7 +131,39 @@ impl App {
         if response.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
             self.settings.query.clear();
         }
-        let c = &self.editor.scene.config;
+        let kind = match self.settings.tab {
+            "Printer" => Kind::Machine,
+            "Filament" => Kind::Filament,
+            _ => Kind::Process,
+        };
+        let scene = &self.editor.scene;
+        let selected =
+            scene.selected.first().filter(|_| scene.selected.len() == 1).and_then(|&i| scene.model.objects.get(i));
+        let scope = &mut self.settings.scope;
+        if let Some(obj) = selected.filter(|_| kind == Kind::Process) {
+            if !matches!(*scope,Scope::Object(id)|Scope::Part(id,_) if id==obj.id) {
+                *scope = Scope::Global;
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(scope, Scope::Global, self.cat.gettext("Global"));
+                ui.selectable_value(scope, Scope::Object(obj.id), &obj.name);
+                for part in &obj.volumes {
+                    ui.selectable_value(
+                        scope,
+                        Scope::Part(obj.id, part.id),
+                        if part.name.is_empty() { self.cat.gettext("Part") } else { &part.name },
+                    );
+                }
+            });
+        } else {
+            *scope = Scope::Global;
+        }
+        let scope = *scope;
+        let Some((effective, parent)) = scope.resolve(scene) else {
+            self.settings.scope = Scope::Global;
+            return;
+        };
+        let c = effective.as_ref();
         let count = c.floats("nozzle_diameter").map_or(1, |v| v.len().max(1));
         self.settings.variant = self.settings.variant.min(count - 1);
         if count > 1 {
@@ -148,10 +181,16 @@ impl App {
             .as_ref()
             .and_then(|b| b.vendors.get("BBL"))
             .is_some_and(|v| v.models.contains_key(c.string("printer_model").unwrap_or_default()));
+        let wrapping = self.settings.bundle.as_ref().is_some_and(|b| {
+            b.vendors
+                .values()
+                .filter_map(|v| v.models.get(c.string("printer_model").unwrap_or_default()))
+                .any(|model| self.settings.wrapping_models.contains(&model.model_id))
+        });
         let rules = match self.settings.tab {
-            "Printer" => rules::printer(c, variant, bambu, self.settings.mode >= Mode::Expert, false),
+            "Printer" => rules::printer(c, variant, bambu, self.settings.mode >= Mode::Expert, wrapping),
             "Filament" => rules::filament(c, variant, bambu),
-            _ => rules::process(c, variant, true, bambu, false),
+            _ => rules::process(c, variant, scope == Scope::Global, bambu, wrapping),
         };
         let query = self.settings.query.trim().to_lowercase();
         let tab = self.settings.tab;
@@ -159,126 +198,90 @@ impl App {
             let mut last = "";
             for (page, _, _) in settings::fields(tab) {
                 if last != page {
-                    let label = self.tr(page);
+                    let label = self.cat.gettext(page);
                     ui.selectable_value(&mut self.settings.page, page, label);
                     last = page;
                 }
             }
         });
-        ScrollArea::vertical().id_salt("fields").auto_shrink([false, false]).show(ui, |ui| {
-            let mut last = "";
-            for (index, (page, group, key)) in settings::fields(tab).enumerate() {
-                if !rules.visible(key) || PRINT_CONFIG.get(key).is_some_and(|d| d.mode > self.settings.mode) {
-                    continue;
-                }
-                if query.is_empty() {
-                    if page != self.settings.page {
+        let mut action = None;
+        let saved = self.settings.bundle.as_ref().and_then(|b| {
+            let collection = b.collection(kind);
+            collection.find(&collection.edited.as_ref()?.name)
+        });
+        let cat = &self.cat;
+        ScrollArea::vertical().id_salt(("fields", tab, self.settings.page, scope)).auto_shrink([false, false]).show(
+            ui,
+            |ui| {
+                let mut last = "";
+                for (index, (page, group, key)) in settings::fields(tab).enumerate() {
+                    if !scope.allows(key)
+                        || !rules.visible(key)
+                        || PRINT_CONFIG.get(key).is_some_and(|d| d.mode > self.settings.mode)
+                    {
                         continue;
                     }
-                } else if !key.contains(&query)
-                    && !PRINT_CONFIG.get(key).is_some_and(|d| self.tr(d.label).to_lowercase().contains(&query))
-                {
-                    continue;
-                }
-                if group != last && !query.is_empty() {
-                    ui.small(self.tr(page));
-                }
-                if group != last {
-                    ui.add_space(5.);
-                    ui.strong(self.tr(group));
-                    ui.separator();
-                    last = group;
-                }
-                ui.push_id(index, |ui| self.field(ui, key, rules.enabled(key), bambu));
-            }
-        });
-    }
-    fn field(&mut self, ui: &mut Ui, key: &'static str, enabled: bool, bambu: bool) {
-        let Some(def) = PRINT_CONFIG.get(key) else {
-            ui.add_enabled(false, Label::new(key));
-            return;
-        };
-        let c = &self.editor.scene.config;
-        let label = self.tr(if def.label.is_empty() { key } else { def.label });
-        let Some(option) = c.get(key) else {
-            ui.add_enabled(false, Label::new(label));
-            return;
-        };
-        let Ok(original) = option.serialize() else { return };
-        let mut commit = None;
-        ui.add_enabled_ui(!def.readonly && enabled, |ui| {
-            ui.horizontal(|ui| {
-                ui.add_sized([ui.available_width() * 0.5, 20.], Label::new(&label).truncate())
-                    .on_hover_text(format!("{label}\n{}", self.cat.gettext(def.tooltip)));
-                if let Value::Bool(mut v) = option.value {
-                    if ui.checkbox(&mut v, "").changed() {
-                        commit = Some(u8::from(v).to_string());
+                    if query.is_empty() {
+                        if page != self.settings.page {
+                            continue;
+                        }
+                    } else if !key.contains(&query)
+                        && !PRINT_CONFIG.get(key).is_some_and(|d| cat.gettext(d.label).to_lowercase().contains(&query))
+                    {
+                        continue;
                     }
-                } else if !def.enum_values.is_empty() && matches!(option.value, Value::Enum(_)) {
-                    ComboBox::from_id_salt(key).width(100.).selected_text(&original).show_ui(ui, |ui| {
-                        for (i, &v) in def.enum_values.iter().enumerate() {
-                            if ui
-                                .selectable_label(
-                                    v == original,
-                                    self.cat.gettext(def.enum_labels.get(i).copied().unwrap_or(v)),
-                                )
-                                .clicked()
-                            {
-                                commit = Some(v.to_owned());
-                            }
+                    if group != last && !query.is_empty() {
+                        ui.small(cat.gettext(page));
+                    }
+                    if group != last {
+                        ui.add_space(5.);
+                        ui.strong(cat.gettext(group));
+                        ui.separator();
+                        last = group;
+                    }
+                    let Some(def) = PRINT_CONFIG.get(key) else {
+                        ui.add_enabled(false, Label::new(key));
+                        continue;
+                    };
+                    let Some(option) = c.get(key) else {
+                        ui.add_enabled(false, Label::new(cat.gettext(def.label)));
+                        continue;
+                    };
+                    let fallback = def.default_option();
+                    let base = if scope == Scope::Global {
+                        saved.and_then(|p| p.config.get(key)).unwrap_or(&fallback)
+                    } else {
+                        parent.get(key).unwrap_or(&fallback)
+                    };
+                    let slot = if option.is_vector() {
+                        variant.min(option.len().unwrap_or_default().saturating_sub(1))
+                    } else {
+                        0
+                    };
+                    ui.push_id((tab, index, key, scope, slot), |ui| {
+                        let field = widgets::Field { cat, def, option, base, slot, enabled: rules.enabled(key) };
+                        if let Some(edit) = field.draw(ui, &mut self.settings.draft) {
+                            action = Some((
+                                Change {
+                                    key,
+                                    value: option.clone(),
+                                    scope,
+                                    index: slot,
+                                    kind,
+                                    bambu,
+                                    wrapping,
+                                    answers: Default::default(),
+                                    revision: self.editor.revision,
+                                },
+                                edit,
+                            ));
                         }
                     });
-                } else {
-                    let mut text = self
-                        .settings
-                        .draft
-                        .as_ref()
-                        .filter(|d| d.0 == key)
-                        .map_or_else(|| original.clone(), |d| d.1.clone());
-                    let edit =
-                        if def.multiline { TextEdit::multiline(&mut text) } else { TextEdit::singleline(&mut text) };
-                    let response = ui.add(edit.desired_width(80.));
-                    if response.changed() {
-                        self.settings.draft = Some((key, text.clone()));
-                    }
-                    if response.lost_focus() && self.settings.draft.as_ref().is_some_and(|d| d.0 == key) {
-                        self.settings.draft = None;
-                        commit = Some(text);
-                    }
-                    ui.small(self.cat.gettext(def.sidetext));
                 }
-            });
-        });
-        if let Some(value) = commit
-            && let Err(e) = self.editor.edit(|s| {
-                let opt = s.config.get_mut(key).ok_or("Missing option")?;
-                if !opt.deserialize(&value, false).map_err(|e| e.to_string())? {
-                    return Err(format!("Invalid value for {key}"));
-                }
-                let rules = match self.settings.tab {
-                    "Printer" => rules::printer(
-                        &s.config,
-                        self.settings.variant,
-                        bambu,
-                        self.settings.mode >= Mode::Expert,
-                        false,
-                    ),
-                    "Filament" => rules::filament(&s.config, self.settings.variant, bambu),
-                    _ => rules::process(&s.config, self.settings.variant, true, bambu, false),
-                };
-                for (key, value) in rules.corrections {
-                    s.config.set(key, value).map_err(|e| e.to_string())?;
-                }
-                if let Some(error) = s.config.validate(false).get(key) {
-                    return Err(format!("{key}: {error}"));
-                }
-                if matches!(key, "printable_area" | "printable_height" | "bed_exclude_area") {
-                    s.refresh_bed()?;
-                }
-                Ok(())
-            })
-        {
-            self.message = e;
+            },
+        );
+        if let Some((change, edit)) = action {
+            self.apply_field(change, edit);
         }
     }
 }
