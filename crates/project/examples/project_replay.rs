@@ -151,6 +151,11 @@ fn load(mode: &str, path: &Path) -> std::io::Result<Project> {
             }
             Ok(p)
         }
+        "drc" => {
+            let mut p = Project::default();
+            load_drc(&mut p.model, path)?;
+            Ok(p)
+        }
         "amf" => load_amf(path).map(|v| v.0),
         "prusa" => load_3mf(path, true),
         _ => load_bbs_3mf(
@@ -166,6 +171,15 @@ fn main() {
             Ok(p) => {
                 print!("{}", dump(&p));
                 if let Some(path) = args.get(2) {
+                    if args.get(3).is_some_and(|a| a == "drc") {
+                        let mesh = &p.model.objects[0].volumes[0].mesh;
+                        std::fs::write(
+                            path,
+                            store_drc(mesh, args[4].parse().unwrap(), args[5].parse().unwrap()).unwrap(),
+                        )
+                        .unwrap();
+                        continue;
+                    }
                     if matches!(args[1].as_str(), "obj" | "stl") {
                         let mesh = &p.model.objects[0].volumes[0].mesh;
                         store_obj(mesh, std::fs::File::create(format!("{path}.obj")).unwrap()).unwrap();

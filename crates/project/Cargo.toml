@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+draco-core = "2.8.0"
 orca-config.workspace = true
 orca-geometry.workspace = true
 orca-mesh.workspace = true

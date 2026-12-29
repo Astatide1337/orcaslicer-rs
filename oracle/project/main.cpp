@@ -14,6 +14,8 @@
 using namespace Slic3r;
 #ifdef FORMATS
 #include "paint.hpp"
+#include "Format/DRC.hpp"
+#include "Format/svg.hpp"
 #endif
 static void matrix(const Transform3d &m) {
     for (int i = 0; i < 3; i++)
@@ -61,6 +63,8 @@ int main(int argc, char **argv) {
             bool ok =
 #ifdef FORMATS
                       mode == "paint" ? load_obj(path.c_str(), &m, info, msg) && paint(m, info)
+                    : mode == "drc" ? load_drc(path.c_str(), &m)
+                    : mode == "svg" ? load_svg(path.c_str(), &m, msg)
                     : mode == "texture" ? texture(path, m, info, msg)
                     :
 #endif
@@ -155,6 +159,15 @@ int main(int argc, char **argv) {
                             printf("@f %d %d %d\n", f[0], f[1], f[2]);
                     }
                 }
+#ifdef FORMATS
+                if (argc > 3 && std::string(argv[3]) == "prusa") {
+                    m.add_default_instances();
+                    if (!store_3mf(argv[2], &m, nullptr, false)) puts("@store-error");
+                } else if (argc > 5 && std::string(argv[3]) == "drc") {
+                    auto mesh = m.objects.front()->volumes.front()->mesh();
+                    if (!store_drc(argv[2], &mesh, atoi(argv[4]), atoi(argv[5]))) puts("@store-error");
+                } else
+#endif
                 if (argc > 2 && (mode == "obj" || mode == "stl")) {
                     auto mesh = m.objects.front()->volumes.front()->mesh();
                     store_obj((std::string(argv[2]) + ".obj").c_str(), &mesh);

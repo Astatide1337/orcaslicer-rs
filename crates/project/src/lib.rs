@@ -14,6 +14,8 @@ pub use save::{backup_ids, save_object_mesh, store_bbs_3mf};
 mod archive;
 pub use archive::*;
 mod amf;
+mod draco;
+pub use draco::{load_drc, store_drc};
 mod bbs;
 mod prusa;
 pub use bbs::{load_bbs_3mf, load_plate, read_archive};
