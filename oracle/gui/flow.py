@@ -4,6 +4,7 @@ Requires the pinned release resources linked at target/resources, Xvfb, XTest
 and ImageMagick. Never inject input into the caller's display.
 """
 import ctypes
+import json
 import os
 import re
 import zipfile
@@ -94,13 +95,31 @@ def drive():
             until(lambda: (root / 'OrcaSlicer/OrcaSlicer.conf').is_file())
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_PREPARE'):
+                key('l')
+                time.sleep(1)
+                capture('painting')
+                key('Escape')
+                time.sleep(.6)
+                key('c')
+                time.sleep(1)
+                capture('cut_dialog')
+                key('Escape')
+                time.sleep(.6)
+                key('space')
+                time.sleep(1)
+                capture('speed_dial')
+                key('Escape')
+                time.sleep(.6)
             if os.environ.get('ORCA_GUI_ARCHIVE'):
                 click(45, 95)
                 time.sleep(.7)
                 capture('all')
                 click(42, 254)
-                click(147, 10)
-                click(130, 32)  # Preferences, Dark mode
+                click(94, 10)  # View
+                click(90, 267)  # Enable dark Mode
+                config = root / 'OrcaSlicer/OrcaSlicer.conf'
+                until(lambda: json.loads(config.read_text())['app'].get('dark_color_mode') == '1')
                 click(510, 440)
                 key('c')
                 key('Home')

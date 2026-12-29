@@ -50,7 +50,7 @@ chunks.append("json discovery(json j) {\n" + extract + """    return json{{"dev_
 }
 """)
 (destination / "methods.inc").write_text("\n\n".join(chunks))
-for name in ("DevBed", "DevHMS", "DevLamp"):
+for name in ("DevBed", "DevHMS", "DevLamp", "DevStorage"):
     (destination / f"{name}.h").write_bytes((core / f"{name}.h").read_bytes())
     source = (core / f"{name}.cpp").read_text().replace('#include "slic3r/GUI/DeviceManager.hpp"', '#include "headless.hpp"')
     (destination / f"{name}.cpp").write_text(source)
@@ -89,3 +89,84 @@ parser_end = calibration.index("void DevCalib::ParseCalibVersion", parser_start)
     + function(calibration, "void DevCalib::FlowrateGetResultParse")
     + "\n}\n"
 )
+
+hms = (reference / "HMS.cpp").read_text()
+(destination / "hms_lookup.inc").write_text("""
+#include <boost/algorithm/string.hpp>
+struct HMSQuery {
+    std::map<std::string, json> m_hms_info_jsons;
+    void init_hms_info(const std::string&) {}
+    wxString _query_hms_msg(const std::string&, const std::string&, const std::string&);
+    wxString _query_error_msg(const std::string&, const std::string&, const std::string&);
+};
+""" + function(hms, "wxString HMSQuery::_query_hms_msg") + "\n"
+    + function(hms, "wxString HMSQuery::_query_error_msg"))
+
+select = (reference / "SelectMachine.cpp").read_text()
+(destination / "preflight.inc").write_text(
+    function(select, "bool SelectMachineDialog::check_sdcard_for_timelpase").replace("MachineObject*", "PrintDevice*") + "\n"
+    + function(select, "bool SelectMachineDialog::CheckErrorRackStatus").replace("MachineObject*", "PrintDevice*")
+)
+
+networking = (reference.parent / "Utils/bambu_networking.hpp").read_text()
+start = networking.index("struct PrintParams {")
+record = networking[start:networking.index("\n};", start) + 3]
+declarations = re.findall(r"^\s*(std::string|bool|int)\s+(\w+)\s*(?:\{[^}]*\}|=\s*[^;]+)?;", record, re.M)
+members = "\n".join(f'    if (input.contains("{name}")) input.at("{name}").get_to(params.{name});' for _, name in declarations)
+result = ",".join(f'{{"{name}",params.{name}}}' for _, name in declarations)
+(destination / "job_params.inc").write_text(record + "\njson replay_job_params(const json& input) {\n"
+    + "    PrintParams params{};\n" + members + "\n    return json{" + result + "};\n}\n")
+
+blacklist = (core / "DevFilaBlackList.cpp").read_text()
+(destination / "blacklist.inc").write_text("""
+#include "DevFilaBlackList.h"
+#define L(value) value
+static std::string _get_filament_name_from_ams(int, int) { return {}; }
+namespace Slic3r {
+json DevFilaBlacklist::filaments_blacklist;
+bool DevFilaBlacklist::load_filaments_blacklist_config() { return true; }
+namespace GUI {
+struct NoCloud {
+    std::string from_orca_filament_id(std::string id) { return id; }
+};
+struct NoWindow {
+    template<class Callback> void CallAfter(Callback callback) { callback(); }
+    NoCloud* getAgent() { return nullptr; }
+};
+inline NoWindow wxGetApp() { return {}; }
+}
+""" + function(blacklist, "void check_filaments(") + "\n}\n")
+
+upgrade = (core / "DevUpgrade.cpp").read_text()
+upgrade_header = (core / "DevUpgrade.h").read_text()
+definitions = (core / "DevDefs.h").read_text()
+begin = definitions.index("enum class DevFirmwareUpgradeState")
+enum = definitions[begin:definitions.index("\n};", begin) + 3]
+util = (core / "DevUtil.h").read_text()
+begin = util.index("class DevJsonValParser")
+parser = util[begin:util.index("\n};", begin) + 3]
+util_impl = (core / "DevUtil.cpp").read_text()
+begin = util_impl.index("int DevUtil::get_flag_bits(std::string")
+bits = util_impl[begin:util_impl.index("\n}", begin) + 2]
+rack_header = (core / "DevNozzleRack.h").read_text()
+begin = rack_header.index("    enum RackStatus")
+rack_enums = rack_header[begin:rack_header.index("\npublic:", begin)]
+rack = (core / "DevNozzleRack.cpp").read_text()
+(destination / "upgrade.inc").write_text("""
+#include "slic3r/GUI/DeviceCore/DevFirmware.h"
+namespace Slic3r {
+""" + enum + "\n" + parser + """
+struct DevUtil {
+    static int get_flag_bits(std::string, int, int = 1);
+};
+""" + bits + """
+struct DevNozzleRack {
+""" + rack_enums + """
+    RackPos m_position = RACK_POS_UNKNOWN;
+    RackStatus m_status = RACK_STATUS_UNKNOWN;
+    RackCaliStatus m_cali_status = Rack_CALI_UNKNOWN;
+    void ParseRackInfoV1_0(const json&);
+};
+""" + function(rack, "void DevNozzleRack::ParseRackInfoV1_0") + "\n}\n"
+    + "\n".join(line for line in upgrade_header.splitlines() if not line.startswith("#include")) + "\n"
+    + upgrade[upgrade.index("namespace Slic3r {"):])

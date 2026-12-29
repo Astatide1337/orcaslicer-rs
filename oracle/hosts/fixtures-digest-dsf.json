@@ -1,0 +1,425 @@
+[
+  [
+    {
+      "host": "prusalink-digest",
+      "operation": "test",
+      "name": "jobs/ ab  \"\"漢漢cc\".gcode",
+      "digest": true,
+      "qop": "auth",
+      "algorithm": "MD5-sess",
+      "replies": [
+        [
+          401,
+          "credentials required"
+        ],
+        [
+          200,
+          "{\"api\":\"1\",\"text\":\"PrusaLink\",\"capabilities\":{\"upload-by-put\":true}}"
+        ]
+      ],
+      "griffin": true,
+      "label": "Digest MD5-sess auth test"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "GET",
+          "/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "authorization": {
+              "username": "mock-user",
+              "realm": "mock-printer",
+              "nonce": "orcaslicer-mock-nonce",
+              "uri": "/api/version",
+              "qop": "auth",
+              "nc": "00000001",
+              "algorithm": "MD5-sess"
+            },
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "prusalink-digest",
+      "operation": "test",
+      "name": "jobs/c é \"é 漢cé a.gcode",
+      "digest": true,
+      "qop": "auth",
+      "algorithm": "SHA-256",
+      "replies": [
+        [
+          401,
+          "credentials required"
+        ],
+        [
+          200,
+          "{\"api\":\"1\",\"text\":\"PrusaLink\",\"capabilities\":{\"upload-by-put\":true}}"
+        ]
+      ],
+      "griffin": true,
+      "label": "Digest SHA-256 auth test"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "GET",
+          "/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "authorization": {
+              "username": "mock-user",
+              "realm": "mock-printer",
+              "nonce": "orcaslicer-mock-nonce",
+              "uri": "/api/version",
+              "qop": "auth",
+              "nc": "00000001",
+              "algorithm": "SHA-256"
+            },
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "prusalink-digest",
+      "operation": "test",
+      "name": "jobs/b a漢漢 cacaéb.gcode",
+      "digest": true,
+      "qop": "auth",
+      "algorithm": "SHA-256-sess",
+      "replies": [
+        [
+          401,
+          "credentials required"
+        ],
+        [
+          200,
+          "{\"api\":\"1\",\"text\":\"PrusaLink\",\"capabilities\":{\"upload-by-put\":true}}"
+        ]
+      ],
+      "griffin": true,
+      "label": "Digest SHA-256-sess auth test"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "GET",
+          "/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "authorization": {
+              "username": "mock-user",
+              "realm": "mock-printer",
+              "nonce": "orcaslicer-mock-nonce",
+              "uri": "/api/version",
+              "qop": "auth",
+              "nc": "00000001",
+              "algorithm": "SHA-256-sess"
+            },
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "prusalink-digest",
+      "operation": "print",
+      "name": "jobs/cb\"漢b\" \"b\" é.gcode",
+      "digest": true,
+      "qop": "auth-int",
+      "algorithm": "MD5",
+      "replies": [
+        [
+          401,
+          "credentials required"
+        ],
+        [
+          200,
+          "{\"api\":\"1\",\"text\":\"PrusaLink\",\"capabilities\":{\"upload-by-put\":true}}"
+        ],
+        [
+          401,
+          "credentials required"
+        ],
+        [
+          201,
+          "stored"
+        ]
+      ],
+      "griffin": true,
+      "label": "Digest MD5 auth-int print"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "set_complete_off",
+            ""
+          ],
+          [
+            "complete",
+            ""
+          ]
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "GET",
+          "/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "authorization": {
+              "username": "mock-user",
+              "realm": "mock-printer",
+              "nonce": "orcaslicer-mock-nonce",
+              "uri": "/api/version",
+              "qop": "auth-int",
+              "nc": "00000001",
+              "algorithm": "MD5"
+            }
+          },
+          ""
+        ],
+        [
+          "PUT",
+          "/api/v1/files/local/jobs/cb%22%E6%BC%A2b%22%20%22b%22%20%C3%A9.gcode",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-type": "text/x.gcode",
+            "overwrite": "?1",
+            "print-after-upload": "?1",
+            "content-length": "0"
+          },
+          ""
+        ],
+        [
+          "PUT",
+          "/api/v1/files/local/jobs/cb%22%E6%BC%A2b%22%20%22b%22%20%C3%A9.gcode",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-type": "text/x.gcode",
+            "overwrite": "?1",
+            "print-after-upload": "?1",
+            "authorization": {
+              "username": "mock-user",
+              "realm": "mock-printer",
+              "nonce": "orcaslicer-mock-nonce",
+              "uri": "/api/v1/files/local/jobs/cb%22%E6%BC%A2b%22%20%22b%22%20%C3%A9.gcode",
+              "qop": "auth-int",
+              "nc": "00000001",
+              "algorithm": "MD5"
+            },
+            "content-length": "138"
+          },
+          "OyBsb29wYmFjayBmaXh0dXJlCjtTVEFSVF9PRl9IRUFERVIKOyBnZW5lcmF0ZWQgYnkgT3JjYVNsaWNlciAyMDozNTowMAo7UFJJTlQuVElNRTowCjsgZXN0aW1hdGVkIHByaW50aW5nIHRpbWUgKG5vcm1hbCBtb2RlKSA9IDJtIDEycwpHMjgK"
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "ultimaker",
+      "operation": "dsf-start",
+      "name": "jobs/café 355.gcode",
+      "digest": true,
+      "protocol": "HTTP/1.1",
+      "replies": [
+        [
+          401,
+          "credentials required"
+        ],
+        [
+          200,
+          "started"
+        ]
+      ],
+      "label": "UltiMaker DSF start (200)"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "POST",
+          "/api/v1machine/code",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-length": "0",
+            "content-type": "application/x-www-form-urlencoded"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/api/v1machine/code",
+          {
+            "host": "127.0.0.1:<port>",
+            "authorization": {
+              "username": "mock-user",
+              "realm": "mock-printer",
+              "nonce": "orcaslicer-mock-nonce",
+              "uri": "/api/v1machine/code",
+              "qop": "auth",
+              "nc": "00000001",
+              "algorithm": "MD5"
+            },
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-length": "36",
+            "content-type": "application/x-www-form-urlencoded"
+          },
+          "TTMyICIwOi9nY29kZXMvam9icy9jYWbDqSAzNTUuZ2NvZGUi"
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "ultimaker",
+      "operation": "dsf-start",
+      "name": "jobs/café 780.gcode",
+      "digest": true,
+      "protocol": "HTTP/1.1",
+      "replies": [
+        [
+          401,
+          "credentials required"
+        ],
+        [
+          500,
+          "cannot start"
+        ]
+      ],
+      "label": "UltiMaker DSF start (500)"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "error",
+            "HTTP 500: cannot start"
+          ]
+        ],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "POST",
+          "/api/v1machine/code",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-length": "0",
+            "content-type": "application/x-www-form-urlencoded"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/api/v1machine/code",
+          {
+            "host": "127.0.0.1:<port>",
+            "authorization": {
+              "username": "mock-user",
+              "realm": "mock-printer",
+              "nonce": "orcaslicer-mock-nonce",
+              "uri": "/api/v1machine/code",
+              "qop": "auth",
+              "nc": "00000001",
+              "algorithm": "MD5"
+            },
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-length": "36",
+            "content-type": "application/x-www-form-urlencoded"
+          },
+          "TTMyICIwOi9nY29kZXMvam9icy9jYWbDqSA3ODAuZ2NvZGUi"
+        ]
+      ]
+    }
+  ]
+]

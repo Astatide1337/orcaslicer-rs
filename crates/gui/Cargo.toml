@@ -16,9 +16,8 @@ orca-i18n = { path = "../i18n" }
 orca-config.workspace = true
 orca-mesh.workspace = true
 orca-model.workspace = true
-orca-edit = { path = "../edit" }
 orca-geometry.workspace = true
-ttf-parser = "0.25.1"
+orca-edit = { path = "../edit" }
 orca-project = { path = "../project" }
 orca-plates = { path = "../plates" }
 orca-arrange = { path = "../arrange" }
@@ -29,8 +28,11 @@ tempfile = "3"
 serde_json.workspace = true
 resvg = { version = "0.45", default-features = false }
 orca-gcode-viewer = { path = "../gcode-viewer", features = ["desktop"] }
-orca-hosts = { path = "../hosts" }
 url = "2"
+percent-encoding = "2"
+semver = "1"
+ureq = { version = "2.12", default-features = false, features = ["tls"] }
+orca-hosts = { path = "../hosts" }
 
 orca-calibration = { path = "../calibration" }
 orca-export = { path = "../export" }

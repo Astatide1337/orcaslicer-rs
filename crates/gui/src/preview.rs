@@ -53,7 +53,7 @@ impl Target {
     }
 }
 
-const VIEW_NAMES: &[(View, &str)] = &[
+pub const VIEW_NAMES: &[(View, &str)] = &[
     (View::Summary, "summary"),
     (View::FeatureType, "feature_type"),
     (View::ColorPrint, "color_print"),
@@ -75,28 +75,26 @@ fn view_for(name: &str) -> Option<View> {
     VIEW_NAMES.iter().find(|v| v.1 == name).map(|v| v.0)
 }
 impl Tab {
-    pub fn restore(&mut self, dir: &Path) -> orca_presets::Result<()> {
-        let app = orca_presets::AppConfig::load(&dir.join("OrcaSlicer.conf"))?;
-        let settings = &app.settings["app"];
+    pub fn apply_preferences(&mut self, d: &desktop::Desktop) {
+        self.controls.settings.translucent = d.flag("preview_translucent_filaments");
+        let settings = &d.config.settings["app"];
         self.preference = settings["preview_default_view_type"].as_str().unwrap_or("auto").to_owned();
-        self.last = settings["preview_last_view_type"].as_str().and_then(view_for);
-        self.controls.collapsed = settings["preview_collapsed"].as_bool().unwrap_or(false);
-        if let Ok(opts) = serde_json::from_value(settings["preview_options"].clone()) {
+        self.last = view_for(d.text("preview_last_view_type"));
+        self.controls.collapsed = d.flag("preview_collapsed");
+        if let Ok(opts) = serde_json::from_str(d.text("preview_options")) {
             self.controls.settings.options = opts;
         }
-        Ok(())
+        self.applied = None;
     }
-    fn save(&self, dir: &Path) -> orca_presets::Result<()> {
-        let mut app = orca_presets::AppConfig::load(&dir.join("OrcaSlicer.conf"))?;
-        let prefs = &mut app.settings["app"];
-        if !self.preference.is_empty() {
-            prefs["preview_default_view_type"] = self.preference.clone().into();
+    fn save(&self, d: &mut desktop::Desktop) {
+        let prefs = &mut d.config.settings["app"];
+        if let Some((_, name)) = self.last.and_then(|v| VIEW_NAMES.iter().find(|p| p.0 == v)) {
+            prefs["preview_last_view_type"] = (*name).into();
         }
-        prefs["preview_last_view_type"] =
-            serde_json::json!(self.last.and_then(|v| VIEW_NAMES.iter().find(|p| p.0 == v).map(|p| p.1)));
+        prefs["preview_translucent_filaments"] = self.controls.settings.translucent.into();
         prefs["preview_collapsed"] = self.controls.collapsed.into();
-        prefs["preview_options"] = serde_json::json!(self.controls.settings.options);
-        app.save(&dir.join("OrcaSlicer.conf"))
+        prefs["preview_options"] = serde_json::json!(self.controls.settings.options).to_string().into();
+        d.dirty = true;
     }
     fn defaults(&mut self, multi: bool) {
         let mut key = self.preference.clone();
@@ -231,10 +229,10 @@ impl Tab {
         // GLCanvas3D::_render_background sends bottom_color to both gradient stops.
         let background = if ui.visuals().dark_mode { Color32::from_rgb(84, 84, 90) } else { Color32::from_gray(231) };
         ui.painter().rect_filled(rect, 0., background);
-        let bed = self
-            .bed
-            .get_or_insert_with(|| Arc::new(render::View::build(rs, scene, self.revision.unwrap_or_default(), true)));
-        bed.paint(rs, ui.painter(), rect, m);
+        let bed = self.bed.get_or_insert_with(|| {
+            Arc::new(render::View::build(rs, scene, self.revision.unwrap_or_default(), true, false, None))
+        });
+        bed.paint(rs, ui.painter(), rect, m, None);
         let origin = Vec3::from_array(scene.plates.plates[scene.current].origin.map(|x| x as f32));
         let project = |p| {
             let q = m.project_point3(p);
@@ -285,28 +283,6 @@ impl Tab {
 }
 
 impl App {
-    pub fn preview_preferences(&mut self, ui: &mut Ui) {
-        ui.menu_button(self.cat.tr("Default view type"), |ui| {
-            let choices = [("auto", "Automatic"), ("last", "Last used")].into_iter().chain(
-                VIEW_NAMES
-                    .iter()
-                    .zip(orca_gcode_viewer::widget::VIEWS_MENU)
-                    .map(|((_, key), (_, label))| (*key, *label)),
-            );
-            for (name, label) in choices {
-                if ui.selectable_label(self.preview.preference == name, self.cat.tr(label)).clicked() {
-                    self.preview.preference = name.to_owned();
-                    if let Some(dir) = self.settings.profiles.data.as_ref()
-                        && let Err(e) = self.preview.save(dir)
-                    {
-                        self.message = e.to_string();
-                    }
-                    ui.close();
-                }
-            }
-        });
-    }
-
     pub fn show_preview(&mut self, ui: &mut Ui, rs: Option<&RenderState>) {
         let state = if self.preview.controls.one_layer { "on" } else { "off" };
         let mode = if self.dark { "_dark" } else { "" };
@@ -327,7 +303,12 @@ impl App {
         }
         let mut plate = tab.plate;
         let before = tab.data.ticks.clone();
-        let previous = (tab.controls.settings.view, tab.controls.collapsed, tab.controls.settings.options);
+        let previous = (
+            tab.controls.settings.view,
+            tab.controls.collapsed,
+            tab.controls.settings.options,
+            tab.controls.settings.translucent,
+        );
         let rect = ui.available_rect_before_wrap();
         let r = ui.interact(rect, ui.id().with("preview canvas"), Sense::click_and_drag());
         ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
@@ -340,11 +321,15 @@ impl App {
         if previous.0 != tab.controls.settings.view {
             tab.last = Some(tab.controls.settings.view);
         }
-        if previous != (tab.controls.settings.view, tab.controls.collapsed, tab.controls.settings.options)
-            && let Some(dir) = &self.settings.profiles.data
-            && let Err(e) = tab.save(dir)
+        if previous
+            != (
+                tab.controls.settings.view,
+                tab.controls.collapsed,
+                tab.controls.settings.options,
+                tab.controls.settings.translucent,
+            )
         {
-            self.message = e.to_string();
+            tab.save(&mut self.desktop);
         }
         if tab.fit || r.dragged() || r.double_clicked() || r.hovered() && ui.input(|i| i.raw_scroll_delta.y != 0.) {
             ui.ctx().request_repaint();
@@ -354,7 +339,8 @@ impl App {
             &r,
             tab.standalone.as_ref().unwrap_or(&self.editor.scene),
             &mut tab.fit,
-            &mut self.previous_fit,
+            &mut self.previous_size,
+            &self.desktop,
         );
         if tab.plates.len() > 1 && tab.plate_list(ui, rect, &mut plate, self.job.is_none(), &self.cat) {
             self.action("slice_all", ui.ctx());
@@ -422,9 +408,19 @@ mod tests {
         app.save(&dir.path().join("OrcaSlicer.conf"))?;
         let mut tab = Tab { last: Some(View::Jerk), ..Default::default() };
         tab.controls.collapsed = true;
-        tab.save(dir.path())?;
+        let mut desktop = desktop::Desktop::default();
+        assert!(desktop.start(dir.path(), &[])?);
+        tab.controls.settings.options[0] = true;
+        tab.controls.settings.translucent = false;
+        tab.save(&mut desktop);
+        desktop.save()?;
+        drop(desktop);
+        let mut desktop = desktop::Desktop::default();
+        assert!(desktop.start(dir.path(), &[])?);
         let mut restored = Tab::default();
-        restored.restore(dir.path())?;
+        restored.apply_preferences(&desktop);
+        assert!(restored.controls.settings.options[0]);
+        assert!(!restored.controls.settings.translucent);
         restored.defaults(false);
         assert_eq!(restored.controls.settings.view, View::Jerk);
         assert!(restored.controls.collapsed);

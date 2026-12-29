@@ -6,7 +6,7 @@ fn cube() -> Editor {
     e
 }
 fn tool(e: &Editor, id: &'static str) -> Gizmo {
-    Gizmo::new(id, e, Path::new(".")).unwrap()
+    Gizmo::new(id, &e.scene, 0).unwrap()
 }
 fn top(e: &Editor, p: V2) -> Hit {
     let mut cam = camera::Camera::default();
@@ -20,7 +20,8 @@ fn cut_and_simplify_are_undoable() {
     for id in ["gizmo_cut", "simplify"] {
         let mut e = cube();
         let before = e.scene.model.objects[0].volumes[0].mesh.indices().len();
-        let g = tool(&e, id);
+        let mut g = tool(&e, id);
+        g.by_count = true;
         e.edit(|s| g.apply(s)).unwrap();
         if id == "gizmo_cut" {
             assert_eq!(e.scene.model.objects.len(), 2);
@@ -36,8 +37,8 @@ fn cut_and_simplify_are_undoable() {
     }
 }
 #[test]
-fn surface_picks_and_paint_stroke_history() {
-    let mut e = cube();
+fn surface_picks() {
+    let e = cube();
     let mut g = tool(&e, "gizmo_measure");
     g.points = true;
     let a = top(&e, V2::new(-0.2, 0.1));
@@ -47,28 +48,10 @@ fn surface_picks_and_paint_stroke_history() {
     }
     let m = measure::measure(g.picks[0].feature.feature(), g.picks[1].feature.feature(), false).unwrap();
     assert!((m.strict.unwrap().length - 8.).abs() < 0.001);
-    let mut g = tool(&e, "gizmo_seam");
-    for h in [a, b] {
-        g.paint(&mut e, h, PaintChannel::Seam, false, true).unwrap()
-    }
-    assert!(!e.scene.model.objects[0].volumes[0].seam_facets.is_empty());
-    e.command("undo").unwrap();
-    assert!(e.scene.model.objects[0].volumes[0].seam_facets.is_empty());
 }
 #[test]
-fn svg_volume_and_face_assembly() {
+fn face_assembly() {
     let mut e = cube();
-    let mut g = tool(&e, "gizmo_emboss");
-    let file = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(
-        file.path(),
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>"#,
-    )
-    .unwrap();
-    g.svg = Some(file.path().to_owned());
-    e.edit(|s| g.apply(s)).unwrap();
-    assert_eq!(e.scene.model.objects[0].volumes.len(), 2);
-    e.command("undo").unwrap();
     let first = top(&e, V2::new(0.1, 0.1));
     let mut g = tool(&e, "gizmo_assembly");
     let mut second = e.scene.model.objects[0].duplicate();
@@ -100,7 +83,7 @@ fn joints_keep_paired_parts() {
         assert_eq!(objects.len(), if mode == Joint::Connector(ConnectorKind::Dowel) { 3 } else { 2 });
         assert!(objects.iter().all(|o| o.cut_id.as_ref().unwrap().id == objects[0].cut_id.as_ref().unwrap().id));
         if mode != Joint::Groove {
-            assert!(objects[0].volumes.iter().any(|v| v.kind == ModelVolumeType::NegativeVolume));
+            assert!(objects[0].volumes.iter().any(|v| v.kind == orca_model::ModelVolumeType::NegativeVolume));
         }
     }
 }
@@ -126,20 +109,20 @@ fn keyboard_opens_tools_and_pointer_commits_cut() {
         frame(app, events);
     };
     frame(&mut app, vec![]);
-    for &(id, _) in TOOLS {
+    for (id, _, _, _) in tools().filter(|t| window(t.0)) {
+        if !app.enabled(id) {
+            continue;
+        }
         if let Some((_, _, chord)) = shortcuts().find(|r| r.0 == id) {
             key(&mut app, Key::from_name(chord).unwrap());
         } else {
             app.action(id, &ctx);
             frame(&mut app, vec![]);
         }
-        assert_eq!(app.gizmo.as_ref().map(|g| g.id), Some(id));
-        if id == "gizmo_seam" {
-            key(&mut app, Key::C);
-            assert_eq!(app.gizmo.as_ref().unwrap().brush, 1);
-        }
+        assert_eq!(app.prepare.window().map(|g| g.id), Some(id));
+
         key(&mut app, Key::Escape);
-        assert!(app.gizmo.is_none());
+        assert!(app.prepare.window().is_none());
     }
     key(&mut app, Key::C);
     frame(&mut app, vec![]);
@@ -167,71 +150,8 @@ fn keyboard_opens_tools_and_pointer_commits_cut() {
         );
     }
     assert_eq!(app.editor.scene.model.objects.len(), 2, "{}", app.message);
-    assert!(app.gizmo.is_none());
+    assert!(app.prepare.window().is_none());
 }
-#[test]
-fn paint_canvas_save_and_reopen() {
-    let temp = tempfile::tempdir().unwrap();
-    let ctx = Context::default();
-    let mut app = App::new(temp.path());
-    app.settings.profiles.data = Some(temp.path().into());
-    app.editor = cube();
-    app.camera.view("view_top");
-    app.camera.target = Vec3::from(app.editor.scene.model.objects[0].bounding_box_exact().center().map(|x| x as f32));
-    app.camera.zoom = 10.;
-    app.fit = false;
-    app.action("gizmo_seam", &ctx);
-    let frame = |app: &mut App, events| {
-        let _ = ctx.run(
-            RawInput {
-                events,
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1100., 720.))),
-                ..Default::default()
-            },
-            |ctx| {
-                CentralPanel::default().show(ctx, |ui| app.canvas(ui, None));
-            },
-        );
-    };
-    let pos = pos2(570., 395.);
-    frame(&mut app, vec![]);
-    frame(&mut app, vec![Event::PointerMoved(pos)]);
-    for pressed in [true, false] {
-        frame(
-            &mut app,
-            vec![Event::PointerButton { pos, pressed, button: PointerButton::Primary, modifiers: Modifiers::NONE }],
-        );
-    }
-    let strings = |e: &Editor| {
-        let v = &e.scene.model.objects[0].volumes[0];
-        (0..v.mesh.indices().len()).map(|i| v.seam_facets.get_triangle_as_string(i)).collect::<Vec<_>>()
-    };
-    let expected = strings(&app.editor);
-    assert!(expected.iter().any(|s| !s.is_empty()), "{}", app.message);
-    let path = temp.path().join("paint.3mf");
-    app.write_file("save_project_as", &path).unwrap();
-    let mut reopened = Editor::default();
-    reopened.load(&path).unwrap();
-    assert_eq!(strings(&reopened), expected);
-}
-
-#[test]
-fn text_from_font_creates_engraving() {
-    let mut e = cube();
-    let mut g = tool(&e, "gizmo_emboss");
-    let font = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(font.path(), FontDefinitions::default().font_data["Hack"].font.as_ref()).unwrap();
-    g.font = font.path().into();
-    g.engrave = true;
-    g.text = "A".into();
-    let top = e.scene.model.objects[0].raw_mesh_bounding_box().max[2];
-    e.edit(|s| g.apply(s)).unwrap();
-    let v = &e.scene.model.objects[0].volumes[1];
-    assert_eq!(v.kind, ModelVolumeType::NegativeVolume);
-    assert!(!v.mesh.indices().is_empty());
-    assert!((v.transform.offset()[2] + f64::from(v.mesh.bounds().0[2]) - (top - g.depth)).abs() < 0.0001);
-}
-
 #[test]
 fn recut_appends_parts_and_updates_previous_pair() {
     let mut e = cube();
@@ -256,4 +176,146 @@ fn perspective_picks_visible_face() {
     let h = pick(&e.scene, camera.matrix(V2::splat(600.)), V2::ZERO).unwrap();
     let point = h.world.transform_point(h.local);
     assert!((point[2] - bounds.max[2]).abs() < 0.001);
+}
+/// Live equivalence check. Needs the built Rust CLI and release resources.
+/// Run with the same fixed wall clock for both child processes.
+#[test]
+#[ignore = "requires ORCA_GIZMO_CLI and the release preset bundle"]
+fn saved_edit_matches_cli() {
+    use std::{fs, process::Command};
+    let exe = PathBuf::from(std::env::var_os("ORCA_GIZMO_CLI").unwrap());
+    let root = exe.parent().unwrap().parent().unwrap().join("resources");
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::new(&root);
+    assert!(app.desktop.start(dir.path(), &[]).unwrap());
+    app.start_profiles().unwrap();
+    app.settings.install(&mut app.desktop, &root, "BBL", "Bambu Lab A1 0.4 nozzle", &mut app.editor.scene).unwrap();
+    app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
+    app.editor.scene.selected = [0].into();
+    let mut cut = tool(&app.editor, "gizmo_cut");
+    cut.cut.upper.keep = false;
+    app.editor.edit(|s| cut.apply(s)).unwrap();
+    assert!((app.editor.scene.model.bounding_box_exact().size()[2] - 10.).abs() < 0.001);
+    let file = dir.path().join("cut.3mf");
+    app.write_file("save_project_as", &file).unwrap();
+    let job = job::Job::start(app.editor.scene.clone(), app.editor.revision, exe.clone(), false);
+    let mut cli = Command::new(exe)
+        .current_dir(dir.path())
+        .args(["--slice", "1", "--outputdir"])
+        .arg(dir.path())
+        .arg(file)
+        .spawn()
+        .unwrap();
+    let result = loop {
+        if let job::Event::Done(out) = job.events.recv().unwrap() {
+            break out;
+        }
+    };
+    assert!(cli.wait().unwrap().success());
+    let output = result.unwrap();
+    let a = fs::read(output.path(0)).unwrap();
+    let b = fs::read(dir.path().join("plate_1.gcode")).unwrap();
+    assert!(!a.is_empty());
+    assert!(
+        a == b,
+        "{} vs {} bytes, first difference at {:?}",
+        a.len(),
+        b.len(),
+        a.iter().zip(&b).position(|(x, y)| x != y)
+    );
+    println!("{} identical G-code bytes", a.len());
+}
+
+#[test]
+fn multipart_boolean_and_assembly_undo() {
+    for id in ["gizmo_mesh_boolean", "gizmo_assembly"] {
+        let mut e = cube();
+        let first = top(&e, V2::new(0.1, 0.1));
+        let o = &mut e.scene.model.objects[0];
+        let mut second = o.duplicate().volumes.remove(0);
+        second.transform.set_offset([50., 0., 0.]);
+        let world = o.instances[0].transform.compose(second.transform);
+        o.volumes.push(second);
+        let mut g = tool(&e, id);
+        if id == "gizmo_assembly" {
+            g.select(&e.scene, first).unwrap();
+            g.select(&e.scene, Hit { volume: 1, world, ..first }).unwrap();
+        } else {
+            g.boolean.pick(0);
+            g.boolean.pick(1);
+        }
+        e.edit(|s| g.apply(s)).unwrap();
+        let o = &e.scene.model.objects[0];
+        if id == "gizmo_assembly" {
+            assert!((o.bounding_box_exact().size()[2] - 40.).abs() < 0.001);
+        } else {
+            assert_eq!(o.volumes.len(), 1);
+            assert_eq!(o.volumes[0].mesh.indices().len(), 24);
+        }
+        e.command("undo").unwrap();
+        let parts = &e.scene.model.objects[0].volumes;
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[1].transform.offset(), [50., 0., 0.]);
+    }
+}
+
+#[test]
+fn reference_controls_and_selection_rules() {
+    let mut app = App::new(Path::new("."));
+    app.home = false;
+    app.editor = cube();
+    let g = tool(&app.editor, "gizmo_cut");
+    let j = g.joinery;
+    let defaults: std::collections::BTreeMap<_, _> =
+        include_str!("defaults.tsv").lines().map(|r| r.split_once('\t').unwrap()).collect();
+    for (key, value) in [
+        ("keep_upper", g.cut.upper.keep),
+        ("keep_lower", g.cut.lower.keep),
+        ("keep_as_parts", g.cut.as_parts),
+        ("rotate_upper", g.cut.upper.flip),
+        ("rotate_lower", g.cut.lower.flip),
+        ("place_on_cut_upper", g.cut.upper.place),
+        ("place_on_cut_lower", g.cut.lower.place),
+        ("use_count", g.by_count),
+        ("diff_delete_input", g.boolean.delete[1]),
+        ("inter_delete_input", g.boolean.delete[2]),
+    ] {
+        assert_eq!(defaults[key], value.to_string());
+    }
+    for (key, value) in [
+        ("groove_count", j.groove.count as f32),
+        ("groove_gap", j.groove.gap),
+        ("connector_size", 2. * j.radius),
+        ("connector_depth_ratio", j.height),
+        ("connector_depth_ratio_tolerance", j.tolerance),
+        ("connector_size_tolerance", j.radial),
+        ("decimate_ratio", g.ratio),
+        ("max_error", g.max_error),
+        ("reduction", g.detail as f32),
+    ] {
+        assert_eq!(defaults[key].parse::<f32>().unwrap(), value);
+    }
+    for (i, value) in ERRORS.iter().enumerate() {
+        assert_eq!(defaults[format!("detail{i}").as_str()].parse::<f32>().unwrap(), *value);
+    }
+    assert_eq!(defaults["Count"], format!("{}..{}", COUNT.start(), COUNT.end()));
+    for (label, range) in [("Flap Angle", FLAP), ("Groove Angle", ANGLE)] {
+        assert_eq!(defaults[label], format!("{}..{}", range.start(), range.end()));
+    }
+    for id in ["gizmo_move", "gizmo_rotate", "gizmo_scale", "gizmo_flatten", "gizmo_measure", "simplify"] {
+        assert!(app.gizmo_enabled(id), "{id}");
+    }
+    app.settings.mode = orca_config::defs::Mode::Simple;
+    assert!(!app.gizmo_enabled("gizmo_cut"));
+    app.settings.mode = orca_config::defs::Mode::Advanced;
+    assert!(app.gizmo_enabled("gizmo_cut"));
+    assert!(!app.gizmo_enabled("gizmo_mesh_boolean"));
+    assert!(!app.gizmo_enabled("gizmo_assembly"));
+    let o = &mut app.editor.scene.model.objects[0];
+    let second = o.duplicate().volumes.remove(0);
+    o.volumes.push(second);
+    assert!(app.gizmo_enabled("gizmo_mesh_boolean"));
+    assert!(app.gizmo_enabled("gizmo_assembly"));
+    app.editor.scene.selected.clear();
+    assert!(tools().all(|t| !app.gizmo_enabled(t.0)));
 }

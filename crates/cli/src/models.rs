@@ -23,8 +23,9 @@ fn read(file: &str, hulls: Option<&mut Hulls>) -> std::result::Result<Model, Str
     let mut model = Model::default();
     let failed = "Loading of a model file failed.";
     let extension = lower.rsplit_once('.').map_or("", |p| p.1);
-    if matches!(extension, "amf" | "drc" | "glb" | "gltf" | "fbx") {
+    if matches!(extension, "amf" | "drc" | "glb" | "gltf" | "fbx" | "svg") {
         match extension {
+            "svg" => model = orca_project::load_svg_exact(path).map_err(|e| e.to_string())?,
             "amf" => model = orca_project::load_amf(path).map_err(|_| failed)?.0.model,
             "drc" => orca_project::load_drc(&mut model, path).map_err(|_| failed)?,
             "fbx" => model = orca_project::load_fbx(path).map_err(|_| failed)?,
@@ -83,10 +84,6 @@ pub fn load(run: &mut Run, mut hulls: Option<&mut Hulls>) -> Result<(Vec<Model>,
         if !Path::new(file).exists() {
             eprintln!("No such file: {file}");
             return Err(FILE_NOT_FOUND.into());
-        }
-        let extension = Path::new(file).extension().unwrap_or_default().to_ascii_lowercase();
-        if ["svg", "step", "stp"].iter().any(|e| extension == *e) {
-            return Err(unported(&format!("Loading .{} files", extension.to_string_lossy())));
         }
         let mut model = if file.to_ascii_lowercase().ends_with(".3mf") {
             let (mut model, source) = crate::project::read(run, file, index == 0)?;

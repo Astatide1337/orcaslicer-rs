@@ -2,12 +2,19 @@
 mod bed;
 mod calibration;
 mod camera;
+mod desktop;
 mod dialog;
 mod fields;
 mod filaments;
 mod files;
 mod gizmo;
 mod job;
+mod links;
+mod operations;
+mod painting;
+mod prepare;
+pub use links::is_link;
+mod preferences;
 mod preview;
 mod profiles;
 mod render;
@@ -17,6 +24,7 @@ mod send;
 mod settings;
 mod sidebar;
 mod update;
+mod viewport;
 mod widgets;
 
 use eframe::{egui::*, egui_wgpu::RenderState};
@@ -30,11 +38,13 @@ use std::{
 };
 
 pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
-    let options = eframe::NativeOptions {
-        depth_buffer: 24,
-        viewport: ViewportBuilder::default().with_inner_size([1280., 820.]),
-        ..Default::default()
-    };
+    let mut desktop = desktop::Desktop::default();
+    if let Some(dir) = desktop::directory(data)
+        && !desktop.start(&dir, inputs).map_err(eframe::Error::AppCreation)?
+    {
+        return Ok(());
+    }
+    let options = eframe::NativeOptions { depth_buffer: 24, viewport: desktop.viewport(), ..Default::default() };
     eframe::run_native(
         "OrcaSlicer",
         options,
@@ -49,7 +59,15 @@ pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
             }
             cc.egui_ctx.set_fonts(fonts);
             let mut app = App::new(root);
-            let startup_error = app.start_profiles(data).err().map(|e| e.to_string());
+            app.desktop = desktop;
+            app.preview.apply_preferences(&app.desktop);
+            app.dark = app.desktop.flag("dark_color_mode");
+            app.camera.perspective = app.desktop.flag("use_perspective_camera");
+            if !app.desktop.text("language").is_empty() {
+                app.cat = Language::load(root, app.desktop.text("language"))?;
+            }
+            app.home = inputs.is_empty() && app.desktop.text("default_page") == "0";
+            let startup_error = app.start_profiles().err().map(|e| e.to_string());
             for path in inputs {
                 app.load(Path::new(path));
             }
@@ -68,6 +86,8 @@ fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str, &'static str
     })
 }
 struct App {
+    desktop: desktop::Desktop,
+    requests: links::Requests,
     root: PathBuf,
     icons: HashMap<String, ImageSource<'static>>,
     languages: Vec<(&'static str, &'static str)>,
@@ -79,8 +99,7 @@ struct App {
     camera: camera::Camera,
     view: Option<Arc<render::View>>,
     fit: bool,
-    previous_fit: Option<f64>,
-    gizmo: Option<gizmo::Gizmo>,
+    previous_size: Option<V2>,
     tool: Tool,
     dark: bool,
     calibration: Option<calibration::Dialog>,
@@ -89,6 +108,7 @@ struct App {
     home: bool,
     keys: bool,
     files: files::Files,
+    prepare: prepare::Prepare,
     message: String,
 }
 impl App {
@@ -96,6 +116,8 @@ impl App {
         let languages = orca_i18n::available(root);
         let cat = Language::load(root, &orca_i18n::system()).unwrap_or_else(|_| Language::load(root, "en").unwrap());
         Self {
+            desktop: Default::default(),
+            requests: Default::default(),
             root: root.to_owned(),
             icons: Default::default(),
             languages,
@@ -107,8 +129,7 @@ impl App {
             camera: Default::default(),
             view: None,
             fit: true,
-            previous_fit: None,
-            gizmo: None,
+            previous_size: None,
             tool: Tool::Move,
             dark: false,
             calibration: None,
@@ -117,6 +138,7 @@ impl App {
             home: false,
             keys: false,
             files: Default::default(),
+            prepare: Default::default(),
             message: String::new(),
         }
     }
@@ -134,6 +156,12 @@ impl App {
         Some(Image::new(self.icons[name].clone()).fit_to_exact_size(Vec2::splat(21.)))
     }
     fn load(&mut self, path: &Path) {
+        if let Some(url) = path.to_str().filter(|s| is_link(s)) {
+            if let Err(e) = self.requests.open(url) {
+                self.message = e
+            }
+            return;
+        }
         let name = path.to_string_lossy().to_ascii_lowercase();
         if name.ends_with(".gcode") || name.ends_with(".gcode.3mf") {
             match self.preview.open(path) {
@@ -149,6 +177,7 @@ impl App {
         match self.editor.load(path) {
             Ok(()) => {
                 self.home = false;
+                self.desktop.log("Model opened");
                 self.preview.leave_file();
                 self.fit = true;
                 self.message.clear();
@@ -160,22 +189,22 @@ impl App {
                     .is_some_and(|p| previous.as_ref().is_none_or(|old| !Arc::ptr_eq(p, old)))
                 {
                     self.editor.clear_history();
-                    self.remember_project(path);
+                    if !self.desktop.is_backup(path) {
+                        self.remember_project(path);
+                    } else {
+                        self.files.project = None;
+                    }
                     if let Err(error) = self.settings.project(&self.root, &mut self.editor.scene) {
                         self.message = error.to_string();
                     }
+                } else {
+                    self.desktop.remember(path);
                 }
             }
             Err(e) => self.message = format!("{} — {e}", path.display()),
         }
     }
     fn enabled(&self, id: &str) -> bool {
-        if gizmo::TOOLS.iter().any(|t| t.0 == id) {
-            return !self.home
-                && !self.preview.active
-                && self.editor.scene.calibration.is_none()
-                && self.editor.scene.selected.len() == 1;
-        }
         if self.editor.scene.calibration.is_some()
             && matches!(
                 id,
@@ -183,6 +212,25 @@ impl App {
             )
         {
             return false;
+        }
+        if id == "show_collision_volumes" {
+            return !self.home && !self.preview.active;
+        }
+        if id.starts_with("paint_tool_") {
+            return self.prepare.brush.is_some() && !self.home && !self.preview.active;
+        }
+        if gizmo::tools().any(|row| row.0 == id) {
+            return self.gizmo_enabled(id);
+        }
+        if matches!(id, "speed_dial" | "preferences" | "go_to_home" | "go_to_prepare" | "go_to_preview") {
+            return true;
+        }
+        if matches!(id, "tab_next" | "tab_previous") {
+            return true;
+        }
+        if matches!(id, "show_wireframe" | "switch_view" | "collapse_sidebar" | "show_labels") {
+            return !self.home
+                && (!self.preview.active || !matches!(id, "collapse_sidebar" | "show_labels" | "show_wireframe"));
         }
         if id == "print_plate" {
             return self.can_send();
@@ -222,20 +270,66 @@ impl App {
         }
         matches!(
             id,
-            "search" | "open_project" | "import_model" | "keyboard_shortcuts" | "quit" | "zoom_in" | "zoom_out"
+            "preferences"
+                | "search"
+                | "open_project"
+                | "import_model"
+                | "keyboard_shortcuts"
+                | "quit"
+                | "zoom_in"
+                | "zoom_out"
         ) || id.starts_with("view_")
             || self.editor.enabled(id)
     }
     fn action(&mut self, id: &'static str, ctx: &Context) {
-        if gizmo::TOOLS.iter().any(|t| t.0 == id) {
-            self.toggle_gizmo(id);
-            return;
-        }
-        if matches!(id, "gizmo_move" | "gizmo_rotate" | "gizmo_scale") {
-            self.gizmo = None;
+        if id.starts_with("gizmo_") || matches!(id, "svg" | "simplify") {
+            self.prepare.brush = None;
+            if self.prepare.window().is_none_or(|g| g.id != id) {
+                self.prepare.operation = None;
+            }
             self.view = None;
         }
         match id {
+            "gizmo_measure" | "simplify" => self.begin_operation(id),
+            "gizmo_displacement"
+            | "gizmo_fdm_supports"
+            | "gizmo_seam"
+            | "gizmo_mmu_segmentation"
+            | "gizmo_fuzzy_skin" => self.prepare.brush = Some(painting::Brush::new(id)),
+            key if key.starts_with("paint_tool_") => {
+                if let Some(brush) = &mut self.prepare.brush {
+                    brush.kind = key;
+                }
+            }
+            "gizmo_assembly" | "gizmo_mesh_boolean" | "svg" | "gizmo_emboss" | "gizmo_cut" | "gizmo_flatten"
+            | "gizmo_brim_ears" => self.begin_operation(id),
+            "speed_dial" => self.prepare.search = Some(String::new()),
+            "show_wireframe" => {
+                self.prepare.wireframe = !self.prepare.wireframe;
+                self.view = None;
+            }
+            "switch_view" => self.preview.active = !self.preview.active,
+            "go_to_home" | "go_to_prepare" | "go_to_preview" | "tab_next" | "tab_previous" => {
+                let tab = if self.home {
+                    0
+                } else if self.preview.active {
+                    2
+                } else {
+                    1
+                };
+                let next = match id {
+                    "go_to_home" => 0,
+                    "go_to_prepare" => 1,
+                    "go_to_preview" => 2,
+                    "tab_next" => (tab + 1) % 3,
+                    _ => (tab + 2) % 3,
+                };
+                self.home = next == 0;
+                self.preview.active = next == 2;
+            }
+            "show_collision_volumes" => self.prepare.collisions = !self.prepare.collisions,
+            "show_labels" => self.prepare.labels = !self.prepare.labels,
+            "collapse_sidebar" => self.prepare.collapsed = !self.prepare.collapsed,
             "print_host_queue" => self.queue(),
             "print_plate" => self.print(),
             "quit" => self.request(files::Next::Close, ctx),
@@ -244,6 +338,7 @@ impl App {
                 self.home = false;
                 self.settings.focus_search = true;
             }
+            "preferences" => self.desktop.preferences = true,
             "keyboard_shortcuts" => self.keys = true,
             "slice_plate" | "slice_all" => match std::env::current_exe() {
                 Ok(exe) => {
@@ -263,6 +358,24 @@ impl App {
                     self.message = e;
                 }
             }
+            "move_selection_left" | "move_selection_right" | "move_selection_up" | "move_selection_down" => {
+                let mods = ctx.input(|i| i.modifiers);
+                let direction = match id {
+                    "move_selection_left" => -Vec3::X,
+                    "move_selection_right" => Vec3::X,
+                    "move_selection_up" => Vec3::Y,
+                    _ => -Vec3::Y,
+                };
+                let d = self.camera.step(direction, mods.shift, mods.command);
+                if let Err(e) = self.editor.edit(|scene| {
+                    for &i in &scene.selected {
+                        scene.model.objects[i].translate_instances(d);
+                    }
+                    Ok(())
+                }) {
+                    self.message = e;
+                }
+            }
             "gizmo_move" => self.tool = Tool::Move,
             "gizmo_rotate" => self.tool = Tool::Rotate,
             "gizmo_scale" => self.tool = Tool::Scale,
@@ -275,6 +388,7 @@ impl App {
                 let current = self.editor.scene.current;
                 match self.editor.command(id) {
                     Ok(()) => {
+                        self.view = None;
                         self.fit |= current != self.editor.scene.current || matches!(id, "new_project" | "arrange");
                         self.home = false;
                         self.preview.leave_file();
@@ -302,11 +416,33 @@ impl App {
                         ui.close();
                     }
                 }
+                if title == "Help" {
+                    if ui.button(self.tr("Check for Updates")).clicked() {
+                        self.update_check();
+                        ui.close();
+                    }
+                    if ui.button(self.tr("About OrcaSlicer")).clicked() {
+                        self.desktop.about = true;
+                        ui.close();
+                    }
+                    if ui.button(self.tr("System Info")).clicked() {
+                        self.desktop.info = true;
+                        ui.close();
+                    }
+                }
                 if title == "File" {
                     self.file_menu(ui);
                 }
                 if title == "View" {
-                    ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective"));
+                    ui.checkbox(&mut self.prepare.zoom_to_mouse, self.cat.tr("Zoom to mouse position"));
+                    if ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective")).changed() {
+                        self.desktop.config.settings["app"]["use_perspective_camera"] = self.camera.perspective.into();
+                        self.desktop.dirty = true;
+                    }
+                    if !cfg!(windows) && ui.checkbox(&mut self.dark, self.cat.tr("Enable dark Mode")).changed() {
+                        self.desktop.config.settings["app"]["dark_color_mode"] = u8::from(self.dark).to_string().into();
+                        self.desktop.dirty = true;
+                    }
                 }
             },
         );
@@ -332,7 +468,29 @@ impl App {
                 self.menu(
                     ui,
                     "Edit",
-                    &["undo", "redo", "cut", "copy", "paste", "delete_selected", "delete_all", "select_all"],
+                    &[
+                        "undo",
+                        "redo",
+                        "cut",
+                        "copy",
+                        "paste",
+                        "delete_selected",
+                        "delete_all",
+                        "select_all",
+                        "gizmo_cut",
+                        "gizmo_flatten",
+                        "gizmo_brim_ears",
+                        "gizmo_assembly",
+                        "gizmo_mesh_boolean",
+                        "gizmo_emboss",
+                        "gizmo_measure",
+                        "gizmo_displacement",
+                        "gizmo_fdm_supports",
+                        "gizmo_seam",
+                        "gizmo_mmu_segmentation",
+                        "gizmo_fuzzy_skin",
+                        "speed_dial",
+                    ],
                 );
                 self.menu(
                     ui,
@@ -346,24 +504,16 @@ impl App {
                         "view_left",
                         "view_right",
                         "view_plate",
+                        "show_labels",
+                        "show_wireframe",
+                        "show_collision_volumes",
                         "zoom_in",
                         "zoom_out",
                     ],
                 );
-                ui.menu_button(self.tr("Preferences"), |ui| {
-                    let dark = self.tr("Enable dark Mode");
-                    ui.checkbox(&mut self.dark, dark);
-                    self.preview_preferences(ui);
-                    for &(lang, name) in &self.languages {
-                        if ui.selectable_label(self.cat.code == lang, name).clicked() {
-                            match Language::load(&self.root, lang) {
-                                Ok(cat) => self.cat = cat,
-                                Err(e) => self.message = e,
-                            }
-                            ui.close();
-                        }
-                    }
-                });
+                if ui.button(self.tr("Preferences")).clicked() {
+                    self.desktop.preferences = true;
+                }
                 self.calibration_menu(ui);
                 self.menu(ui, "Help", &["keyboard_shortcuts"]);
             });
@@ -424,197 +574,6 @@ impl App {
             });
         });
     }
-    fn side(&mut self, ctx: &Context) {
-        SidePanel::left("sidebar").default_width(345.).show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for i in 0..self.editor.scene.plates.plates.len() {
-                    if ui
-                        .selectable_label(self.editor.scene.current == i, format!("{} {}", self.tr("Plate"), i + 1))
-                        .clicked()
-                    {
-                        self.editor.scene.current = i;
-                        self.fit = true;
-                    }
-                }
-                if ui
-                    .add_enabled(self.enabled("add_plate"), Button::new("+"))
-                    .on_hover_text(self.tr("Add plate"))
-                    .clicked()
-                {
-                    self.action("add_plate", ctx);
-                }
-            });
-            ui.separator();
-            ui.strong(self.tr("Objects"));
-            ScrollArea::vertical().max_height(200.).show(ui, |ui| {
-                let s = &mut self.editor.scene;
-                for (i, o) in s.model.objects.iter().enumerate() {
-                    if ui.selectable_label(s.selected.contains(&i), &o.name).clicked() {
-                        if !ui.input(|i| i.modifiers.command) {
-                            s.selected.clear();
-                        }
-                        if !s.selected.insert(i) {
-                            s.selected.remove(&i);
-                        }
-                        self.view = None;
-                    }
-                }
-            });
-            ui.separator();
-            if !self.editor.scene.selected.is_empty() {
-                let tool = self.tool;
-                ui.strong(self.tr(match tool {
-                    Tool::Move => "Move",
-                    Tool::Rotate => "Rotate",
-                    Tool::Scale => "Scale",
-                }));
-                for (axis, label) in ["X", "Y", "Z"].into_iter().enumerate() {
-                    let i = *self.editor.scene.selected.first().unwrap();
-                    let Some(inst) = self.editor.scene.model.objects[i].instances.first() else { continue };
-                    let t = inst.transform;
-                    let Some(d) = t.decompose() else { continue };
-                    let (v, unit) = match tool {
-                        Tool::Move => (t.offset()[axis], " mm"),
-                        Tool::Rotate => (d.angles()[axis].to_degrees(), "°"),
-                        Tool::Scale => (d.scaling_factor()[axis] * 100., "%"),
-                    };
-                    let mut next = v;
-                    let response =
-                        ui.add(DragValue::new(&mut next).speed(0.2).prefix(format!("{label}   ")).suffix(unit));
-                    if response.changed()
-                        && let Err(e) = self.editor.transform(tool, axis, next - v, response.dragged())
-                    {
-                        self.message = e;
-                    }
-                }
-            }
-            ui.separator();
-            self.settings_panel(ui);
-        });
-    }
-
-    fn canvas(&mut self, ui: &mut Ui, rs: Option<&RenderState>) {
-        ui.horizontal_wrapped(|ui| {
-            for (id, name, icon) in [
-                ("import_model", "Add", "open"),
-                ("add_plate", "Add plate", "add_plate"),
-                ("orient", "Auto orientation", "orient"),
-                ("arrange", "Arrange", "arrange"),
-                ("gizmo_move", "Move", "move"),
-                ("gizmo_rotate", "Rotate", "rotate"),
-                ("gizmo_scale", "Scale", "scale"),
-            ] {
-                let image = self.icon(&format!("toolbar_{icon}{}", if self.dark { "_dark" } else { "" }));
-                if ui
-                    .add_enabled(
-                        self.enabled(id),
-                        Button::opt_image_and_text(image, Some(self.tr(name).into())).min_size(vec2(0., 32.)),
-                    )
-                    .clicked()
-                {
-                    self.action(id, ui.ctx());
-                }
-            }
-            ui.menu_button(self.tr("Edit model"), |ui| {
-                for &(id, label) in gizmo::TOOLS {
-                    let key = shortcuts().find(|r| r.0 == id).map_or("", |r| r.2);
-                    if ui.add_enabled(self.enabled(id), Button::new(self.tr(label)).shortcut_text(key)).clicked() {
-                        self.action(id, ui.ctx());
-                        ui.close();
-                    }
-                }
-            });
-        });
-        self.check_gizmo();
-        let (rect, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
-        if rect.width() < 1. || rect.height() < 1. {
-            return;
-        }
-        let scene = &mut self.editor.scene;
-        let cam = &mut self.camera;
-        let painting = self.gizmo.as_ref().and_then(gizmo::Gizmo::channel).is_some();
-        // Primary and secondary drags paint or erase. Keep the middle button for panning.
-        if !painting || !r.dragged() || r.dragged_by(PointerButton::Middle) {
-            cam.navigate(ui, &r, scene, &mut self.fit, &mut self.previous_fit);
-        }
-        let m = cam.matrix(V2::new(rect.width(), rect.height()));
-        if self.gizmo.is_none()
-            && r.clicked()
-            && let Some(pos) = r.interact_pointer_pos()
-        {
-            let p = (pos - rect.center()) / rect.size();
-            if !ui.input(|i| i.modifiers.command) {
-                scene.selected.clear();
-            }
-            if let Some(i) = render::pick(scene, m, V2::new(2. * p.x, -2. * p.y))
-                && !scene.selected.insert(i)
-            {
-                scene.selected.remove(&i);
-            }
-            self.view = None;
-        }
-        ui.painter().rect_filled(
-            rect,
-            0.,
-            if self.dark { Color32::from_gray(55) } else { Color32::from_rgb(230, 234, 236) },
-        );
-        if let Some(rs) = rs {
-            if self.view.as_ref().is_none_or(|v| v.revision != self.editor.revision) {
-                self.view = Some(Arc::new(render::View::new(
-                    rs,
-                    scene,
-                    self.editor.revision,
-                    self.gizmo.as_ref().and_then(gizmo::Gizmo::channel),
-                )));
-            }
-            if let Some(view) = &self.view {
-                view.paint(rs, ui.painter(), rect, m);
-            }
-        }
-        if self.gizmo.is_some() {
-            self.gizmo_canvas(ui, &r, m);
-            return;
-        }
-        if let Some(&i) = scene.selected.first() {
-            let center = Vec3::from_array(scene.model.objects[i].bounding_box_exact().center().map(|x| x as f32));
-            let project = |p| {
-                let q = m.project_point3(p);
-                rect.center() + vec2(q.x, -q.y) * rect.size() * 0.5
-            };
-            let start = project(center);
-            let mut edit = None;
-            for (axis, color) in [Color32::RED, Color32::from_rgb(29, 165, 65), Color32::BLUE].into_iter().enumerate() {
-                let direction = project(center + Vec3::AXES[axis]) - start;
-                if direction.length() < 0.05 {
-                    continue;
-                }
-                let unit = direction.normalized();
-                let end = start + unit * 72.;
-                let handle =
-                    ui.interact(Rect::from_center_size(end, Vec2::splat(20.)), Id::new(("axis", axis)), Sense::drag());
-                let painter = ui.painter_at(rect);
-                painter.line_segment([start, end], Stroke::new(2., color));
-                match self.tool {
-                    Tool::Move => painter.arrow(end - unit * 18., unit * 18., Stroke::new(3., color)),
-                    Tool::Rotate => {
-                        painter.circle_stroke(end, 7., Stroke::new(3., color));
-                    }
-                    Tool::Scale => {
-                        painter.rect_filled(Rect::from_center_size(end, Vec2::splat(13.)), 1., color);
-                    }
-                }
-                if handle.dragged() {
-                    let scale = if self.tool == Tool::Move { direction.length() } else { 1. };
-                    edit = Some((axis, (handle.drag_delta().dot(unit) / scale) as f64));
-                }
-            }
-            if let Some((axis, delta)) = edit
-                && let Err(e) = self.editor.transform(self.tool, axis, delta, true)
-            {
-                self.message = e;
-            }
-        }
-    }
     fn poll_job(&mut self) {
         let Some(job) = &mut self.job else { return };
         match job.events.try_recv() {
@@ -664,33 +623,31 @@ impl App {
             && self.settings.pending.is_none()
             && self.settings.code.is_none()
             && !ctx.wants_keyboard_input()
+            && self.prepare.search.is_none()
+            && (self.prepare.operation.is_none() || self.prepare.window().is_some())
             && !self.files.modal()
             && !self.keys
         {
-            if !self.home && ctx.input(|i| i.key_pressed(Key::Tab)) {
-                self.preview.active = !self.preview.active;
-            }
-            let brush_key = ctx
-                .input(|i| {
-                    i.events.iter().find_map(|e| match e {
-                        Event::Key { key, pressed: true, modifiers, .. } if modifiers.is_none() => Some(*key),
-                        _ => None,
-                    })
-                })
-                .is_some_and(|key| self.gizmo.as_mut().is_some_and(|g| g.brush_key(key)));
-            for (id, _, chord) in shortcuts().filter(|r| !brush_key && !r.2.is_empty()) {
+            for (id, _, chord) in shortcuts().filter(|r| !r.2.is_empty()) {
+                if self.prepare.brush.is_some() && !id.starts_with("paint_tool_") && !chord.contains("Ctrl") {
+                    continue;
+                }
+                if id == "toggle_auto_drop" && !self.prepare.object_focus {
+                    continue;
+                }
                 if !self.enabled(id) {
                     continue;
                 }
-                let key = chord.rsplit('+').next().unwrap_or_default();
-                let Some(key) = Key::from_name(if key == "DELETE" { "Delete" } else { key }) else { continue };
+                let Some(key) = prepare::shortcut(chord) else { continue };
                 if ctx.input(|i| {
                     i.events.iter().any(|event| {
+                        matches!((id,event),("copy",Event::Copy)|("cut",Event::Cut)|("paste",Event::Paste(_))) ||
                         matches!(event,Event::Key{key:pressed,pressed:true,modifiers,..}
-                        if *pressed==key && modifiers.command==chord.contains("Ctrl")
-                        && (key==Key::Questionmark||modifiers.shift==chord.contains("Shift"))&&!modifiers.alt)
+                        if *pressed==key && (id.starts_with("move_selection_")||modifiers.command==chord.contains("Ctrl"))
+                        && (id.starts_with("move_selection_")||matches!(key,Key::Questionmark|Key::Plus)||modifiers.shift==chord.contains("Shift"))&&!modifiers.alt)
                     })
                 }) {
+                    if key==Key::Tab {ctx.memory_mut(|m|m.move_focus(FocusDirection::None));}
                     self.action(id, ctx);
                     break;
                 }
@@ -700,6 +657,9 @@ impl App {
         self.printer_ui(ctx);
         self.calibration_dialog(ctx);
         self.top(ctx);
+        self.preferences(ctx);
+        self.desktop_frame(ctx);
+        self.poll_requests(ctx);
         if let Some(job) = &self.job {
             TopBottomPanel::bottom("progress").show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -727,7 +687,7 @@ impl App {
                 });
             });
         }
-        if !self.home && !self.preview.external() {
+        if !self.home && !self.preview.external() && !self.prepare.collapsed {
             self.side(ctx);
         }
         CentralPanel::default().show(ctx, |ui| {
@@ -762,6 +722,8 @@ impl App {
         });
         self.keys = open;
         self.file_dialogs(ctx);
+        self.operation_dialog(ctx);
+        self.speed_dial(ctx);
     }
 }
 impl eframe::App for App {
@@ -799,6 +761,23 @@ mod tests {
             let _ = ctx.run(RawInput { events, modifiers, ..Default::default() }, |ctx| app.draw(ctx, None));
             assert!(app.message.is_empty(), "{}", app.message);
         };
+        key(&mut app, Key::ArrowLeft, Modifiers::NONE);
+        assert_eq!(app.editor.scene.model.bounding_box_exact().center()[0], original.center()[0] - 10.);
+        key(&mut app, Key::ArrowRight, Modifiers::SHIFT);
+        assert_eq!(app.editor.scene.model.bounding_box_exact().center()[0], original.center()[0] - 9.);
+        for _ in 0..2 {
+            key(&mut app, Key::Z, Modifiers::COMMAND);
+        }
+        key(&mut app, Key::Plus, Modifiers::NONE);
+        assert_eq!(app.editor.scene.model.objects[0].instances.len(), 2);
+        key(&mut app, Key::Minus, Modifiers::NONE);
+        assert_eq!(app.editor.scene.model.objects[0].instances.len(), 1);
+        key(&mut app, Key::E, Modifiers::COMMAND);
+        assert!(app.prepare.labels);
+        key(&mut app, Key::Tab, Modifiers::SHIFT);
+        assert!(app.prepare.collapsed && !app.preview.active);
+        key(&mut app, Key::Tab, Modifiers::SHIFT);
+        assert!(!app.prepare.collapsed);
         key(&mut app, Key::C, Modifiers::COMMAND);
         key(&mut app, Key::V, Modifiers::COMMAND);
         assert_eq!(app.editor.scene.model.objects.len(), 2);
@@ -884,8 +863,11 @@ mod drag_tests {
             };
             let _ = ctx.run(raw, |ctx| app.draw(ctx, None));
         };
-        for pos in [pos2(40., 171.), pos2(871., 402.)] {
+        frame(&mut app, vec![]);
+        for id in [app.prepare.x_field.unwrap(), Id::new(("axis", 0usize))] {
             frame(&mut app, vec![]);
+            frame(&mut app, vec![]);
+            let pos = ctx.read_response(id).expect("visible field or handle").rect.center();
             frame(&mut app, vec![Event::PointerMoved(pos)]);
             let button = |pos, pressed| Event::PointerButton {
                 pos,

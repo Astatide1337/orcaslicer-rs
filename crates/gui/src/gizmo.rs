@@ -4,84 +4,49 @@ use super::*;
 use crate::scene::Scene;
 use glam::{DQuat, DVec3, Mat4};
 use orca_edit::{
-    ConnectorKind, Cut, CutSide, Groove, PaintChannel, PaintStroke, PaintTool, emboss,
+    ConnectorKind, Cut, CutSide, Groove,
     measure::{self, Picked},
 };
 use orca_geometry::{Transformation, assemble_transform};
-use orca_model::ModelVolumeType;
+mod boolean;
+const ERRORS: [f32; 5] = [1e-3, 1e-2, 0.1, 0.5, 1.];
+const FLAP: std::ops::RangeInclusive<f32> = 30.0..=120.;
+const ANGLE: std::ops::RangeInclusive<f32> = 0.0..=15.;
+const COUNT: std::ops::RangeInclusive<usize> = 1..=100;
 
-pub(super) const TOOLS: &[(&str, &str)] = &[
-    ("gizmo_cut", "Cut"),
-    ("gizmo_fdm_supports", "Support painting"),
-    ("gizmo_seam", "Seam painting"),
-    ("gizmo_fuzzy_skin", "Fuzzy skin painting"),
-    ("gizmo_mmu_segmentation", "Color painting"),
-    ("gizmo_emboss", "Text / SVG"),
-    ("gizmo_measure", "Measure"),
-    ("gizmo_assembly", "Assemble"),
-    ("simplify", "Simplify"),
-];
+pub(super) fn tools() -> impl Iterator<Item = (&'static str, &'static str, &'static str, &'static str)> {
+    include_str!("gizmo/tools.tsv").lines().map(|row| {
+        let mut cells = row.split('\t');
+        (cells.next().unwrap(), cells.next().unwrap(), cells.next().unwrap(), cells.next().unwrap_or_default())
+    })
+}
+pub(super) fn window(id: &str) -> bool {
+    matches!(id, "gizmo_cut" | "gizmo_mesh_boolean" | "gizmo_measure" | "gizmo_assembly" | "simplify")
+}
 
 #[derive(Clone, Copy)]
-struct Hit {
-    object: usize,
+pub(super) struct Hit {
+    pub(super) object: usize,
     instance: usize,
     volume: usize,
     face: usize,
     local: [f64; 3],
-    eye: [f64; 3],
+
     world: Transformation,
 }
 
-fn pick(scene: &Scene, m: Mat4, p: V2) -> Option<Hit> {
-    let inv = m.as_dmat4().inverse();
-    let ray = |z| inv.project_point3(p.as_dvec2().extend(z));
-    // The perspective camera maps depth 1 to infinity. Unproject the
-    // midpoint of the depth range and extend the ray past it instead.
-    let mut nearest = if m.row(3).truncate() == Vec3::ZERO { 2. } else { f64::INFINITY };
-    let mut result = None;
-    for (object, o) in scene.model.objects.iter().enumerate() {
-        for (instance, inst) in o.instances.iter().enumerate() {
-            for (volume, v) in o.volumes.iter().enumerate().filter(|(_, v)| v.is_model_part()) {
-                let world = inst.transform.compose(v.transform);
-                let local = |z| DVec3::from(world.inverse().transform_point(ray(z).to_array()));
-                let eye = local(0.);
-                let dir = local(0.5) - eye;
-                for (face, indices) in v.mesh.indices().iter().enumerate() {
-                    let [a, b, c] = indices.map(|i| Vec3::from(v.mesh.vertices()[i]).as_dvec3());
-                    let (u, w) = (b - a, c - a);
-                    let q = dir.cross(w);
-                    let d = u.dot(q);
-                    if d == 0. {
-                        continue;
-                    }
-                    let s = (eye - a).dot(q) / d;
-                    if !(0.0..=1.).contains(&s) {
-                        continue;
-                    }
-                    let r = (eye - a).cross(u);
-                    let t = dir.dot(r) / d;
-                    if t < 0. || s + t > 1. {
-                        continue;
-                    }
-                    let depth = w.dot(r) / d;
-                    if (0.0..nearest).contains(&depth) {
-                        nearest = depth;
-                        result = Some(Hit {
-                            object,
-                            instance,
-                            volume,
-                            face,
-                            local: (eye + dir * depth).to_array(),
-                            eye: eye.to_array(),
-                            world,
-                        });
-                    }
-                }
-            }
-        }
-    }
-    result
+pub(super) fn pick(scene: &Scene, m: Mat4, p: V2) -> Option<Hit> {
+    let h = painting::hit(scene, m, p)?;
+    let o = &scene.model.objects[h.object];
+    let world = o.instances[h.instance].transform.compose(o.volumes[h.volume].transform);
+    Some(Hit {
+        object: h.object,
+        instance: h.instance,
+        volume: h.volume,
+        face: h.facet,
+        world,
+        local: world.inverse().transform_point(h.world.as_dvec3().to_array()),
+    })
 }
 struct Selection {
     hit: Hit,
@@ -102,6 +67,9 @@ struct Joinery {
     radius: f32,
     height: f32,
     tolerance: f32,
+    radial: f32,
+    shape: usize,
+    tapered: bool,
 }
 impl Joinery {
     fn new(radius: f32) -> Self {
@@ -115,20 +83,23 @@ impl Joinery {
                 width_tolerance: 0.1,
                 depth_tolerance: 0.1,
                 count: 1,
-                gap: 2.,
+                gap: 10.,
                 radius,
             },
             xy: [0., 0.],
-            radius: 1.5,
+            radius: 1.25,
             height: 3.,
             tolerance: 0.1,
+            radial: 0.,
+            shape: 3,
+            tapered: false,
         }
     }
     fn controls(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             for (mode, label) in [
-                (Joint::Plane, "Plane"),
-                (Joint::Groove, "Groove"),
+                (Joint::Plane, "Planar"),
+                (Joint::Groove, "Dovetail"),
                 (Joint::Connector(ConnectorKind::Plug), "Plug"),
                 (Joint::Connector(ConnectorKind::Dowel), "Dowel"),
                 (Joint::Connector(ConnectorKind::Snap), "Snap"),
@@ -148,14 +119,20 @@ impl Joinery {
                     dimension(ui, "Depth ", &mut g.depth);
                 });
                 ui.horizontal(|ui| {
-                    ui.add(DragValue::new(&mut g.count).range(1..=32).prefix("Count "));
+                    ui.add(DragValue::new(&mut g.count).range(COUNT).prefix("Count "));
                     dimension(ui, "Gap ", &mut g.gap);
                 });
                 ui.horizontal(|ui| {
                     let mut angle = g.flap_angle.to_degrees();
-                    if ui.add(DragValue::new(&mut angle).range(1.0..=90.).suffix("°").prefix("Flap ")).changed() {
+                    if ui.add(DragValue::new(&mut angle).range(FLAP).suffix("°").prefix("Flap Angle ")).changed() {
                         g.flap_angle = angle.to_radians()
                     }
+                    let mut angle = g.angle.to_degrees();
+                    if ui.add(DragValue::new(&mut angle).range(ANGLE).suffix("°").prefix("Groove Angle ")).changed() {
+                        g.angle = angle.to_radians()
+                    }
+                });
+                ui.horizontal(|ui| {
                     ui.add(
                         DragValue::new(&mut g.width_tolerance)
                             .range(0.0..=g.width * 0.5)
@@ -166,7 +143,26 @@ impl Joinery {
                     g.depth_tolerance = g.width_tolerance.min(g.depth * 0.5);
                 });
             }
-            Joint::Connector(_) => {
+            Joint::Connector(kind) => {
+                if kind != ConnectorKind::Snap {
+                    ui.horizontal(|ui| {
+                        for (i, name) in ["Triangle", "Square", "Hexagon", "Circle"].into_iter().enumerate() {
+                            ui.selectable_value(&mut self.shape, i, name);
+                        }
+                    });
+                }
+                ui.horizontal(|ui| {
+                    if kind == ConnectorKind::Plug {
+                        ui.checkbox(&mut self.tapered, "Frustum");
+                    }
+                    ui.add(
+                        DragValue::new(&mut self.radial)
+                            .range(0.0..=10.)
+                            .speed(0.01)
+                            .prefix("Radius tolerance ")
+                            .suffix(" mm"),
+                    );
+                });
                 ui.horizontal(|ui| {
                     for (i, label) in ["Offset X ", "Y "].iter().enumerate() {
                         ui.add(DragValue::new(&mut self.xy[i]).speed(0.1).prefix(*label).suffix(" mm"));
@@ -194,17 +190,24 @@ impl Joinery {
             let z = if cut.create_dowels { 0. } else { 0.5 * f64::from(self.height) };
             let c = orca_edit::Connector {
                 kind,
-                style: orca_edit::ConnectorStyle::Prism,
-                shape: orca_edit::ConnectorShape::Circle,
+                style: if self.tapered && kind == ConnectorKind::Plug {
+                    orca_edit::ConnectorStyle::Frustum
+                } else {
+                    orca_edit::ConnectorStyle::Prism
+                },
+                shape: {
+                    use orca_edit::ConnectorShape::*;
+                    if kind == ConnectorKind::Snap { Circle } else { [Triangle, Square, Hexagon, Circle][self.shape] }
+                },
                 position: cut.plane.transform_point([x, y, z]),
                 rotation: cut.plane.without_offset(),
                 radius: self.radius,
                 height: if cut.create_dowels { self.height * 2. } else { self.height },
-                radius_tolerance: self.tolerance,
+                radius_tolerance: self.radial,
                 height_tolerance: self.tolerance,
                 z_angle: 0.,
             };
-            cut.connector_start = Some(orca_edit::apply_cut_connectors(o, &[c], "Connector", 0.2, 0.15, |_, _| true)?);
+            cut.connector_start = Some(orca_edit::apply_cut_connectors(o, &[c], "Connector", 0.3, 0.15, |_, _| true)?);
         }
         if cut.upper.keep && cut.lower.keep && (o.cut_id.is_some() || self.mode != Joint::Plane) {
             let id = o.cut_id.get_or_insert_with(|| orca_model::CutId {
@@ -224,26 +227,18 @@ impl Joinery {
 }
 
 pub(super) struct Gizmo {
-    id: &'static str,
-    revision: u64,
+    pub(super) id: &'static str,
+
     selected: usize,
     joinery: Joinery,
     cut: Cut,
     center: [f64; 3],
     angles: [f64; 3],
-    brush: usize,
-    radius: f32,
-    angle: f32,
-    overhang: f32,
-    split: bool,
-    state: u8,
-    previous: Option<Hit>,
-    text: String,
-    font: PathBuf,
-    svg: Option<PathBuf>,
-    size: f32,
-    depth: f64,
-    engrave: bool,
+    boolean: boolean::Boolean,
+    ratio: f32,
+    by_count: bool,
+    detail: usize,
+    max_error: f32,
     picks: Vec<Selection>,
     points: bool,
     centers: bool,
@@ -252,20 +247,19 @@ pub(super) struct Gizmo {
     volume: usize,
 }
 impl Gizmo {
-    fn new(id: &'static str, e: &Editor, root: &Path) -> Option<Self> {
-        let selected = *e.scene.selected.first()?;
-        let o = e.scene.model.objects.get(selected)?;
+    pub(super) fn new(id: &'static str, s: &Scene, selected: usize) -> Option<Self> {
+        let o = s.model.objects.get(selected)?;
         let volume = o.volumes.iter().position(|v| v.is_model_part())?;
         let side = CutSide { keep: true, flip: false, place: false };
         Some(Self {
             id,
-            revision: e.revision,
+
             selected,
             joinery: Joinery::new(0.5 * DVec3::from(o.raw_bounding_box()?.size()).length() as f32),
             cut: Cut {
                 instance: 0,
                 plane: Transformation::default(),
-                upper: side,
+                upper: CutSide { place: true, ..side },
                 lower: side,
                 as_parts: false,
                 keep_paint: true,
@@ -274,19 +268,11 @@ impl Gizmo {
             },
             center: o.raw_bounding_box()?.center(),
             angles: [0.; 3],
-            brush: 0,
-            radius: 2.,
-            angle: 30.,
-            overhang: 0.,
-            split: true,
-            state: 1,
-            previous: None,
-            text: "Text".into(),
-            font: root.join("fonts/Sarabun-Medium.ttf"),
-            svg: None,
-            size: 10.,
-            depth: 1.,
-            engrave: false,
+            boolean: Default::default(),
+            ratio: 50.,
+            by_count: false,
+            detail: 2,
+            max_error: 1.,
             picks: vec![],
             points: false,
             centers: false,
@@ -295,35 +281,29 @@ impl Gizmo {
             volume,
         })
     }
-    pub(super) fn channel(&self) -> Option<PaintChannel> {
-        match self.id {
-            "gizmo_fdm_supports" => Some(PaintChannel::Support),
-            "gizmo_seam" => Some(PaintChannel::Seam),
-            "gizmo_mmu_segmentation" => Some(PaintChannel::Colour),
-            "gizmo_fuzzy_skin" => Some(PaintChannel::FuzzySkin),
-            _ => None,
-        }
+    pub(super) fn with_zoom(mut self, zoom: f64) -> Self {
+        let depth = (16. / zoom) as f32;
+        self.joinery.groove.depth = depth.max(1.);
+        self.joinery.groove.width = 4. * self.joinery.groove.depth;
+        self
     }
-    pub(super) fn brush_key(&mut self, key: Key) -> bool {
-        if self.channel().is_none() {
-            return false;
+    fn intersects(&self, o: &orca_model::ModelObject) -> bool {
+        let Some(bounds) = o.raw_bounding_box() else { return false };
+        let inverse = self.cut_plane().inverse();
+        let mut above = false;
+        let mut below = false;
+        for i in 0..8 {
+            let corner = std::array::from_fn(|j| if i & (1 << j) == 0 { bounds.min[j] } else { bounds.max[j] });
+            let z = inverse.transform_point(corner)[2];
+            above |= z > 0.;
+            below |= z < 0.;
         }
-        self.brush = match key {
-            Key::S => 0,
-            Key::C => 1,
-            Key::H => 2,
-            Key::F => 4,
-            Key::G => 5,
-            Key::T => 6,
-            _ => return false,
-        };
-        self.previous = None;
-        true
+        above && below
     }
     fn cut_plane(&self) -> Transformation {
         assemble_transform(self.center, self.angles.map(f64::to_radians), [1.; 3], [1.; 3])
     }
-    fn apply(&self, s: &mut Scene) -> Result<(), String> {
+    pub(super) fn apply(&self, s: &mut Scene) -> Result<(), String> {
         let o = &mut s.model.objects[self.selected];
         match self.id {
             "gizmo_cut" => {
@@ -352,39 +332,13 @@ impl Gizmo {
             "simplify" => {
                 orca_edit::simplify(
                     &mut o.volumes[self.volume],
-                    self.target,
-                    f32::MAX,
+                    if self.by_count { self.target } else { 0 },
+                    if self.by_count { f32::MAX } else { self.max_error },
                     self.cut.keep_paint,
                     |_, _| true,
                 )?;
             }
-            "gizmo_emboss" => {
-                let (shapes, scale) = if let Some(path) = &self.svg {
-                    let data = std::fs::read(path).map_err(|e| e.to_string())?;
-                    (orca_geometry::union_ex(&emboss::svg_polygons(&data, 1000., 0.1, |_| true)?), 25.4 / 96000.)
-                } else {
-                    let data = std::fs::read(&self.font).map_err(|e| e.to_string())?;
-                    let em = ttf_parser::Face::parse(&data, 0).map_err(|_| "Invalid font")?.units_per_em();
-                    let glyphs = emboss::text_shapes(&data, &self.text, self.size, 0, |_, _| true)?;
-                    let shapes: Vec<_> = glyphs.into_iter().flat_map(|g| g.shape).collect();
-                    (orca_geometry::union_ex(&shapes), f64::from(self.size) / f64::from(em) / 1000.)
-                };
-                if shapes.is_empty() {
-                    return Err("No filled outlines".into());
-                }
-                let bounds = o.raw_mesh_bounding_box();
-                let matrix = Transformation::from_linear([[scale, 0., 0.], [0., scale, 0.], [0., 0., 1.]]);
-                let mesh = emboss::polygons_to_model(&shapes, matrix, [0., 0., self.depth + 0.01], |_, _| true)?;
-                let mut center = bounds.center();
-                center[2] = bounds.max[2] + if self.engrave { -self.depth } else { -0.01 };
-                let v = o.add_volume(
-                    mesh,
-                    if self.engrave { ModelVolumeType::NegativeVolume } else { ModelVolumeType::ModelPart },
-                );
-                center[2] -= f64::from(v.mesh.bounds().0[2]);
-                v.transform.set_offset(center);
-                v.name = self.svg.as_ref().map_or_else(|| self.text.clone(), |p| p.display().to_string());
-            }
+            "gizmo_mesh_boolean" => self.boolean.apply(o)?,
             "gizmo_assembly" => self.assemble(s)?,
             _ => return Err("Select an edit tool".into()),
         }
@@ -393,8 +347,8 @@ impl Gizmo {
     fn assemble(&self, s: &mut Scene) -> Result<(), String> {
         let [first, second] = self.picks.as_slice() else { return Err("Pick two faces".into()) };
         let key = |p: &Selection| (p.hit.object, p.hit.instance);
-        if key(first) == key(second) {
-            return Err("Pick faces on separate instances".into());
+        if key(first) == key(second) && first.hit.volume == second.hit.volume {
+            return Err("Pick faces on separate parts".into());
         }
         let plane = |p: &Selection| match p.feature {
             Picked::Plane { origin, normal, .. } => Ok((DVec3::from(origin), DVec3::from(normal).normalize())),
@@ -405,8 +359,14 @@ impl Gizmo {
         let q = DQuat::from_rotation_arc(m, -n);
         let mut delta = Transformation::from_linear(glam::DMat3::from_quat(q).transpose().to_cols_array_2d());
         delta.set_offset((a + self.offset * n - q * b).to_array());
-        let inst = &mut s.model.objects[second.hit.object].instances[second.hit.instance];
-        inst.transform = delta.compose(inst.transform);
+        let object = &mut s.model.objects[second.hit.object];
+        let inst = &mut object.instances[second.hit.instance];
+        if key(first) == key(second) {
+            let part = &mut object.volumes[second.hit.volume];
+            part.transform = inst.transform.inverse().compose(delta).compose(inst.transform).compose(part.transform);
+        } else {
+            inst.transform = delta.compose(inst.transform);
+        }
         Ok(())
     }
     fn select(&mut self, s: &Scene, h: Hit) -> Result<(), String> {
@@ -421,46 +381,6 @@ impl Gizmo {
             self.picks.clear()
         }
         self.picks.push(Selection { hit: h, feature });
-        Ok(())
-    }
-    fn paint(&mut self, e: &mut Editor, h: Hit, channel: PaintChannel, erase: bool, drag: bool) -> Result<(), String> {
-        if h.object != self.selected {
-            return Err("Pick the selected object".into());
-        }
-        let radius = self.radius;
-        let end = h.local.map(|x| x as f32);
-        let previous = self.previous.filter(|p| p.volume == h.volume && p.instance == h.instance && drag);
-        let tool = match (self.brush, previous.is_some()) {
-            (0, true) => PaintTool::Capsule3D { radius, end },
-            (1, true) => PaintTool::Capsule2D { radius, end },
-            (0, false) => PaintTool::Sphere(radius),
-            (1, false) => PaintTool::Circle(radius),
-            (2, _) => PaintTool::HeightRange { z: h.world.transform_point(h.local)[2] as f32, height: radius },
-            (3, _) => PaintTool::SmartFill(self.angle),
-            (4, _) => PaintTool::Bucket { angle: self.angle, propagate: true },
-            (6, _) => PaintTool::Bucket { angle: 0., propagate: false },
-            _ => PaintTool::GapFill(radius),
-        };
-        let start = if self.brush < 2 { previous.unwrap_or(h) } else { h };
-        let stroke = PaintStroke {
-            tool,
-            hit: start.local.map(|x| x as f32),
-            eye: start.eye.map(|x| x as f32),
-            facet: start.face,
-            transform: h.world,
-            clip: None,
-            state: if erase { 0 } else { self.state },
-            split: self.split,
-            partial: false,
-            highlight_degrees: self.overhang,
-            up: [0., 0., 1.],
-        };
-        e.edit_drag(drag, |s| {
-            orca_edit::paint(&mut s.model.objects[h.object].volumes[h.volume], channel, stroke, |_, _| true)
-                .map_err(str::to_owned)
-        })?;
-        self.previous = drag.then_some(h);
-        self.revision = e.revision;
         Ok(())
     }
     fn controls(&mut self, ui: &mut Ui, s: &Scene) -> Result<bool, String> {
@@ -481,24 +401,43 @@ impl Gizmo {
                         ui.add(DragValue::new(&mut self.angles[i]).speed(0.5).suffix("°"));
                     });
                 }
-                for (name, side) in [("Upper", &mut self.cut.upper), ("Lower", &mut self.cut.lower)] {
+                for (name, side) in [("Upper part", &mut self.cut.upper), ("Lower part", &mut self.cut.lower)] {
                     ui.horizontal(|ui| {
-                        ui.add_enabled(!connected, Checkbox::new(&mut side.keep, name));
+                        ui.label(name);
+                        ui.add_enabled(!connected && !self.cut.as_parts, Checkbox::new(&mut side.keep, "Keep"));
                         ui.add_enabled_ui(side.keep && !self.cut.as_parts, |ui| {
-                            ui.checkbox(&mut side.place, "Place on cut");
-                            ui.checkbox(&mut side.flip, "Flip");
+                            if ui.checkbox(&mut side.place, "Place on cut").changed() {
+                                side.flip = false
+                            }
+                            if ui.checkbox(&mut side.flip, "Flip").changed() {
+                                side.place = false
+                            }
                         });
                     });
                 }
-                ui.add_enabled(!connected, Checkbox::new(&mut self.cut.as_parts, "Cut to parts"));
+                if self.joinery.mode != Joint::Plane {
+                    self.cut.as_parts = false;
+                }
+                if ui
+                    .add_enabled(
+                        self.joinery.mode == Joint::Plane,
+                        Checkbox::new(&mut self.cut.as_parts, "Cut to parts"),
+                    )
+                    .changed()
+                    && self.cut.as_parts
+                {
+                    self.cut.upper = CutSide { keep: true, place: false, flip: false };
+                    self.cut.lower = self.cut.upper;
+                }
                 ui.checkbox(&mut self.cut.keep_paint, "Keep painting");
                 return Ok(ui
                     .add_enabled(
-                        if self.cut.as_parts {
-                            self.cut.upper.keep && self.cut.lower.keep
-                        } else {
-                            self.cut.upper.keep || self.cut.lower.keep
-                        },
+                        self.intersects(o)
+                            && if self.cut.as_parts {
+                                self.cut.upper.keep && self.cut.lower.keep
+                            } else {
+                                self.cut.upper.keep || self.cut.lower.keep
+                            },
                         Button::new("Perform cut"),
                     )
                     .clicked());
@@ -517,34 +456,21 @@ impl Gizmo {
                     }
                 }
                 let count = o.volumes[self.volume].mesh.indices().len();
-                ui.add(Slider::new(&mut self.target, 4..=count.max(4)).text("Triangles"));
+                ui.label(format!("Triangles   {count}"));
+                ui.radio_value(&mut self.by_count, false, "Detail level");
+                ui.add_enabled_ui(!self.by_count, |ui| {
+                    let text = ["Extra high", "High", "Medium", "Low", "Extra low"][self.detail];
+                    if ui.add(Slider::new(&mut self.detail, 0..=4).show_value(false).text(text)).changed() {
+                        self.max_error = ERRORS[self.detail];
+                    }
+                });
+                ui.radio_value(&mut self.by_count, true, "Decimate ratio");
+                ui.add_enabled(self.by_count, Slider::new(&mut self.ratio, 0.0..=100.).suffix("%"));
+                self.target = (count as f32 * (100. - self.ratio) / 100.).round() as usize;
                 ui.checkbox(&mut self.cut.keep_paint, "Keep painting");
-                return Ok(ui.add_enabled(self.target < count, Button::new("Simplify")).clicked());
+                return Ok(ui.add_enabled(!self.by_count || self.target < count, Button::new("Apply")).clicked());
             }
-            "gizmo_emboss" => {
-                if let Some(path) = &self.svg {
-                    ui.label(path.file_name().unwrap_or_default().to_string_lossy());
-                    if ui.button("Use text").clicked() {
-                        self.svg = None
-                    }
-                } else {
-                    ui.text_edit_singleline(&mut self.text);
-                    if ui.button(self.font.file_name().unwrap_or_default().to_string_lossy()).clicked()
-                        && let Some(p) = dialog::pick("*.ttf *.TTF")?
-                    {
-                        self.font = p
-                    }
-                    ui.add(DragValue::new(&mut self.size).range(0.1..=500.).prefix("Size ").suffix(" mm"));
-                }
-                if ui.button("Load SVG…").clicked()
-                    && let Some(p) = dialog::pick("*.svg *.SVG")?
-                {
-                    self.svg = Some(p)
-                }
-                ui.add(DragValue::new(&mut self.depth).range(0.01..=100.).speed(0.1).prefix("Depth ").suffix(" mm"));
-                ui.checkbox(&mut self.engrave, "Engrave");
-                return Ok(ui.button("Apply").clicked());
-            }
+            "gizmo_mesh_boolean" => return Ok(self.boolean.controls(ui, o)),
             "gizmo_measure" | "gizmo_assembly" => {
                 let assembly = self.id == "gizmo_assembly";
                 if !assembly {
@@ -553,7 +479,7 @@ impl Gizmo {
                     }
                     ui.checkbox(&mut self.centers, "Use centers");
                 }
-                ui.label(if assembly { "Pick two faces on separate instances" } else { "Pick two features" });
+                ui.label(if assembly { "Pick two faces on separate parts" } else { "Pick two features" });
                 for (i, p) in self.picks.iter().enumerate() {
                     let kind = match p.feature {
                         Picked::Plane { .. } => "Plane",
@@ -592,82 +518,116 @@ impl Gizmo {
                     self.picks.clear()
                 }
             }
-            _ => {
-                for (i, label) in
-                    ["Sphere", "Circle", "Height range", "Smart fill", "Bucket fill", "Gap fill", "Triangle"]
-                        .iter()
-                        .enumerate()
-                {
-                    ui.radio_value(&mut self.brush, i, *label);
-                }
-                if matches!(self.brush, 3 | 4) {
-                    ui.add(Slider::new(&mut self.angle, 0.0..=90.).suffix("°").text("Angle"));
-                } else if self.brush != 6 {
-                    ui.add(
-                        Slider::new(&mut self.radius, 0.1..=50.)
-                            .suffix(" mm")
-                            .text(["Radius", "Radius", "Height", "", "", "Gap"][self.brush]),
-                    );
-                }
-                if self.brush <= 2 {
-                    ui.checkbox(&mut self.split, "Split triangles");
-                }
-                if matches!(self.channel(), Some(PaintChannel::Support)) && self.brush <= 3 {
-                    ui.add(Slider::new(&mut self.overhang, 0.0..=90.).suffix("°").text("Overhangs only"));
-                }
-                if matches!(self.channel(), Some(PaintChannel::Colour)) {
-                    ui.add(DragValue::new(&mut self.state).range(1..=32).prefix("Filament "));
-                } else if !matches!(self.channel(), Some(PaintChannel::FuzzySkin)) {
-                    ui.horizontal(|ui| {
-                        ui.radio_value(&mut self.state, 1, "Enforce");
-                        ui.radio_value(&mut self.state, 2, "Block");
-                    });
-                }
-                ui.label("Left to paint · Right to erase");
-            }
+            _ => return Err("Unknown operation".into()),
         }
         Ok(false)
     }
 }
 
 impl App {
-    pub(super) fn toggle_gizmo(&mut self, id: &'static str) {
-        self.gizmo = if self.gizmo.as_ref().is_some_and(|g| g.id == id) {
-            None
-        } else {
-            Gizmo::new(id, &self.editor, &self.root)
+    pub(super) fn gizmo_enabled(&self, id: &str) -> bool {
+        let s = &self.editor.scene;
+        if self.home || self.preview.active || s.calibration.is_some() || s.selected.is_empty() {
+            return false;
+        }
+        let Some(o) = s.selected.first().and_then(|i| s.model.objects.get(*i)) else { return false };
+        let single = s.selected.len() == 1 && o.instances.len() == 1;
+        let volumes = || {
+            s.selected
+                .iter()
+                .map(|&i| {
+                    let obj = &s.model.objects[i];
+                    obj.volumes.len() * obj.instances.len()
+                })
+                .sum::<usize>()
         };
-        self.view = None;
+        match id {
+            "gizmo_move" | "gizmo_rotate" | "gizmo_scale" => true,
+            "gizmo_flatten" | "gizmo_brim_ears" | "gizmo_fdm_supports" | "gizmo_seam" | "gizmo_fuzzy_skin"
+            | "gizmo_displacement" | "gizmo_emboss" | "svg" => single,
+            "gizmo_cut" => {
+                single
+                    && self.settings.mode != orca_config::defs::Mode::Simple
+                    && !(o.cut_id.is_some()
+                        && o.volumes.len() == 1
+                        && o.volumes[0].cut_info.as_ref().is_some_and(|c| c.connector_type == 1))
+            }
+            "gizmo_mmu_segmentation" => {
+                single && self.settings.bundle.as_ref().is_some_and(|b| b.filament_names.len() > 1)
+            }
+            "gizmo_mesh_boolean" => single && o.volumes.len() > 1,
+            "gizmo_measure" => volumes() > 0,
+            "gizmo_assembly" => volumes() >= 2,
+            "simplify" => s.selected.len() == 1,
+            _ => false,
+        }
     }
+    pub(super) fn gizmo_toolbar(&mut self, ui: &mut Ui) {
+        for (id, name, icon, key) in tools().filter(|t| {
+            matches!(
+                t.0,
+                "gizmo_move"
+                    | "gizmo_rotate"
+                    | "gizmo_scale"
+                    | "gizmo_flatten"
+                    | "gizmo_cut"
+                    | "gizmo_mesh_boolean"
+                    | "gizmo_fdm_supports"
+                    | "gizmo_seam"
+                    | "gizmo_fuzzy_skin"
+                    | "gizmo_mmu_segmentation"
+                    | "gizmo_displacement"
+                    | "gizmo_emboss"
+                    | "svg"
+                    | "gizmo_measure"
+                    | "gizmo_assembly"
+                    | "gizmo_brim_ears"
+            )
+        }) {
+            let image = if self.dark {
+                self.icon(&format!("{icon}_dark")).or_else(|| self.icon(icon))
+            } else {
+                self.icon(icon)
+            };
+            let text = self.tr(name);
+            let label = (image.is_none() || matches!(id, "gizmo_move" | "gizmo_rotate" | "gizmo_scale"))
+                .then(|| text.clone().into());
+            let active = self.prepare.window().is_some_and(|g| g.id == id);
+            let b = Button::opt_image_and_text(image, label).min_size(vec2(0., 32.)).selected(active);
+            if ui
+                .add_enabled(self.enabled(id), b)
+                .on_hover_text(if key.is_empty() { text } else { format!("{text} [{key}]") })
+                .clicked()
+            {
+                self.action(id, ui.ctx())
+            }
+        }
+    }
+
     pub(super) fn gizmo_canvas(&mut self, ui: &mut Ui, r: &Response, m: Mat4) {
-        let Some(mut g) = self.gizmo.take() else { return };
+        let Some((i, revision, operations::Operation::Window(mut g))) = self.prepare.operation.take() else { return };
+        if revision != self.editor.revision || !self.enabled(g.id) || !self.editor.scene.selected.contains(&i) {
+            return;
+        }
         let rect = r.rect;
         let project = |world: [f64; 3]| {
             let q = m.project_point3(DVec3::from(world).as_vec3());
             rect.center() + vec2(q.x, -q.y) * rect.size() * 0.5
         };
         let painter = ui.painter_at(rect);
-        let channel = g.channel();
-        let drag = r.dragged_by(PointerButton::Primary) || r.dragged_by(PointerButton::Secondary);
-        if !drag {
-            g.previous = None
-        }
-        if (r.clicked() || r.secondary_clicked() || drag && channel.is_some())
+        if r.clicked()
             && let Some(pos) = r.interact_pointer_pos()
         {
             let p = (pos - rect.center()) / rect.size();
             if let Some(h) = pick(&self.editor.scene, m, V2::new(2. * p.x, -2. * p.y)) {
-                let result = if let Some(channel) = channel {
-                    g.paint(
-                        &mut self.editor,
-                        h,
-                        channel,
-                        r.secondary_clicked() || r.dragged_by(PointerButton::Secondary),
-                        drag,
-                    )
-                } else if matches!(g.id, "gizmo_measure" | "gizmo_assembly") {
+                let result = if matches!(g.id, "gizmo_measure" | "gizmo_assembly")
+                    && self.editor.scene.selected.contains(&h.object)
+                {
                     g.select(&self.editor.scene, h)
                 } else {
+                    if g.id == "gizmo_mesh_boolean" && h.object == i {
+                        g.boolean.pick(h.volume);
+                    }
                     Ok(())
                 };
                 // Geometry was already submitted for this frame.
@@ -675,8 +635,6 @@ impl App {
                 if let Err(e) = result {
                     self.message = e
                 }
-            } else {
-                g.previous = None
             }
         }
         if g.id == "gizmo_cut" {
@@ -718,7 +676,7 @@ impl App {
             painter.line_segment([*a, *b], Stroke::new(2., Color32::YELLOW));
         }
         let mut open = !ui.input(|i| i.key_pressed(Key::Escape));
-        let title = TOOLS.iter().find(|t| t.0 == g.id).unwrap().1;
+        let title = tools().find(|t| t.0 == g.id).unwrap().1;
         let mut apply = false;
         Window::new(self.tr(title))
             .id(Id::new("model_gizmo"))
@@ -736,19 +694,10 @@ impl App {
                 Err(e) => self.message = e,
             }
         }
-        if open { self.gizmo = Some(g) } else { self.view = None }
-    }
-    pub(super) fn check_gizmo(&mut self) {
-        if self.gizmo.as_ref().is_some_and(|g| {
-            g.revision != self.editor.revision
-                || !self.enabled(g.id)
-                || !self.editor.scene.selected.contains(&g.selected)
-        }) {
-            self.view = None;
-            self.gizmo = None;
+        if open {
+            self.prepare.operation = Some((i, self.editor.revision, operations::Operation::Window(g)))
         }
     }
 }
-
 #[cfg(test)]
 mod tests;
