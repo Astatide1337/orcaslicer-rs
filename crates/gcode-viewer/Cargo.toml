@@ -12,6 +12,7 @@ workspace = true
 render = ["dep:egui", "dep:wgpu", "dep:bytemuck", "dep:pollster"]
 
 [dependencies]
+orca-model.workspace = true
 orca-gcode = { path = "../gcode" }
 orca-toolpath = { path = "../toolpath" }
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

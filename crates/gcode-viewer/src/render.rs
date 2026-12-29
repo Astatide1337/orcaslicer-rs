@@ -52,6 +52,13 @@ impl Scene<'_> {
     fn instances(&self) -> (Vec<Instance>, u32, u32) {
         let vertices = &self.preview.vertices;
         let f = self.frame;
+        let color = |i: usize| {
+            let mut c = f.colors[i];
+            if (vertices[i].layer_id as usize) < f.grey_below && !(self.preview.spiral && i == f.enabled[0]) {
+                c[..3].fill(64);
+            }
+            rgba(c)
+        };
         let mut data = Vec::with_capacity(f.segments.len() + f.markers.len() + self.shells.len() + 1);
         for &i in &f.segments {
             let (a, b) = (&vertices[i], &vertices[i + 1]);
@@ -61,8 +68,8 @@ impl Scene<'_> {
                 vector(position(a), if a.kind == Kind::Wipe { 0.05 } else { 0. }),
                 vector(position(b), 0.),
                 [h, w, h2, w2],
-                rgba(f.colors[i]),
-                rgba(f.colors[i + 1]),
+                color(i),
+                color(i + 1),
                 neighbor(vertices, i, -1),
                 neighbor(vertices, i + 1, 1),
             ]);

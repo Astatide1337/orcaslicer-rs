@@ -1094,6 +1094,7 @@ dependencies = [
  "bytemuck",
  "egui",
  "orca-gcode",
+ "orca-model",
  "orca-toolpath",
  "pollster",
  "tempfile",

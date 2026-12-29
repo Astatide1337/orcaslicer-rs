@@ -63,14 +63,7 @@ pub struct Layer {
     pub start: [f32; 2],
     pub unknown_colors: u32,
 }
-#[derive(Debug, Clone, PartialEq)]
-pub enum Tick {
-    Color { tool: usize, color: String },
-    Pause,
-    Template,
-    Custom(String),
-    Tool(usize),
-}
+pub use orca_model::custom_gcode::{Info as Commands, Item as Tick, Type as Command};
 #[derive(Default, Clone, Copy)]
 pub struct MoveStats {
     pub count: usize,
@@ -92,7 +85,7 @@ pub struct Preview {
     pub tools: Vec<Rgba>,
     pub colors: Vec<Rgba>,
     pub spiral: bool,
-    pub ticks: std::collections::BTreeMap<usize, Vec<Tick>>,
+    pub ticks: std::collections::BTreeMap<usize, Tick>,
     pub lines: Vec<String>,
 }
 fn add(sum: &mut [f32; 2], v: [f32; 2]) {
@@ -208,22 +201,43 @@ impl Preview {
             v.layer_duration = p.layers[v.layer_id as usize].time[0];
         }
         for c in &result.custom {
-            let i = p.layers.partition_point(|l| f64::from(l.z) < c.z - 0.001);
-            if i >= p.layers.len() {
-                continue;
-            }
-            let tick = match c.kind {
+            let kind = match c.kind {
                 Kind::ColorChange => {
                     p.colors.push(filament(&c.color));
-                    Tick::Color { tool: c.tool, color: c.color.clone() }
+                    Command::ColorChange
                 }
-                Kind::ToolChange => Tick::Tool(c.tool),
-                Kind::PausePrint => Tick::Pause,
-                _ => Tick::Custom(String::new()),
+                Kind::PausePrint => Command::PausePrint,
+                Kind::ToolChange => Command::ToolChange,
+                _ => Command::Custom,
             };
-            p.ticks.entry(i).or_default().push(tick);
+            p.insert_tick(Tick {
+                print_z: c.z,
+                kind,
+                extruder: c.tool as u32,
+                color: c.color.clone(),
+                extra: String::new(),
+            });
         }
         p
+    }
+    // IMSlider::get_tick_from_value uses lower_bound with epsilon(), and TickCode's
+    // ordering ignores everything except the layer, so the first command wins.
+    fn insert_tick(&mut self, mut tick: Tick) {
+        let layer = self.layers.partition_point(|l| f64::from(l.z) < tick.print_z - 0.0011);
+        if let Some(l) = self.layers.get(layer) {
+            tick.print_z = l.z.into();
+            self.ticks.entry(layer).or_insert(tick);
+        }
+    }
+    pub fn set_commands(&mut self, commands: &Commands) {
+        self.ticks.clear();
+        for tick in &commands.gcodes {
+            self.insert_tick(tick.clone());
+        }
+    }
+    /// Apply edits to the plate before the host re-slices it. Preserve the plate's mode.
+    pub fn write_commands(&self, commands: &mut Commands) {
+        commands.gcodes = self.ticks.values().cloned().collect();
     }
     pub fn elapsed(&self, i: usize) -> Option<[f32; 2]> {
         let l = &self.layers[self.vertices.get(i)?.layer_id as usize];
@@ -275,6 +289,7 @@ impl Settings {
 pub struct Frame {
     pub full: [usize; 2],
     pub enabled: [usize; 2],
+    pub grey_below: usize,
     pub visible: [usize; 2],
     pub segments: Vec<usize>,
     pub markers: Vec<usize>,
@@ -324,6 +339,9 @@ impl Preview {
             }
         }
         f.visible = interval(s.moves, f.enabled[0], f.enabled[1]);
+        if s.top_layer_only && f.full[1] != f.visible[1] {
+            f.grey_below = hi;
+        }
         let [mut a, mut b] = f.visible;
         if s.top_layer_only {
             a = f.full[0];

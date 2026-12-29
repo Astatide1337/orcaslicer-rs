@@ -58,40 +58,50 @@ impl Controls {
         let id = s.layers[1];
         let l = &p.layers[id];
         ui.label(format!("Layer {} · {:.3} mm · {}", id + 1, l.z, time(l.time[s.stealth as usize])));
-        ui.menu_button("Add layer command", |ui| {
-            ui.horizontal(|ui| {
-                ui.color_edit_button_srgb(&mut self.color);
-                ui.add(egui::DragValue::new(&mut self.tool).range(1..=p.tools.len().max(1)).prefix("Tool "));
-            });
-            let [r, g, b] = self.color;
-            let color = format!("#{r:02X}{g:02X}{b:02X}");
-            for (label, tick) in [
-                ("Color change", Tick::Color { tool: self.tool.max(1), color }),
-                ("Pause", Tick::Pause),
-                ("Template", Tick::Template),
-            ] {
-                if ui.button(label).clicked() {
-                    p.ticks.entry(id).or_default().push(tick);
-                    ui.close();
-                }
-            }
-            ui.text_edit_multiline(&mut self.custom);
-            if ui.add_enabled(!self.custom.trim().is_empty(), egui::Button::new("Custom G-code")).clicked() {
-                p.ticks.entry(id).or_default().push(Tick::Custom(std::mem::take(&mut self.custom)));
-                ui.close();
-            }
-        });
-        if let Some(ticks) = p.ticks.get_mut(&id) {
-            ticks.retain(|tick| {
-                ui.horizontal(|ui| {
-                    ui.label(format!("{tick:?}"));
-                    !ui.small_button("Remove").clicked()
+        if let Some(tick) = p.ticks.get(&id) {
+            if ui
+                .horizontal(|ui| {
+                    ui.label(format!("{:?} {} {}", tick.kind, tick.color, tick.extra));
+                    ui.small_button("Remove").clicked()
                 })
                 .inner
-            });
-            if ticks.is_empty() {
+            {
                 p.ticks.remove(&id);
             }
+        } else {
+            ui.menu_button("Add layer command", |ui| {
+                ui.horizontal(|ui| {
+                    ui.color_edit_button_srgb(&mut self.color);
+                    ui.add(egui::DragValue::new(&mut self.tool).range(1..=p.tools.len().max(1)).prefix("Tool "));
+                });
+                let [r, g, b] = self.color;
+                let mut add = |kind, color: String, extra: String| {
+                    p.ticks.insert(
+                        id,
+                        Tick { print_z: l.z.into(), kind, extruder: self.tool.max(1) as u32, color, extra },
+                    );
+                };
+                for (label, kind) in [
+                    ("Color change", Command::ColorChange),
+                    ("Pause", Command::PausePrint),
+                    ("Template", Command::Template),
+                ] {
+                    if ui.button(label).clicked() {
+                        let color = if kind == Command::ColorChange {
+                            format!("#{r:02X}{g:02X}{b:02X}")
+                        } else {
+                            String::new()
+                        };
+                        add(kind, color, String::new());
+                        ui.close();
+                    }
+                }
+                ui.text_edit_multiline(&mut self.custom);
+                if ui.add_enabled(!self.custom.trim().is_empty(), egui::Button::new("Custom G-code")).clicked() {
+                    add(Command::Custom, String::new(), std::mem::take(&mut self.custom));
+                    ui.close();
+                }
+            });
         }
     }
     pub fn show(&mut self, ui: &mut Ui, p: &mut Preview) -> Frame {
