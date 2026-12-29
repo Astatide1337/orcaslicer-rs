@@ -28,6 +28,7 @@ fn primitive(name: &str, [x, y, z]: [f64; 3]) -> orca_mesh::IndexedTriangleSet {
 }
 #[derive(Clone, Copy)]
 enum Action {
+    Command(&'static str),
     Shape(Option<Kind>, &'static str, [f64; 3]),
     Type(Kind),
     DeletePart,
@@ -316,7 +317,20 @@ impl Choices {
                     *scope = fields::Scope::Object(o.id);
                     focus = Some(Some(inst.id))
                 }
-                r.context_menu(|ui| self.item(ui, cat.tr("Set as a separate object").into(), true, Action::Separate));
+                r.context_menu(|ui| {
+                    self.item(ui, cat.tr("Set as a separate object").into(), true, Action::Separate);
+                    for (id, label, key) in shortcuts().filter(|(id, _, _)| {
+                        matches!(
+                            *id,
+                            "copy" | "cut" | "clone_selected" | "toggle_printable" | "add_instance" | "delete_selected"
+                        )
+                    }) {
+                        if ui.add(Button::new(cat.tr(label)).shortcut_text(key)).clicked() {
+                            self.0 = Some(Action::Command(id));
+                            ui.close();
+                        }
+                    }
+                });
             }
         }
         if o.volumes.len() > 1 {
@@ -358,6 +372,10 @@ impl Choices {
 }
 impl App {
     pub(super) fn tree_dialog(&mut self, ctx: &Context, choice: Choices) {
+        if let Some(Action::Command(id)) = choice.0 {
+            self.action(id, ctx);
+            return;
+        }
         if let Some(action) = choice.0 {
             self.prepare.tree.pending = Some((action, self.editor.revision));
         }
@@ -453,6 +471,26 @@ mod tests {
         let mut copy = Editor::default();
         copy.load(&file)?;
         Ok(copy)
+    }
+    #[test]
+    fn original_archives_keep_placements_after_edit() -> Result<(), String> {
+        for file in ["saved.3mf", "split.3mf"] {
+            let mut e = Editor::default();
+            e.load(&Path::new("../project/examples/fixtures").join(file))?;
+            let obj = &e.scene.model.objects[0];
+            assert_eq!(obj.name, "part210");
+            let original = obj.instances[0].transform.offset();
+            e.command("select_all_plates")?;
+            e.edit(|s| s.tree_action(Action::Shape(Some(Kind::ParameterModifier), "Cube", [2.; 3]), None))?;
+            let r = reopen(&e)?;
+            let obj = &r.scene.model.objects[0];
+            assert_eq!(obj.volumes.len(), 2);
+            assert_eq!(obj.volumes[1].kind, Kind::ParameterModifier);
+            assert_eq!(obj.instances[0].transform.offset(), original);
+            e.command("undo")?;
+            assert_eq!(e.scene.model.objects[0].volumes.len(), 1);
+        }
+        Ok(())
     }
     #[test]
     fn instance_isolation_and_separation() -> Result<(), String> {
