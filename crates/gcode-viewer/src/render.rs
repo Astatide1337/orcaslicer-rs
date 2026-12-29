@@ -18,6 +18,7 @@ pub struct Scene<'a> {
 pub struct Renderer {
     clear: gpu::Color,
     pipeline: gpu::RenderPipeline,
+    marker: gpu::RenderPipeline,
 }
 type Instance = [[f32; 4]; 7];
 fn vector([x, y, z]: [f32; 3], w: f32) -> [f32; 4] {
@@ -85,18 +86,48 @@ impl Scene<'_> {
             p[2] -= 0.5 * v.height;
             diamond(p, 1.5 * v.height, 1.5 * v.width, f.colors[i]);
         }
+        let options_end = data.len() as u32;
         if self.show_marker
+            && f.visible[1] != f.enabled[1]
             && let Some(v) = vertices.get(f.visible[1])
         {
-            let mut p = v.position;
-            p[2] += 2.;
-            diamond(p, 4., 2., [255, 156, 20, 255]);
+            tool_marker(&mut data, v.position);
         }
-        let options_end = data.len() as u32;
         for &[a, b, c] in self.shells {
             data.push([vector(a, 0.), vector(b, 2.), vector(c, 0.), [0.8, 0.8, 0.8, 0.25], [0.; 4], [0.; 4], [0.; 4]]);
         }
         (data, segments, options_end)
+    }
+}
+// ToolMarker::init and ViewerImpl::render_tool_marker. The last three
+// instance attributes hold per-vertex normals for the arrow.
+fn tool_marker(data: &mut Vec<Instance>, [x, y, z]: [f32; 3]) {
+    const RESOLUTION: usize = 32;
+    let up = [0., 0., 1., 0.];
+    let tip = [x, y, z + 0.5, 0.];
+    let center = [x, y, z + 12.5, 0.];
+    let ring = |i: usize| {
+        let (s, c) = (std::f32::consts::TAU / RESOLUTION as f32 * i as f32).sin_cos();
+        (
+            [x - 2. * s, y + 2. * c, z + 4.5, 0.],
+            [x - s, y + c, z + 4.5, 0.],
+            [x - s, y + c, z + 12.5, 0.],
+            [-s, c, 0., 0.],
+        )
+    };
+    let mut triangle = |a, mut b: [f32; 4], c, na, nb, nc| {
+        b[3] = 3.;
+        data.push([a, b, c, [1., 1., 1., 0.5], na, nb, nc]);
+    };
+    for i in 0..RESOLUTION {
+        let (a, b, c, n) = ring(i);
+        let (d, e, f, m) = ring((i + 1) % RESOLUTION);
+        triangle(tip, a, d, [0., 0., -1., 0.], n, m);
+        triangle(a, e, d, up, up, up);
+        triangle(a, b, e, up, up, up);
+        triangle(b, f, e, n, m, m);
+        triangle(b, c, f, n, n, m);
+        triangle(center, c, f, up, up, up);
     }
 }
 impl Renderer {
@@ -108,38 +139,40 @@ impl Renderer {
             step_mode: gpu::VertexStepMode::Instance,
             attributes: &attrs,
         };
-        let pipeline = device.create_render_pipeline(&gpu::RenderPipelineDescriptor {
-            label: Some("G-code preview"),
-            layout: None,
-            vertex: gpu::VertexState {
-                module: &module,
-                entry_point: Some("vertex"),
-                compilation_options: Default::default(),
-                buffers: &[layout],
-            },
-            primitive: Default::default(),
-            depth_stencil: Some(gpu::DepthStencilState {
-                format: gpu::TextureFormat::Depth32Float,
-                depth_write_enabled: true,
-                depth_compare: gpu::CompareFunction::Less,
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(gpu::FragmentState {
-                module: &module,
-                entry_point: Some("fragment"),
-                compilation_options: Default::default(),
-                targets: &[Some(gpu::ColorTargetState {
-                    format,
-                    blend: Some(gpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: gpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview: None,
-            cache: None,
-        });
-        Self { pipeline, clear: gpu::Color::BLACK }
+        let pipeline = |depth_write_enabled| {
+            device.create_render_pipeline(&gpu::RenderPipelineDescriptor {
+                label: Some("G-code preview"),
+                layout: None,
+                vertex: gpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vertex"),
+                    compilation_options: Default::default(),
+                    buffers: std::slice::from_ref(&layout),
+                },
+                primitive: Default::default(),
+                depth_stencil: Some(gpu::DepthStencilState {
+                    format: gpu::TextureFormat::Depth32Float,
+                    depth_write_enabled,
+                    depth_compare: gpu::CompareFunction::Less,
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(gpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fragment"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(gpu::ColorTargetState {
+                        format,
+                        blend: Some(gpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        write_mask: gpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview: None,
+                cache: None,
+            })
+        };
+        Self { pipeline: pipeline(true), marker: pipeline(false), clear: gpu::Color::BLACK }
     }
     pub fn overlay(device: &gpu::Device, format: gpu::TextureFormat) -> Self {
         Self { clear: gpu::Color::TRANSPARENT, ..Self::new(device, format) }
@@ -172,11 +205,13 @@ impl Renderer {
             contents: bytemuck::cast_slice(&matrix),
             usage: gpu::BufferUsages::UNIFORM,
         });
-        let group = device.create_bind_group(&gpu::BindGroupDescriptor {
-            label: None,
-            layout: &self.pipeline.get_bind_group_layout(0),
-            entries: &[gpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
-        });
+        let bind = |pipeline: &gpu::RenderPipeline| {
+            device.create_bind_group(&gpu::BindGroupDescriptor {
+                label: None,
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[gpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
+            })
+        };
         let mut pass = encoder.begin_render_pass(&gpu::RenderPassDescriptor {
             label: None,
             color_attachments: &[Some(gpu::RenderPassColorAttachment {
@@ -202,10 +237,17 @@ impl Renderer {
             usage: gpu::BufferUsages::VERTEX,
         });
         pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &group, &[]);
+        pass.set_bind_group(0, &bind(&self.pipeline), &[]);
         pass.set_vertex_buffer(0, buffer.slice(..));
         pass.draw(0..24, 0..n);
         pass.draw(0..96, n..m);
-        pass.draw(0..3, m..data.len() as u32);
+        let end = data.len() as u32;
+        let shells = end - scene.shells.len() as u32;
+        pass.draw(0..3, shells..end);
+        if m < shells {
+            pass.set_pipeline(&self.marker);
+            pass.set_bind_group(0, &bind(&self.marker), &[]);
+            pass.draw(0..3, m..shells);
+        }
     }
 }

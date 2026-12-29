@@ -143,3 +143,9 @@ pub(super) fn restore(path: &Path, parts: &mut BTreeMap<String, Vec<u8>>) -> Res
     }
     Ok(())
 }
+
+/// Preserve member case so relative OBJ and glTF resources resolve on Linux.
+/// As for project archives, validate every name and bound the expanded bytes.
+pub fn model_archive_entries(path: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
+    read_parts(path, |_| true)
+}

@@ -19,6 +19,7 @@ pub(super) struct Brush {
     overhang: f32,
     textures: Box<[Texture; 8]>,
     options: orca_edit::texture::Options,
+    library: texture_library::Library,
 }
 
 pub(super) fn facets(v: &ModelVolume, channel: Option<PaintChannel>, slot: usize) -> &FacetsAnnotation {
@@ -103,6 +104,7 @@ impl Brush {
             overhang: 0.,
             textures: Box::default(),
             options: Default::default(),
+            library: Default::default(),
         }
     }
     pub fn apply(&self, s: &mut scene::Scene, h: Hit, erase: bool, secondary: bool) -> Result<(), String> {
@@ -303,8 +305,14 @@ impl App {
                 }
                 _ => {
                     ui.add(DragValue::new(&mut brush.radius).range(0.4..=8.).speed(0.1).suffix(" mm"));
-                    ui.checkbox(&mut brush.split, self.cat.tr("Split triangles"));
                 }
+            }
+            if matches!(brush.kind, "paint_tool_circle" | "paint_tool_sphere" | "paint_tool_height_range") {
+                ui.checkbox(&mut brush.split, self.cat.tr("Split triangles"));
+            }
+            if matches!(brush.channel, Some(PaintChannel::Support | PaintChannel::Seam)) {
+                ui.radio_value(&mut brush.state, 1, self.cat.tr("Enforce"));
+                ui.radio_value(&mut brush.state, 2, self.cat.tr("Block"));
             }
             if matches!(brush.channel, Some(PaintChannel::Support)) {
                 ui.add(
@@ -361,17 +369,17 @@ impl App {
                         .prefix(self.cat.tr("Depth"))
                         .suffix(" mm"),
                 );
-                if ui.button("Load PNG").clicked() {
-                    match dialog::pick("*.png *.PNG")
-                        .and_then(|p| p.map(|p| std::fs::read(p).map_err(|e| e.to_string())).transpose())
-                    {
-                        Ok(Some(bytes)) if resvg::tiny_skia::Pixmap::decode_png(&bytes).is_ok() => t.png = bytes,
-                        Ok(Some(_)) => self.message = "Invalid PNG".into(),
+                if let Err(e) = brush.library.picker(ui, &self.root, self.desktop.path.as_deref()) {
+                    self.message = e;
+                }
+                if ui.button("Load texture").clicked() {
+                    match brush.library.load() {
+                        Ok(Some(bytes)) => t.png = bytes,
                         Ok(None) => (),
                         Err(e) => self.message = e,
                     }
                 }
-                if !t.png.is_empty() && ui.button("Remove PNG").clicked() {
+                if !t.png.is_empty() && ui.button("Remove texture from slot").clicked() {
                     t.png.clear();
                 }
                 if ui
@@ -455,23 +463,27 @@ mod tests {
         let back = section_hit(&e.scene, matrix, p, Section::new(&e.scene.model.objects[0], Vec3::Z, 0.5)).unwrap();
         assert!((front.world.z - back.world.z - 20.).abs() < 0.001);
         let end = hit(&e.scene, matrix, V2::new(0.2, 0.07)).unwrap();
-        for kind in [
-            "paint_tool_circle",
-            "paint_tool_sphere",
-            "paint_tool_fill",
-            "smart_fill",
-            "paint_tool_triangle",
-            "paint_tool_height_range",
-        ] {
-            let mut brush = Brush::new("gizmo_seam");
-            brush.kind = kind;
-            e.stroke(true, |s| brush.apply(s, front, false, false))?;
-            brush.previous = Some(front);
-            e.stroke(true, |s| brush.apply(s, end, false, false))?;
-            e.end_drag();
-            assert!(!e.scene.model.objects[0].volumes[0].seam_facets.is_empty(), "{kind}");
-            e.command("undo")?;
-            assert!(e.scene.model.objects[0].volumes[0].seam_facets.is_empty(), "{kind}");
+        for split in [true, false] {
+            for kind in [
+                "paint_tool_circle",
+                "paint_tool_sphere",
+                "paint_tool_fill",
+                "smart_fill",
+                "paint_tool_triangle",
+                "paint_tool_height_range",
+            ] {
+                let mut brush = Brush::new("gizmo_seam");
+                brush.kind = kind;
+                brush.state = 2;
+                brush.split = split;
+                e.stroke(true, |s| brush.apply(s, front, false, false))?;
+                brush.previous = Some(front);
+                e.stroke(true, |s| brush.apply(s, end, false, false))?;
+                e.end_drag();
+                assert!(e.scene.model.objects[0].volumes[0].seam_facets.uses_state(2), "{kind}");
+                e.command("undo")?;
+                assert!(e.scene.model.objects[0].volumes[0].seam_facets.is_empty(), "{kind}");
+            }
         }
         Ok(())
     }

@@ -4,6 +4,7 @@ Requires the pinned release resources linked at target/resources, Xvfb, XTest
 and ImageMagick. Never inject input into the caller's display.
 """
 import ctypes
+import hashlib
 import json
 import os
 import re
@@ -76,6 +77,11 @@ def drive():
             listener.settimeout(30)
             env['ORCA_GUI_DEVICE'] = str(listener.getsockname()[1])
             program = program.parent / 'examples/lan_monitor'
+        plugin = None
+        if os.environ.get('ORCA_GUI_PLUGIN'):
+            plugin = root / 'OrcaSlicer/orca_plugins/Probe'
+            plugin.mkdir(parents=True)
+            (plugin / 'Probe.py').write_bytes(Path('oracle/plugins/fixture.py').read_bytes())
         app = subprocess.Popen([program, cube], env=env, cwd=root)
         try:
             if device:
@@ -167,6 +173,74 @@ def drive():
             until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_MODES'):
+                for x_pos, mode in [(161, 'expert'), (90, 'advanced'), (32, 'simple')]:
+                    click(x_pos, 401)
+                    until(lambda: json.loads(config.read_text())['app'].get('user_mode') == mode)
+                    capture(mode)
+                print('Expert, Advanced and Simple saved in the temporary profile')
+                return
+            if os.environ.get('ORCA_GUI_PARAMETERS'):
+                click(34, 380)
+                flush(.5)
+                for c in 'layer':
+                    key(c)
+                flush(.5)
+                capture('parameter_search')
+                key('Escape')
+                flush(.6)
+                click(110, 380)
+                flush(.7)
+                capture('parameter_table')
+                return
+            if os.environ.get('ORCA_GUI_LAYERS'):
+                click(748, 90)
+                capture('placement')
+                click(788, 185)
+                flush(.8)
+                capture('layers')
+                click(693, 329)
+                flush(.5)
+                capture('layer_stroke')
+                key('Escape')
+                flush(.6)
+                click(49, 125, 3)
+                capture('plate_menu')
+                click(87, 141)
+                flush(.7)
+                capture('plate_settings')
+                return
+            if os.environ.get('ORCA_GUI_PRESETS'):
+                for i, label in enumerate(('printer', 'filament', 'compare', 'picker', 'sync')):
+                    click(121, 265)
+                    capture('presets')
+                    click(146, 286 + 21 * i)
+                    time.sleep(.7)
+                    capture(label)
+                    if label == 'filament':
+                        click(430, 454)
+                        for char in 'silk':
+                            key(char)
+                        click(422, 410)
+                        for char in 'sample':
+                            key(char)
+                        time.sleep(.5)
+                        capture('named')
+                        click(370, 495)
+                        capture('created')
+                        folder = root / 'OrcaSlicer/user/default/filament/base'
+                        until(lambda: list(folder.glob('sample*.json')))
+                        saved, = folder.glob('sample*.json')
+                        data = json.loads(saved.read_text())
+                        fid = 'P' + hashlib.md5(b'sample PLA silk', usedforsecurity=False).hexdigest()[:7]
+                        if (data['filament_vendor'] != ['sample'] or data.get('inherits')
+                                or data['filament_id'] != fid or data['compatible_printers'] != ['Bambu Lab A1 0.4 nozzle']):
+                            raise RuntimeError(('Incorrect filament', saved, data))
+                        print('Created filament', saved.name, fid)
+                    else:
+                        key('Escape')
+                    time.sleep(.4)
+                return
             if os.environ.get('ORCA_GUI_HINT'):
                 click(285, 10)
                 capture('help')
@@ -209,6 +283,22 @@ def drive():
                 capture('speed_dial')
                 key('Escape')
                 time.sleep(.6)
+            if plugin:
+                until(lambda: json.loads((root / 'OrcaSlicer/OrcaSlicer.conf').read_text()).get('models'))
+                time.sleep(3)
+                click(286, 10)  # Help
+                click(304, 78)  # Plugins, after the release hint action
+                time.sleep(1)
+                capture('plugins')
+                assert not (plugin / 'loaded').exists()
+                click(66, 219)  # Trust and load
+                until(lambda: (plugin / 'loaded').exists())
+                click(91, 255)  # Echo
+                until(lambda: (plugin.parent / 'config.json').exists())
+                click(85, 276)  # Enable Mark for post-processing
+                capture('plugins_active')
+                click(551, 99)
+
             if os.environ.get('ORCA_GUI_ARCHIVE'):
                 click(45, 95)
                 time.sleep(.7)
@@ -256,6 +346,13 @@ def drive():
             until(lambda: region(preview_tab) != inactive)
             capture('sliced')
             job, = root.glob('orca-gui-*/plate_1.gcode')
+            with zipfile.ZipFile(job.with_name('sliced.gcode.3mf')) as archive:
+                for name in ['plate_1', 'plate_no_light_1', 'top_1', 'pick_1', 'plate_1_small']:
+                    png = archive.read('Metadata/' + name + '.png')
+                    size = 128 if name.endswith('_small') else 512
+                    if png[16:24] != size.to_bytes(4, 'big') * 2:
+                        raise RuntimeError('Wrong thumbnail dimensions for ' + name)
+                    (output / (name + '.png')).write_bytes(png)
             if device:
                 click(415, 45)
                 time.sleep(1)
@@ -343,6 +440,16 @@ def drive():
             capture('export')
             exported, = root.glob('*.gcode')
             data = exported.read_bytes()
+            if plugin:
+                expected = ['SliceStarted', 'SliceGeometryFinished', 'GCodeExportStarted',
+                            'GCodeExportFinished', 'SlicingJobComplete']
+                events = (plugin / 'events').read_text().splitlines()
+                if events != expected * 2:
+                    raise RuntimeError(events)
+                if not job.read_bytes() or data != job.read_bytes() + b'; processed':
+                    raise RuntimeError('Expected only the plugin marker after the CLI result')
+                print(len(events), 'lifecycle events,', len(data), 'export bytes including marker checked')
+                return
             if not data or data != job.read_bytes():
                 raise RuntimeError('Export differs from the CLI result')
             print(len(data), 'G-code bytes identical')

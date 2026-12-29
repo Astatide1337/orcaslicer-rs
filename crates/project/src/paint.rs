@@ -11,7 +11,7 @@ pub struct ObjPalette {
     pub colors: Vec<[u8; 3]>,
 }
 
-const CODES: [&str; 33] = [
+pub(crate) const CODES: [&str; 33] = [
     "", "4", "8", "0C", "1C", "2C", "3C", "4C", "5C", "6C", "7C", "8C", "9C", "AC", "BC", "CC", "DC", "EC", "0FC",
     "1FC", "2FC", "3FC", "4FC", "5FC", "6FC", "7FC", "8FC", "9FC", "AFC", "BFC", "CFC", "DFC", "EFC",
 ];

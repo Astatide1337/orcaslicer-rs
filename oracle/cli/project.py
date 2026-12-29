@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """project.py SEED COUNT [JOBS [WAYS]]: projects that the original exports from the command lines of arrange.py, sliced by both programs.
 
-WAYS says what else happens to each: `presets` brings other printers, processes and filaments, `options` sets single settings, `old` changes the file as if another version had written it, `update` passes the presets again, `scripts` adds G-code between layers, `switch` brings another printer with other nozzles, `skip` leaves out objects and `gcodes` reads the G-code between layers from a file. `seams` adds a precise seam modifier and a second plate to observe export warnings."""
+WAYS says what else happens to each: `presets` brings other printers, processes and filaments, `options` sets single settings, `old` changes the file as if another version had written it, `update` passes the presets again, `scripts` adds G-code between layers, `switch` brings another printer with other nozzles, `skip` leaves out objects and `gcodes` reads the G-code between layers from a file. `seams` adds a precise seam modifier and a second plate to observe export warnings. `belt` marks a dedicated purge object on two-filament belt projects."""
 import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import json, os, random as chance, re, shutil, subprocess, sys, zipfile
 import arrange
@@ -169,7 +169,36 @@ def seam_project(seed, n):
             z.writestr(name, data)
     return d, ['--slice', '0', '--arrange', '0']
 
+def belt_project(seed, n):
+    """Mark the second model of a two-filament belt project as the managed purge object."""
+    rng = chance.Random(f'{seed} {n}')
+    pattern = os.environ.get('ORCA_CASES', 's72642_')
+    dirs = sorted(d for d in arrange.glob.glob(f'{cache}/export/e2e/{pattern}*')
+                  if os.path.exists(d + '/plate_1.gcode') and ';' in open(d + '/model').read())
+    source = dirs[n % len(dirs)]
+    d = f'{cache}/cli/projects/s{seed}_{n}/belt'
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    args = [a for a in arguments(source) if not a.startswith(('--print-sequence=', '--skirt-loops=', '--brim-type=', '--brim-width='))]
+    args[2:2] = ['--enable-belt-purge-tower=1', '--print-sequence=by layer',
+                 '--skirt-loops=' + str(rng.randrange(3)), '--brim-width=%.2f' % rng.uniform(1, 5), '--brim-type=' + rng.choice(['no_brim', 'outer_only'])]
+    path = d + '/x.3mf'
+    subprocess.run([programs['theirs'], '--outputdir', d, '--export-3mf', 'x.3mf', *args],
+                   capture_output=True, env=hidden, cwd=d, timeout=200, check=True)
+    with zipfile.ZipFile(path) as z:
+        parts = {i.filename: z.read(i) for i in z.infolist()}
+    name = 'Metadata/model_settings.config'
+    xml = parts[name].decode()
+    objects = list(re.finditer(r'<object [^>]*>', xml))
+    start = objects[1].end()
+    parts[name] = (xml[:start] + '\n    <metadata key="belt_purge_tower_object" value="1"/>' + xml[start:]).encode()
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+        for name, data in parts.items():
+            z.writestr(name, data)
+    return d, ['--slice', '0', '--arrange', '0']
+
 def prepare(seed, n, ways=()):
+    if ways == ('belt',): return belt_project(seed, n)
     """The folder of a case with its project, and what the command lines say besides it."""
     if ways == ('seams',): return seam_project(seed, n)
     d = make(seed, n); rng = chance.Random(f'{seed} {n} {ways}')

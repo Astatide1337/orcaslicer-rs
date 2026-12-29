@@ -15,6 +15,7 @@ pub struct Scene {
     pub config: DynamicConfig,
     pub plates: PartPlateList,
     pub current: usize,
+    pub placement: crate::plate_controls::Placement,
     pub focus: Option<orca_model::ObjectId>,
     pub selected: BTreeSet<usize>,
 }
@@ -32,6 +33,7 @@ impl Default for Scene {
             config,
             plates,
             current: 0,
+            placement: Default::default(),
             focus: None,
             selected: BTreeSet::new(),
         }
@@ -101,7 +103,11 @@ impl Editor {
         self.revision += 1;
         Ok(())
     }
+    #[cfg(test)]
     pub fn load(&mut self, path: &Path) -> Result<(), String> {
+        self.load_project(path, false)
+    }
+    pub fn load_project(&mut self, path: &Path, geometry_only: bool) -> Result<(), String> {
         self.edit(|s| {
             let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
             if s.calibration.is_some() && ext != "3mf" {
@@ -126,7 +132,7 @@ impl Editor {
                     if p.model.objects.is_empty() {
                         return Err("Empty project".into());
                     }
-                    if p.native {
+                    if p.native && !geometry_only {
                         *s = Scene::default();
                         s.config.apply(&p.config, true).map_err(|e| e.to_string())?;
                         s.plates = bed(&s.config);
@@ -399,6 +405,10 @@ impl Editor {
                 }
                 "arrange" | "arrange_plate" => {
                     let opts = ArrangeOptions {
+                        allow_rotations: s.placement.rotations,
+                        allow_multicolor_oneplate: s.placement.multi,
+                        avoid_extrusion_cali_region: s.placement.avoid,
+                        align_to_y_axis: s.placement.align,
                         plate_to_slice: if id == "arrange_plate" { s.current + 1 } else { 0 },
                         ..Default::default()
                     };
@@ -408,7 +418,27 @@ impl Editor {
                     let selected = if id == "orient_plate" { s.objects_on_plate() } else { s.selected.clone() };
                     for (i, o) in s.model.objects.iter_mut().enumerate() {
                         if selected.is_empty() || selected.contains(&i) {
-                            orca_arrange::orient_object(o)
+                            if o.instances
+                                .iter()
+                                .enumerate()
+                                .any(|(j, _)| s.plates.find_instance((i, j)).is_some_and(|p| s.plates.plates[p].locked))
+                            {
+                                continue;
+                            }
+                            let opt = &s.placement;
+                            let params = orca_arrange::OrientParams {
+                                overhang_angle: opt.angle,
+                                min_volume: opt.min_volume,
+                                use_low_angle_face: opt.low_angle,
+                                ..Default::default()
+                            };
+                            let result =
+                                orca_arrange::orient_mesh(&o.mesh(), params).map_err(|_| "Could not orient mesh")?;
+                            for volume in &mut o.volumes {
+                                volume.rotate(result.angle, result.axis);
+                            }
+                            o.center_around_origin(true);
+                            o.ensure_on_bed(false);
                         }
                     }
                 }
@@ -488,18 +518,30 @@ impl Scene {
 }
 
 impl Editor {
+    #[cfg(test)]
     pub fn load_many(&mut self, paths: &[std::path::PathBuf], multipart: bool, auto: bool) -> Result<(), String> {
+        let paint = crate::import::Batch::new(paths.to_vec(), multipart, auto).map_err(|e| e.to_string())?.decode()?;
+        self.insert_models(paint.model, multipart, auto, None)
+    }
+    pub fn insert_models(
+        &mut self,
+        model: Model,
+        multipart: bool,
+        auto: bool,
+        config: Option<DynamicConfig>,
+    ) -> Result<(), String> {
         self.edit(|s| {
-            let first = s.model.objects.len();
-            for path in paths {
-                let result = match path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase().as_str()
-                {
-                    "stl" => project::load_stl(&mut s.model, path, None, 80),
-                    "obj" => project::load_obj(&mut s.model, path, None).map(|_| ()),
-                    _ => return Err(format!("Unsupported model: {}", path.display())),
-                };
-                result.map_err(|e| format!("{}: {e}", path.display()))?;
+            if s.calibration.is_some() {
+                return Err("Start a new project before importing into a calibration print".into());
             }
+            if let Some(c) = config {
+                s.config = c;
+            }
+            let first = s.model.objects.len();
+            for (id, material) in model.materials {
+                s.model.materials.entry(id).or_insert(material);
+            }
+            s.model.objects.extend(model.objects);
             if multipart && s.model.objects.len() > first + 1 {
                 let rest = s.model.objects.split_off(first + 1);
                 for object in rest {
@@ -509,10 +551,12 @@ impl Editor {
             let [x, y, _] = s.center();
             for o in &mut s.model.objects[first..] {
                 o.auto_drop = auto;
-                if auto {
-                    o.center_around_origin(true);
+                if o.instances.is_empty() {
+                    if auto {
+                        o.center_around_origin(true);
+                    }
+                    o.add_instance(Default::default());
                 }
-                o.add_instance(Default::default());
                 if auto {
                     let [cx, cy, _] = o.bounding_box_exact().center();
                     o.translate_instances([x - cx, y - cy, 0.]);

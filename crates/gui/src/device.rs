@@ -45,7 +45,13 @@ pub(super) struct Monitor {
     stop: bool,
     mapping: Option<mapping::Dialog>,
 }
+pub(super) fn report_trays(s: &orca_device::MachineStatus) -> Vec<orca_device::Tray> {
+    mapping::trays(s)
+}
 impl Monitor {
+    pub(super) fn sync_trays(&self) -> Vec<orca_device::Tray> {
+        report_trays(&self.device.status)
+    }
     pub fn new(link: LanSession, root: &Path) -> Self {
         let device = Device { id: link.printer.dev_id.clone(), mode: ConnectionMode::Lan, status: Default::default() };
         let hms = link

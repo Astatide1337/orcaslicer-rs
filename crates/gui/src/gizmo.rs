@@ -277,7 +277,7 @@ impl Gizmo {
             points: false,
             centers: false,
             offset: 0.,
-            target: (o.volumes[volume].mesh.indices().len() / 2).max(4),
+            target: o.volumes[volume].mesh.indices().len().div_ceil(2),
             volume,
         })
     }
@@ -286,6 +286,9 @@ impl Gizmo {
         self.joinery.groove.depth = depth.max(1.);
         self.joinery.groove.width = 4. * self.joinery.groove.depth;
         self
+    }
+    fn count_by_ratio(&mut self, count: usize) {
+        self.target = (count as f32 * (100. - self.ratio) / 100.).round() as usize;
     }
     fn intersects(&self, o: &orca_model::ModelObject) -> bool {
         let Some(bounds) = o.raw_bounding_box() else { return false };
@@ -374,7 +377,16 @@ impl Gizmo {
         }
         Ok(())
     }
-    fn select(&mut self, s: &Scene, h: Hit) -> Result<(), String> {
+    pub(super) fn draw_picks(&self, painter: &Painter, project: impl Fn([f64; 3]) -> Pos2) {
+        let positions: Vec<_> = self.picks.iter().map(|p| project(p.hit.world.transform_point(p.hit.local))).collect();
+        for &p in &positions {
+            painter.circle_filled(p, 4., Color32::YELLOW);
+        }
+        if let [a, b] = positions.as_slice() {
+            painter.line_segment([*a, *b], Stroke::new(2., Color32::YELLOW));
+        }
+    }
+    pub(super) fn select(&mut self, s: &Scene, h: Hit) -> Result<(), String> {
         let mesh = &s.model.objects[h.object].volumes[h.volume].mesh;
         let feature = if self.points {
             Picked::Point(h.world.transform_point(h.local))
@@ -397,7 +409,7 @@ impl Gizmo {
         self.picks.push(Selection { hit: h, feature });
         Ok(())
     }
-    fn controls(&mut self, ui: &mut Ui, s: &Scene) -> Result<bool, String> {
+    pub(super) fn controls(&mut self, ui: &mut Ui, s: &Scene) -> Result<bool, String> {
         let o = &s.model.objects[self.selected];
         match self.id {
             "gizmo_cut" => {
@@ -473,7 +485,7 @@ impl Gizmo {
                         )
                         .changed()
                     {
-                        self.target = (v.mesh.indices().len() / 2).max(4)
+                        self.count_by_ratio(v.mesh.indices().len())
                     }
                 }
                 let count = o.volumes[self.volume].mesh.indices().len();
@@ -486,8 +498,15 @@ impl Gizmo {
                     }
                 });
                 ui.radio_value(&mut self.by_count, true, "Decimate ratio");
-                ui.add_enabled(self.by_count, Slider::new(&mut self.ratio, 0.0..=100.).suffix("%"));
-                self.target = (count as f32 * (100. - self.ratio) / 100.).round() as usize;
+                if ui.add_enabled(self.by_count, Slider::new(&mut self.ratio, 0.0..=100.).suffix("%")).changed() {
+                    self.count_by_ratio(count);
+                }
+                if ui
+                    .add_enabled(self.by_count, DragValue::new(&mut self.target).range(0..=count).suffix(" triangles"))
+                    .changed()
+                {
+                    self.ratio = 100. * (1. - self.target as f32 / count.max(1) as f32);
+                }
                 ui.checkbox(&mut self.cut.keep_paint, "Keep painting");
                 return Ok(ui.add_enabled(!self.by_count || self.target < count, Button::new("Apply")).clicked());
             }
@@ -702,13 +721,7 @@ impl App {
                 Stroke::new(1.5, Color32::WHITE),
             ));
         }
-        let positions: Vec<_> = g.picks.iter().map(|p| project(p.hit.world.transform_point(p.hit.local))).collect();
-        for &p in &positions {
-            painter.circle_filled(p, 4., Color32::YELLOW);
-        }
-        if let [a, b] = positions.as_slice() {
-            painter.line_segment([*a, *b], Stroke::new(2., Color32::YELLOW));
-        }
+        g.draw_picks(&painter, project);
         let mut open = !ui.input(|i| i.key_pressed(Key::Escape));
         let title = tools().find(|t| t.0 == g.id).unwrap().1;
         let mut apply = false;

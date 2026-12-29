@@ -444,7 +444,16 @@ impl App {
             let lower = query.to_lowercase();
             let mut first = true;
             ScrollArea::vertical().max_height(360.).show(ui, |ui| {
-                for (id, label, key) in shortcuts().filter(|(id, _, _)| *id != "speed_dial" && self.enabled(id)) {
+                let mut items =
+                    shortcuts().filter(|(id, _, _)| *id != "speed_dial" && self.enabled(id)).collect::<Vec<_>>();
+                let recent = self
+                    .desktop
+                    .text("speed_dial_recent")
+                    .split(';')
+                    .take(self.desktop.number("speed_dial_recent_count", 5) as usize)
+                    .collect::<Vec<_>>();
+                items.sort_by_key(|(id, _, _)| recent.iter().position(|name| name == id).unwrap_or(usize::MAX));
+                for (id, label, key) in items {
                     let label = self.tr(label);
                     if !label.to_lowercase().contains(&lower) {
                         continue;
@@ -462,6 +471,13 @@ impl App {
             }
         });
         if let Some(id) = choice {
+            let recent = std::iter::once(id)
+                .chain(self.desktop.text("speed_dial_recent").split(';').filter(|s| !s.is_empty() && *s != id))
+                .take(20)
+                .collect::<Vec<_>>()
+                .join(";");
+            self.desktop.config.settings["app"]["speed_dial_recent"] = recent.into();
+            self.desktop.dirty = true;
             self.action(id, ctx);
         } else if !modal.should_close() {
             self.prepare.search = Some(query);
@@ -631,6 +647,30 @@ mod tests {
         assert_eq!(e.scene.model.objects[0].brim_points.len(), 1);
         e.command("undo")?;
         assert!(e.scene.model.objects[0].brim_points.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn text_from_font_creates_engraving() -> Result<(), String> {
+        let mut e = Editor::default();
+        e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
+        let font = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(font.path(), FontDefinitions::default().font_data["Hack"].font.as_ref()).unwrap();
+        let op = Operation::Text {
+            target: None,
+            surface: false,
+            font: font.path().into(),
+            value: "A".into(),
+            size: 5.,
+            depth: 1.,
+            negative: true,
+        };
+        let top = e.scene.model.objects[0].raw_mesh_bounding_box().max[2];
+        e.edit(|s| op.apply(s, 0, 0))?;
+        let v = &e.scene.model.objects[0].volumes[1];
+        assert_eq!(v.kind, orca_model::ModelVolumeType::NegativeVolume);
+        assert!(!v.mesh.indices().is_empty());
+        assert!((v.transform.offset()[2] + f64::from(v.mesh.bounds().0[2]) - (top - 1.)).abs() < 0.0001);
         Ok(())
     }
 }

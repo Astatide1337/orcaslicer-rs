@@ -2,6 +2,10 @@
 use super::*;
 impl App {
     pub(super) fn canvas(&mut self, ui: &mut Ui, rs: Option<&RenderState>) {
+        if self.prepare.panels.assembly {
+            self.assembly(ui, rs);
+            return;
+        }
         ui.horizontal_wrapped(|ui| {
             for (id, name, icon) in [
                 ("import_model", "Add", "open"),
@@ -20,6 +24,7 @@ impl App {
                     self.action(id, ui.ctx());
                 }
             }
+            self.placement_controls(ui);
             self.gizmo_toolbar(ui);
         });
         self.brush_bar(ui);
@@ -29,6 +34,35 @@ impl App {
         }
         if rect.width() < 1. || rect.height() < 1. {
             return;
+        }
+        if self.prepare.brush.is_none() {
+            r.context_menu(|ui| {
+                ui.menu_button(self.tr("View"), |ui| {
+                    for (id, label, chord) in shortcuts().filter(|(id, _, _)| id.starts_with("view_")) {
+                        if ui.add(Button::new(self.cat.tr(label)).shortcut_text(chord)).clicked() {
+                            self.action(id, ui.ctx());
+                            ui.close();
+                        }
+                    }
+                });
+                if ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective")).changed() {
+                    self.desktop.config.settings["app"]["use_perspective_camera"] = self.camera.perspective.into();
+                    self.desktop.dirty = true;
+                }
+                let mut zoom = self.desktop.flag("zoom_to_mouse");
+                if ui.checkbox(&mut zoom, self.cat.tr("Zoom to mouse position")).changed() {
+                    self.desktop.config.settings["app"]["zoom_to_mouse"] = zoom.into();
+                    self.desktop.dirty = true;
+                }
+                ui.checkbox(&mut self.prepare.labels, self.cat.tr("Show labels"));
+                if ui.checkbox(&mut self.prepare.wireframe, self.cat.tr("Show wireframe")).changed() {
+                    self.view = None;
+                }
+                if ui.button(self.cat.tr("Plate Settings")).clicked() {
+                    self.prepare.panels.request = Some(self.editor.scene.current);
+                    ui.close();
+                }
+            });
         }
         let scene = &mut self.editor.scene;
         let [w, h, _] = scene.plates.size;
