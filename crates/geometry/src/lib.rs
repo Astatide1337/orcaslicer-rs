@@ -10,6 +10,8 @@ pub use arc::*;
 mod bounds;
 mod chain;
 mod clip;
+mod clip_z;
+pub use clip_z::*;
 mod decomposition;
 mod geometry;
 mod grid;

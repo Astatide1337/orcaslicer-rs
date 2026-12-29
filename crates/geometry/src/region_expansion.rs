@@ -4,6 +4,7 @@ use crate::{
     Aabb, AabbTreeIndirect, BoundingBox, Coord, EndType, ExPolygon, FillRule, Join, JoinType, Point, Polygon, Polyline,
     Scale, clip_all_to_bbox, intersection_filled, offset_lines, offset_polygon, union_ex, union_safety_offset_ex,
 };
+use crate::{clip_zpaths, to_zpath, track_z_intersection};
 use orca_clipper2::libstdcxx_sort::sort_by;
 use orca_clipper2::z;
 use std::cell::RefCell;
@@ -65,9 +66,6 @@ pub struct RegionExpansion<T> {
 type ZPath = Vec<z::Point64>;
 fn xyz(p: &z::Point64) -> (Coord, Coord, Coord) {
     (p.x, p.y, p.z)
-}
-fn labeled(points: &[Point], label: Coord) -> ZPath {
-    points.iter().map(|p| z::Point64::new_z(p.x, p.y, label)).collect()
 }
 
 /// Joins the pieces that belong together where the closed contours were cut open.
@@ -144,7 +142,7 @@ pub fn wave_seeds(src: &[ExPolygon], boundary: &[ExPolygon], tiny_expansion: f32
     let clip: z::Paths64 = boundary
         .iter()
         .enumerate()
-        .flat_map(|(i, e)| e.contours().map(move |c| labeled(&c.points, i as Coord + 1)))
+        .flat_map(|(i, e)| e.contours().map(move |c| to_zpath::<false>(&c.points, i as Coord + 1)))
         .collect();
     let mut subject = z::Paths64::new();
     for (i, expolygon) in src.iter().enumerate() {
@@ -154,40 +152,24 @@ pub fn wave_seeds(src: &[ExPolygon], boundary: &[ExPolygon], tiny_expansion: f32
             let mut contour = contour.clone();
             contour.set_counter_clockwise(true);
             for grown in offset_polygon(&contour, delta, Join::new(JoinType::Square, 3.)) {
-                let mut path = labeled(&grown.points, src_begin + i as Coord);
+                let mut path = to_zpath::<false>(&grown.points, src_begin + i as Coord);
                 path.push(path[0]);
                 subject.push(path);
             }
         }
     }
     let crossings = Rc::new(RefCell::new(vec![]));
-    let mut clipper = z::Clipper64::new();
-    clipper.set_preserve_collinear(false);
-    clipper.set_z_callback({
-        let crossings = crossings.clone();
-        move |a, b, c, d, p| {
-            let ends = [a, b, c, d];
-            if ends.iter().any(|q| q.x == p.x && q.y == p.y) {
-                return;
-            }
-            let mut labels = ends.map(|q| q.z).to_vec();
-            labels.sort_unstable();
-            labels.dedup();
-            p.z = match labels[..] {
-                [label] => label,
-                _ => {
-                    let mut crossings = crossings.borrow_mut();
-                    crossings.push((labels[0], labels[1]));
-                    -(crossings.len() as Coord)
-                }
-            };
-        }
-    });
-    clipper.add_open_subject(&subject);
-    clipper.add_clip(&clip);
-    let (mut segments, mut open) = (z::Paths64::new(), z::Paths64::new());
-    clipper.execute(z::ClipType::Intersection, z::FillRule::NonZero, &mut segments, Some(&mut open));
-    segments.append(&mut open);
+    let track = crossings.clone();
+    let mut segments = clip_zpaths(
+        z::ClipType::Intersection,
+        &subject,
+        true,
+        &clip,
+        Some(Box::new(move |a: &z::Point64, b: &z::Point64, c: &z::Point64, d: &z::Point64, p: &mut z::Point64| {
+            p.z = track_z_intersection([a.z, b.z, c.z, d.z], &mut track.borrow_mut());
+        })),
+        false,
+    );
     merge_splits(&mut segments, subject.iter().map(|p| p[0]));
 
     let crossings = crossings.borrow();

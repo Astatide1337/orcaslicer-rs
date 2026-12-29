@@ -41,3 +41,5 @@ jobs:
       - run: python3 oracle/utils/platform/compare.py --rust target/release/examples/platform_replay
       - run: cargo build --release -p orca-geometry --example expolygon_replay
       - run: python3 oracle/utils/expolygon/compare.py --rust target/release/examples/expolygon_replay
+      - run: cargo build --release -p orca-geometry --example clip_z_replay
+      - run: python3 oracle/utils/clipz/compare.py --rust target/release/examples/clip_z_replay
