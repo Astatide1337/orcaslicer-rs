@@ -2,13 +2,17 @@
 mod bed;
 mod camera;
 mod dialog;
+mod fields;
 mod job;
 mod preview;
 mod render;
+mod rules;
 mod scene;
 mod send;
 mod settings;
 mod sidebar;
+mod update;
+mod widgets;
 
 use eframe::{egui::*, egui_wgpu::RenderState};
 use gettext_rs::Catalog;
@@ -194,8 +198,10 @@ impl App {
         if matches!(id, "save_project" | "save_project_as") {
             return !self.editor.scene.model.objects.is_empty();
         }
-        matches!(id, "open_project" | "import_model" | "keyboard_shortcuts" | "quit" | "zoom_in" | "zoom_out")
-            || id.starts_with("view_")
+        matches!(
+            id,
+            "search" | "open_project" | "import_model" | "keyboard_shortcuts" | "quit" | "zoom_in" | "zoom_out"
+        ) || id.starts_with("view_")
             || self.editor.enabled(id)
     }
     fn action(&mut self, id: &'static str, ctx: &Context) {
@@ -203,6 +209,10 @@ impl App {
             "print_host_queue" => self.queue(),
             "print_plate" => self.print(),
             "quit" => ctx.send_viewport_cmd(ViewportCommand::Close),
+            "search" => {
+                self.home = false;
+                self.settings.focus_search = true;
+            }
             "keyboard_shortcuts" => self.keys = true,
             "slice_plate" => match std::env::current_exe() {
                 Ok(exe) => {
@@ -610,7 +620,12 @@ impl App {
                 self.load(&p);
             }
         }
-        if !ctx.wants_keyboard_input() && self.dialog.is_none() && !self.keys {
+        if self.settings.pending.is_none()
+            && self.settings.code.is_none()
+            && !ctx.wants_keyboard_input()
+            && self.dialog.is_none()
+            && !self.keys
+        {
             if !self.home && ctx.input(|i| i.key_pressed(Key::Tab)) {
                 self.preview.active = !self.preview.active;
             }
@@ -674,6 +689,7 @@ impl App {
                 self.canvas(ui, rs);
             }
         });
+        self.settings_dialogs(ctx);
         let mut open = self.keys;
         Window::new(self.tr("Keyboard Shortcuts")).open(&mut open).vscroll(true).show(ctx, |ui| {
             Grid::new("keys").striped(true).show(ui, |ui| {
