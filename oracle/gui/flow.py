@@ -76,6 +76,11 @@ def drive():
             listener.settimeout(30)
             env['ORCA_GUI_DEVICE'] = str(listener.getsockname()[1])
             program = program.parent / 'examples/lan_monitor'
+        plugin = None
+        if os.environ.get('ORCA_GUI_PLUGIN'):
+            plugin = root / 'OrcaSlicer/orca_plugins/Probe'
+            plugin.mkdir(parents=True)
+            (plugin / 'Probe.py').write_bytes(Path('oracle/plugins/fixture.py').read_bytes())
         app = subprocess.Popen([program, cube], env=env, cwd=root)
         try:
             if device:
@@ -209,6 +214,22 @@ def drive():
                 capture('speed_dial')
                 key('Escape')
                 time.sleep(.6)
+            if plugin:
+                until(lambda: json.loads((root / 'OrcaSlicer/OrcaSlicer.conf').read_text()).get('models'))
+                time.sleep(3)
+                click(286, 10)  # Help
+                click(304, 78)  # Plugins, after the release hint action
+                time.sleep(1)
+                capture('plugins')
+                assert not (plugin / 'loaded').exists()
+                click(66, 219)  # Trust and load
+                until(lambda: (plugin / 'loaded').exists())
+                click(91, 255)  # Echo
+                until(lambda: (plugin.parent / 'config.json').exists())
+                click(85, 276)  # Enable Mark for post-processing
+                capture('plugins_active')
+                click(551, 99)
+
             if os.environ.get('ORCA_GUI_ARCHIVE'):
                 click(45, 95)
                 time.sleep(.7)
@@ -343,6 +364,16 @@ def drive():
             capture('export')
             exported, = root.glob('*.gcode')
             data = exported.read_bytes()
+            if plugin:
+                expected = ['SliceStarted', 'SliceGeometryFinished', 'GCodeExportStarted',
+                            'GCodeExportFinished', 'SlicingJobComplete']
+                events = (plugin / 'events').read_text().splitlines()
+                if events != expected * 2:
+                    raise RuntimeError(events)
+                if not job.read_bytes() or data != job.read_bytes() + b'; processed':
+                    raise RuntimeError('Expected only the plugin marker after the CLI result')
+                print(len(events), 'lifecycle events,', len(data), 'export bytes including marker checked')
+                return
             if not data or data != job.read_bytes():
                 raise RuntimeError('Export differs from the CLI result')
             print(len(data), 'G-code bytes identical')

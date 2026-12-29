@@ -11,6 +11,14 @@ Unimplemented shortcut IDs are `publish_3mf`, `mouse3d_settings` and `reload_dev
 Shift-drag selects projected triangles, including hidden geometry. Editing works at object level. D toggles Auto Drop after an object-list click and opens displacement painting on the canvas. The tools support angled cuts with dovetails or one connector, face lists, feature measurements, part assembly and simplification, brush and fill tools with horizontal sections, manual brim points, single-line text and SVG on top, single-slot triplanar, cylindrical or spherical PNG displacement, face alignment and multipart booleans without intersecting boundaries. Full interactive gizmos, per-instance editing, multi-slot texture editing, automatic clipping of exclusion previews, mouse-device support and persistent viewport preferences remain incomplete. Use `ORCA_GUI_PREPARE=1` with the desktop flow to capture painting, cut and Speed Dial.
 Shift-drag selects projected triangles, including hidden geometry. The object tree selects instances and volumes, assigns filaments, creates primitives, edits height ranges and supports split, assembly, repair, replacement and simplification. Run `python3 oracle/gui/objects.py` for the C++ split, merge and primitive angle comparisons. Multiple parts cannot yet be selected together. D toggles Auto Drop after an object-list click and opens displacement painting on the canvas. The tools support horizontal cuts, face lists, point distances, single-line text on top, single-slot triplanar PNG displacement, two-object face alignment and booleans without intersecting boundaries. Full interactive gizmos, multi-slot texture editing, automatic clipping of exclusion previews, mouse-device support and persistent viewport preferences remain incomplete. Use `ORCA_GUI_PREPARE=1` with the desktop flow to capture painting, cut and Speed Dial.
 
+## Platform checks
+
+Run `oracle/platforms/check.sh` for Windows GNU x64, Intel and ARM macOS and
+ARM Linux. These checks compile test code without running it. Compare CLI
+slices with `python3 oracle/platforms/compare.py linux.gcode win.gcode`.
+The AppImage recipe is in `scripts/appimage.sh`. Native macOS, Windows GUI,
+ARM Linux runtime and a hosted matrix remain unverified.
+
 ## Units
 
 "Rechecked" means that the other of the two authors ran the comparison with new random seeds.
@@ -247,3 +255,16 @@ Nine configurations matched byte for byte in both read/write orders on Linux.
 `window.py PROGRAM CUBE OUTPUT` exercises second launch, history and recovery under Xvfb.
 Several preferences only persist values. The plug-in, network test, benchmark,
 CAD controls, native association dialogs and all platform defaults are incomplete.
+
+The desktop now migrates legacy INI and Flatpak data, writes rotating logs,
+shows About and system information, and supports explicit Linux desktop
+integration and Windows per-user associations. Native Windows registration
+and macOS defaults still need on-device verification. The Linux
+`oracle/app_config/malformed.py CPP RUST` probe covers typed and unknown sections.
+
+Help → Plugins discovers local Python packages under `orca_plugins`, installs
+PEP 723 scripts and pure Python wheels, and runs trusted scripts and plain
+G-code export hooks. Requires Python 3.11+ with tomllib. Run
+`python3 oracle/plugins/check.py REFERENCE` for the original Echo and Duo
+fixtures. Geometry mutation, printer agents, page and texture capabilities,
+cloud services, automatic dependencies and auditing remain open.

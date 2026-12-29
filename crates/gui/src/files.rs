@@ -22,6 +22,7 @@ pub struct Files {
     pending: Option<Next>,
     multi: Option<(Vec<PathBuf>, bool)>,
     closing: bool,
+    remember_choice: bool,
 }
 impl Files {
     pub fn modal(&self) -> bool {
@@ -52,7 +53,15 @@ impl App {
     }
     pub fn request(&mut self, next: Next, ctx: &Context) {
         if self.dirty() && self.editor.scene.calibration.is_none() {
-            self.files.pending = Some(next);
+            match self.desktop.text("save_project_choise") {
+                "yes" => match self.save_file("save_project") {
+                    Ok(true) => self.proceed(next, ctx),
+                    Ok(false) => (),
+                    Err(e) => self.message = e,
+                },
+                "no" => self.proceed(next, ctx),
+                _ => self.files.pending = Some(next),
+            }
         } else {
             self.proceed(next, ctx);
         }
@@ -60,11 +69,13 @@ impl App {
     fn proceed(&mut self, next: Next, ctx: &Context) {
         match next {
             Next::Close => {
+                self.plugins.event("ProjectClosed", "");
                 self.files.closing = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
             Next::Open(path) => self.load(&path),
             Next::New => {
+                self.plugins.event("NewProject", "");
                 let mut scene = Scene::default();
                 if let Some(b) = &mut self.settings.bundle {
                     b.reset_project_embedded_presets();
@@ -158,7 +169,12 @@ impl App {
                 if !self.enabled("export_sliced_file") {
                     return Err("Slice again before export".into());
                 }
-                self.output.as_ref().unwrap().1.export(path, id == "export_archive", self.editor.scene.current)?;
+                self.output.as_ref().unwrap().1.export(
+                    path,
+                    id == "export_archive",
+                    self.editor.scene.current,
+                    |tmp| self.plugins.process(tmp, path, &self.editor.scene.config),
+                )?;
             }
             "export_stl" => {
                 let mesh = orca_mesh::TriangleMesh::new(orca_project::model_mesh(&self.editor.scene.model));
@@ -183,7 +199,9 @@ impl App {
                 replace(path, json.as_bytes())?;
             }
             "save_project" | "save_project_as" => {
+                self.plugins.event("ProjectBeforeSave", &path.to_string_lossy());
                 replace(path, &self.editor.scene.project()?)?;
+                self.plugins.event("ProjectAfterSave", &path.to_string_lossy());
                 self.remember_project(path);
                 self.desktop.saved();
                 self.desktop.save().map_err(|e| e.to_string())?;
@@ -219,6 +237,7 @@ impl App {
             let mut choice = None;
             Modal::new(Id::new("save changes")).show(ctx, |ui| {
                 ui.label(self.tr("The current project has unsaved changes. Would you like to save before continuing?"));
+                ui.checkbox(&mut self.files.remember_choice, self.cat.tr("Remember my choice."));
                 ui.horizontal(|ui| {
                     for label in ["Save", "Don't save", "Cancel"] {
                         if ui.button(self.tr(label)).clicked() {
@@ -227,6 +246,14 @@ impl App {
                     }
                 });
             });
+            if let Some(answer) = choice
+                && std::mem::take(&mut self.files.remember_choice)
+                && answer != "Cancel"
+            {
+                self.desktop.config.settings["app"]["save_project_choise"] =
+                    if answer == "Save" { "yes" } else { "no" }.into();
+                self.desktop.dirty = true;
+            }
             match choice {
                 Some("Save") => match self.save_file("save_project") {
                     Ok(true) => self.proceed(next, ctx),
