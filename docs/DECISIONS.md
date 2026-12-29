@@ -57,6 +57,8 @@ FirstFit uses libstdc++ introsort. Its sequential comparison checks the area rat
 
 - **Removing a linked printer preset** (Preset.cpp). With two links, removing one passes the stored printer to save_printer, which moves the configuration onto itself. The reference writes a header-only file. Rust keeps the other link and host settings. It also refuses to delete a missing printer by name, since the reference can delete the next name in sorted order.
 
+- **A preset that inherits from itself** (`PresetBundle::import_json_presets`). Importing one over an existing preset of the same name takes the stored preset as its own parent, and the original loses the changed settings. Rust keeps them. `oracle/presets/bundles.py` leaves this case out.
+
 These depend on undefined behavior or hang, so there is nothing to match. Each entry says what the port does instead.
 
 - **Assembly lists**. With seed 9102 case 3, a height range with only `wall_loops` segfaults during slicing. Rust reports a model data error for missing or invalid layer heights. Copy positions follow the X array index and broadcast missing Y and Z values safely. Assembly expansion stops at 65,536 copies or eight million triangles.
@@ -300,7 +302,11 @@ The reference importer in PresetBundle.cpp stages archive entries on disk.
 The Rust importer reads preset JSON directly from the archive and rejects
 paths that escape its root. It limits the combined decompressed JSON to
 64 MiB so a small compressed file cannot exhaust memory through expansion.
-This is a Rust limit. Bed textures and models are not imported yet.
+This is a Rust limit. When an archive cannot be opened, the original still
+counts it as imported; the port reports zero. ExportPresetBundleDialog has a
+hidden button and no other caller in the pinned source, so it is not ported.
+Subscriptions and updates of bundles need the cloud: the list shows them, the
+Update button is disabled.
 
 ### Vendor preset caches
 

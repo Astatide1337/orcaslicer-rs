@@ -299,6 +299,11 @@ fn visible(p: &Preset, models: &Installed) -> bool {
     let variants = models.get(vendor).and_then(|models| models.get(model));
     variants.is_some_and(|variants| variants.contains(variant))
 }
+/// Tells which printers are installed.
+pub fn is_installed(desktop: &Desktop) -> impl Fn(&Preset) -> bool + use<> {
+    let models = installed(&desktop.config);
+    move |p| visible(p, &models)
+}
 /// `load_installed_filaments`: the usual filaments of the printers that have none yet.
 fn default_filaments(b: &PresetBundle, models: &Installed, have: &BTreeSet<String>) -> BTreeSet<String> {
     let mut all = BTreeSet::new();

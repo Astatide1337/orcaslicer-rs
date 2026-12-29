@@ -167,7 +167,8 @@ def drive():
             config.write_text(json.dumps({"app": {"version": "2.5.5", "enable_cad_feature": True, "backup_switch": True, "backup_interval": "1"}}))
         grouping = os.environ.get('ORCA_GUI_GROUPING') == '1'
         migrate = os.environ.get('ORCA_GUI_MIGRATE')
-        if grouping or migrate:
+        bundles = os.environ.get('ORCA_GUI_BUNDLES')
+        if grouping or migrate or bundles:
             data = root / 'OrcaSlicer'
             system = data / 'system'
             system.mkdir(parents=True)
@@ -179,6 +180,10 @@ def drive():
                 'presets': {'machine': 'Bambu Lab H2D 0.4 nozzle',
                             'process': '0.20mm Standard @BBL H2D',
                             'filament': 'Bambu PLA Basic @BBL H2D'},
+            } if not bundles else {
+                'app': {'version': '2.5.5'},
+                'presets': {'machine': 'My A1', 'process': 'My draft', 'filament': 'My PLA @My A1'},
+                'models': [{'vendor': 'BBL', 'model': 'Bambu Lab A1', 'nozzle_diameter': '"0.4"'}],
             }))
         if migrate:
             # The parent listed the P1P with a 0.6 mm nozzle in an older release.
@@ -192,6 +197,26 @@ def drive():
             tool = root / 'tools/kdialog'
             tool.parent.mkdir()
             tool.write_text('#!/bin/sh\nprintf "%s\\n" "$2"\n')
+            tool.chmod(0o755)
+            env['PATH'] = f"{tool.parent}:{env['PATH']}"
+        if bundles:
+            user = root / 'OrcaSlicer/user/default'
+            for kind, name, parent in (('machine', 'My A1', 'Bambu Lab A1 0.4 nozzle'),
+                                       ('filament', 'My PLA @My A1', 'Bambu PLA Basic @BBL A1'),
+                                       ('process', 'My draft', '0.20mm Standard @BBL A1')):
+                (user / kind).mkdir(parents=True)
+                extra = {'machine': {'printer_settings_id': name},
+                         'filament': {'filament_settings_id': [name], 'nozzle_temperature': ['211', '211']},
+                         'process': {'print_settings_id': name, 'wall_loops': '4'}}[kind]
+                if kind != 'machine':
+                    extra['compatible_printers'] = ['My A1', 'Bambu Lab A1 0.4 nozzle']
+                (user / kind / f'{name}.json').write_text(json.dumps(
+                    {'name': name, 'from': 'User', 'version': '2.5.5.0', 'inherits': parent, **extra}))
+            # Folders are answered with ./shared and files with the lines of ./chosen.
+            (root / 'shared').mkdir()
+            tool = root / 'tools/kdialog'
+            tool.parent.mkdir()
+            tool.write_text('#!/bin/sh\nif [ "$1" = --getexistingdirectory ]; then echo "$PWD/shared"; else cat chosen; fi\n')
             tool.chmod(0o755)
             env['PATH'] = f"{tool.parent}:{env['PATH']}"
         help_server = None
@@ -406,6 +431,66 @@ def drive():
                 assert not moonraker.errors, moonraker.errors
                 capture('moonraker-disconnected')
                 print('Moonraker Device: live status and PLA slot, G-code upload, start, pause, resume, stop, close frame')
+                return
+            if bundles:
+                def menu(y):
+                    click(20, 12)
+                    click(70, y)
+                    flush(.7)
+
+                time.sleep(3)
+                menu(456)
+                capture('export')
+                click(445, 302)  # Printer config bundle
+                click(347, 521)  # My A1
+                click(352, 551)
+                shared = root / 'shared/My A1.orca_printer'
+                until(shared.is_file)
+                flush(.5)
+                capture('exported')
+                with zipfile.ZipFile(shared) as archive:
+                    names = sorted(archive.namelist())
+                assert names == ['bundle_structure.json', 'filament/My PLA @My A1.json', 'printer/My A1.json',
+                                 'process/My draft.json'], names
+                key('Escape')
+                flush(.5)
+                # Only the answer Yes replaces a preset that exists.
+                pla = user / 'filament/My PLA @My A1.json'
+                changed = json.loads(pla.read_text())
+                changed['nozzle_temperature'] = ['222']
+                (root / 'shared' / pla.name).write_text(json.dumps(changed))
+                (root / 'chosen').write_text(f'{root}/shared/{pla.name}\n')
+                for answer, button, wanted in (('no', 448, '211'), ('yes', 414, '222')):
+                    menu(435)
+                    capture('ask')
+                    click(button, 436)
+                    flush(.7)
+                    capture(answer)
+                    assert json.loads(pla.read_text())['nozzle_temperature'][0] == wanted, answer
+                    key('Escape')
+                    flush(.5)
+                (root / 'chosen').write_text(f'{shared}\n')
+                menu(435)
+                capture('imported')
+                key('Escape')
+                flush(.5)
+                folder, = (user / '_local').iterdir()
+                files = sorted(str(f.relative_to(folder)) for f in folder.rglob('*.json'))
+                assert files == ['bundle_metadata.json', 'filament/My PLA @My A1.json', 'machine/My A1.json',
+                                 'process/My draft.json'], files
+                menu(477)
+                capture('bundles')
+                click(420, 387, 3)
+                click(470, 425)
+                flush(.5)
+                capture('delete')
+                assert folder.is_dir()
+                click(334, 436)
+                until(lambda: not folder.exists())
+                flush(.5)
+                capture('deleted')
+                assert pla.is_file()
+                print('Exported a printer bundle, answered the overwrite question, imported and deleted the bundle')
                 return
             until(wizard_visible)
             capture('setup')

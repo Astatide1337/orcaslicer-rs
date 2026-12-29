@@ -99,6 +99,10 @@ impl Settings {
         let mut b =
             if system.is_dir() { PresetBundle::load_system(&system, &mut context)? } else { PresetBundle::default() };
         let mut warnings = b.load_user_folder(&user, &mut context)?;
+        // A file that cannot be written still gives a usable preset.
+        if let Err(e) = b.save_completed() {
+            warnings.push(e.to_string());
+        }
         warnings.extend(b.physical_printers.load(&data.join("physical_printer"), &mut context)?);
         b.normalize_compatible_presets();
         if app.settings["presets"]["machine"].as_str().is_some_and(|s| !s.is_empty()) {

@@ -1,5 +1,6 @@
 //! Presets that users saved in the data directory (PresetBundle::load_user_presets).
 use super::*;
+use crate::collection::{local_info, write_atomic};
 
 /// `Generic NAME @System` for the name of a generic filament of any vendor.
 fn library_name(name: &str) -> Option<String> {
@@ -24,8 +25,9 @@ impl PresetCollection {
         self.find(name).or_else(|| self.find(&library_name(name)?))
     }
 
-    fn read_user(&self, kind: Kind, path: &Path, name: &str, ctx: &mut SubstitutionContext) -> Result<Preset> {
-        let mut preset = self.parse_user(kind, &fs::read(path)?, ctx)?;
+    fn read_user(&mut self, kind: Kind, path: &Path, name: &str, ctx: &mut SubstitutionContext) -> Result<Preset> {
+        let bytes = fs::read(path)?;
+        let mut preset = self.parse_user(kind, &bytes, ctx)?;
         preset.read_info(path);
         name.clone_into(&mut preset.name);
         let config = &mut preset.config;
@@ -39,11 +41,18 @@ impl PresetCollection {
                 }
             }
         } else if kind == Kind::Filament
+            && !name.contains('/') // not from a bundle
             && let Some(Value::Strings(printers)) = config.get_or_create("compatible_printers").map(|o| &mut o.value)
             && printers.is_empty()
             && let Some((_, printer)) = name.split_once('@').filter(|(_, printer)| !printer.is_empty())
         {
             printers.push(printer.into());
+            let head: serde_json::Value = serde_json::from_slice(&bytes)?;
+            self.completed.push((
+                name.into(),
+                path.to_owned(),
+                profile_version(field(&head, "version")).unwrap_or_default(),
+            ));
         }
         let known: BTreeSet<_> = kind.keys().collect();
         let unknown: Vec<_> = config.iter().map(|(k, _)| k).filter(|k| !known.contains(k)).map(String::from).collect();
@@ -143,6 +152,21 @@ impl PresetBundle {
             }
         }
         Ok(errors)
+    }
+
+    /// Writes the presets that got a compatible printer from their name while loading.
+    pub fn save_completed(&mut self) -> Result<()> {
+        let filaments = &mut self.filaments;
+        for (name, path, version) in std::mem::take(&mut filaments.completed) {
+            if let Some(preset) = filaments.presets.get(&name) {
+                write_atomic(&path, filaments.user_json(preset, &version)?.as_bytes())?;
+                let info = path.with_extension("info");
+                if !info.try_exists()? {
+                    write_atomic(&info, local_info(&preset.setting_id, "").as_bytes())?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Replaces old names of printers and processes in the lists of what a preset is compatible with.

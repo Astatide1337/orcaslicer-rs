@@ -6,12 +6,17 @@ pub use app::AppConfig;
 pub use bed_asset::{bed_asset_too_large, portable_bed_asset_path};
 pub use legacy::{LegacyFilament, LegacyPrinters, Migration, legacy_printers};
 mod archive;
+pub use archive::{Imported, Overwrite};
+mod bundles;
+pub use bundles::Bundle;
 mod bundle;
 mod cache;
 pub use cache::validate_vendor_cache;
 mod collection;
 use cache::{Entry, Vendor};
 use rayon::prelude::*;
+mod export;
+pub use export::{Exports, Failure};
 mod folder;
 mod physical;
 mod project;
@@ -183,12 +188,14 @@ pub fn normalize(c: &mut DynamicConfig) -> Result<()> {
     Ok(())
 }
 
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct PresetCollection {
     pub presets: BTreeMap<String, Preset>,
     pub edited: Option<Preset>,
     pub renamed: BTreeMap<String, String>,
     embedded: BTreeMap<String, String>,
+    /// Files whose presets got something added while loading: name, path and version.
+    completed: Vec<(String, std::path::PathBuf, String)>,
 }
 #[derive(Debug)]
 pub struct VendorProfile {
@@ -517,7 +524,11 @@ impl PresetBundle {
                 entries.push(entry);
                 data.errors += errors;
                 ctx.substitutions.extend(local.substitutions);
-                ctx.unrecognized_keys.extend(local.unrecognized_keys);
+                for key in local.unrecognized_keys {
+                    if !ctx.unrecognized_keys.contains(&key) {
+                        ctx.unrecognized_keys.push(key);
+                    }
+                }
             }
         }
         Ok(data)

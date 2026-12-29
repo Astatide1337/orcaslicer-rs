@@ -117,7 +117,9 @@ int main(int argc, char **argv) {
   if (argc == 4) {
     std::string path = argv[3];
     if (path == "installed") {
-      bundle.load_user_presets("default", ForwardCompatibilitySubstitutionRule::Enable, true);
+      // The window completes files that it loads, the command line leaves them alone.
+      bundle.load_user_presets("default", ForwardCompatibilitySubstitutionRule::Enable,
+                               std::getenv("COMPLETE_FILES") == nullptr);
       for (auto &p : bundle.filaments.get_presets()) {
         if (!p.is_default) {
           Json values = Json::object();
@@ -144,9 +146,24 @@ int main(int argc, char **argv) {
       AppConfig app;
       bundle.setup_directories();
       std::vector<std::string> files{path};
+      const char *given = std::getenv("IMPORT_ANSWERS");
+      std::string answers = given ? given : "3";
+      std::string asked;
+      size_t next = 0;
+      // Presets of an earlier import, so that some exist.
+      if (given)
+        bundle.load_user_presets("default", ForwardCompatibilitySubstitutionRule::Enable, true);
       bundle.import_presets(
-          files, [](const std::string &) { return 3; },
+          files,
+          [&](const std::string &name) {
+            asked += name + "\n";
+            return answers[next++ % answers.size()] - '0';
+          },
           ForwardCompatibilitySubstitutionRule::Enable, app);
+      if (given) {
+        out << asked << files.size() << '\n';
+        return 0;
+      }
       if (dialogs) {
         Json rows = Json::object();
         auto record = [&](auto &collection, const std::string &kind, const std::string &key) {

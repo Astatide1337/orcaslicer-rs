@@ -10,7 +10,7 @@ pub struct Command {
     files: &'static str,
 }
 /// Commands of the original whose function this program does not have yet. The list leaves them out.
-pub const MISSING: [&str; 4] = ["sync_ams", "preset_bundle", "sync_presets", "install_plugin"];
+pub const MISSING: [&str; 3] = ["sync_ams", "sync_presets", "install_plugin"];
 pub fn catalogue() -> impl Iterator<Item = Command> {
     include_str!("commands.tsv").lines().map(|line| {
         let mut f = line.split('\t');
@@ -269,6 +269,7 @@ impl App {
             }
             "import_configs" => self.import_configs(),
             "export_config" => self.export_bundle(),
+            "preset_bundle" => self.open_bundles(),
             "help_keyboard_shortcuts" => self.keys = true,
             "help_setup_wizard" => self.start_guide(guide::Page::Welcome, false),
             "help_open_config_folder" => {
