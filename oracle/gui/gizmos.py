@@ -130,3 +130,12 @@ for action in ('m_rotation_m * rotation_transform(PI * Vec3d::UnitX())', 'm_part
     if action not in cut_source:
         sys.exit(f"Cut plane action changed {action}")
 print('Cut plane flip, reset and movement limits checked')
+emboss = (src/'GLGizmoEmboss.cpp').read_text()
+for control in ('tr.alignment = _u8L("Alignment")', 'tr.char_gap = _u8L("Char gap")',
+                'tr.line_gap = _u8L("Line gap")', 'int half_ascent = font_info.ascent / 2',
+                'int min_char_gap = -half_ascent', 'int max_char_gap = half_ascent',
+                'int min_line_gap = -half_ascent', 'int max_line_gap = half_ascent',
+                'm_imgui->disabled_begin(!is_multiline)'):
+    if control not in emboss:
+        sys.exit(f"Emboss layout control changed {control}")
+print('Alignment, gap labels, font-relative bounds and multiline gating checked')

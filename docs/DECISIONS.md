@@ -646,7 +646,10 @@ BBS text and shape elements use an undeclared slic3rpe prefix. Supply its
 namespace only while parsing the model settings. Preserve attribute line
 breaks with the numeric escapes used by utils.cpp. Store text and projection
 metadata alongside the new volume. Store the selected projection frame in
-the text volume transform. Clip glyphs against front-facing facets in that
+the text volume transform. Anchor the local mesh at the alignment origin
+so changing character spacing or line length does not move the origin.
+Use font points for both gaps and half the ascent for their slider bounds.
+Clip glyphs against front-facing facets in that
 frame, sample visibility at triangle centroids and use the EmbossJob overlap
 of 0.015 mm. The planar grid and triangulation differ from CGAL corefinement.
 For a supplied patch, compare cut2model vertices, faces and contour walls

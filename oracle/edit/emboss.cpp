@@ -22,9 +22,18 @@ int main(){
             auto svg=Slic3r::nsvgParse(data,"px",96);
             NSVGLineParams params(tol);params.scale=scale;
             for(auto &p:to_polygons(*svg,params))polygon(p);
-        }else if(mode=="text"){
+        }else if(mode=="text" || mode=="align"){
             std::string file,word; FontProp prop;int gap;
-            std::cin>>file>>prop.size_in_mm>>gap>>word;
+            std::cin>>file>>prop.size_in_mm>>gap;
+            if(mode=="align"){
+                int lines,x,y;
+                std::cin>>lines>>x>>y;
+                prop.line_gap=lines;
+                using H=FontProp::HorizontalAlign;
+                using V=FontProp::VerticalAlign;
+                prop.align={x==0?H::left:(x==1?H::center:H::right),y==0?V::top:(y==1?V::center:V::bottom)};
+            }
+            std::cin>>word;
             prop.char_gap=gap;
             for(char& c:word) { if(c=='|')c='\n'; else if(c=='~')c='\t'; }
             Emboss::FontFileWithCache font(Emboss::create_font_file(file.c_str()));
