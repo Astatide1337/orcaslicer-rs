@@ -75,7 +75,91 @@ struct Triangle {
     links: Face,
     circle: Circle,
 }
+// CircleTool::Select visits live circles in reverse creation order. Index
+// their bounding squares so dense grids do not scan every triangle at each
+// insertion. Large circles share one overflow bucket to bound memory.
+struct CircleGrid {
+    low: Point,
+    scale: Point,
+    cells: Vec<std::collections::BTreeSet<usize>>,
+}
+impl CircleGrid {
+    const WIDTH: usize = 64;
+    const LARGE: usize = Self::WIDTH * Self::WIDTH;
+    fn new(low: Point, high: Point) -> Self {
+        let scale = sub(high, low).map(|x| Self::WIDTH as f64 / x.max(EPS));
+        Self { low, scale, cells: vec![Default::default(); Self::LARGE + 1] }
+    }
+    fn cell(&self, p: Point) -> [usize; 2] {
+        [0, 1].map(|k| (((p[k] - self.low[k]) * self.scale[k]) as usize).min(Self::WIDTH - 1))
+    }
+    fn update(&mut self, id: usize, c: &Circle, add: bool) {
+        let r = c.r2.sqrt() + EPS;
+        let [a, b] = self.cell(c.center.map(|x| x - r));
+        let [u, v] = self.cell(c.center.map(|x| x + r));
+        let mut apply = |k: usize| {
+            if add {
+                self.cells[k].insert(id);
+            } else {
+                self.cells[k].remove(&id);
+            }
+        };
+        if !r.is_finite() || (u - a + 1) * (v - b + 1) > 64 {
+            apply(Self::LARGE);
+        } else {
+            for y in b..=v {
+                for x in a..=u {
+                    apply(y * Self::WIDTH + x);
+                }
+            }
+        }
+    }
+    fn select(&self, p: Point, triangles: &BTreeMap<usize, Triangle>) -> Vec<usize> {
+        let [x, y] = self.cell(p);
+        let mut hits: Vec<_> = self.cells[y * Self::WIDTH + x]
+            .iter()
+            .chain(&self.cells[Self::LARGE])
+            .copied()
+            .filter(|id| triangles[id].circle.hits(p))
+            .collect();
+        hits.sort_unstable_by(|a, b| b.cmp(a));
+        hits
+    }
+}
+// IMeshData::MapOfInteger stores live element IDs in blocks of 32.
+// Each bucket is a stack of blocks. IDs inside a block iterate low bit first.
+#[derive(Default)]
+struct Domain {
+    live: HashMap<usize, u8>,
+    buckets: usize,
+}
+impl Domain {
+    fn add(&mut self, id: usize) {
+        if self.live.len() > self.buckets || self.buckets == 0 {
+            self.buckets = [101, 1009, 2003, 5003, 10007, 20011, 37003, 57037, 65003, 100019, 209953]
+                .into_iter()
+                .find(|&n| n >= self.live.len())
+                .unwrap_or(472393);
+        }
+        *self.live.entry(id / 32).or_default() += 1;
+    }
+    fn remove(&mut self, id: usize) {
+        if let std::collections::hash_map::Entry::Occupied(mut e) = self.live.entry(id / 32) {
+            *e.get_mut() -= 1;
+            if *e.get() == 0 {
+                e.remove();
+            }
+        }
+    }
+    fn order(&self, items: &mut [(usize, Face)]) {
+        if self.buckets > 0 && items.last().is_some_and(|t| t.0 / 32 >= self.buckets) {
+            items.sort_unstable_by_key(|&(id, _)| (id / 32 % self.buckets, std::cmp::Reverse(id / 32), id % 32));
+        }
+    }
+}
 struct Mesh {
+    domain: Domain,
+    grid: Option<CircleGrid>,
     points: Vec<Point>,
     links: HashMap<[usize; 2], usize>,
     free: VecDeque<usize>,
@@ -113,13 +197,20 @@ impl Mesh {
             let links = [self.link(i, a), id, self.link(b, i)];
             self.count += 1;
             if let Some(circle) = Circle::new([u, v, w]) {
+                if let Some(grid) = &mut self.grid {
+                    grid.update(self.count, &circle, true);
+                }
+                self.domain.add(self.count);
                 self.triangles.insert(self.count, Triangle { nodes: [i, a, b], links, circle });
             }
         }
     }
     fn insert(&mut self, i: usize) {
         let p = self.points[i];
-        let mut hits: Vec<_> = self.triangles.iter().rev().filter(|(_, t)| t.circle.hits(p)).map(|(&k, _)| k).collect();
+        let mut hits: Vec<_> = match &self.grid {
+            Some(grid) => grid.select(p, &self.triangles),
+            None => self.triangles.iter().rev().filter(|(_, t)| t.circle.hits(p)).map(|(&k, _)| k).collect(),
+        };
         let Some(mut j) = hits.iter().position(|id| {
             let a = self.triangles[id].nodes.map(|k| self.points[k]);
             // Contains exempts boundary vertices, but skips a free point
@@ -150,9 +241,14 @@ impl Mesh {
         };
         let mut edges = vec![];
         loop {
-            let Some(t) = self.triangles.remove(&hits.remove(j)) else {
+            let removed = hits.remove(j);
+            let Some(t) = self.triangles.remove(&removed) else {
                 return;
             };
+            self.domain.remove(removed);
+            if let Some(grid) = &mut self.grid {
+                grid.update(removed, &t.circle, false);
+            }
             for k in 0..3 {
                 let (link, a, b) = (t.links[k], t.nodes[k], t.nodes[(k + 1) % 3]);
                 if let Some(pos) = edges.iter().position(|&(id, _, _)| id == link) {
@@ -185,13 +281,13 @@ pub fn triangulate(points: &[Point]) -> Option<Vec<(usize, Face)>> {
 /// Vertex registration follows the underlying edges, which may be reversed
 /// relative to traversal of the outer wire.
 pub fn triangulate_wire(points: &[Point], wire: &[usize]) -> Option<Vec<(usize, Face)>> {
-    with_interior(points, wire, &[], 0)
+    with_interior(points, wire, &[], &[])
 }
 fn with_interior(
     points: &[Point],
     wire: &[usize],
     interior: &[Point],
-    reversed_prefix: usize,
+    reversed_runs: &[usize],
 ) -> Option<Vec<(usize, Face)>> {
     let n = points.len();
     if n != wire.len() || wire.iter().any(|&i| i >= n) {
@@ -208,6 +304,8 @@ fn with_interior(
         next[node] = wire[(i + 1) % n];
     }
     let mut m = Mesh {
+        domain: Domain::default(),
+        grid: None,
         points: points.to_vec(),
         links: HashMap::new(),
         free: VecDeque::new(),
@@ -224,7 +322,16 @@ fn with_interior(
             high[k] = high[k].max(p[k]);
         }
         // A reversed pcurve registers links in increasing parameter order.
-        let j = if i < reversed_prefix { reversed_prefix - 1 - i } else { i };
+        let mut j = i;
+        let mut start = 0;
+        for &len in reversed_runs {
+            let end = usize::checked_add(start, len)?;
+            if i < end {
+                j = start + (end - 1 - i);
+                break;
+            }
+            start = end;
+        }
         m.link(*wire.get(j)?, wire[(j + 1) % n]);
     }
     let [x, y] = low.map(|x| x - EPS);
@@ -284,6 +391,7 @@ fn with_interior(
         return None;
     }
     if interior.is_empty() {
+        m.domain.order(&mut result);
         return Some(result);
     }
     // Rebuild adjacency from the retained domain before AddVertices. The
@@ -312,6 +420,7 @@ fn with_interior(
         }
     }
     m.triangles.clear();
+    m.domain.live.clear();
     m.points.truncate(n);
     m.points.extend_from_slice(interior);
     let mut used = std::collections::HashSet::new();
@@ -319,6 +428,7 @@ fn with_interior(
         let links = [0, 1, 2].map(|k| m.link(nodes[k], nodes[(k + 1) % 3]));
         used.extend(links);
         let circle = Circle::new(nodes.map(|k| points[k]))?;
+        m.domain.add(id);
         m.triangles.insert(id, Triangle { nodes, links, circle });
         m.count = m.count.max(id);
     }
@@ -333,13 +443,20 @@ fn with_interior(
     });
     free.sort_unstable_by_key(|id| (queue.get(id).copied().unwrap_or(queue.len() + *id % 101), *id));
     m.free.extend(free);
+    let mut grid = CircleGrid::new(low, high);
+    for (&id, t) in &m.triangles {
+        grid.update(id, &t.circle, true);
+    }
+    m.grid = Some(grid);
     for i in order(interior) {
         m.insert(n + i);
         if m.triangles.len() > 4 * m.points.len() + 10 {
             return None;
         }
     }
-    Some(m.triangles.into_iter().map(|(id, t)| (id, t.nodes)).collect())
+    let mut result: Vec<_> = m.triangles.into_iter().map(|(id, t)| (id, t.nodes)).collect();
+    m.domain.order(&mut result);
+    Some(result)
 }
 
 // DefaultRangeSplitter computes a physical distance along three isocurves,

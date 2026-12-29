@@ -37,6 +37,13 @@ impl Deflection {
         }
         Some(samples)
     }
+    /// ModelPreProcessor uses the V grid spacing for the conical seam too.
+    pub fn cone_spacing(self, r: f64, span: f64) -> Option<f64> {
+        let scale = self.step(r, false)? * r;
+        let ratio = (span / scale).ln().max(1.);
+        let dv = span / ((span / scale / ratio).floor() + ratio.floor());
+        (dv.is_finite() && dv > 0.).then_some(dv)
+    }
     /// Candidate parameter values before wire classification.
     pub fn surface_nodes(self, surface: Surface, u: Point, v: Point, edges: &[Point]) -> Option<Vec<Point>> {
         let [a, b] = u;
@@ -54,9 +61,7 @@ impl Deflection {
             Surface::Cone { radius, semi_angle } => {
                 let r = (radius + c * semi_angle.sin()).abs().max((radius + d * semi_angle.sin()).abs());
                 let step = self.step(r, false)?;
-                let scale = step * r;
-                let ratio = (sv / scale).ln().max(1.);
-                (su / ((su / step).floor() + 1.), sv / ((sv / scale / ratio).floor() + ratio.floor()), false)
+                (su / ((su / step).floor() + 1.), self.cone_spacing(r, sv)?, false)
             }
             Surface::Torus { major, minor } => {
                 let old = self.step(minor, false)?;
@@ -151,11 +156,36 @@ pub fn surface_face(
     deflection: Deflection,
     evaluate: impl Fn(Point) -> [f64; 3],
 ) -> Option<(Vec<Point>, Vec<super::Face>)> {
+    surface_face_oriented(uv, wire, &[], surface, deflection, evaluate)
+}
+
+/// Lengths of consecutive reversed pcurves at the start of the wire,
+/// in registration order. Forward runs then follow the wire as given.
+pub fn surface_face_oriented(
+    uv: &[Point],
+    wire: &[usize],
+    reversed_runs: &[usize],
+    surface: Surface,
+    deflection: Deflection,
+    evaluate: impl Fn(Point) -> [f64; 3],
+) -> Option<(Vec<Point>, Vec<super::Face>)> {
+    if reversed_runs.iter().try_fold(0usize, |a, b| a.checked_add(*b))? > wire.len() {
+        return None;
+    }
     if uv.len() != wire.len() || !(3..=4096).contains(&uv.len()) || uv.iter().flatten().any(|x| !x.is_finite()) {
         return None;
     }
     let lo = [0, 1].map(|i| uv.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min));
-    let hi = [0, 1].map(|i| uv.iter().map(|p| p[i]).fold(f64::NEG_INFINITY, f64::max));
+    let mut hi = [0, 1].map(|i| uv.iter().map(|p| p[i]).fold(f64::NEG_INFINITY, f64::max));
+    // DefaultRangeSplitter::updateRange clips periodic overshoot without
+    // translating the original boundary nodes.
+    for i in 0..2 {
+        if (i == 0 && !matches!(surface, Surface::Plane) || matches!(surface, Surface::Torus { .. }))
+            && hi[i] - lo[i] > std::f64::consts::TAU
+        {
+            hi[i] = lo[i] + std::f64::consts::TAU;
+        }
+    }
     let lengths = [0, 1].map(|i| {
         let j = 1 - i;
         let at = |v| [lo[j], (lo[j] + hi[j]) * 0.5, hi[j]].map(|w| evaluate(if i == 0 { [v, w] } else { [w, v] }));
@@ -181,7 +211,6 @@ pub fn surface_face(
         [0, 1].map(|i| (hi[i] - lo[i]) / lengths[i])
     };
     let mut nodes = uv.to_vec();
-    let reversed_prefix = if matches!(surface, Surface::Sphere(_)) { uv.len() / 2 - 1 } else { 0 };
     let grid = deflection.surface_nodes(surface, [lo[0], hi[0]], [lo[1], hi[1]], uv)?;
     if grid.len().checked_mul(uv.len())? > 50_000_000 {
         return None;
@@ -204,6 +233,6 @@ pub fn surface_face(
         }
     }
     let scaled: Vec<_> = nodes.iter().map(|p| [0, 1].map(|i| (p[i] - lo[i]) / delta[i])).collect();
-    let faces = super::with_interior(&scaled[..uv.len()], wire, &scaled[uv.len()..], reversed_prefix)?;
+    let faces = super::with_interior(&scaled[..uv.len()], wire, &scaled[uv.len()..], reversed_runs)?;
     Some((nodes, faces.into_iter().map(|(_, f)| f).collect()))
 }

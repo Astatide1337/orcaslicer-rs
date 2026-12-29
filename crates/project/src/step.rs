@@ -205,6 +205,16 @@ fn transfer(
                 continue;
             }
             let [_, Param::List(edges)] = either(x, boundary, &["EDGE_LOOP", "POLY_LOOP"])? else { return Err(bad()) };
+            if record(x, s, "TOROIDAL_SURFACE").is_ok() {
+                let (p, f) = round::torus(x, s, edges, scale, deflection)?;
+                emit(p, f, reverse)?;
+                continue;
+            }
+            if record(x, s, "CONICAL_SURFACE").is_ok() {
+                let (p, f) = round::cone(x, s, edges, scale, deflection)?;
+                emit(p, f, reverse)?;
+                continue;
+            }
             if record(x, s, "CYLINDRICAL_SURFACE").is_ok() {
                 let (p, f) = round::cylinder(x, s, edges, scale, deflection)?;
                 emit(p, f, reverse)?;
