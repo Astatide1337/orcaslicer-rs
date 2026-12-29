@@ -3,14 +3,120 @@ use super::*;
 
 use scene::Scene;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Side {
+    Top,
+    Bottom,
+    Front,
+    Back,
+    Left,
+    Right,
+}
+impl Side {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Top => "Top",
+            Self::Bottom => "Bottom",
+            Self::Front => "Front",
+            Self::Back => "Back",
+            Self::Left => "Left",
+            Self::Right => "Right",
+        }
+    }
+    const ALL: [Self; 6] = [Self::Top, Self::Bottom, Self::Front, Self::Back, Self::Left, Self::Right];
+    fn frame(self) -> orca_geometry::Transformation {
+        orca_geometry::Transformation::from_linear(match self {
+            Self::Top => [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+            Self::Bottom => [[1., 0., 0.], [0., -1., 0.], [0., 0., -1.]],
+            Self::Front => [[1., 0., 0.], [0., 0., -1.], [0., 1., 0.]],
+            Self::Back => [[-1., 0., 0.], [0., 0., 1.], [0., 1., 0.]],
+            Self::Left => [[0., 0., -1.], [-1., 0., 0.], [0., 1., 0.]],
+            Self::Right => [[0., 0., 1.], [1., 0., 0.], [0., 1., 0.]],
+        })
+    }
+    fn from_frame(t: orca_geometry::Transformation) -> Self {
+        let m = t.linear();
+        Self::ALL
+            .into_iter()
+            .max_by(|a, b| {
+                let score = |s: Self| s.frame().linear().iter().zip(m).map(|(row, r)| row[2] * r[2]).sum::<f64>();
+                score(*a).total_cmp(&score(*b))
+            })
+            .unwrap()
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Layout {
+    properties: orca_model::FontProperties,
+    spacing: Option<i32>,
+}
+impl Layout {
+    fn controls(&mut self, ui: &mut Ui, font: &Path, multiline: bool) {
+        use orca_model::{HorizontalAlign as H, VerticalAlign as V};
+        let limit = *self.spacing.get_or_insert_with(|| {
+            std::fs::read(font).ok().and_then(|bytes| orca_edit::emboss::spacing_limit(&bytes)).unwrap_or(0)
+        });
+        let props = &mut self.properties;
+        ui.label("Alignment");
+        ui.horizontal(|ui| {
+            for (a, label) in [(H::Left, "Left"), (H::Center, "Center"), (H::Right, "Right")] {
+                ui.selectable_value(&mut props.align.0, a, label);
+            }
+        });
+        ui.horizontal(|ui| {
+            for (a, label) in [(V::Top, "Top"), (V::Center, "Center"), (V::Bottom, "Bottom")] {
+                ui.selectable_value(&mut props.align.1, a, label);
+            }
+        });
+        for (label, field, enabled) in
+            [("Char gap", &mut props.char_gap, true), ("Line gap", &mut props.line_gap, multiline)]
+        {
+            let mut value = field.unwrap_or(0);
+            if ui
+                .add_enabled(
+                    enabled && limit > 0,
+                    Slider::new(&mut value, -limit..=limit).text(label).suffix(" points"),
+                )
+                .changed()
+            {
+                *field = (value != 0).then_some(value);
+            }
+        }
+    }
+}
+
 pub(super) enum Operation {
     Face(Vec<orca_edit::Plane>),
     Boolean,
-    Assemble { planes: [Vec<orca_edit::Plane>; 2], selected: [usize; 2] },
-    Text { target: Option<usize>, surface: bool, value: String, font: PathBuf, size: f32, depth: f64, negative: bool },
+    Assemble {
+        planes: [Vec<orca_edit::Plane>; 2],
+        selected: [usize; 2],
+    },
+    Text {
+        target: Option<usize>,
+        layout: Box<Layout>,
+        side: Side,
+        surface: bool,
+        value: String,
+        font: PathBuf,
+        size: f32,
+        depth: f64,
+        negative: bool,
+    },
     Window(Box<gizmo::Gizmo>),
-    Ears { radius: f32, detection: f32, angle: f32, xy: [f64; 2] },
-    Svg { file: PathBuf, depth: f64, negative: bool, scale: f64 },
+    Ears {
+        radius: f32,
+        detection: f32,
+        angle: f32,
+        xy: [f64; 2],
+    },
+    Svg {
+        file: PathBuf,
+        depth: f64,
+        negative: bool,
+        scale: f64,
+    },
 }
 
 impl Operation {
@@ -115,42 +221,59 @@ impl Operation {
         let obj = &mut s.model.objects[i];
         match self {
             Self::Assemble { .. } | Self::Boolean => unreachable!(),
-            Self::Text { target, surface, value, font, size, depth, negative } => {
+            Self::Text { target, layout, side, surface, value, font, size, depth, negative } => {
                 let bytes = std::fs::read(font).map_err(|e| e.to_string())?;
-                let shapes = orca_edit::emboss::text_shapes(&bytes, value, *size, 0, crate::edit_worker::progress)?;
+                let shapes = orca_edit::emboss::layout_text(
+                    &bytes,
+                    value,
+                    *size,
+                    &layout.properties,
+                    crate::edit_worker::progress,
+                )?;
                 let paths = shapes.into_iter().flat_map(|g| g.shape).collect::<Vec<_>>();
                 if paths.is_empty() {
                     return Err("No printable characters".into());
                 }
                 let scale = orca_edit::emboss::text_scale(&bytes, *size)?;
-                let mut t = orca_geometry::Transformation::default();
-                t.set_scaling_factor([scale, scale, 1.]);
-                let mut mesh =
-                    orca_edit::emboss::polygons_to_model(&paths, t, [0., 0., *depth], crate::edit_worker::progress)?;
                 let previous = target.map(|index| obj.volumes.remove(index));
                 let instance = obj.instances[0].transform;
-                let bounds = obj.instance_bounding_box(&obj.instances[0], false);
-                let [x, y, _] =
-                    previous.as_ref().map_or_else(|| bounds.center(), |v| instance.compose(v.transform).offset());
-                let mut t = orca_geometry::Transformation::default();
-                t.set_offset([x, y, if *negative { -*depth } else { 0. }]);
-                mesh.transform(t, true);
-                if *surface {
-                    let mut base = obj.raw_mesh();
-                    base.transform(instance, true);
-                    mesh = orca_edit::emboss::project_text(&mesh, &base, crate::edit_worker::progress)?;
+                let frame = if *surface { side.frame() } else { Side::Top.frame() };
+                let local = frame.inverse().compose(instance);
+                let mut base = obj.raw_mesh();
+                base.transform(local, true);
+                let (lo, hi) = base.bounds();
+                let center = previous
+                    .as_ref()
+                    .map(|v| local.compose(v.transform))
+                    .filter(|t| Side::from_frame(*t) == Side::Top)
+                    .map_or_else(
+                        || std::array::from_fn(|j| (f64::from(lo[j]) + f64::from(hi[j])) * 0.5),
+                        |t| t.offset(),
+                    );
+                let [x, y, _] = center;
+                let mut mesh = if *surface {
+                    orca_edit::emboss::surface::cut_surface(&paths, scale, [x, y], &base, crate::edit_worker::progress)?
+                        .model(*depth as f32, *negative)?
                 } else {
-                    mesh.translate([0., 0., bounds.max[2] as f32]);
-                }
-                mesh.transform(instance.inverse(), true);
+                    let mut t = orca_geometry::Transformation::default();
+                    t.set_scaling_factor([scale, scale, 1.]);
+                    t.set_offset([x, y, f64::from(hi[2]) - if *negative { *depth } else { 0. }]);
+                    orca_edit::emboss::polygons_to_model(&paths, t, [0., 0., *depth], crate::edit_worker::progress)?
+                };
                 let kind = if *negative {
                     orca_model::ModelVolumeType::NegativeVolume
                 } else {
                     orca_model::ModelVolumeType::ModelPart
                 };
-                let v = obj.add_volume(mesh, kind);
+                // Keep the alignment origin stable when the text width changes.
+                let anchor = [x, y, f64::from(hi[2])];
+                mesh.translate(anchor.map(|v| -(v as f32)));
+                let v = obj.add_shared_volume(Arc::new(mesh), kind);
+                v.transform.set_offset(anchor);
+                v.transform = local.inverse().compose(v.transform);
                 v.name.clone_from(value);
                 v.text_configuration = Some(orca_model::TextConfiguration {
+                    properties: layout.properties.clone(),
                     text: value.clone(),
                     size_in_mm: *size,
                     source: orca_model::FontSource::FilePath,
@@ -241,6 +364,8 @@ impl App {
                 i,
                 self.editor.revision,
                 Operation::Text {
+                    layout: Default::default(),
+                    side: Side::Top,
                     target: None,
                     surface: false,
                     value: String::new(),
@@ -313,7 +438,7 @@ impl App {
                         }
                     }
                 }
-                Operation::Text { target, surface, value, font, size, depth, negative } => {
+                Operation::Text { target, layout, side, surface, value, font, size, depth, negative } => {
                     ui.heading(tr("Text"));
                     let o = &self.editor.scene.model.objects[i];
                     let old = *target;
@@ -330,7 +455,10 @@ impl App {
                     {
                         let v = &o.volumes[j];
                         let tc = v.text_configuration.as_ref().unwrap();
+                        layout.properties.clone_from(&tc.properties);
+                        layout.spacing = None;
                         value.clone_from(&tc.text);
+                        *side = Side::from_frame(o.instances[0].transform.compose(v.transform));
                         *size = tc.size_in_mm;
                         *font = PathBuf::from(&tc.path);
                         *depth = v.emboss_shape.as_ref().map_or(1., |e| e.depth);
@@ -339,13 +467,25 @@ impl App {
                     }
                     ui.text_edit_multiline(value);
                     ui.checkbox(surface, tr("Use surface"));
+                    if *surface {
+                        ComboBox::from_id_salt("text surface").selected_text(tr(side.label())).show_ui(ui, |ui| {
+                            for s in Side::ALL {
+                                ui.selectable_value(side, s, tr(s.label()));
+                            }
+                        });
+                    }
                     if ui.button(font.file_name().unwrap_or_default().to_string_lossy()).clicked() {
                         match dialog::pick("*.ttf *.TTF *.otf *.OTF") {
-                            Ok(Some(path)) => *font = path,
+                            Ok(Some(path)) => {
+                                *font = path;
+                                layout.spacing = None;
+                                layout.properties.collection_number = None;
+                            }
                             Err(e) => self.message = e,
                             _ => {}
                         }
                     }
+                    layout.controls(ui, font, value.contains('\n'));
                     ui.add(Slider::new(size, 1.0..=100.).text(tr("Height")).suffix(" mm"));
                     ui.add(Slider::new(depth, 0.1..=20.).text(tr("Depth")).suffix(" mm"));
                     ui.checkbox(negative, tr("Engrave"));
@@ -517,20 +657,40 @@ mod tests {
         use std::fmt::Write;
         let fonts = FontDefinitions::default();
         let font = &fonts.font_data[&fonts.families[&FontFamily::Monospace][0]];
-        let mut out = String::from("text");
-        for glyph in orca_edit::emboss::text_shapes(font.font.as_ref(), "Hi\nII", 5., 0, |_, _| true).unwrap() {
-            write!(out, " g{}", glyph.letter as u32).unwrap();
-            for poly in glyph.shape {
-                for ring in std::iter::once(poly.contour).chain(poly.holes) {
-                    out.push_str(" p");
-                    for p in ring.points {
-                        write!(out, " {} {}", p.x, p.y).unwrap();
+        for (mode, properties, expected) in [
+            (
+                "text",
+                orca_model::FontProperties::default(),
+                include_str!("../../../oracle/edit/multiline_expected.txt"),
+            ),
+            (
+                "align",
+                orca_model::FontProperties {
+                    char_gap: Some(31),
+                    line_gap: Some(-81),
+                    align: (orca_model::HorizontalAlign::Right, orca_model::VerticalAlign::Top),
+                    ..Default::default()
+                },
+                include_str!("../../../oracle/edit/aligned_expected.txt"),
+            ),
+        ] {
+            let mut out = String::from(mode);
+            for glyph in
+                orca_edit::emboss::layout_text(font.font.as_ref(), "Hi\nII", 5., &properties, |_, _| true).unwrap()
+            {
+                write!(out, " g{}", glyph.letter as u32).unwrap();
+                for poly in glyph.shape {
+                    for ring in std::iter::once(poly.contour).chain(poly.holes) {
+                        out.push_str(" p");
+                        for p in ring.points {
+                            write!(out, " {} {}", p.x, p.y).unwrap();
+                        }
                     }
                 }
             }
+            out.push('\n');
+            assert_eq!(out, expected);
         }
-        out.push('\n');
-        assert_eq!(out, include_str!("../../../oracle/edit/multiline_expected.txt"));
     }
     #[test]
     fn surface_text_edit_and_reopen() -> Result<(), String> {
@@ -542,6 +702,16 @@ mod tests {
         let file = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(file.path(), fonts.font_data[&fonts.families[&FontFamily::Monospace][0]].font.as_ref()).unwrap();
         let op = |target, value: &str| Operation::Text {
+            layout: Box::new(Layout {
+                properties: orca_model::FontProperties {
+                    char_gap: Some(31),
+                    line_gap: Some(-81),
+                    align: (orca_model::HorizontalAlign::Right, orca_model::VerticalAlign::Top),
+                    ..Default::default()
+                },
+                spacing: None,
+            }),
+            side: Side::Top,
             target,
             surface: true,
             font: file.path().into(),
@@ -566,9 +736,67 @@ mod tests {
         copy.load(&path)?;
         let v = &copy.scene.model.objects[0].volumes[1];
         assert_eq!(v.text_configuration.as_ref().unwrap().text, "Hi\nII");
+        let props = &v.text_configuration.as_ref().unwrap().properties;
+        assert_eq!(props.char_gap, Some(31));
+        assert_eq!(props.line_gap, Some(-81));
+        assert_eq!(props.align, (orca_model::HorizontalAlign::Right, orca_model::VerticalAlign::Top));
         assert!(v.emboss_shape.as_ref().unwrap().use_surface);
         e.command("undo")?;
         assert_eq!(e.scene.model.objects[0].volumes[1].text_configuration.as_ref().unwrap().text, "Hi");
+        Ok(())
+    }
+    #[test]
+    fn surface_sides_round_trip() -> Result<(), String> {
+        let dir = tempfile::tempdir().unwrap();
+        let font = dir.path().join("Hack.ttf");
+        std::fs::write(&font, FontDefinitions::default().font_data["Hack"].font.as_ref()).unwrap();
+        for side in Side::ALL {
+            for negative in [false, true] {
+                let mut e = Editor::default();
+                e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
+                let o = &e.scene.model.objects[0];
+                let mut base = o.raw_mesh();
+                base.transform(side.frame().inverse().compose(o.instances[0].transform), true);
+                let z = base.bounds().1[2];
+                let op = Operation::Text {
+                    layout: Default::default(),
+                    target: None,
+                    side,
+                    surface: true,
+                    font: font.clone(),
+                    value: "O".into(),
+                    size: 5.,
+                    depth: 1.,
+                    negative,
+                };
+                e.edit(|s| op.apply(s, 0, 0))?;
+                let path = dir.path().join(format!("{side:?}-{negative}.3mf"));
+                job::save_new(&path, &e.scene.project()?)?;
+                let mut copy = Editor::default();
+                copy.load(&path)?;
+                let o = &copy.scene.model.objects[0];
+                let v = &o.volumes[1];
+                let world = o.instances[0].transform.compose(v.transform);
+                assert_eq!(Side::from_frame(world), side);
+                let mut mesh = (*v.mesh).clone();
+                mesh.transform(side.frame().inverse().compose(world), true);
+                let (lo, hi) = mesh.bounds();
+                let (back, front) = if negative { (-1., 0.015) } else { (-0.015, 1.) };
+                assert!(
+                    (lo[2] - z - back).abs() < 1e-4 && (hi[2] - z - front).abs() < 1e-4,
+                    "{side:?} {negative} {lo:?} {hi:?} {z}"
+                );
+                let mut edges = std::collections::HashSet::new();
+                for &[a, b, c] in mesh.indices() {
+                    for (i, j) in [(a, b), (b, c), (c, a)] {
+                        assert!(edges.remove(&(j, i)) || edges.insert((i, j)));
+                    }
+                }
+                assert!(edges.is_empty());
+                e.command("undo")?;
+                assert_eq!(e.scene.model.objects[0].volumes.len(), 1);
+            }
+        }
         Ok(())
     }
     #[test]
@@ -580,6 +808,8 @@ mod tests {
         let font = &fonts.font_data[&fonts.families[&FontFamily::Monospace][0]];
         std::fs::write(file.path(), font.font.as_ref()).unwrap();
         let op = Operation::Text {
+            layout: Default::default(),
+            side: Side::Top,
             target: None,
             surface: false,
             font: file.path().into(),
@@ -657,6 +887,8 @@ mod tests {
         let font = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(font.path(), FontDefinitions::default().font_data["Hack"].font.as_ref()).unwrap();
         let op = Operation::Text {
+            layout: Default::default(),
+            side: Side::Top,
             target: None,
             surface: false,
             font: font.path().into(),

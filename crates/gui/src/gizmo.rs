@@ -11,6 +11,8 @@ use orca_geometry::{Transformation, assemble_transform};
 mod boolean;
 mod connectors;
 mod contours;
+mod plane;
+mod readout;
 const ERRORS: [f32; 5] = [1e-3, 1e-2, 0.1, 0.5, 1.];
 const FLAP: std::ops::RangeInclusive<f32> = 30.0..=120.;
 const ANGLE: std::ops::RangeInclusive<f32> = 0.0..=15.;
@@ -233,11 +235,13 @@ pub(super) struct Gizmo {
     cut: Cut,
     center: [f64; 3],
     angles: [f64; 3],
+    drag: Option<(DVec3, DVec3)>,
     boolean: boolean::Boolean,
     ratio: f32,
     by_count: bool,
     detail: usize,
     max_error: f32,
+    units: readout::Units,
     picks: Vec<Selection>,
     points: bool,
     centers: bool,
@@ -268,11 +272,13 @@ impl Gizmo {
             },
             center: o.raw_bounding_box()?.center(),
             angles: [0.; 3],
+            drag: None,
             boolean: Default::default(),
             ratio: 50.,
             by_count: false,
             detail: 2,
             max_error: 1.,
+            units: Default::default(),
             picks: vec![],
             points: false,
             centers: false,
@@ -280,6 +286,13 @@ impl Gizmo {
             target: o.volumes[volume].mesh.indices().len().div_ceil(2),
             volume,
         })
+    }
+    pub(crate) fn restart_measure(&mut self) -> bool {
+        if !matches!(self.id, "gizmo_measure" | "gizmo_assembly") {
+            return false;
+        }
+        self.picks.clear();
+        true
     }
     pub(super) fn with_zoom(mut self, zoom: f64) -> Self {
         let depth = (16. / zoom) as f32;
@@ -291,6 +304,9 @@ impl Gizmo {
         self.target = (count as f32 * (100. - self.ratio) / 100.).round() as usize;
     }
     fn intersects(&self, o: &orca_model::ModelObject) -> bool {
+        self.intersects_with_margin(o, 0.)
+    }
+    fn intersects_with_margin(&self, o: &orca_model::ModelObject, margin: f64) -> bool {
         let Some(bounds) = o.raw_bounding_box() else { return false };
         let inverse = self.cut_plane().inverse();
         let mut above = false;
@@ -298,8 +314,8 @@ impl Gizmo {
         for i in 0..8 {
             let corner = std::array::from_fn(|j| if i & (1 << j) == 0 { bounds.min[j] } else { bounds.max[j] });
             let z = inverse.transform_point(corner)[2];
-            above |= z > 0.;
-            below |= z < 0.;
+            above |= z > -margin;
+            below |= z < margin;
         }
         above && below
     }
@@ -414,6 +430,16 @@ impl Gizmo {
         match self.id {
             "gizmo_cut" => {
                 self.joinery.controls(ui);
+                ui.horizontal(|ui| {
+                    if ui.button("Flip cut plane").clicked() {
+                        self.flip_plane();
+                    }
+                    if ui.button("Reset cutting plane").clicked()
+                        && let Some(bounds) = o.raw_bounding_box()
+                    {
+                        self.reset_plane(bounds.center());
+                    }
+                });
                 if self.joinery.mode == Joint::Plane && !self.cut.as_parts {
                     ui.label("Right-click a part to switch sides");
                     if self.parts.is_some() && ui.button("Reset parts").clicked() {
@@ -520,25 +546,11 @@ impl Gizmo {
                     ui.checkbox(&mut self.centers, "Use centers");
                 }
                 ui.label(if assembly { "Pick two faces on separate parts" } else { "Pick two features" });
-                for (i, p) in self.picks.iter().enumerate() {
-                    let kind = match p.feature {
-                        Picked::Plane { .. } => "Plane",
-                        Picked::Point(_) => "Point",
-                        Picked::Edge(..) => "Edge",
-                        Picked::Circle { .. } => "Circle",
-                    };
-                    ui.label(format!("{}   {kind}", i + 1));
-                }
+                self.selection_rows(ui, assembly);
                 if let [a, b] = self.picks.as_slice() {
-                    let result = measure::measure(a.feature.feature(), b.feature.feature(), self.centers)?;
-                    if let Some(d) = result.strict.or(result.infinite) {
-                        ui.label(format!("Distance   {:.4} mm", d.length));
-                    }
-                    if let Some(xyz) = result.xyz {
-                        ui.label(format!("XYZ   {:.3}   {:.3}   {:.3} mm", xyz[0], xyz[1], xyz[2]));
-                    }
-                    if let Some(angle) = result.angle {
-                        ui.label(format!("Angle   {:.3}°", angle.radians.to_degrees()));
+                    if !assembly {
+                        let result = measure::measure(a.feature.feature(), b.feature.feature(), self.centers)?;
+                        self.results(ui, &result);
                     }
                     if assembly {
                         let pose = measure::assembly(a.feature.feature(), b.feature.feature());
@@ -554,7 +566,7 @@ impl Gizmo {
                         }
                     }
                 }
-                if ui.button("Reset").clicked() {
+                if ui.button("Restart selection").clicked() {
                     self.picks.clear()
                 }
             }
@@ -650,6 +662,7 @@ impl App {
             return;
         }
         let had_preview = g.parts.is_some();
+        let old_plane = g.cut_plane();
         let rect = r.rect;
         let project = |world: [f64; 3]| {
             let q = m.project_point3(DVec3::from(world).as_vec3());
@@ -722,7 +735,11 @@ impl App {
             ));
         }
         g.draw_picks(&painter, project);
+        g.units = readout::Units(self.desktop.flag("use_inches"));
         let mut open = !ui.input(|i| i.key_pressed(Key::Escape));
+        if !open && g.picks.pop().is_some() {
+            open = true;
+        }
         let title = tools().find(|t| t.0 == g.id).unwrap().1;
         let mut apply = false;
         Window::new(self.tr(title))
@@ -759,7 +776,7 @@ impl App {
                 Err(e) => self.message = e,
             }
         }
-        if (had_preview || g.parts.is_some()) && (!open || g.parts.is_none()) {
+        if (had_preview || g.parts.is_some()) && (!open || g.parts.is_none() || old_plane != g.cut_plane()) {
             self.view = None;
             ui.ctx().request_repaint();
         }

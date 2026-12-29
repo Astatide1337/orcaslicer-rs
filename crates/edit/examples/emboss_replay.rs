@@ -19,12 +19,21 @@ fn replay(line: &str) -> String {
                 polygon(&mut out, &p)
             }
         }
-        "text" => {
+        "text" | "align" => {
             let font = std::fs::read(it.next().unwrap()).unwrap();
             let size = it.next().unwrap().parse().unwrap();
             let gap = it.next().unwrap().parse().unwrap();
+            use orca_model::{HorizontalAlign as H, VerticalAlign as V};
+            let mut props = orca_model::FontProperties { char_gap: Some(gap), ..Default::default() };
+            if mode == "align" {
+                props.line_gap = Some(it.next().unwrap().parse().unwrap());
+                props.align = (
+                    [H::Left, H::Center, H::Right][it.next().unwrap().parse::<usize>().unwrap()],
+                    [V::Top, V::Center, V::Bottom][it.next().unwrap().parse::<usize>().unwrap()],
+                );
+            }
             for l in
-                text_shapes(&font, &it.next().unwrap().replace('|', "\n").replace('~', "\t"), size, gap, |_, _| true)
+                layout_text(&font, &it.next().unwrap().replace('|', "\n").replace('~', "\t"), size, &props, |_, _| true)
                     .unwrap()
             {
                 write!(out, " g{}", l.letter as u32).unwrap();

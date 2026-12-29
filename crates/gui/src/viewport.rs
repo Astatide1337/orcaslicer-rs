@@ -35,7 +35,7 @@ impl App {
         if rect.width() < 1. || rect.height() < 1. {
             return;
         }
-        if self.prepare.brush.is_none() {
+        if self.prepare.brush.is_none() && self.prepare.window().is_none_or(|g| g.id != "gizmo_cut") {
             r.context_menu(|ui| {
                 ui.menu_button(self.tr("View"), |ui| {
                     for (id, label, chord) in shortcuts().filter(|(id, _, _)| id.starts_with("view_")) {
@@ -91,7 +91,18 @@ impl App {
         {
             self.prepare.start = ui.input(|i| i.pointer.press_origin());
         }
-        if self.prepare.start.is_none()
+        let plane = if let Some((_, rev, operations::Operation::Window(g))) = &mut self.prepare.operation
+            && *rev == self.editor.revision
+            && g.plane_input(scene, cam.matrix(size), &r)
+        {
+            self.view = None;
+            ui.ctx().request_repaint();
+            true
+        } else {
+            false
+        };
+        if !plane
+            && self.prepare.start.is_none()
             && (r.dragged_by(PointerButton::Middle) || self.prepare.brush.is_none() && !ears && r.dragged())
         {
             cam.drag(&r, &self.desktop);

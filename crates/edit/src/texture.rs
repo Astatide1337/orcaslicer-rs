@@ -1,4 +1,6 @@
 //! TextureDisplacement.cpp. Topology-preserving bake in the mesh's local frame.
+mod palette;
+pub use palette::quantizer;
 mod adaptive;
 pub use adaptive::*;
 mod adjust;

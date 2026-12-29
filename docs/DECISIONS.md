@@ -649,7 +649,10 @@ Cut contour selection follows GLGizmoCut3D::PartSelection. Split in reverse
 volume order without remapping paint, classify by the first vertex off the
 plane and reuse the canvas hit test on the temporary parts. Only Apply calls
 perform_by_contour and creates a history entry. Camera and preview state
-remain outside the document.
+remain outside the document. Flip the plane about its local X axis and
+invert the selected part set. Drag projects the press point onto the current
+mouse ray, then onto the plane normal. Shift rounds travel to 1 mm. Divide
+by the vector length component by component to preserve Eigen rounding.
 
 Share ObjectClipper's plane between the camera uniform, ray hit test and local
 paint stroke. Use the instance offset and bounding radius for the section
@@ -658,14 +661,25 @@ ratio. Cap triangles are view geometry only and never enter the project.
 BBS text and shape elements use an undeclared slic3rpe prefix. Supply its
 namespace only while parsing the model settings. Preserve attribute line
 breaks with the numeric escapes used by utils.cpp. Store text and projection
-metadata alongside the new volume. Use the upper envelope for surface text
-and reject any missed projection ray before committing a history entry.
-This is limited to top-facing work and is not a CutSurface parity claim.
+metadata alongside the new volume. Store the selected projection frame in
+the text volume transform. Anchor the local mesh at the alignment origin
+so changing character spacing or line length does not move the origin.
+Use font points for both gaps and half the ascent for their slider bounds.
+Clip glyphs against front-facing facets in that
+frame, sample visibility at triangle centroids and use the EmbossJob overlap
+of 0.015 mm. The planar grid and triangulation differ from CGAL corefinement.
+For a supplied patch, compare cut2model vertices, faces and contour walls
+separately from the outline-to-mesh comparison in oracle/edit/surface.py.
+Intersecting shells and partially occluded faces remain approximate.
 
 Keep displacement masks indexed by the original slot even when intermediate
 layers are empty. Bake loaded layers in slot order. Only clear those masks
 after displacement, leaving unused mask channels intact. Edge smoothing is
 per layer, while the final smoothing passes and border policy are shared.
+When Colors is checked, evaluate the C++ palette cube lazily at the same
+cell centers. Preserve the original filament indices when excluding mixed
+slots. A zero bake entry preserves the face and all its paint subdivisions.
+Automatic creation of mixed filaments remains open.
 
 Use the nearest mesh hit in object coordinates for brim ear dragging. Keep
 the original local Z and radius, and commit the cached XY once on release.
@@ -751,3 +765,7 @@ recorded by C++. Require both outcomes among the LAN recordings.
 ### Device transport boundaries
 
 Keep LIST_INFO and bed requests on an optional printer agent, outside the MQTT stream. The agent queues the call and forwards media replies with their own sequence. Print history covers observed LAN jobs only. Use the device crate for the firmware, rack, storage, track-switch and filament checks.
+Measure displays strict and infinite distances separately when they differ by
+more than 0.0001 mm. Apply the reference factor 0.0393700787 to display
+values only. Copy the label and formatted value together. Delete restarts
+selection within the tool and Escape drops the last pick before closing.

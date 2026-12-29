@@ -259,13 +259,36 @@ pub fn text_shapes(
     text: &str,
     size_mm: f32,
     gap: i32,
+    progress: impl FnMut(usize, usize) -> bool,
+) -> Result<Vec<Glyph>, &'static str> {
+    layout_text(
+        data,
+        text,
+        size_mm,
+        &orca_model::FontProperties { char_gap: Some(gap), ..Default::default() },
+        progress,
+    )
+}
+
+pub fn spacing_limit(data: &[u8]) -> Option<i32> {
+    ttf_parser::Face::parse(data, 0).ok().map(|face| i32::from(face.tables().hhea.ascender) / 2)
+}
+
+pub fn layout_text(
+    data: &[u8],
+    text: &str,
+    size_mm: f32,
+    props: &orca_model::FontProperties,
     mut progress: impl FnMut(usize, usize) -> bool,
 ) -> Result<Vec<Glyph>, &'static str> {
-    let face = ttf_parser::Face::parse(data, 0).map_err(|_| "invalid font")?;
+    let face = ttf_parser::Face::parse(data, props.collection_number.unwrap_or(0)).map_err(|_| "invalid font")?;
     let ascent = face.tables().hhea.ascender;
     let flat = (ascent as f32 * 0.0125 / size_mm).max(0.0125);
     let hhea = face.tables().hhea;
-    let height = (i64::from(ascent) - i64::from(hhea.descender) + i64::from(hhea.line_gap)) * 1000;
+    let height = (i64::from(ascent) - i64::from(hhea.descender)
+        + i64::from(hhea.line_gap)
+        + i64::from(props.line_gap.unwrap_or(0)))
+        * 1000;
     let mut baseline = 0;
     let mut cursor = 0;
     let mut letters = vec![];
@@ -291,7 +314,7 @@ pub fn text_shapes(
                     r.translate(Point::new(cursor, baseline))
                 }
             }
-            cursor += (i64::from(face.glyph_hor_advance(id).unwrap_or(0)) + i64::from(gap))
+            cursor += (i64::from(face.glyph_hor_advance(id).unwrap_or(0)) + i64::from(props.char_gap.unwrap_or(0)))
                 * if letter == '\t' { 4000 } else { 1000 };
         }
         letters.push(Glyph { letter, shape })
@@ -301,10 +324,21 @@ pub fn text_shapes(
         xs.next().map(|x| xs.fold((x, x), |(lo, hi), x| (lo.min(x), hi.max(x))))
     };
     if let Some((lo, hi)) = extent(&letters) {
-        let y = -(ascent as f64 * 1000. / 3.).round() as i64 - baseline / 2;
+        use orca_model::{HorizontalAlign as H, VerticalAlign as V};
+        let y = match props.align.1 {
+            V::Bottom => -baseline,
+            V::Top => -i64::from(ascent) * 1000,
+            V::Center => -(ascent as f64 * 1000. / 3.).round() as i64 - baseline / 2,
+        } as f32 as i64;
         for line in letters.split_mut(|l| l.letter == '\n') {
             let Some((left, right)) = extent(line) else { continue };
-            let offset = Point::new(-((lo + hi) / 2) + (hi - lo - (right - left)) / 2, y);
+            let spare = hi - lo - (right - left);
+            let x = match props.align.0 {
+                H::Left => 0,
+                H::Center => -((lo + hi) / 2) + spare / 2,
+                H::Right => -hi + spare,
+            };
+            let offset = Point::new(x, y);
             for p in line.iter_mut().flat_map(|l| &mut l.shape) {
                 for r in std::iter::once(&mut p.contour).chain(&mut p.holes) {
                     r.translate(offset);
@@ -315,28 +349,4 @@ pub fn text_shapes(
     Ok(letters)
 }
 
-/// Wrap an extrusion onto the upper envelope in its local projection frame.
-/// A common subdivision depth keeps shared edges watertight across glyphs.
-pub fn project_text(
-    text: &IndexedTriangleSet,
-    target: &IndexedTriangleSet,
-    mut progress: impl FnMut(usize, usize) -> bool,
-) -> Result<IndexedTriangleSet, &'static str> {
-    if target.indices().is_empty() {
-        return Err("No emboss surface");
-    }
-    let refined = crate::texture::subdivide_uniform(text, 0., 2, &mut progress)?;
-    let tree = orca_mesh::AabbMesh::new(target, false);
-    let top = f64::from(target.bounds().1[2]) + 1.;
-    let mut points = Vec::with_capacity(refined.vertices().len());
-    for (i, &[x, y, z]) in refined.vertices().iter().enumerate() {
-        if i % 256 == 0 && !progress(i, refined.vertices().len()) {
-            return Err("emboss cancelled");
-        }
-        let hit = tree
-            .query_ray_hit([f64::from(x), f64::from(y), top], [0., 0., -1.])
-            .ok_or("Text extends beyond surface")?;
-        points.push([x, y, (top - hit.distance) as f32 + z]);
-    }
-    IndexedTriangleSet::new(points, refined.indices().to_vec()).map_err(|_| "Invalid projected text")
-}
+pub mod surface;
