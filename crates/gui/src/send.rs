@@ -163,6 +163,20 @@ impl Printers {
             _ => self.notice = "Invalid printer web address".into(),
         }
     }
+    pub(super) fn moonraker(&self) -> Option<(hosts::Connection, bool)> {
+        use orca_config::enums::{ConfigEnum, PrintHostType};
+        let config = &self.saved.config;
+        let agent = config.string("printer_agent").unwrap_or_default();
+        (self.configured()
+            && config.get("host_type")?.get_int().ok()? == PrintHostType::Moonraker.to_i32()
+            && matches!(agent, "" | "moonraker" | "snapmaker"))
+        .then(|| (hosts::connection(config), agent == "snapmaker"))
+    }
+
+    pub(super) fn physical_name(&self) -> &str {
+        self.selected.split_once(" * ").map_or("", |(name, _)| name)
+    }
+
     fn configured(&self) -> bool {
         self.saved.config.string("print_host").is_some_and(|h| !h.trim().is_empty())
     }
@@ -539,6 +553,7 @@ impl App {
     }
     pub fn device(&mut self, ctx: &Context) {
         if self.monitor.is_some()
+            || self.printers.moonraker().is_some()
             || (!self.printers.configured()
                 && self.editor.scene.config.string("printer_model").is_some_and(|m| m.starts_with("Bambu Lab")))
         {

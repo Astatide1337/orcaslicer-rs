@@ -1497,8 +1497,8 @@ src/slic3r/Utils/CrealityHostDiscovery.cpp	152	todo
 src/slic3r/Utils/CrealityHostDiscovery.hpp	47	todo		
 src/slic3r/Utils/CrealityPrint.cpp	749	partial	Codex	crates/hosts; CFS queries and start replay
 src/slic3r/Utils/CrealityPrint.hpp	113	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/CrealityPrintAgent.cpp	568	todo		
-src/slic3r/Utils/CrealityPrintAgent.hpp	92	todo		
+src/slic3r/Utils/CrealityPrintAgent.cpp	568	todo		K2 Moonraker endpoint, CFS preset matching and print mapping open
+src/slic3r/Utils/CrealityPrintAgent.hpp	92	todo		Creality agent interface open
 src/slic3r/Utils/Duet.cpp	274	partial	Codex	crates/hosts; RRF and DSF start and simulation replay
 src/slic3r/Utils/Duet.hpp	48	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ESP3D.cpp	169	partial	Codex	crates/hosts; see docs/STATUS.md
@@ -1536,9 +1536,9 @@ src/slic3r/Utils/MeshInspect.cpp	67	ported	crates/cli/src/inspect.rs	oracle/cli/
 src/slic3r/Utils/MeshInspect.hpp	21	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
 src/slic3r/Utils/Moonraker.cpp	338	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Moonraker.hpp	67	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/MoonrakerFilamentSources.hpp	44	todo		
-src/slic3r/Utils/MoonrakerPrinterAgent.cpp	2664	todo		
-src/slic3r/Utils/MoonrakerPrinterAgent.hpp	274	todo		
+src/slic3r/Utils/MoonrakerFilamentSources.hpp	44	ported	crates/hosts/src/moonraker_filament.rs	Six source-selection scenarios reproduced
+src/slic3r/Utils/MoonrakerPrinterAgent.cpp	2664	partial	crates/hosts/src/moonraker_agent.rs	Native status, filament, upload and print controls; C++ payload oracle. Binding, discovery and full lifecycle parity open
+src/slic3r/Utils/MoonrakerPrinterAgent.hpp	274	partial	crates/hosts/src/moonraker_agent.rs	Native LAN stream and job interface; plugin callbacks open
 src/slic3r/Utils/NetworkAgent.cpp	1146	partial	Codex	crates/device; open-source transport boundary
 src/slic3r/Utils/NetworkAgent.hpp	234	todo		
 src/slic3r/Utils/NetworkAgentFactory.cpp	513	todo		
@@ -1560,8 +1560,8 @@ src/slic3r/Utils/PrintHost.hpp	171	partial	Codex	crates/hosts; see docs/STATUS.m
 src/slic3r/Utils/PrinterNetworkTypes.hpp	34	verified	orca-device	Camera report replay verifies liveview and file protocol numeric modes
 src/slic3r/Utils/Process.cpp	167	todo		
 src/slic3r/Utils/Process.hpp	25	todo		
-src/slic3r/Utils/QidiPrinterAgent.cpp	623	todo		
-src/slic3r/Utils/QidiPrinterAgent.hpp	101	todo		
+src/slic3r/Utils/QidiPrinterAgent.cpp	623	todo		Qidi box, external spool, dictionary and print mapping open
+src/slic3r/Utils/QidiPrinterAgent.hpp	101	todo		Qidi agent interface open
 src/slic3r/Utils/RaycastManager.cpp	395	todo		
 src/slic3r/Utils/RaycastManager.hpp	185	todo		
 src/slic3r/Utils/Repetier.cpp	297	partial	Codex	crates/hosts; see docs/STATUS.md
@@ -1574,8 +1574,8 @@ src/slic3r/Utils/SerialMessage.hpp	22	ported	orca-hosts	console.rs ConsoleMessag
 src/slic3r/Utils/SerialMessageType.hpp	9	ported	orca-hosts	console.rs ConsoleMessage::Command and ::Data preserve distinct acknowledgement rules
 src/slic3r/Utils/SimplyPrint.cpp	522	partial	Codex	crates/hosts; OAuth, chunk retry and cleanup replay
 src/slic3r/Utils/SimplyPrint.hpp	77	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/SnapmakerPrinterAgent.cpp	238	todo		
-src/slic3r/Utils/SnapmakerPrinterAgent.hpp	26	todo		
+src/slic3r/Utils/SnapmakerPrinterAgent.cpp	238	partial	crates/hosts/src/moonraker_filament.rs	Slot and NFC parsing and vendor/type/color lookup; firmware comparison open
+src/slic3r/Utils/SnapmakerPrinterAgent.hpp	26	partial	crates/hosts/src/moonraker_agent.rs	Snapmaker filament query; agent registration open
 src/slic3r/Utils/TCPConsole.cpp	221	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/TCPConsole.hpp	112	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/UltiMaker.cpp	666	partial	Codex	crates/hosts; credential request and isolated DSF start replay

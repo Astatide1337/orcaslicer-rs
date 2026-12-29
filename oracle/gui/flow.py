@@ -96,6 +96,10 @@ def drive():
             listener.settimeout(30)
             env['ORCA_GUI_DEVICE'] = str(listener.getsockname()[1])
             program = program.parent / 'examples/lan_monitor'
+        moonraker = None
+        if os.environ.get('ORCA_GUI_MOONRAKER'):
+            from oracle.gui.moonraker import Printer
+            moonraker = Printer(root, cube.parents[2] / 'resources')
         plugin = None
         if os.environ.get('ORCA_GUI_PLUGIN'):
             plugin = root / 'OrcaSlicer/orca_plugins/Probe'
@@ -241,6 +245,43 @@ def drive():
                 return min(pixels('8x8+300+600')) > 240 and max(pixels('8x8+500+6')) < 230
 
             until(focus_main_window)
+            if moonraker:
+                def text(name):
+                    capture(name)
+                    return subprocess.check_output(['tesseract', str(output / (name + '.png')), 'stdout'],
+                                                   text=True, stderr=subprocess.DEVNULL)
+
+                # Slice a real job through the desktop, then start it from the Device page.
+                capture('moonraker-prepare')
+                click(1000, 45)
+                until(lambda: list(root.glob('orca-gui-*/result.json')))
+                capture('moonraker-sliced')
+                click(415, 45)
+                until(lambda: all(word in text('moonraker-idle') for word in ['Loopback', 'PLA', '218.5', '12 min']))
+                click(25, 188)
+                until(lambda: len(moonraker.calls) >= 1)
+                path, args = moonraker.calls[0]
+                assert path == '/printer/print/start' and args == {'filename': '20mm_cube.obj.gcode'}, moonraker.calls
+                assert b'name="print"\r\n\r\nfalse' in moonraker.upload
+                job, = root.glob('orca-gui-*/plate_1.gcode')
+                assert job.read_bytes() in moonraker.upload
+                until(lambda: 'RUNNING' in text('moonraker-running'))
+                click(71, 188)
+                until(lambda: 'PAUSE' in text('moonraker-paused'))
+                click(74, 188)
+                until(lambda: 'RUNNING' in text('moonraker-resumed'))
+                click(119, 188)
+                capture('moonraker-confirm')
+                click(41, 150)
+                until(lambda: 'FAILED' in text('moonraker-cancelled'))
+                assert moonraker.calls[1:] == [('/printer/gcode/script', {'script': cmd})
+                                              for cmd in ['PAUSE', 'RESUME', 'CANCEL_PRINT']], moonraker.calls
+                click(218, 85)
+                until(lambda: moonraker.close_frame)
+                assert not moonraker.errors, moonraker.errors
+                capture('moonraker-disconnected')
+                print('Moonraker Device: live status and PLA slot, G-code upload, start, pause, resume, stop, close frame')
+                return
             until(wizard_visible)
             capture('setup')
 
@@ -1311,6 +1352,9 @@ def drive():
             if help_server:
                 help_server.shutdown()
                 help_server.server_close()
+            if moonraker:
+                moonraker.shutdown()
+                moonraker.server_close()
             if device:
                 listener.close()
                 if 'client' in locals():

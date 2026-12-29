@@ -60,7 +60,8 @@ fn replay(case: &Json) {
         if empty {
             let headings = (0..rows.len())
                 .filter_map(|i| Some((i.to_string(), search::heading(&actions, &rows, i, &names, "Recent")?.into())));
-            assert_eq!(Json::Object(headings.collect()), run["sections"]);
+            let headings = Json::Object(headings.collect());
+            assert_eq!(if rows.is_empty() { Json::Null } else { headings }, run["sections"]);
         }
         let completion = search::completion(&actions, &rows, query).filter(|_| !empty);
         assert_eq!(json!(completion), run["completion"]["suffix"], "{query:?}");

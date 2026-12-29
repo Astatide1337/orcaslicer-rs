@@ -36,7 +36,7 @@ pub(crate) fn agent_with_connect_timeout(connection: &Connection, connect_timeou
     Ok(builder.build())
 }
 
-fn tls_config(connection: &Connection) -> Result<Arc<ClientConfig>> {
+pub(crate) fn tls_config(connection: &Connection) -> Result<Arc<ClientConfig>> {
     let roots = if let Some(path) = &connection.ca_file {
         let data = fs::read(path).map_err(|e| error(format!("Could not read CA certificate: {e}")))?;
         let certificates = CertificateDer::pem_slice_iter(&data)

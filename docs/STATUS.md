@@ -294,6 +294,19 @@ and the release CLI, build `cargo build --release -p orca-gui --example lan_moni
 and run `ORCA_GUI_DEVICE=1 python3 oracle/gui/flow.py /tmp/orca-screens`
 for the Xvfb loopback flow. The example talks only to 127.0.0.1.
 
+### Moonraker Device (partial)
+
+Saved Moonraker physical printers open live status on Device, including temperatures,
+progress and populated or empty filament slots. The LAN agent subscribes over
+WebSocket, reads lane data, Happy Hare or CFS (Snapmaker uses its own slot and NFC
+data), uploads the selected plate and sends Moonraker start, pause, resume and stop
+requests. The C++ status-payload oracle matched 257 cases with seed 255, excluding
+the live timestamp. Run `ORCA_GUI_MOONRAKER=1 python3 oracle/gui/flow.py SCREENSHOTS`
+with the release CLI and resources to exercise the loopback window.
+Qidi and Creality agent-specific behavior, binding and discovery callbacks, the
+remaining upstream connection lifecycle scenarios and printer hardware are open.
+TLS uses the configured CA or default trust roots.
+
 ### Desktop settings (partial)
 
 `oracle/app_config/compare.py CPP RUST` uses the presets replay programs.
