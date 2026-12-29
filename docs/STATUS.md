@@ -266,3 +266,6 @@ The displacement brush edits eight separate masks with per-slot PNG, blend,
 projection and tone settings. Apply bakes loaded layers in a single edit.
 The UI uses classic displacement. Adaptive splitting and model UV / colour
 sampling are available in the kernel, with v2 and LSCM still incomplete.
+
+Brim ears can be placed and dragged on the Prepare canvas. Release commits
+one point move. Multi-point rectangle selection is not implemented.

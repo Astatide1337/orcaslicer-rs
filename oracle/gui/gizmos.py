@@ -99,3 +99,9 @@ texture_header = (gui.parent.parent/'libslic3r/TextureDisplacement.hpp').read_te
 if 'TEXTURE_DISPLACEMENT_MAX_LAYERS = 8;' not in texture_header:
     sys.exit('Texture layer limit changed')
 print('Eight displacement mask slots checked')
+
+ears = (src/'GLGizmoBrimEars.cpp').read_text()
+drag = ears.split('void GLGizmoBrimEars::on_dragging(',1)[1].split('\n}',1)[0]
+if re.findall(r'brim_point.pos\[(\d)\] = pos_and_normal.first.([xy])\(\)',drag) != [('0','x'),('1','y')] or 'world_pos[2]     = -0.0001;' not in ears:
+    sys.exit('Brim ear drag coordinates changed')
+print('Brim ear local XY and placement height checked')

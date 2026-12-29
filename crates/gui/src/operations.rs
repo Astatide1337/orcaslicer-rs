@@ -227,6 +227,7 @@ impl Operation {
 
 impl App {
     pub(super) fn begin_operation(&mut self, id: &'static str) {
+        self.prepare.ear_drag = None;
         let Some(&i) = self.editor.scene.selected.first() else {
             return;
         };
@@ -274,7 +275,8 @@ impl App {
         let mut selected = None;
         let mut closed = false;
         let tr = |label| self.cat.tr(label).to_owned();
-        let response = Modal::new(Id::new("object tool")).show(ctx, |ui| {
+        let ears = matches!(op, Operation::Ears { .. });
+        let controls = |ui: &mut Ui| {
             match &mut op {
                 Operation::Assemble { planes, selected: indices } => {
                     ui.heading(tr("Assemble"));
@@ -405,13 +407,19 @@ impl App {
                     }
                 }
             }
-            closed = ui.button(tr("Cancel")).clicked();
-        });
+            closed = ui.button(tr(if ears { "Done" } else { "Cancel" })).clicked();
+        };
+        let dismiss = if ears {
+            Window::new(tr("Brim ears")).default_pos(pos2(8., 110.)).show(ctx, controls);
+            ctx.input(|i| i.key_pressed(Key::Escape))
+        } else {
+            Modal::new(Id::new("object tool")).show(ctx, controls).should_close()
+        };
         if let Some(choice) = selected {
             if let Err(e) = self.editor.edit(|s| op.apply(s, i, choice)) {
                 self.message = e;
             }
-        } else if !closed && !response.should_close() {
+        } else if !closed && !dismiss {
             self.prepare.operation = Some((i, revision, op));
         }
     }

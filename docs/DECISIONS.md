@@ -554,3 +554,7 @@ Keep displacement masks indexed by the original slot even when intermediate
 layers are empty. Bake loaded layers in slot order. Only clear those masks
 after displacement, leaving unused mask channels intact. Edge smoothing is
 per layer, while the final smoothing passes and border policy are shared.
+
+Use the nearest mesh hit in object coordinates for brim ear dragging. Keep
+the original local Z and radius, and commit the cached XY once on release.
+As in GLGizmoBrimEars, place new pointer-created ears at world Z -0.0001.

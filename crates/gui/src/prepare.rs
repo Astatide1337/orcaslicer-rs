@@ -13,6 +13,7 @@ pub(super) struct Prepare {
 
     pub wireframe: bool,
     pub search: Option<String>,
+    pub ear_drag: Option<ears::Drag>,
     pub operation: Option<(usize, u64, operations::Operation)>,
     #[cfg(test)]
     pub x_field: Option<Id>,

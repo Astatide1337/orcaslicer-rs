@@ -6,6 +6,7 @@ mod device;
 pub use device::LanSession;
 mod desktop;
 mod dialog;
+mod ears;
 mod fields;
 mod filaments;
 mod files;
