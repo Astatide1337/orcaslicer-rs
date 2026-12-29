@@ -472,8 +472,8 @@ src/libslic3r/PrintRegion.cpp	120	partial	crates/slicer/src/print	oracle/print/r
 src/libslic3r/PrinterBedAssets.hpp	20	todo		
 src/libslic3r/ProjectTask.cpp	198	todo		
 src/libslic3r/ProjectTask.hpp	350	todo		
-src/libslic3r/PublishSettings.cpp	628	todo		
-src/libslic3r/PublishSettings.hpp	161	todo		
+src/libslic3r/PublishSettings.cpp	628	ported	crates/presets/src/publish.rs,crates/presets/src/publish/apply.rs,crates/presets/src/publish/metadata.rs	oracle/publish/compare.py,cargo test -p orca-presets --test publish
+src/libslic3r/PublishSettings.hpp	161	ported	crates/presets/src/publish.rs	oracle/publish/compare.py,cargo test -p orca-presets --test publish
 src/libslic3r/QuadricEdgeCollapse.cpp	983	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
 src/libslic3r/QuadricEdgeCollapse.hpp	30	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
 src/libslic3r/SLA/AGGRaster.hpp	233	partial	crates/sla/src/lib.rs	oracle/sla/run.sh
@@ -1255,8 +1255,8 @@ src/slic3r/GUI/Project.cpp	585	partial	crates/gui/src/pages/project.rs	oracle/gu
 src/slic3r/GUI/Project.hpp	119	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
 src/slic3r/GUI/ProjectDirtyStateManager.cpp	220	todo		
 src/slic3r/GUI/ProjectDirtyStateManager.hpp	70	todo		
-src/slic3r/GUI/PublishSettingsDialog.cpp	2488	todo		
-src/slic3r/GUI/PublishSettingsDialog.hpp	326	todo		
+src/slic3r/GUI/PublishSettingsDialog.cpp	2488	partial	crates/gui/src/publish.rs,crates/gui/src/publish/choices.rs	ORCA_GUI_PUBLISH=1 oracle/gui/flow.py,cargo test -p orca-gui publish
+src/slic3r/GUI/PublishSettingsDialog.hpp	326	partial	crates/gui/src/publish/choices.rs	ORCA_GUI_PUBLISH=1 oracle/gui/flow.py,cargo test -p orca-gui publish
 src/slic3r/GUI/PurgeModeDialog.cpp	272	todo		
 src/slic3r/GUI/PurgeModeDialog.hpp	72	todo		
 src/slic3r/GUI/RammingChart.cpp	346	todo		

@@ -82,6 +82,13 @@ def drive():
             plugin = root / 'OrcaSlicer/orca_plugins/Probe'
             plugin.mkdir(parents=True)
             (plugin / 'Probe.py').write_bytes(Path('oracle/plugins/fixture.py').read_bytes())
+        if os.environ.get('ORCA_GUI_PUBLISH'):
+            # Accepts the suggested name in the working folder.
+            tool = root / 'tools/kdialog'
+            tool.parent.mkdir()
+            tool.write_text('#!/bin/sh\nprintf "%s\\n" "$2"\n')
+            tool.chmod(0o755)
+            env['PATH'] = f"{tool.parent}:{env['PATH']}"
         app = subprocess.Popen([program, cube], env=env, cwd=root)
         try:
             if device:
@@ -253,6 +260,16 @@ def drive():
                 capture('project')
                 click(45, 42)
                 capture('home')
+                return
+            if os.environ.get('ORCA_GUI_PUBLISH'):
+                modifiers = [x.XKeysymToKeycode(display, x.XStringToKeysym(name)) for name in (b'Control_L', b'Shift_L')]
+                for code in modifiers:
+                    test.XTestFakeKeyEvent(display, code, 1, 0)
+                key('e')
+                for code in modifiers:
+                    test.XTestFakeKeyEvent(display, code, 0, 0)
+                flush(1)
+                capture('publish')
                 return
             if os.environ.get('ORCA_GUI_OBJECTS'):
                 click(112, 145, 3)

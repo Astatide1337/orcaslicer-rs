@@ -38,6 +38,7 @@ mod prepare;
 mod preset_dialogs;
 mod preview;
 mod profiles;
+mod publish;
 mod render;
 mod rules;
 mod scene;
@@ -173,6 +174,7 @@ struct App {
     keys: bool,
     files: files::Files,
     prepare: prepare::Prepare,
+    publish: publish::Publish,
     message: String,
     notices: notifications::Manager,
 }
@@ -207,6 +209,7 @@ impl App {
             keys: false,
             files: Default::default(),
             prepare: Default::default(),
+            publish: Default::default(),
             message: String::new(),
             notices: Default::default(),
         }
@@ -248,7 +251,7 @@ impl App {
         }
         let previous = self.editor.scene.original.clone();
         match self.editor.load_project(path, self.desktop.text("project_load_behaviour") == "load_geometry_only") {
-            Ok(()) => {
+            Ok(import) => {
                 self.home = false;
                 self.desktop.log("Model opened");
                 self.preview.leave_file();
@@ -261,8 +264,17 @@ impl App {
                     .as_ref()
                     .is_some_and(|p| previous.as_ref().is_none_or(|old| !Arc::ptr_eq(p, old)))
                 {
-                    self.plugins.event("ProjectOpened", &path.to_string_lossy());
                     self.editor.clear_history();
+                    self.publish = Default::default();
+                    if let Some(import) = import {
+                        self.files.project = None;
+                        self.desktop.remember(path);
+                        if let Err(error) = self.open_published(import) {
+                            self.message = error.to_string();
+                        }
+                        return;
+                    }
+                    self.plugins.event("ProjectOpened", &path.to_string_lossy());
                     if !self.desktop.is_backup(path) {
                         self.remember_project(path);
                     } else {
@@ -325,6 +337,7 @@ impl App {
                     | "export_archive"
                     | "export_stl"
                     | "export_config"
+                    | "publish_3mf"
                     | "save_project"
                     | "save_project_as"
             )
@@ -343,7 +356,7 @@ impl App {
                 .as_ref()
                 .is_some_and(|o| o.0.0 == self.editor.revision && o.1.contains(self.editor.scene.current));
         }
-        if matches!(id, "save_project" | "save_project_as" | "export_stl" | "export_config") {
+        if matches!(id, "save_project" | "save_project_as" | "export_stl" | "export_config" | "publish_3mf") {
             return !self.editor.scene.model.objects.is_empty();
         }
         matches!(
@@ -420,6 +433,7 @@ impl App {
             }
             "reload_device_page" => self.device(ctx),
             "preferences" => self.desktop.preferences = true,
+            "publish_3mf" => self.open_publish(),
             "keyboard_shortcuts" => self.keys = true,
             "slice_plate" | "slice_all" => match std::env::current_exe() {
                 Ok(exe) => {
@@ -564,6 +578,7 @@ impl App {
                         "import_model",
                         "save_project",
                         "save_project_as",
+                        "publish_3mf",
                         "export_sliced_file",
                         "print_plate",
                         "print_host_queue",
@@ -766,6 +781,7 @@ impl App {
             && (self.prepare.operation.is_none() || self.prepare.window().is_some())
             && !self.files.modal()
             && !self.keys
+            && !self.publish.open()
         {
             for (id, _, chord) in shortcuts().filter(|r| !r.2.is_empty()) {
                 if id == "speed_dial" && !self.desktop.flag("enable_speed_dial") {
@@ -826,6 +842,7 @@ impl App {
         self.profile_dialog(ctx);
         self.preset_tools(ctx);
         self.flush_dialog(ctx);
+        self.publish_dialog(ctx);
         let mut open = self.keys;
         Window::new(self.tr("Keyboard Shortcuts")).open(&mut open).vscroll(true).show(ctx, |ui| {
             Grid::new("keys").striped(true).show(ui, |ui| {

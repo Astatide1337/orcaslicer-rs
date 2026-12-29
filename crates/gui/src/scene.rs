@@ -1,9 +1,13 @@
 //! Plater.cpp, Selection.cpp. History snapshots share immutable mesh storage.
-use orca_config::DynamicConfig;
+use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule};
 use orca_model::{Model, ModelObject};
 use orca_plates::{ArrangeOptions, PartPlateList, Shapes, arrange_cli};
+use orca_presets::publish;
 use orca_project::{self as project, LoadStrategy as Load};
 use std::{collections::BTreeSet, path::Path};
+
+/// What the author published, and the values.
+pub type Import = (publish::Published, DynamicConfig);
 
 #[derive(Clone)]
 pub struct Scene {
@@ -105,9 +109,11 @@ impl Editor {
     }
     #[cfg(test)]
     pub fn load(&mut self, path: &Path) -> Result<(), String> {
-        self.load_project(path, false)
+        self.load_project(path, false).map(|_| ())
     }
-    pub fn load_project(&mut self, path: &Path, geometry_only: bool) -> Result<(), String> {
+    /// Returns the settings of a published project, which apply to the user's own presets.
+    pub fn load_project(&mut self, path: &Path, geometry_only: bool) -> Result<Option<Import>, String> {
+        let mut import = None;
         self.edit(|s| {
             let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
             if s.calibration.is_some() && ext != "3mf" {
@@ -132,9 +138,19 @@ impl Editor {
                     if p.model.objects.is_empty() {
                         return Err("Empty project".into());
                     }
-                    if p.native && !geometry_only {
+                    let mut ctx = SubstitutionContext::new(SubstitutionRule::Enable);
+                    let published = publish::read(&p.metadata, &mut ctx).filter(|_| !geometry_only);
+                    if (p.native || published.is_some()) && !geometry_only {
+                        let config = std::mem::take(&mut s.config);
                         *s = Scene::default();
-                        s.config.apply(&p.config, true).map_err(|e| e.to_string())?;
+                        if published.is_some() {
+                            s.config = config;
+                            p.presets.clear();
+                            publish::strip(&mut p.metadata);
+                            import = published;
+                        } else {
+                            s.config.apply(&p.config, true).map_err(|e| e.to_string())?;
+                        }
                         s.plates = bed(&s.config);
                         s.model = std::mem::take(&mut p.model);
                         if !p.plates.is_empty() {
@@ -163,7 +179,8 @@ impl Editor {
             }
             s.selected = (index..s.model.objects.len()).collect();
             Ok(())
-        })
+        })?;
+        Ok(import)
     }
     pub fn enabled(&self, id: &str) -> bool {
         match id {

@@ -402,6 +402,11 @@ impl Mask {
     }
 }
 
+/// `collect_dirty_settings_keys`: what the user changed in the selected presets.
+pub fn dirty_keys(b: &crate::PresetBundle) -> BTreeSet<String> {
+    [&b.prints, &b.printers, &b.filaments].into_iter().flat_map(|c| c.dirty_elements()).collect()
+}
+
 /// `resolve_published_extruder_slot`: the receiver's column for a column of the author, when the
 /// extruder of that number has the same nozzle.
 pub fn resolve_extruder(

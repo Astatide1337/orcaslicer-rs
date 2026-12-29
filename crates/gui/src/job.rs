@@ -24,6 +24,11 @@ impl Scene {
         self.project_bytes(false)
     }
     pub fn project_bytes(&self, pictures: bool) -> Result<Vec<u8>, String> {
+        let p = self.saved(pictures)?;
+        store_bbs_3mf(&p, SaveStrategy::SPLIT_MODEL | SaveStrategy::SHARE_MESH).map_err(|e| e.to_string())
+    }
+    /// The project as it is written into a file.
+    pub fn saved(&self, pictures: bool) -> Result<Project, String> {
         let mut p = Project {
             model: self.model.clone(),
             config: self.config.clone(),
@@ -42,7 +47,7 @@ impl Scene {
                 p.render_plate(i, [bed.min, bed.max], orca_project::thumbnails::SaveMode::Project, false);
             }
         }
-        store_bbs_3mf(&p, SaveStrategy::SPLIT_MODEL | SaveStrategy::SHARE_MESH).map_err(|e| e.to_string())
+        Ok(p)
     }
 }
 
