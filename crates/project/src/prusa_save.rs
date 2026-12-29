@@ -140,9 +140,6 @@ pub fn store_3mf(model: &Model, path: &Path, fullpath_sources: bool) -> Result<V
     let mut build = String::new();
     let mut id = 1;
     for o in &model.objects {
-        if !o.layer_config_ranges.is_empty() || !o.layer_height_profile.get().is_empty() {
-            return Err(Error::new(io::ErrorKind::Unsupported, "Prusa layer metadata"));
-        }
         config += &format!(" <object id=\"{id}\" instances_count=\"{}\">\n", o.instances.len());
         if !o.name.is_empty() {
             config += &format!("  <metadata type=\"object\" key=\"name\" value=\"{}\"/>\n", escape(&o.name));
@@ -188,6 +185,16 @@ pub fn store_3mf(model: &Model, path: &Path, fullpath_sources: bool) -> Result<V
     for (name, data) in [("[Content_Types].xml", CONTENT), ("_rels/.rels", RELS), (MODEL, &s), (SETTINGS, &config)] {
         zip.start_file(name, zip::write::SimpleFileOptions::default().large_file(true))?;
         zip.write_all(data.as_bytes())?;
+    }
+    let (heights, ranges, _) = save::layer_data(model)?;
+    for (name, data) in [
+        ("Metadata/Slic3r_PE_layer_heights_profile.txt", heights),
+        ("Metadata/Prusa_Slicer_layer_config_ranges.xml", ranges),
+    ] {
+        if !data.is_empty() {
+            zip.start_file(name, zip::write::SimpleFileOptions::default().large_file(true))?;
+            zip.write_all(data.as_bytes())?;
+        }
     }
     Ok(zip.finish()?.into_inner())
 }

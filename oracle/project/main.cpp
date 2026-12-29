@@ -15,6 +15,7 @@ using namespace Slic3r;
 #ifdef FORMATS
 #include "paint.hpp"
 #include "Format/DRC.hpp"
+#include "Format/ZipperArchiveImport.hpp"
 #include "Format/svg.hpp"
 #endif
 static void matrix(const Transform3d &m) {
@@ -60,6 +61,20 @@ int main(int argc, char **argv) {
             bool b = false, o = false;
             ObjInfo info;
             std::string msg, mode = argv[1];
+#ifdef FORMATS
+            if (mode == "zipper") {
+                auto archive = read_zipper_archive(path, {".ini", ".png"}, {"preview"});
+                auto profile = extract_profile(archive, c);
+                for (auto &entry : archive.entries) {
+                    printf("@entry %s ", entry.fname.c_str());
+                    for (auto byte : entry.buf) printf("%02x", byte);
+                    puts("");
+                }
+                puts("@model 0");
+                config(profile.first);
+                continue;
+            }
+#endif
             bool ok =
 #ifdef FORMATS
                       mode == "paint" ? load_obj(path.c_str(), &m, info, msg) && paint(m, info)

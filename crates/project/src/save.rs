@@ -386,54 +386,12 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
         settings += "  </assemble>\n";
     }
     settings += "</config>\n";
-    let mut heights = String::new();
-    let mut brim = String::new();
-    for (i, o) in p.model.objects.iter().enumerate() {
-        let h = o.layer_height_profile.get();
-        if h.len() >= 4 && h.len() % 2 == 0 {
-            heights +=
-                &format!("object_id={}|{}\n", i + 1, h.iter().map(|x| format!("{x:.6}")).collect::<Vec<_>>().join(";"))
-        }
-        if !o.brim_points.is_empty() {
-            if brim.is_empty() {
-                brim += "brim_points_format_version=0\n"
-            }
-            brim += &format!(
-                "object_id={}|{}\n",
-                i + 1,
-                o.brim_points
-                    .iter()
-                    .flat_map(|b| b.pos.into_iter().chain([b.head_front_radius]))
-                    .map(|x| format!("{x:.6}"))
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            );
-        }
-    }
+    let (heights, ranges, brim) = layer_data(&p.model)?;
     if !heights.is_empty() {
         add(HEIGHTS, heights.as_bytes())?
     }
-    let mut ranges = String::new();
-    for (index, o) in p.model.objects.iter().enumerate() {
-        if o.layer_config_ranges.is_empty() {
-            continue;
-        }
-        ranges += &format!("\n <object id=\"{}\">", index + 1);
-        for ([lo, hi], c) in o.layer_config_ranges.iter() {
-            ranges += &format!("\n  <range min_z=\"{}\" max_z=\"{}\">", format_g(*lo, 17), format_g(*hi, 17));
-            for (k, v) in c.iter() {
-                ranges += &format!(
-                    "\n   <option opt_key=\"{}\">{}</option>",
-                    escape(k),
-                    escape(&v.serialize().map_err(|_| bad())?)
-                )
-            }
-            ranges += "\n  </range>";
-        }
-        ranges += "\n </object>";
-    }
     if !ranges.is_empty() {
-        add(RANGES, format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<objects>{ranges}\n</objects>").as_bytes())?
+        add(RANGES, ranges.as_bytes())?
     }
     if !brim.is_empty() {
         add(BRIM, brim.as_bytes())?
@@ -786,4 +744,54 @@ pub fn save_object_mesh(object: &orca_model::ModelObject, backup: usize) -> Resu
     zip.start_file(&path, zip::write::SimpleFileOptions::default())?;
     zip.write_all(text.as_bytes())?;
     Ok((path, zip.finish()?.into_inner()))
+}
+
+pub(super) fn layer_data(model: &Model) -> Result<(String, String, String)> {
+    let mut heights = String::new();
+    let mut brim = String::new();
+    for (i, o) in model.objects.iter().enumerate() {
+        let h = o.layer_height_profile.get();
+        if h.len() >= 4 && h.len() % 2 == 0 {
+            heights +=
+                &format!("object_id={}|{}\n", i + 1, h.iter().map(|x| format!("{x:.6}")).collect::<Vec<_>>().join(";"))
+        }
+        if !o.brim_points.is_empty() {
+            if brim.is_empty() {
+                brim += "brim_points_format_version=0\n"
+            }
+            brim += &format!(
+                "object_id={}|{}\n",
+                i + 1,
+                o.brim_points
+                    .iter()
+                    .flat_map(|b| b.pos.into_iter().chain([b.head_front_radius]))
+                    .map(|x| format!("{x:.6}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            );
+        }
+    }
+    let mut ranges = String::new();
+    for (index, o) in model.objects.iter().enumerate() {
+        if o.layer_config_ranges.is_empty() {
+            continue;
+        }
+        ranges += &format!("\n <object id=\"{}\">", index + 1);
+        for ([lo, hi], c) in o.layer_config_ranges.iter() {
+            ranges += &format!("\n  <range min_z=\"{}\" max_z=\"{}\">", format_g(*lo, 17), format_g(*hi, 17));
+            for (k, v) in c.iter() {
+                ranges += &format!(
+                    "\n   <option opt_key=\"{}\">{}</option>",
+                    escape(k),
+                    escape(&v.serialize().map_err(|_| bad())?)
+                )
+            }
+            ranges += "\n  </range>";
+        }
+        ranges += "\n </object>";
+    }
+    if !ranges.is_empty() {
+        ranges = format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<objects>{ranges}\n</objects>");
+    }
+    Ok((heights, ranges, brim))
 }

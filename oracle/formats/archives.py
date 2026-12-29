@@ -38,6 +38,14 @@ def compare(cpp, seed, count):
     with tempfile.TemporaryDirectory() as root:
         folder = Path(root)
         for n in range(count):
+            path = folder / 'layers.zip'
+            with zipfile.ZipFile(path,'w') as z:
+                z.writestr('config.ini',f'layerHeight={0.1+n/1000}\n')
+                if n%2:
+                    z.writestr('prusaslicer.ini','layer_height = 0.24\n')
+                for name in ['0002.png','0001.PNG','Preview.png','notes.txt']:
+                    z.writestr(name,bytes([n%256])*12)
+            check(f'zipper {n}',dump(cpp,path,'zipper'),dump(rust,path,'zipper'))
             path = amf(folder,rng,n)
             check(f'amf {n}',dump(cpp,path,'amf'),dump(rust,path,'amf'))
             path = folder / 'part.obj'

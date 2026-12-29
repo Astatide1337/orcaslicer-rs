@@ -151,6 +151,19 @@ fn load(mode: &str, path: &Path) -> std::io::Result<Project> {
             }
             Ok(p)
         }
+        "svg" => load_svg(path).map(|model| Project { model, ..Default::default() }),
+        "zipper" => {
+            let a = read_zipper_archive(path, &[".ini", ".png"], &["preview"])?;
+            let (config, _) = extract_profile(&a, &mut Default::default())?;
+            for (key, data) in a.entries {
+                print!("@entry {key} ");
+                for b in data {
+                    print!("{b:02x}");
+                }
+                println!();
+            }
+            Ok(Project { config, ..Default::default() })
+        }
         "drc" => {
             let mut p = Project::default();
             load_drc(&mut p.model, path)?;
@@ -387,4 +400,16 @@ fn assembly_paint_matches_reference() {
         actual.push_str(&dump(&p).replace(folder.to_str().unwrap(), ""));
         assert_eq!(actual, expected);
     }
+}
+
+#[test]
+fn reference_draco() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    let p = load("drc", &folder.join("vertices.drc")).unwrap();
+    assert_eq!(dump(&p).replace(folder.to_str().unwrap(), ""), include_str!("fixtures/draco.txt"));
+    let obj = load("obj", &folder.join("vertices.obj")).unwrap();
+    assert_eq!(
+        store_drc(&obj.model.objects[0].volumes[0].mesh, 12, 0).unwrap(),
+        include_bytes!("fixtures/vertices.drc")
+    );
 }
