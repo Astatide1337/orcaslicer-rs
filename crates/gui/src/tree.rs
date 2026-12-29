@@ -40,6 +40,8 @@ enum Action {
     Range([f64; 2]),
     RemoveRange(usize),
     Replace,
+    Import(Kind),
+    ResizeRange(usize, [f64; 2]),
     Separate,
 }
 impl Scene {
@@ -182,12 +184,42 @@ impl Scene {
                 );
                 o.layer_config_ranges.insert([lo, hi], cfg);
             }
+            Action::ResizeRange(n, [lo, hi]) => {
+                if lo < 0.
+                    || hi <= lo
+                    || o.layer_config_ranges.iter().enumerate().any(|(j, ([a, b], _))| j != n && lo < *b && hi > *a)
+                {
+                    return Err("Invalid layer range".into());
+                }
+                let old = std::mem::take(&mut o.layer_config_ranges);
+                for (idx, (range, cfg)) in old.iter().enumerate() {
+                    o.layer_config_ranges.insert(if idx == n { [lo, hi] } else { *range }, cfg.clone());
+                }
+            }
             Action::RemoveRange(n) => {
                 let ranges = std::mem::take(&mut o.layer_config_ranges);
                 for (idx, (range, cfg)) in ranges.iter().enumerate() {
                     if idx != n {
                         o.layer_config_ranges.insert(*range, cfg.clone())
                     }
+                }
+            }
+            Action::Import(kind) => {
+                let mut m = orca_model::Model::default();
+                let path = path.ok_or("Select a file")?;
+                if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("obj")) {
+                    orca_project::load_obj(&mut m, path, None).map_err(|e| e.to_string())?;
+                } else {
+                    orca_project::load_stl(&mut m, path, None, 80).map_err(|e| e.to_string())?;
+                }
+                if m.objects.iter().all(|o| o.volumes.is_empty()) {
+                    return Err("Empty file".into());
+                }
+                for mut v in m.objects.into_iter().flat_map(|o| o.volumes) {
+                    v.kind = kind;
+                    v.translate(o.origin_translation);
+                    self.focus = Some(v.id);
+                    o.volumes.push(v);
                 }
             }
             Action::Replace => {
@@ -231,6 +263,9 @@ impl Choices {
         }
     }
     pub fn shapes(&mut self, ui: &mut Ui, cat: &Language, side: f64, kind: Option<Kind>) {
+        if let Some(k) = kind {
+            self.item(ui, cat.tr("Load...").into(), true, Action::Import(k));
+        }
         for name in SHAPES {
             let size = match name {
                 "Disc" => [side, 0.2, side],
@@ -357,7 +392,10 @@ impl Choices {
                 *scope = target;
                 focus = Some(None)
             }
-            r.context_menu(|ui| self.item(ui, cat.tr("Delete").into(), true, Action::RemoveRange(n)));
+            r.context_menu(|ui| {
+                self.item(ui, cat.tr("Edit").into(), true, Action::ResizeRange(n, [*lo, *hi]));
+                self.item(ui, cat.tr("Delete").into(), true, Action::RemoveRange(n));
+            });
         }
         focus
     }
@@ -386,7 +424,7 @@ impl App {
         let title = match a {
             Action::Shape(_, name, _) => Some(name),
             Action::Simplify(_) => Some("Simplify Model"),
-            Action::Range(_) => Some("Height Range Modifier"),
+            Action::Range(_) | Action::ResizeRange(..) => Some("Height Range Modifier"),
             _ => None,
         };
         if let Some(title) = title {
@@ -408,7 +446,7 @@ impl App {
                             });
                         }
                     }
-                    Action::Range(range) => {
+                    Action::Range(range) | Action::ResizeRange(_, range) => {
                         for v in range {
                             ui.add(DragValue::new(v).speed(0.1).range(0.0..=10000.).suffix(" mm"));
                         }
@@ -433,8 +471,8 @@ impl App {
                 return;
             }
         }
-        let path = if matches!(a, Action::Replace) {
-            match dialog::pick("*.stl *.STL") {
+        let path = if matches!(a, Action::Replace | Action::Import(_)) {
+            match dialog::pick(if matches!(a, Action::Replace) { "*.stl *.STL" } else { "*.stl *.STL *.obj *.OBJ" }) {
                 Ok(Some(p)) => Some(p),
                 Ok(None) => return,
                 Err(e) => {
@@ -449,7 +487,7 @@ impl App {
             self.message = e;
         } else {
             self.view = None;
-            if matches!(a, Action::RemoveRange(_)) {
+            if matches!(a, Action::RemoveRange(_) | Action::ResizeRange(..)) {
                 self.settings.scope = fields::Scope::Global;
             }
         }
