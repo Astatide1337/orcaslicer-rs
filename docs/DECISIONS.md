@@ -46,6 +46,7 @@ FirstFit uses libstdc++ introsort. Its sequential comparison checks the area rat
 
 ## 6. Reference defects that are not reproduced
 
+- **Malformed HMS items** (`DevHMS.cpp`). The original appends entries with uninitialized identifiers when `attr` or `code` is missing and asserts on wrong JSON types with assertions enabled. The pinned `DevHMS.cpp` aborts with `Parse HMS items failed` when given `[{"attr":[],"code":0}]` in this build. Rust drops malformed entries and applies the valid entries in the same report.
 - **SimplyPrint OAuth callbacks** (`OAuthJob.cpp`, `HttpServer.cpp`). Rust binds the callback port to IPv4 loopback, limits request size and read time, requires an exact callback route with valid state, and parses named query parameters. Upstream's substring parser can interpret `error_code=user_denied` as a supplied authorization code when there is no `code` parameter. Rust handles it as denial without a token request. PKCE verifier and state use the operating system's secure random source.
 
 - **Cutting with an assigned material** (CutUtils.cpp). With a 10 mm cube, PLA and a horizontal cut at 5 mm, the reference crashed twice in ModelMaterial copying through add_cut_volume. To reproduce, use `10 10 10 5 0 1031 0 0 0 0 0 -1 -` with the cut oracle. Rust retains the material ID on the new volumes.
@@ -124,6 +125,15 @@ Duet sends literal quote delimiters in the legacy `rr_gcode` query. The bounded 
 The six additional hosts have headless upload implementations. Creality's file listing and start WebSocket messages matched on a loopback mock. UltiMaker transforms the Griffin header in memory and leaves the original file intact. Cloud login and browser navigation are split into host operations and caller-owned UI actions. Cloud tests map SimplyPrint's domain names to loopback inside an isolated namespace and use generated certificates and fake tokens. The loopback tests cover OAuth authorization-code exchange and callback responses, 3DPrinterOS login polling, SimplyPrint chunk retry and cleanup, Flashforge discovery and material slots, Creality CFS queries, UltiMaker credential requests, and Duet DSF start and simulation. SimplyPrint retains the opening credentials for each request in an upload and uses new credentials for the immediate retry. The C++ instance writes refreshed credentials to disk. The Rust instance makes those credentials available to subsequent operations. Flashforge callers specify the broadcast addresses, so callers can select an interface and the oracle can use only loopback. UltiMaker DSF start and additional Creality error paths remain open.
 
 The closed-source Bambu plug-in stays behind a vendor-provided implementation boundary. A future adapter takes the configured printer and its authenticated session plus the file, remote name and post-upload action. It reports transfer progress, cancellation and the final result through the same job interface. This crate supplies no Bambu transport, credentials, or plug-in loader.
+
+### Bambu device boundary
+
+`orca-device` accepts the printer's JSON and applies full status updates and deltas. It loads firmware-versioned settings from the pinned `resources/printers` JSON files. HMS text is available from a caller-provided upstream language bundle under `resources/hms`. Those catalogs are separate resources. The Rust transport trait takes the destination device ID, LAN or cloud mode, exact JSON, QoS and flags. It takes typed print parameters separately. The caller supplies the transport and credentials. The Rust defaults for fields left uninitialized in the C++ print parameter struct are empty, zero or false, with the explicit upstream defaults preserved.
+
+Upstream `GUI_App::download_plugin` looks up and downloads a matching network package. `BBLNetworkPlugin` loads its versioned shared library, while `NetworkAgent` delegates transport and callbacks to the loaded implementation. The proprietary library stays an open integration point. The device crate includes the open-source discovery callback format, and SSDP packet reception and plugin-specific transport remain open.
+
+The headless oracle compiles the pinned bed, lamp, HMS and delta units and unchanged device, mapping and calibration methods with headless substitutes for UI and state dependencies. The port covers core status, print and camera commands and filament assignment from decoded tray inputs. Full AMS inventory extraction and drying state, nozzle-rack and calibration-history behavior, modern auto-calibration tray remapping, device registry and callback lifecycles, firmware upgrade behavior and additional command builders need more coverage. Print parameters and HMS text lookup still need differential replay.
+
 
 ### Warnings of the command line
 

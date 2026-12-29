@@ -814,26 +814,26 @@ src/slic3r/GUI/DesktopIntegrationDialog.hpp	43	todo
 src/slic3r/GUI/DeviceCore/DevAxis.cpp	29	todo		
 src/slic3r/GUI/DeviceCore/DevAxis.h	40	todo		
 src/slic3r/GUI/DeviceCore/DevAxisCtrl.cpp	65	todo		
-src/slic3r/GUI/DeviceCore/DevBed.cpp	28	todo		
+src/slic3r/GUI/DeviceCore/DevBed.cpp	28	partial	Codex	crates/device; bed temperature snapshots and deltas
 src/slic3r/GUI/DeviceCore/DevBed.h	29	todo		
-src/slic3r/GUI/DeviceCore/DevCalib.cpp	350	todo		
+src/slic3r/GUI/DeviceCore/DevCalib.cpp	350	partial	Codex	crates/device; pressure-advance and flow-ratio results
 src/slic3r/GUI/DeviceCore/DevCalib.h	128	todo		
 src/slic3r/GUI/DeviceCore/DevChamber.cpp	53	todo		
 src/slic3r/GUI/DeviceCore/DevChamber.h	44	todo		
 src/slic3r/GUI/DeviceCore/DevChamberCtrl.cpp	20	todo		
 src/slic3r/GUI/DeviceCore/DevConfig.cpp	69	todo		
 src/slic3r/GUI/DeviceCore/DevConfig.h	85	todo		
-src/slic3r/GUI/DeviceCore/DevConfigUtil.cpp	437	todo		
+src/slic3r/GUI/DeviceCore/DevConfigUtil.cpp	437	partial	Codex	crates/device; printer configuration reading
 src/slic3r/GUI/DeviceCore/DevConfigUtil.h	238	todo		
 src/slic3r/GUI/DeviceCore/DevCtrl.cpp	74	todo		
 src/slic3r/GUI/DeviceCore/DevCtrl.h	54	todo		
 src/slic3r/GUI/DeviceCore/DevDefs.h	199	todo		
 src/slic3r/GUI/DeviceCore/DevExtensionTool.cpp	39	todo		
 src/slic3r/GUI/DeviceCore/DevExtensionTool.h	68	todo		
-src/slic3r/GUI/DeviceCore/DevExtruderSystem.cpp	353	todo		
+src/slic3r/GUI/DeviceCore/DevExtruderSystem.cpp	353	partial	Codex	crates/device; legacy and active extruder temperatures
 src/slic3r/GUI/DeviceCore/DevExtruderSystem.h	214	todo		
 src/slic3r/GUI/DeviceCore/DevExtruderSystemCtrl.cpp	19	todo		
-src/slic3r/GUI/DeviceCore/DevFan.cpp	210	todo		
+src/slic3r/GUI/DeviceCore/DevFan.cpp	210	partial	Codex	crates/device; legacy fan status replay
 src/slic3r/GUI/DeviceCore/DevFan.h	164	todo		
 src/slic3r/GUI/DeviceCore/DevFilaAmsSetting.cpp	72	todo		
 src/slic3r/GUI/DeviceCore/DevFilaAmsSetting.h	106	todo		
@@ -845,25 +845,25 @@ src/slic3r/GUI/DeviceCore/DevFilaSwitch.h	81	todo
 src/slic3r/GUI/DeviceCore/DevFilaSystem.cpp	1028	todo		
 src/slic3r/GUI/DeviceCore/DevFilaSystem.h	437	todo		
 src/slic3r/GUI/DeviceCore/DevFilaSystemCtrl.cpp	59	todo		
-src/slic3r/GUI/DeviceCore/DevFirmware.cpp	1	todo		
+src/slic3r/GUI/DeviceCore/DevFirmware.cpp	1	partial	Codex	crates/device; firmware module fields in device state
 src/slic3r/GUI/DeviceCore/DevFirmware.h	69	todo		
-src/slic3r/GUI/DeviceCore/DevHMS.cpp	75	todo		
+src/slic3r/GUI/DeviceCore/DevHMS.cpp	75	partial	Codex	crates/device; HMS decode and malformed input handling
 src/slic3r/GUI/DeviceCore/DevHMS.h	85	todo		
 src/slic3r/GUI/DeviceCore/DevInfo.cpp	6	todo		
 src/slic3r/GUI/DeviceCore/DevInfo.h	39	todo		
-src/slic3r/GUI/DeviceCore/DevLamp.cpp	19	todo		
+src/slic3r/GUI/DeviceCore/DevLamp.cpp	19	partial	Codex	crates/device; chamber light state replay
 src/slic3r/GUI/DeviceCore/DevLamp.h	44	todo		
 src/slic3r/GUI/DeviceCore/DevLampCtrl.cpp	65	todo		
-src/slic3r/GUI/DeviceCore/DevManager.cpp	1347	todo		
+src/slic3r/GUI/DeviceCore/DevManager.cpp	1347	partial	Codex	crates/device; SSDP discovery callback payload
 src/slic3r/GUI/DeviceCore/DevManager.h	186	todo		
-src/slic3r/GUI/DeviceCore/DevMapping.cpp	415	todo		
+src/slic3r/GUI/DeviceCore/DevMapping.cpp	415	partial	Codex	crates/device; decoded AMS tray mapping replay
 src/slic3r/GUI/DeviceCore/DevMapping.h	33	todo		
 src/slic3r/GUI/DeviceCore/DevMappingNozzle.cpp	467	todo		
 src/slic3r/GUI/DeviceCore/DevMappingNozzle.h	109	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleRack.cpp	116	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleRack.h	135	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleRackCtrl.cpp	290	todo		
-src/slic3r/GUI/DeviceCore/DevNozzleSystem.cpp	609	todo		
+src/slic3r/GUI/DeviceCore/DevNozzleSystem.cpp	609	partial	Codex	crates/device; legacy and modern nozzle readings
 src/slic3r/GUI/DeviceCore/DevNozzleSystem.h	200	todo		
 src/slic3r/GUI/DeviceCore/DevPrintOptions.cpp	440	todo		
 src/slic3r/GUI/DeviceCore/DevPrintOptions.h	143	todo		
@@ -882,7 +882,7 @@ src/slic3r/GUI/DeviceCore/DevUtilBackend.cpp	138	todo
 src/slic3r/GUI/DeviceCore/DevUtilBackend.h	51	todo		
 src/slic3r/GUI/DeviceErrorDialog.cpp	701	todo		
 src/slic3r/GUI/DeviceErrorDialog.hpp	142	todo		
-src/slic3r/GUI/DeviceManager.cpp	6207	todo		
+src/slic3r/GUI/DeviceManager.cpp	6207	partial	Codex	crates/device; status and selected JSON commands
 src/slic3r/GUI/DeviceManager.hpp	1016	todo		
 src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.cpp	1073	todo		
 src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.hpp	238	todo		
@@ -1036,7 +1036,7 @@ src/slic3r/GUI/GradientCurveEditor.cpp	524	todo
 src/slic3r/GUI/GradientCurveEditor.hpp	124	todo		
 src/slic3r/GUI/GuiColor.cpp	46	todo		
 src/slic3r/GUI/GuiColor.hpp	20	todo		
-src/slic3r/GUI/HMS.cpp	753	todo		
+src/slic3r/GUI/HMS.cpp	753	partial	Codex	crates/device; HMS and print error text resources
 src/slic3r/GUI/HMS.hpp	93	todo		
 src/slic3r/GUI/HMSPanel.cpp	293	todo		
 src/slic3r/GUI/HMSPanel.hpp	87	todo		
@@ -1539,7 +1539,7 @@ src/slic3r/Utils/Moonraker.hpp	67	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/MoonrakerFilamentSources.hpp	44	todo		
 src/slic3r/Utils/MoonrakerPrinterAgent.cpp	2664	todo		
 src/slic3r/Utils/MoonrakerPrinterAgent.hpp	274	todo		
-src/slic3r/Utils/NetworkAgent.cpp	1146	todo		
+src/slic3r/Utils/NetworkAgent.cpp	1146	partial	Codex	crates/device; open-source transport boundary
 src/slic3r/Utils/NetworkAgent.hpp	234	todo		
 src/slic3r/Utils/NetworkAgentFactory.cpp	513	todo		
 src/slic3r/Utils/NetworkAgentFactory.hpp	201	todo		
@@ -1585,8 +1585,8 @@ src/slic3r/Utils/UndoRedo.hpp	196	todo
 src/slic3r/Utils/WebSocketClient.hpp	105	todo		
 src/slic3r/Utils/WxFontUtils.cpp	393	todo		
 src/slic3r/Utils/WxFontUtils.hpp	78	todo		
-src/slic3r/Utils/bambu_networking.hpp	567	todo		
-src/slic3r/Utils/json_diff.cpp	286	todo		
+src/slic3r/Utils/bambu_networking.hpp	567	partial	Codex	crates/device; print job parameter fields
+src/slic3r/Utils/json_diff.cpp	286	partial	Codex	crates/device; bed and fan reports restored from full and delta messages
 src/slic3r/Utils/json_diff.hpp	37	todo		
 src/slic3r/Utils/minilzo_extension.cpp	55	todo		
 src/slic3r/Utils/minilzo_extension.hpp	16	todo		
