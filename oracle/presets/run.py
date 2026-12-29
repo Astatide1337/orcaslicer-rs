@@ -12,7 +12,7 @@ from pathlib import Path
 root = Path(sys.argv[1])
 profiles = Path.home() / ".local/share/orcaslicer-rs/reference/resources/profiles"
 vendors = sorted(p.stem for p in profiles.glob("*.json") if p.stem != "blacklist")
-cpp = Path.home() / ".cache/orcaslicer-rs/presets/main"
+cpp = Path(os.environ.get("ORCA_PRESETS_ORACLE", Path.home() / ".cache/orcaslicer-rs/presets/main"))
 rust = Path("target/release/examples/presets_replay")
 os.environ["HOME"] = str(root / "home")
 (root / "home").mkdir(parents=True, exist_ok=True)

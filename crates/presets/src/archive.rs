@@ -123,7 +123,7 @@ impl PresetBundle {
             if let Some(id) = &bundle_id {
                 p.name = format!("_local/{id}/{}", p.name);
             }
-            if coll.find(&p.name).is_some_and(|p| p.vendor.is_some()) {
+            if coll.embedded.contains_key(&p.name) || coll.find(&p.name).is_some_and(|p| p.vendor.is_some()) {
                 return Err("protected system preset".into());
             }
             imported.push(p);

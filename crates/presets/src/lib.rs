@@ -8,6 +8,7 @@ mod collection;
 use cache::{Entry, Vendor};
 mod folder;
 mod physical;
+mod project;
 use orca_config::{
     DynamicConfig, SubstitutionContext, Value, escape::unescape_strings, keys::*, placeholder::PlaceholderParser,
     variants::is_filament_extruder_override_key,
@@ -180,6 +181,7 @@ pub struct PresetCollection {
     pub presets: BTreeMap<String, Preset>,
     pub edited: Option<Preset>,
     pub renamed: BTreeMap<String, String>,
+    embedded: BTreeMap<String, String>,
 }
 #[derive(Debug)]
 pub struct VendorProfile {

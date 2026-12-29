@@ -372,6 +372,11 @@ impl PresetBundle {
         }
         Ok(c)
     }
+    /// Export project settings without machine credentials.
+    pub fn export_config_file(&self, path: &Path) -> Result<()> {
+        let json = self.full_config_secure()?.to_json("project_settings", "project", "02.08.01.55")?;
+        collection::write_atomic(path, json.as_bytes())
+    }
     pub fn load_config_file(&mut self, path: &Path, ctx: &mut SubstitutionContext) -> Result<()> {
         let bytes = fs::read(path)?;
         let mut c = DynamicConfig::default();

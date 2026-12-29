@@ -1,7 +1,9 @@
 #[path = "support/physical.rs"]
 mod physical;
+use orca_config::{DynamicConfig, Value};
 use orca_config::{SubstitutionContext, SubstitutionRule};
 use orca_presets::{Kind, PresetBundle, Result};
+use orca_project::{EmbeddedPreset, PresetKind};
 use std::{collections::BTreeMap, io::Write, path::Path};
 fn main() -> Result<()> {
     let a: Vec<_> = std::env::args().collect();
@@ -152,6 +154,39 @@ fn main() -> Result<()> {
                     &mut ctx,
                 )?;
                 writeln!(out, "{}", serde_json::json!([u.name, u.inherits(), u.config.int("wall_loops")]))?;
+                b.prints.presets.remove(name);
+                b.prints.select(s(2), true)?;
+                let mut delta = DynamicConfig::default();
+                delta.load_json_file(&home.join(format!("rust/{name}.json")), &mut ctx, true)?;
+                let mut material = DynamicConfig::default();
+                material.insert("inherits", Value::String(s(1).into()));
+                material.insert("filament_settings_id", Value::Strings(vec![name.into()]));
+                let mut machine = DynamicConfig::default();
+                machine.insert("inherits", Value::String(s(0).into()));
+                machine.insert("printer_settings_id", Value::String(name.into()));
+                let items =
+                    [(PresetKind::Process, delta), (PresetKind::Filament, material), (PresetKind::Machine, machine)]
+                        .map(|(kind, config)| EmbeddedPreset {
+                            kind,
+                            config,
+                            name: name.into(),
+                            version: String::new(),
+                        });
+                b.load_project_embedded_presets(&items)?;
+                let mut dump = |id: &str, c: &DynamicConfig| -> Result<()> {
+                    let values: BTreeMap<_, _> = c.iter().map(|(k, v)| (k, exact(v))).collect();
+                    writeln!(out, "{}", serde_json::json!([name, id, values]))?;
+                    Ok(())
+                };
+                let kinds = [Kind::Process, Kind::Filament, Kind::Machine];
+                for kind in kinds {
+                    let preset = &b.collection(kind).presets[name];
+                    dump(&preset.filament_id, &preset.config)?;
+                }
+                for (kind, preset) in kinds.into_iter().zip(b.project_embedded_presets()?) {
+                    dump(&b.collection(kind).presets[name].filament_id, &preset.config)?;
+                }
+                b.reset_project_embedded_presets();
             }
         }
     }

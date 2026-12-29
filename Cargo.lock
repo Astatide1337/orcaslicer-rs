@@ -531,6 +531,7 @@ dependencies = [
  "crc32fast",
  "md5",
  "orca-config",
+ "orca-project",
  "serde",
  "serde_json",
  "uuid",

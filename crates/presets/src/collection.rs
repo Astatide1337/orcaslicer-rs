@@ -86,6 +86,9 @@ impl PresetCollection {
             .unwrap_or_default()
     }
     pub fn user_json(&self, p: &Preset, version: &str) -> Result<String> {
+        Ok(self.delta(p)?.to_json(&p.name, "User", version)?)
+    }
+    pub(super) fn delta(&self, p: &Preset) -> Result<DynamicConfig> {
         let mut delta = DynamicConfig::default();
         if let Some(parent) = self.find(p.inherits()) {
             let cols = p.kind.columns();
@@ -117,10 +120,11 @@ impl PresetCollection {
                 delta.insert("filament_id", Value::String(p.filament_id.clone()))
             }
         }
-        Ok(delta.to_json(&p.name, "User", version)?)
+        Ok(delta)
     }
     pub fn save_as(&mut self, dir: &Path, name: &str, version: &str, detach: bool) -> Result<()> {
-        if !valid_name(name) || self.find(name).is_some_and(|p| p.vendor.is_some()) {
+        if !valid_name(name) || self.embedded.contains_key(name) || self.find(name).is_some_and(|p| p.vendor.is_some())
+        {
             return Err("invalid or protected preset name".into());
         }
         let mut p = self.selected()?.clone();
@@ -149,7 +153,17 @@ impl PresetCollection {
         if h.get("version").and_then(|s| profile_version(s)).is_none() {
             return Err("invalid version".into());
         }
-        let mut filament_id = h.get("filament_id").cloned().unwrap_or_default();
+        let mut p = self.resolve(kind, name, delta, h.get("filament_id").cloned().unwrap_or_default())?;
+        p.description = h.get("description").cloned().unwrap_or_default();
+        Ok(p)
+    }
+    pub(super) fn resolve(
+        &self,
+        kind: Kind,
+        name: String,
+        mut delta: DynamicConfig,
+        mut filament_id: String,
+    ) -> Result<Preset> {
         let mut config = kind.defaults();
         if let Some(parent) = delta.string("inherits").filter(|s| !s.is_empty()) {
             let p =
@@ -178,14 +192,14 @@ impl PresetCollection {
             renamed_from: vec![],
             filament_id,
             setting_id: String::new(),
-            description: h.get("description").cloned().unwrap_or_default(),
+            description: String::new(),
             config,
             excluded_from: BTreeSet::new(),
         })
     }
     pub fn load_user(&mut self, kind: Kind, path: &Path, ctx: &mut SubstitutionContext) -> Result<()> {
         let p = self.parse_user(kind, &fs::read(path)?, ctx)?;
-        if self.find(&p.name).is_some_and(|p| p.vendor.is_some()) {
+        if self.embedded.contains_key(&p.name) || self.find(&p.name).is_some_and(|p| p.vendor.is_some()) {
             return Err("protected system preset".into());
         }
         self.presets.insert(p.name.clone(), p);
@@ -193,6 +207,7 @@ impl PresetCollection {
     }
     fn check_user(&self, name: &str) -> Result<()> {
         if !valid_name(name)
+            || self.embedded.contains_key(name)
             || self.presets.get(name).is_none_or(|p| p.vendor.is_some())
             || self.presets.values().any(|p| p.inherits() == name)
         {

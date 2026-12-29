@@ -259,6 +259,33 @@ int main(int argc, char **argv) {
                           merged.opt_int("wall_loops")})
                  .dump()
           << '\n';
+      Preset project(Preset::TYPE_PRINT, name);
+      project.is_project_embedded = true;
+      project.config = delta;
+      Preset material(Preset::TYPE_FILAMENT, name);
+      material.is_project_embedded = true;
+      material.config.set_key_value("inherits", new ConfigOptionString(filament));
+      material.config.set_key_value("filament_settings_id", new ConfigOptionStrings({name}));
+      Preset machine(Preset::TYPE_PRINTER, name);
+      machine.is_project_embedded = true;
+      machine.config.set_key_value("inherits", new ConfigOptionString(printer));
+      machine.config.set_key_value("printer_settings_id", new ConfigOptionString(name));
+      bundle.load_project_embedded_presets({&project, &material, &machine},
+                                           ForwardCompatibilitySubstitutionRule::Enable);
+      auto config_dump = [&](const Preset *item) {
+        Json values = Json::object();
+        for (auto &k : item->config.keys())
+          values[k] = exact(item->config.option(k));
+        out << Json::array({item->name, item->filament_id, values}).dump() << '\n';
+      };
+      config_dump(bundle.prints.find_preset(name, false));
+      config_dump(bundle.filaments.find_preset(name, false));
+      config_dump(bundle.printers.find_preset(name, false));
+      for (auto item : bundle.get_current_project_embedded_presets()) {
+        config_dump(item);
+        delete item;
+      }
+      bundle.reset_project_embedded_presets();
     }
   }
 }
