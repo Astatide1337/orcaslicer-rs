@@ -6,6 +6,7 @@ use crate::fields::Scope;
 pub(super) struct Prepare {
     pub layers: Option<layers::Layers>,
     pub panels: plate_controls::Panels,
+    pub parameters: parameters::Parameters,
     pub tree: tree::Tree,
     pub zoom_to_mouse: bool,
     pub collapsed: bool,

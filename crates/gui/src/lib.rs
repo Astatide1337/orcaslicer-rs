@@ -13,6 +13,7 @@ mod links;
 mod object_rules;
 mod operations;
 mod painting;
+mod parameters;
 mod plate_controls;
 mod prepare;
 pub use links::is_link;
