@@ -251,7 +251,7 @@ src/libslic3r/Format/OBJ.cpp	419	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/Format/OBJ.hpp	51	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/Format/ProjectStrategy.hpp	78	todo		
 src/libslic3r/Format/ResourcePathUtils.hpp	243	todo		
-src/libslic3r/Format/SL1.cpp	543	todo		
+src/libslic3r/Format/SL1.cpp	543	partial	crates/sla/src/lib.rs	oracle/sla/run.sh
 src/libslic3r/Format/SL1.hpp	73	todo		
 src/libslic3r/Format/STEP.cpp	793	todo		
 src/libslic3r/Format/STEP.hpp	133	todo		
@@ -476,7 +476,7 @@ src/libslic3r/PublishSettings.cpp	628	todo
 src/libslic3r/PublishSettings.hpp	161	todo		
 src/libslic3r/QuadricEdgeCollapse.cpp	983	todo		
 src/libslic3r/QuadricEdgeCollapse.hpp	30	todo		
-src/libslic3r/SLA/AGGRaster.hpp	233	todo		
+src/libslic3r/SLA/AGGRaster.hpp	233	partial	crates/sla/src/lib.rs	oracle/sla/run.sh
 src/libslic3r/SLA/BoostAdapter.hpp	146	todo		
 src/libslic3r/SLA/Clustering.cpp	160	todo		
 src/libslic3r/SLA/Clustering.hpp	86	todo		
@@ -490,8 +490,8 @@ src/libslic3r/SLA/IndexedMesh.hpp	159	todo
 src/libslic3r/SLA/JobController.hpp	32	todo		
 src/libslic3r/SLA/Pad.cpp	532	todo		
 src/libslic3r/SLA/Pad.hpp	97	todo		
-src/libslic3r/SLA/RasterBase.cpp	98	todo		
-src/libslic3r/SLA/RasterBase.hpp	123	todo		
+src/libslic3r/SLA/RasterBase.cpp	98	partial	crates/sla/src/lib.rs	oracle/sla/run.sh
+src/libslic3r/SLA/RasterBase.hpp	123	partial	crates/sla/src/lib.rs	oracle/sla/run.sh
 src/libslic3r/SLA/RasterToPolygons.cpp	98	todo		
 src/libslic3r/SLA/RasterToPolygons.hpp	16	todo		
 src/libslic3r/SLA/ReprojectPointsOnMesh.hpp	48	todo		

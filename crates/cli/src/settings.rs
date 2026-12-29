@@ -79,7 +79,7 @@ pub fn check_technology(run: &Run, loaded: Option<&DynamicConfig>) -> Result<()>
         None => typed != PrinterTechnology::Fff,
     };
     if wrong {
-        eprintln!("invalid printer_technology");
+        eprintln!("invalid printer_technology ");
         return Err(INVALID_PRINTER_TECH.into());
     }
     Ok(())
