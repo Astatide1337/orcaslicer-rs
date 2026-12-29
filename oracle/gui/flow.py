@@ -95,13 +95,29 @@ def drive():
             until(lambda: (root / 'OrcaSlicer/OrcaSlicer.conf').is_file())
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_PREPARE'):
+                key('l')
+                time.sleep(1)
+                capture('painting')
+                key('Escape')
+                time.sleep(.6)
+                key('c')
+                time.sleep(1)
+                capture('cut_dialog')
+                key('Escape')
+                time.sleep(.6)
+                key('space')
+                time.sleep(1)
+                capture('speed_dial')
+                key('Escape')
+                time.sleep(.6)
             if os.environ.get('ORCA_GUI_ARCHIVE'):
                 click(45, 95)
                 time.sleep(.7)
                 capture('all')
                 click(42, 254)
                 click(94, 10)  # View
-                click(90, 267)  # Enable dark Mode
+                click(90, 330)  # Enable dark Mode
                 config = root / 'OrcaSlicer/OrcaSlicer.conf'
                 until(lambda: json.loads(config.read_text())['app'].get('dark_color_mode') == '1')
                 click(510, 440)
