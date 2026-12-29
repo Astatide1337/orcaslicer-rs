@@ -2,7 +2,10 @@
 
 use crate::presets::Presets;
 use crate::project::{self, is_smooth_timelapse};
-use crate::report::{Exit, INVALID_PARAMS, Report, Result, SUCCESS, UNSUPPORTED_OPERATION, message, unported};
+use crate::report::{
+    CONFIG_FILE_ERROR, Exit, FILE_NOT_FOUND, INVALID_PARAMS, Report, Result, SUCCESS, UNSUPPORTED_OPERATION, message,
+    unported,
+};
 use crate::settings;
 use crate::slice::{self, Limits};
 use crate::{export, export_3mf, models};
@@ -230,17 +233,36 @@ impl Run {
         Ok(())
     }
 
+    /// The numbers of the objects that the user leaves out.
+    pub fn left_out(&self) -> BTreeSet<usize> {
+        self.numbers("skip_objects").iter().filter_map(|id| usize::try_from(*id).ok()).collect()
+    }
+
     /// Options that would change the result but are not ported.
     fn refuse_unported(&self) -> Result<()> {
-        for key in ["load_assemble_list", "load_custom_gcodes", "pipe"] {
+        for key in ["load_assemble_list", "pipe"] {
             if !self.text(key).is_empty() {
                 return Err(unported(&format!("--{}", key.replace('_', "-"))));
             }
         }
-        if !self.numbers("skip_objects").is_empty() {
-            return Err(unported("--skip-objects"));
-        }
         Ok(())
+    }
+
+    /// Reads the scripts between layers that a file gives.
+    fn custom_gcodes(&self) -> Result<Option<orca_model::custom_gcode::Info>> {
+        let file = self.text("load_custom_gcodes");
+        if file.is_empty() {
+            return Ok(None);
+        }
+        if !Path::new(file).exists() {
+            eprintln!("can not find custom_gcode file: {file}");
+            return Err(FILE_NOT_FOUND.into());
+        }
+        let text = std::fs::read(file).unwrap_or_default();
+        orca_model::custom_gcode::Info::from_json(&text).map(Some).map_err(|error| {
+            eprintln!("Loading custom-gcode file \"{file}\" failed: {error}");
+            CONFIG_FILE_ERROR.into()
+        })
     }
 
     /// Places the objects of one plate, or all of them on as many plates as they need.
@@ -267,6 +289,7 @@ impl Run {
             avoid_extrusion_cali_region: self.flag("avoid_extrusion_cali_region"),
             align_to_y_axis: self.typed.contains(&"align_to_y_axis").then(|| self.flag("align_to_y_axis")),
             used_filament_count: filaments.len(),
+            skip: self.left_out(),
             smooth_timelapse: is_smooth_timelapse(self, config),
             align_center: center,
             plate_to_slice,
@@ -291,9 +314,10 @@ impl Run {
         let mut hulls = crate::inspect::Hulls::default();
         let inspecting = self.has_action("inspect_mesh");
         let (models, mut source) = models::load(self, inspecting.then_some(&mut hulls))?;
-        let mut files = settings::load_files(self)?;
         // With loose files after it a project counts as one of them.
         source.native &= models.len() == 1;
+        let custom = self.custom_gcodes()?;
+        let mut files = settings::load_files(self)?;
         settings::load_current(self, &mut files, &mut source)?;
         let mut project = settings::merge(self, files, &source)?;
         let arrange = !source.native;
@@ -304,6 +328,23 @@ impl Run {
         }
         source.presets.extend(project.process.take());
         let mut models = models::merge(models);
+        if let Some((from, to)) = &project.columns {
+            for object in models.iter_mut().flat_map(|m| &mut m.objects) {
+                let volumes = object.volumes.iter_mut().filter(|v| v.is_model_part() || v.is_modifier());
+                let layers = object.layer_config_ranges.configs_mut();
+                for config in std::iter::once(&mut object.config).chain(volumes.map(|v| &mut v.config)).chain(layers) {
+                    config.exchange_object_columns(from, to, &project.config);
+                }
+            }
+        }
+        if let (Some(model), Some(info)) = (&mut models, custom) {
+            let plate = if source.native { self.chosen() } else { 0 };
+            model.plates_custom_gcodes.clear();
+            // Of a plate that does not exist nothing is left.
+            if let Ok(plate) = usize::try_from(if plate == 0 { 0 } else { plate - 1 }) {
+                model.plates_custom_gcodes.insert(plate, info);
+            }
+        }
         if self.flag("skip_modified_gcodes") {
             for gcodes in models.iter_mut().flat_map(|m| m.plates_custom_gcodes.values_mut()) {
                 gcodes.gcodes.retain(|g| g.kind != orca_model::custom_gcode::Type::Custom);
@@ -357,7 +398,10 @@ impl Run {
                 "mstpp" => limits.seconds = self.given.int(action).unwrap_or(0) as u64,
                 "strict" | "uptodate" | "min_save" | "load_defaultfila" | "normative_check" | "pipe" => {}
                 "slice" => {
-                    if let Some(model) = &mut models {
+                    // What slicing changes is only kept if nothing follows.
+                    let last = self.actions.last() == Some(&action);
+                    let mut copy = models.as_ref().filter(|_| !last).cloned();
+                    if let Some(model) = if last { &mut models } else { &mut copy } {
                         sliced = slice::slice(self, &mut project, model, &mut plates, chosen as usize, limits)?;
                     }
                 }
