@@ -101,3 +101,14 @@ positions = [widget.index('"' + name + '"', widget.index('let mut menu =')) for 
 if not positions or positions != sorted(positions):
     sys.exit('Layer command order differs')
 print(len(order), 'view labels in order, automatic defaults and', len(commands), 'layer commands matched')
+
+hosts = (gui / 'PrintHostDialogs.cpp').read_text()
+send = (out / 'send.rs').read_text()
+columns = re.findall(r'(?:append_text_column|AppendProgressColumn)\((?:_L_CONTEXT\(L_CONTEXT|_L)\("([^"]+)"',
+                     hosts.split('// Note: Keep these in sync with Column', 1)[1].split('//append_text_column', 1)[0])
+if not columns or columns != re.findall(r'"([^"]+)"', send.split('for label in [', 1)[1].split(']', 1)[0]):
+    sys.exit('Print queue column order differs')
+states = re.findall(r'case ST_\w+:\s+job_list->SetValue\(_L\("([^"]+)"', hosts)
+if not states or any(f'"{state}"' not in send for state in states):
+    sys.exit('Print queue status differs')
+print(len(columns), 'print queue columns in order and', len(states), 'status labels matched')

@@ -11,6 +11,7 @@ mod preview;
 mod render;
 mod rules;
 mod scene;
+mod send;
 mod settings;
 mod sidebar;
 
@@ -98,6 +99,7 @@ struct App {
     previous_fit: Option<f64>,
     tool: Tool,
     dark: bool,
+    printers: send::Printers,
     preview: preview::Tab,
     home: bool,
     keys: bool,
@@ -127,6 +129,7 @@ impl App {
             previous_fit: None,
             tool: Tool::Move,
             dark: false,
+            printers: Default::default(),
             preview: Default::default(),
             home: false,
             keys: false,
@@ -185,6 +188,12 @@ impl App {
         }
     }
     fn enabled(&self, id: &str) -> bool {
+        if id == "print_plate" {
+            return self.can_send();
+        }
+        if id == "print_host_queue" {
+            return true;
+        }
         if self.preview.external()
             && matches!(id, "slice_plate" | "export_sliced_file" | "save_project" | "save_project_as")
         {
@@ -217,6 +226,8 @@ impl App {
     }
     fn action(&mut self, id: &'static str, ctx: &Context) {
         match id {
+            "print_host_queue" => self.queue(),
+            "print_plate" => self.print(),
             "quit" => ctx.send_viewport_cmd(ViewportCommand::Close),
             "search" => {
                 self.home = false;
@@ -331,6 +342,8 @@ impl App {
                         "save_project",
                         "save_project_as",
                         "export_sliced_file",
+                        "print_plate",
+                        "print_host_queue",
                         "quit",
                     ],
                 );
@@ -386,7 +399,11 @@ impl App {
                     if name == active {
                         b = b.fill(ui.visuals().selection.bg_fill);
                     }
-                    if ui.add_enabled(matches!(name, "Home" | "Prepare" | "Preview"), b).clicked() {
+                    if ui.add_enabled(matches!(name, "Home" | "Prepare" | "Preview" | "Device"), b).clicked() {
+                        if name == "Device" {
+                            self.device(ctx);
+                            continue;
+                        }
                         self.home = name == "Home";
                         self.preview.active = name == "Preview";
                     }
@@ -407,6 +424,7 @@ impl App {
                             self.action(id, ctx);
                         }
                     }
+                    self.printer_buttons(ui);
                 });
             });
         });
@@ -679,6 +697,7 @@ impl App {
             }
         }
         self.poll_job();
+        self.printer_ui(ctx);
         self.top(ctx);
         self.preferences(ctx);
         self.desktop_frame(ctx);

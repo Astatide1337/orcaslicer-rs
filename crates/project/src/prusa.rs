@@ -6,7 +6,7 @@ use orca_model::{ModelObject, ModelVolume};
 pub(super) const RELATIONSHIPS: &str = "3D/_rels/3dmodel.model.rels";
 pub(super) const MODEL: &str = "3D/3dmodel.model";
 pub(super) const SETTINGS: &str = "Metadata/Slic3r_PE_model.config";
-const PAINT: [&str; 4] =
+pub(super) const PAINT: [&str; 4] =
     ["slic3rpe:custom_supports", "slic3rpe:custom_seam", "slic3rpe:mmu_segmentation", "slic3rpe:fuzzy_skin"];
 /// Everything else that the file says about an object or a part is ignored.
 const KEYS: [&str; 12] = [
