@@ -113,8 +113,11 @@ impl App {
         let mut next = value.clone();
         match kind {
             _ if key == "preview_default_view_type" => {
-                let names = std::iter::once(("auto", "Automatic")).chain(
-                    preview::VIEW_KEYS.iter().copied().zip(orca_gcode_viewer::widget::VIEWS_MENU.iter().map(|v| v.1)),
+                let names = [("auto", "Automatic"), ("last", "Last used")].into_iter().chain(
+                    preview::VIEW_NAMES
+                        .iter()
+                        .map(|v| v.1)
+                        .zip(orca_gcode_viewer::widget::VIEWS_MENU.iter().map(|v| v.1)),
                 );
                 let selected = names.clone().find(|v| v.0 == d.text(key)).map_or("Automatic", |v| v.1);
                 ComboBox::from_id_salt(key).selected_text(self.cat.tr(selected)).show_ui(ui, |ui| {

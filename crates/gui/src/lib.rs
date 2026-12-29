@@ -6,6 +6,7 @@ mod desktop;
 mod dialog;
 mod fields;
 mod filaments;
+mod files;
 mod job;
 mod links;
 pub use links::is_link;
@@ -101,9 +102,7 @@ struct App {
     preview: preview::Tab,
     home: bool,
     keys: bool,
-    focus_path: bool,
-    dialog: Option<&'static str>,
-    path: String,
+    files: files::Files,
     message: String,
 }
 impl App {
@@ -132,9 +131,7 @@ impl App {
             preview: Default::default(),
             home: false,
             keys: false,
-            focus_path: false,
-            dialog: None,
-            path: String::new(),
+            files: Default::default(),
             message: String::new(),
         }
     }
@@ -169,18 +166,32 @@ impl App {
             }
             return;
         }
+        let previous = self.editor.scene.original.clone();
         match self.editor.load(path) {
             Ok(()) => {
                 self.home = false;
                 self.desktop.log("Model opened");
-                self.desktop.remember(path);
                 self.preview.leave_file();
                 self.fit = true;
                 self.message.clear();
-                if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("3mf"))
-                    && let Err(error) = self.settings.project(&self.root, &mut self.editor.scene)
+                if self
+                    .editor
+                    .scene
+                    .original
+                    .as_ref()
+                    .is_some_and(|p| previous.as_ref().is_none_or(|old| !Arc::ptr_eq(p, old)))
                 {
-                    self.message = error.to_string();
+                    self.editor.clear_history();
+                    if !self.desktop.is_backup(path) {
+                        self.remember_project(path);
+                    } else {
+                        self.files.project = None;
+                    }
+                    if let Err(error) = self.settings.project(&self.root, &mut self.editor.scene) {
+                        self.message = error.to_string();
+                    }
+                } else {
+                    self.desktop.remember(path);
                 }
             }
             Err(e) => self.message = format!("{} — {e}", path.display()),
@@ -188,7 +199,10 @@ impl App {
     }
     fn enabled(&self, id: &str) -> bool {
         if self.editor.scene.calibration.is_some()
-            && matches!(id, "add_plate" | "save_project" | "save_project_as" | "import_model")
+            && matches!(
+                id,
+                "slice_all" | "add_plate" | "save_project" | "save_project_as" | "import_model" | "export_archive"
+            )
         {
             return false;
         }
@@ -199,20 +213,33 @@ impl App {
             return true;
         }
         if self.preview.external()
-            && matches!(id, "slice_plate" | "export_sliced_file" | "save_project" | "save_project_as")
+            && matches!(
+                id,
+                "slice_plate"
+                    | "slice_all"
+                    | "export_sliced_file"
+                    | "export_archive"
+                    | "export_stl"
+                    | "export_config"
+                    | "save_project"
+                    | "save_project_as"
+            )
         {
             return false;
         }
         if self.preview.active && self.editor.enabled(id) && !matches!(id, "new_project" | "undo" | "redo") {
             return false;
         }
-        if id == "slice_plate" {
+        if matches!(id, "slice_plate" | "slice_all") {
             return self.job.is_none() && !self.editor.scene.model.objects.is_empty();
         }
-        if id == "export_sliced_file" {
-            return self.output.as_ref().is_some_and(|o| o.0 == (self.editor.revision, self.editor.scene.current));
+        if matches!(id, "export_sliced_file" | "export_archive") {
+            return self
+                .output
+                .as_ref()
+                .is_some_and(|o| o.0.0 == self.editor.revision && o.1.contains(self.editor.scene.current));
         }
-        if matches!(id, "save_project" | "save_project_as") {
+        if matches!(id, "save_project" | "save_project_as" | "export_stl" | "export_config") {
             return !self.editor.scene.model.objects.is_empty();
         }
         matches!(
@@ -232,30 +259,31 @@ impl App {
         match id {
             "print_host_queue" => self.queue(),
             "print_plate" => self.print(),
-            "quit" => ctx.send_viewport_cmd(ViewportCommand::Close),
+            "quit" => self.request(files::Next::Close, ctx),
+            "new_project" => self.request(files::Next::New, ctx),
             "search" => {
                 self.home = false;
                 self.settings.focus_search = true;
             }
             "preferences" => self.desktop.preferences = true,
             "keyboard_shortcuts" => self.keys = true,
-            "slice_plate" => match std::env::current_exe() {
+            "slice_plate" | "slice_all" => match std::env::current_exe() {
                 Ok(exe) => {
                     self.output = None;
-                    self.job = Some(job::Job::start(self.editor.scene.clone(), self.editor.revision, exe));
+                    self.job =
+                        Some(job::Job::start(self.editor.scene.clone(), self.editor.revision, exe, id == "slice_all"));
                     self.message.clear();
                 }
                 Err(e) => self.message = e.to_string(),
             },
             "open_project" | "import_model" => match dialog::open() {
-                Ok(Some(path)) => self.load(&path),
-                Ok(None) => {}
+                Ok(paths) => self.import_paths(paths, ctx),
                 Err(e) => self.message = e,
             },
             "save_project" | "save_project_as" | "export_sliced_file" => {
-                self.dialog = Some(id);
-                self.focus_path = true;
-                self.path.clear();
+                if let Err(e) = self.save_file(id) {
+                    self.message = e;
+                }
             }
             "gizmo_move" => self.tool = Tool::Move,
             "gizmo_rotate" => self.tool = Tool::Rotate,
@@ -310,15 +338,8 @@ impl App {
                         ui.close();
                     }
                 }
-                if title == "File" && !self.desktop.recent().is_empty() {
-                    ui.menu_button(self.tr("Recent files"), |ui| {
-                        for path in self.desktop.recent() {
-                            if ui.button(&path).clicked() {
-                                self.load(Path::new(&path));
-                                ui.close();
-                            }
-                        }
-                    });
+                if title == "File" {
+                    self.file_menu(ui);
                 }
                 if title == "View" {
                     if ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective")).changed() {
@@ -421,6 +442,7 @@ impl App {
                             ("print_plate", "Print plate")
                         },
                         ("slice_plate", "Slice plate"),
+                        ("slice_all", "Slice all"),
                     ] {
                         if ui
                             .add_enabled(self.enabled(id), Button::new(self.tr(label)).min_size(vec2(105., 32.)))
@@ -531,44 +553,8 @@ impl App {
             return;
         }
         let scene = &mut self.editor.scene;
-        let [w, h, _] = scene.plates.size;
-        let fit = 0.7 * (rect.width() as f64 / w).min(rect.height() as f64 / h);
         let cam = &mut self.camera;
-        if self.fit {
-            cam.target = Vec3::from_array(scene.center().map(|x| x as f32));
-            cam.zoom = fit;
-            self.fit = false;
-        } else if let Some(previous) = self.previous_fit {
-            // Preserve the user's zoom relative to the available canvas when
-            // translated labels wrap or the sidebar is resized.
-            cam.zoom *= fit / previous;
-        }
-        self.previous_fit = Some(fit);
-        let d = r.drag_delta();
-        let action = if r.dragged_by(PointerButton::Primary) {
-            self.desktop.number("left_mouse_drag_action", 2)
-        } else if r.dragged_by(PointerButton::Middle) {
-            self.desktop.number("middle_mouse_drag_action", 1)
-        } else {
-            self.desktop.number("right_mouse_drag_action", 1)
-        };
-        if r.dragged() && action == 2 {
-            let speed = self.desktop.text("camera_orbit_mult").parse::<f32>().unwrap_or(1.) * 0.5;
-            cam.yaw += d.x * speed;
-            cam.zenith += d.y * speed;
-            if !self.desktop.flag("use_free_camera") {
-                cam.zenith = cam.zenith.clamp(0., 180.);
-            }
-        } else if r.dragged() && action == 1 {
-            cam.pan(d.x, d.y);
-        }
-        if r.hovered() {
-            cam.wheel(
-                ui.input(|i| i.raw_scroll_delta.y) as f64
-                    / if self.desktop.flag("reverse_mouse_wheel_zoom") { -40. } else { 40. },
-                0.2 * fit,
-            );
-        }
+        cam.navigate(ui, &r, scene, &mut self.fit, &mut self.previous_fit, &self.desktop);
         let m = cam.matrix(V2::new(rect.width(), rect.height()));
         if r.clicked()
             && let Some(pos) = r.interact_pointer_pos()
@@ -640,15 +626,16 @@ impl App {
     fn poll_job(&mut self) {
         let Some(job) = &mut self.job else { return };
         match job.events.try_recv() {
-            Ok(job::Event::Slicing) => job.slicing = true,
+            Ok(job::Event::Slicing) => job.progress = Some((1, 0, "Slicing".into())),
+            Ok(job::Event::Progress(n, p, msg)) => job.progress = Some((n, p, msg)),
             Ok(job::Event::Done(result)) => {
-                if job.revision != (self.editor.revision, self.editor.scene.current) {
+                if job.revision.0 != self.editor.revision {
                     self.message = "Plate changed. Slice again.".into();
                 } else {
                     match result {
                         Ok(output) => {
                             self.message = format!("Slicing complete\n{}", output.warnings);
-                            if !self.preview.external() {
+                            if !self.preview.external() && output.contains(self.editor.scene.current) {
                                 self.home = false;
                                 if let Err(e) = self.preview.sliced(&output, &self.editor) {
                                     self.message = e;
@@ -678,18 +665,14 @@ impl App {
         visuals.selection.stroke.color = Color32::WHITE;
         visuals.panel_fill = if self.dark { Color32::from_rgb(45, 45, 49) } else { Color32::WHITE };
         ctx.set_visuals(visuals);
-        for file in ctx.input(|i| i.raw.dropped_files.clone()) {
-            if let Some(p) = file.path {
-                self.load(&p);
-            }
-        }
+        self.file_input(ctx);
         if self.settings.profiles.modal.is_none()
             && self.settings.profiles.wizard.is_none()
             && !self.settings.profiles.flush
             && self.settings.pending.is_none()
             && self.settings.code.is_none()
             && !ctx.wants_keyboard_input()
-            && self.dialog.is_none()
+            && !self.files.modal()
             && !self.keys
         {
             if !self.home && ctx.input(|i| i.key_pressed(Key::Tab)) {
@@ -723,11 +706,19 @@ impl App {
         if let Some(job) = &self.job {
             TopBottomPanel::bottom("progress").show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(self.tr(if job.slicing { "Slicing" } else { "Preparing 3MF file..." }));
+                    if self.editor.scene.calibration.is_none() && ui.button(self.tr("Cancel")).clicked() {
+                        job.cancel();
+                    }
+                    if let Some((n, p, msg)) = &job.progress {
+                        ui.add(ProgressBar::new(*p as f32 / 100.).desired_width(200.).show_percentage());
+                        ui.label(format!("{} {n} · {}", self.tr("Plate"), self.tr(msg)));
+                    } else {
+                        ui.spinner();
+                        ui.label(self.tr("Preparing project…"));
+                    }
                 });
             });
-            ctx.request_repaint_after(std::time::Duration::from_millis(80));
+            ctx.request_repaint_after(std::time::Duration::from_millis(32));
         }
         if !self.message.is_empty() {
             TopBottomPanel::bottom("message").show(ctx, |ui| {
@@ -739,7 +730,7 @@ impl App {
                 });
             });
         }
-        if !self.home && !self.preview.active {
+        if !self.home && !self.preview.external() {
             self.side(ctx);
         }
         CentralPanel::default().show(ctx, |ui| {
@@ -773,48 +764,7 @@ impl App {
             });
         });
         self.keys = open;
-        if let Some(id) = self.dialog {
-            let label = "Save";
-            Window::new(self.tr(label)).collapsible(false).show(ctx, |ui| {
-                ui.label(self.tr(if id == "export_sliced_file" { "G-code" } else { "3MF" }));
-                let response = ui.text_edit_singleline(&mut self.path);
-                if std::mem::take(&mut self.focus_path) {
-                    response.request_focus();
-                }
-                if ui.button(self.tr(label)).clicked()
-                    || response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
-                {
-                    let mut path = PathBuf::from(&self.path);
-                    let export = id == "export_sliced_file";
-                    if path.extension().is_none() {
-                        path.set_extension(if export { "gcode" } else { "3mf" });
-                    }
-                    let result = if export {
-                        if self.enabled(id) {
-                            self.output.as_ref().unwrap().1.export(&path)
-                        } else {
-                            Err("Slice again before export".into())
-                        }
-                    } else {
-                        self.editor.scene.project().and_then(|v| job::save_new(&path, &v))
-                    };
-                    self.message = match result {
-                        Ok(()) => {
-                            if !export {
-                                self.desktop.saved();
-                                self.desktop.remember(&path);
-                            }
-                            format!("Saved {}", path.display())
-                        }
-                        Err(e) => e,
-                    };
-                    self.dialog = None;
-                }
-                if ui.button(self.tr("Cancel")).clicked() {
-                    self.dialog = None;
-                }
-            });
-        }
+        self.file_dialogs(ctx);
     }
 }
 impl eframe::App for App {

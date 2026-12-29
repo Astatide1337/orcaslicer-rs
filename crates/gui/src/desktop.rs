@@ -143,10 +143,13 @@ impl Desktop {
             .filter_map(|v| v.as_str().map(str::to_owned))
             .collect()
     }
+    pub fn is_backup(&self, path: &Path) -> bool {
+        self.backup.as_deref() == Some(path)
+    }
     pub fn remember(&mut self, path: &Path) {
         if self.path.is_none()
             || !(path.extension().is_some_and(|v| v.eq_ignore_ascii_case("3mf")) || self.flag("recent_models"))
-            || self.backup.as_deref() == Some(path)
+            || self.is_backup(path)
         {
             return;
         }
