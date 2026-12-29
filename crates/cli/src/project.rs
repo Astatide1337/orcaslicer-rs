@@ -48,6 +48,7 @@ pub struct Source {
     /// The changed settings of the process, of each filament and of the printer.
     pub different: Vec<String>,
     pub plates: Vec<Plate>,
+    pub assembly: Vec<(orca_plates::AssemblePlate, DynamicConfig)>,
     /// Title, author and so on.
     pub metadata: BTreeMap<String, String>,
     pub presets: Vec<EmbeddedPreset>,
@@ -71,6 +72,7 @@ impl Default for Source {
             printers: vec![],
             different: vec![],
             plates: vec![],
+            assembly: vec![],
             metadata: BTreeMap::new(),
             presets: vec![],
             parts: BTreeMap::new(),

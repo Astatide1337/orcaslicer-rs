@@ -177,6 +177,7 @@ impl Position {
 #[derive(Default)]
 struct Status {
     unknown_file: bool,
+    file_offsets_by_filament: bool,
     homing_delay: bool,
     bed: i32,
     cached_rate: Option<f32>,
@@ -475,9 +476,19 @@ impl GCodeProcessor {
         }
         self.store(kind);
     }
+    // GCodeProcessor.cpp apply_config(DynamicPrintConfig): opened files without
+    // single-extruder multi-material use one offset per filament, zero-padded.
+    // New exports instead map the filament through the physical extruder.
+    fn preview_offset(&self) -> [f64; 2] {
+        if self.status.file_offsets_by_filament {
+            self.config.extruder_offset.get(self.current.tool as usize).copied().unwrap_or_default()
+        } else {
+            *get_at(&self.config.extruder_offset, self.extruder())
+        }
+    }
     fn store(&mut self, kind: MoveType) {
         let d = self.pos.delta();
-        let extruder = self.extruder();
+        let offset = self.preview_offset();
         let v = &mut self.current;
         v.kind = kind;
         (v.acceleration, v.jerk) = self.limits[0].preview(kind, d);
@@ -495,7 +506,6 @@ impl GCodeProcessor {
         } else {
             (z - self.config.z_offset as f32 as f64) as f32
         };
-        let offset = get_at(&self.config.extruder_offset, extruder);
         v.position = [
             (x + self.plate_offset[0]) as f32 + offset[0] as f32,
             (y + self.plate_offset[1]) as f32 + offset[1] as f32,
