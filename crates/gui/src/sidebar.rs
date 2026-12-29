@@ -1,7 +1,10 @@
 //! egui equivalents of Tab, OptionsGroup and Field.
 use crate::{App, settings};
 use eframe::egui::*;
-use orca_config::{Value, defs::PRINT_CONFIG};
+use orca_config::{
+    Value,
+    defs::{Mode, PRINT_CONFIG},
+};
 use orca_presets::Kind;
 impl App {
     pub fn settings_panel(&mut self, ui: &mut Ui) {
@@ -113,6 +116,21 @@ impl App {
             }
         }
         ui.separator();
+        ui.horizontal(|ui| {
+            for (mode, name) in [(Mode::Simple, "Simple"), (Mode::Advanced, "Advanced"), (Mode::Expert, "Expert")] {
+                let label = self.tr(name);
+                ui.selectable_value(&mut self.settings.mode, mode, label);
+            }
+        });
+        let hint = self.tr("Search in preset");
+        let response = ui.add(TextEdit::singleline(&mut self.settings.query).hint_text(hint));
+        if std::mem::take(&mut self.settings.focus_search) {
+            response.request_focus();
+        }
+        if response.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+            self.settings.query.clear();
+        }
+        let query = self.settings.query.trim().to_lowercase();
         let tab = self.settings.tab;
         ui.horizontal_wrapped(|ui| {
             let mut last = "";
@@ -127,8 +145,20 @@ impl App {
         ScrollArea::vertical().id_salt("fields").auto_shrink([false, false]).show(ui, |ui| {
             let mut last = "";
             for (index, (page, group, key)) in settings::fields(tab).enumerate() {
-                if page != self.settings.page {
+                if PRINT_CONFIG.get(key).is_some_and(|d| d.mode > self.settings.mode) {
                     continue;
+                }
+                if query.is_empty() {
+                    if page != self.settings.page {
+                        continue;
+                    }
+                } else if !key.contains(&query)
+                    && !PRINT_CONFIG.get(key).is_some_and(|d| self.tr(d.label).to_lowercase().contains(&query))
+                {
+                    continue;
+                }
+                if group != last && !query.is_empty() {
+                    ui.small(self.tr(page));
                 }
                 if group != last {
                     ui.add_space(5.);

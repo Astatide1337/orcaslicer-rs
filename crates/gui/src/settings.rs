@@ -57,6 +57,9 @@ pub fn enabled(c: &DynamicConfig, k: &str) -> bool {
 }
 
 pub struct Settings {
+    pub mode: orca_config::defs::Mode,
+    pub query: String,
+    pub focus_search: bool,
     pub vendor: String,
     pub vendors: Vec<String>,
     pub bundle: Option<PresetBundle>,
@@ -80,7 +83,17 @@ impl Settings {
             .collect();
         vendors.sort();
         vendors.dedup();
-        Self { vendor: String::new(), vendors, bundle: None, tab: "Process", page: "Quality", draft: None }
+        Self {
+            mode: orca_config::defs::Mode::Expert,
+            query: String::new(),
+            focus_search: false,
+            vendor: String::new(),
+            vendors,
+            bundle: None,
+            tab: "Process",
+            page: "Quality",
+            draft: None,
+        }
     }
     pub fn load(&mut self, root: &Path, name: String) -> Result<(), String> {
         let mut context = SubstitutionContext::new(SubstitutionRule::Enable);
