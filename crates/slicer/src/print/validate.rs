@@ -142,7 +142,7 @@ impl Print {
         }
         let belt = c.belt_printer && c.enable_belt_purge_tower;
         let prisms = self.objects.iter().filter(|o| o.config.belt_purge_tower_object).count();
-        let purge = belt && !c.spiral_mode && c.filament_diameter.len() > 1 && prisms > 0;
+        let purge = self.has_belt_purge_tower();
         if belt && by_object && ids.len() > 1 {
             v.warn(issue(
                 "The belt purge tower is not generated in \"By object\" print sequence; filament changes will not be purged.",

@@ -429,6 +429,16 @@ impl Print {
     pub fn has_brim(&self) -> bool {
         self.objects.iter().any(PrintObject::has_brim)
     }
+    /// BeltPurge.cpp: a belt purge tower requires a managed object in the model.
+    pub fn has_belt_purge_tower(&self) -> bool {
+        let c = &self.settings.config;
+        c.belt_printer
+            && c.enable_belt_purge_tower
+            && !c.spiral_mode
+            && c.filament_diameter.len() > 1
+            && self.objects.iter().any(|o| o.config.belt_purge_tower_object)
+    }
+
     pub fn instance_count(&self) -> usize {
         self.objects.iter().map(|o| o.instances.len()).sum()
     }

@@ -9,7 +9,7 @@ use orca_slicer::print::grouping::NozzleGroups;
 use orca_slicer::print::tool_ordering::{SupportVolumes, WipingExtrusions};
 use orca_slicer::print::{Print, PrintSettings, Result, SupportLayer};
 use orca_toolpath::ExtrusionRole;
-use orca_wipetower::{PlannedChange, PlannedLayer, TowerData, TowerRequest, build};
+use orca_wipetower::{PlannedChange, PlannedLayer, TowerData, TowerRequest, build, compact_z, sparse};
 use std::collections::BTreeMap;
 
 /// The finished tower, in its own coordinates.
@@ -232,7 +232,50 @@ pub(crate) fn make(print: &mut Print, order: &mut tools::ToolOrdering, kind: Wip
     };
     let data = build(&request).map_err(fail)?;
     check_place(settings, &data, &shared_bed)?;
+    check_compacted_clearance(print, kind, &data)?;
     Ok(Some(Tower { data, kind, wiping, shared_bed }))
+}
+
+/// Print.cpp: use the emitted tower footprint and compacted heights for the clearance check.
+fn check_compacted_clearance(print: &Print, kind: WipeTowerType, data: &TowerData) -> Result<()> {
+    let settings = &print.settings;
+    let c = &settings.config;
+    if !skips_sparse_layers(c) || c.print_sequence != orca_config::enums::PrintSequence::ByLayer {
+        return Ok(());
+    }
+    let (angle, [x, y]) = place(settings);
+    let (sin, cos) = angle.sin_cos();
+    let (x, y) = (x + settings.origin[0], y + settings.origin[1]);
+    let [rx, ry] = data.rib_offset.map(f64::from);
+    let turn = |x, y| (cos * x - sin * y, sin * x + cos * y);
+    let project = |pos: [f32; 2]| {
+        let [u, v] = pos.map(f64::from);
+        // Type 2 applies the rib offset before rotation. Type 1 applies it after rotation.
+        let (u, v) = if kind == WipeTowerType::Type2 {
+            let (u, v) = turn(u + rx, v + ry);
+            (u + x, v + y)
+        } else {
+            let (u, v) = turn(u, v);
+            (u + x + rx, v + y + ry)
+        };
+        Point::new_scale(settings.scale, u, v)
+    };
+    let mut points = Vec::new();
+    let mut visits = Vec::new();
+    for (layer, z) in data.layers.iter().zip(compact_z(&data.layers, c.z_offset as f32)) {
+        if layer.is_empty() || sparse(layer) {
+            continue;
+        }
+        visits.push((f64::from(layer[0].print_z), f64::from(z)));
+        for change in layer {
+            for (i, extrusion) in change.extrusions.iter().enumerate() {
+                if extrusion.width != 0. || change.extrusions.get(i + 1).is_some_and(|e| e.width != 0.) {
+                    points.push(project(extrusion.pos));
+                }
+            }
+        }
+    }
+    print.validate_compacted_tower_clearance(convex_hull(points), &visits)
 }
 
 fn check_place(settings: &PrintSettings, data: &TowerData, shared_bed: &[Polygon]) -> Result<()> {
@@ -273,8 +316,7 @@ pub(crate) fn primes(c: &PrintConfig, kind: WipeTowerType) -> bool {
 /// A managed belt purge prism is a real model object. All participating objects
 /// have to agree on the phase of its layer grid before tool ordering.
 pub(crate) fn align_belt(print: &mut Print) -> Option<usize> {
-    let c = &print.settings.config;
-    if !c.belt_printer || !c.enable_belt_purge_tower || c.spiral_mode || c.filament_diameter.len() < 2 {
+    if !print.has_belt_purge_tower() {
         return None;
     }
     let prism = print.objects.iter().position(|o| o.config.belt_purge_tower_object && !o.layers.is_empty())?;
