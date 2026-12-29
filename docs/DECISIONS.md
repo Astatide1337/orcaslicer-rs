@@ -290,7 +290,10 @@ in their source language. Translate complete messages at display time.
 
 Use the existing presets AppConfig reader. A malformed configuration fails
 startup unless Windows has a valid checksummed backup. Keep the main
-configuration and backup writes inside a file lock. As in AppConfig.cpp,
+configuration and backup writes inside a file lock. Desktop resolves the
+data directory once and owns the window's AppConfig. Re-read under the
+same lock, apply changed preferences and recent paths, then export any
+pending selection into that copy before replacing the file. As in AppConfig.cpp,
 a wrong checksum alone permits a manually edited settings file.
 
 The Rust desktop sends escaped argument lists through a private data-directory
@@ -313,6 +316,18 @@ on host changes. Queue entries own private copies until completion so reslicing 
 replace a pending upload. The OctoPrint GUI queue test replays the C++ fixture 1555:2
 on 127.0.0.1. Check the remaining host limitations above.
 Discovery uses IPv4 Bonjour on explicit Browse. No vendor cloud sign-in is implemented.
+
+### Desktop calibration
+
+A calibration replaces the plate in one undoable edit. The scene retains its mode
+and parameters through undo and reslicing. The background job calls
+`export_calibrated` directly because the usual CLI snapshot does not carry
+per-layer calibration settings. Export G-code for these projects. Adding plates,
+importing and saving 3MF are unavailable while that mode is active. Flow uses
+ordinary project slicing. The Calibration menu is separate from the vendor
+calibration tab. Dialog layout, profile-switch behavior, flow wizard images,
+multi-nozzle tests and integration with devices remain open.
+
 ### Editing cuts
 
 The window supplies a plane relative to the selected instance and the first

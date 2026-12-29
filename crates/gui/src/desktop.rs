@@ -29,7 +29,7 @@ pub fn directory(data: &str) -> Option<PathBuf> {
     } else if cfg!(target_os = "macos") {
         var("HOME")?.join("Library/Application Support")
     } else {
-        var("XDG_CONFIG_HOME").or_else(|| Some(var("HOME")?.join(".config")))?
+        var("XDG_CONFIG_HOME").filter(|p| p.is_absolute()).or_else(|| Some(var("HOME")?.join(".config")))?
     };
     Some(base.join("OrcaSlicer"))
 }
@@ -38,6 +38,7 @@ pub fn directory(data: &str) -> Option<PathBuf> {
 pub struct Desktop {
     pub config: AppConfig,
     baseline: serde_json::Value,
+    pending_recent: Vec<String>,
     pub path: Option<PathBuf>,
     pub preferences: bool,
     pub about: bool,
@@ -141,7 +142,10 @@ impl Desktop {
         view
     }
     pub fn recent(&self) -> Vec<String> {
-        self.config.settings["recent_projects"]
+        Self::recent_files(&self.config)
+    }
+    fn recent_files(config: &AppConfig) -> Vec<String> {
+        config.settings["recent_projects"]
             .as_object()
             .into_iter()
             .flat_map(|m| m.values())
@@ -156,18 +160,22 @@ impl Desktop {
             return;
         }
         let name = path.to_string_lossy().into_owned();
-        let mut files = self.recent();
+        self.pending_recent.push(name.clone());
+        self.dirty = true;
+        Self::prepend(&mut self.config, name);
+    }
+    fn prepend(config: &mut AppConfig, name: String) {
+        let mut files = Self::recent_files(config);
         files.retain(|v| *v != name);
         files.insert(0, name);
-        self.config.settings["recent_projects"] = serde_json::Value::Object(
+        config.settings["recent_projects"] = serde_json::Value::Object(
             files
                 .into_iter()
-                .take(self.number("max_recent_count", 18) as usize)
+                .take(config.settings["app"]["max_recent_count"].as_str().and_then(|v| v.parse().ok()).unwrap_or(18))
                 .enumerate()
                 .map(|(i, v)| (format!("{:03}", i + 1), json!(v)))
                 .collect(),
         );
-        self.dirty = true;
     }
     fn messages(&mut self) -> io::Result<Vec<String>> {
         if self.owner.is_none() || self.last_poll.is_some_and(|t| t.elapsed() < Duration::from_millis(400)) {
@@ -195,28 +203,33 @@ impl Desktop {
         Ok(paths)
     }
     pub fn save(&mut self) -> orca_presets::Result<()> {
-        if let Some(path) = &self.path
-            && self.dirty
-        {
-            // Profile selection can be saved independently while this window is open.
-            let mut current = AppConfig::load(path)?;
-            for (key, value) in self.config.settings["app"].as_object().unwrap() {
-                if self.baseline["app"][key] != *value {
-                    current.settings["app"][key] = value.clone();
+        if self.dirty {
+            self.save_with(|_| Ok(()))?;
+        }
+        Ok(())
+    }
+    pub fn save_with(
+        &mut self,
+        edit: impl FnOnce(&mut AppConfig) -> orca_presets::Result<()>,
+    ) -> orca_presets::Result<()> {
+        if let Some(path) = &self.path {
+            self.config = AppConfig::update(path, &self.baseline, |current| {
+                for (key, value) in self.config.settings["app"].as_object().unwrap() {
+                    if self.baseline["app"][key] != *value {
+                        current.settings["app"][key] = value.clone();
+                    }
                 }
-            }
-            for key in self.baseline["app"].as_object().unwrap().keys() {
-                if self.config.settings["app"].get(key).is_none() {
-                    current.settings["app"].as_object_mut().unwrap().remove(key);
+                for key in self.baseline["app"].as_object().unwrap().keys() {
+                    if self.config.settings["app"].get(key).is_none() {
+                        current.settings["app"].as_object_mut().unwrap().remove(key);
+                    }
                 }
-            }
-            if self.baseline["recent_projects"] != self.config.settings["recent_projects"] {
-                current.settings["recent_projects"] = self.config.settings["recent_projects"].clone();
-            }
-            if !path.exists() {
-                current.settings["app"]["slicer_uuid"] = self.config.settings["app"]["slicer_uuid"].clone();
-            }
-            current.save(path)?;
+                for name in &self.pending_recent {
+                    Self::prepend(current, name.clone());
+                }
+                edit(current)
+            })?;
+            self.pending_recent.clear();
             self.baseline = self.config.settings.clone();
             self.dirty = false;
         }
@@ -332,5 +345,44 @@ fn preferences_preserve_independent_selections() -> orca_presets::Result<()> {
     let loaded = AppConfig::load(&path)?;
     assert_eq!(loaded.settings["presets"]["machine"], other.settings["presets"]["machine"]);
     assert_eq!(loaded.settings["app"]["language"], d.config.settings["app"]["language"]);
+    Ok(())
+}
+
+#[test]
+fn two_editors_keep_selections_preferences_and_recent_files() -> orca_presets::Result<()> {
+    const CHILD_DIR: &str = "ORCA_TEST_SECOND_EDITOR_DIR";
+    let mut desktop = Desktop::default();
+    if let Some(dir) = std::env::var_os(CHILD_DIR) {
+        assert!(desktop.start(Path::new(&dir), &[])?);
+        desktop.remember(Path::new("second.3mf"));
+        desktop.save_with(|app| {
+            let lock = File::options().read(true).write(true).open(Path::new(&dir).join("OrcaSlicer.conf.lock"))?;
+            assert!(matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock)));
+            app.settings["presets"]["machine"] = json!("Second printer");
+            app.settings["models"] = json!([{"vendor":"BBL","model":"A1","nozzle_diameter":"0.4"}]);
+            app.settings["app"]["backup_interval"] = json!("37");
+            Ok(())
+        })?;
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    assert!(desktop.start(dir.path(), &[])?);
+    desktop.save()?;
+    desktop.remember(Path::new("first.3mf"));
+    desktop.config.settings["app"]["language"] = json!("de_DE");
+    let status = std::process::Command::new(std::env::current_exe()?)
+        .args(["--exact", "desktop::two_editors_keep_selections_preferences_and_recent_files"])
+        .env(CHILD_DIR, dir.path())
+        .status()?;
+    assert!(status.success());
+    desktop.save()?;
+    drop(desktop);
+    let mut restarted = Desktop::default();
+    assert!(restarted.start(dir.path(), &[])?);
+    assert_eq!(restarted.text("language"), "de_DE");
+    assert_eq!(restarted.text("backup_interval"), "37");
+    assert_eq!(restarted.recent(), ["first.3mf", "second.3mf"]);
+    assert_eq!(restarted.config.settings["models"][0]["model"], "A1");
+    assert_eq!(restarted.config.settings["presets"]["machine"], "Second printer");
     Ok(())
 }

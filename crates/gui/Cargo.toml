@@ -32,5 +32,10 @@ semver = "1"
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 orca-hosts = { path = "../hosts" }
 
+orca-calibration = { path = "../calibration" }
+orca-export = { path = "../export" }
+orca-slicer.workspace = true
+
 [dev-dependencies]
 base64 = "0.22"
+flate2 = "1"
