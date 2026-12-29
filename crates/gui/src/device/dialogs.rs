@@ -614,12 +614,12 @@ impl Drying {
                 ui.label(cat.tr("This filament may not be completely dried."));
             }
             let (recommended, _) = recommended(ams, bundle, ids, printing);
-            let loaded = ams.trays.values().any(|tray| tray.exists);
-            let distortion = drying_scalar(preset, "filament_dev_ams_drying_heat_distortion_temperature", f64::MAX);
+            // Every stored spool has to stand the heat, not only the chosen filament.
+            let distortion = bundle.map_or(f64::MAX, |b| distortion(ams, b, ids, Some(preset)));
             if printing && f64::from(self.temperature) > recommended {
                 ui.label(cat.tr("This AMS is currently printing. To ensure print quality, the drying temperature cannot exceed the recommended drying temperature."));
                 valid = false;
-            } else if loaded && f64::from(self.temperature) > distortion {
+            } else if f64::from(self.temperature) > distortion {
                 ui.label(format!("{}({}℃)", cat.tr("The temperature shall not exceed the filament's heat distortion temperature"), distortion as i32));
                 valid = false;
             }
@@ -676,6 +676,51 @@ fn drying_defaults(preset: &orca_presets::Preset, kind: u8, printing: bool) -> (
     (read("filament_dev_ams_drying_temperature", 45.), read("filament_dev_ams_drying_time", 8.))
 }
 
+/// `GetFilamentDryingPreset` of a spool. Unknown filaments count as PLA.
+fn stored<'a>(
+    tray: &orca_device::AmsTray,
+    kind: u8,
+    bundle: &'a orca_presets::PresetBundle,
+    ids: &BTreeMap<String, String>,
+) -> Option<&'a orca_presets::Preset> {
+    let presets = &bundle.filaments.presets;
+    let own = presets.values().find(|p| {
+        !p.filament_id.is_empty()
+            && (p.filament_id == *ids.get(&tray.filament_id).unwrap_or(&tray.filament_id)
+                || p.setting_id == tray.setting_id && !tray.setting_id.is_empty())
+    });
+    own.filter(|_| !tray.material.is_empty()).or_else(|| pla(kind, bundle, ids))
+}
+/// The lowest temperature that softens a spool in the AMS (`update_filament_guide_info`).
+fn distortion(
+    ams: &orca_device::AmsStation,
+    bundle: &orca_presets::PresetBundle,
+    ids: &BTreeMap<String, String>,
+    chosen: Option<&orca_presets::Preset>,
+) -> f64 {
+    let spools: Vec<_> = ams.trays.values().filter(|tray| tray.exists).collect();
+    let presets = spools.iter().filter_map(|tray| stored(tray, ams.kind, bundle, ids));
+    presets
+        .chain(chosen.filter(|_| !spools.is_empty()))
+        .map(|p| drying_scalar(p, "filament_dev_ams_drying_heat_distortion_temperature", f64::MAX))
+        .fold(f64::MAX, f64::min)
+}
+fn pla<'a>(
+    kind: u8,
+    bundle: &'a orca_presets::PresetBundle,
+    ids: &BTreeMap<String, String>,
+) -> Option<&'a orca_presets::Preset> {
+    let presets = &bundle.filaments.presets;
+    let id = ids.get("GFA00").map_or("GFA00", String::as_str);
+    presets.values().find(|p| p.filament_id == id).or_else(|| {
+        presets.values().find(|p| {
+            !p.filament_id.is_empty()
+                && drying_defaults(p, kind, false).0 > 0.
+                && p.config.strings("filament_type").and_then(|v| v.first()).is_some_and(|t| t == "PLA")
+        })
+    })
+}
+
 fn recommended<'a>(
     ams: &orca_device::AmsStation,
     bundle: Option<&'a orca_presets::PresetBundle>,
@@ -683,15 +728,6 @@ fn recommended<'a>(
     printing: bool,
 ) -> (f64, Option<&'a orca_presets::Preset>) {
     let Some(bundle) = bundle else { return (f64::MAX, None) };
-    let presets = &bundle.filaments.presets;
-    let pla_id = ids.get("GFA00").map_or("GFA00", String::as_str);
-    let pla = presets.values().find(|p| p.filament_id == pla_id).or_else(|| {
-        presets.values().find(|p| {
-            !p.filament_id.is_empty()
-                && drying_defaults(p, ams.kind, printing).0 > 0.
-                && p.config.strings("filament_type").and_then(|v| v.first()).is_some_and(|t| t == "PLA")
-        })
-    });
     let limit = |preset: &orca_presets::Preset| {
         let (temperature, _) = drying_defaults(preset, ams.kind, printing);
         if printing {
@@ -706,18 +742,9 @@ fn recommended<'a>(
         .trays
         .values()
         .filter(|tray| tray.exists && !tray.material.is_empty())
-        .filter_map(|tray| {
-            presets
-                .values()
-                .find(|p| {
-                    !p.filament_id.is_empty()
-                        && (p.filament_id == *ids.get(&tray.filament_id).unwrap_or(&tray.filament_id)
-                            || p.setting_id == tray.setting_id && !tray.setting_id.is_empty())
-                })
-                .or(pla)
-        })
+        .filter_map(|tray| stored(tray, ams.kind, bundle, ids))
         .min_by(|a, b| limit(a).total_cmp(&limit(b)))
-        .or(pla);
+        .or_else(|| pla(ams.kind, bundle, ids));
     best.map_or((f64::MAX, None), |p| (limit(p), Some(p)))
 }
 
@@ -729,6 +756,34 @@ mod tests {
     fn pick_image_ids_use_all_three_color_bytes_and_ignore_transparent_pixels() {
         assert_eq!(pick_id(image::Rgba([0x23, 0x45, 0x01, 255])), Some(0x14523));
         assert_eq!(pick_id(image::Rgba([0x23, 0x45, 0x01, 0])), None);
+    }
+
+    #[test]
+    fn drying_is_limited_by_every_stored_spool() -> orca_presets::Result<()> {
+        use orca_config::{SubstitutionContext, SubstitutionRule};
+        let mut b = orca_presets::PresetBundle::default();
+        let mut context = SubstitutionContext::new(SubstitutionRule::Enable);
+        for (name, id, limit) in [("PLA", "GFA00", "55"), ("ABS", "GFB00", "100"), ("PETG", "GFG00", "70")] {
+            let data = serde_json::json!({"name": name, "version": "2.5.5", "filament_type": [name],
+                "filament_dev_ams_drying_heat_distortion_temperature": [limit]});
+            let kind = orca_presets::Kind::Filament;
+            let mut preset = b.filaments.parse_user(kind, &serde_json::to_vec(&data)?, &mut context)?;
+            preset.filament_id = id.into();
+            b.filaments.presets.insert(name.into(), preset);
+        }
+        let mut status = MachineStatus::default();
+        let mut limit = |trays: &str| {
+            let text = format!(
+                r#"{{"print":{{"command":"push_status","ams":{{"ams_exist_bits":"1","tray_exist_bits":"3","ams":[{{"id":"0","tray":[{trays}]}}]}}}}}}"#
+            );
+            status.apply(&text).unwrap();
+            distortion(&status.ams_inventory.stations["0"], &b, &BTreeMap::new(), b.filaments.find("ABS"))
+        };
+        let abs = r#"{"id":"0","tray_type":"ABS","tray_info_idx":"GFB00"}"#;
+        assert_eq!(limit(&format!(r#"{abs},{{"id":"1","tray_type":"PETG","tray_info_idx":"GFG00"}}"#)), 70.);
+        // A spool that nobody knows is treated as PLA.
+        assert_eq!(limit(&format!(r#"{abs},{{"id":"1","tray_type":"","tray_info_idx":""}}"#)), 55.);
+        Ok(())
     }
 
     #[test]

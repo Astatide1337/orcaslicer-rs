@@ -4,6 +4,7 @@ use crate::App;
 use crate::mixed_dialog::{self, MAX_SLOTS, Mixed, SLOT_KEYS};
 use eframe::egui::*;
 use orca_config::Value;
+use orca_model::custom_gcode::{Item, Type};
 use orca_presets::{PresetBundle, Result};
 
 pub fn resize(b: &mut PresetBundle, add: bool) -> Result<()> {
@@ -347,6 +348,22 @@ mod tests {
     }
 
     #[test]
+    fn tool_changes_follow_their_filament() {
+        let changes = |model: &orca_model::Model| -> Vec<(Type, u32)> {
+            model.plates_custom_gcodes[&0].gcodes.iter().map(|i| (i.kind, i.extruder)).collect()
+        };
+        let mut model = orca_model::Model::default();
+        let item = |kind, extruder| Item { print_z: 1., kind, extruder, color: String::new(), extra: String::new() };
+        let list = vec![item(Type::ToolChange, 3), item(Type::PausePrint, 3), item(Type::ToolChange, 4)];
+        model.plates_custom_gcodes.entry(0).or_default().gcodes = list.clone();
+        move_tool_changes(&mut model, Some(2), &[(2, 0), (3, 2)].into());
+        assert_eq!(changes(&model), [(Type::PausePrint, 3), (Type::ToolChange, 3)]);
+        model.plates_custom_gcodes.entry(0).or_default().gcodes = list;
+        move_tool_changes(&mut model, None, &[(2, 3), (3, 4)].into());
+        assert_eq!(changes(&model), [(Type::ToolChange, 4), (Type::PausePrint, 3), (Type::ToolChange, 5)]);
+    }
+
+    #[test]
     fn recalculation_obeys_support_and_preserves_mixed() {
         let mut c = orca_config::DynamicConfig::full_print_config();
         c.insert("filament_is_support", Value::Bools(vec![0, 1, 0]));
@@ -393,6 +410,23 @@ fn remove_slot(b: &mut PresetBundle, slot: usize) -> Result<()> {
     b.filament_names.remove(slot);
     b.resize_flush(nozzles, Some(slot));
     Ok(())
+}
+
+/// Tool changes at layers follow their filament. Those of a deleted one go (`on_filaments_delete`).
+fn move_tool_changes(
+    model: &mut orca_model::Model,
+    deleted: Option<usize>,
+    moves: &std::collections::BTreeMap<usize, usize>,
+) {
+    for info in model.plates_custom_gcodes.values_mut() {
+        let change = |item: &Item| item.kind == Type::ToolChange;
+        info.gcodes.retain(|item| !change(item) || deleted.is_none_or(|slot| item.extruder != slot as u32 + 1));
+        for item in info.gcodes.iter_mut().filter(|item| change(item) && item.extruder > 0) {
+            if let Some(slot) = moves.get(&(item.extruder as usize - 1)) {
+                item.extruder = *slot as u32 + 1;
+            }
+        }
+    }
 }
 
 impl App {
@@ -449,6 +483,7 @@ impl App {
                 } else {
                     orca_presets::publish::remap_filaments(&mut scene.model, &moves);
                 }
+                move_tool_changes(&mut scene.model, deleted, &moves);
                 scene.config = next;
                 scene.artwork = artwork;
                 scene.refresh_bed()
