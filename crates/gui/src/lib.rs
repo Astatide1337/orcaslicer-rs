@@ -19,6 +19,7 @@ mod fields;
 mod filament_grouping;
 mod filaments;
 mod files;
+mod fit;
 mod gcode_dialog;
 mod gizmo;
 mod guide;
@@ -341,7 +342,13 @@ impl App {
         if self.editor.scene.calibration.is_some()
             && matches!(
                 id,
-                "slice_all" | "add_plate" | "save_project" | "save_project_as" | "import_model" | "export_archive"
+                "slice_all"
+                    | "add_plate"
+                    | "save_project"
+                    | "save_project_as"
+                    | "import_model"
+                    | "import_zip"
+                    | "export_archive"
             )
         {
             return false;
@@ -394,6 +401,12 @@ impl App {
         if matches!(id, "slice_plate" | "slice_all") {
             return self.job.is_none() && !self.editor.scene.model.objects.is_empty();
         }
+        if id == "fit_print_volume" {
+            return !self.preview.active && !self.home && self.editor.scene.can_fit();
+        }
+        if id == "export_toolpaths" {
+            return self.preview.active && !self.home && self.preview.has_toolpaths();
+        }
         if matches!(id, "export_sliced_file" | "export_archive") {
             return self
                 .output
@@ -422,6 +435,7 @@ impl App {
                 | "search"
                 | "open_project"
                 | "import_model"
+                | "import_zip"
                 | "keyboard_shortcuts"
                 | "quit"
                 | "zoom_in"
@@ -528,6 +542,16 @@ impl App {
                 Ok(paths) => self.import_paths(paths, ctx),
                 Err(e) => self.message = e,
             },
+            "import_zip" => match dialog::pick("*.zip *.ZIP") {
+                Ok(path) => self.import_paths(path.into_iter().collect(), ctx),
+                Err(e) => self.message = e,
+            },
+            "fit_print_volume" => {
+                if let Err(e) = self.editor.edit(scene::Scene::fit_print_volume) {
+                    self.message = e;
+                }
+                self.view = None;
+            }
             "save_project" | "save_project_as" | "export_sliced_file" => {
                 if let Err(e) = self.save_file(id) {
                     self.message = e;

@@ -8,7 +8,8 @@ fn diameter(p: P, q: P, eps: f64) -> (P, f64) {
     let c = [(p[0] + q[0]) * 0.5, (p[1] + q[1]) * 0.5];
     (c, (squared(p, c).sqrt() + eps).powi(2))
 }
-pub(crate) fn enclosing(points: &[Point], eps: f64) -> Option<CircleF> {
+/// The smallest circle around all points.
+pub fn enclosing(points: &[Point], eps: f64) -> Option<CircleF> {
     let pts = points.iter().map(|p| [p.x as f64, p.y as f64]).collect::<Vec<_>>();
     let &a = pts.first()?;
     let Some(&b) = pts.get(1) else { return Some(CircleF { center: a, radius: eps }) };

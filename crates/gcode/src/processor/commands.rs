@@ -26,10 +26,10 @@ impl GCodeProcessor {
             }
             "M108" | "M135" if cmd == "M108" && flavor == Sailfish || cmd == "M135" && flavor == MakerWare => {
                 if let Some((_, id)) = line.raw.split_once('T') {
-                    self.tool(id);
+                    self.process_tool(id, None);
                 }
             }
-            t if t.starts_with(['T', 't']) => self.select_tool(&t[1..], value('H')),
+            t if t.starts_with(['T', 't']) => self.process_tool(&t[1..], value('H')),
             "G28" => {
                 let mut homed = [false; 3];
                 for word in line.raw.split(';').next().unwrap().split_ascii_whitespace().skip(1) {
@@ -70,10 +70,8 @@ impl GCodeProcessor {
                 self.status.homing_delay = true;
             }
             "G10" if flavor == RepRapFirmware && "PRSLXYZ".chars().any(|a| line.axis_pos(a).is_some()) => {
-                if let Some(t) = s
-                    && value('P').is_none_or(|x| x as i32 == self.current.tool as i32)
-                {
-                    self.current.temperature = t.max(0.);
+                if let Some(t) = s {
+                    self.heat(value('P').map_or(i32::from(self.current.tool), |x| x as i32), t.max(0.));
                 }
             }
             "G10" | "G11" => {
@@ -105,17 +103,11 @@ impl GCodeProcessor {
                     self.synchronize(0., MoveType::Noop);
                 }
                 if let Some(t) = if wait { value('R').or(s) } else { s } {
-                    let id = if self.bbl {
-                        self.current.tool as usize
-                    } else {
-                        value('T').map_or(self.current.tool as usize, |x| x as usize)
-                    };
-                    if let Some(temp) = self.tags.temps.get_mut(id) {
-                        *temp = t;
-                        if id == self.current.tool as usize {
-                            self.current.temperature = t;
-                        }
-                    }
+                    // Bambu firmware numbers its physical extruders and IDEX printers their heads here.
+                    let current = i32::from(self.current.tool);
+                    let selected = self.tags.selected.map_or(current, |id| id as i32);
+                    let tool = value('T').map(|x| x as i32).filter(|&x| x != selected);
+                    self.heat(tool.filter(|_| !self.bbl && !self.config.is_imex).unwrap_or(current), t);
                 }
             }
             "M106" if !line.has(Axis::P) || line.value(Axis::P) == 1. => {

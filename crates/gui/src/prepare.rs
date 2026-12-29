@@ -213,6 +213,15 @@ impl App {
                                         ui.close();
                                     }
                                 }
+                                let fit = Button::new(self.cat.tr("Scale to build volume"));
+                                if ui
+                                    .add_enabled(scene.can_fit(), fit)
+                                    .on_hover_text(self.cat.tr("Scale an object to fit the build volume"))
+                                    .clicked()
+                                {
+                                    command = Some("fit_print_volume");
+                                    ui.close();
+                                }
                             });
                             if let Some(focus) = ui
                                 .indent("children", |ui| {

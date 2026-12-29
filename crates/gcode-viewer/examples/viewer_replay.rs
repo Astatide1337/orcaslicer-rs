@@ -4,7 +4,7 @@ use std::{
     io::{Read, Write},
     path::Path,
 };
-fn replay(path: &Path, commands: &str, mut out: impl Write) -> std::io::Result<()> {
+fn replay(path: &Path, commands: &str, objs: bool, mut out: impl Write) -> std::io::Result<()> {
     let mut p = Preview::open(path, 1).unwrap();
     p.tools = vec![filament("#16395980"), filament("#FFA520")];
     p.colors = p.tools.clone();
@@ -91,6 +91,15 @@ fn replay(path: &Path, commands: &str, mut out: impl Write) -> std::io::Result<(
                 word!(x);
             }
         }
+        // Large plates would only repeat the same cases many million times.
+        if objs && p.vertices.len() < 20_000 {
+            let mut obj = vec![];
+            let mtl = p.write_obj(&s, "toolpaths.mtl", &mut obj)?;
+            for text in [&obj[..], mtl.as_bytes()] {
+                word!(text.len());
+                out.write_all(text)?;
+            }
+        }
     }
     Ok(())
 }
@@ -100,6 +109,7 @@ fn main() {
     replay(
         Path::new(&std::env::args_os().nth(1).unwrap()),
         &commands,
+        std::env::args_os().nth(2).is_some(),
         std::io::BufWriter::new(std::io::stdout().lock()),
     )
     .unwrap();
@@ -107,8 +117,19 @@ fn main() {
 #[test]
 fn reference() {
     let mut actual = vec![];
-    replay(Path::new("tests/small.gcode"), include_str!("../tests/settings.txt"), &mut actual).unwrap();
+    replay(Path::new("tests/small.gcode"), include_str!("../tests/settings.txt"), false, &mut actual).unwrap();
     let expected = include_bytes!("../tests/small.bin");
+    assert_eq!(actual.len(), expected.len());
+    assert_eq!(actual.iter().zip(expected).position(|(a, b)| a != b), None);
+}
+
+/// Heater commands before their tool, a manual tool change on two heads, and the toolpaths as OBJ.
+#[test]
+fn tools_and_obj() {
+    let mut actual = vec![];
+    let settings: String = include_str!("../tests/settings.txt").split_inclusive('\n').take(4).collect();
+    replay(Path::new("tests/tools.gcode"), &settings, true, &mut actual).unwrap();
+    let expected = include_bytes!("../tests/tools.bin");
     assert_eq!(actual.len(), expected.len());
     assert_eq!(actual.iter().zip(expected).position(|(a, b)| a != b), None);
 }
@@ -122,7 +143,7 @@ fn archived_plate() {
     archive.write_all(include_bytes!("../tests/small.gcode")).unwrap();
     archive.finish().unwrap();
     let mut actual = vec![];
-    replay(&path, include_str!("../tests/settings.txt"), &mut actual).unwrap();
+    replay(&path, include_str!("../tests/settings.txt"), false, &mut actual).unwrap();
     assert_eq!(actual.as_slice(), include_bytes!("../tests/small.bin"));
     assert!(Preview::open(&path, 2).is_err());
 }
@@ -150,7 +171,7 @@ fn plate_commands_round_trip() {
 #[test]
 fn missing_filament_offset() {
     let mut actual = vec![];
-    replay(Path::new("tests/offset.gcode"), include_str!("../tests/settings.txt"), &mut actual).unwrap();
+    replay(Path::new("tests/offset.gcode"), include_str!("../tests/settings.txt"), false, &mut actual).unwrap();
     let expected = include_bytes!("../tests/offset.bin");
     assert_eq!(actual.len(), expected.len());
     assert_eq!(actual.iter().zip(expected).position(|(a, b)| a != b), None);

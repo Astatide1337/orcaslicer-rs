@@ -1,5 +1,6 @@
 //! Native preview. Indices in layer and move intervals are inclusive, as in libvgcode.
 mod color;
+mod obj;
 pub use color::*;
 #[cfg(feature = "desktop")]
 pub mod render;

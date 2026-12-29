@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory(prefix="viewer-") as tmp:
                            for v in rng.sample(range(17), 17)).encode()
         with tempfile.TemporaryFile() as ref, tempfile.TemporaryFile() as rust:
             subprocess.run([oracle, resources, path], input=commands, stdout=ref, check=True)
-            subprocess.run([Path(os.environ.get("CARGO_TARGET_DIR","target"))/"release/examples/viewer_replay", path], input=commands, stdout=rust, check=True)
+            subprocess.run([Path(os.environ.get("CARGO_TARGET_DIR","target"))/"release/examples/viewer_replay", path, "obj"], input=commands, stdout=rust, check=True)
             ref.seek(0)
             rust.seek(0)
             offset = 0

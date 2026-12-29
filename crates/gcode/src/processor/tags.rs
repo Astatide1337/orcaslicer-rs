@@ -18,6 +18,8 @@ pub(super) struct Tags {
     pub tool: Option<usize>,
     pub loaded: bool,
     pub last: std::collections::BTreeMap<usize, usize>,
+    /// The tool of the last T command, also one that the file has no filament for.
+    pub selected: Option<usize>,
     pub remaining: std::collections::BTreeMap<usize, f32>,
 }
 #[derive(Debug)]
@@ -110,7 +112,7 @@ impl GCodeProcessor {
         } else if self.config.manual_filament_change
             && let Some(t) = text.strip_prefix(" MANUAL_TOOL_CHANGE T")
         {
-            self.tool(t);
+            self.process_tool(t, None);
         } else if text.starts_with(tag("COLOR_CHANGE", " COLOR_CHANGE")) {
             let mut parts = text.split(',').filter(|x| !x.is_empty()).skip(1);
             let id = if let Some(t) = parts.next().and_then(|x| x.strip_prefix('T')) {
@@ -245,6 +247,22 @@ impl GCodeProcessor {
             time += t;
         }
         self.store_tool_change(id, time);
+    }
+    pub(super) fn process_tool(&mut self, text: &str, nozzle: Option<f32>) {
+        let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+        if let Some(id) = text[..digits].parse().ok().filter(|&id| id < 255) {
+            self.tags.selected = Some(id);
+        }
+        self.select_tool(text, nozzle);
+    }
+    /// The temperature of a filament, which it keeps until its tool is selected.
+    pub(super) fn heat(&mut self, id: i32, temperature: f32) {
+        if let Some(temp) = usize::try_from(id).ok().and_then(|id| self.tags.temps.get_mut(id)) {
+            *temp = temperature;
+            if id == i32::from(self.current.tool) {
+                self.current.temperature = temperature;
+            }
+        }
     }
     pub(super) fn store_tool_change(&mut self, id: usize, time: f32) {
         self.current.color = self.tags.colors[id];

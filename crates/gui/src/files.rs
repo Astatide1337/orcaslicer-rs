@@ -171,6 +171,7 @@ impl App {
             "export_stl" => "stl",
             "export_drc" => "drc",
             "export_config" => "json",
+            "export_toolpaths" => "obj",
             "export_sliced_file" => "gcode",
             "export_archive" => "gcode.3mf",
             _ => "3mf",
@@ -211,6 +212,7 @@ impl App {
                 )?;
             }
             "export_stl" | "export_drc" => mesh_export::write_one(&self.editor.scene.model, path, self.drc_bits())?,
+            "export_toolpaths" => self.preview.export_obj(path)?,
             "export_project" => replace(path, &self.editor.scene.project_bytes(true)?)?,
             "export_config" => {
                 let mut c = self.editor.scene.config.clone();
@@ -249,11 +251,16 @@ impl App {
                 }
             }
         });
+        if ui.add_enabled(self.enabled("import_zip"), Button::new(self.tr("Import ZIP Archive"))).clicked() {
+            ui.close();
+            self.action("import_zip", ui.ctx());
+        }
         for (id, label) in [
             ("export_stl", "Export all objects as one STL"),
             ("export_drc", "Export all objects as one DRC"),
             ("export_config", "Export Config"),
             ("export_archive", "Export plate sliced file"),
+            ("export_toolpaths", "Export toolpaths as OBJ"),
         ] {
             if ui.add_enabled(self.enabled(id), Button::new(self.tr(label))).clicked() {
                 ui.close();
