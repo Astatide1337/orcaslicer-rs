@@ -369,8 +369,8 @@ src/libslic3r/IMEXHelpers.cpp	689	partial	crates/export/src/imex.rs	oracle/expor
 src/libslic3r/IMEXHelpers.hpp	597	partial	crates/export/src/imex.rs	oracle/export/compare.py s931
 src/libslic3r/IMEXZones.cpp	379	partial	crates/export/src/imex.rs	oracle/export/compare.py s931
 src/libslic3r/IMEXZones.hpp	94	partial	crates/export/src/imex.rs	oracle/export/compare.py s931
-src/libslic3r/InstanceLock.cpp	170	todo		
-src/libslic3r/InstanceLock.hpp	60	todo		
+src/libslic3r/InstanceLock.cpp	170	partial	orca-presets,orca-gui	App config save and GUI ownership use std File::lock/try_lock; upstream reentrant timeout/deferred writes and preset operation locks remain open
+src/libslic3r/InstanceLock.hpp	60	partial	orca-presets,orca-gui	App config save and GUI ownership use std File::lock/try_lock; upstream reentrant timeout/deferred writes and preset operation locks remain open
 src/libslic3r/Int128.hpp	301	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/IntersectionPoints.cpp	51	todo		
 src/libslic3r/IntersectionPoints.hpp	28	todo		
@@ -383,8 +383,8 @@ src/libslic3r/LayerRegion.cpp	1139	partial	crates/slicer/src/print	oracle/print/
 src/libslic3r/LifecycleEvents.hpp	249	todo		
 src/libslic3r/Line.cpp	150	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Line.hpp	342	partial	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/LocalesUtils.cpp	157	todo		
-src/libslic3r/LocalesUtils.hpp	60	todo		
+src/libslic3r/LocalesUtils.cpp	157	partial	orca-config,orca-project	Rust numeric parsing and formatting require no C locale guard; upstream permissive prefix parse and default %g precision not yet compared
+src/libslic3r/LocalesUtils.hpp	60	partial	orca-config,orca-project	Rust numeric parsing and formatting require no C locale guard; upstream permissive prefix parse and default %g precision not yet compared
 src/libslic3r/MTUtils.hpp	143	todo		
 src/libslic3r/MacUtils.hpp	10	todo		
 src/libslic3r/MacUtils.mm	23	todo		
@@ -591,8 +591,8 @@ src/libslic3r/TextureToColor/TextureToColor.hpp	110	todo
 src/libslic3r/TextureToColor/TriMesh.hpp	31	todo		
 src/libslic3r/Thread.cpp	289	todo		
 src/libslic3r/Thread.hpp	78	todo		
-src/libslic3r/Time.cpp	313	todo		
-src/libslic3r/Time.hpp	80	todo		
+src/libslic3r/Time.cpp	313	partial	orca-config,orca-export,orca-sla	Locale-independent wall-clock placeholder and G-code header time, SLA archive consumes caller-supplied UTC time; backup filename and parse helpers open
+src/libslic3r/Time.hpp	80	partial	orca-config,orca-export,orca-sla	Locale-independent wall-clock placeholder and G-code header time, SLA archive consumes caller-supplied UTC time; backup filename and parse helpers open
 src/libslic3r/Timer.cpp	23	todo		
 src/libslic3r/Timer.hpp	94	todo		
 src/libslic3r/TriangleMesh.cpp	1829	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/solids.sh oracle/geometry/hulls.sh
