@@ -275,7 +275,9 @@ impl Exporter<'_> {
         if on(&c.enable_pressure_advance, i) {
             let value = *get_at(&c.pressure_advance, i);
             self.pa_reset = Some(value);
-            out.push_str(&self.writer.set_pressure_advance(value, -1));
+            let tool =
+                if self.imex.parallel() { c.physical_extruder_map.get(filament).copied().unwrap_or(-1) } else { -1 };
+            out.push_str(&self.writer.set_pressure_advance(value, tool));
         }
     }
 
@@ -291,7 +293,10 @@ impl Exporter<'_> {
         } else {
             self.announce(filament);
             let nozzle = self.extruder_id(filament) as i32;
-            out.push_str(&self.writer.toolchange(filament, nozzle));
+            let command = self.writer.toolchange(filament, nozzle);
+            if !self.imex.suppress_initial(self.toolchange_count) {
+                out.push_str(&command);
+            }
             self.refresh_column();
             if !out.is_empty() {
                 self.restore_temperature(&mut out, filament);
@@ -315,7 +320,13 @@ impl Exporter<'_> {
         let (c, order) = (self.c, &self.plate.tools);
         let z = self.current.map_or(self.writer.position[2], |l| l.print_z);
         let mut temperature = 0;
-        if order.layers.is_empty() || !order.is_last_extrusion_layer(z, filament as u32) {
+        let heater = crate::imex::heater(c, filament);
+        let shared_active = c.is_imex
+            && order
+                .all
+                .iter()
+                .any(|&f| crate::imex::heater(c, f as usize) == heater && !order.is_last_extrusion_layer(z, f));
+        if order.layers.is_empty() || !order.is_last_extrusion_layer(z, filament as u32) || shared_active {
             temperature = *get_at(&c.idle_temperature, filament);
             if temperature == 0 {
                 if c.standby_temperature_delta == 0 {
@@ -352,7 +363,9 @@ impl Exporter<'_> {
                 out.push_str(&self.custom_gcode("filament_end_gcode", template, old, Some(&config)));
                 end_line(&mut out);
             }
-            if self.ooze_prevention {
+            let shared = c.is_imex
+                && c.physical_extruder_map.get(old).is_some_and(|h| Some(h) == c.physical_extruder_map.get(filament));
+            if self.ooze_prevention && !shared {
                 self.cool_down(&mut out, old);
             }
         }
@@ -400,7 +413,9 @@ impl Exporter<'_> {
         }
         let command = self.writer.toolchange(filament, self.nozzle_id(filament));
         self.refresh_column();
-        if !changes_tool(&change, self.writer.toolchange_prefix(), filament) {
+        if !self.imex.suppress_initial(self.toolchange_count)
+            && !changes_tool(&change, self.writer.toolchange_prefix(), filament)
+        {
             out.push_str(&command);
         }
         self.restore_temperature(&mut out, filament);

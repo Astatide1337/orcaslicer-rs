@@ -30,11 +30,11 @@ def drive():
         x.XFlush(display)
         time.sleep(delay)
 
-    def click(a, b):
+    def click(a, b, button=1):
         test.XTestFakeMotionEvent(display, -1, a, b, 0)
         flush(.35)
         for on in (1, 0):
-            test.XTestFakeButtonEvent(display, 1, on, 0)
+            test.XTestFakeButtonEvent(display, button, on, 0)
             flush(.35)
 
     def key(name):
@@ -95,6 +95,36 @@ def drive():
             until(lambda: (root / 'OrcaSlicer/OrcaSlicer.conf').is_file())
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_LAYERS'):
+                click(970, 90)
+                capture('placement')
+                click(1010, 185)
+                flush(.8)
+                capture('layers')
+                click(693, 329)
+                flush(.5)
+                capture('layer_stroke')
+                key('Escape')
+                flush(.6)
+                click(49, 125, 3)
+                capture('plate_menu')
+                click(87, 141)
+                flush(.7)
+                capture('plate_settings')
+                return
+            if os.environ.get('ORCA_GUI_OBJECTS'):
+                click(112, 145, 3)
+                capture('object_menu')
+                key('Escape')
+                flush(.5)
+                key('KP_Add')
+                flush(.7)
+                capture('instances')
+                click(105, 188)
+                key('Right')
+                flush(.6)
+                capture('instance_move')
+                return
             if os.environ.get('ORCA_GUI_PREPARE'):
                 key('l')
                 time.sleep(1)
@@ -117,7 +147,7 @@ def drive():
                 capture('all')
                 click(42, 254)
                 click(94, 10)  # View
-                click(90, 267)  # Enable dark Mode
+                click(90, 330)  # Enable dark Mode
                 config = root / 'OrcaSlicer/OrcaSlicer.conf'
                 until(lambda: json.loads(config.read_text())['app'].get('dark_color_mode') == '1')
                 click(510, 440)

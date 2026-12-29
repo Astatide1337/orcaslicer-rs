@@ -59,7 +59,7 @@ impl App {
     fn plate_dialog(&mut self, ctx: &Context) {
         let panels = &mut self.prepare.panels;
         if let Some(index) = panels.request.take() {
-            let p = &self.editor.scene.plates.plates[index];
+            let Some(p) = self.editor.scene.plates.plates.get(index) else { return };
             panels.draft = Some(Plate {
                 index,
                 revision: self.editor.revision,
@@ -79,7 +79,46 @@ impl App {
                 ui.text_edit_singleline(&mut p.name);
             });
             ui.checkbox(&mut p.locked, cat.tr("Lock"));
-            for key in ["curr_bed_type", "print_sequence", "spiral_mode", "skirt_start_angle", "filament_map_mode"] {
+            for (key, label, inherit) in [
+                ("curr_bed_type", "Bed type", "Same as Global Plate Type"),
+                ("print_sequence", "Print sequence", "Same as Global Print Sequence"),
+                ("spiral_mode", "Spiral vase", "Same as Global"),
+            ] {
+                let Some(def) = PRINT_CONFIG.get(key) else { continue };
+                let Some(base) = self.editor.scene.config.get(key) else { continue };
+                let options: Vec<_> = if key == "spiral_mode" {
+                    vec![("1", "Enable"), ("0", "Disable")]
+                } else {
+                    def.enum_values
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, v)| !v.is_empty() && (key != "print_sequence" || *i < 2))
+                        .map(|(i, &v)| (v, def.enum_labels.get(i).copied().unwrap_or(v)))
+                        .collect()
+                };
+                let value = p.config.get(key).and_then(|v| fields::text(v, 0));
+                let current =
+                    options.iter().find(|(v, _)| Some(*v) == value.as_deref()).map_or(inherit, |(_, label)| *label);
+                ui.horizontal(|ui| {
+                    ui.add_sized([130., 20.], Label::new(cat.tr(label)));
+                    ComboBox::from_id_salt(key).width(240.).selected_text(cat.tr(current)).show_ui(ui, |ui| {
+                        if ui.selectable_label(current == inherit, cat.tr(inherit)).clicked() {
+                            p.config.remove(key);
+                        }
+                        for (v, name) in options {
+                            if ui.selectable_label(Some(v) == value.as_deref(), cat.tr(name)).clicked() {
+                                match fields::parse(base, 0, v) {
+                                    Ok(option) => {
+                                        p.config.insert(key, option);
+                                    }
+                                    Err(e) => self.message = e,
+                                }
+                            }
+                        }
+                    });
+                });
+            }
+            for key in ["skirt_start_angle", "filament_map_mode"] {
                 let Some(def) = PRINT_CONFIG.get(key) else { continue };
                 let Some(base) = self.editor.scene.config.get(key) else { continue };
                 let option = p.config.get(key).unwrap_or(base);

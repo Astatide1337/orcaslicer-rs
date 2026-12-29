@@ -104,6 +104,7 @@ pub struct Exporter<'a> {
     /// Where the coordinates of the paths begin, in G-code coordinates.
     pub origin: [f64; 2],
     pub last_pos: Point,
+    pub(crate) imex: crate::imex::Mode,
     pub last_pos_defined: bool,
     pub(crate) spaces: Vec<crate::exclusion::Space>,
     pub startup: Option<orca_gcode::processor::PositionState>,
@@ -218,7 +219,8 @@ impl<'a> Exporter<'a> {
                 writer.kinematics.build_volume_max = belt.printable_max;
             }
         }
-        writer.offset = [settings.origin[0], settings.origin[1]];
+        let imex = crate::imex::Mode::new(print);
+        writer.offset = [0, 1].map(|i| settings.origin[i] + imex.offset[i]);
         writer.full_gcode_comment = c.gcode_comments;
         writer.bbl = settings.is_bbl_printer;
         let compensation = &c.small_area_infill_flow_compensation_model;
@@ -233,6 +235,7 @@ impl<'a> Exporter<'a> {
             scale: settings.scale,
             origin: [0.; 2],
             last_pos: Point::default(),
+            imex,
             last_pos_defined: false,
             spaces: crate::exclusion::Space::spaces(settings),
             startup: None,

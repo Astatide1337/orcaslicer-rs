@@ -109,7 +109,7 @@ impl Exporter<'_> {
         if self.bbl() || flavor != GCodeFlavor::Klipper && !uses_m486(flavor) {
             return Ok(out);
         }
-        let plate = self.print.settings.origin;
+        let plate = self.writer.offset;
         let point = |x: f64, y: f64| format!("{},{}", ostream_f64(x - plate[0]), ostream_f64(y - plate[1]));
         for (o, object) in self.print.objects.iter().enumerate() {
             for (i, instance) in object.instances.iter().enumerate() {
