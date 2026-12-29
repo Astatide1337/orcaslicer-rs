@@ -377,6 +377,9 @@ impl Gizmo {
             measure::pick(&measure::patches(mesh, |_, _| true)?, h.face, h.local, h.world, self.id == "gizmo_assembly")?
                 .ok_or("No feature on this face")?
         };
+        if matches!(feature, Picked::Plane{origin,..} if !DVec3::from(origin).is_finite()) {
+            return Err("The selected plane has an open boundary".into());
+        }
         if self.picks.len() == 2 {
             self.picks.clear()
         }
