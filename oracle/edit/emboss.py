@@ -14,3 +14,11 @@ for i in range(int(sys.argv[2])):
         print("svg",rng.randrange(1,100),rng.randrange(10,1000),f'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><path d="{path}"/></svg>')
     else:
         print("text",font,rng.randrange(5,30),rng.randrange(-10,20),''.join(rng.choices('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',k=5)))
+
+# In the replay protocol | advances the baseline and ~ advances four spaces.
+# Pass a CFF font as argument 3 to exercise cubic outlines too.
+for face in [font, *sys.argv[3:]]:
+    for i in range(int(sys.argv[2])):
+        word = '|'.join(''.join(rng.choices('abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ~',
+                                           k=rng.randrange(1,7))) for _ in range(rng.randrange(2,5)))
+        print('text',face,rng.randrange(5,35),rng.randrange(-10,22),word)

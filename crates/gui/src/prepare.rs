@@ -4,6 +4,9 @@ use crate::fields::Scope;
 
 #[derive(Default)]
 pub(super) struct Prepare {
+    pub layers: Option<layers::Layers>,
+    pub panels: plate_controls::Panels,
+    pub parameters: parameters::Parameters,
     pub tree: tree::Tree,
     pub collapsed: bool,
     pub labels: bool,
@@ -13,6 +16,8 @@ pub(super) struct Prepare {
 
     pub wireframe: bool,
     pub search: Option<String>,
+    pub pending: Option<edit_worker::Pending>,
+    pub ear_drag: Option<ears::Drag>,
     pub operation: Option<(usize, u64, operations::Operation)>,
     #[cfg(test)]
     pub x_field: Option<Id>,
@@ -67,10 +72,16 @@ impl App {
                 }
                 ui.push_id(plate, |ui| {
                     if valid {
-                        let response = ui.selectable_label(
-                            plate == scene.current,
-                            format!("{} {}", self.cat.tr("Plate"), plate + 1),
-                        );
+                        let response = ui.selectable_label(plate == scene.current, {
+                            let p = &scene.plates.plates[plate];
+                            format!(
+                                "{} {} {} {}",
+                                self.cat.tr("Plate"),
+                                plate + 1,
+                                p.name,
+                                if p.locked { "🔒" } else { "" }
+                            )
+                        });
                         if response.clicked() || response.secondary_clicked() {
                             scene.current = plate;
                             scene.focus = None;
@@ -79,6 +90,10 @@ impl App {
                             self.view = None;
                         }
                         response.context_menu(|ui| {
+                            if ui.button(self.cat.tr("Plate Settings")).clicked() {
+                                self.prepare.panels.request = Some(plate);
+                                ui.close();
+                            }
                             ui.menu_button(self.cat.tr("Add Primitive"), |ui| {
                                 choices.shapes(ui, &self.cat, side, None)
                             });

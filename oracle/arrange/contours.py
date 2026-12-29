@@ -29,7 +29,7 @@ def request(rng, pool, fixed):
 def run(program, lines):
     parts = [lines[i::6] for i in range(6)]
     one = lambda part: [l[l.index('RESULT'):] for l in subprocess.run([program], input='\n'.join(part) + '\n', capture_output=True, text=True).stdout.split('\n') if 'RESULT' in l]
-    with ThreadPoolExecutor(6) as pool: done = list(pool.map(one, parts))
+    with ThreadPoolExecutor(int(os.environ.get('ORCA_JOBS', '6'))) as pool: done = list(pool.map(one, parts))
     return [done[i % 6][i // 6] if i // 6 < len(done[i % 6]) else 'missing' for i in range(len(lines))]
 if __name__ == '__main__':
     seed, count, step, replay = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], sys.argv[4]

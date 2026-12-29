@@ -34,6 +34,8 @@ mod step;
 pub use step::{StepOptions, load_step, load_step_exact, load_step_with_options};
 mod fbx;
 pub use fbx::load_fbx;
+pub mod color;
+pub mod color_split;
 mod mesh;
 mod paint;
 mod texture;

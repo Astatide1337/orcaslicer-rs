@@ -275,3 +275,35 @@ for name in ('tick_box', 'tick_offset', 'icon_size'):
     if f'vec2({a}., {b}.)' not in widget and not all(f'side * {x}.' in widget for x in (a, b)):
         sys.exit(f'Tick dimensions differ for {name}')
 print('Nine option texts, tick icons and dimensions matched')
+
+grid = (gui / 'GUI_ObjectTable.cpp').read_text().split('void ObjectGridTable::init_cols(')[1].split('\n}')[0]
+grid = re.sub(r'/\*.*?\*/|//[^\n]*', '', grid, flags=re.S)
+cpp_columns = [key for key in re.findall(r'new ObjectGridCol\(\w+,\s*"([^"]+)"', grid)
+               if not key.endswith('_reset')]
+summary = (out / 'parameters.rs').read_text().split('const SUMMARY:')[1].split('=', 1)[1].split(';', 1)[0]
+rust_columns = re.findall(r'"([^"]+)"', summary)
+if not cpp_columns or cpp_columns != rust_columns:
+    sys.exit(f'Parameter table: {cpp_columns} != {rust_columns}')
+print(len(cpp_columns), 'object table data columns matched')
+dialogs = (out / 'preset_dialogs.rs').read_text() + (out / 'profiles.rs').read_text()
+for unit, labels in {
+    'CreatePresetsDialog': ['Create Printer/Nozzle', 'Create Filament', 'Create Printer',
+                            'Create Nozzle for Existing Printer', 'Nozzle Diameter', 'Printable Space',
+                            'Create Based on Current Filament', 'Create Based on Current Printer',
+                            'Vendor', 'Type', 'Serial', 'Filament serial missing; please input serial.'],
+    'MainFrame': ['Import Configs', 'Export Preset Bundle'],
+    'FilamentPickerDialog': ['Select Filament', 'Custom Color'],
+    'SyncAmsInfoDialog': ['Synchronize AMS Filament Information', 'Mapping', 'Overwriting'],
+    'UnsavedChangesDialog': ['Compare presets', 'Transfer values from left to right', 'Transfer', 'Save'],
+}.items():
+    source = (gui / (unit + '.cpp')).read_text()
+    for label in labels:
+        if f'"{label}"' not in source or f'"{label}"' not in dialogs:
+            sys.exit(f'{unit} label differs: {label}')
+    print(unit, len(labels), 'preset labels matched')
+archive = (gui / 'ExportPresetBundleDialog.cpp').read_text()
+host_fields = re.findall(r'config.erase\("([^"]+)"\)', archive)
+secure = Path('crates/presets/src/bundle.rs').read_text().split('fn remove_host_settings', 1)[1].split('fn full_config_secure', 1)[0]
+if not host_fields or host_fields != re.findall(r'"([^"]+)"', secure):
+    sys.exit('Printer bundle host redaction fields differ')
+print(len(host_fields), 'host fields matched')

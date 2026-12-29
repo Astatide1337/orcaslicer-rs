@@ -12,6 +12,8 @@ int main(){
     int mask,tile,blend,passes,projection;float fade;
     std::string hex,path;
     while(std::cin>>x>>y>>z>>maxedge>>depth>>scale>>angle>>mid>>mask>>tile>>blend>>strength>>passes>>projection>>fade>>hex>>path){
+        bool color=projection>=10;
+        if(color)projection-=10;
         TriangleMesh orig;
         if(path!="-"){
             if(!orig.ReadSTLFile(path.c_str())){std::cout<<"load-error\n";continue;}
@@ -26,6 +28,7 @@ int main(){
             data[slot]=selector.serialize();
             TextureDisplacementLayer l;
             l.projection_method=TextureProjectionMethod(projection);l.edge_smoothing=fade>0;l.edge_smoothing_amount=fade;
+            l.color_enabled=color;
             l.slot=slot;l.depth_mm=depth;l.tiling_scale=scale;l.rotation_deg=angle;l.midlevel=mid;
             l.tile_enabled=tile!=0;l.tile_method=TextureTileMethod(tile==2);l.invert=slot==1;
             l.blend_mode=TextureBlendMode(blend);
@@ -36,10 +39,20 @@ int main(){
         TextureDisplacementOptions opt;
         opt.pipeline_v2=false;opt.displace_border=(mask&1);opt.smooth_enabled=passes>0;
         opt.smooth_iterations=passes;opt.smooth_strength=strength;
-        auto mesh=build_texture_displacement(m.its,layers,data,opt);
+        std::vector<Vec2f> uv;
+        if(projection==5)for(size_t i=0;i<3*m.its.indices.size();++i)
+            uv.emplace_back(float(i%11)/10.f,float((i*3)%17)/16.f);
+        TextureColorRequest request;
+        std::vector<uint8_t> colors;
+        request.out_triangle=&colors;
+        request.min_color_region_mm2=0;
+        request.quantize=[](const Vec3f& v){return int((v.x()+2*v.y()+3*v.z())*5.f);};
+        auto mesh=build_texture_displacement(m.its,layers,data,opt,{},color?&request:nullptr,
+            Transform3d::Identity(),nullptr,nullptr,uv.empty()?nullptr:&uv);
         std::cout<<std::hex<<mesh.vertices.size()<<" "<<mesh.indices.size();
         for(auto &v:mesh.vertices)for(float a:v){uint32_t bits;std::memcpy(&bits,&a,4);std::cout<<" "<<bits;}
         for(auto &f:mesh.indices)for(int a:f)std::cout<<" "<<a;
+        if(color)for(auto c:colors)std::cout<<" "<<int(c);
         std::cout<<"\n";
     }
 }

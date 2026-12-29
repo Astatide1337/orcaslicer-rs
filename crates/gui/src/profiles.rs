@@ -10,12 +10,15 @@ use eframe::egui::*;
 use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule};
 use orca_presets::{Kind, PresetBundle, Result};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
 
 #[derive(Default)]
 pub struct Profiles {
+    transfer: BTreeMap<Kind, BTreeSet<String>>,
+    pub tools: crate::preset_dialogs::Tools,
     pub data: Option<PathBuf>,
     pub user: PathBuf,
     pub modal: Option<Dialog>,
@@ -38,8 +41,8 @@ pub struct Switch {
     pub slot: usize,
 }
 pub enum Dialog {
-    Unsaved(Switch, Kind),
-    Save(Kind, String, Option<Switch>),
+    Unsaved(Switch, Kind, BTreeSet<String>),
+    Save(Kind, String, Option<(Switch, BTreeSet<String>)>),
     Delete(Kind, String),
 }
 pub fn kind_name(kind: Kind) -> &'static str {
@@ -264,7 +267,10 @@ impl App {
         self.fit = true;
         self.settings.persist(&mut self.desktop)
     }
-    pub fn choose(&mut self, switch: Switch, keep: bool) -> Result<()> {
+    pub fn choose(&mut self, switch: Switch, continuing: bool) -> Result<()> {
+        if !continuing {
+            self.settings.profiles.transfer.clear();
+        }
         let b = self.settings.bundle.as_mut().ok_or("No preset selected")?;
         if switch.kind == Kind::Filament
             && b.filament_names.get(switch.slot) == Some(&switch.name)
@@ -282,13 +288,14 @@ impl App {
             let coll = b.collection(kind);
             let dirty = coll.dirty_options();
             if !dirty.is_empty() {
-                if !keep {
-                    self.settings.profiles.modal = Some(Dialog::Unsaved(switch, kind));
+                if !self.settings.profiles.transfer.contains_key(&kind) {
+                    self.settings.profiles.modal = Some(Dialog::Unsaved(switch, kind, dirty.into_iter().collect()));
                     return Ok(());
                 }
-                changes.push((kind, dirty, coll.selected()?.config.clone()));
+                changes.push((kind, self.settings.profiles.transfer[&kind].clone(), coll.selected()?.config.clone()));
             }
         }
+        self.settings.profiles.transfer.clear();
         match switch.kind {
             Kind::Machine => {
                 if self.desktop.flag("remember_printer_config")
@@ -318,6 +325,10 @@ impl App {
             }
         }
         for (kind, keys, c) in changes {
+            // select_printer may keep a compatible process or filament selected.
+            // Reset that edited copy before applying the checked rows.
+            let coll = b.collection_mut(kind);
+            coll.select(&coll.selected()?.name.clone(), true)?;
             if let Some(p) = b.collection_mut(kind).edited.as_mut() {
                 p.config.apply_only(&c, keys.iter().map(String::as_str), true)?;
             }
@@ -333,20 +344,48 @@ impl App {
         Modal::new(Id::new("preset change")).show(ctx, |ui| {
             ui.set_max_width(430.);
             match &mut dialog {
-                Dialog::Unsaved(_, kind) => {
+                Dialog::Unsaved(switch, kind, keys) => {
                     ui.heading(self.tr("Unsaved Changes"));
                     if let Some(b) = &self.settings.bundle {
                         let coll = b.collection(*kind);
-                        if let Ok(p) = coll.selected() {
-                            ui.label(&p.name);
-                        }
-                        for key in coll.dirty_options() {
-                            ui.label(key);
+                        if let Ok(p) = coll.selected()
+                            && let Some(saved) = coll.find(&p.name)
+                        {
+                            ui.label(format!("{} → {}", p.name, switch.name));
+                            ScrollArea::vertical().max_height(300.).show(ui, |ui| {
+                                Grid::new("unsaved options").striped(true).max_col_width(150.).show(ui, |ui| {
+                                    for h in ["Option", "Old value", "New value"] {
+                                        ui.strong(self.tr(h));
+                                    }
+                                    ui.end_row();
+                                    for key in coll.dirty_options() {
+                                        let mut on = keys.contains(&key);
+                                        if ui.checkbox(&mut on, &key).changed() {
+                                            if on {
+                                                keys.insert(key.clone());
+                                            } else {
+                                                keys.remove(&key);
+                                            }
+                                        }
+                                        for config in [&saved.config, &p.config] {
+                                            let value = crate::preset_dialogs::option_text(config, &key);
+                                            ui.add(Label::new(&value).truncate()).on_hover_text(value);
+                                        }
+                                        ui.end_row();
+                                    }
+                                });
+                            });
                         }
                     }
                     ui.horizontal(|ui| {
-                        for action in ["Keep", "Discard", "Save", "Cancel"] {
-                            if ui.button(self.tr(action)).clicked() {
+                        for action in ["Transfer", "Save", "Discard", "Cancel"] {
+                            if ui
+                                .add_enabled(
+                                    !keys.is_empty() || matches!(action, "Discard" | "Cancel"),
+                                    Button::new(self.tr(action)),
+                                )
+                                .clicked()
+                            {
                                 answer = Some(action);
                             }
                         }
@@ -382,44 +421,58 @@ impl App {
             self.settings.profiles.modal = Some(dialog);
             return;
         };
-        let result = (|| -> Result<()> {
-            match (dialog, answer) {
-                (Dialog::Unsaved(s, _), "Keep") => self.choose(s, true)?,
-                (Dialog::Unsaved(s, k), "Discard") => {
-                    let coll = self.settings.bundle.as_mut().unwrap().collection_mut(k);
-                    coll.select(&coll.selected()?.name.clone(), true)?;
-                    self.choose(s, false)?;
-                }
-                (Dialog::Unsaved(s, k), "Save") => {
-                    self.settings.profiles.modal = Some(Dialog::Save(k, String::new(), Some(s)));
-                }
-                (Dialog::Save(k, name, next), "Save") => {
-                    self.settings.save_preset(&mut self.desktop, k, name.trim())?;
-                    if let Some(s) = next {
-                        self.choose(s, false)?;
-                    } else {
-                        self.refresh_profiles()?;
-                    }
-                }
-                (Dialog::Delete(k, name), "Delete") => {
-                    self.settings.remove_preset(&mut self.desktop, k, &name)?;
-                    self.refresh_profiles()?;
-                }
-                _ => {}
-            }
-            Ok(())
-        })();
-        if let Err(e) = result {
+        if let Err(e) = self.answer_profile(dialog, answer) {
             self.message = e.to_string();
         }
+    }
+    pub(super) fn answer_profile(&mut self, dialog: Dialog, answer: &str) -> Result<()> {
+        match (dialog, answer) {
+            (Dialog::Unsaved(s, k, mut keys), "Transfer" | "Discard") => {
+                if answer == "Discard" {
+                    keys.clear();
+                }
+                self.settings.profiles.transfer.insert(k, keys);
+                self.choose(s, true)?;
+            }
+            (Dialog::Unsaved(s, k, keys), "Save") => {
+                self.settings.profiles.modal = Some(Dialog::Save(k, String::new(), Some((s, keys))));
+            }
+            (Dialog::Save(k, name, next), "Save") => {
+                let coll = self.settings.bundle.as_mut().unwrap().collection_mut(k);
+                let original = coll.selected()?.clone();
+                if let Some((_, keys)) = &next {
+                    let mut filtered = coll.find(&original.name).ok_or("Unknown preset")?.config.clone();
+                    filtered.apply_only(&original.config, keys.iter().map(String::as_str), true)?;
+                    coll.edited.as_mut().unwrap().config = filtered;
+                }
+                if let Err(e) = self.settings.save_preset(&mut self.desktop, k, name.trim()) {
+                    self.settings.bundle.as_mut().unwrap().collection_mut(k).edited = Some(original);
+                    return Err(e);
+                }
+                if let Some((s, _)) = next {
+                    self.choose(s, true)?;
+                } else {
+                    self.refresh_profiles()?;
+                }
+            }
+            (Dialog::Delete(k, name), "Delete") => {
+                self.settings.remove_preset(&mut self.desktop, k, &name)?;
+                self.refresh_profiles()?;
+            }
+            _ => {}
+        }
+        Ok(())
     }
 }
 
 impl App {
     pub fn preset_controls(&mut self, ui: &mut Ui) {
-        if ui.small_button(self.tr("Setup Wizard")).clicked() {
-            self.settings.profiles.wizard = Some(Wizard::default());
-        }
+        ui.horizontal(|ui| {
+            if ui.small_button(self.tr("Setup Wizard")).clicked() {
+                self.settings.profiles.wizard = Some(Wizard::default());
+            }
+            ui.menu_button(self.tr("Presets"), |ui| self.tools_menu(ui));
+        });
         let Some(b) = self.settings.bundle.as_ref() else {
             return;
         };

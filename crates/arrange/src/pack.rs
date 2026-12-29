@@ -87,7 +87,7 @@ impl Placed {
         for v in &mut poly.points {
             *v += a.translation;
         }
-        Self { b: poly.extents(), area: a.outline(a.inflation, 0.).area().abs(), poly, index, meta: a.clone() }
+        Self { b: poly.extents(), area: nest_area(&a.outline(a.inflation, 0.)), poly, index, meta: a.clone() }
     }
     fn translate(&mut self, d: Point) {
         for v in &mut self.poly.points {
@@ -124,6 +124,19 @@ fn combined(a: BoundingBox, b: BoundingBox) -> BoundingBox {
     out.merge_box(b);
     out
 }
+// libnest2d geometry_traits.hpp uses trapezoids, including the closing
+// edge first. A shoelace sum can round differently enough to break a
+// tie between nearby placement scores in Subplex.
+fn nest_area(poly: &Polygon) -> f64 {
+    let Some(mut previous) = poly.points.last().copied() else { return 0. };
+    let mut sum = 0.;
+    for &point in &poly.points {
+        sum += (previous.x as f64 + point.x as f64) * (previous.y as f64 - point.y as f64);
+        previous = point;
+    }
+    sum.abs() / 2.
+}
+
 // Space of translations that keep the moving polygon inside the rectangular
 // envelope and outside the convex Minkowski differences of all obstacles.
 fn feasible(bin: BoundingBox, moving: &Polygon, obstacles: impl Iterator<Item = Polygon>) -> Vec<ExPolygon> {
@@ -289,7 +302,7 @@ impl Packer<'_> {
         let pile = (!plate.pile.is_empty()).then(|| BoundingBox::from_points(&plate.pile, true));
         let bed_area = match self.bed {
             Bed::Circle(_, r) => std::f64::consts::TAU * r * r,
-            Bed::Irregular(poly) => poly.area().abs(),
+            Bed::Irregular(poly) => nest_area(poly),
             _ => bin.area(),
         };
         let norm = bed_area.sqrt();
@@ -311,7 +324,7 @@ impl Packer<'_> {
         let colors: std::collections::BTreeSet<_> = a.extrude_ids.iter().copied().collect();
         let mixed = !(p.allow_multi_materials_on_same_plate || ids.is_subset(&colors) || colors.is_subset(&ids));
         let extra = colors.difference(&ids).count();
-        let area = a.outline(a.inflation, 0.).area().abs();
+        let area = nest_area(&a.outline(a.inflation, 0.));
         let turns = if p.allow_rotations { 4 } else { 1 };
         let angle_of = |turn: usize| a.rotation + [0., PI / 4., PI / 2., 3. * PI / 4.][turn];
         let mut rotation = a.rotation;
@@ -635,7 +648,7 @@ pub fn arrange(
     for &i in &order {
         let a = &mut items[i];
         // `_Item::area` measures the shape before it is turned, which rounds its corners.
-        areas[i] = a.outline(a.inflation, 0.).area().abs();
+        areas[i] = nest_area(&a.outline(a.inflation, 0.));
         if p.allow_rotations {
             let poly = a.outline(a.inflation, a.rotation);
             let angle = MinAreaBoundingBox::from_convex(&poly.points).map_or(0., |b| b.angle_to_x());

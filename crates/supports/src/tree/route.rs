@@ -1,5 +1,5 @@
 use super::*;
-use orca_geometry::{MultiPoint, Point, Safety, diff_clipped};
+use orca_geometry::{MultiPoint, Point, Safety, clip_all_to_bbox, diff_clipped};
 
 fn contains(paths: &[Polygon], p: Point) -> bool {
     let mut inside = false;
@@ -66,8 +66,18 @@ fn grow(ps: &[Polygon], distance: i64, wall: &[Polygon], safe: i64, last: i64, m
         steps = if step == safe { min } else { distance / step };
     }
     let round = Join::new(JoinType::Round, 10000.);
+    // safe_offset_inc clips obstacles once, at the first difference.
+    let mut trimmed = Vec::new();
+    let mut subtract = |area: &[Polygon], source: &[Polygon]| {
+        if trimmed.is_empty() && !wall.is_empty() {
+            let mut bounds = source.extents();
+            bounds.offset(distance.max(0) as f64 + Scale::Standard.scaled_epsilon());
+            trimmed = clip_all_to_bbox(wall, bounds, false);
+        }
+        diff(area, &trimmed)
+    };
     for i in 0..steps {
-        ret = diff(&offset(&ret, step as f32, round), wall);
+        ret = subtract(&offset(&ret, step as f32, round), &ret);
         if i % 10 == 7 {
             ret = polygons_simplify(&ret, 15000.)
         }
@@ -78,7 +88,7 @@ fn grow(ps: &[Polygon], distance: i64, wall: &[Polygon], safe: i64, last: i64, m
     }
     ret = polygons_simplify(&ret, 15000.);
     if trim {
-        ret = diff(&ret, wall)
+        ret = subtract(&ret, &ret)
     }
     union(&ret)
 }
@@ -358,7 +368,7 @@ fn merge(v: &mut TreeModelVolumes<'_>, a: &mut Node, b: &mut Node) -> bool {
     let collision = &v.collision(r, a.min)[a.layer];
     let overlap = |x: &[Polygon], y: &[Polygon]| {
         let grown = if delta == 0 {
-            diff(&union(x), collision)
+            diff_clipped(&union(x), collision, Safety::None, Scale::Standard)
         } else {
             grow(x, delta, collision, (2 * (s.xy + r - 3)).max(1), 0, 0)
         };

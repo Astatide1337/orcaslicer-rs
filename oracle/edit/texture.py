@@ -16,6 +16,8 @@ def case(path):
           rng.choice([4095,rng.randrange(1,4096)]),rng.randrange(3),rng.randrange(5),
           rng.random(),rng.randrange(3)]
     print(*args,0,0,png.hex(),path)
+    print(*args,5,0,png.hex(),path)
+    print(*args,[10,11,12,14,15][args[10]],0,png.hex(),path)
     print(*args,[1,2,4][args[9]],args[11],png.hex(),path)
 for i in range(int(sys.argv[2])):
     case("-")

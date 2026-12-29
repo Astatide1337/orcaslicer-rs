@@ -204,7 +204,8 @@ impl Joinery {
             let pins = self.prepare(kind, o, cut.plane)?;
             dowels = pins.iter().filter(|p| p.kind == ConnectorKind::Dowel).count();
             cut.create_dowels = dowels > 0;
-            cut.connector_start = Some(orca_edit::apply_cut_connectors(o, &pins, "Connector", 0.3, 0.15, |_, _| true)?);
+            cut.connector_start =
+                Some(orca_edit::apply_cut_connectors(o, &pins, "Connector", 0.3, 0.15, crate::edit_worker::progress)?);
         }
         if cut.upper.keep && cut.lower.keep && (o.cut_id.is_some() || self.mode != Joint::Plane) {
             let id = o.cut_id.get_or_insert_with(|| orca_model::CutId {
@@ -215,9 +216,9 @@ impl Joinery {
             id.check_sum = id.check_sum.checked_add(1 + dowels).ok_or("Cut counter overflow")?;
         }
         let parts = if self.mode == Joint::Groove {
-            cut.perform_with_groove(o, self.groove, |_, _| true)?
+            cut.perform_with_groove(o, self.groove, crate::edit_worker::progress)?
         } else {
-            cut.perform_with_plane(o, |_, _| true)?
+            cut.perform_with_plane(o, crate::edit_worker::progress)?
         };
         Ok(parts)
     }
@@ -342,7 +343,7 @@ impl Gizmo {
                     if self.by_count { self.target } else { 0 },
                     if self.by_count { f32::MAX } else { self.max_error },
                     self.cut.keep_paint,
-                    |_, _| true,
+                    crate::edit_worker::progress,
                 )?;
             }
             "gizmo_mesh_boolean" => self.boolean.apply(o)?,
@@ -376,13 +377,28 @@ impl Gizmo {
         }
         Ok(())
     }
-    fn select(&mut self, s: &Scene, h: Hit) -> Result<(), String> {
+    pub(super) fn draw_picks(&self, painter: &Painter, project: impl Fn([f64; 3]) -> Pos2) {
+        let positions: Vec<_> = self.picks.iter().map(|p| project(p.hit.world.transform_point(p.hit.local))).collect();
+        for &p in &positions {
+            painter.circle_filled(p, 4., Color32::YELLOW);
+        }
+        if let [a, b] = positions.as_slice() {
+            painter.line_segment([*a, *b], Stroke::new(2., Color32::YELLOW));
+        }
+    }
+    pub(super) fn select(&mut self, s: &Scene, h: Hit) -> Result<(), String> {
         let mesh = &s.model.objects[h.object].volumes[h.volume].mesh;
         let feature = if self.points {
             Picked::Point(h.world.transform_point(h.local))
         } else {
-            measure::pick(&measure::patches(mesh, |_, _| true)?, h.face, h.local, h.world, self.id == "gizmo_assembly")?
-                .ok_or("No feature on this face")?
+            measure::pick(
+                &measure::patches(mesh, crate::edit_worker::progress)?,
+                h.face,
+                h.local,
+                h.world,
+                self.id == "gizmo_assembly",
+            )?
+            .ok_or("No feature on this face")?
         };
         if self.picks.len() == 2 {
             self.picks.clear()
@@ -390,7 +406,7 @@ impl Gizmo {
         self.picks.push(Selection { hit: h, feature });
         Ok(())
     }
-    fn controls(&mut self, ui: &mut Ui, s: &Scene) -> Result<bool, String> {
+    pub(super) fn controls(&mut self, ui: &mut Ui, s: &Scene) -> Result<bool, String> {
         let o = &s.model.objects[self.selected];
         match self.id {
             "gizmo_cut" => {
@@ -702,13 +718,7 @@ impl App {
                 Stroke::new(1.5, Color32::WHITE),
             ));
         }
-        let positions: Vec<_> = g.picks.iter().map(|p| project(p.hit.world.transform_point(p.hit.local))).collect();
-        for &p in &positions {
-            painter.circle_filled(p, 4., Color32::YELLOW);
-        }
-        if let [a, b] = positions.as_slice() {
-            painter.line_segment([*a, *b], Stroke::new(2., Color32::YELLOW));
-        }
+        g.draw_picks(&painter, project);
         let mut open = !ui.input(|i| i.key_pressed(Key::Escape));
         let title = tools().find(|t| t.0 == g.id).unwrap().1;
         let mut apply = false;
@@ -726,6 +736,21 @@ impl App {
         }
         if apply {
             ui.ctx().request_repaint();
+            let slow = matches!(g.id, "simplify" | "gizmo_mesh_boolean")
+                || (g.id == "gizmo_cut"
+                    && (g.joinery.mode != Joint::Plane
+                        || g.parts.is_some()
+                        || self.editor.scene.model.objects[i]
+                            .volumes
+                            .iter()
+                            .map(|v| v.mesh.indices().len())
+                            .sum::<usize>()
+                            > 1000));
+            if slow {
+                self.view = None;
+                self.run_edit(ui.ctx(), move |s| g.apply(s));
+                return;
+            }
             match self.editor.edit(|s| g.apply(s)) {
                 Ok(()) => open = false,
                 Err(e) => self.message = e,
