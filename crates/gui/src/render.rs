@@ -4,7 +4,7 @@ use eframe::{
     egui,
     egui_wgpu::{self, CallbackResources, CallbackTrait},
 };
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat4, Vec3};
 use wgpu::{util::DeviceExt, *};
 
 struct Geometry {
@@ -19,10 +19,14 @@ pub struct View {
     geometry: Geometry,
 }
 impl View {
-    pub fn new(rs: &egui_wgpu::RenderState, scene: &Scene, revision: u64) -> Self {
-        Self::build(rs, scene, revision, false)
-    }
-    pub fn build(rs: &egui_wgpu::RenderState, scene: &Scene, revision: u64, bed_only: bool) -> Self {
+    pub fn build(
+        rs: &egui_wgpu::RenderState,
+        scene: &Scene,
+        revision: u64,
+        bed_only: bool,
+        wireframe: bool,
+        brush: Option<&crate::painting::Brush>,
+    ) -> Self {
         let device = &rs.device;
         let shader = device.create_shader_module(include_wgsl!("view.wgsl"));
         let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
@@ -58,7 +62,7 @@ impl View {
         });
         let projection = device.create_buffer(&BufferDescriptor {
             label: None,
-            size: 64,
+            size: 80,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -138,16 +142,62 @@ impl View {
             }
         }
         for (i, o) in scene.model.objects.iter().enumerate().filter(|_| !bed_only) {
-            let mesh = o.mesh();
-            let color =
-                if scene.selected.contains(&i) { Vec3::new(0.08, 0.85, 0.73) } else { Vec3::new(0.93, 0.78, 0.46) };
-            for f in mesh.indices() {
-                let [a, b, c] = f.map(|v| Vec3::from(mesh.vertices()[v]));
-                let normal = (b - a).cross(c - a).normalize_or_zero();
-                let light = 0.46 + 0.54 * normal.dot(Vec3::new(-0.35, -0.45, 0.82)).max(0.);
-                let rgb = color * light;
-                for p in [a, b, c] {
-                    data.push([p.x, p.y, p.z, rgb.x, rgb.y, rgb.z, 0., 0., 0.]);
+            let color = if scene.selected.contains(&i) {
+                Vec3::new(0.08, 0.85, 0.73)
+            } else if !o.printable {
+                Vec3::splat(0.48)
+            } else {
+                Vec3::new(0.93, 0.78, 0.46)
+            };
+            for inst in &o.instances {
+                for vol in &o.volumes {
+                    let color = if scene.focus() == Some(vol.id) || scene.focus() == Some(inst.id) {
+                        Vec3::new(0.08, 0.85, 0.73)
+                    } else if !vol.is_model_part() {
+                        match vol.kind {
+                            orca_model::ModelVolumeType::NegativeVolume => Vec3::splat(0.38),
+                            orca_model::ModelVolumeType::SupportBlocker => Vec3::new(0.9, 0.2, 0.1),
+                            orca_model::ModelVolumeType::SupportEnforcer => Vec3::new(0.2, 0.5, 1.),
+                            _ => Vec3::new(1., 0.8, 0.1),
+                        }
+                    } else if !inst.printable {
+                        Vec3::splat(0.48)
+                    } else if scene.focus().is_some() {
+                        Vec3::new(0.93, 0.78, 0.46)
+                    } else {
+                        color
+                    };
+                    let transform = inst.transform.compose(vol.transform);
+                    let mut draw = |mesh: &orca_mesh::IndexedTriangleSet, color: Vec3| {
+                        for f in mesh.indices() {
+                            let [a, b, c] = f.map(|v| Vec3::from(transform.transform_point_f32(mesh.vertices()[v])));
+                            let normal = (b - a).cross(c - a).normalize_or_zero();
+                            let light = 0.46 + 0.54 * normal.dot(Vec3::new(-0.35, -0.45, 0.82)).max(0.);
+                            let rgb = color * light;
+                            for (p, [u, v]) in [(a, [0., 0.]), (b, [1., 0.]), (c, [0., 1.])] {
+                                data.push([p.x, p.y, p.z, rgb.x, rgb.y, rgb.z, if wireframe { -1. } else { 0. }, u, v]);
+                            }
+                        }
+                    };
+                    if let Some(brush) = brush
+                        && scene.selected.contains(&i)
+                    {
+                        let annotation = crate::painting::facets(vol, brush.channel);
+                        let selector = orca_model::TriangleSelector::new(&vol.mesh, annotation);
+                        for state in 0..=32 {
+                            if state == 0 || annotation.uses_state(state) {
+                                let tint = match state {
+                                    0 => color,
+                                    1 => Vec3::new(0.05, 0.27, 0.93),
+                                    2 => Vec3::new(0.94, 0.16, 0.06),
+                                    n => Vec3::new(n as f32 / 32., 0.4, 0.74),
+                                };
+                                draw(&selector.get_facets(state), tint);
+                            }
+                        }
+                    } else {
+                        draw(&vol.mesh, color);
+                    }
                 }
             }
         }
@@ -164,7 +214,9 @@ impl View {
         p: &egui::Painter,
         rect: egui::Rect,
         m: Mat4,
+        section: Option<f32>,
     ) {
+        rs.queue.write_buffer(&self.geometry.projection, 64, bytemuck::bytes_of(&section.unwrap_or(f32::MAX)));
         rs.queue.write_buffer(&self.geometry.projection, 0, bytemuck::cast_slice(&m.to_cols_array()));
         p.add(egui_wgpu::Callback::new_paint_callback(rect, Draw(self.clone())));
     }
@@ -180,22 +232,7 @@ impl CallbackTrait for Draw {
     }
 }
 
-pub fn pick(scene: &Scene, m: Mat4, point: Vec2) -> Option<usize> {
-    let mut nearest = 1.;
-    let mut found = None;
-    for (i, o) in scene.model.objects.iter().enumerate() {
-        let mesh = o.mesh();
-        for f in mesh.indices() {
-            let [a, b, c] = f.map(|v| m.project_point3(Vec3::from(mesh.vertices()[v])));
-            let (u, v, w) = ((b - a).truncate(), (c - a).truncate(), point - a.truncate());
-            let d = u.perp_dot(v);
-            let (s, t) = (w.perp_dot(v) / d, u.perp_dot(w) / d);
-            let z = a.z + s * (b.z - a.z) + t * (c.z - a.z);
-            if s >= 0. && t >= 0. && s + t <= 1. && (0.0..nearest).contains(&z) {
-                nearest = z;
-                found = Some(i);
-            }
-        }
-    }
-    found
+#[cfg(test)]
+pub fn pick(scene: &Scene, m: Mat4, point: glam::Vec2) -> Option<usize> {
+    crate::painting::hit(scene, m, point).map(|h| h.object)
 }

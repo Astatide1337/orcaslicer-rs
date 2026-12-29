@@ -1,0 +1,106 @@
+//! Replay the C++ device fixtures across a loopback-only transport.
+use super::*;
+use serde_json::{Value, json};
+use std::{
+    io::{BufRead, BufReader, Write},
+    net::{TcpListener, TcpStream},
+    sync::mpsc,
+};
+
+struct Mock(TcpStream);
+impl Transport for Mock {
+    type Error = String;
+    fn publish(&mut self, mode: ConnectionMode, id: &str, msg: &str, qos: i32, flags: i32) -> Result<(), String> {
+        assert_eq!(mode, ConnectionMode::Lan);
+        assert_eq!(id, "test-1");
+        writeln!(&mut self.0, "{}", json!([msg, qos, flags])).map_err(|e| e.to_string())
+    }
+    fn start_print(&mut self, mode: ConnectionMode, params: &PrintParams) -> Result<(), String> {
+        assert_eq!(mode, ConnectionMode::Lan);
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&params.filename).unwrap()).unwrap();
+        assert!(archive.by_name("Metadata/plate_1.gcode").unwrap().size() > 0);
+        writeln!(&mut self.0, "{}", json!(params)).map_err(|e| e.to_string())
+    }
+}
+fn receive(reader: &mut BufReader<TcpStream>) -> Value {
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    serde_json::from_str(&line).unwrap()
+}
+#[test]
+fn loopback_lan() {
+    let fixtures: Value = serde_json::from_str(include_str!("../../../../oracle/device/fixtures.json")).unwrap();
+    // Recording more device sequences moves this one, so find it by its printer.
+    let fixture = fixtures.as_array().unwrap().iter().find(|f| f[0]["discovery"]["dev_id"] == "test-1").unwrap();
+    let (case, expected) = (&fixture[0], &fixture[1]);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let mut server = BufReader::new(listener.accept().unwrap().0);
+    server.get_ref().set_read_timeout(Some(std::time::Duration::from_secs(3))).unwrap();
+    let mut reader = BufReader::new(client.try_clone().unwrap());
+    let (tx, rx) = mpsc::channel();
+    let link = LanSession::new(Discovery::parse(&case["discovery"].to_string()).unwrap(), rx, Mock(client)).unwrap();
+    let mut monitor = Monitor::new(link, Path::new("../../resources"));
+    monitor.sequence = case["sequence"].as_i64().unwrap() as i32;
+    let deliver =
+        |server: &mut BufReader<TcpStream>, reader: &mut BufReader<TcpStream>, monitor: &mut Monitor, value: &Value| {
+            writeln!(server.get_mut(), "{value}").unwrap();
+            tx.send(receive(reader).to_string()).unwrap();
+            monitor.poll().unwrap();
+        };
+    deliver(
+        &mut server,
+        &mut reader,
+        &mut monitor,
+        &json!({"print":{"command":"push_status","gcode_state":"RUNNING"}}),
+    );
+    for (i, report) in case["messages"].as_array().unwrap().iter().enumerate() {
+        deliver(&mut server, &mut reader, &mut monitor, report);
+        let state = json!(monitor.device.status);
+        for key in ["progress", "bed", "fans", "hms", "remaining_seconds", "print_error", "job_state"] {
+            assert_eq!(state[key], expected["states"][i][key], "{i} {key}");
+        }
+    }
+    monitor.send(Command::Pause).unwrap();
+    assert!(monitor.send(Command::Resume).is_err());
+    monitor.send(Command::Stop).unwrap();
+    for command in &expected["commands"].as_array().unwrap()[..2] {
+        assert_eq!(receive(&mut server), *command);
+    }
+    if let Some(cli) = std::env::var_os("ORCA_LAN_CLI") {
+        let cli = PathBuf::from(cli).canonicalize().unwrap();
+        let root = cli.parent().unwrap().parent().unwrap().join("resources");
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(&root);
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        app.start_profiles().unwrap();
+        app.settings.install(&mut app.desktop, &root, "BBL", "Bambu Lab A1 0.4 nozzle", &mut app.editor.scene).unwrap();
+        app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
+        app.editor.command("arrange").unwrap();
+        let job = job::Job::start(app.editor.scene.clone(), app.editor.revision, cli, false);
+        let out = loop {
+            match job.events.recv().unwrap() {
+                job::Event::Done(result) => break result.unwrap(),
+                job::Event::Issue(text, _, false) => panic!("{text}"),
+                _ => {}
+            }
+        };
+        let message = json!({"print":{"command":"push_status","gcode_state":"IDLE","job_attr":0,"ams":{"ams":[{"id":"0","tray":[{"id":"1","tray_type":"PLA","tray_color":"00FF00FF"}]}]}}});
+        deliver(&mut server, &mut reader, &mut monitor, &message);
+        let dialog = mapping::Dialog::new(&app.editor, app.settings.bundle.as_ref(), &monitor.device.status);
+        let params = dialog.params(&monitor.link.printer, &out, &app.editor).unwrap();
+        monitor.start(params.clone()).unwrap();
+        assert!(monitor.start(params).is_err());
+        let sent = receive(&mut server);
+        assert_eq!(sent["dev_id"], case["discovery"]["dev_id"]);
+        assert_eq!(sent["print_type"], "from_normal");
+        assert_eq!(sent["plate_index"], 1);
+        assert_eq!(sent["ams_mapping"], "[1]");
+        assert_eq!(sent["ams_mapping2"], r#"[{"ams_id":0,"slot_id":1}]"#);
+        app.editor.revision += 1;
+        assert!(!dialog.current(&app.editor, &monitor.device.status));
+    }
+    drop(tx);
+    monitor.poll().unwrap();
+    assert!(!monitor.live);
+}

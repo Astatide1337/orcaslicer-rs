@@ -276,7 +276,7 @@ impl Exporter<'_> {
             ("num_extruders", c.nozzle_diameter.len() as i32),
             ("bed_temperature_initial_layer_single", start.bed_temperature),
             ("max_print_height", c.printable_height as i32),
-            ("imex_mode_index", 0),
+            ("imex_mode_index", self.imex.index),
         ];
         ints.into_iter().for_each(|(key, value)| set.insert(key, Value::Int(value)));
         for (key, value) in [
@@ -323,8 +323,8 @@ impl Exporter<'_> {
             ("bed_temperature_initial_layer_vector", ""),
             ("model_name", ""),
             ("plate_name", ""),
-            ("imex_mode", ""),
-            ("imex_mode_gcode", ""),
+            ("imex_mode", self.imex.name.as_str()),
+            ("imex_mode_gcode", self.imex.script.as_str()),
             ("plate_number", &plate_number),
         ] {
             set.insert(key, Value::String(value.into()));
@@ -352,6 +352,13 @@ impl Exporter<'_> {
         set.insert("nozzle_volume_types", Value::Strings(nozzle_types));
         let mut used = vec![0; SLOTS.max(c.filament_diameter.len())];
         start.used.iter().for_each(|f| used[*f] = 1);
+        for &(head, slot) in &self.imex.heads {
+            if c.physical_extruder_map.get(filament) != Some(&head)
+                && let Some(entry) = slot.and_then(|i| used.get_mut(i))
+            {
+                *entry = 1
+            }
+        }
         set.insert("is_extruder_used", Value::Bools(used));
         let highest = |v: &[i32]| plate.filaments.iter().map(|f| *get_at(v, *f)).max();
         set.insert("overall_chamber_temperature", Value::Int(highest(&c.chamber_temperature).unwrap_or(0).max(0)));
@@ -395,7 +402,7 @@ impl Exporter<'_> {
     /// Where the first layer lies on the bed.
     fn set_place(&self, set: &mut DynamicConfig) {
         let (c, print, scale) = (self.c, self.print, self.scale);
-        let origin = print.settings.origin;
+        let origin = self.writer.offset;
         let mut pair = |key: &str, v: [f64; 2]| set.insert(key, Value::Floats(v.to_vec()));
         let bed = bounds(c.printable_area.iter().copied());
         pair("print_bed_min", bed[0]);

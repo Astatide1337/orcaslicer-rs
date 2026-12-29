@@ -1,0 +1,23 @@
+[package]
+name = "orca-cloud"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.22"
+ring = "0.17"
+semver = "1"
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+tempfile = "3"
+ureq = { version = "2.12", default-features = false, features = ["tls"] }
+uuid = { version = "1", features = ["v5"] }
+url = "2"
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7"

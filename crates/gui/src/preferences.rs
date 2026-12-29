@@ -280,48 +280,6 @@ impl App {
 }
 
 impl App {
-    pub fn speed_dial(&mut self, ctx: &Context) {
-        if !self.desktop.speed_dial {
-            return;
-        }
-        let mut open = true;
-        let mut action = None;
-        Window::new(self.tr("Speed Dial")).open(&mut open).collapsible(false).show(ctx, |ui| {
-            let input = ui.text_edit_singleline(&mut self.desktop.filter);
-            input.request_focus();
-            let search = self.desktop.filter.to_lowercase();
-            let mut items = shortcuts()
-                .filter(|(id, label, _)| self.enabled(id) && self.cat.tr(label).to_lowercase().contains(&search))
-                .collect::<Vec<_>>();
-            let recent = self
-                .desktop
-                .text("speed_dial_recent")
-                .split(';')
-                .take(self.desktop.number("speed_dial_recent_count", 5) as usize)
-                .collect::<Vec<_>>();
-            items.sort_by_key(|(id, _, _)| recent.iter().position(|name| name == id).unwrap_or(usize::MAX));
-            ScrollArea::vertical().max_height(360.).show(ui, |ui| {
-                for (i, (id, label, key)) in items.into_iter().enumerate() {
-                    if ui.add(Button::new(self.cat.tr(label)).shortcut_text(key)).clicked()
-                        || i == 0 && ui.input(|i| i.key_pressed(Key::Enter))
-                    {
-                        action = Some(id);
-                    }
-                }
-            });
-        });
-        self.desktop.speed_dial = open && action.is_none() && !ctx.input(|i| i.key_pressed(Key::Escape));
-        if let Some(id) = action {
-            let recent = std::iter::once(id)
-                .chain(self.desktop.text("speed_dial_recent").split(';').filter(|s| !s.is_empty() && *s != id))
-                .take(20)
-                .collect::<Vec<_>>()
-                .join(";");
-            self.desktop.config.settings["app"]["speed_dial_recent"] = recent.into();
-            self.desktop.dirty = true;
-            self.action(id, ctx);
-        }
-    }
     pub fn statistics(&mut self, ctx: &Context, start: std::time::Instant) {
         let d = &mut self.desktop;
         let fps = d.flag("opengl_show_fps_overlay");

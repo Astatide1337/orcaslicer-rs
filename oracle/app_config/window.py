@@ -38,9 +38,22 @@ def drive(program, cube, output):
         try:
             time.sleep(6)
             if stage=='delivery':
+                # Vendor loading is synchronous. Wait for the A1 row before selecting it.
+                def machine_row():
+                    return subprocess.check_output(['import', '-window', 'root', '-crop', '160x12+657+297', 'rgb:-'])
+                def changed(before):
+                    for _ in range(60):
+                        if machine_row() != before:
+                            return
+                        time.sleep(.25)
+                    raise RuntimeError("Setup Wizard machine list did not update")
+                empty = machine_row()
                 click(380,366)  # BBL
+                changed(empty)
                 time.sleep(3)
+                listed = machine_row()
                 click(724,303)  # A1 0.4
+                changed(listed)
                 click(388,603)  # Finish
                 for _ in range(60):
                     if json.loads(config.read_text()).get('models'):
