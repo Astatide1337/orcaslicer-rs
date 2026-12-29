@@ -2,7 +2,8 @@
 
 use std::{
     fs::{self, File},
-    io::{self, Cursor, Read},
+    io::{self, BufRead, BufReader, Cursor, Read, Write},
+    net::{TcpStream, ToSocketAddrs},
     sync::Arc,
     time::Duration,
 };
@@ -10,7 +11,7 @@ use std::{
 use rustls::{ClientConfig, RootCertStore, pki_types::CertificateDer};
 use serde_json::Value;
 
-use crate::{Connection, HostError, Progress, Result, Upload, UploadObserver};
+use crate::{Connection, DigestCredentials, HostError, Progress, Result, Upload, UploadObserver};
 
 pub(crate) fn error(message: impl Into<String>) -> HostError {
     HostError::Message(message.into())
@@ -25,7 +26,14 @@ pub(crate) fn agent(connection: &Connection) -> Result<ureq::Agent> {
     if let Some(timeout) = connection.timeout {
         builder = builder.timeout(timeout);
     }
-    if let Some(path) = &connection.ca_file {
+    if connection.ca_file.is_some() {
+        builder = builder.tls_config(tls_config(connection)?);
+    }
+    Ok(builder.build())
+}
+
+fn tls_config(connection: &Connection) -> Result<Arc<ClientConfig>> {
+    let roots = if let Some(path) = &connection.ca_file {
         let data = fs::read(path).map_err(|e| error(format!("Could not read CA certificate: {e}")))?;
         let certificates = CertificateDer::pem_slice_iter(&data)
             .collect::<std::result::Result<Vec<_>, _>>()
@@ -37,10 +45,143 @@ pub(crate) fn agent(connection: &Connection) -> Result<ureq::Agent> {
         for certificate in certificates {
             roots.add(certificate).map_err(|e| error(format!("Invalid CA certificate: {e}")))?;
         }
-        builder =
-            builder.tls_config(Arc::new(ClientConfig::builder().with_root_certificates(roots).with_no_client_auth()));
+        roots
+    } else {
+        RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned())
+    };
+    Ok(Arc::new(ClientConfig::builder().with_root_certificates(roots).with_no_client_auth()))
+}
+
+// URL-backed clients escape the literal quotes required by RepRapFirmware's legacy route.
+pub(crate) fn get_legacy_target(connection: &Connection, path: &str) -> Result<Response> {
+    raw_request(connection, "GET", path, &[], b"", &mut ())
+}
+
+// RFC HTTP field values permit obs-text. The printer's filename header needs
+// the original UTF-8 bytes, which the normal client's ASCII policy rejects.
+pub(crate) fn raw_request(
+    connection: &Connection,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+    observer: &mut dyn UploadObserver,
+) -> Result<Response> {
+    let raw = url(&connection.host, path);
+    let endpoint = url::Url::parse(&raw).map_err(|e| error(e.to_string()))?;
+    let host = endpoint.host_str().ok_or_else(|| error("Missing print host"))?;
+    let hostname = host.trim_matches(['[', ']']);
+    let port = endpoint.port_or_known_default().ok_or_else(|| error("Invalid print host port"))?;
+    let authority = &endpoint[url::Position::BeforeHost..url::Position::AfterPort];
+    let target = if let Some((_, query)) = raw.split_once('?') {
+        format!("{}?{query}", endpoint.path())
+    } else {
+        endpoint.path().to_string()
+    };
+    if target.bytes().any(|b| !(33..=126).contains(&b)) || target.contains('#') {
+        return Err(error("Invalid print request target"));
     }
-    Ok(builder.build())
+    let mut request = format!(
+        "{method} {target} HTTP/1.1\r\nHost: {authority}\r\nUser-Agent: OrcaSlicer/2.5.5\r\nConnection: close\r\n"
+    );
+    if !headers.iter().any(|(key, _)| key.eq_ignore_ascii_case("Accept")) {
+        request.push_str("Accept: */*\r\n");
+    }
+    for (key, value) in headers {
+        if value.bytes().any(|b| b < b' ' || b == 127) {
+            return Err(error("Invalid print request header"));
+        }
+        request.push_str(&format!("{key}: {value}\r\n"));
+    }
+    if method == "PUT" {
+        request.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
+    request.push_str("\r\n");
+    if !body.is_empty() && observer.progress(Progress::default()) {
+        return Err(HostError::Cancelled);
+    }
+    let deadline = connection.timeout.unwrap_or(Duration::from_secs(10));
+    let address = (hostname, port)
+        .to_socket_addrs()
+        .map_err(socket_error)?
+        .next()
+        .ok_or_else(|| error("Missing print host address"))?;
+    let connect_timeout = deadline.min(Duration::from_secs(if method == "PUT" { 30 } else { 10 }));
+    let tcp = TcpStream::connect_timeout(&address, connect_timeout).map_err(socket_error)?;
+    tcp.set_read_timeout(Some(deadline)).map_err(socket_error)?;
+    tcp.set_write_timeout(Some(deadline)).map_err(socket_error)?;
+    fn exchange(
+        mut stream: impl Read + Write,
+        request: &str,
+        body: &[u8],
+        observer: &mut dyn UploadObserver,
+    ) -> Result<Response> {
+        stream.write_all(request.as_bytes()).map_err(socket_error)?;
+        let total = body.len() as u64;
+        let mut uploaded = 0;
+        for block in body.chunks(16 * 1024) {
+            stream.write_all(block).map_err(socket_error)?;
+            uploaded += block.len() as u64;
+            if uploaded < total && observer.progress(Progress { uploaded, total }) {
+                return Err(HostError::Cancelled);
+            }
+        }
+        if total > 0 {
+            observer.progress(Progress { uploaded, total });
+        }
+        stream.flush().map_err(socket_error)?;
+        const LIMIT: u64 = 4 * 1024 * 1024;
+        let mut data = Vec::new();
+        let mut stream = BufReader::new(stream);
+        let mut content_length = None;
+        let mut chunked = false;
+        loop {
+            let from = data.len();
+            if (&mut stream).take(64 * 1024).read_until(b'\n', &mut data).map_err(socket_error)? == 0
+                || data.len() > 64 * 1024
+            {
+                return Err(error("Invalid legacy print response headers"));
+            }
+            let line = &data[from..];
+            if line == b"\r\n" || line == b"\n" {
+                break;
+            }
+            if let Ok(line) = std::str::from_utf8(line)
+                && let Some((key, value)) = line.split_once(':')
+            {
+                if key.eq_ignore_ascii_case("Content-Length") {
+                    content_length = value.trim().parse::<u64>().ok();
+                }
+                if key.eq_ignore_ascii_case("Transfer-Encoding") {
+                    chunked = true;
+                }
+            }
+        }
+        let length = content_length.filter(|_| !chunked);
+        if length.is_some_and(|n| n > LIMIT) {
+            return Err(error("Legacy print response exceeds 4 MiB"));
+        }
+        let bytes = stream.take(length.unwrap_or(LIMIT + 1)).read_to_end(&mut data).map_err(socket_error)? as u64;
+        if bytes > LIMIT || length.is_some_and(|n| n != bytes) {
+            return Err(error("Invalid legacy print response body length"));
+        }
+        response(String::from_utf8_lossy(&data).parse::<ureq::Response>())
+    }
+    if endpoint.scheme() == "https" {
+        let name = rustls::pki_types::ServerName::try_from(hostname.to_owned()).map_err(|e| error(e.to_string()))?;
+        let tls = rustls::ClientConnection::new(tls_config(connection)?, name).map_err(|e| error(e.to_string()))?;
+        exchange(rustls::StreamOwned::new(tls, tcp), &request, body, observer)
+    } else {
+        exchange(tcp, &request, body, observer)
+    }
+}
+
+fn socket_error(e: io::Error) -> HostError {
+    if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) {
+        timeout()
+    } else {
+        error(e.to_string())
+    }
 }
 
 use rustls::pki_types::pem::PemObject;
@@ -176,25 +317,70 @@ pub(crate) fn multipart_named(
     upload: &Upload,
     observer: &mut dyn UploadObserver,
 ) -> Result<Response> {
-    // libcurl's legacy form API escapes double quotes and backslashes in multipart filenames.
-    let boundary = format!("------------------------{:016x}", fastrand::u64(..));
-    let filename = upload
-        .filename_and_path()
-        .0
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\r', "%0D")
-        .replace('\n', "%0A");
-    let mut prefix = String::new();
-    for (name, value) in fields {
-        prefix.push_str(&format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"));
-    }
-    prefix.push_str(&format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{file_field}\"; filename=\"{filename}\"\r\nContent-Type: application/octet-stream\r\n\r\n"));
-    let suffix = format!("\r\n--{boundary}--\r\n");
+    multipart_authenticated(request, fields, file_field, upload, observer, None)
+}
+
+pub(crate) fn multipart_authenticated(
+    request: ureq::Request,
+    fields: &[(&str, &str)],
+    file_field: &str,
+    upload: &Upload,
+    observer: &mut dyn UploadObserver,
+    digest: Option<&DigestCredentials>,
+) -> Result<Response> {
     let (file, size) = upload_file(upload)?;
-    let total = prefix.len() as u64 + size + suffix.len() as u64;
-    let body = Cursor::new(prefix.into_bytes()).chain(file.take(size)).chain(Cursor::new(suffix.into_bytes()));
+    upload_part(
+        request,
+        fields,
+        MultipartFile {
+            field: file_field,
+            name: upload.filename_and_path().0,
+            data: file.take(size),
+            size,
+            trailing: &[],
+        },
+        observer,
+        digest,
+    )
+}
+
+pub(crate) struct MultipartFile<'a, R> {
+    pub field: &'a str,
+    pub name: &'a str,
+    pub data: R,
+    pub size: u64,
+    pub trailing: &'a [(&'a str, &'a str)],
+}
+
+pub(crate) fn upload_part(
+    request: ureq::Request,
+    fields: &[(&str, &str)],
+    part: MultipartFile<'_, impl Read>,
+    observer: &mut dyn UploadObserver,
+    digest: Option<&DigestCredentials>,
+) -> Result<Response> {
+    let boundary = format!("------------------------{:016x}", fastrand::u64(..));
+    let filename = part.name.replace('\\', "\\\\").replace('"', "\\\"").replace('\r', "%0D").replace('\n', "%0A");
+    let mut prefix = multipart_fields(&boundary, fields);
+    prefix.push_str(&format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{filename}\"\r\nContent-Type: application/octet-stream\r\n\r\n", part.field));
+    let suffix = format!("\r\n{}--{boundary}--\r\n", multipart_fields(&boundary, part.trailing));
+    let total = prefix.len() as u64 + part.size + suffix.len() as u64;
+    let body = Cursor::new(prefix.into_bytes()).chain(part.data).chain(Cursor::new(suffix.into_bytes()));
+    let request = match digest {
+        Some(_) if observer.progress(Progress::default()) => return Err(HostError::Cancelled),
+        Some(digest) => digest.probe(request)?,
+        None => request,
+    };
     send(request.set("Content-Type", &format!("multipart/form-data; boundary={boundary}")), body, total, observer)
+}
+
+fn multipart_fields(boundary: &str, fields: &[(&str, &str)]) -> String {
+    use std::fmt::Write;
+    let mut parts = String::new();
+    for (name, value) in fields {
+        write!(parts, "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").unwrap();
+    }
+    parts
 }
 
 pub(crate) fn upload_file(upload: &Upload) -> Result<(File, u64)> {
@@ -212,10 +398,24 @@ pub(crate) fn send(
     total: u64,
     observer: &mut dyn UploadObserver,
 ) -> Result<Response> {
+    send_authenticated(request, reader, total, observer, None)
+}
+
+pub(crate) fn send_authenticated(
+    request: ureq::Request,
+    reader: impl Read,
+    total: u64,
+    observer: &mut dyn UploadObserver,
+    digest: Option<&DigestCredentials>,
+) -> Result<Response> {
     if observer.progress(Progress::default()) {
         observer.progress(Progress::default());
         return Err(HostError::Cancelled);
     }
+    let request = match digest {
+        Some(digest) => digest.probe(request)?,
+        None => request,
+    };
     let mut uploaded = 0;
     let mut cancelled = false;
     let mut reader = reader;
@@ -261,9 +461,17 @@ pub(crate) fn percent_encode(bytes: &[u8]) -> String {
 }
 
 pub(crate) fn form_fields(request: ureq::Request, name: &str, value: &str) -> Result<Response> {
+    form(request, &[(name, value)], false)
+}
+
+pub(crate) fn form(request: ureq::Request, fields: &[(&str, &str)], mime: bool) -> Result<Response> {
     let boundary = format!("------------------------{:016x}", fastrand::u64(..));
-    let form =
-        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n--{boundary}--\r\n");
+    let parts = if mime {
+        fields.iter().map(|(name, value)| format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\nContent-Type: multipart/form-data\r\n\r\n{value}\r\n")).collect()
+    } else {
+        multipart_fields(&boundary, fields)
+    };
+    let form = format!("{parts}--{boundary}--\r\n");
     response(
         request.set("Content-Type", &format!("multipart/form-data; boundary={boundary}")).send_bytes(form.as_bytes()),
     )
