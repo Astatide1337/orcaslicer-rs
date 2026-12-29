@@ -329,6 +329,18 @@ ordinary project slicing. The Calibration menu is separate from the vendor
 calibration tab. Dialog layout, profile-switch behavior, flow wizard images,
 multi-nozzle tests and integration with devices remain open.
 
+### Prepare editing windows
+
+Use the original volume mesh for picking. The combined display mesh loses
+the facet indices used by paint annotations. Transform the near and mid-depth
+points of the pointer ray into each volume and compare the segment
+parameters, which are unchanged by scaling. A brush drag shares one undo
+record. Discard picks when the scene revision or selection changes.
+The Prepare toolbar groups the windows under Edit model. The plater
+shortcuts open individual windows and brush shortcuts take priority while
+painting. Face alignment moves the second picked instance in the current
+scene. A separate assembly workspace is still missing.
+
 ### Editing cuts
 
 The window supplies a plane relative to the selected instance and the first

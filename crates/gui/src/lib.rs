@@ -6,6 +6,7 @@ mod dialog;
 mod fields;
 mod filaments;
 mod files;
+mod gizmo;
 mod job;
 mod preview;
 mod profiles;
@@ -79,6 +80,7 @@ struct App {
     view: Option<Arc<render::View>>,
     fit: bool,
     previous_fit: Option<f64>,
+    gizmo: Option<gizmo::Gizmo>,
     tool: Tool,
     dark: bool,
     calibration: Option<calibration::Dialog>,
@@ -106,6 +108,7 @@ impl App {
             view: None,
             fit: true,
             previous_fit: None,
+            gizmo: None,
             tool: Tool::Move,
             dark: false,
             calibration: None,
@@ -167,6 +170,12 @@ impl App {
         }
     }
     fn enabled(&self, id: &str) -> bool {
+        if gizmo::TOOLS.iter().any(|t| t.0 == id) {
+            return !self.home
+                && !self.preview.active
+                && self.editor.scene.calibration.is_none()
+                && self.editor.scene.selected.len() == 1;
+        }
         if self.editor.scene.calibration.is_some()
             && matches!(
                 id,
@@ -218,6 +227,14 @@ impl App {
             || self.editor.enabled(id)
     }
     fn action(&mut self, id: &'static str, ctx: &Context) {
+        if gizmo::TOOLS.iter().any(|t| t.0 == id) {
+            self.toggle_gizmo(id);
+            return;
+        }
+        if matches!(id, "gizmo_move" | "gizmo_rotate" | "gizmo_scale") {
+            self.gizmo = None;
+            self.view = None;
+        }
         match id {
             "print_host_queue" => self.queue(),
             "print_plate" => self.print(),
@@ -497,7 +514,17 @@ impl App {
                     self.action(id, ui.ctx());
                 }
             }
+            ui.menu_button(self.tr("Edit model"), |ui| {
+                for &(id, label) in gizmo::TOOLS {
+                    let key = shortcuts().find(|r| r.0 == id).map_or("", |r| r.2);
+                    if ui.add_enabled(self.enabled(id), Button::new(self.tr(label)).shortcut_text(key)).clicked() {
+                        self.action(id, ui.ctx());
+                        ui.close();
+                    }
+                }
+            });
         });
+        self.check_gizmo();
         let (rect, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         if rect.width() < 1. || rect.height() < 1. {
             return;
@@ -517,7 +544,10 @@ impl App {
         }
         self.previous_fit = Some(fit);
         let d = r.drag_delta();
-        if r.dragged_by(PointerButton::Primary) {
+        let painting = self.gizmo.as_ref().and_then(gizmo::Gizmo::channel).is_some();
+        if painting && !r.dragged_by(PointerButton::Middle) {
+            // Both primary and secondary drags belong to the brush.
+        } else if r.dragged_by(PointerButton::Primary) {
             cam.yaw += d.x * 0.5;
             cam.zenith = (cam.zenith + d.y * 0.5).clamp(0., 180.);
         } else if r.dragged() {
@@ -527,7 +557,8 @@ impl App {
             cam.wheel(ui.input(|i| i.raw_scroll_delta.y) as f64 / 40., 0.2 * fit);
         }
         let m = cam.matrix(V2::new(rect.width(), rect.height()));
-        if r.clicked()
+        if self.gizmo.is_none()
+            && r.clicked()
             && let Some(pos) = r.interact_pointer_pos()
         {
             let p = (pos - rect.center()) / rect.size();
@@ -548,11 +579,20 @@ impl App {
         );
         if let Some(rs) = rs {
             if self.view.as_ref().is_none_or(|v| v.revision != self.editor.revision) {
-                self.view = Some(Arc::new(render::View::new(rs, scene, self.editor.revision)));
+                self.view = Some(Arc::new(render::View::new(
+                    rs,
+                    scene,
+                    self.editor.revision,
+                    self.gizmo.as_ref().and_then(gizmo::Gizmo::channel),
+                )));
             }
             if let Some(view) = &self.view {
                 view.paint(rs, ui.painter(), rect, m);
             }
+        }
+        if self.gizmo.is_some() {
+            self.gizmo_canvas(ui, &r, m);
+            return;
         }
         if let Some(&i) = scene.selected.first() {
             let center = Vec3::from_array(scene.model.objects[i].bounding_box_exact().center().map(|x| x as f32));
@@ -649,7 +689,15 @@ impl App {
             if !self.home && ctx.input(|i| i.key_pressed(Key::Tab)) {
                 self.preview.active = !self.preview.active;
             }
-            for (id, _, chord) in shortcuts().filter(|r| !r.2.is_empty()) {
+            let brush_key = ctx
+                .input(|i| {
+                    i.events.iter().find_map(|e| match e {
+                        Event::Key { key, pressed: true, modifiers, .. } if modifiers.is_none() => Some(*key),
+                        _ => None,
+                    })
+                })
+                .is_some_and(|key| self.gizmo.as_mut().is_some_and(|g| g.brush_key(key)));
+            for (id, _, chord) in shortcuts().filter(|r| !brush_key && !r.2.is_empty()) {
                 if !self.enabled(id) {
                     continue;
                 }

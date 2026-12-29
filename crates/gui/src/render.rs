@@ -19,7 +19,12 @@ pub struct View {
     geometry: Geometry,
 }
 impl View {
-    pub fn new(rs: &egui_wgpu::RenderState, scene: &Scene, revision: u64) -> Self {
+    pub fn new(
+        rs: &egui_wgpu::RenderState,
+        scene: &Scene,
+        revision: u64,
+        channel: Option<orca_edit::PaintChannel>,
+    ) -> Self {
         let device = &rs.device;
         let shader = device.create_shader_module(include_wgsl!("view.wgsl"));
         let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
@@ -132,16 +137,51 @@ impl View {
             }
         }
         for (i, o) in scene.model.objects.iter().enumerate() {
-            let mesh = o.mesh();
             let color =
                 if scene.selected.contains(&i) { Vec3::new(0.08, 0.85, 0.73) } else { Vec3::new(0.93, 0.78, 0.46) };
-            for f in mesh.indices() {
-                let [a, b, c] = f.map(|v| Vec3::from(mesh.vertices()[v]));
-                let normal = (b - a).cross(c - a).normalize_or_zero();
-                let light = 0.46 + 0.54 * normal.dot(Vec3::new(-0.35, -0.45, 0.82)).max(0.);
-                let rgb = color * light;
-                for p in [a, b, c] {
-                    data.push([p.x, p.y, p.z, rgb.x, rgb.y, rgb.z, 0., 0., 0.]);
+            for inst in &o.instances {
+                for v in o.volumes.iter().filter(|v| v.is_model_part()) {
+                    let world = inst.transform.compose(v.transform);
+                    let mut emit = |mesh: &orca_mesh::IndexedTriangleSet, rgb: Vec3| {
+                        for f in mesh.indices() {
+                            let [a, b, c] = f.map(|v| {
+                                Vec3::from(world.transform_point(mesh.vertices()[v].map(f64::from)).map(|x| x as f32))
+                            });
+                            let normal = (b - a).cross(c - a).normalize_or_zero();
+                            let light = 0.46 + 0.54 * normal.dot(Vec3::new(-0.35, -0.45, 0.82)).max(0.);
+                            let rgb = rgb * light;
+                            for p in [a, b, c] {
+                                data.push([p.x, p.y, p.z, rgb.x, rgb.y, rgb.z, 0., 0., 0.]);
+                            }
+                        }
+                    };
+                    use orca_edit::PaintChannel::*;
+                    let paint = channel.map(|ch| match ch {
+                        Support => &v.supported_facets,
+                        Seam => &v.seam_facets,
+                        Colour => &v.mmu_segmentation_facets,
+                        FuzzySkin => &v.fuzzy_skin_facets,
+                    });
+                    if let Some(paint) = paint.filter(|p| !p.is_empty()) {
+                        let sel = orca_model::TriangleSelector::new(&v.mesh, paint);
+                        for state in 0..=32 {
+                            if sel.has_facets(state) {
+                                let rgb = match state {
+                                    0 => color,
+                                    1 => Vec3::new(0.16, 0.46, 1.),
+                                    2 => Vec3::new(1., 0.24, 0.22),
+                                    n => Vec3::new(
+                                        (n * 7 % 17) as f32 / 17.,
+                                        (n * 5 % 13) as f32 / 13.,
+                                        (n * 3 % 11) as f32 / 11.,
+                                    ),
+                                };
+                                emit(&sel.get_facets(state), rgb);
+                            }
+                        }
+                    } else {
+                        emit(&v.mesh, color)
+                    }
                 }
             }
         }

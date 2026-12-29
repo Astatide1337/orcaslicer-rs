@@ -2247,8 +2247,10 @@ dependencies = [
  "orca-arrange",
  "orca-calibration",
  "orca-config",
+ "orca-edit",
  "orca-export",
  "orca-gcode-viewer",
+ "orca-geometry",
  "orca-hosts",
  "orca-i18n",
  "orca-mesh",
@@ -2260,6 +2262,7 @@ dependencies = [
  "resvg",
  "serde_json",
  "tempfile",
+ "ttf-parser",
  "url",
  "wgpu",
 ]

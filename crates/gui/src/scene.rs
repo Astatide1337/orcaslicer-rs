@@ -64,28 +64,25 @@ impl Editor {
         if delta == 0. {
             return Ok(());
         }
-        if drag && self.dragging {
-            let mut next = self.scene.clone();
-            next.transform(tool, axis, delta);
-            next.plates.reload_all_objects(&next.model)?;
-            self.scene = next;
-            self.revision += 1;
-        } else {
-            self.edit(|s| {
-                s.transform(tool, axis, delta);
-                Ok(())
-            })?;
-        }
-        self.dragging = drag;
-        Ok(())
+        self.edit_drag(drag, |s| {
+            s.transform(tool, axis, delta);
+            Ok(())
+        })
     }
     pub fn edit(&mut self, f: impl FnOnce(&mut Scene) -> Result<(), String>) -> Result<(), String> {
-        self.end_drag();
+        self.edit_drag(false, f)
+    }
+    pub fn edit_drag(&mut self, drag: bool, f: impl FnOnce(&mut Scene) -> Result<(), String>) -> Result<(), String> {
         let mut next = self.scene.clone();
         f(&mut next)?;
         next.plates.reload_all_objects(&next.model)?;
         next.current = next.current.min(next.plates.plates.len() - 1);
-        self.past.push(std::mem::replace(&mut self.scene, next));
+        if drag && self.dragging {
+            self.scene = next
+        } else {
+            self.past.push(std::mem::replace(&mut self.scene, next));
+        }
+        self.dragging = drag;
         if self.past.len() > 64 {
             self.past.remove(0);
         }

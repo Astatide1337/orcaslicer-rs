@@ -986,42 +986,42 @@ src/slic3r/GUI/GUI_Utils.hpp	546	todo
 src/slic3r/GUI/GUI_UtilsMac.mm	127	todo		
 src/slic3r/GUI/Gizmos/GLGizmoAlignment.cpp	767	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoAlignment.hpp	109	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
-src/slic3r/GUI/Gizmos/GLGizmoAssembly.cpp	203	todo		
-src/slic3r/GUI/Gizmos/GLGizmoAssembly.hpp	45	todo		
+src/slic3r/GUI/Gizmos/GLGizmoAssembly.cpp	203	partial	crates/gui/src/gizmo.rs	crates/gui/src/gizmo/tests.rs
+src/slic3r/GUI/Gizmos/GLGizmoAssembly.hpp	45	partial	crates/gui/src/gizmo.rs	crates/gui/src/gizmo/tests.rs
 src/slic3r/GUI/Gizmos/GLGizmoBase.cpp	551	todo		
 src/slic3r/GUI/Gizmos/GLGizmoBase.hpp	300	todo		
 src/slic3r/GUI/Gizmos/GLGizmoBrimEars.cpp	1238	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoBrimEars.hpp	208	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
-src/slic3r/GUI/Gizmos/GLGizmoCut.cpp	4166	partial	crates/edit/src/cut.rs	oracle/edit/run.sh
-src/slic3r/GUI/Gizmos/GLGizmoCut.hpp	413	todo		
-src/slic3r/GUI/Gizmos/GLGizmoEmboss.cpp	3912	todo		
-src/slic3r/GUI/Gizmos/GLGizmoEmboss.hpp	249	todo		
-src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.cpp	933	todo		
-src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.hpp	114	todo		
+src/slic3r/GUI/Gizmos/GLGizmoCut.cpp	4166	partial	crates/edit/src/cut.rs,crates/gui/src/gizmo.rs	oracle/edit/run.sh,crates/gui/src/gizmo/tests.rs
+src/slic3r/GUI/Gizmos/GLGizmoCut.hpp	413	partial	crates/gui/src/gizmo.rs	crates/gui/src/gizmo/tests.rs
+src/slic3r/GUI/Gizmos/GLGizmoEmboss.cpp	3912	partial	crates/gui/src/gizmo.rs	crates/gui/src/gizmo/tests.rs
+src/slic3r/GUI/Gizmos/GLGizmoEmboss.hpp	249	partial	crates/gui/src/gizmo.rs	crates/gui/src/gizmo/tests.rs
+src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.cpp	933	partial	crates/gui/src/gizmo.rs	crates/gui/src/gizmo/tests.rs
+src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.hpp	114	partial	crates/gui/src/gizmo.rs	crates/gui/src/gizmo/tests.rs
 src/slic3r/GUI/Gizmos/GLGizmoFlatten.cpp	312	partial	crates/edit/src/face.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoFlatten.hpp	77	partial	crates/edit/src/face.rs	oracle/edit/run.sh
-src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.cpp	416	todo		
-src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.hpp	66	todo		
-src/slic3r/GUI/Gizmos/GLGizmoMeasure.cpp	2756	todo		
-src/slic3r/GUI/Gizmos/GLGizmoMeasure.hpp	348	todo		
+src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.cpp	416	partial	crates/gui/src/gizmo.rs	crates/gui/src/gizmo/tests.rs
+src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.hpp	66	partial	crates/gui/src/gizmo.rs	crates/gui/src/gizmo/tests.rs
+src/slic3r/GUI/Gizmos/GLGizmoMeasure.cpp	2756	partial	crates/gui/src/gizmo.rs	crates/gui/src/gizmo/tests.rs
+src/slic3r/GUI/Gizmos/GLGizmoMeasure.hpp	348	partial	crates/gui/src/gizmo.rs	crates/gui/src/gizmo/tests.rs
 src/slic3r/GUI/Gizmos/GLGizmoMeshBoolean.cpp	539	todo		
 src/slic3r/GUI/Gizmos/GLGizmoMeshBoolean.hpp	104	todo		
-src/slic3r/GUI/Gizmos/GLGizmoMmuSegmentation.cpp	1190	todo		
-src/slic3r/GUI/Gizmos/GLGizmoMmuSegmentation.hpp	188	todo		
+src/slic3r/GUI/Gizmos/GLGizmoMmuSegmentation.cpp	1190	partial	crates/gui/src/gizmo.rs	crates/gui/src/gizmo/tests.rs
+src/slic3r/GUI/Gizmos/GLGizmoMmuSegmentation.hpp	188	partial	crates/gui/src/gizmo.rs	crates/gui/src/gizmo/tests.rs
 src/slic3r/GUI/Gizmos/GLGizmoMove.cpp	470	todo		
 src/slic3r/GUI/Gizmos/GLGizmoMove.hpp	93	todo		
-src/slic3r/GUI/Gizmos/GLGizmoPainterBase.cpp	1974	todo		
-src/slic3r/GUI/Gizmos/GLGizmoPainterBase.hpp	417	todo		
+src/slic3r/GUI/Gizmos/GLGizmoPainterBase.cpp	1974	partial	crates/gui/src/gizmo.rs	crates/gui/src/gizmo/tests.rs
+src/slic3r/GUI/Gizmos/GLGizmoPainterBase.hpp	417	partial	crates/gui/src/gizmo.rs	crates/gui/src/gizmo/tests.rs
 src/slic3r/GUI/Gizmos/GLGizmoRotate.cpp	784	todo		
 src/slic3r/GUI/Gizmos/GLGizmoRotate.hpp	221	todo		
 src/slic3r/GUI/Gizmos/GLGizmoSVG.cpp	2317	todo		
 src/slic3r/GUI/Gizmos/GLGizmoSVG.hpp	206	todo		
 src/slic3r/GUI/Gizmos/GLGizmoScale.cpp	549	todo		
 src/slic3r/GUI/Gizmos/GLGizmoScale.hpp	121	todo		
-src/slic3r/GUI/Gizmos/GLGizmoSeam.cpp	357	todo		
-src/slic3r/GUI/Gizmos/GLGizmoSeam.hpp	67	todo		
-src/slic3r/GUI/Gizmos/GLGizmoSimplify.cpp	740	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
-src/slic3r/GUI/Gizmos/GLGizmoSimplify.hpp	160	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
+src/slic3r/GUI/Gizmos/GLGizmoSeam.cpp	357	partial	crates/gui/src/gizmo.rs	crates/gui/src/gizmo/tests.rs
+src/slic3r/GUI/Gizmos/GLGizmoSeam.hpp	67	partial	crates/gui/src/gizmo.rs	crates/gui/src/gizmo/tests.rs
+src/slic3r/GUI/Gizmos/GLGizmoSimplify.cpp	740	partial	crates/edit/src/simplify.rs,crates/gui/src/gizmo.rs	oracle/edit/run.sh,crates/gui/src/gizmo/tests.rs
+src/slic3r/GUI/Gizmos/GLGizmoSimplify.hpp	160	partial	crates/edit/src/simplify.rs,crates/gui/src/gizmo.rs	oracle/edit/run.sh,crates/gui/src/gizmo/tests.rs
 src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.cpp	8990	todo		
 src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.hpp	1301	todo		
 src/slic3r/GUI/Gizmos/GLGizmoUtils.cpp	193	todo		
