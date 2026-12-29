@@ -593,8 +593,8 @@ src/libslic3r/Thread.cpp	289	todo
 src/libslic3r/Thread.hpp	78	todo		
 src/libslic3r/Time.cpp	313	partial	orca-config,orca-export,orca-sla	Locale-independent wall-clock placeholder and G-code header time, SLA archive consumes caller-supplied UTC time; backup filename and parse helpers open
 src/libslic3r/Time.hpp	80	partial	orca-config,orca-export,orca-sla	Locale-independent wall-clock placeholder and G-code header time, SLA archive consumes caller-supplied UTC time; backup filename and parse helpers open
-src/libslic3r/Timer.cpp	23	todo		
-src/libslic3r/Timer.hpp	94	todo		
+src/libslic3r/Timer.cpp	23	na		Only caller is PrintObject diagnostic timing behind PRINT_OBJECT_TIMING, disabled in the pinned production build
+src/libslic3r/Timer.hpp	94	na		Only caller is PrintObject diagnostic timing behind PRINT_OBJECT_TIMING, disabled in the pinned production build
 src/libslic3r/TriangleMesh.cpp	1829	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/solids.sh oracle/geometry/hulls.sh
 src/libslic3r/TriangleMesh.hpp	423	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/solids.sh
 src/libslic3r/TriangleMeshDeal.cpp	43	todo		
@@ -609,10 +609,10 @@ src/libslic3r/TriangulateWall.cpp	158	todo
 src/libslic3r/TriangulateWall.hpp	156	todo		
 src/libslic3r/Triangulation.cpp	346	partial	crates/geometry	oracle/geometry/cdt.sh
 src/libslic3r/Triangulation.hpp	74	partial	crates/geometry	oracle/geometry/cdt.sh
-src/libslic3r/TryCatchSignal.cpp	5	todo		
-src/libslic3r/TryCatchSignal.hpp	20	todo		
-src/libslic3r/TryCatchSignalSEH.cpp	43	todo		
-src/libslic3r/TryCatchSignalSEH.hpp	27	todo		
+src/libslic3r/TryCatchSignal.cpp	5	na		Only used around upstream in-process CGAL booleans; Rust boolean code in orca-edit does not call CGAL
+src/libslic3r/TryCatchSignal.hpp	20	na		Only used around upstream in-process CGAL booleans; Rust boolean code in orca-edit does not call CGAL
+src/libslic3r/TryCatchSignalSEH.cpp	43	na		Windows access-violation and floating-point error interception for CGAL booleans; Rust boolean code does not call CGAL
+src/libslic3r/TryCatchSignalSEH.hpp	27	na		Windows access-violation and floating-point error interception for CGAL booleans; Rust boolean code does not call CGAL
 src/libslic3r/Utils.hpp	866	partial	Codex	crates/gcode processor/export.rs covers print-duration formatting; remaining utility functions still open
 src/libslic3r/VariableWidth.cpp	248	ported	crates/fill	oracle/fill/run.sh,oracle/perimeters/classic.sh
 src/libslic3r/VariableWidth.hpp	15	ported	crates/fill	oracle/fill/run.sh,oracle/perimeters/classic.sh
