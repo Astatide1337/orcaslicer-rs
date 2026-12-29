@@ -91,6 +91,7 @@ impl Tab {
         if let Some((_, name)) = self.last.and_then(|v| VIEW_NAMES.iter().find(|p| p.0 == v)) {
             prefs["preview_last_view_type"] = (*name).into();
         }
+        prefs["preview_translucent_filaments"] = self.controls.settings.translucent.into();
         prefs["preview_collapsed"] = self.controls.collapsed.into();
         prefs["preview_options"] = serde_json::json!(self.controls.settings.options).to_string().into();
         d.dirty = true;
@@ -302,7 +303,12 @@ impl App {
         }
         let mut plate = tab.plate;
         let before = tab.data.ticks.clone();
-        let previous = (tab.controls.settings.view, tab.controls.collapsed, tab.controls.settings.options);
+        let previous = (
+            tab.controls.settings.view,
+            tab.controls.collapsed,
+            tab.controls.settings.options,
+            tab.controls.settings.translucent,
+        );
         let rect = ui.available_rect_before_wrap();
         let r = ui.interact(rect, ui.id().with("preview canvas"), Sense::click_and_drag());
         ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
@@ -315,7 +321,14 @@ impl App {
         if previous.0 != tab.controls.settings.view {
             tab.last = Some(tab.controls.settings.view);
         }
-        if previous != (tab.controls.settings.view, tab.controls.collapsed, tab.controls.settings.options) {
+        if previous
+            != (
+                tab.controls.settings.view,
+                tab.controls.collapsed,
+                tab.controls.settings.options,
+                tab.controls.settings.translucent,
+            )
+        {
             tab.save(&mut self.desktop);
         }
         if tab.fit || r.dragged() || r.double_clicked() || r.hovered() && ui.input(|i| i.raw_scroll_delta.y != 0.) {
@@ -398,6 +411,7 @@ mod tests {
         let mut desktop = desktop::Desktop::default();
         assert!(desktop.start(dir.path(), &[])?);
         tab.controls.settings.options[0] = true;
+        tab.controls.settings.translucent = false;
         tab.save(&mut desktop);
         desktop.save()?;
         drop(desktop);
@@ -406,6 +420,7 @@ mod tests {
         let mut restored = Tab::default();
         restored.apply_preferences(&desktop);
         assert!(restored.controls.settings.options[0]);
+        assert!(!restored.controls.settings.translucent);
         restored.defaults(false);
         assert_eq!(restored.controls.settings.view, View::Jerk);
         assert!(restored.controls.collapsed);
