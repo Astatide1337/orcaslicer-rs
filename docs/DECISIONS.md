@@ -474,3 +474,17 @@ The capsule uses the first sample's view direction for both ends. In
 screen space the middle uses two side planes. In 3D it uses a finite
 cylinder. The comparison checks serialized paint after clipping and
 nonuniform scaling, including a separate destination for each channel.
+
+### Placement and seam rounding
+
+Use libnest2d's closing-edge-first trapezoid sum for the areas in the
+placement score. A different sum changed a Subplex comparison by about
+2e-16 before the contour lengths diverged. Keep the general polygon
+area routine unchanged. For aligned seams, evaluate the overhang tangent
+at float precision before promoting it. In s802_9 this restores all 2,321
+candidate records and all 148 chosen seams.
+
+Organic branch growth clips collision polygons to the expanded bounds of the
+current area when first subtracting them. Retaining distant vertices changes
+the integer intersections during merges. In s72641_10, clipping restores all
+7,321 influence regions and all branch locations before and after smoothing.
