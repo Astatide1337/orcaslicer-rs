@@ -98,7 +98,7 @@ pub fn load(run: &mut Run, mut hulls: Option<&mut Hulls>) -> Result<(Vec<Model>,
                 project = source;
             }
             if native {
-                models.push(model);
+                push_model(&mut models, model);
                 continue;
             }
             model
@@ -122,9 +122,18 @@ pub fn load(run: &mut Run, mut hulls: Option<&mut Hulls>) -> Result<(Vec<Model>,
             }
             object.ensure_on_bed(false);
         }
-        models.push(model);
+        push_model(&mut models, model);
     }
     Ok((models, project))
+}
+
+fn push_model(models: &mut Vec<Model>, model: Model) {
+    // Each C++ Model move constructs a wipe tower. read_from_file returns
+    // one model, push_back moves it again, and vector growth copies the
+    // existing models at capacities 1, 2, 4, ... in the Linux build.
+    let n = models.len();
+    ObjectId::allocate(2 + if n.is_power_of_two() { n } else { 0 });
+    models.push(model);
 }
 
 fn clone_objects(model: &mut Model, count: usize) {
@@ -140,14 +149,24 @@ fn clone_objects(model: &mut Model, count: usize) {
 }
 
 /// All objects in one model.
-pub fn merge(models: Vec<Model>) -> Option<Model> {
-    models.into_iter().reduce(|mut all, model| {
-        all.objects.extend(model.objects);
-        all.objects.iter_mut().for_each(|o| o.backup_id = None);
-        // The original makes a new model of the objects and forgets what belongs to plates.
-        all.plates_custom_gcodes.clear();
-        all
-    })
+pub fn merge(mut models: Vec<Model>) -> Option<Model> {
+    if models.len() < 2 {
+        return models.pop();
+    }
+    // Model::add_object copies each object into the new model and assigns
+    // fresh IDs recursively. File-supplied instance IDs survive the copy.
+    let mut merged = Model::default();
+    for object in models.into_iter().flat_map(|m| m.objects) {
+        let mut copy = object.duplicate();
+        for (new, old) in copy.instances.iter_mut().zip(object.instances) {
+            new.loaded_id = old.loaded_id;
+        }
+        // ModelObject::assign_new_unique_ids_recursive assigns the profile
+        // once more after the volume and instance IDs.
+        copy.layer_height_profile.id = ObjectId::allocate(1);
+        merged.objects.push(copy);
+    }
+    Some(merged)
 }
 
 /// How the objects get their places.

@@ -199,13 +199,14 @@ fn is_bambu(config: &DynamicConfig, project: &Project) -> bool {
 }
 
 /// Checks the settings against the objects, as the original does right before it slices.
-fn validate(run: &Run, print: &Print, limits: Limits, number: usize) -> Result<()> {
+fn validate(run: &Run, print: &Print, limits: Limits, number: usize) -> Result<String> {
     let result = print.validate_with_mixed_temperatures(run.flag("allow_mix_temp"));
+    let messages = || result.warnings.iter().map(|w| w.message.as_str()).collect::<Vec<_>>().join("\n");
     let Some(issue) = result.error.filter(|i| !(i.kind == Kind::LayerHeight && limits.no_check)) else {
-        return Ok(());
+        return Ok(messages());
     };
     if issue.message.is_empty() {
-        return Ok(());
+        return Ok(messages());
     }
     eprintln!("{}", issue.message);
     let code = match issue.kind {
@@ -490,16 +491,16 @@ pub fn slice(
             print.apply(model.clone(), config).map_err(|e| slicing_error(e, number))?;
             print.settings.is_bbl_printer = bambu;
             print.settings.no_check = limits.no_check;
-            validate(run, &print, limits, number)?;
+            let validation = validate(run, &print, limits, number)?;
             if print.objects.is_empty() {
                 return Err(stop(NO_SUITABLE_OBJECTS, number));
             }
             if !only_check {
                 run.pipe.plate(number, count);
-                if warnings.is_empty() {
+                if validation.is_empty() {
                     run.pipe.progress(4, "Slicing begins");
                 } else {
-                    run.pipe.warning(&warnings.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join("\n"));
+                    run.pipe.warning(&validation);
                 }
                 done[index] =
                     slice_plate(run, project, &mut print, &mut warnings, limits, loads[index].clone(), plate)?;

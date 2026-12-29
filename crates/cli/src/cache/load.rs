@@ -206,3 +206,38 @@ pub fn load(print: &mut Print, dir: &Path) -> Option<Vec<bool>> {
     }
     Some(loaded)
 }
+
+#[test]
+fn reference_layer_formats() {
+    // The current writer emits [x,y,z] triples. The older reader takes
+    // flattened XY coordinates, then promotes them back to triples.
+    fn legacy(v: &mut Value) {
+        match v {
+            Value::Array(a) => a.iter_mut().for_each(legacy),
+            Value::Object(map) => {
+                if let Some(polyline) = map.get_mut("polyline") {
+                    let mut xy = Vec::new();
+                    for point in polyline.as_array().unwrap() {
+                        assert_eq!(point[2], 0);
+                        xy.extend([point[0].clone(), point[1].clone()]);
+                    }
+                    *polyline = serde_json::json!({"points": xy, "arc_fitting": []});
+                } else {
+                    map.values_mut().for_each(legacy);
+                }
+            }
+            _ => {}
+        }
+    }
+    let data: Value =
+        serde_json::from_str(include_str!("../../../../oracle/export/cases/s9302_30/obj_22.json")).unwrap();
+    for source in data["layers"].as_array().unwrap() {
+        let hash = source["layer_regions"][0]["config_hash"].as_u64().unwrap();
+        assert!(layer(source, &[hash]).is_none());
+        let mut old = source.clone();
+        legacy(&mut old);
+        assert!(layer(&old, &[hash ^ 1]).is_none());
+        let loaded = layer(&old, &[hash]).unwrap();
+        assert_eq!(super::layer(&loaded, &[hash]), *source);
+    }
+}

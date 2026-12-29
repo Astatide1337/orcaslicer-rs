@@ -98,7 +98,29 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 
 Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text, and `diff_ex` with two single polygons (`ClipperUtils.cpp`), which ignores its safety offset. `PrintObject::clip_fill_surfaces` is not ported: the constant `infill_only_where_needed` turns it off.
 
+The CLI cache writer in Print.cpp recursively removes the numbered plate
+directory. Rust writes the requested object files and leaves unrelated files
+alone. It refuses symlink destinations. Use an empty parent directory when
+changing the set of object IDs, as stale cache files can otherwise remain.
+
 ## 7. Known differences
+
+### Stored slices and progress
+
+The v2.5.5 writer serializes `Polyline3` as XYZ triples, while the loader
+requests `Polyline` with a flat XY array under `points`. Loading the current
+writer's files triggers the ordinary slicing fallback in both programs.
+The legacy-format comparison converts those same triples to XY and checks
+that the reference actually announces a cache hit. Region matching uses
+the reference Linux libstdc++ and Boost 1.84 hash order, including two
+unconfigurable fields omitted by the settings generator. The loader stages
+all objects before applying any of them so a bad later file cannot leave
+a partially restored plate.
+
+Linux progress has a single pending message. Consecutive callbacks may
+replace one another before the writer thread runs. The oracle checks each
+delivered step and its percentages, warning text and the final result.
+
 
 ### Resin layers
 

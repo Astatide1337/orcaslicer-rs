@@ -1,0 +1,4974 @@
+{
+"first_layer_groups": [
+{
+"group_id": 0,
+"slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"volume_ids": [
+0
+]
+}
+],
+"identify_id": 22,
+"layers": [
+{
+"height": 0.4,
+"layer_id": 0,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+440002,
+9440002,
+0
+],
+[
+-440000,
+9440002,
+0
+],
+[
+-440000,
+-9440000,
+0
+],
+[
+440002,
+-9440000,
+0
+],
+[
+440002,
+9440002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+850001,
+9850001,
+-849999,
+9850001,
+-849999,
+-9849999,
+850001,
+-9849999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+850001,
+9850001,
+-849999,
+9850001,
+-849999,
+-9849999,
+850001,
+-9849999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 1,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 0.4,
+"slice_z": 0.2,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.4,
+"layer_id": 1,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 0.8,
+"slice_z": 0.6000000000000001,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.40000000000000013,
+"layer_id": 2,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 1.2000000000000002,
+"slice_z": 1.0,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.3999999999999999,
+"layer_id": 3,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 1.6,
+"slice_z": 1.4000000000000001,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.3999999999999999,
+"layer_id": 4,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 2.0,
+"slice_z": 1.8,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.3999999999999999,
+"layer_id": 5,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 2.4,
+"slice_z": 2.2,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.3999999999999999,
+"layer_id": 6,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 2.8,
+"slice_z": 2.5999999999999996,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.3999999999999999,
+"layer_id": 7,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 3.1999999999999997,
+"slice_z": 3.0,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.3999999999999999,
+"layer_id": 8,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 3.5999999999999996,
+"slice_z": 3.3999999999999995,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.3999999999999999,
+"layer_id": 9,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 3.9999999999999996,
+"slice_z": 3.8,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.3999999999999999,
+"layer_id": 10,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 4.3999999999999995,
+"slice_z": 4.199999999999999,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.40000000000000036,
+"layer_id": 11,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 4.8,
+"slice_z": 4.6,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.40000000000000036,
+"layer_id": 12,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 5.2,
+"slice_z": 5.0,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.40000000000000036,
+"layer_id": 13,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 5.6000000000000005,
+"slice_z": 5.4,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.40000000000000036,
+"layer_id": 14,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 6.000000000000001,
+"slice_z": 5.800000000000001,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.40000000000000036,
+"layer_id": 15,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 6.400000000000001,
+"slice_z": 6.200000000000001,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.40000000000000036,
+"layer_id": 16,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 6.800000000000002,
+"slice_z": 6.600000000000001,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.40000000000000036,
+"layer_id": 17,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 7.200000000000002,
+"slice_z": 7.000000000000002,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.40000000000000036,
+"layer_id": 18,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 7.600000000000002,
+"slice_z": 7.400000000000002,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.39999999999999947,
+"layer_id": 19,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 8.000000000000002,
+"slice_z": 7.8000000000000025,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.40000000000000036,
+"layer_id": 20,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 8.400000000000002,
+"slice_z": 8.200000000000003,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.40000000000000036,
+"layer_id": 21,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 8.800000000000002,
+"slice_z": 8.600000000000001,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.40000000000000036,
+"layer_id": 22,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 9.200000000000003,
+"slice_z": 9.000000000000004,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.40000000000000036,
+"layer_id": 23,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 4,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 9.600000000000003,
+"slice_z": 9.400000000000002,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+},
+{
+"height": 0.40000000000000036,
+"layer_id": 24,
+"layer_regions": [
+{
+"config_hash": 4016907992047312012,
+"fill_expolygons": [],
+"fill_no_overlap_expolygons": [],
+"fill_surfaces": [],
+"fills": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"perimeters": {
+"entities": [
+{
+"entities": [
+{
+"entity_type": "loop",
+"loop_role": 2,
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.29366371035575867,
+"no_extrusion": false,
+"polyline": [
+[
+590002,
+9590002,
+0
+],
+[
+-590000,
+9590002,
+0
+],
+[
+-590000,
+-9590000,
+0
+],
+[
+590002,
+-9590000,
+0
+],
+[
+590002,
+9590002,
+0
+]
+],
+"role": 2,
+"width": 0.8199999928474426
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"raw_slices": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+],
+"slices": [
+{
+"bridge_angle": -1.0,
+"expolygon": {
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+},
+"extra_perimeters": 0,
+"surface_type": 0,
+"thickness": -1.0,
+"thickness_layers": 1
+}
+],
+"thin_fills": {
+"entities": [
+{
+"entity_type": "path",
+"paths": [
+{
+"height": 0.4000000059604645,
+"mm3_per_mm": 0.1440007984638214,
+"no_extrusion": false,
+"polyline": [
+[
+1,
+9180002,
+0
+],
+[
+1,
+-9180000,
+0
+]
+],
+"role": 11,
+"width": 0.4458427429199219
+}
+]
+}
+],
+"entity_type": "collection",
+"no_sort": false
+},
+"unsupported_bridge_edges": []
+}
+],
+"overhang_bbox": [
+0,
+0,
+0,
+0
+],
+"overhang_polygons": [],
+"print_z": 10.000000000000004,
+"slice_z": 9.800000000000004,
+"sliced_bboxes": [
+[
+-999999,
+-9999999,
+1000001,
+10000001
+]
+],
+"sliced_polygons": [
+{
+"contour": [
+1000001,
+10000001,
+-999999,
+10000001,
+-999999,
+-9999999,
+1000001,
+-9999999
+],
+"holes": []
+}
+]
+}
+],
+"name": "2x20x10.obj",
+"support_layers": []
+}
