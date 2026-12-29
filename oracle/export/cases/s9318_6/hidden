@@ -1,0 +1,10 @@
+bed_temperature_formula = by_highest_temp
+prime_volume_mode = Default
+is_imex = 1
+imex_gantry_count = 2
+imex_tool_layout = rear-left
+imex_nozzle_clearance_x = 40
+imex_mode_names = "primary";"copy";"mirror";"iq-copy";"iq-mirror";"mc-copy";"mc-mirror"
+imex_mode_gcodes = "SET_PRINT_MODE MODE=PRIMARY";"SET_PRINT_MODE MODE=COPY01";"SET_PRINT_MODE MODE=MIRROR01";"SET_PRINT_MODE MODE=COPY0123";"SET_PRINT_MODE MODE=MIRROR0123";"SET_PRINT_MODE MODE=MULTICOLOR_COPY01";"SET_PRINT_MODE MODE=MULTICOLOR_MIRROR01"
+imex_mode_active_tools = "0:P";"0:P,1:C";"0:P,1:M";"0:P,1:C,2:C,3:C";"0:P,1:C,2:M,3:M";"0:P,1:S,2:C,3:C";"0:P,1:S,2:M,3:M"
+imex_parallel_mode = mc-copy

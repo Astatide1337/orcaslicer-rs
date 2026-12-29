@@ -1370,10 +1370,23 @@ checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
 dependencies = [
  "bytemuck",
  "byteorder-lite",
+ "image-webp",
  "moxcms",
  "num-traits",
  "png 0.18.1",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "image-webp"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "525e9ff3e1a4be2fbea1fdf0e98686a6d98b4d8f937e1bf7402245af1909e8c3"
+dependencies = [
+ "byteorder-lite",
+ "quick-error",
 ]
 
 [[package]]
@@ -2185,6 +2198,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-cloud"
+version = "2.5.5"
+dependencies = [
+ "base64",
+ "ring",
+ "security-framework",
+ "semver",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "orca-config"
 version = "2.5.5"
 dependencies = [
@@ -2196,12 +2225,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-device"
+version = "2.5.5"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "orca-edit"
 version = "2.5.5"
 dependencies = [
  "orca-geometry",
  "orca-mesh",
  "orca-model",
+ "orca-project",
+ "png 0.18.1",
+ "ttf-parser",
+ "usvg",
 ]
 
 [[package]]
@@ -2288,11 +2329,15 @@ dependencies = [
  "egui_extras",
  "flate2",
  "glam",
+ "image",
  "orca-arrange",
  "orca-calibration",
  "orca-config",
+ "orca-device",
+ "orca-edit",
  "orca-export",
  "orca-gcode-viewer",
+ "orca-geometry",
  "orca-hosts",
  "orca-i18n",
  "orca-mesh",
@@ -2309,6 +2354,7 @@ dependencies = [
  "ureq",
  "url",
  "wgpu",
+ "zip",
 ]
 
 [[package]]
@@ -2327,6 +2373,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "socket2",
+ "tempfile",
  "tungstenite",
  "ureq",
  "url",
@@ -2422,6 +2469,7 @@ dependencies = [
  "stepmesh",
  "usvg",
  "zip",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -3069,6 +3117,29 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "security-framework"
+version = "3.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7f4bc775c73d9a02cde8bf7b2ec4c9d12743edf609006c7facc23998404cd1d"
+dependencies = [
+ "bitflags 2.13.2",
+ "core-foundation 0.10.1",
+ "core-foundation-sys",
+ "libc",
+ "security-framework-sys",
+]
+
+[[package]]
+name = "security-framework-sys"
+version = "2.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ce2691df843ecc5d231c0b14ece2acc3efb62c0a398c7e1d875f3983ce020e3"
+dependencies = [
+ "core-foundation-sys",
+ "libc",
+]
 
 [[package]]
 name = "semver"

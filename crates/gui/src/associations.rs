@@ -1,5 +1,8 @@
 //! Shell integration runs only in response to an explicit user action.
-use std::{io, path::Path};
+#[cfg(any(target_os = "linux", windows))]
+use std::io;
+#[cfg(any(target_os = "linux", test))]
+use std::path::Path;
 
 #[cfg(any(target_os = "linux", test))]
 fn desktop_file(exe: &Path, icon: &Path) -> io::Result<String> {

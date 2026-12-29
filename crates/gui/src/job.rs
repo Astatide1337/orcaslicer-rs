@@ -32,6 +32,7 @@ impl Scene {
             p.presets.clone_from(&source.presets);
             p.parts.clone_from(&source.parts);
         }
+        self.details.apply(&mut p);
         store_bbs_3mf(&p, SaveStrategy::SPLIT_MODEL | SaveStrategy::SHARE_MESH).map_err(|e| e.to_string())
     }
 }
@@ -61,6 +62,7 @@ impl Output {
     }
 }
 pub enum Event {
+    Issue(String, crate::notifications::Jump, bool),
     Slicing,
     Progress(usize, u32, String),
     Done(Result<Output, String>),
@@ -184,6 +186,19 @@ impl Job {
         let control = Arc::new(Mutex::new(Control::default()));
         let handle = control.clone();
         let worker = std::thread::spawn(move || {
+            if scene.calibration.is_none() {
+                match crate::notifications::validate(&scene) {
+                    Ok(warnings) => {
+                        for (text, jump) in warnings {
+                            let _ = tx.send(Event::Issue(text, jump, true));
+                        }
+                    }
+                    Err((text, jump)) => {
+                        let _ = tx.send(Event::Issue(text, jump, false));
+                        return;
+                    }
+                }
+            }
             let result = slice(scene, &exe, &tx, all, &handle);
             let _ = tx.send(Event::Done(result));
         });

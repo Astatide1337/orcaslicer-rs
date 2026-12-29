@@ -34,12 +34,15 @@ impl App {
             scene.selected.first().filter(|_| scene.selected.len() == 1).and_then(|&i| scene.model.objects.get(i));
         let scope = &mut self.settings.scope;
         if let Some(obj) = selected.filter(|_| kind == Kind::Process) {
-            if !matches!(*scope,Scope::Object(id)|Scope::Part(id,_) if id==obj.id) {
+            if !matches!(*scope,Scope::Object(id)|Scope::Part(id,_)|Scope::Layer(id,_) if id==obj.id) {
                 *scope = Scope::Global;
             }
             ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(scope, Scope::Global, self.cat.tr("Global"));
                 ui.selectable_value(scope, Scope::Object(obj.id), self.cat.tr("Object")).on_hover_text(&obj.name);
+                for (n, ([lo, hi], _)) in obj.layer_config_ranges.iter().enumerate() {
+                    ui.selectable_value(scope, Scope::Layer(obj.id, n), format!("{lo}–{hi} mm"));
+                }
                 for (i, part) in obj.volumes.iter().enumerate() {
                     ui.selectable_value(
                         scope,

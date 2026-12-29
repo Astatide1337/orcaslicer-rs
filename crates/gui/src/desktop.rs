@@ -51,8 +51,6 @@ pub struct Desktop {
     changed: Option<Instant>,
     reslice: Option<Instant>,
     log: Option<crate::logging::Log>,
-    pub speed_dial: bool,
-    pub filter: String,
     pub system: String,
     pub fps: f32,
     pub frames: u32,
@@ -195,6 +193,17 @@ impl Desktop {
         let mut files = Self::recent_files(config);
         files.retain(|v| *v != name);
         files.insert(0, name);
+        Self::set_recent(config, files);
+    }
+    pub fn forget(&mut self, path: Option<&Path>) -> orca_presets::Result<()> {
+        self.save_with(|app| {
+            let mut files = Self::recent_files(app);
+            files.retain(|name| path.is_some_and(|p| p != Path::new(name)));
+            Self::set_recent(app, files);
+            Ok(())
+        })
+    }
+    fn set_recent(config: &mut AppConfig, files: Vec<String>) {
         config.settings["recent_projects"] = serde_json::Value::Object(
             files
                 .into_iter()
@@ -414,5 +423,23 @@ fn two_editors_keep_selections_preferences_and_recent_files() -> orca_presets::R
     assert_eq!(restarted.recent(), ["first.3mf", "second.3mf"]);
     assert_eq!(restarted.config.settings["models"][0]["model"], "A1");
     assert_eq!(restarted.config.settings["presets"]["machine"], "Second printer");
+    Ok(())
+}
+
+#[test]
+fn home_forgets_recent_paths_after_pending_additions() -> orca_presets::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut desktop = Desktop::default();
+    assert!(desktop.start(dir.path(), &[])?);
+    desktop.remember(Path::new("a.3mf"));
+    desktop.remember(Path::new("b.3mf"));
+    desktop.forget(Some(Path::new("a.3mf")))?;
+    drop(desktop);
+    let mut reopened = Desktop::default();
+    assert!(reopened.start(dir.path(), &[])?);
+    assert_eq!(reopened.recent(), ["b.3mf"]);
+    reopened.remember(Path::new("c.3mf"));
+    reopened.forget(None)?;
+    assert!(Desktop::recent_files(&AppConfig::load(&dir.path().join("OrcaSlicer.conf"))?).is_empty());
     Ok(())
 }

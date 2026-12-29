@@ -10,6 +10,9 @@ workspace = true
 
 [dependencies]
 chrono = {version="0.4",default-features=false,features=["clock"]}
+orca-device = { path = "../device" }
+image = { version = "0.25", default-features = false, features = ["png","jpeg","webp"] }
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 eframe = { version = "0.33", default-features = false, features = ["wgpu", "x11", "wayland", "default_fonts"] }
 wgpu = { version = "27", default-features = false, features = ["vulkan", "gles", "wgsl"] }
 glam = "0.30"
@@ -17,6 +20,8 @@ orca-i18n = { path = "../i18n" }
 orca-config.workspace = true
 orca-mesh.workspace = true
 orca-model.workspace = true
+orca-geometry.workspace = true
+orca-edit = { path = "../edit" }
 orca-project = { path = "../project" }
 orca-plates = { path = "../plates" }
 orca-arrange = { path = "../arrange" }
@@ -46,3 +51,7 @@ wgpu = { version = "27", default-features = false, features = ["dx12"] }
 [dev-dependencies]
 base64 = "0.22"
 flate2 = "1"
+
+[[example]]
+name = "lan_monitor"
+path = "../../oracle/gui/lan_monitor.rs"

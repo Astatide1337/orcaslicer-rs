@@ -11,13 +11,23 @@ from export_3mf import files,texts,difference
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'formats'))
 from archives import amf
 from scene import scene
+from svg import generate
+from scenes import generate as external_scene
 
 
 def compare(cpp,seed,n):
     rng=random.Random(f'formats {seed} {n}')
     with tempfile.TemporaryDirectory() as directory:
         folder=Path(directory)
-        if cpp == 'scene':
+        if cpp == 'external':
+            path = external_scene(folder,rng,n)
+        elif cpp == 'svg':
+            path = folder / 'shape.svg'
+            path.write_text(generate(rng,n,n>=4))
+        elif cpp == 'step':
+            path = folder / ('part.step' if n%2 else 'part.stp')
+            path.write_bytes((ref / 'tests/data' / ['security_classification.step','utf8_part_names.step'][n%2]).read_bytes())
+        elif cpp == 'scene':
             path = folder / ['part.glb','part.gltf','part.fbx'][n%3]
             scene(path,rng,n)
         elif n%2:
