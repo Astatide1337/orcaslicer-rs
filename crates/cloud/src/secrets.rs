@@ -109,3 +109,34 @@ impl TokenFile {
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "Invalid encrypted Orca token file")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn persists_only_the_envelope_and_rejects_a_different_user() {
+        let work = tempfile::tempdir().unwrap();
+        let path = work.path().join("nested/token");
+        let owner = TokenFile::new(path.clone(), "mock-machine", "mock-user").unwrap();
+        let other = TokenFile::new(path.clone(), "mock-machine", "different-user").unwrap();
+        owner.save(b"synthetic-session-one").unwrap();
+        let first = fs::read_to_string(&path).unwrap();
+        assert!(first.starts_with("v2:"));
+        assert!(!first.contains("synthetic-session-one"));
+        assert_eq!(owner.load().unwrap(), b"synthetic-session-one");
+        assert!(other.load().is_err());
+
+        owner.save(b"synthetic-session-two").unwrap();
+        assert_ne!(fs::read_to_string(&path).unwrap(), first);
+        assert_eq!(owner.load().unwrap(), b"synthetic-session-two");
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        owner.clear().unwrap();
+        assert!(!path.exists());
+    }
+}
