@@ -31,8 +31,8 @@ src/libslic3r/Algorithm/LineSplit.hpp	76	ported	crates/perimeters/src/fuzzy/spli
 src/libslic3r/Algorithm/RegionExpansion.cpp	575	partial	crates/geometry/src/region_expansion.rs	oracle/print/run.sh
 src/libslic3r/Algorithm/RegionExpansion.hpp	119	partial	crates/geometry/src/region_expansion.rs	oracle/print/run.sh
 src/libslic3r/AnyPtr.hpp	131	todo		
-src/libslic3r/AppConfig.cpp	1987	todo		
-src/libslic3r/AppConfig.hpp	516	todo		
+src/libslic3r/AppConfig.cpp	1987	partial	crates/presets	oracle/presets
+src/libslic3r/AppConfig.hpp	516	partial	crates/presets	oracle/presets
 src/libslic3r/Arachne/BeadingStrategy/BeadingStrategy.cpp	79	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
 src/libslic3r/Arachne/BeadingStrategy/BeadingStrategy.hpp	121	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
 src/libslic3r/Arachne/BeadingStrategy/BeadingStrategyFactory.cpp	59	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
@@ -451,9 +451,9 @@ src/libslic3r/PolygonTrimmer.hpp	29	todo
 src/libslic3r/Polyline.cpp	1052	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Polyline.hpp	363	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/Preset.cpp	5316	partial	crates/presets	oracle/presets
-src/libslic3r/Preset.hpp	1361	todo		
+src/libslic3r/Preset.hpp	1361	partial	crates/presets	oracle/presets
 src/libslic3r/PresetBundle.cpp	9695	partial	crates/presets	oracle/presets
-src/libslic3r/PresetBundle.hpp	985	todo		
+src/libslic3r/PresetBundle.hpp	985	partial	crates/presets	oracle/presets
 src/libslic3r/PresetCacheFormat.cpp	666	partial	crates/presets	oracle/presets/opc.sh
 src/libslic3r/PresetCacheFormat.hpp	213	partial	crates/presets	oracle/presets/opc.sh
 src/libslic3r/PrincipalComponents2D.cpp	146	partial	crates/perimeters	oracle/bridge/run.sh
