@@ -47,6 +47,89 @@ fn line(a: P, d: P) -> [P; 4] {
     let v: P = std::array::from_fn(|i| (d[i] - a[i]) / 3.);
     [a, [a[0] + v[0], a[1] + v[1]], [d[0] - v[0], d[1] - v[1]], d]
 }
+// nsvg__parseNumber accepts a sign as the separator between two coordinates.
+fn scalar(s: &mut &str) -> Option<f32> {
+    *s = s.trim_start_matches(|c: char| c == ',' || c.is_ascii_whitespace());
+    let b = s.as_bytes();
+    let mut n = usize::from(matches!(b.first(), Some(b'-' | b'+')));
+    while b.get(n).is_some_and(u8::is_ascii_digit) {
+        n += 1
+    }
+    if b.get(n) == Some(&b'.') {
+        n += 1;
+        while b.get(n).is_some_and(u8::is_ascii_digit) {
+            n += 1
+        }
+    }
+    if matches!(b.get(n), Some(b'e' | b'E')) {
+        n += 1;
+        if matches!(b.get(n), Some(b'-' | b'+')) {
+            n += 1
+        }
+        while b.get(n).is_some_and(u8::is_ascii_digit) {
+            n += 1
+        }
+    }
+    let v = s[..n].parse::<f32>().ok()?;
+    *s = &s[n..];
+    v.is_finite().then_some(v)
+}
+fn path_curves(mut s: &str) -> Option<Vec<[P; 4]>> {
+    let mut curves = vec![];
+    let mut cmd = ' ';
+    let mut p = [0.; 2];
+    let mut start = None;
+    let mut control = None;
+    loop {
+        s = s.trim_start_matches(|c: char| c == ',' || c.is_ascii_whitespace());
+        let c = s.chars().next()?;
+        if c.is_ascii_alphabetic() {
+            cmd = c;
+            s = &s[1..];
+        }
+        let relative = cmd.is_ascii_lowercase();
+        let v = |s: &mut &str, k: usize| Some(scalar(s)? + if relative { p[k] } else { 0. });
+        let point = |s: &mut &str| Some([v(s, 0)?, v(s, 1)?]);
+        if curves.len() >= 450 {
+            return None;
+        }
+        let old = control.take().unwrap_or(p);
+        let reflect = || [2. * p[0] - old[0], 2. * p[1] - old[1]];
+        let curve = match cmd.to_ascii_uppercase() {
+            'M' if start.is_none() => {
+                p = point(&mut s)?;
+                start = Some(p);
+                cmd = if relative { 'l' } else { 'L' };
+                continue;
+            }
+            'L' => line(p, point(&mut s)?),
+            'H' => line(p, [v(&mut s, 0)?, p[1]]),
+            'V' => line(p, [p[0], v(&mut s, 1)?]),
+            'C' | 'S' => {
+                let a = if cmd.eq_ignore_ascii_case(&'c') { point(&mut s)? } else { reflect() };
+                let b = point(&mut s)?;
+                control = Some(b);
+                [p, a, b, point(&mut s)?]
+            }
+            'Q' | 'T' => {
+                let q = if cmd.eq_ignore_ascii_case(&'q') { point(&mut s)? } else { reflect() };
+                control = Some(q);
+                let end = point(&mut s)?;
+                let handle = |v: P| std::array::from_fn(|k| v[k] + 2. / 3. * (q[k] - v[k]));
+                [p, handle(p), handle(end), end]
+            }
+            'Z' if s.trim().is_empty() => {
+                curves.push(line(p, start?));
+                return Some(curves);
+            }
+            _ => return None,
+        };
+        start?;
+        p = curve[3];
+        curves.push(curve)
+    }
+}
+
 fn curves(node: Node<'_, '_>) -> Option<Vec<[P; 4]>> {
     let value = |k| coord(node.attribute(k).unwrap_or("0"));
     let points = match node.tag_name().name() {
@@ -76,6 +159,7 @@ fn curves(node: Node<'_, '_>) -> Option<Vec<[P; 4]>> {
                 [[x, y - b], [x + u, y - b], [x + a, y - v], [x + a, y]],
             ]);
         }
+        "path" => return path_curves(node.attribute("d")?),
         "polygon" => {
             let mut points = vec![];
             let mut values = tokens(node.attribute("points")?);

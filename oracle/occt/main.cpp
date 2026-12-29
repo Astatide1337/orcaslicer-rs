@@ -8,7 +8,27 @@
 #include <GeomAdaptor_Curve.hxx>
 #include <GCPnts_TangentialDeflection.hxx>
 #include <sstream>
-int main(){
+#include <STEPControl_Writer.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepPrimAPI_MakeCone.hxx>
+#include <BRepPrimAPI_MakeSphere.hxx>
+#include <BRepPrimAPI_MakeTorus.hxx>
+int main(int argc,char** argv){
+  if(argc==6){
+    double a=std::stod(argv[3]),b=std::stod(argv[4]),h=std::stod(argv[5]);
+    std::string kind=argv[2];
+    TopoDS_Shape shape;
+    if(kind=="box") shape=BRepPrimAPI_MakeBox(a,b,h).Shape();
+    else if(kind=="cylinder") shape=BRepPrimAPI_MakeCylinder(a,h).Shape();
+    else if(kind=="cone") shape=BRepPrimAPI_MakeCone(a,b,h).Shape();
+    else if(kind=="sphere") shape=BRepPrimAPI_MakeSphere(a).Shape();
+    else if(kind=="torus") shape=BRepPrimAPI_MakeTorus(a,b).Shape();
+    else return 1;
+    STEPControl_Writer writer;
+    if(writer.Transfer(shape,STEPControl_AsIs)!=IFSelect_RetDone)return 2;
+    return writer.Write(argv[1])==IFSelect_RetDone?0:3;
+  }
   std::string line;
   while(std::getline(std::cin,line)){
     std::istringstream in(line);

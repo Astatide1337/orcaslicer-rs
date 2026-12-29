@@ -161,12 +161,22 @@ pub fn triangulate(points: &[Point]) -> Option<Vec<(usize, Face)>> {
 /// Vertex registration follows the underlying edges, which may be reversed
 /// relative to traversal of the outer wire.
 pub fn triangulate_wire(points: &[Point], wire: &[usize]) -> Option<Vec<(usize, Face)>> {
+    with_interior(points, wire, &[])
+}
+fn with_interior(points: &[Point], wire: &[usize], interior: &[Point]) -> Option<Vec<(usize, Face)>> {
     let n = points.len();
     if n != wire.len() || wire.iter().any(|&i| i >= n) {
         return None;
     }
     if !(3..=4096).contains(&n) || points.iter().flatten().any(|x| !x.is_finite() || x.abs() > 1e12) {
         return None;
+    }
+    let mut next = vec![usize::MAX; n];
+    for (i, &node) in wire.iter().enumerate() {
+        if next[node] != usize::MAX {
+            return None;
+        }
+        next[node] = wire[(i + 1) % n];
     }
     let mut m = Mesh {
         points: points.to_vec(),
@@ -205,11 +215,77 @@ pub fn triangulate_wire(points: &[Point], wire: &[usize]) -> Option<Vec<(usize, 
         }
     }
     let mut result: Vec<_> =
-        m.triangles.into_iter().filter(|(_, t)| t.nodes.iter().all(|&i| i < n)).map(|(id, t)| (id, t.nodes)).collect();
+        m.triangles.iter().filter(|(_, t)| t.nodes.iter().all(|&i| i < n)).map(|(&id, t)| (id, t.nodes)).collect();
+    // frontierAdjust removes triangles on the right of a directed link.
+    // cleanupMesh propagates removal over the exposed non-frontier edges.
+    let mut attached = HashMap::new();
+    let mut outside = Vec::new();
+    for &(id, f) in &result {
+        for i in 0..3 {
+            let (a, b) = (f[i], f[(i + 1) % 3]);
+            if next[b] == a {
+                outside.push(id);
+            }
+            attached.insert((a, b), id);
+        }
+    }
+    if !outside.is_empty() {
+        let mut domain: BTreeMap<_, _> = result.into_iter().collect();
+        while let Some(id) = outside.pop() {
+            if let Some(f) = domain.remove(&id) {
+                for i in 0..3 {
+                    let (a, b) = (f[i], f[(i + 1) % 3]);
+                    if next[b] != a
+                        && next[a] != b
+                        && let Some(&other) = attached.get(&(b, a))
+                    {
+                        outside.push(other)
+                    }
+                }
+            }
+        }
+        result = domain.into_iter().collect();
+    }
     if result.len() < n - 2 {
         frontier_adjust(points, wire, &mut result, m.count)?;
     }
-    (result.len() == n - 2).then_some(result)
+    if result.len() != n - 2 {
+        return None;
+    }
+    if interior.is_empty() {
+        return Some(result);
+    }
+    // Rebuild adjacency from the retained domain before AddVertices. The
+    // auxiliary nodes are no longer reachable, so reuse their indices.
+    m.triangles.clear();
+    m.points.truncate(n);
+    m.points.extend_from_slice(interior);
+    let mut used = std::collections::HashSet::new();
+    for (id, nodes) in result {
+        let links = [0, 1, 2].map(|k| m.link(nodes[k], nodes[(k + 1) % 3]));
+        used.extend(links);
+        let circle = Circle::new(nodes.map(|k| points[k]))?;
+        m.triangles.insert(id, Triangle { nodes, links, circle });
+        m.count = m.count.max(id);
+    }
+    let mut free = Vec::new();
+    m.links.retain(|_, id| {
+        if used.contains(id) {
+            true
+        } else {
+            free.push(*id);
+            false
+        }
+    });
+    free.sort_unstable();
+    m.free.extend(free);
+    for i in order(interior) {
+        m.insert(n + i);
+        if m.triangles.len() > 4 * m.points.len() + 10 {
+            return None;
+        }
+    }
+    Some(m.triangles.into_iter().map(|(id, t)| (id, t.nodes)).collect())
 }
 
 // DefaultRangeSplitter computes a physical distance along three isocurves,

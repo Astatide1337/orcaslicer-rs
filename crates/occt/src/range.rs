@@ -141,3 +141,63 @@ fn params(edges: &[Point], axis: usize, span: f64, count: f64, scale: f64) -> Ve
     });
     p
 }
+
+/// DefaultRangeSplitter samples three isocurves in each direction. Preserve
+/// even the plane case because rounding changes the diagonals of rectangles.
+pub fn surface_face(
+    uv: &[Point],
+    wire: &[usize],
+    surface: Surface,
+    deflection: Deflection,
+    evaluate: impl Fn(Point) -> [f64; 3],
+) -> Option<(Vec<Point>, Vec<super::Face>)> {
+    if uv.len() != wire.len() || !(3..=4096).contains(&uv.len()) || uv.iter().flatten().any(|x| !x.is_finite()) {
+        return None;
+    }
+    let lo = [0, 1].map(|i| uv.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min));
+    let hi = [0, 1].map(|i| uv.iter().map(|p| p[i]).fold(f64::NEG_INFINITY, f64::max));
+    let delta = [0, 1].map(|i| {
+        let j = 1 - i;
+        let at = |v| [lo[j], (lo[j] + hi[j]) * 0.5, hi[j]].map(|w| evaluate(if i == 0 { [v, w] } else { [w, v] }));
+        let step = (hi[i] - lo[i]) * 0.05;
+        let mut v = lo[i];
+        let mut prev = at(v);
+        let mut length = 0.;
+        for _ in 0..20 {
+            v += step;
+            let next = at(v);
+            let [a, b, c] = [0, 1, 2].map(|k| {
+                let [x, y, z] = [0, 1, 2].map(|l| next[k][l] - prev[k][l]);
+                (x * x + y * y + z * z).sqrt()
+            });
+            length += a + b + c;
+            prev = next;
+        }
+        (hi[i] - lo[i]) / (length / 3.)
+    });
+    let mut nodes = uv.to_vec();
+    let grid = deflection.surface_nodes(surface, [lo[0], hi[0]], [lo[1], hi[1]], uv)?;
+    if grid.len().checked_mul(uv.len())? > 50_000_000 {
+        return None;
+    }
+    for [x, y] in grid {
+        let mut inside = false;
+        let mut last = uv[*wire.last().filter(|&&i| i < uv.len())?];
+        for &k in wire {
+            let p = *uv.get(k)?;
+            if (p[1] > y) != (last[1] > y) && x < p[0] + (y - p[1]) * (last[0] - p[0]) / (last[1] - p[1]) {
+                inside = !inside;
+            }
+            last = p;
+        }
+        if inside {
+            nodes.push([x, y]);
+        }
+        if nodes.len() > 16384 {
+            return None;
+        }
+    }
+    let scaled: Vec<_> = nodes.iter().map(|p| [0, 1].map(|i| (p[i] - lo[i]) / delta[i])).collect();
+    let faces = super::with_interior(&scaled[..uv.len()], wire, &scaled[uv.len()..])?;
+    Some((nodes, faces.into_iter().map(|(_, f)| f).collect()))
+}
