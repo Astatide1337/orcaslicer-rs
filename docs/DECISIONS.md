@@ -334,8 +334,14 @@ the stack, preserving duplicate facet IDs on Prusa.stl. Both details affect
 the tool output. The oracle includes every facet ID in order, the entire
 angle arc, distance endpoints, and initialized assembly fields. The
 transform fields in AssemblyAction are uninitialized in get_assembly_action.
-The plane boundary extractor returns no boundary for rings needing curve
-fitting. Callers can also supply explicit world-space edges.
+Circle extrema follow the Geometric Tools adaptation in Measure.cpp and
+MeasureUtils.hpp, including normalized derivative coefficients and 128
+bisection steps. The cursor tests local distances before transforming the
+picked feature. Plane normals use the fixed-size inverse, which rounds
+differently from the dynamic block inverse used by the flatten tool.
+The plane extractor walks closed borders in facet order and fits circles
+with the existing Geometry/Circle.cpp sampler. Open or non-manifold
+boundaries return an explicit error when selected.
 
 ### Emboss geometry
 

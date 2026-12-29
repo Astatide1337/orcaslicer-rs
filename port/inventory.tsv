@@ -393,7 +393,7 @@ src/libslic3r/MaterialType.cpp	173	todo
 src/libslic3r/MaterialType.hpp	32	todo		
 src/libslic3r/Measure.cpp	1452	partial	crates/edit/src/measure.rs	oracle/edit/run.sh
 src/libslic3r/Measure.hpp	239	partial	crates/edit/src/measure.rs	oracle/edit/run.sh
-src/libslic3r/MeasureUtils.hpp	393	partial	crates/edit/src/measure.rs	oracle/edit/run.sh
+src/libslic3r/MeasureUtils.hpp	393	partial	crates/edit/src/measure/circles.rs	oracle/edit/run.sh
 src/libslic3r/MeshBoolean.cpp	1028	partial	crates/edit/src/boolean.rs	oracle/edit/run.sh
 src/libslic3r/MeshBoolean.hpp	128	partial	crates/edit/src/boolean.rs	oracle/edit/run.sh
 src/libslic3r/MeshRepair.cpp	1215	partial	crates/edit/src/repair.rs	oracle/edit/run.sh
