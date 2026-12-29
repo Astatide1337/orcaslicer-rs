@@ -57,6 +57,8 @@ def drive():
         root = Path(temp)
         env = dict(os.environ, TMPDIR=temp, HOME=temp, XDG_CONFIG_HOME=temp, XDG_RUNTIME_DIR=temp)
         env.pop('WAYLAND_DISPLAY', None)
+        env.pop('DBUS_SESSION_BUS_ADDRESS', None)
+        env.update(XDG_CURRENT_DESKTOP='KDE', QT_QPA_PLATFORM='xcb', GDK_BACKEND='x11')
         app = subprocess.Popen([program, cube], env=env, cwd=root)
         try:
             time.sleep(4)
@@ -93,15 +95,31 @@ def drive():
             time.sleep(1)
             capture('sliced')
             job, = root.glob('orca-gui-*/plate_1.gcode')
+            from zipfile import ZipFile
+            with ZipFile(job.with_name('sliced.gcode.3mf')) as sliced:
+                if sliced.read('Metadata/plate_1.gcode') != job.read_bytes():
+                    raise RuntimeError('Sliced archive differs from CLI G-code')
             click(1224, 44)
-            time.sleep(.5)
-            click(480, 150)  # Path field
-            for name in ['o', 'u', 't', 'Return']:
-                key(name)
-            time.sleep(.5)
+            time.sleep(2)
+            capture('save_dialog')
+            x.XQueryTree(display, window, ctypes.byref(ancestor), ctypes.byref(parent),
+                         ctypes.byref(children), ctypes.byref(count))
+            for child in children[:count.value]:
+                name = ctypes.c_char_p()
+                x.XFetchName(display, ctypes.c_ulong(child), ctypes.byref(name))
+                geometry = [ctypes.c_uint() for _ in range(6)]
+                x.XGetGeometry(display, ctypes.c_ulong(child), ctypes.byref(ancestor),
+                               *[ctypes.byref(v) for v in geometry])
+                if name.value and (b'Save' in name.value or b'KDialog' in name.value) and geometry[2].value > 300:
+                    x.XSetInputFocus(display, ctypes.c_ulong(child), 2, 0)
+                    flush(.2)
+                    break
+            else:
+                raise RuntimeError('No native save dialog on Xvfb')
+            key('Return')
+            until(lambda: list(root.glob('*.gcode')))
             capture('export')
-            exported = root / 'out.gcode'
-            until(exported.is_file)
+            exported, = root.glob('*.gcode')
             data = exported.read_bytes()
             if not data or data != job.read_bytes():
                 raise RuntimeError('Export differs from the CLI result')

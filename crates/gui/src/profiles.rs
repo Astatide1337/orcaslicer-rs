@@ -169,6 +169,7 @@ impl Settings {
 impl App {
     pub fn start_profiles(&mut self, explicit: &str) -> Result<()> {
         let data = data_dir(explicit).ok_or("Missing user data directory")?;
+        self.files.restore(&data)?;
         self.settings.profiles.data = Some(data.clone());
         self.settings.restore(&data, &mut self.editor.scene)?;
         if let Some(b) = &self.settings.bundle {

@@ -1,0 +1,357 @@
+//! Project identity, open/save prompts, recent projects and atomic exports.
+use crate::{
+    App, dialog,
+    scene::{Editor, Scene},
+};
+use eframe::egui::*;
+use orca_presets::AppConfig;
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+};
+use tempfile::NamedTempFile;
+
+pub enum Next {
+    Close,
+    New,
+    Open(PathBuf),
+}
+#[derive(Default)]
+pub struct Files {
+    pub project: Option<PathBuf>,
+    saved: u64,
+    pub recent: Vec<PathBuf>,
+    pending: Option<Next>,
+    multi: Option<(Vec<PathBuf>, bool)>,
+    closing: bool,
+}
+impl Files {
+    pub fn modal(&self) -> bool {
+        self.pending.is_some() || self.multi.is_some()
+    }
+    pub fn restore(&mut self, data: &Path) -> orca_presets::Result<()> {
+        let app = AppConfig::load(&data.join("OrcaSlicer.conf"))?;
+        self.recent = app.settings["recent_projects"]
+            .as_object()
+            .into_iter()
+            .flat_map(|m| m.values())
+            .filter_map(|p| p.as_str().map(PathBuf::from))
+            .collect();
+        Ok(())
+    }
+    fn remember(&mut self, data: Option<&Path>, path: &Path) -> orca_presets::Result<()> {
+        let path = path.canonicalize().unwrap_or_else(|_| path.into());
+        self.recent.retain(|p| p != &path);
+        self.recent.insert(0, path);
+        if let Some(data) = data {
+            let config = data.join("OrcaSlicer.conf");
+            let mut app = AppConfig::load(&config)?;
+            let limit =
+                app.settings["app"]["max_recent_count"].as_str().and_then(|s| s.parse::<usize>().ok()).unwrap_or(18);
+            self.recent.truncate(limit);
+            let projects = self
+                .recent
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (format!("{:03}", i + 1), serde_json::json!(p)))
+                .collect::<serde_json::Map<_, _>>();
+            app.settings["recent_projects"] = projects.into();
+            app.save(&config)?;
+        }
+        Ok(())
+    }
+}
+pub fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut file = NamedTempFile::new_in(path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")))
+        .map_err(|e| e.to_string())?;
+    file.write_all(bytes).map_err(|e| e.to_string())?;
+    file.as_file().sync_all().map_err(|e| e.to_string())?;
+    file.persist(path).map_err(|e| e.to_string())?;
+    Ok(())
+}
+fn project_path(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("3mf"))
+}
+impl App {
+    pub fn remember_project(&mut self, path: &Path) {
+        self.files.project = Some(path.into());
+        self.files.saved = self.editor.revision;
+        if let Err(e) = self.files.remember(self.settings.profiles.data.as_deref(), path) {
+            self.message = e.to_string();
+        }
+    }
+    pub fn dirty(&self) -> bool {
+        self.files.saved != self.editor.revision
+            && (!self.editor.scene.model.objects.is_empty() || self.files.project.is_some())
+    }
+    pub fn request(&mut self, next: Next, ctx: &Context) {
+        if self.dirty() {
+            self.files.pending = Some(next);
+        } else {
+            self.proceed(next, ctx);
+        }
+    }
+    fn proceed(&mut self, next: Next, ctx: &Context) {
+        match next {
+            Next::Close => {
+                self.files.closing = true;
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+            Next::Open(path) => self.load(&path),
+            Next::New => {
+                let mut scene = Scene::default();
+                if let Some(b) = &mut self.settings.bundle {
+                    b.reset_project_embedded_presets();
+                    if let Ok(c) = b.full_config_secure() {
+                        scene.config = c;
+                        scene.artwork = crate::settings::artwork(&self.root, b, &scene.config);
+                        if let Err(e) = scene.refresh_bed() {
+                            self.message = e;
+                            return;
+                        }
+                    }
+                }
+                let revision = self.editor.revision + 1;
+                self.editor = Editor::default();
+                self.editor.scene = scene;
+                self.editor.revision = revision;
+                self.files.project = None;
+                self.files.saved = self.editor.revision;
+                self.output = None;
+                self.home = false;
+                self.fit = true;
+            }
+        }
+    }
+    pub fn file_input(&mut self, ctx: &Context) {
+        if ctx.input(|i| i.viewport().close_requested()) && !self.files.closing && self.dirty() {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.files.pending = Some(Next::Close);
+        }
+        let paths: Vec<_> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+        if !paths.is_empty() && !self.files.modal() {
+            self.import_paths(paths, ctx);
+        }
+    }
+    pub fn import_paths(&mut self, mut paths: Vec<PathBuf>, ctx: &Context) {
+        if paths.len() == 1 {
+            let path = paths.pop().unwrap();
+            if project_path(&path) {
+                self.request(Next::Open(path), ctx);
+            } else {
+                self.load(&path);
+            }
+        } else if !paths.is_empty() {
+            if paths.iter().any(|p| project_path(p)) {
+                self.message = self.tr("Only one project file can be opened at a time.");
+                return;
+            }
+            self.files.multi = Some((paths, true));
+        }
+    }
+    pub fn save_file(&mut self, id: &str) -> Result<bool, String> {
+        let ext = match id {
+            "export_stl" => "stl",
+            "export_config" => "json",
+            "export_sliced_file" => "gcode",
+            "export_archive" => "gcode.3mf",
+            _ => "3mf",
+        };
+        let current = self.files.project.clone();
+        let path = if let Some(p) = current.filter(|_| id == "save_project") {
+            p
+        } else {
+            let stem = self
+                .files
+                .project
+                .as_ref()
+                .and_then(|p| p.file_stem()?.to_str())
+                .or_else(|| {
+                    self.editor.scene.model.objects.first().and_then(|o| Path::new(&o.name).file_stem()?.to_str())
+                })
+                .unwrap_or("Untitled");
+            let Some(path) = dialog::save(&format!("{stem}.{ext}"), ext)? else { return Ok(false) };
+            path
+        };
+        self.write_file(id, &path)?;
+        self.message = format!("Saved {}", path.display());
+        Ok(true)
+    }
+    pub fn write_file(&mut self, id: &str, path: &Path) -> Result<(), String> {
+        match id {
+            "export_sliced_file" | "export_archive" => {
+                if !self.enabled("export_sliced_file") {
+                    return Err("Slice again before export".into());
+                }
+                self.output.as_ref().unwrap().1.export(path, id == "export_archive")?;
+            }
+            "export_stl" => {
+                let mesh = orca_mesh::TriangleMesh::new(orca_project::model_mesh(&self.editor.scene.model));
+                let mut bytes = vec![];
+                orca_project::store_stl(&mesh, &mut bytes, true).map_err(|e| e.to_string())?;
+                replace(path, &bytes)?;
+            }
+            "export_config" => {
+                let mut c = self.editor.scene.config.clone();
+                for key in [
+                    "print_host",
+                    "print_host_webui",
+                    "printhost_apikey",
+                    "printhost_cafile",
+                    "printhost_user",
+                    "printhost_password",
+                    "printhost_port",
+                ] {
+                    c.remove(key);
+                }
+                let json = c.to_json("project_settings", "project", "02.08.01.55").map_err(|e| e.to_string())?;
+                replace(path, json.as_bytes())?;
+            }
+            "save_project" | "save_project_as" => {
+                replace(path, &self.editor.scene.project()?)?;
+                self.remember_project(path);
+            }
+            _ => return Err("Unknown file action".into()),
+        }
+        Ok(())
+    }
+    pub fn file_menu(&mut self, ui: &mut Ui) {
+        ui.menu_button(self.tr("Recent projects"), |ui| {
+            for p in self.files.recent.clone() {
+                if ui.button(p.to_string_lossy()).clicked() {
+                    ui.close();
+                    self.request(Next::Open(p), ui.ctx());
+                }
+            }
+        });
+        for (id, label) in [
+            ("export_stl", "Export as STL"),
+            ("export_config", "Export Config"),
+            ("export_archive", "Export plate sliced file"),
+        ] {
+            if ui.add_enabled(self.enabled(id), Button::new(self.tr(label))).clicked() {
+                ui.close();
+                if let Err(e) = self.save_file(id) {
+                    self.message = e;
+                }
+            }
+        }
+    }
+    pub fn file_dialogs(&mut self, ctx: &Context) {
+        if let Some(next) = self.files.pending.take() {
+            let mut choice = None;
+            Modal::new(Id::new("save changes")).show(ctx, |ui| {
+                ui.label(self.tr("The current project has unsaved changes. Would you like to save before continuing?"));
+                ui.horizontal(|ui| {
+                    for label in ["Save", "Don't save", "Cancel"] {
+                        if ui.button(self.tr(label)).clicked() {
+                            choice = Some(label);
+                        }
+                    }
+                });
+            });
+            match choice {
+                Some("Save") => match self.save_file("save_project") {
+                    Ok(true) => self.proceed(next, ctx),
+                    Ok(false) => {}
+                    Err(e) => self.message = e,
+                },
+                Some("Don't save") => self.proceed(next, ctx),
+                None => self.files.pending = Some(next),
+                _ => {}
+            }
+        } else if let Some((paths, mut auto)) = self.files.multi.take() {
+            let mut answer = None;
+            Modal::new(Id::new("multiple parts")).show(ctx, |ui| {
+                ui.heading(self.tr("An object with multiple parts was detected"));
+                ui.label(self.tr("Load these files as a single object with multiple parts?\n"));
+                ui.checkbox(&mut auto, self.tr("Auto-Drop"));
+                ui.horizontal(|ui| {
+                    for label in ["Yes", "No", "Cancel"] {
+                        if ui.button(self.tr(label)).clicked() {
+                            answer = Some(label);
+                        }
+                    }
+                });
+            });
+            match answer {
+                Some("Cancel") => {}
+                Some(choice) => match self.editor.load_many(&paths, choice == "Yes", auto) {
+                    Ok(()) => {
+                        self.home = false;
+                        self.fit = true;
+                        self.message.clear();
+                    }
+                    Err(e) => self.message = e,
+                },
+                None => self.files.multi = Some((paths, auto)),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn cube() -> PathBuf {
+        PathBuf::from("../../oracle/export/cases/s3913_29/20mm_cube.obj")
+    }
+    #[test]
+    fn save_as_overwrite_reopen_and_close() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        app.settings.profiles.data = Some(temp.path().into());
+        app.load(&cube());
+        let a = temp.path().join("first.3mf");
+        let b = temp.path().join("second.3mf");
+        assert!(app.dirty());
+        app.write_file("save_project_as", &a)?;
+        assert!(!app.dirty());
+        app.editor.command("copy")?;
+        app.editor.command("paste")?;
+        app.request(Next::Close, &Context::default());
+        assert!(matches!(app.files.pending, Some(Next::Close)));
+        app.files.pending = None;
+        assert!(app.save_file("save_project")?);
+        app.write_file("save_project_as", &b)?;
+        app.editor.command("delete_selected")?;
+        app.save_file("save_project")?;
+        let mut fresh = App::new(temp.path());
+        fresh.files.restore(temp.path()).unwrap();
+        assert_eq!(fresh.files.recent, [b.clone(), a.clone()]);
+        fresh.load(&a);
+        assert_eq!(fresh.editor.scene.model.objects.len(), 2);
+        assert_eq!(fresh.files.project, Some(a));
+        fresh.load(&b);
+        assert_eq!(fresh.editor.scene.model.objects.len(), 1);
+        assert!(!fresh.dirty());
+        Ok(())
+    }
+    #[test]
+    fn drop_batch_is_atomic_and_exports_geometry() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        let ctx = Context::default();
+        app.import_paths(vec![cube(), cube()], &ctx);
+        assert!(app.files.multi.is_some());
+        assert!(app.editor.load_many(&[cube(), temp.path().join("missing.stl")], true, true).is_err());
+        assert!(app.editor.scene.model.objects.is_empty());
+        app.editor.load_many(&[cube(), cube()], true, true)?;
+        assert_eq!(app.editor.scene.model.objects[0].volumes.len(), 2);
+        let stl = temp.path().join("cube.stl");
+        app.write_file("export_stl", &stl)?;
+        let mesh = orca_mesh::TriangleMesh::read_stl_file(&stl, false).unwrap();
+        assert_eq!(mesh.its().indices().len(), orca_project::model_mesh(&app.editor.scene.model).indices().len());
+        let config = temp.path().join("settings.json");
+        app.editor.scene.config.insert("printhost_apikey", orca_config::Value::String("fixture".into()));
+        app.write_file("export_config", &config)?;
+        let json: serde_json::Value = serde_json::from_slice(&std::fs::read(config).unwrap()).unwrap();
+        assert!(json.get("printhost_apikey").is_none());
+        assert!(json.get("layer_height").is_some());
+        app.editor.command("undo")?;
+        assert!(app.editor.scene.model.objects.is_empty());
+        app.editor.load_many(&[cube(), cube()], false, true)?;
+        assert_eq!(app.editor.scene.model.objects.len(), 2);
+        Ok(())
+    }
+}
