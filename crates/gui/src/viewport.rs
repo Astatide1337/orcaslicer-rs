@@ -148,11 +148,13 @@ impl App {
             if self.dark { Color32::from_gray(55) } else { Color32::from_rgb(230, 234, 236) },
         );
         if let Some(rs) = rs {
-            if self.view.as_ref().is_none_or(|v| v.revision != self.editor.revision) {
+            let preview = self.prepare.window().and_then(|g| g.preview());
+            let revision = if preview.is_some() { !self.editor.revision } else { self.editor.revision };
+            if self.view.as_ref().is_none_or(|v| v.revision != revision) {
                 self.view = Some(Arc::new(render::View::build(
                     rs,
-                    scene,
-                    self.editor.revision,
+                    preview.unwrap_or(scene),
+                    revision,
                     false,
                     self.prepare.wireframe,
                     self.prepare.brush.as_ref(),

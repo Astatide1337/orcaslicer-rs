@@ -28,6 +28,8 @@
 // Altered Rust port of NanoSVG and the cubic interpolation in Format/svg.cpp.
 use super::*;
 type P = [f32; 2];
+type Curves = Vec<[P; 4]>;
+use orca_geometry::{EndType, Join, JoinType, Point, Polygon, offset_lines, union};
 
 fn coord(s: &str) -> Option<f32> {
     for (unit, mm) in [("mm", 1.), ("cm", 10.), ("in", 25.4), ("pt", 25.4 / 72.), ("pc", 25.4 / 6.)] {
@@ -74,7 +76,68 @@ fn scalar(s: &mut &str) -> Option<f32> {
     *s = &s[n..];
     v.is_finite().then_some(v)
 }
-fn path_curves(mut s: &str) -> Option<Vec<[P; 4]>> {
+// NanoSVG pathArcTo converts endpoint arcs to cubic segments. Keep the
+// single-precision operation order, including the extra segment at 90°.
+fn arc(out: &mut Curves, start: P, end: P, radii: P, rotation: f32, large: bool, sweep: bool) {
+    use std::f32::consts::{PI, TAU};
+    let [mut rx, mut ry] = radii.map(f32::abs);
+    let [dx, dy] = [start[0] - end[0], start[1] - end[1]];
+    let len = |x: f32, y: f32| (x * x + y * y).sqrt();
+    if len(dx, dy) < 1e-6 || rx < 1e-6 || ry < 1e-6 {
+        out.push(line(start, end));
+        return;
+    }
+    let (s, c) = (rotation / 180. * PI).sin_cos();
+    let x = c * dx / 2. + s * dy / 2.;
+    let y = -s * dx / 2. + c * dy / 2.;
+    let d = x * x / (rx * rx) + y * y / (ry * ry);
+    if d > 1. {
+        rx *= d.sqrt();
+        ry *= d.sqrt();
+    }
+    let a = rx * rx * (ry * ry) - rx * rx * (y * y) - ry * ry * (x * x);
+    let b = rx * rx * (y * y) + ry * ry * (x * x);
+    let mut factor = if b > 0. { (a.max(0.) / b).sqrt() } else { 0. };
+    if large == sweep {
+        factor = -factor;
+    }
+    let u = factor * rx * y / ry;
+    let v = factor * -ry * x / rx;
+    let cx = (start[0] + end[0]) / 2. + c * u - s * v;
+    let cy = (start[1] + end[1]) / 2. + s * u + c * v;
+    let angle = |[x, y]: P, [u, v]: P| {
+        let r = (x * u + y * v) / (len(x, y) * len(u, v));
+        (if x * v < y * u { -1. } else { 1. }) * r.clamp(-1., 1.).acos()
+    };
+    let dir = [(x - u) / rx, (y - v) / ry];
+    let a0 = angle([1., 0.], dir);
+    let mut da = angle(dir, [(-x - u) / rx, (-y - v) / ry]);
+    if !sweep && da > 0. {
+        da -= TAU;
+    } else if sweep && da < 0. {
+        da += TAU;
+    }
+    let n = (da.abs() / (PI * 0.5) + 1.) as usize;
+    let h = da / n as f32 / 2.;
+    let k = (4. / 3. * if h.abs() < 1e-3 { h * 0.5 } else { (1. - h.cos()) / h.sin() }).abs().copysign(da);
+    let rotate = |x: f32, y: f32| [x * c - y * s, x * s + y * c];
+    let mut p = start;
+    let mut handle = start;
+    for i in 0..=n {
+        let (y, x) = (a0 + da * (i as f32 / n as f32)).sin_cos();
+        let [px, py] = rotate(x * rx, y * ry);
+        let q = [px + cx, py + cy];
+        let [tx, ty] = rotate(-y * rx * k, x * ry * k);
+        if i > 0 {
+            out.push([p, handle, [q[0] - tx, q[1] - ty], q]);
+            p = q;
+        }
+        handle = [q[0] + tx, q[1] + ty];
+    }
+}
+
+fn path_curves(mut s: &str) -> Option<Vec<Curves>> {
+    let mut paths = vec![];
     let mut curves = vec![];
     let mut cmd = ' ';
     let mut p = [0.; 2];
@@ -82,6 +145,17 @@ fn path_curves(mut s: &str) -> Option<Vec<[P; 4]>> {
     let mut control = None;
     loop {
         s = s.trim_start_matches(|c: char| c == ',' || c.is_ascii_whitespace());
+        if s.is_empty() {
+            if !curves.is_empty() {
+                paths.push(curves);
+            }
+            // nsvg__addPath prepends to the shape list.
+            paths.reverse();
+            return Some(paths);
+        }
+        if paths.len() > 450 {
+            return None;
+        }
         let c = s.chars().next()?;
         if c.is_ascii_alphabetic() {
             cmd = c;
@@ -96,10 +170,24 @@ fn path_curves(mut s: &str) -> Option<Vec<[P; 4]>> {
         let old = control.take().unwrap_or(p);
         let reflect = || [2. * p[0] - old[0], 2. * p[1] - old[1]];
         let curve = match cmd.to_ascii_uppercase() {
-            'M' if start.is_none() => {
+            'M' => {
+                if !curves.is_empty() {
+                    paths.push(std::mem::take(&mut curves));
+                }
                 p = point(&mut s)?;
                 start = Some(p);
                 cmd = if relative { 'l' } else { 'L' };
+                continue;
+            }
+            'A' => {
+                start?;
+                let radii = [scalar(&mut s)?, scalar(&mut s)?];
+                let rotation = scalar(&mut s)?;
+                let large = scalar(&mut s)?.abs() > 1e-6;
+                let sweep = scalar(&mut s)?.abs() > 1e-6;
+                let end = point(&mut s)?;
+                arc(&mut curves, p, end, radii, rotation, large, sweep);
+                p = end;
                 continue;
             }
             'L' => line(p, point(&mut s)?),
@@ -118,9 +206,13 @@ fn path_curves(mut s: &str) -> Option<Vec<[P; 4]>> {
                 let handle = |v: P| std::array::from_fn(|k| v[k] + 2. / 3. * (q[k] - v[k]));
                 [p, handle(p), handle(end), end]
             }
-            'Z' if s.trim().is_empty() => {
-                curves.push(line(p, start?));
-                return Some(curves);
+            'Z' => {
+                let first = start.take()?;
+                curves.push(line(p, first));
+                paths.push(std::mem::take(&mut curves));
+                p = first;
+                cmd = ' ';
+                continue;
             }
             _ => return None,
         };
@@ -133,10 +225,28 @@ fn path_curves(mut s: &str) -> Option<Vec<[P; 4]>> {
 fn curves(node: Node<'_, '_>) -> Option<Vec<[P; 4]>> {
     let value = |k| coord(node.attribute(k).unwrap_or("0"));
     let points = match node.tag_name().name() {
-        "rect" if node.attribute("rx").is_none() && node.attribute("ry").is_none() => {
+        "rect" => {
             let (x, y, w, h) = (value("x")?, value("y")?, value("width")?, value("height")?);
             if w <= 0. || h <= 0. {
                 return None;
+            }
+            let radius =
+                |key, other| coord(node.attribute(key).or_else(|| node.attribute(other)).unwrap_or("0")).map(f32::abs);
+            let rx = radius("rx", "ry")?.min(w / 2.);
+            let ry = radius("ry", "rx")?.min(h / 2.);
+            if rx >= 1e-5 && ry >= 1e-4 {
+                let (u, v) = (rx * (1. - 0.5522848), ry * (1. - 0.5522848));
+                let (r, b) = (x + w, y + h);
+                return Some(vec![
+                    line([x + rx, y], [r - rx, y]),
+                    [[r - rx, y], [r - u, y], [r, y + v], [r, y + ry]],
+                    line([r, y + ry], [r, b - ry]),
+                    [[r, b - ry], [r, b - v], [r - u, b], [r - rx, b]],
+                    line([r - rx, b], [x + rx, b]),
+                    [[x + rx, b], [x + u, b], [x, b - v], [x, b - ry]],
+                    line([x, b - ry], [x, y + ry]),
+                    [[x, y + ry], [x, y + v], [x + u, y], [x + rx, y]],
+                ]);
             }
             vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
         }
@@ -159,8 +269,8 @@ fn curves(node: Node<'_, '_>) -> Option<Vec<[P; 4]>> {
                 [[x, y - b], [x + u, y - b], [x + a, y - v], [x + a, y]],
             ]);
         }
-        "path" => return path_curves(node.attribute("d")?),
-        "polygon" => {
+        "line" => return Some(vec![line([value("x1")?, value("y1")?], [value("x2")?, value("y2")?])]),
+        "polygon" | "polyline" => {
             let mut points = vec![];
             let mut values = tokens(node.attribute("points")?);
             while let Some(x) = values.next() {
@@ -169,80 +279,244 @@ fn curves(node: Node<'_, '_>) -> Option<Vec<[P; 4]>> {
                 }
                 points.push([coord(x)?, coord(values.next()?)?]);
             }
+            if node.tag_name().name() == "polyline" {
+                return Some(points.windows(2).map(|a| line(a[0], a[1])).collect());
+            }
             points
         }
         _ => return None,
     };
     Some((0..points.len()).map(|i| line(points[i], points[(i + 1) % points.len()])).collect())
 }
-fn outline(node: Node<'_, '_>, origin: P, scale: f32) -> Option<Vec<P>> {
+type Matrix = [f32; 6];
+const ID: Matrix = [1., 0., 0., 1., 0., 0.];
+fn multiply([a, b, c, d, x, y]: Matrix, [e, f, g, h, u, v]: Matrix) -> Matrix {
+    [a * e + b * g, a * f + b * h, c * e + d * g, c * f + d * h, x * e + y * g + u, x * f + y * h + v]
+}
+fn transform(mut s: &str) -> Option<Matrix> {
+    let mut m = ID;
+    while !s.trim().is_empty() {
+        let (key, rest) = s.split_once('(')?;
+        let (mut args, remaining) = rest.split_once(')')?;
+        s = remaining;
+        let mut values = vec![];
+        while !args.trim().is_empty() {
+            if values.len() >= 6 {
+                return None;
+            }
+            values.push(scalar(&mut args)?);
+        }
+        let t = match (key.trim_matches(|c: char| c == ',' || c.is_ascii_whitespace()), values.as_slice()) {
+            ("matrix", [a, b, c, d, x, y]) => [*a, *b, *c, *d, *x, *y],
+            ("translate", [x, ..]) => [1., 0., 0., 1., *x, *values.get(1).unwrap_or(&0.)],
+            ("scale", [x, ..]) => [*x, 0., 0., *values.get(1).unwrap_or(x), 0., 0.],
+            ("rotate", [a, ..]) => {
+                let (sin, cos) = (*a / 180. * std::f32::consts::PI).sin_cos();
+                let x = *values.get(1).unwrap_or(&0.);
+                let y = *values.get(2).unwrap_or(&0.);
+                multiply(multiply([1., 0., 0., 1., -x, -y], [cos, sin, -sin, cos, 0., 0.]), [1., 0., 0., 1., x, y])
+            }
+            _ => return None,
+        };
+        m = multiply(t, m);
+    }
+    Some(m)
+}
+fn outline(curves: Curves, origin: P, scale: P, [a, b, c, d, x, y]: Matrix) -> Option<Vec<P>> {
     let mut points = vec![];
-    for curve in curves(node)? {
-        let [a, b, c, d] = curve.map(|p| [(p[0] + origin[0]) * scale, -((p[1] + origin[1]) * scale)]);
+    let mut end = None;
+    let n = curves.len();
+    for (i, curve) in curves.into_iter().enumerate() {
+        let [a, b, c, d] = curve
+            .map(|[u, v]| [(u * a + v * c + x + origin[0]) * scale[0], -((u * b + v * d + y + origin[1]) * scale[1])]);
         let mut t = 0.;
         let mut prev = a;
         for k in 1..=9 {
             t += 1. / 9.;
             let q = lerp(b, c, t);
-            let next = if k == 9 { d } else { lerp(lerp(lerp(a, b, t), q, t), lerp(q, lerp(c, d, t), t), t) };
-            if (prev[0] - next[0]).abs() >= 0.001 || (prev[1] - next[1]).abs() >= 0.001 {
-                points.push(prev)
+            let next =
+                if k == 9 && i + 1 < n { d } else { lerp(lerp(lerp(a, b, t), q, t), lerp(q, lerp(c, d, t), t), t) };
+            if !next.iter().chain(&prev).all(|v| v.is_finite() && v.abs() <= 100_000.) {
+                return None;
+            }
+            if (prev[0] - next[0]).abs() as f64 >= 0.001 || (prev[1] - next[1]).abs() as f64 >= 0.001 {
+                points.push(prev);
+                end = Some(next);
             }
             prev = next;
         }
     }
+    if let Some(p) = end {
+        points.push(p);
+    }
     Some(points)
 }
-fn mesh(points: &[P]) -> Option<IndexedTriangleSet> {
-    let uv: Vec<_> = points.iter().map(|p| p.map(f64::from)).collect();
-    let mut faces = orca_occt::prism(&uv, 10.)?;
-    let mut vertices = vec![];
-    let mut index = vec![None; 2 * points.len()];
-    for f in &mut faces {
-        for v in f {
-            let [x, y] = points[*v / 2];
-            let z = if *v % 2 == 0 { 0. } else { 10. };
-            *v = *index[*v].get_or_insert_with(|| {
-                vertices.push([x, y, z]);
-                vertices.len() - 1
-            });
+fn profiles(paths: Vec<Vec<P>>, stroke: Option<f32>) -> Option<Vec<Vec<[f64; 2]>>> {
+    if let Some(width) = stroke {
+        let width = width * 1e6;
+        if !(0.0..=1e10).contains(&width) {
+            return None;
+        }
+        let mut closed = false;
+        let mut rings = vec![];
+        for path in paths {
+            let pts: Vec<_> = path
+                .into_iter()
+                .map(|[x, y]| Point::new((x as f64 * 1e6).round() as i64, (y as f64 * 1e6).round() as i64))
+                .collect();
+            closed = pts.first() == pts.last();
+            let end = if closed { EndType::Joined } else { EndType::Square };
+            rings.extend(offset_lines(&[Polygon::new(pts)][..], width / 2., Join::new(JoinType::Miter, 2.), end, 0.));
+        }
+        if !closed {
+            rings = union(&rings);
+        }
+        Some(
+            rings
+                .into_iter()
+                .map(|r| r.points.into_iter().map(|p| [p.x as f64 / 1e6, p.y as f64 / 1e6]).collect())
+                .collect(),
+        )
+    } else {
+        Some(
+            paths
+                .into_iter()
+                .map(|mut path| {
+                    path.pop();
+                    path.into_iter().map(|p| p.map(f64::from)).collect()
+                })
+                .collect(),
+        )
+    }
+}
+fn mesh(mut rings: Vec<Vec<[f64; 2]>>) -> Option<IndexedTriangleSet> {
+    let mut largest = 0.;
+    let mut outer = 0;
+    for (i, r) in rings.iter().enumerate() {
+        let min = r.iter().map(|p| p[0]).fold(0., f64::min);
+        let area = r
+            .iter()
+            .zip(r.iter().cycle().skip(1))
+            .map(|(p, q)| (q[0] + p[0] - 2. * min) * (q[1] - p[1]) / 2.)
+            .sum::<f64>()
+            .abs();
+        if area > largest {
+            largest = area;
+            outer = i;
         }
     }
-    IndexedTriangleSet::new(vertices, faces).ok()
+    rings.get(outer)?;
+    rings[..=outer].rotate_right(1);
+    let lengths: Vec<_> = rings.iter().map(Vec::len).collect();
+    let uv: Vec<_> = rings.into_iter().flatten().collect();
+    let faces = orca_occt::prism_wires(&uv, &lengths, 10.)?;
+    let vertices = uv.iter().flat_map(|&[x, y]| [0., 10.].map(|z| [x as f32, y as f32, z])).collect();
+    let its = IndexedTriangleSet::new(vertices, faces).ok()?.repair_stl_facets();
+    (!its.indices().is_empty()).then_some(its)
 }
 pub(super) fn parse(doc: &Document<'_>, path: &Path) -> Option<Model> {
     let root = doc.root_element();
-    if root.tag_name().name() != "svg" || root.attribute("preserveAspectRatio").is_some() {
+    if root.tag_name().name() != "svg" {
         return None;
     }
-    let w = coord(root.attribute("width")?)?;
-    let h = coord(root.attribute("height")?)?;
+    let mut w = coord(root.attribute("width").unwrap_or("0"))?;
+    let mut h = coord(root.attribute("height").unwrap_or("0"))?;
     let [x, y, a, b] = if let Some(view) = root.attribute("viewBox") {
         let mut it = tokens(view);
         [coord(it.next()?)?, coord(it.next()?)?, coord(it.next()?)?, coord(it.next()?)?]
     } else {
         [0., 0., w, h]
     };
+    if w == 0. {
+        w = a;
+    }
+    if h == 0. {
+        h = b;
+    }
     if a <= 0. || b <= 0. || w <= 0. || h <= 0. {
         return None;
     }
-    let scale = (w / a).min(h / b);
-    let origin = [-x + (w - a * scale) * 0.5 / scale, -y + (h - b * scale) * 0.5 / scale];
-    let scale = scale * (1. / (1f32 / 25.4 * 96.));
+    let aspect = root.attribute("preserveAspectRatio").unwrap_or("xMidYMid meet");
+    let mut scale = [w / a, h / b];
+    let mut origin = [-x, -y];
+    if aspect != "none" {
+        let k = if aspect.contains("slice") { scale[0].max(scale[1]) } else { scale[0].min(scale[1]) };
+        scale = [k, k];
+        for (i, axis) in ["x", "Y"].into_iter().enumerate() {
+            let diff = [w - a * k, h - b * k][i];
+            let align = if aspect.contains(&format!("{axis}Max")) {
+                diff
+            } else if aspect.contains(&format!("{axis}Min")) {
+                0.
+            } else {
+                diff * 0.5
+            };
+            origin[i] += align / k;
+        }
+    }
+    let scale = scale.map(|s| s * (1. / (1f32 / 25.4 * 96.)));
     let mut model = Model::default();
     let obj = model.add_object();
     obj.input_file = path.to_string_lossy().into_owned();
     let mut budget = 50000usize;
-    for node in root.children().filter(Node::is_element) {
-        if node.attribute("transform").is_some()
-            || node.attribute("style").is_some()
-            || node.attribute("fill").or(root.attribute("fill")) == Some("none")
-        {
+    for node in root.descendants().filter(Node::is_element) {
+        if node.ancestors().any(|p| {
+            matches!(p.tag_name().name(), "defs" | "clipPath" | "mask" | "symbol" | "metadata" | "title" | "desc")
+        }) {
+            continue;
+        }
+        if matches!(node.tag_name().name(), "svg" | "g" | "style") {
+            continue;
+        }
+        let mut matrix = ID;
+        let mut filled = true;
+        let mut width = 1.;
+        let ancestors: Vec<_> = node.ancestors().filter(Node::is_element).take(65).collect();
+        if ancestors.len() > 64 {
             return None;
         }
-        let points = outline(node, origin, scale)?;
-        budget = budget.checked_sub(points.len())?;
-        let its = mesh(&points)?;
+        for n in ancestors.into_iter().rev() {
+            for attr in n.attributes() {
+                let mut apply = |key: &str, val: &str| -> Option<()> {
+                    match key.trim() {
+                        "fill" => filled = val.trim() != "none",
+                        "stroke-width" => width = coord(val.trim())?,
+                        "transform" => matrix = multiply(transform(val)?, matrix),
+                        _ => {}
+                    }
+                    Some(())
+                };
+                if attr.name() == "style" {
+                    for (key, val) in attr.value().split(';').filter_map(|v| v.split_once(':')) {
+                        apply(key, val)?;
+                    }
+                } else {
+                    apply(attr.name(), attr.value())?;
+                }
+            }
+        }
+        let [a, b, c, d, _, _] = matrix;
+        let stroke = (!filled).then_some(
+            width * (((a * a + c * c).sqrt() + (b * b + d * d).sqrt()) * 0.5) * ((scale[0] + scale[1]) * 0.5),
+        );
+        let curves =
+            if node.tag_name().name() == "path" { path_curves(node.attribute("d")?)? } else { vec![curves(node)?] };
+        let mut paths = vec![];
+        for c in curves {
+            let pts = outline(c, origin, scale, matrix)?;
+            budget = budget.checked_sub(pts.len())?;
+            if !pts.is_empty() {
+                paths.push(pts);
+            }
+        }
+        if paths.is_empty() {
+            continue;
+        }
+        let rings = profiles(paths, stroke)?;
+        if rings.is_empty() {
+            continue;
+        }
+        let its = mesh(rings)?;
         let n = obj.volumes.len();
         let source = obj.input_file.clone();
         let v = obj.add_volume(its, Kind::ModelPart);

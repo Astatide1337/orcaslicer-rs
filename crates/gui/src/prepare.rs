@@ -324,6 +324,7 @@ impl App {
                         .unwrap_or(inst.transform);
                     let Some(d) = t.decompose() else { continue };
                     let (v, unit) = match tool {
+                        Tool::Move if self.desktop.flag("use_inches") => (t.offset()[axis] / 25.4, " in"),
                         Tool::Move => (t.offset()[axis], " mm"),
                         Tool::Rotate => (d.angles()[axis].to_degrees(), "°"),
                         Tool::Scale => (d.scaling_factor()[axis] * 100., "%"),
@@ -336,7 +337,12 @@ impl App {
                         self.prepare.x_field = Some(response.id);
                     }
                     if response.changed()
-                        && let Err(e) = self.editor.transform(tool, axis, next - v, response.dragged())
+                        && let Err(e) = self.editor.transform(
+                            tool,
+                            axis,
+                            (next - v) * if unit == " in" { 25.4 } else { 1. },
+                            response.dragged(),
+                        )
                     {
                         self.message = e;
                     }

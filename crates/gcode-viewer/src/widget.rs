@@ -18,6 +18,7 @@ pub struct Controls {
     destination: usize,
     pub one_layer: bool,
     pub lock_icon: Option<egui::Image<'static>>,
+    pub tick_icons: [Option<egui::Image<'static>>; 3],
     saved_layer: usize,
     custom: String,
     color: [u8; 3],
@@ -113,7 +114,12 @@ impl Controls {
         let old = interval(s.layers, 0, max);
         s.layers = old;
         let ctx = ui.ctx().clone();
-        let key = |k| !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(k));
+        let key = |k| {
+            !ctx.wants_keyboard_input()
+                && ctx.input(|i| {
+                    i.key_pressed(k) && !i.modifiers.alt && !i.modifiers.command && i.modifiers.shift == (k == Key::G)
+                })
+        };
         use egui::Key;
         let lock = Rect::from_center_size(rect.right_bottom() - vec2(24., 24.), vec2(36., 36.));
         let lock_button = if let Some(icon) = self.lock_icon.clone() {
@@ -132,13 +138,16 @@ impl Controls {
         if key(Key::C) {
             self.show_text = !self.show_text;
         }
-        if key(Key::G) && ui.input(|i| i.modifiers.shift) {
+        if key(Key::G) {
             self.jump = true;
             self.destination = old[1] + 1;
         }
         let delta = ui.input(|i| {
+            if i.modifiers.alt {
+                return 0;
+            }
             (i.key_pressed(Key::ArrowUp) as isize - i.key_pressed(Key::ArrowDown) as isize)
-                * if i.modifiers.any() { 5 } else { 1 }
+                * if i.modifiers.command || i.modifiers.shift { 5 } else { 1 }
         });
         if !ui.ctx().wants_keyboard_input() {
             let k = usize::from(!self.lower || self.one_layer);
@@ -194,27 +203,48 @@ impl Controls {
         if self.one_layer {
             s.layers[0] = s.layers[1];
         }
-        if old != s.layers {
+        if old[1] != s.layers[1] || (delta != 0 && !self.lower && !ctx.wants_keyboard_input()) {
             s.moves = [0, usize::MAX];
         }
         for (&i, tick) in &p.ticks {
             let pos = rail.at(i);
-            ui.painter().line_segment(
-                [pos - vec2(12., 0.), pos + vec2(10., 0.)],
-                egui::Stroke::new(2., Color32::from_rgb(255, 111, 0)),
-            );
+            let scale = slider::SCALE;
+            let hover = Rect::from_center_size(pos, vec2(52., 16.) * scale);
+            if ui.rect_contains_pointer(hover) {
+                let color = if ui.visuals().dark_mode {
+                    Color32::from_rgb(65, 65, 71)
+                } else {
+                    Color32::from_rgb(219, 253, 231)
+                };
+                for side in [-1., 1.] {
+                    ui.painter().rect_filled(
+                        Rect::from_center_size(pos + vec2(side * 16., 0.) * scale, vec2(20., 16.) * scale),
+                        0.,
+                        color,
+                    );
+                }
+                ui.interact(hover, ui.id().with(("tick", i)), egui::Sense::hover())
+                    .on_hover_text(format!("{:?} {} {}", tick.kind, tick.color, tick.extra));
+            }
+            for side in [-1., 1.] {
+                ui.painter().line_segment(
+                    [pos + vec2(side * 22., 0.) * scale, pos + vec2(side * 14., 0.) * scale],
+                    egui::Stroke::new(scale, Color32::from_gray(144)),
+                );
+            }
             let icon = match tick.kind {
-                Command::PausePrint => "Ⅱ",
-                Command::ColorChange => "●",
-                _ => "+",
+                Command::PausePrint => self.tick_icons[0].as_ref(),
+                Command::Custom | Command::Template => self.tick_icons[1].as_ref(),
+                _ => None,
             };
-            ui.painter().text(
-                pos - vec2(12., 0.),
-                Align2::RIGHT_CENTER,
-                icon,
-                egui::FontId::proportional(14.),
-                Color32::from_rgb(255, 111, 0),
-            );
+            if let Some(icon) = icon {
+                icon.paint_at(ui, Rect::from_min_size(pos + vec2(16., -7.) * scale, vec2(14., 14.) * scale));
+            }
+            if tick.kind == Command::ColorChange
+                && let Ok(color) = Color32::from_hex(&tick.color)
+            {
+                ui.painter().circle_filled(pos - vec2(18., 0.), 4., color);
+            }
         }
         let id = s.layers[usize::from(!self.lower || self.one_layer)];
         let l = &p.layers[id];
@@ -225,7 +255,11 @@ impl Controls {
         let add_button = ui
             .put(
                 Rect::from_center_size(button_pos, vec2(20., 20.)),
-                Button::new(if existing.is_some() && !self.read_only { "−" } else { "+" }),
+                if existing.is_some() && !self.read_only {
+                    self.tick_icons[2].clone().map_or_else(|| Button::new("−"), Button::image)
+                } else {
+                    Button::new("+")
+                },
             )
             .on_hover_text(tooltip);
         let remove = existing.is_some() && !self.read_only;
@@ -325,7 +359,7 @@ impl Controls {
                                 ui.checkbox(&mut designed, tr("Show as designed (B)"));
                                 self.raw_belt = !designed;
                             }
-                            if p.total[1] > 0. {
+                            if p.estimated_seconds(1) > 0. {
                                 ui.checkbox(&mut s.stealth, tr("Stealth time"));
                             } else {
                                 s.stealth = false;
@@ -333,11 +367,7 @@ impl Controls {
                             let mode = s.stealth as usize;
                             if s.view == View::Summary || s.view == View::ColorPrint {
                                 usage_table(ui, &p.usage, tr);
-                                ui.label(format!(
-                                    "{}   {:.2}",
-                                    tr("Total cost"),
-                                    p.usage.values().map(|row| row.cost).sum::<f64>()
-                                ));
+                                ui.label(format!("{}   {:.2}", tr("Total cost"), p.total_cost()));
                             }
                             if s.view == View::FeatureType {
                                 egui::Grid::new("Line types").min_col_width(0.).spacing(vec2(5., 2.)).show(ui, |ui| {
@@ -351,7 +381,10 @@ impl Controls {
                                         let (m, g) = p.material[i];
                                         ui.checkbox(&mut s.roles[i], tr(role));
                                         ui.label(time(t));
-                                        ui.label(format!("{:.1}", 100. * t / p.total[mode].max(f32::EPSILON)));
+                                        ui.label(format!(
+                                            "{:.1}",
+                                            100. * t / p.estimated_seconds(mode).max(f32::EPSILON)
+                                        ));
                                         ui.label(format!("{m:.2} m  {g:.2} g"));
                                         ui.end_row();
                                     }
@@ -366,10 +399,19 @@ impl Controls {
                             ui.label(format!(
                                 "{}    {}    {}    {}",
                                 tr("Estimated time"),
-                                time(p.total[mode]),
+                                time(p.estimated_seconds(mode)),
                                 tr("Travel"),
                                 time(p.travel[mode])
                             ));
+                            if p.prepare[mode] > 0. {
+                                ui.label(format!(
+                                    "{}    {}    {}    {}",
+                                    tr("Prepare time"),
+                                    time(p.prepare[mode]),
+                                    tr("Model printing time"),
+                                    time(p.estimated_seconds(mode) - p.prepare[mode])
+                                ));
+                            }
                             ui.label(format!("{}    {m:.2} m    {g:.2} g", tr("Filament")));
                             ui.separator();
                             ui.strong(tr("Options"));
@@ -381,7 +423,18 @@ impl Controls {
                                         &mut s.options[i],
                                         format!(
                                             "{}  ×{}  {}  {:.2} mm",
-                                            tr(&format!("{k:?}")),
+                                            tr(match k {
+                                                Kind::ToolChange => "Tool Change",
+                                                Kind::ColorChange => "Color Change",
+                                                Kind::PausePrint => "Pause Print",
+                                                Kind::CustomGCode => "Custom G-code",
+                                                Kind::Travel => "Travel",
+                                                Kind::Wipe => "Wipe",
+                                                Kind::Retract => "Retract",
+                                                Kind::Unretract => "Unretract",
+                                                Kind::Seam => "Seam",
+                                                _ => unreachable!(),
+                                            }),
                                             stat.count,
                                             time(stat.time[mode]),
                                             stat.distance
@@ -448,12 +501,15 @@ impl Controls {
         use egui::Key;
         if !ui.ctx().wants_keyboard_input() {
             ui.input(|i| {
-                let step = if i.modifiers.any() { 5 } else { 1 };
-                if i.key_pressed(Key::Home) {
+                if i.modifiers.alt {
+                    return;
+                }
+                let step = if i.modifiers.command || i.modifiers.shift { 5 } else { 1 };
+                if i.key_pressed(Key::Home) && i.modifiers.is_none() {
                     end = lo;
                     start = lo;
                 }
-                if i.key_pressed(Key::End) {
+                if i.key_pressed(Key::End) && i.modifiers.is_none() {
                     end = hi;
                 }
                 if i.key_pressed(Key::ArrowLeft) {
@@ -481,6 +537,7 @@ impl Controls {
             });
         }
         if [start, end] != f.visible || s.layers != layers {
+            self.show_marker |= end != hi;
             s.moves = [start, end];
             f = p.frame(s);
         }
@@ -527,6 +584,44 @@ impl Controls {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn slider_keys() {
+        use egui::{Event, Key, Modifiers};
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let gcode = include_str!("../tests/small.gcode")
+            .replace("G1 Z0.2", "; CHANGE_LAYER\nG1 Z0.2")
+            .replace(";LAYER_CHANGE", "; CHANGE_LAYER");
+        std::fs::write(file.path(), gcode).unwrap();
+        let mut preview = Preview::open(file.path(), 1).unwrap();
+        let mut controls = Controls::default();
+        let ctx = egui::Context::default();
+        let mut press = |key, modifiers| {
+            let events = [true, false]
+                .map(|pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers })
+                .to_vec();
+            let _ = ctx.run(egui::RawInput { events, modifiers, ..Default::default() }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    controls.show(ui, &mut preview);
+                });
+            });
+            (controls.settings.layers, preview.frame(&controls.settings))
+        };
+        let (layers, home) = press(Key::Home, Modifiers::NONE);
+        assert!(layers[1] > 0);
+        assert_eq!(home.visible[1], home.enabled[0]);
+        let (_, next) = press(Key::ArrowRight, Modifiers::SHIFT);
+        assert_eq!(next.visible[1], (home.enabled[0] + 5).min(home.enabled[1]));
+        let (_, end) = press(Key::End, Modifiers::NONE);
+        assert_eq!(end.visible[1], end.enabled[1]);
+        let (lower, f) = press(Key::ArrowDown, Modifiers::NONE);
+        assert_eq!(lower[1] + 1, layers[1]);
+        assert_eq!(f.visible[1], f.enabled[1]);
+        let (upper, f) = press(Key::ArrowRight, Modifiers::NONE);
+        assert_eq!(upper, layers);
+        assert_eq!(f.visible[1], f.enabled[0]);
+        let (single, _) = press(Key::L, Modifiers::NONE);
+        assert_eq!(single[0], single[1]);
+    }
     #[test]
     fn headless_controls() {
         let mut preview = Preview::open(std::path::Path::new("tests/small.gcode"), 1).unwrap();

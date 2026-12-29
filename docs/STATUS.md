@@ -10,12 +10,22 @@ The sidebar restores the saved settings mode and the developer override. Field l
 
 Search finds settings across presets, plates, objects and parts. The parameter table edits names, printability, filament, process overrides and resets. Compare its ten data columns with `python3 oracle/gui/tables.py` and inspect Search and the grid with `ORCA_GUI_PARAMETERS=1` on the desktop flow. Filament grouping is per plate. The flush dialog recalculates single-colour pairs per nozzle. Multi-colour blends, automatic nozzle assignment and cell-range paste are incomplete.
 
+Prepare opens STL, OLTP, OBJ, 3MF, STEP, SVG, AMF, Draco, FBX, GLB and glTF models through the file picker or drop target. ZIP selection stages model files and relative resources. STEP exposes deflection and compound splitting. OBJ and scene colors can be mapped to existing or new physical filaments, or skipped. Texture smoothing, mixed-filament decomposition, repair prompts and the interactive import preview remain open.
+
 ### Prepare shortcuts
 
 Unimplemented shortcut IDs are `publish_3mf` and `mouse3d_settings`. F5 opens the configured Device page or printer web address. The table has no default key for the eight `go_to_*` actions. Speed Dial can open Home, Prepare and Preview. It cannot open Design, Device, Multi-device, Project or Calibration. Preview handles its layer, move and G-code keys separately.
 
 Shift-drag selects projected triangles, including hidden geometry. Editing works at object level. D toggles Auto Drop after an object-list click and opens displacement painting on the canvas. The tools support angled cuts with dovetails or one connector, face lists, feature measurements, part assembly and simplification, brush and fill tools with horizontal sections, manual brim points, single-line text and SVG on top, single-slot triplanar, cylindrical or spherical PNG displacement, face alignment and multipart booleans without intersecting boundaries. Full interactive gizmos, per-instance editing, multi-slot texture editing, automatic clipping of exclusion previews, mouse-device support and persistent viewport preferences remain incomplete. Use `ORCA_GUI_PREPARE=1` with the desktop flow to capture painting, cut and Speed Dial.
 Shift-drag selects projected triangles, including hidden geometry. The object tree renames objects and volumes, drags objects within a plate and compatible parts within an object, and selects instances and volumes, assigns filaments, creates primitives, edits height ranges and supports split, assembly, repair, replacement and simplification. Run `python3 oracle/gui/objects.py` for the C++ split, merge and primitive angle comparisons. Multiple parts cannot yet be selected together. D toggles Auto Drop after an object-list click and opens displacement painting on the canvas. The tools support horizontal cuts, face lists, point distances, single-line text on top, single-slot triplanar PNG displacement, two-object face alignment and booleans without intersecting boundaries. Full interactive gizmos, multi-slot texture editing, automatic clipping of exclusion previews, mouse-device support and persistent viewport preferences remain incomplete. Use `ORCA_GUI_PREPARE=1` with the desktop flow to capture painting, cut and Speed Dial.
+
+## Platform checks
+
+Run `oracle/platforms/check.sh` for Windows GNU x64, Intel and ARM macOS and
+ARM Linux. These checks compile test code without running it. Compare CLI
+slices with `python3 oracle/platforms/compare.py linux.gcode win.gcode`.
+The AppImage recipe is in `scripts/appimage.sh`. Native macOS, Windows GUI,
+ARM Linux runtime and a hosted matrix remain unverified.
 
 ## Units
 
@@ -60,7 +70,7 @@ Shift-drag selects projected triangles, including hidden geometry. The object tr
 | Object and support masses | `export`, `gcode` | GPT-6.3 Astra | See "Command line": `oracle/cli/options.py` covers statistics for two objects, an assembly, copies, supports, brim, raft and sequential printing, and `oracle/cli/arrange.py` compares the statistics of every run. A Rust test checks two instances with a modifier, separate bodies, support and plate totals. Belt statistics are checked by the arrange comparison. | yes |
 | Mesh and paint inspection | `cli` | GPT-6.3 Astra | The same comparison, with random turned and arranged objects. All 20 upstream OBJ files under 1 MB matched with `--inspect-mesh --arrange 0`. The project reader's `split.3mf` paint report matched the official CLI. General 3MF input is missing. | yes |
 | Timelapse positions and snapshots | `gcode`, `export` | GPT-6.3 Astra | `oracle/gcode/timelapse.cpp` and `timelapse_replay`, seeds 113 and 968. All 10,000 candidate rankings, picked positions and paths to X0 agree. The stored picker and farthest-point export cases agree on glibc 2.39 and 2.44. See "Whole slices". | no |
-| G-code preview | `gcode-viewer` | GPT-6.3 Astra | `oracle/gcode_viewer/compare.py` seeds 84741 (50 pairs) and 85323 (100 pairs), generated and corpus G-code, 17 settings each. Exact vertices, layers, times, ranges, legend values, RGBA and visible IDs. Two 512×512 Mesa frames matched. Use `desktop` with egui 0.33 and wgpu 27. The host supplies shell triangles and applies edited ticks. Full GUI parity, belt placement verification, shadows, section cuts and order-independent transparency remain open. | no |
+| G-code preview | `gcode-viewer` | GPT-6.3 Astra | `oracle/gcode_viewer/compare.py` seeds 84741 (50 pairs) and 85323 (100 pairs), generated and corpus G-code, 17 settings each. Seed 94133 (50 pairs) adds processor times, preparation, model/support/flush/tower metres, grams and calculated cost to vertex, range, legend, RGBA and visibility checks. Two 512×512 Mesa frames matched. Use `desktop` with egui 0.33 and wgpu 27. The host supplies shell triangles and applies edited ticks. Full GUI parity, belt placement verification, shadows, section cuts and order-independent transparency remain open. | no |
 | G-code writer, reader, filters, time estimate | `gcode` | GPT-6.3 Astra | `oracle/gcode/run.sh`: 104,000 writer calls, 50,000 extruder states, 416 filter runs and 390 processor runs. Rechecked with new seeds and three other sliced files. Windows and plug-in post-processing and part of the processor's result are missing; forced ooze prevention with T1000 crashes the reference and is not compared | yes |
 | Flat-bed brim | `brim` | GPT-6.3 Astra | `oracle/brim/run.sh`: 1,500 identical plates (seeds 994, 1721 and 58372). Includes automatic widths, ears, inner brims, multiple groups and instances, normal and tree supports. Belt brim is generated separately in `export` | yes |
 | Layer fills and ironing | `slicer`, `fill` | GPT-6.3 Astra | `oracle/layer_fill/run.sh 55555 580` matched 8,700 layers from reference-prepared surfaces at both scales, including all 29 sparse settings, 113 multi-region models, 119 models with multiple body boxes and both ironing patterns. Random rotation draws use a per-operation seed as described in DECISIONS.md. | yes |
@@ -178,7 +188,7 @@ The program refuses what is missing, with "Unsupported CLI instruction.": `--pip
 
 Assembly lists load STL and OBJ copies, merged volumes, plate settings and height ranges. Vertex and MTL colours become painted filaments. As upstream, textured OBJ assemblies keep their assigned filament. The project library samples PNG textures separately. `oracle/formats/compare.py CPP 9101 300` matched 422 model dumps including 37 errors. `oracle/cli/assembly.py 9102 14 2` matched 13 runs through slicing and 3MF export. Case 3 crashes upstream and returns a data error here (DECISIONS §6). JPEG sampling, texture subdivision and exhaustive large palettes remain open.
 
-The CLI loads AMF and float-position Draco meshes. The project library writes model-only Prusa 3MF and Draco, and reads SVG outlines as 10 mm prisms. Compare with `oracle/formats/archives.py CPP 9104 25` and `oracle/cli/formats.py CPP 9105 14`. Binary STL colour fields are ignored upstream and here. Prusa export omits print presets, thumbnails, custom G-code and SLA data. The OCCT 8.0.1 port covers single-wire triangulation, circular sampling and analytic grid generation. NanoSVG primitives and closed line, quadratic and cubic paths match 700 generated prism dumps including seed 50111 case 105 after closing the projected wire. The CLI uses this native path. After preserving links during gap repair, 8,700 random wires matched including triangle order. Compound paths, strokes and transforms may still use usvg for inspection and differ. The first shipped SVG sweep plus retries found 61/1419 exact, including three empty results. Curved surface refinement, spline splitting and shape healing remain incomplete. See `oracle/occt/{compare,arcs}.py` and `oracle/formats/{svg,corpus,solids}.py`.
+The CLI loads AMF and float-position Draco meshes. The project library writes model-only Prusa 3MF and Draco, and reads SVG outlines as 10 mm prisms. Compare with `oracle/formats/archives.py CPP 9104 25` and `oracle/cli/formats.py CPP 9105 14`. Binary STL colour fields are ignored upstream and here. Prusa export omits print presets, thumbnails, custom G-code and SLA data. The OCCT 8.0.1 port covers multi-wire triangulation, circular sampling and analytic grid generation. NanoSVG primitives and closed line, quadratic and cubic paths match 700 generated prism dumps including seed 50111 case 105 after closing the projected wire. The CLI uses this native path. After preserving links during gap repair, 8,700 random wires matched including triangle order. The native path also handles holes, group transforms, rounded rectangles, arcs and stroke offsets. In `oracle/formats/svg_profiles.py CPP 9124 20`, 156/160 matched. Overlapping stroke joins, self-intersections and disjoint contours still differ. Library inspection can fall back to usvg. The first shipped SVG sweep plus retries found 61/1419 exact, including three empty results. Curved surface refinement, spline splitting and shape healing remain incomplete. See `oracle/occt/{compare,arcs}.py` and `oracle/formats/{svg,corpus,solids}.py`.
 
 The CLI imports triangle geometry from GLB, glTF 2.0 with embedded or relative buffers, and ASCII and binary FBX 7 hierarchies. Scene sampling resolves PNG and JPEG images and diffuse colours. The library can pass those samples to the painted-filament palette. CLI import leaves geometry unpainted as upstream. FBX pivots, non-default rotation orders, deformation, non-triangular polygons, skins and morphs remain open. See `oracle/formats/{scene,scenes,materials}.py`. The CLI refuses STEP and STP with exit 250 like upstream. The STEP library supports named compounds, assemblies, open shells, planar trims, full cylinders, conical bands, spheres, ring tori and single-span biquadratic patches with straight boundaries. Generated solids matched 24/24 and coarse or split imports matched 72/72. General spline trims and healing are incomplete. Three of five reference STEP files match the upstream STEP loader, including the tetrahedron and named boxes. Unsupported surface entities are rejected by name. Library inspection still falls back to stepmesh for unsupported files. The tilted cone gives 760 rather than 6,958 facets and the open shell fails. See `oracle/formats/{scene,planar,tessellation,solids,step_options}.py`.
 
@@ -218,6 +228,18 @@ and the Rust example with `cargo build -p orca-i18n --example catalog`.
 Unmatched dynamic messages remain in English. OS locale selection, numeric
 formatting and complex-script shaping have not been compared with wxWidgets.
 
+### Plate and G-code thumbnails
+
+Desktop Save and sliced 3MF export render four 512 px views plus the 128 px cover.
+The headless Linux CLI retains source pictures. For identical RGBA input
+`oracle/thumbnails/compare.py CPP RUST` compares complete PNG, JPG, QOI,
+BTT_TFT and COLPIC blocks with the pinned writer. Build CPP from
+`oracle/thumbnails/main.cpp` with `oracle/reference_program.sh`, and RUST with
+`cargo build --release -p orca-project --example thumb_replay`.
+`oracle/thumbnails/projects.py PROGRAM RUST RESOURCES OUTPUT` compares saved
+pictures and reports pixel differences. All three pick buffers matched in
+the shipped pressure-advance projects. Lit and unlit views still differ.
+
 ### Home and Project
 
 Home opens recent projects with embedded covers. Project edits model details
@@ -253,3 +275,25 @@ Nine configurations matched byte for byte in both read/write orders on Linux.
 `window.py PROGRAM CUBE OUTPUT` exercises second launch, history and recovery under Xvfb.
 Several preferences only persist values. The plug-in, network test, benchmark,
 CAD controls, native association dialogs and all platform defaults are incomplete.
+
+The desktop now migrates legacy INI and Flatpak data, writes rotating logs,
+shows About and system information, and supports explicit Linux desktop
+integration and Windows per-user associations. Native Windows registration
+and macOS defaults still need on-device verification. The Linux
+`oracle/app_config/malformed.py CPP RUST` probe covers typed and unknown sections.
+
+Help → Plugins discovers local Python packages under `orca_plugins`, installs
+PEP 723 scripts and pure Python wheels, and runs trusted scripts and plain
+G-code export hooks. Requires Python 3.11+ with tomllib. Run
+`python3 oracle/plugins/check.py REFERENCE` for the original Echo and Duo
+fixtures. Geometry mutation, printer agents, page and texture capabilities,
+cloud services, automatic dependencies and auditing remain open.
+Prepare supports direct simplify counts, height-range triangle splitting and a
+primary-button Enforce/Block choice. GUI tests reopen a canvas-painted 3MF and
+check engraving and undo.
+Cut supports mixed connector sets, plane clicks and rejection of overlapping,
+out-of-bounds and out-of-contour placements. The placement replay covers
+upright plugs on a cube. Rotated cuts and holes have Rust regressions.
+
+Right-click in Planar Cut switches a split part between the two output groups.
+Reset parts returns to the plane cut. Connector and groove modes use their own cuts.
