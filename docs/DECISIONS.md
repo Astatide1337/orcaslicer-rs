@@ -660,3 +660,20 @@ result through Editor::edit only on the launching revision. Dropping or
 cancelling the job signals progress callbacks and suppresses its commit.
 Small plain cuts (up to 1000 source triangles) stay synchronous to avoid
 thread startup on tiny meshes. This threshold is a native UI choice.
+
+### CAD kernel boundary
+
+CadDocument stores a replayable feature list. Keep that data separate from
+evaluated bodies. The v6 Cereal layout comes from CadFeature::save (regenerate
+with `python3 oracle/cad/schema.py ~/.local/share/orcaslicer-rs/reference > crates/cad/src/schema.rs`).
+SketchConstraints uses finite differences and damped normal equations, separate
+from the interactive SolveSpace solver. Limit dense solves to 256 points and
+1,024 constraints and leave the input intact on failure.
+
+SketchEngine needs OCCT wires, faces, splines, prisms, revolutions and sweeps.
+GeometryEngine and CadDocument also need booleans, fillets, chamfers, offsets,
+drafts, lofts, sectioning, face/edge history, BRep I/O and mass properties.
+The existing occt triangulation and project STEP reader do not supply these
+solid operations. Keep new evaluation in cad. Unsupported operations must fail
+before returning geometry. Never substitute a legacy rectangle for an entity
+sketch that failed to form a wire.
