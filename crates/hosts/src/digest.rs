@@ -1,6 +1,9 @@
 //! HTTP Digest client authentication for printers that issue a Digest challenge.
 
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    io::{self, Read},
+};
 
 use sha2::{Digest, Sha256};
 
@@ -16,15 +19,19 @@ impl DigestCredentials {
     pub(crate) fn call(&self, request: ureq::Request) -> Result<std::result::Result<ureq::Response, ureq::Error>> {
         let initial = request.clone().call();
         match challenge(&initial) {
-            Some(value) => Ok(self.authorize(request, value)?.call()),
+            Some(value) => Ok(self.authorize(request, value, |hash| hash.entity(io::empty()))?.call()),
             None => Ok(initial),
         }
     }
 
-    pub(crate) fn probe(&self, request: ureq::Request) -> Result<ureq::Request> {
+    pub(crate) fn probe(
+        &self,
+        request: ureq::Request,
+        entity: impl FnOnce(Algorithm) -> Result<String>,
+    ) -> Result<ureq::Request> {
         let initial = request.clone().send_bytes(b"");
         match challenge(&initial) {
-            Some(value) => self.authorize(request, value),
+            Some(value) => self.authorize(request, value, entity),
             None => {
                 http::response(initial)?;
                 Ok(request)
@@ -32,43 +39,54 @@ impl DigestCredentials {
         }
     }
 
-    fn authorize(&self, request: ureq::Request, value: &str) -> Result<ureq::Request> {
+    fn authorize(
+        &self,
+        request: ureq::Request,
+        value: &str,
+        entity: impl FnOnce(Algorithm) -> Result<String>,
+    ) -> Result<ureq::Request> {
         let fields = parameters(value).ok_or_else(|| http::error("Invalid HTTP Digest challenge"))?;
         let get = |key| fields.get(key).map(String::as_str);
         let realm = get("realm").ok_or_else(|| http::error("Missing HTTP Digest realm"))?;
         let nonce = get("nonce").ok_or_else(|| http::error("Missing HTTP Digest nonce"))?;
         let algorithm = get("algorithm").unwrap_or("MD5");
-        let use_sha = match algorithm.to_ascii_lowercase().as_str() {
-            "md5" | "md5-sess" => false,
-            "sha-256" | "sha-256-sess" => true,
+        let hash = match algorithm.to_ascii_lowercase().as_str() {
+            "md5" | "md5-sess" => Algorithm::Md5,
+            "sha-256" | "sha-256-sess" => Algorithm::Sha256,
             _ => return Err(http::error("Unsupported HTTP Digest algorithm")),
         };
-        if get("qop").is_some_and(|qop| !qop.split(',').any(|option| option.trim() == "auth")) {
-            return Err(http::error("Unsupported HTTP Digest quality of protection"));
-        }
+        let qop = match get("qop") {
+            Some(options) => {
+                let mut options = options.split(',').map(str::trim);
+                if options.clone().any(|option| option.eq_ignore_ascii_case("auth")) {
+                    Some("auth")
+                } else if options.any(|option| option.eq_ignore_ascii_case("auth-int")) {
+                    Some("auth-int")
+                } else {
+                    return Err(http::error("Unsupported HTTP Digest quality of protection"));
+                }
+            }
+            None => None,
+        };
         let mut random = [0; 16];
         getrandom::fill(&mut random).map_err(|_| http::error("Could not generate HTTP Digest nonce"))?;
         let cnonce = encode_nonce(&random);
         let url = url::Url::parse(request.url()).map_err(|e| http::error(e.to_string()))?;
         let target = &url[url::Position::BeforePath..url::Position::AfterQuery];
-        let hash = |value: String| {
-            if use_sha {
-                Sha256::digest(value).iter().map(|b| format!("{b:02x}")).collect()
-            } else {
-                format!("{:x}", md5::compute(value))
-            }
-        };
-        let mut a1 = hash(format!("{}:{realm}:{}", self.username, self.password));
+        let mut a1 = hash.text(format!("{}:{realm}:{}", self.username, self.password));
         let session = algorithm.to_ascii_lowercase().ends_with("-sess");
         if session {
-            a1 = hash(format!("{a1}:{nonce}:{cnonce}"));
+            a1 = hash.text(format!("{a1}:{nonce}:{cnonce}"));
         }
-        let a2 = hash(format!("{}:{target}", request.method()));
-        let uses_qop = get("qop").is_some();
-        let response = if uses_qop {
-            hash(format!("{a1}:{nonce}:00000001:{cnonce}:auth:{a2}"))
+        let a2 = if qop == Some("auth-int") {
+            hash.text(format!("{}:{target}:{}", request.method(), entity(hash)?))
         } else {
-            hash(format!("{a1}:{nonce}:{a2}"))
+            hash.text(format!("{}:{target}", request.method()))
+        };
+        let response = if let Some(qop) = qop {
+            hash.text(format!("{a1}:{nonce}:00000001:{cnonce}:{qop}:{a2}"))
+        } else {
+            hash.text(format!("{a1}:{nonce}:{a2}"))
         };
         let quoted = |value: &str| format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""));
         let mut authorization = format!(
@@ -81,8 +99,8 @@ impl DigestCredentials {
         if let Some(opaque) = get("opaque") {
             authorization.push_str(&format!(", opaque={}", quoted(opaque)));
         }
-        if uses_qop {
-            authorization.push_str(&format!(", qop=auth, nc=00000001, cnonce=\"{cnonce}\""));
+        if let Some(qop) = qop {
+            authorization.push_str(&format!(", qop={qop}, nc=00000001, cnonce=\"{cnonce}\""));
         } else if session {
             authorization.push_str(&format!(", cnonce=\"{cnonce}\""));
         }
@@ -90,6 +108,44 @@ impl DigestCredentials {
             authorization.push_str(&format!(", algorithm={algorithm}"));
         }
         Ok(request.set("Authorization", &authorization))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Algorithm {
+    Md5,
+    Sha256,
+}
+
+impl Algorithm {
+    fn text(self, value: String) -> String {
+        match self {
+            Self::Md5 => format!("{:x}", md5::compute(value)),
+            Self::Sha256 => Sha256::digest(value).iter().map(|byte| format!("{byte:02x}")).collect(),
+        }
+    }
+
+    pub(crate) fn entity(self, mut bytes: impl Read) -> Result<String> {
+        let failure = |e: io::Error| http::error(format!("Could not hash upload for HTTP Digest: {e}"));
+        match self {
+            Self::Md5 => {
+                let mut hash = md5::Context::new();
+                io::copy(&mut bytes, &mut hash).map_err(failure)?;
+                Ok(format!("{:x}", hash.finalize()))
+            }
+            Self::Sha256 => {
+                let mut hash = Sha256::new();
+                let mut block = [0; 8192];
+                loop {
+                    let count = bytes.read(&mut block).map_err(failure)?;
+                    if count == 0 {
+                        break;
+                    }
+                    hash.update(&block[..count]);
+                }
+                Ok(hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
+            }
+        }
     }
 }
 
@@ -154,6 +210,7 @@ mod tests {
         let credential = DigestCredentials { username: "Mufasa".into(), password: "Circle Of Life".into() };
         let auth = credential.authorize(request,
             r#"realm="testrealm@host.com", qop="auth,auth-int", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", opaque="5ccc069c403ebaf9f0171e9517f40e41""#,
+            |hash| hash.entity(io::empty()),
         ).unwrap();
         let fields = parameters(auth.header("Authorization").unwrap().strip_prefix("Digest ").unwrap()).unwrap();
         assert_eq!(fields["uri"], "/dir/index.html");

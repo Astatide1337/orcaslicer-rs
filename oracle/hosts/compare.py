@@ -4,6 +4,8 @@ import argparse
 from contextlib import ExitStack
 import base64
 import hashlib
+import filecmp
+import http.client
 import struct
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -13,12 +15,14 @@ import random
 import re
 import socket
 import socketserver
+import select
 import ssl
 import subprocess
 import tempfile
 import time
 import uuid
 from threading import Thread
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 HEADERS = {
     "accept", "accept-language", "authorization", "content-type", "content-length", "expect",
@@ -29,7 +33,7 @@ HEADERS = {
 DIGEST_CHALLENGE = 'Digest realm="mock-printer", nonce="orcaslicer-mock-nonce", qop="auth", algorithm=MD5'
 
 
-def validate_digest(header, method, path):
+def validate_digest(header, method, path, body, qop):
     assert header.startswith("Digest ")
     fields = {}
     for key, quoted, plain in re.findall(r'(\w+)= *(?:"([^"]*)"|([^, ]+))', header[7:]):
@@ -40,16 +44,18 @@ def validate_digest(header, method, path):
     assert fields["realm"] == "mock-printer"
     assert fields["nonce"] == "orcaslicer-mock-nonce"
     assert fields["uri"] == path
-    assert fields["qop"] == "auth" and fields["nc"] == "00000001"
+    assert fields["qop"] == qop and fields["nc"] == "00000001"
     a1 = md5("mock-user:mock-printer:mock-password")
-    a2 = md5(f"{method}:{path}")
-    assert fields["response"] == md5(f"{a1}:{fields['nonce']}:00000001:{fields['cnonce']}:auth:{a2}")
+    entity = ":" + hashlib.md5(body).hexdigest() if qop == "auth-int" else ""
+    a2 = md5(f"{method}:{path}{entity}")
+    assert fields["response"] == md5(f"{a1}:{fields['nonce']}:00000001:{fields['cnonce']}:{qop}:{a2}")
     return {key: fields[key] for key in ("username", "realm", "nonce", "uri", "qop", "nc", "algorithm")}
 
 
 def observe(command, case, source, tls=None):
     requests = []
     replies = iter(case["replies"])
+    auth = {}
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.0"
@@ -70,7 +76,7 @@ def observe(command, case, source, tls=None):
                     if k in self.headers:
                         headers[k] = self.headers[k]
             if case.get("digest") and headers.get("authorization"):
-                headers["authorization"] = validate_digest(headers["authorization"], self.command, self.path)
+                headers["authorization"] = validate_digest(headers["authorization"], self.command, self.path, body, case.get("qop", "auth"))
             boundary = re.search(r"boundary=([^ ;]+)", headers.get("content-type", ""))
             if case["host"] == "esp3d" and self.path == "/upload_serial":
                 headers["connection"] = self.headers.get("Connection")
@@ -85,14 +91,26 @@ def observe(command, case, source, tls=None):
                     assert identifier.version == 4
                     return match[1] + b"00000000-0000-4000-8000-000000000000"
                 body = re.sub(rb'(name="Uuid"\r\n\r\n)([0-9a-f-]{36})', checked_uuid, body)
-            requests.append([self.command, self.path, headers, base64.b64encode(body).decode("ascii")])
+            if case["operation"] == "oauth":
+                match = re.search(rb'name="code_verifier"\r\n\r\n([0-9a-f]{64})\r\n', body)
+                assert match
+                verifier = match[1]
+                digest = base64.urlsafe_b64encode(hashlib.sha256(verifier).digest()).rstrip(b"=").decode()
+                assert digest == auth["code_challenge"]
+                body = body[:match.start(1)] + b"<verifier>" + body[match.end(1):]
+            if case.get("file_size"):
+                source.with_suffix(f".wire.{len(requests)}").write_bytes(body)
+                payload = {"bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()}
+            else:
+                payload = base64.b64encode(body).decode("ascii")
+            requests.append([self.command, self.path, headers, payload])
             status, response = next(replies, (500, "unexpected request"))
             if case["operation"] == "timeout":
                 time.sleep(1.2)
             response = response.encode("utf-8")
             self.send_response(status)
             if case.get("digest") and status == 401:
-                self.send_header("WWW-Authenticate", DIGEST_CHALLENGE)
+                self.send_header("WWW-Authenticate", DIGEST_CHALLENGE.replace('qop="auth"', f'qop="{case.get("qop", "auth")}"'))
             self.send_header("Content-Length", str(len(response)))
             self.end_headers()
             try:
@@ -156,9 +174,19 @@ def observe(command, case, source, tls=None):
                 requests.append(["ws-text", message])
                 response = next(websocket_replies, None)
                 if response is not None:
-                    payload = response.encode()
-                    assert len(payload) < 126
-                    self.wfile.write(bytes([0x81, len(payload)]) + payload)
+                    for item in response if isinstance(response, list) else [response]:
+                        payload = item.encode()
+                        assert len(payload) < 126
+                        self.wfile.write(bytes([0x81, len(payload)]) + payload)
+
+    udp_replies = iter(case.get("udp", []))
+
+    class Discovery(socketserver.BaseRequestHandler):
+        def handle(self):
+            data, udp = self.request
+            requests.append(["udp", data.hex(), self.client_address[1]])
+            for reply in next(udp_replies, []):
+                udp.sendto(bytes.fromhex(reply), self.client_address)
 
     websocket_replies = iter(case.get("websocket", ()))
     with ExitStack() as stack:
@@ -172,6 +200,11 @@ def observe(command, case, source, tls=None):
             console.server_activate()
             console_thread = Thread(target=console.serve_forever, args=(0.01,), daemon=True)
             console_thread.start()
+        discovery_server = None
+        if case["operation"] == "discover":
+            discovery_server = stack.enter_context(socketserver.UDPServer(("127.0.0.1", 48899), Discovery))
+            discovery_thread = Thread(target=discovery_server.serve_forever, args=(.01,), daemon=True)
+            discovery_thread.start()
         ws_server = None
         if case.get("websocket"):
             ws_server = stack.enter_context(socketserver.ThreadingTCPServer(
@@ -181,7 +214,8 @@ def observe(command, case, source, tls=None):
             ws_server.server_activate()
             ws_thread = Thread(target=ws_server.serve_forever, args=(0.01,), daemon=True)
             ws_thread.start()
-        bind_port = {"mks": 80, "flashforge": 8898, "simplyprint": 443}.get(case["host"], 0)
+        bind_port = ({"mks": 80, "flashforge": 8898, "simplyprint": 443}.get(case["host"], 0)
+                     if case["operation"] != "oauth" else 0)
         if console and not case["replies"]:
             server = console
             thread = console_thread
@@ -211,15 +245,48 @@ def observe(command, case, source, tls=None):
                 (source.parent / "3dprinteros_api_cred.json").write_text(json.dumps({
                     "session": "mock-access", "email": "mock@example.invalid",
                 }))
-            output = subprocess.run([
+            argv = [
                 command, case["host"], f"{scheme}://127.0.0.1:{port}{case.get('prefix', '')}",
                 case.get("api_key", ""), case["operation"], str(source),
                 case.get("name", ""), case.get("storage", ""), case.get("plate", ""),
                 case.get("cancel", ""), ca,
-            ], env=environment, text=True, capture_output=True, timeout=15)
-            if output.returncode:
-                raise RuntimeError(f"{case['label']}: {command} exited {output.returncode}\n{output.stderr}")
-            result = json.loads(output.stdout.splitlines()[-1])
+            ]
+            if case["operation"] == "oauth":
+                with subprocess.Popen(argv, env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+                    try:
+                        assert select.select([process.stdout], [], [], 5)[0], "authorization URL not printed"
+                        url = process.stdout.readline().strip()
+                        auth.update({k: v[0] for k, v in parse_qs(urlsplit(url).query).items()})
+                        assert re.fullmatch("[0-9a-f]{64}", auth["state"])
+                        assert re.fullmatch("[A-Za-z0-9_-]{43}", auth["code_challenge"])
+                        stable = re.sub(r"state=[0-9a-f]{64}", "state=<state>", url)
+                        stable = re.sub(r"code_challenge=[A-Za-z0-9_-]{43}", "code_challenge=<challenge>", stable)
+                        requests.append(["authorize", stable])
+                        callback = http.client.HTTPConnection("127.0.0.1", 21328, timeout=5)
+                        for _ in range(80):
+                            try:
+                                callback.connect()
+                                break
+                            except ConnectionRefusedError:
+                                time.sleep(.05)
+                        query = {"state": auth["state"] if case.get("state") != "invalid" else "invalid"}
+                        query.update(case["callback"])
+                        callback.request("GET", "/callback?" + urlencode(query))
+                        reply = callback.getresponse()
+                        requests.append(["callback", reply.status, reply.getheader("Location"),
+                                         reply.getheader("Content-Type"), reply.read().decode()])
+                        callback.close()
+                        stdout, stderr = process.communicate(timeout=12)
+                    except BaseException:
+                        process.kill()
+                        raise
+                    status = process.returncode
+            else:
+                output = subprocess.run(argv, env=environment, text=True, capture_output=True, timeout=30)
+                stdout, stderr, status = output.stdout, output.stderr, output.returncode
+            if status:
+                raise RuntimeError(f"{case['label']}: {command} exited {status}\n{stderr}")
+            result = json.loads(stdout.splitlines()[-1])
             # Each independent mock uses an ephemeral port; the UI receives the
             # URL of its own mock. Preserve every byte of the path and query.
             for event in result["events"]:
@@ -235,6 +302,9 @@ def observe(command, case, source, tls=None):
             if ws_server is not None:
                 ws_server.shutdown()
                 ws_thread.join()
+            if discovery_server is not None:
+                discovery_server.shutdown()
+                discovery_thread.join()
     for request in requests:
         if len(request) > 2 and isinstance(request[2], dict) and request[2].get("host") == f"127.0.0.1:{port}":
             request[2]["host"] = "127.0.0.1:<port>"
@@ -391,6 +461,37 @@ def advanced_cases(seed):
                    replies=replies, label=f"UltiMaker {op}")
 
 
+    yield dict(host="prusalink-digest", operation="test", digest=True, qop="auth-int",
+               replies=[(401, "credentials required"), (200, '{"api":"1","text":"PrusaLink"}')],
+               label="Prusa Digest auth-int")
+    serial = "".join(rng.choices("ABC012", k=10))
+    yield dict(host="ultimaker", operation="pair", replies=[(200, json.dumps({"id": serial, "key": "mock-key"}))],
+               label="UltiMaker pairing")
+    yield dict(host="ultimaker", operation="pair", replies=[(400, "{}")], label="UltiMaker pairing rejected")
+    packet = bytearray(0xc4)
+    packet[:9] = "  Fíla  ".encode()
+    packet[0x92:0x92 + len(serial)] = serial.encode()
+    yield dict(host="flashforge", operation="discover", replies=[], udp=[["00"], [packet.hex()]],
+               label="Flashforge discovery retries")
+    yield dict(host="flashforge", operation="discover", replies=[], udp=[], label="Flashforge discovery timeout")
+    for model, messages in (
+        ("CFS heartbeat", ['{"heart_beat":1}', '{"boxsInfo":[{"id":0}]}']),
+        ("CFS Lite", ['{"cfsConnect":0}', '{"boxsInfo":[{"id":1}]}']),
+        ("no CFS", ['{"cfsConnect":0}']),
+    ):
+        yield dict(host="creality", operation="boxes", replies=[], websocket=[messages], label=model)
+    slots = [{"slotId":" 8 ", "hasFilament":True, "materialName":serial, "materialColor":"#123456"},
+             None, {"hasFilament":"0"}]
+    for label, reply, key in [
+        ("populated", {"detail":{"MatlStationInfo":{"SlotInfos":slots}}}, "code"),
+        ("empty", {"hasMatlStation":"0"}, "code"),
+        ("failure", {"err":3, "msg":"Denied"}, "code"),
+        ("no access code", {}, ""),
+    ]:
+        yield dict(host="flashforge", operation="materials", api_key=key, replies=[(200, json.dumps(reply))],
+                   label=f"Flashforge slots {label}")
+
+
 def cloud_cases(seed):
     rng = random.Random(seed)
     for host, operation in [
@@ -419,6 +520,38 @@ def cloud_cases(seed):
                    replies=replies, label=f"{host} {operation}")
 
 
+    token = "mock-" + "".join(rng.choices("abC012", k=10))
+    begin = (200, json.dumps({"result": True, "message": token}))
+    pending = (200, '{"result":true,"message":{}}')
+    opened = (200, '{"result":true,"message":{"session":"mock-session","email":"mock@example.invalid"}}')
+    for label, replies in (
+        ("poll success", [begin, pending, pending, opened]),
+        ("poll server error", [begin, pending, (503, "")]),
+        ("poll exhaustion", [begin] + [pending] * 10),
+    ):
+        yield dict(host="printeros", operation="login", replies=replies, label=label)
+
+    for label, fields, state, replies in [
+        ("accepted", {"code": token}, "valid", [(200, '{"access_token":"mock-OAuth","refresh_token":"mock-refresh"}')]),
+        ("token rejected", {"code": token}, "valid", [(400, '{"error_description":"Mock refused code"}')]),
+        ("state mismatch", {"code": token}, "invalid", []),
+        ("access denied", {"code": "", "error_code": "user_denied"}, "valid", []),
+    ]:
+        yield dict(host="simplyprint", operation="oauth", callback=fields, state=state, replies=replies,
+                   label=f"OAuth {label}")
+
+    initial = (200, '{"id":42,"delete_token":"mock-delete"}')
+    refresh = (200, '{"access_token":"mock-renewed","refresh_token":"mock-refresh2"}')
+    for label, replies in (
+        ("chunk retry", [initial, (401, "required"), refresh, (200, "{}"), (201, '{"uuid":"dummy-upload"}')]),
+        ("chunk cleanup", [initial, (500, "upload error"), (200, "{}")]),
+        ("finalize cleanup", [initial, (200, "{}"), (500, "finalize error"), (200, "{}")]),
+    ):
+        name = "".join(rng.choices('abcé漢 " ', k=10)) + ".gcode"
+        yield dict(host="simplyprint", api_key="mock-access", operation="upload", name=name,
+                   file_size=100_000_001, replies=replies, label=label)
+
+
 def cloud_certificates(directory):
     for hostname in ("simplyprint.io", "api.simplyprint.io"):
         addresses = {entry[4][0] for entry in socket.getaddrinfo(hostname, 443)}
@@ -441,7 +574,8 @@ def cloud_certificates(directory):
     return certificate, key, ca
 
 
-def duet_cases():
+def duet_cases(seed):
+    rng = random.Random(seed ^ 68173)
     for operation in ("test", "upload", "print", "simulate"):
         for firmware in ("rrf", "dsf"):
             replies = [(200, '{"err":0}')] if firmware == "rrf" else [(404, ""), (200, "{}")]
@@ -451,9 +585,9 @@ def duet_cases():
                 replies.append((200, "ok"))
             if firmware == "rrf":
                 replies.append((200, '{"err":0}'))
-            yield dict(host="duet", operation=operation, replies=replies, name="jobs/pláté 5.gcode",
+            filename = "".join(rng.choices("ab é漢09", k=12)).strip() + ".gcode"
+            yield dict(host="duet", operation=operation, replies=replies, name=f"jobs/{filename}",
                        api_key="mock &pass", label=f"duet {firmware} {operation}")
-
 
 def make_certificates(directory):
     ca = directory / "ca.pem"
@@ -483,6 +617,10 @@ def tls_checks(args, source):
     case = dict(host="octoprint", operation="test", replies=[(200, '{"api":"1"}')], label="TLS connection")
     for scenario, tls in make_certificates(source.parent):
         actual = observe(args.rust, case, source, tls)
+        if case.get("file_size"):
+            source.write_bytes(original_payload)
+            if args.reference:
+                reference_source.write_bytes(original_payload)
         prior = observe(args.reference, case, source, tls) if args.reference else None
         if scenario == "matching":
             assert actual["result"]["ok"] and len(actual["requests"]) == 1, actual
@@ -504,7 +642,7 @@ def compare(args, source):
         if args.extra_protocols:
             cases += list(extra_protocols())
         if args.duet:
-            cases += list(duet_cases())
+            cases += list(duet_cases(args.seed))
         if args.devices:
             cases += list(device_cases())
         if args.fixed_ports:
@@ -520,19 +658,42 @@ def compare(args, source):
     differences = 0
     cloud_tls = cloud_certificates(source.parent) if args.cloud else None
     for case, expected in results:
-        tls = cloud_tls if case["host"] == "simplyprint" else None
+        tls = cloud_tls if case["host"] == "simplyprint" and case["operation"] != "oauth" else None
+        if case.get("file_size"):
+            original_payload = source.read_bytes()
+            with source.open("r+b") as file:
+                file.truncate(case["file_size"])
+                file.seek(case["file_size"] - 64)
+                file.write(bytes(range(64)))
         if args.reference:
             if case["host"] in ("duet", "flashair"):
                 now = time.time()
                 if now % 1 > 0.2:
                     time.sleep(1 - now % 1)
             reference_source = source.with_name("reference.gcode")
-            reference_source.write_bytes(source.read_bytes())
+            if case.get("file_size"):
+                import shutil
+                shutil.copyfile(source, reference_source)
+            else:
+                reference_source.write_bytes(source.read_bytes())
             expected = observe(args.reference, case, reference_source, tls)
         actual = observe(args.rust, case, source, tls)
+        if case.get("file_size"):
+            source.write_bytes(original_payload)
+            if args.reference:
+                reference_source.write_bytes(original_payload)
         if case["host"] not in ("duet", "flashair", "mks", "elegoo-cc", "flashforge-legacy"):
             verified.append((case, expected))
-        if actual != expected:
+        wire_matches = True
+        if args.reference and case.get("file_size") and actual == expected:
+            for index, entry in enumerate(actual["requests"]):
+                if len(entry) == 4 and isinstance(entry[3], dict):
+                    rust_wire = source.with_suffix(f".wire.{index}")
+                    cpp_wire = reference_source.with_suffix(f".wire.{index}")
+                    wire_matches &= filecmp.cmp(rust_wire, cpp_wire, shallow=False)
+                    rust_wire.unlink()
+                    cpp_wire.unlink()
+        if actual != expected or not wire_matches:
             differences += 1
             if differences <= 5:
                 print(json.dumps({"case": case, "expected": expected, "actual": actual}, ensure_ascii=False))
