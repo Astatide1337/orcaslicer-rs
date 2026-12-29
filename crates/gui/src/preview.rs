@@ -171,7 +171,9 @@ impl App {
             && (tab.revision != Some(self.editor.revision) || tab.plate != self.editor.scene.current + 1)
         {
             if self.job.is_none()
-                && ui.add_enabled(!self.editor.scene.model.objects.is_empty(), Button::new("Slice plate")).clicked()
+                && ui
+                    .add_enabled(!self.editor.scene.model.objects.is_empty(), Button::new(self.cat.tr("Slice plate")))
+                    .clicked()
             {
                 self.action("slice_plate", ui.ctx());
             }
@@ -185,11 +187,13 @@ impl App {
                 ui.add_enabled_ui(self.job.is_none(), |ui| {
                     ui.horizontal_wrapped(|ui| {
                         for &i in &tab.plates {
-                            ui.selectable_value(&mut plate, i, format!("Plate {i}"));
+                            ui.selectable_value(&mut plate, i, format!("{} {i}", self.cat.tr("Plate")));
                         }
                     })
                 });
-                ScrollArea::vertical().show(ui, |ui| tab.controls.show(ui, &mut tab.data)).inner
+                ScrollArea::vertical()
+                    .show(ui, |ui| tab.controls.show_translated(ui, &mut tab.data, &|s| self.cat.tr(s).to_owned()))
+                    .inner
             })
             .inner;
         if let Some(rs) = rs {

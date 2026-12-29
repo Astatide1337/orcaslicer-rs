@@ -105,6 +105,8 @@ pub struct Exporter<'a> {
     pub origin: [f64; 2],
     pub last_pos: Point,
     pub last_pos_defined: bool,
+    pub(crate) spaces: Vec<crate::exclusion::Space>,
+    pub startup: Option<orca_gcode::processor::PositionState>,
     pub current: Option<Current<'a>>,
     pub object_layer_over_raft: bool,
     pub layer_count: u32,
@@ -232,6 +234,8 @@ impl<'a> Exporter<'a> {
             origin: [0.; 2],
             last_pos: Point::default(),
             last_pos_defined: false,
+            spaces: crate::exclusion::Space::spaces(settings),
+            startup: None,
             current: None,
             object_layer_over_raft: false,
             layer_count: 0,
@@ -358,6 +362,7 @@ impl<'a> Exporter<'a> {
     pub fn set_last_pos(&mut self, p: Point) {
         self.last_pos = p;
         self.last_pos_defined = true;
+        self.startup = None;
     }
     pub fn point_to_gcode(&self, p: Point) -> [f64; 2] {
         let offset = get_at(&self.c.extruder_offset, self.tool());

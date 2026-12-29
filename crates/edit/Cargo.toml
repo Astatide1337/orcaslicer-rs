@@ -32,3 +32,15 @@ test = true
 [[example]]
 name = "repair_replay"
 test = true
+
+[[example]]
+name = "boolean_replay"
+test = true
+
+[[example]]
+name = "measure_replay"
+test = true
+
+[[example]]
+name = "planes_replay"
+test = true
