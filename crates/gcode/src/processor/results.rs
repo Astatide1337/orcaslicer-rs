@@ -86,7 +86,7 @@ impl GCodeProcessor {
         let density = self.result.filament.usage.densities[id];
         let mass = volume as f64 * if density > 0. { density } else { 1.245 } as f64;
         let h = 0.5 * self.current.height as f64;
-        let offset = get_at(&self.config.extruder_offset, self.extruder());
+        let offset = self.preview_offset();
         let offset = [
             self.plate_offset[0] + offset[0] as f32 as f64,
             self.plate_offset[1] + offset[1] as f32 as f64,
@@ -260,13 +260,14 @@ impl PreviewSettings {
             ..Default::default()
         }
     }
-    pub(super) fn load(&mut self, d: &orca_config::DynamicConfig) {
+    pub(super) fn load(&mut self, d: &orca_config::DynamicConfig, config: &PrintConfig) {
         self.ids = SettingsIds {
             print: d.string("print_settings_id").unwrap_or_default().into(),
             printer: d.string("printer_settings_id").unwrap_or_default().into(),
             filament: d.strings("filament_settings_id").unwrap_or_default().to_vec(),
         };
-        self.printable_area = d.points("printable_area").to_vec();
+        // process_file applies FullPrintConfig defaults before loading the file.
+        self.printable_area.clone_from(&config.printable_area);
         let p = &mut self.printable_area;
         if p.iter().zip(p.iter().cycle().skip(1)).map(|(a, b)| a[0] * b[1] - a[1] * b[0]).sum::<f64>() < 0. {
             p.reverse();
