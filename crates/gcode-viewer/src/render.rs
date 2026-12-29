@@ -16,6 +16,7 @@ pub struct Scene<'a> {
     pub show_marker: bool,
 }
 pub struct Renderer {
+    clear: gpu::Color,
     pipeline: gpu::RenderPipeline,
 }
 type Instance = [[f32; 4]; 7];
@@ -138,7 +139,10 @@ impl Renderer {
             multiview: None,
             cache: None,
         });
-        Self { pipeline }
+        Self { pipeline, clear: gpu::Color::BLACK }
+    }
+    pub fn overlay(device: &gpu::Device, format: gpu::TextureFormat) -> Self {
+        Self { clear: gpu::Color::TRANSPARENT, ..Self::new(device, format) }
     }
     /// Record a single-sample color pass into the caller's texture view.
     pub fn draw(
@@ -179,7 +183,7 @@ impl Renderer {
                 view: target,
                 depth_slice: None,
                 resolve_target: None,
-                ops: gpu::Operations { load: gpu::LoadOp::Clear(gpu::Color::BLACK), store: gpu::StoreOp::Store },
+                ops: gpu::Operations { load: gpu::LoadOp::Clear(self.clear), store: gpu::StoreOp::Store },
             })],
             depth_stencil_attachment: Some(gpu::RenderPassDepthStencilAttachment {
                 view: &depth,
