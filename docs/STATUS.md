@@ -371,6 +371,16 @@ for the GUI cross-read and restart tests. The full template catalogue,
 official colour catalogue, gradients and multi-extruder AMS are open.
 Assembly View supports independent instance selection and feature measurements
 at the assembled ratio. The exploded preview leaves plate transforms unchanged.
+Extrude handles convex profiles, ordered line/arc loops and imported regions
+with holes. Revolve requires a convex profile clear of its axis. Boxes support
+all-edge fillets and four vertical fillets or chamfers. Upright prisms accept a
+single bore, including blind, countersunk and counterbored entries. Disjoint
+patterns, transforms and mirror copies are available. Boolean fusion, shell,
+sweep, loft, arbitrary dress-up, topology tracking, assemblies and the full
+constraint solver remain open. The table in crates/cad/tests/document.tsv
+indexes 233 upstream tests. Run the document test with --nocapture for the
+ported scenarios (54 at this revision, some cover a subset of sections).
+The C++ comparison includes volume and archive checks for feature chains.
 
 Enable **CAD feature (experimental)** in Preferences and restart to show Design.
 Drag a rectangle or circle, or connect line endpoints on the millimetre grid.
@@ -395,3 +405,14 @@ measurement, mass properties, import and remaining actions are unavailable.
 Run the Design flow with `ORCA_GUI_MCP=1 ORCA_CAD_REFERENCE=/tmp/cad-ref`
 in addition to `ORCA_GUI_DESIGN=1` to exercise the live socket and replay
 the resulting project recipe.
+### Preset dialogs (partial)
+
+File imports and exports local profiles. Presets beside Setup Wizard creates
+printers, nozzles and filaments, compares settings, selects colours and maps
+an AMS report. Run `ORCA_GUI_PRESETS=1 python3 oracle/gui/flow.py OUTPUT`
+under the same conditions as the desktop flow. Set `ORCA_PRESETS_ORACLE` to
+the compiled presets oracle and `ORCA_PRESET_RESOURCES` to release resources
+for the GUI cross-read and restart tests. The full template catalogue,
+official colour catalogue, gradients and multi-extruder AMS are open.
+Assembly View supports independent instance selection and feature measurements
+at the assembled ratio. The exploded preview leaves plate transforms unchanged.

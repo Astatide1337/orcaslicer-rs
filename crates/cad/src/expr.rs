@@ -16,9 +16,9 @@ impl Scope<'_> {
             return Ok(v);
         }
         if !self.active.insert(name.into()) {
-            return Err("Cyclic variable reference");
+            return Err("variable reference cycle");
         }
-        let expr = self.vars.get(name).ok_or("Unknown variable")?;
+        let expr = self.vars.get(name).ok_or("unknown identifier")?;
         let v = self.evaluate(expr, depth + 1)?;
         self.active.remove(name);
         self.values.insert(name.into(), v);
@@ -169,7 +169,7 @@ impl Recipe {
                     "xf_angle_deg" => f.xf_angle_deg = value,
                     "thread_diameter" => f.thread_radius = 0.5 * value,
                     "pattern_count" => f.pattern_count = value.round() as i32,
-                    _ => return Err("Unknown feature parameter"),
+                    _ => return Err("unknown parameter"),
                 }
             }
         }

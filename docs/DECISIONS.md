@@ -740,6 +740,23 @@ The existing occt triangulation and project STEP reader do not supply these
 solid operations. Keep new evaluation in cad. Unsupported operations must fail
 before returning geometry. Never substitute a legacy rectangle for an entity
 sketch that failed to form a wire.
+
+Store the committed recipe in the same immutable scene snapshots used by
+Prepare, shared across edits. Keep unrecognised recipes intact when opening
+and saving a project. Read the legacy SnapOrca member only when the current
+one is absent. A sketch without printable objects can be saved as a raw
+recipe. A body sent to Prepare becomes a new object so reevaluating Design
+cannot overwrite a user's plate edits.
+
+McpControl uses a private Unix socket and nonblocking reads on the GUI
+thread. Publish with a hard link after setting mode 0600 and refuse any
+existing destination (including stale sockets). This avoids unlinking
+another instance's endpoint. One client is served at a time, with a 60 s
+idle limit. The editor revision guards edits conservatively, including
+changes outside Design. Regenerate the supported descriptors with
+`python3 oracle/cad/tools.py ~/.local/share/orcaslicer-rs/reference > crates/gui/src/cad-tools.json`.
+Variable and expression recursion is limited to 64 levels. Invalid expressions
+reject the edit and preserve the prior document.
 ### Local preset creation and interchange
 
 Use the existing PresetBundle and Desktop owners. Creation detaches the
@@ -767,12 +784,7 @@ Project each assembly instance separately. GLVolume::world_matrix translates
 after the volume transform, so apply the explosion offset in volume-local axes.
 Use that same preview scene for rendering, selection and measurement.
 
-Store the committed recipe in the same immutable scene snapshots used by
-Prepare, shared across edits. Keep unrecognised recipes intact when opening
-and saving a project. Read the legacy SnapOrca member only when the current
-one is absent. A sketch without printable objects can be saved as a raw
-recipe. A body sent to Prepare becomes a new object so reevaluating Design
-cannot overwrite a user's plate edits.
+### CAD feature replay
 
 McpControl uses a private Unix socket and nonblocking reads on the GUI
 thread. Publish with a hard link after setting mode 0600 and refuse any
@@ -806,3 +818,9 @@ Bind calibration selections to each LAN session. Use the selected installed fila
 ### Multi-machine queue
 
 Use the discovery ID for routing even when the user sorts rows or changes the active Device. Queue the selected plate revision and resolved PrintParams. Recheck both at dispatch. Record Sent when the caller takes ownership of the archive, without implying that printing has finished.
+Keep analytic volumes alongside triangulated boundaries. Construct planar
+caps with holes in the geometry crate and join the cap vertices directly to
+the walls. Restrict picked edge IDs to the measured rectangular extrusion
+case. Reject overlapping patterns and unsupported topology changes. A test
+name in the generated table counts only when its Rust scenario runs. The
+table reports scenario coverage, independently of the seeded C++ comparison.

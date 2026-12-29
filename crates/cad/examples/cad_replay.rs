@@ -16,7 +16,7 @@ fn main() {
         let mut f = Feature { name: "base".into(), ..Default::default() };
         f.plane.origin = [x, y, 0.];
         match k as u8 {
-            0 | 1 => {
+            0 | 1 | 4 | 5 => {
                 if k == 1. {
                     f.shape = SketchShape::Circle;
                 }
@@ -42,6 +42,25 @@ fn main() {
             distance: z,
             ..Default::default()
         });
+        if k >= 4. {
+            let rounded = k == 4.;
+            d.recipe.features.push(Feature {
+                kind: if rounded { CadFeatureType::Fillet } else { CadFeatureType::Chamfer },
+                name: if rounded { "Fillet" } else { "Chamfer" }.into(),
+                dressup_size: 2.,
+                dressup_edge: 0,
+                dressup_edges: vec![0, 1, 4, 7],
+                ..Default::default()
+            });
+            d.recipe.features.push(Feature {
+                kind: CadFeatureType::Hole,
+                name: "Hole".into(),
+                hole_diameter: 6.,
+                hole_through: true,
+                plane: d.recipe.features[0].plane.clone(),
+                ..Default::default()
+            });
+        }
         assert!(d.undo() && d.redo());
         let bytes = d.encode();
         assert_eq!(Document::decode(&bytes).unwrap().encode(), bytes);
