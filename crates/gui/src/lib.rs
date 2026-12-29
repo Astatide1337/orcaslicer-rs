@@ -11,13 +11,17 @@ mod filaments;
 mod files;
 mod gizmo;
 mod job;
+mod layers;
 mod links;
 mod notifications;
+mod nozzles;
 mod pages;
+mod plate_controls;
 pub use links::is_link;
 mod object_rules;
 mod operations;
 mod painting;
+mod parameters;
 mod preferences;
 mod prepare;
 mod preview;
@@ -288,7 +292,8 @@ impl App {
         }
         matches!(
             id,
-            "preferences"
+            "reload_device_page"
+                | "preferences"
                 | "search"
                 | "open_project"
                 | "import_model"
@@ -357,6 +362,7 @@ impl App {
                 self.home = false;
                 self.settings.focus_search = true;
             }
+            "reload_device_page" => self.device(ctx),
             "preferences" => self.desktop.preferences = true,
             "keyboard_shortcuts" => self.keys = true,
             "slice_plate" | "slice_all" => match std::env::current_exe() {

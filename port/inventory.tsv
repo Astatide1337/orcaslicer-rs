@@ -929,7 +929,7 @@ src/slic3r/GUI/FilamentBitmapUtils.cpp	1021	todo
 src/slic3r/GUI/FilamentBitmapUtils.hpp	177	todo		
 src/slic3r/GUI/FilamentGroupPopup.cpp	518	todo		
 src/slic3r/GUI/FilamentGroupPopup.hpp	92	todo		
-src/slic3r/GUI/FilamentMapDialog.cpp	480	todo		
+src/slic3r/GUI/FilamentMapDialog.cpp	480	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/FilamentMapDialog.hpp	108	todo		
 src/slic3r/GUI/FilamentMapPanel.cpp	773	todo		
 src/slic3r/GUI/FilamentMapPanel.hpp	131	todo		
@@ -975,7 +975,7 @@ src/slic3r/GUI/GUI_ObjectList.cpp	7393	partial	crates/gui	oracle/gui/objects.py,
 src/slic3r/GUI/GUI_ObjectList.hpp	556	todo		
 src/slic3r/GUI/GUI_ObjectSettings.cpp	460	todo		
 src/slic3r/GUI/GUI_ObjectSettings.hpp	79	todo		
-src/slic3r/GUI/GUI_ObjectTable.cpp	3603	todo		
+src/slic3r/GUI/GUI_ObjectTable.cpp	3603	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/GUI_ObjectTable.hpp	658	todo		
 src/slic3r/GUI/GUI_ObjectTableSettings.cpp	586	todo		
 src/slic3r/GUI/GUI_ObjectTableSettings.hpp	96	todo		
@@ -1200,7 +1200,7 @@ src/slic3r/GUI/PartSkipDialog.cpp	1035	todo
 src/slic3r/GUI/PartSkipDialog.hpp	173	todo		
 src/slic3r/GUI/PhysicalPrinterDialog.cpp	847	partial	crates/gui/src/send.rs	oracle/gui/tables.py
 src/slic3r/GUI/PhysicalPrinterDialog.hpp	82	partial	crates/gui/src/send.rs	oracle/gui/tables.py
-src/slic3r/GUI/PlateSettingsDialog.cpp	770	todo		
+src/slic3r/GUI/PlateSettingsDialog.cpp	770	partial	crates/gui	oracle/gui/flow.py,cargo test -p orca-gui
 src/slic3r/GUI/PlateSettingsDialog.hpp	212	todo		
 src/slic3r/GUI/Plater.cpp	24356	partial	crates/gui,crates/calibration/src/setup.rs,crates/calibration/src/flow.rs,crates/calibration/src/belt.rs	oracle/gui/tables.py,cargo test -p orca-gui; oracle/calibration/compare.py DIR 9200 3 --extended
 src/slic3r/GUI/Plater.hpp	1158	todo		
@@ -1279,7 +1279,7 @@ src/slic3r/GUI/SceneCache.cpp	68	todo
 src/slic3r/GUI/SceneCache.hpp	57	todo		
 src/slic3r/GUI/SceneRaycaster.cpp	347	todo		
 src/slic3r/GUI/SceneRaycaster.hpp	138	todo		
-src/slic3r/GUI/Search.cpp	957	todo		
+src/slic3r/GUI/Search.cpp	957	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Search.hpp	278	todo		
 src/slic3r/GUI/SelectMachine.cpp	7272	partial	Codex	crates/device; headless rack-reading and timelapse SD-card preflight checks
 src/slic3r/GUI/SelectMachine.hpp	691	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
@@ -1401,7 +1401,7 @@ src/slic3r/GUI/Widgets/Label.cpp	382	todo
 src/slic3r/GUI/Widgets/Label.hpp	68	todo		
 src/slic3r/GUI/Widgets/LabeledStaticBox.cpp	210	todo		
 src/slic3r/GUI/Widgets/LabeledStaticBox.hpp	81	todo		
-src/slic3r/GUI/Widgets/MultiNozzleSync.cpp	1410	todo		
+src/slic3r/GUI/Widgets/MultiNozzleSync.cpp	1410	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Widgets/MultiNozzleSync.hpp	269	todo		
 src/slic3r/GUI/Widgets/PopupWindow.cpp	174	todo		
 src/slic3r/GUI/Widgets/PopupWindow.hpp	46	todo		
@@ -1452,7 +1452,7 @@ src/slic3r/GUI/Widgets/WebView.cpp	546	todo
 src/slic3r/GUI/Widgets/WebView.hpp	50	todo		
 src/slic3r/GUI/Widgets/WebViewHostDialog.cpp	316	todo		
 src/slic3r/GUI/Widgets/WebViewHostDialog.hpp	114	todo		
-src/slic3r/GUI/WipeTowerDialog.cpp	721	todo		
+src/slic3r/GUI/WipeTowerDialog.cpp	721	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/WipeTowerDialog.hpp	82	todo		
 src/slic3r/GUI/calib_dlg.cpp	1891	partial	crates/calibration/src/dialog.rs,crates/gui/src/calibration.rs	oracle/gui/tables.py, cargo test -p orca-gui dialog_to_preview_matches_cpp
 src/slic3r/GUI/calib_dlg.hpp	210	partial	crates/calibration/src/dialog.rs,crates/gui/src/calibration.rs	oracle/gui/tables.py, cargo test -p orca-gui dialog_to_preview_matches_cpp

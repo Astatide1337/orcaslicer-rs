@@ -167,6 +167,36 @@ def drive():
             until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_PARAMETERS'):
+                click(34, 358)
+                flush(.5)
+                for c in 'layer':
+                    key(c)
+                flush(.5)
+                capture('parameter_search')
+                key('Escape')
+                flush(.6)
+                click(110, 358)
+                flush(.7)
+                capture('parameter_table')
+                return
+            if os.environ.get('ORCA_GUI_LAYERS'):
+                click(970, 90)
+                capture('placement')
+                click(1010, 185)
+                flush(.8)
+                capture('layers')
+                click(693, 329)
+                flush(.5)
+                capture('layer_stroke')
+                key('Escape')
+                flush(.6)
+                click(49, 125, 3)
+                capture('plate_menu')
+                click(87, 141)
+                flush(.7)
+                capture('plate_settings')
+                return
             if os.environ.get('ORCA_GUI_HINT'):
                 click(285, 10)
                 capture('help')

@@ -15,6 +15,7 @@ pub struct Scene {
     pub config: DynamicConfig,
     pub plates: PartPlateList,
     pub current: usize,
+    pub placement: crate::plate_controls::Placement,
     pub focus: Option<orca_model::ObjectId>,
     pub selected: BTreeSet<usize>,
 }
@@ -32,6 +33,7 @@ impl Default for Scene {
             config,
             plates,
             current: 0,
+            placement: Default::default(),
             focus: None,
             selected: BTreeSet::new(),
         }
@@ -399,6 +401,10 @@ impl Editor {
                 }
                 "arrange" | "arrange_plate" => {
                     let opts = ArrangeOptions {
+                        allow_rotations: s.placement.rotations,
+                        allow_multicolor_oneplate: s.placement.multi,
+                        avoid_extrusion_cali_region: s.placement.avoid,
+                        align_to_y_axis: s.placement.align,
                         plate_to_slice: if id == "arrange_plate" { s.current + 1 } else { 0 },
                         ..Default::default()
                     };
@@ -408,7 +414,27 @@ impl Editor {
                     let selected = if id == "orient_plate" { s.objects_on_plate() } else { s.selected.clone() };
                     for (i, o) in s.model.objects.iter_mut().enumerate() {
                         if selected.is_empty() || selected.contains(&i) {
-                            orca_arrange::orient_object(o)
+                            if o.instances
+                                .iter()
+                                .enumerate()
+                                .any(|(j, _)| s.plates.find_instance((i, j)).is_some_and(|p| s.plates.plates[p].locked))
+                            {
+                                continue;
+                            }
+                            let opt = &s.placement;
+                            let params = orca_arrange::OrientParams {
+                                overhang_angle: opt.angle,
+                                min_volume: opt.min_volume,
+                                use_low_angle_face: opt.low_angle,
+                                ..Default::default()
+                            };
+                            let result =
+                                orca_arrange::orient_mesh(&o.mesh(), params).map_err(|_| "Could not orient mesh")?;
+                            for volume in &mut o.volumes {
+                                volume.rotate(result.angle, result.axis);
+                            }
+                            o.center_around_origin(true);
+                            o.ensure_on_bed(false);
                         }
                     }
                 }
