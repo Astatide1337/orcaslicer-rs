@@ -3,6 +3,7 @@
 use crate::project::Source;
 use crate::report::{EXPORT_3MF_ERROR, Result};
 use crate::run::Run;
+use crate::slice::Load;
 use orca_config::enums::{BedType, NozzleVolumeType, PrintSequence};
 use orca_config::option::get_at;
 use orca_config::{DynamicConfig, nlohmann};
@@ -116,7 +117,7 @@ pub fn describe(
     plate: &PartPlate,
     export: Export,
     limits: Vec<u64>,
-    objects: usize,
+    load: Load,
 ) -> Sliced {
     let settings = &print.settings;
     let usage = &export.result.filament.usage;
@@ -177,6 +178,7 @@ pub fn describe(
         code: w.code.into(),
     };
     Sliced {
+        left_out: load.left_out,
         statistics: run.flag("export_statistics").then(|| export.result.statistics_json()),
         first_layer: if first_layer.is_valid() { nlohmann::to_string(&first_layer) } else { String::new() },
         time: export.result.times[0] as i32,
@@ -184,7 +186,7 @@ pub fn describe(
         first_layer_time: export.result.initial_layer_time,
         support_used: settings.support_used,
         objects_labeled: (settings.config.exclude_object || settings.is_bbl_printer)
-            && !(run.flag("skip_useless_pick") && objects == 1),
+            && !(run.flag("skip_useless_pick") && load.objects == 1),
         is_bbl_printer: settings.is_bbl_printer,
         limits,
         filaments,
@@ -208,8 +210,10 @@ fn pictures(source: &Source, changes: Changes, chosen: usize, plates: &mut [Plat
     let find = |name: &str| source.parts.get(name).filter(|_| !name.is_empty());
     let mut complete = !outdated && !changes.oriented && !changes.arranged;
     let mut names: Vec<[&str; 4]> = vec![];
-    for i in 0..plates.len() {
-        let own = source.plates.get(i).filter(|_| !outdated);
+    for (i, plate) in plates.iter().enumerate() {
+        // A picture that shows an object that was left out is no longer right.
+        let whole = plate.sliced.as_ref().is_none_or(|s| s.left_out.is_empty());
+        let own = source.plates.get(i).filter(|_| !outdated && whole);
         let cleared = (changes.plate == 0 || changes.plate == i + 1) && (changes.arranged || changes.recolored);
         let of = |key| own.filter(|_| !cleared).and_then(|p| p.settings.get(key)).map_or("", String::as_str);
         let mut own = PICTURES.map(|(key, _)| of(key));
