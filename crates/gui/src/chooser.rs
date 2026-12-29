@@ -75,9 +75,11 @@ fn rows<'a>(bundle: &'a PresetBundle, desktop: &Desktop, kind: Kind, selected: &
             && !installed.iter().any(|m| {
                 m["vendor"].as_str() == p.vendor.as_deref()
                     && m["model"].as_str() == p.config.string("printer_model")
-                    && m["nozzle_diameter"]
-                        .as_str()
-                        .is_some_and(|s| s.split(';').any(|v| Some(v.trim()) == p.config.string("printer_variant")))
+                    && m["nozzle_diameter"].as_str().is_some_and(|s| {
+                        let mut variants = Vec::new();
+                        orca_config::escape::unescape_strings(s, &mut variants)
+                            && variants.iter().any(|v| Some(v.as_str()) == p.config.string("printer_variant"))
+                    })
             })
         {
             continue;
