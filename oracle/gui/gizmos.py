@@ -123,3 +123,10 @@ if ('m_imgui->disabled_begin(!has_color)' not in texture
         or 'selector.set_facet(int(t), EnforcerBlockerType(filament_of[entry - 1] + 1))' not in job):
     sys.exit("Texture color availability, physical palette or face assignment changed")
 print('Texture color availability, physical palette and one-based mask assignment checked')
+cut_source = (src/'GLGizmoCut.cpp').read_text()
+for action in ('m_rotation_m * rotation_transform(PI * Vec3d::UnitX())', 'm_part_selection.turn_over_selection()',
+               'part.selected = !part.selected', 'set_center(m_bb_center)', '_L("Flip cut plane")',
+               '_u8L("Reset cutting plane")', 'tbb.max.z() > -limit_val && tbb.min.z() < limit_val'):
+    if action not in cut_source:
+        sys.exit(f"Cut plane action changed {action}")
+print('Cut plane flip, reset and movement limits checked')

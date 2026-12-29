@@ -481,6 +481,12 @@ fn contour_switches_only_clicked_part() -> Result<(), String> {
     let preview = g.preview().unwrap();
     assert_eq!(preview.model.objects.len(), 4);
     assert_eq!(preview.selected.len(), 1);
+    let selected = preview.selected.clone();
+    g.flip_plane();
+    assert_eq!(g.preview().unwrap().selected.len(), 3);
+    assert!(g.preview().unwrap().selected.is_disjoint(&selected));
+    g.flip_plane();
+    assert_eq!(g.preview().unwrap().selected, selected);
     assert_eq!(e.scene.model.objects.len(), 1);
     g.cut.upper.place = false;
     e.edit(|s| g.apply(s))?;
@@ -534,4 +540,57 @@ fn open_plane_cannot_enter_assembly() {
     h.face = 0;
     assert!(g.select(&e.scene, h).unwrap_err().contains("open boundary"));
     assert!(g.picks.is_empty());
+}
+
+#[test]
+fn cut_plane_pointer_and_reset() -> Result<(), String> {
+    let mut editor = cube();
+    let mut g = tool(&editor, "gizmo_cut");
+    g.angles = [45., 0., 0.];
+    let origin = g.center;
+    let mut cam = camera::Camera::default();
+    cam.view("view_top");
+    cam.target = Vec3::from(editor.scene.model.objects[0].bounding_box_exact().center().map(|x| x as f32));
+    cam.zoom = 10.;
+    let ctx = Context::default();
+    let frame = |g: &mut Gizmo, events| {
+        let _ = ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(500., 500.))),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                CentralPanel::default().show(ctx, |ui| {
+                    let (_, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+                    g.plane_input(&editor.scene, cam.matrix(V2::new(r.rect.width(), r.rect.height())), &r);
+                });
+            },
+        );
+    };
+    let press = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let p = pos2(250., 250.);
+    let end = p + vec2(0., 40.);
+    frame(&mut g, vec![]);
+    frame(&mut g, vec![Event::PointerMoved(p), press(p, true)]);
+    frame(&mut g, vec![Event::PointerMoved(end)]);
+    frame(&mut g, vec![press(end, false)]);
+    let delta = DVec3::from(g.center) - DVec3::from(origin);
+    assert!((delta - DVec3::new(0., -2., 2.)).length() < 0.001, "{delta:?}");
+    frame(&mut g, vec![Event::PointerMoved(p), press(p, true)]);
+    frame(&mut g, vec![press(p, false)]);
+    assert_eq!(g.angles, [225., 0., 0.]);
+    g.reset_plane(origin);
+    assert_eq!(g.angles, [0.; 3]);
+    assert_eq!(g.center, origin);
+    editor.edit(|s| g.apply(s))?;
+    assert_eq!(editor.scene.model.objects.len(), 2);
+    editor.command("undo")?;
+    assert_eq!(editor.scene.model.objects.len(), 1);
+    Ok(())
 }

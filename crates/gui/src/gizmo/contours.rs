@@ -47,6 +47,16 @@ impl Parts {
         Ok(Self { plane, preview, scene, upper })
     }
 
+    pub(super) fn turn_over(&mut self, plane: Transformation) {
+        self.plane = plane;
+        self.scene.selected.clear();
+        for (index, upper) in self.upper.iter_mut().enumerate() {
+            *upper = !*upper;
+            if *upper {
+                self.scene.selected.insert(index);
+            }
+        }
+    }
     pub(super) fn valid(&self, g: &Gizmo) -> bool {
         self.plane == g.cut_plane() && g.joinery.mode == Joint::Plane && !g.cut.as_parts
     }

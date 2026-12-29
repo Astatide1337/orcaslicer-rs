@@ -633,7 +633,10 @@ Cut contour selection follows GLGizmoCut3D::PartSelection. Split in reverse
 volume order without remapping paint, classify by the first vertex off the
 plane and reuse the canvas hit test on the temporary parts. Only Apply calls
 perform_by_contour and creates a history entry. Camera and preview state
-remain outside the document.
+remain outside the document. Flip the plane about its local X axis and
+invert the selected part set. Drag projects the press point onto the current
+mouse ray, then onto the plane normal. Shift rounds travel to 1 mm. Divide
+by the vector length component by component to preserve Eigen rounding.
 
 Share ObjectClipper's plane between the camera uniform, ray hit test and local
 paint stroke. Use the instance offset and bounding radius for the section

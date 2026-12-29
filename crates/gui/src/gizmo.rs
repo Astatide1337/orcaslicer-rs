@@ -11,6 +11,7 @@ use orca_geometry::{Transformation, assemble_transform};
 mod boolean;
 mod connectors;
 mod contours;
+mod plane;
 const ERRORS: [f32; 5] = [1e-3, 1e-2, 0.1, 0.5, 1.];
 const FLAP: std::ops::RangeInclusive<f32> = 30.0..=120.;
 const ANGLE: std::ops::RangeInclusive<f32> = 0.0..=15.;
@@ -233,6 +234,7 @@ pub(super) struct Gizmo {
     cut: Cut,
     center: [f64; 3],
     angles: [f64; 3],
+    drag: Option<(DVec3, DVec3)>,
     boolean: boolean::Boolean,
     ratio: f32,
     by_count: bool,
@@ -268,6 +270,7 @@ impl Gizmo {
             },
             center: o.raw_bounding_box()?.center(),
             angles: [0.; 3],
+            drag: None,
             boolean: Default::default(),
             ratio: 50.,
             by_count: false,
@@ -291,6 +294,9 @@ impl Gizmo {
         self.target = (count as f32 * (100. - self.ratio) / 100.).round() as usize;
     }
     fn intersects(&self, o: &orca_model::ModelObject) -> bool {
+        self.intersects_with_margin(o, 0.)
+    }
+    fn intersects_with_margin(&self, o: &orca_model::ModelObject, margin: f64) -> bool {
         let Some(bounds) = o.raw_bounding_box() else { return false };
         let inverse = self.cut_plane().inverse();
         let mut above = false;
@@ -298,8 +304,8 @@ impl Gizmo {
         for i in 0..8 {
             let corner = std::array::from_fn(|j| if i & (1 << j) == 0 { bounds.min[j] } else { bounds.max[j] });
             let z = inverse.transform_point(corner)[2];
-            above |= z > 0.;
-            below |= z < 0.;
+            above |= z > -margin;
+            below |= z < margin;
         }
         above && below
     }
@@ -414,6 +420,16 @@ impl Gizmo {
         match self.id {
             "gizmo_cut" => {
                 self.joinery.controls(ui);
+                ui.horizontal(|ui| {
+                    if ui.button("Flip cut plane").clicked() {
+                        self.flip_plane();
+                    }
+                    if ui.button("Reset cutting plane").clicked()
+                        && let Some(bounds) = o.raw_bounding_box()
+                    {
+                        self.reset_plane(bounds.center());
+                    }
+                });
                 if self.joinery.mode == Joint::Plane && !self.cut.as_parts {
                     ui.label("Right-click a part to switch sides");
                     if self.parts.is_some() && ui.button("Reset parts").clicked() {
@@ -650,6 +666,7 @@ impl App {
             return;
         }
         let had_preview = g.parts.is_some();
+        let old_plane = g.cut_plane();
         let rect = r.rect;
         let project = |world: [f64; 3]| {
             let q = m.project_point3(DVec3::from(world).as_vec3());
@@ -759,7 +776,7 @@ impl App {
                 Err(e) => self.message = e,
             }
         }
-        if (had_preview || g.parts.is_some()) && (!open || g.parts.is_none()) {
+        if (had_preview || g.parts.is_some()) && (!open || g.parts.is_none() || old_plane != g.cut_plane()) {
             self.view = None;
             ui.ctx().request_repaint();
         }
