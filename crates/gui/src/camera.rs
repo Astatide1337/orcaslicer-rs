@@ -49,12 +49,12 @@ impl Camera {
 }
 impl Camera {
     /// Camera::calc_zoom_to_bounding_box_factor, evaluated in camera space.
-    pub fn fit_box(&self, viewport: Vec2, span: Vec3) -> f64 {
+    pub fn fit_box(&self, viewport: Vec2, span: Vec3, margin: f32) -> f64 {
         let r = self.rotation();
         let projected = r.x_axis.truncate().truncate().abs() * span.x
             + r.y_axis.truncate().truncate().abs() * span.y
             + r.z_axis.truncate().truncate().abs() * span.z;
-        (viewport / (projected * 1.025)).min_element() as f64
+        (viewport / (projected * margin)).min_element() as f64
     }
     pub fn step(&self, direction: Vec3, slow: bool, camera_space: bool) -> [f64; 3] {
         let d = if camera_space { self.rotation().transpose().transform_vector3(direction) } else { direction };
@@ -93,7 +93,7 @@ mod tests {
         c.wheel_at(2., 0.2, Vec2::new(50., 80.));
         assert!(old.abs_diff_eq(c.matrix(size).project_point3(point), 1e-5));
         let span = Vec3::new(100., 200., 20.);
-        let zoom = c.fit_box(size, span);
+        let zoom = c.fit_box(size, span, 1.025);
         assert!((zoom * 200. * 1.025 - 600.).abs() < 1e-3);
     }
 }

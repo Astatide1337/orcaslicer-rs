@@ -1,10 +1,12 @@
-//! Single-object tools. Apply the completed operation in one undo record.
+//! Prepare tools. Apply the completed operation in one undo record.
 use super::*;
 use orca_edit::{Cut, CutSide};
 use scene::Scene;
 
 pub(super) enum Operation {
     Face(Vec<orca_edit::Plane>),
+    Boolean,
+    Text { value: String, font: PathBuf, size: f32, depth: f64, negative: bool },
     Cut { z: f64, limits: [f64; 2], upper: bool, lower: bool },
     Ears { radius: f32, detection: f32, angle: f32 },
 }
@@ -13,6 +15,7 @@ impl Operation {
     fn new(id: &str, s: &Scene, i: usize) -> Result<Self, String> {
         let obj = &s.model.objects[i];
         Ok(match id {
+            "gizmo_mesh_boolean" => Self::Boolean,
             "gizmo_flatten" => {
                 let faces = orca_edit::lay_on_face_planes(obj).map_err(|_| "Unable to generate convex hull")?;
                 if faces.is_empty() {
@@ -43,8 +46,63 @@ impl Operation {
         })
     }
     fn apply(&self, s: &mut Scene, i: usize, choice: usize) -> Result<(), String> {
+        if matches!(self, Self::Boolean) {
+            let j = *s.selected.last().unwrap();
+            let (kind, name) = match choice {
+                0 => (orca_edit::BooleanOp::Union, "Union"),
+                1 => (orca_edit::BooleanOp::Difference, "Difference"),
+                _ => (orca_edit::BooleanOp::Intersection, "Intersection"),
+            };
+            let mesh = orca_edit::boolean_mesh(
+                &s.model.objects[i].mesh(),
+                &s.model.objects[j].mesh(),
+                kind,
+                orca_edit::BooleanBackend::Cgal,
+                |_, _| true,
+            )?;
+            if mesh.indices().is_empty() {
+                return Err("Empty result".into());
+            }
+            s.model.objects.remove(j);
+            let obj = &mut s.model.objects[i];
+            let mut mesh = mesh;
+            mesh.transform(obj.instances[0].transform.inverse(), true);
+            obj.volumes.clear();
+            obj.add_volume(mesh, orca_model::ModelVolumeType::ModelPart).name = name.into();
+            obj.input_file.clear();
+            s.selected = [i].into();
+            return Ok(());
+        }
         let obj = &mut s.model.objects[i];
         match self {
+            Self::Boolean => unreachable!(),
+            Self::Text { value, font, size, depth, negative } => {
+                let bytes = std::fs::read(font).map_err(|e| e.to_string())?;
+                let shapes = orca_edit::emboss::text_shapes(&bytes, value, *size, 0, |_, _| true)?;
+                let paths = shapes.into_iter().flat_map(|g| g.shape).collect::<Vec<_>>();
+                if paths.is_empty() {
+                    return Err("No printable characters".into());
+                }
+                let mut mesh =
+                    orca_edit::emboss::polygons_to_model(&paths, Default::default(), [0., 0., *depth], |_, _| true)?;
+                let (lo, hi) = mesh.bounds();
+                let scale = *size / (hi[1] - lo[1]);
+                if !scale.is_finite() {
+                    return Err("Invalid text size".into());
+                }
+                let mut t = orca_geometry::Transformation::default();
+                t.set_scaling_factor([scale as f64, scale as f64, 1.]);
+                let bounds = obj.bounding_box_exact();
+                let [x, y, _] = bounds.center();
+                t.set_offset([x, y, bounds.max[2] - if *negative { *depth } else { 0. }]);
+                mesh.transform(obj.instances[0].transform.inverse().compose(t), true);
+                let kind = if *negative {
+                    orca_model::ModelVolumeType::NegativeVolume
+                } else {
+                    orca_model::ModelVolumeType::ModelPart
+                };
+                obj.add_volume(mesh, kind).name.clone_from(value);
+            }
             Self::Face(planes) => orca_edit::lay_on_face(obj, 0, planes[choice].normal)?,
             Self::Cut { z, upper, lower, .. } => {
                 let mut cut = Cut {
@@ -82,6 +140,15 @@ impl App {
         let Some(&i) = self.editor.scene.selected.first() else {
             return;
         };
+        if id == "gizmo_emboss" {
+            let font = self.root.join("fonts/HarmonyOS_Sans_SC_Regular.ttf");
+            self.prepare.operation = Some((
+                i,
+                self.editor.revision,
+                Operation::Text { value: String::new(), font, size: 10., depth: 1., negative: false },
+            ));
+            return;
+        }
         match Operation::new(id, &self.editor.scene, i) {
             Ok(op) => self.prepare.operation = Some((i, self.editor.revision, op)),
             Err(e) => self.message = e,
@@ -99,6 +166,31 @@ impl App {
         let tr = |label| self.cat.tr(label).to_owned();
         let response = Modal::new(Id::new("object tool")).show(ctx, |ui| {
             match &mut op {
+                Operation::Boolean => {
+                    ui.heading(tr("Mesh boolean"));
+                    for (index, label) in ["Union", "Difference", "Intersection"].iter().enumerate() {
+                        if ui.button(tr(label)).clicked() {
+                            selected = Some(index);
+                        }
+                    }
+                }
+                Operation::Text { value, font, size, depth, negative } => {
+                    ui.heading(tr("Text"));
+                    ui.text_edit_singleline(value);
+                    if ui.button(font.file_name().unwrap_or_default().to_string_lossy()).clicked() {
+                        match dialog::pick("*.ttf *.TTF") {
+                            Ok(Some(path)) => *font = path,
+                            Err(e) => self.message = e,
+                            _ => {}
+                        }
+                    }
+                    ui.add(Slider::new(size, 1.0..=100.).text(tr("Height")).suffix(" mm"));
+                    ui.add(Slider::new(depth, 0.1..=20.).text(tr("Depth")).suffix(" mm"));
+                    ui.checkbox(negative, tr("Engrave"));
+                    if ui.add_enabled(!value.trim().is_empty() && font.is_file(), Button::new(tr("Apply"))).clicked() {
+                        selected = Some(0);
+                    }
+                }
                 Operation::Face(planes) => {
                     ui.heading(tr("Place on face"));
                     ScrollArea::vertical().max_height(340.).show(ui, |ui| {
@@ -189,6 +281,22 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn boolean_two_disjoint_meshes() -> Result<(), String> {
+        let mut e = Editor::default();
+        let path = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+        e.load(path)?;
+        e.load(path)?;
+        e.transform(scene::Tool::Move, 0, 50., false)?;
+        e.command("select_all")?;
+        let before = e.scene.model.bounding_box_exact();
+        e.edit(|s| Operation::Boolean.apply(s, 0, 0))?;
+        assert_eq!(e.scene.model.objects.len(), 1);
+        assert_eq!(e.scene.model.bounding_box_exact(), before);
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects.len(), 2);
+        Ok(())
+    }
     #[test]
     fn apply_and_undo() -> Result<(), String> {
         let mut e = Editor::default();

@@ -240,3 +240,74 @@ mod tests {
         Ok(())
     }
 }
+
+impl App {
+    pub(super) fn side(&mut self, ctx: &Context) {
+        SidePanel::left("sidebar").default_width(345.).show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for i in 0..self.editor.scene.plates.plates.len() {
+                    if ui
+                        .selectable_label(self.editor.scene.current == i, format!("{} {}", self.tr("Plate"), i + 1))
+                        .clicked()
+                    {
+                        self.editor.scene.current = i;
+                        self.editor.scene.selected.clear();
+                        self.view = None;
+                        self.fit = true;
+                    }
+                }
+                if ui
+                    .add_enabled(self.enabled("add_plate"), Button::new("+"))
+                    .on_hover_text(self.tr("Add plate"))
+                    .clicked()
+                {
+                    self.action("add_plate", ctx);
+                }
+                for (id, label) in
+                    [("arrange_plate", "Arrange"), ("orient_plate", "Auto orient"), ("delete_plate", "Delete plate")]
+                {
+                    if ui.add_enabled(self.enabled(id), Button::new(self.tr(label))).clicked() {
+                        self.action(id, ctx);
+                    }
+                }
+            });
+            ui.separator();
+            ui.strong(self.tr("Objects"));
+            self.objects(ui);
+            ui.separator();
+            if !self.editor.scene.selected.is_empty() {
+                let tool = self.tool;
+                ui.strong(self.tr(match tool {
+                    Tool::Move => "Move",
+                    Tool::Rotate => "Rotate",
+                    Tool::Scale => "Scale",
+                }));
+                for (axis, label) in ["X", "Y", "Z"].into_iter().enumerate() {
+                    let i = *self.editor.scene.selected.first().unwrap();
+                    let Some(inst) = self.editor.scene.model.objects[i].instances.first() else { continue };
+                    let t = inst.transform;
+                    let Some(d) = t.decompose() else { continue };
+                    let (v, unit) = match tool {
+                        Tool::Move => (t.offset()[axis], " mm"),
+                        Tool::Rotate => (d.angles()[axis].to_degrees(), "°"),
+                        Tool::Scale => (d.scaling_factor()[axis] * 100., "%"),
+                    };
+                    let mut next = v;
+                    let response =
+                        ui.add(DragValue::new(&mut next).speed(0.2).prefix(format!("{label}   ")).suffix(unit));
+                    #[cfg(test)]
+                    if axis == 0 {
+                        self.prepare.x_field = Some(response.id);
+                    }
+                    if response.changed()
+                        && let Err(e) = self.editor.transform(tool, axis, next - v, response.dragged())
+                    {
+                        self.message = e;
+                    }
+                }
+            }
+            ui.separator();
+            self.settings_panel(ui);
+        });
+    }
+}
