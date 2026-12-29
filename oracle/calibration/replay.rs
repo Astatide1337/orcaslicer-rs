@@ -3,6 +3,26 @@ use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule};
 use orca_slicer::print::Print;
 use std::io::Write;
 
+// Same option bit dump as presets_replay.
+fn exact(opt: &orca_config::ConfigOption) -> String {
+    use orca_config::Value::*;
+    use std::fmt::Write;
+    let mut s = opt.serialize().unwrap();
+    let mut add = |x: &f64| write!(s, "#{:016x}", x.to_bits()).unwrap();
+    match &opt.value {
+        Float(d) | Percent(d) => add(d),
+        FloatOrPercent(d) => add(&d.value),
+        Floats(ds) | Percents(ds) => ds.iter().for_each(add),
+        FloatsOrPercents(ds) => ds.iter().for_each(|d| add(&d.value)),
+        Point(p) => p.iter().for_each(add),
+        Point3(p) => p.iter().for_each(add),
+        Points(ps) => ps.iter().flatten().for_each(add),
+        PointsGroups(gs) => gs.iter().flatten().flatten().for_each(add),
+        _ => {}
+    }
+    s
+}
+
 fn setup(input: &str, resources: &std::path::Path) -> (Project, Vec<u8>) {
     let mut lines = input.lines();
     let mut words = lines.next().unwrap().split_whitespace();
@@ -83,7 +103,7 @@ fn setup(input: &str, resources: &std::path::Path) -> (Project, Vec<u8>) {
         {
             keys.sort();
             for k in keys {
-                writeln!(out, "{k}={}", config.get(&k).unwrap().serialize().unwrap()).unwrap();
+                writeln!(out, "{k}={}", exact(config.get(&k).unwrap())).unwrap();
             }
         }
     }
@@ -122,7 +142,7 @@ fn main() {
 #[test]
 fn original_calibration_files() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../oracle/calibration/cases");
-    for name in ["tower", "line", "retraction", "pattern"] {
+    for name in ["tower", "line", "retraction", "pattern", "belt"] {
         let case = dir.join(name);
         let (project, model) = setup(&std::fs::read_to_string(case.join("input")).unwrap(), &dir);
         assert_eq!(model, std::fs::read(case.join("cpp")).unwrap(), "{name} setup");
@@ -134,7 +154,10 @@ fn original_calibration_files() {
             text.replace_range(start..end, "");
             text
         };
-        let original = std::fs::read_to_string(case.join("cpp.gcode")).unwrap();
+        use std::io::Read;
+        let compressed = std::fs::File::open(case.join("cpp.gcode.gz")).unwrap();
+        let mut original = String::new();
+        flate2::read::GzDecoder::new(compressed).read_to_string(&mut original).unwrap();
         assert_eq!(without_stamp(slice(project).unwrap()), without_stamp(original), "{name} G-code");
     }
 }

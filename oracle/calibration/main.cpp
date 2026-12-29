@@ -10,6 +10,47 @@
 using namespace Slic3r;
 #include "helpers.hpp"
 
+// Same option bit dump as oracle/presets/main.cpp.
+static std::string exact(const ConfigOption *o) {
+    std::string s = o->serialize();
+    auto add = [&](double d) {
+        uint64_t bits;
+        memcpy(&bits, &d, sizeof bits);
+        char buf[18];
+        snprintf(buf, sizeof buf, "#%016llx", (unsigned long long)bits);
+        s += buf;
+    };
+    if (auto v = dynamic_cast<const ConfigOptionFloat *>(o))
+        add(v->value);
+    if (auto v = dynamic_cast<const ConfigOptionVector<double> *>(o))
+        for (double d : v->values)
+            add(d);
+    if (auto v = dynamic_cast<const ConfigOptionVector<FloatOrPercent> *>(o))
+        for (auto d : v->values)
+            add(d.value);
+    if (auto v = dynamic_cast<const ConfigOptionPoint *>(o)) {
+        add(v->value.x());
+        add(v->value.y());
+    }
+    if (auto v = dynamic_cast<const ConfigOptionPoint3 *>(o)) {
+        add(v->value.x());
+        add(v->value.y());
+        add(v->value.z());
+    }
+    if (auto v = dynamic_cast<const ConfigOptionPoints *>(o))
+        for (auto &p : v->values) {
+            add(p.x());
+            add(p.y());
+        }
+    if (auto v = dynamic_cast<const ConfigOptionPointsGroups *>(o))
+        for (auto &g : v->values)
+            for (auto &p : g) {
+                add(p.x());
+                add(p.y());
+            }
+    return s;
+}
+
 int main(int argc, char **argv) {
     tbb::global_control limit(tbb::global_control::max_allowed_parallelism, 2);
     DynamicPrintConfig c = DynamicPrintConfig::full_print_config();
@@ -119,7 +160,7 @@ int main(int argc, char **argv) {
         auto dump = [&](auto &config, auto keys) {
             std::sort(keys.begin(), keys.end());
             for (auto &k : keys)
-                out << k << "=" << config.opt_serialize(k) << "\n";
+                out << k << "=" << exact(config.option(k)) << "\n";
         };
         dump(c, c.diff(before));
         dump(o->config.get(), o->config.get().keys());

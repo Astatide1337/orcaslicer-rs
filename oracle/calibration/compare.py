@@ -63,6 +63,8 @@ def compare(case, mode, request):
         model = "-"
     elif mode == 6 and int(request.split()[4]):
         model = root / "temperature_tower/belt_temp_tower_250_230.stl"
+    elif mode in (10, 11, 12) and int(request.split()[4]) == 0:
+        model = root / "input_shaping/ringing_tower.drc"
     elif mode == 5:
         model = root / "filament_flow" / (flow_models[int(request.split()[4])] + ".3mf")
     else:
@@ -92,6 +94,9 @@ def cases(s):
     for mode, flow in [(m, None) for m in modes] + [(5, i) for i in range(4)]:
         yield str(mode) if flow is None else f"flow{flow}", mode, generate(rng, mode, flow)
     if "--extended" in sys.argv:
+        body = generate(random.Random(s), 12).split("\n", 1)[1]
+        yield "junction", 12, "12 0 0.25 0.1 2 1 20 60 25 65 ZV\n" + body + "gcode_flavor=marlin2\nmachine_max_junction_deviation=0.02\n"
+        yield "ringing", 10, "10 0.15 1 0.1 0 1 20 70 20 70 MZV\n" + body + "gcode_flavor=klipper\n"
         belt = "belt_printer=1\nbelt_slice_rotation=x\nbelt_slice_rotation_angle=45\nbelt_printer_infinite_y=1\n"
         for mode in [3, 6, 7, 8, 9]:
             yield f"belt{mode}", mode, generate(rng, mode) + belt
