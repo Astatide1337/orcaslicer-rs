@@ -2443,7 +2443,11 @@ dependencies = [
  "orca-mesh",
  "orca-model",
  "orca-plates",
+ "orca-presets",
  "orca-project",
+ "resvg",
+ "serde_json",
+ "tempfile",
  "wgpu 27.0.1",
 ]
 
@@ -2566,7 +2570,7 @@ dependencies = [
  "orca-config",
  "orca-geometry",
  "orca-mesh",
- "png",
+ "png 0.18.1",
  "zip",
 ]
 
@@ -3520,7 +3524,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix 1.1.7",
  "windows-sys 0.61.2",
