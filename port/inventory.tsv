@@ -138,8 +138,8 @@ src/libslic3r/CustomGCode.cpp	117	partial	crates/model	oracle/model/run.sh
 src/libslic3r/CustomGCode.hpp	103	partial	crates/model	oracle/model/run.sh
 src/libslic3r/CutSurface.cpp	4129	todo		
 src/libslic3r/CutSurface.hpp	78	todo		
-src/libslic3r/CutUtils.cpp	776	todo		
-src/libslic3r/CutUtils.hpp	76	todo		
+src/libslic3r/CutUtils.cpp	776	partial	crates/edit/src/cut.rs	oracle/edit/run.sh
+src/libslic3r/CutUtils.hpp	76	partial	crates/edit/src/cut.rs	oracle/edit/run.sh
 src/libslic3r/DropOldestQueue.hpp	71	todo		
 src/libslic3r/EdgeGrid.cpp	1645	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/EdgeGrid.hpp	440	partial	crates/geometry	oracle/geometry/run.sh

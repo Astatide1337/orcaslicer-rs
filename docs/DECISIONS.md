@@ -44,6 +44,8 @@ FirstFit uses libstdc++ introsort. Its sequential comparison checks the area rat
 
 ## 6. Reference defects that are not reproduced
 
+- **Cutting with an assigned material** (CutUtils.cpp). With a 10 mm cube, PLA and a horizontal cut at 5 mm, the reference crashed twice in ModelMaterial copying through add_cut_volume. To reproduce, use `10 10 10 5 0 1031 0 0 0 0 0 -1 -` with the cut oracle. Rust retains the material ID on the new volumes.
+
 - **Removing a linked printer preset** (Preset.cpp). With two links, removing one passes the stored printer to save_printer, which moves the configuration onto itself. The reference writes a header-only file. Rust keeps the other link and host settings. It also refuses to delete a missing printer by name, since the reference can delete the next name in sorted order.
 
 These depend on undefined behavior or hang, so there is nothing to match. Each entry says what the port does instead.
@@ -235,3 +237,13 @@ checks the body version and ignores the redundant header version.
 Use eframe with the wgpu renderer and custom egui controls in `crates/gui`.
 Keep scene editing, camera math and settings rules independent of the window.
 Read the installed resources alongside the binary using the CLI resource path.
+
+### Editing cuts
+
+The window supplies a plane relative to the selected instance and the first
+new connector index. Existing connector volumes from project files are
+already processed. Preview parts keep their upper/lower marker for contour
+selection. Return owned objects so cancelling cannot change the source.
+In CutUtils.cpp the groove side shift uses float division and tan before
+promotion. ModelObject::delete_volume folds the last part's transform into
+all instances when merging the temporary cuts.
