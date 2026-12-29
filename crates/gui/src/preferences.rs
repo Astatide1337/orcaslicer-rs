@@ -32,24 +32,55 @@ fn choices(key: &str) -> &'static [&'static str] {
 }
 impl App {
     pub fn preferences(&mut self, ctx: &Context) {
+        #[cfg(target_os = "linux")]
+        if self.desktop.integration {
+            Modal::new(Id::new("desktop integration")).show(ctx, |ui| {
+                ui.heading(self.tr("Desktop Integration"));
+                ui.label(
+                    self.tr(
+                        "Install a desktop entry and set OrcaSlicer as the default for 3D models and slicer links?",
+                    ),
+                );
+                ui.horizontal(|ui| {
+                    if ui.button(self.tr("Install")).clicked() {
+                        self.message = match associations::install(&self.root) {
+                            Ok(()) => self.tr("Desktop integration completed successfully.").to_string(),
+                            Err(e) => e.to_string(),
+                        };
+                        self.desktop.integration = false;
+                    }
+                    if ui.button(self.tr("Cancel")).clicked() {
+                        self.desktop.integration = false;
+                    }
+                });
+            });
+        }
         if self.desktop.about {
+            let logo = self.icon("OrcaSlicer");
             Window::new(self.tr("About OrcaSlicer")).open(&mut self.desktop.about).show(ctx, |ui| {
+                ui.set_max_width(480.);
+                if let Some(image) = logo {
+                    ui.add(image.fit_to_exact_size(vec2(80., 80.)));
+                }
                 ui.heading(concat!("OrcaSlicer ", env!("CARGO_PKG_VERSION")));
-                ui.label("GNU Affero General Public License v3");
+                if ui.button(self.cat.tr("Copy version")).clicked() {
+                    ctx.copy_text(format!("{} {}", self.cat.tr("Version"), env!("CARGO_PKG_VERSION")));
+                }
+                ui.label(self.cat.tr("Orca Slicer is based on PrusaSlicer and BambuStudio"));
+                ui.label(self.cat.tr("Copyright(C) 2026 OrcaSlicer Pte Ltd All Rights Reserved"));
+                ui.hyperlink_to(
+                    self.cat.tr("GNU Affero General Public License, version 3"),
+                    "https://www.gnu.org/licenses/agpl-3.0.html",
+                );
                 ui.hyperlink("https://github.com/OrcaSlicer/OrcaSlicer");
             });
         }
         if self.desktop.info {
             Window::new(self.tr("System Info")).open(&mut self.desktop.info).show(ctx, |ui| {
-                ui.monospace(format!(
-                    "OrcaSlicer {}\n{} {} ({})\n{} CPUs\n{}",
-                    env!("CARGO_PKG_VERSION"),
-                    orca_config::platform::os_type(),
-                    orca_config::platform::architecture(),
-                    orca_config::platform::flavor().name(),
-                    std::thread::available_parallelism().map_or(1, |n| n.get()),
-                    self.root.display()
-                ));
+                ui.monospace(&self.desktop.system);
+                if ui.button(self.cat.tr("Copy to Clipboard")).clicked() {
+                    ctx.copy_text(self.desktop.system.clone());
+                }
             });
         }
         if !self.desktop.preferences {
@@ -229,11 +260,59 @@ impl App {
             }
         }
         if d.config.settings["app"][key] != next {
+            #[cfg(windows)]
+            if key.starts_with("associate_")
+                && let Err(error) = associations::set_extension(key, next == true)
+            {
+                self.message = error.to_string();
+                return;
+            }
             d.config.settings["app"][key] = next;
+            if key == "max_recent_count" {
+                d.limit_history();
+            }
             if key.starts_with("preview_") {
                 self.preview.apply_preferences(d)
             }
             d.dirty = true;
+        }
+    }
+}
+
+impl App {
+    pub fn statistics(&mut self, ctx: &Context, start: std::time::Instant) {
+        let d = &mut self.desktop;
+        let fps = d.flag("opengl_show_fps_overlay");
+        let timings = d.flag("opengl_show_render_timings");
+        if !fps && !timings {
+            return;
+        }
+        let since = d.frame_start.get_or_insert(start);
+        d.frames += 1;
+        let dt = since.elapsed().as_secs_f32();
+        if dt >= 0.5 {
+            d.fps = d.frames as f32 / dt;
+            d.frames = 0;
+            *since = start;
+        }
+        Area::new(Id::new("frame-stats")).anchor(Align2::RIGHT_BOTTOM, [-10., -12.]).interactable(false).show(
+            ctx,
+            |ui| {
+                Frame::popup(ui.style()).show(ui, |ui| {
+                    if fps {
+                        ui.monospace(format!("{:.1} FPS", d.fps));
+                    }
+                    if timings {
+                        ui.monospace(format!("CPU {:.2} ms", start.elapsed().as_secs_f32() * 1000.));
+                    }
+                });
+            },
+        );
+        let limit = d.number("opengl_fps_cap", 0);
+        if limit == 0 {
+            ctx.request_repaint();
+        } else {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(1. / limit as f64));
         }
     }
 }
