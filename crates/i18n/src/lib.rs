@@ -143,3 +143,16 @@ fn decode(bytes: &[u8]) -> Option<Vec<(String, String)>> {
     }
     Some(items)
 }
+
+#[test]
+fn czech_zero_and_context() {
+    // Release cs/OrcaSlicer.mo and oracle/i18n/catalog.cpp, n=0.
+    let id = "%1$d model object needed no repair.";
+    let lang=Language{code:"cs".into(),messages:vec![
+        (id.into(),"%1$d modelový objekt nevyžadoval opravu.\0%1$d modelové objekty nevyžadovaly opravu.\0%1$d modelových objektů nevyžadovalo opravu.".into()),
+        ("Settings Mode\x04Simple".into(),"Jednoduchý".into())
+    ]};
+    assert_eq!(lang.plural(id, "plural", 0), "%1$d modelových objektů nevyžadovalo opravu.");
+    assert_eq!(lang.context("Settings Mode", "Simple"), "Jednoduchý");
+    assert_eq!(lang.tr("Simple"), "Simple");
+}

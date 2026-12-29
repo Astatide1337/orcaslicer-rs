@@ -10,7 +10,13 @@ impl App {
     pub fn settings_panel(&mut self, ui: &mut Ui) {
         let mut vendor = self.settings.vendor.clone();
         ComboBox::from_id_salt("vendor")
-            .selected_text(if vendor.is_empty() { self.tr("Vendor") } else { vendor.clone() })
+            .selected_text(if vendor.is_empty() {
+                self.tr("Vendor")
+            } else if vendor == "Installed" {
+                self.tr("System presets")
+            } else {
+                vendor.clone()
+            })
             .show_ui(ui, |ui| {
                 for name in &self.settings.vendors {
                     ui.selectable_value(&mut vendor, name.clone(), name);
@@ -118,7 +124,7 @@ impl App {
         ui.separator();
         ui.horizontal(|ui| {
             for (mode, name) in [(Mode::Simple, "Simple"), (Mode::Advanced, "Advanced"), (Mode::Expert, "Expert")] {
-                let label = self.tr(name);
+                let label = self.cat.context("Settings Mode", name);
                 ui.selectable_value(&mut self.settings.mode, mode, label);
             }
         });

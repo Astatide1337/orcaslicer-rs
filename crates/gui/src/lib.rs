@@ -433,7 +433,7 @@ impl App {
             for (id, name, icon) in [
                 ("import_model", "Add", "open"),
                 ("add_plate", "Add plate", "add_plate"),
-                ("orient", "Auto orient", "orient"),
+                ("orient", "Auto orientation", "orient"),
                 ("arrange", "Arrange", "arrange"),
                 ("gizmo_move", "Move", "move"),
                 ("gizmo_rotate", "Rotate", "rotate"),
