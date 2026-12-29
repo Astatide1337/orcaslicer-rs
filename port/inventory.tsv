@@ -816,7 +816,7 @@ src/slic3r/GUI/DeviceCore/DevAxis.h	40	todo
 src/slic3r/GUI/DeviceCore/DevAxisCtrl.cpp	65	todo		
 src/slic3r/GUI/DeviceCore/DevBed.cpp	28	partial	Codex	crates/device; bed temperature snapshots and deltas
 src/slic3r/GUI/DeviceCore/DevBed.h	29	todo		
-src/slic3r/GUI/DeviceCore/DevCalib.cpp	350	partial	Codex	crates/device; legacy calibration replay and newer tray-index remapping
+src/slic3r/GUI/DeviceCore/DevCalib.cpp	350	partial	Codex	crates/device; legacy calibration replay, newer tray-index remapping, and PA history request, parse and filter
 src/slic3r/GUI/DeviceCore/DevCalib.h	128	todo		
 src/slic3r/GUI/DeviceCore/DevChamber.cpp	53	todo		
 src/slic3r/GUI/DeviceCore/DevChamber.h	44	todo		
