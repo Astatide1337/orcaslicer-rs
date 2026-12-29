@@ -12,8 +12,8 @@ inside=/__w/OrcaSlicer/OrcaSlicer
 if [[ -z ${ORCA_REFERENCE_UTILS:-} && $output -nt $source && $output -nt $0 ]]; then exit; fi
 mkdir -p "$(dirname "$output")"
 limits=()
-if [[ -n ${ORCA_REFERENCE_UTILS:-} || ${ORCA_REFERENCE_TASK:-} == hosts ]]; then limits=(--network none --memory 4g --cpus 2); fi
-docker run --rm -i "${limits[@]}" --label agent.task="${ORCA_REFERENCE_TASK:-orcaslicer-rs}" -u "$(id -u):$(id -g)" -v "$build:$inside:ro" \
+if [[ -n ${ORCA_REFERENCE_UTILS:-} || ${ORCA_AGENT_TASK:-} == hosts ]]; then limits=(--network none --memory 4g --cpus 2); fi
+docker run --rm -i "${limits[@]}" --label agent.task="${ORCA_AGENT_TASK:-orcaslicer-rs}" -u "$(id -u):$(id -g)" -v "$build:$inside:ro" \
     -v "$(dirname "$source"):/oracle:ro" -v "$(dirname "$output"):/out" -w "$inside/build" \
     -e ORCA_REFERENCE_UTILS -e SOURCE="$(basename "$source")" -e OUTPUT="$(basename "$output")" "$image" python3 - <<'EOF'
 import os, re, shlex, subprocess
