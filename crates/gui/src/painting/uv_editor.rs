@@ -41,9 +41,9 @@ fn near(p: Pos2, a: Pos2, b: Pos2) -> f32 {
     p.distance_sq(a + v * t)
 }
 impl Canvas {
-    pub fn new(volume: &orca_model::ModelVolume, angle: f32) -> Result<Self, String> {
+    pub fn new(volume: &orca_model::ModelVolume, slot: usize, angle: f32) -> Result<Self, String> {
         let mesh = volume.mesh.clone();
-        let paint = volume.texture_displacement_facets[0].clone();
+        let paint = volume.texture_displacement_facets[slot].clone();
         let mut m = (*mesh).clone();
         m.compactify_vertices();
         let (patch, _) = orca_model::TriangleSelector::new(&m, &paint).get_facets_strict(1);
@@ -323,7 +323,7 @@ fn edit_cube_and_bake() -> Result<(), String> {
     for i in 0..v.mesh.indices().len() {
         assert!(v.texture_displacement_facets[0].set_triangle_from_string(i, "4"))
     }
-    let mut canvas = Canvas::new(v, 30.)?;
+    let mut canvas = Canvas::new(v, 0, 30.)?;
     assert_eq!(canvas.layout.centers.len(), 6);
     let ctx = Context::default();
     let frame = ctx.run(RawInput::default(), |ctx| canvas.show(ctx, 40., 0., [0.; 2], true));
@@ -331,9 +331,10 @@ fn edit_cube_and_bake() -> Result<(), String> {
     let mut image = resvg::tiny_skia::Pixmap::new(2, 2).unwrap();
     image.data_mut().copy_from_slice(&[0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255]);
     let png = image.encode_png().unwrap();
-    let mut settings = super::Texture { unwrap: true, scale: 40., uv: Some(canvas), ..Default::default() };
+    let mut settings =
+        super::Texture { png, depth: 0.5, unwrap: true, scale: 40., uv: Some(canvas), ..Default::default() };
     let mut initial = editor.scene.clone();
-    super::texture(&mut initial, &png, 0.5, &settings)?;
+    super::texture(&mut initial, std::slice::from_ref(&settings), Default::default())?;
     let canvas = settings.uv.as_mut().unwrap();
     canvas.selected.insert(0);
     canvas.translate(vec2(10., 0.));
@@ -342,7 +343,7 @@ fn edit_cube_and_bake() -> Result<(), String> {
     assert_eq!(canvas.edits.overrides.len(), 2);
     canvas.mode = Mode::Vertex;
     canvas.translate(vec2(1., 0.));
-    super::texture(&mut editor.scene, &png, 0.5, &settings)?;
+    super::texture(&mut editor.scene, std::slice::from_ref(&settings), Default::default())?;
     assert_ne!(
         editor.scene.model.objects[0].volumes[0].mesh.vertices(),
         initial.model.objects[0].volumes[0].mesh.vertices()

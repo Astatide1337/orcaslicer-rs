@@ -1,0 +1,145 @@
+use super::*;
+use crate::operations::Operation;
+
+#[derive(Clone, Copy)]
+pub(super) struct Drag {
+    point: usize,
+    local: [f32; 3],
+}
+
+impl App {
+    pub(super) fn ear_canvas(&mut self, ui: &mut Ui, r: &Response, m: glam::Mat4) {
+        let Some((index, revision, Operation::Ears { radius, xy, .. })) = &mut self.prepare.operation else { return };
+        let i = *index;
+        if self.editor.revision != *revision {
+            return;
+        }
+        let s = &self.editor.scene;
+        let o = &s.model.objects[i];
+        let inst = o.instances[0].transform;
+        let rect = r.rect;
+        let project = |w: Vec3| {
+            let p = m.project_point3(w);
+            rect.center() + vec2(p.x, -p.y) * rect.size() * 0.5
+        };
+        let painter = ui.painter_at(rect);
+        let drag = &mut self.prepare.ear_drag;
+        let start = ui.input(|i| i.pointer.press_origin());
+        for (j, ear) in o.brim_points.iter().enumerate() {
+            let local = drag.filter(|d| d.point == j).map_or(ear.pos, |d| d.local);
+            let world = Vec3::from(inst.transform_point_f32(local));
+            let pos = project(world);
+            if r.clicked() && r.interact_pointer_pos().is_some_and(|p| p.distance(pos) <= 9.) {
+                return;
+            }
+            let ring = (0..48)
+                .map(|k| {
+                    let a = k as f32 * std::f32::consts::TAU / 48.;
+                    project(world + ear.head_front_radius * Vec3::new(a.cos(), a.sin(), 0.))
+                })
+                .collect();
+            painter.add(Shape::closed_line(ring, Stroke::new(2., Color32::YELLOW)));
+            painter.circle_filled(pos, 5., Color32::YELLOW);
+            if r.drag_started_by(PointerButton::Primary) && start.is_some_and(|p| p.distance(pos) <= 9.) {
+                *drag = Some(Drag { point: j, local });
+            }
+        }
+        if let Some(pos) = r.interact_pointer_pos() {
+            let p = (pos - rect.center()) / rect.size();
+            if let Some(hit) =
+                painting::hit(s, m, V2::new(2. * p.x, -2. * p.y)).filter(|h| h.object == i && h.instance == 0)
+            {
+                let [x, y, _] = inst.inverse().transform_point_f32(hit.world.into());
+                if let Some(d) = drag {
+                    d.local[0] = x;
+                    d.local[1] = y;
+                    ui.ctx().request_repaint();
+                } else if r.clicked() {
+                    *xy = [hit.world.x.into(), hit.world.y.into()];
+                    let local = inst.inverse().transform_point([xy[0], xy[1], -0.0001]).map(|x| x as f32);
+                    let ear = orca_model::BrimPoint { pos: local, head_front_radius: *radius };
+                    if let Err(e) = self.editor.edit(|s| {
+                        if orca_edit::add_brim_ear(&mut s.model.objects[i], ear) {
+                            Ok(())
+                        } else {
+                            Err("Point already exists".into())
+                        }
+                    }) {
+                        self.message = e;
+                    }
+                    *revision = self.editor.revision;
+                    return;
+                }
+            }
+        }
+        if r.drag_stopped_by(PointerButton::Primary)
+            && let Some(d) = drag.take()
+            && d.local != o.brim_points[d.point].pos
+        {
+            if let Err(e) = self.editor.edit(|s| {
+                s.model.objects[i].brim_points[d.point].pos = d.local;
+                Ok(())
+            }) {
+                self.message = e;
+            }
+            *revision = self.editor.revision;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn drag_one_ear_in_one_edit() -> Result<(), String> {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::new(dir.path());
+        app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
+        app.editor.scene.selected = [0].into();
+        let o = &mut app.editor.scene.model.objects[0];
+        let center = Vec3::from(o.bounding_box_exact().center().map(|x| x as f32));
+        let pos = o.instances[0].transform.inverse().transform_point_f32([center.x, center.y, 0.]);
+        o.brim_points.push(orca_model::BrimPoint { pos, head_front_radius: 2. });
+        app.begin_operation("gizmo_brim_ears");
+        app.camera.view("view_top");
+        app.camera.target = center;
+        app.camera.zoom = 10.;
+        let ctx = Context::default();
+        let frame = |app: &mut App, events| {
+            let _ = ctx.run(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(500., 500.))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    CentralPanel::default().show(ctx, |ui| {
+                        let (_, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+                        let m = app.camera.matrix(V2::new(r.rect.width(), r.rect.height()));
+                        app.ear_canvas(ui, &r, m);
+                    });
+                },
+            );
+        };
+        let p = pos2(250., 250.);
+        let end = p + vec2(40., -20.);
+        let press = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(&mut app, vec![]);
+        frame(&mut app, vec![Event::PointerMoved(p)]);
+        frame(&mut app, vec![press(p, true)]);
+        frame(&mut app, vec![Event::PointerMoved(p + vec2(18., 0.))]);
+        frame(&mut app, vec![Event::PointerMoved(end)]);
+        frame(&mut app, vec![press(end, false)]);
+        let after = app.editor.scene.model.objects[0].brim_points[0].pos;
+        assert!((after[0] - pos[0] - 4.).abs() < 0.001 && (after[1] - pos[1] - 2.).abs() < 0.001, "{pos:?} {after:?}");
+        assert_eq!(after[2], pos[2]);
+        app.editor.command("undo")?;
+        assert_eq!(app.editor.scene.model.objects[0].brim_points[0].pos, pos);
+        Ok(())
+    }
+}

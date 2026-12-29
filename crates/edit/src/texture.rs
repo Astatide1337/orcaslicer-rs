@@ -1,15 +1,21 @@
 //! TextureDisplacement.cpp. Topology-preserving bake in the mesh's local frame.
+mod adaptive;
+mod refined;
+pub use adaptive::*;
+pub use refined::refined;
+mod adjust;
+pub use adjust::Adjustments;
 use orca_mesh::IndexedTriangleSet as Mesh;
 use orca_model::{ModelVolume, TriangleSelector};
 use std::collections::HashMap;
 type V = [f32; 3];
-fn sub(a: V, b: V) -> V {
+pub(super) fn sub(a: V, b: V) -> V {
     std::array::from_fn(|i| a[i] - b[i])
 }
-fn sq([x, y, z]: V) -> f32 {
+pub(super) fn sq([x, y, z]: V) -> f32 {
     x * x + (y * y + z * z)
 }
-fn cross(a: V, b: V) -> V {
+pub(super) fn cross(a: V, b: V) -> V {
     std::array::from_fn(|i| {
         let j = (i + 1) % 3;
         let k = (i + 2) % 3;
@@ -90,6 +96,7 @@ pub enum Tile {
 }
 #[derive(Clone, Copy, Debug)]
 pub enum Projection {
+    ModelUv,
     Triplanar,
     Cylindrical,
     Spherical,
@@ -100,6 +107,8 @@ pub struct Layer<'a> {
     pub projection: Projection,
     pub edge_smoothing: f32,
     pub slot: usize,
+    pub adjustments: Adjustments,
+    pub color_enabled: bool,
     pub png: &'a [u8],
     pub depth_mm: f32,
     pub tile_mm: f32,
@@ -133,9 +142,10 @@ struct Image {
     w: usize,
     h: usize,
     pixels: Vec<u8>,
+    rgb: Vec<u8>,
 }
 impl Image {
-    fn decode(data: &[u8]) -> Option<Self> {
+    fn decode(data: &[u8], adjustments: Adjustments) -> Option<Self> {
         let mut reader = png::Decoder::new(std::io::Cursor::new(data)).read_info().ok()?;
         let size = reader.output_buffer_size()?;
         if size > 64 << 20 {
@@ -146,9 +156,11 @@ impl Image {
         if info.bit_depth != png::BitDepth::Eight {
             return None;
         }
+        let mut rgb = vec![];
         match info.color_type {
             png::ColorType::Grayscale => {}
             png::ColorType::Rgb | png::ColorType::Rgba => {
+                rgb = pixels.chunks_exact(info.color_type.samples()).flat_map(|c| c[..3].iter().copied()).collect();
                 pixels = pixels
                     .chunks_exact(info.color_type.samples())
                     .map(|c| (0.299 * c[0] as f64 + 0.587 * c[1] as f64 + 0.114 * c[2] as f64).round() as u8)
@@ -156,9 +168,10 @@ impl Image {
             }
             _ => return None,
         }
-        Some(Self { w: info.width as usize, h: info.height as usize, pixels })
+        adjustments.apply(info.width as usize, info.height as usize, &mut pixels, &mut rgb).ok()?;
+        Some(Self { w: info.width as usize, h: info.height as usize, pixels, rgb })
     }
-    fn sample(&self, [u, v]: [f32; 2], tile: Tile) -> f32 {
+    fn sample(&self, [u, v]: [f32; 2], tile: Tile, channel: Option<usize>) -> f32 {
         let tap = |x: f32, n: usize| {
             let x = match tile {
                 Tile::Off => {
@@ -182,21 +195,25 @@ impl Image {
             Some((i, if matches!(tile, Tile::Off) { (i + 1).min(n - 1) } else { (i + 1) % n }, f - f.floor()))
         };
         let (Some((x, x1, tx)), Some((y, y1, ty))) = (tap(u, self.w), tap(v, self.h)) else { return 0. };
-        let at = |x: usize, y: usize| self.pixels[y * self.w + x] as f32 / 255.;
+        let at = |x: usize, y: usize| {
+            let i = y * self.w + x;
+            let byte = if let Some(k) = channel { self.rgb[i * 3 + k] } else { self.pixels[i] };
+            f32::from(byte) / 255.
+        };
         let row = |y| at(x, y) * (1. - tx) + at(x1, y) * tx;
         row(y) * (1. - ty) + row(y1) * ty
     }
-    fn height(&self, l: &Layer<'_>, [x, y, z]: V, n: V, frame: &Frame, uv: Option<[f32; 2]>) -> f32 {
-        let scale = if l.tile_mm <= 1e-6 { 1. } else { 1. / l.tile_mm };
-        let angle = l.rotation_deg * std::f32::consts::PI / 180.;
-        let (s, c) = angle.sin_cos();
-        let sample = |u: f32, v: f32| {
+    fn taps(&self, l: &Layer<'_>, [x, y, z]: V, n: V, frame: &Frame, uv: Option<[f32; 2]>) -> [([f32; 2], f32); 3] {
+        let normalized = matches!(l.projection, Projection::ModelUv) && uv.is_some();
+        let scale = if normalized || l.tile_mm <= 1e-6 { 1. } else { 1. / l.tile_mm };
+        let aspect = if normalized { 1. } else { self.w as f32 / self.h as f32 };
+        let (s, c) = (l.rotation_deg * std::f32::consts::PI / 180.).sin_cos();
+        let project = |u: f32, v: f32| {
             let (a, b) = (u * scale, v * scale);
-            self.sample(
-                [a * c - b * s + l.offset[0], (a * s + b * c) * (self.w as f32 / self.h as f32) + l.offset[1]],
-                l.tile,
-            )
+            [a * c - b * s + l.offset[0], (a * s + b * c) * aspect + l.offset[1]]
         };
+        let single = |uv| [(uv, 1.), ([0.; 2], 0.), ([0.; 2], 0.)];
+        let sample = |u, v| single(project(u, v));
         if let Some([u, v]) = uv {
             return sample(u, v);
         }
@@ -221,19 +238,33 @@ impl Image {
             Projection::View { right, up } => return sample(dot(p, right), -dot(p, up)),
             Projection::Projective(m) => {
                 let [a, b, w] = m.map(|[i, j, k, t]| i * x + j * y + k * z + t);
-                return if w > 1e-6 { self.sample([a / w, b / w], l.tile) } else { 0. };
+                return if w > 1e-6 { single([a / w, b / w]) } else { [([0.; 2], 0.); 3] };
             }
-            Projection::Triplanar => {}
+            Projection::Triplanar | Projection::ModelUv => {}
         }
         let sign = |v: f32| if v >= 0. { 1. } else { -1. };
         let w = n.map(|v| (v * v) * (v * v));
         let sum = w[0] + w[1] + w[2];
-        let xy = sample(sign(n[2]) * x, -y);
+        let xy = project(sign(n[2]) * x, -y);
         if sum < 1e-8 {
-            return xy;
+            return single(xy);
         }
         let [a, b, c] = w.map(|v| v / sum);
-        a * sample(sign(n[0]) * y, -z) + b * sample(-sign(n[1]) * x, -z) + c * xy
+        [(project(sign(n[0]) * y, -z), a), (project(-sign(n[1]) * x, -z), b), (xy, c)]
+    }
+    fn color(&self, taps: [([f32; 2], f32); 3], tile: Tile) -> Option<V> {
+        let mut sum = [0.; 3];
+        let mut total = 0.;
+        for (uv, w) in taps {
+            if w <= 0. || matches!(tile, Tile::Off) && uv.iter().any(|x| !(0.0..1.).contains(x)) {
+                continue;
+            }
+            for (i, value) in sum.iter_mut().enumerate() {
+                *value += w * self.sample(uv, tile, Some(i));
+            }
+            total += w;
+        }
+        (total > 0.).then(|| sum.map(|x| x / total))
     }
 }
 fn normals(mesh: &Mesh, painted: &[bool]) -> Vec<V> {
@@ -297,16 +328,35 @@ pub fn displace(
     opt: Options,
     progress: impl FnMut(usize) -> bool,
 ) -> Result<Mesh, &'static str> {
-    displace_uv(volume, layers, opt, None, progress)
+    bake(volume, layers, opt, None, |_| None, progress).map(|b| b.mesh)
 }
-/// The unwrap is indexed by source vertex, with hand-edited seam copies first.
-pub fn displace_uv(
+pub struct Bake {
+    pub mesh: Mesh,
+    /// Zero preserves the original material. Positive entries are one-based.
+    pub colors: Vec<u8>,
+}
+/// Classic topology-preserving bake. Model UVs are normalized, one per
+/// base triangle corner. A missing channel falls back to triplanar sampling.
+pub fn bake(
     volume: &ModelVolume,
     layers: &[Layer<'_>],
     opt: Options,
-    uvs: Option<&[[f32; 2]]>,
+    model_uv: Option<&[[f32; 2]]>,
+    quantize: impl FnMut(V) -> Option<u8>,
+    progress: impl FnMut(usize) -> bool,
+) -> Result<Bake, &'static str> {
+    bake_slots(volume, layers, opt, model_uv, &HashMap::new(), quantize, progress)
+}
+/// One unwrapped coordinate per compact vertex per edited slot. Hand-edited seam copies take priority.
+pub fn bake_slots(
+    volume: &ModelVolume,
+    layers: &[Layer<'_>],
+    opt: Options,
+    model_uv: Option<&[[f32; 2]]>,
+    layouts: &HashMap<usize, Vec<[f32; 2]>>,
+    mut quantize: impl FnMut(V) -> Option<u8>,
     mut progress: impl FnMut(usize) -> bool,
-) -> Result<Mesh, &'static str> {
+) -> Result<Bake, &'static str> {
     if !progress(0) {
         return Err("texture cancelled");
     }
@@ -320,6 +370,7 @@ pub fn displace_uv(
         .collect();
     let ns = normals(&mesh, &painted);
     let n = ns.len();
+    let mut colors = vec![0; mesh.indices().len()];
     let mut delta = vec![0.; n];
     let mut moved = vec![false; n];
     let mut border = vec![false; n];
@@ -330,9 +381,9 @@ pub fn displace_uv(
         if paint[l.slot].is_empty() {
             continue;
         }
-        let Some(image) = Image::decode(l.png) else { continue };
+        let Some(image) = Image::decode(l.png, l.adjustments) else { continue };
         let selector = TriangleSelector::new(&mesh, &paint[l.slot]);
-        let (patch, _) = selector.get_facets_strict(1);
+        let (patch, sources) = selector.get_facets_strict(1);
         if patch.indices().is_empty() {
             continue;
         }
@@ -347,13 +398,58 @@ pub fn displace_uv(
             }
         }
         let frame = Frame::new(&patch, &ns);
+        let corners = model_uv
+            .filter(|uv| matches!(l.projection, Projection::ModelUv) && uv.len() == 3 * mesh.indices().len())
+            .map(|uv| model_corners(&mesh, uv, &patch, &sources));
+        let mut vertex_uv: Vec<Option<[f32; 2]>> =
+            layouts.get(&l.slot).map(|uv| uv.iter().copied().map(Some).collect()).unwrap_or_default();
+        if let Some(c) = &corners {
+            vertex_uv.resize(patch.vertices().len(), None);
+            for (&v, &p) in patch.indices().iter().flatten().zip(c) {
+                vertex_uv[v].get_or_insert(p);
+            }
+        }
+        if l.color_enabled && !image.rgb.is_empty() {
+            let mut sums = vec![([0.; 3], 0.); colors.len()];
+            for (j, &source) in sources.iter().enumerate() {
+                let [a, b, c] = patch.triangle(j);
+                let area = sq(cross(sub(b, a), sub(c, a))).sqrt();
+                if area <= 0. {
+                    continue;
+                }
+                let center = add(add(a, b), c).map(|v| v / 3.);
+                let normal = patch.indices()[j].iter().filter_map(|&i| ns.get(i)).copied().fold([0.; 3], add);
+                let len = sq(normal).sqrt();
+                let normal = if len > 1e-8 { normal.map(|v| v / len) } else { frame.average };
+                let uv = corners
+                    .as_ref()
+                    .map(|p| std::array::from_fn(|i| (p[3 * j][i] + p[3 * j + 1][i] + p[3 * j + 2][i]) / 3.));
+                if let Some(rgb) = image.color(image.taps(l, center, normal, &frame, uv), l.tile) {
+                    let (sum, weight) = &mut sums[source];
+                    *sum = add(*sum, mul(rgb, area));
+                    *weight += area;
+                }
+            }
+            for (color, (sum, weight)) in colors.iter_mut().zip(sums) {
+                if weight > 0.
+                    && let Some(index) = quantize(sum.map(|v| v / weight))
+                {
+                    *color = index.saturating_add(1);
+                }
+            }
+        }
         let weights = edge_weights(&patch, &boundary, l.edge_smoothing);
         for &v in patch.indices().iter().flatten() {
             if v >= n || skip[v] {
                 continue;
             }
             skip[v] = true;
-            let h = image.height(l, mesh.vertices()[v], ns[v], &frame, uvs.and_then(|uv| uv.get(v).copied()));
+            let taps = image.taps(l, mesh.vertices()[v], ns[v], &frame, vertex_uv.get(v).copied().flatten());
+            let h = taps
+                .into_iter()
+                .filter(|(_, w)| *w > 0.)
+                .map(|(uv, w)| w * image.sample(uv, l.tile, None))
+                .sum::<f32>();
             let value = (h - l.midlevel) * l.depth_mm * if l.invert { -1. } else { 1. };
             let a = delta[v];
             let b = if moved[v] { l.blend } else { Blend::Add }.apply(a, value);
@@ -363,6 +459,9 @@ pub fn displace_uv(
     }
     if !progress(65) {
         return Err("texture cancelled");
+    }
+    if !moved.contains(&true) {
+        return Ok(Bake { mesh, colors: vec![] });
     }
     let mut vertices = mesh.vertices().to_vec();
     let floor = vertices.iter().map(|v| v[2]).fold(f32::MAX, f32::min) - opt.resting_drop;
@@ -382,12 +481,14 @@ pub fn displace_uv(
     if !progress(99) {
         return Err("texture cancelled");
     }
-    Mesh::new(vertices, mesh.indices().to_vec()).map_err(|_| "invalid displaced mesh")
+    let mesh = Mesh::new(vertices, mesh.indices().to_vec()).map_err(|_| "invalid displaced mesh")?;
+    Ok(Bake { mesh, colors })
 }
 fn dot(a: V, b: V) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 struct Frame {
+    average: V,
     center: V,
     axis: V,
 }
@@ -411,7 +512,7 @@ impl Frame {
         } else {
             [0., 0., 1.]
         };
-        Self { center, axis }
+        Self { center, axis, average: if len > 1e-8 { sum.map(|v| v / len) } else { [0., 0., 1.] } }
     }
 }
 // All distances are nonnegative. Their bit patterns have the same order as the floats.
@@ -460,4 +561,46 @@ fn edge_weights(patch: &Mesh, boundary: &[bool], amount: f32) -> Option<Vec<f32>
         *v = ((*v).min(max) / max * k).clamp(0., 1.)
     }
     Some(d)
+}
+
+fn model_corners(mesh: &Mesh, uv: &[[f32; 2]], patch: &Mesh, sources: &[usize]) -> Vec<[f32; 2]> {
+    let mut out = Vec::with_capacity(sources.len() * 3);
+    for (j, &source) in sources.iter().enumerate() {
+        let [a, b, c] = mesh.triangle(source);
+        let (u, v) = (sub(b, a), sub(c, a));
+        let product = |p: V, q: V| p[0] * q[0] + (p[1] * q[1] + p[2] * q[2]);
+        let (xx, xy, yy) = (product(u, u), product(u, v), product(v, v));
+        let den = xx * yy - xy * xy;
+        for p in patch.triangle(j) {
+            let d = sub(p, a);
+            let (x, y) = (product(d, u), product(d, v));
+            let (s, t) = if den.abs() <= 1e-20 {
+                (1. / 3., 1. / 3.)
+            } else {
+                ((yy * x - xy * y) / den, (xx * y - xy * x) / den)
+            };
+            out.push(std::array::from_fn(|i| {
+                (1. - s - t) * uv[3 * source][i] + s * uv[3 * source + 1][i] + t * uv[3 * source + 2][i]
+            }));
+        }
+    }
+    out
+}
+
+#[test]
+fn reject_truncated_and_high_depth_images() {
+    // test_texture_displacement.cpp, damaged and unsupported project images.
+    for (color, depth, n) in [
+        (png::ColorType::Rgb, png::BitDepth::Eight, 12),
+        (png::ColorType::Grayscale, png::BitDepth::Eight, 4),
+        (png::ColorType::Rgb, png::BitDepth::Sixteen, 24),
+    ] {
+        let mut bytes = vec![];
+        let mut encoder = png::Encoder::new(&mut bytes, 2, 2);
+        encoder.set_color(color);
+        encoder.set_depth(depth);
+        encoder.write_header().unwrap().write_image_data(&vec![128; n]).unwrap();
+        assert!(Image::decode(&bytes[..bytes.len() / 2], Adjustments::default()).is_none());
+        assert_eq!(Image::decode(&bytes, Adjustments::default()).is_none(), depth == png::BitDepth::Sixteen);
+    }
 }

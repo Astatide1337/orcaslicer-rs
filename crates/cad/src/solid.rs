@@ -1,0 +1,220 @@
+//! Single-wire solids. Volumes are analytic. Curves are sampled only for display/printing.
+use super::*;
+use glam::{DVec2 as V, DVec3 as W};
+use std::f64::consts::{PI, TAU};
+#[derive(Debug, Default)]
+pub struct Body {
+    pub vertices: Vec<[f64; 3]>,
+    pub triangles: Vec<[u32; 3]>,
+    pub volume: f64,
+}
+struct Section {
+    ring: Vec<V>,
+    area: f64,
+    centroid: V,
+}
+impl Section {
+    fn circle(center: V, r: f64) -> Result<Self> {
+        if !center.is_finite() || !r.is_finite() || r <= 0. {
+            return Err("Invalid circle");
+        }
+        let ring = (0..128).map(|i| center + r * V::from_angle(TAU * i as f64 / 128.)).collect();
+        Ok(Self { ring, area: PI * r * r, centroid: center })
+    }
+    fn from(f: &Feature) -> Result<Self> {
+        if !f.imported_regions.is_empty() || f.import_on_face {
+            return Err("Imported regions need face construction");
+        }
+        let mut ring: Vec<V> = if !f.entities.is_empty() {
+            let edges: Vec<_> = f.entities.iter().filter(|e| !e.construction).collect();
+            if let [e] = edges.as_slice()
+                && e.kind == EntityType::Circle
+            {
+                return Self::circle(e.center.into(), e.radius);
+            }
+            for (i, e) in edges.iter().enumerate() {
+                if e.kind != EntityType::Line || e.p1 != edges[(i + 1) % edges.len()].p0 {
+                    return Err("Expected one circle or an ordered closed line loop");
+                }
+            }
+            edges.into_iter().map(|e| e.p0.into()).collect()
+        } else if !f.profile.points.is_empty() {
+            f.profile.points.iter().copied().map(V::from).collect()
+        } else if f.shape == SketchShape::Circle {
+            return Self::circle(V::ZERO, f.radius);
+        } else {
+            let (x, y) = (f.width / 2., f.height / 2.);
+            if x <= 0. || y <= 0. {
+                return Err("Invalid rectangle dimensions");
+            }
+            vec![V::new(-x, -y), V::new(x, -y), V::new(x, y), V::new(-x, y)]
+        };
+        if ring.first() == ring.last() {
+            ring.pop();
+        }
+        let n = ring.len();
+        if !(3..=4096).contains(&n) || ring.iter().any(|p| !p.is_finite()) {
+            return Err("Expected a finite polygon of 3 to 4096 points");
+        }
+        let mut area = 0.;
+        let mut centroid = V::ZERO;
+        for i in 0..n {
+            let (a, b) = (ring[i], ring[(i + 1) % n]);
+            let t = a.perp_dot(b);
+            area += t;
+            centroid += (a + b) * t;
+        }
+        if area.abs() < 1e-10 {
+            return Err("Zero area sketch");
+        }
+        centroid /= 3. * area;
+        if area < 0. {
+            ring.reverse()
+        }
+        // Every other vertex must lie strictly inside each oriented half-plane.
+        for i in 0..n {
+            let j = (i + 1) % n;
+            let d = ring[j] - ring[i];
+            if ring.iter().enumerate().any(|(k, p)| k != i && k != j && d.perp_dot(*p - ring[i]) <= 0.) {
+                return Err("Only strictly convex simple profiles are supported");
+            }
+        }
+        Ok(Self { ring, area: area.abs() / 2., centroid })
+    }
+}
+impl Body {
+    fn build(sk: &Feature, op: &Feature) -> Result<Self> {
+        let p = Section::from(sk)?;
+        let plane = &sk.plane;
+        let [origin, u, v, w] = [plane.origin, plane.x_axis, plane.y_axis, plane.normal].map(W::from);
+        if ![origin, u, v, w].iter().all(|v| v.is_finite())
+            || !u.is_normalized()
+            || !v.is_normalized()
+            || !w.is_normalized()
+            || u.cross(v).distance(w) > 1e-9
+        {
+            return Err("Invalid sketch plane");
+        }
+        let mut result = Self::default();
+        let mut layer = |f: &dyn Fn(V) -> W| {
+            result.vertices.extend(p.ring.iter().map(|&q| (origin + f(q)).to_array()));
+        };
+        let mut closed = false;
+        let n = p.ring.len() as u32;
+        if op.kind == CadFeatureType::Extrude {
+            if op.taper_deg != 0. || op.extrude_src_face >= 0 {
+                return Err("Taper and face extrusion require the solid kernel");
+            }
+            let d = op.distance;
+            let (a, b) = match op.extrude_end {
+                ExtrudeEnd::Blind => (0., if op.flip { -d } else { d }),
+                ExtrudeEnd::Symmetric => (-d / 2., d / 2.),
+                ExtrudeEnd::TwoSided => (-op.distance2.abs(), d.abs()),
+                ExtrudeEnd::ThroughAll => (-50000., 50000.),
+                _ => return Err("Unsupported extrusion end condition"),
+            };
+            if !(a - b).is_finite() || (a - b).abs() < 1e-9 {
+                return Err("Invalid extrusion distance");
+            }
+            for h in [a.min(b), a.max(b)] {
+                layer(&|q| q.x * u + q.y * v + h * w)
+            }
+            result.volume = p.area * (b - a).abs();
+        } else {
+            if op.revolve_axis_entity >= 0 || !matches!(op.revolve_axis, 0 | 1) {
+                return Err("Revolve requires the sketch X or Y axis");
+            }
+            let x = op.revolve_axis == 0;
+            let radial = |q: V| if x { q.y } else { -q.x };
+            let r = radial(p.centroid);
+            let theta = op.revolve_angle.to_radians();
+            if !theta.is_finite() || theta <= 0. || theta > TAU {
+                return Err("Revolve requires an angle in (0, 360]");
+            }
+            if p.ring.iter().any(|&q| radial(q) * r <= 0.) {
+                return Err("Revolve profile touches or crosses the axis");
+            }
+            closed = op.revolve_angle == 360.;
+            let steps = (128. * theta / TAU).ceil() as usize;
+            for i in 0..steps + usize::from(!closed) {
+                let t = theta * i as f64 / steps as f64;
+                let angle = if op.flip { -t } else { t };
+                let (s, c) = angle.sin_cos();
+                layer(&|q| {
+                    if x { u * q.x + v * (q.y * c) + w * (q.y * s) } else { v * q.y + u * (q.x * c) - w * (q.x * s) }
+                });
+            }
+            result.volume = p.area * r.abs() * theta;
+        }
+        if !result.volume.is_finite() || result.volume <= 0. || result.vertices.iter().flatten().any(|x| !x.is_finite())
+        {
+            return Err("Invalid solid");
+        }
+        let len = result.vertices.len() as u32;
+        for i in 0..if closed { len } else { len - n } {
+            let j = if i % n == n - 1 { i + 1 - n } else { i + 1 };
+            let (k, l) = ((i + n) % len, (j + n) % len);
+            result.triangles.extend([[i, j, l], [i, l, k]]);
+        }
+        if !closed {
+            let last = len - n;
+            for i in 1..n - 1 {
+                result.triangles.extend([[0, i + 1, i], [last, last + i, last + i + 1]]);
+            }
+        }
+        if result.signed_mesh_volume() < 0. {
+            for face in &mut result.triangles {
+                face.swap(1, 2)
+            }
+        }
+        Ok(result)
+    }
+    pub fn signed_mesh_volume(&self) -> f64 {
+        self.triangles
+            .iter()
+            .map(|tri| {
+                let [a, b, c] = tri.map(|i| W::from(self.vertices[i as usize]));
+                a.dot(b.cross(c)) / 6.
+            })
+            .sum()
+    }
+}
+impl Document {
+    pub fn recompute(&self) -> Result<Vec<Body>> {
+        let mut bodies = Vec::new();
+        for (i, f) in self.recipe.features.iter().enumerate() {
+            if !f.enabled {
+                continue;
+            }
+            if !f.expr.is_empty() {
+                return Err("Feature expressions are unsupported");
+            }
+            match f.kind {
+                CadFeatureType::Sketch => continue,
+                CadFeatureType::Extrude | CadFeatureType::Revolve => {
+                    if f.mode != BooleanMode::New {
+                        return Err("Boolean operations require the solid kernel");
+                    }
+                    let mut sk = if f.sketch_ref < 0 && (!f.entities.is_empty() || !f.profile.points.is_empty()) {
+                        let mut s = f.clone();
+                        s.kind = CadFeatureType::Sketch;
+                        s
+                    } else {
+                        self.recipe.features[..i]
+                            .get(f.sketch_ref as usize)
+                            .filter(|s| s.enabled && s.kind == CadFeatureType::Sketch)
+                            .ok_or("Missing active source sketch")?
+                            .clone()
+                    };
+                    sk.solve_sketch()?;
+                    bodies.push(Body::build(&sk, f)?);
+                }
+                CadFeatureType::Fillet | CadFeatureType::Chamfer => {
+                    return Err("Fillet and chamfer require edge topology");
+                }
+                _ => return Err("Unsupported CAD operation: only sketches, extrude and revolve are implemented"),
+            }
+        }
+        Ok(bodies)
+    }
+}

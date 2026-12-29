@@ -219,8 +219,9 @@ pub(crate) fn measure(walls: &mut [crate::placer::Seam], layer: &Layer, previous
             let q = [f64::from(x), f64::from(y)];
             if let Some(tree) = &prev {
                 let d = tree.distance_from_lines(q, true).0;
+                // SeamPlacer takes the tangent of the float threshold before multiplying by layer height.
                 let angle = 45. * std::f32::consts::PI / 180.;
-                c.overhang = ((d + f64::from(0.65 * width) - f64::from(angle).tan() * layer.height) as f32).max(0.);
+                c.overhang = ((d + f64::from(0.65 * width) - f64::from(angle.tan()) * layer.height) as f32).max(0.);
                 unsupported[i] = (d + f64::from(0.4 * width)) as f32;
             }
             if let Some(tree) = &current {
