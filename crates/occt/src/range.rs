@@ -1,0 +1,143 @@
+//! GCPnts_TangentialDeflection and BRepMesh analytic range splitters.
+//! Derived from OCCT 8.0.1, © OPEN CASCADE SAS, LGPL-2.1 with OCCT exception.
+use super::{EPS, Point};
+#[derive(Clone, Copy)]
+pub struct Deflection {
+    pub chord: f64,
+    pub angle: f64,
+}
+pub const STEP: Deflection = Deflection { chord: 0.003, angle: 0.5 };
+pub const SVG: Deflection = Deflection { chord: 0.005, angle: 1. };
+impl Deflection {
+    fn step(self, r: f64, edge: bool) -> Option<f64> {
+        if ![r, self.chord, self.angle].iter().all(|x| x.is_finite() && *x > 0.) {
+            return None;
+        }
+        let k = if edge { 0.5 } else { 1. };
+        let min_len = (self.chord * 0.1).max(1e-7);
+        let ratio = if r > 1e-7 { (1. - (self.chord * k).max(1e-7) / r).max(0.) } else { 0. };
+        let min_angle = if r > 1e-7 && min_len > 1e-7 { (min_len / r).min(std::f64::consts::FRAC_PI_2) } else { 0. };
+        let step = (2. * ratio.acos()).min(self.angle * k).max(min_angle);
+        (step > 0.).then_some(step)
+    }
+    /// PerformCircular advances the parameter by repeated additions. The last
+    /// point is evaluated at the exact endpoint rather than the running sum.
+    pub fn arc(self, r: f64, [start, end]: Point) -> Option<Vec<[f64; 3]>> {
+        if !(end - start).is_finite() || end <= start {
+            return None;
+        }
+        let count = (((end - start) / self.step(r, true)?).ceil() as usize).clamp(3, 1_000_000);
+        let du = (end - start) / count as f64;
+        let mut u = start;
+        let mut samples = Vec::with_capacity(count + 1);
+        for i in 0..=count {
+            let t = if i == count { end } else { u };
+            samples.push([t, r * t.cos(), r * t.sin()]);
+            u += du;
+        }
+        Some(samples)
+    }
+    /// Candidate parameter values before wire classification.
+    pub fn surface_nodes(self, surface: Surface, u: Point, v: Point, edges: &[Point]) -> Option<Vec<Point>> {
+        let [a, b] = u;
+        let [c, d] = v;
+        let (su, sv) = (b - a, d - c);
+        if !(su > 0. && sv > 0. && su.is_finite() && sv.is_finite()) || edges.len() > 100_000 {
+            return None;
+        }
+        let (du, dv, shift) = match surface {
+            Surface::Plane | Surface::Cylinder => return Some(vec![]),
+            Surface::Sphere(r) => {
+                let step = 0.7 * self.step(r, false)?;
+                (su / ((su / step).floor() + 1.), sv / ((sv / step).floor() + 1.), true)
+            }
+            Surface::Cone { radius, semi_angle } => {
+                let r = (radius + c * semi_angle.sin()).abs().max((radius + d * semi_angle.sin()).abs());
+                let step = self.step(r, false)?;
+                let scale = step * r;
+                let ratio = (sv / scale).ln().max(1.);
+                (su / ((su / step).floor() + 1.), sv / ((sv / scale / ratio).floor() + ratio.floor()), false)
+            }
+            Surface::Torus { major, minor } => {
+                let old = self.step(minor, false)?;
+                let nv = (sv / old).floor().max(2.);
+                let dv = sv / (nv + 1.);
+                let mut du = self.step(major + minor, false)?;
+                du *= old.min(du) / (du * du + old * old).sqrt();
+                let nu = (su / du).floor().max(2.).max((nv * su * major / (sv * minor) / 5.).floor());
+                if nu > 1e6 || nv > 1e6 {
+                    return None;
+                }
+                du = su / (nu + 1.);
+                let us = if major < minor {
+                    (0..=nu as usize).map(|i| a + i as f64 * du).collect()
+                } else {
+                    params(edges, 0, su, nu, 0.5)
+                };
+                let vs = params(edges, 1, sv, nv, 2. / 3.);
+                if us.len().checked_mul(vs.len())? > 1_000_000 {
+                    return None;
+                }
+                let mut result = vec![];
+                for x in us {
+                    if x >= a + du * 0.1 && x < b - du * 0.1 {
+                        for &y in &vs {
+                            if y >= c + dv * 0.1 && y < d - dv * 0.1 {
+                                result.push([x, y])
+                            }
+                        }
+                    }
+                }
+                return Some(result);
+            }
+        };
+        if !(du > 0. && dv > 0.) || su / du * sv / dv > 1e6 || c + dv <= c || a + du <= a {
+            return None;
+        }
+        let mut values = vec![];
+        let mut y = c + dv;
+        let mut odd = false;
+        while y < d - if shift { EPS } else { dv * 0.5 } {
+            odd = !odd;
+            let mut x = a + if shift { if odd { du * 0.5 } else { 0. } } else { du };
+            while x < b - if shift { EPS } else { du * 0.5 } {
+                if values.len() >= 1_000_000 || x + du <= x {
+                    return None;
+                }
+                values.push([x, y]);
+                x += du;
+            }
+            if y + dv <= y {
+                return None;
+            }
+            y += dv;
+        }
+        Some(values)
+    }
+}
+pub enum Surface {
+    Plane,
+    Cylinder,
+    Sphere(f64),
+    Cone { radius: f64, semi_angle: f64 },
+    Torus { major: f64, minor: f64 },
+}
+fn params(edges: &[Point], axis: usize, span: f64, count: f64, scale: f64) -> Vec<f64> {
+    let mut p: Vec<_> = edges.iter().map(|v| v[axis]).collect();
+    p.sort_by(f64::total_cmp);
+    p.dedup();
+    let (sum, n) =
+        p.windows(2).map(|pair| pair[1] - pair[0]).filter(|&x| x > 1e-7).fold((0., 0usize), |(s, n), x| (s + x, n + 1));
+    let avg = if n == 0 { -1. } else { sum / n as f64 };
+    let threshold = (span / p.len() as f64).max(avg.max(span / count / 2.)) * scale;
+    let mut last = f64::NEG_INFINITY;
+    p.retain(|&v| {
+        if v - last > threshold {
+            last = v;
+            true
+        } else {
+            false
+        }
+    });
+    p
+}

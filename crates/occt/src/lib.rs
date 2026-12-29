@@ -1,6 +1,8 @@
 //! BRepMesh_Delaun, BRepMesh_CircleTool and BRepMesh_DataStructureOfDelaun.
 //! Derived from Open CASCADE Technology 8.0.1, © 1993-1999 Matra Datavision, © 1999-2014 OPEN CASCADE SAS.
 //! LGPL-2.1 with the Open CASCADE exception, see the files in this crate.
+mod range;
+pub use range::*;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 pub type Point = [f64; 2];
 pub type Face = [usize; 3];
@@ -151,7 +153,18 @@ impl Mesh {
 }
 /// One counter-clockwise wire. Return the OCCT element numbers as well as the triangle nodes.
 pub fn triangulate(points: &[Point]) -> Option<Vec<(usize, Face)>> {
+    if points.len() > 4096 {
+        return None;
+    }
+    triangulate_wire(points, &(0..points.len()).collect::<Vec<_>>())
+}
+/// Vertex registration follows the underlying edges, which may be reversed
+/// relative to traversal of the outer wire.
+pub fn triangulate_wire(points: &[Point], wire: &[usize]) -> Option<Vec<(usize, Face)>> {
     let n = points.len();
+    if n != wire.len() || wire.iter().any(|&i| i >= n) {
+        return None;
+    }
     if !(3..=4096).contains(&n) || points.iter().flatten().any(|x| !x.is_finite() || x.abs() > 1e12) {
         return None;
     }
@@ -171,7 +184,7 @@ pub fn triangulate(points: &[Point]) -> Option<Vec<(usize, Face)>> {
             low[k] = low[k].min(p[k]);
             high[k] = high[k].max(p[k]);
         }
-        m.link(i, (i + 1) % n);
+        m.link(wire[i], wire[(i + 1) % n]);
     }
     let [x, y] = low.map(|x| x - EPS);
     let [u, v] = high.map(|x| x + EPS);
@@ -193,10 +206,8 @@ pub fn triangulate(points: &[Point]) -> Option<Vec<(usize, Face)>> {
     }
     let mut result: Vec<_> =
         m.triangles.into_iter().filter(|(_, t)| t.nodes.iter().all(|&i| i < n)).map(|(id, t)| (id, t.nodes)).collect();
-    // frontierAdjust / meshElementaryPolygon. An auxiliary triangle can
-    // span a narrow boundary and leave an empty triangular loop.
-    if result.is_empty() && n == 3 && cross(sub(points[1], points[0]), sub(points[2], points[0])) > EPS * EPS {
-        result.push((m.count + 1, [0, 1, 2]));
+    if result.len() < n - 2 {
+        frontier_adjust(points, wire, &mut result, m.count)?;
     }
     (result.len() == n - 2).then_some(result)
 }
@@ -227,19 +238,28 @@ pub fn prism(points: &[Point], height: f64) -> Option<Vec<Face>> {
         return None;
     }
     let mut center = [0.; 2];
+    let mut weight = 0.;
     let mut area = 0.;
     let mut faces = Vec::with_capacity(4 * n);
     for (i, &p) in points.iter().enumerate() {
         let q = points[(i + 1) % n];
         area += cross(p, q);
-        center[0] += p[0];
-        center[1] += p[1];
+
         let d = norm2(sub(q, p)).sqrt();
         if d < EPS {
             return None;
         }
         let ids = [2 * i, 2 * i + 1, (2 * i + 3) % (2 * n), (2 * i + 2) % (2 * n)];
         let tangent = sub(q, p).map(|x| x / d);
+        // BRepLib_FindSurface samples both ends of every line, weighting
+        // each point by the distance to its neighbour on that curve.
+        let end = [p[0] + d * tangent[0], p[1] + d * tangent[1]];
+        let length = norm2(sub(end, p)).sqrt();
+        for v in [p, end] {
+            center[0] += v[0] * length;
+            center[1] += v[1] * length;
+            weight += length;
+        }
         let width = d / axis_delta(p, tangent, 0., d);
         for (_, f) in triangulate(&[[0., height], [0., 0.], [width, 0.], [width, height]])? {
             faces.push(f.map(|k| ids[k]))
@@ -249,7 +269,7 @@ pub fn prism(points: &[Point], height: f64) -> Option<Vec<Face>> {
         return None;
     }
     let u = if area < 0. { -1. } else { 1. };
-    let [x, y] = center.map(|c| c / n as f64);
+    let [x, y] = center.map(|c| c / weight);
     let uv: Vec<_> = points.iter().map(|p| [(p[0] - x) * u, p[1] - y]).collect();
     let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
     for p in &uv {
@@ -278,6 +298,111 @@ pub fn prism(points: &[Point], height: f64) -> Option<Vec<Face>> {
         }
     }
     Some(faces)
+}
+
+// After removing the auxiliary vertices, a thin region can be bounded by
+// frontier links and the reverse of one or more edges of the retained mesh.
+fn frontier_adjust(points: &[Point], wire: &[usize], out: &mut Vec<(usize, Face)>, mut id: usize) -> Option<()> {
+    let n = points.len();
+    let mut gaps = std::collections::BTreeSet::new();
+    for i in 0..n {
+        gaps.insert((wire[i], wire[(i + 1) % n]));
+    }
+    for &(_, face) in out.iter() {
+        for j in 0..3 {
+            let (a, b) = (face[j], face[(j + 1) % 3]);
+            if !gaps.remove(&(a, b)) {
+                gaps.insert((b, a));
+            }
+        }
+    }
+    for i in 0..n {
+        let (a, b) = (wire[i], wire[(i + 1) % n]);
+        if !gaps.remove(&(a, b)) {
+            continue;
+        }
+        let mut poly = vec![a, b];
+        let mut prev = a;
+        let mut cur = b;
+        while cur != a {
+            let u = sub(points[prev], points[cur]);
+            let mut best = None;
+            for &(_, next) in gaps.range((cur, 0)..=(cur, usize::MAX)) {
+                let v = sub(points[next], points[cur]);
+                let angle = cross(v, u).atan2(v[0] * u[0] + v[1] * u[1]).rem_euclid(std::f64::consts::TAU);
+                if best.is_none_or(|(old, _)| angle < old) {
+                    best = Some((angle, next));
+                }
+            }
+            let (_, next) = best?;
+            gaps.remove(&(cur, next));
+            prev = cur;
+            cur = next;
+            if cur != a {
+                poly.push(cur)
+            }
+            if poly.len() > n {
+                return None;
+            }
+        }
+        let mut stack = vec![poly];
+        while let Some(p) = stack.pop() {
+            if p.len() < 3 {
+                continue;
+            }
+            let [x, y] = [p[0], p[1]];
+            let dir = sub(points[y], points[x]);
+            let len = norm2(dir).sqrt();
+            if len < EPS {
+                return None;
+            }
+            let dir = dir.map(|x| x / len);
+            let mut pivot = None;
+            let mut min_dist = f64::INFINITY;
+            let mut angle = 0.;
+            for (k, &z) in p.iter().enumerate().skip(2) {
+                let v = sub(points[z], points[y]);
+                let dist = cross(dir, v);
+                let theta = dist.atan2(dir[0] * v[0] + dir[1] * v[1]).abs();
+                if dist < EPS || (dist >= min_dist && (theta <= angle || theta > std::f64::consts::FRAC_PI_2)) {
+                    continue;
+                }
+                if [x, y].iter().any(|&a| {
+                    (1..p.len()).any(|j| {
+                        let (b, c) = (p[j], p[(j + 1) % p.len()]);
+                        if [b, c].iter().any(|&i| i == a || i == z) {
+                            return false;
+                        }
+                        let side =
+                            |a: usize, b: usize, c: usize| cross(sub(points[b], points[a]), sub(points[c], points[a]));
+                        side(a, z, b) * side(a, z, c) < 0. && side(b, c, a) * side(b, c, z) < 0.
+                    })
+                }) {
+                    continue;
+                }
+                min_dist = dist;
+                angle = theta;
+                pivot = Some(k)
+            }
+            let k = pivot?;
+            id += 1;
+            out.push((id, [x, y, p[k]]));
+            if out.len() > n - 2 {
+                return None;
+            }
+            if k + 1 < p.len() {
+                let mut right = vec![x];
+                right.extend_from_slice(&p[k..]);
+                stack.push(right)
+            }
+            if k > 2 {
+                let mut left = vec![p[k]];
+                left.extend_from_slice(&p[1..k]);
+                stack.push(left)
+            }
+        }
+    }
+    gaps.is_empty().then_some(())
 }
 
 #[cfg(test)]
