@@ -1,6 +1,6 @@
 use std::io::{self, BufRead};
 
-use orca_device::{Command, ConnectionMode, Device, Discovery, MachineStatus, PrintParams, Transport};
+use orca_device::{Command, ConnectionMode, Device, Discovery, LightEffect, MachineStatus, PrintParams, Transport};
 use serde_json::{Value, json};
 
 #[derive(Default)]
@@ -42,6 +42,11 @@ fn replay(input: Value) -> Value {
     }
     for command in input["commands"].as_array().unwrap() {
         let int = |i: usize| command[i].as_i64().unwrap() as i32;
+        if command[0] == "light" {
+            let effect = if command[1].as_bool().unwrap() { LightEffect::Flashing } else { LightEffect::Off };
+            device.set_chamber_light(&mut probe, &mut sequence, effect).unwrap();
+            continue;
+        }
         let command = match command[0].as_str().unwrap() {
             "pause" => Command::Pause,
             "resume" => Command::Resume,
@@ -56,6 +61,9 @@ fn replay(input: Value) -> Value {
             "record" => Command::CameraRecord(command[1].as_bool().unwrap()),
             "timelapse" => Command::CameraTimelapse(command[1].as_bool().unwrap()),
             "resolution" => Command::CameraResolution(command[1].as_str().unwrap().into()),
+            "fan" => Command::Fan { index: int(1), speed: int(2), legacy: command[3].as_bool().unwrap() },
+            "snapshot" => Command::RequestSnapshot,
+            "clear_error" => Command::ClearPrintError { subtask_id: command[1].as_str().unwrap().into(), code: int(2) },
             "version" => Command::GetVersion,
             "access" => Command::GetAccessCode,
             other => panic!("Unknown command {other}"),

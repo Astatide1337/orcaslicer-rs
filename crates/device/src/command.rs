@@ -38,6 +38,27 @@ pub struct Device {
 }
 
 impl Device {
+    pub fn start_print<T: Transport>(
+        &self,
+        transport: &mut T,
+        mut params: PrintParams,
+    ) -> Result<(), DispatchError<T::Error>> {
+        params.dev_id.clone_from(&self.id);
+        transport.start_print(self.mode, &params).map_err(DispatchError::Transport)
+    }
+
+    /// Both chamber LED nodes receive the same request on the original.
+    pub fn set_chamber_light<T: Transport>(
+        &self,
+        transport: &mut T,
+        sequence: &mut i32,
+        effect: LightEffect,
+    ) -> Result<(), DispatchError<T::Error>> {
+        let first = self.send(transport, sequence, Command::ChamberLed { secondary: false, effect });
+        let second = self.send(transport, sequence, Command::ChamberLed { secondary: true, effect });
+        first.and(second)
+    }
+
     pub fn send<T: Transport>(
         &self,
         transport: &mut T,
@@ -53,6 +74,23 @@ impl Device {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LightEffect {
+    On,
+    Off,
+    Flashing,
+}
+
+impl LightEffect {
+    fn protocol_name(self) -> &'static str {
+        match self {
+            Self::On => "on",
+            Self::Off => "off",
+            Self::Flashing => "flashing",
+        }
+    }
+}
+
 pub enum Command {
     Pause,
     Resume,
@@ -64,6 +102,10 @@ pub enum Command {
     RefreshNozzle,
     SetChamber(i32),
     PrintSpeed(i32),
+    Fan { index: i32, speed: i32, legacy: bool },
+    ChamberLed { secondary: bool, effect: LightEffect },
+    RequestSnapshot,
+    ClearPrintError { subtask_id: String, code: i32 },
     CameraRecord(bool),
     CameraTimelapse(bool),
     CameraResolution(String),
@@ -97,6 +139,35 @@ impl Command {
             Self::CameraResolution(resolution) => {
                 return (
                     json!({"camera":{"command":"ipcam_resolution_set","sequence_id":sequence,"resolution":resolution}}),
+                    0,
+                );
+            }
+            Self::Fan { index, speed, legacy: true } => {
+                return (
+                    json!({"print":{"command":"gcode_line","sequence_id":sequence,"param":format!("M106 P{index} S{speed} \n")}}),
+                    0,
+                );
+            }
+            Self::Fan { index, speed, legacy: false } => {
+                return (
+                    json!({"print":{"command":"set_fan","sequence_id":sequence,"fan_index":index,"speed":speed}}),
+                    0,
+                );
+            }
+            Self::ChamberLed { secondary, effect } => {
+                let node = if secondary { "chamber_light2" } else { "chamber_light" };
+                return (
+                    json!({"system":{"command":"ledctrl","sequence_id":sequence,"led_node":node,
+                        "led_mode":effect.protocol_name(),"led_on_time":500,"led_off_time":500,"loop_times":1,"interval_time":1000}}),
+                    0,
+                );
+            }
+            Self::RequestSnapshot => {
+                return (json!({"pushing":{"command":"pushall","sequence_id":sequence,"version":1,"push_target":1}}), 0);
+            }
+            Self::ClearPrintError { subtask_id, code } => {
+                return (
+                    json!({"print":{"command":"clean_print_error","sequence_id":sequence,"subtask_id":subtask_id,"print_error":code}}),
                     0,
                 );
             }

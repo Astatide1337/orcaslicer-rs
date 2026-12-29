@@ -98,7 +98,7 @@ json replay(const json& input)
     MachineObject::m_sequence_id = input.value("sequence", 0);
     DevBed bed(&device);
     DevCalib calibration;
-    DevFan fan;
+    DevFan fan{&device};
     DevLamp lamp(&device);
     DevHMS hms(&device);
     json states = json::array();
@@ -168,6 +168,14 @@ json replay(const json& input)
         else if (name == "record") device.command_ipcam_record(command.at(1));
         else if (name == "timelapse") device.command_ipcam_timelapse(command.at(1));
         else if (name == "resolution") device.command_ipcam_resolution_set(command.at(1));
+        else if (name == "fan") {
+            if (command.at(3).get<bool>()) fan.command_control_fan(command.at(1), command.at(2));
+            else fan.command_control_fan_new(command.at(1), command.at(2));
+        }
+        else if (name == "light")
+            lamp.CtrlSetChamberLight(command.at(1).get<bool>() ? DevLamp::LIGHT_EFFECT_FLASHING : DevLamp::LIGHT_EFFECT_OFF);
+        else if (name == "snapshot") device.command_request_push_all(true);
+        else if (name == "clear_error") device.command_clean_print_error(command.at(1), command.at(2));
         else if (name == "version") device.command_get_version(true);
         else if (name == "access") device.command_get_access_code();
         else throw std::runtime_error("Unknown command");

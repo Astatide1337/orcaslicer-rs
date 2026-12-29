@@ -1,5 +1,7 @@
 #pragma once
 #include <charconv>
+#include <chrono>
+#include <boost/format.hpp>
 #include <cmath>
 #include <ctime>
 #include <string>
@@ -21,6 +23,12 @@ struct MachineObject {
     bool camera_recording_when_printing = false, camera_timelapse = false;
     int camera_timelapse_hold_count = 0, camera_resolution_hold_count = 0;
     std::string camera_resolution;
+    std::string dev_id = "mock";
+    std::chrono::system_clock::time_point last_request_push;
+    static constexpr long REQUEST_PUSH_MIN_TIME = 1000;
+    int publish_gcode(std::string);
+    int command_request_push_all(bool);
+    int command_clean_print_error(std::string, int);
     int command_set_printing_speed(DevPrintingSpeedLevel);
     int command_ipcam_record(bool);
     int command_ipcam_timelapse(bool);
@@ -55,6 +63,9 @@ struct MachineObject {
     int get_flag_bits(int, int, int, int = 10) const;
 };
 struct DevFan {
+    MachineObject* m_owner = nullptr;
+    int command_control_fan(int, int);
+    int command_control_fan_new(int, int);
     unsigned fan_gear = 0;
     int cooling_fan_speed = 0, big_fan1_speed = 0, big_fan2_speed = 0, heatbreak_fan_speed = 0;
     void ParseV1_0(const json&);

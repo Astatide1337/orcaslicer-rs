@@ -9,7 +9,7 @@ mod resources;
 mod status;
 
 pub use calibration::{Calibration, FlowRatio, NozzleFlow, PressureAdvance};
-pub use command::{Command, ConnectionMode, Device, DispatchError, Transport};
+pub use command::{Command, ConnectionMode, Device, DispatchError, LightEffect, Transport};
 pub use job::PrintParams;
 pub use mapping::{Assignment, Filament, MappingOptions, Station, Tray, ams_filament_mapping};
 pub use resources::{Discovery, ErrorCatalog, PrinterConfig};

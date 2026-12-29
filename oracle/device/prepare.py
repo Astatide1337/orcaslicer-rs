@@ -16,6 +16,7 @@ def function(text, signature):
 
 
 names = (
+    "publish_gcode", "command_request_push_all", "command_clean_print_error",
     "command_task_pause", "command_task_resume", "command_task_abort",
     "command_task_cancel", "command_task_partskip", "command_stop_buzzer",
     "command_set_nozzle_new", "command_refresh_nozzle", "command_set_chamber",
@@ -27,6 +28,11 @@ chunks = [function(device, re.search(r"^(?:int|void) MachineObject::" + re.escap
           for name in names]
 fan = (core / "DevFan.cpp").read_text()
 chunks.append(function(fan, "void Slic3r::DevFan::ParseV1_0"))
+chunks.append(function(fan, "int Slic3r::DevFan::command_control_fan("))
+chunks.append(function(fan, "int Slic3r::DevFan::command_control_fan_new("))
+lamp_ctrl = (core / "DevLampCtrl.cpp").read_text()
+lamp_ctrl = lamp_ctrl.replace('#include "slic3r/GUI/DeviceManager.hpp"', '#include "headless.hpp"')
+(destination / "DevLampCtrl.cpp").write_text(lamp_ctrl)
 chunks.append(function(device, "std::string MachineObject::get_error_code_str"))
 start = device.index('                    if (jj.contains("mc_print_stage"))')
 end = device.index("DevStorage::ParseV1_0", start)
