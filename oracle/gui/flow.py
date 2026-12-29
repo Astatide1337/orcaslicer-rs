@@ -185,18 +185,6 @@ def drive():
                     return subprocess.check_output(['tesseract', str(output / (name + '.png')), 'stdout'],
                                                    text=True, stderr=subprocess.DEVNULL)
 
-                def button(label, name, min_y=0):
-                    capture(name)
-                    result = subprocess.check_output(['tesseract', str(output / (name + '.png')), 'stdout', 'tsv'],
-                                                     text=True, stderr=subprocess.DEVNULL)
-                    rows = [row.split('\t') for row in result.splitlines()[1:]]
-                    for row in rows:
-                        if row[-1] == label and int(row[7]) > min_y:
-                            left, top, width, height = map(int, row[6:10])
-                            click(left + width // 2, top + height // 2)
-                            return True
-                    return False
-
                 # Slice a real job through the desktop, then start it from the Device page.
                 capture('moonraker-prepare')
                 click(1000, 45)
@@ -217,7 +205,8 @@ def drive():
                 click(74, 188)
                 until(lambda: 'RUNNING' in text('moonraker-resumed'))
                 click(119, 188)
-                until(lambda: button('Stop', 'moonraker-confirm', min_y=200))
+                capture('moonraker-confirm')
+                click(41, 150)
                 until(lambda: 'FAILED' in text('moonraker-cancelled'))
                 assert moonraker.calls[1:] == [('/printer/gcode/script', {'script': cmd})
                                               for cmd in ['PAUSE', 'RESUME', 'CANCEL_PRINT']], moonraker.calls
