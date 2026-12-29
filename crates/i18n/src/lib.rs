@@ -1,5 +1,10 @@
 //! GUI_App.cpp load_language and GUI/I18N.hpp. Keep dictionaries independent
 //! of the process locale so a GUI language change never alters G-code.
+mod ascii_fold;
+mod ascii_table;
+
+pub use ascii_fold::{ascii_replacement, fold_utf8_to_ascii};
+
 use std::{fs, path::Path};
 
 pub struct Language {

@@ -7,6 +7,7 @@ use std::{collections::BTreeSet, path::Path};
 
 #[derive(Clone)]
 pub struct Scene {
+    pub cad: Option<std::sync::Arc<Vec<u8>>>,
     pub details: crate::pages::Details,
     pub calibration: Option<(orca_calibration::Mode, orca_calibration::Params)>,
     pub original: Option<std::sync::Arc<project::Project>>,
@@ -25,6 +26,7 @@ impl Default for Scene {
         let config = DynamicConfig::full_print_config();
         let plates = bed(&config);
         Self {
+            cad: None,
             calibration: None,
             original: None,
             details: Default::default(),
@@ -140,6 +142,12 @@ impl Editor {
                         if !p.plates.is_empty() {
                             s.plates.load_from_3mf_structure(&s.model, &p.plates)?;
                         }
+                        s.cad = [crate::design::RECIPE, "Metadata/SnapOrca_cad.bin"].into_iter().find_map(|path| {
+                            p.parts
+                                .iter()
+                                .find(|(key, _)| key.eq_ignore_ascii_case(path))
+                                .map(|(_, data)| std::sync::Arc::new(data.clone()))
+                        });
                         p.parts.retain(|name, _| name.starts_with("Auxiliaries/"));
                         s.original = Some(std::sync::Arc::new(p));
                         return Ok(());
@@ -184,8 +192,8 @@ impl Editor {
             }
             "delete_plate" => self.scene.plates.plates.len() > 1,
             "add_instance" | "remove_instance" => self.scene.selected.len() == 1,
-            "toggle_printable"
-            | "toggle_auto_drop"
+            "toggle_printable" => self.scene.printable_target().is_some(),
+            "toggle_auto_drop"
             | "clone_selected"
             | "move_selection_left"
             | "move_selection_right"
@@ -354,17 +362,20 @@ impl Editor {
                     }
                 }
                 "toggle_printable" | "toggle_auto_drop" => {
+                    let target = s.printable_target();
+                    let focus = s.focus();
                     for &i in &s.selected {
                         let o = &mut s.model.objects[i];
                         if id == "toggle_printable" {
-                            if let Some(inst) = o.instances.iter_mut().find(|v| Some(v.id) == s.focus) {
-                                inst.printable = !inst.printable;
-                                continue;
+                            let printable = target.ok_or("Select an object")?;
+                            if let Some(inst) = o.instances.iter_mut().find(|v| Some(v.id) == focus) {
+                                inst.printable = printable;
+                            } else {
+                                for inst in &mut o.instances {
+                                    inst.printable = printable;
+                                }
                             }
-                            o.printable = !o.printable;
-                            for inst in &mut o.instances {
-                                inst.printable = o.printable;
-                            }
+                            o.printable = o.instances.iter().any(|v| v.printable);
                         } else {
                             o.auto_drop = !o.auto_drop;
                             if o.auto_drop {

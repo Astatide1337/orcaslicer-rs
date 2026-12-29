@@ -2,10 +2,8 @@
 
 use std::{
     io::{Read, Seek, SeekFrom, Write},
-    net::{Ipv4Addr, TcpListener, TcpStream},
     sync::Mutex,
-    thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -34,7 +32,7 @@ pub struct SimplyPrintLogin {
 
 /// Bound before opening the browser so the redirect endpoint cannot be raced.
 pub struct SimplyPrintCallback {
-    listener: TcpListener,
+    listener: crate::LoopbackCallback,
     login: SimplyPrintLogin,
 }
 
@@ -44,115 +42,51 @@ impl SimplyPrintCallback {
     }
 
     pub fn wait(self, host: &SimplyPrint, timeout: Duration, mut cancelled: impl FnMut() -> bool) -> Result<()> {
-        let start = Instant::now();
-        while let Some(left) = timeout.checked_sub(start.elapsed()).filter(|left| !left.is_zero()) {
-            if cancelled() {
-                return Err(HostError::Cancelled);
-            }
-            match self.listener.accept() {
-                Ok((mut stream, _)) => {
-                    let target = match callback_target(&mut stream, left) {
-                        Ok(target) => target,
-                        Err(_) => {
-                            let _ = stream.write_all(
-                                b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                            );
-                            continue;
-                        }
-                    };
-                    if target.path() != "/callback" {
-                        let _ = stream
-                            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-                        continue;
-                    }
-                    let mut pairs = target.query_pairs().collect::<Vec<_>>();
-                    let mut take =
-                        |key| pairs.iter().position(|(name, _)| name == key).map(|index| pairs.swap_remove(index).1);
-                    let state = take("state").unwrap_or_default();
-                    let code = take("code").unwrap_or_default();
-                    let error = take("error_code").unwrap_or_default();
-                    let result = if state != self.login.state {
-                        Err(http::error("The provided state is not correct."))
-                    } else if code.is_empty() {
-                        let message = if error == "user_denied" {
-                            "Please give the required permissions when authorizing this application."
-                        } else {
-                            "Something unexpected happened when trying to log in, please try again."
-                        };
-                        Err(http::error(message))
-                    } else {
-                        host.complete_login(self.login, &code, &state)
-                    };
-                    // The upstream success and failure redirect to the same page.
-                    let location = http::url(host.host(), "login-success");
-                    if let Ok(url) = url::Url::parse(&location) {
-                        let escaped = url
-                            .as_str()
-                            .replace('&', "&amp;")
-                            .replace('"', "&quot;")
-                            .replace('<', "&lt;")
-                            .replace('>', "&gt;");
-                        let page = format!(
-                            concat!(
-                                "<html><head><meta charset=\"utf-8\">",
-                                "<meta http-equiv=\"refresh\" content=\"0;url={}\">",
-                                "<style>body{{font-family:Arial,sans-serif;background:#f7f7f7;color:#222;margin:32px;}}",
-                                "a.button{{display:inline-block;padding:10px 16px;margin-top:12px;background:#0f8bff;color:#fff;text-decoration:none;border-radius:6px;}}",
-                                "</style></head><body><div class=\"container\">",
-                                "<h2>Authentication complete</h2>",
-                                "<p>You can return to OrcaSlicer. If your browser does not redirect automatically, use the button below.</p>",
-                                "<a class=\"button\" href=\"{}\">Continue</a>",
-                                "<script>setTimeout(function(){{try{{window.close();}}catch(e){{}}}},1500);</script>",
-                                "</div></body></html>"
-                            ),
-                            escaped, escaped
-                        );
-                        let _ = write!(
-                            stream,
-                            "HTTP/1.1 302 Found\r\nLocation: {url}\r\ncontent-type: text/html\r\ncontent-length: {}\r\n\r\n{page}",
-                            page.len()
-                        );
-                    }
-                    return result;
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    thread::sleep(left.min(Duration::from_millis(25)));
-                }
-                Err(error) => return Err(http::error(error.to_string())),
-            }
+        let (mut stream, target) = self.listener.wait("/callback", timeout, &mut cancelled)?;
+        let mut pairs = target.query_pairs().collect::<Vec<_>>();
+        let mut take = |key| pairs.iter().position(|(name, _)| name == key).map(|index| pairs.swap_remove(index).1);
+        let state = take("state").unwrap_or_default();
+        let code = take("code").unwrap_or_default();
+        let error = take("error_code").unwrap_or_default();
+        let result = if state != self.login.state {
+            Err(http::error("The provided state is not correct."))
+        } else if code.is_empty() {
+            let message = if error == "user_denied" {
+                "Please give the required permissions when authorizing this application."
+            } else {
+                "Something unexpected happened when trying to log in, please try again."
+            };
+            Err(http::error(message))
+        } else {
+            host.complete_login(self.login, &code, &state)
+        };
+        // The upstream success and failure redirect to the same page.
+        let location = http::url(host.host(), "login-success");
+        if let Ok(url) = url::Url::parse(&location) {
+            let escaped =
+                url.as_str().replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;");
+            let page = format!(
+                concat!(
+                    "<html><head><meta charset=\"utf-8\">",
+                    "<meta http-equiv=\"refresh\" content=\"0;url={}\">",
+                    "<style>body{{font-family:Arial,sans-serif;background:#f7f7f7;color:#222;margin:32px;}}",
+                    "a.button{{display:inline-block;padding:10px 16px;margin-top:12px;background:#0f8bff;color:#fff;text-decoration:none;border-radius:6px;}}",
+                    "</style></head><body><div class=\"container\">",
+                    "<h2>Authentication complete</h2>",
+                    "<p>You can return to OrcaSlicer. If your browser does not redirect automatically, use the button below.</p>",
+                    "<a class=\"button\" href=\"{}\">Continue</a>",
+                    "<script>setTimeout(function(){{try{{window.close();}}catch(e){{}}}},1500);</script>",
+                    "</div></body></html>"
+                ),
+                escaped, escaped
+            );
+            let _ = write!(
+                stream,
+                "HTTP/1.1 302 Found\r\nLocation: {url}\r\ncontent-type: text/html\r\ncontent-length: {}\r\n\r\n{page}",
+                page.len()
+            );
         }
-        Err(http::error("OAuth callback timed out"))
-    }
-}
-
-fn callback_target(stream: &mut TcpStream, timeout: Duration) -> Result<url::Url> {
-    let parse_error = || http::error("Invalid OAuth callback request");
-    let timeout = timeout.min(Duration::from_secs(1));
-    let start = Instant::now();
-    stream.set_write_timeout(Some(timeout)).map_err(|_| parse_error())?;
-    let mut buffer = [0; 8192];
-    let mut filled = 0;
-    let request = loop {
-        let remaining = timeout.checked_sub(start.elapsed()).filter(|left| !left.is_zero()).ok_or_else(parse_error)?;
-        stream.set_read_timeout(Some(remaining)).map_err(|_| parse_error())?;
-        let read = stream.read(&mut buffer[filled..]).map_err(|_| parse_error())?;
-        if read == 0 {
-            return Err(parse_error());
-        }
-        filled += read;
-        if let Some(end) = buffer[..filled].windows(4).position(|bytes| bytes == b"\r\n\r\n") {
-            let header = std::str::from_utf8(&buffer[..end]).map_err(|_| parse_error())?;
-            break header.lines().next().unwrap_or_default();
-        }
-    };
-    let mut fields = request.split_ascii_whitespace();
-    match (fields.next(), fields.next(), fields.next(), fields.next()) {
-        (Some("GET"), Some(target), Some("HTTP/1.0" | "HTTP/1.1"), None)
-            if target.starts_with('/') && !target.starts_with("//") =>
-        {
-            url::Url::parse(&format!("http://localhost{target}")).map_err(|_| parse_error())
-        }
-        _ => Err(parse_error()),
+        result
     }
 }
 
@@ -189,8 +123,7 @@ impl SimplyPrint {
     }
 
     pub fn listen_for_login(&self) -> Result<SimplyPrintCallback> {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 21328)).map_err(|e| http::error(e.to_string()))?;
-        listener.set_nonblocking(true).map_err(|e| http::error(e.to_string()))?;
+        let listener = crate::LoopbackCallback::bind(21328)?;
         Ok(SimplyPrintCallback { listener, login: self.login()? })
     }
 

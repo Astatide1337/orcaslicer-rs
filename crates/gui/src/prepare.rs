@@ -51,7 +51,7 @@ impl App {
     pub(super) fn objects(&mut self, ui: &mut Ui) {
         let mut command = None;
         let reload = self.editor.enabled("reload_from_disk");
-        let mut choices = tree::Choices::default();
+        let mut choices = tree::Choices::new(self);
         let scene = &mut self.editor.scene;
         let side = 0.1 * scene.plates.size[0].max(scene.plates.size[1]);
         let mut rows = vec![Vec::new(); scene.plates.plates.len() + 1];
@@ -127,7 +127,7 @@ impl App {
                                 o.name.clone()
                             };
                             let filament = o.config.int("extruder").unwrap_or(1).max(1);
-                            let printable = o.printable;
+                            let printable = tree::rows::printed(o);
                             let id = o.id;
                             let response = ui
                                 .horizontal(|ui| {
@@ -154,12 +154,16 @@ impl App {
                                             choices.filament(ui, &self.cat, scene);
                                         },
                                     );
-                                    ui.selectable_label(
+                                    let r = ui.selectable_label(
                                         scene.selected.contains(&i) && scene.focus().is_none(),
-                                        if printable { label } else { format!("⊘ {label}") },
-                                    )
+                                        label,
+                                    );
+                                    choices.printable(ui, &self.cat, i, None, printable);
+                                    r
                                 })
-                                .inner;
+                                .inner
+                                .interact(Sense::drag());
+                            choices.drag_row(ui, &response, tree::rows::Row::Object(id), scene);
                             if response.clicked() || response.secondary_clicked() {
                                 scene.focus = None;
                                 self.prepare.object_focus = true;

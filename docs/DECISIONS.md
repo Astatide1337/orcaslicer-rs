@@ -530,12 +530,12 @@ the session. No user hints.cereal file is written.
 
 ### Orca Cloud sync
 
-The `orca-cloud` client uses caller-supplied tokens and a configured endpoint. HTTPS is required except for IPv4 loopback mock servers. Requests disallow redirects and the environment proxy. The client returns typed results and leaves applying or persisting a cursor to the preset consumer. The encrypted file uses the upstream AES-256-GCM and HMAC envelope with the platform-provided identities. Session storage has no plaintext fallback. Windows keychain support, complete preset merge logic and installing downloaded profile bundles remain open.
+The `orca-cloud` client uses caller-supplied tokens and a configured endpoint. HTTPS is required except for IPv4 loopback mock servers. Requests disallow redirects and the environment proxy. The client returns typed results and applies remote profile changes through the preset bundle. The caller persists the returned cursor after successful application. The encrypted file uses the upstream AES-256-GCM and HMAC envelope with the platform-provided identities. Session storage has no plaintext fallback. The native Windows adapter uses Credential Locker. Migrating existing wx Credential Manager entries remains open.
 
 The OAuth exchange checks the callback state supplied by its caller. It rejects
 a missing refresh token in an otherwise successful response so it cannot
 replace a usable stored refresh session. The access token only lives in memory.
-Refresh scheduling and cross-process locking remain caller responsibilities.
+The caller runs the refresh timer on its worker. Processes sharing a profile directory take the same file lock before reading and rotating a stored refresh token.
 The Linux and macOS stores use native secret collections, with the encrypted
 file store available through the same trait.
 
@@ -549,6 +549,12 @@ The pinned NotificationManager::push_hint_notification returns immediately.
 Keep automatic display off and offer the requested hints through Help.
 Use the shipped texts, links and weighted selection without repeats within
 the session. No user hints.cereal file is written.
+
+The vendor updater requires a SHA-256 checksum supplied by the update offer.
+It stages and validates the full archive before replacing installed files.
+Same-filesystem renames replace individual paths and an in-process rollback
+restores a failed replacement. Recovery from power loss between renames and
+automatic vendor discovery remain open.
 
 ### Painting between cursor samples
 
@@ -622,6 +628,16 @@ costs can differ from summing the original in-memory print costs. The tool
 arrow uses the original 32 sectors, vertex normals and depth mask. Its
 lighting and overlay pixels have no exact comparison yet.
 
+### Local preset creation and interchange
+
+Use the existing PresetBundle and Desktop owners. Creation detaches the
+selected profile and copies the current process and material when the new
+printer needs compatible templates. Preserve the source selection while the
+new files are being written. Bundle export removes seven host fields and
+includes local parent values because the loader reads bundles before local
+user presets. For offline AMS sync the user can open a saved push_status JSON
+report. Mapping updates existing slots and overwriting resizes the list.
+No cloud login, polling or printer discovery is required.
 For connector placement keep base positions in the local plane until Apply.
 Validate centres and the reference float perimeter samples against the sliced
 solid minus negatives, then transformed shape bounds and pairwise distances.
@@ -661,6 +677,10 @@ cancelling the job signals progress callbacks and suppresses its commit.
 Small plain cuts (up to 1000 source triangles) stay synchronous to avoid
 thread startup on tiny meshes. This threshold is a native UI choice.
 
+On missing neighbours Measure.cpp clears the plane border and divides the
+zero sum by zero. Preserve the resulting x86-64 negative quiet NaN for
+kernel replay. Reject that plane before the GUI stores a selection, so it
+cannot enter a transform.
 ### CAD kernel boundary
 
 CadDocument stores a replayable feature list. Keep that data separate from
@@ -703,3 +723,31 @@ the integer intersections during merges. In s72641_10, clipping restores all
 Project each assembly instance separately. GLVolume::world_matrix translates
 after the volume transform, so apply the explosion offset in volume-local axes.
 Use that same preview scene for rendering, selection and measurement.
+
+Store the committed recipe in the same immutable scene snapshots used by
+Prepare, shared across edits. Keep unrecognised recipes intact when opening
+and saving a project. Read the legacy SnapOrca member only when the current
+one is absent. A sketch without printable objects can be saved as a raw
+recipe. A body sent to Prepare becomes a new object so reevaluating Design
+cannot overwrite a user's plate edits.
+
+McpControl uses a private Unix socket and nonblocking reads on the GUI
+thread. Publish with a hard link after setting mode 0600 and refuse any
+existing destination (including stale sockets). This avoids unlinking
+another instance's endpoint. One client is served at a time, with a 60 s
+idle limit. The editor revision guards edits conservatively, including
+changes outside Design. Regenerate the supported descriptors with
+`python3 oracle/cad/tools.py ~/.local/share/orcaslicer-rs/reference > crates/gui/src/cad-tools.json`.
+Variable and expression recursion is limited to 64 levels. Invalid expressions
+reject the edit and preserve the prior document.
+### AMS controls and LAN replay
+
+Use the device inventory for station indices, occupancy and bindings. Accept
+older saved reports without occupancy bits or preset IDs for sync. Recheck
+the tag and preset before sending an edit and wait for the printer to echo it.
+The replay compares command strings in order, including Resume only when
+recorded by C++. Require both outcomes among the LAN recordings.
+
+### Device transport boundaries
+
+Keep LIST_INFO and bed requests on an optional printer agent, outside the MQTT stream. The agent queues the call and forwards media replies with their own sequence. Print history covers observed LAN jobs only. Use the device crate for the firmware, rack, storage, track-switch and filament checks.

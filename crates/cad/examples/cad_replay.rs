@@ -1,6 +1,13 @@
 use orca_cad::*;
 use std::io::BufRead;
 fn main() {
+    if let Some(path) = std::env::args_os().nth(1) {
+        use std::io::Write;
+        let bytes = std::fs::read(path).unwrap();
+        let d = Document::decode(&bytes).unwrap();
+        std::io::stdout().write_all(&d.encode()).unwrap();
+        return;
+    }
     for line in std::io::stdin().lock().lines() {
         let args: Vec<f64> = line.unwrap().split_whitespace().map(|s| s.parse().unwrap()).collect();
         let [k, x, y, w, h, z] = args[..] else { panic!() };

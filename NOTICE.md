@@ -11,6 +11,7 @@ Ported third-party libraries:
 | `crates/occt` | Open CASCADE Technology 8.0.1, © OPEN CASCADE SAS | [LGPL-2.1](crates/occt/LICENSE_LGPL_21.txt) with [OCCT exception](crates/occt/OCCT_LGPL_EXCEPTION.txt) |
 | `crates/project/src/nano.rs` | NanoSVG, © 2013–2014 Mikko Mononen | [zlib](crates/project/src/nano.rs) |
 | `crates/regex` | Boost.Regex 1.84, © John Maddock and Boost contributors | BSL-1.0 |
+| `crates/i18n/src/ascii_table.rs` | Apache Lucene ASCIIFoldingFilter 4.5.1, via OrcaSlicer ASCIIFolding.cpp | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | `crates/project` | OpenCV colour conversion and k-means, © OpenCV contributors | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 
 The Boost Software License 1.0 text is at <https://www.boost.org/LICENSE_1_0.txt>.

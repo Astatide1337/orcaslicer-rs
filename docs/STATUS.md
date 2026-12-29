@@ -11,13 +11,16 @@ The sidebar restores the saved settings mode and the developer override. Field l
 
 Search finds settings across presets, plates, objects and parts. The parameter table edits names, printability, filament, process overrides and resets. Compare its ten data columns with `python3 oracle/gui/tables.py` and inspect Search and the grid with `ORCA_GUI_PARAMETERS=1` on the desktop flow. Filament grouping is per plate. The flush dialog recalculates single-colour pairs per nozzle. Multi-colour blends, automatic nozzle assignment and cell-range paste are incomplete.
 Prepare opens STL, OLTP, OBJ, 3MF, STEP, SVG, AMF, Draco, FBX, GLB and glTF models through the file picker or drop target. ZIP selection stages model files and relative resources. STEP exposes deflection and compound splitting. OBJ and scene colors can be mapped to existing or new physical filaments, or skipped. The desktop uses adaptive or fixed Lab palettes and splits low-poly vertex colors. The displacement library lists shipped and user images. See `oracle/texture/color.py` for palette and triangle comparisons. Texture smoothing, mixed-filament decomposition, repair prompts and the interactive import preview remain open.
+Search finds settings across presets, plates, objects and parts. The parameter table edits names, printability, filament, process overrides and resets. Compare its ten data columns with `python3 oracle/gui/tables.py` and inspect Search and the grid with `ORCA_GUI_PARAMETERS=1` on the desktop flow. Filament swatches edit solid colours and ordered gradients with opacity, palettes and favourites. Screen sampling is unavailable. Filament grouping is per plate. The flush dialog recalculates single-colour pairs per nozzle. Multi-colour blends, automatic nozzle assignment and cell-range paste are incomplete.
+
+Prepare opens STL, OLTP, OBJ, 3MF, STEP, SVG, AMF, Draco, FBX, GLB and glTF models through the file picker or drop target. ZIP selection stages model files and relative resources. STEP exposes deflection and compound splitting. OBJ and scene colors can be mapped to existing or new physical filaments, or skipped. Texture smoothing, mixed-filament decomposition, repair prompts and the interactive import preview remain open.
 
 ### Prepare shortcuts
 
 Unimplemented shortcut IDs are `publish_3mf` and `mouse3d_settings`. F5 opens the configured Device page or printer web address. The table has no default key for the eight `go_to_*` actions. Speed Dial can open Home, Prepare and Preview. It cannot open Design, Device, Multi-device, Project or Calibration. Preview handles its layer, move and G-code keys separately.
 
 Shift-drag selects projected triangles, including hidden geometry. Editing works at object level. D toggles Auto Drop after an object-list click and opens displacement painting on the canvas. The tools support angled cuts with dovetails or one connector, face lists, feature measurements, part assembly and simplification, brush and fill tools with horizontal sections, manual brim points, single-line text and SVG on top, single-slot triplanar, cylindrical or spherical PNG displacement, face alignment and multipart booleans without intersecting boundaries. Full interactive gizmos, per-instance editing, multi-slot texture editing, automatic clipping of exclusion previews, mouse-device support and persistent viewport preferences remain incomplete. Use `ORCA_GUI_PREPARE=1` with the desktop flow to capture painting, cut and Speed Dial.
-Shift-drag selects projected triangles, including hidden geometry. The object tree selects instances and volumes, assigns filaments, creates primitives, edits height ranges and supports split, assembly, repair, replacement and simplification. Run `python3 oracle/gui/objects.py` for the C++ split, merge and primitive angle comparisons. Multiple parts cannot yet be selected together. D toggles Auto Drop after an object-list click and opens displacement painting on the canvas. The tools support horizontal cuts, face lists, point distances, single-line text on top, single-slot triplanar PNG displacement, two-object face alignment and booleans without intersecting boundaries. Full interactive gizmos, multi-slot texture editing, automatic clipping of exclusion previews, mouse-device support and persistent viewport preferences remain incomplete. Use `ORCA_GUI_PREPARE=1` with the desktop flow to capture painting, cut and Speed Dial.
+Shift-drag selects projected triangles, including hidden geometry. The object tree renames objects and volumes, drags objects within a plate and compatible parts within an object, and selects instances and volumes, assigns filaments, creates primitives, edits height ranges and supports split, assembly, repair, replacement and simplification. Run `python3 oracle/gui/objects.py` for the C++ split, merge and primitive angle comparisons. Multiple parts cannot yet be selected together. D toggles Auto Drop after an object-list click and opens displacement painting on the canvas. The tools support horizontal cuts, face lists, point distances, single-line text on top, single-slot triplanar PNG displacement, two-object face alignment and booleans without intersecting boundaries. Full interactive gizmos, multi-slot texture editing, automatic clipping of exclusion previews, mouse-device support and persistent viewport preferences remain incomplete. Use `ORCA_GUI_PREPARE=1` with the desktop flow to capture painting, cut and Speed Dial.
 
 ## Platform checks
 
@@ -257,8 +260,12 @@ object name or layer number in the text.
 
 ### Bambu Device
 
+Device includes temperature, fan, light, extrusion and speed controls, firmware, rack readings and session history. An optional LAN agent handles bed settings and media lists. Media transfers, firmware installation and dynamic nozzle assignment remain open.
+
 An injected LAN session supports status, temperatures, fans, local HMS,
-pause/resume, stop and printing with standard four-slot AMS mapping.
+pause/resume, stop and mapped printing. The shared inventory feeds slot
+cards, material editing, load/unload, sync and the 24-colour picker.
+Track-switch loading, drying controls and the vendor colour catalogue remain open.
 The camera is a placeholder. Pairing, live network transport, dual-nozzle
 mapping and hardware verification remain open. With release resources
 and the release CLI, build `cargo build --release -p orca-gui --example lan_monitor`
@@ -274,6 +281,15 @@ Nine configurations matched byte for byte in both read/write orders on Linux.
 Several preferences only persist values. The plug-in, network test, benchmark,
 CAD controls, native association dialogs and all platform defaults are incomplete.
 
+### Preset dialogs (partial)
+
+File imports and exports local profiles. Presets beside Setup Wizard creates
+printers, nozzles and filaments, compares settings, selects colours and maps
+an AMS report. Run `ORCA_GUI_PRESETS=1 python3 oracle/gui/flow.py OUTPUT`
+under the same conditions as the desktop flow. Set `ORCA_PRESETS_ORACLE` to
+the compiled presets oracle and `ORCA_PRESET_RESOURCES` to release resources
+for the GUI cross-read and restart tests. The full template catalogue,
+official colour catalogue, gradients and multi-extruder AMS are open.
 The desktop now migrates legacy INI and Flatpak data, writes rotating logs,
 shows About and system information, and supports explicit Linux desktop
 integration and Windows per-user associations. Native Windows registration
@@ -314,14 +330,18 @@ one point move. Multi-point rectangle selection is not implemented.
 Prepare runs expensive Apply operations on a worker with progress and cancel.
 Painting strokes, feature picking, preview splitting and small plain cuts are
 synchronous. Cancellation can wait for a kernel callback.
+
+Measurement replays include mixed arcs and lines and missing side walls.
+The editor rejects a plane whose centre is undefined. Branched non-manifold
+boundary walks remain incomplete.
 ### CAD
 
-`orca-cad` reads full current feature records, writes v6 recipes and handles
-recipe history, profile and entity constraints. Older shortened records,
-interactive SolveSpace and expression evaluation remain open. Build
+`orca-cad` reads v4 through v6 feature records, writes v6 recipes and handles
+recipe history, profile and entity constraints. Records cut mid-field,
+interactive SolveSpace and automatic endpoint welding remain open. Build
 `oracle/reference_program.sh oracle/cad/main.cpp /tmp/cad-ref` and
 `cargo build -p orca-cad --example cad_replay`, then run
-`python3 oracle/cad/compare.py /tmp/cad-ref target/debug/examples/cad_replay 255 128`.
+`python3 oracle/cad/compare.py /tmp/cad-ref target/debug/examples/cad_replay 255 128 ~/.local/share/orcaslicer-rs/reference`.
 
 Extrude and Revolve support new bodies from strictly convex polygons and
 circles. Curves use 128 steps per turn for printing. Axis contact, mixed
@@ -338,3 +358,27 @@ for the GUI cross-read and restart tests. The full template catalogue,
 official colour catalogue, gradients and multi-extruder AMS are open.
 Assembly View supports independent instance selection and feature measurements
 at the assembled ratio. The exploded preview leaves plate transforms unchanged.
+
+Enable **CAD feature (experimental)** in Preferences and restart to show Design.
+Drag a rectangle or circle, or connect line endpoints on the millimetre grid.
+Select a sketch, extrude or revolve it and send a selected body to Prepare.
+Prepare receives a mesh copy. Changes to the recipe do not update earlier
+copies. Design's Open and Save As read and write raw recipe files. A 3MF
+project with objects carries the recipe at `Metadata/orca_cad.bin`.
+Run `ORCA_GUI_DESIGN=1 python3 oracle/gui/flow.py /tmp/design` and
+`/tmp/cad-ref /tmp/design/design.bin` for a GUI backup replay. The window has
+a planar editor and an isometric body preview. Full sketch tools, face picking,
+assembly, constraint editing and the upstream 3D viewport remain open.
+
+On Unix, enable Design and set `ORCA_CAD_MCP` to an unused local socket
+path (`1` selects `/tmp/orca-cad-mcp.sock`). The JSON-RPC 2.0 protocol uses
+one request per line, up to 16 MiB. Use `describe_scene` to read the current
+generation and send it with edits. `describe_tools` lists the supported
+subset of upstream descriptors. Other supported calls are `set_variable`,
+`set_feature_expr` and sketch begin, add, describe, select, construction,
+delete, cancel and commit. Geometry support matches the window. Sketch reports
+omit SolveSpace degrees of freedom and loop diagnostics. Topology queries,
+measurement, mass properties, import and remaining actions are unavailable.
+Run the Design flow with `ORCA_GUI_MCP=1 ORCA_CAD_REFERENCE=/tmp/cad-ref`
+in addition to `ORCA_GUI_DESIGN=1` to exercise the live socket and replay
+the resulting project recipe.

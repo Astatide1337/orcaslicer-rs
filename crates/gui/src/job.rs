@@ -35,6 +35,9 @@ impl Scene {
             p.presets.clone_from(&source.presets);
             p.parts.clone_from(&source.parts);
         }
+        if let Some(bytes) = &self.cad {
+            p.parts.insert(crate::design::RECIPE.into(), (**bytes).clone());
+        }
         self.details.apply(&mut p);
         if pictures {
             for (i, plate) in self.plates.plates.iter().enumerate() {

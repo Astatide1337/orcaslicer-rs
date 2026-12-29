@@ -46,7 +46,7 @@ def drive():
             flush(.08)
 
     def until(condition):
-        end = time.monotonic() + 60
+        end = time.monotonic() + 180
         while not condition():
             if app.poll() is not None or time.monotonic() > end:
                 raise RuntimeError('Window closed or operation timed out')
@@ -82,6 +82,12 @@ def drive():
             plugin = root / 'OrcaSlicer/orca_plugins/Probe'
             plugin.mkdir(parents=True)
             (plugin / 'Probe.py').write_bytes(Path('oracle/plugins/fixture.py').read_bytes())
+        if os.environ.get("ORCA_GUI_DESIGN"):
+            config = root / "OrcaSlicer/OrcaSlicer.conf"
+            if os.environ.get("ORCA_GUI_MCP"):
+                env["ORCA_CAD_MCP"] = str(root/"design.sock")
+            config.parent.mkdir()
+            config.write_text(json.dumps({"app": {"version": "2.5.5", "enable_cad_feature": True, "backup_switch": True, "backup_interval": "1"}}))
         app = subprocess.Popen([program, cube], env=env, cwd=root)
         try:
             if device:
@@ -98,8 +104,12 @@ def drive():
                             'nozzle_target_temper': 220, 'chamber_temper': 32, 'fan_gear': 4210816,
                             'layer_num': 9, 'total_layer_num': 20, 'mc_remaining_time': 11,
                             'subtask_name': cube.name, 'hms': [{'attr': 0x0C000200, 'code': 0x10001}],
-                            'ams': {'ams': [{'id': '0', 'tray': [{'id': '1', 'tray_type': 'PLA',
-                                                                 'tray_color': '00FF00FF'}]}]}}
+                            'ams': {'ams_exist_bits': '1', 'tray_exist_bits': '2', 'tray_now': '1',
+                                    'ams': [{'id': '0', 'humidity_raw': '29', 'temp': '25.5',
+                                             'tray': [{'id': '0'}, {'id': '1', 'tray_type': 'PLA',
+                                                       'tray_info_idx': 'GFL99', 'remain': 67,
+                                                       'nozzle_temp_min': '190', 'nozzle_temp_max': '230',
+                                                                 'tray_color': '00FF00FF'}, {'id': '2'}, {'id': '3'}]}]}}
                     client.sendall((json.dumps({'print': data}) + '\n').encode())
                 report('RUNNING')
             time.sleep(4)
@@ -173,6 +183,103 @@ def drive():
             until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_ROWS'):
+                click(112, 145, 3)
+                capture('row_menu')
+                click(153, 330)
+                flush(.6)
+                capture('rename')
+                control = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
+                test.XTestFakeKeyEvent(display, control, 1, 0)
+                key('a')
+                test.XTestFakeKeyEvent(display, control, 0, 0)
+                for c in 'shell':
+                    key(c)
+                key('Return')
+                flush(.6)
+                capture('renamed')
+                def shortcut(letter):
+                    test.XTestFakeKeyEvent(display, control, 1, 0)
+                    key(letter)
+                    test.XTestFakeKeyEvent(display, control, 0, 0)
+                    flush(.6)
+
+                shortcut('k')
+                click(68, 166, 3)
+                click(112, 351)
+                shortcut('a')
+                for c in 'insert':
+                    key(c)
+                key('Return')
+                flush(.5)
+                capture('clone')
+                order = '94x40+45+135'
+                before = region(order)
+                test.XTestFakeMotionEvent(display, -1, 69, 166, 0)
+                flush(.35)
+                test.XTestFakeButtonEvent(display, 1, 1, 0)
+                flush(.25)
+                for y in [158, 152, 145]:
+                    test.XTestFakeMotionEvent(display, -1, 69, y, 0)
+                    flush(.25)
+                test.XTestFakeButtonEvent(display, 1, 0, 0)
+                flush(.7)
+                test.XTestFakeMotionEvent(display, -1, 112, 351, 0)
+                flush(.4)
+                if region(order) == before:
+                    raise RuntimeError('Dragging the clone left the rows unchanged')
+                capture('reordered')
+                shortcut('z')
+                until(lambda: region(order) == before)
+                capture('undo_reorder')
+                shortcut('z')
+                shortcut('z')
+                key('KP_Add')
+                flush(.6)
+                click(102, 188)
+                key('v')
+                flush(.6)
+                capture('printable')
+                box = '11x11+119+183'
+                off = region(box)
+                click(124, 188)
+                test.XTestFakeMotionEvent(display, -1, 102, 188, 0)
+                until(lambda: region(box) != off)
+                capture('rechecked')
+                print('Rename, clone, drag, undo and instance printability verified')
+                return
+            if os.environ.get('ORCA_GUI_COLOR'):
+                click(29, 349)
+                flush(.6)
+                capture('color_picker')
+                click(710, 264)
+                flush(.6)
+                capture('gradient')
+                click(408, 559)
+                until(lambda: json.loads(json.loads(config.read_text())['color_picker']['favorites']))
+                favorites = json.loads(json.loads(config.read_text())['color_picker']['favorites'])
+                favorite, = favorites
+                if favorite['type'] != 'gradient' or len(favorite['colors']) != 2:
+                    raise RuntimeError('Gradient was not saved as an ordered pair')
+                capture('favorite')
+                click(352, 580)
+                colors = [c[:7] if c.endswith('FF') else c for c in favorite['colors']]
+                def selected():
+                    return json.loads(config.read_text())['orca_presets'][0]
+                until(lambda: selected().get('filament_multi_colors') == ' '.join(colors))
+                if selected()['filament_colors'] != colors[0] or selected()['filament_color_types'] != '0':
+                    raise RuntimeError('Unexpected primary color or gradient type')
+                capture('gradient_saved')
+                click(29, 349)
+                flush(.6)
+                capture('gradient_reopened')
+                click(654, 264)
+                key('Escape')
+                flush(.6)
+                if selected()['filament_multi_colors'] != ' '.join(colors):
+                    raise RuntimeError('Cancelling an edit changed the saved gradient')
+                print('Favorite and saved gradient match', colors)
+                return
             if os.environ.get('ORCA_GUI_MODES'):
                 for x_pos, mode in [(161, 'expert'), (90, 'advanced'), (32, 'simple')]:
                     click(x_pos, 401)
@@ -240,6 +347,73 @@ def drive():
                     else:
                         key('Escape')
                     time.sleep(.4)
+                return
+            if os.environ.get("ORCA_GUI_DESIGN"):
+                if os.environ.get("ORCA_GUI_MCP"):
+                    from oracle.cad.control import exercise
+                    exercise(root/"design.sock")
+                    backup = root/"OrcaSlicer/cache/unsaved.3mf"
+                    def committed():
+                        if not backup.exists():
+                            return False
+                        with zipfile.ZipFile(backup) as archive:
+                            if "Metadata/orca_cad.bin" not in archive.namelist():
+                                return False
+                            recipe = archive.read("Metadata/orca_cad.bin")
+                            if int.from_bytes(recipe[4:8], "little") != 5:
+                                return False
+                            (output/"mcp.bin").write_bytes(recipe)
+                            return True
+                    until(committed)
+                    if ref := os.environ.get("ORCA_CAD_REFERENCE"):
+                        import math
+                        fields = subprocess.check_output([ref, output/"mcp.bin"], text=True).split()
+                        if (fields[:2] != ["5", "2"] or abs(float(fields[2])-8*6*12) > 1e-8
+                                or abs(float(fields[3])-math.pi*(20**2-10**2)*10) > 1e-8):
+                            raise ValueError(fields)
+                        print("C++ socket replay matched bytes, features, bodies, volumes:", fields)
+                    capture("mcp")
+                    return
+                click(168, 43)
+                time.sleep(1)
+                capture("design")
+                test.XTestFakeMotionEvent(display, -1, 565, 320, 0)
+                flush(.3)
+                test.XTestFakeButtonEvent(display, 1, 1, 0)
+                flush(.3)
+                test.XTestFakeMotionEvent(display, -1, 765, 470, 0)
+                flush(.4)
+                test.XTestFakeButtonEvent(display, 1, 0, 0)
+                flush(.5)
+                capture("sketch")
+                click(278, 82)
+                time.sleep(.5)
+                capture("solid")
+                click(630, 82)
+                time.sleep(1)
+                capture("sent")
+                backup = root/"OrcaSlicer/cache/unsaved.3mf"
+                def sent():
+                    if not backup.exists():
+                        return False
+                    with zipfile.ZipFile(backup) as project:
+                        if "Metadata/orca_cad.bin" not in project.namelist():
+                            return False
+                        recipe = project.read("Metadata/orca_cad.bin")
+                        if int.from_bytes(recipe[4:8], "little") != 2:
+                            return False
+                        if len([p for p in project.namelist() if p.startswith("3D/Objects/")]) < 2:
+                            return False
+                        (output/"design.bin").write_bytes(recipe)
+                        return True
+                until(sent)
+                if ref := os.environ.get("ORCA_CAD_REFERENCE"):
+                    fields = subprocess.check_output([ref, output/"design.bin"], text=True).split()
+                    # 200 x 150 px at 5 px/mm, 10 mm deep.
+                    if fields[:2] != ["2", "1"] or abs(float(fields[2])-40*30*10) > 1e-8:
+                        raise ValueError(fields)
+                    print("C++ replay matched bytes, features, bodies, volume:", fields)
+                print("Design backup contains two features and the additional object")
                 return
             if os.environ.get('ORCA_GUI_HINT'):
                 click(285, 10)
@@ -367,11 +541,37 @@ def drive():
                 click(81, 424)
                 if json.loads(stream.readline())['print']['command'] != 'resume':
                     raise RuntimeError('Resume not delivered')
+                click(36, 450)
+                for node in ['chamber_light', 'chamber_light2']:
+                    light = json.loads(stream.readline())['system']
+                    if light != {'command': 'ledctrl', 'sequence_id': str(20002 + int(node.endswith('2'))),
+                                 'led_node': node, 'led_mode': 'on', 'led_on_time': 500,
+                                 'led_off_time': 500, 'loop_times': 1, 'interval_time': 1000}:
+                        raise RuntimeError(('LED differs', light))
                 click(294, 84)
                 capture('hms')
                 click(227, 85)
                 report('IDLE')
                 time.sleep(1)
+                click(734, 520)
+                capture('selected')
+                click(792, 580)
+                capture('material')
+                click(50, 302)
+                command = json.loads(stream.readline())['print']
+                if command != {'command': 'ams_filament_setting', 'sequence_id': '20004',
+                               'ams_id': 0, 'slot_id': 1, 'tray_id': 1, 'tray_info_idx': 'GFL99',
+                               'setting_id': '', 'tray_color': '00FF00FF', 'tray_type': 'PLA',
+                               'nozzle_temp_min': 190, 'nozzle_temp_max': 230}:
+                    raise RuntimeError(('AMS material differs', command))
+                for i, (x_pos, target) in enumerate([(840, 1), (890, 255)]):
+                    click(x_pos, 580)
+                    command = json.loads(stream.readline())['print']
+                    if command != {'command': 'ams_change_filament', 'sequence_id': str(20005 + i),
+                                   'curr_temp': 210, 'tar_temp': 210, 'ams_id': 0,
+                                   'slot_id': target, 'target': target}:
+                        raise RuntimeError(('AMS change differs', command))
+                print('AMS material, load and unload verified')
                 click(36, 420)
                 capture('mapping')
                 click(40, 197)

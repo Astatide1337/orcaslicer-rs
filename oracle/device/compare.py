@@ -45,7 +45,7 @@ def cases(seed, count):
         steps = []
         for j in range(8):
             status = {"upgrade_state":{"status":rng.choice(["DOWNLOADING", "FLASHING", "UPGRADE_SUCCESS", "IDLE"]),
-                                       "progress":str(rng.randrange(101)), "new_version_state":j % 3}}
+                                       "progress":str(rng.randrange(101)), "new_version_state":j % 3, "err_code":-(j%5)}}
             if rng.randrange(2):
                 status["upgrade_state"]["dis_state"] = rng.randrange(4)
             if rng.randrange(2):
@@ -55,7 +55,7 @@ def cases(seed, count):
             if rng.randrange(2):
                 status["cfg"] = rng.choice(["00","04"])
             steps.append(status)
-        yield {"upgrade":steps,"lan":i % 2 == 0}
+        yield {"upgrade":steps,"lan":i % 2 == 0,"upgrade_metrics":True}
     for i in range(count):
         reports = []
         for j in range(rng.randint(2, 20)):
@@ -143,6 +143,100 @@ def cases(seed, count):
         yield {"sequence": rng.randrange(1 << 30), "pa_history": [
             reply, {"query": query}, reply, {"filaments": []}, {"reset": True}, reply]}
 
+    for i in range(28):
+        reports = []
+        kind = i % 6
+        unit_id = "128" if kind == 4 else str(i % 4)
+        bit = 12 if kind == 5 else 4 if kind == 4 else int(unit_id)
+        tray_bit = 24 if kind == 5 else 16 if kind == 4 else 4 * int(unit_id)
+        for j in range(5):
+            info = kind | ((j % 4) << 4) | (rng.choice([0, 1, 14]) << 8) | (rng.randrange(1 << 10) << 18)
+            unit = {"id":unit_id, "info":hex(info), "display_name":f"AMS {i}", "temp":rng.choice(["24","30.5","-3.75"]),
+                    "humidity":str(rng.randrange(8)), "dry_time":rng.randrange(400),
+                    "dry_sf_reason":[0, rng.randrange(11)]}
+            if j % 2 == 0:
+                unit["dry_setting"] = {"dry_filament":"PLA", "dry_temperature":55}
+                unit["tray"] = [{"id":str(k), "tray_info_idx":"GFS01" if j == 0 else "GFA00",
+                                 "tray_type":"PLA", "tray_color":"FFAABBFF", "setting_id":"preset",
+                                 "tray_weight":"1000", "nozzle_temp_min":"210", "k":0.0125, "cali_idx":j}
+                                for k in range(4 if j == 0 else 2)]
+            reports.append({"ams":{"ams":[unit] if j < 4 else [], "ams_exist_bits":hex(1 << bit),
+                                   "tray_exist_bits":hex(15 << tray_bit), "tray_read_done_bits":"1",
+                                   "tray_reading_bits":"2", "tray_is_bbl_bits":"3",
+                                   "insert_flag":True, "power_on_flag":False, "cali_stat":j,
+                                   "cfs":[1,2,9] if j == 0 else [], "version":1}, "key_only":j == 1})
+        if i % 2 == 0:
+            reports[0]["aux"] = "20000000"
+            reports[0]["device"] = {"fila_switch":{"in":[-1,(int(unit_id)<<8)|1],"out":[14,1],"stat":1,"info":i%3}}
+            reports[4]["aux"] = "0"
+        reports.extend([{"agent":{"units":[{"id":"6","type":"n3s","extruder":1,
+                            "humidity_percent":20,"dry_time_min":12,
+                            "slots":[{"index":0,"loaded":True,"material":"PETG","preset_id":"test",
+                                      "colors":["FFFFAAFF","ABABCDEF"],"weight_g":530,"diameter_mm":1.75}]}],
+                            "external":[{"extruder":1,"loaded":True,"material":"ASA","color":"FFFFAAFF"}]}},
+                        {"agent":{"units":[{"id":"6","type":"ams"}]}},
+                        {"agent":{"units":[],"external":[]}}])
+        yield {"ams_reports":reports,"observe_switch":True,"remote":i % 3 != 0,"track":i % 2 == 0,"lite":i % 2 == 1,
+               "backup":[rng.randrange(1 << 32),0,15 << 24], "sequence":i + 100,
+               "dry_controls":[[], [int(unit_id), "PLA", 54, 6, i % 2 == 0, 40, False], [int(unit_id)]]}
+
+    for i in range(22):
+        steps = [{"time":100,"record":True,"timelapse":True,"resolution":"1080p","check":["internal",i]}]
+        for j in range(8):
+            steps.append({"time":100+j, "print":{"ipcam":{"ipcam_dev":str(j % 2),"timelapse":"disable",
+                         "ipcam_record":"disable","resolution":"720p","resolution_supported":["360p","720p","1080p"],
+                         "virtual_camera":"enabled","liveview":{"local":rng.choice(["none","local","rtsp","unknown"]),
+                                                                "remote":rng.choice(["tutk","agora","tutk_agaro"])},
+                         "file":{"local":"local","remote": "agora","model_download":"enabled"},
+                         "rtsp_url":rng.choice(["","disable","rtsps://mock","rtsp://mock"]),
+                         **({"stream_url":"mock-stream","tutk_server":"ok"} if j % 2 == 0 else {})}}})
+        steps.extend([{"time":111,"camera":{"command":"ipcam_get_media_info","sub_command":"is_timelapse_storage_enough",
+                      "result":i%2,"is_enough":i%2==0,"file_count":i}},
+                      {"time":113,"delete":["external",i],"camera":{"command":"ipcam_record_set","control":"enable"}}])
+        yield {"camera_steps":steps,"sequence":i*10}
+
+    for i in range(24):
+        dynamic = i % 2 == 0
+        sequence = rng.randrange(30000, 40000)
+        groups = [[j, j%2, rng.choice(["0.4","0.60","0.8"]), rng.randrange(3)] for j in range(4)]
+        filaments = [{"id":j,"ams":j%2,"slot":j,"category":f"FA-{j}","color":"FFAABBFF",
+                      "groups":[groups[j],groups[(j+1)%4]] if j % 3 == 0 else [groups[j]]} for j in range(4)]
+        inventory = [{"position":position,"diameter":rng.choice(["0.4","0.6"]),"flow":"Standard","wear":0.125,
+                      "category":"F1000","color":"FFFFAAFF"} for position in [0,1,16,18]]
+        def reply(seq):
+            return {"command":"get_auto_nozzle_mapping","sequence_id":str(seq),"result":"success",
+                    "version":int(dynamic),"errno":0,"reason":"","type":"auto","mapping":[17,1,18,0],"detail":{"mock":i}}
+        yield {"rack_mapping":{"sequence":sequence,"dynamic":dynamic,"groups":groups + groups[:1],
+                 "inventory":inventory,"filaments":filaments,"calibration":i%3,"pa":i%2,
+                 "order":[2,1,0,2,3,1] if i%4 else [],
+                 "volume":[[[rng.randrange(25,400) for _ in range(4)] for _ in range(4)] for _ in range(2)],
+                 "replies":[reply(sequence-1),reply(sequence),reply(sequence),
+                            {"edit":[0,1]},{"edit":[2,0]},{"edit":[3,18]},{"edit":[9,0]}],
+                 **({"replacement":17} if i%3 else {})}}
+    for i in range(24):
+        yield {"calibration_commands":[
+            {"extruder":j%2,"tray":j,"ams":j//4,"slot":j%4,"bed":55,"temp":210,"diameter":rng.choice([0.2,0.4,0.6,0.8]),
+             "flow":(i+j)%4,"filament":f"材料-{j}","setting":f"GFA00-{j}","speed":12.8125,
+             "ratio":0.984375,"name":f"PA {i}","index":j-1,"k":0.046875,"n":1.5,"pos":j-1,"sn":f"ABC-{j}"}
+            for j in range(1+i%4)],"mode":i%3,"auto":i%2==1,"sequence":200+i*10}
+    for i in range(48):
+        yield {"axis_move":{
+            "sequence":rng.randrange(10000),"core_xy":i%2==0,"printing":i%3!=0,
+            "reports":[{"fun":"0","home_flag":i%8},{"home_flag":(i+1)%8},{"fun":format(1<<32,"x")},
+                       {"fun":format(1<<38,"x")},{"fun":format((1<<32) | (1<<38),"x")},{}],
+            "move":[["X","Y","Z","E","U"][i%5],rng.choice([1,0.5,2.0]),rng.choice([-10,-2.5,-1,0,0.25,1,10,25]),rng.randrange(300,4000)]
+        }}
+    for i in range(48):
+        yield {"filament_advisories":{
+            "normal":i%4!=1,"extruders":2 if i%3 else 1,
+            "mapped":[[rng.choice([None,0,1]) for _ in range(i%4)] for _ in range(i%3+1)],
+            "detect":[i%5!=0,i%3] if i%4 else None,
+            "filaments":[rng.choice(["","GFU00","GFA11","GFU98","GFS01"]) for _ in range(i%5)],
+            "diameters":[rng.choice([0.2,0.29999,0.3,0.4,0.49999,0.5,0.6]) for _ in range(i%3)]
+        }}
+    for bits in range(32):
+        yield {"track_gate": [bool(bits & (1 << i)) for i in range(5)]}
+
 
 def run(binary, inputs):
     text = "".join(json.dumps(case, ensure_ascii=False) + "\n" for case in inputs)
@@ -150,6 +244,18 @@ def run(binary, inputs):
     result = [json.loads(line) for line in process.stdout.splitlines()]
     assert len(result) == len(inputs)
     return result
+
+def first_difference(left, right, path=""):
+    if isinstance(left, dict) and isinstance(right, dict) and left.keys() == right.keys():
+        for key in left:
+            if left[key] != right[key]:
+                return first_difference(left[key], right[key], f"{path}/{key}")
+    if isinstance(left, list) and isinstance(right, list) and len(left) == len(right):
+        for index, (a, b) in enumerate(zip(left, right, strict=True)):
+            if a != b:
+                return first_difference(a, b, f"{path}/{index}")
+    return path, left, right
+
 
 
 def main():
@@ -167,10 +273,30 @@ def main():
         inputs, expected = zip(*json.loads(Path(__file__).with_name("fixtures.json").read_text()), strict=True)
     actual = run(args.rust, inputs)
     for i, (left, right) in enumerate(zip(expected, actual, strict=True)):
-        assert left == right, (i, inputs[i], left, right)
+        assert left == right, (i, first_difference(left, right))
     if args.record:
         assert args.reference
-        args.record.write_text(json.dumps(list(zip(inputs[:3] + inputs[12:15] + inputs[24:27] + inputs[36:39] + inputs[56:59] + inputs[68:71] + inputs[-4:], expected[:3] + expected[12:15] + expected[24:27] + expected[36:39] + expected[56:59] + expected[68:71] + expected[-4:], strict=True)), ensure_ascii=False) + "\n")
+        indices = [index for start in (0, 12, 24, 36, 56, 68) for index in range(start, start + 3)
+                   if index < len(inputs)]
+        indices += [i for i, entry in enumerate(inputs) if "pa_history" in entry][-4:]
+        indices += [i for i, entry in enumerate(inputs) if "ams_reports" in entry][-4:]
+        indices += [i for i, entry in enumerate(inputs) if "camera_steps" in entry][-4:]
+        indices += [i for i, entry in enumerate(inputs) if "rack_mapping" in entry][-4:]
+        indices += [i for i, entry in enumerate(inputs) if "track_gate" in entry][-4:]
+        indices += [i for i, entry in enumerate(inputs) if "filament_advisories" in entry][-4:]
+        indices += [i for i, entry in enumerate(inputs) if "axis_move" in entry][-4:]
+        indices += [i for i, entry in enumerate(inputs) if "calibration_commands" in entry][-4:]
+        # The window test replays local printers and needs one that resumes and one that refuses.
+        local = [i for i, entry in enumerate(inputs)
+                 if entry.get("discovery", {}).get("connect_type", "cloud") != "cloud"]
+        resumes = {i: any(json.loads(row[0]).get("print", {}).get("command") == "resume"
+                          for row in expected[i]["commands"]) for i in local}
+        for outcome in (True, False):
+            if not any(resumes.get(i) == outcome for i in indices):
+                indices.append(next(i for i in local if resumes[i] == outcome))
+        selected = [(inputs[i], expected[i]) for i in indices]
+        args.record.write_text(json.dumps(selected, ensure_ascii=False) + "\n")
+
     print(f"{len(inputs)}/{len(inputs)} device sequences matched")
 
 

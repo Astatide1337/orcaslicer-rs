@@ -1,0 +1,156 @@
+{
+  "app": "Orca CAD",
+  "id_lifetime": "Global face and edge ids are indices into the CURRENT topology and expire the moment a feature rebuilds the model. Reading the scene once and then issuing several operations addresses the wrong edge on every call after the first, and does NOT error, because a stale id still names a real edge. Either re-read query_topology before each id-taking call, or pass the 'generation' you were given back with the call and have it refused if the model has moved on.",
+  "protocol": "jsonrpc-2.0",
+  "slice": 5,
+  "tools": [
+    {
+      "name": "describe_tools",
+      "params": [],
+      "summary": "List callable tools and their parameters."
+    },
+    {
+      "name": "describe_scene",
+      "params": [],
+      "summary": "Feature tree + per-body bounding boxes of the Design document."
+    },
+    {
+      "name": "extrude",
+      "params": [
+        {
+          "default": 20,
+          "min": 0.01,
+          "name": "width",
+          "type": "number",
+          "unit": "mm"
+        },
+        {
+          "default": 20,
+          "min": 0.01,
+          "name": "height",
+          "type": "number",
+          "unit": "mm"
+        },
+        {
+          "default": 10,
+          "min": 0.01,
+          "name": "distance",
+          "type": "number",
+          "unit": "mm"
+        },
+        {
+          "default": "XY",
+          "enum": [
+            "XY",
+            "XZ",
+            "YZ"
+          ],
+          "name": "plane",
+          "type": "string"
+        },
+        {
+          "default": [],
+          "description": "optional closed contour [[x,y],...] in plane mm; overrides width/height",
+          "name": "profile",
+          "type": "array"
+        },
+        {
+          "default": "new",
+          "enum": [
+            "new"
+          ],
+          "name": "boolean",
+          "type": "string"
+        },
+        {
+          "default": "blind",
+          "enum": [
+            "blind",
+            "symmetric",
+            "two_sided",
+            "through_all"
+          ],
+          "name": "end",
+          "type": "string"
+        },
+        {
+          "default": 0,
+          "description": "second-side depth when end=two_sided (else falls back to distance)",
+          "name": "distance2",
+          "type": "number",
+          "unit": "mm"
+        },
+        {
+          "default": false,
+          "name": "flip",
+          "type": "boolean"
+        }
+      ],
+      "summary": "Extrude a profile to a depth. Give an explicit closed `profile` (list of [x,y]) or default to a centred width x height rectangle. End conditions match Onshape."
+    },
+    {
+      "name": "revolve",
+      "params": [
+        {
+          "default": 20,
+          "min": 0.01,
+          "name": "width",
+          "type": "number",
+          "unit": "mm"
+        },
+        {
+          "default": 10,
+          "min": 0.01,
+          "name": "height",
+          "type": "number",
+          "unit": "mm"
+        },
+        {
+          "default": 360,
+          "name": "angle",
+          "type": "number",
+          "unit": "deg"
+        },
+        {
+          "default": 0,
+          "enum": [
+            0,
+            1
+          ],
+          "name": "axis",
+          "type": "integer"
+        },
+        {
+          "default": false,
+          "name": "flip",
+          "type": "boolean"
+        },
+        {
+          "default": "XY",
+          "enum": [
+            "XY",
+            "XZ",
+            "YZ"
+          ],
+          "name": "plane",
+          "type": "string"
+        },
+        {
+          "default": [],
+          "description": "optional closed contour [[x,y],...] in plane mm; overrides width/height",
+          "name": "profile",
+          "type": "array"
+        },
+        {
+          "default": "new",
+          "enum": [
+            "new"
+          ],
+          "name": "boolean",
+          "type": "string"
+        }
+      ],
+      "summary": "Revolve a profile about a plane axis. Give an explicit `profile` offset from the axis (or a rectangle) — angle degrees about axis 0=plane X / 1=plane Y."
+    }
+  ]
+}

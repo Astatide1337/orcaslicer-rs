@@ -9,7 +9,7 @@ choices!(ExtrudeEnd { Blind, Symmetric, TwoSided, ThroughAll, UpToFace, UpToVert
 choices!(FaceGroup { Top, Bottom, Lateral, All });
 choices!(SketchConstraintType { Fix, Coincident, Horizontal, Vertical, Distance, LockX, LockY, EqualLength, Parallel, Perpendicular, Concentric, Tangent, Midpoint, Symmetric, Angle, Radius, Diameter, PointOnLine, PointOnObject, EqualRadius, Collinear, DistanceX, DistanceY, SymmetricAboutY, SymmetricAboutX });
 choices!(SketchPointRole { P0, P1, Center });
-record!(Feature {
+feature! {
 kind:CadFeatureType = CadFeatureType::Sketch,
 name:String = Default::default(),
 enabled:bool = true,
@@ -149,6 +149,7 @@ mate_angle:f64 = 0.0,
 mate_flip:bool = false,
 coordsys_face_kind:i32 = -1,
 coordsys_face_edges:i32 = -1,
+; // fields added after v4
 thread_major_nominal:bool = false,
 pattern_inclusive:bool = false,
 dressup_edges:Vec<i32> = Default::default(),
@@ -156,4 +157,4 @@ text_string:String = Default::default(),
 text_font:String = Default::default(),
 text_height:f64 = 0.0,
 revolve_axis_entity:i32 = -1,
-});
+}

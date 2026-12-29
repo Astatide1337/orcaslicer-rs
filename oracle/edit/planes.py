@@ -16,3 +16,16 @@ for i in range(int(sys.argv[2])):
     r = rng.uniform(0.5,40)
     print(r, rng.uniform(1,50), rng.choice([12,16,32,64]), "r", 0, 0, 0,r,0,
           *(rng.uniform(-3,3) for _ in range(12)))
+
+# Extruded stadiums mix two circular arcs with two straight sides. Dropping
+# the closing wall exercises the native plane failure path.
+import math
+for i in range(int(sys.argv[2])):
+    radius, half, height = [rng.uniform(1, 35) for _ in range(3)]
+    steps = rng.choice([4, 6, 8, 12, 16])
+    outline = []
+    for sign in (1, -1):
+        for j in range(steps + 1):
+            a = (j / steps - .5) * math.pi
+            outline.extend([sign * (half + radius * math.cos(a)), sign * radius * math.sin(a)])
+    print(len(outline)//2, height, 0, 'open' if i % 3 == 0 else 'arc', *outline)

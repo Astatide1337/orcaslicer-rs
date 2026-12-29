@@ -5,7 +5,7 @@ root=$PWD
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/agent-device-oracle.XXXXXXXX")
 trap 'rm -r -- "$tmp"' EXIT
 mkdir "$tmp/source"
-cp oracle/device/{main.cpp,headless.hpp,mapping.hpp,calibration.hpp,preflight.hpp} "$tmp/source"
+cp oracle/device/{main.cpp,headless.hpp,mapping.hpp,calibration.hpp,preflight.hpp,ams.hpp,ams_replay.inc,rack.hpp,rack_replay.inc} "$tmp/source"
 cp "${ORCA_REFERENCE_SOURCE:-$HOME/.local/share/orcaslicer-rs/reference}/src/slic3r/GUI/DeviceCore/DevFilaBlackList.h" "$tmp/source"
 python3 oracle/device/prepare.py "${ORCA_REFERENCE_SOURCE:-$HOME/.local/share/orcaslicer-rs/reference}" "$tmp/source"
 export ORCA_AGENT_TASK=hosts CARGO_BUILD_JOBS=2 CARGO_NET_OFFLINE=true CARGO_INCREMENTAL=0

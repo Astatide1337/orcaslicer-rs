@@ -5,7 +5,10 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::{AmsInventory, Calibration, NozzleRackState, PrinterConfig, Storage, UpgradeState, decoder::PushDecoder};
+use crate::{
+    AmsInventory, Calibration, NozzleRackState, PrinterConfig, RackFlushData, Storage, UpgradeState,
+    decoder::PushDecoder,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct HmsItem {
@@ -42,6 +45,8 @@ pub struct NozzleReading {
 pub struct MachineStatus {
     #[serde(skip)]
     decoder: PushDecoder,
+    #[serde(skip)]
+    pub axis: crate::AxisState,
     pub progress: i32,
     pub remaining_seconds: i32,
     pub stage: i32,
@@ -61,16 +66,23 @@ pub struct MachineStatus {
     pub lan_mode: bool,
     pub firmware_refresh_requested: bool,
     pub camera: BTreeMap<String, Value>,
+    pub camera_state: crate::CameraState,
     pub ams: Value,
     pub ams_inventory: AmsInventory,
     pub legacy_ams_lite: bool,
     pub has_filament_track_switch: bool,
+    pub checks_track_switch: bool,
+    pub track_switch: crate::TrackSwitch,
+    pub supports_remote_dry: bool,
+    pub supports_filament_edit_during_print: bool,
     pub external_trays: Value,
     pub nozzles: Vec<NozzleReading>,
     pub nozzle_holder: Value,
     pub nozzle_rack: NozzleRackState,
+    pub rack_mapping: crate::RackMapping,
     pub storage: Storage,
     pub extruders: Value,
+    pub filament_backup: Vec<(i32, Vec<u32>)>,
     pub calibration: Calibration,
     pub supports_modern_calibration: bool,
     pub supports_nozzle_rack: bool,
@@ -91,11 +103,35 @@ impl MachineStatus {
         self.decoder.needs_snapshot()
     }
 
+    pub fn backup_slots_except(&self, current: (i32, i32)) -> Vec<(i32, i32)> {
+        let slots = self.ams_inventory.tray_slots();
+        self.filament_backup
+            .iter()
+            .flat_map(|(_, groups)| groups)
+            .flat_map(|mask| crate::backup_tray_ids(*mask))
+            .filter_map(|tray| slots.get(&tray).copied())
+            .filter(|slot| *slot != current)
+            .collect()
+    }
+
     pub fn configure(&mut self, config: &PrinterConfig, firmware: &str) {
         self.decoder.configure(config.settings_for_firmware(firmware));
     }
 
     pub fn apply(&mut self, source: &str) -> Result<(), serde_json::Error> {
+        self.apply_at(source, crate::camera::now_seconds())
+    }
+
+    pub fn apply_at(&mut self, source: &str, now: i64) -> Result<(), serde_json::Error> {
+        self.apply_at_with_rack_flush(source, now, None)
+    }
+
+    pub fn apply_at_with_rack_flush(
+        &mut self,
+        source: &str,
+        now: i64,
+        flush: Option<&RackFlushData<'_>>,
+    ) -> Result<(), serde_json::Error> {
         let Some(message) = self.decoder.restore(serde_json::from_str(source)?) else {
             return Ok(());
         };
@@ -122,18 +158,48 @@ impl MachineStatus {
         }
         let print = &message["print"];
         if print["command"] == "push_status" {
+            self.camera_state.apply(print, now);
             self.push_status(print);
         }
+        if let Some(flush) = flush {
+            self.rack_mapping.apply_with_flush(print, flush);
+        } else {
+            self.rack_mapping.apply(print);
+        }
+        self.camera_state.apply_reply(&message["camera"], now);
         self.calibration.apply(print, self.supports_modern_calibration.then_some(&self.ams_inventory));
         Ok(())
     }
 
     fn push_status(&mut self, print: &Value) {
+        self.axis.apply(print);
         if let Some(flags) = print["fun"].as_str().filter(|flags| !flags.is_empty()) {
             let bits = u64::from_str_radix(flags.trim_start_matches("0x"), 16).unwrap_or_default();
             self.supports_modern_calibration = bits & (1 << 40) != 0;
             self.supports_nozzle_rack = bits & (1 << 60) != 0;
         }
+        if let Some(flags) = print["fun2"].as_str().filter(|flags| !flags.is_empty()) {
+            self.checks_track_switch = flags
+                .as_bytes()
+                .iter()
+                .rev()
+                .nth(4)
+                .and_then(|digit| char::from(*digit).to_digit(16))
+                .is_some_and(|digit| digit & 8 != 0);
+            self.supports_remote_dry = flags
+                .as_bytes()
+                .iter()
+                .rev()
+                .nth(1)
+                .and_then(|digit| char::from(*digit).to_digit(16))
+                .is_some_and(|digit| digit & 2 != 0);
+        }
+        if let Some(flags) = int(&print["flag3"]) {
+            self.supports_filament_edit_during_print = flags & (1 << 3) != 0;
+        }
+        self.track_switch.installed = self.has_filament_track_switch;
+        self.track_switch.apply(print);
+        self.has_filament_track_switch = self.track_switch.installed;
         self.storage.apply(print);
         self.firmware_refresh_requested = self.upgrade.apply(print, self.lan_mode);
         self.nozzle_rack.apply(print);
@@ -179,6 +245,21 @@ impl MachineStatus {
         }
         if let Some(extruders) = device.get("extruder") {
             self.extruders.clone_from(extruders);
+            self.filament_backup = extruders["info"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|row| {
+                    let id = int(&row["id"])?;
+                    let backup = row["filam_bak"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|id| id.as_i64().map(|id| id as u32).or_else(|| id.as_u64().map(|id| id as u32)))
+                        .collect();
+                    Some((id, backup))
+                })
+                .collect();
             if let Some(extruder) = int(&extruders["state"])
                 .map(|bits| (bits >> 4) & 15)
                 .and_then(|active| extruders["info"].as_array()?.iter().find(|ext| int(&ext["id"]) == Some(active)))
@@ -255,7 +336,13 @@ impl MachineStatus {
         }
         if let Some(ams) = print.get("ams") {
             self.ams.clone_from(ams);
-            self.ams_inventory.apply(ams, self.legacy_ams_lite, self.has_filament_track_switch);
+            self.ams_inventory.apply_report(
+                ams,
+                self.legacy_ams_lite,
+                self.has_filament_track_switch,
+                self.supports_remote_dry,
+                false,
+            );
         }
         if let Some(trays) = print.get("vir_slot").filter(|value| value.is_array()).or_else(|| print.get("vt_tray")) {
             self.external_trays.clone_from(trays);
@@ -294,7 +381,7 @@ fn progress(input: &str) -> Option<i32> {
     if input.starts_with('+') { None } else { input.parse().ok() }
 }
 
-fn decimal_prefix(input: &str) -> Option<i32> {
+pub(crate) fn decimal_prefix(input: &str) -> Option<i32> {
     let input = input.trim_start_matches(|c: char| c.is_ascii_whitespace());
     let digits = input.trim_start_matches(['+', '-']).bytes().take_while(u8::is_ascii_digit).count();
     let sign = usize::from(input.starts_with(['+', '-']));

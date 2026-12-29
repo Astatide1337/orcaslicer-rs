@@ -3,9 +3,30 @@
 #include "libslic3r/CAD/CadDocument.hpp"
 #include "libslic3r/CAD/SketchConstraints.hpp"
 #include <iostream>
+#include <fstream>
 #include <iomanip>
 using namespace Slic3r;
-int main(){
+int main(int argc, char** argv){
+    if (argc == 2 || argc == 3) {
+        std::ifstream file(argv[1], std::ios::binary);
+        std::string recipe((std::istreambuf_iterator<char>(file)), {});
+        CadDocument doc;
+        bool ok = doc.deserialize_recipe(recipe);
+        if (argc == 3 && std::string(argv[2]) == "--normalize") {
+            // The upstream v4/v5 fixtures contain features whose geometry may
+            // fail. Compare the deserialized feature records independently.
+            if (doc.features.empty()) return 7;
+            std::cout << doc.serialize_recipe();
+            return 0;
+        }
+        if (!ok || !doc.recompute()) return 5;
+        if (doc.serialize_recipe() != recipe) return 6;
+        std::cout << doc.features.size() << " " << doc.bodies.size();
+        for (const auto& body : doc.bodies)
+            std::cout << " " << std::setprecision(17) << GeometryEngine::mass_properties(body.shape).volume;
+        std::cout << "\n";
+        return 0;
+    }
     int kind; double x,y,w,h,z;
     while(std::cin>>kind>>x>>y>>w>>h>>z){
         CadDocument d;
