@@ -44,14 +44,22 @@ fn upload_octoprint(
     let agent = http::agent(connection)?;
     test_on(&agent, connection, name)?;
 
+    upload_after_test(&agent, connection, name == "OctoPrint", upload, observer)
+}
+
+pub(crate) fn upload_after_test(
+    agent: &ureq::Agent,
+    connection: &Connection,
+    plate_index: bool,
+    upload: &Upload,
+    observer: &mut dyn UploadObserver,
+) -> Result<()> {
     let print = if upload.action == PostUploadAction::StartPrint { "true" } else { "false" };
     let mut fields = vec![("print", print), ("path", upload.filename_and_path().1)];
-    if name == "OctoPrint"
-        && let Some(plate) = upload.plate_index()
-    {
+    if plate_index && let Some(plate) = upload.plate_index() {
         fields.push(("plateindex", plate));
     }
-    http::multipart(http::request(&agent, connection, "POST", "api/files/local"), &fields, upload, observer)?;
+    http::multipart(http::request(agent, connection, "POST", "api/files/local"), &fields, upload, observer)?;
     Ok(())
 }
 

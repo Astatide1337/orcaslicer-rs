@@ -1,0 +1,13 @@
+9 0 0.2 0.1 0 0 20 60 25 65 mzv
+gcode_flavor=marlin2
+layer_change_gcode=G92 E0
+machine_max_junction_deviation=0
+printable_area=0x0,300x0,300x300,0x300
+nozzle_diameter=0.6
+max_layer_height=0.44999999999999996
+machine_max_speed_x=273
+machine_max_speed_y=205
+filament_max_volumetric_speed=11
+filament_flow_ratio=1
+filament_density=1.27
+nozzle_temperature=203

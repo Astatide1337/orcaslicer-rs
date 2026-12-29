@@ -6,5 +6,6 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 cp oracle/formats/paint.hpp "$dir"
 { echo '#define FORMATS'; cat oracle/project/main.cpp; } > "$dir/main.cpp"
-sed 's/agent.task=orcaslicer-rs/agent.task=formats --memory=4g/' oracle/reference_program.sh > "$dir/build.sh"
+export ORCA_AGENT_TASK=formats
+sed 's/docker run --rm/docker run --rm --memory=4g --cpus=2/' oracle/reference_program.sh > "$dir/build.sh"
 bash "$dir/build.sh" "$dir/main.cpp" "$1"

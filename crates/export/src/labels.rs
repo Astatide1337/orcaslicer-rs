@@ -117,15 +117,25 @@ impl Exporter<'_> {
                 let placed = &object.model.instances[instance.instance];
                 if flavor == GCodeFlavor::Klipper {
                     let center = object.model.instance_bounding_box(placed, false).center();
-                    let mut hull = object
-                        .model
-                        .convex_hull_2d(placed.transform, self.scale)
-                        .map_err(|e| fail(format!("{e:?}")))?;
-                    hull.douglas_peucker(self.scale.scale(self.c.exclude_object_tolerance));
-                    let closed = hull.points.iter().chain(hull.points.first());
-                    let corners: Vec<_> = closed
-                        .map(|p| format!("[{}]", point(self.scale.unscaled(p.x), self.scale.unscaled(p.y))))
-                        .collect();
+                    let corners: Vec<_> =
+                        if matches!(self.calibration, Some((orca_calibration::Mode::PressurePattern, _))) {
+                            let [[x, y], [u, v]] = crate::placeholders::bounds(self.c.printable_area.iter().copied());
+                            // These Points are constructed in whole millimeters, already in print space.
+                            let (x, y, u, v) = (x + 25., y + 25., u - 25., v - 25.);
+                            [(x, y), (u, y), (u, v), (x, v), (x, y)]
+                                .map(|(a, b)| format!("[{},{}]", ostream_f64(a.trunc()), ostream_f64(b.trunc())))
+                                .to_vec()
+                        } else {
+                            let mut hull = object
+                                .model
+                                .convex_hull_2d(placed.transform, self.scale)
+                                .map_err(|e| fail(format!("{e:?}")))?;
+                            hull.douglas_peucker(self.scale.scale(self.c.exclude_object_tolerance));
+                            let closed = hull.points.iter().chain(hull.points.first());
+                            closed
+                                .map(|p| format!("[{}]", point(self.scale.unscaled(p.x), self.scale.unscaled(p.y))))
+                                .collect()
+                        };
                     let center = point(center[0], center[1]);
                     let corners = corners.join(",");
                     let _ = writeln!(out, "EXCLUDE_OBJECT_DEFINE NAME={name} CENTER={center} POLYGON=[{corners}]");
