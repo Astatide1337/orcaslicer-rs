@@ -664,7 +664,7 @@ src/libvgcode/src/Settings.cpp	9	partial	crates/gcode-viewer	oracle/gcode_viewer
 src/libvgcode/src/Settings.hpp	85	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/src/Shaders.hpp	700	partial	crates/gcode-viewer	oracle/gcode_viewer/image.sh
 src/libvgcode/src/ShadersES.hpp	641	todo		
-src/libvgcode/src/ToolMarker.cpp	173	todo		
+src/libvgcode/src/ToolMarker.cpp	173	partial	crates/gcode-viewer/src/render.rs	oracle/gui/flow.py
 src/libvgcode/src/ToolMarker.hpp	75	todo		
 src/libvgcode/src/Types.cpp	43	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/src/Utils.cpp	71	todo		

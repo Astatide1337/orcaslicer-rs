@@ -82,7 +82,7 @@ def drive():
                 client, _ = listener.accept()
                 client.settimeout(10)
                 fixtures = json.loads(Path('oracle/device/fixtures.json').read_text())
-                printer = next(c['discovery'] for c, _ in fixtures if c.get('discovery', {}).get('dev_id') == 'test-1')
+                printer = next(c['discovery'] for c, _ in fixtures if c.get('discovery', {}).get('connect_type') == 'lan')
                 # HMS.cpp selects its local resource by the three-byte device ID prefix.
                 printer.update(dev_id='093-loopback', dev_type='N2S')
                 client.sendall((json.dumps(printer) + '\n').encode())
@@ -97,23 +97,39 @@ def drive():
                     client.sendall((json.dumps({'print': data}) + '\n').encode())
                 report('RUNNING')
             time.sleep(4)
+            class WindowAttributes(ctypes.Structure):
+                # Xlib.h XWindowAttributes. A titled window may not yet be mapped.
+                _fields_ = [
+                    ('x', ctypes.c_int), ('y', ctypes.c_int), ('width', ctypes.c_int),
+                    ('height', ctypes.c_int), ('border', ctypes.c_int), ('depth', ctypes.c_int),
+                    ('visual', ctypes.c_void_p), ('root', ctypes.c_ulong),
+                    ('gravity_and_backing', ctypes.c_int * 4), ('planes', ctypes.c_ulong),
+                    ('pixel', ctypes.c_ulong), ('save_under', ctypes.c_int), ('colormap', ctypes.c_ulong),
+                    ('installed', ctypes.c_int), ('map_state', ctypes.c_int),
+                    ('masks', ctypes.c_long * 3), ('override', ctypes.c_int), ('screen', ctypes.c_void_p),
+                ]
+
             # Xvfb has no window manager to assign keyboard focus.
             x.XDefaultRootWindow.restype = ctypes.c_ulong
             window = ctypes.c_ulong(x.XDefaultRootWindow(display))
             parent, ancestor = ctypes.c_ulong(), ctypes.c_ulong()
             children = ctypes.POINTER(ctypes.c_ulong)()
             count = ctypes.c_uint()
-            x.XQueryTree(display, window, ctypes.byref(ancestor), ctypes.byref(parent),
-                         ctypes.byref(children), ctypes.byref(count))
-            for child in children[:count.value]:
-                name = ctypes.c_char_p()
-                x.XFetchName(display, ctypes.c_ulong(child), ctypes.byref(name))
-                if name.value == b'OrcaSlicer':
-                    x.XSetInputFocus(display, ctypes.c_ulong(child), 2, 0)
-                    flush(.2)
-                    break
-            else:
-                raise RuntimeError('No OrcaSlicer window on Xvfb')
+            def focus_main():
+                x.XQueryTree(display, window, ctypes.byref(ancestor), ctypes.byref(parent),
+                             ctypes.byref(children), ctypes.byref(count))
+                for child in children[:count.value]:
+                    name = ctypes.c_char_p()
+                    x.XFetchName(display, ctypes.c_ulong(child), ctypes.byref(name))
+                    attributes = WindowAttributes()
+                    x.XGetWindowAttributes(display, ctypes.c_ulong(child), ctypes.byref(attributes))
+                    if attributes.map_state == 2 and name.value == b'OrcaSlicer':
+                        x.XSetInputFocus(display, ctypes.c_ulong(child), 2, 0)
+                        flush(.2)
+                        return True
+                return False
+
+            until(focus_main)
             capture('setup')
 
             def region(rect):
@@ -285,18 +301,6 @@ def drive():
                 if sliced.read('Metadata/plate_1.gcode') != job.read_bytes():
                     raise RuntimeError('Sliced archive differs from CLI G-code')
             click(1224, 44)
-
-            class WindowAttributes(ctypes.Structure):
-                # Xlib.h XWindowAttributes. A titled window may not yet be mapped.
-                _fields_ = [
-                    ('x', ctypes.c_int), ('y', ctypes.c_int), ('width', ctypes.c_int),
-                    ('height', ctypes.c_int), ('border', ctypes.c_int), ('depth', ctypes.c_int),
-                    ('visual', ctypes.c_void_p), ('root', ctypes.c_ulong),
-                    ('gravity_and_backing', ctypes.c_int * 4), ('planes', ctypes.c_ulong),
-                    ('pixel', ctypes.c_ulong), ('save_under', ctypes.c_int), ('colormap', ctypes.c_ulong),
-                    ('installed', ctypes.c_int), ('map_state', ctypes.c_int),
-                    ('masks', ctypes.c_long * 3), ('override', ctypes.c_int), ('screen', ctypes.c_void_p),
-                ]
 
             def focus_save_dialog():
                 x.XQueryTree(display, window, ctypes.byref(ancestor), ctypes.byref(parent),

@@ -529,3 +529,13 @@ the monitor. An accepted print must take a copy of the sliced project before
 returning. Recheck the plate revision and AMS slots at confirmation. Use
 the first three bytes of the device ID for local HMS messages, as in HMS.cpp.
 The standalone binary has no proprietary plugin or default LAN connection.
+
+### Preview estimates and tool marker
+
+Preview uses the processor estimate for the selected time mode, including
+preparation. All plates adds each estimate into a float accumulator as in
+GCodeViewer. Prefer the exported cost when present and compute a fallback
+from the four volume categories for standalone files. Summing rounded file
+costs can differ from summing the original in-memory print costs. The tool
+arrow uses the original 32 sectors, vertex normals and depth mask. Its
+lighting and overlay pixels have no exact comparison yet.

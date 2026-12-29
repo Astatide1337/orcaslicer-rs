@@ -66,6 +66,35 @@ int main(int argc,char** argv){
         for(int i=511;i>=0;--i)std::fwrite(&pixels[i*2048],1,2048,stdout);
         return glGetError()!=GL_NO_ERROR;
     }
+    // The legend selects processor estimates in preference to the libvgcode sum.
+    const auto& res = p.result();
+    const auto& stats = res.print_statistics;
+    for (const auto& mode : stats.modes) {
+        put(mode.time);
+        put(mode.prepare_time);
+    }
+    std::map<size_t,std::array<double,8>> usage;
+    std::map<size_t,double> costs;
+    int column = 0;
+    for (auto volumes : {&stats.model_volumes_per_extruder, &stats.support_volumes_per_extruder,
+                         &stats.flush_per_filament, &stats.wipe_tower_volumes_per_extruder}) {
+        for (auto [id, volume] : *volumes) {
+            if (id >= res.filament_diameters.size() || id >= res.filament_densities.size()) continue;
+            double radius = 0.5 * res.filament_diameters[id];
+            if (radius <= 0) continue;
+            usage[id][column] = 0.001 * volume / (M_PI * (radius * radius));
+            const double grams = volume * res.filament_densities[id] * 0.001;
+            usage[id][column+1] = grams;
+            if (id < res.filament_costs.size()) costs[id] += grams * res.filament_costs[id] * 0.001;
+        }
+        column += 2;
+    }
+    word(usage.size());
+    for (const auto& [id, row] : usage) {
+        word(id);
+        put(row);
+        put(costs[id]);
+    }
     word(v.m_vertices.size());
     for(auto& x:v.m_vertices){
         put(x.position);put(x.height);put(x.width);put(x.feedrate);put(x.actual_feedrate);

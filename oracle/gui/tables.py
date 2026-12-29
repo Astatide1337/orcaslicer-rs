@@ -249,3 +249,19 @@ rs_gap = float(re.search(r'\+ ([0-9.]+) / cam.zoom as f32', viewport)[1])
 if (cpp_margin, cpp_gap) != (rs_margin, rs_gap):
     sys.exit('Prepare camera margin or move handle spacing differs')
 print('Plate zoom margin and move handle spacing matched')
+
+widget = Path('crates/gcode-viewer/src/widget.rs').read_text()
+viewer = (gui / 'GCodeViewer.cpp').read_text()
+for kind, name in re.findall(r'Kind::(\w+) => "([^"]+)"', widget):
+    if not re.search(r'EMoveType::' + kind + r':\s+\{ return _u8L\("' + re.escape(name) + r'"\);', viewer):
+        sys.exit(f'Option name differs for {kind}')
+if len(re.findall(r'Kind::(\w+) => "([^"]+)"', widget)) != 9:
+    sys.exit('Expected a label for each of the nine options')
+for name in ('im_gcode_pause', 'im_gcode_custom', 'im_slider_delete'):
+    if f'/{name}.svg' not in im or f'"{name}"' not in preview:
+        sys.exit(f'Tick resource differs for {name}')
+for name in ('tick_box', 'tick_offset', 'icon_size'):
+    a, b = re.search(name + r'\s*= ImVec2\((\d+)\.0f, (\d+)\.0f\)', im).groups()
+    if f'vec2({a}., {b}.)' not in widget and not all(f'side * {x}.' in widget for x in (a, b)):
+        sys.exit(f'Tick dimensions differ for {name}')
+print('Nine option texts, tick icons and dimensions matched')

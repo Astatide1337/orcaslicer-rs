@@ -10,8 +10,9 @@ gui=${ORCA_REFERENCE_BUILD:-"$HOME/.local/share/orcaslicer-rs/refbuild"}/src/sli
     echo '}'
 } > "$out/wrapper.inc"
 cp oracle/gcode_viewer/main.cpp "$out/"
-sed -e 's/agent.task=orcaslicer-rs/agent.task=gcode-viewer --memory=4g/' \
-    -e 's|flags + \[|flags + ["-I../src/glad/include", |' \
-    -e '/^link.insert/a link.extend(["src/libvgcode/Release/liblibvgcode.a", "src/glad/Release/libglad.a", "-ldl", "-lEGL"])' \
+export ORCA_AGENT_TASK=${ORCA_AGENT_TASK:-gcode-viewer}
+sed -e 's|docker run --rm |docker run --rm --network none --memory=4g --cpus=2 |' \
+    -e '/^units = /i flags.append("-I../src/glad/include")' \
+    -e '/^subprocess.run(link/i link.extend(["src/libvgcode/Release/liblibvgcode.a", "src/glad/Release/libglad.a", "-ldl", "-lEGL"])' \
     oracle/reference_program.sh > "$out/compile.sh"
 bash "$out/compile.sh" "$out/main.cpp" "$out/oracle"

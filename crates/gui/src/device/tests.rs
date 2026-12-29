@@ -7,12 +7,12 @@ use std::{
     sync::mpsc,
 };
 
-struct Mock(TcpStream);
+struct Mock(TcpStream, String);
 impl Transport for Mock {
     type Error = String;
     fn publish(&mut self, mode: ConnectionMode, id: &str, msg: &str, qos: i32, flags: i32) -> Result<(), String> {
         assert_eq!(mode, ConnectionMode::Lan);
-        assert_eq!(id, "test-1");
+        assert_eq!(id, self.1);
         writeln!(&mut self.0, "{}", json!([msg, qos, flags])).map_err(|e| e.to_string())
     }
     fn start_print(&mut self, mode: ConnectionMode, params: &PrintParams) -> Result<(), String> {
@@ -30,7 +30,7 @@ fn receive(reader: &mut BufReader<TcpStream>) -> Value {
 #[test]
 fn loopback_lan() {
     let fixtures: Value = serde_json::from_str(include_str!("../../../../oracle/device/fixtures.json")).unwrap();
-    let fixture = fixtures.as_array().unwrap().iter().find(|f| f[0]["discovery"]["dev_id"] == "test-1").unwrap();
+    let fixture = fixtures.as_array().unwrap().iter().find(|f| f[0]["discovery"]["connect_type"] == "lan").unwrap();
     let case = &fixture[0];
     let expected = &fixture[1];
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -39,7 +39,12 @@ fn loopback_lan() {
     server.get_ref().set_read_timeout(Some(std::time::Duration::from_secs(3))).unwrap();
     let mut reader = BufReader::new(client.try_clone().unwrap());
     let (tx, rx) = mpsc::channel();
-    let link = LanSession::new(Discovery::parse(&case["discovery"].to_string()).unwrap(), rx, Mock(client)).unwrap();
+    let link = LanSession::new(
+        Discovery::parse(&case["discovery"].to_string()).unwrap(),
+        rx,
+        Mock(client, case["discovery"]["dev_id"].as_str().unwrap().to_owned()),
+    )
+    .unwrap();
     let mut monitor = Monitor::new(link, Path::new("../../resources"));
     monitor.sequence = case["sequence"].as_i64().unwrap() as i32;
     let deliver =
