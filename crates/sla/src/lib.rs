@@ -1,5 +1,7 @@
 //! SLA/AGGRaster.hpp, RasterBase.cpp and Format/SL1.cpp (create_raster).
+mod statistics;
 use orca_geometry::{ExPolygon, Point, Scale};
+pub use statistics::{Exposure, Layer, Statistics};
 
 /// Physical panel dimensions and pixel counts before orientation.
 #[derive(Clone, Copy, Debug)]

@@ -19,3 +19,7 @@ test = true
 
 [dev-dependencies]
 orca-mesh.workspace = true
+
+[[example]]
+name = "sla_statistics"
+test = true

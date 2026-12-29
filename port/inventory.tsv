@@ -512,7 +512,7 @@ src/libslic3r/SLA/SupportTreeMesher.cpp	279	todo
 src/libslic3r/SLA/SupportTreeMesher.hpp	133	todo		
 src/libslic3r/SLAPrint.cpp	1289	todo		
 src/libslic3r/SLAPrint.hpp	616	todo		
-src/libslic3r/SLAPrintSteps.cpp	1172	todo		
+src/libslic3r/SLAPrintSteps.cpp	1172	partial	crates/sla/src/statistics.rs	oracle/sla/stats.sh
 src/libslic3r/SLAPrintSteps.hpp	75	todo		
 src/libslic3r/SVG.cpp	453	todo		
 src/libslic3r/SVG.hpp	190	todo		
