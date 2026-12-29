@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS [tree|timelapse|belt|nozzles|bambu|bambu-nozzles|mixed|mixed-bambu|mixed-nozzles|dynamic|exclusion|detour|reach|sequential]]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
+"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS [tree|timelapse|belt|nozzles|bambu|bambu-nozzles|mixed|mixed-bambu|mixed-nozzles|dynamic|exclusion|detour|reach|sequential|bambu-extra|imex[-MODE]]]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
 import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import shutil, json, os, random, subprocess, sys, time, glob
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import overrides
@@ -11,10 +11,11 @@ here = os.environ.get('ORCA_ORACLE_CACHE', os.path.expanduser('~/.cache/orcaslic
 models = [m for m in sorted(glob.glob(root + '/reference/tests/data/*.obj'))]
 belt = sys.argv[8:] == ['belt']
 mode = sys.argv[8] if len(sys.argv) > 8 else ''; mixed = mode.startswith('mixed')
-nozzles = mode in ('nozzles', 'bambu-nozzles', 'mixed-nozzles', 'dynamic', 'reach')
-bambu = mode in ('bambu', 'bambu-nozzles', 'mixed-bambu', 'mixed-nozzles', 'dynamic', 'reach')
+nozzles = mode in ('nozzles', 'bambu-nozzles', 'mixed-nozzles', 'dynamic', 'reach', 'bambu-extra')
+bambu = mode in ('bambu', 'bambu-nozzles', 'mixed-bambu', 'mixed-nozzles', 'dynamic', 'reach', 'bambu-extra')
 trees = sys.argv[8:] == ['tree']
-if mode in ('exclusion', 'detour', 'reach', 'sequential'):
+imex, _, imex_mode = mode.partition('-')
+if mode in ('exclusion', 'detour', 'reach', 'sequential', 'bambu-extra') or imex == 'imex':
     models = [m for m in models if os.path.basename(m) in
               ('2x20x10.obj', 'small_dorito.obj', 'pyramid.obj', '20mm_cube.obj')]
 if trees:
@@ -33,6 +34,9 @@ def get(items, name, key):
         if key in j: return j[key]
         name = j.get('inherits')
 vendors = sorted(d for d in os.listdir(prof) if os.path.isdir(f'{prof}/{d}/machine') and d != 'BBL')
+if imex == 'imex':
+    vendors = ['Vivedino']
+    nozzles = True
 if bambu: vendors = ['BBL']
 if belt: vendors = ['IdeaFormer', 'Printcepts']
 cache = {}
@@ -58,6 +62,12 @@ def case(n):
         ms, ps, fs = cache[v]
         good = lambda items: [k for k, (f, j) in items.items() if j.get('instantiation') == 'true']
         machines = good(ms)
+        if imex == 'imex':
+            machines = [name for name in machines if get(ms, name, 'is_imex') == '1']
+            if imex_mode:
+                machines = [name for name in machines if imex_mode in get(ms, name, 'imex_mode_names')]
+                if not machines: raise ValueError(f'Unknown IMEX mode {imex_mode}')
+            fs = load('OrcaFilamentLibrary', 'filament')
         if not machines: continue
         m = rng.choice(machines)
         if (len(get(ms, m, 'nozzle_diameter') or [1]) > 1) != nozzles: continue
@@ -66,6 +76,8 @@ def case(n):
             if get(ms, m, 'belt_printer') != '1': continue
         elif (most or filaments > 1) and get(ms, m, 'belt_printer') == '1': continue
         p, f = fit(ps), fit(fs)
+        if imex == 'imex':
+            f = ['Generic PLA @System', 'Generic PLA Matte @System']
         if not p or not f: continue
         c = dict(machine=ms[m][0], process=ps[rng.choice(p)][0], filament=fs[rng.choice(f)][0], model=rng.choice(models),
             bed=get(ms, m, 'printable_area') or ['0x0', '200x200'], options=overrides.pick(rng, most) if most else {}, jitter=[round(rng.uniform(-9, 9), 3) for _ in range(2)])
@@ -129,6 +141,21 @@ def case(n):
                 leading_brim_length="15" if n % 12 == 1 else "0", extra_brim_width="2" if n % 12 == 5 else "0",
                 enable_support=str(int(n % 4 == 2)), support_type=rng.choice(['normal(auto)', 'tree(auto)']),
                 raft_layers='2' if n % 17 == 3 else '0')
+        if imex == 'imex':
+            choices = get(ms, m, 'imex_mode_names')
+            c['options'].update(imex_parallel_mode=imex_mode or rng.choice(choices),
+                enable_pressure_advance=rng.choice('01'), pressure_advance='0.036')
+        if mode == 'bambu-extra':
+            # There are no shipping BBL profiles with >2 extruders. Expand
+            # a real profile and supply a complete purge matrix per head.
+            heads = rng.choice([3, 4])
+            diameter = get(ms, m, 'nozzle_diameter')[0]
+            c['options'].update(nozzle_diameter=','.join([diameter] * heads),
+                extruder_max_nozzle_count=','.join(['1'] * heads),
+                flush_multiplier=','.join(['1'] * heads),
+                flush_volumes_matrix=','.join('0' if i == j else str(rng.choice([80, 150, 280]))
+                    for _ in range(heads) for i in range(filaments) for j in range(filaments)),
+                filament_map_mode='Auto For Flush')
         if mode == 'sequential':
             c['options'].update(print_sequence='by object', extruder_clearance_radius='20',
                 extruder_clearance_height_to_rod='400', extruder_clearance_height_to_lid='400')
@@ -178,6 +205,18 @@ def hidden(c):
     for k in ('farthest_point_timelapse', 'support_fast_purge_mode', 'deretract_speed_extruder_change', 'flush_multiplier_fast'):
         if (v := get(ms, own, k)) is not None: out[k] = ','.join(v) if isinstance(v, list) else v
     out.update({k: v for k, v in c['options'].items() if k in out or k in ('farthest_point_timelapse', 'enable_filament_dynamic_map', 'has_filament_switcher')})
+    if mode == 'bambu-extra':
+        # BBL writes the resolved formula in the G-code. An inherited
+        # machine default can differ from the value used by the process.
+        del out['bed_temperature_formula']
+    if imex == 'imex':
+        for key in ('is_imex', 'imex_gantry_count', 'imex_tools_per_gantry', 'imex_tool_layout',
+                    'imex_nozzle_clearance_x', 'imex_nozzle_clearance_y', 'imex_mode_names',
+                    'imex_mode_gcodes', 'imex_mode_active_tools'):
+            value = get(ms, own, key)
+            if value is not None:
+                out[key] = ';'.join(map(json.dumps, value)) if isinstance(value, list) else value
+        out['imex_parallel_mode'] = c['options']['imex_parallel_mode']
     # The file has the nozzles after the plan, the settings before it had all filaments in the first one.
     if c['options'].get('enable_filament_dynamic_map') == '1': out['filament_map'] = ','.join('1' for _ in c['filament'].split(';'))
     return '\n'.join(f'{k} = {v}' for k, v in out.items())

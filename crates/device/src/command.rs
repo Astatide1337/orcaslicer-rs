@@ -91,7 +91,22 @@ impl LightEffect {
     }
 }
 
+pub struct AmsFilamentSettings {
+    pub ams_id: i32,
+    pub slot_id: i32,
+    pub filament_id: String,
+    pub setting_id: String,
+    pub color: String,
+    pub material: String,
+    pub nozzle_temp_min: i32,
+    pub nozzle_temp_max: i32,
+    pub colors: Vec<String>,
+    pub color_type: i32,
+}
+
 pub enum Command {
+    SetAmsFilament(AmsFilamentSettings),
+    StopAmsDrying,
     Pause,
     Resume,
     Stop,
@@ -109,6 +124,9 @@ pub enum Command {
     CameraRecord(bool),
     CameraTimelapse(bool),
     CameraResolution(String),
+    ConfirmUpgrade,
+    ConfirmFirmwareConsistency,
+    StartFirmwareUpgrade { url: String, module: String, version: String },
     GetVersion,
     GetAccessCode,
 }
@@ -117,6 +135,24 @@ impl Command {
     pub fn message(self, sequence: i32) -> (Value, i32) {
         let sequence = sequence.to_string();
         let (command, mut fields) = match self {
+            Self::SetAmsFilament(settings) => {
+                let tray_id = if matches!(settings.ams_id, 254 | 255) { 254 } else { settings.slot_id };
+                let mut print = json!({
+                    "command":"ams_filament_setting","sequence_id":sequence,
+                    "ams_id":settings.ams_id,"slot_id":settings.slot_id,"tray_id":tray_id,
+                    "tray_info_idx":settings.filament_id,"setting_id":settings.setting_id,
+                    "tray_color":settings.color,"tray_type":settings.material,
+                    "nozzle_temp_min":settings.nozzle_temp_min,"nozzle_temp_max":settings.nozzle_temp_max,
+                });
+                if !settings.colors.is_empty() {
+                    print["cols"] = json!(settings.colors);
+                    print["ctype"] = json!(settings.color_type);
+                }
+                return (json!({"print":print}), 0);
+            }
+            Self::StopAmsDrying => {
+                return (json!({"print":{"command":"auto_stop_ams_dry","sequence_id":sequence}}), 0);
+            }
             Self::Pause => ("pause", json!({"param":""})),
             Self::Resume => ("resume", json!({"param":""})),
             Self::Stop => ("stop", json!({"param":""})),
@@ -174,6 +210,11 @@ impl Command {
                     0,
                 );
             }
+            Self::ConfirmUpgrade => return upgrade("upgrade_confirm", sequence, json!({})),
+            Self::ConfirmFirmwareConsistency => return upgrade("consistency_confirm", sequence, json!({})),
+            Self::StartFirmwareUpgrade { url, module, version } => {
+                return upgrade("start", sequence, json!({"url":url,"module":module,"version":version}));
+            }
             Self::GetVersion => return (json!({"info":{"command":"get_version","sequence_id":sequence}}), 1),
             Self::GetAccessCode => return (json!({"system":{"command":"get_access_code","sequence_id":sequence}}), 0),
         };
@@ -186,4 +227,12 @@ impl Command {
 fn camera(command: &str, enabled: bool, sequence: String) -> (Value, i32) {
     let control = if enabled { "enable" } else { "disable" };
     (json!({"camera":{"command":command,"control":control,"sequence_id":sequence}}), 0)
+}
+
+// DeviceCore/DevUpgradeCtrl.cpp uses the default QoS and identifies the slicer as source 1.
+fn upgrade(command: &str, sequence: String, mut fields: Value) -> (Value, i32) {
+    fields["command"] = json!(command);
+    fields["sequence_id"] = json!(sequence);
+    fields["src_id"] = json!(1);
+    (json!({"upgrade": fields}), 0)
 }
