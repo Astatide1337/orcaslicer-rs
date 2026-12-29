@@ -29,6 +29,8 @@ def observe(command, case):
             body = self.rfile.read(length)
             traffic.append([self.command, self.path, self.headers.get("Authorization") == "Bearer mock-token",
                             self.headers.get("Content-Type"), self.headers.get("User-Agent"), body.decode()])
+            if case["op"] in ("pkce", "refresh_token"):
+                traffic[-1].extend([self.headers.get("apikey"), self.headers.get("Authorization") is None])
             status, reply = next(replies, (500, "Unexpected request"))
             data = reply.encode()
             self.send_response(status)
@@ -55,6 +57,12 @@ def cases(seed, count):
         name = "".join(rng.choices('אבγx " ', k=9))
         profile = "12345678-0000-4000-8000-123456781234"
         cursor = rng.randrange(10, 100000)
+        op = "pkce" if i % 2 == 0 else "refresh_token"
+        meta = {"username":"mock", ["name","full_name","nickname","display_name"][i % 4]: name}
+        response = {"access_token":"mock-access","refresh_token":"rotated-mock",
+                    "user":{"id":f"mock-{i}","user_metadata":meta}}
+        yield {"op":op,"code":f"mock-code-{i}","verifier":f"mock-verifier-{i}","token":f"mock-refresh-{i}",
+               "replies":[(401, "{}") if i % 4 == 3 else (200,json.dumps(response))]}
         yield {"op":"id","name":name,"user":f"mock-{i % 4}"}
         yield {"op":"version","current":"2.5.100","offered":f"2.{rng.randrange(4,7)}.{rng.randrange(80,220)}",
                "patch":i % 2 == 0}

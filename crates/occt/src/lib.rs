@@ -2,6 +2,7 @@
 //! Derived from Open CASCADE Technology 8.0.1, © 1993-1999 Matra Datavision, © 1999-2014 OPEN CASCADE SAS.
 //! LGPL-2.1 with the Open CASCADE exception, see the files in this crate.
 mod range;
+mod refine;
 pub use range::*;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 pub type Point = [f64; 2];
@@ -75,7 +76,91 @@ struct Triangle {
     links: Face,
     circle: Circle,
 }
+// CircleTool::Select visits live circles in reverse creation order. Index
+// their bounding squares so dense grids do not scan every triangle at each
+// insertion. Large circles share one overflow bucket to bound memory.
+struct CircleGrid {
+    low: Point,
+    scale: Point,
+    cells: Vec<std::collections::BTreeSet<usize>>,
+}
+impl CircleGrid {
+    const WIDTH: usize = 64;
+    const LARGE: usize = Self::WIDTH * Self::WIDTH;
+    fn new(low: Point, high: Point) -> Self {
+        let scale = sub(high, low).map(|x| Self::WIDTH as f64 / x.max(EPS));
+        Self { low, scale, cells: vec![Default::default(); Self::LARGE + 1] }
+    }
+    fn cell(&self, p: Point) -> [usize; 2] {
+        [0, 1].map(|k| (((p[k] - self.low[k]) * self.scale[k]) as usize).min(Self::WIDTH - 1))
+    }
+    fn update(&mut self, id: usize, c: &Circle, add: bool) {
+        let r = c.r2.sqrt() + EPS;
+        let [a, b] = self.cell(c.center.map(|x| x - r));
+        let [u, v] = self.cell(c.center.map(|x| x + r));
+        let mut apply = |k: usize| {
+            if add {
+                self.cells[k].insert(id);
+            } else {
+                self.cells[k].remove(&id);
+            }
+        };
+        if !r.is_finite() || (u - a + 1) * (v - b + 1) > 64 {
+            apply(Self::LARGE);
+        } else {
+            for y in b..=v {
+                for x in a..=u {
+                    apply(y * Self::WIDTH + x);
+                }
+            }
+        }
+    }
+    fn select(&self, p: Point, triangles: &BTreeMap<usize, Triangle>) -> Vec<usize> {
+        let [x, y] = self.cell(p);
+        let mut hits: Vec<_> = self.cells[y * Self::WIDTH + x]
+            .iter()
+            .chain(&self.cells[Self::LARGE])
+            .copied()
+            .filter(|id| triangles[id].circle.hits(p))
+            .collect();
+        hits.sort_unstable_by(|a, b| b.cmp(a));
+        hits
+    }
+}
+// IMeshData::MapOfInteger stores live element IDs in blocks of 32.
+// Each bucket is a stack of blocks. IDs inside a block iterate low bit first.
+#[derive(Default)]
+struct Domain {
+    live: HashMap<usize, u8>,
+    buckets: usize,
+}
+impl Domain {
+    fn add(&mut self, id: usize) {
+        if self.live.len() > self.buckets || self.buckets == 0 {
+            self.buckets = [101, 1009, 2003, 5003, 10007, 20011, 37003, 57037, 65003, 100019, 209953]
+                .into_iter()
+                .find(|&n| n >= self.live.len())
+                .unwrap_or(472393);
+        }
+        *self.live.entry(id / 32).or_default() += 1;
+    }
+    fn remove(&mut self, id: usize) {
+        if let std::collections::hash_map::Entry::Occupied(mut e) = self.live.entry(id / 32) {
+            *e.get_mut() -= 1;
+            if *e.get() == 0 {
+                e.remove();
+            }
+        }
+    }
+    fn order(&self, items: &mut [(usize, Face)]) {
+        if self.buckets > 0 && items.last().is_some_and(|t| t.0 / 32 >= self.buckets) {
+            items.sort_unstable_by_key(|&(id, _)| (id / 32 % self.buckets, std::cmp::Reverse(id / 32), id % 32));
+        }
+    }
+}
 struct Mesh {
+    domain: Domain,
+    grid: Option<CircleGrid>,
     points: Vec<Point>,
     links: HashMap<[usize; 2], usize>,
     free: VecDeque<usize>,
@@ -113,22 +198,58 @@ impl Mesh {
             let links = [self.link(i, a), id, self.link(b, i)];
             self.count += 1;
             if let Some(circle) = Circle::new([u, v, w]) {
+                if let Some(grid) = &mut self.grid {
+                    grid.update(self.count, &circle, true);
+                }
+                self.domain.add(self.count);
                 self.triangles.insert(self.count, Triangle { nodes: [i, a, b], links, circle });
             }
         }
     }
     fn insert(&mut self, i: usize) {
         let p = self.points[i];
-        let mut hits: Vec<_> = self.triangles.iter().rev().filter(|(_, t)| t.circle.hits(p)).map(|(&k, _)| k).collect();
+        let mut hits: Vec<_> = match &self.grid {
+            Some(grid) => grid.select(p, &self.triangles),
+            None => self.triangles.iter().rev().filter(|(_, t)| t.circle.hits(p)).map(|(&k, _)| k).collect(),
+        };
         let Some(mut j) = hits.iter().position(|id| {
             let a = self.triangles[id].nodes.map(|k| self.points[k]);
-            (0..3).all(|k| cross(sub(a[(k + 1) % 3], a[k]), sub(p, a[k])) >= 0.)
+            // Contains exempts boundary vertices, but skips a free point
+            // whose nearest edge is a frontier closer than 1/5 its length.
+            let mut min = f64::MAX;
+            let mut near = false;
+            for k in 0..3 {
+                let edge = sub(a[(k + 1) % 3], a[k]);
+                let d = cross(edge, sub(p, a[k]));
+                if d < 0. {
+                    return false;
+                }
+                if i >= self.n {
+                    let len = norm2(edge);
+                    if len <= EPS * EPS {
+                        return false;
+                    }
+                    let sq = d * d / len;
+                    if sq < min {
+                        min = sq;
+                        near = self.triangles[id].links[k] <= self.n && d < len / 5.;
+                    }
+                }
+            }
+            !near
         }) else {
             return;
         };
         let mut edges = vec![];
         loop {
-            let Some(t) = self.triangles.remove(&hits.remove(j)) else { return };
+            let removed = hits.remove(j);
+            let Some(t) = self.triangles.remove(&removed) else {
+                return;
+            };
+            self.domain.remove(removed);
+            if let Some(grid) = &mut self.grid {
+                grid.update(removed, &t.circle, false);
+            }
             for k in 0..3 {
                 let (link, a, b) = (t.links[k], t.nodes[k], t.nodes[(k + 1) % 3]);
                 if let Some(pos) = edges.iter().position(|&(id, _, _)| id == link) {
@@ -161,9 +282,15 @@ pub fn triangulate(points: &[Point]) -> Option<Vec<(usize, Face)>> {
 /// Vertex registration follows the underlying edges, which may be reversed
 /// relative to traversal of the outer wire.
 pub fn triangulate_wire(points: &[Point], wire: &[usize]) -> Option<Vec<(usize, Face)>> {
-    with_interior(points, wire, &[])
+    with_interior(points, wire, &[], &[], None)
 }
-fn with_interior(points: &[Point], wire: &[usize], interior: &[Point]) -> Option<Vec<(usize, Face)>> {
+fn with_interior(
+    points: &[Point],
+    wire: &[usize],
+    interior: &[Point],
+    reversed_runs: &[usize],
+    control: Option<refine::Control<'_>>,
+) -> Option<Vec<(usize, Face)>> {
     let n = points.len();
     if n != wire.len() || wire.iter().any(|&i| i >= n) {
         return None;
@@ -179,6 +306,8 @@ fn with_interior(points: &[Point], wire: &[usize], interior: &[Point]) -> Option
         next[node] = wire[(i + 1) % n];
     }
     let mut m = Mesh {
+        domain: Domain::default(),
+        grid: None,
         points: points.to_vec(),
         links: HashMap::new(),
         free: VecDeque::new(),
@@ -194,7 +323,18 @@ fn with_interior(points: &[Point], wire: &[usize], interior: &[Point]) -> Option
             low[k] = low[k].min(p[k]);
             high[k] = high[k].max(p[k]);
         }
-        m.link(wire[i], wire[(i + 1) % n]);
+        // A reversed pcurve registers links in increasing parameter order.
+        let mut j = i;
+        let mut start = 0;
+        for &len in reversed_runs {
+            let end = usize::checked_add(start, len)?;
+            if i < end {
+                j = start + (end - 1 - i);
+                break;
+            }
+            start = end;
+        }
+        m.link(*wire.get(j)?, wire[(j + 1) % n]);
     }
     let [x, y] = low.map(|x| x - EPS);
     let [u, v] = high.map(|x| x + EPS);
@@ -247,17 +387,42 @@ fn with_interior(points: &[Point], wire: &[usize], interior: &[Point]) -> Option
         result = domain.into_iter().collect();
     }
     if result.len() < n - 2 {
-        frontier_adjust(points, wire, &mut result, m.count)?;
+        frontier_adjust(points, wire, &mut result, &m)?;
     }
     if result.len() != n - 2 {
         return None;
     }
     if interior.is_empty() {
+        m.domain.order(&mut result);
         return Some(result);
     }
     // Rebuild adjacency from the retained domain before AddVertices. The
     // auxiliary nodes are no longer reachable, so reuse their indices.
+    // frontierAdjust deletes triangles in frontier link order. A link
+    // seen twice enters the FIFO immediately. cleanupMesh then frees the
+    // remaining hanging links in NCollection map bucket order.
+    let mut exterior: Vec<_> = m
+        .triangles
+        .values()
+        .filter_map(|t| {
+            if t.nodes.iter().all(|&i| i < n) {
+                return None;
+            }
+            t.links.into_iter().filter(|&link| link <= n).min().map(|link| (link, t.links))
+        })
+        .collect();
+    exterior.sort_unstable_by_key(|e| e.0);
+    let mut seen = std::collections::HashSet::new();
+    let mut queue = HashMap::new();
+    for (_, links) in exterior {
+        for link in links {
+            if !seen.insert(link) {
+                queue.insert(link, queue.len());
+            }
+        }
+    }
     m.triangles.clear();
+    m.domain.live.clear();
     m.points.truncate(n);
     m.points.extend_from_slice(interior);
     let mut used = std::collections::HashSet::new();
@@ -265,6 +430,7 @@ fn with_interior(points: &[Point], wire: &[usize], interior: &[Point]) -> Option
         let links = [0, 1, 2].map(|k| m.link(nodes[k], nodes[(k + 1) % 3]));
         used.extend(links);
         let circle = Circle::new(nodes.map(|k| points[k]))?;
+        m.domain.add(id);
         m.triangles.insert(id, Triangle { nodes, links, circle });
         m.count = m.count.max(id);
     }
@@ -277,15 +443,30 @@ fn with_interior(points: &[Point], wire: &[usize], interior: &[Point]) -> Option
             false
         }
     });
-    free.sort_unstable();
+    free.sort_unstable_by_key(|id| (queue.get(id).copied().unwrap_or(queue.len() + *id % 101), *id));
     m.free.extend(free);
+    let mut grid = CircleGrid::new(low, high);
+    for (&id, t) in &m.triangles {
+        grid.update(id, &t.circle, true);
+    }
+    m.grid = Some(grid);
     for i in order(interior) {
-        m.insert(n + i);
+        // For a single biquadratic span the splitter has just one
+        // interior knot in each direction. filterParameters appends
+        // both first and last, so all four entries reuse one node ID.
+        for _ in 0..if control.is_some() { 4 } else { 1 } {
+            m.insert(n + i);
+        }
         if m.triangles.len() > 4 * m.points.len() + 10 {
             return None;
         }
     }
-    Some(m.triangles.into_iter().map(|(id, t)| (id, t.nodes)).collect())
+    if let Some(control) = control {
+        control.perform(&mut m)?;
+    }
+    let mut result: Vec<_> = m.triangles.into_iter().map(|(id, t)| (id, t.nodes)).collect();
+    m.domain.order(&mut result);
+    Some(result)
 }
 
 // DefaultRangeSplitter computes a physical distance along three isocurves,
@@ -385,9 +566,11 @@ pub fn prism(points: &[Point], height: f64) -> Option<Vec<Face>> {
     Some(faces)
 }
 
-// After removing the auxiliary vertices, a thin region can be bounded by
-// frontier links and the reverse of one or more edges of the retained mesh.
-fn frontier_adjust(points: &[Point], wire: &[usize], out: &mut Vec<(usize, Face)>, mut id: usize) -> Option<()> {
+// ProcessConstraints runs before RemoveAuxElements. A thin region can
+// contain links between real nodes whose only neighbours are auxiliary
+// triangles. Keep both directions available for the polygon walk.
+fn frontier_adjust(points: &[Point], wire: &[usize], out: &mut Vec<(usize, Face)>, mesh: &Mesh) -> Option<()> {
+    let mut id = mesh.count;
     let n = points.len();
     let mut gaps = std::collections::BTreeSet::new();
     for i in 0..n {
@@ -401,7 +584,27 @@ fn frontier_adjust(points: &[Point], wire: &[usize], out: &mut Vec<(usize, Face)
             }
         }
     }
-    for i in 0..n {
+    let boundary: std::collections::HashSet<_> = gaps.iter().map(|&(a, _)| a).collect();
+    let used: std::collections::HashSet<_> =
+        out.iter().flat_map(|(_, f)| (0..3).map(|j| key(f[j], f[(j + 1) % 3]))).collect();
+    for (&[a, b], &link) in &mesh.links {
+        if link > n && boundary.contains(&a) && boundary.contains(&b) && !used.contains(&[a, b]) {
+            gaps.insert((a, b));
+            gaps.insert((b, a));
+        }
+    }
+    // frontierAdjust visits unattached frontier links first. Links still
+    // incident to a triangle on their left only need the cleanup pass.
+    let mut attached = std::collections::HashSet::new();
+    for t in mesh.triangles.values() {
+        let f = t.nodes;
+        for j in 0..3 {
+            attached.insert((f[j], f[(j + 1) % 3]));
+        }
+    }
+    let mut order: Vec<_> = (0..n).collect();
+    order.sort_by_key(|&i| attached.contains(&(wire[i], wire[(i + 1) % n])));
+    for i in order {
         let (a, b) = (wire[i], wire[(i + 1) % n]);
         if !gaps.remove(&(a, b)) {
             continue;
@@ -413,6 +616,9 @@ fn frontier_adjust(points: &[Point], wire: &[usize], out: &mut Vec<(usize, Face)
             let u = sub(points[prev], points[cur]);
             let mut best = None;
             for &(_, next) in gaps.range((cur, 0)..=(cur, usize::MAX)) {
+                if next == prev {
+                    continue;
+                }
                 let v = sub(points[next], points[cur]);
                 let angle = cross(v, u).atan2(v[0] * u[0] + v[1] * u[1]).rem_euclid(std::f64::consts::TAU);
                 if best.is_none_or(|(old, _)| angle < old) {
@@ -502,6 +708,39 @@ mod tests {
         assert_eq!(
             triangulate(&[[0., 0.], [2., 0.], [2., 1.], [0., 1.]]),
             Some(vec![(14, [2, 0, 1]), (15, [2, 3, 0])])
+        );
+    }
+    #[test]
+    fn auxiliary_links_split_thin_regions() {
+        // oracle/occt/compare.py 9110, cases 497 and 500.
+        assert_eq!(
+            triangulate(&[
+                [3.5597572346155477, 42.34259530779758],
+                [2.4473176505079817, 70.0519325170927],
+                [1.1538471367722327, 59.23744022043981],
+                [0.4370431778250077, 16.23410133503881],
+                [0.7167998112548639, -33.7673114473687],
+                [1.8292393953624306, -61.476648656663826],
+                [3.12270990909818, -50.662156360010925],
+                [3.8395138680454046, -7.658817474609917]
+            ]),
+            Some(vec![
+                (11, [4, 5, 6]),
+                (32, [2, 3, 0]),
+                (37, [1, 2, 0]),
+                (38, [3, 4, 7]),
+                (39, [6, 7, 4]),
+                (40, [7, 0, 3])
+            ])
+        );
+        assert_eq!(
+            triangulate(&[
+                [-3.2304164326398697, 46.47409596433369],
+                [-10.592059055883897, 86.59967917340744],
+                [-12.919502794675186, -40.31647296002591],
+                [-5.557860171431159, -80.44205616909967]
+            ]),
+            Some(vec![(19, [1, 2, 0]), (20, [3, 0, 2])])
         );
     }
 }

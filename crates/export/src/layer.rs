@@ -356,14 +356,35 @@ impl<'a> Exporter<'a> {
         if jerk > 0. && *get_at(&o.initial_layer_jerk, ni) > 0. {
             out.push_str(&self.writer.set_jerk_xy(jerk));
         }
-        for &f in &self.plate.filaments {
-            if (c.single_extruder_multi_material || self.ooze_prevention) && f != self.filament() {
-                continue;
+        if self.imex.parallel() {
+            for &(head, slot) in &self.imex.heads {
+                let logical = if c.physical_extruder_map.get(first_filament) == Some(&head) {
+                    Some(first_filament)
+                } else {
+                    slot
+                };
+                let Some(slot) = logical.filter(|&f| f < c.filament_diameter.len()) else { continue };
+                let temp = *get_at(&c.nozzle_temperature, self.filament_index(slot));
+                if temp > 0 {
+                    out.push_str(&orca_gcode::GCodeWriter::temperature(
+                        temp as u32,
+                        c.gcode_flavor,
+                        false,
+                        head,
+                        "set IMEX tool temperature",
+                    ));
+                }
             }
-            let i = self.filament_index(f);
-            let temperature = *get_at(&c.nozzle_temperature, i);
-            if temperature > 0 && temperature != *get_at(&c.nozzle_temperature_initial_layer, i) {
-                out.push_str(&self.writer.set_temperature(temperature as u32, false, f as i32));
+        } else {
+            for &f in &self.plate.filaments {
+                if (c.single_extruder_multi_material || self.ooze_prevention) && f != self.filament() {
+                    continue;
+                }
+                let i = self.filament_index(f);
+                let temperature = *get_at(&c.nozzle_temperature, i);
+                if temperature > 0 && temperature != *get_at(&c.nozzle_temperature_initial_layer, i) {
+                    out.push_str(&self.writer.set_temperature(temperature as u32, false, f as i32));
+                }
             }
         }
         let bed = if c.bed_temperature_formula == BedTempFormula::BtfHighestTemp {
