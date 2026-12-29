@@ -72,17 +72,21 @@ pub const VIEWS_MENU: &[(View, &str)] = &[
     (View::PressureAdvance, "Pressure Advance"),
 ];
 
-pub fn usage_table(ui: &mut Ui, usage: &std::collections::BTreeMap<usize, FilamentUsage>) -> [f64; 2] {
+pub fn usage_table(
+    ui: &mut Ui,
+    usage: &std::collections::BTreeMap<usize, FilamentUsage>,
+    tr: &dyn Fn(&str) -> String,
+) -> [f64; 2] {
     let mut grand = [0., 0.];
     egui::Grid::new("Usage").min_col_width(0.).show(ui, |ui| {
-        ui.strong("Filament");
+        ui.strong(tr("Filament"));
         let show = [0, 1, 2, 3].map(|i| usage.values().any(|row| row.amounts[i][0] != 0.));
         for (title, used) in ["Model", "Support", "Flushed", "Tower"].into_iter().zip(show) {
             if used {
-                ui.strong(title);
+                ui.strong(tr(title));
             }
         }
-        ui.strong("Total");
+        ui.strong(tr("Total"));
         ui.end_row();
         for (&tool, row) in usage {
             ui.label((tool + 1).to_string());
@@ -103,7 +107,7 @@ pub fn usage_table(ui: &mut Ui, usage: &std::collections::BTreeMap<usize, Filame
     grand
 }
 impl Controls {
-    fn layer_slider(&mut self, ui: &mut Ui, p: &mut Preview, rect: Rect) {
+    fn layer_slider(&mut self, ui: &mut Ui, p: &mut Preview, rect: Rect, tr: &dyn Fn(&str) -> String) {
         let s = &mut self.settings;
         let max = p.layers.len() - 1;
         let old = interval(s.layers, 0, max);
@@ -117,7 +121,8 @@ impl Controls {
         } else {
             Button::new("▤").selected(self.one_layer)
         };
-        let toggle = ui.put(lock, lock_button).on_hover_text("One layer (L)").clicked() || key(Key::L);
+        let toggle =
+            ui.put(lock, lock_button).on_hover_text(format!("{} (L)", tr("One layer"))).clicked() || key(Key::L);
         if p.belt_tilt > 0. && key(Key::B) {
             self.raw_belt = !self.raw_belt;
         }
@@ -174,14 +179,14 @@ impl Controls {
             }
         }
         if self.jump {
-            Window::new("Jump to layer").collapsible(false).show(ui.ctx(), |ui| {
+            Window::new(tr("Jump to layer")).collapsible(false).show(ui.ctx(), |ui| {
                 ui.add(egui::DragValue::new(&mut self.destination).range(1..=max + 1));
-                if ui.button("OK").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                if ui.button(tr("OK")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                     s.layers[1] = self.destination.clamp(1, max + 1) - 1;
                     s.layers[0] = s.layers[0].min(s.layers[1]);
                     self.jump = false;
                 }
-                if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                if ui.button(tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                     self.jump = false;
                 }
             });
@@ -216,7 +221,7 @@ impl Controls {
         let button_pos = rail.at(id) - vec2(0., if self.lower && !self.one_layer { -23. } else { 23. });
         let existing = p.ticks.get(&id);
         let tooltip =
-            existing.map_or_else(|| "Layer commands".to_owned(), |t| format!("{:?} {} {}", t.kind, t.color, t.extra));
+            existing.map_or_else(|| tr("Layer commands"), |t| format!("{:?} {} {}", t.kind, t.color, t.extra));
         let add_button = ui
             .put(
                 Rect::from_center_size(button_pos, vec2(20., 20.)),
@@ -228,7 +233,7 @@ impl Controls {
             p.ticks.remove(&id);
         }
         let mut menu = |ui: &mut Ui| {
-            if remove && ui.button("Remove").clicked() {
+            if remove && ui.button(tr("Remove")).clicked() {
                 p.ticks.remove(&id);
                 ui.close();
                 return;
@@ -237,7 +242,11 @@ impl Controls {
             if !self.read_only && !p.ticks.contains_key(&id) {
                 ui.horizontal(|ui| {
                     ui.color_edit_button_srgb(&mut self.color);
-                    ui.add(egui::DragValue::new(&mut self.tool).range(1..=p.tools.len().max(1)).prefix("Tool "));
+                    ui.add(
+                        egui::DragValue::new(&mut self.tool)
+                            .range(1..=p.tools.len().max(1))
+                            .prefix(format!("{} ", tr("Tool"))),
+                    );
                 });
                 let [r, g, b] = self.color;
                 let mut add = |kind, color: String, extra: String| {
@@ -246,25 +255,26 @@ impl Controls {
                         Tick { print_z: l.z.into(), kind, extruder: self.tool.max(1) as u32, color, extra },
                     );
                 };
-                if ui.button("Add Pause").clicked() {
+                if ui.button(tr("Add Pause")).clicked() {
                     add(Command::PausePrint, String::new(), String::new());
                     ui.close();
                 }
                 ui.text_edit_multiline(&mut self.custom);
-                if ui.add_enabled(!self.custom.trim().is_empty(), egui::Button::new("Add Custom G-code")).clicked() {
+                if ui.add_enabled(!self.custom.trim().is_empty(), egui::Button::new(tr("Add Custom G-code"))).clicked()
+                {
                     add(Command::Custom, String::new(), std::mem::take(&mut self.custom));
                     ui.close();
                 }
-                if self.has_template && ui.button("Add Custom Template").clicked() {
+                if self.has_template && ui.button(tr("Add Custom Template")).clicked() {
                     add(Command::Template, String::new(), String::new());
                     ui.close();
                 }
-                if ui.button("Color change").clicked() {
+                if ui.button(tr("Color change")).clicked() {
                     add(Command::ColorChange, format!("#{r:02X}{g:02X}{b:02X}"), String::new());
                     ui.close();
                 }
             }
-            if ui.button("Jump to layer").clicked() {
+            if ui.button(tr("Jump to layer")).clicked() {
                 self.jump = true;
                 self.destination = id + 1;
                 ui.close();
@@ -276,12 +286,15 @@ impl Controls {
         }
     }
     pub fn show(&mut self, ui: &mut Ui, p: &mut Preview) -> Frame {
+        self.show_translated(ui, p, &str::to_owned)
+    }
+    pub fn show_translated(&mut self, ui: &mut Ui, p: &mut Preview, tr: &dyn Fn(&str) -> String) -> Frame {
         if p.layers.is_empty() {
-            ui.label("No moves");
+            ui.label(tr("No moves"));
             return Frame::default();
         }
         let rect = ui.max_rect();
-        self.layer_slider(ui, p, rect);
+        self.layer_slider(ui, p, rect, tr);
         let anchor = rect.right_top() + vec2(-slider::VERTICAL_SLIDER_WINDOW_WIDTH * slider::SCALE, 4.);
         let legend =
             Area::new("Legend".into()).pivot(Align2::RIGHT_TOP).fixed_pos(anchor).movable(false).show(ui.ctx(), |ui| {
@@ -292,10 +305,10 @@ impl Controls {
                         ui.horizontal(|ui| {
                             let s = &mut self.settings;
                             ComboBox::from_id_salt("Preview view")
-                                .selected_text(VIEWS_MENU.iter().find(|x| x.0 == s.view).map_or("Tool", |x| x.1))
+                                .selected_text(tr(VIEWS_MENU.iter().find(|x| x.0 == s.view).map_or("Tool", |x| x.1)))
                                 .show_ui(ui, |ui| {
                                     for &(view, label) in VIEWS_MENU {
-                                        ui.selectable_value(&mut s.view, view, label);
+                                        ui.selectable_value(&mut s.view, view, tr(label));
                                     }
                                 });
                             if ui.button(if self.collapsed { "▼" } else { "▲" }).clicked() {
@@ -309,33 +322,34 @@ impl Controls {
                             let s = &mut self.settings;
                             if p.belt_tilt > 0. {
                                 let mut designed = !self.raw_belt;
-                                ui.checkbox(&mut designed, "Show as designed (B)");
+                                ui.checkbox(&mut designed, tr("Show as designed (B)"));
                                 self.raw_belt = !designed;
                             }
                             if p.total[1] > 0. {
-                                ui.checkbox(&mut s.stealth, "Stealth time");
+                                ui.checkbox(&mut s.stealth, tr("Stealth time"));
                             } else {
                                 s.stealth = false;
                             }
                             let mode = s.stealth as usize;
                             if s.view == View::Summary || s.view == View::ColorPrint {
-                                usage_table(ui, &p.usage);
+                                usage_table(ui, &p.usage, tr);
                                 ui.label(format!(
-                                    "Total cost   {:.2}",
+                                    "{}   {:.2}",
+                                    tr("Total cost"),
                                     p.usage.values().map(|row| row.cost).sum::<f64>()
                                 ));
                             }
                             if s.view == View::FeatureType {
                                 egui::Grid::new("Line types").min_col_width(0.).spacing(vec2(5., 2.)).show(ui, |ui| {
                                     for col in ["", "Line Type", "Time", "%", "Filament"] {
-                                        ui.strong(col);
+                                        ui.strong(tr(col));
                                     }
                                     ui.end_row();
                                     for (i, role) in ROLE_NAMES.iter().enumerate().filter(|(i, _)| p.used_roles[*i]) {
                                         swatch(ui, ROLE_COLORS[i]);
                                         let t = p.roles[i][mode];
                                         let (m, g) = p.material[i];
-                                        ui.checkbox(&mut s.roles[i], *role);
+                                        ui.checkbox(&mut s.roles[i], tr(role));
                                         ui.label(time(t));
                                         ui.label(format!("{:.1}", 100. * t / p.total[mode].max(f32::EPSILON)));
                                         ui.label(format!("{m:.2} m  {g:.2} g"));
@@ -350,13 +364,15 @@ impl Controls {
                                 .fold((0., 0.), |(a, b), [m, g]| (a + m, b + g));
                             ui.separator();
                             ui.label(format!(
-                                "Estimated time    {}    Travel    {}",
+                                "{}    {}    {}    {}",
+                                tr("Estimated time"),
                                 time(p.total[mode]),
+                                tr("Travel"),
                                 time(p.travel[mode])
                             ));
-                            ui.label(format!("Filament    {m:.2} m    {g:.2} g"));
+                            ui.label(format!("{}    {m:.2} m    {g:.2} g", tr("Filament")));
                             ui.separator();
-                            ui.strong("Options");
+                            ui.strong(tr("Options"));
                             for (i, k) in OPTIONS.iter().enumerate().filter(|(i, _)| p.used_options[*i]) {
                                 ui.horizontal(|ui| {
                                     swatch(ui, OPTION_COLORS[i]);
@@ -364,7 +380,8 @@ impl Controls {
                                     ui.checkbox(
                                         &mut s.options[i],
                                         format!(
-                                            "{k:?}  ×{}  {}  {:.2} mm",
+                                            "{}  ×{}  {}  {:.2} mm",
+                                            tr(&format!("{k:?}")),
                                             stat.count,
                                             time(stat.time[mode]),
                                             stat.distance
@@ -377,15 +394,15 @@ impl Controls {
                                 for (i, &[r, g, b, _]) in palette.iter().enumerate() {
                                     ui.horizontal(|ui| {
                                         swatch(ui, [r, g, b]);
-                                        ui.label(format!("Filament {}", i + 1));
+                                        ui.label(format!("{} {}", tr("Filament"), i + 1));
                                     });
                                 }
-                                ui.checkbox(&mut s.translucent, "Translucent filaments");
+                                ui.checkbox(&mut s.translucent, tr("Translucent filaments"));
                             }
-                            ui.checkbox(&mut s.top_layer_only, "Scrub top layer only");
-                            ui.checkbox(&mut self.show_shells, "Shells");
-                            ui.checkbox(&mut self.show_marker, "Tool position");
-                            ui.checkbox(&mut self.show_text, "G-code");
+                            ui.checkbox(&mut s.top_layer_only, tr("Scrub top layer only"));
+                            ui.checkbox(&mut self.show_shells, tr("Shells"));
+                            ui.checkbox(&mut self.show_marker, tr("Tool position"));
+                            ui.checkbox(&mut self.show_text, tr("G-code"));
                         });
                     });
             });
@@ -470,7 +487,7 @@ impl Controls {
         let end = f.visible[1];
         let v = &p.vertices[end];
         if self.show_marker {
-            Window::new("Tool position")
+            Window::new(tr("Tool position"))
                 .pivot(Align2::CENTER_BOTTOM)
                 .fixed_pos(rect.center_bottom() - vec2(0., 55.))
                 .title_bar(false)
@@ -481,7 +498,7 @@ impl Controls {
                 });
         }
         if self.show_text && v.gcode_id != 0 {
-            Window::new("G-code")
+            Window::new(tr("G-code"))
                 .title_bar(false)
                 .pivot(Align2::RIGHT_TOP)
                 .fixed_pos(legend.response.rect.right_bottom() + vec2(0., 6.))

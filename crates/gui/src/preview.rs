@@ -216,7 +216,15 @@ impl Tab {
         }
         Ok(())
     }
-    fn paint(&mut self, ui: &mut Ui, rs: &RenderState, scene: &scene::Scene, camera: &camera::Camera, rect: Rect) {
+    fn paint(
+        &mut self,
+        ui: &mut Ui,
+        rs: &RenderState,
+        scene: &scene::Scene,
+        camera: &camera::Camera,
+        rect: Rect,
+        cat: &orca_i18n::Language,
+    ) {
         let scene = self.standalone.as_ref().unwrap_or(scene);
         let size = V2::new(rect.width(), rect.height()).max(V2::ONE);
         let m = camera.matrix(size);
@@ -242,7 +250,7 @@ impl Tab {
             }
         }
         let slot = ui.painter().add(Shape::Noop);
-        let frame = self.controls.show(ui, &mut self.data);
+        let frame = self.controls.show_translated(ui, &mut self.data, &|s| cat.tr(s).to_owned());
         self.belt.select(&mut self.data, !self.controls.raw_belt);
         let eye = camera.target + camera.rotation().transpose().transform_vector3(Vec3::Z * 1000.) - origin;
         let view = camera.rotation() * Mat4::from_translation(-eye);
@@ -278,7 +286,7 @@ impl Tab {
 
 impl App {
     pub fn preview_preferences(&mut self, ui: &mut Ui) {
-        ui.menu_button("Default view type", |ui| {
+        ui.menu_button(self.cat.tr("Default view type"), |ui| {
             let choices = [("auto", "Automatic"), ("last", "Last used")].into_iter().chain(
                 VIEW_NAMES
                     .iter()
@@ -286,7 +294,7 @@ impl App {
                     .map(|((_, key), (_, label))| (*key, *label)),
             );
             for (name, label) in choices {
-                if ui.selectable_label(self.preview.preference == name, label).clicked() {
+                if ui.selectable_label(self.preview.preference == name, self.cat.tr(label)).clicked() {
                     self.preview.preference = name.to_owned();
                     if let Some(dir) = self.settings.profiles.data.as_ref()
                         && let Err(e) = self.preview.save(dir)
@@ -309,7 +317,9 @@ impl App {
             && (tab.revision != Some(self.editor.revision) || tab.plate != self.editor.scene.current + 1)
         {
             if self.job.is_none()
-                && ui.add_enabled(!self.editor.scene.model.objects.is_empty(), Button::new("Slice plate")).clicked()
+                && ui
+                    .add_enabled(!self.editor.scene.model.objects.is_empty(), Button::new(self.cat.tr("Slice plate")))
+                    .clicked()
             {
                 self.action("slice_plate", ui.ctx());
             }
@@ -322,9 +332,9 @@ impl App {
         let r = ui.interact(rect, ui.id().with("preview canvas"), Sense::click_and_drag());
         ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
             if let Some(rs) = rs {
-                tab.paint(ui, rs, &self.editor.scene, &self.camera, rect);
+                tab.paint(ui, rs, &self.editor.scene, &self.camera, rect, &self.cat);
             } else {
-                tab.controls.show(ui, &mut tab.data);
+                tab.controls.show_translated(ui, &mut tab.data, &|s| self.cat.tr(s).to_owned());
             }
         });
         if previous.0 != tab.controls.settings.view {
@@ -346,7 +356,7 @@ impl App {
             &mut tab.fit,
             &mut self.previous_fit,
         );
-        if tab.plates.len() > 1 && tab.plate_list(ui, rect, &mut plate, self.job.is_none()) {
+        if tab.plates.len() > 1 && tab.plate_list(ui, rect, &mut plate, self.job.is_none(), &self.cat) {
             match std::env::current_exe() {
                 Ok(exe) => {
                     self.output = None;

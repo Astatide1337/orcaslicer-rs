@@ -362,7 +362,7 @@ src/libslic3r/Geometry/VoronoiUtilsCgal.hpp	27	ported	crates/voronoi/src/slicer/
 src/libslic3r/Geometry/VoronoiVisualUtils.hpp	470	todo		
 src/libslic3r/Geometry.cpp	910	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/transforms.sh
 src/libslic3r/Geometry.hpp	580	partial	crates/geometry	oracle/geometry/run.sh
-src/libslic3r/I18N.hpp	37	todo		
+src/libslic3r/I18N.hpp	37	partial	crates/i18n,crates/gui	oracle/i18n/compare.py
 src/libslic3r/IMEXArrange.cpp	220	todo		
 src/libslic3r/IMEXArrange.hpp	101	todo		
 src/libslic3r/IMEXHelpers.cpp	689	todo		
@@ -391,11 +391,11 @@ src/libslic3r/MacUtils.mm	23	todo
 src/libslic3r/MarchingSquares.hpp	657	partial	crates/fill,crates/sla/src/reconstruct.rs	oracle/fill/run.sh,oracle/sla/stats.sh
 src/libslic3r/MaterialType.cpp	173	todo		
 src/libslic3r/MaterialType.hpp	32	todo		
-src/libslic3r/Measure.cpp	1452	todo		
-src/libslic3r/Measure.hpp	239	todo		
-src/libslic3r/MeasureUtils.hpp	393	todo		
-src/libslic3r/MeshBoolean.cpp	1028	todo		
-src/libslic3r/MeshBoolean.hpp	128	todo		
+src/libslic3r/Measure.cpp	1452	partial	crates/edit/src/measure.rs	oracle/edit/run.sh
+src/libslic3r/Measure.hpp	239	partial	crates/edit/src/measure.rs	oracle/edit/run.sh
+src/libslic3r/MeasureUtils.hpp	393	partial	crates/edit/src/measure.rs	oracle/edit/run.sh
+src/libslic3r/MeshBoolean.cpp	1028	partial	crates/edit/src/boolean.rs	oracle/edit/run.sh
+src/libslic3r/MeshBoolean.hpp	128	partial	crates/edit/src/boolean.rs	oracle/edit/run.sh
 src/libslic3r/MeshRepair.cpp	1215	partial	crates/edit/src/repair.rs	oracle/edit/run.sh
 src/libslic3r/MeshRepair.hpp	28	partial	crates/edit/src/repair.rs	oracle/edit/run.sh
 src/libslic3r/MeshSplitImpl.hpp	290	partial	crates/mesh	oracle/mesh/run.sh
@@ -1044,8 +1044,8 @@ src/slic3r/GUI/HintNotification.cpp	1191	todo
 src/slic3r/GUI/HintNotification.hpp	145	todo		
 src/slic3r/GUI/HttpServer.cpp	461	todo		
 src/slic3r/GUI/HttpServer.hpp	182	todo		
-src/slic3r/GUI/I18N.cpp	15	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/I18N.hpp	99	todo		
+src/slic3r/GUI/I18N.cpp	15	partial	crates/i18n,crates/gui	oracle/i18n/compare.py
+src/slic3r/GUI/I18N.hpp	99	partial	crates/i18n,crates/gui	oracle/i18n/compare.py
 src/slic3r/GUI/IMEXFilamentPickerPopover.cpp	147	todo		
 src/slic3r/GUI/IMEXFilamentPickerPopover.hpp	50	todo		
 src/slic3r/GUI/IMEXModesCtrl.cpp	908	todo		

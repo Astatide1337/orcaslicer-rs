@@ -91,7 +91,7 @@ fn slice(all: bool, scene: Scene, exe: &Path, tx: &mpsc::Sender<Event>) -> Resul
     let log = String::from_utf8_lossy(&result.stderr);
     if !result.status.success() {
         return Err(format!(
-            "{} {} {}",
+            "{}\n{}\n{}",
             report["error_string"].as_str().unwrap_or("Slice failed"),
             log,
             String::from_utf8_lossy(&result.stdout)
@@ -100,11 +100,13 @@ fn slice(all: bool, scene: Scene, exe: &Path, tx: &mpsc::Sender<Event>) -> Resul
     let mut warnings = log.into_owned();
     if let Some(items) = report["warnings"].as_array() {
         for item in items {
-            warnings.push_str(&item.to_string());
+            warnings.push('\n');
+            if let Some(text) = item.as_str() { warnings.push_str(text) } else { warnings.push_str(&item.to_string()) }
         }
     }
     if let Some(items) = report["sliced_plates"].as_array() {
         for item in items {
+            warnings.push('\n');
             warnings.push_str(item["warning_message"].as_str().unwrap_or_default());
         }
     }

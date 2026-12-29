@@ -50,7 +50,15 @@ impl Card {
     }
 }
 impl Tab {
-    pub fn plate_list(&mut self, ui: &Ui, rect: Rect, plate: &mut usize, enabled: bool) -> bool {
+    pub fn plate_list(
+        &mut self,
+        ui: &Ui,
+        rect: Rect,
+        plate: &mut usize,
+        enabled: bool,
+        cat: &orca_i18n::Language,
+    ) -> bool {
+        let tr = |s: &str| cat.tr(s).to_owned();
         let mut slice = false;
         Area::new("Select Plate".into()).fixed_pos(rect.left_top() + vec2(5., 0.)).movable(false).show(
             ui.ctx(),
@@ -64,7 +72,7 @@ impl Tab {
                         if ui
                             .add_enabled(
                                 ready || self.source.is_none(),
-                                Button::new(if ready { "All plates" } else { "Slice all" }).selected(self.all),
+                                Button::new(if ready { tr("All plates") } else { tr("Slice all") }).selected(self.all),
                             )
                             .clicked()
                         {
@@ -104,7 +112,7 @@ impl Tab {
         );
         if self.all {
             let mut open = true;
-            Window::new("Statistics of All Plates").open(&mut open).anchor(Align2::CENTER_CENTER, Vec2::ZERO).show(
+            Window::new(tr("Statistics of All Plates")).open(&mut open).anchor(Align2::CENTER_CENTER, Vec2::ZERO).show(
                 ui.ctx(),
                 |ui| {
                     let mut total = BTreeMap::<usize, FilamentUsage>::new();
@@ -120,13 +128,13 @@ impl Tab {
                             }
                         }
                     }
-                    let grand = orca_gcode_viewer::widget::usage_table(ui, &total);
+                    let grand = orca_gcode_viewer::widget::usage_table(ui, &total, &tr);
                     ui.separator();
-                    ui.strong("Total estimation");
-                    ui.label(format!("Filament   {:.2} m   {:.2} g", grand[0], grand[1]));
+                    ui.strong(tr("Total estimation"));
+                    ui.label(format!("{}   {:.2} m   {:.2} g", tr("Filament"), grand[0], grand[1]));
                     let t = seconds as u64;
-                    ui.label(format!("Total time   {}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60));
-                    ui.label(format!("Total cost   {:.2}", total.values().map(|v| v.cost).sum::<f64>()));
+                    ui.label(format!("{}   {}:{:02}:{:02}", tr("Total time"), t / 3600, t / 60 % 60, t % 60));
+                    ui.label(format!("{}   {:.2}", tr("Total cost"), total.values().map(|v| v.cost).sum::<f64>()));
                 },
             );
             self.all = open;
