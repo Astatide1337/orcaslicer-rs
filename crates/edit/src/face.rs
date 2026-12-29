@@ -48,7 +48,7 @@ pub(crate) fn common_normal(a: Vec3d, b: Vec3d) -> Vec3d {
 }
 
 /// Eigen's `setFromTwoVectors(normal, UnitZ)` and `toRotationMatrix`.
-fn flatten(normal: Vec3d) -> Transformation {
+pub(crate) fn flatten(normal: Vec3d) -> Transformation {
     let n = unit(normal);
     let c = n[2];
     let ([x, y, z], w) = if c < -1. + 1e-12 {
