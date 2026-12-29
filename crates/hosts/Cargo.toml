@@ -8,15 +8,24 @@ publish.workspace = true
 
 [dependencies]
 fastrand = "2"
+base64 = "0.22"
+getrandom = "0.4"
+md5 = "0.8"
+sha2 = "0.11"
 orca-config.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
+url = "2"
+webpki-roots = "1"
 serde_json.workspace = true
 socket2 = "0.6"
+tungstenite = "0.24"
+uuid = { version = "1", features = ["v4"] }
 
 [lints]
 workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { version = "0.32", features = ["term"] }
+rustix = { version = "1", features = ["termios"] }
