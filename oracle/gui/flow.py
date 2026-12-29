@@ -983,8 +983,12 @@ def drive():
                 capture('question')
                 key('Tab')
                 key('space')
-                for i in range(24):
-                    time.sleep(4)
+                flush(.7)
+                capture('unsaved')
+                click(475, 430)
+                # A software renderer needs minutes for the 1,800 frames.
+                for i in range(int(os.environ['ORCA_GUI_BENCHMARK'])):
+                    time.sleep(10)
                     capture(f'run{i:02}')
                 return
             if os.environ.get('ORCA_GUI_SAVE'):
@@ -1340,6 +1344,29 @@ def drive():
                             raise RuntimeError(('Fleet routing differs', reply))
                     second.close()
                     print('Two LAN jobs verified', job.stat().st_size)
+                    return
+                if os.environ.get('ORCA_GUI_ERRORS'):
+                    stream = client.makefile('rb')
+                    click(415, 45)
+                    report('PAUSE', print_error=0x03008003, job_id='77', subtask_id='78')
+                    time.sleep(1.5)
+                    capture('error')
+                    client.sendall((json.dumps({'print': {'command': 'project_file', 'sequence_id': '20003',
+                                                          'err_code': 0x05008061, 'err_index': 2}}) + '\n').encode())
+                    time.sleep(1)
+                    capture('refused')
+                    click(630, 500)  # Ignore this and Resume
+                    sent = json.loads(stream.readline())
+                    if sent != {'print': {'command': 'ignore', 'err': str(0x05008061), 'param': 'reserve',
+                                          'job_id': '77', 'sequence_id': '20000'}}:
+                        raise RuntimeError(('Error answer differs', sent))
+                    click(787, 207)  # Closes the print error
+                    sent = json.loads(stream.readline())['system']
+                    if (sent['command'], sent['err'], sent['sequence_id']) != ('uiop', '03008003', '20001'):
+                        raise RuntimeError(('Closing differs', sent))
+                    flush(.6)
+                    capture('answered')
+                    print('Printer errors answered over LAN loopback')
                     return
                 if dialogs:
                     def dialog_report(state, **overrides):

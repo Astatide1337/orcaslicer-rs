@@ -2380,6 +2380,7 @@ dependencies = [
  "orca-slicer",
  "percent-encoding",
  "resvg",
+ "rustix 1.1.7",
  "semver",
  "serde",
  "serde_json",

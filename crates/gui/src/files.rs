@@ -193,11 +193,21 @@ impl App {
             } else {
                 suggested
             };
+            // Exports go where the last one went. A folder on a drive that is gone is not offered.
+            let last = Path::new(self.desktop.text("last_export_path"));
+            let suggested = if id.starts_with("export_") && last.is_dir() {
+                last.join(&suggested).to_string_lossy().into_owned()
+            } else {
+                suggested
+            };
             let Some(path) = dialog::save(&suggested, ext)? else { return Ok(false) };
             path
         };
         self.write_file(id, &path)?;
         if id.starts_with("export_") {
+            if let Some(folder) = path.parent() {
+                self.desktop.config.settings["app"]["last_export_path"] = folder.to_string_lossy().into();
+            }
             self.notices.exported(&path);
         } else {
             self.message = format!("Saved {}", path.display());

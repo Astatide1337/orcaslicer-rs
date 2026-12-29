@@ -7,6 +7,7 @@ mod camera;
 mod controls;
 pub(crate) use camera::SECTION as CAMERA;
 mod dialogs;
+mod errors;
 mod extrusion;
 mod fans;
 mod moonraker;
@@ -76,7 +77,7 @@ pub(super) struct Monitor {
     live: bool,
     disconnected: bool,
     submitted: bool,
-    hms: ErrorCatalog,
+    errors: errors::Errors,
     controls: controls::Controls,
     dialogs: dialogs::Dialogs,
     wizard: wizard::Wizard,
@@ -119,12 +120,6 @@ impl Monitor {
             status: orca_device::MachineStatus::default(),
         };
         device.status.lan_mode = true;
-        let hms = link
-            .printer
-            .dev_id
-            .get(..3)
-            .and_then(|prefix| ErrorCatalog::load(root, "en", prefix).ok())
-            .unwrap_or_default();
         Self {
             wizard: Default::default(),
             preferences: preferences::Preferences::new(root, &link.printer.dev_type),
@@ -138,8 +133,7 @@ impl Monitor {
             live: false,
             disconnected: false,
             submitted: false,
-            hms,
-
+            errors: Default::default(),
             stop: false,
             ams: Default::default(),
             media: Default::default(),
@@ -260,6 +254,7 @@ impl Monitor {
             self.mapping = None;
             return Ok(());
         }
+        self.errors.observe(s);
         if self.controls.page == controls::Page::Firmware {
             let command = self.dialogs.firmware(ui, cat, s, &self.link.printer.dev_id);
             if let Some(c) = command.or_else(|| (!page_was_firmware).then_some(Command::GetVersion)) {
@@ -285,7 +280,7 @@ impl Monitor {
         if self.controls.page == controls::Page::Assistant {
             if s.print_error > 0 {
                 ui.strong(s.print_error_code());
-                if let Some(text) = self.hms.print_error("en", s.print_error) {
+                if let Some(text) = self.errors.catalog.print_error(&self.errors.locale, s.print_error) {
                     ui.label(text);
                 }
             }
@@ -295,7 +290,7 @@ impl Monitor {
             for item in &s.hms {
                 ui.group(|ui| {
                     ui.strong(format!("HMS {} · {}", item.long_code, item.level));
-                    if let Some(text) = self.hms.hms("en", &item.long_code) {
+                    if let Some(text) = self.errors.catalog.hms(&self.errors.locale, &item.long_code) {
                         ui.label(text);
                     }
                 });
@@ -330,6 +325,13 @@ impl Monitor {
                 ui.label(format!("{} min", s.remaining_seconds / 60));
                 if let (Some(layer), Some(total)) = (s.job.get("layer_num"), s.job.get("total_layer_num")) {
                     ui.label(format!("{} {layer} / {total}", cat.tr("Layer")));
+                }
+                if !self.errors.task.is_empty() {
+                    let text = RichText::new(&self.errors.task).color(Color32::from_rgb(214, 58, 54));
+                    ui.add(Label::new(text).wrap());
+                    if ui.button(cat.tr("Clear")).clicked() {
+                        self.errors.task.clear();
+                    }
                 }
                 ui.horizontal(|ui| {
                     if ui
@@ -552,6 +554,21 @@ impl App {
             monitor.camera.rest();
             if let Err(e) = monitor.poll() {
                 self.message = e;
+            }
+            let data = self.desktop.path.as_deref().and_then(Path::parent);
+            let folders = data.into_iter().chain([self.root.as_path()]).map(|p| p.join("hms")).collect();
+            let model = monitor.link.printer.dev_id.get(..3).unwrap_or_default();
+            monitor.errors.load(self.desktop.text("language"), folders, model);
+            let replies = std::mem::take(&mut monitor.device.status.replies);
+            monitor.errors.receive(replies, &self.cat);
+            if let Some(outcome) = monitor.errors.show(ctx, &self.cat, &monitor.device.status) {
+                if let Some(page) = outcome.page {
+                    monitor.controls.page = page;
+                    (self.home, self.preview.active, self.pages.selected) = (true, false, Some("Device"));
+                }
+                if let Some(Err(e)) = outcome.command.map(|c| monitor.send(c)) {
+                    self.message = e;
+                }
             }
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
