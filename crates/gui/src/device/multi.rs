@@ -69,11 +69,15 @@ impl App {
         }) else {
             return Err("Slice again before printing".into());
         };
-        let dialog = mapping::Dialog::new(&self.editor, Some(b), &m.device.status);
-        if !dialog.allowed(&m.device.status, &m.blacklist, &printer.dev_type, |_| {}) {
-            return Err("Check filament mapping".into());
+        let (s, settings) = (&m.device.status, &self.desktop.config.settings);
+        let mut dialog = mapping::Dialog::new(&self.editor, Some(b), s, out, &m.root, &printer.dev_type);
+        dialog.load(s, settings);
+        let notices = dialog.check(s, &m.blacklist, settings);
+        if !dialog.allowed(&notices) {
+            let text = notices.iter().find(|n| n.status.blocks()).map(|n| n.text(|t| self.cat.tr(t).into()));
+            return Err(text.unwrap_or_else(|| "Check filament mapping".into()));
         }
-        dialog.params(printer, out, &self.editor)
+        dialog.params(printer, out, &self.editor, s)
     }
     pub(crate) fn poll_fleet(&mut self, ctx: &Context) {
         for m in &mut self.fleet.others {

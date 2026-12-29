@@ -128,10 +128,13 @@ fn replay(case: &Value, expected: &Value, recorded: bool) {
                 _ => {}
             }
         };
-        let message = json!({"print":{"command":"push_status","gcode_state":"IDLE","job_attr":0,"ams":{"ams":[{"id":"0","tray":[{"id":"1","tray_type":"PLA","tray_color":"00FF00FF"}]}]}}});
+        let message = json!({"print":{"command":"push_status","gcode_state":"IDLE","sdcard":true,"job_attr":0,"ams":{"ams":[{"id":"0","tray":[{"id":"1","tray_type":"PLA","tray_color":"00FF00FF"}]}]}}});
         deliver(&mut server, &mut reader, &mut monitor, &message);
-        let dialog = mapping::Dialog::new(&app.editor, app.settings.bundle.as_ref(), &monitor.device.status);
-        let params = dialog.params(&monitor.link.printer, &out, &app.editor).unwrap();
+        let status = &monitor.device.status;
+        let dialog = mapping::Dialog::new(&app.editor, app.settings.bundle.as_ref(), status, &out, &root, "N2S");
+        let notices = dialog.check(status, &monitor.blacklist, &json!({}));
+        assert!(dialog.allowed(&notices), "{notices:?}");
+        let params = dialog.params(&monitor.link.printer, &out, &app.editor, status).unwrap();
         monitor.start(params.clone()).unwrap();
         assert!(monitor.start(params).is_err());
         let sent = receive(&mut server);

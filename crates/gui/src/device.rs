@@ -89,6 +89,11 @@ pub(super) struct Monitor {
     media: media::Media,
     camera: camera::Camera,
     mapping: Option<mapping::Dialog>,
+    /// What the printer model can do, which depends on its firmware.
+    model: Option<orca_device::PrinterConfig>,
+    firmware: String,
+    /// The folder with the resources.
+    root: PathBuf,
 }
 pub(super) fn report_trays(s: &orca_device::MachineStatus) -> Vec<orca_device::Tray> {
     mapping::trays(s)
@@ -120,6 +125,10 @@ impl Monitor {
             status: orca_device::MachineStatus::default(),
         };
         device.status.lan_mode = true;
+        let model = orca_device::PrinterConfig::read(root, &link.printer.dev_type).ok();
+        if let Some(model) = &model {
+            device.status.configure(model, "");
+        }
         Self {
             wizard: Default::default(),
             preferences: preferences::Preferences::new(root, &link.printer.dev_type),
@@ -139,6 +148,9 @@ impl Monitor {
             media: Default::default(),
             camera: Default::default(),
             mapping: None,
+            model,
+            firmware: String::new(),
+            root: root.into(),
         }
     }
     fn poll(&mut self) -> Result<(), String> {
@@ -163,6 +175,7 @@ impl Monitor {
                         continue;
                     }
                     self.device.status.apply(&json).map_err(|e| e.to_string())?;
+                    self.adapt();
                     self.controls.observe(&self.device.status);
                     self.live = !self.device.status.print_state.is_empty();
                     if self.dialogs.parts.as_mut().is_some_and(|parts| !parts.observe(&self.device.status)) {
@@ -187,6 +200,16 @@ impl Monitor {
             }
         }
         Ok(())
+    }
+    /// Reads the reports with the settings for the printer's firmware.
+    fn adapt(&mut self) {
+        let version = self.device.status.firmware.get("ota").map_or("", |m| &m.software_version);
+        if version != self.firmware
+            && let Some(model) = &self.model
+        {
+            self.firmware = version.into();
+            self.device.status.configure(model, &self.firmware);
+        }
     }
     fn send(&mut self, c: Command) -> Result<(), String> {
         if !self.live {
@@ -308,9 +331,9 @@ impl Monitor {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.heading(cat.tr("Camera"));
-                    self.camera.menu(ui, cat, s, self.controls.capabilities(), settings, &mut cmd);
+                    self.camera.menu(ui, cat, s, self.controls.capabilities(), &mut settings[CAMERA], &mut cmd);
                 });
-                match self.camera.frame(settings) {
+                match self.camera.frame(&settings[CAMERA]) {
                     None => self.media.printer(ui, cat),
                     Some(frame) => self.media.custom(ui, cat, frame),
                 }
@@ -334,13 +357,7 @@ impl Monitor {
                     }
                 }
                 ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(
-                            !self.submitted && idle && job.is_some() && controls::can_send(s),
-                            Button::new(cat.tr("Print")),
-                        )
-                        .clicked()
-                    {
+                    if ui.add_enabled(!self.submitted && job.is_some(), Button::new(cat.tr("Print"))).clicked() {
                         request = true;
                     }
                     if ui
@@ -449,27 +466,34 @@ impl Monitor {
         if let Some(c) = cmd {
             self.send(c)?;
         }
-        if !idle || job.is_none() {
+        if job.is_none() {
             self.mapping = None;
         }
+        let mut action = None;
         if let Some((out, e)) = job {
+            let s = &self.device.status;
             if request {
-                let mut dialog = mapping::Dialog::new(e, bundle, &self.device.status);
-                dialog.load_advice(out, e);
+                let mut dialog = mapping::Dialog::new(e, bundle, s, out, &self.root, &self.link.printer.dev_type);
+                dialog.load(s, settings);
                 self.mapping = Some(dialog);
             }
             if let Some(mut dialog) = self.mapping.take() {
-                if !dialog.current(e, &self.device.status) {
+                if !dialog.current(e, s) {
                     return Err("Plate or AMS changed. Review the mapping again.".into());
                 }
-                let (open, print) =
-                    dialog.show(ui.ctx(), cat, &self.device.status, &self.blacklist, &self.link.printer.dev_type);
-                if print {
-                    self.start(dialog.params(&self.link.printer, out, e)?)?;
+                let open;
+                (open, action) = dialog.show(ui.ctx(), cat, s, &self.blacklist, settings);
+                if matches!(action, Some(mapping::Action::Print)) {
+                    self.start(dialog.params(&self.link.printer, out, e, s)?)?;
                 } else if open {
                     self.mapping = Some(dialog);
                 }
             }
+        }
+        match action {
+            Some(mapping::Action::Command(command)) => self.send(command)?,
+            Some(mapping::Action::Files) => self.controls.page = controls::Page::Media,
+            Some(mapping::Action::Print) | None => {}
         }
         Ok(())
     }
@@ -540,9 +564,9 @@ impl App {
                     && o.contains(self.editor.scene.current)
             })
             .map(|(_, out)| (out, &self.editor));
-        let camera = &mut self.desktop.config.settings[CAMERA];
+        let settings = &mut self.desktop.config.settings;
         ScrollArea::vertical().show(ui, |ui| {
-            if let Err(e) = monitor.show(ui, &self.cat, job, self.settings.bundle.as_ref(), camera) {
+            if let Err(e) = monitor.show(ui, &self.cat, job, self.settings.bundle.as_ref(), settings) {
                 self.message = e;
             }
         });

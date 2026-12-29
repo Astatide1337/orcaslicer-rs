@@ -1219,8 +1219,8 @@ src/slic3r/GUI/PluginsDialog.cpp	1739	partial	crates/gui/src/plugins.rs,crates/g
 src/slic3r/GUI/PluginsDialog.hpp	332	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_permissions.rs	ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
 src/slic3r/GUI/PostProcessor.cpp	538	partial	crates/gcode/src/post.rs	cargo test -p orca-gcode --lib
 src/slic3r/GUI/PostProcessor.hpp	42	partial	crates/gcode/src/post.rs	cargo test -p orca-gcode --lib
-src/slic3r/GUI/PrePrintChecker.cpp	397	todo		
-src/slic3r/GUI/PrePrintChecker.hpp	233	todo		
+src/slic3r/GUI/PrePrintChecker.cpp	397	ported	crates/device/src/preprint.rs	oracle/device/preprint.py; device and dialog flows
+src/slic3r/GUI/PrePrintChecker.hpp	233	ported	crates/device/src/preprint.rs	oracle/device/preprint.py; device and dialog flows
 src/slic3r/GUI/PrebuildQueue.hpp	89	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/Preferences.cpp	2589	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/Preferences.hpp	142	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
@@ -1281,7 +1281,7 @@ src/slic3r/GUI/SceneRaycaster.cpp	347	todo
 src/slic3r/GUI/SceneRaycaster.hpp	138	todo		
 src/slic3r/GUI/Search.cpp	957	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Search.hpp	278	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/SelectMachine.cpp	7272	partial	orca-device,crates/gui/src/device/mapping.rs	Headless rack, timelapse, track-switch, cross-extruder and blob-detection gates; oracle/gui/tables.py; remaining guards open
+src/slic3r/GUI/SelectMachine.cpp	7272	partial	orca-device,crates/gui/src/device/mapping.rs	Headless rack, timelapse, track-switch, cross-extruder and blob-detection gates; print checks in crates/device/src/preprint.rs; oracle/gui/tables.py; rack mapping request, external change assist and all plates open
 src/slic3r/GUI/SelectMachine.hpp	691	partial	crates/gui/src/device/mapping.rs,crates/gui/src/device/controls.rs	oracle/gui/tables.py
 src/slic3r/GUI/SelectMachinePop.cpp	1113	partial	Codex	Select and search caller-attached LAN sessions. Access-code connection and local credential removal require a discovery/authentication provider.
 src/slic3r/GUI/SelectMachinePop.hpp	238	partial	Codex	Select and search caller-attached LAN sessions. Access-code connection and local credential removal require a discovery/authentication provider.

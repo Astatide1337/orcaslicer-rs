@@ -10,6 +10,7 @@ import json
 import math
 import os
 import re
+import select
 import socket
 import zipfile
 from pathlib import Path
@@ -273,7 +274,7 @@ def drive():
                             'bed_temper': 54.5, 'bed_target_temper': 55, 'nozzle_temper': 218,
                             'nozzle_target_temper': 220, 'chamber_temper': 32, 'fan_gear': 4210816,
                             'layer_num': 9, 'total_layer_num': 20, 'mc_remaining_time': 11,
-                            'subtask_name': cube.name, 'hms': [{'attr': 0x0C000200, 'code': 0x10001}],
+                            'subtask_name': cube.name, 'sdcard': True, 'hms': [{'attr': 0x0C000200, 'code': 0x10001}],
                             'ams': {'ams_exist_bits': '1', 'tray_exist_bits': '2', 'tray_now': '1',
                                     'ams': [{'id': '0', 'humidity_raw': '29', 'temp': '25.5',
                                              'tray': [{'id': '0'}, {'id': '1', 'tray_type': 'PLA',
@@ -1663,7 +1664,7 @@ def drive():
                         ams = {'id': '0', 'info': '3', 'display_name': 'Loopback AMS',
                                'humidity_raw': '29', 'temp': '25.5', 'dry_time': 47, 'dry_sf_reason': []}
                         ams.update(overrides.pop('unit', {}))
-                        report(state, cfg='0', fun=f'{(1 << 49) | (1 << 31):x}', fun2='24', aux='0', stat='0',
+                        report(state, cfg='0', fun=f'{(1 << 49) | (1 << 31):x}', fun2='24', aux='1000', stat='0',
                                xcam={'cfg': 1 << 20}, plate_idx=1, subtask_id='4242',
                                ams={'ams_exist_bits': '1', 'tray_exist_bits': '0', 'ams': [ams]}, **overrides)
 
@@ -1683,13 +1684,14 @@ def drive():
                     stream = client.makefile('rb')
                     click(49, 587)
                     capture('print_options')
-                    click(36, 133)
+                    click(36, 153)
                     expect('xcam', command='xcam_control_set', sequence_id='20000', module_name='plate_offset_switch',
                            control=False, enable=False, print_halt=True)
                     key('Escape')
 
                     click(33, 427)
-                    click(39, 198)
+                    capture('send_dialog')
+                    click(41, 233)
                     sent = json.loads(stream.readline())
                     dialog_report('RUNNING', subtask_name=sent['params']['task_name'])
                     flush(.6)
@@ -1821,7 +1823,25 @@ def drive():
                 print('AMS material, load and unload verified')
                 click(36, 420)
                 capture('mapping')
-                click(40, 197)
+                # PrePrintChecker: these reports must keep the job from leaving the window.
+                def refused(name, x_pos, y_pos):
+                    time.sleep(1)
+                    capture(name)
+                    click(x_pos, y_pos)
+                    if select.select([client], [], [], 1)[0]:
+                        raise RuntimeError(f'The job was sent although the check {name} blocks it')
+                report('IDLE', nozzle_diameter='0.6', nozzle_type='hardened_steel')
+                refused('nozzle', 44, 325)
+                report('IDLE', home_flag=3 << 8, nozzle_diameter='0.4', nozzle_type='hardened_steel')
+                refused('storage', 44, 280)
+                report('RUNNING')
+                refused('busy', 44, 280)
+                # A different nozzle may still be used once the user confirms it.
+                report('IDLE', home_flag=1 << 8, nozzle_diameter='0.6', nozzle_type='hardened_steel')
+                time.sleep(1)
+                click(34, 178)
+                capture('confirmed')
+                click(44, 325)
                 reply = json.loads(stream.readline())
                 if reply['params']['ams_mapping'] != '[1]' or reply['bytes'] != job.stat().st_size:
                     raise RuntimeError('Print job or AMS tray differs')

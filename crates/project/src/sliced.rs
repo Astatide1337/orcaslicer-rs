@@ -278,3 +278,53 @@ pub fn read_skip_plate(path: &Path, plate: i32) -> Result<SkipPlate> {
         .collect::<Result<_>>()?;
     Ok(SkipPlate { labeled, objects, pick: parts.remove(&pick), top: parts.remove(&top) })
 }
+
+/// What a sliced plate needs from a printer, from slice_info.config.
+#[derive(Debug, Default)]
+pub struct PlateNeeds {
+    /// The filaments in use, counted from 0, with the numbers of their nozzles.
+    pub filaments: Vec<(usize, Vec<usize>)>,
+    pub nozzles: Vec<UsedNozzle>,
+    /// The extruder of each filament of the project, counted from 1.
+    pub filament_maps: Vec<i32>,
+    /// Whether filaments change their nozzles between layers.
+    pub moves: bool,
+    /// The error code when the G-code has no timelapse.
+    pub no_timelapse: Option<String>,
+}
+
+pub fn read_plate_needs(path: &Path, plate: usize) -> Result<PlateNeeds> {
+    let info = "Metadata/slice_info.config";
+    let parts = read_parts(path, |name| name == info)?;
+    let document = xml(parts.get(info).ok_or_else(bad)?)?;
+    let value =
+        |node, key| children(node, "metadata").find(|m| attr(*m, "key") == key).map_or("", |m| attr(m, "value"));
+    let plate = children(document.root_element(), "plate")
+        .find(|node| value(*node, "index").parse() == Ok(plate))
+        .ok_or_else(bad)?;
+    let below = |n: i32| usize::try_from(n - 1).map_err(|_| bad());
+    Ok(PlateNeeds {
+        filaments: children(plate, "filament")
+            .map(|f| Ok((below(integer(f, "id"))?, attr(f, "group_id").split(',').flat_map(str::parse).collect())))
+            .collect::<Result<_>>()?,
+        nozzles: children(plate, "nozzle")
+            .map(|n| {
+                Ok(UsedNozzle {
+                    id: attr(n, "id").parse().map_err(|_| bad())?,
+                    extruder: below(integer(n, "extruder_id"))?,
+                    diameter: decimal(attr(n, "nozzle_diameter")),
+                    volume: NozzleVolumeType::MAP
+                        .value(attr(n, "volume_type"))
+                        .and_then(NozzleVolumeType::from_i32)
+                        .ok_or_else(bad)?,
+                })
+            })
+            .collect::<Result<_>>()?,
+        filament_maps: value(plate, "filament_maps").split(' ').flat_map(str::parse).collect(),
+        moves: value(plate, "enable_filament_dynamic_map") == "true",
+        no_timelapse: children(plate, "warning")
+            .filter(|w| attr(*w, "msg") == "not_generate_timelapse")
+            .last()
+            .map(|w| attr(w, "error_code").into()),
+    })
+}
