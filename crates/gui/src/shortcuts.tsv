@@ -1,0 +1,98 @@
+new_project	New Project	GLOBAL	Ctrl+N
+open_project	Open Project	GLOBAL	Ctrl+O
+save_project	Save Project	GLOBAL	Ctrl+S
+save_project_as	Save Project as	GLOBAL	Ctrl+Shift+S
+import_model	Import geometry data from STL/STEP/3MF/OBJ/AMF files	GLOBAL	Ctrl+I
+publish_3mf	Publish 3MF	GLOBAL	Ctrl+Shift+E
+slice_plate	Slice plate	GLOBAL	Ctrl+R
+export_sliced_file	Export plate sliced file	GLOBAL	Ctrl+G
+print_plate	Print plate	GLOBAL	Ctrl+Shift+G
+print_host_queue	Print host upload queue	GLOBAL	Ctrl+J
+select_all	Select all objects	PLATER | OBJECT_LIST	Ctrl+A
+select_all_plates	Select all objects on all plates	PLATER	Ctrl+Shift+A
+undo	Undo	PLATER | OBJECT_LIST	Ctrl+Z
+redo	Redo	PLATER | OBJECT_LIST	Ctrl+Y
+cut	Cut	PLATER | OBJECT_LIST	Ctrl+X
+copy	Copy to clipboard	PLATER | OBJECT_LIST	Ctrl+C
+paste	Paste from clipboard	PLATER | OBJECT_LIST	Ctrl+V
+delete_selected	Delete Selected	PLATER | OBJECT_LIST	DELETE
+delete_all	Delete All	PLATER	Ctrl+D
+clone_selected	Clone Selected	PLATER | OBJECT_LIST	Ctrl+K
+add_instance	Add instance	PLATER | OBJECT_LIST	+
+remove_instance	Remove instance	PLATER | OBJECT_LIST	-
+toggle_printable	Toggle printable for object/part	PLATER | OBJECT_LIST	V
+toggle_auto_drop	Auto Drop	OBJECT_LIST	D
+reload_from_disk	Reload from disk	PLATER | OBJECT_LIST	Ctrl+Shift+R
+arrange	Arrange all objects	PLATER	A
+arrange_plate	Arrange objects on selected plates	PLATER	Shift+A
+orient	Auto orient all/selected objects	PLATER	Q
+orient_plate	Auto orient all objects on current plate	PLATER	Shift+Q
+move_selection_left	Move selection 10mm in negative X direction	PLATER	LEFT
+move_selection_right	Move selection 10mm in positive X direction	PLATER	RIGHT
+move_selection_up	Move selection 10mm in positive Y direction	PLATER	UP
+move_selection_down	Move selection 10mm in negative Y direction	PLATER	DOWN
+rotate_selection_left	Rotate selection 45 degrees counterclockwise	PLATER	PAGEUP
+rotate_selection_right	Rotate selection 45 degrees clockwise	PLATER	PAGEDOWN
+gizmo_move	Gizmo move	PLATER	M
+gizmo_rotate	Gizmo rotate	PLATER	R
+gizmo_scale	Gizmo scale	PLATER	S
+gizmo_flatten	Gizmo place face on bed	PLATER	F
+gizmo_cut	Gizmo cut	PLATER	C
+gizmo_mesh_boolean	Gizmo mesh boolean	PLATER	B
+gizmo_fdm_supports	Gizmo FDM paint-on supports	PLATER	L
+gizmo_seam	Gizmo FDM paint-on seam	PLATER	P
+gizmo_fuzzy_skin	Gizmo FDM paint-on fuzzy skin	PLATER	H
+gizmo_mmu_segmentation	Gizmo multi-material painting	PLATER	N
+gizmo_emboss	Gizmo text emboss/engrave	PLATER	T
+gizmo_measure	Gizmo measure	PLATER	U
+gizmo_assembly	Gizmo assemble	PLATER	Y
+gizmo_brim_ears	Gizmo brim ears	PLATER	E
+gizmo_displacement	Gizmo texture displacement painting	PLATER	D
+go_to_layer	Jump to layer	PREVIEW	Shift+G
+layer_slider_up	Vertical slider - Move active thumb Up	PREVIEW	UP
+layer_slider_down	Vertical slider - Move active thumb Down	PREVIEW	DOWN
+moves_slider_left	Horizontal slider - Move active thumb Left	PREVIEW	LEFT
+moves_slider_right	Horizontal slider - Move active thumb Right	PREVIEW	RIGHT
+moves_slider_start	Horizontal slider - Move to start position	PREVIEW	HOME
+moves_slider_end	Horizontal slider - Move to last position	PREVIEW	END
+paint_tool_circle	Circle	PAINTING	C
+paint_tool_sphere	Sphere	PAINTING	S
+paint_tool_fill	Fill	PAINTING	F
+paint_tool_gap_fill	Gap Fill	PAINTING	G
+paint_tool_triangle	Triangle	PAINTING	T
+paint_tool_height_range	Height Range	PAINTING	H
+view_default	Camera view - Default	GLOBAL	Ctrl+0
+view_top	Camera view - Top	GLOBAL	Ctrl+1
+view_bottom	Camera view - Bottom	GLOBAL	Ctrl+2
+view_front	Camera view - Front	GLOBAL	Ctrl+3
+view_rear	Camera view - Behind	GLOBAL	Ctrl+4
+view_left	Camera Angle - Left side	GLOBAL	Ctrl+5
+view_right	Camera Angle - Right side	GLOBAL	Ctrl+6
+view_plate	Camera view - Current plate	GLOBAL	Ctrl+7
+zoom_in	Zoom in	CANVAS	I
+zoom_out	Zoom out	CANVAS	O
+mouse3d_settings	Show/Hide 3Dconnexion devices settings dialog	CANVAS	Ctrl+M
+show_labels	Show object labels in 3D scene.	GLOBAL	Ctrl+E
+show_collision_volumes	Show all collision volumes	GLOBAL	Ctrl+Shift+K
+show_wireframe	Show/Hide wireframe	CANVAS	Ctrl+Shift+RETURN
+toggle_gcode_window	On/Off G-code window	PREVIEW	C
+toggle_one_layer_mode	On/Off one layer mode of the vertical slider	PREVIEW	L
+toggle_belt_raw_gcode	Show raw G-code (belt only)	PREVIEW	B
+preferences	Preferences	GLOBAL	Ctrl+P
+search	Search	GLOBAL	Ctrl+F
+switch_view	Switch between Prepare/Preview	CANVAS	TAB
+collapse_sidebar	Collapse/Expand the sidebar	CANVAS	Shift+TAB
+go_to_home	Go to the Home tab	GLOBAL	
+go_to_design	Go to the Design tab	GLOBAL	
+go_to_prepare	Go to the Prepare tab	GLOBAL	
+go_to_preview	Go to the Preview tab	GLOBAL	
+go_to_device	Go to the Device tab	GLOBAL	
+go_to_multi_device	Go to the Multi-device tab	GLOBAL	
+go_to_project	Go to the Project tab	GLOBAL	
+go_to_calibration	Go to the Calibration tab	GLOBAL	
+tab_next	Switch to the next tab	GLOBAL	Ctrl+TAB
+tab_previous	Switch to the previous tab	GLOBAL	Ctrl+Shift+TAB
+reload_device_page	Reload the device page	CANVAS	F5
+keyboard_shortcuts	Show keyboard shortcuts list	CANVAS	?
+quit	Quit	GLOBAL	Ctrl+Q
+speed_dial	Open the Speed Dial	GLOBAL	SPACE
