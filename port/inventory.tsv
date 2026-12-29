@@ -613,7 +613,7 @@ src/libslic3r/TryCatchSignal.cpp	5	todo
 src/libslic3r/TryCatchSignal.hpp	20	todo		
 src/libslic3r/TryCatchSignalSEH.cpp	43	todo		
 src/libslic3r/TryCatchSignalSEH.hpp	27	todo		
-src/libslic3r/Utils.hpp	866	todo		
+src/libslic3r/Utils.hpp	866	partial	Codex	crates/gcode processor/export.rs covers print-duration formatting; remaining utility functions still open
 src/libslic3r/VariableWidth.cpp	248	ported	crates/fill	oracle/fill/run.sh,oracle/perimeters/classic.sh
 src/libslic3r/VariableWidth.hpp	15	ported	crates/fill	oracle/fill/run.sh,oracle/perimeters/classic.sh
 src/libslic3r/Zipper.cpp	155	todo		
@@ -816,7 +816,7 @@ src/slic3r/GUI/DeviceCore/DevAxis.h	40	todo
 src/slic3r/GUI/DeviceCore/DevAxisCtrl.cpp	65	todo		
 src/slic3r/GUI/DeviceCore/DevBed.cpp	28	partial	Codex	crates/device; bed temperature snapshots and deltas
 src/slic3r/GUI/DeviceCore/DevBed.h	29	todo		
-src/slic3r/GUI/DeviceCore/DevCalib.cpp	350	partial	Codex	crates/device; legacy calibration replay and newer tray-index remapping
+src/slic3r/GUI/DeviceCore/DevCalib.cpp	350	partial	Codex	crates/device; legacy calibration replay, newer tray-index remapping, and PA history request, parse and filter
 src/slic3r/GUI/DeviceCore/DevCalib.h	128	todo		
 src/slic3r/GUI/DeviceCore/DevChamber.cpp	53	todo		
 src/slic3r/GUI/DeviceCore/DevChamber.h	44	todo		
@@ -1483,14 +1483,14 @@ src/slic3r/Utils/BBLPrinterAgent.cpp	856	todo
 src/slic3r/Utils/BBLPrinterAgent.hpp	132	todo		
 src/slic3r/Utils/Bonjour.cpp	1228	partial	Codex	crates/hosts; IPv4 and IPv6 loopback replay
 src/slic3r/Utils/Bonjour.hpp	301	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/BoostProcessCompat.hpp	23	todo		
+src/slic3r/Utils/BoostProcessCompat.hpp	23	ported	Codex	Boost header/version selection has no Rust equivalent; process creation uses std::process::Command. Original media and GUI process callers remain separate ports.
 src/slic3r/Utils/CalibUtils.cpp	2075	partial	crates/calibration/src/flow.rs,crates/calibration/src/setup.rs	oracle/calibration/compare.py DIR 9200 3 --extended
 src/slic3r/Utils/CalibUtils.hpp	110	todo		
 src/slic3r/Utils/CloudDeleteQueue.cpp	205	todo		
 src/slic3r/Utils/CloudDeleteQueue.hpp	114	todo		
 src/slic3r/Utils/CloudProvider.hpp	11	todo		
-src/slic3r/Utils/ColorSpaceConvert.cpp	260	todo		
-src/slic3r/Utils/ColorSpaceConvert.hpp	26	todo		
+src/slic3r/Utils/ColorSpaceConvert.cpp	260	partial	Codex	orca-device mapping implements RGB to Lab and DeltaE76; other color conversions open
+src/slic3r/Utils/ColorSpaceConvert.hpp	26	partial	Codex	orca-device mapping implements RGB to Lab and DeltaE76; other color conversions open
 src/slic3r/Utils/CrealityCfs.cpp	89	todo		
 src/slic3r/Utils/CrealityCfs.hpp	19	todo		
 src/slic3r/Utils/CrealityHostDiscovery.cpp	152	todo		
@@ -1507,8 +1507,8 @@ src/slic3r/Utils/ElegooLink.cpp	1309	partial	Codex	crates/hosts; see docs/STATUS
 src/slic3r/Utils/ElegooLink.hpp	103	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/EmbossStyleManager.cpp	861	todo		
 src/slic3r/Utils/EmbossStyleManager.hpp	325	todo		
-src/slic3r/Utils/FileHelp.cpp	30	todo		
-src/slic3r/Utils/FileHelp.hpp	13	todo		
+src/slic3r/Utils/FileHelp.cpp	30	partial	Codex	orca-presets bed asset size and slash helpers; GUI callers open
+src/slic3r/Utils/FileHelp.hpp	13	partial	Codex	orca-presets bed asset size and slash helpers; GUI callers open
 src/slic3r/Utils/FileTransferUtils.cpp	231	todo		
 src/slic3r/Utils/FileTransferUtils.hpp	254	todo		
 src/slic3r/Utils/FixModelByCgal.cpp	118	todo		
@@ -1519,8 +1519,8 @@ src/slic3r/Utils/Flashforge.cpp	711	partial	Codex	crates/hosts; discovery, mater
 src/slic3r/Utils/Flashforge.hpp	80	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/FontConfigHelp.cpp	163	todo		
 src/slic3r/Utils/FontConfigHelp.hpp	26	todo		
-src/slic3r/Utils/HexFile.cpp	114	todo		
-src/slic3r/Utils/HexFile.hpp	35	todo		
+src/slic3r/Utils/HexFile.cpp	114	todo	Codex	Only listed by CMake; no constructor/type callers elsewhere in pinned src. No used behavior to port.
+src/slic3r/Utils/HexFile.hpp	35	todo	Codex	Only included by HexFile.cpp; no callers in pinned src.
 src/slic3r/Utils/Http.cpp	1066	partial	Codex	crates/hosts; MD5-sess, SHA-256 and auth-int upload replay
 src/slic3r/Utils/Http.hpp	222	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ICameraSignalingChannel.hpp	39	todo		
@@ -1587,7 +1587,7 @@ src/slic3r/Utils/WxFontUtils.cpp	393	todo
 src/slic3r/Utils/WxFontUtils.hpp	78	todo		
 src/slic3r/Utils/bambu_networking.hpp	567	partial	Codex	crates/device; PrintParams fields replayed against the C++ struct
 src/slic3r/Utils/json_diff.cpp	286	partial	Codex	crates/device; bed and fan reports restored from full and delta messages
-src/slic3r/Utils/json_diff.hpp	37	todo		
+src/slic3r/Utils/json_diff.hpp	37	partial	Codex	orca-device PushDecoder covers full and delta printer status; remaining methods tracked on json_diff.cpp
 src/slic3r/Utils/minilzo_extension.cpp	55	todo		
 src/slic3r/Utils/minilzo_extension.hpp	16	todo		
 src/slic3r/Utils/wxInspectorPlugins/CustomWidgetsPlugin.cpp	283	todo		

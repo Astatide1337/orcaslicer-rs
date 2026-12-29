@@ -40,15 +40,44 @@ pub struct FlowRatio {
     pub confidence: i32,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub enum HistoryStatus {
+    #[default]
+    Idle,
+    Requested,
+    Waiting,
+    Finished,
+}
+
+impl HistoryStatus {
+    fn is_idle(&self) -> bool {
+        *self == Self::Idle
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Calibration {
     pub pa_result: Vec<PressureAdvance>,
     pub pa_finished: bool,
     pub flow_result: Vec<FlowRatio>,
     pub flow_finished: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pa_history: Vec<PressureAdvance>,
+    #[serde(skip_serializing_if = "HistoryStatus::is_idle")]
+    pub pa_history_status: HistoryStatus,
 }
 
 impl Calibration {
+    pub fn reset_pa_history(&mut self) {
+        self.pa_history.clear();
+        self.pa_history_status = HistoryStatus::Idle;
+    }
+
+    pub(crate) fn request_pa_history(&mut self) {
+        self.pa_history.clear();
+        self.pa_history_status = HistoryStatus::Requested;
+    }
+
     pub(crate) fn apply(&mut self, report: &Value, modern: Option<&crate::AmsInventory>) {
         match report["command"].as_str() {
             Some("extrusion_cali_get_result") => {
@@ -72,6 +101,18 @@ impl Calibration {
                     })
                     .unwrap_or_default();
                 self.pa_result.retain(|row| row.k_value >= 0.0 && row.k_value <= 10.0);
+            }
+            Some("extrusion_cali_get") if self.pa_history_status == HistoryStatus::Requested => {
+                self.pa_history_status = if report["result"] == "fail" && report.get("reason").is_some() {
+                    HistoryStatus::Waiting
+                } else {
+                    HistoryStatus::Finished
+                };
+                self.pa_history = report["filaments"]
+                    .as_array()
+                    .and_then(|items| items.iter().map(|item| pressure(item, report.get("nozzle_diameter"))).collect())
+                    .unwrap_or_default();
+                self.pa_history.retain(|row| row.k_value >= 0.0 && row.k_value <= 10.0);
             }
             Some("flowrate_get_result") => {
                 self.flow_finished = true;
