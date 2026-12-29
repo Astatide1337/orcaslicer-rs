@@ -40,6 +40,8 @@ pub struct Output {
     pub warnings: String,
     dir: TempDir,
     plates: Vec<usize>,
+    /// The whole project was sliced, not one plate.
+    pub all: bool,
 }
 impl Output {
     pub fn path(&self, current: usize) -> std::path::PathBuf {
@@ -94,7 +96,7 @@ fn slice(
         tx.send(Event::Slicing).map_err(|e| e.to_string())?;
         let (gcode, warnings) = crate::calibration::slice(scene)?;
         save_new(&dir.path().join("plate_1.gcode"), gcode.as_bytes())?;
-        return Ok(Output { dir, plates: vec![1], warnings });
+        return Ok(Output { dir, plates: vec![1], warnings, all: false });
     }
     let path = dir.path().join("project.3mf");
     save_new(&path, &scene.project()?)?;
@@ -166,7 +168,7 @@ fn slice(
     if plates.is_empty() {
         return Err("Slice produced no G-code".into());
     }
-    Ok(Output { dir, plates, warnings })
+    Ok(Output { dir, plates, warnings, all })
 }
 impl Job {
     pub fn cancel(&self) {
