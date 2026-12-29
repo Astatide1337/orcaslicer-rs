@@ -231,10 +231,10 @@ src/libslic3r/Fill/Lightning/TreeNode.cpp	453	partial	crates/fill	oracle/fill/ru
 src/libslic3r/Fill/Lightning/TreeNode.hpp	319	partial	crates/fill	oracle/fill/run.sh
 src/libslic3r/Flow.cpp	280	partial	crates/toolpath	oracle/toolpath/run.sh
 src/libslic3r/Flow.hpp	151	partial	crates/toolpath	oracle/toolpath/run.sh
-src/libslic3r/FlushVolCalc.cpp	133	todo		depends on GenericFlushPredictor and ColorSpaceConvert
-src/libslic3r/FlushVolCalc.hpp	41	todo		depends on GenericFlushPredictor and ColorSpaceConvert
-src/libslic3r/FlushVolPredictor.cpp	354	todo		
-src/libslic3r/FlushVolPredictor.hpp	53	todo		
+src/libslic3r/FlushVolCalc.cpp	133	ported	orca-config	flush.rs; dataset fallback, alpha compositing and HSV volume; oracle/flush
+src/libslic3r/FlushVolCalc.hpp	41	ported	orca-config	flush.rs FlushVolumes; oracle/flush
+src/libslic3r/FlushVolPredictor.cpp	354	partial	orca-config,orca-toolorder	dataset and RGB to Lab/CIEDE2000; remaining standalone predictor interfaces unverified
+src/libslic3r/FlushVolPredictor.hpp	53	partial	orca-config,orca-toolorder	dataset and colour-difference implementations; legacy C++ API has no caller in Rust
 src/libslic3r/Format/3mf.cpp	3377	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/3mf.hpp	65	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/AMF.cpp	1405	partial	crates/project	oracle/formats/archives.py
@@ -389,8 +389,8 @@ src/libslic3r/MTUtils.hpp	143	todo
 src/libslic3r/MacUtils.hpp	10	todo		
 src/libslic3r/MacUtils.mm	23	todo		
 src/libslic3r/MarchingSquares.hpp	657	partial	crates/fill,crates/sla/src/reconstruct.rs	oracle/fill/run.sh,oracle/sla/stats.sh
-src/libslic3r/MaterialType.cpp	173	todo		
-src/libslic3r/MaterialType.hpp	32	todo		
+src/libslic3r/MaterialType.cpp	173	ported	orca-export	material.rs table and lookups; used for adhesion, shrinking and temperature range decisions
+src/libslic3r/MaterialType.hpp	32	ported	orca-export	material.rs typed material entries and lookup
 src/libslic3r/Measure.cpp	1452	partial	crates/edit/src/measure.rs	oracle/edit/run.sh
 src/libslic3r/Measure.hpp	239	partial	crates/edit/src/measure.rs	oracle/edit/run.sh
 src/libslic3r/MeasureUtils.hpp	393	partial	crates/edit/src/measure/circles.rs	oracle/edit/run.sh
@@ -431,7 +431,7 @@ src/libslic3r/Optimize/NLoptOptimizer.hpp	239	todo
 src/libslic3r/Optimize/Optimizer.hpp	184	todo		
 src/libslic3r/Orient.cpp	740	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh oracle/cli/arrange.py
 src/libslic3r/Orient.hpp	129	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh
-src/libslic3r/PNGReadWrite.cpp	416	todo		
+src/libslic3r/PNGReadWrite.cpp	416	partial	orca-project	picture.rs PNG plate decoding and encoding; remaining image operations still open
 src/libslic3r/PNGReadWrite.hpp	112	todo		
 src/libslic3r/ParallelResolve.hpp	65	todo		
 src/libslic3r/ParameterUtils.cpp	143	todo		
@@ -516,8 +516,8 @@ src/libslic3r/SLAPrintSteps.cpp	1172	partial	crates/sla/src/statistics.rs	oracle
 src/libslic3r/SLAPrintSteps.hpp	75	todo		
 src/libslic3r/SVG.cpp	453	todo		
 src/libslic3r/SVG.hpp	190	todo		
-src/libslic3r/Semver.cpp	8	todo		
-src/libslic3r/Semver.hpp	222	todo		
+src/libslic3r/Semver.cpp	8	na	Cargo	Only defines global SLIC3R_VERSION. Rust consumers use Cargo package version or a supplied profile version.
+src/libslic3r/Semver.hpp	222	partial	semver,orca-presets	semver versions plus profile_version for Bambu four-component stamps
 src/libslic3r/ShortEdgeCollapse.cpp	191	ported	crates/seams/src/visibility.rs	oracle/seams/run.sh
 src/libslic3r/ShortEdgeCollapse.hpp	17	ported	crates/seams/src/visibility.rs	oracle/seams/run.sh
 src/libslic3r/ShortestPath.cpp	2618	partial	crates/geometry,crates/toolpath	oracle/chain/run.sh,oracle/toolpath/run.sh
@@ -616,7 +616,7 @@ src/libslic3r/TryCatchSignalSEH.hpp	27	todo
 src/libslic3r/Utils.hpp	866	partial	Codex	crates/gcode processor/export.rs covers print-duration formatting; remaining utility functions still open
 src/libslic3r/VariableWidth.cpp	248	ported	crates/fill	oracle/fill/run.sh,oracle/perimeters/classic.sh
 src/libslic3r/VariableWidth.hpp	15	ported	crates/fill	oracle/fill/run.sh,oracle/perimeters/classic.sh
-src/libslic3r/Zipper.cpp	155	todo		
+src/libslic3r/Zipper.cpp	155	partial	zip,orca-project,orca-presets	native zip writer and archive operations; legacy standalone helpers still open
 src/libslic3r/Zipper.hpp	95	todo		
 src/libslic3r/calib.cpp	1008	partial	crates/calibration/src/drawing.rs,crates/calibration/src/pattern.rs,crates/export/src/pa_line.rs	oracle/calibration/compare.py DIR 9200 3 --extended
 src/libslic3r/calib.hpp	398	partial	crates/calibration/src/lib.rs	oracle/calibration/compare.py DIR 9200 3 --extended
@@ -628,8 +628,8 @@ src/libslic3r/libslic3r.h	437	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/libslic3r_version.h.in	13	todo		
 src/libslic3r/miniz_extension.cpp	314	todo		
 src/libslic3r/miniz_extension.hpp	43	todo		
-src/libslic3r/pchheader.cpp	1	todo		
-src/libslic3r/pchheader.hpp	129	todo		
+src/libslic3r/pchheader.cpp	1	na	rustc	Translation unit only includes pchheader.hpp for CMake precompiled C++ headers. No runtime code.
+src/libslic3r/pchheader.hpp	129	na	rustc	C++ precompiled-header list for reference builds. Rust modules import names directly.
 src/libslic3r/utils.cpp	2405	todo		
 src/libvgcode/glad/include/KHR/khrplatform.h	311	todo		
 src/libvgcode/glad/include/glad/gles2.h	1637	todo		
@@ -1470,8 +1470,8 @@ src/slic3r/GUI/wxMediaCtrl3.h	119	todo
 src/slic3r/GeneratedConfig.hpp.in	6	todo		
 src/slic3r/Utils/3DPrinterOS.cpp	685	partial	Codex	crates/hosts; login polling replay
 src/slic3r/Utils/3DPrinterOS.hpp	83	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/ASCIIFolding.cpp	1975	todo		
-src/slic3r/Utils/ASCIIFolding.hpp	19	todo		
+src/slic3r/Utils/ASCIIFolding.cpp	1975	verified	orca-i18n,orca-gui	oracle/utils/ascii_fold.py seed 74119 checks all Unicode scalars except line delimiters and 192 paths; GUI suggests folded sliced-export names
+src/slic3r/Utils/ASCIIFolding.hpp	19	verified	orca-i18n	character replacements and UTF-8 folding checked by oracle/utils/ascii_fold.py
 src/slic3r/Utils/AsioUtils.hpp	72	todo		
 src/slic3r/Utils/AstroBox.cpp	176	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/AstroBox.hpp	49	partial	Codex	crates/hosts; see docs/STATUS.md
@@ -1519,8 +1519,8 @@ src/slic3r/Utils/Flashforge.cpp	711	partial	Codex	crates/hosts; discovery, mater
 src/slic3r/Utils/Flashforge.hpp	80	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/FontConfigHelp.cpp	163	todo		
 src/slic3r/Utils/FontConfigHelp.hpp	26	todo		
-src/slic3r/Utils/HexFile.cpp	114	todo	Codex	Only listed by CMake; no constructor/type callers elsewhere in pinned src. No used behavior to port.
-src/slic3r/Utils/HexFile.hpp	35	todo	Codex	Only included by HexFile.cpp; no callers in pinned src.
+src/slic3r/Utils/HexFile.cpp	114	na	Codex	No production caller; only declared in the pinned CMake source list.
+src/slic3r/Utils/HexFile.hpp	35	na	Codex	No production importer; only included by HexFile.cpp, which has no production callers.
 src/slic3r/Utils/Http.cpp	1066	partial	Codex	crates/hosts; MD5-sess, SHA-256 and auth-int upload replay
 src/slic3r/Utils/Http.hpp	222	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ICameraSignalingChannel.hpp	39	todo		
@@ -1570,8 +1570,8 @@ src/slic3r/Utils/RetinaHelper.hpp	31	todo
 src/slic3r/Utils/RetinaHelperImpl.mm	115	todo		
 src/slic3r/Utils/Serial.cpp	517	partial	Codex	crates/hosts; Linux PTY plus macOS and Windows type checks
 src/slic3r/Utils/Serial.hpp	100	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/SerialMessage.hpp	22	todo		
-src/slic3r/Utils/SerialMessageType.hpp	9	todo		
+src/slic3r/Utils/SerialMessage.hpp	22	ported	orca-hosts	console.rs ConsoleMessage carries command text and raw file chunks, used by Flashforge and MKS
+src/slic3r/Utils/SerialMessageType.hpp	9	ported	orca-hosts	console.rs ConsoleMessage::Command and ::Data preserve distinct acknowledgement rules
 src/slic3r/Utils/SimplyPrint.cpp	522	partial	Codex	crates/hosts; OAuth, chunk retry and cleanup replay
 src/slic3r/Utils/SimplyPrint.hpp	77	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/SnapmakerPrinterAgent.cpp	238	todo		
