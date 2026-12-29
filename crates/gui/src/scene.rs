@@ -23,6 +23,8 @@ pub struct Scene {
     pub plates: PartPlateList,
     pub current: usize,
     pub focus: Option<orca_model::ObjectId>,
+    /// More parts or copies of the same object, selected along with the focused one.
+    pub also: (Option<orca_model::ObjectId>, BTreeSet<orca_model::ObjectId>),
     pub selected: BTreeSet<usize>,
     /// What the purge bar of each plate was made for.
     pub purge: Vec<Option<[i64; 15]>>,
@@ -45,6 +47,7 @@ impl Default for Scene {
             plates,
             current: 0,
             focus: None,
+            also: Default::default(),
             selected: BTreeSet::new(),
             purge: vec![],
             towers: vec![],
@@ -397,13 +400,14 @@ impl Editor {
                 }
                 "toggle_printable" | "toggle_auto_drop" => {
                     let target = s.printable_target();
-                    let focus = s.focus();
+                    let chosen = s.chosen();
                     for &i in &s.selected {
                         let o = &mut s.model.objects[i];
                         if id == "toggle_printable" {
                             let printable = target.ok_or("Select an object")?;
-                            if let Some(inst) = o.instances.iter_mut().find(|v| Some(v.id) == focus) {
-                                inst.printable = printable;
+                            if o.instances.iter().any(|v| chosen.contains(&v.id)) {
+                                let own = o.instances.iter_mut().filter(|v| chosen.contains(&v.id));
+                                own.for_each(|v| v.printable = printable);
                             } else {
                                 for inst in &mut o.instances {
                                     inst.printable = printable;
@@ -419,22 +423,15 @@ impl Editor {
                     }
                 }
                 "delete_selected" | "cut" | "delete_all" => {
-                    if id != "delete_all"
-                        && let Some(f) = s.focus()
-                    {
-                        let o = &mut s.model.objects[*s.selected.first().unwrap()];
-                        if let Some(j) = o.volumes.iter().position(|v| v.id == f) {
-                            o.volumes.remove(j);
-                            if !o.volumes.iter().any(|v| v.is_model_part()) {
-                                return Err("Cannot delete the last part".into());
-                            }
-                            s.focus = None;
-                            return Ok(());
+                    if id != "delete_all" && s.focus().is_some() {
+                        let chosen = s.chosen();
+                        let i = *s.selected.first().unwrap();
+                        if s.model.objects[i].volumes.iter().any(|v| chosen.contains(&v.id)) {
+                            return s.delete_parts(i);
                         }
-                        if o.instances.len() > 1
-                            && let Some(j) = o.instances.iter().position(|v| v.id == f)
-                        {
-                            o.instances.remove(j);
+                        let o = &mut s.model.objects[i];
+                        if o.instances.iter().any(|v| !chosen.contains(&v.id)) {
+                            o.instances.retain(|v| !chosen.contains(&v.id));
                             s.focus = None;
                             return Ok(());
                         }
@@ -494,16 +491,15 @@ impl Tool {
 impl Scene {
     /// The selected objects, or one object holding only the selected part.
     fn copies(&self) -> (Vec<ModelObject>, Option<ModelObject>) {
-        let focus = self.focus();
         let (mut objects, mut part) = (vec![], None);
         for &i in &self.selected {
             let mut copy = self.model.objects[i].clone();
-            if copy.volumes.iter().any(|v| Some(v.id) == focus) {
-                copy.volumes.retain(|v| Some(v.id) == focus);
+            if copy.volumes.iter().any(|v| self.picks(v.id)) {
+                copy.volumes.retain(|v| self.picks(v.id));
                 part = Some(copy);
             } else {
-                if copy.instances.iter().any(|v| Some(v.id) == focus) {
-                    copy.instances.retain(|v| Some(v.id) == focus);
+                if copy.instances.iter().any(|v| self.picks(v.id)) {
+                    copy.instances.retain(|v| self.picks(v.id));
                 }
                 objects.push(copy);
             }
@@ -516,31 +512,67 @@ impl Scene {
     pub fn objects_on_plate(&self) -> BTreeSet<usize> {
         self.plates.plates[self.current].instances().map(|k| k.0).collect()
     }
+    /// `ObjectList::del_subobject_from_object` for the selected parts, last first until one is refused.
+    pub(crate) fn delete_parts(&mut self, object: usize) -> Result<(), String> {
+        let chosen = self.chosen();
+        let o = &mut self.model.objects[object];
+        let before = o.volumes.len();
+        for k in (0..before).rev() {
+            if !chosen.contains(&o.volumes[k].id) {
+                continue;
+            }
+            if o.volumes[k].is_model_part() && o.volumes.iter().filter(|v| v.is_model_part()).count() == 1 {
+                break;
+            }
+            o.volumes.remove(k);
+        }
+        if o.volumes.len() == before {
+            return Err("Deleting the last solid part is not allowed.".into());
+        }
+        // The only part left hands its settings to the object.
+        if let [last] = &mut o.volumes[..] {
+            let own = std::mem::take(&mut last.config);
+            o.config.apply(&own, true).map_err(|e| e.to_string())?;
+        }
+        o.ensure_on_bed(false);
+        self.focus = None;
+        Ok(())
+    }
     /// One instance is selected, and it is not a part of a cut object.
     pub fn can_mirror(&self) -> bool {
         let [i] = self.selected.iter().copied().collect::<Vec<_>>()[..] else { return false };
         let o = &self.model.objects[i];
-        o.cut_id.is_none() && (o.instances.len() == 1 || o.instances.iter().any(|v| Some(v.id) == self.focus()))
+        let copies = o.instances.iter().filter(|v| self.picks(v.id)).count();
+        o.cut_id.is_none() && (copies == 1 || copies == 0 && o.instances.len() == 1)
     }
-    /// `Selection::mirror` about the middle of the selected instance, or part of it.
+    /// `Selection::mirror` about the middle of the selected instance, or of the parts selected in it.
     pub fn mirror(&mut self, axis: usize) -> Result<(), String> {
-        let focus = self.focus();
+        let chosen = self.chosen();
         let o = &mut self.model.objects[*self.selected.first().ok_or("Select an object first.")?];
-        let one = o.instances.iter().position(|v| Some(v.id) == focus).unwrap_or(0);
-        let part = o.volumes.iter().position(|v| Some(v.id) == focus);
+        let one = o.instances.iter().position(|v| chosen.contains(&v.id)).unwrap_or(0);
+        let parts: Vec<_> = (0..o.volumes.len()).filter(|&p| chosen.contains(&o.volumes[p].id)).collect();
         let old = o.instances.get(one).ok_or("Missing instance")?.transform;
-        let bounds = match part {
-            Some(p) => orca_mesh::TriangleMesh::new((*o.volumes[p].mesh).clone())
-                .transformed_bounding_box(old.compose(o.volumes[p].transform)),
-            None => o.instance_bounding_box(&o.instances[one], false),
+        let bounds = if parts.is_empty() {
+            o.instance_bounding_box(&o.instances[one], false)
+        } else {
+            let mut all = orca_geometry::BoundingBoxf3::default();
+            for &p in &parts {
+                let b = orca_mesh::TriangleMesh::new((*o.volumes[p].mesh).clone())
+                    .transformed_bounding_box(old.compose(o.volumes[p].transform));
+                all.merge(b.min);
+                all.merge(b.max);
+            }
+            all
         };
         let mut mirror = Transformation::default();
         mirror.matrix[axis][axis] = -1.;
         mirror.matrix[axis][3] = bounds.min[axis] + bounds.max[axis];
         let low: Vec<_> = o.instances.iter().map(|i| o.instance_bounding_box(i, false).min[2]).collect();
-        if let Some(p) = part {
-            let t = &mut o.volumes[p].transform;
-            *t = old.inverse().compose(mirror).compose(old).compose(*t);
+        if !parts.is_empty() {
+            for p in parts {
+                let t = &mut o.volumes[p].transform;
+                *t = old.inverse().compose(mirror).compose(old).compose(*t);
+            }
         } else {
             let new = mirror.compose(old);
             for (i, instance) in o.instances.iter_mut().enumerate() {

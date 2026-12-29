@@ -25,7 +25,7 @@ pub enum Space {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Picked {
     Copies(Vec<(usize, usize)>),
-    Part { object: usize, part: usize },
+    Parts { object: usize, parts: Vec<usize> },
 }
 
 /// Where everything selected was before it moved: the cache of the original's `Selection`.
@@ -228,15 +228,15 @@ fn smallest(points: &[DVec3], held: &mut Vec<DVec3>) -> (DVec3, f64) {
 
 impl Scene {
     pub fn picked(&self) -> Option<Picked> {
-        let focus = self.focus();
         let mut copies = vec![];
         for &i in &self.selected {
             let o = self.model.objects.get(i)?;
-            if let Some(part) = o.volumes.iter().position(|v| Some(v.id) == focus) {
-                return (!o.instances.is_empty()).then_some(Picked::Part { object: i, part });
+            let parts: Vec<_> = (0..o.volumes.len()).filter(|&v| self.picks(o.volumes[v].id)).collect();
+            if !parts.is_empty() {
+                return (!o.instances.is_empty()).then_some(Picked::Parts { object: i, parts });
             }
-            let one = o.instances.iter().position(|v| Some(v.id) == focus);
-            copies.extend((0..o.instances.len()).filter(|&k| one.is_none_or(|one| one == k)).map(|k| (i, k)));
+            let some = o.instances.iter().any(|v| self.picks(v.id));
+            copies.extend((0..o.instances.len()).filter(|&k| !some || self.picks(o.instances[k].id)).map(|k| (i, k)));
         }
         (!copies.is_empty()).then_some(Picked::Copies(copies))
     }
@@ -251,9 +251,10 @@ impl Scene {
                 });
                 bodies.collect()
             }
-            &Picked::Part { object, part } => {
-                let o = &self.model.objects[object];
-                vec![(o.instances[0].transform.compose(o.volumes[part].transform), hull(&o.volumes[part]))]
+            Picked::Parts { object, parts } => {
+                let o = &self.model.objects[*object];
+                let t = o.instances[0].transform;
+                parts.iter().map(|&v| (t.compose(o.volumes[v].transform), hull(&o.volumes[v]))).collect()
             }
         }
     }
@@ -261,7 +262,7 @@ impl Scene {
     fn first(&self, picked: &Picked) -> (Transformation, Transformation) {
         let (o, copy, part) = match picked {
             Picked::Copies(all) => (all[0].0, all[0].1, 0),
-            Picked::Part { object, part } => (*object, 0, *part),
+            Picked::Parts { object, parts } => (*object, 0, parts[0]),
         };
         let o = &self.model.objects[o];
         (o.instances[copy].transform, o.volumes.get(part).map_or_else(Default::default, |v| v.transform))
@@ -282,7 +283,7 @@ impl Scene {
         let axes = self.axes(&picked, space);
         let b = extent(&bodies, axes);
         let (mut half, mut middle) = (DVec3::from(b.size()) * 0.5, DVec3::from(b.center()));
-        if space == Space::Part && matches!(picked, Picked::Part { .. }) {
+        if space == Space::Part && bodies.len() == 1 && matches!(picked, Picked::Parts { .. }) {
             // The handles of a part stand around its origin.
             let zero = DVec3::from(bodies[0].0.offset());
             middle = DVec3::from(axes.map(|a| a.dot(zero)));
@@ -332,7 +333,8 @@ impl Scene {
                 out.position = extent(&self.bodies(&picked), DVec3::AXES).center();
             }
             Picked::Copies(_) => out.title = "Group operations",
-            Picked::Part { .. } => {
+            Picked::Parts { parts, .. } if parts.len() > 1 => out.title = "Group operations",
+            Picked::Parts { .. } => {
                 out.title = "Volume operations";
                 out.angles = angles(body);
                 match space {
@@ -388,9 +390,11 @@ impl Scene {
     ) {
         self.restore(places);
         let all = match &places.picked {
-            &Picked::Part { object, part: p } => {
-                let o = &mut self.model.objects[object];
-                o.volumes[p].transform = part(o.instances[0].transform, o.volumes[p].transform);
+            Picked::Parts { object, parts } => {
+                let o = &mut self.model.objects[*object];
+                for &p in parts {
+                    o.volumes[p].transform = part(o.instances[0].transform, o.volumes[p].transform);
+                }
                 return;
             }
             Picked::Copies(all) => all,
@@ -434,16 +438,18 @@ impl Scene {
             let o = &mut self.model.objects[*i];
             for k in 0..o.instances.len() {
                 let short = ABOVE - o.instance_bounding_box(&o.instances[k], false).max[2];
-                match places.picked {
+                match &places.picked {
                     _ if short <= 0. => (),
                     Picked::Copies(_) => o.instances[k].translate([0., 0., short]),
-                    Picked::Part { part, .. } if k == 0 => {
-                        let t = &mut o.volumes[part].transform;
-                        let mut offset = t.offset();
-                        offset[2] += short;
-                        t.set_offset(offset);
+                    Picked::Parts { parts, .. } if k == 0 => {
+                        for &v in parts {
+                            let t = &mut o.volumes[v].transform;
+                            let mut offset = t.offset();
+                            offset[2] += short;
+                            t.set_offset(offset);
+                        }
                     }
-                    Picked::Part { .. } => (),
+                    Picked::Parts { .. } => (),
                 }
             }
         }
@@ -451,6 +457,8 @@ impl Scene {
     /// `Selection::rotate`, by angles in radians of which one is not zero.
     pub fn rotate(&mut self, places: &Places, angles: Vec3d, space: Space, independent: bool) {
         let pivot = places.pivot;
+        let together = matches!(&places.picked, Picked::Parts { parts, .. } if parts.len() > 1);
+        let (space, independent) = if together { (Space::World, false) } else { (space, independent) };
         let apart = independent && matches!(&places.picked, Picked::Copies(all) if all.len() > 1);
         let copy = |t: Transformation| {
             if space != Space::Object {
@@ -485,7 +493,7 @@ impl Scene {
                 let [a, b] = [old, copy(old)].map(|t| upright(rotation(t)));
                 (0..3).any(|j| (a[j] - b[j]).abs() > 1e-4)
             }),
-            Picked::Part { .. } => false,
+            Picked::Parts { .. } => false,
         };
         let axis = (0..3).fold(0, |best, i| if angles[i].abs() > angles[best].abs() { i } else { best });
         let follow = if space == Space::Object { tilts } else { axis != 2 } || angles == [0.; 3];
@@ -494,6 +502,9 @@ impl Scene {
     /// `Selection::scale_and_translate`, by factors for the present size.
     pub fn resize(&mut self, places: &Places, factors: Vec3d, by: DVec3, space: Space) {
         let center = places.center;
+        // Several parts grow about their middle, along the axes of the world.
+        let together = matches!(&places.picked, Picked::Parts { parts, .. } if parts.len() > 1);
+        let space = if together { Space::World } else { space };
         self.put(
             places,
             true,
@@ -512,7 +523,7 @@ impl Scene {
             },
             |copy, t| {
                 let linear = copy.without_offset();
-                let pivot = t.offset().into();
+                let pivot = if together { point(copy.inverse(), center) } else { t.offset().into() };
                 let local = |t: Transformation| point(t.without_offset().inverse(), point(linear.inverse(), by));
                 match space {
                     Space::World => {
@@ -544,7 +555,7 @@ impl Scene {
     pub fn height(&self) -> f64 {
         match self.picked() {
             None => 0.,
-            Some(p @ Picked::Part { .. }) => extent(&self.bodies(&p), DVec3::AXES).min[2],
+            Some(p @ Picked::Parts { .. }) => extent(&self.bodies(&p), DVec3::AXES).min[2],
             Some(Picked::Copies(all)) => {
                 let low = all.iter().map(|&(i, k)| {
                     let o = &self.model.objects[i];
@@ -562,14 +573,16 @@ impl Scene {
         let picked = self.picked()?;
         let (copy, part) = self.first(&picked);
         match &picked {
-            Picked::Part { .. } => Some(part),
+            Picked::Parts { parts, .. } => (parts.len() == 1).then_some(part),
             Picked::Copies(all) => (all.len() == 1).then_some(copy),
         }
     }
     /// Turns the part or copy back to `to`, or straight without it.
     fn straighten(&mut self, places: &Places, to: Option<Transformation>) {
-        if matches!(&places.picked, Picked::Copies(all) if all.len() > 1) {
-            return;
+        match &places.picked {
+            Picked::Copies(all) if all.len() > 1 => return,
+            Picked::Parts { parts, .. } if parts.len() > 1 => return,
+            _ => (),
         }
         let back = |t: Transformation| {
             let mut out = to.unwrap_or(t);
@@ -611,7 +624,7 @@ impl Editor {
         let near = |shown: f64, v: f64| ((shown * 100.).round() / 100. - v).abs() < 1e-4;
         let only = |axis: usize, v: f64| DVec3::AXES[axis] * v;
         let single = matches!(&places.picked, Picked::Copies(all) if all.len() == 1);
-        let part = matches!(places.picked, Picked::Part { .. });
+        let part = matches!(places.picked, Picked::Parts { .. });
         let scaled = |axis: usize, all: Vec3d| {
             let all = now.limit(if uniform { [all[axis]; 3] } else { all });
             if !single {
@@ -674,7 +687,7 @@ impl Scene {
     /// One copy, whose parts are aligned.
     fn one_copy(&self, picked: &Picked, to_parent: bool) -> Option<(usize, usize)> {
         match picked {
-            &Picked::Part { object, .. } => Some((object, 0)),
+            Picked::Parts { object, .. } => Some((*object, 0)),
             Picked::Copies(all) => (all.len() == 1 && !to_parent).then(|| all[0]),
         }
     }
@@ -685,7 +698,7 @@ impl Scene {
             return vec![];
         }
         match picked {
-            Picked::Part { part, .. } => vec![*part],
+            Picked::Parts { parts, .. } => parts.clone(),
             Picked::Copies(_) => (0..o.volumes.len()).filter(|&v| o.volumes[v].is_model_part()).collect(),
         }
     }
@@ -747,8 +760,8 @@ impl Scene {
         let picked = self.picked()?;
         let axes = self.align_axes(space, to_parent);
         let mut all = BoundingBoxf3::default();
-        let boxes = if let (true, &Picked::Part { object, .. }) = (to_parent, &picked) {
-            self.align_boxes(&Picked::Copies(vec![(object, 0)]), axes, true)
+        let boxes = if let (true, Picked::Parts { object, .. }) = (to_parent, &picked) {
+            self.align_boxes(&Picked::Copies(vec![(*object, 0)]), axes, true)
         } else {
             self.align_boxes(&picked, axes, to_parent)
         };
@@ -895,6 +908,86 @@ mod tests {
         e.change(Edit::Scale(0, 50.), Space::Part, false, false).unwrap();
         close(e.scene.values(Space::Part).unwrap().scale, [50., 100., 100.]);
         close(e.scene.values(Space::World).unwrap().size, [20., 10., 20.]);
+    }
+
+    #[test]
+    fn several_parts_act_together() {
+        let mut e = editor();
+        let path = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+        e.edit(|s| {
+            for _ in 0..2 {
+                let copy = s.model.objects[0].duplicate().volumes.remove(0);
+                s.model.objects[0].volumes.push(copy);
+            }
+            for (k, x) in [0., 30., 80.].into_iter().enumerate() {
+                s.model.objects[0].volumes[k].transform.set_offset([x, 0., 0.]);
+            }
+            Ok(())
+        })
+        .unwrap();
+        let ids: Vec<_> = e.scene.model.objects[0].volumes.iter().map(|v| v.id).collect();
+        let xs = |e: &Editor| -> Vec<_> {
+            e.scene.model.objects[0].volumes.iter().map(|v| (v.transform.offset()[0] * 1e6).round() / 1e6).collect()
+        };
+        e.scene.choose(0, ids[1], false);
+        e.scene.choose(0, ids[2], true);
+        assert_eq!(e.scene.chosen(), [ids[1], ids[2]]);
+        let v = e.scene.values(Space::World).unwrap();
+        close(v.size, [70., 20., 20.]);
+        // The third part stays where it is.
+        e.change(Edit::Position(0, v.position[0] + 5.), Space::World, true, false).unwrap();
+        assert_eq!(xs(&e), [0., 35., 85.]);
+        e.change(Edit::Align(0, Alignment::Min), Space::World, true, false).unwrap();
+        assert_eq!(xs(&e), [0., 35., 35.]);
+        e.command("undo").unwrap();
+        e.command("undo").unwrap();
+        // Half a turn swaps them about their common middle.
+        e.change(Edit::Turn(2, 180.), Space::World, true, false).unwrap();
+        assert_eq!(xs(&e), [0., 80., 30.]);
+        e.command("undo").unwrap();
+        e.edit(|s| s.mirror(0)).unwrap();
+        assert_eq!(xs(&e), [0., 80., 30.]);
+        e.command("undo").unwrap();
+        // Copies keep their distance, also beside another object.
+        e.command("copy").unwrap();
+        e.command("paste").unwrap();
+        assert_eq!(xs(&e), [0., 30., 80., 30., 80.]);
+        assert_eq!(e.scene.chosen().len(), 2);
+        e.load(path).unwrap();
+        e.edit(|s| {
+            s.model.objects[1].input_file = "another".into();
+            Ok(())
+        })
+        .unwrap();
+        e.command("paste").unwrap();
+        let o = &e.scene.model.objects[1];
+        let x = |k: usize| o.volumes[k].transform.offset()[0];
+        assert!((x(2) - x(1) - 50.).abs() < 1e-6 && (x(1) - x(0) - 20.).abs() < 1e-3, "{} {} {}", x(0), x(1), x(2));
+        e.command("delete_selected").unwrap();
+        assert_eq!(e.scene.model.objects[1].volumes.len(), 1);
+        // Of an object's parts one stays, and its settings become the object's.
+        e.edit(|s| {
+            s.model.objects[0].volumes[0].config.insert("wall_loops", orca_config::Value::Int(7));
+            Ok(())
+        })
+        .unwrap();
+        for (k, v) in e.scene.model.objects[0].volumes.iter().map(|v| v.id).enumerate().collect::<Vec<_>>() {
+            e.scene.choose(0, v, k > 0);
+        }
+        e.command("delete_selected").unwrap();
+        assert_eq!(e.scene.model.objects[0].volumes.len(), 1);
+        assert!(e.scene.model.objects[0].config.has("wall_loops"));
+        e.command("undo").unwrap();
+        // A second click takes a part out again, the last one stays.
+        e.scene.choose(0, ids[0], false);
+        e.scene.choose(0, ids[1], true);
+        e.scene.choose(0, ids[0], true);
+        e.scene.choose(0, ids[1], true);
+        assert_eq!(e.scene.chosen(), [ids[1]]);
+        // Copies and parts do not mix.
+        let copy = e.scene.model.objects[0].instances[0].id;
+        e.scene.choose(0, copy, true);
+        assert_eq!(e.scene.chosen(), [copy]);
     }
 
     #[test]

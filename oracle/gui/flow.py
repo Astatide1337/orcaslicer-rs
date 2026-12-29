@@ -1034,7 +1034,7 @@ def drive():
                     capture(f'run{i:02}')
                 return
             if os.environ.get('ORCA_GUI_TOWER'):
-                side(63, 299)  # The second filament
+                click(63, 299)  # The second filament
                 flush(1.5)
                 capture('tower')
                 corner, middle = '60x60+490+420', '60x60+798+440'

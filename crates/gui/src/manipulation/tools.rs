@@ -49,7 +49,7 @@ pub(crate) struct Tools {
     hover: Option<(usize, Alignment)>,
     pressed: Option<Edit>,
     hold: Option<Hold>,
-    seen: Option<(Option<Tool>, BTreeSet<usize>, Option<orca_model::ObjectId>)>,
+    seen: Option<(Option<Tool>, BTreeSet<usize>, Vec<orca_model::ObjectId>)>,
     /// The place at the time the Rotate tool opened.
     initial: Option<Transformation>,
     sphere: Option<(u64, (DVec3, f64))>,
@@ -82,7 +82,8 @@ impl Scene {
     fn resizes_by_axis(&self) -> bool {
         match self.picked() {
             Some(Picked::Copies(all)) => all.len() == 1,
-            other => other.is_some(),
+            Some(Picked::Parts { parts, .. }) => parts.len() == 1,
+            None => false,
         }
     }
 }
@@ -229,12 +230,12 @@ impl App {
         if s.selected.is_empty() {
             self.tool = None;
         }
-        let seen = Some((self.tool, s.selected.clone(), s.focus()));
+        let seen = Some((self.tool, s.selected.clone(), s.chosen()));
         let t = &mut self.prepare.tools;
         if t.seen == seen {
             return;
         }
-        let part = matches!(s.picked(), Some(Picked::Part { .. }));
+        let part = matches!(s.picked(), Some(Picked::Parts { parts, .. }) if parts.len() == 1);
         let opened = t.seen.as_ref().is_none_or(|k| k.0 != self.tool);
         match self.tool {
             Some(Tool::Move) => {
@@ -674,7 +675,7 @@ impl App {
     fn space_choice(&mut self, ui: &mut Ui, tool: Tool) {
         let hint = self.tr("Coordinate system used for transform actions.");
         let s = &self.editor.scene;
-        let part = matches!(s.picked(), Some(Picked::Part { .. }));
+        let part = matches!(s.picked(), Some(Picked::Parts { .. }));
         let mut choices = vec![(Space::World, "World")];
         if !s.several() && tool != Tool::Rotate {
             choices.push((Space::Object, "Object"));
@@ -704,7 +705,7 @@ impl App {
     fn align_controls(&mut self, ui: &mut Ui) -> Option<(usize, Alignment)> {
         let s = &self.editor.scene;
         let within = s.can_align(0, Alignment::Min, false);
-        let part = matches!(s.picked(), Some(Picked::Part { .. }));
+        let part = matches!(s.picked(), Some(Picked::Parts { .. }));
         let t = &mut self.prepare.tools;
         if within != t.within {
             t.within = within;

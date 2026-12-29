@@ -253,8 +253,10 @@ impl App {
                                 })
                                 .inner
                             {
-                                scene.selected = [i].into();
-                                scene.focus = focus;
+                                match focus {
+                                    Some(id) => scene.choose(i, id, ui.input(|i| i.modifiers.command)),
+                                    None => (scene.selected, scene.focus) = ([i].into(), None),
+                                }
                                 self.view = None;
                                 self.prepare.object_focus = true;
                             }

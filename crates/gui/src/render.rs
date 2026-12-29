@@ -157,9 +157,8 @@ impl View {
         for (i, o) in scene.model.objects.iter().enumerate().filter(|_| !bed_only) {
             for inst in &o.instances {
                 for vol in &o.volumes {
-                    let focus = scene.focus();
                     let selected = scene.selected.contains(&i)
-                        && (focus.is_none() || focus == Some(vol.id) || focus == Some(inst.id));
+                        && (scene.focus().is_none() || scene.picks(vol.id) || scene.picks(inst.id));
                     let usual = if vol.is_model_part() {
                         let [r, g, b, a] = colors.of(vol.extruder_id(&o.config));
                         [r, g, b, if is_prism(o) { a.min(0.66) } else { a }]

@@ -153,11 +153,26 @@ impl App {
             && let Some(pos) = r.interact_pointer_pos()
         {
             let p = (pos - rect.center()) / rect.size();
-            if !ui.input(|i| i.modifiers.command) {
+            let keys = ui.input(|i| i.modifiers);
+            let hit = painting::hit(scene, m, V2::new(2. * p.x, -2. * p.y));
+            // Alt selects a part. Ctrl adds to the parts or copies of one object that are selected already.
+            let part = hit.filter(|h| {
+                let o = &scene.model.objects[h.object];
+                let parts = scene.selected.contains(&h.object) && o.volumes.iter().any(|v| scene.picks(v.id));
+                o.volumes.len() > 1 && (keys.alt || keys.command && parts)
+            });
+            if !keys.command && part.is_none() {
                 scene.focus = None;
                 scene.selected.clear();
             }
-            if let Some(hit) = painting::hit(scene, m, V2::new(2. * p.x, -2. * p.y)) {
+            if let Some(hit) = part {
+                let o = &scene.model.objects[hit.object];
+                let (object, id) = (o.id, o.volumes[hit.volume].id);
+                scene.choose(hit.object, id, keys.command);
+                self.settings.scope = scene
+                    .focus()
+                    .map_or(crate::fields::Scope::Object(object), |v| crate::fields::Scope::Part(object, v));
+            } else if let Some(hit) = hit {
                 let i = hit.object;
                 let o = &scene.model.objects[i];
                 scene.focus = (o.instances.len() > 1).then_some(o.instances[hit.instance].id);
@@ -242,15 +257,9 @@ impl App {
                 self.prepare.start = None;
             }
         }
-        if let Some(&i) = scene.selected.first() {
+        if let Some(around) = scene.frame(manipulation::Space::World) {
             // `Selection::render_bounding_box`: the corners of the box around the selection.
-            let mut around = scene.model.objects[i].bounding_box_exact();
-            for &i in &scene.selected {
-                let b = scene.model.objects[i].bounding_box_exact();
-                around.merge(b.min);
-                around.merge(b.max);
-            }
-            let [low, high] = [around.min, around.max].map(|p| Vec3::from_array(p.map(|x| x as f32)));
+            let [low, high] = [around.center - around.half, around.center + around.half].map(|p| p.as_vec3());
             let painter = ui.painter_at(rect);
             for corner in 0..8 {
                 let upper = [corner & 1 != 0, corner & 2 != 0, corner & 4 != 0];

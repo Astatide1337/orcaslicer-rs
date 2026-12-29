@@ -60,6 +60,34 @@ impl Scene {
     pub(super) fn focus(&self) -> Option<ObjectId> {
         self.focus.filter(|_| self.selected.len() == 1)
     }
+    /// Everything selected within one object. The first is the focused one.
+    pub(super) fn chosen(&self) -> Vec<ObjectId> {
+        let Some(first) = self.focus() else { return vec![] };
+        let more = if self.also.0 == self.focus { &self.also.1 } else { &std::collections::BTreeSet::new() };
+        std::iter::once(first).chain(more.iter().copied().filter(|&v| v != first)).collect()
+    }
+    pub(super) fn picks(&self, id: ObjectId) -> bool {
+        self.focus() == Some(id) || self.focus().is_some() && self.also.0 == self.focus && self.also.1.contains(&id)
+    }
+    /// Selects a part or copy of an object. With `add` it joins the others of its kind, or leaves them.
+    pub(super) fn choose(&mut self, object: usize, id: ObjectId, add: bool) {
+        let o = &self.model.objects[object];
+        let is_part = |id| o.volumes.iter().any(|v| v.id == id);
+        let known = |id| is_part(id) || o.instances.iter().any(|v| v.id == id);
+        let mut all = self.chosen();
+        let alike = all.first().is_some_and(|&v| known(v) && is_part(v) == is_part(id));
+        if !add || !alike || !self.selected.contains(&object) {
+            all.clear();
+        }
+        match all.iter().position(|&v| v == id) {
+            Some(k) if all.len() > 1 => _ = all.remove(k),
+            Some(_) => (),
+            None => all.push(id),
+        }
+        self.selected = [object].into();
+        self.focus = all.first().copied();
+        self.also = (self.focus, all.into_iter().collect());
+    }
     fn assemble(&mut self, merge: bool) -> Result<(), String> {
         let first = *self.selected.first().ok_or("Select objects")?;
         let mut out = ModelObject { name: self.model.objects[first].name.clone(), ..Default::default() };
@@ -132,6 +160,7 @@ impl Scene {
             return Ok(());
         }
         let focus = self.focus();
+        let chosen = self.chosen();
         let i = *self.selected.first().ok_or("Select an object")?;
         let o = &mut self.model.objects[i];
         let j = o.volumes.iter().position(|v| Some(v.id) == focus).unwrap_or(0);
@@ -154,20 +183,23 @@ impl Scene {
                 v.config.insert("extruder", Value::Int(extruder));
                 self.focus = Some(v.id);
             }
-            Action::Type(kind) => o.volumes[j].kind = kind,
+            Action::Type(kind) => {
+                let kept = o.volumes.iter_mut().filter(|v| chosen.contains(&v.id));
+                kept.for_each(|v| v.kind = kind);
+            }
             Action::DeletePart => {
-                o.volumes.remove(j);
-                self.focus = None;
+                return self.delete_parts(i);
             }
             Action::Filament(n) => {
                 for &idx in &self.selected {
                     let obj = &mut self.model.objects[idx];
-                    let cfg = if let Some(v) = obj.volumes.iter_mut().find(|v| Some(v.id) == focus) {
-                        &mut v.config
+                    if obj.volumes.iter().any(|v| chosen.contains(&v.id)) {
+                        for v in obj.volumes.iter_mut().filter(|v| chosen.contains(&v.id)) {
+                            v.config.insert("extruder", Value::Int(n));
+                        }
                     } else {
-                        &mut obj.config
-                    };
-                    cfg.insert("extruder", Value::Int(n));
+                        obj.config.insert("extruder", Value::Int(n));
+                    }
                 }
             }
             Action::Split(_) | Action::Repair => {
@@ -367,20 +399,25 @@ impl Choices {
         self.item(ui, cat.tr("Merge").into(), one && object_rules::can_merge(o.volumes.len()), Action::Assemble(true));
         if one {
             self.item(ui, cat.tr("Rename").into(), true, Action::Rename(None));
-            self.part(ui, cat, o, 0, false);
+            self.part(ui, cat, scene, o, 0, false);
         }
     }
-    fn part(&mut self, ui: &mut Ui, cat: &Language, o: &ModelObject, j: usize, part: bool) {
+    fn part(&mut self, ui: &mut Ui, cat: &Language, s: &Scene, o: &ModelObject, j: usize, part: bool) {
         let v = &o.volumes[j];
-        let can_remove = !v.is_model_part() || o.volumes.iter().filter(|p| p.is_model_part()).count() > 1;
+        let leaves = |p: &&orca_model::ModelVolume| p.is_model_part() && !(part && s.picks(p.id));
+        let can_remove = o.volumes.iter().any(|p| leaves(&p));
+        let several = part && s.chosen().len() > 1;
         if part {
-            self.item(ui, cat.tr("Rename").into(), true, Action::Rename(Some(v.id)));
+            self.item(ui, cat.tr("Rename").into(), !several, Action::Rename(Some(v.id)));
             ui.menu_button(cat.tr("Change Type"), |ui| {
                 for (name, k) in KINDS {
                     self.item(ui, cat.tr(&name[4..]).into(), v.kind != k && can_remove, Action::Type(k));
                 }
             });
             self.item(ui, cat.tr("Delete").into(), can_remove, Action::DeletePart);
+        }
+        if several {
+            return;
         }
         ui.menu_button(cat.tr("Split"), |ui| {
             let split = v.mesh.is_splittable();
@@ -422,13 +459,12 @@ impl Choices {
                 }
                 let r = ui
                     .horizontal(|ui| {
-                        let r = ui
-                            .selectable_label(s.focus() == Some(inst.id), format!("{} {}", cat.tr("Instance"), k + 1));
+                        let r = ui.selectable_label(s.picks(inst.id), format!("{} {}", cat.tr("Instance"), k + 1));
                         self.printable(ui, cat, i, Some(k), inst.printable);
                         r
                     })
                     .inner;
-                if r.clicked() || r.secondary_clicked() {
+                if r.clicked() || r.secondary_clicked() && !s.picks(inst.id) {
                     *scope = fields::Scope::Object(o.id);
                     focus = Some(Some(inst.id))
                 }
@@ -456,17 +492,17 @@ impl Choices {
                 let label = KINDS.iter().find(|x| x.1 == v.kind).map_or("Part", |x| &x.0[4..]);
                 let r = ui
                     .selectable_label(
-                        s.focus() == Some(v.id),
+                        s.picks(v.id),
                         format!("{} · {} [{}]", v.name, cat.tr(label), v.config.int("extruder").unwrap_or(0)),
                     )
                     .interact(Sense::drag());
                 self.drag_row(ui, &r, Row::Part(o.id, v.id), s);
-                if r.clicked() || r.secondary_clicked() {
+                if r.clicked() || r.secondary_clicked() && !s.picks(v.id) {
                     *scope = fields::Scope::Part(o.id, v.id);
                     focus = Some(Some(v.id))
                 }
                 r.context_menu(|ui| {
-                    self.part(ui, cat, o, j, true);
+                    self.part(ui, cat, s, o, j, true);
                     self.filament(ui, cat, s);
                 });
             }

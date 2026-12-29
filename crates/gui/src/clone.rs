@@ -100,7 +100,7 @@ impl Scene {
         }
         Ok(())
     }
-    /// Adds copies of one part to the selected object: in place for its own part, beside it for a foreign one.
+    /// Adds copies of parts to the selected object: in place for its own parts, beside it for foreign ones.
     pub(crate) fn paste_part(&mut self, source: &ModelObject, times: usize) -> Result<(), String> {
         let target = *self.selected.first().ok_or("Select an object")?;
         let object = &mut self.model.objects[target];
@@ -116,11 +116,17 @@ impl Scene {
                 .zip(linear(to).iter().flatten())
                 .all(|(a, b)| (a - b).abs() <= 1e-12 * a.abs().max(b.abs()).max(1.));
         for _ in 0..times {
-            let mut volume = source.duplicate().volumes.remove(0);
+            let mut volumes = source.duplicate().volumes;
             if !same {
-                let mut part = orca_geometry::BoundingBoxf3::default();
-                for p in volume.mesh.vertices() {
-                    part.merge(volume.transform.transform_point(p.map(f64::from)));
+                // Several parts keep their places to each other.
+                let mut all = orca_geometry::BoundingBoxf3::default();
+                for v in &volumes {
+                    let mut own = orca_geometry::BoundingBoxf3::default();
+                    v.mesh.vertices().iter().for_each(|p| own.merge(p.map(f64::from)));
+                    for k in 0..8 {
+                        let corner = std::array::from_fn(|a| if k >> a & 1 == 0 { own.min[a] } else { own.max[a] });
+                        all.merge(v.transform.transform_point(corner));
+                    }
                 }
                 let b = object.instance_bounding_box(&object.instances[0], false);
                 let corner = [b.max[0], b.min[1], b.min[2]];
@@ -129,14 +135,16 @@ impl Scene {
                 base.set_offset([0.; 3]);
                 let beside = base
                     .inverse()
-                    .transform_point(std::array::from_fn(|k| corner[k] + (part.max[k] - part.min[k]) / 2. - place[k]));
-                let own = volume.transform.offset();
-                volume
-                    .transform
-                    .set_offset(std::array::from_fn(|k| own[k] - (part.min[k] + part.max[k]) / 2. + beside[k]));
+                    .transform_point(std::array::from_fn(|k| corner[k] + (all.max[k] - all.min[k]) / 2. - place[k]));
+                for v in &mut volumes {
+                    let own = v.transform.offset();
+                    v.transform
+                        .set_offset(std::array::from_fn(|k| own[k] - (all.min[k] + all.max[k]) / 2. + beside[k]));
+                }
             }
-            self.focus = Some(volume.id);
-            object.volumes.push(volume);
+            self.focus = volumes.first().map(|v| v.id);
+            self.also = (self.focus, volumes.iter().map(|v| v.id).collect());
+            object.volumes.append(&mut volumes);
         }
         Ok(())
     }

@@ -225,8 +225,10 @@ impl App {
                 Some(Drag { held: Held::Tower(i, scene.tower_place(i)), start, last: start })
             } else {
                 part.map(|hit| {
-                    if !scene.selected.contains(&hit.object) {
-                        let o = &scene.model.objects[hit.object];
+                    let o = &scene.model.objects[hit.object];
+                    // A selected part moves on its own, and its object when another part is grabbed.
+                    let parts = o.volumes.iter().any(|v| scene.picks(v.id));
+                    if !scene.selected.contains(&hit.object) || parts && !scene.picks(o.volumes[hit.volume].id) {
                         scene.focus = (o.instances.len() > 1).then_some(o.instances[hit.instance].id);
                         scene.selected = [hit.object].into();
                     }
