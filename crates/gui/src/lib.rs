@@ -25,6 +25,7 @@ mod profiles;
 mod render;
 mod rules;
 mod scene;
+mod section;
 mod send;
 mod settings;
 mod sidebar;

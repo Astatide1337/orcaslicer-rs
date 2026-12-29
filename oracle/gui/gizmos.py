@@ -84,3 +84,13 @@ for name in ['SmartFillAngle','CursorRadius']:
 if 'wxGetApp().filaments_cnt() > 1' not in (src/'GLGizmoMmuSegmentation.cpp').read_text():
     sys.exit('Color Painting activation changed')
 print('Brush radius, smart fill angle, splitting and color selection checked')
+
+clipper = (src/'GLGizmosCommon.cpp').read_text()
+canvas = (gui/'GLCanvas3D.cpp').read_text()
+for token in ('mo->instance_bounding_box(active_inst).radius()', 'm_clp_ratio * 2 * m_active_inst_bb_radius',
+              'render_cut({ 0.25f, 0.25f, 0.25f, 1.0f }'):
+    if token not in clipper:
+        sys.exit(f'ObjectClipper changed: {token}')
+if 'normal = -wxGetApp().plater()->get_camera().get_dir_forward()' not in canvas:
+    sys.exit('Section camera orientation changed')
+print('Section radius, ratio, cap colour and camera direction checked')

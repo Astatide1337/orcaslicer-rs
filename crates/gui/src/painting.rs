@@ -1,5 +1,6 @@
 //! Mesh hit testing and editing in the volume's coordinate system.
 use super::*;
+use crate::section::Section;
 use glam::Mat4;
 use orca_edit::{PaintChannel, PaintStroke, PaintTool};
 use orca_model::{FacetsAnnotation, ModelVolume};
@@ -11,7 +12,8 @@ pub(super) struct Brush {
     radius: f32,
     state: u8,
     pub previous: Option<Hit>,
-    pub section: Option<f32>,
+    pub section: Option<Section>,
+    last_section: Option<Section>,
     angle: f32,
     split: bool,
     overhang: f32,
@@ -41,7 +43,7 @@ pub(super) struct Hit {
 pub(super) fn hit(scene: &scene::Scene, m: Mat4, p: V2) -> Option<Hit> {
     section_hit(scene, m, p, None)
 }
-pub(super) fn section_hit(scene: &scene::Scene, m: Mat4, p: V2, section: Option<f32>) -> Option<Hit> {
+pub(super) fn section_hit(scene: &scene::Scene, m: Mat4, p: V2, section: Option<Section>) -> Option<Hit> {
     let mut nearest = 1.;
     let mut found = None;
     let inverse = m.inverse();
@@ -58,7 +60,7 @@ pub(super) fn section_hit(scene: &scene::Scene, m: Mat4, p: V2, section: Option<
                     let z = a.z + s * (b.z - a.z) + t * (c.z - a.z);
                     if s >= 0. && t >= 0. && s + t <= 1. && (0.0..nearest).contains(&z) {
                         let world = inverse.project_point3(p.extend(z));
-                        if section.is_some_and(|height| world.z > height) {
+                        if section.is_some_and(|s| world.dot(s.normal) > s.distance) {
                             continue;
                         }
                         nearest = z;
@@ -94,6 +96,7 @@ impl Brush {
             state: 1,
             previous: None,
             section: None,
+            last_section: None,
             angle: 30.,
             split: true,
             overhang: 0.,
@@ -139,10 +142,7 @@ impl Brush {
             hit: local.transform_point_f32(h.world.to_array()),
             eye: local.transform_point_f32(h.eye.to_array()),
             transform,
-            clip: self.section.map(|z| {
-                let [a, b, c] = transform.linear()[2].map(|x| x as f32);
-                [a, b, c, z - transform.offset()[2] as f32]
-            }),
+            clip: self.section.map(|s| s.local(transform)),
             state,
             split: self.split,
             partial: false,
@@ -287,13 +287,21 @@ impl App {
                 );
             }
             if let Some(&i) = self.editor.scene.selected.first() {
-                let bounds = self.editor.scene.model.objects[i].bounding_box_exact();
-                let mut section = brush.section.is_some();
-                if ui.checkbox(&mut section, self.cat.tr("Section view")).changed() {
-                    brush.section = section.then_some(bounds.center()[2] as f32);
+                let o = &self.editor.scene.model.objects[i];
+                let mut ratio = brush.section.map_or(0., |s| s.ratio);
+                let toggle = ui.selectable_label(brush.section.is_some(), self.cat.tr("Section view")).clicked();
+                if toggle {
+                    ratio = if brush.section.is_some() { 0. } else { brush.last_section.map_or(0.5, |s| s.ratio) };
                 }
-                if let Some(height) = &mut brush.section {
-                    ui.add(Slider::new(height, bounds.min[2] as f32..=bounds.max[2] as f32).suffix(" mm"));
+                let changed = ui.add(Slider::new(&mut ratio, 0.0..=1.)).changed();
+                let reset =
+                    ui.add_enabled(brush.section.is_some(), Button::new(self.cat.tr("Reset direction"))).clicked();
+                if changed || reset || toggle {
+                    let eye = self.camera.rotation().transpose().transform_vector3(Vec3::Z);
+                    let normal = if reset { eye } else { brush.last_section.map_or(eye, |s| s.normal) };
+                    brush.section = Section::new(o, normal, ratio);
+                    brush.last_section = brush.section.or(brush.last_section);
+                    self.view = None;
                 }
             }
             if matches!(brush.channel, Some(PaintChannel::Colour)) {
@@ -391,7 +399,7 @@ mod tests {
         let matrix = cam.matrix(V2::splat(400.));
         let p = V2::new(-0.2, 0.07);
         let front = hit(&e.scene, matrix, p).unwrap();
-        let back = section_hit(&e.scene, matrix, p, Some(cam.target.z)).unwrap();
+        let back = section_hit(&e.scene, matrix, p, Section::new(&e.scene.model.objects[0], Vec3::Z, 0.5)).unwrap();
         assert!((front.world.z - back.world.z - 20.).abs() < 0.001);
         let end = hit(&e.scene, matrix, V2::new(0.2, 0.07)).unwrap();
         for kind in [

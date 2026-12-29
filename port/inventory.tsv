@@ -1026,7 +1026,7 @@ src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.cpp	8990	partial	crates/gui	ora
 src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.hpp	1301	todo		
 src/slic3r/GUI/Gizmos/GLGizmoUtils.cpp	193	todo		
 src/slic3r/GUI/Gizmos/GLGizmoUtils.hpp	40	todo		
-src/slic3r/GUI/Gizmos/GLGizmosCommon.cpp	445	todo		
+src/slic3r/GUI/Gizmos/GLGizmosCommon.cpp	445	partial	crates/gui/src/section.rs,crates/gui/src/render.rs	cargo test -p orca-gui section
 src/slic3r/GUI/Gizmos/GLGizmosCommon.hpp	273	todo		
 src/slic3r/GUI/Gizmos/GLGizmosManager.cpp	1580	partial	crates/gui/src/gizmo.rs	oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmosManager.hpp	396	todo		

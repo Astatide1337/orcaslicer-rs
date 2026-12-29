@@ -254,3 +254,6 @@ upright plugs on a cube. Rotated cuts and holes have Rust regressions.
 
 Right-click in Planar Cut switches a split part between the two output groups.
 Reset parts returns to the plane cut. Connector and groove modes use their own cuts.
+
+Paint section view clips with a camera-aligned plane. Reset direction follows
+the new camera orientation. Caps use the sliced contours with negative holes.

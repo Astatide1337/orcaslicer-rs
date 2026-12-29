@@ -201,6 +201,15 @@ impl View {
                 }
             }
         }
+        if let Some(section) = brush.and_then(|b| b.section) {
+            for o in &scene.model.objects {
+                for index in 0..o.instances.len() {
+                    for p in section.caps(o, index) {
+                        data.push([p.x, p.y, p.z, 0.25, 0.25, 0.25, 2., 0., 0.]);
+                    }
+                }
+            }
+        }
         let vertices = device.create_buffer_init(&util::BufferInitDescriptor {
             label: None,
             contents: bytemuck::cast_slice(&data),
@@ -214,9 +223,13 @@ impl View {
         p: &egui::Painter,
         rect: egui::Rect,
         m: Mat4,
-        section: Option<f32>,
+        section: Option<crate::section::Section>,
     ) {
-        rs.queue.write_buffer(&self.geometry.projection, 64, bytemuck::bytes_of(&section.unwrap_or(f32::MAX)));
+        rs.queue.write_buffer(
+            &self.geometry.projection,
+            64,
+            bytemuck::bytes_of(&section.map_or([0., 0., 0., f32::MAX], |s| s.normal.extend(s.distance).to_array())),
+        );
         rs.queue.write_buffer(&self.geometry.projection, 0, bytemuck::cast_slice(&m.to_cols_array()));
         p.add(egui_wgpu::Callback::new_paint_callback(rect, Draw(self.clone())));
     }

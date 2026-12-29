@@ -538,3 +538,7 @@ volume order without remapping paint, classify by the first vertex off the
 plane and reuse the canvas hit test on the temporary parts. Only Apply calls
 perform_by_contour and creates a history entry. Camera and preview state
 remain outside the document.
+
+Share ObjectClipper's plane between the camera uniform, ray hit test and local
+paint stroke. Use the instance offset and bounding radius for the section
+ratio. Cap triangles are view geometry only and never enter the project.
