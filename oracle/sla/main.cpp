@@ -28,6 +28,7 @@ int main() {
             raster->draw(p);
         }
         std::cout << raster->encode(sla::PPMRasterEncoder{});
+        std::cout << raster->encode(sla::PNGRasterEncoder{});
     }
     return std::cin.eof() ? 0 : 1;
 }

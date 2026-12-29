@@ -11,3 +11,14 @@ Ported third-party libraries:
 | `crates/regex` | Boost.Regex 1.84, © John Maddock and Boost contributors | BSL-1.0 |
 
 The Boost Software License 1.0 text is at <https://www.boost.org/LICENSE_1_0.txt>.
+
+## Anti-Grain Geometry 2.4
+
+The SLA rasterizer adapts the cell and scanline algorithms of Anti-Grain Geometry.
+
+Copyright (C) 2002-2005 Maxim Shemanarev (http://www.antigrain.com)
+
+Permission to copy, use, modify, sell and distribute this software
+is granted provided this copyright notice appears in all copies.
+This software is provided "as is" without express or implied
+warranty, and with no claim as to its suitability for any purpose.
