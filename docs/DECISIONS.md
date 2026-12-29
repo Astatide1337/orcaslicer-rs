@@ -661,6 +661,10 @@ cancelling the job signals progress callbacks and suppresses its commit.
 Small plain cuts (up to 1000 source triangles) stay synchronous to avoid
 thread startup on tiny meshes. This threshold is a native UI choice.
 
+On missing neighbours Measure.cpp clears the plane border and divides the
+zero sum by zero. Preserve the resulting x86-64 negative quiet NaN for
+kernel replay. Reject that plane before the GUI stores a selection, so it
+cannot enter a transform.
 ### CAD kernel boundary
 
 CadDocument stores a replayable feature list. Keep that data separate from

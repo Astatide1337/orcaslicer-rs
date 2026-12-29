@@ -316,6 +316,10 @@ one point move. Multi-point rectangle selection is not implemented.
 Prepare runs expensive Apply operations on a worker with progress and cancel.
 Painting strokes, feature picking, preview splitting and small plain cuts are
 synchronous. Cancellation can wait for a kernel callback.
+
+Measurement replays include mixed arcs and lines and missing side walls.
+The editor rejects a plane whose centre is undefined. Branched non-manifold
+boundary walks remain incomplete.
 ### CAD
 
 `orca-cad` reads full current feature records, writes v6 recipes and handles

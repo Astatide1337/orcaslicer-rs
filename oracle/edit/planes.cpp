@@ -15,7 +15,25 @@ int main(){
     std::string path;
     while(std::cin>>x>>y>>z>>path){
         TriangleMesh mesh;
-        if(path=="c"||path=="r")mesh=TriangleMesh(its_make_cylinder(x,y,2*M_PI/z));
+        if(path=="arc"||path=="open"){
+            indexed_triangle_set its;
+            int n=int(x);
+            for(int i=0;i<n;i++){
+                float a,b;std::cin>>a>>b;
+                its.vertices.emplace_back(a,b,0);
+            }
+            for(int i=0;i<n;i++)its.vertices.emplace_back(its.vertices[i].x(),its.vertices[i].y(),y);
+            for(int i=1;i<n-1;i++){
+                its.indices.emplace_back(0,i+1,i);
+                its.indices.emplace_back(n,n+i,n+i+1);
+            }
+            for(int i=0;i<n-(path=="open");i++){
+                int j=(i+1)%n;
+                its.indices.emplace_back(i,j,n+j);
+                its.indices.emplace_back(i,n+j,n+i);
+            }
+            mesh=TriangleMesh(std::move(its));
+        }else if(path=="c"||path=="r")mesh=TriangleMesh(its_make_cylinder(x,y,2*M_PI/z));
         else if(path!="-"&&path!="+"){
             if(!mesh.ReadSTLFile(path.c_str())){std::cout<<"load-error\n";continue;}
         }else mesh=TriangleMesh(its_make_cube(x,y,z));

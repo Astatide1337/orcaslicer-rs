@@ -3,7 +3,24 @@ fn replay(line: &str) -> String {
     let mut fields = line.split_whitespace();
     let [x, y, z] = std::array::from_fn(|_| fields.next().unwrap().parse::<f64>().unwrap());
     let path = fields.next().unwrap();
-    let mesh = if matches!(path, "c" | "r") {
+    let mesh = if matches!(path, "arc" | "open") {
+        let n = x as usize;
+        let mut number = || fields.next().unwrap().parse::<f32>().unwrap();
+        let mut vertices: Vec<_> = (0..n).map(|_| [number(), number(), 0.]).collect();
+        for i in 0..n {
+            let [a, b, _] = vertices[i];
+            vertices.push([a, b, y as f32]);
+        }
+        let mut faces = vec![];
+        for i in 1..n - 1 {
+            faces.extend([[0, i + 1, i], [n, n + i, n + i + 1]]);
+        }
+        for i in 0..n - usize::from(path == "open") {
+            let j = (i + 1) % n;
+            faces.extend([[i, j, n + j], [i, n + j, n + i]]);
+        }
+        orca_mesh::IndexedTriangleSet::new(vertices, faces).unwrap()
+    } else if matches!(path, "c" | "r") {
         orca_mesh::its_make_cylinder(x, y, std::f64::consts::TAU / z)
     } else if matches!(path, "-" | "+") {
         orca_mesh::its_make_cube(x, y, z)
