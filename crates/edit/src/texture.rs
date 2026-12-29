@@ -3,13 +3,13 @@ use orca_mesh::IndexedTriangleSet as Mesh;
 use orca_model::{ModelVolume, TriangleSelector};
 use std::collections::HashMap;
 type V = [f32; 3];
-fn sub(a: V, b: V) -> V {
+pub(super) fn sub(a: V, b: V) -> V {
     std::array::from_fn(|i| a[i] - b[i])
 }
-fn sq([x, y, z]: V) -> f32 {
+pub(super) fn sq([x, y, z]: V) -> f32 {
     x * x + (y * y + z * z)
 }
-fn cross(a: V, b: V) -> V {
+pub(super) fn cross(a: V, b: V) -> V {
     std::array::from_fn(|i| {
         let j = (i + 1) % 3;
         let k = (i + 2) % 3;
@@ -447,4 +447,88 @@ fn edge_weights(patch: &Mesh, boundary: &[bool], amount: f32) -> Option<Vec<f32>
         *v = ((*v).min(max) / max * k).clamp(0., 1.)
     }
     Some(d)
+}
+
+/// Use the refined pipeline for whole painted faces. A split triangle or
+/// another annotation needs its original indices until it can be reprojected.
+pub fn refined(
+    volume: &ModelVolume,
+    layer: &Layer<'_>,
+    edge: f64,
+    mut running: impl FnMut() -> bool,
+) -> Result<Option<Mesh>, &'static str> {
+    let mesh = &volume.mesh;
+    if layer.slot >= 8
+        || !volume.mmu_segmentation_facets.is_empty()
+        || !volume.supported_facets.is_empty()
+        || !volume.seam_facets.is_empty()
+        || !volume.fuzzy_skin_facets.is_empty()
+        || volume.texture_displacement_facets.iter().enumerate().any(|(i, m)| i != layer.slot && !m.is_empty())
+    {
+        return Ok(None);
+    }
+    let mut flags = Vec::with_capacity(mesh.indices().len());
+    let paint = &volume.texture_displacement_facets[layer.slot];
+    for i in 0..mesh.indices().len() {
+        match paint.get_triangle_as_string(i).as_str() {
+            "" | "0" => flags.push(true),
+            "4" => flags.push(false),
+            _ => return Ok(None),
+        }
+    }
+    let img = Image::decode(layer.png).ok_or("Cannot decode texture")?;
+    let frame = Frame::new(mesh, &normals(mesh, &flags.iter().map(|v| !*v).collect::<Vec<_>>()));
+    let settings = crate::bake::Displace {
+        amplitude: 1.,
+        bottom_angle: 0.,
+        min_z: mesh.vertices().iter().map(|p| p[2]).fold(f32::MAX, f32::min),
+        ..Default::default()
+    };
+    let mut result = crate::bake::pipeline(
+        mesh,
+        &flags,
+        edge,
+        1_000_000,
+        settings,
+        |p, _, blend| {
+            (img.height(layer, p, blend, &frame) - layer.midlevel)
+                * layer.depth_mm
+                * if layer.invert { -1. } else { 1. }
+        },
+        &mut running,
+    )?;
+    if !result.moved {
+        return Ok(Some((**mesh).clone()));
+    }
+    let locked: Vec<_> = result.excluded.chunks_exact(3).map(|f| f[0] > 0.99).collect();
+    result.decimate(
+        250_000 + locked.iter().filter(|&&x| x).count(),
+        true,
+        (edge / 32.).clamp(0.005, 0.05),
+        &locked,
+        &[],
+        |_| running(),
+    )?;
+    if !running() {
+        return Err("Texture bake cancelled");
+    }
+    result.welded().map(Some)
+}
+
+#[test]
+fn reject_truncated_and_high_depth_images() {
+    // test_texture_displacement.cpp, damaged and unsupported project images.
+    for (color, depth, n) in [
+        (png::ColorType::Rgb, png::BitDepth::Eight, 12),
+        (png::ColorType::Grayscale, png::BitDepth::Eight, 4),
+        (png::ColorType::Rgb, png::BitDepth::Sixteen, 24),
+    ] {
+        let mut bytes = vec![];
+        let mut encoder = png::Encoder::new(&mut bytes, 2, 2);
+        encoder.set_color(color);
+        encoder.set_depth(depth);
+        encoder.write_header().unwrap().write_image_data(&vec![128; n]).unwrap();
+        assert!(Image::decode(&bytes[..bytes.len() / 2]).is_none());
+        assert_eq!(Image::decode(&bytes).is_none(), depth == png::BitDepth::Sixteen);
+    }
 }

@@ -1,4 +1,5 @@
 //! Mesh hit testing and editing in the volume's coordinate system.
+mod texture_job;
 use super::*;
 use glam::Mat4;
 use orca_edit::{PaintChannel, PaintStroke, PaintTool};
@@ -16,6 +17,7 @@ pub(super) struct Brush {
     split: bool,
     overhang: f32,
     texture: Texture,
+    job: Option<texture_job::Job>,
 }
 
 pub(super) fn facets(v: &ModelVolume, channel: Option<PaintChannel>) -> &FacetsAnnotation {
@@ -98,6 +100,7 @@ impl Brush {
             split: true,
             overhang: 0.,
             texture: Texture::default(),
+            job: None,
         }
     }
     pub fn apply(&self, s: &mut scene::Scene, h: Hit, erase: bool, secondary: bool) -> Result<(), String> {
@@ -159,7 +162,10 @@ impl Brush {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Texture {
+    refine: bool,
+    edge: f64,
     projection: usize,
     tile: usize,
     scale: f32,
@@ -174,6 +180,8 @@ impl Default for Texture {
     fn default() -> Self {
         Self {
             projection: 0,
+            refine: true,
+            edge: 1.,
             tile: 1,
             scale: 12.5,
             angle: 0.,
@@ -204,13 +212,24 @@ impl Texture {
         }
         ui.checkbox(&mut self.invert, "Invert");
         ui.add(Slider::new(&mut self.midlevel, 0.0..=1.).text("Midlevel"));
+        ui.checkbox(&mut self.refine, "Refine mesh");
+        if self.refine {
+            ui.add(DragValue::new(&mut self.edge).speed(0.05).range(0.01..=100.).prefix("Edge length ").suffix(" mm"));
+            return;
+        }
         ui.add(Slider::new(&mut self.smoothing, 0.0..=1.).text("Edge smoothing"));
         ui.checkbox(&mut self.options.displace_border, "Displace border");
         ui.add(DragValue::new(&mut self.options.smooth_iterations).range(0..=100).prefix("Smoothing iterations "));
         ui.add(Slider::new(&mut self.options.smooth_strength, 0.0..=1.).text("Strength"));
     }
 }
-fn texture(s: &mut scene::Scene, png: &[u8], depth: f32, settings: &Texture) -> Result<(), String> {
+fn texture(
+    s: &mut scene::Scene,
+    png: &[u8],
+    depth: f32,
+    settings: &Texture,
+    mut running: impl FnMut() -> bool,
+) -> Result<(), String> {
     use orca_edit::texture::{self, Blend, Layer, Projection, Tile};
     let i = *s.selected.first().ok_or("Select an object")?;
     let o = &mut s.model.objects[i];
@@ -233,9 +252,13 @@ fn texture(s: &mut scene::Scene, png: &[u8], depth: f32, settings: &Texture) -> 
             tile: [Tile::Off, Tile::Repeat, Tile::Mirror][settings.tile],
             blend: Blend::Add,
         };
-        let mesh = texture::displace(v, &[layer], settings.options, |_| true)?;
+        let refined = if settings.refine { texture::refined(v, &layer, settings.edge, &mut running)? } else { None };
+        let mesh = match refined {
+            Some(m) => m,
+            None => texture::displace(v, &[layer], settings.options, |_| running())?,
+        };
         if mesh.vertices() == v.mesh.vertices() {
-            return Err("No vertices displaced".into());
+            continue;
         }
         v.mesh = Arc::new(mesh);
         v.texture_displacement_facets[0] = Default::default();
@@ -243,7 +266,7 @@ fn texture(s: &mut scene::Scene, png: &[u8], depth: f32, settings: &Texture) -> 
         changed = true;
     }
     if !changed {
-        return Err("No painted areas".into());
+        return Err("No displacement. The paint was kept.".into());
     }
     o.ensure_on_bed(false);
     Ok(())
@@ -255,6 +278,23 @@ impl App {
             return;
         };
         let mut done = ui.input(|i| i.key_pressed(Key::Escape)) || self.editor.scene.selected.len() != 1;
+        if let Some(job) = &brush.job {
+            ui.spinner();
+            ui.label(self.cat.tr("Baking texture displacement"));
+            if done || ui.button(self.cat.tr("Cancel")).clicked() {
+                brush.job = None;
+            } else if let Some(result) = job.poll(&mut self.editor) {
+                brush.job = None;
+                match result {
+                    Ok(()) => {
+                        self.prepare.brush = None;
+                        self.view = None;
+                    }
+                    Err(e) => self.message = e,
+                }
+            }
+            return;
+        }
         ui.horizontal_wrapped(|ui| {
             for (id, name, _) in shortcuts().filter(|r| r.0.starts_with("paint_tool_")) {
                 ui.selectable_value(&mut brush.kind, id, self.cat.tr(name));
@@ -320,8 +360,14 @@ impl App {
                         .and_then(|p| p.map(|p| std::fs::read(p).map_err(|e| e.to_string())).transpose())
                     {
                         Ok(Some(bytes)) => {
-                            match self.editor.edit(|s| texture(s, &bytes, brush.depth, &brush.texture)) {
-                                Ok(()) => done = true,
+                            match texture_job::Job::start(
+                                ui.ctx().clone(),
+                                &self.editor,
+                                bytes,
+                                brush.depth,
+                                brush.texture,
+                            ) {
+                                Ok(job) => brush.job = Some(job),
                                 Err(e) => self.message = e,
                             }
                         }
@@ -354,7 +400,23 @@ mod tests {
         let mut image = resvg::tiny_skia::Pixmap::new(4, 4).unwrap();
         image.fill(resvg::tiny_skia::Color::WHITE);
         let png = image.encode_png().unwrap();
-        e.edit(|s| texture(s, &png, 0.4, &Texture::default()))?;
+        let run = |editor: &mut Editor, stale: bool| -> Result<(), String> {
+            let job = texture_job::Job::start(Context::default(), editor, png.clone(), 0.4, Texture::default())?;
+            if stale {
+                editor.edit(|_| Ok(()))?;
+            }
+            let start = std::time::Instant::now();
+            loop {
+                if let Some(r) = job.poll(editor) {
+                    return r;
+                }
+                assert!(start.elapsed().as_secs() < 20);
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        assert_eq!(run(&mut e, true).unwrap_err(), "Model changed while baking the texture");
+        assert_eq!(e.scene.model.objects[0].volumes[0].mesh.vertices(), original.vertices());
+        run(&mut e, false)?;
         assert_ne!(e.scene.model.objects[0].volumes[0].mesh.vertices(), original.vertices());
         e.command("undo")?;
         assert_eq!(e.scene.model.objects[0].volumes[0].mesh.vertices(), original.vertices());
