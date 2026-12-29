@@ -4,34 +4,34 @@ use orca_geometry::{AabbTreeTriangles, Transformation, Vec3f as V};
 use orca_mesh::IndexedTriangleSet;
 type Tri = [V; 3];
 const TOL: f32 = 0.01;
-fn sub(a: V, b: V) -> V {
+pub(super) fn sub(a: V, b: V) -> V {
     std::array::from_fn(|i| a[i] - b[i])
 }
-fn add(a: V, b: V) -> V {
+pub(super) fn add(a: V, b: V) -> V {
     std::array::from_fn(|i| a[i] + b[i])
 }
-fn mul(a: V, k: f32) -> V {
+pub(super) fn mul(a: V, k: f32) -> V {
     a.map(|x| x * k)
 }
-fn dot(a: V, b: V) -> f32 {
+pub(super) fn dot(a: V, b: V) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 /// Eigen adds the squares of a float triple as `x + (y + z)`, unlike its dot product.
-fn squared(a: V) -> f32 {
+pub(super) fn squared(a: V) -> f32 {
     a[0] * a[0] + (a[1] * a[1] + a[2] * a[2])
 }
-fn unit(a: V) -> V {
+pub(super) fn unit(a: V) -> V {
     let l = squared(a).sqrt();
     if l > 0. { a.map(|x| x / l) } else { a }
 }
-fn cross(a: V, b: V) -> V {
+pub(super) fn cross(a: V, b: V) -> V {
     std::array::from_fn(|i| {
         let j = (i + 1) % 3;
         let k = (i + 2) % 3;
         a[j] * b[k] - a[k] * b[j]
     })
 }
-fn normals(m: &IndexedTriangleSet) -> Vec<V> {
+pub(super) fn normals(m: &IndexedTriangleSet) -> Vec<V> {
     (0..m.indices().len())
         .map(|i| {
             let [a, b, c] = m.triangle(i);
@@ -39,13 +39,13 @@ fn normals(m: &IndexedTriangleSet) -> Vec<V> {
         })
         .collect()
 }
-fn edges([a, b, c]: Tri) -> [(V, V); 3] {
+pub(super) fn edges([a, b, c]: Tri) -> [(V, V); 3] {
     [(a, b), (b, c), (c, a)]
 }
 fn inside(v: V) -> bool {
     v.into_iter().all(|x| (0.0..=1.).contains(&x))
 }
-fn contains([a, b, c]: Tri, p: V) -> bool {
+pub(super) fn contains([a, b, c]: Tri, p: V) -> bool {
     let (x, y, z) = (sub(b, a), sub(c, a), sub(p, a));
     let (xx, xy, yy, xz, yz) = (dot(x, x), dot(x, y), dot(y, y), dot(x, z), dot(y, z));
     let det = xx * yy - xy * xy;
@@ -138,12 +138,12 @@ impl Cursor {
     }
 }
 impl TriangleSelector {
-    fn collapse(&mut self, i: usize, state: u8) {
+    pub(super) fn collapse(&mut self, i: usize, state: u8) {
         let t = &mut self.triangles[i];
         t.children = 0..0;
         t.state = Some(state);
     }
-    fn simplify(&mut self, i: usize) {
+    pub(super) fn simplify(&mut self, i: usize) {
         let children = self.triangles[i].children.clone();
         if children.is_empty() {
             return;

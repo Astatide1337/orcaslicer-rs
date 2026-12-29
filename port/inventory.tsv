@@ -138,8 +138,8 @@ src/libslic3r/CustomGCode.cpp	117	partial	crates/model	oracle/model/run.sh
 src/libslic3r/CustomGCode.hpp	103	partial	crates/model	oracle/model/run.sh
 src/libslic3r/CutSurface.cpp	4129	todo		
 src/libslic3r/CutSurface.hpp	78	todo		
-src/libslic3r/CutUtils.cpp	776	todo		
-src/libslic3r/CutUtils.hpp	76	todo		
+src/libslic3r/CutUtils.cpp	776	partial	crates/edit/src/cut.rs	oracle/edit/run.sh
+src/libslic3r/CutUtils.hpp	76	partial	crates/edit/src/cut.rs	oracle/edit/run.sh
 src/libslic3r/DropOldestQueue.hpp	71	todo		
 src/libslic3r/EdgeGrid.cpp	1645	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/EdgeGrid.hpp	440	partial	crates/geometry	oracle/geometry/run.sh
@@ -235,16 +235,16 @@ src/libslic3r/FlushVolCalc.cpp	133	todo		depends on GenericFlushPredictor and Co
 src/libslic3r/FlushVolCalc.hpp	41	todo		depends on GenericFlushPredictor and ColorSpaceConvert
 src/libslic3r/FlushVolPredictor.cpp	354	todo		
 src/libslic3r/FlushVolPredictor.hpp	53	todo		
-src/libslic3r/Format/3mf.cpp	3377	todo		
-src/libslic3r/Format/3mf.hpp	65	todo		
-src/libslic3r/Format/AMF.cpp	1405	todo		
-src/libslic3r/Format/AMF.hpp	20	todo		
+src/libslic3r/Format/3mf.cpp	3377	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/3mf.hpp	65	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/AMF.cpp	1405	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/AMF.hpp	20	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/AssembleList.cpp	211	partial	crates/project,crates/cli	oracle/cli/assembly.py
 src/libslic3r/Format/AssembleList.hpp	60	partial	crates/project,crates/cli	oracle/cli/assembly.py
 src/libslic3r/Format/AssimpImport.cpp	336	todo		
 src/libslic3r/Format/AssimpImport.hpp	11	todo		
-src/libslic3r/Format/DRC.cpp	192	todo		
-src/libslic3r/Format/DRC.hpp	26	todo		
+src/libslic3r/Format/DRC.cpp	192	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/DRC.hpp	26	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ModelIO.hpp	21	todo		
 src/libslic3r/Format/ModelIO.mm	27	todo		
 src/libslic3r/Format/OBJ.cpp	419	partial	crates/mesh,crates/project	oracle/mesh/run.sh,oracle/formats/compare.py
@@ -255,16 +255,16 @@ src/libslic3r/Format/SL1.cpp	543	partial	crates/sla/src/lib.rs,crates/sla/src/ar
 src/libslic3r/Format/SL1.hpp	73	todo		
 src/libslic3r/Format/STEP.cpp	793	todo		
 src/libslic3r/Format/STEP.hpp	133	todo		
-src/libslic3r/Format/STL.cpp	65	todo		
-src/libslic3r/Format/STL.hpp	21	todo		
-src/libslic3r/Format/ZipperArchiveImport.cpp	156	todo		
-src/libslic3r/Format/ZipperArchiveImport.hpp	56	todo		
+src/libslic3r/Format/STL.cpp	65	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/STL.hpp	21	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/ZipperArchiveImport.cpp	156	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/ZipperArchiveImport.hpp	56	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/bbs_3mf.cpp	10221	todo		
 src/libslic3r/Format/bbs_3mf.hpp	308	todo		
 src/libslic3r/Format/objparser.cpp	971	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/Format/objparser.hpp	143	partial	crates/mesh	oracle/mesh/run.sh
-src/libslic3r/Format/svg.cpp	408	todo		
-src/libslic3r/Format/svg.hpp	10	todo		
+src/libslic3r/Format/svg.cpp	408	partial	crates/project	oracle/formats/tessellation.py
+src/libslic3r/Format/svg.hpp	10	partial	crates/project	oracle/formats/tessellation.py
 src/libslic3r/FramePacer.hpp	64	todo		
 src/libslic3r/GCode/AdaptivePAInterpolator.cpp	120	ported	crates/gcode/src/interpolation.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/AdaptivePAInterpolator.hpp	54	ported	crates/gcode/src/interpolation.rs	oracle/gcode/run.sh
@@ -375,8 +375,8 @@ src/libslic3r/Int128.hpp	301	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/IntersectionPoints.cpp	51	todo		
 src/libslic3r/IntersectionPoints.hpp	28	todo		
 src/libslic3r/KDTreeIndirect.hpp	409	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/queries.sh
-src/libslic3r/LayOnFace.cpp	244	partial	crates/cli/src/inspect.rs	oracle/cli/options.py 3
-src/libslic3r/LayOnFace.hpp	55	partial	crates/cli/src/inspect.rs	oracle/cli/options.py 3
+src/libslic3r/LayOnFace.cpp	244	partial	crates/cli/src/inspect.rs,crates/edit/src/face.rs	oracle/cli/options.py 3 oracle/edit/run.sh
+src/libslic3r/LayOnFace.hpp	55	partial	crates/cli/src/inspect.rs,crates/edit/src/face.rs	oracle/cli/options.py 3 oracle/edit/run.sh
 src/libslic3r/Layer.cpp	718	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/Layer.hpp	373	partial	crates/slicer/src/print/layer.rs	oracle/export/compare.py s7; SupportLayer tree contours and branch bases
 src/libslic3r/LayerRegion.cpp	1139	partial	crates/slicer/src/print	oracle/print/run.sh
@@ -396,8 +396,8 @@ src/libslic3r/Measure.hpp	239	todo
 src/libslic3r/MeasureUtils.hpp	393	todo		
 src/libslic3r/MeshBoolean.cpp	1028	todo		
 src/libslic3r/MeshBoolean.hpp	128	todo		
-src/libslic3r/MeshRepair.cpp	1215	todo		
-src/libslic3r/MeshRepair.hpp	28	todo		
+src/libslic3r/MeshRepair.cpp	1215	partial	crates/edit/src/repair.rs	oracle/edit/run.sh
+src/libslic3r/MeshRepair.hpp	28	partial	crates/edit/src/repair.rs	oracle/edit/run.sh
 src/libslic3r/MeshSplitImpl.hpp	290	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/MinAreaBoundingBox.cpp	114	partial	crates/geometry	oracle/geometry/boxes.sh
 src/libslic3r/MinAreaBoundingBox.hpp	55	partial	crates/geometry	oracle/geometry/boxes.sh
@@ -474,8 +474,8 @@ src/libslic3r/ProjectTask.cpp	198	todo
 src/libslic3r/ProjectTask.hpp	350	todo		
 src/libslic3r/PublishSettings.cpp	628	todo		
 src/libslic3r/PublishSettings.hpp	161	todo		
-src/libslic3r/QuadricEdgeCollapse.cpp	983	todo		
-src/libslic3r/QuadricEdgeCollapse.hpp	30	todo		
+src/libslic3r/QuadricEdgeCollapse.cpp	983	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
+src/libslic3r/QuadricEdgeCollapse.hpp	30	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
 src/libslic3r/SLA/AGGRaster.hpp	233	partial	crates/sla/src/lib.rs	oracle/sla/run.sh
 src/libslic3r/SLA/BoostAdapter.hpp	146	todo		
 src/libslic3r/SLA/Clustering.cpp	160	todo		
@@ -601,8 +601,8 @@ src/libslic3r/TriangleMeshDeal.cpp	43	todo
 src/libslic3r/TriangleMeshDeal.hpp	11	todo		
 src/libslic3r/TriangleMeshSlicer.cpp	2698	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/caps.sh
 src/libslic3r/TriangleMeshSlicer.hpp	142	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/caps.sh
-src/libslic3r/TriangleSelector.cpp	2617	partial	crates/model	oracle/model/paint.sh oracle/model/remap.sh
-src/libslic3r/TriangleSelector.hpp	603	partial	crates/model	oracle/model/paint.sh oracle/model/remap.sh
+src/libslic3r/TriangleSelector.cpp	2617	partial	crates/model	oracle/model/paint.sh oracle/model/remap.sh oracle/edit/run.sh
+src/libslic3r/TriangleSelector.hpp	603	partial	crates/model	oracle/model/paint.sh oracle/model/remap.sh oracle/edit/run.sh
 src/libslic3r/TriangleSetSampling.cpp	76	ported	crates/seams	oracle/seams/run.sh
 src/libslic3r/TriangleSetSampling.hpp	22	ported	crates/seams	oracle/seams/run.sh
 src/libslic3r/TriangulateWall.cpp	158	todo		
@@ -984,22 +984,22 @@ src/slic3r/GUI/GUI_Preview.hpp	213	partial	crates/gui/src/preview.rs	oracle/gui/
 src/slic3r/GUI/GUI_Utils.cpp	747	todo		
 src/slic3r/GUI/GUI_Utils.hpp	546	todo		
 src/slic3r/GUI/GUI_UtilsMac.mm	127	todo		
-src/slic3r/GUI/Gizmos/GLGizmoAlignment.cpp	767	todo		
-src/slic3r/GUI/Gizmos/GLGizmoAlignment.hpp	109	todo		
+src/slic3r/GUI/Gizmos/GLGizmoAlignment.cpp	767	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
+src/slic3r/GUI/Gizmos/GLGizmoAlignment.hpp	109	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoAssembly.cpp	203	todo		
 src/slic3r/GUI/Gizmos/GLGizmoAssembly.hpp	45	todo		
 src/slic3r/GUI/Gizmos/GLGizmoBase.cpp	551	todo		
 src/slic3r/GUI/Gizmos/GLGizmoBase.hpp	300	todo		
-src/slic3r/GUI/Gizmos/GLGizmoBrimEars.cpp	1238	todo		
-src/slic3r/GUI/Gizmos/GLGizmoBrimEars.hpp	208	todo		
+src/slic3r/GUI/Gizmos/GLGizmoBrimEars.cpp	1238	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
+src/slic3r/GUI/Gizmos/GLGizmoBrimEars.hpp	208	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoCut.cpp	4166	todo		
 src/slic3r/GUI/Gizmos/GLGizmoCut.hpp	413	todo		
 src/slic3r/GUI/Gizmos/GLGizmoEmboss.cpp	3912	todo		
 src/slic3r/GUI/Gizmos/GLGizmoEmboss.hpp	249	todo		
 src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.cpp	933	todo		
 src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.hpp	114	todo		
-src/slic3r/GUI/Gizmos/GLGizmoFlatten.cpp	312	todo		
-src/slic3r/GUI/Gizmos/GLGizmoFlatten.hpp	77	todo		
+src/slic3r/GUI/Gizmos/GLGizmoFlatten.cpp	312	partial	crates/edit/src/face.rs	oracle/edit/run.sh
+src/slic3r/GUI/Gizmos/GLGizmoFlatten.hpp	77	partial	crates/edit/src/face.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.cpp	416	todo		
 src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.hpp	66	todo		
 src/slic3r/GUI/Gizmos/GLGizmoMeasure.cpp	2756	todo		
@@ -1020,8 +1020,8 @@ src/slic3r/GUI/Gizmos/GLGizmoScale.cpp	549	todo
 src/slic3r/GUI/Gizmos/GLGizmoScale.hpp	121	todo		
 src/slic3r/GUI/Gizmos/GLGizmoSeam.cpp	357	todo		
 src/slic3r/GUI/Gizmos/GLGizmoSeam.hpp	67	todo		
-src/slic3r/GUI/Gizmos/GLGizmoSimplify.cpp	740	todo		
-src/slic3r/GUI/Gizmos/GLGizmoSimplify.hpp	160	todo		
+src/slic3r/GUI/Gizmos/GLGizmoSimplify.cpp	740	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
+src/slic3r/GUI/Gizmos/GLGizmoSimplify.hpp	160	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.cpp	8990	todo		
 src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.hpp	1301	todo		
 src/slic3r/GUI/Gizmos/GLGizmoUtils.cpp	193	todo		
@@ -1468,8 +1468,8 @@ src/slic3r/GUI/wxExtensions.hpp	382	todo
 src/slic3r/GUI/wxMediaCtrl3.cpp	656	todo		
 src/slic3r/GUI/wxMediaCtrl3.h	119	todo		
 src/slic3r/GeneratedConfig.hpp.in	6	todo		
-src/slic3r/Utils/3DPrinterOS.cpp	685	todo		
-src/slic3r/Utils/3DPrinterOS.hpp	83	todo		
+src/slic3r/Utils/3DPrinterOS.cpp	685	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/3DPrinterOS.hpp	83	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ASCIIFolding.cpp	1975	todo		
 src/slic3r/Utils/ASCIIFolding.hpp	19	todo		
 src/slic3r/Utils/AsioUtils.hpp	72	todo		
@@ -1495,16 +1495,16 @@ src/slic3r/Utils/CrealityCfs.cpp	89	todo
 src/slic3r/Utils/CrealityCfs.hpp	19	todo		
 src/slic3r/Utils/CrealityHostDiscovery.cpp	152	todo		
 src/slic3r/Utils/CrealityHostDiscovery.hpp	47	todo		
-src/slic3r/Utils/CrealityPrint.cpp	749	todo		
-src/slic3r/Utils/CrealityPrint.hpp	113	todo		
+src/slic3r/Utils/CrealityPrint.cpp	749	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/CrealityPrint.hpp	113	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/CrealityPrintAgent.cpp	568	todo		
 src/slic3r/Utils/CrealityPrintAgent.hpp	92	todo		
 src/slic3r/Utils/Duet.cpp	274	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Duet.hpp	48	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ESP3D.cpp	169	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ESP3D.hpp	41	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/ElegooLink.cpp	1309	todo		
-src/slic3r/Utils/ElegooLink.hpp	103	todo		
+src/slic3r/Utils/ElegooLink.cpp	1309	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/ElegooLink.hpp	103	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/EmbossStyleManager.cpp	861	todo		
 src/slic3r/Utils/EmbossStyleManager.hpp	325	todo		
 src/slic3r/Utils/FileHelp.cpp	30	todo		
@@ -1515,8 +1515,8 @@ src/slic3r/Utils/FixModelByCgal.cpp	118	todo
 src/slic3r/Utils/FixModelByCgal.hpp	21	todo		
 src/slic3r/Utils/FlashAir.cpp	227	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/FlashAir.hpp	42	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/Flashforge.cpp	711	todo		
-src/slic3r/Utils/Flashforge.hpp	80	todo		
+src/slic3r/Utils/Flashforge.cpp	711	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/Flashforge.hpp	80	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/FontConfigHelp.cpp	163	todo		
 src/slic3r/Utils/FontConfigHelp.hpp	26	todo		
 src/slic3r/Utils/HexFile.cpp	114	todo		
@@ -1572,14 +1572,14 @@ src/slic3r/Utils/Serial.cpp	517	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Serial.hpp	100	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/SerialMessage.hpp	22	todo		
 src/slic3r/Utils/SerialMessageType.hpp	9	todo		
-src/slic3r/Utils/SimplyPrint.cpp	522	todo		
-src/slic3r/Utils/SimplyPrint.hpp	77	todo		
+src/slic3r/Utils/SimplyPrint.cpp	522	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/SimplyPrint.hpp	77	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/SnapmakerPrinterAgent.cpp	238	todo		
 src/slic3r/Utils/SnapmakerPrinterAgent.hpp	26	todo		
 src/slic3r/Utils/TCPConsole.cpp	221	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/TCPConsole.hpp	112	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/UltiMaker.cpp	666	todo		
-src/slic3r/Utils/UltiMaker.hpp	71	todo		
+src/slic3r/Utils/UltiMaker.cpp	666	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/UltiMaker.hpp	71	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/UndoRedo.cpp	1402	todo		
 src/slic3r/Utils/UndoRedo.hpp	196	todo		
 src/slic3r/Utils/WebSocketClient.hpp	105	todo		

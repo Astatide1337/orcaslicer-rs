@@ -31,9 +31,19 @@ pub fn load_obj(model: &mut Model, path: &Path, name: Option<&str>) -> Result<ob
     Ok(info)
 }
 pub fn load_stl(model: &mut Model, path: &Path, name: Option<&str>, header_length: usize) -> Result<()> {
-    let bytes = std::fs::read(path)?;
-    let mesh = TriangleMesh::from_stl_bytes(&bytes, true, header_length).map_err(|_| bad())?;
-    add_imported_mesh(model, path, name, mesh)
+    add_imported_mesh(model, path, name, read_stl(path, header_length)?)
+}
+pub fn read_stl(path: &Path, header_length: usize) -> Result<TriangleMesh> {
+    let file = std::fs::File::open(path)?;
+    if !file.metadata()?.is_file() || file.metadata()?.len() > LIMIT {
+        return Err(bad());
+    }
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > LIMIT {
+        return Err(bad());
+    }
+    TriangleMesh::from_stl_bytes(&bytes, true, header_length).map_err(|_| bad())
 }
 /// Apply every instance of every object, as Model::mesh does.
 pub fn model_mesh(model: &Model) -> IndexedTriangleSet {

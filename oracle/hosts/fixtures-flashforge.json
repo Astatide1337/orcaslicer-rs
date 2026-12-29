@@ -1,0 +1,232 @@
+[
+  [
+    {
+      "host": "flashforge",
+      "operation": "test",
+      "api_key": "mock-check",
+      "name": "ba\"[  a[b?aj?漢a .gcode",
+      "replies": [
+        [
+          200,
+          "{\"code\":0}"
+        ]
+      ],
+      "label": "Flashforge test {\"code\":0}"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "POST",
+          "/detail",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-type": "application/json",
+            "content-length": "56"
+          },
+          "eyJjaGVja0NvZGUiOiJtb2NrLWNoZWNrIiwic2VyaWFsTnVtYmVyIjoiZHVtbXktc2VyaWFsIn0="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "flashforge",
+      "operation": "upload",
+      "api_key": "mock-check",
+      "name": "ojÉ漢漢 漢漢Éj[j\"\"É?.gcode",
+      "replies": [
+        [
+          200,
+          "{\"code\":0}"
+        ]
+      ],
+      "label": "Flashforge upload {\"code\":0}"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "POST",
+          "/uploadGcode",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "serialnumber": "dummy-serial",
+            "checkcode": "mock-check",
+            "filesize": "32",
+            "printnow": "false",
+            "levelingbeforeprint": "false",
+            "flowcalibration": "false",
+            "firstlayerinspection": "false",
+            "timelapsevideo": "false",
+            "usematlstation": "false",
+            "materialmappings": "W10=",
+            "content-length": "262",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9Imdjb2RlRmlsZSI7IGZpbGVuYW1lPSJvasOJ5ryi5ryiIOa8oua8osOJal9qX1/DiV8uZ2NvZGUiDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL29jdGV0LXN0cmVhbQ0KDQo7IGxvb3BiYWNrIGZpeHR1cmUKRzI4CkcxIFgxIFkyCg0KLS08Ym91bmRhcnk+LS0NCg=="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "flashforge",
+      "operation": "print",
+      "api_key": "mock-check",
+      "name": "b漢 baabÉj ?? jj?.gcode",
+      "replies": [
+        [
+          200,
+          "{\"code\":0}"
+        ]
+      ],
+      "label": "Flashforge print {\"code\":0}"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "POST",
+          "/uploadGcode",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "serialnumber": "dummy-serial",
+            "checkcode": "mock-check",
+            "filesize": "32",
+            "printnow": "true",
+            "levelingbeforeprint": "false",
+            "flowcalibration": "false",
+            "firstlayerinspection": "false",
+            "timelapsevideo": "false",
+            "usematlstation": "false",
+            "materialmappings": "W10=",
+            "content-length": "254",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9Imdjb2RlRmlsZSI7IGZpbGVuYW1lPSJi5ryiIGJhYWLDiWogX18gampfLmdjb2RlIg0KQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9vY3RldC1zdHJlYW0NCg0KOyBsb29wYmFjayBmaXh0dXJlCkcyOApHMSBYMSBZMgoNCi0tPGJvdW5kYXJ5Pi0tDQo="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "flashforge",
+      "operation": "upload",
+      "api_key": "mock-check",
+      "name": "obb漢ÉbÉ[bao漢 j漢 .gcode",
+      "replies": [
+        [
+          200,
+          "{\"err\":\"9\",\"message\":\"Device busy\"}"
+        ]
+      ],
+      "label": "Flashforge upload {\"err\":\"9\",\"message\":\"Device busy\"}"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "error",
+            "Flashforge local API error 9: Device busy"
+          ]
+        ],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "POST",
+          "/uploadGcode",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "serialnumber": "dummy-serial",
+            "checkcode": "mock-check",
+            "filesize": "32",
+            "printnow": "false",
+            "levelingbeforeprint": "false",
+            "flowcalibration": "false",
+            "firstlayerinspection": "false",
+            "timelapsevideo": "false",
+            "usematlstation": "false",
+            "materialmappings": "W10=",
+            "content-length": "259",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9Imdjb2RlRmlsZSI7IGZpbGVuYW1lPSJvYmLmvKLDiWLDiV9iYW/mvKIgaua8oiAuZ2NvZGUiDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL29jdGV0LXN0cmVhbQ0KDQo7IGxvb3BiYWNrIGZpeHR1cmUKRzI4CkcxIFgxIFkyCg0KLS08Ym91bmRhcnk+LS0NCg=="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "flashforge",
+      "operation": "print",
+      "api_key": "mock-check",
+      "name": "a?Éabb \"oÉÉÉa\"o漢.gcode",
+      "replies": [
+        [
+          200,
+          "invalid"
+        ]
+      ],
+      "label": "Flashforge print invalid"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "error",
+            "Flashforge returned an invalid JSON response."
+          ]
+        ],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "POST",
+          "/uploadGcode",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "serialnumber": "dummy-serial",
+            "checkcode": "mock-check",
+            "filesize": "32",
+            "printnow": "true",
+            "levelingbeforeprint": "false",
+            "flowcalibration": "false",
+            "firstlayerinspection": "false",
+            "timelapsevideo": "false",
+            "usematlstation": "false",
+            "materialmappings": "W10=",
+            "content-length": "257",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9Imdjb2RlRmlsZSI7IGZpbGVuYW1lPSJhX8OJYWJiIF9vw4nDicOJYV9v5ryiLmdjb2RlIg0KQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9vY3RldC1zdHJlYW0NCg0KOyBsb29wYmFjayBmaXh0dXJlCkcyOApHMSBYMSBZMgoNCi0tPGJvdW5kYXJ5Pi0tDQo="
+        ]
+      ]
+    }
+  ]
+]
