@@ -177,7 +177,7 @@ impl PartPlate {
     pub fn duplicate_all_instance(&mut self, m: &mut Model, count: usize, skip: &BTreeSet<usize>) -> Result<()> {
         for k in self.members.clone() {
             let (o, i) = lookup(m, k)?;
-            if i.loaded_id.is_some_and(|id| skip.contains(&id)) {
+            if skip.contains(&i.loaded_id.unwrap_or(0)) {
                 m.objects[k.0].instances[k.1].printable = false;
                 continue;
             }

@@ -94,24 +94,36 @@ fn filaments_of(volume: &ModelVolume, object: &ModelObject) -> Vec<i32> {
 }
 
 /// What is on a plate.
-#[derive(Default, Clone, Copy)]
-struct Load {
+#[derive(Default, Clone)]
+pub struct Load {
     triangles: usize,
-    objects: usize,
+    pub objects: usize,
+    /// The numbers of those that the user leaves out.
+    pub left_out: Vec<usize>,
 }
 
 /// Looks at what is on a plate.
 fn check_objects(
     volume: &BuildVolume,
-    model: &Model,
+    model: &mut Model,
     project: &Project,
     limits: Limits,
     number: usize,
     unprintable: &mut [BTreeSet<i32>],
+    skip: &BTreeSet<usize>,
 ) -> Result<Load> {
     let (mut triangles, mut objects) = (0, 0);
-    for object in &model.objects {
-        for instance in &object.instances {
+    let mut left_out = vec![];
+    for object in &mut model.objects {
+        for instance in &mut object.instances {
+            let id = instance.loaded_id.unwrap_or(0);
+            if skip.contains(&id) {
+                instance.printable = false;
+                left_out.extend((instance.print_volume_state == PrintVolumeState::Inside).then_some(id));
+            }
+        }
+        let object = &*object;
+        for instance in object.instances.iter().filter(|i| !skip.contains(&i.loaded_id.unwrap_or(0))) {
             if instance.print_volume_state == PrintVolumeState::PartlyOutside {
                 return Err(stop(OBJECTS_PARTLY_INSIDE, number));
             }
@@ -141,7 +153,11 @@ fn check_objects(
             }
         }
     }
-    if objects == 0 { Err(stop(NO_SUITABLE_OBJECTS_AFTER_SKIP, number)) } else { Ok(Load { triangles, objects }) }
+    if objects == 0 {
+        Err(stop(NO_SUITABLE_OBJECTS_AFTER_SKIP, number))
+    } else {
+        Ok(Load { triangles, objects, left_out })
+    }
 }
 
 /// The settings for one plate.
@@ -355,7 +371,7 @@ fn slice_plate(
         return Err(stop(SLICING_TIME_EXCEEDS_LIMIT, number));
     }
     let limits = bed.limit_filament_maps;
-    let describe = || export_3mf::describe(run, &project.config, print, &plate, part, export, limits, load.objects);
+    let describe = || export_3mf::describe(run, &project.config, print, &plate, part, export, limits, load);
     Ok(run.has_action("export_3mf").then(describe))
 }
 
@@ -402,7 +418,8 @@ pub fn slice(
             }
             if chosen != 0 || only_check || passes.len() == 1 {
                 let mut unprintable = vec![BTreeSet::new(); project.nozzles];
-                loads[index] = check_objects(&volume, model, project, limits, number, &mut unprintable)?;
+                loads[index] =
+                    check_objects(&volume, model, project, limits, number, &mut unprintable, &run.left_out())?;
                 check_filaments(run, project, plate, model, (number, chosen), &unprintable)?;
             }
             let c = &project.config;
@@ -425,7 +442,8 @@ pub fn slice(
                 return Err(stop(NO_SUITABLE_OBJECTS, number));
             }
             if !only_check {
-                done[index] = slice_plate(run, project, &mut print, &mut warnings, limits, loads[index], plate)?;
+                done[index] =
+                    slice_plate(run, project, &mut print, &mut warnings, limits, loads[index].clone(), plate)?;
             }
         }
     }
