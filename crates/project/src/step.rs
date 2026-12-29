@@ -1,6 +1,7 @@
 //! STEP product transfer and OCCT planar meshing.
 use super::*;
 mod p21;
+mod round;
 use p21::{Exchange, Value as Param};
 
 fn record<'a>(x: &'a Exchange, p: &Param, name: &str) -> Result<&'a [Param]> {
@@ -142,6 +143,20 @@ fn transfer(
         let [_, Param::List(items)] = either(x, shell, &["CLOSED_SHELL"])? else { return Err(bad()) };
         items
     };
+    let mut emit = |nodes: Vec<V>, triangles: Vec<[usize; 3]>, reverse: bool| -> Result<()> {
+        *budget = budget.checked_sub(nodes.len()).ok_or_else(bad)?;
+        for mut f in triangles {
+            if reverse {
+                f.swap(1, 2);
+            }
+            let i = vertices.len();
+            for k in f {
+                vertices.push(finite(location.apply(nodes[k]))?);
+            }
+            faces.push([i, i + 1, i + 2]);
+        }
+        Ok(())
+    };
     for item in items {
         let mut nodes = vec![];
         let mut wire = vec![];
@@ -169,12 +184,23 @@ fn transfer(
             let [_, Param::List(bounds), s, sense] = either(x, item, &["FACE_SURFACE", "ADVANCED_FACE"])? else {
                 return Err(bad());
             };
-            either(x, s, &["PLANE"])?;
-            plane = Plane::read(x, s, scale)?;
+
             reverse = !truth(sense);
             let [bound] = bounds.as_slice() else { return Err(bad()) };
             let [_, boundary, ori] = either(x, bound, &["FACE_BOUND", "FACE_OUTER_BOUND"])? else { return Err(bad()) };
             let [_, Param::List(edges)] = either(x, boundary, &["EDGE_LOOP", "POLY_LOOP"])? else { return Err(bad()) };
+            if record(x, s, "CYLINDRICAL_SURFACE").is_ok() {
+                let (p, f) = round::cylinder(x, s, edges, scale)?;
+                emit(p, f, reverse)?;
+                continue;
+            }
+            either(x, s, &["PLANE"])?;
+            plane = Plane::read(x, s, scale)?;
+            if let [edge] = edges.as_slice() {
+                let (p, f) = round::disk(x, edge, scale, &plane)?;
+                emit(p, f, reverse)?;
+                continue;
+            }
             if !(3..=4096).contains(&edges.len()) {
                 return Err(bad());
             }
@@ -213,20 +239,11 @@ fn transfer(
             }
             uv = nodes.iter().map(|&p| plane.uv(p)).collect();
         }
-        *budget = budget.checked_sub(nodes.len()).ok_or_else(bad)?;
+
         let (_, triangles) =
-            orca_occt::surface_face(&uv, &wire, orca_occt::Surface::Plane, orca_occt::STEP, |p| plane.eval(p))
+            orca_occt::surface_face(&uv, &wire, orca_occt::Surface::Plane, orca_occt::STEP, |p| location.apply(plane.eval(p)))
                 .ok_or_else(bad)?;
-        for mut f in triangles {
-            if reverse {
-                f.swap(1, 2);
-            }
-            let i = vertices.len();
-            for k in f {
-                vertices.push(finite(location.apply(nodes[k]))?);
-            }
-            faces.push([i, i + 1, i + 2]);
-        }
+        emit(nodes, triangles, reverse)?;
     }
     let mut mesh = IndexedTriangleSet::new(vertices, faces).map_err(|_| bad())?;
     mesh.merge_vertices();
