@@ -22,8 +22,8 @@ enum Event {
 }
 
 fn marked(ui: &Ui, text: &str, ranges: Option<&search::Ranges>, size: f32, color: Color32) -> text::LayoutJob {
-    let mut job = text::LayoutJob::default();
-    job.wrap = text::TextWrapping::truncate_at_width(f32::INFINITY);
+    let wrap = text::TextWrapping::truncate_at_width(f32::INFINITY);
+    let mut job = text::LayoutJob { wrap, ..Default::default() };
     let plain = TextFormat { font_id: FontId::proportional(size), color, ..Default::default() };
     let warn = ui.visuals().warn_fg_color;
     let hit = TextFormat { color: warn, background: warn.gamma_multiply(0.18), ..plain.clone() };

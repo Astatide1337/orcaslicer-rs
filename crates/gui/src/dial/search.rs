@@ -80,8 +80,8 @@ fn shortest(text: &[u16], needle: &[u16]) -> Option<Ranges> {
     let mut best: Option<(usize, Ranges)> = None;
     for start in (0..text.len()).filter(|&i| Some(&text[i]) == needle.first()) {
         let (mut ranges, mut found) = (vec![], 0);
-        for i in start..text.len() {
-            if text[i] == needle[found] {
+        for (i, unit) in text.iter().enumerate().skip(start) {
+            if *unit == needle[found] {
                 push(&mut ranges, i);
                 found += 1;
                 if found == needle.len() {
