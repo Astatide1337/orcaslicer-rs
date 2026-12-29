@@ -2,6 +2,8 @@
 use super::*;
 
 use scene::Scene;
+mod svg;
+use svg::Svg;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Side {
@@ -111,12 +113,7 @@ pub(super) enum Operation {
         angle: f32,
         xy: [f64; 2],
     },
-    Svg {
-        file: PathBuf,
-        depth: f64,
-        negative: bool,
-        scale: f64,
-    },
+    Svg(Box<Svg>),
 }
 
 impl Operation {
@@ -143,7 +140,7 @@ impl Operation {
                 Self::Face(faces)
             }
             id if gizmo::window(id) => Self::Window(Box::new(gizmo::Gizmo::new(id, s, i).ok_or("No editable volume")?)),
-            "svg" => Self::Svg { file: PathBuf::new(), depth: 1., negative: false, scale: 100. },
+            "svg" => Self::Svg(Box::default()),
             "gizmo_brim_ears" => {
                 let nozzle = s
                     .config
@@ -297,37 +294,7 @@ impl Operation {
             }
             Self::Face(planes) => orca_edit::lay_on_face(obj, 0, planes[choice].normal)?,
             Self::Window(g) => return g.apply(s),
-            Self::Svg { file, depth, negative, scale } => {
-                use orca_edit::emboss;
-                let data = std::fs::read(file).map_err(|e| e.to_string())?;
-                let paths = orca_geometry::union_ex(&emboss::svg_polygons(&data, 1000., 0.1, |_| {
-                    crate::edit_worker::progress(0, 0)
-                })?);
-                if paths.is_empty() {
-                    return Err("No filled outlines".into());
-                }
-                let factor = scale * 25.4 / 9600000.;
-                let matrix =
-                    orca_geometry::Transformation::from_linear([[factor, 0., 0.], [0., factor, 0.], [0., 0., 1.]]);
-                let mut mesh =
-                    emboss::polygons_to_model(&paths, matrix, [0., 0., depth + 0.01], crate::edit_worker::progress)?;
-                let (lo, hi) = mesh.bounds();
-                let bounds = obj.bounding_box_exact();
-                let [x, y, _] = bounds.center();
-                let mut t = orca_geometry::Transformation::default();
-                t.set_offset([
-                    x - f64::from(lo[0] + hi[0]) * 0.5,
-                    y - f64::from(lo[1] + hi[1]) * 0.5,
-                    bounds.max[2] - if *negative { *depth } else { 0.01 },
-                ]);
-                mesh.transform(obj.instances[0].transform.inverse().compose(t), true);
-                let kind = if *negative {
-                    orca_model::ModelVolumeType::NegativeVolume
-                } else {
-                    orca_model::ModelVolumeType::ModelPart
-                };
-                obj.add_volume(mesh, kind).name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            }
+            Self::Svg(settings) => settings.apply(obj)?,
             Self::Ears { radius, detection, angle, xy } => {
                 if choice == 2 {
                     let pos =
@@ -505,19 +472,8 @@ impl App {
                     });
                 }
                 Operation::Window(_) => unreachable!(),
-                Operation::Svg { file, depth, negative, scale } => {
-                    ui.heading(tr("SVG"));
-                    if ui.button(if file.is_file() { file.display().to_string() } else { tr("Load SVG") }).clicked() {
-                        match dialog::pick("*.svg *.SVG") {
-                            Ok(Some(path)) => *file = path,
-                            Err(e) => self.message = e,
-                            _ => {}
-                        }
-                    }
-                    ui.add(DragValue::new(scale).range(0.01..=10000.).prefix(tr("Scale")).suffix("%"));
-                    ui.add(DragValue::new(depth).speed(0.1).range(0.01..=100.).prefix(tr("Depth")).suffix(" mm"));
-                    ui.checkbox(negative, tr("Engrave"));
-                    if ui.add_enabled(file.is_file(), Button::new(tr("Apply"))).clicked() {
+                Operation::Svg(settings) => {
+                    if settings.controls(ui, &self.editor.scene.model.objects[i], &mut self.message, &self.cat) {
                         selected = Some(0);
                     }
                 }
@@ -560,9 +516,7 @@ impl App {
             Modal::new(Id::new("object tool")).show(ctx, controls).should_close()
         };
         if let Some(choice) = selected {
-            if matches!(op, Operation::Text { .. } | Operation::Svg { .. } | Operation::Boolean)
-                || (ears && choice == 1)
-            {
+            if matches!(op, Operation::Text { .. } | Operation::Svg(_) | Operation::Boolean) || (ears && choice == 1) {
                 self.run_edit(ctx, move |s| op.apply(s, i, choice));
             } else if let Err(e) = self.editor.edit(|s| op.apply(s, i, choice)) {
                 self.message = e;
@@ -859,7 +813,8 @@ mod tests {
         let file = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(file.path(),br#"<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><path d="M0 0L96 0L96 96L0 96Z"/></svg>"#).unwrap();
         for negative in [false, true] {
-            let op = Operation::Svg { file: file.path().into(), scale: 50., depth: 1., negative };
+            let op =
+                Operation::Svg(Box::new(Svg { file: file.path().into(), scale: 50., negative, ..Default::default() }));
             e.edit(|s| op.apply(s, 0, 0))?;
             let part = &e.scene.model.objects[0].volumes[1];
             assert_eq!(part.is_model_part(), !negative);

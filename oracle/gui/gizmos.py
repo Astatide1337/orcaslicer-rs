@@ -146,3 +146,10 @@ for action in ('_u8L("Perpendicular distance")', '_u8L("Direct distance")', '_u8
     if action not in measure:
         sys.exit(f"Measurement readout or selection changed {action}")
 print('Measure distances, clipboard and selection reset checked')
+svg = (src/'GLGizmoSVG.cpp').read_text()
+for action in ('_u8L("Depth")', '_u8L("Size")', '_u8L("Use surface")', '_u8L("From surface")',
+               '_u8L("Rotation")', '_u8L("Mirror vertically")', '_u8L("Mirror horizontally")',
+               '!use_surface && !m_volume->is_the_only_one_part()'):
+    if action not in svg:
+        sys.exit(f"SVG control changed {action}")
+print('SVG placement, mirroring and surface distance controls checked')

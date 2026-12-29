@@ -726,3 +726,8 @@ Measure displays strict and infinite distances separately when they differ by
 more than 0.0001 mm. Apply the reference factor 0.0393700787 to display
 values only. Copy the label and formatted value together. Delete restarts
 selection within the tool and Escape drops the last pick before closing.
+
+SVG edits load the embedded bytes after reopening a project. Generate a
+3MF part name from the volume allocation rather than copying an external
+path into the archive. Keep reflection and rotation on the volume, and
+use the same six projection frames and clipping limits as surface text.
