@@ -12,10 +12,40 @@ import sys
 import tempfile
 import tomllib
 import types
+import stat
+
+
+# PluginFsUtils.cpp validates member names before extraction. Keep wheels in
+# place for zipimport and check the same boundaries before inspecting/importing.
+MAX_PACKAGE_BYTES = 64 * 1024 * 1024
+MAX_EXPANDED_BYTES = 256 * 1024 * 1024
+MAX_MEMBERS = 8192
+
+
+def validate_wheel(archive):
+    entries = archive.infolist()
+    if len(entries) > MAX_MEMBERS or sum(e.file_size for e in entries) > MAX_EXPANDED_BYTES:
+        raise ValueError('Wheel exceeds the archive limits')
+    names = set()
+    for entry in entries:
+        name = entry.orig_filename
+        key = name.removesuffix('/')
+        mode = stat.S_IFMT(entry.external_attr >> 16)
+        if (any(c in name for c in '\\:\0')
+                or any(part in ('', '.', '..') for part in key.split('/'))):
+            raise ValueError('Invalid wheel member path: ' + name)
+        if mode not in (0, stat.S_IFDIR if entry.is_dir() else stat.S_IFREG):
+            raise ValueError('Wheel links and special files are not supported')
+        if entry.flag_bits & 1 or entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            raise ValueError('Wheel contains an unsupported entry')
+        if key in names:
+            raise ValueError('Duplicate wheel member: ' + name)
+        names.add(key)
 
 
 def wheel_metadata(path):
     with zipfile.ZipFile(path) as archive:
+        validate_wheel(archive)
         meta, = (f for f in archive.namelist() if f.endswith('.dist-info/METADATA'))
         prefix = meta.rsplit('/', 1)[0] + '/'
 
@@ -41,11 +71,17 @@ def wheel_metadata(path):
 
 
 def metadata(path):
-    if path.suffix == '.whl':
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_PACKAGE_BYTES:
+        raise ValueError('Expected a regular plug-in package of at most 64 MiB')
+    if path.suffix.lower() == '.whl':
         return wheel_metadata(path)
     lines = path.read_text(encoding='utf-8-sig').splitlines()
-    start = lines.index('# /// script') + 1
-    end = lines.index('# ///', start)
+    try:
+        start = lines.index('# /// script') + 1
+        end = lines.index('# ///', start)
+    except ValueError as exc:
+        raise ValueError('Missing PEP 723 script metadata') from exc
     block = lines[start:end]
     if any(line != '#' and not line.startswith('# ') for line in block):
         raise ValueError('Invalid PEP 723 script metadata')
@@ -54,7 +90,9 @@ def metadata(path):
     if not isinstance(fields.get('name'), str) or not fields['name'].strip():
         raise ValueError('Missing plugin name')
     fields['name'] = fields['name'].replace(';', '_')
-    return {k: fields.get(k, '') for k in ('name', 'version', 'description', 'author')}
+    info = {k: fields.get(k, '') for k in ('name', 'version', 'description', 'author', 'type')}
+    info['dependencies'] = doc.get('dependencies', [])
+    return info
 
 
 def module(name):
@@ -123,11 +161,12 @@ class Capability:
         return '{}'
 
     def _document(self):
-        if not self._config.exists():
+        try:
+            doc = json.loads(self._config.read_text(encoding='utf8'))
+        except (FileNotFoundError, ValueError):
             return {'config': []}
-        doc = json.loads(self._config.read_text(encoding='utf8'))
         if not isinstance(doc, dict) or not isinstance(doc.get('config'), list):
-            raise ValueError('Invalid plugin config')
+            return {'config': []}
         return doc
 
     def _entry(self, doc):
@@ -152,6 +191,7 @@ class Capability:
     def save_config(self, config):
         try:
             value = json.loads(config)
+            check_json_depth(value)
             with self._config.with_suffix('.lock').open('a+b') as lock:
                 lock.seek(0)
                 if os.name == 'nt':
@@ -211,6 +251,7 @@ orca.slicing.SlicingPipelineCapabilityBase = Pipeline
 orca.slicing.SlicingPipelineContext = Context
 packages, classes, loaded = [], [], {}
 version = ''
+materialized = {}
 
 
 def plugin(cls):
@@ -232,16 +273,18 @@ def unload():
             cap.on_unload()
         except BaseException as exc:
             errors.append(str(exc))
+    materialized.clear()
     if errors:
         raise RuntimeError(', '.join(errors))
 
 
 def load(req):
     global version
-    path = Path(req['path']).resolve()
+    path = Path(req['path'])
     info = metadata(path)
+    path = path.resolve()
     version = info['version']
-    if path.suffix == '.whl':
+    if path.suffix.lower() == '.whl':
         spec = zipimport.zipimporter(str(path)).find_spec(info['entry'])
         if spec is None:
             raise ImportError(info['entry'])
@@ -262,15 +305,52 @@ def load(req):
         if not isinstance(cap, (Script, Pipeline)) or not name or ';' in name or name in result:
             raise ValueError('Unsupported or duplicate capability ' + str(name))
         result[name] = cap.get_type().name
+        cap._config = path.parent.parent / 'config.json'
+        cap._key = req.get('key', path.parent.name)
+        cap._kind = 'script' if isinstance(cap, Script) else 'slicing-pipeline'
+        materialized[name] = cap
         if name not in req.get('disabled', []):
-            cap._config = path.parent.parent / 'config.json'
-            cap._key = req.get('key', path.parent.name)
-            cap._kind = 'script' if isinstance(cap, Script) else 'slicing-pipeline'
-            loaded[name] = cap
-            cap.on_load()
+            toggle(name, True)
     if not result:
         raise ValueError('No capabilities')
     return result
+
+
+def toggle(name, enabled):
+    cap = materialized[name]
+    if enabled and name not in loaded:
+        loaded[name] = cap
+        try:
+            cap.on_load()
+        except BaseException:
+            loaded.pop(name)
+            raise
+    elif not enabled and name in loaded:
+        cap.on_unload()
+        loaded.pop(name)
+
+
+def check_json_depth(value):
+    stack = [(value, 0)]
+    while stack:
+        node, depth = stack.pop()
+        if depth > 200:
+            raise ValueError('JSON conversion exceeds maximum nesting depth')
+        if isinstance(node, dict):
+            stack.extend((item, depth + 1) for item in node.values())
+        elif isinstance(node, (list, tuple)):
+            stack.extend((item, depth + 1) for item in node)
+
+
+def config(req):
+    cap = materialized[req['name']]
+    if req['op'] == 'get_config':
+        return json.loads(cap.get_config())
+    value = json.loads(cap.get_default_config()) if req['op'] == 'restore_config' else req['config']
+    check_json_depth(value)
+    if not cap.save_config(json.dumps(value, allow_nan=False)):
+        raise ValueError('Failed to save capability settings')
+    return value
 
 
 def dispatch(req):
@@ -285,6 +365,10 @@ def dispatch(req):
             raise
     if op == 'unload':
         return unload()
+    if op == 'toggle':
+        return toggle(req['name'], req['enabled'])
+    if op in ('get_config', 'save_config', 'restore_config'):
+        return config(req)
     if op == 'event':
         ctx = orca.LifecycleEventContext(name=req.get('name', ''), code=orca.LifecycleEvtCode[req.get('code', 'Ok')],
             msg=req.get('msg', ''), id='', previous_name='', device_id='', job_id='', source=req.get('source', ''),
@@ -313,7 +397,9 @@ if __name__ == '__main__':
         request = {}
         try:
             request = json.loads(line)
-            reply = json.dumps({'result': dispatch(request)}, allow_nan=False)
+            result = dispatch(request)
+            check_json_depth(result)
+            reply = json.dumps({'result': result}, allow_nan=False)
         except BaseException as err:
             reply = json.dumps({'error': f'{type(err).__name__}: {err}'})
         print(reply, file=output, flush=True)

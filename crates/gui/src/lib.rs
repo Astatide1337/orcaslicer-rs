@@ -44,6 +44,7 @@ mod operations;
 mod overrides;
 mod painting;
 mod parameters;
+mod plugin_permissions;
 mod plugins;
 mod preferences;
 mod prepare;

@@ -2378,6 +2378,7 @@ dependencies = [
  "percent-encoding",
  "resvg",
  "serde",
+ "semver",
  "serde_json",
  "tempfile",
  "ureq",

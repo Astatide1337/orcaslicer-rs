@@ -327,12 +327,14 @@ integration and Windows per-user associations. Native Windows registration
 and macOS defaults still need on-device verification. The Linux
 `oracle/app_config/malformed.py CPP RUST` probe covers typed and unknown sections.
 
-Help → Plugins discovers local Python packages under `orca_plugins`, installs
-PEP 723 scripts and pure Python wheels, and runs trusted scripts and plain
-G-code export hooks. Requires Python 3.11+ with tomllib. Run
-`python3 oracle/plugins/check.py REFERENCE` for the original Echo and Duo
-fixtures. Geometry mutation, printer agents, page and texture capabilities,
-cloud services, automatic dependencies and auditing remain open.
+Help → Plugins lists and filters local Python packages, installs PEP 723 scripts
+and pure Python wheels, and offers activation, reload, settings and uninstall.
+Wheels are checked before import and run directly from the archive. On activation
+the user explicitly trusts the worker for this session. Saved OrcaSlicer grants
+are displayed with validation. Fine-grained enforcement, startup auto-load,
+cloud recovery, custom configuration pages and additional capability types remain
+open. The local single-window check is `ORCA_GUI_PLUGINS=1 python3 oracle/gui/flow.py OUTPUT`.
+Run `python3 oracle/plugins/check.py REFERENCE` for the Echo and Duo fixtures.
 Prepare supports direct simplify counts, height-range triangle splitting and a
 primary-button Enforce/Block choice. GUI tests reopen a canvas-painted 3MF and
 check engraving and undo.
