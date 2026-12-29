@@ -130,8 +130,8 @@ impl App {
         let mut commit = None;
         ui.add_enabled_ui(!def.readonly && settings::enabled(c, key), |ui| {
             ui.horizontal(|ui| {
-                ui.add_sized([ui.available_width() * 0.5, 20.], Label::new(label).wrap())
-                    .on_hover_text(self.cat.gettext(def.tooltip));
+                ui.add_sized([ui.available_width() * 0.5, 20.], Label::new(&label).truncate())
+                    .on_hover_text(format!("{label}\n{}", self.cat.gettext(def.tooltip)));
                 if let Value::Bool(mut v) = option.value {
                     if ui.checkbox(&mut v, "").changed() {
                         commit = Some(u8::from(v).to_string());

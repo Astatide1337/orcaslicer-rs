@@ -65,6 +65,7 @@ struct App {
     camera: camera::Camera,
     view: Option<Arc<render::View>>,
     fit: bool,
+    previous_fit: Option<f64>,
     tool: Tool,
     dark: bool,
     home: bool,
@@ -99,6 +100,7 @@ impl App {
             camera: Default::default(),
             view: None,
             fit: true,
+            previous_fit: None,
             tool: Tool::Move,
             dark: false,
             home: false,
@@ -406,7 +408,12 @@ impl App {
             cam.target = Vec3::from_array(scene.center().map(|x| x as f32));
             cam.zoom = fit;
             self.fit = false;
+        } else if let Some(previous) = self.previous_fit {
+            // Preserve the user's zoom relative to the available canvas when
+            // translated labels wrap or the sidebar is resized.
+            cam.zoom *= fit / previous;
         }
+        self.previous_fit = Some(fit);
         let d = r.drag_delta();
         if r.dragged_by(PointerButton::Primary) {
             cam.yaw += d.x * 0.5;
