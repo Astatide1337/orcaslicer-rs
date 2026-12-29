@@ -232,7 +232,7 @@ impl Run {
 
     /// Options that would change the result but are not ported.
     fn refuse_unported(&self) -> Result<()> {
-        for key in ["load_assemble_list", "load_custom_gcodes", "pipe"] {
+        for key in ["load_custom_gcodes", "pipe"] {
             if !self.text(key).is_empty() {
                 return Err(unported(&format!("--{}", key.replace('_', "-"))));
             }
@@ -251,6 +251,7 @@ impl Run {
         config: &mut DynamicConfig,
         plate_to_slice: usize,
         repetitions: usize,
+        assemble: Vec<orca_plates::AssemblePlate>,
     ) -> Result<usize> {
         let filaments: BTreeSet<i32> = self.numbers("load_filament_ids").iter().copied().filter(|f| *f > 0).collect();
         let wrapping = match config.get("wrapping_exclude_area").map(|o| &o.value) {
@@ -262,6 +263,7 @@ impl Run {
             _ => [0.5; 2],
         };
         let options = ArrangeOptions {
+            assemble,
             allow_rotations: self.flag("allow_rotations"),
             allow_multicolor_oneplate: self.flag("allow_multicolor_oneplate"),
             avoid_extrusion_cali_region: self.flag("avoid_extrusion_cali_region"),
@@ -328,7 +330,13 @@ impl Run {
         }
         let mut limits = Limits::default();
         if let Some(model) = models.as_mut().filter(|_| arrange) {
-            self.report.copies = self.arrange(model, &mut beds.list, &mut project.config, plate, repetitions)?;
+            let mut assembly = Vec::new();
+            for (bed, (plan, config)) in beds.list.plates.iter_mut().zip(std::mem::take(&mut source.assembly)) {
+                bed.config.apply(&config,false).map_err(|_|crate::report::DATA_FILE_ERROR)?;
+                assembly.push(plan);
+            }
+            self.report.copies =
+                self.arrange(model, &mut beds.list, &mut project.config, plate, repetitions, assembly)?;
             limits.arranged_upright = !self.flag("allow_rotations");
         }
         let changes = export_3mf::Changes { plate, oriented, arranged: arrange, recolored: project.recolored };
