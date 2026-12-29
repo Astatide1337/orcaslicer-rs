@@ -35,6 +35,7 @@ path = "../../oracle/export/replay.rs"
 test = true
 
 [dev-dependencies]
+orca-arrange = { path = "../arrange" }
 flate2 = "1"
 rayon.workspace = true
 orca-mesh.workspace = true

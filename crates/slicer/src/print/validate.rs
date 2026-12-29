@@ -312,6 +312,14 @@ impl Print {
         }
         Ok(())
     }
+    /// `Print::_make_wipe_tower` checks layering once support actually triggers a tower.
+    pub fn validate_support_wipe_tower_layering(&self) -> super::Result<()> {
+        if self.objects.len() > 1 && !self.tower_certain() {
+            self.check_layering().map_err(|issue| super::Error::Slicing(issue.message))?;
+        }
+        Ok(())
+    }
+
     fn check_layering(&self) -> Check {
         let base = &self.objects[0].slicing;
         for (i, o) in self.objects.iter().enumerate().skip(1) {

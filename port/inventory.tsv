@@ -458,7 +458,7 @@ src/libslic3r/PresetCacheFormat.cpp	666	partial	crates/presets	oracle/presets/op
 src/libslic3r/PresetCacheFormat.hpp	213	partial	crates/presets	oracle/presets/opc.sh
 src/libslic3r/PrincipalComponents2D.cpp	146	partial	crates/perimeters	oracle/bridge/run.sh
 src/libslic3r/PrincipalComponents2D.hpp	23	partial	crates/perimeters	oracle/bridge/run.sh
-src/libslic3r/Print.cpp	7343	partial	crates/export/src/plate.rs,crates/cli/src/cache.rs	oracle/export/compare.py s7; first-layer islands, brims and skirts; oracle/cli/slicedata.py
+src/libslic3r/Print.cpp	7343	partial	crates/export/src/plate.rs,crates/export/src/tower_plan.rs,crates/slicer/src/print/validate.rs,crates/cli/src/cache.rs	oracle/export/compare.py s7; first-layer islands, brims and skirts; oracle/cli/slicedata.py; upstream support-triggered prime tower layering
 src/libslic3r/Print.hpp	1701	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/PrintApply.cpp	2341	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/PrintBase.cpp	171	partial	crates/export/src/placeholders.rs	oracle/cli/arrange.py 715 1 1 15
@@ -1682,7 +1682,7 @@ tests/fff_print/test_multifilament.cpp	2686	todo
 tests/fff_print/test_multimaterial_segmentation.cpp	90	todo		
 tests/fff_print/test_perimeters.cpp	1729	todo		
 tests/fff_print/test_precise_seam.cpp	1550	todo		
-tests/fff_print/test_print.cpp	3335	todo		
+tests/fff_print/test_print.cpp	3335	partial	crates/export/tests/upstream_fff.rs	43 scenarios checked with upstream fff_print_tests and Rust integration tests; validation, export, shrinkage, height ranges and prime tower layering
 tests/fff_print/test_printobject.cpp	1073	todo		
 tests/fff_print/test_seam_placer.cpp	1590	todo		
 tests/fff_print/test_skirt_brim.cpp	1710	todo		
