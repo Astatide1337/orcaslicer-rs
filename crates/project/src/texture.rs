@@ -20,7 +20,16 @@ impl Texture {
         if !file.metadata()?.is_file() {
             return Err(bad());
         }
-        Self::decode(std::io::BufReader::new(file.take(LIMIT)), budget)
+        let mut reader = std::io::BufReader::new(file.take(LIMIT));
+        if std::io::BufRead::fill_buf(&mut reader)?.starts_with(&[0xff, 0xd8]) {
+            let mut bytes = Vec::new();
+            reader.take((64 << 20) + 1).read_to_end(&mut bytes)?;
+            if bytes.len() > 64 << 20 {
+                return Err(bad());
+            }
+            return Self::scene(bytes, budget);
+        }
+        Self::decode(reader, budget)
     }
     pub(super) fn scene(bytes: Vec<u8>, budget: &mut usize) -> Result<Self> {
         if bytes.starts_with(&[0xff, 0xd8]) {

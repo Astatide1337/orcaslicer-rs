@@ -15,7 +15,8 @@ impl Parts {
         let plane = g.cut_plane();
         let side = CutSide { keep: true, flip: false, place: false };
         let cut = Cut { upper: side, lower: side, plane, as_parts: true, keep_paint: false, ..g.cut };
-        let mut preview = cut.perform_with_plane(o, |_, _| true)?.into_iter().next().ok_or("No cut preview")?;
+        let mut preview =
+            cut.perform_with_plane(o, crate::edit_worker::progress)?.into_iter().next().ok_or("No cut preview")?;
         for index in (0..preview.volumes.len()).rev() {
             preview.split_volume_with_paint(index, false).map_err(|_| "Cannot split cut preview")?;
         }
@@ -64,7 +65,7 @@ impl Parts {
         if !self.both_sides() {
             return Err("All parts are on the same side".into());
         }
-        Ok(cut.perform_by_contour(source, &self.preview, &self.upper, |_, _| true)?)
+        Ok(cut.perform_by_contour(source, &self.preview, &self.upper, crate::edit_worker::progress)?)
     }
 }
 impl Gizmo {

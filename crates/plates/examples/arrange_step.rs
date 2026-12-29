@@ -194,7 +194,11 @@ fn main() {
 
 #[test]
 fn reference_plates() {
-    for (index, line) in include_str!("../../../oracle/arrange/step.txt").lines().enumerate() {
+    for (index, line) in include_str!("../../../oracle/arrange/step.txt")
+        .lines()
+        .chain(include_str!("../../../oracle/arrange/rounding.txt").lines())
+        .enumerate()
+    {
         let (request, expected) = line.split_once('\t').unwrap();
         assert_eq!(replay(request), expected, "request {}: {request}", index + 1);
     }

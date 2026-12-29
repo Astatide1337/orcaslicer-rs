@@ -46,18 +46,13 @@ impl Deck {
 }
 impl App {
     pub(crate) fn hint(&mut self) {
-        use orca_config::defs::Mode;
         let deck = &mut self.notices.hints;
         if deck.entries.is_empty()
             && let Ok(file) = std::fs::read_to_string(self.root.join("data/hints.ini"))
         {
             deck.entries = file.split("[hint:").skip(1).map(str::to_owned).collect();
         }
-        let mode = match self.settings.mode {
-            Mode::Simple => "simple",
-            Mode::Advanced => "advanced",
-            _ => "expert",
-        };
+        let mode = crate::mode::name(self.settings.mode);
         let mut tags = vec!["FFF", mode, "Linux"];
         if let Some(material) = self.editor.scene.config.strings("filament_type").and_then(|v| v.first()) {
             tags.push(material);

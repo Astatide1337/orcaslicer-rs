@@ -10,10 +10,14 @@ use orca_presets::Kind;
 impl App {
     pub fn settings_panel(&mut self, ui: &mut Ui) {
         self.preset_controls(ui);
+        self.nozzle_controls(ui);
+        self.parameters(ui);
         ui.horizontal(|ui| {
             for (mode, name) in [(Mode::Simple, "Simple"), (Mode::Advanced, "Advanced"), (Mode::Expert, "Expert")] {
                 let label = self.cat.context("Settings Mode", name);
-                ui.selectable_value(&mut self.settings.mode, mode, label);
+                if ui.selectable_value(&mut self.settings.mode, mode, label).changed() {
+                    self.desktop.select_mode(mode);
+                }
             }
         });
         let hint = self.tr("Search in preset");
@@ -70,15 +74,19 @@ impl App {
         let ids = c.ints(columns.id).unwrap_or_default();
         let count = c.floats("nozzle_diameter").map_or(1, |v| v.len().max(1)).max(variants.len());
         let selected_slot = self.settings.profiles.filament;
-        if kind == Kind::Filament {
+        if kind == Kind::Filament && ids.get(self.settings.variant).copied() != Some(selected_slot as i32 + 1) {
             self.settings.variant = ids.iter().position(|&id| id == selected_slot as i32 + 1).unwrap_or(selected_slot);
         }
         self.settings.variant = self.settings.variant.min(count - 1);
-        if count > 1 && kind != Kind::Filament {
+        if count > 1 && (kind != Kind::Filament || ids.iter().filter(|&&id| id == selected_slot as i32 + 1).count() > 1)
+        {
             ui.horizontal_wrapped(|ui| {
                 ui.label(self.cat.tr("Extruder"));
                 for i in 0..count {
                     let id = ids.get(i).copied().unwrap_or(i as i32 + 1);
+                    if kind == Kind::Filament && id != selected_slot as i32 + 1 {
+                        continue;
+                    }
                     let name = variants.get(i).map_or("", String::as_str);
                     ui.selectable_value(&mut self.settings.variant, i, format!("{id} {name}"));
                 }
@@ -119,6 +127,14 @@ impl App {
             let collection = b.collection(kind);
             collection.find(&collection.edited.as_ref()?.name)
         });
+        let system = saved.and_then(|p| {
+            if p.vendor.is_some() {
+                Some(p)
+            } else {
+                self.settings.bundle.as_ref()?.collection(kind).find_parent(p.inherits())
+            }
+        });
+        let labels = crate::mode::Labels::new(&self.desktop, self.dark);
         let cat = &self.cat;
         ScrollArea::vertical().id_salt(("fields", tab, self.settings.page, scope)).auto_shrink([false, false]).show(
             ui,
@@ -179,6 +195,8 @@ impl App {
                     };
                     ui.push_id((tab, index, key, scope, slot), |ui| {
                         let field = widgets::Field {
+                            labels,
+                            system: if scope == Scope::Global { system.and_then(|p| p.config.get(key)) } else { None },
                             cat,
                             def,
                             option,
@@ -207,6 +225,7 @@ impl App {
                 }
             },
         );
+        self.parameter_table(ui.ctx(), bambu, wrapping);
         if let Some((change, edit)) = action {
             self.apply_field(change, edit);
         }
