@@ -18,7 +18,7 @@ pub struct Settings {
     pub mode: orca_config::defs::Mode,
     pub query: String,
     pub focus_search: bool,
-    pub vendor: String,
+    pub profiles: crate::profiles::Profiles,
     pub vendors: Vec<String>,
     pub bundle: Option<PresetBundle>,
     pub tab: &'static str,
@@ -50,7 +50,7 @@ impl Settings {
             mode: orca_config::defs::Mode::Expert,
             query: String::new(),
             focus_search: false,
-            vendor: String::new(),
+            profiles: Default::default(),
             vendors,
             bundle: None,
             tab: "Process",
@@ -81,24 +81,12 @@ impl Settings {
             return Err(format!("No printer profiles in {name}"));
         }
         self.bundle = Some(b);
-        self.vendor = name;
+
         Ok(())
     }
 }
-pub fn select(b: &mut PresetBundle, kind: Kind, name: &str) -> orca_presets::Result<DynamicConfig> {
-    if kind == Kind::Machine {
-        b.select_printer(name)?;
-    } else {
-        b.collection_mut(kind).select(name, false)?;
-        if kind == Kind::Filament {
-            *b.filament_names.first_mut().ok_or("No active filament slot")? = name.into();
-        }
-    }
-    b.full_config_secure()
-}
-
 impl Settings {
-    /// Only an explicitly selected data directory supplies installed profiles.
+    /// Restore installed profiles from the resolved data directory.
     /// Never copy host credentials into the print configuration.
     pub fn restore(&mut self, data: &Path, scene: &mut crate::scene::Scene) -> orca_presets::Result<()> {
         let app = orca_presets::AppConfig::load(&data.join("OrcaSlicer.conf"))?;
@@ -120,7 +108,7 @@ impl Settings {
             scene.refresh_bed()?;
         }
         self.bundle = Some(b);
-        self.vendor = "Installed".into();
+        self.profiles.user = user;
         if !warnings.is_empty() {
             return Err(warnings.join("\n").into());
         }
@@ -157,10 +145,9 @@ pub fn artwork(root: &Path, b: &PresetBundle, c: &DynamicConfig) -> Option<std::
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     #[test]
     fn wall_and_shell_dependencies() {
-        use orca_config::Value;
+        use orca_config::{DynamicConfig, Value};
         let enabled = |c: &DynamicConfig, k: &str| crate::rules::process(c, 0, true, false, false).enabled(k);
         let mut c = DynamicConfig::full_print_config();
         for layers in 0..=3 {
@@ -178,7 +165,7 @@ mod tests {
 #[cfg(test)]
 mod projects {
     use super::*;
-    use orca_config::Value;
+    use orca_config::{DynamicConfig, Value};
     use orca_project::{EmbeddedPreset, PresetKind, Project};
     #[test]
     fn project_only_process_is_removed_on_new_project() -> orca_presets::Result<()> {

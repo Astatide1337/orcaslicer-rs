@@ -150,9 +150,17 @@ impl App {
         self.finish_field(change);
     }
     fn finish_field(&mut self, mut change: Change) {
+        let before = self.editor.scene.config.clone();
         match change.commit(&mut self.editor) {
             Ok(Some(prompt)) => self.settings.pending = Some((change, prompt)),
-            Ok(None) => self.message.clear(),
+            Ok(None) => {
+                self.message.clear();
+                if change.scope == fields::Scope::Global
+                    && let Err(e) = self.settings.sync_edits(&before, &self.editor.scene.config, change.kind)
+                {
+                    self.message = e.to_string();
+                }
+            }
             Err(e) => self.message = e,
         }
     }
