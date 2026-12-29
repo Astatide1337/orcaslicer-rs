@@ -17,6 +17,7 @@ pub enum CloudError {
     Transport,
     Http(u16),
     InvalidResponse,
+    SessionStorage,
 }
 
 impl fmt::Display for CloudError {
@@ -25,6 +26,7 @@ impl fmt::Display for CloudError {
             Self::Url => f.write_str("Invalid Orca cloud URL"),
             Self::Transport => f.write_str("Orca cloud request failed"),
             Self::Http(code) => write!(f, "Orca cloud returned HTTP {code}"),
+            Self::SessionStorage => f.write_str("Could not access Orca session storage"),
             Self::InvalidResponse => f.write_str("Invalid Orca cloud response"),
         }
     }
@@ -119,6 +121,33 @@ impl Cloud {
             return Err(CloudError::InvalidResponse);
         }
         Ok((status, data))
+    }
+
+    pub(crate) fn token_request(&self, grant: &str, api_key: &str, body: &str) -> Result<Value, CloudError> {
+        let url = self.endpoint.join(&format!("/auth/v1/token?grant_type={grant}")).map_err(|_| CloudError::Url)?;
+        if api_key.is_empty() || api_key.bytes().any(|byte| byte <= b' ' || byte >= 127) {
+            return Err(CloudError::Transport);
+        }
+        let response = self
+            .agent
+            .post(url.as_str())
+            .set("User-Agent", "OrcaSlicer/2.5.5")
+            .set("apikey", api_key)
+            .set("Content-Type", "application/json")
+            .send_string(body)
+            .map_err(|error| match error {
+                ureq::Error::Status(code, _) => CloudError::Http(code),
+                _ => CloudError::Transport,
+            })?;
+        if !(200..300).contains(&response.status()) {
+            return Err(CloudError::Http(response.status()));
+        }
+        let mut data = Vec::new();
+        response.into_reader().take(1024 * 1024 + 1).read_to_end(&mut data).map_err(|_| CloudError::InvalidResponse)?;
+        if data.len() > 1024 * 1024 {
+            return Err(CloudError::InvalidResponse);
+        }
+        serde_json::from_slice(&data).map_err(|_| CloudError::InvalidResponse)
     }
 
     pub fn pull(&self, token: &str, cursor: i64) -> Result<Pull, CloudError> {

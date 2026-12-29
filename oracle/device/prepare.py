@@ -20,12 +20,15 @@ names = (
     "command_task_pause", "command_task_resume", "command_task_abort",
     "command_task_cancel", "command_task_partskip", "command_stop_buzzer",
     "command_set_nozzle_new", "command_refresh_nozzle", "command_set_chamber",
+    "command_ams_filament_settings", "command_ams_drying_stop",
     "command_get_version", "command_get_access_code", "update_print_progress",
     "get_flag_bits(int", "command_set_printing_speed", "command_ipcam_record",
     "command_ipcam_timelapse", "command_ipcam_resolution_set",
 )
 chunks = [function(device, re.search(r"^(?:int|void) MachineObject::" + re.escape(name), device, re.M)[0])
           for name in names]
+definition_file = (core / "DevDefs.h").read_text()
+chunks.insert(0, "\n".join(re.findall(r"^#define VIRTUAL_TRAY_(?:MAIN|DEPUTY)_ID[^\n]*", definition_file, re.M)))
 fan = (core / "DevFan.cpp").read_text()
 chunks.append(function(fan, "void Slic3r::DevFan::ParseV1_0"))
 chunks.append(function(fan, "int Slic3r::DevFan::command_control_fan("))
@@ -170,3 +173,10 @@ struct DevNozzleRack {
 """ + function(rack, "void DevNozzleRack::ParseRackInfoV1_0") + "\n}\n"
     + "\n".join(line for line in upgrade_header.splitlines() if not line.startswith("#include")) + "\n"
     + upgrade[upgrade.index("namespace Slic3r {"):])
+
+upgrade_ctrl = (core / "DevUpgradeCtrl.cpp").read_text()
+with (destination / "upgrade.inc").open("a") as output:
+    output.write("\nnamespace Slic3r {\n" + "\n".join(
+        function(upgrade_ctrl, f"int DevUpgrade::{method}(")
+        for method in ("CtrlUpgradeConfirm", "CtrlUpgradeConsistencyConfirm", "CtrlUpgradeModule")
+    ) + "\n}\n")
