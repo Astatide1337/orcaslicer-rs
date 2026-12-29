@@ -1,0 +1,99 @@
+"""Run the Rust window on an isolated X server and compare exported bytes with its CLI job.
+
+Requires the pinned release resources linked at target/resources, Xvfb, XTest
+and ImageMagick. Never inject input into the caller's display.
+"""
+import ctypes
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, 'oracle')
+import limit  # noqa: F401
+
+
+def drive():
+    x = ctypes.CDLL('libX11.so.6')
+    test = ctypes.CDLL('libXtst.so.6')
+    x.XOpenDisplay.restype = ctypes.c_void_p
+    display = ctypes.c_void_p(x.XOpenDisplay(None))
+    if not display:
+        raise RuntimeError('Cannot open Xvfb')
+
+    def flush(delay):
+        x.XFlush(display)
+        time.sleep(delay)
+
+    def click(a, b):
+        test.XTestFakeMotionEvent(display, -1, a, b, 0)
+        flush(.15)
+        for on in (1, 0):
+            test.XTestFakeButtonEvent(display, 1, on, 0)
+            flush(.18)
+
+    def key(name):
+        code = x.XKeysymToKeycode(display, x.XStringToKeysym(name.encode()))
+        for on in (1, 0):
+            test.XTestFakeKeyEvent(display, code, on, 0)
+            flush(.08)
+
+    def until(condition):
+        end = time.monotonic() + 60
+        while not condition():
+            if app.poll() is not None or time.monotonic() > end:
+                raise RuntimeError('Window closed or operation timed out')
+            time.sleep(.2)
+
+    def capture(name):
+        subprocess.run(['import', '-window', 'root', str(output / (name + '.png'))], check=True)
+
+    output = Path(sys.argv[1]).resolve()
+    cube = Path.home() / '.local/share/orcaslicer-rs/reference/tests/data/20mm_cube.obj'
+    program = Path('target/release/orca-slicer').resolve()
+    with tempfile.TemporaryDirectory(prefix='desktop-') as temp:
+        root = Path(temp)
+        env = dict(os.environ, TMPDIR=temp, HOME=temp, XDG_CONFIG_HOME=temp, XDG_RUNTIME_DIR=temp)
+        env.pop('WAYLAND_DISPLAY', None)
+        app = subprocess.Popen([program, cube], env=env, cwd=root)
+        try:
+            time.sleep(4)
+            capture('prepare')
+            click(48, 245)  # Vendor, BBL
+            click(32, 355)
+            time.sleep(2)
+            click(142, 267)  # Printer, A1 0.4
+            click(142, 312)
+            time.sleep(1)
+            click(657, 90)  # Arrange
+            time.sleep(.5)
+            capture('arranged')
+            click(1109, 45)  # Slice plate
+            until(lambda: list(root.glob('orca-gui-*/result.json')))
+            time.sleep(1)
+            capture('sliced')
+            job, = root.glob('orca-gui-*/plate_1.gcode')
+            click(1224, 44)
+            time.sleep(.5)
+            for name in ['o', 'u', 't', 'Return']:
+                key(name)
+            exported = root / 'out.gcode'
+            until(exported.is_file)
+            data = exported.read_bytes()
+            if not data or data != job.read_bytes():
+                raise RuntimeError('Export differs from the CLI result')
+            print(len(data), 'G-code bytes identical')
+        finally:
+            if app.poll() is None:
+                app.terminate()
+            app.wait()
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 2:
+        sys.exit('usage: python3 oracle/gui/flow.py SCREENSHOT_DIRECTORY')
+    Path(sys.argv[1]).mkdir(parents=True, exist_ok=True)
+    subprocess.run(['xvfb-run', '-a', '-s', '-screen 0 1280x820x24', sys.executable, '-c',
+                    'from oracle.gui.flow import drive; drive()', sys.argv[1]], check=True)

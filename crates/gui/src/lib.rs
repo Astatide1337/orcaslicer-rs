@@ -527,10 +527,11 @@ impl App {
                 let key = chord.rsplit('+').next().unwrap_or_default();
                 let Some(key) = Key::from_name(if key == "DELETE" { "Delete" } else { key }) else { continue };
                 if ctx.input(|i| {
-                    i.key_pressed(key)
-                        && i.modifiers.command == chord.contains("Ctrl")
-                        && i.modifiers.shift == chord.contains("Shift")
-                        && !i.modifiers.alt
+                    i.events.iter().any(|event| {
+                        matches!(event,Event::Key{key:pressed,pressed:true,modifiers,..}
+                        if *pressed==key && modifiers.command==chord.contains("Ctrl")
+                        && (key==Key::Questionmark||modifiers.shift==chord.contains("Shift"))&&!modifiers.alt)
+                    })
                 }) {
                     self.action(id, ctx);
                     break;

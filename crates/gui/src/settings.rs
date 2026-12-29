@@ -105,3 +105,21 @@ pub fn select(b: &mut PresetBundle, kind: Kind, name: &str) -> orca_presets::Res
     }
     b.full_config_secure()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn wall_and_shell_dependencies() {
+        let mut c = DynamicConfig::full_print_config();
+        for layers in 0..=3 {
+            c.insert("wall_loops", Value::Int(layers));
+            c.insert("bottom_shell_layers", Value::Int(layers));
+            c.insert("top_shell_layers", Value::Int(0));
+            c.insert("spiral_mode", Value::Bool(true));
+            assert_eq!(enabled(&c, "outer_wall_line_width"), layers > 0);
+            assert_eq!(enabled(&c, "top_surface_density"), layers > 1);
+            assert!(!enabled(&c, "top_shell_thickness"));
+        }
+    }
+}

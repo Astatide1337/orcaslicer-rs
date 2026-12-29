@@ -6,19 +6,25 @@ use std::{fs, io::Write, path::Path, process::Command, sync::mpsc};
 use tempfile::{NamedTempFile, TempDir};
 
 pub fn save_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let mut file = NamedTempFile::new_in(path.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
+    let mut file = NamedTempFile::new_in(path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")))
+        .map_err(|e| e.to_string())?;
     file.write_all(bytes).map_err(|e| e.to_string())?;
     file.persist_noclobber(path).map_err(|e| e.to_string())?;
     Ok(())
 }
 impl Scene {
     pub fn project(&self) -> Result<Vec<u8>, String> {
-        let p = Project {
+        let mut p = Project {
             model: self.model.clone(),
             config: self.config.clone(),
             plates: self.plates.store_to_3mf_structure()?,
             ..Default::default()
         };
+        if let Some(source) = &self.original {
+            p.metadata.clone_from(&source.metadata);
+            p.presets.clone_from(&source.presets);
+            p.parts.clone_from(&source.parts);
+        }
         store_bbs_3mf(&p, SaveStrategy::SPLIT_MODEL | SaveStrategy::SHARE_MESH).map_err(|e| e.to_string())
     }
 }
@@ -31,7 +37,9 @@ pub struct Output {
 impl Output {
     pub fn export(&self, path: &Path) -> Result<(), String> {
         let input = self.dir.path().join(format!("plate_{}.gcode", self.plate));
-        let mut file = NamedTempFile::new_in(path.parent().unwrap_or(Path::new("."))).map_err(|e| e.to_string())?;
+        let mut file =
+            NamedTempFile::new_in(path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")))
+                .map_err(|e| e.to_string())?;
         std::io::copy(&mut fs::File::open(input).map_err(|e| e.to_string())?, &mut file).map_err(|e| e.to_string())?;
         file.persist_noclobber(path).map_err(|e| e.to_string())?;
         Ok(())
@@ -45,6 +53,7 @@ pub struct Job {
     pub revision: (u64, usize),
     pub events: mpsc::Receiver<Event>,
     pub slicing: bool,
+    worker: Option<std::thread::JoinHandle<()>>,
 }
 
 fn slice(scene: Scene, exe: &Path, tx: &mpsc::Sender<Event>) -> Result<Output, String> {
@@ -95,10 +104,19 @@ impl Job {
     pub fn start(scene: Scene, revision: u64, exe: std::path::PathBuf) -> Self {
         let (tx, events) = mpsc::channel();
         let revision = (revision, scene.current);
-        std::thread::spawn(move || {
+        let worker = std::thread::spawn(move || {
             let result = slice(scene, &exe, &tx);
             let _ = tx.send(Event::Done(result));
         });
-        Self { revision, events, slicing: false }
+        Self { revision, events, slicing: false, worker: Some(worker) }
+    }
+}
+
+// Finish an in-flight export before dropping its private directory on exit.
+impl Drop for Job {
+    fn drop(&mut self) {
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
     }
 }
