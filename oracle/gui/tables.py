@@ -214,7 +214,7 @@ print(len(levels), 'notification levels in order, standard durations, fade and a
 
 monitor = (gui / 'Monitor.cpp').read_text()
 status = (gui / 'StatusPanel.cpp').read_text()
-device = (out / 'device.rs').read_text()
+device = (out / 'device.rs').read_text() + (out / 'release_dialogs.rs').read_text()
 mapping = (out / 'device/mapping.rs').read_text()
 select = (gui / 'SelectMachine.cpp').read_text()
 for file, labels in [(monitor, ['Status', 'Assistant(HMS)']),
