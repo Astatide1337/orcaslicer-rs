@@ -2,7 +2,10 @@
 use super::*;
 use orca_device::{Command, ConnectionMode, Device, Discovery, ErrorCatalog, PrintParams, Transport};
 use std::sync::mpsc::{Receiver, TryRecvError};
+mod ams;
 mod mapping;
+pub(crate) use ams::palette;
+pub(crate) use mapping::slot_name;
 
 /// A connected local transport, its discovery identity and the incoming push stream.
 /// The transport must enqueue commands without waiting for a printer response.
@@ -43,6 +46,7 @@ pub(super) struct Monitor {
     hms: ErrorCatalog,
     assistant: bool,
     stop: bool,
+    ams: ams::Panel,
     mapping: Option<mapping::Dialog>,
 }
 pub(super) fn report_trays(s: &orca_device::MachineStatus) -> Vec<orca_device::Tray> {
@@ -70,6 +74,7 @@ impl Monitor {
             hms,
             assistant: false,
             stop: false,
+            ams: Default::default(),
             mapping: None,
         }
     }
@@ -225,19 +230,7 @@ impl Monitor {
             cols[1].group(|ui| {
                 ui.set_width(ui.available_width());
                 ui.heading("AMS");
-                let trays = mapping::trays(s);
-                if trays.is_empty() {
-                    ui.weak(cat.tr("Not connected"));
-                }
-                for tray in trays {
-                    ui.horizontal(|ui| {
-                        ui.colored_label(
-                            Color32::from_rgb(tray.filament.rgba[0], tray.filament.rgba[1], tray.filament.rgba[2]),
-                            "●",
-                        );
-                        ui.label(mapping::label(&tray));
-                    });
-                }
+                self.ams.show(ui, cat, s, bundle, idle && !self.submitted, &mut cmd);
             });
         });
         if self.stop {

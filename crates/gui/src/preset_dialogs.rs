@@ -22,6 +22,7 @@ enum Page {
     Sync { slots: Vec<Slot>, mapping: bool },
 }
 struct Slot {
+    recommended: (usize, String),
     target: usize,
     label: String,
     material: String,
@@ -211,27 +212,30 @@ fn sync_slots(b: &PresetBundle, trays: Vec<orca_device::Tray>) -> Vec<Slot> {
                     }
                 });
             let [r, g, b_color, _] = f.rgba;
+            let target = (0..b.filament_names.len())
+                .filter(|i| !assigned.contains(i))
+                .min_by_key(|i| {
+                    let c = slot_color(b, *i);
+                    (
+                        b.filament_names[*i] != best.map_or("", |p| p.name.as_str()),
+                        c.into_iter()
+                            .zip([r, g, b_color])
+                            .map(|(a, b)| i32::from(a).abs_diff(i32::from(b)))
+                            .sum::<u32>(),
+                    )
+                })
+                .inspect(|i| {
+                    assigned.insert(*i);
+                })
+                .unwrap_or(0);
+            let preset = best.map(|p| p.name.clone()).unwrap_or_default();
             Slot {
-                target: (0..b.filament_names.len())
-                    .filter(|i| !assigned.contains(i))
-                    .min_by_key(|i| {
-                        let c = slot_color(b, *i);
-                        (
-                            b.filament_names[*i] != best.map_or("", |p| p.name.as_str()),
-                            c.into_iter()
-                                .zip([r, g, b_color])
-                                .map(|(a, b)| i32::from(a).abs_diff(i32::from(b)))
-                                .sum::<u32>(),
-                        )
-                    })
-                    .inspect(|i| {
-                        assigned.insert(*i);
-                    })
-                    .unwrap_or(0),
-                label: format!("{}{}", (b'A' + tray.ams as u8) as char, tray.slot + 1),
+                recommended: (target, preset.clone()),
+                target,
+                label: crate::device::slot_name(tray.ams, tray.slot),
                 material: f.material,
                 color: format!("#{r:02X}{g:02X}{b_color:02X}"),
-                preset: best.map(|p| p.name.clone()).unwrap_or_default(),
+                preset,
                 enabled: best.is_some(),
             }
         })
@@ -332,7 +336,7 @@ impl App {
         if ui.button(self.tr("Sync filaments with AMS")).clicked() {
             ui.close();
             let trays = self.monitor.as_ref().map(|m| m.sync_trays()).unwrap_or_default();
-            self.settings.profiles.tools.open(Page::Sync { slots: sync_slots(b, trays), mapping: false });
+            self.settings.profiles.tools.open(Page::Sync { slots: sync_slots(b, trays), mapping: true });
         }
     }
 }
@@ -519,6 +523,7 @@ impl Page {
                         }
                     }
                 });
+                crate::device::palette(ui, color);
                 ui.horizontal(|ui| {
                     ui.label(tr("Custom Color"));
                     ui.color_edit_button_srgb(color);
@@ -599,6 +604,13 @@ impl Page {
                 ui.horizontal(|ui| {
                     ui.selectable_value(mapping, true, tr("Mapping"));
                     ui.selectable_value(mapping, false, tr("Overwriting"));
+                    if !slots.is_empty() && ui.button(tr("Reset all filament mapping")).clicked() {
+                        for slot in slots.iter_mut() {
+                            slot.target = slot.recommended.0;
+                            slot.preset.clone_from(&slot.recommended.1);
+                            slot.enabled = !slot.preset.is_empty();
+                        }
+                    }
                 });
                 if slots.is_empty() {
                     ui.label(tr("Not connected"));
@@ -612,6 +624,11 @@ impl Page {
                     if slots.is_empty() {
                         return Err("No AMS filaments found".into());
                     }
+                }
+                if !slots.is_empty() {
+                    ui.weak(tr(if *mapping {"Only synchronize filament type and color, not including AMS slot information."}
+                        else {"Replace the project filaments list sequentially based on printer filaments. And unused printer filaments will be automatically added to the end of the list."}));
+                    ui.strong(tr(if *mapping { "After mapping" } else { "After overwriting" }));
                 }
                 ScrollArea::vertical().max_height(340.).show(ui, |ui| {
                     for s in slots.iter_mut() {

@@ -254,7 +254,9 @@ object name or layer number in the text.
 ### Bambu Device
 
 An injected LAN session supports status, temperatures, fans, local HMS,
-pause/resume, stop and printing with standard four-slot AMS mapping.
+pause/resume, stop and mapped printing. The shared inventory feeds slot
+cards, material editing, load/unload, sync and the 24-colour picker.
+Track-switch loading, drying controls and the vendor colour catalogue remain open.
 The camera is a placeholder. Pairing, live network transport, dual-nozzle
 mapping and hardware verification remain open. With release resources
 and the release CLI, build `cargo build --release -p orca-gui --example lan_monitor`

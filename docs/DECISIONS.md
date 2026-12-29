@@ -633,3 +633,11 @@ volume order without remapping paint, classify by the first vertex off the
 plane and reuse the canvas hit test on the temporary parts. Only Apply calls
 perform_by_contour and creates a history entry. Camera and preview state
 remain outside the document.
+
+### AMS controls and LAN replay
+
+Use the device inventory for station indices, occupancy and bindings. Accept
+older saved reports without occupancy bits or preset IDs for sync. Recheck
+the tag and preset before sending an edit and wait for the printer to echo it.
+The replay compares command strings in order, including Resume only when
+recorded by C++. Require both outcomes among the LAN recordings.

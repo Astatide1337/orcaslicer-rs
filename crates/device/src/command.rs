@@ -151,6 +151,7 @@ pub struct AmsDryingRequest {
 pub enum Command {
     Calibration(crate::CalibrationCommand),
     ResetAms,
+    ChangeAmsFilament { load: bool, ams_id: i32, slot_id: i32, temps: [i32; 2] },
     AmsDrying { ams_id: i32, request: Option<AmsDryingRequest> },
     PaHistory(PaHistoryQuery),
     SetAmsFilament(AmsFilamentSettings),
@@ -186,6 +187,23 @@ impl Command {
         let sequence = sequence.to_string();
         let (command, mut fields) = match self {
             Self::Calibration(command) => return command.message(sequence),
+            Self::ChangeAmsFilament { load, ams_id, slot_id, temps } => {
+                let tray = if ams_id < 16 { ams_id.wrapping_mul(4).wrapping_add(slot_id) } else { 0 };
+                let ams_id = if ams_id == 254 { 255 } else { ams_id };
+                let target = if !load {
+                    255
+                } else if tray == 0 {
+                    ams_id
+                } else {
+                    tray
+                };
+                let slot_id = if load { slot_id } else { 255 };
+                return (
+                    json!({"print":{"command":"ams_change_filament","sequence_id":sequence,
+                    "curr_temp":temps[0],"tar_temp":temps[1],"ams_id":ams_id,"target":target,"slot_id":slot_id}}),
+                    0,
+                );
+            }
             Self::ResetAms => return (json!({"print":{"command":"ams_reset","sequence_id":sequence}}), 0),
             Self::AmsDrying { ams_id, request } => {
                 let mut fields = json!({"command":"ams_filament_drying","sequence_id":sequence,
