@@ -171,7 +171,7 @@ impl Dialog {
                     ui.strong(cat.tr(["Filament Inlet A", "Filament Inlet B"][input]));
                     ScrollArea::vertical().id_salt(input).max_height(220.).show(ui, |ui| {
                         for tray in self.trays.iter().filter(|tray| inlet(s, tray.ams) == Some(input as u8)) {
-                            let used = self.selected.iter().any(|&slot| slot == tray.filament.id);
+                            let used = self.selected.contains(&tray.filament.id);
                             let adjust = advice.moves.keys().any(|&f| self.mapped(f).is_some_and(|t| t.filament.id == tray.filament.id));
                             let status = if adjust {cat.tr("Position adjustment required")} else if !used {cat.tr("Unused")} else {""};
                             ui.horizontal(|ui| {
