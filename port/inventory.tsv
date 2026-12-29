@@ -1317,7 +1317,7 @@ src/slic3r/GUI/SurfaceDrag.cpp	739	todo
 src/slic3r/GUI/SurfaceDrag.hpp	171	todo		
 src/slic3r/GUI/SyncAmsInfoDialog.cpp	3401	partial	crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
 src/slic3r/GUI/SyncAmsInfoDialog.hpp	401	todo		
-src/slic3r/GUI/Tab.cpp	10197	partial	crates/gui	oracle/gui/tables.py,oracle/gui/toggles.py,cargo test -p orca-gui
+src/slic3r/GUI/Tab.cpp	10197	partial	crates/gui	oracle/gui/tables.py,oracle/gui/layout.py,oracle/gui/toggles.py,cargo test -p orca-gui
 src/slic3r/GUI/Tab.hpp	848	todo		
 src/slic3r/GUI/TabButton.cpp	245	todo		
 src/slic3r/GUI/TabButton.hpp	74	todo		

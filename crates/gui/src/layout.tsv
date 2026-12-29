@@ -443,6 +443,29 @@ Filament	Cooling	Exhaust fan	activate_air_filtration_during_print
 Filament	Cooling	Exhaust fan	during_print_exhaust_fan_speed
 Filament	Cooling	Exhaust fan	activate_air_filtration_on_completion
 Filament	Cooling	Exhaust fan	complete_print_exhaust_fan_speed
+Filament	Setting Overrides	Retraction	filament_retraction_length
+Filament	Setting Overrides	Retraction	filament_z_hop
+Filament	Setting Overrides	Retraction	filament_z_hop_types
+Filament	Setting Overrides	Retraction	filament_retract_lift_above
+Filament	Setting Overrides	Retraction	filament_retract_lift_below
+Filament	Setting Overrides	Retraction	filament_retract_lift_enforce
+Filament	Setting Overrides	Retraction	filament_retraction_speed
+Filament	Setting Overrides	Retraction	filament_deretraction_speed
+Filament	Setting Overrides	Retraction	filament_retract_restart_extra
+Filament	Setting Overrides	Retraction	filament_retraction_minimum_travel
+Filament	Setting Overrides	Retraction	filament_retract_when_changing_layer
+Filament	Setting Overrides	Retraction	filament_wipe
+Filament	Setting Overrides	Retraction	filament_wipe_distance
+Filament	Setting Overrides	Retraction	filament_retract_before_wipe
+Filament	Setting Overrides	Retraction	filament_retract_after_wipe
+Filament	Setting Overrides	Retraction	filament_long_retractions_when_cut
+Filament	Setting Overrides	Retraction	filament_retraction_distances_when_cut
+Filament	Setting Overrides	Retraction when switching material	filament_retract_length_toolchange
+Filament	Setting Overrides	Retraction when switching material	filament_retract_restart_extra_toolchange
+Filament	Setting Overrides	Ironing	filament_ironing_flow
+Filament	Setting Overrides	Ironing	filament_ironing_spacing
+Filament	Setting Overrides	Ironing	filament_ironing_inset
+Filament	Setting Overrides	Ironing	filament_ironing_speed
 Filament	Advanced	Filament start G-code	filament_start_gcode
 Filament	Advanced	Change extrusion role G-code	filament_change_extrusion_role_gcode
 Filament	Advanced	Filament end G-code	filament_end_gcode
@@ -467,12 +490,16 @@ Filament	Multimaterial	Tool change parameters with single extruder MM printers	f
 Filament	Multimaterial	Tool change parameters with single extruder MM printers	filament_cooling_final_speed
 Filament	Multimaterial	Tool change parameters with single extruder MM printers	filament_stamping_loading_speed
 Filament	Multimaterial	Tool change parameters with single extruder MM printers	filament_stamping_distance
+Filament	Multimaterial	Tool change parameters with single extruder MM printers	filament_ramming_parameters
 Filament	Multimaterial	Tool change parameters with multi extruder MM printers	filament_multitool_ramming
 Filament	Multimaterial	Tool change parameters with multi extruder MM printers	filament_multitool_ramming_volume
 Filament	Multimaterial	Tool change parameters with multi extruder MM printers	filament_multitool_ramming_flow
+Filament	Dependencies	Compatible printers	compatible_printers
 Filament	Dependencies	Compatible printers	compatible_printers_condition
+Filament	Dependencies	Compatible process profiles	compatible_prints
 Filament	Dependencies	Compatible process profiles	compatible_prints_condition
 Filament	Notes	Notes	filament_notes
+Printer	Basic information	Printable space	printable_area
 Printer	Basic information	Printable space	parallel_printheads_count
 Printer	Basic information	Printable space	bed_exclude_area
 Printer	Basic information	Printable space	bed_exclude_volumes
@@ -551,6 +578,22 @@ Printer	Motion ability	Resonance Compensation	input_shaping_freq_x
 Printer	Motion ability	Resonance Compensation	input_shaping_freq_y
 Printer	Motion ability	Resonance Compensation	input_shaping_damp_x
 Printer	Motion ability	Resonance Compensation	input_shaping_damp_y
+Printer	Motion ability	Speed limitation	machine_max_speed_x
+Printer	Motion ability	Speed limitation	machine_max_speed_y
+Printer	Motion ability	Speed limitation	machine_max_speed_z
+Printer	Motion ability	Speed limitation	machine_max_speed_e
+Printer	Motion ability	Acceleration limitation	machine_max_acceleration_x
+Printer	Motion ability	Acceleration limitation	machine_max_acceleration_y
+Printer	Motion ability	Acceleration limitation	machine_max_acceleration_z
+Printer	Motion ability	Acceleration limitation	machine_max_acceleration_e
+Printer	Motion ability	Acceleration limitation	machine_max_acceleration_extruding
+Printer	Motion ability	Acceleration limitation	machine_max_acceleration_retracting
+Printer	Motion ability	Acceleration limitation	machine_max_acceleration_travel
+Printer	Motion ability	Jerk limitation	machine_max_junction_deviation
+Printer	Motion ability	Jerk limitation	machine_max_jerk_x
+Printer	Motion ability	Jerk limitation	machine_max_jerk_y
+Printer	Motion ability	Jerk limitation	machine_max_jerk_z
+Printer	Motion ability	Jerk limitation	machine_max_jerk_e
 Printer	Multimaterial	Single extruder multi-material setup	single_extruder_multi_material
 Printer	Multimaterial	Single extruder multi-material setup	manual_filament_change
 Printer	Multimaterial	Single extruder multi-material setup	bed_temperature_formula
@@ -577,6 +620,9 @@ Printer	Multimaterial	IDEX/IQEX Configuration	imex_nozzle_clearance_x
 Printer	Multimaterial	IDEX/IQEX Configuration	imex_nozzle_clearance_y
 Printer	Multimaterial	IDEX/IQEX Configuration	imex_carriage_margin
 Printer	Multimaterial	IDEX/IQEX Configuration	imex_viz_theme
+Printer	Multimaterial	IDEX/IQEX Configuration	imex_mode_names
+Printer	Multimaterial	IDEX/IQEX Configuration	imex_mode_active_tools
+Printer	Multimaterial	IDEX/IQEX Configuration	imex_mode_gcodes
 Printer	Extruder	Basic information	nozzle_diameter
 Printer	Extruder	Basic information	nozzle_type
 Printer	Extruder	Basic information	nozzle_volume
@@ -586,6 +632,22 @@ Printer	Extruder	Basic information	extruder_bed_exclude_volumes
 Printer	Extruder	Layer height limits	min_layer_height
 Printer	Extruder	Layer height limits	max_layer_height
 Printer	Extruder	Position	extruder_offset
+Printer	Extruder	Retraction	retraction_length
+Printer	Extruder	Retraction	retract_restart_extra
+Printer	Extruder	Retraction	retraction_speed
+Printer	Extruder	Retraction	deretraction_speed
+Printer	Extruder	Retraction	retraction_minimum_travel
+Printer	Extruder	Retraction	retract_when_changing_layer
+Printer	Extruder	Retraction	wipe
+Printer	Extruder	Retraction	wipe_distance
+Printer	Extruder	Retraction	retract_before_wipe
+Printer	Extruder	Retraction	retract_after_wipe
+Printer	Extruder	Z-Hop	retract_lift_enforce
+Printer	Extruder	Z-Hop	z_hop_types
+Printer	Extruder	Z-Hop	z_hop
+Printer	Extruder	Z-Hop	travel_slope
+Printer	Extruder	Z-Hop	retract_lift_above
+Printer	Extruder	Z-Hop	retract_lift_below
 Printer	Extruder	Retraction when switching material	retract_length_toolchange
 Printer	Extruder	Retraction when switching material	retract_restart_extra_toolchange
 Printer	Extruder	Retraction when switching material	long_retractions_when_cut

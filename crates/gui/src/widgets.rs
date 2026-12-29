@@ -28,11 +28,38 @@ pub struct Field<'a> {
 }
 impl Field<'_> {
     pub fn draw(&self, ui: &mut Ui, draft: &mut Option<(Id, String)>) -> Option<Edit> {
+        self.draw_inherited(ui, draft, None, "")
+    }
+    pub fn draw_inherited(
+        &self,
+        ui: &mut Ui,
+        draft: &mut Option<(Id, String)>,
+        state: Option<&crate::overrides::Override>,
+        preset: &str,
+    ) -> Option<Edit> {
         let def = self.def;
         let original = fields::text(self.option, self.slot)?;
         let label = self.cat.tr(if def.label.is_empty() { def.key } else { def.label });
         let mut commit = None;
         ui.horizontal(|ui| {
+            if let Some(state) = state {
+                let id = ui.id().with(("last meaningful", preset));
+                let mut checked = state.checked;
+                let available = state.reason.is_none() && self.enabled && !def.readonly;
+                let response = ui
+                    .add_enabled(available, Checkbox::without_text(&mut checked))
+                    .on_disabled_hover_text(self.cat.tr(state.reason.unwrap_or(def.tooltip)))
+                    .on_hover_text(self.cat.tr(if checked { "Reset" } else { "N/A" }));
+                if response.changed() {
+                    if state.checked {
+                        ui.data_mut(|d| d.insert_temp(id, original.clone()));
+                    }
+                    let previous = ui.data(|d| d.get_temp::<String>(id));
+                    if let Ok(value) = state.toggle(self.option, self.slot, previous.as_deref()) {
+                        commit = Some(Edit::Reset(value));
+                    }
+                }
+            }
             let changed = fields::text(self.base, self.slot).as_ref() != Some(&original);
             let system = self.system.and_then(|v| fields::text(v, self.slot)).as_ref() == Some(&original);
             let colour = self.labels.field(system, changed);
@@ -64,7 +91,13 @@ impl Field<'_> {
             } else {
                 ui.add_space(18.);
             }
-            ui.add_enabled_ui(!def.readonly && self.enabled, |ui| {
+            let enabled = state.is_none_or(|v| v.checked && v.reason.is_none());
+            let original = if let Some(v) = state.filter(|s| !s.checked) {
+                v.inherited.clone().unwrap_or_else(|| self.cat.tr("N/A").to_string())
+            } else {
+                original
+            };
+            ui.add_enabled_ui(!def.readonly && self.enabled && enabled, |ui| {
                 ui.add_sized(
                     [ui.available_width() * 0.46, 20.],
                     Label::new(RichText::new(label).color(colour)).truncate(),

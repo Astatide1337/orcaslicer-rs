@@ -205,7 +205,15 @@ impl App {
                             enabled: rules.enabled(key),
                             single_gantry: key == "imex_tool_layout" && c.int("imex_gantry_count").unwrap_or(1) < 2,
                         };
-                        if let Some(edit) = field.draw(ui, &mut self.settings.draft) {
+                        let state = (tab == "Filament" && page == "Setting Overrides")
+                            .then(|| crate::overrides::Override::new(c, key, slot))
+                            .flatten();
+                        if let Some(edit) = field.draw_inherited(
+                            ui,
+                            &mut self.settings.draft,
+                            state.as_ref(),
+                            saved.map_or("", |p| p.name.as_str()),
+                        ) {
                             action = Some((
                                 Change {
                                     key,

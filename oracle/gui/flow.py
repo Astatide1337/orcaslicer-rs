@@ -173,6 +173,24 @@ def drive():
             until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_OVERRIDES'):
+                click(160, 401)  # Expert
+                click(30, 309)  # Filament
+                capture('filament')
+                click(196, 443)
+                capture('overrides')
+                click(15, 515)
+                capture('overridden')
+                click(28, 287)
+                capture('printer')
+                click(181, 464)
+                capture('extruder')
+                click(60, 422)
+                for c in 'retract':
+                    key(c)
+                flush(.7)
+                capture('retraction')
+                return
             if os.environ.get('ORCA_GUI_MODES'):
                 for x_pos, mode in [(161, 'expert'), (90, 'advanced'), (32, 'simple')]:
                     click(x_pos, 401)

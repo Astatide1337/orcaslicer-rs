@@ -3,6 +3,8 @@ from pathlib import Path
 import re
 import sys
 
+from layout import layout
+
 gui = Path.home() / '.local/share/orcaslicer-rs/reference/src/slic3r/GUI'
 out = Path('crates/gui/src')
 
@@ -64,24 +66,7 @@ with tempfile.TemporaryDirectory() as temp:
     subprocess.run(['c++', '-std=c++17', '-x', 'c++', '-', '-o', binary], input=unit, text=True, check=True)
     compare('zoom', [line.split('\t') for line in subprocess.check_output([binary], text=True).splitlines()])
 
-# Only literal controls. Widget factories with computed keys need their own port.
-layout = []
-kind = page = group = ''
-for line in (gui / 'Tab.cpp').read_text().splitlines():
-    line = line.split('//')[0]
-    if m := re.match(r'\w+ (Tab\w*)::(\w+)\(', line):
-        kind = {'TabPrint': 'Process', 'TabFilament': 'Filament', 'TabPrinter': 'Printer'}.get(m[1], '')
-        page = group = ''
-    if not kind:
-        continue
-    if m := re.search(r'add_options_page\(L\("([^"]+)"', line):
-        page, group = m[1], ''
-    if m := re.search(r'new_optgroup\(L\("([^"]+)"', line):
-        group = m[1]
-    if page:
-        for key in re.findall(r'(?:append_single_option_line|get_option|create_option_line)\(\s*"(\w+)"', line):
-            layout.append((kind, page, group, key))
-compare('layout', layout)
+compare('layout', layout(gui))
 
 # Match each reported processing milestone to its source percentage and message.
 engine = gui.parents[1] / 'libslic3r'
