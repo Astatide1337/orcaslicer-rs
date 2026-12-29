@@ -314,3 +314,29 @@ pub fn text_shapes(
     }
     Ok(letters)
 }
+
+/// Wrap an extrusion onto the upper envelope in its local projection frame.
+/// A common subdivision depth keeps shared edges watertight across glyphs.
+pub fn project_text(
+    text: &IndexedTriangleSet,
+    target: &IndexedTriangleSet,
+    mut progress: impl FnMut(usize, usize) -> bool,
+) -> Result<IndexedTriangleSet, &'static str> {
+    if target.indices().is_empty() {
+        return Err("No emboss surface");
+    }
+    let refined = crate::texture::subdivide_uniform(text, 0., 2, &mut progress)?;
+    let tree = orca_mesh::AabbMesh::new(target, false);
+    let top = f64::from(target.bounds().1[2]) + 1.;
+    let mut points = Vec::with_capacity(refined.vertices().len());
+    for (i, &[x, y, z]) in refined.vertices().iter().enumerate() {
+        if i % 256 == 0 && !progress(i, refined.vertices().len()) {
+            return Err("emboss cancelled");
+        }
+        let hit = tree
+            .query_ray_hit([f64::from(x), f64::from(y), top], [0., 0., -1.])
+            .ok_or("Text extends beyond surface")?;
+        points.push([x, y, (top - hit.distance) as f32 + z]);
+    }
+    IndexedTriangleSet::new(points, refined.indices().to_vec()).map_err(|_| "Invalid projected text")
+}

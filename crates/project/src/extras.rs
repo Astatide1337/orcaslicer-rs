@@ -111,7 +111,7 @@ pub(super) fn details(
     parts: &BTreeMap<String, Vec<u8>>,
     budget: &mut usize,
 ) -> Result<()> {
-    if let Some(n) = children(s, "text").next() {
+    if let Some(n) = children(s, "slic3rpe:text").chain(children(s, "text")).next() {
         let optional = |k| n.attribute(k).filter(|s| !s.is_empty()).map(String::from);
         v.text_configuration = Some(TextConfiguration {
             text: attr(n, "text").into(),
@@ -151,7 +151,7 @@ pub(super) fn details(
             },
         });
     }
-    if let Some(n) = children(s, "shape").next() {
+    if let Some(n) = children(s, "slic3rpe:shape").chain(children(s, "shape")).next() {
         let path = attr(n, "filepath3mf");
         let file_data = parts.get(path);
         if let Some(d) = file_data {

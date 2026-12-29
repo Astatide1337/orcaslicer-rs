@@ -585,7 +585,13 @@ fn details(s: &mut String, v: &orca_model::ModelVolume, flags: SaveStrategy) {
         write!(
             s,
             "   <slic3rpe:text text=\"{}\" style_name=\"{}\" font_descriptor=\"{}\" font_descriptor_type=\"{ty}\" ",
-            escape(&t.text),
+            t.text
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('"', "&quot;")
+                .replace('\r', "&#xD;")
+                .replace('\n', "&#xA;")
+                .replace('\t', "&#x9;"),
             escape(&t.name),
             escape(&t.path)
         )

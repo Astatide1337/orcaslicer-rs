@@ -257,3 +257,7 @@ Reset parts returns to the plane cut. Connector and groove modes use their own c
 
 Paint section view clips with a camera-aligned plane. Reset direction follows
 the new camera orientation. Caps use the sliced contours with negative holes.
+
+Text supports multiline TrueType/CFF outlines, 3MF text edits and top-down
+surface projection. Projection samples a subdivided extrusion and does not
+reproduce the reference surface triangulation or per-glyph placement.

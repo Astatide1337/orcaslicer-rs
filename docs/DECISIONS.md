@@ -542,3 +542,10 @@ remain outside the document.
 Share ObjectClipper's plane between the camera uniform, ray hit test and local
 paint stroke. Use the instance offset and bounding radius for the section
 ratio. Cap triangles are view geometry only and never enter the project.
+
+BBS text and shape elements use an undeclared slic3rpe prefix. Supply its
+namespace only while parsing the model settings. Preserve attribute line
+breaks with the numeric escapes used by utils.cpp. Store text and projection
+metadata alongside the new volume. Use the upper envelope for surface text
+and reject any missed projection ray before committing a history entry.
+This is limited to top-facing work and is not a CutSurface parity claim.
