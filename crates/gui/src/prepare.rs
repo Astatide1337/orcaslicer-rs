@@ -4,7 +4,6 @@ use crate::fields::Scope;
 
 #[derive(Default)]
 pub(super) struct Prepare {
-    pub zoom_to_mouse: bool,
     pub collapsed: bool,
     pub labels: bool,
     pub collisions: bool,
