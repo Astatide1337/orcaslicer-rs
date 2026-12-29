@@ -9,7 +9,7 @@ pub fn open() -> Result<Option<PathBuf>, String> {
     }
     for helper in helpers {
         let mut cmd = Command::new(helper);
-        let filter = "*.3mf *.3MF *.stl *.STL *.obj *.OBJ";
+        let filter = "*.3mf *.3MF *.stl *.STL *.obj *.OBJ *.gcode *.GCODE";
         if helper == "kdialog" {
             cmd.args(["--getopenfilename", ".", filter]);
         } else {

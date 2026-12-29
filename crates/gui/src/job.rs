@@ -35,8 +35,11 @@ pub struct Output {
     plate: usize,
 }
 impl Output {
+    pub fn path(&self) -> std::path::PathBuf {
+        self.dir.path().join(format!("plate_{}.gcode", self.plate))
+    }
     pub fn export(&self, path: &Path) -> Result<(), String> {
-        let input = self.dir.path().join(format!("plate_{}.gcode", self.plate));
+        let input = self.path();
         let mut file =
             NamedTempFile::new_in(path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")))
                 .map_err(|e| e.to_string())?;

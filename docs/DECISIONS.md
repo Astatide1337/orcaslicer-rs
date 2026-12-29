@@ -261,3 +261,14 @@ copies the resulting bytes only while both plate and edit revision still
 match. Save and export refuse existing paths. This keeps CLI validation in
 one place and avoids overwriting the input project while project metadata
 and attachments have incomplete round-trip support.
+
+### Desktop Preview
+
+The desktop widget and the offscreen renderer share egui 0.33 and wgpu 27.
+Preview reads the CLI output before export. Selecting another project plate slices it
+on demand. Standalone G-code and compressed G-code plates are read-only.
+The layer menu edits the model's plate commands and sends a new 3MF snapshot to the CLI.
+A colour change records the tick but does not insert M600. GCode.cpp disables that block
+with `#if 0`. Use explicit custom G-code for machine instructions.
+The legend and sliders use a scrollable side panel. The original slider placement,
+belt transforms, remembered view preferences and simultaneous all-plate rendering remain open.
