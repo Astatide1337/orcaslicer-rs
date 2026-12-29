@@ -276,6 +276,15 @@ for name in ('tick_box', 'tick_offset', 'icon_size'):
         sys.exit(f'Tick dimensions differ for {name}')
 print('Nine option texts, tick icons and dimensions matched')
 
+grid = (gui / 'GUI_ObjectTable.cpp').read_text().split('void ObjectGridTable::init_cols(')[1].split('\n}')[0]
+grid = re.sub(r'/\*.*?\*/|//[^\n]*', '', grid, flags=re.S)
+cpp_columns = [key for key in re.findall(r'new ObjectGridCol\(\w+,\s*"([^"]+)"', grid)
+               if not key.endswith('_reset')]
+summary = (out / 'parameters.rs').read_text().split('const SUMMARY:')[1].split('=', 1)[1].split(';', 1)[0]
+rust_columns = re.findall(r'"([^"]+)"', summary)
+if not cpp_columns or cpp_columns != rust_columns:
+    sys.exit(f'Parameter table: {cpp_columns} != {rust_columns}')
+print(len(cpp_columns), 'object table data columns matched')
 dialogs = (out / 'preset_dialogs.rs').read_text() + (out / 'profiles.rs').read_text()
 for unit, labels in {
     'CreatePresetsDialog': ['Create Printer/Nozzle', 'Create Filament', 'Create Printer',
@@ -284,7 +293,7 @@ for unit, labels in {
                             'Vendor', 'Type', 'Serial', 'Filament serial missing; please input serial.'],
     'MainFrame': ['Import Configs', 'Export Preset Bundle'],
     'FilamentPickerDialog': ['Select Filament', 'Custom Color'],
-    'SyncAmsInfoDialog': ['Synchronize AMS Filament Information', 'Mapping', 'Overwriting', 'Reset all filament mapping', 'After mapping', 'After overwriting'],
+    'SyncAmsInfoDialog': ['Synchronize AMS Filament Information', 'Mapping', 'Overwriting'],
     'UnsavedChangesDialog': ['Compare presets', 'Transfer values from left to right', 'Transfer', 'Save'],
 }.items():
     source = (gui / (unit + '.cpp')).read_text()

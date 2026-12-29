@@ -8,21 +8,30 @@ mod device;
 pub use device::{LanAgent, LanSession};
 mod desktop;
 mod dialog;
+mod ears;
+mod edit_worker;
 mod fields;
 mod filaments;
 mod files;
 mod gizmo;
 mod import;
 mod job;
+mod layers;
 mod links;
 mod logging;
 mod migrate;
+mod mode;
 mod notifications;
+mod nozzles;
 mod pages;
+mod plate_controls;
+mod texture_import;
+mod texture_library;
 pub use links::is_link;
 mod object_rules;
 mod operations;
 mod painting;
+mod parameters;
 mod plugins;
 mod preferences;
 mod prepare;
@@ -32,6 +41,7 @@ mod profiles;
 mod render;
 mod rules;
 mod scene;
+mod section;
 mod send;
 mod settings;
 mod sidebar;
@@ -104,6 +114,7 @@ pub fn run_with_lan(root: &Path, inputs: &[String], data: &str, lan: Option<LanS
                 root.display(),
                 app.desktop.path.as_deref().unwrap_or(Path::new("")).display()
             );
+            app.settings.mode = app.desktop.effective_mode();
             app.preview.apply_preferences(&app.desktop);
             app.dark = app.desktop.flag("dark_color_mode");
             app.camera.perspective = app.desktop.flag("use_perspective_camera");
@@ -337,7 +348,8 @@ impl App {
         }
         matches!(
             id,
-            "preferences"
+            "reload_device_page"
+                | "preferences"
                 | "search"
                 | "open_project"
                 | "import_model"
@@ -406,6 +418,7 @@ impl App {
                 self.home = false;
                 self.settings.focus_search = true;
             }
+            "reload_device_page" => self.device(ctx),
             "preferences" => self.desktop.preferences = true,
             "keyboard_shortcuts" => self.keys = true,
             "slice_plate" | "slice_all" => match std::env::current_exe() {
@@ -751,6 +764,7 @@ impl App {
             && self.settings.pending.is_none()
             && self.settings.code.is_none()
             && !ctx.wants_keyboard_input()
+            && self.prepare.pending.is_none()
             && self.prepare.search.is_none()
             && (self.prepare.operation.is_none() || self.prepare.window().is_some())
             && !self.files.modal()
@@ -829,6 +843,7 @@ impl App {
         self.keys = open;
         self.file_dialogs(ctx);
         self.operation_dialog(ctx);
+        self.poll_edit(ctx);
         self.speed_dial(ctx);
     }
 }

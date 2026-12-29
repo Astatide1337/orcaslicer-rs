@@ -26,6 +26,7 @@ int main(){
             std::string file,word; FontProp prop;int gap;
             std::cin>>file>>prop.size_in_mm>>gap>>word;
             prop.char_gap=gap;
+            for(char& c:word) { if(c=='|')c='\n'; else if(c=='~')c='\t'; }
             Emboss::FontFileWithCache font(Emboss::create_font_file(file.c_str()));
             auto letters=Emboss::text2vshapes(font,std::wstring(word.begin(),word.end()),prop);
             for(auto& l:letters){
