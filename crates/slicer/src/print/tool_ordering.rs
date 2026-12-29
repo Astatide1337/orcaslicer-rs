@@ -681,10 +681,15 @@ impl ToolOrdering {
         let flushes = bambu
             || c.wipe_tower_type == WipeTowerType::Type1
             || (c.purge_in_prime_tower && c.single_extruder_multi_material);
-        let matrices = flush_matrices(c, flushes)?;
-        if self.layers.iter().flat_map(|l| &l.extruders).any(|&x| x as usize >= n) {
+        let filaments = self.layers.iter().flat_map(|l| &l.extruders);
+        if filaments.clone().any(|&x| x as usize >= n) {
             return Err(super::Error::Slicing("Invalid tool or flush matrix dimensions".into()));
         }
+        // Older profiles may carry one flush block for multiple nozzles.
+        // A static one-filament print never needs a transition from that block.
+        let one_filament = filaments.clone().next().is_some_and(|first| filaments.clone().all(|f| f == first));
+        let legacy = count > 1 && c.flush_volumes_matrix.len() == n * n;
+        let matrices = flush_matrices(c, flushes && !(one_filament && legacy && !rules.moves))?;
         let layers: Layers = self.layers.iter().map(|l| l.extruders.iter().map(|&x| x as usize).collect()).collect();
         let cyclic = c.toolchange_ordering == ToolChangeOrderingType::Cyclic;
         let cycle = parse_cyclic_order(&c.toolchange_cyclic_order, n);

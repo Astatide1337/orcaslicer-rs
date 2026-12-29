@@ -117,6 +117,7 @@ pub struct PrintSettings {
     pub no_check: bool,
     pub scale: Scale,
     pub plate_index: usize,
+    pub plate_name: String,
     /// Where the plate lies in the scene.
     pub origin: Vec3d,
     /// All filaments in use shrink alike.
@@ -150,6 +151,7 @@ impl Default for Print {
                 no_check: false,
                 scale: Scale::Standard,
                 plate_index: 0,
+                plate_name: String::new(),
                 origin: [0.; 3],
                 same_shrinkage: false,
                 shrinkage_compensation: [1.; 3],

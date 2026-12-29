@@ -12,7 +12,7 @@ use orca_geometry::{BoundingBox, MultiPoint, Point, Polygon, diff, intersection}
 use orca_toolorder::filament::{Set, max_group_size, remove_intersection, unprintable_limits, update_used};
 use orca_toolorder::flow::Assignment;
 use orca_toolorder::{
-    filament::{Color, Filament, Slot, filament_type, machine_filaments},
+    filament::{Color, Filament, MachineFilament, Slot, filament_type, machine_filaments},
     grouping::{Budget, ChangeTimes, Grouping, Inventory, used_filaments},
 };
 
@@ -682,31 +682,7 @@ impl<'a> Rules<'a> {
         } else if !several && master < 2 && used.iter().any(is_tpu) {
             (0..n).map(|f| if used.contains(&f) && is_tpu(&f) { master } else { 1 - master }).collect()
         } else if mode == FilamentMapMode::AutoForMatch && (several || self.ams_slots.is_some()) {
-            let model: Vec<_> = (0..n)
-                .map(|i| Filament {
-                    color: Color::parse(&c.filament_colour[i]),
-                    material: filament_type(get_at(&c.filament_type, i).as_str()).into(),
-                    support: *get_at(&c.filament_is_support, i) != 0,
-                })
-                .collect();
-            let slots: Vec<Vec<_>> = self
-                .ams_slots
-                .into_iter()
-                .flatten()
-                .map(|slots| {
-                    slots
-                        .iter()
-                        .map(|slot| Slot {
-                            color: &slot.color,
-                            material: &slot.material,
-                            tray: &slot.tray,
-                            id: &slot.id,
-                            support: slot.support,
-                        })
-                        .collect()
-                })
-                .collect();
-            let machine = machine_filaments(&slots, false);
+            let (model, machine) = self.ams_inventory();
             let inventory =
                 Inventory { switcher: self.switcher, model: &model, ids: &c.filament_ids, machine: &machine };
             let matched = grouping
@@ -725,11 +701,52 @@ impl<'a> Rules<'a> {
                 matched
             }
         } else {
-            let map = grouping.solve(Budget::default()).map;
-            if mode == FilamentMapMode::AutoForMatch { map } else { self.prefer_master(&grouping, &used, map) }
+            let mut result = grouping.solve(Budget::default());
+            if mode == FilamentMapMode::AutoForMatch {
+                result.map
+            } else {
+                result.map = self.prefer_master(&grouping, &used, result.map);
+                if self.switcher || self.ams_slots.is_none() {
+                    result.map
+                } else {
+                    let (model, machine) = self.ams_inventory();
+                    let inventory =
+                        Inventory { switcher: self.switcher, model: &model, ids: &c.filament_ids, machine: &machine };
+                    grouping.select_for_ams(&result, &inventory, 20.).to_vec()
+                }
+            }
         };
         let nozzles = if several { nozzles } else { plain_nozzles(c) };
         Ok(NozzleGroups { nozzles, map, used, ..Default::default() })
+    }
+
+    fn ams_inventory(&self) -> (Vec<Filament>, [Vec<MachineFilament>; 2]) {
+        let c = self.c;
+        let model: Vec<_> = (0..c.filament_colour.len())
+            .map(|i| Filament {
+                color: Color::parse(&c.filament_colour[i]),
+                material: filament_type(get_at(&c.filament_type, i).as_str()).into(),
+                support: *get_at(&c.filament_is_support, i) != 0,
+            })
+            .collect();
+        let slots: Vec<Vec<_>> = self
+            .ams_slots
+            .into_iter()
+            .flatten()
+            .map(|slots| {
+                slots
+                    .iter()
+                    .map(|slot| Slot {
+                        color: &slot.color,
+                        material: &slot.material,
+                        tray: &slot.tray,
+                        id: &slot.id,
+                        support: slot.support,
+                    })
+                    .collect()
+            })
+            .collect();
+        (model, machine_filaments(&slots, false))
     }
 
     /// Swaps the extruders when the master has fewer filaments than the other one.

@@ -504,6 +504,7 @@ pub fn slice(
             let bambu = is_bambu(&config, project);
             let mut print = Print::default();
             print.settings.plate_index = index;
+            print.settings.plate_name.clone_from(&plate.name);
             print.settings.origin = plate.origin;
             print.apply(model.clone(), config).map_err(|e| slicing_error(e, number))?;
             print.settings.is_bbl_printer = bambu;
