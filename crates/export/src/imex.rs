@@ -1,7 +1,7 @@
 //! IMEXHelpers.cpp and GCode.cpp. Mode tables use physical tools, while
 //! temperatures and pressure advance are indexed by logical filament slots.
+use orca_config::imex::{self, number};
 use orca_slicer::print::Print;
-use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(crate) struct Mode {
@@ -10,13 +10,6 @@ pub(crate) struct Mode {
     pub index: i32,
     pub script: String,
     pub heads: Vec<(i32, Option<usize>)>,
-}
-
-// std::stoi accepts a numeric prefix.
-fn number(token: &str) -> Option<i32> {
-    let digits = token.trim_start_matches(['+', '-']);
-    let end = token.len() - digits.len() + digits.bytes().take_while(u8::is_ascii_digit).count();
-    token[..end].parse().ok()
 }
 
 impl Mode {
@@ -44,22 +37,13 @@ impl Mode {
         if !mode.parallel() {
             return mode;
         }
-        let overrides: BTreeMap<_, _> = o
-            .imex_head_filament_map
-            .replace(|c: char| c.is_ascii_whitespace(), "")
-            .split(',')
-            .filter_map(|pair| {
-                let (head, slot) = pair.split_once(':')?;
-                let (head, slot) = (number(head)?, number(slot)?);
-                ((0..64).contains(&head) && (1..=64).contains(&slot)).then(|| (head, slot as usize - 1))
-            })
-            .collect();
+        let overrides = imex::filaments(&o.imex_head_filament_map);
         let map = &c.physical_extruder_map;
         for token in tools(name).replace(|c: char| c.is_ascii_whitespace(), "").split(',') {
             let Some(head) = number(token).filter(|h| (0..64).contains(h)) else { continue };
             let slot = overrides
                 .get(&head)
-                .copied()
+                .map(|&slot| slot as usize - 1)
                 .filter(|&s| s < map.len())
                 .or_else(|| map.iter().position(|&h| h == head))
                 .or_else(|| (map.is_empty() && head == 0).then_some(0));

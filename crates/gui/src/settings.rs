@@ -19,32 +19,20 @@ pub struct Settings {
     pub query: String,
     pub focus_search: bool,
     pub profiles: crate::profiles::Profiles,
-    pub vendors: Vec<String>,
     pub bundle: Option<PresetBundle>,
     pub tab: &'static str,
     pub page: &'static str,
     pub scope: crate::fields::Scope,
     pub draft: Option<(eframe::egui::Id, String)>,
     pub code: Option<(crate::fields::Change, crate::gcode_dialog::CodeEditor)>,
+    /// Former and new names of print modes since the program started.
+    pub renamed_modes: Vec<[String; 2]>,
+    pub question: Option<crate::modes_editor::Question>,
     pub pending: Option<(crate::fields::Change, crate::update::Prompt)>,
     pub wrapping_models: std::collections::BTreeSet<String>,
 }
 impl Settings {
     pub fn new(root: &Path) -> Self {
-        let mut vendors: Vec<_> = std::fs::read_dir(root.join("profiles"))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|f| {
-                let p = f.path();
-                if !matches!(p.extension()?.to_str()?, "opc" | "json") {
-                    return None;
-                }
-                Some(p.file_stem()?.to_str()?.to_owned())
-            })
-            .collect();
-        vendors.sort();
-        vendors.dedup();
         Self {
             variant: 0,
             // Profile-free editors expose the full tool set. Native startup applies Desktop::effective_mode.
@@ -52,11 +40,12 @@ impl Settings {
             query: String::new(),
             focus_search: false,
             profiles: Default::default(),
-            vendors,
             bundle: None,
             tab: "Process",
             page: "Quality",
             draft: None,
+            renamed_modes: vec![],
+            question: None,
             scope: Default::default(),
             code: None,
             pending: None,

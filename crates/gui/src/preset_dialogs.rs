@@ -303,17 +303,30 @@ impl App {
             self.settings.profiles.tools.open(Page::Export { ext: "orca_printer", selected: BTreeSet::new() });
         }
     }
-    pub fn tools_menu(&mut self, ui: &mut Ui) {
+    pub fn create_preset(&mut self, kind: Kind) {
         let Some(b) = self.settings.bundle.as_ref() else { return };
+        match Create::new(b, kind) {
+            Ok(form) => self.settings.profiles.tools.open(Page::Create(form)),
+            Err(e) => self.message = e.to_string(),
+        }
+    }
+    pub fn tools_menu(&mut self, ui: &mut Ui) {
         for (kind, name) in [(Kind::Machine, "Create Printer/Nozzle"), (Kind::Filament, "Create Filament")] {
             if ui.button(self.tr(name)).clicked() {
                 ui.close();
-                match Create::new(b, kind) {
-                    Ok(form) => self.settings.profiles.tools.open(Page::Create(form)),
-                    Err(e) => self.message = e.to_string(),
-                }
+                self.create_preset(kind);
             }
         }
+        for (page, name) in [
+            (crate::guide::Page::Printers, "Select/Remove printers (system presets)"),
+            (crate::guide::Page::Filaments, "Add/Remove filament"),
+        ] {
+            if ui.button(self.tr(name)).clicked() {
+                ui.close();
+                self.start_guide(page, true);
+            }
+        }
+        let Some(b) = self.settings.bundle.as_ref() else { return };
         if ui.button(self.tr("Compare presets")).clicked() {
             ui.close();
             self.settings.profiles.tools.open(Page::Compare {

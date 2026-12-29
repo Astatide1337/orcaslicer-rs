@@ -1,6 +1,6 @@
 //! Plate-specific overrides, arrangement controls and read-only assembly projection.
 use super::*;
-use orca_config::{DynamicConfig, defs::PRINT_CONFIG};
+use orca_config::{DynamicConfig, Value, defs::PRINT_CONFIG, imex};
 use widgets::{Edit, Field};
 #[derive(Clone)]
 pub(super) struct Placement {
@@ -146,6 +146,26 @@ impl App {
                                         p.config.insert(key, option);
                                     }
                                     Err(e) => self.message = e,
+                                }
+                            }
+                        }
+                    });
+                });
+            }
+            // PLATE_IMEX_MODE_ID: machines with several carriages print each plate in a mode.
+            if self.editor.scene.config.bool("is_imex") == Some(true) {
+                let label = |mode: &str| if mode == imex::PRIMARY { cat.tr("Primary") } else { mode }.to_owned();
+                let current = p.config.string("imex_parallel_mode").filter(|m| !m.is_empty());
+                let current = current.unwrap_or(imex::PRIMARY).to_owned();
+                ui.horizontal(|ui| {
+                    ui.add_sized([130., 20.], Label::new(cat.tr("IDEX/IQEX mode")));
+                    ComboBox::from_id_salt("imex").width(240.).selected_text(label(&current)).show_ui(ui, |ui| {
+                        for mode in imex::choices(&self.editor.scene.config) {
+                            if ui.selectable_label(mode == current, label(&mode)).clicked() {
+                                if mode == imex::PRIMARY {
+                                    p.config.remove("imex_parallel_mode");
+                                } else {
+                                    p.config.insert("imex_parallel_mode", Value::String(mode));
                                 }
                             }
                         }

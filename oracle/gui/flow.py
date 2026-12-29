@@ -210,14 +210,13 @@ def drive():
                             return True
                 return False
 
-            # Loading a vendor can take several frames on a busy machine.
-            # Wait for the wizard background and the second printer row.
             def pixels(crop):
                 return subprocess.check_output(['import', '-window', 'root', '-crop', crop,
                                                 '-depth', '8', 'gray:-'])
 
             def wizard_visible():
-                return min(pixels('8x8+654+261')) > 240
+                # A white page over a dimmed menu bar.
+                return min(pixels('8x8+300+600')) > 240 and max(pixels('8x8+500+6')) < 230
 
             until(focus_main_window)
             until(wizard_visible)
@@ -227,21 +226,50 @@ def drive():
                 return subprocess.check_output(['import', '-window', 'root', '-crop', rect, 'rgb:-'])
 
             title = region('125x15+367+211')
-            row = '160x12+657+297'
-            empty = region(row)
-            click(380, 366)  # BBL
-            until(lambda: region(row) != empty and min(pixels('170x14+652+295')) < 180)
-            time.sleep(3)
-            available = region(row)
-            click(724, 303)  # A1 0.4
-            until(lambda: region(row) != available)
-            click(388, 603)  # Finish
+            imex = os.environ.get('ORCA_GUI_IMEX')
+            advance = 995, 664  # Get Started, Next, Finish
+            first_card = '180x140+240+225'
+            click(*advance)
+            flush(1)
+            click(640, 330)  # Region
+            click(*advance)
+            # All vendors are read before the printers appear.
+            # The selected view button is green only on that page.
+            until(lambda: max(pixels('2x8+697+170')) < 160)
+            flush(2)
+            click(500, 179)
+            shown = region(first_card)
+            for c in ['v', 'i', 'v', 'e', 'd'] if imex else ['l', 'a', 'b', 'space', 'a', '1']:
+                key(c)
+            until(lambda: region(first_card) != shown)
+            flush(1)
+            click(*((950, 290) if imex else (330, 290)))
+            flush(.5)
+            capture('guide')
             # Desktop can save its version before the wizard has installed a printer.
             config = root / 'OrcaSlicer/OrcaSlicer.conf'
-            until(lambda: config.is_file() and json.loads(config.read_text()).get('models')
-                  and not wizard_visible())
+
+            def installed():
+                return config.is_file() and json.loads(config.read_text()).get('models')
+
+            for _ in range(6):
+                click(*advance)
+                flush(2)
+                if installed():
+                    break
+            until(lambda: installed() and not wizard_visible())
             machine = json.loads(config.read_text())['models'][0]
-            if (machine['vendor'], machine['model'], machine['nozzle_diameter']) != ('BBL', 'Bambu Lab A1', '0.4'):
+            if imex:
+                time.sleep(3)
+                capture('printer')
+                click(32, 290)  # Printer
+                click(159, 425)  # Expert
+                flush(.5)
+                capture('settings')
+                print(machine)
+                return
+            if ((machine['vendor'], machine['model']) != ('BBL', 'Bambu Lab A1')
+                    or '0.4' not in machine['nozzle_diameter'].split(';')):
                 raise RuntimeError('Wizard did not install the requested A1 preset')
             # Reloading the installed vendor can take several frames after the config write.
             until(lambda: region('125x15+367+211') != title)

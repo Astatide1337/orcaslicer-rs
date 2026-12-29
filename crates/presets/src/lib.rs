@@ -193,6 +193,8 @@ pub struct VendorProfile {
     pub version: String,
     pub config_update_url: String,
     pub models: BTreeMap<String, PrinterModel>,
+    /// The names of the models in the order of the vendor index.
+    pub order: Vec<String>,
 }
 #[derive(Debug)]
 pub struct PrinterModel {
@@ -437,6 +439,7 @@ impl PresetBundle {
             })?,
             config_update_url: field(&index, "url").into(),
             models: BTreeMap::new(),
+            order: vec![],
         };
         let mut models = Vec::new();
         for entry in index["machine_model_list"].as_array().into_iter().flatten() {
@@ -505,7 +508,11 @@ impl PresetBundle {
 
     fn install(&mut self, root: &Path, id: &str, library: &Bases, data: Vendor) -> Result<Bases> {
         let mut vendor = data.vendor;
-        vendor.models.extend(data.models);
+        for (name, model) in data.models {
+            if vendor.models.insert(name.clone(), model).is_none() {
+                vendor.order.push(name);
+            }
+        }
         if data.errors != 0 {
             self.warnings.push(format!("{id}: {} vendor parse errors", data.errors));
         }
@@ -643,7 +650,7 @@ fn re3d_version() {
     assert_eq!(profile_version("03.00.13").as_deref(), Some("3.0.0.13"));
 }
 /// Vendors with a profile or a cache, sorted.
-fn vendor_names(root: &Path) -> Result<Vec<String>> {
+pub fn vendor_names(root: &Path) -> Result<Vec<String>> {
     let mut names = BTreeSet::new();
     for entry in fs::read_dir(root)? {
         let path = entry?.path();

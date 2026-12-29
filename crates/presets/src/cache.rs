@@ -286,6 +286,7 @@ fn decode(mut i: Input, id: &str, expected: Option<[u32; 4]>) -> Result<Vendor> 
         version: profile_version(&String::read(i)?).ok_or("invalid cache version")?,
         config_update_url: Wire::read(i)?,
         models: BTreeMap::new(),
+        order: vec![],
     };
     let _changelog = String::read(i)?;
     let count = u64::read(i)?;

@@ -84,6 +84,10 @@ fn rows<'a>(bundle: &'a PresetBundle, desktop: &Desktop, kind: Kind, selected: &
         {
             continue;
         }
+        if kind == Kind::Filament && p.vendor.is_some() && p.name != selected && !crate::guide::has_filament(desktop, p)
+        {
+            continue;
+        }
         let unsupported = kind != Kind::Machine
             && bundle.printers.edited.as_ref().is_some_and(|m| !p.compatible_with(m))
             || kind == Kind::Filament && bundle.prints.edited.as_ref().is_some_and(|m| !p.compatible_with(m));

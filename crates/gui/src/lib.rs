@@ -17,6 +17,7 @@ mod filaments;
 mod files;
 mod gcode_dialog;
 mod gizmo;
+mod guide;
 mod help;
 mod import;
 mod job;
@@ -28,6 +29,7 @@ mod mcp;
 mod migrate;
 mod mixed_dialog;
 mod mode;
+mod modes_editor;
 mod notifications;
 mod nozzles;
 mod pages;
@@ -407,6 +409,21 @@ impl App {
         ) || id.starts_with("view_")
             || self.editor.enabled(id)
     }
+    fn start_slicing(&mut self, id: &str) {
+        match std::env::current_exe() {
+            Ok(exe) => {
+                self.output = None;
+                let mut snapshot = self.editor.scene.clone();
+                if let Err(err) = self.plugins.prepare_slice(&mut snapshot.config) {
+                    self.message = err;
+                    return;
+                }
+                self.job = Some(job::Job::start(snapshot, self.editor.revision, exe, id == "slice_all"));
+                self.message.clear();
+            }
+            Err(e) => self.message = e.to_string(),
+        }
+    }
     fn action(&mut self, id: &'static str, ctx: &Context) {
         if id.starts_with("gizmo_") || matches!(id, "svg" | "simplify") {
             self.prepare.brush = None;
@@ -475,19 +492,11 @@ impl App {
             "preferences" => self.desktop.preferences = true,
             "publish_3mf" => self.open_publish(),
             "keyboard_shortcuts" => self.keys = true,
-            "slice_plate" | "slice_all" => match std::env::current_exe() {
-                Ok(exe) => {
-                    self.output = None;
-                    let mut snapshot = self.editor.scene.clone();
-                    if let Err(err) = self.plugins.prepare_slice(&mut snapshot.config) {
-                        self.message = err;
-                        return;
-                    }
-                    self.job = Some(job::Job::start(snapshot, self.editor.revision, exe, id == "slice_all"));
-                    self.message.clear();
+            "slice_plate" | "slice_all" => {
+                if !self.question_modes(id) {
+                    self.start_slicing(id);
                 }
-                Err(e) => self.message = e.to_string(),
-            },
+            }
             "open_project" | "import_model" => match dialog::open() {
                 Ok(paths) => self.import_paths(paths, ctx),
                 Err(e) => self.message = e,
@@ -914,6 +923,7 @@ impl App {
         self.notifications(ctx);
         self.settings_dialogs(ctx);
         self.filament_dialogs(ctx);
+        self.modes_question(ctx);
         self.profile_dialog(ctx);
         self.preset_tools(ctx);
         self.flush_dialog(ctx);

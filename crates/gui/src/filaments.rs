@@ -316,69 +316,6 @@ fn recalculate(root: &std::path::Path, c: &orca_config::DynamicConfig, colors: &
         }
     }
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn mixed_slot_deletion_keeps_later_slots_and_their_flush_entries() -> Result<()> {
-        use orca_config::{SubstitutionContext, SubstitutionRule};
-        use orca_presets::Kind;
-        let temp = tempfile::tempdir()?;
-        let mut context = SubstitutionContext::new(SubstitutionRule::Enable);
-        let mut bundle = PresetBundle::load_vendors(temp.path(), &[], &mut context)?;
-        let machine =
-            bundle.printers.parse_user(Kind::Machine, br#"{"name":"Local","version":"2.5.5"}"#, &mut context)?;
-        bundle.printers.presets.insert(machine.name.clone(), machine);
-        bundle.printers.select("Local", true)?;
-        bundle.filament_names = ["PLA", "PLA", "Mix A", "Mix B"].map(str::to_owned).into();
-        let c = &mut bundle.project_config;
-        c.insert("filament_is_mixed", Value::Bools(vec![0, 0, 1, 1]));
-        c.insert("filament_mixed_components", Value::Strings(["", "", "1,2", "2,1"].map(str::to_owned).into()));
-        c.insert("flush_multiplier", Value::Floats(vec![1.]));
-        c.insert("flush_volumes_vector", Value::Floats((0..8).map(f64::from).collect()));
-        c.insert("flush_volumes_matrix", Value::Floats((0..16).map(f64::from).collect()));
-        remove_slot(&mut bundle, 2)?;
-        let c = &bundle.project_config;
-        assert_eq!(bundle.filament_names, ["PLA", "PLA", "Mix B"]);
-        assert_eq!(c.bools("filament_is_mixed").unwrap(), [0, 0, 1]);
-        assert_eq!(c.strings("filament_mixed_components").unwrap(), ["", "", "2,1"]);
-        assert_eq!(c.floats("flush_volumes_vector").unwrap(), [0., 1., 2., 3., 6., 7.]);
-        assert_eq!(c.floats("flush_volumes_matrix").unwrap(), [0., 1., 3., 4., 5., 7., 12., 13., 15.]);
-        Ok(())
-    }
-
-    #[test]
-    fn tool_changes_follow_their_filament() {
-        let changes = |model: &orca_model::Model| -> Vec<(Type, u32)> {
-            model.plates_custom_gcodes[&0].gcodes.iter().map(|i| (i.kind, i.extruder)).collect()
-        };
-        let mut model = orca_model::Model::default();
-        let item = |kind, extruder| Item { print_z: 1., kind, extruder, color: String::new(), extra: String::new() };
-        let list = vec![item(Type::ToolChange, 3), item(Type::PausePrint, 3), item(Type::ToolChange, 4)];
-        model.plates_custom_gcodes.entry(0).or_default().gcodes = list.clone();
-        move_tool_changes(&mut model, Some(2), &[(2, 0), (3, 2)].into());
-        assert_eq!(changes(&model), [(Type::PausePrint, 3), (Type::ToolChange, 3)]);
-        model.plates_custom_gcodes.entry(0).or_default().gcodes = list;
-        move_tool_changes(&mut model, None, &[(2, 3), (3, 4)].into());
-        assert_eq!(changes(&model), [(Type::ToolChange, 4), (Type::PausePrint, 3), (Type::ToolChange, 5)]);
-    }
-
-    #[test]
-    fn recalculation_obeys_support_and_preserves_mixed() {
-        let mut c = orca_config::DynamicConfig::full_print_config();
-        c.insert("filament_is_support", Value::Bools(vec![0, 1, 0]));
-        c.insert("filament_is_mixed", Value::Bools(vec![0, 0, 1]));
-        let mut m = [0., 1., 2., 3., 0., 4., 5., 6., 0.];
-        let original = m;
-        recalculate(std::path::Path::new("."), &c, &["#ffffff".into(), "#000000".into(), "#223344".into()], &mut m);
-        assert_eq!(m[1], f64::from(orca_config::flush::FLUSH_VOLUME_TO_SUPPORT));
-        assert!(m[3] >= f64::from(orca_config::flush::MIN_FLUSH_VOLUME_FROM_SUPPORT));
-        for i in [0, 2, 4, 5, 6, 7, 8] {
-            assert_eq!(m[i], original[i]);
-        }
-    }
-}
-
 fn remove_slot(b: &mut PresetBundle, slot: usize) -> Result<()> {
     let n = b.filament_names.len();
     if slot >= n || !b.is_mixed_filament(slot) {
@@ -550,6 +487,69 @@ impl App {
                     self.message = e.to_string();
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn mixed_slot_deletion_keeps_later_slots_and_their_flush_entries() -> Result<()> {
+        use orca_config::{SubstitutionContext, SubstitutionRule};
+        use orca_presets::Kind;
+        let temp = tempfile::tempdir()?;
+        let mut context = SubstitutionContext::new(SubstitutionRule::Enable);
+        let mut bundle = PresetBundle::load_vendors(temp.path(), &[], &mut context)?;
+        let machine =
+            bundle.printers.parse_user(Kind::Machine, br#"{"name":"Local","version":"2.5.5"}"#, &mut context)?;
+        bundle.printers.presets.insert(machine.name.clone(), machine);
+        bundle.printers.select("Local", true)?;
+        bundle.filament_names = ["PLA", "PLA", "Mix A", "Mix B"].map(str::to_owned).into();
+        let c = &mut bundle.project_config;
+        c.insert("filament_is_mixed", Value::Bools(vec![0, 0, 1, 1]));
+        c.insert("filament_mixed_components", Value::Strings(["", "", "1,2", "2,1"].map(str::to_owned).into()));
+        c.insert("flush_multiplier", Value::Floats(vec![1.]));
+        c.insert("flush_volumes_vector", Value::Floats((0..8).map(f64::from).collect()));
+        c.insert("flush_volumes_matrix", Value::Floats((0..16).map(f64::from).collect()));
+        remove_slot(&mut bundle, 2)?;
+        let c = &bundle.project_config;
+        assert_eq!(bundle.filament_names, ["PLA", "PLA", "Mix B"]);
+        assert_eq!(c.bools("filament_is_mixed").unwrap(), [0, 0, 1]);
+        assert_eq!(c.strings("filament_mixed_components").unwrap(), ["", "", "2,1"]);
+        assert_eq!(c.floats("flush_volumes_vector").unwrap(), [0., 1., 2., 3., 6., 7.]);
+        assert_eq!(c.floats("flush_volumes_matrix").unwrap(), [0., 1., 3., 4., 5., 7., 12., 13., 15.]);
+        Ok(())
+    }
+
+    #[test]
+    fn tool_changes_follow_their_filament() {
+        let changes = |model: &orca_model::Model| -> Vec<(Type, u32)> {
+            model.plates_custom_gcodes[&0].gcodes.iter().map(|i| (i.kind, i.extruder)).collect()
+        };
+        let mut model = orca_model::Model::default();
+        let item = |kind, extruder| Item { print_z: 1., kind, extruder, color: String::new(), extra: String::new() };
+        let list = vec![item(Type::ToolChange, 3), item(Type::PausePrint, 3), item(Type::ToolChange, 4)];
+        model.plates_custom_gcodes.entry(0).or_default().gcodes = list.clone();
+        move_tool_changes(&mut model, Some(2), &[(2, 0), (3, 2)].into());
+        assert_eq!(changes(&model), [(Type::PausePrint, 3), (Type::ToolChange, 3)]);
+        model.plates_custom_gcodes.entry(0).or_default().gcodes = list;
+        move_tool_changes(&mut model, None, &[(2, 3), (3, 4)].into());
+        assert_eq!(changes(&model), [(Type::ToolChange, 4), (Type::PausePrint, 3), (Type::ToolChange, 5)]);
+    }
+
+    #[test]
+    fn recalculation_obeys_support_and_preserves_mixed() {
+        let mut c = orca_config::DynamicConfig::full_print_config();
+        c.insert("filament_is_support", Value::Bools(vec![0, 1, 0]));
+        c.insert("filament_is_mixed", Value::Bools(vec![0, 0, 1]));
+        let mut m = [0., 1., 2., 3., 0., 4., 5., 6., 0.];
+        let original = m;
+        recalculate(std::path::Path::new("."), &c, &["#ffffff".into(), "#000000".into(), "#223344".into()], &mut m);
+        assert_eq!(m[1], f64::from(orca_config::flush::FLUSH_VOLUME_TO_SUPPORT));
+        assert!(m[3] >= f64::from(orca_config::flush::MIN_FLUSH_VOLUME_FROM_SUPPORT));
+        for i in [0, 2, 4, 5, 6, 7, 8] {
+            assert_eq!(m[i], original[i]);
         }
     }
 }

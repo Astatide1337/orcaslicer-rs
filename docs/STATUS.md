@@ -369,6 +369,27 @@ synchronous. Cancellation can wait for a kernel callback.
 Measurement replays include mixed arcs and lines and missing side walls.
 The editor rejects a plane whose centre is undefined. Branched non-manifold
 boundary walks remain incomplete.
+
+Assembly View supports independent instance selection and feature measurements
+at the assembled ratio. The exploded preview leaves plate transforms unchanged.
+
+### Setup guide
+
+The guide opens on the first start, from Setup Wizard and from the preset
+menu (printers alone, filaments alone). It covers welcome, region, printers
+with pictures and search, the filament browser, stealth mode and the plug-in
+page, and installs what was chosen as `GuideFrame::apply_config` does.
+`cargo test -p orca-gui guide` repeats 480 steps recorded from the original
+printer and filament pages (`oracle/guide/pages.mjs` runs them in jsdom).
+Checking for new vendors online, editing a custom filament from its list and
+the Bambu network plug-in are not available.
+
+### IMEX print modes
+
+Printers with several carriages show the table of print modes, a mode for
+each plate, and the warnings before slicing. The zones on the plate, the
+filament picker of each head and the placeholder browser are open.
+
 ### CAD
 
 `orca-cad` reads v4 through v6 feature records, writes v6 recipes and handles
@@ -382,17 +403,7 @@ Extrude and Revolve support new bodies from strictly convex polygons and
 circles. Curves use 128 steps per turn for printing. Axis contact, mixed
 wires, holes, fillets, booleans, face selection and taper are unsupported.
 The replay also compares analytic volumes against OCCT.
-### Preset dialogs (partial)
 
-File imports and exports local profiles. Presets beside Setup Wizard creates
-printers, nozzles and filaments, compares settings, selects colours and maps
-an AMS report. Run `ORCA_GUI_PRESETS=1 python3 oracle/gui/flow.py OUTPUT`
-under the same conditions as the desktop flow. Set `ORCA_PRESETS_ORACLE` to
-the compiled presets oracle and `ORCA_PRESET_RESOURCES` to release resources
-for the GUI cross-read and restart tests. The full template catalogue,
-official colour catalogue, gradients and multi-extruder AMS are open.
-Assembly View supports independent instance selection and feature measurements
-at the assembled ratio. The exploded preview leaves plate transforms unchanged.
 Extrude handles convex profiles, ordered line/arc loops and imported regions
 with holes. Revolve requires a convex profile clear of its axis. Boxes support
 all-edge fillets and four vertical fillets or chamfers. Upright prisms accept a
@@ -434,14 +445,3 @@ measurement, mass properties, import and remaining actions are unavailable.
 Run the Design flow with `ORCA_GUI_MCP=1 ORCA_CAD_REFERENCE=/tmp/cad-ref`
 in addition to `ORCA_GUI_DESIGN=1` to exercise the live socket and replay
 the resulting project recipe.
-### Preset dialogs (partial)
-
-File imports and exports local profiles. Presets beside Setup Wizard creates
-printers, nozzles and filaments, compares settings, selects colours and maps
-an AMS report. Run `ORCA_GUI_PRESETS=1 python3 oracle/gui/flow.py OUTPUT`
-under the same conditions as the desktop flow. Set `ORCA_PRESETS_ORACLE` to
-the compiled presets oracle and `ORCA_PRESET_RESOURCES` to release resources
-for the GUI cross-read and restart tests. The full template catalogue,
-official colour catalogue, gradients and multi-extruder AMS are open.
-Assembly View supports independent instance selection and feature measurements
-at the assembled ratio. The exploded preview leaves plate transforms unchanged.

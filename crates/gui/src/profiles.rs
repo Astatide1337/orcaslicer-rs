@@ -3,15 +3,14 @@
 use crate::{
     App,
     desktop::Desktop,
-    scene::Scene,
+    guide::Page,
     settings::{self, Settings},
 };
 use eframe::egui::*;
-use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule};
+use orca_config::DynamicConfig;
 use orca_presets::{Kind, PresetBundle, Result};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
     path::{Path, PathBuf},
 };
 
@@ -23,20 +22,12 @@ pub struct Profiles {
     pub user: PathBuf,
     pub modal: Option<Dialog>,
     pub filament: usize,
-    pub wizard: Option<Wizard>,
+    pub wizard: Option<crate::guide::Guide>,
     pub flush: bool,
     pub picker: Option<crate::colour::Picker>,
     pub mix: Option<crate::mixed_dialog::Mixed>,
     pub decompose: Option<crate::colour::decompose_dialog::Decompose>,
     pub remove_mix: Option<usize>,
-}
-#[derive(Default)]
-pub struct Wizard {
-    vendor: String,
-    filter: String,
-    bundle: Option<PresetBundle>,
-    machine: String,
-    error: String,
 }
 pub struct Switch {
     pub kind: Kind,
@@ -68,48 +59,6 @@ impl Settings {
     pub fn persist(&self, desktop: &mut Desktop) -> Result<()> {
         let Some(b) = &self.bundle else { return Ok(()) };
         desktop.save_with(|app| Self::export(b, app))
-    }
-    pub fn install(
-        &mut self,
-        desktop: &mut Desktop,
-        root: &Path,
-        vendor: &str,
-        name: &str,
-        scene: &mut Scene,
-    ) -> Result<()> {
-        let data = self.profiles.data.clone().ok_or("Missing data directory")?;
-        if !self.vendors.iter().any(|v| v == vendor) {
-            return Err("Unknown printer manufacturer".into());
-        }
-        let profiles = root.join("profiles");
-        let folder = data.join("system");
-        fs::create_dir_all(&folder)?;
-        let mut ctx = SubstitutionContext::new(SubstitutionRule::Enable);
-        let mut b = PresetBundle::load_source_vendor(&profiles, vendor, true, &mut ctx)?;
-        b.select_printer(name)?;
-        b.restore_bed(&desktop.config)?;
-        let machine = b.printers.selected()?;
-        let model = machine.config.string("printer_model").ok_or("Missing printer model")?;
-        let variant = machine.config.string("printer_variant").ok_or("Missing printer variant")?;
-        for id in ["OrcaFilamentLibrary", vendor] {
-            let source = profiles.join(format!("{id}.opc"));
-            let dest = folder.join(format!("{id}.opc"));
-            if !dest.exists() && !folder.join(format!("{id}.json")).exists() && source.is_file() {
-                crate::job::save_new(&dest, &fs::read(source)?)?;
-            }
-        }
-        if !folder.join(format!("{vendor}.opc")).is_file() && !folder.join(format!("{vendor}.json")).is_file() {
-            return Err("Missing system preset cache".into());
-        }
-        desktop.save_with(|app| {
-            let mut models = app.settings["models"].as_array().cloned().unwrap_or_default();
-            models.push(serde_json::json!({"vendor":vendor,"model":model,"nozzle_diameter":variant}));
-            app.settings["models"] = models.into();
-            Self::export(&b, app)
-        })?;
-        self.restore(&data, &desktop.config, scene)?;
-        scene.artwork = settings::artwork(root, self.bundle.as_ref().unwrap(), &scene.config);
-        Ok(())
     }
     pub fn sync_edits(&mut self, old: &DynamicConfig, c: &DynamicConfig, kind: Kind) -> Result<()> {
         let Some(b) = &mut self.bundle else { return Ok(()) };
@@ -181,83 +130,13 @@ impl App {
         self.settings.restore(data, &self.desktop.config, &mut self.editor.scene)?;
         if let Some(b) = &self.settings.bundle {
             self.editor.scene.artwork = settings::artwork(&self.root, b, &self.editor.scene.config);
-            if b.printers.edited.is_none() {
-                self.settings.profiles.wizard = Some(Wizard::default());
-            }
+        }
+        if self.settings.bundle.as_ref().is_some_and(|b| b.printers.edited.is_none()) {
+            self.start_guide(Page::Welcome, false);
+        } else {
+            self.complete_filaments()?;
         }
         Ok(())
-    }
-    pub fn wizard(&mut self, ctx: &Context) {
-        let Some(mut w) = self.settings.profiles.wizard.take() else { return };
-        let mut done = false;
-        Modal::new(Id::new("setup")).show(ctx, |ui| {
-            ui.set_width(550.);
-            ui.heading(self.tr("Setup Wizard"));
-            ui.label(self.tr("Printer Selection"));
-            ui.add(TextEdit::singleline(&mut w.filter).hint_text(self.tr("Search")));
-            let q = w.filter.to_lowercase();
-            ui.columns(2, |cols| {
-                ScrollArea::vertical().id_salt("brands").max_height(320.).show(&mut cols[0], |ui| {
-                    for vendor in &self.settings.vendors {
-                        if vendor == "OrcaFilamentLibrary" || vendor == "blacklist" {
-                            continue;
-                        }
-                        if ui.selectable_label(w.vendor == *vendor, vendor).clicked() {
-                            w.vendor.clone_from(vendor);
-                            w.machine.clear();
-                            w.error.clear();
-                            let mut context = SubstitutionContext::new(SubstitutionRule::Enable);
-                            w.bundle = match PresetBundle::load_source_vendor(
-                                &self.root.join("profiles"),
-                                vendor,
-                                true,
-                                &mut context,
-                            ) {
-                                Ok(b) => Some(b),
-                                Err(e) => {
-                                    w.error = e.to_string();
-                                    None
-                                }
-                            };
-                        }
-                    }
-                });
-                ScrollArea::vertical().id_salt("machines").max_height(320.).show(&mut cols[1], |ui| {
-                    if let Some(b) = &w.bundle {
-                        for p in b.printers.ordered().filter(|p| p.name.to_lowercase().contains(&q)) {
-                            ui.selectable_value(&mut w.machine, p.name.clone(), &p.name);
-                        }
-                    }
-                });
-            });
-            if !w.error.is_empty() {
-                ui.colored_label(ui.visuals().error_fg_color, &w.error);
-            }
-            ui.horizontal(|ui| {
-                if ui.add_enabled(!w.machine.is_empty(), Button::new(self.tr("Finish"))).clicked() {
-                    match self.settings.install(
-                        &mut self.desktop,
-                        &self.root,
-                        &w.vendor,
-                        &w.machine,
-                        &mut self.editor.scene,
-                    ) {
-                        Ok(()) => {
-                            done = true;
-                            self.fit = true;
-                            self.editor.revision += 1;
-                        }
-                        Err(e) => w.error = e.to_string(),
-                    }
-                }
-                if ui.button(self.tr("Cancel")).clicked() {
-                    done = true;
-                }
-            });
-        });
-        if !done {
-            self.settings.profiles.wizard = Some(w);
-        }
     }
     pub fn refresh_profiles(&mut self) -> Result<()> {
         let b = self.settings.bundle.as_ref().ok_or("No preset selected")?;
@@ -473,7 +352,7 @@ impl App {
     pub fn preset_controls(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             if ui.small_button(self.tr("Setup Wizard")).clicked() {
-                self.settings.profiles.wizard = Some(Wizard::default());
+                self.start_guide(Page::Welcome, false);
             }
             ui.menu_button(self.tr("Presets"), |ui| self.tools_menu(ui));
         });
@@ -596,7 +475,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orca_config::Value;
+    use orca_config::{SubstitutionContext, SubstitutionRule, Value};
     #[test]
     fn dirty_save_reload_delete_and_resize() -> Result<()> {
         let temp = tempfile::tempdir()?;
