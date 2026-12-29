@@ -303,3 +303,14 @@ For overlapping boxes, three runs of the C++ driver on
 `python3 oracle/edit/boolean.py 601 20 overlap` matched each other
 on 120 results. The missing boundary intersection and triangulation paths
 are port gaps. No rounding tolerance or reordered comparison is used.
+
+### Measurement order
+
+The pair overload in Measure.hpp tests parallel edges using unnormalized
+differences. The mesh traversal in Measure.cpp marks faces when popping
+the stack, preserving duplicate facet IDs on Prusa.stl. Both details affect
+the tool output. The oracle includes every facet ID in order, the entire
+angle arc, distance endpoints, and initialized assembly fields. The
+transform fields in AssemblyAction are uninitialized in get_assembly_action.
+The plane boundary extractor returns no boundary for rings needing curve
+fitting. Callers can also supply explicit world-space edges.

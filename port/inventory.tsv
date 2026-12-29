@@ -391,9 +391,9 @@ src/libslic3r/MacUtils.mm	23	todo
 src/libslic3r/MarchingSquares.hpp	657	partial	crates/fill,crates/sla/src/reconstruct.rs	oracle/fill/run.sh,oracle/sla/stats.sh
 src/libslic3r/MaterialType.cpp	173	todo		
 src/libslic3r/MaterialType.hpp	32	todo		
-src/libslic3r/Measure.cpp	1452	todo		
-src/libslic3r/Measure.hpp	239	todo		
-src/libslic3r/MeasureUtils.hpp	393	todo		
+src/libslic3r/Measure.cpp	1452	partial	crates/edit/src/measure.rs	oracle/edit/run.sh
+src/libslic3r/Measure.hpp	239	partial	crates/edit/src/measure.rs	oracle/edit/run.sh
+src/libslic3r/MeasureUtils.hpp	393	partial	crates/edit/src/measure.rs	oracle/edit/run.sh
 src/libslic3r/MeshBoolean.cpp	1028	partial	crates/edit/src/boolean.rs	oracle/edit/run.sh
 src/libslic3r/MeshBoolean.hpp	128	partial	crates/edit/src/boolean.rs	oracle/edit/run.sh
 src/libslic3r/MeshRepair.cpp	1215	partial	crates/edit/src/repair.rs	oracle/edit/run.sh
