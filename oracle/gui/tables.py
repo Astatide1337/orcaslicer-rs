@@ -63,3 +63,41 @@ with tempfile.TemporaryDirectory() as temp:
     binary = Path(temp) / 'camera'
     subprocess.run(['c++', '-std=c++17', '-x', 'c++', '-', '-o', binary], input=unit, text=True, check=True)
     compare('zoom', [line.split('\t') for line in subprocess.check_output([binary], text=True).splitlines()])
+
+# Only literal controls. Widget factories with computed keys need their own port.
+layout = []
+kind = page = group = ''
+for line in (gui / 'Tab.cpp').read_text().splitlines():
+    line = line.split('//')[0]
+    if m := re.match(r'\w+ (Tab\w*)::(\w+)\(', line):
+        kind = {'TabPrint': 'Process', 'TabFilament': 'Filament', 'TabPrinter': 'Printer'}.get(m[1], '')
+        page = group = ''
+    if not kind:
+        continue
+    if m := re.search(r'add_options_page\(L\("([^"]+)"', line):
+        page, group = m[1], ''
+    if m := re.search(r'new_optgroup\(L\("([^"]+)"', line):
+        group = m[1]
+    if page:
+        for key in re.findall(r'(?:append_single_option_line|get_option|create_option_line)\(\s*"(\w+)"', line):
+            layout.append((kind, page, group, key))
+compare('layout', layout)
+
+viewer = (gui / 'GCodeViewer.cpp').read_text()
+labels = dict(re.findall(r'view_type == libvgcode::EViewType::(\w+)\)\s+return _u8L\("([^"]+)"\)', viewer))
+menu = viewer.split('void GCodeViewer::update_by_mode', 1)[1].split('for (int i', 1)[0]
+order = re.findall(r'^    view_type_items.push_back\(libvgcode::EViewType::(\w+)\);', menu, re.M)
+widget = Path('crates/gcode-viewer/src/widget.rs').read_text()
+actual = re.findall(r'\(View::(\w+), "([^"]+)"\)', widget)
+if not order or actual != [(key, labels[key]) for key in order]:
+    sys.exit('Preview view labels or order differ')
+default = re.search(r'multi_material \? libvgcode::EViewType::(\w+) : libvgcode::EViewType::(\w+)', viewer)
+if not default or not re.search(r'if multi\s*\{\s*View::%s\s*\} else \{\s*View::%s' % default.groups(),
+                                (out / 'preview.rs').read_text()):
+    sys.exit('Automatic preview modes differ')
+slider = (gui / 'IMSlider.cpp').read_text().split('void IMSlider::render_add_menu()', 1)[1]
+commands = re.findall(r'menu_item_with_icon\(_u8L\("([^"]+)"', slider.split('void IMSlider::render_edit_menu', 1)[0])
+positions = [widget.index('"' + name + '"', widget.index('let mut menu =')) for name in commands]
+if not positions or positions != sorted(positions):
+    sys.exit('Layer command order differs')
+print(len(order), 'view labels in order, automatic defaults and', len(commands), 'layer commands matched')

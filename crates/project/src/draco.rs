@@ -21,8 +21,8 @@ pub fn load_drc(model: &mut orca_model::Model, path: &Path) -> Result<()> {
         return Err(bad());
     }
     let mut limits = DecodeLimits::default();
-    limits.max_points = 8_000_000;
-    limits.max_faces = 8_000_000;
+    limits.max_points = 100_000_000;
+    limits.max_faces = 100_000_000;
     limits.max_decoded_bytes = LIMIT;
     let mesh = MeshDecoder::new().decode_bytes(&bytes, limits).map_err(|_| bad())?;
     let pos = mesh.named_attribute(GeometryAttributeType::Position).ok_or_else(bad)?;
@@ -30,7 +30,7 @@ pub fn load_drc(model: &mut orca_model::Model, path: &Path) -> Result<()> {
         || pos.num_components() != 3
         || pos.byte_stride() != 12
         || pos.byte_offset() != 0
-        || pos.size() > 8_000_000
+        || pos.size() > 100_000_000
     {
         return Err(bad());
     }
@@ -56,8 +56,8 @@ pub fn load_drc(model: &mut orca_model::Model, path: &Path) -> Result<()> {
 pub fn store_drc(its: &IndexedTriangleSet, bits: i32, speed: i32) -> Result<Vec<u8>> {
     if !(bits == 0 || (8..=30).contains(&bits))
         || !(0..=10).contains(&speed)
-        || its.vertices().len() > 8_000_000
-        || its.indices().len() > 8_000_000
+        || its.vertices().len() > 100_000_000
+        || its.indices().len() > 100_000_000
         || its.indices().is_empty()
     {
         return Err(bad());

@@ -7,6 +7,8 @@ use std::{collections::BTreeSet, path::Path};
 
 #[derive(Clone)]
 pub struct Scene {
+    pub original: Option<std::sync::Arc<project::Project>>,
+    pub artwork: Option<std::sync::Arc<crate::bed::Artwork>>,
     pub model: Model,
     pub config: DynamicConfig,
     pub plates: PartPlateList,
@@ -18,7 +20,15 @@ impl Default for Scene {
     fn default() -> Self {
         let config = DynamicConfig::full_print_config();
         let plates = bed(&config);
-        Self { model: Model::default(), config, plates, current: 0, selected: BTreeSet::new() }
+        Self {
+            original: None,
+            artwork: None,
+            model: Model::default(),
+            config,
+            plates,
+            current: 0,
+            selected: BTreeSet::new(),
+        }
     }
 }
 
@@ -41,10 +51,34 @@ pub struct Editor {
     future: Vec<Scene>,
     clipboard: Vec<ModelObject>,
     pub revision: u64,
+    dragging: bool,
 }
 
 impl Editor {
+    pub fn end_drag(&mut self) {
+        self.dragging = false;
+    }
+    pub fn transform(&mut self, tool: Tool, axis: usize, delta: f64, drag: bool) -> Result<(), String> {
+        if delta == 0. {
+            return Ok(());
+        }
+        if drag && self.dragging {
+            let mut next = self.scene.clone();
+            next.transform(tool, axis, delta);
+            next.plates.reload_all_objects(&next.model)?;
+            self.scene = next;
+            self.revision += 1;
+        } else {
+            self.edit(|s| {
+                s.transform(tool, axis, delta);
+                Ok(())
+            })?;
+        }
+        self.dragging = drag;
+        Ok(())
+    }
     pub fn edit(&mut self, f: impl FnOnce(&mut Scene) -> Result<(), String>) -> Result<(), String> {
+        self.end_drag();
         let mut next = self.scene.clone();
         f(&mut next)?;
         next.plates.reload_all_objects(&next.model)?;
@@ -67,9 +101,13 @@ impl Editor {
                 }
                 "stl" => project::load_stl(&mut s.model, path, None, 80).map_err(|e| e.to_string())?,
                 "3mf" => {
-                    let p = project::read_archive(
+                    let mut p = project::read_archive(
                         path,
-                        Load::LOAD_MODEL | Load::LOAD_CONFIG | Load::ADD_DEFAULT_INSTANCES | Load::CHECK_VERSION,
+                        Load::LOAD_MODEL
+                            | Load::LOAD_AUXILIARY
+                            | Load::LOAD_CONFIG
+                            | Load::ADD_DEFAULT_INSTANCES
+                            | Load::CHECK_VERSION,
                     )
                     .map_err(|e| e.to_string())?;
                     if p.model.objects.is_empty() {
@@ -79,10 +117,12 @@ impl Editor {
                         *s = Scene::default();
                         s.config.apply(&p.config, true).map_err(|e| e.to_string())?;
                         s.plates = bed(&s.config);
-                        s.model = p.model;
+                        s.model = std::mem::take(&mut p.model);
                         if !p.plates.is_empty() {
                             s.plates.load_from_3mf_structure(&s.model, &p.plates)?;
                         }
+                        p.parts.retain(|name, _| name.starts_with("Auxiliaries/"));
+                        s.original = Some(std::sync::Arc::new(p));
                         return Ok(());
                     }
                     s.model.objects.extend(p.model.objects);
@@ -117,6 +157,7 @@ impl Editor {
         }
     }
     pub fn command(&mut self, id: &str) -> Result<(), String> {
+        self.end_drag();
         if !self.enabled(id) {
             return Err(format!("Unavailable: {id}"));
         }
@@ -226,5 +267,16 @@ impl Scene {
                 o.ensure_on_bed(false);
             }
         }
+    }
+}
+
+impl Scene {
+    pub fn refresh_bed(&mut self) -> Result<(), String> {
+        let next = bed(&self.config);
+        if next.size.iter().any(|x| !x.is_finite() || *x <= 0.) {
+            return Err("Invalid bed dimensions".into());
+        }
+        self.plates.set_shapes(next.shapes);
+        self.plates.reset_size(&mut self.model, next.size, true)
     }
 }
