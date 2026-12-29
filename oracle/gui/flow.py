@@ -527,6 +527,7 @@ def drive():
                 capture('publish_filament')
                 click(337, 251)  # Enable
                 flush(.5)
+                click(337, 313)  # Type
                 capture('publish_enabled')
                 click(494, 196)  # Process
                 click(470, 173)
@@ -544,7 +545,14 @@ def drive():
                     model = saved.read('3D/3dmodel.model').decode()
                 fields = dict(re.findall(r'<metadata name="(orca_published\w*)">([^<]*)<', model))
                 capture('published')
-                print({name: html.unescape(value)[:300] for name, value in fields.items()})
+                fields = {name: html.unescape(value) for name, value in fields.items()}
+                material, = json.loads(fields['orca_published_material_keys'])
+                keys = json.loads(fields['orca_published_keys'])
+                if keys != ['retraction_length#0', 'initial_layer_infill_speed#0'] or material['type'] != 'PLA':
+                    raise RuntimeError(f'Wrong published settings: {keys} {material}')
+                if material['publish_color'] or 'retraction_length = 0.8' not in fields['orca_published_config']:
+                    raise RuntimeError('Published values differ from the choices')
+                print('Published', keys, 'and required', material['type'])
                 (output / file.name).write_bytes(file.read_bytes())
                 return
             if os.environ.get('ORCA_GUI_OBJECTS'):
