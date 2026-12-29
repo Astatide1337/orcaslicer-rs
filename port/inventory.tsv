@@ -1547,7 +1547,7 @@ src/slic3r/Utils/Obico.cpp	220	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Obico.hpp	51	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/OctoPrint.cpp	1176	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/OctoPrint.hpp	143	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/OrcaCloudServiceAgent.cpp	3982	partial	Codex	orca-cloud sync, encrypted sessions, PKCE token exchange and refresh; macOS and Windows keychains, browser lifecycle and cross-process coordination open
+src/slic3r/Utils/OrcaCloudServiceAgent.cpp	3982	partial	Codex	orca-cloud sync, encrypted sessions, PKCE token exchange and refresh; Windows keychain, browser lifecycle and cross-process coordination open
 src/slic3r/Utils/OrcaCloudServiceAgent.hpp	515	partial	Codex	orca-cloud sync and token exchange APIs; GUI and keychain integration open
 src/slic3r/Utils/OrcaPrinterAgent.cpp	190	todo		
 src/slic3r/Utils/OrcaPrinterAgent.hpp	94	todo		

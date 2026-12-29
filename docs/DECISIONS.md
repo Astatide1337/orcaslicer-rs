@@ -468,3 +468,10 @@ The capsule uses the first sample's view direction for both ends. In
 screen space the middle uses two side planes. In 3D it uses a finite
 cylinder. The comparison checks serialized paint after clipping and
 nonuniform scaling, including a separate destination for each channel.
+
+The OAuth exchange checks the callback state supplied by its caller. It rejects
+a missing refresh token in an otherwise successful response so it cannot
+replace a usable stored refresh session. The access token only lives in memory.
+Refresh scheduling and cross-process locking remain caller responsibilities.
+The Linux and macOS stores use native secret collections, with the encrypted
+file store available through the same trait.
