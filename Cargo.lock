@@ -585,6 +585,7 @@ dependencies = [
  "orca-config",
  "orca-geometry",
  "orca-mesh",
+ "png",
  "zip",
 ]
 

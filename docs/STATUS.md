@@ -10,7 +10,7 @@ The engine slices an OBJ file to the same G-code bytes as the official program f
 
 | Unit | Crate | Author | Comparison with the C++ code | Rechecked |
 |---|---|---|---|---|
-| SL1 and SL1S archives | `sla` | GPT-6.3 Astra | `oracle/sla/stats.sh` compares all entry payloads and reimports both archives in C++. Rust reads profiles and encoded layers. Mesh reconstruction, older profiles and identical ZIP packaging remain open. | no |
+| SL1 and SL1S archives | `sla` | GPT-6.3 Astra | `oracle/sla/stats.sh` compares all entry payloads and reimports both archives in C++. Rust reads profiles and reconstructs meshes. Legacy files without profiles and identical ZIP packaging remain open. | no |
 | SLA layer merging and statistics | `sla` | GPT-6.3 Astra | `oracle/sla/stats.sh` compares the single-worker merge, tilt counts, volumes and times using positioned sections from the original. Parallel layer timing order and generated support geometry vary between C++ runs. | no |
 | SLA layer rasterization | `sla` | GPT-6.3 Astra | `oracle/sla/run.sh` compares grayscale and PNG bytes for seeded polygons and sections of seven shipped STL files. `oracle/sla/cli.sh` compares the official refusal of SLA slicing. Supports, pad, hollowing, and drainage remain open. | no |
 | Arrangement and orientation | `arrange` | GPT-6.3 Astra | `oracle/arrange/run.sh`, seeds 331 and 977. Two identical C++ runs. Exact on 2,000 plates, 2,000 tetrahedra, 325 shipped model placements and 325 model orientations. The remaining nine deviations came from bed overfit scoring, caliper height precision and coplanar hull merging. | no |

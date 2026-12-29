@@ -11,6 +11,8 @@ workspace = true
 [dependencies]
 orca-geometry.workspace = true
 orca-config.workspace = true
+orca-mesh.workspace = true
+png = "0.18"
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 miniz_oxide = "0.8"
 crc32fast = "1"
@@ -18,9 +20,6 @@ crc32fast = "1"
 [[example]]
 name = "sla_replay"
 test = true
-
-[dev-dependencies]
-orca-mesh.workspace = true
 
 [[example]]
 name = "sla_statistics"

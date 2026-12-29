@@ -67,20 +67,27 @@ for i, case in enumerate(jobs[:16]):
     original, rust = (work / (name + suffix) for name in ("original", "rust"))
     command = ["taskset", "-c", str(cpus[0]), work / "job", "1"]
     subprocess.run([*command, work / "input", work / "answer", original],
-                   input=case, text=True, check=True, timeout=60)
+                   input=case, text=True, check=True, timeout=60, env=dict(os.environ, SLA_VARIANT=str(i)))
     data = (work / "input").read_bytes()
     with ZipFile(original) as source:
         timestamp = re.search(rb"fileCreationTimestamp = (.*)", source.read("config.ini"))[1].decode()
-        subprocess.run([replay, original, timestamp, rust], input=data, check=True)
+        mesh = subprocess.check_output([replay, original, timestamp, rust], input=data)
         with ZipFile(rust) as result:
             if source.namelist() != result.namelist():
                 raise SystemExit(f"archive {i}: different entries")
             for name in source.namelist():
                 if source.read(name) != result.read(name):
                     raise SystemExit(f"archive {i}: different {name}")
-    if subprocess.check_output([*command, original]) != subprocess.check_output([*command, rust]):
+    imported = subprocess.check_output([*command, original])
+    expected = imported.split(b"PROFILE\n")[0]
+    if mesh != expected:
+        (work / "mesh-rust").write_bytes(mesh)
+        (work / "mesh-cpp").write_bytes(expected)
+        raise SystemExit(f"archive {i}: mesh mismatch, {len(mesh)} vs {len(expected)} bytes")
+    if imported != subprocess.check_output([*command, rust]):
         raise SystemExit(f"archive {i}: original importer returned different profiles or meshes")
     if i == 0 and "generate" in sys.argv:
+        Path("crates/sla/tests/mesh.txt").write_bytes(expected)
         Path("crates/sla/tests/original.sl1").write_bytes(original.read_bytes())
         Path("crates/sla/tests/original.txt").write_bytes(data)
-print(f"{min(count,16)} archives: every entry identical, C++ imported profiles and meshes identical")
+print(f"{min(count,16)} archives: every entry identical, Rust and C++ meshes identical, C++ reimport identical")

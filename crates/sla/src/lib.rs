@@ -1,5 +1,6 @@
 //! SLA/AGGRaster.hpp, RasterBase.cpp and Format/SL1.cpp (create_raster).
 pub mod archive;
+mod reconstruct;
 mod statistics;
 use orca_geometry::{ExPolygon, Point, Scale};
 pub use statistics::{Exposure, Layer, Statistics};

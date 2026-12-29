@@ -80,11 +80,24 @@ fn archive(line: &str, original: &[u8], timestamp: &str) -> Vec<u8> {
     assert_eq!(orca_sla::archive::read(&bytes).unwrap().images, imported.images);
     bytes
 }
+fn mesh_dump(bytes: &[u8]) -> String {
+    let archive = orca_sla::archive::read(bytes).unwrap();
+    let mesh = archive.mesh([2, 2], Scale::Standard).unwrap();
+    let mut out = String::new();
+    for v in mesh.vertices() {
+        writeln!(out, "{:x} {:x} {:x}", v[0].to_bits(), v[1].to_bits(), v[2].to_bits()).unwrap();
+    }
+    for t in mesh.indices() {
+        writeln!(out, "{} {} {}", t[0], t[1], t[2]).unwrap();
+    }
+    out
+}
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     if args.len() == 4 {
         let input = io::read_to_string(io::stdin()).unwrap();
         let bytes = archive(&input, &std::fs::read(&args[1]).unwrap(), &args[2]);
+        print!("{}", mesh_dump(&std::fs::read(&args[1]).unwrap()));
         std::fs::write(&args[3], bytes).unwrap();
         return;
     }
@@ -103,6 +116,7 @@ fn reference_archive() {
     use std::io::{Cursor, Read};
     use zip::ZipArchive;
     let original = include_bytes!("../tests/original.sl1");
+    assert_eq!(mesh_dump(original), include_str!("../tests/mesh.txt"));
     let mut source = ZipArchive::new(Cursor::new(original)).unwrap();
     let mut config = String::new();
     source.by_name("config.ini").unwrap().read_to_string(&mut config).unwrap();

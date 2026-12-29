@@ -82,6 +82,12 @@ Quirks with defined behavior are kept, for example `load_slicedata`, which is de
 
 ## 7. Known differences
 
+### Resin layers
+
+SLAPrintSteps.cpp appends exposure and tilt times as workers acquire a lock. Two workers produced different orders on repeated slices of the same box. The Rust merge processes layers in print order, matching one worker. Automatic supports varied even with one worker, so the merge comparison uses each run’s actual model and support sections.
+
+SL1 and SL1S use the same archive code. Compare entry order, names, uncompressed INI and PNG bytes, then import both archives with the original. ZIP headers and deflate streams differ. Rust limits archive input and extracted entries together to 256 MiB each, and each raster to 64 Mi pixels. It returns errors for missing profiles during reconstruction, malformed grayscale images and oversized coordinates.
+
 Object mass follows nozzle midpoints in the sliced islands. The plate includes brim and support, each copy has separate support totals, and only assemblies with several connected bodies get body totals. Belt statistics undo the machine transform before mapping nozzle positions to model coordinates. The CLI cannot yet load multiple instances or modifiers from 3MF, so the exporter test constructs them directly.
 
 For `--inspect-mesh`, compute each input hull before centering its float vertices. Reversing those operations changes the first face normal on `extruder_idler.obj`. The third row of the dynamic point transform in `Point.cpp` sums from the right, observable on `V.obj`. Inspection uses Grisu2 for the same decimal tie choices as nlohmann JSON. The normals go through the inverse of a block of run-time size, for which Eigen uses LU decomposition, and a face that points down gets its frame from a singular value decomposition; `inspect.rs` rounds like both. Hull merges unsupported by the mesh crate return errors. Ground-face transforms remain separate work. The paint inspector takes a model from the project reader, including its split facets. General CLI 3MF loading remains separate.

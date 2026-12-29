@@ -29,9 +29,13 @@ int main(int argc, char **argv) {
         indexed_triangle_set mesh;
         import_sla_archive(argv[2], Vec2i32{2,2}, mesh, imported);
         if (mesh.vertices.empty() || mesh.indices.empty()) return 4;
-        std::cout << std::hexfloat;
-        for (const auto &v : mesh.vertices) std::cout << v.x() << ' ' << v.y() << ' ' << v.z() << '\n';
+        auto bits = [](float a) { uint32_t b; std::memcpy(&b,&a,sizeof(b)); return b; };
+        std::cout << std::hex;
+        for (const auto &v : mesh.vertices)
+            std::cout << bits(v.x()) << ' ' << bits(v.y()) << ' ' << bits(v.z()) << '\n';
+        std::cout << std::dec;
         for (const auto &f : mesh.indices) std::cout << f.x() << ' ' << f.y() << ' ' << f.z() << '\n';
+        std::cout << "PROFILE\n";
         for (const auto &key : imported.keys())
             std::cout << key << " = " << imported.opt_serialize(key) << '\n';
         return 0;
@@ -55,6 +59,11 @@ int main(int argc, char **argv) {
         cfg.set_deserialize_strict("exposure_time", normal);
         cfg.set_deserialize_strict("faded_layers", fade);
         if (argc == 5) {
+            int variant = std::getenv("SLA_VARIANT") ? atoi(std::getenv("SLA_VARIANT")) : 0;
+            cfg.set_deserialize_strict("display_orientation", variant & 1 ? "landscape" : "portrait");
+            cfg.set_deserialize_strict("display_mirror_x", variant & 2 ? "0" : "1");
+            cfg.set_deserialize_strict("display_mirror_y", variant & 4 ? "1" : "0");
+            cfg.set_deserialize_strict("gamma_correction", variant & 8 ? "1.8" : "1");
             cfg.set_deserialize_strict("display_pixels_x", "320");
             cfg.set_deserialize_strict("display_pixels_y", "180");
         }
