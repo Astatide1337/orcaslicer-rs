@@ -86,7 +86,7 @@ impl GCodeProcessor {
         let density = self.result.filament.usage.densities[id];
         let mass = volume as f64 * if density > 0. { density } else { 1.245 } as f64;
         let h = 0.5 * self.current.height as f64;
-        let offset = get_at(&self.config.extruder_offset, self.extruder());
+        let offset = self.preview_offset();
         let offset = [
             self.plate_offset[0] + offset[0] as f32 as f64,
             self.plate_offset[1] + offset[1] as f32 as f64,

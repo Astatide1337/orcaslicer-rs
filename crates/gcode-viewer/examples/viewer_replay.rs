@@ -114,3 +114,32 @@ fn archived_plate() {
     assert_eq!(actual.as_slice(), include_bytes!("../tests/small.bin"));
     assert!(Preview::open(&path, 2).is_err());
 }
+
+#[test]
+fn plate_commands_round_trip() {
+    let mut p = Preview::open(Path::new("tests/small.gcode"), 1).unwrap();
+    let z = f64::from(p.layers[0].z);
+    for kind in [Command::Template, Command::Custom, Command::PausePrint, Command::ColorChange] {
+        let mut commands = Commands::default();
+        commands.gcodes.push(Tick {
+            kind,
+            print_z: z,
+            extruder: 1,
+            color: "#ffaa00".into(),
+            extra: "M117 test".into(),
+        });
+        p.set_commands(&commands);
+        let mut result = Commands::default();
+        p.write_commands(&mut result);
+        assert_eq!(result, commands);
+    }
+}
+
+#[test]
+fn missing_filament_offset() {
+    let mut actual = vec![];
+    replay(Path::new("tests/offset.gcode"), include_str!("../tests/settings.txt"), &mut actual).unwrap();
+    let expected = include_bytes!("../tests/offset.bin");
+    assert_eq!(actual.len(), expected.len());
+    assert_eq!(actual.iter().zip(expected).position(|(a, b)| a != b), None);
+}
