@@ -32,6 +32,14 @@ fn profiles(path: &usvg::Path, budget: &mut usize) -> Result<Vec<Polygon>> {
         P::from_xy(p.x * MM, p.y * MM)
     };
     let mut rings = vec![];
+    let mut open = vec![];
+    let finish_open = |mut points: Vec<Point>, end: P| -> Result<Polygon> {
+        if !end.x.is_finite() || !end.y.is_finite() || end.x.abs().max(end.y.abs()) > 100_000. {
+            return Err(bad());
+        }
+        points.push(Point::new((end.x * SCALE) as i64, (-end.y * SCALE) as i64));
+        Ok(Polygon::new(points))
+    };
     let mut points = vec![];
     let mut a = P::default();
     let mut start = a;
@@ -40,7 +48,7 @@ fn profiles(path: &usvg::Path, budget: &mut usize) -> Result<Vec<Polygon>> {
         let (b, c, d) = match segment {
             PathSegment::MoveTo(p) => {
                 if !points.is_empty() {
-                    return Err(bad());
+                    open.push(finish_open(std::mem::take(&mut points), a)?);
                 }
                 a = map(p);
                 start = a;
@@ -65,8 +73,7 @@ fn profiles(path: &usvg::Path, budget: &mut usize) -> Result<Vec<Polygon>> {
         }
     }
     if !points.is_empty() {
-        points.push(Point::new((a.x * SCALE) as i64, (-a.y * SCALE) as i64));
-        rings.push(Polygon::new(points));
+        open.push(finish_open(points, a)?);
     }
     if path.fill().is_none() {
         let stroke = path.stroke().ok_or_else(bad)?;
@@ -75,8 +82,15 @@ fn profiles(path: &usvg::Path, budget: &mut usize) -> Result<Vec<Polygon>> {
         if !width.is_finite() || width > 1e10 {
             return Err(bad());
         }
-        let end = if a == start { EndType::Joined } else { EndType::Square };
-        rings = offset_lines(&rings, width / 2., Join::new(JoinType::Miter, 2.), end, 0.);
+        let offset = |lines: &[Polygon], end| offset_lines(lines, width / 2., Join::new(JoinType::Miter, 2.), end, 0.);
+        rings = offset(&rings, EndType::Joined);
+        rings.extend(offset(&open, EndType::Square));
+        return Ok(union_ex_filled(&rings, FillRule::NonZero)
+            .into_iter()
+            .flat_map(|p| std::iter::once(p.contour).chain(p.holes))
+            .collect());
+    } else {
+        rings.extend(open);
     }
     Ok(rings)
 }

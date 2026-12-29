@@ -235,24 +235,25 @@ fn main() {
     }
 }
 
+#[cfg(test)]
+fn entries(data: &[u8]) -> Vec<(String, Vec<u8>)> {
+    use std::io::Read;
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(data)).unwrap();
+    (0..z.len())
+        .map(|i| {
+            let mut f = z.by_index(i).unwrap();
+            let mut b = Vec::new();
+            f.read_to_end(&mut b).unwrap();
+            (f.name().unwrap().into_owned(), b)
+        })
+        .collect()
+}
 #[test]
 fn reference_split_project() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/split.3mf");
     let p = load("bbs", &path).unwrap();
     assert_eq!(dump(&p), include_str!("fixtures/split.txt"));
     let bytes = store_bbs_3mf(&p, SaveStrategy::ZIP64).unwrap();
-    fn entries(data: &[u8]) -> Vec<(String, Vec<u8>)> {
-        use std::io::Read;
-        let mut z = zip::ZipArchive::new(std::io::Cursor::new(data)).unwrap();
-        (0..z.len())
-            .map(|i| {
-                let mut f = z.by_index(i).unwrap();
-                let mut b = Vec::new();
-                f.read_to_end(&mut b).unwrap();
-                (f.name().unwrap().into_owned(), b)
-            })
-            .collect()
-    }
     assert_eq!(entries(&bytes), entries(include_bytes!("fixtures/saved.3mf")));
 }
 
@@ -412,4 +413,19 @@ fn reference_draco() {
         store_drc(&obj.model.objects[0].volumes[0].mesh, 12, 0).unwrap(),
         include_bytes!("fixtures/vertices.drc")
     );
+}
+
+#[test]
+fn reference_prusa_mesh_export() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    let mut model = load("obj", &folder.join("vertices.obj")).unwrap().model;
+    model.objects[0].add_instance(Transformation::default());
+    let bytes = store_3mf(&model, Path::new("vertices.3mf"), false).unwrap();
+    assert_eq!(entries(&bytes), entries(include_bytes!("fixtures/vertices.3mf")));
+}
+
+#[test]
+fn zipper_layer_height_requires_existing_settings() {
+    let archive = ZipperArchive { config: "layerHeight=0.1\n".into(), ..Default::default() };
+    assert!(extract_profile(&archive, &mut Default::default()).is_err());
 }

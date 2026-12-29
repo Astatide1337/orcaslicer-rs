@@ -98,6 +98,10 @@ pub fn extract_profile(
                 && value.trim().parse::<f64>().is_ok()
             {
                 for k in ["layer_height", "initial_layer_height"] {
+                    // DynamicPrintConfig::set only updates an existing option.
+                    if !fallback.has(k) {
+                        return Err(bad());
+                    }
                     option(fallback, k, value.trim(), &mut ctx)?
                 }
             }

@@ -39,9 +39,7 @@ fn read(file: &str, hulls: Option<&mut Hulls>) -> std::result::Result<Model, Str
     }
     let mesh = match lower.rsplit_once('.').map_or("", |p| p.1) {
         kind @ ("stl" | "oltp") => {
-            let bytes = std::fs::read(path).map_err(|_| failed)?;
-            orca_mesh::TriangleMesh::from_stl_bytes(&bytes, true, if kind == "stl" { 80 } else { 256 })
-                .map_err(|_| failed)?
+            orca_project::read_stl(path, if kind == "stl" { 80 } else { 256 }).map_err(|_| failed)?
         }
         "obj" => orca_mesh::obj::load_obj(path).map_err(|_| failed)?.0,
         _ => return Err("Unknown file format: input file must have .stl, .obj, or .amf(.xml) extension.".into()),
