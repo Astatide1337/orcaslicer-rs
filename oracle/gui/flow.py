@@ -168,7 +168,7 @@ def drive():
             time.sleep(3)
             capture('prepare')
             if os.environ.get('ORCA_GUI_PARAMETERS'):
-                click(34, 358)
+                click(34, 380)
                 flush(.5)
                 for c in 'layer':
                     key(c)
@@ -176,14 +176,14 @@ def drive():
                 capture('parameter_search')
                 key('Escape')
                 flush(.6)
-                click(110, 358)
+                click(110, 380)
                 flush(.7)
                 capture('parameter_table')
                 return
             if os.environ.get('ORCA_GUI_LAYERS'):
-                click(970, 90)
+                click(748, 90)
                 capture('placement')
-                click(1010, 185)
+                click(788, 185)
                 flush(.8)
                 capture('layers')
                 click(693, 329)
