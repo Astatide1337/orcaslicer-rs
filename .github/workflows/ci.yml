@@ -33,3 +33,5 @@ jobs:
       - run: python3 oracle/device/compare.py --rust target/release/examples/device_replay
       - run: cargo build --release -p orca-cloud --example cloud_replay
       - run: python3 oracle/cloud/compare.py --rust target/release/examples/cloud_replay
+      - run: cargo build --release -p orca-geometry --example clip_z_replay
+      - run: python3 oracle/utils/clipz/compare.py --rust target/release/examples/clip_z_replay

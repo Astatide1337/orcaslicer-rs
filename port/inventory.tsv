@@ -77,7 +77,7 @@ src/libslic3r/Arrange.cpp	1468	partial	crates/arrange	oracle/arrange/run.sh orac
 src/libslic3r/Arrange.hpp	266	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh
 src/libslic3r/BeltBrim.cpp	602	todo		
 src/libslic3r/BeltBrim.hpp	178	todo		
-src/libslic3r/BeltGCode.cpp	51	todo		
+src/libslic3r/BeltGCode.cpp	51	ported	orca-export,orca-gcode	Exporter installs belt kinematics and normal lift, emits four belt header values, and applies the plate-relative forward origin transform in layer.rs
 src/libslic3r/BeltGCode.hpp	25	todo		
 src/libslic3r/BeltPurge.cpp	433	todo		
 src/libslic3r/BeltSliceStrategy.cpp	82	partial	crates/slices/src/belt.rs	oracle/belt/run.sh
@@ -122,8 +122,8 @@ src/libslic3r/Circle.cpp	633	partial	crates/geometry	oracle/geometry/run.sh orac
 src/libslic3r/Circle.hpp	147	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/ClipperUtils.cpp	1578	ported	crates/geometry/src/clip.rs,crates/geometry	oracle/clip/run.sh,oracle/geometry/regions.sh
 src/libslic3r/ClipperUtils.hpp	618	ported	crates/geometry/src/clip.rs,crates/geometry	oracle/clip/run.sh,oracle/geometry/regions.sh
-src/libslic3r/ClipperZUtils.cpp	80	todo		
-src/libslic3r/ClipperZUtils.hpp	160	todo		
+src/libslic3r/ClipperZUtils.cpp	80	verified	orca-geometry	oracle/utils/clipz seed 73847: exact Z-labelled paths, signed areas and intersection visitation
+src/libslic3r/ClipperZUtils.hpp	160	verified	orca-geometry	Label conversion, repeat-start behavior and intersection visitor compared by oracle/utils/clipz seed 73847
 src/libslic3r/Color.cpp	436	todo		
 src/libslic3r/Color.hpp	188	todo		
 src/libslic3r/ColorDecomposeRecipe.cpp	532	partial	crates/config/src/mixer/color.rs	oracle/config/run.sh; measured blend lookup only
