@@ -824,3 +824,7 @@ the walls. Restrict picked edge IDs to the measured rectangular extrusion
 case. Reject overlapping patterns and unsupported topology changes. A test
 name in the generated table counts only when its Rust scenario runs. The
 table reports scenario coverage, independently of the seeded C++ comparison.
+SVG edits load the embedded bytes after reopening a project. Generate a
+3MF part name from the volume allocation rather than copying an external
+path into the archive. Keep reflection and rotation on the volume, and
+use the same six projection frames and clipping limits as surface text.
