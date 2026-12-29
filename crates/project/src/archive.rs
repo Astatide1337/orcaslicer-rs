@@ -1,6 +1,7 @@
 //! Format/ZipperArchiveImport.cpp. Never extract member paths to disk.
 use super::*;
-pub(crate) const LIMIT: u64 = 256 << 20;
+/// The original has no limit. This one is the most that the XML reader takes, and stops archives that expand forever.
+pub(crate) const LIMIT: u64 = u32::MAX as u64;
 pub(crate) fn safe(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('/')
