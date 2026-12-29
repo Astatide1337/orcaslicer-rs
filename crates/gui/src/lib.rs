@@ -34,6 +34,7 @@ mod texture_library;
 pub use links::is_link;
 mod object_rules;
 mod operations;
+mod overrides;
 mod painting;
 mod parameters;
 mod plugins;
