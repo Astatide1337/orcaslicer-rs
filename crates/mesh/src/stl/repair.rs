@@ -14,7 +14,7 @@ fn unit(v: Vec3f) -> Vec3f {
     let length = (x * x + y * y + z * z).sqrt();
     if length < 1e-12 { [0.; 3] } else { v.map(|a| a * (1. / length) as f32) }
 }
-fn normal([a, b, c]: [Vec3f; 3]) -> Vec3f {
+pub(super) fn normal([a, b, c]: [Vec3f; 3]) -> Vec3f {
     unit(cross(sub(b, a), sub(c, a)))
 }
 fn dot([x, y, z]: Vec3f, [a, b, c]: Vec3f) -> f32 {
@@ -200,7 +200,7 @@ fn cleanup(facets: &mut Vec<Facet>, links: &mut Vec<Links>) {
         if links[i].iter().all(Option::is_none) { remove(facets, links, i) } else { i += 1 }
     }
 }
-fn repair(facets: &mut Vec<Facet>) -> Vec<Links> {
+fn repair(facets: &mut Vec<Facet>, from_file: bool) -> Vec<Links> {
     let mut min = [f32::MAX; 3];
     let mut max = [f32::MIN; 3];
     for p in facets.iter().flat_map(|f| f.v) {
@@ -221,14 +221,16 @@ fn repair(facets: &mut Vec<Facet>) -> Vec<Links> {
     connect(facets, &mut links, min, None);
     let open = |edges: &[Links]| edges.iter().flatten().any(Option::is_none);
     if open(&links) {
-        let mut t = f32::MAX;
+        // STEP builds stl_file in memory. Its shortest edge and bounding
+        // diameter remain zero, so stl_check_facets_nearby returns early.
+        let mut t = if from_file { f32::MAX } else { 0. };
         for f in facets.iter() {
             for j in 0..3 {
                 let [x, y, z] = sub(f.v[j], f.v[(j + 1) % 3]).map(f32::abs);
                 t = t.min(x.max(y.max(z)))
             }
         }
-        let inc = crate::squared_norm(sub(max, min)).sqrt() / 10000.;
+        let inc = if from_file { crate::squared_norm(sub(max, min)).sqrt() / 10000. } else { 0. };
         for _ in 0..2 {
             if !open(&links) {
                 break;
@@ -250,8 +252,8 @@ fn repair(facets: &mut Vec<Facet>) -> Vec<Links> {
     }
     links
 }
-pub(super) fn indexed(mut facets: Vec<Facet>, fix: bool) -> IndexedTriangleSet {
-    let links = if fix { repair(&mut facets) } else { vec![[None; 3]; facets.len()] };
+pub(super) fn indexed(mut facets: Vec<Facet>, fix: bool, from_file: bool) -> IndexedTriangleSet {
+    let links = if fix { repair(&mut facets, from_file) } else { vec![[None; 3]; facets.len()] };
     let mut vertices = Vec::new();
     let mut indices = vec![[usize::MAX; 3]; facets.len()];
     let mut visited = vec![0; facets.len()];

@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use crate::{MachineStatus, PrintParams};
+use crate::{MachineStatus, NozzleFlow, PrintParams};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConnectionMode {
@@ -59,6 +59,16 @@ impl Device {
         first.and(second)
     }
 
+    pub fn request_pa_history<T: Transport>(
+        &mut self,
+        transport: &mut T,
+        sequence: &mut i32,
+        query: PaHistoryQuery,
+    ) -> Result<(), DispatchError<T::Error>> {
+        self.status.calibration.request_pa_history();
+        self.send(transport, sequence, Command::PaHistory(query))
+    }
+
     pub fn send<T: Transport>(
         &self,
         transport: &mut T,
@@ -104,7 +114,16 @@ pub struct AmsFilamentSettings {
     pub color_type: i32,
 }
 
+pub struct PaHistoryQuery {
+    pub filament_id: String,
+    pub nozzle_diameter: f32,
+    pub extruder_id: Option<i32>,
+    pub nozzle_flow: Option<NozzleFlow>,
+    pub rack_nozzle: Option<(u32, String)>,
+}
+
 pub enum Command {
+    PaHistory(PaHistoryQuery),
     SetAmsFilament(AmsFilamentSettings),
     StopAmsDrying,
     Pause,
@@ -135,6 +154,27 @@ impl Command {
     pub fn message(self, sequence: i32) -> (Value, i32) {
         let sequence = sequence.to_string();
         let (command, mut fields) = match self {
+            Self::PaHistory(query) => {
+                let diameter = nozzle_diameter(query.nozzle_diameter);
+                let mut print = json!({"command":"extrusion_cali_get","sequence_id":sequence,
+                    "filament_id":query.filament_id,"nozzle_diameter":diameter});
+                if let Some(extruder_id) = query.extruder_id {
+                    print["extruder_id"] = json!(extruder_id);
+                }
+                if let Some(nozzle_flow) = query.nozzle_flow {
+                    let code = match nozzle_flow {
+                        NozzleFlow::Standard => 'S',
+                        NozzleFlow::E3dHighFlow => 'B',
+                        NozzleFlow::HighFlow | NozzleFlow::TpuHighFlow => 'H',
+                    };
+                    print["nozzle_id"] = json!(format!("H{code}00-{diameter}"));
+                }
+                if let Some((position, serial)) = query.rack_nozzle {
+                    print["nozzle_pos"] = json!(position);
+                    print["nozzle_sn"] = json!(serial);
+                }
+                return (json!({"print":print}), 0);
+            }
             Self::SetAmsFilament(settings) => {
                 let tray_id = if matches!(settings.ams_id, 254 | 255) { 254 } else { settings.slot_id };
                 let mut print = json!({
@@ -235,4 +275,11 @@ fn upgrade(command: &str, sequence: String, mut fields: Value) -> (Value, i32) {
     fields["sequence_id"] = json!(sequence);
     fields["src_id"] = json!(1);
     (json!({"upgrade": fields}), 0)
+}
+
+fn nozzle_diameter(diameter: f32) -> &'static str {
+    [(0.2, "0.2"), (0.4, "0.4"), (0.6, "0.6"), (0.8, "0.8")]
+        .into_iter()
+        .find_map(|(specific, name)| ((f64::from(diameter) - specific).abs() < f64::from(0.001_f32)).then_some(name))
+        .unwrap_or("0")
 }
