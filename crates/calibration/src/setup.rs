@@ -21,7 +21,7 @@ pub(crate) fn set(c: &mut Config, items: &[(&str, &str)]) -> Result<()> {
 pub(crate) fn first(c: &Config, k: &str) -> Result<f64> {
     c.floats(k).and_then(|v| v.first()).copied().ok_or_else(|| format!("Missing {k}"))
 }
-fn fill(c: &mut Config, k: &str, x: f64) {
+pub(crate) fn fill(c: &mut Config, k: &str, x: f64) {
     if let Some(opt) = c.get_mut(k) {
         match &mut opt.value {
             Value::Floats(v) => v.fill(x),
@@ -146,6 +146,9 @@ pub fn prepare(mode: Mode, presets: &Config, mut p: Params) -> Result<Project> {
     if right - left <= 10. || back <= front {
         return Err("Invalid printable area".into());
     }
+    if mode == PressurePattern {
+        return crate::pattern::prepare(settings, p);
+    }
     let mut model = load(mode, p.test_model, [(left + right) / 2., (front + back) / 2., 0.])?;
     let o = &mut model.objects[0];
     let n = first(c, "nozzle_diameter")?;
@@ -161,6 +164,7 @@ pub fn prepare(mode: Mode, presets: &Config, mut p: Params) -> Result<Project> {
     }
     let steps = (p.end - p.start) / p.step;
     match mode {
+        PressurePattern => unreachable!(),
         PressureLine => set(c, &[("overhang_reverse", "0"), ("precise_z_height", "0"), ("wipe_inward", "0")])?,
         PressureTower => {
             set(
@@ -335,5 +339,5 @@ macro_rules! commands {
         pub fn $name(presets:&Config,params:Params)->Result<Project>{prepare($mode,presets,params)}
     )*}
 }
-commands!(pressure_line=>PressureLine,pressure_tower=>PressureTower,temperature=>Temperature,max_volumetric_speed=>VolumetricSpeed,
+commands!(pressure_pattern=>PressurePattern,pressure_line=>PressureLine,pressure_tower=>PressureTower,temperature=>Temperature,max_volumetric_speed=>VolumetricSpeed,
     retraction=>Retraction,vfa=>Vfa,input_shaping_frequency=>Frequency,input_shaping_damping=>Damping,cornering=>Cornering);

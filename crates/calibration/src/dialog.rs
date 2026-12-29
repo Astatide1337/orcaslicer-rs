@@ -7,7 +7,7 @@ use super::{
 use orca_config::{DynamicConfig, Value, enums::GCodeFlavor};
 use orca_toolpath::Flow;
 
-fn junction(c: &DynamicConfig) -> bool {
+pub(crate) fn junction(c: &DynamicConfig) -> bool {
     c.enumeration::<GCodeFlavor>("gcode_flavor") == Some(GCodeFlavor::MarlinFirmware)
         && c.floats("machine_max_junction_deviation").and_then(|v| v.first()).is_some_and(|v| *v > 0.)
 }
@@ -15,7 +15,7 @@ fn junction(c: &DynamicConfig) -> bool {
 impl Mode {
     pub fn name(self) -> &'static str {
         match self {
-            PressureTower | PressureLine => "Pressure Advance Test",
+            PressureTower | PressureLine | PressurePattern => "Pressure Advance Test",
             Temperature => "Nozzle temperature test",
             VolumetricSpeed => "Max volumetric speed test",
             Retraction => "Retraction",
@@ -27,6 +27,8 @@ impl Mode {
     }
     pub fn defaults(self, c: &DynamicConfig, bowden: bool) -> Params {
         let (start, end, step) = match self {
+            PressurePattern if bowden => (0., 1., 0.05),
+            PressurePattern => (0., 0.08, 0.005),
             PressureTower | PressureLine if bowden => (0., 1., 0.02),
             PressureTower | PressureLine => (0., 0.1, 0.002),
             Temperature => (230., 190., 5.),
@@ -39,7 +41,7 @@ impl Mode {
             Cornering => (1., 15., 0.1),
         };
         let mut p = Params { start, end, step, ..Default::default() };
-        p.print_numbers = self == PressureLine;
+        p.print_numbers = matches!(self, PressureLine | PressurePattern);
         if self == Frequency {
             p.frequency_x = [15., 110.];
         }
@@ -55,7 +57,7 @@ impl Mode {
         let valid_step = s > 0. && b >= a + s;
         let axes = [p.frequency_x, p.frequency_y];
         let message = match self {
-            PressureTower | PressureLine if !(a >= 0. && s >= 0.001 && valid_step) => {
+            PressureTower | PressureLine | PressurePattern if !(a >= 0. && s >= 0.001 && valid_step) => {
                 "Please input valid values:\nStart PA: >= 0.0\nEnd PA: > Start PA\nPA step: >= 0.001"
             }
             Temperature if !(a.fract() == 0. && b.fract() == 0. && a <= 500. && b >= 155. && b <= a - 5.) => {

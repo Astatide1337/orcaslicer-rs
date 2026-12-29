@@ -51,6 +51,20 @@ FLOW
 FLOW
     sed -n '17305,17383p' "$plater"
     echo 'printer_config->set_key_value("resonance_avoidance",new ConfigOptionBool(false));'
+    echo 'break; } case CalibMode::Calib_PA_Pattern: {'
+    sed -n '16923,16926p' "$plater"
+    echo 'auto &print_config = c;'
+    sed -n '16944,16946p;16951,16967p;16971,17026p;17028,17032p;17036,17040p' "$plater" | sed '/find_optimal_PA_speed(/a\            c,'
+    echo 'const auto &full_config=c; bool is_bbl_machine=false;'
+    sed -n '17056,17064p;17073,17116p;17126,17130p;17136p' "$plater" | sed 's/cur_plate->get_origin()/Vec3d::Zero()/g'
+    cat <<'PATTERN'
+    auto &info = m.plates_custom_gcodes[0];
+    for (auto *obj: m.objects) {
+        auto next = pa_pattern.generate_custom_gcodes(c,false,*obj,Vec3d::Zero());
+        if (info.gcodes.empty()) info=std::move(next);
+        else for(size_t i=0;i<info.gcodes.size();++i) info.gcodes[i].extra+=next.gcodes[i].extra;
+    }
+PATTERN
     echo 'break; } default: abort(); }'
 } >"$out/setup.hpp"
 cp oracle/calibration/main.cpp "$out/"

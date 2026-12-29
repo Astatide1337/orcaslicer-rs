@@ -4,6 +4,7 @@
 #include <tbb/global_control.h>
 #include "Print.hpp"
 #include "CutUtils.hpp"
+#include "Arrange.hpp"
 #include "GCode.hpp"
 #include "Format/DRC.hpp"
 using namespace Slic3r;
@@ -34,6 +35,18 @@ int main(int argc, char **argv) {
         m = Model::read_from_file(argv[2], nullptr, nullptr, LoadStrategy::LoadModel | LoadStrategy::AddDefaultInstances);
         for (auto *obj: m.objects) obj->ensure_on_bed();
         m.center_instances_around_point(center);
+    } else if (params.mode == CalibMode::Calib_PA_Pattern) {
+        const auto bed=get_extents(c.option<ConfigOptionPoints>("printable_area")->values);
+        double side=0.1*bed.size().maxCoeff();
+        auto *cube=m.add_object();
+        cube->name="Cube";
+        cube->add_instance();
+        cube->add_volume(TriangleMesh(its_make_cube(side,side,side)))->name="Cube";
+        cube->config.set_key_value("extruder",new ConfigOptionInt(1));
+        cube->translate(-Vec3d::Constant(side/2));
+        cube->instances.front()->set_offset(Vec3d(center.x(),center.y(),0));
+        cube->ensure_on_bed();
+        if (params.test_model) {params.speeds={80,100};params.accelerations={500,1000};}
     } else {
         if (!load_drc(argv[2], &m)) return 1;
 
@@ -82,6 +95,8 @@ int main(int argc, char **argv) {
     dump(c,c.diff(before));
     dump(o->config.get(),o->config.get().keys());
     }
+    if (params.mode == CalibMode::Calib_PA_Pattern)
+        for (const auto &item:m.plates_custom_gcodes[0].gcodes) {write(item.print_z);out<<item.extra;}
     out.close();
     Print print;
     print.apply(m,c);

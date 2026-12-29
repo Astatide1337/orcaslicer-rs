@@ -403,7 +403,10 @@ impl Exporter<'_> {
         pair("print_bed_size", size(bed));
         let hull = &self.plate.first_layer_hull;
         let place = |p: &Point| [scale.unscaled(p.x) - origin[0], scale.unscaled(p.y) - origin[1]];
-        let points: Vec<_> = if self.pa_line() {
+        let points: Vec<_> = if matches!(self.calibration, Some((orca_calibration::Mode::PressurePattern, _))) {
+            let [[x, y], [u, v]] = bed;
+            vec![[x + 25., y + 25.], [u - 25., y + 25.], [u - 25., v - 25.], [x + 25., v - 25.]]
+        } else if self.pa_line() {
             let [x, _, _, long, width] = self.line_dimensions(bed);
             let x0 = x.max(bed[0][0] + 25.);
             let x1 = (x + 40. + long + width + 24.).min(bed[1][0] - 25.);

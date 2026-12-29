@@ -3,6 +3,7 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     PressureLine,
+    PressurePattern,
     PressureTower,
     Temperature,
     VolumetricSpeed,
@@ -24,6 +25,8 @@ pub struct Params {
     pub extruder: usize,
     pub test_model: usize,
     pub print_numbers: bool,
+    pub speeds: Vec<f64>,
+    pub accelerations: Vec<f64>,
     pub vfa_layer_height: f64,
     pub nozzle_based_resize: bool,
 }
@@ -40,6 +43,8 @@ impl Default for Params {
             extruder: 0,
             test_model: 0,
             print_numbers: false,
+            speeds: vec![],
+            accelerations: vec![],
             vfa_layer_height: 0.,
             nozzle_based_resize: true,
         }
@@ -47,8 +52,10 @@ impl Default for Params {
 }
 
 pub mod dialog;
+pub mod drawing;
 pub mod flow;
 mod model;
+mod pattern;
 mod setup;
 pub use setup::*;
 

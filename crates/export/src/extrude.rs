@@ -980,8 +980,10 @@ impl<'a> Exporter<'a> {
         let flow = self.flow(path, sloped.is_some());
         let speed = self.speed(path, sloped.is_some(), flow, speed)?;
         let (c, fi) = (self.c, self.fi());
-        let adaptive_pa = !matches!(self.calibration, Some((orca_calibration::Mode::PressureTower, _)))
-            && on(&c.adaptive_pressure_advance, fi)
+        let adaptive_pa = !matches!(
+            self.calibration,
+            Some((orca_calibration::Mode::PressureTower | orca_calibration::Mode::PressurePattern, _))
+        ) && on(&c.adaptive_pressure_advance, fi)
             && on(&c.enable_pressure_advance, fi);
         let run = Run {
             path,

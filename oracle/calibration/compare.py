@@ -14,7 +14,7 @@ work = Path(sys.argv[1]).resolve()
 seed, count = map(int, sys.argv[2:4])
 os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[:2])
 modes = {3: "tower_with_seam", 6: "temperature_tower", 7: "SpeedTestStructure",
-         8: "vfa", 9: "retraction_tower", 10: "fast_tower_test", 11: "fast_tower_test", 12: "SCV-V2", 1: "pressure_advance_test"}
+         8: "vfa", 9: "retraction_tower", 10: "fast_tower_test", 11: "fast_tower_test", 12: "SCV-V2", 1: "pressure_advance_test", 2: None}
 
 
 flow_models = ["flowrate-test-pass1", "flowrate-test-pass2", "Orca-LinearFlow", "Orca-LinearFlow_fine"]
@@ -29,12 +29,12 @@ def generate(r, mode, flow=None):
     flavor = r.choice(["klipper", "marlin2"])
     jd = 0.02 if flavor == "marlin2" and r.randrange(2) else 0
     start = r.randrange(2, 6)
-    ranges = {5: (0, 1, 0.1), 1: (0, start / 100, 0.002), 3: (0, start / 100, 0.01), 6: (210 + start * 5, 205 + start * 5, 5),
+    ranges = {5: (0, 1, 0.1), 2: (0, start / 100, 0.005), 1: (0, start / 100, 0.002), 3: (0, start / 100, 0.01), 6: (210 + start * 5, 205 + start * 5, 5),
               7: (start, start + 2, 1), 8: (start * 10, start * 10 + 10, 10),
               9: (0, start / 10, 0.1), 10: (start / 100, 1, 0.1), 11: (0, start / 10, 0.1),
               12: (0, 0.2 if jd else start * 2, 0.1)}
     a, b, step = ranges[mode]
-    return f"""{mode} {a} {b} {step} {r.randrange(2) if mode == 1 else test} {r.randrange(2)} 20 60 25 65 mzv
+    return f"""{mode} {a} {b} {step} {r.randrange(2) if mode in (1, 2) else test} {r.randrange(2)} 20 60 25 65 mzv
 gcode_flavor={flavor}
 layer_change_gcode=G92 E0
 machine_max_junction_deviation={jd}
@@ -58,7 +58,9 @@ def compare(case, mode, request):
     case.mkdir(exist_ok=True)
     source = case / "input"
     source.write_text(request)
-    if mode == 5:
+    if mode == 2:
+        model = "-"
+    elif mode == 5:
         model = root / "filament_flow" / (flow_models[int(request.split()[4])] + ".3mf")
     else:
         model = next(root.glob(f"*/{modes[mode]}.drc"))

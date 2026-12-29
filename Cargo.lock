@@ -385,7 +385,9 @@ name = "orca-calibration"
 version = "2.5.5"
 dependencies = [
  "flate2",
+ "orca-arrange",
  "orca-config",
+ "orca-gcode",
  "orca-geometry",
  "orca-mesh",
  "orca-model",

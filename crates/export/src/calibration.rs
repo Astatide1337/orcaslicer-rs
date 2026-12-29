@@ -28,6 +28,7 @@ impl Exporter<'_> {
         let range = [p.start, p.end];
         let writer = &mut self.writer;
         match mode {
+            PressurePattern => {}
             PressureLine => unreachable!("PA lines replace the layer stream"),
             PressureTower => out.push_str(&writer.set_pressure_advance(interpolate(range, p.step) as f64, -1)),
             Temperature => out.push_str(&writer.set_temperature(

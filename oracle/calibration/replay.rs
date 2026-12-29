@@ -11,6 +11,7 @@ fn setup(input: &str, resources: &std::path::Path) -> (Project, Vec<u8>) {
     let mode = match id {
         5 => PressureTower,
         1 => PressureLine,
+        2 => PressurePattern,
         3 => PressureTower,
         6 => Temperature,
         7 => VolumetricSpeed,
@@ -33,6 +34,10 @@ fn setup(input: &str, resources: &std::path::Path) -> (Project, Vec<u8>) {
         ..Default::default()
     };
     params.print_numbers = mode == PressureLine && params.test_model == 1;
+    if mode == PressurePattern && params.test_model != 0 {
+        params.speeds = vec![80., 100.];
+        params.accelerations = vec![500., 1000.];
+    }
     let mut c = DynamicConfig::full_print_config();
     let mut context = SubstitutionContext::new(SubstitutionRule::Disable);
     for line in lines {
@@ -81,6 +86,10 @@ fn setup(input: &str, resources: &std::path::Path) -> (Project, Vec<u8>) {
                 writeln!(out, "{k}={}", config.get(&k).unwrap().serialize().unwrap()).unwrap();
             }
         }
+    }
+    for item in &project.model.custom_gcode.gcodes {
+        out.extend(item.print_z.to_le_bytes());
+        out.extend(item.extra.as_bytes());
     }
     (project, out)
 }

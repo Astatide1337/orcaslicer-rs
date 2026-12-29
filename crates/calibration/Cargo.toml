@@ -16,3 +16,5 @@ orca-geometry.workspace = true
 orca-toolpath = { path = "../toolpath" }
 flate2 = "1"
 orca-project = { path = "../project" }
+orca-arrange = { path = "../arrange" }
+orca-gcode = { path = "../gcode" }
