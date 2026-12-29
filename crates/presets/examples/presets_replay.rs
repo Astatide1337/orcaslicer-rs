@@ -1,3 +1,5 @@
+#[path = "support/physical.rs"]
+mod physical;
 use orca_config::{SubstitutionContext, SubstitutionRule};
 use orca_presets::{Kind, PresetBundle, Result};
 use std::{collections::BTreeMap, io::Write, path::Path};
@@ -10,6 +12,9 @@ fn main() -> Result<()> {
         return orca_presets::AppConfig::load(&path)?.save(&path);
     }
     if a.len() == 4 {
+        if a[3] == "physical" {
+            return physical::replay(Path::new(&a[1]), std::io::stdin().lock(), out);
+        }
         let path = Path::new(&a[3]);
         let mut bundle = PresetBundle::default();
         if a[3].ends_with(".gcode") {

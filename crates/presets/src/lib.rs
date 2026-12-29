@@ -7,10 +7,12 @@ mod cache;
 mod collection;
 use cache::{Entry, Vendor};
 mod folder;
+mod physical;
 use orca_config::{
     DynamicConfig, SubstitutionContext, Value, escape::unescape_strings, keys::*, placeholder::PlaceholderParser,
     variants::is_filament_extruder_override_key,
 };
+pub use physical::{PhysicalPrinter, PhysicalPrinters};
 use serde_json::Value as Json;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -237,6 +239,7 @@ impl PrinterModel {
 #[derive(Debug)]
 pub struct PresetBundle {
     pub printers: PresetCollection,
+    pub physical_printers: PhysicalPrinters,
     pub filaments: PresetCollection,
     pub prints: PresetCollection,
     pub vendors: BTreeMap<String, VendorProfile>,

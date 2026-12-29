@@ -44,6 +44,8 @@ FirstFit uses libstdc++ introsort. Its sequential comparison checks the area rat
 
 ## 6. Reference defects that are not reproduced
 
+- **Removing a linked printer preset** (Preset.cpp). With two links, removing one passes the stored printer to save_printer, which moves the configuration onto itself. The reference writes a header-only file. Rust keeps the other link and host settings. It also refuses to delete a missing printer by name, since the reference can delete the next name in sorted order.
+
 These depend on undefined behavior or hang, so there is nothing to match. Each entry says what the port does instead.
 
 - **First-layer seam support distance** (`GCode/SeamPlacer.cpp`). The candidate constructor leaves `unsupported_dist` uninitialized. Only layers with a previous slice receive a value. Two one-core C++ replays of the 1,000 placement requests from seed 9958 with `ORCA_SEAM_TRACE_FIRST=1` differed on 636 of 4,006 first-layer reads. All seam choices, loop starts, later distances and scarf decisions matched. Rust initializes this distance to zero. The first layer cannot use a scarf.

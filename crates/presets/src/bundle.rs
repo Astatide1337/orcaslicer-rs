@@ -489,6 +489,7 @@ impl Default for PresetBundle {
         Self {
             project_config,
             printers: PresetCollection::default(),
+            physical_printers: PhysicalPrinters::default(),
             filaments: PresetCollection::default(),
             prints: PresetCollection::default(),
             vendors: BTreeMap::new(),
