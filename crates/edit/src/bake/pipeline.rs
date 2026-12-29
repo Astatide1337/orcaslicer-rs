@@ -11,7 +11,7 @@ fn update(p: &[V], ns: &mut [V]) {
     ns.fill(if l > 0. { n.map(|x| x / l) } else { [0., 0., 1.] })
 }
 impl Subdivision {
-    fn bottom(&mut self, z: f32) {
+    pub(crate) fn bottom(&mut self, z: f32) {
         let mut map = HashMap::new();
         let mut incidence: Vec<Vec<usize>> = vec![];
         for (i, (p, n)) in self.positions.chunks_exact_mut(3).zip(self.normals.chunks_exact_mut(3)).enumerate() {
@@ -62,6 +62,22 @@ pub fn pipeline(
     sample: impl FnMut(V, V, V) -> f32,
     mut running: impl FnMut() -> bool,
 ) -> Result<Subdivision, &'static str> {
+    let mut s = refine(mesh, excluded, length, cap, &mut running)?;
+    s.displace(settings, sample);
+    if !running() {
+        return Err("Bake cancelled");
+    }
+    s.bottom(settings.min_z);
+    Ok(s)
+}
+
+pub(crate) fn refine(
+    mesh: &Mesh,
+    excluded: &[bool],
+    length: f64,
+    cap: usize,
+    mut running: impl FnMut() -> bool,
+) -> Result<Subdivision, &'static str> {
     let mut s = subdivide(mesh, length, excluded, false, cap, |_| running())?;
     if !running() {
         return Err("Bake cancelled");
@@ -82,10 +98,5 @@ pub fn pipeline(
     if !running() {
         return Err("Bake cancelled");
     }
-    s.displace(settings, sample);
-    if !running() {
-        return Err("Bake cancelled");
-    }
-    s.bottom(settings.min_z);
     Ok(s)
 }

@@ -5,12 +5,13 @@ mod pipeline;
 mod regularize;
 use orca_mesh::IndexedTriangleSet as Mesh;
 pub use pipeline::pipeline;
+pub(crate) use pipeline::refine;
 use std::collections::{HashMap, HashSet};
 type Point = [f64; 3];
 type Key = [i64; 3];
 type Face = [usize; 3];
 type Edge = [usize; 2];
-fn key(p: Point) -> Key {
+pub(crate) fn key(p: Point) -> Key {
     p.map(|x| (f64::from(x as f32) * 1e5 + 0.5).floor() as i64)
 }
 fn add(a: Point, b: Point) -> Point {

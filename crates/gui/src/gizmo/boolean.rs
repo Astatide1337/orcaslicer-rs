@@ -52,7 +52,7 @@ impl Boolean {
     pub fn apply(&self, o: &mut ModelObject) -> Result<(), String> {
         let [Some(a), Some(b)] = self.operands else { return Err("Choose two parts".into()) };
         let op = [BooleanOp::Union, BooleanOp::Difference, BooleanOp::Intersection][self.operation];
-        let mesh = orca_edit::boolean_volumes(&o.volumes[a], &o.volumes[b], op, |_, _| true)?;
+        let mesh = orca_edit::boolean_volumes(&o.volumes[a], &o.volumes[b], op, crate::edit_worker::progress)?;
         if mesh.indices().is_empty() {
             return Err("Boolean result is empty".into());
         }
