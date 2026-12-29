@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+png = "0.18"
 orca-project = { path = "../project" }
 usvg = { version = "0.45.1", default-features = false }
 ttf-parser = "0.25.1"
@@ -50,4 +51,8 @@ test = true
 
 [[example]]
 name = "emboss_replay"
+test = true
+
+[[example]]
+name = "texture_replay"
 test = true

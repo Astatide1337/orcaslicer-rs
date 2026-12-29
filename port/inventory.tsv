@@ -577,8 +577,8 @@ src/libslic3r/TextureBake/TextureBakeRepair.cpp	241	todo
 src/libslic3r/TextureBake/TextureBakeRepair.hpp	54	todo		
 src/libslic3r/TextureBake/TextureBakeSubdivide.cpp	492	todo		
 src/libslic3r/TextureBake/TextureBakeSubdivide.hpp	99	todo		
-src/libslic3r/TextureDisplacement.cpp	5980	todo		
-src/libslic3r/TextureDisplacement.hpp	1354	todo		
+src/libslic3r/TextureDisplacement.cpp	5980	partial	crates/edit/src/texture.rs	oracle/edit/run.sh
+src/libslic3r/TextureDisplacement.hpp	1354	partial	crates/edit/src/texture.rs	oracle/edit/run.sh
 src/libslic3r/TexturePainting.cpp	758	partial	crates/project	oracle/formats/compare.py
 src/libslic3r/TexturePainting.hpp	137	partial	crates/project	oracle/formats/compare.py
 src/libslic3r/TextureToColor/Callbacks.hpp	15	todo		

@@ -327,3 +327,13 @@ mixed-case run differed on 350 of 400 words before correcting that start
 point. Font files stay in the read-only reference. Stored offline cases
 cover SVG contours and orthogonal projection. Live comparison also uses
 Sarabun-Medium.ttf for centered text.
+
+### Classic displacement
+
+The mesh remains in the local bake frame. Classic displacement keeps the
+original triangle order and evaluates a slot's paint through the existing
+strict triangle selector. Uniform subdivision is a separate operation
+performed before painting. Both C++ and Rust replay subdivide first and
+then mark the same triangles. The live driver explicitly disables the v2
+pipeline, which has separate topology, refinement and decimation rules.
+A cancelled Rust bake returns an error before the caller replaces its mesh.
