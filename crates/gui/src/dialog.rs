@@ -2,6 +2,9 @@
 use std::{io::ErrorKind, path::PathBuf, process::Command};
 
 pub fn open() -> Result<Option<PathBuf>, String> {
+    pick("*.3mf *.3MF *.stl *.STL *.obj *.OBJ *.gcode *.GCODE")
+}
+pub fn pick(filter: &str) -> Result<Option<PathBuf>, String> {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let mut helpers = ["kdialog", "zenity"];
     if desktop.contains("GNOME") {
@@ -9,7 +12,7 @@ pub fn open() -> Result<Option<PathBuf>, String> {
     }
     for helper in helpers {
         let mut cmd = Command::new(helper);
-        let filter = "*.3mf *.3MF *.stl *.STL *.obj *.OBJ";
+
         if helper == "kdialog" {
             cmd.args(["--getopenfilename", ".", filter]);
         } else {

@@ -54,5 +54,5 @@ fn main() {
     queue.submit([encoder.finish()]);
     buffer.map_async(MapMode::Read, .., |r| r.unwrap());
     device.poll(PollType::wait_indefinitely()).unwrap();
-    std::io::stdout().write_all(&buffer.slice(..).get_mapped_range().unwrap()).unwrap();
+    std::io::stdout().write_all(&buffer.slice(..).get_mapped_range()).unwrap();
 }

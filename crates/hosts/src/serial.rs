@@ -65,3 +65,15 @@ pub fn open_serial_port(path: &Path, baud: BaudRate) -> io::Result<File> {
     tcsetattr(&file, SetArg::TCSANOW, &settings)?;
     Ok(file)
 }
+
+/// Set the exact Linux baud rate, including firmware rates such as 250000.
+pub fn set_custom_baud_rate(port: &File, baud: u32) -> io::Result<()> {
+    use rustix::termios::{ControlModes, OptionalActions, SpecialCodeIndex, tcgetattr, tcsetattr};
+    let mut settings = tcgetattr(port)?;
+    settings.set_speed(baud)?;
+    settings.control_modes.insert(ControlModes::CLOCAL | ControlModes::CREAD);
+    settings.special_codes[SpecialCodeIndex::VMIN] = 1;
+    settings.special_codes[SpecialCodeIndex::VTIME] = 1;
+    tcsetattr(port, OptionalActions::Now, &settings)?;
+    Ok(())
+}
