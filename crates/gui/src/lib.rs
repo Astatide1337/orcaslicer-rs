@@ -60,6 +60,7 @@ mod publish;
 mod release_dialogs;
 mod render;
 mod rules;
+mod save_preset;
 mod scene;
 mod section;
 mod send;

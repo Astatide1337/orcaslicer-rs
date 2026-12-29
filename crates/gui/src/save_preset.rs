@@ -1,0 +1,392 @@
+//! SavePresetDialog.cpp and Tab::save_preset: name checks, project presets, detaching and the
+//! physical printer that follows a renamed printer preset.
+use crate::{
+    App,
+    profiles::{Dialog, Switch, kind_name},
+};
+use eframe::egui::*;
+use orca_config::defs::Mode;
+use orca_i18n::Language;
+use orca_presets::{Kind, PresetBundle, Result};
+use std::collections::BTreeSet;
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const UNUSABLE: &str = "<>[]:/\\|?*\"";
+const MODIFIED: &str = " (modified)";
+/// First layer and other layer bed temperatures in the order of BedType.
+const BEDS: [&str; 6] = ["cool", "eng", "hot", "textured", "textured_cool", "supertack"];
+
+/// The preset change that waits for the save, with the options to keep.
+pub type Next = Option<(Switch, BTreeSet<String>)>;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Physical {
+    Change,
+    Add,
+    Switch,
+}
+impl Form {
+    /// Save into the user folder under this name.
+    pub fn named(kind: Kind, name: &str) -> Self {
+        Self { kind, name: name.into(), project: false, detach: false, physical: Physical::Change, next: None }
+    }
+}
+pub struct Form {
+    pub kind: Kind,
+    pub name: String,
+    pub project: bool,
+    pub detach: bool,
+    pub physical: Physical,
+    pub next: Next,
+}
+/// "Temperature Safety Check", shown before a filament is saved.
+pub struct Warning {
+    text: String,
+    silence: bool,
+    form: Form,
+    /// Save without asking for a name.
+    direct: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Status {
+    Valid,
+    Warning(String),
+    Invalid(String),
+}
+
+pub fn check_name(b: &PresetBundle, kind: Kind, name: &str, cat: &Language) -> Status {
+    use Status::*;
+    let tr = |s: &str| cat.tr(s).to_owned();
+    let coll = b.collection(kind);
+    if name.contains(|c| UNUSABLE.contains(c)) {
+        return Invalid(format!("{}\n{} {UNUSABLE}", tr("Name is invalid;"), tr("illegal characters:")));
+    }
+    if name.contains(MODIFIED) {
+        return Invalid(format!("{}\n{}\n\t{MODIFIED}", tr("Name is invalid;"), tr("illegal suffix:")));
+    }
+    if matches!(name, "Default Setting" | "Default Filament" | "Default Printer") {
+        return Invalid(tr("Name is unavailable."));
+    }
+    let compatible = |p: &orca_presets::Preset| {
+        kind == Kind::Machine
+            || b.printers.edited.as_ref().is_none_or(|m| p.compatible_with(m))
+                && (kind != Kind::Filament || b.prints.edited.as_ref().is_none_or(|m| p.compatible_with(m)))
+    };
+    let selected = coll.edited.as_ref().map_or("", |p| &p.name);
+    if let Some(p) = coll.presets.get(name) {
+        if p.vendor.is_some() {
+            return Invalid(tr("Overwriting a system profile is not allowed."));
+        }
+        if name != selected {
+            let text = if compatible(p) {
+                "Preset \"%1%\" already exists."
+            } else {
+                "Preset \"%1%\" already exists and is incompatible with the current printer."
+            };
+            return Warning(format!(
+                "{}\n{}",
+                cat.tr(text).replace("%1%", name),
+                tr("Please note that saving will overwrite the current preset.")
+            ));
+        }
+    }
+    if name.is_empty() {
+        return Invalid(tr("The name field is not allowed to be empty."));
+    }
+    if name.contains(|c: char| c.is_ascii_control()) {
+        return Invalid(format!("{}\n{}", tr("Name is invalid;"), tr("control characters are not allowed.")));
+    }
+    // Windows reserves its device names with any extension.
+    let base = name.split('.').next().unwrap_or_default().trim_end_matches(' ').to_ascii_uppercase();
+    let numbered = |p| base.strip_prefix(p).is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit());
+    if matches!(&*base, "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT") {
+        return Invalid(tr("The name is a reserved system name."));
+    }
+    if name.len() > 230 || name.encode_utf16().count() > 150 {
+        return Invalid(tr("The name is too long."));
+    }
+    if name.starts_with(' ') {
+        return Invalid(tr("The name is not allowed to start with a space."));
+    }
+    if name.ends_with(' ') {
+        return Invalid(tr("The name is not allowed to end with a space."));
+    }
+    let alias = coll.by_alias(name).find(|p| p.name == selected || compatible(p));
+    if alias.is_some_and(|p| p.name != name) {
+        return Invalid(tr("The name cannot be the same as a preset alias name."));
+    }
+    Valid
+}
+
+/// Pairs of first layer and other layer temperatures that are too far apart.
+fn temperature_pairs(b: &PresetBundle, cat: &Language) -> Option<String> {
+    let config = &b.filaments.edited.as_ref()?.config;
+    let labels = config.def().get("curr_bed_type")?.enum_labels;
+    let mut rules =
+        vec![("Nozzle", "nozzle_temperature_initial_layer".to_owned(), "nozzle_temperature".to_owned(), 30)];
+    for (bed, label) in BEDS.iter().zip(labels) {
+        rules.push((label, format!("{bed}_plate_temp_initial_layer"), format!("{bed}_plate_temp"), 15));
+    }
+    let mut pairs = String::new();
+    for (label, first, other, max) in rules {
+        let value = |key: &str| config.ints(key).and_then(|v| v.first()).copied().filter(|&v| v > 0);
+        let (Some(first), Some(other)) = (value(&first), value(&other)) else { continue };
+        let delta = (first - other).abs();
+        if delta > max {
+            let text = cat.tr(
+                " - %s:\n    %s first layer %d %s, other layers %d %s\n    %s max delta %d %s, current delta %d %s\n",
+            );
+            pairs.push_str(&fill(
+                text,
+                &[
+                    cat.tr(label),
+                    "•",
+                    &first.to_string(),
+                    "℃",
+                    &other.to_string(),
+                    "℃",
+                    "•",
+                    &max.to_string(),
+                    "℃",
+                    &delta.to_string(),
+                    "℃",
+                ],
+            ));
+        }
+    }
+    (!pairs.is_empty()).then(|| {
+        [
+            cat.tr("Some first-layer and other-layer temperature pairs exceed safety limits.\n"),
+            cat.tr("\nInvalid pairs:\n"),
+            &pairs,
+            cat.tr("\nYou can go back to edit values, or continue if this is intentional."),
+            cat.tr("\n\nContinue anyway?"),
+        ]
+        .concat()
+    })
+}
+/// Put the values at the `%s` and `%d` places in turn.
+fn fill(text: &str, values: &[&str]) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    for value in values {
+        let Some(i) = [rest.find("%s"), rest.find("%d")].into_iter().flatten().min() else { break };
+        out.push_str(&rest[..i]);
+        out.push_str(value);
+        rest = &rest[i + 2..];
+    }
+    out + rest
+}
+
+impl App {
+    /// Tab::save_preset. A preset change saves the user's own preset under its name without asking.
+    pub fn request_save(&mut self, kind: Kind, next: Next) -> Result<()> {
+        let b = self.settings.bundle.as_ref().ok_or("No preset selected")?;
+        let coll = b.collection(kind);
+        let p = coll.selected()?;
+        let own = p.vendor.is_none();
+        let direct = own && next.is_some();
+        let mut name =
+            if own { p.name.clone() } else { format!("{} - {}", p.name, self.cat.context("PresetName", "Copy")) };
+        if !direct && name.to_ascii_lowercase().ends_with(".ini") {
+            name.truncate(name.len() - 4);
+        }
+        let project = coll.is_embedded(&p.name);
+        let silenced = self.settings.profiles.silenced.contains(&p.name);
+        let warning = (kind == Kind::Filament && !silenced && !coll.dirty_options().is_empty())
+            .then(|| temperature_pairs(b, &self.cat))
+            .flatten();
+        let form = Form { kind, name, project, detach: false, physical: Physical::Change, next };
+        if let Some(text) = warning {
+            self.settings.profiles.modal = Some(Dialog::Temperatures(Warning { text, silence: false, form, direct }));
+            Ok(())
+        } else if direct {
+            self.finish_save(form)
+        } else {
+            self.settings.profiles.modal = Some(Dialog::Save(form));
+            Ok(())
+        }
+    }
+    pub fn answer_temperatures(&mut self, w: Warning, answer: &str) -> Result<()> {
+        if w.silence
+            && let Some(b) = &self.settings.bundle
+        {
+            let name = b.filaments.selected()?.name.clone();
+            self.settings.profiles.silenced.insert(name);
+        }
+        if answer != "Continue" {
+            return Ok(());
+        }
+        if w.direct {
+            return self.finish_save(w.form);
+        }
+        self.settings.profiles.modal = Some(Dialog::Save(w.form));
+        Ok(())
+    }
+    pub fn finish_save(&mut self, form: Form) -> Result<()> {
+        let b = self.settings.bundle.as_mut().ok_or("No preset selected")?;
+        if let Status::Invalid(text) = check_name(b, form.kind, &form.name, &self.cat) {
+            return Err(text.into());
+        }
+        let coll = b.collection_mut(form.kind);
+        let original = coll.selected()?.clone();
+        if let Some((_, keys)) = &form.next {
+            let mut filtered = coll.find(&original.name).ok_or("Unknown preset")?.config.clone();
+            filtered.apply_only(&original.config, keys.iter().map(String::as_str), true)?;
+            coll.edited.as_mut().unwrap().config = filtered;
+        }
+        if let Err(e) = self.settings.save_preset(&form) {
+            self.settings.bundle.as_mut().unwrap().collection_mut(form.kind).edited = Some(original);
+            return Err(e);
+        }
+        self.settings.persist(&mut self.desktop)?;
+        if let Some((s, _)) = form.next { self.choose(s, true) } else { self.refresh_profiles() }
+    }
+    pub fn save_form(&self, ui: &mut Ui, form: &mut Form) -> Option<&'static str> {
+        let b = self.settings.bundle.as_ref()?;
+        let coll = b.collection(form.kind);
+        ui.heading(self.tr("Save preset"));
+        ui.label(self.tr("Save %s as").replace("%s", self.cat.tr(kind_name(form.kind))));
+        let edit = ui.add(TextEdit::singleline(&mut form.name).desired_width(f32::INFINITY));
+        let status = check_name(b, form.kind, &form.name, &self.cat);
+        if let Status::Warning(text) | Status::Invalid(text) = &status {
+            ui.colored_label(Color32::from_rgb(255, 111, 0), text);
+        }
+        let printer = b.physical_printers.selected_full_name();
+        if form.kind == Kind::Machine
+            && let Some((label, old)) = printer.split_once(" * ")
+            && old != form.name
+        {
+            let fill = |s: &str| self.tr(s).replace("%1%", label).replace("%2%", old).replace("%3%", &form.name);
+            ui.strong(fill("Printer \"%1%\" is selected with preset \"%2%\""));
+            ui.group(|ui| {
+                ui.strong(
+                    self.tr("Please choose an action with \"%1%\" preset after saving.").replace("%1%", &form.name),
+                );
+                let choices = [
+                    (Physical::Change, fill("For \"%1%\", change \"%2%\" to \"%3%\" ")),
+                    (
+                        Physical::Add,
+                        self.tr("For \"%1%\", add \"%2%\" as a new preset")
+                            .replace("%1%", label)
+                            .replace("%2%", &form.name),
+                    ),
+                    (Physical::Switch, self.tr("Simply switch to \"%1%\"").replace("%1%", &form.name)),
+                ];
+                for (value, text) in choices {
+                    ui.radio_value(&mut form.physical, value, text);
+                }
+            });
+        }
+        // An existing preset stays where it is.
+        let mut project = form.project;
+        let existing = coll.presets.contains_key(&form.name);
+        if existing {
+            project = coll.is_embedded(&form.name);
+        }
+        ui.add_enabled_ui(!existing, |ui| {
+            ui.radio_value(&mut project, false, self.tr("User Preset"));
+            ui.radio_value(&mut project, true, self.tr("Preset Inside Project"));
+        });
+        form.project = project;
+        if self.desktop.effective_mode() == Mode::Develop
+            && let Ok(p) = coll.selected()
+        {
+            let parent = if p.vendor.is_some() { &p.name } else { p.inherits() };
+            let text = if parent.is_empty() { "Save without parent" } else { "Detach from parent" };
+            ui.checkbox(&mut form.detach, self.tr(text)).on_hover_text(self.tr("Copies all inherited values from the parent into this preset and removes the parent relationship. Presets compatible only with the parent may become unsupported."));
+            if parent.is_empty() {
+                ui.weak(self.tr("Unique preset"))
+                    .on_hover_text(self.tr("This preset does not inherit from another preset."));
+            } else {
+                ui.weak(parent).on_hover_text(self.tr("Parent preset"));
+            }
+        }
+        let valid = !matches!(status, Status::Invalid(_));
+        let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        let mut answer = (valid && enter).then_some("OK");
+        ui.horizontal(|ui| {
+            if ui.add_enabled(valid, Button::new(self.tr("OK"))).clicked() {
+                answer = Some("OK");
+            }
+            if ui.button(self.tr("Cancel")).clicked() {
+                answer = Some("Cancel");
+            }
+        });
+        answer
+    }
+    pub fn temperature_form(&self, ui: &mut Ui, w: &mut Warning) -> Option<&'static str> {
+        ui.heading(self.tr("Temperature Safety Check"));
+        ui.label(&w.text);
+        ui.checkbox(&mut w.silence, self.tr("Don't warn again for this preset"));
+        ui.horizontal(|ui| {
+            if ui.button(self.tr("Continue")).clicked() {
+                Some("Continue")
+            } else {
+                ui.button(self.cat.context("Navigation", "Back")).clicked().then_some("Cancel")
+            }
+        })
+        .inner
+    }
+}
+
+impl crate::settings::Settings {
+    pub fn save_preset(&mut self, form: &Form) -> Result<()> {
+        let b = self.bundle.as_mut().ok_or("No preset selected")?;
+        let (kind, name) = (form.kind, &form.name);
+        let old = b.collection(kind).selected()?.clone();
+        // A copy of a system filament must not be allowed for all printers by accident.
+        if kind == Kind::Filament
+            && old.vendor.is_some()
+            && let Some(p) = &b.printers.edited
+        {
+            let base = if p.vendor.is_none() && !p.inherits().is_empty() { p.inherits() } else { &p.name };
+            let base = vec![base.to_owned()];
+            let config = &mut b.filaments.edited.as_mut().unwrap().config;
+            if config.strings("compatible_printers").is_some_and(<[_]>::is_empty) {
+                config.insert("compatible_printers", orca_config::Value::Strings(base));
+            }
+        }
+        let dir = self.profiles.user.join(kind.name());
+        let coll = b.collection_mut(kind);
+        let existed = coll.presets.contains_key(name);
+        if form.project {
+            coll.save_in_project(name, VERSION, form.detach)?;
+        } else {
+            coll.save_current_preset(&dir, name, VERSION, form.detach)?;
+            coll.mark_sync(&dir, name, if existed { "update" } else { "create" })?;
+        }
+        if kind == Kind::Filament {
+            for item in &mut b.filament_names {
+                if item == &old.name {
+                    item.clone_from(name);
+                }
+            }
+        }
+        let full = b.physical_printers.selected_full_name();
+        if kind == Kind::Machine
+            && let Some((label, preset)) = full.split_once(" * ")
+            && preset != name
+        {
+            if form.physical == Physical::Switch {
+                b.physical_printers.unselect();
+            } else {
+                let mut printer = b.physical_printers.printers()[label].clone();
+                if form.physical == Physical::Change {
+                    printer.preset_names.remove(preset);
+                }
+                if printer.preset_names.insert(name.clone()) {
+                    let dir =
+                        self.profiles.data.as_ref().ok_or("Missing user data directory")?.join("physical_printer");
+                    b.physical_printers.save(&dir, label, printer, None)?;
+                }
+                b.physical_printers.select(&format!("{label} * {name}"));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

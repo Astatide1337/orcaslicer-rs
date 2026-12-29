@@ -5,7 +5,7 @@ use orca_config::{
     defs::GuiType,
     variants::{self, Columns},
 };
-use std::io::Write;
+use std::{io::Write, path::PathBuf};
 
 impl Kind {
     pub(crate) fn columns(self) -> Columns<'static> {
@@ -30,6 +30,18 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 pub(super) fn local_info(id: &str, base: &str) -> String {
     format!("sync_info = \nuser_id = \nsetting_id = {id}\nbase_id = {base}\nupdated_time = 0\n")
+}
+/// Replace one field of an .info file, keeping the others.
+fn set_info(path: &Path, text: &str, key: &str, value: &str) -> Result<()> {
+    let mut out = String::new();
+    for line in text.lines() {
+        match line.split_once('=') {
+            Some((k, _)) if k.trim() == key => out.push_str(&format!("{key} = {value}")),
+            _ => out.push_str(line),
+        }
+        out.push('\n');
+    }
+    write_atomic(path, out.as_bytes())
 }
 
 fn user_alias(kind: Kind, name: &str, config: &DynamicConfig) -> String {
@@ -202,26 +214,84 @@ impl PresetCollection {
         }
         Ok(delta)
     }
-    /// Save relative to a type directory, placing parentless profiles in base/.
+    /// Where the files of a user preset are: parentless ones belong in base/, but may have been
+    /// detached in place.
+    pub fn user_folder(&self, dir: &Path, name: &str) -> PathBuf {
+        let root = self.presets.get(name).is_none_or(|p| p.inherits().is_empty());
+        let base = dir.join("base");
+        let (first, second) = if root { (base, dir.to_owned()) } else { (dir.to_owned(), base) };
+        let file = format!("{name}.json");
+        if !first.join(&file).exists() && second.join(file).exists() { second } else { first }
+    }
+    /// Save relative to a type directory, placing parentless profiles in base/. Taking the name of
+    /// another user preset replaces it by one made afresh, which keeps its cloud profile.
     pub fn save_current_preset(&mut self, dir: &Path, name: &str, version: &str, detach: bool) -> Result<()> {
         let p = self.selected()?;
-        if detach || (name == p.name && p.inherits().is_empty()) {
-            self.save_as(&dir.join("base"), name, version, detach)
-        } else {
-            self.save_as(dir, name, version, detach)
+        let same = name == p.name;
+        let root = detach || p.inherits().is_empty() && (same || self.embedded.contains_key(&p.name));
+        let fresh = if root { dir.join("base") } else { dir.to_owned() };
+        if !self.presets.contains_key(name) {
+            return self.save_as(&fresh, name, version, detach);
         }
+        let old = self.user_folder(dir, name);
+        if same {
+            // A preset without a parent hands its new values to the presets made from it.
+            let children = self
+                .presets
+                .values()
+                .filter(|c| root && c.vendor.is_none() && c.inherits() == name && !self.embedded.contains_key(&c.name))
+                .map(|c| Ok((c.name.clone(), self.delta(c)?)))
+                .collect::<Result<Vec<_>>>()?;
+            self.save_as(&old, name, version, detach)?;
+            for (child, delta) in children {
+                let kind = self.presets[&child].kind;
+                let config = self.resolve(kind, child.clone(), delta, String::new())?.config;
+                if let Some(p) = self.presets.get_mut(&child) {
+                    p.config = config;
+                }
+            }
+            return Ok(());
+        }
+        let info = old.join(format!("{name}.info"));
+        let cloud = fs::read_to_string(&info).unwrap_or_default();
+        self.save_as(&fresh, name, version, detach)?;
+        if old != fresh {
+            for path in [old.join(format!("{name}.json")), info] {
+                if path.try_exists()? {
+                    fs::remove_file(path)?;
+                }
+            }
+        }
+        if !cloud.is_empty() {
+            let base = self.find(self.presets[name].inherits()).map_or("", |p| p.setting_id.as_str());
+            set_info(&fresh.join(format!("{name}.info")), &cloud, "base_id", base)?;
+        }
+        Ok(())
     }
-
-    /// Save into an explicit destination directory.
-    pub fn save_as(&mut self, dir: &Path, name: &str, version: &str, detach: bool) -> Result<()> {
-        if !valid_name(name) || self.embedded.contains_key(name) || self.find(name).is_some_and(|p| p.vendor.is_some())
-        {
+    /// Record what the next cloud synchronization has to do with a user preset.
+    pub fn mark_sync(&self, dir: &Path, name: &str, what: &str) -> Result<()> {
+        let path = self.user_folder(dir, name).join(format!("{name}.info"));
+        set_info(&path, &fs::read_to_string(&path)?, "sync_info", what)
+    }
+    /// Keep the edited preset in the open project instead of the user folder.
+    pub fn save_in_project(&mut self, name: &str, version: &str, detach: bool) -> Result<()> {
+        if !valid_name(name) || self.presets.contains_key(name) && !self.embedded.contains_key(name) {
             return Err("invalid or protected preset name".into());
         }
+        let p = self.derive(name, detach)?;
+        self.embedded.entry(name.into()).or_insert_with(|| version.into());
+        self.presets.insert(name.into(), p.clone());
+        self.edited = Some(p);
+        Ok(())
+    }
+    /// The edited preset under a name of the user's own.
+    fn derive(&self, name: &str, detach: bool) -> Result<Preset> {
         let mut p = self.selected()?.clone();
         let parent = if detach {
             String::new()
-        } else if p.vendor.is_some() || (p.name != name && p.inherits().is_empty()) {
+        } else if p.vendor.is_some()
+            || (p.name != name && p.inherits().is_empty() && !self.embedded.contains_key(&p.name))
+        {
             p.name.clone()
         } else {
             p.inherits().to_owned()
@@ -232,6 +302,16 @@ impl PresetCollection {
         p.renamed_from.clear();
         p.setting_id = self.presets.get(name).map(|p| p.setting_id.clone()).unwrap_or_default();
         p.excluded_from.clear();
+        Ok(p)
+    }
+
+    /// Save into an explicit destination directory.
+    pub fn save_as(&mut self, dir: &Path, name: &str, version: &str, detach: bool) -> Result<()> {
+        if !valid_name(name) || self.embedded.contains_key(name) || self.find(name).is_some_and(|p| p.vendor.is_some())
+        {
+            return Err("invalid or protected preset name".into());
+        }
+        let p = self.derive(name, detach)?;
         let path = dir.join(format!("{name}.json"));
         let info = path.with_extension("info");
         let base_id = self.find(p.inherits()).map_or("", |parent| parent.setting_id.as_str());
@@ -421,6 +501,37 @@ mod tests {
         c.load_user(Kind::Process, &dir.join("Loose.json"), &mut ctx)?;
         assert_eq!(c.presets["Loose"].inherits(), "");
         assert_eq!(c.presets["Loose"].config.int("wall_loops"), Some(8));
+        // A child follows its parentless parent; replacing a preset keeps its cloud profile.
+        c.save_current_preset(&dir, "Child", "2.5.5", false)?;
+        assert_eq!(c.selected()?.inherits(), "Loose");
+        c.edited.as_mut().unwrap().config.insert("top_shell_layers", Value::Int(9));
+        c.save_current_preset(&dir, "Child", "2.5.5", false)?;
+        c.select("Loose", true)?;
+        c.edited.as_mut().unwrap().config.insert("wall_loops", Value::Int(11));
+        c.save_current_preset(&dir, "Loose", "2.5.5", false)?;
+        assert_eq!(c.presets["Child"].config.int("wall_loops"), Some(11));
+        assert_eq!(c.presets["Child"].config.int("top_shell_layers"), Some(9));
+        assert!(dir.join("Loose.json").exists() && !dir.join("base/Loose.json").exists());
+        let info = "sync_info = \nuser_id = u\nsetting_id = S1\nbase_id = B\nupdated_time = 7\n";
+        write_atomic(&dir.join("Child.info"), info.as_bytes())?;
+        c.presets.get_mut("Child").unwrap().setting_id = "S1".into();
+        c.select("Loose", true)?;
+        c.save_current_preset(&dir, "Child", "2.5.5", true)?;
+        assert!(!dir.join("Child.json").exists() && !dir.join("Child.info").exists());
+        c.mark_sync(&dir, "Child", "update")?;
+        assert_eq!(
+            fs::read_to_string(dir.join("base/Child.info"))?,
+            "sync_info = update\nuser_id = u\nsetting_id = S1\nbase_id = \nupdated_time = 7\n"
+        );
+        assert_eq!((c.selected()?.inherits(), &*c.selected()?.setting_id), ("", "S1"));
+        // A project preset writes nothing and is not the parent of its copies.
+        c.save_in_project("Inside", "2.5.5", true)?;
+        assert!(c.is_embedded("Inside") && !dir.join("base/Inside.json").exists());
+        assert!(c.save_in_project("Loose", "2.5.5", false).is_err());
+        c.save_current_preset(&dir, "Outside", "2.5.5", false)?;
+        assert_eq!(c.selected()?.inherits(), "");
+        c.delete(&dir.join("base"), "Outside")?;
+        fs::remove_dir_all(dir.join("base"))?;
         c.delete(&dir, "New")?;
         c.delete(&dir, "Loose")?;
         assert!(c.delete(&dir, "Base").is_err());

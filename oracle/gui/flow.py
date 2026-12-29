@@ -941,6 +941,27 @@ def drive():
                 flush(.7)
                 capture('plate_settings')
                 return
+            if os.environ.get('ORCA_GUI_SAVE'):
+                folder = root / 'OrcaSlicer/user/default/process'
+                click(300, 332)
+                flush(.7)
+                capture('save_form')
+                click(438, 463)
+                name = '0.20mm Standard @BBL A1 - Copy'
+                until(lambda: (folder / f'{name}.info').exists())
+                data = json.loads((folder / f'{name}.json').read_text())
+                info = (folder / f'{name}.info').read_text().splitlines()
+                if data['inherits'] != '0.20mm Standard @BBL A1' or info[0] != 'sync_info = create':
+                    raise RuntimeError(('Incorrect preset', data, info))
+                time.sleep(.7)
+                click(300, 332)
+                flush(.7)
+                click(700, 399)
+                key('space')
+                flush(.5)
+                capture('refused')
+                print('Preset saved as', name)
+                return
             if os.environ.get('ORCA_GUI_PRESETS'):
                 for i, label in enumerate(('printer', 'filament', 'compare', 'picker', 'sync')):
                     click(121, 265)
