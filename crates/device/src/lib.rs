@@ -10,10 +10,12 @@ mod camera;
 mod command;
 pub use camera::CameraState;
 mod decoder;
+mod dialogs;
 mod inventory;
 mod job;
 mod mapping;
 mod preflight;
+mod print_options;
 pub use preflight::{is_stringing_prone_filament, warns_cross_extruder, warns_smart_blob_auto};
 mod rack_mapping;
 pub use rack_mapping::{
@@ -33,9 +35,11 @@ pub use command::{
     AmsDryingRequest, AmsFilamentSettings, Command, ConnectionMode, Device, DispatchError, LightEffect, PaHistoryQuery,
     Transport,
 };
+pub use dialogs::{drying_error, skip_objects};
 pub use inventory::{AmsDrying, AmsInventory, AmsStation, AmsTray, backup_tray_ids};
 pub use job::PrintParams;
 pub use mapping::{Assignment, Filament, MappingOptions, Station, Tray, ams_filament_mapping};
+pub use print_options::{PrintOption, PrintOptions, Sensitivity};
 pub use resources::{Discovery, ErrorCatalog, PrinterConfig};
 pub use status::{FirmwareModule, HmsItem, MachineStatus, NozzleReading};
 pub use storage::{NozzleRackState, Storage};

@@ -278,6 +278,8 @@ LAN media accepts camera frames, lists and transfers storage files, deletes sele
 
 Multi-device accepts caller-owned LAN sessions. Select up to six printers, send the current plate in batches and inspect queued or sent tasks. No cloud queue, persistence or transfer progress.
 
+The LAN monitor exposes print options, AMS drying, part skipping for jobs submitted from the local sliced package, and firmware versions and updates. The headless device oracle matched 418 sequences with seed 61219 and count 32, including option packets and bitfields, drying status and blockers, skip limits and stop behavior, and firmware commands and progress. Run the desktop path with `ORCA_GUI_DIALOGS=1 python3 oracle/gui/flow.py OUTPUT`. Printer-side package retrieval, cloud release notes, and physical hardware remain open.
+
 Calibration includes manual project dialogs, X1 single-tray automatic calibration and pressure advance history over LAN. Multi-tray and dual nozzle wizard flows are open.
 
 Device includes temperature, fan, light, extrusion and speed controls, firmware, rack readings and session history. An optional LAN agent handles bed settings and media lists. Firmware installation and dynamic nozzle assignment remain open.

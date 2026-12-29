@@ -684,8 +684,8 @@ src/slic3r/GUI/3DBed.cpp	877	partial	crates/gui	oracle/gui/tables.py,cargo test 
 src/slic3r/GUI/3DBed.hpp	198	todo		
 src/slic3r/GUI/3DScene.cpp	2466	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/3DScene.hpp	601	todo		
-src/slic3r/GUI/AMSDryControl.cpp	1886	todo		
-src/slic3r/GUI/AMSDryControl.hpp	265	todo		
+src/slic3r/GUI/AMSDryControl.cpp	1886	partial	crates/gui/src/device/dialogs.rs	AMS2 and AMS-S availability, filament limits, timed commands and reported errors; graphics and progress animation open
+src/slic3r/GUI/AMSDryControl.hpp	265	partial	crates/gui/src/device/dialogs.rs	LAN drying form and live station state
 src/slic3r/GUI/AMSMaterialsSetting.cpp	2371	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/AMSMaterialsSetting.hpp	265	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/AMSSetting.cpp	809	todo		
@@ -865,8 +865,8 @@ src/slic3r/GUI/DeviceCore/DevNozzleRack.h	135	todo
 src/slic3r/GUI/DeviceCore/DevNozzleRackCtrl.cpp	290	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleSystem.cpp	609	partial	Codex	crates/device; legacy and modern nozzle readings
 src/slic3r/GUI/DeviceCore/DevNozzleSystem.h	200	todo		
-src/slic3r/GUI/DeviceCore/DevPrintOptions.cpp	440	todo		
-src/slic3r/GUI/DeviceCore/DevPrintOptions.h	143	todo		
+src/slic3r/GUI/DeviceCore/DevPrintOptions.cpp	440	partial	crates/device/src/print_options.rs	Reported detection settings and wire packets; idle-heating control open
+src/slic3r/GUI/DeviceCore/DevPrintOptions.h	143	partial	crates/device/src/print_options.rs	Print option capabilities and values
 src/slic3r/GUI/DeviceCore/DevPrintTaskInfo.cpp	1	todo		
 src/slic3r/GUI/DeviceCore/DevPrintTaskInfo.h	27	todo		
 src/slic3r/GUI/DeviceCore/DevStatus.cpp	35	todo		
@@ -1196,8 +1196,8 @@ src/slic3r/GUI/ParamsPanel.hpp	198	todo
 src/slic3r/GUI/PartPlate.cpp	9337	partial	crates/plates	oracle/plates/run.sh oracle/arrange/step.sh oracle/cli/arrange.py
 src/slic3r/GUI/PartPlate.hpp	1204	partial	crates/plates	oracle/plates/run.sh
 src/slic3r/GUI/PartSkipCommon.hpp	20	todo		
-src/slic3r/GUI/PartSkipDialog.cpp	1035	todo		
-src/slic3r/GUI/PartSkipDialog.hpp	173	todo		
+src/slic3r/GUI/PartSkipDialog.cpp	1035	partial	crates/gui/src/device/dialogs.rs	Sliced archive pick image and object IDs, selection limit and skip/stop; printer-side archive downloads open
+src/slic3r/GUI/PartSkipDialog.hpp	173	partial	crates/gui/src/device/dialogs.rs	LAN job selection and confirmation state
 src/slic3r/GUI/PhysicalPrinterDialog.cpp	847	partial	crates/gui/src/send.rs	oracle/gui/tables.py
 src/slic3r/GUI/PhysicalPrinterDialog.hpp	82	partial	crates/gui/src/send.rs	oracle/gui/tables.py
 src/slic3r/GUI/PlateSettingsDialog.cpp	770	partial	crates/gui	oracle/gui/flow.py,cargo test -p orca-gui
@@ -1234,8 +1234,8 @@ src/slic3r/GUI/PrimitiveSizeDialog.cpp	169	todo
 src/slic3r/GUI/PrimitiveSizeDialog.hpp	50	todo		
 src/slic3r/GUI/PrintHostDialogs.cpp	2289	partial	crates/gui/src/send.rs	oracle/gui/tables.py
 src/slic3r/GUI/PrintHostDialogs.hpp	315	partial	crates/gui/src/send.rs	oracle/gui/tables.py
-src/slic3r/GUI/PrintOptionsDialog.cpp	1913	todo		
-src/slic3r/GUI/PrintOptionsDialog.hpp	227	todo		
+src/slic3r/GUI/PrintOptionsDialog.cpp	1913	partial	crates/gui/src/device/dialogs.rs	Capability-gated options and LAN commands; printer parts editor open
+src/slic3r/GUI/PrintOptionsDialog.hpp	227	partial	crates/gui/src/device/dialogs.rs	Print options state and controls; printer parts editor open
 src/slic3r/GUI/Printer/BambuTunnel.h	160	todo		
 src/slic3r/GUI/Printer/PrinterFileSystem.cpp	1910	partial	crates/gui/src/device/controls.rs,crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py,oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/Printer/PrinterFileSystem.h	417	partial	crates/gui/src/device/controls.rs,crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py,oracle/gui/tables.py,oracle/gui/flow.py
@@ -1347,8 +1347,8 @@ src/slic3r/GUI/UnsavedChangesDialog.cpp	2649	partial	crates/gui/src/profiles.rs	
 src/slic3r/GUI/UnsavedChangesDialog.hpp	506	todo		
 src/slic3r/GUI/UpdateDialogs.cpp	409	todo		
 src/slic3r/GUI/UpdateDialogs.hpp	143	todo		
-src/slic3r/GUI/UpgradePanel.cpp	1989	todo		
-src/slic3r/GUI/UpgradePanel.hpp	334	todo		
+src/slic3r/GUI/UpgradePanel.cpp	1989	partial	crates/gui/src/device/dialogs.rs	LAN firmware versions, progress and confirmations; cloud release notes and model-specific accessory presentation open
+src/slic3r/GUI/UpgradePanel.hpp	334	partial	crates/gui/src/device/dialogs.rs	Firmware page and confirmation state
 src/slic3r/GUI/UserManager.cpp	82	todo		
 src/slic3r/GUI/UserManager.hpp	33	todo		
 src/slic3r/GUI/UserNotification.cpp	5	todo		

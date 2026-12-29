@@ -74,7 +74,8 @@ def drive():
                     archive.write(f'crates/gcode-viewer/tests/{name}.gcode', f'Metadata/plate_{plate}.gcode')
         env.pop('DBUS_SESSION_BUS_ADDRESS', None)
         env.update(XDG_CURRENT_DESKTOP='KDE', QT_QPA_PLATFORM='xcb', GDK_BACKEND='x11')
-        device = os.environ.get('ORCA_GUI_DEVICE')
+        dialogs = os.environ.get('ORCA_GUI_DIALOGS')
+        device = os.environ.get('ORCA_GUI_DEVICE') or dialogs
         if device:
             listener = socket.socket()
             listener.bind(('127.0.0.1', 0))
@@ -111,7 +112,7 @@ def drive():
                 # HMS.cpp selects its local resource by the three-byte device ID prefix.
                 printer.update(dev_id='093-loopback', dev_type='N2S')
                 client.sendall((json.dumps(printer) + '\n').encode())
-                def report(state):
+                def report(state, **overrides):
                     data = {'command': 'push_status', 'gcode_state': state, 'mc_percent': 45,
                             'bed_temper': 54.5, 'bed_target_temper': 55, 'nozzle_temper': 218,
                             'nozzle_target_temper': 220, 'chamber_temper': 32, 'fan_gear': 4210816,
@@ -123,6 +124,7 @@ def drive():
                                                        'tray_info_idx': 'GFL99', 'remain': 67,
                                                        'nozzle_temp_min': '190', 'nozzle_temp_max': '230',
                                                                  'tray_color': '00FF00FF'}, {'id': '2'}, {'id': '3'}]}]}}
+                    data.update(overrides)
                     client.sendall((json.dumps({'print': data}) + '\n').encode())
                 report('RUNNING')
                 if os.environ.get('ORCA_GUI_FLEET'):
@@ -717,6 +719,9 @@ def drive():
                 result, = root.glob('orca-gui-*/plate_1.gcode')
                 print(result.stat().st_size, 'calibration G-code bytes')
                 return
+            if dialogs:
+                click(105, 145)
+                key('KP_Add')
             click(690, 90)  # Arrange
             time.sleep(.5)
             capture('arranged')
@@ -756,6 +761,97 @@ def drive():
                             raise RuntimeError(('Fleet routing differs', reply))
                     second.close()
                     print('Two LAN jobs verified', job.stat().st_size)
+                    return
+                if dialogs:
+                    def dialog_report(state, **overrides):
+                        ams = {'id': '0', 'info': '3', 'display_name': 'Loopback AMS',
+                               'humidity_raw': '29', 'temp': '25.5', 'dry_time': 47, 'dry_sf_reason': []}
+                        ams.update(overrides.pop('unit', {}))
+                        report(state, cfg='0', fun=f'{(1 << 49) | (1 << 31):x}', fun2='24', aux='0', stat='0',
+                               xcam={'cfg': 1 << 20}, plate_idx=1, subtask_id='4242',
+                               ams={'ams_exist_bits': '1', 'tray_exist_bits': '0', 'ams': [ams]}, **overrides)
+
+                    def expect(section, **fields):
+                        raw = json.loads(stream.readline())
+                        payload = raw[section]
+                        if payload != fields:
+                            raise RuntimeError(('Dialog payload differs', raw, fields))
+
+                    dialog_report('IDLE')
+                    client.sendall((json.dumps({'info': {'command': 'get_version', 'module': [
+                        {'name': 'ota', 'sw_ver': '01.02.03.04'}, {'name': 'ams/0', 'sw_ver': '02.03.04.05'}]
+                    }}) + '\n').encode())
+                    click(415, 45)
+                    time.sleep(1)
+                    capture('dialogs_status')
+                    stream = client.makefile('rb')
+                    click(49, 587)
+                    capture('print_options')
+                    click(36, 133)
+                    expect('xcam', command='xcam_control_set', sequence_id='20000', module_name='plate_offset_switch',
+                           control=False, enable=False, print_halt=True)
+                    key('Escape')
+
+                    click(33, 427)
+                    click(39, 198)
+                    sent = json.loads(stream.readline())
+                    dialog_report('RUNNING', subtask_name=sent['params']['task_name'])
+                    flush(.6)
+                    click(137, 587)
+                    capture('skip_objects')
+                    pixel = subprocess.check_output(['convert', str(output / 'pick_1.png'),
+                                                     '-crop', '1x1+250+232', '-depth', '8', 'rgba:-'])
+                    if len(pixel) != 4 or pixel[3] != 255:
+                        raise RuntimeError('No object at the selected position in the sliced pick image')
+                    selected = int.from_bytes(pixel[:3], 'little')
+                    click(160, 250)
+                    click(43, 478)
+                    capture('skip_confirm')
+                    click(47, 513)
+                    expect('print', command='skip_objects', sequence_id='20001', obj_list=[selected])
+
+                    dialog_report('IDLE')
+                    flush(.6)
+                    click(261, 587)
+                    capture('drying_idle')
+                    click(39, 267)
+                    capture('drying_confirm')
+                    click(39, 286)
+                    expect('print', command='ams_filament_drying', sequence_id='20002', ams_id=0,
+                           mode=1, filament='PLA', temp=45, duration=12, humidity=0, rotate_tray=False,
+                           cooling_temp=50, close_power_conflict=False)
+                    dialog_report('IDLE', unit={'info': '400023', 'dry_sf_reason': [6],
+                                              'dry_setting': {'dry_filament': 'PLA', 'dry_temperature': 45,
+                                                              'dry_duration': 12}})
+                    flush(.6)
+                    capture('drying_active')
+                    click(40, 240)
+                    expect('print', command='ams_filament_drying', sequence_id='20003', ams_id=0,
+                           mode=0, filament='', temp=0, duration=0, humidity=0, rotate_tray=False,
+                           cooling_temp=0, close_power_conflict=False)
+                    dialog_report('IDLE', unit={'dry_sf_reason': [1, 2]})
+                    flush(.6)
+                    capture('drying_blocked')
+                    key('Escape')
+
+                    dialog_report('IDLE', upgrade_state={'status': 'IDLE', 'progress': '0', 'new_version_state': 1,
+                                                        'ota_new_version_number': '02.00.00.00'})
+                    click(579, 85)
+                    expect('info', command='get_version', sequence_id='20004')
+                    capture('firmware_available')
+                    click(60, 221)
+                    capture('firmware_confirm')
+                    click(48, 179)
+                    expect('upgrade', command='upgrade_confirm', sequence_id='20005', src_id=1)
+                    for _ in range(3):
+                        dialog_report('IDLE', upgrade_state={'status': 'FLASHING', 'progress': '42', 'dis_state': 2})
+                    flush(.6)
+                    capture('firmware_updating')
+                    dialog_report('IDLE', upgrade_state={'status': 'UPGRADE_SUCCESS', 'progress': '100', 'dis_state': 3})
+                    expect('info', command='get_version', sequence_id='20006')
+                    capture('firmware_finished')
+                    stream.close()
+                    print('Four device dialogs verified over LAN loopback')
                     return
                 if os.environ.get('ORCA_GUI_MEDIA'):
                     import base64

@@ -26,6 +26,7 @@ using namespace Slic3r;
 #include "rack.inc"
 #include "rack_replay.inc"
 #include "axis.inc"
+#include "dialogs.hpp"
 #include <fstream>
 
 json map_filaments(MachineObject& device, const json& input)
@@ -116,6 +117,9 @@ json calibration_state(const DevCalib& cali)
 
 json replay(const json& input)
 {
+    if (input.contains("print_dialog")) return PrintDialogReference::replay(input["print_dialog"]);
+    if (input.contains("skip_dialog")) return SkipDialogReference::replay(input["skip_dialog"]);
+    if (input.contains("dry_dialog")) return AmsReference::replay_dry_dialog(input["dry_dialog"]);
     if (input.contains("calibration_commands")) {
         MachineObject printer;
         MachineObject::m_sequence_id = input["sequence"];

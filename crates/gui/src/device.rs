@@ -4,6 +4,7 @@ use orca_device::{Command, ConnectionMode, Device, Discovery, ErrorCatalog, Prin
 use std::sync::mpsc::{Receiver, TryRecvError};
 mod ams;
 mod controls;
+mod dialogs;
 mod wizard;
 /// Optional printer-agent operations outside the MQTT command channel.
 /// Queue work immediately. Deliver LIST_INFO replies on the session report stream.
@@ -68,6 +69,7 @@ pub(super) struct Monitor {
     submitted: bool,
     hms: ErrorCatalog,
     controls: controls::Controls,
+    dialogs: dialogs::Dialogs,
     wizard: wizard::Wizard,
     blacklist: orca_device::FilamentBlacklist,
     stop: bool,
@@ -91,6 +93,7 @@ impl controls::Controls {
         if files {
             ui.selectable_value(&mut self.page, controls::Page::Media, cat.tr("Files"));
         }
+        ui.selectable_value(&mut self.page, controls::Page::Firmware, cat.tr("Firmware"));
     }
 }
 impl Monitor {
@@ -98,7 +101,12 @@ impl Monitor {
         report_trays(&self.device.status)
     }
     pub fn new(link: LanSession, root: &Path) -> Self {
-        let device = Device { id: link.printer.dev_id.clone(), mode: ConnectionMode::Lan, status: Default::default() };
+        let mut device = Device {
+            id: link.printer.dev_id.clone(),
+            mode: ConnectionMode::Lan,
+            status: orca_device::MachineStatus::default(),
+        };
+        device.status.lan_mode = true;
         let hms = link
             .printer
             .dev_id
@@ -107,6 +115,7 @@ impl Monitor {
             .unwrap_or_default();
         Self {
             wizard: Default::default(),
+            dialogs: dialogs::Dialogs::new(root, &link.printer.dev_type),
             controls: controls::Controls::new(root, &link.printer.dev_type),
             blacklist: orca_device::FilamentBlacklist::read(root).unwrap_or_default(),
             link,
@@ -147,6 +156,13 @@ impl Monitor {
                     self.device.status.apply(&json).map_err(|e| e.to_string())?;
                     self.controls.observe(&self.device.status);
                     self.live = !self.device.status.print_state.is_empty();
+                    if self.dialogs.parts.as_mut().is_some_and(|parts| !parts.observe(&self.device.status)) {
+                        self.dialogs.parts = None;
+                    }
+                    if self.live && self.device.status.firmware_refresh_requested {
+                        self.device.status.firmware_refresh_requested = false;
+                        self.send(Command::GetVersion)?;
+                    }
                     if matches!(self.device.status.print_state.as_str(), "RUNNING" | "PREPARE" | "PAUSE") {
                         self.submitted = false;
                     } else {
@@ -173,7 +189,18 @@ impl Monitor {
                 .set_chamber_light(&mut self.link, &mut self.sequence, effect)
                 .map_err(|e| format!("{e:?}"));
         }
-        self.device.send(&mut self.link, &mut self.sequence, c).map_err(|e| format!("{e:?}"))
+        if let Command::SetPrintOption(option, value, sensitivity) = c {
+            return self
+                .device
+                .set_print_option(&mut self.link, &mut self.sequence, option, value, sensitivity)
+                .map_err(|e| format!("{e:?}"));
+        }
+        let confirming_upgrade = matches!(c, Command::ConfirmUpgrade);
+        self.device.send(&mut self.link, &mut self.sequence, c).map_err(|e| format!("{e:?}"))?;
+        if confirming_upgrade {
+            self.device.status.upgrade.confirmation_sent();
+        }
+        Ok(())
     }
     fn start(&mut self, params: PrintParams) -> Result<(), String> {
         if self.submitted
@@ -183,7 +210,10 @@ impl Monitor {
         {
             return Err("Printer is not ready".into());
         }
+        let parts = dialogs::Parts::load(&params);
         self.device.start_print(&mut self.link, params).map_err(|e| format!("{e:?}"))?;
+        self.dialogs.parts = parts;
+        self.dialogs.skip = false;
         self.submitted = true;
         Ok(())
     }
@@ -195,6 +225,7 @@ impl Monitor {
         bundle: Option<&orca_presets::PresetBundle>,
     ) -> Result<(), String> {
         let s = &self.device.status;
+        let page_was_firmware = self.controls.page == controls::Page::Firmware;
         ui.horizontal(|ui| {
             ui.heading(&self.link.printer.dev_name);
             ui.weak(format!("LAN · {}", self.link.printer.dev_ip));
@@ -205,6 +236,13 @@ impl Monitor {
         if !self.live {
             ui.label(cat.tr(if self.disconnected { "Printer offline" } else { "Connecting…" }));
             self.mapping = None;
+            return Ok(());
+        }
+        if self.controls.page == controls::Page::Firmware {
+            let command = self.dialogs.firmware(ui, cat, s, &self.link.printer.dev_id);
+            if let Some(c) = command.or_else(|| (!page_was_firmware).then_some(Command::GetVersion)) {
+                self.send(c)?;
+            }
             return Ok(());
         }
         if self.controls.page == controls::Page::Media {
@@ -323,6 +361,49 @@ impl Monitor {
                 self.ams.show(ui, cat, s, bundle, idle && !self.submitted, &mut cmd);
             });
         });
+        ui.horizontal(|ui| {
+            if ui.button(cat.tr("Print Options")).clicked() {
+                self.dialogs.options = true;
+            }
+            if s.print_options.supports_skip
+                && ui
+                    .add_enabled(
+                        s.print_options.supports_task_media && matches!(s.print_state.as_str(), "RUNNING" | "PAUSE"),
+                        Button::new(cat.tr("Skip Objects")),
+                    )
+                    .clicked()
+            {
+                self.dialogs.skip = true;
+            }
+            for (id, ams) in
+                s.ams_inventory.stations.iter().filter(|(_, ams)| ams.supports_drying(s.supports_remote_dry))
+            {
+                let name = if ams.name.is_empty() { id } else { &ams.name };
+                if ui.button(format!("{} · {name}", cat.tr("AMS Drying"))).clicked() {
+                    self.dialogs.dry = Some(dialogs::Drying::new(id, s, bundle, &self.dialogs.filament_ids));
+                }
+            }
+        });
+        if ui.input(|input| input.key_pressed(Key::Escape)) {
+            self.dialogs.options = false;
+            self.dialogs.skip = false;
+            self.dialogs.dry = None;
+        }
+        if let Some(c) = self.dialogs.options(ui.ctx(), cat, s) {
+            cmd = Some(c);
+        }
+        if let Some(c) = self.dialogs.part_skip(ui.ctx(), cat, s) {
+            cmd = Some(c);
+        }
+        if let Some(dry) = self.dialogs.dry.as_mut() {
+            let (open, command) = dry.show(ui.ctx(), cat, s, bundle, &self.dialogs.filament_ids);
+            if !open {
+                self.dialogs.dry = None;
+            }
+            if command.is_some() {
+                cmd = command;
+            }
+        }
         if self.stop {
             let mut open = running;
             Window::new(cat.tr("Stop")).collapsible(false).open(&mut open).show(ui.ctx(), |ui| {

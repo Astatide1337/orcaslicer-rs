@@ -302,3 +302,40 @@ json replay_axis(const json& input) {
 }
 }
 """)
+
+# Print-option controls and bitfields use the pinned methods with a minimal owner.
+options = (core / "DevPrintOptions.cpp").read_text()
+options_commands = (
+    "command_xcam_control(std", "command_set_printing_option", "command_set_prompt_sound",
+    "command_set_filament_tangle_detect", "command_set_purify_air_at_print_end",
+    "command_set_snapshot_control", "command_smart_nozzle_blob_detect_mode",
+)
+option_methods = [function(options, "int DevPrintOptions::" + name) for name in options_commands]
+option_methods.extend(function(device, "void MachineObject::" + name) for name in
+                      ("command_set_door_open_check", "command_set_save_remote_print_file_to_storage"))
+option_methods += [function(device, "uint32_t MachineObject::get_flag_bits_no_border")]
+for idx in range(len(options_commands), len(option_methods)):
+    option_methods[idx] = option_methods[idx].replace("Slic3r::MachineObject::", "MachineObject::")
+option_methods.extend(function(options, "void DevPrintOptionsParser::" + name) for name in
+                      ("Parse(", "ParseDetectionV2_0", "ParseDetectionV2_1"))
+(destination / "print_dialog.inc").write_text("\n".join(option_methods))
+dry = (reference / "AMSDryControl.cpp").read_text()
+ams_header = (core / "DevFilaSystem.h").read_text()
+(destination / "dry_dialog.inc").write_text("\n".join([
+    function(dry, "wxString get_cannot_reason_text"),
+    function(dry, "wxString organize_cannot_reasons_text"),
+    function(dry, "bool AMSDryCtrWin::is_dry_ctr_idle(DevAms*"),
+    function((core / "DevFilaSystem.cpp").read_text(), "bool DevAms::IsSupportRemoteDry"),
+]))
+reason_enum = re.search(r"enum class CannotDryReason : int\s*\{.*?\};", ams_header, re.S)[0]
+ams = destination / "ams.hpp"
+ams.write_text(ams.read_text().replace("enum class CannotDryReason : int {};", reason_enum))
+skip = (reference / "PartSkipDialog.cpp").read_text()
+controls = function(skip, "void PartSkipDialog::UpdateApplyButtonStatus")
+controls = re.sub(r"^\s*m_apply_btn->SetStyle\([^\n]+\n", "\n", controls, flags=re.M)
+apply = function(skip, "void PartSkipDialog::OnApplyDialog")
+apply_body = apply[apply.index("    m_partskip_ids.clear();"):apply.index("    PartSkipConfirmDialog confirm_dialog")]
+send_body = apply[apply.index("            if (all_skipped) {", apply.index("if (confirm_dialog.ShowModal")):apply.index("            EndModal")]
+(destination / "skip_dialog.inc").write_text(controls + "\nvoid PartSkipDialog::apply() {\n"
+    + "if (!m_enable_apply_btn) return;\n" + apply_body + send_body + "}\n"
+    + function(skip, "bool PartSkipDialog::IsAllCanceled"))

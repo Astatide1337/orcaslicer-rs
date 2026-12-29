@@ -81,6 +81,19 @@ impl Device {
         self.send(transport, sequence, command)
     }
 
+    pub fn set_print_option<T: Transport>(
+        &mut self,
+        transport: &mut T,
+        sequence: &mut i32,
+        option: crate::PrintOption,
+        value: u8,
+        sensitivity: Option<crate::Sensitivity>,
+    ) -> Result<(), DispatchError<T::Error>> {
+        self.send(transport, sequence, Command::SetPrintOption(option, value, sensitivity))?;
+        self.status.print_options.record_change(option, value, sensitivity, crate::camera::now_seconds());
+        Ok(())
+    }
+
     pub fn send<T: Transport>(
         &self,
         transport: &mut T,
@@ -161,6 +174,7 @@ pub enum Command {
     Stop,
     Cancel { job_id: String },
     SkipObjects(Vec<i32>),
+    SetPrintOption(crate::PrintOption, u8, Option<crate::Sensitivity>),
     StopBuzzer,
     SetNozzle { extruder_index: i32, target_temp: i32 },
     RefreshNozzle,
@@ -188,6 +202,7 @@ impl Command {
     pub fn message(self, sequence: i32) -> (Value, i32) {
         let sequence = sequence.to_string();
         let (command, mut fields) = match self {
+            Self::SetPrintOption(option, value, sensitivity) => return option.message(sequence, value, sensitivity),
             Self::Calibration(command) => return command.message(sequence),
             Self::ChangeAmsFilament { load, ams_id, slot_id, temps } => {
                 let tray = if ams_id < 16 { ams_id.wrapping_mul(4).wrapping_add(slot_id) } else { 0 };
