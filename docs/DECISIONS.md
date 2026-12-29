@@ -832,3 +832,12 @@ use the same six projection frames and clipping limits as surface text.
 ### LAN media
 
 Accept separately framed image bytes and tunnel replies through LanAgent. Never use remote file paths as local download destinations. Check each offset, total and final MD5 before publishing the temporary file without overwriting an existing file. Use the storage-print callback for from_sdcard_view. The adapter owns stream decoding and printer access.
+
+### Sketch interaction
+
+Persist geometry and dimensions in the recipe. Keep the active drag, tool,
+badge and entity picks transient. A single selection enum prevents a badge
+and an entity remaining selected together. Reference plane picking uses
+the closest positive ray intersection. The preview can measure triangle
+extents but does not assign synthetic OCCT face IDs. The upstream tool
+tests run as Rust scenarios with an independent seeded sight-line sampler.

@@ -1,6 +1,9 @@
 //! DesignPanel and DesignSketchTool. The scene owns the recipe so project
 //! saves, backup and editor history all see the same committed changes.
 use super::*;
+mod arrow;
+mod planes;
+mod tools;
 use orca_cad::{Body, CadFeatureType as Kind, Document, EntityType, Feature, SketchEntity, SketchShape};
 pub const RECIPE: &str = "Metadata/orca_cad.bin";
 #[derive(Default)]
@@ -9,6 +12,7 @@ pub struct Design {
     pub draft: Option<Feature>,
     #[cfg(unix)]
     pub selection: std::collections::BTreeSet<usize>,
+    tools: tools::Tools,
     mode: usize,
     start: Option<Pos2>,
     selected: Option<usize>,
@@ -90,6 +94,7 @@ fn sketch(mode: usize, a: [f64; 2], b: [f64; 2]) -> Option<Feature> {
                 ..Default::default()
             })
         }
+        3.. => return tools::extra(mode, a, b),
         _ => f.entities.push(SketchEntity { p0: a, p1: b, ..Default::default() }),
     }
     Some(f)
@@ -97,9 +102,24 @@ fn sketch(mode: usize, a: [f64; 2], b: [f64; 2]) -> Option<Feature> {
 fn draw(p: &Painter, origin: Pos2, scale: f32, f: &Feature, color: Color32) {
     let pos = |[x, y]: [f64; 2]| origin + vec2(x as f32, -y as f32) * scale;
     let stroke = Stroke::new(2., color);
-    if !f.entities.is_empty() {
+    if !f.imported_regions.is_empty() {
+        for ring in
+            orca_cad::import::transform(&f.imported_regions, f.import_offset, [f.import_scale_x, f.import_scale_y])
+                .into_iter()
+                .flatten()
+        {
+            p.add(Shape::closed_line(ring.into_iter().map(pos).collect(), stroke));
+        }
+    } else if !f.entities.is_empty() {
         for e in &f.entities {
+            let stroke = if e.construction { Stroke::new(1., Color32::GRAY) } else { stroke };
             match e.kind {
+                EntityType::Arc | EntityType::Ellipse | EntityType::EllipseArc => {
+                    p.add(Shape::line(tools::curve(e).into_iter().map(pos).collect(), stroke));
+                }
+                EntityType::Point => {
+                    p.circle_filled(pos(e.p0), 3., stroke.color);
+                }
                 EntityType::Line => {
                     p.line_segment([pos(e.p0), pos(e.p1)], stroke);
                 }
@@ -118,13 +138,13 @@ fn draw(p: &Painter, origin: Pos2, scale: f32, f: &Feature, color: Color32) {
         p.add(Shape::closed_line([[-x, -y], [x, -y], [x, y], [-x, y]].map(pos).to_vec(), stroke));
     }
 }
-fn preview(ui: &mut Ui, body: &Body) {
-    let (response, p) = ui.allocate_painter(vec2(176., 150.), Sense::hover());
+fn preview(ui: &mut Ui, body: &Body, movable: bool) -> Option<[f64; 3]> {
+    let (response, p) = ui.allocate_painter(vec2(176., 150.), if movable { Sense::drag() } else { Sense::hover() });
     let project = |[x, y, z]: [f64; 3]| vec2((x - y) as f32, ((x + y) * 0.5 - z) as f32);
     let bounds = Rect::from_points(&body.vertices.iter().copied().map(|v| project(v).to_pos2()).collect::<Vec<_>>());
     let scale = (response.rect.width() / bounds.width()).min(response.rect.height() / bounds.height()) * 0.86;
     let mut faces = Vec::new();
-    for t in &body.triangles {
+    for (index, t) in body.triangles.iter().enumerate() {
         let [a, b, c] = t.map(|i| Vec3::from_array(body.vertices[i as usize].map(|v| v as f32)));
         let normal = (b - a).cross(c - a).normalize_or_zero();
         if normal.dot(Vec3::ONE) <= 0. {
@@ -133,6 +153,7 @@ fn preview(ui: &mut Ui, body: &Body) {
         let light = (normal.dot(Vec3::new(0.2, 0.5, 0.84)).max(0.) * 90.) as u8;
         faces.push((
             (a + b + c).dot(Vec3::ONE),
+            index,
             t.map(|i| {
                 response.rect.center() + (project(body.vertices[i as usize]) - bounds.center().to_vec2()) * scale
             }),
@@ -141,7 +162,16 @@ fn preview(ui: &mut Ui, body: &Body) {
     }
     faces.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut mesh = Mesh::default();
-    for (_, points, color) in faces {
+    let mut hit = None;
+    for (_, index, points, color) in faces {
+        if movable && let Some(pt) = response.hover_pos() {
+            let [a, b, c] = points;
+            let side = |a: Pos2, b: Pos2| (b - a).rot90().dot(pt - a);
+            let signs = [side(a, b), side(b, c), side(c, a)];
+            if signs.iter().all(|&v| v >= 0.) || signs.iter().all(|&v| v <= 0.) {
+                hit = Some((index, points))
+            }
+        }
         let i = mesh.vertices.len() as u32;
         for pos in points {
             mesh.colored_vertex(pos, color)
@@ -149,6 +179,20 @@ fn preview(ui: &mut Ui, body: &Body) {
         mesh.add_triangle(i, i + 1, i + 2);
     }
     p.add(Shape::mesh(mesh));
+    if let Some((i, pts)) = hit
+        && let Some([a, b]) = arrow::faces_box(std::slice::from_ref(body), &[(0, i)])
+    {
+        let size = b - a;
+        p.add(Shape::closed_line(pts.to_vec(), Stroke::new(1., Color32::WHITE)));
+        p.text(
+            response.rect.left_bottom(),
+            Align2::LEFT_BOTTOM,
+            format!("{:.2} × {:.2} × {:.2} mm", size.x, size.y, size.z),
+            FontId::proportional(11.),
+            ui.visuals().text_color(),
+        );
+    }
+    if movable { arrow::arrows(ui, &response, &p, scale) } else { None }
 }
 impl App {
     pub fn design_page(&mut self, ui: &mut Ui) {
@@ -192,7 +236,9 @@ impl App {
         ui.horizontal_wrapped(|ui| -> Result<(), String> {
             for (i, name) in ["Rectangle", "Circle", "Line"].into_iter().enumerate() {
                 let label = self.tr(name);
-                ui.selectable_value(&mut self.design.mode, i, label);
+                if ui.selectable_label(self.design.mode == i, label).clicked() {
+                    self.design.tool(i);
+                }
             }
             ui.separator();
             let distance = self.design.distance.get_or_insert(10.);
@@ -212,7 +258,7 @@ impl App {
             }
             for (id, name) in [("undo", "Undo"), ("redo", "Redo")] {
                 if ui.add_enabled(self.editor.enabled(id), Button::new(self.tr(name))).clicked() {
-                    self.editor.command(id)?;
+                    self.design.history(&mut self.editor, id)?;
                     self.message.clear();
                 }
             }
@@ -220,6 +266,9 @@ impl App {
                 && let Some(path) = dialog::pick("*.bin")?
             {
                 d = Document::decode(&std::fs::read(path).map_err(|e| e.to_string())?)?;
+                self.design.tools.selection.clear();
+                self.design.selected = None;
+                self.design.tools.fit = true;
                 changed = true;
             }
             if ui.button(self.tr("Save As")).clicked()
@@ -241,6 +290,7 @@ impl App {
         })
         .inner?;
         ui.separator();
+        changed |= self.sketch_bar(ui, &mut d, source)?;
         let mut pick = None;
         SidePanel::left("features").resizable(false).exact_width(202.).show_inside(ui, |ui| {
             ui.heading(self.tr("Features"));
@@ -331,8 +381,17 @@ impl App {
                         {
                             self.design.selected_body = Some(i);
                         }
-                        if body_index == Some(i) {
-                            preview(ui, body);
+                        if body_index == Some(i)
+                            && let Some(xf_translate) = preview(ui, body, true)
+                        {
+                            d.recipe.features.push(Feature {
+                                kind: Kind::Transform,
+                                name: "Move".into(),
+                                target_body: i as i32,
+                                xf_translate,
+                                ..Default::default()
+                            });
+                            changed = true;
                         }
                     }
                 }
@@ -346,49 +405,120 @@ impl App {
         });
         if let Some(i) = pick {
             self.design.selected = Some(i);
+            self.design.tools.selection.clear();
         }
-        let (response, p) = ui.allocate_painter(ui.available_size(), Sense::drag());
+        let (response, p) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
         let rect = response.rect;
-        let origin = rect.center();
+        if std::mem::take(&mut self.design.tools.fit)
+            && let Some((scale, pan)) = tools::fit(&d, self.design.selected, self.design.draft.as_ref(), rect)
+        {
+            self.design.zoom = Some(scale);
+            self.design.tools.pan = pan;
+        }
+        let origin = rect.center() + self.design.tools.pan;
         let zoom = self.design.zoom.get_or_insert(5.);
-        if response.hovered() {
-            *zoom = (*zoom * (ui.input(|i| i.smooth_scroll_delta.y) * 0.003).exp()).clamp(1., 40.);
+        if response.hovered() && ui.input(|i| i.smooth_scroll_delta.y != 0.) {
+            *zoom = (*zoom * (ui.input(|i| i.smooth_scroll_delta.y) * 0.003).exp()).clamp(0.01, 40.);
         }
         let scale = *zoom;
         let grid = Stroke::new(1., ui.visuals().widgets.noninteractive.bg_stroke.color);
-        for i in -((rect.width().max(rect.height()) / (20. * scale)) as i32 + 1)
-            ..=((rect.width().max(rect.height()) / (20. * scale)) as i32 + 1)
-        {
-            let offset = 10. * scale * i as f32;
-            p.hline(rect.x_range(), origin.y + offset, grid);
-            p.vline(origin.x + offset, rect.y_range(), grid);
+        let spacing = (10. * scale).max(10.);
+        for i in 0..=(rect.width().max(rect.height()) / spacing) as usize {
+            let offset = i as f32 * spacing;
+            p.hline(rect.x_range(), rect.top() + (origin.y - rect.top()).rem_euclid(spacing) + offset, grid);
+            p.vline(rect.left() + (origin.x - rect.left()).rem_euclid(spacing) + offset, rect.y_range(), grid);
         }
         p.hline(rect.x_range(), origin.y, Stroke::new(1., Color32::from_rgb(205, 83, 72)));
         p.vline(origin.x, rect.y_range(), Stroke::new(1., Color32::from_rgb(73, 164, 107)));
         for (i, f) in d.recipe.features.iter().enumerate().filter(|(_, f)| f.kind == Kind::Sketch) {
             draw(&p, origin, scale, f, if source == Some(i) { Color32::from_rgb(22, 152, 203) } else { Color32::GRAY });
         }
+        if let Some(i) = source
+            && let Some(f) = d.recipe.features.get_mut(i)
+        {
+            changed |= self.design.tools.interact(ui, &response, &p, f, origin, scale);
+        }
         if response.drag_started() {
+            self.design.tools.selection.clear();
             self.design.start = ui.input(|i| i.pointer.press_origin())
         }
         if let (Some(start), Some(end)) = (self.design.start, response.interact_pointer_pos()) {
             let coord = |pt: Pos2| {
                 let v = (pt - origin) / scale;
+                if self.design.mode == 2
+                    && !ui.input(|i| i.modifiers.alt)
+                    && let Some(f) = source.and_then(|i| d.recipe.features.get(i))
+                    && let Some(hit) =
+                        orca_cad::inference::snap(&f.entities, [v.x as f64, -v.y as f64], 6. / scale as f64, true)
+                {
+                    p.circle_stroke(
+                        origin + vec2(hit.point[0] as f32, -hit.point[1] as f32) * scale,
+                        5.,
+                        Stroke::new(1., Color32::ORANGE),
+                    );
+                    return hit.point;
+                }
                 snap(v)
             };
-            if let Some(f) = sketch(self.design.mode, coord(start), coord(end)) {
+            let a = coord(start);
+            let mut b = coord(end);
+            let axis = if self.design.mode == 2 && !ui.input(|i| i.modifiers.alt) {
+                orca_cad::inference::axis(a, b)
+            } else {
+                None
+            };
+            if let Some(k) = axis {
+                let j = usize::from(k == orca_cad::SketchConstraintType::Horizontal);
+                b[j] = a[j];
+            }
+            if let Some(mut f) = sketch(self.design.mode, a, b) {
+                f.plane = planes::plane(self.design.tools.base);
+                for e in &mut f.entities {
+                    e.construction = self.design.tools.construction;
+                }
                 draw(&p, origin, scale, &f, Color32::ORANGE);
                 if response.drag_stopped() {
                     if self.design.mode == 2
                         && let Some(i) = source
+                        && d.recipe.features[i].plane == f.plane
                         && d.recipe.features[i]
                             .entities
                             .last()
                             .is_some_and(|e| e.kind == EntityType::Line && e.p1 == f.entities[0].p0)
                     {
-                        d.recipe.features[i].entities.extend(f.entities);
+                        let orig = &mut d.recipe.features[i];
+                        let n = orig.entities.len();
+                        orig.entities.extend(f.entities);
+                        let idx = n as i32;
+                        orig.entity_constraints.push(orca_cad::SketchEntityConstraintDef {
+                            kind: orca_cad::SketchConstraintType::Coincident,
+                            ea: idx - 1,
+                            ra: orca_cad::SketchPointRole::P1,
+                            eb: idx,
+                            ..Default::default()
+                        });
+                        if let Some(kind) = axis {
+                            orig.entity_constraints.push(orca_cad::SketchEntityConstraintDef {
+                                kind,
+                                ea: idx,
+                                eb: idx,
+                                rb: orca_cad::SketchPointRole::P1,
+                                ..Default::default()
+                            });
+                        } else {
+                            orig.entity_constraints.extend(orca_cad::inference::relations(&orig.entities, n, 1e-7));
+                        }
                     } else {
                         self.design.selected = Some(d.recipe.features.len());
+                        if let Some(kind) = axis {
+                            f.entity_constraints.push(orca_cad::SketchEntityConstraintDef {
+                                kind,
+                                ea: 0,
+                                eb: 0,
+                                rb: orca_cad::SketchPointRole::P1,
+                                ..Default::default()
+                            });
+                        }
                         d.recipe.features.push(f);
                     }
                     changed = true;
