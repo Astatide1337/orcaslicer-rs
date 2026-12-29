@@ -282,7 +282,7 @@ pub fn triangulate(points: &[Point]) -> Option<Vec<(usize, Face)>> {
 /// Vertex registration follows the underlying edges, which may be reversed
 /// relative to traversal of the outer wire.
 pub fn triangulate_wire(points: &[Point], wire: &[usize]) -> Option<Vec<(usize, Face)>> {
-    with_interior(points, wire, &[], &[], None)
+    with_interior(points, wire, &[], &[], None, &[points.len()])
 }
 fn with_interior(
     points: &[Point],
@@ -290,6 +290,7 @@ fn with_interior(
     interior: &[Point],
     reversed_runs: &[usize],
     control: Option<refine::Control<'_>>,
+    lengths: &[usize],
 ) -> Option<Vec<(usize, Face)>> {
     let n = points.len();
     if n != wire.len() || wire.iter().any(|&i| i >= n) {
@@ -299,12 +300,25 @@ fn with_interior(
         return None;
     }
     let mut next = vec![usize::MAX; n];
-    for (i, &node) in wire.iter().enumerate() {
-        if next[node] != usize::MAX {
+    let mut offset = 0usize;
+    for &len in lengths {
+        let end = offset.checked_add(len)?;
+        let part = wire.get(offset..end)?;
+        if len < 3 {
             return None;
         }
-        next[node] = wire[(i + 1) % n];
+        for (i, &node) in part.iter().enumerate() {
+            if next[node] != usize::MAX {
+                return None;
+            }
+            next[node] = part[(i + 1) % len];
+        }
+        offset = end;
     }
+    if offset != n {
+        return None;
+    }
+    let expected = n - 2 + 2 * (lengths.len() - 1);
     let mut m = Mesh {
         domain: Domain::default(),
         grid: None,
@@ -334,7 +348,7 @@ fn with_interior(
             }
             start = end;
         }
-        m.link(*wire.get(j)?, wire[(j + 1) % n]);
+        m.link(*wire.get(j)?, next[wire[j]]);
     }
     let [x, y] = low.map(|x| x - EPS);
     let [u, v] = high.map(|x| x + EPS);
@@ -386,10 +400,10 @@ fn with_interior(
         }
         result = domain.into_iter().collect();
     }
-    if result.len() < n - 2 {
-        frontier_adjust(points, wire, &mut result, &m)?;
+    if result.len() < expected {
+        frontier_adjust(points, wire, &next, expected, &mut result, &m)?;
     }
-    if result.len() != n - 2 {
+    if result.len() != expected {
         return None;
     }
     if interior.is_empty() {
@@ -490,6 +504,16 @@ fn axis_delta(origin: Point, dir: Point, first: f64, last: f64) -> f64 {
 /// The two parameter axes on a straight prism wall are distance along the
 /// generating edge and minus the height. TopExp visits walls before caps.
 pub fn prism(points: &[Point], height: f64) -> Option<Vec<Face>> {
+    prism_wires(points, &[points.len()], height)
+}
+/// The first wire determines the projection plane. Subsequent wires are
+/// traversed as inner loops on that plane, before the two end caps.
+pub fn prism_wires(points: &[Point], lengths: &[usize], height: f64) -> Option<Vec<Face>> {
+    let outer = *lengths.first()?;
+    if lengths.iter().any(|&n| n < 3) || lengths.iter().try_fold(0usize, |s, &n| s.checked_add(n))? != points.len() {
+        return None;
+    }
+
     let n = points.len();
     if !(3..=4096).contains(&n) || !height.is_finite() || height <= 0. {
         return None;
@@ -498,29 +522,39 @@ pub fn prism(points: &[Point], height: f64) -> Option<Vec<Face>> {
     let mut weight = 0.;
     let mut area = 0.;
     let mut faces = Vec::with_capacity(4 * n);
-    for (i, &p) in points.iter().enumerate() {
-        let q = points[(i + 1) % n];
-        area += cross(p, q);
+    let mut first = 0;
+    for &count in lengths {
+        for i in first..first + count {
+            let p = points[i];
+            let j = first + (i + 1 - first) % count;
+            let q = points[j];
+            if i < outer {
+                area += cross(p, q);
+            }
 
-        let d = norm2(sub(q, p)).sqrt();
-        if d < EPS {
-            return None;
+            let d = norm2(sub(q, p)).sqrt();
+            if d < EPS {
+                return None;
+            }
+            let ids = [2 * i, 2 * i + 1, 2 * j + 1, 2 * j];
+            let tangent = sub(q, p).map(|x| x / d);
+            // BRepLib_FindSurface samples both ends of every line, weighting
+            // each point by the distance to its neighbour on that curve.
+            let end = [p[0] + d * tangent[0], p[1] + d * tangent[1]];
+            let length = norm2(sub(end, p)).sqrt();
+            if i < outer {
+                for v in [p, end] {
+                    center[0] += v[0] * length;
+                    center[1] += v[1] * length;
+                    weight += length;
+                }
+            }
+            let width = d / axis_delta(p, tangent, 0., d);
+            for (_, f) in triangulate(&[[0., height], [0., 0.], [width, 0.], [width, height]])? {
+                faces.push(f.map(|k| ids[k]))
+            }
         }
-        let ids = [2 * i, 2 * i + 1, (2 * i + 3) % (2 * n), (2 * i + 2) % (2 * n)];
-        let tangent = sub(q, p).map(|x| x / d);
-        // BRepLib_FindSurface samples both ends of every line, weighting
-        // each point by the distance to its neighbour on that curve.
-        let end = [p[0] + d * tangent[0], p[1] + d * tangent[1]];
-        let length = norm2(sub(end, p)).sqrt();
-        for v in [p, end] {
-            center[0] += v[0] * length;
-            center[1] += v[1] * length;
-            weight += length;
-        }
-        let width = d / axis_delta(p, tangent, 0., d);
-        for (_, f) in triangulate(&[[0., height], [0., 0.], [width, 0.], [width, height]])? {
-            faces.push(f.map(|k| ids[k]))
-        }
+        first += count;
     }
     if area.abs() < EPS * EPS {
         return None;
@@ -532,11 +566,16 @@ pub fn prism(points: &[Point], height: f64) -> Option<Vec<Face>> {
     // start is replaced by the previous pcurve's end. Later joins take
     // the following edge's start. ProjLib_Plane normalizes the projected
     // gp_Dir again when constructing gp_Dir2d.
-    let closing = sub(points[0], points[n - 1]);
-    let len = norm2(closing).sqrt();
-    let projected = [closing[0] / len * u, closing[1] / len];
-    let norm = norm2(projected).sqrt();
-    uv[0] = [0, 1].map(|i| uv[n - 1][i] + len * (projected[i] / norm));
+    first = 0;
+    for &count in lengths {
+        let last = first + count - 1;
+        let closing = sub(points[first], points[last]);
+        let len = norm2(closing).sqrt();
+        let projected = [closing[0] / len * u, closing[1] / len];
+        let norm = norm2(projected).sqrt();
+        uv[first] = [0, 1].map(|i| uv[last][i] + len * (projected[i] / norm));
+        first += count;
+    }
     let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
     for p in &uv {
         for k in 0..2 {
@@ -548,10 +587,32 @@ pub fn prism(points: &[Point], height: f64) -> Option<Vec<Face>> {
     let dx = axis_delta([x, y], [u, 0.], lo, hi);
     let dy = axis_delta([x, y], [0., 1.], bottom, top);
     let scaled: Vec<_> = uv.iter().map(|p| [(p[0] - lo) / dx, (p[1] - bottom) / dy]).collect();
-    let caps = triangulate(&scaled)?;
+    // The cap and each wall use separate VertexTools. The cap may
+    // coalesce short joins from a stroke offset while the walls retain
+    // both endpoints. Use the first registered 3D point on the cap.
+    let tol = [hi - lo, top - bottom].map(|span| (1e-7 * span).max(1.1e-7));
+    let close = |a: usize, b: usize| (0..2).all(|i| (uv[a][i] - uv[b][i]).abs() <= tol[i]);
+    let mut ids = Vec::new();
+    let mut sizes = Vec::new();
+    first = 0;
+    for &count in lengths {
+        let begin = ids.len();
+        for i in first..first + count {
+            if ids.len() == begin || !close(i, *ids.last()?) {
+                ids.push(i);
+            }
+        }
+        if ids.len() > begin + 1 && close(ids[begin], *ids.last()?) {
+            ids.pop();
+        }
+        sizes.push(ids.len() - begin);
+        first += count;
+    }
+    let cap_points: Vec<_> = ids.iter().map(|&i| scaled[i]).collect();
+    let caps = with_interior(&cap_points, &(0..ids.len()).collect::<Vec<_>>(), &[], &[], None, &sizes)?;
     for z in 0..2 {
         for &(_, [a, b, c]) in &caps {
-            let mut f = [a, b, c].map(|i| 2 * i + z);
+            let mut f = [a, b, c].map(|i| 2 * ids[i] + z);
             if z == 1 {
                 f.swap(1, 2)
             }
@@ -569,12 +630,19 @@ pub fn prism(points: &[Point], height: f64) -> Option<Vec<Face>> {
 // ProcessConstraints runs before RemoveAuxElements. A thin region can
 // contain links between real nodes whose only neighbours are auxiliary
 // triangles. Keep both directions available for the polygon walk.
-fn frontier_adjust(points: &[Point], wire: &[usize], out: &mut Vec<(usize, Face)>, mesh: &Mesh) -> Option<()> {
+fn frontier_adjust(
+    points: &[Point],
+    wire: &[usize],
+    next_node: &[usize],
+    expected: usize,
+    out: &mut Vec<(usize, Face)>,
+    mesh: &Mesh,
+) -> Option<()> {
     let mut id = mesh.count;
     let n = points.len();
     let mut gaps = std::collections::BTreeSet::new();
     for i in 0..n {
-        gaps.insert((wire[i], wire[(i + 1) % n]));
+        gaps.insert((wire[i], next_node[wire[i]]));
     }
     for &(_, face) in out.iter() {
         for j in 0..3 {
@@ -603,9 +671,9 @@ fn frontier_adjust(points: &[Point], wire: &[usize], out: &mut Vec<(usize, Face)
         }
     }
     let mut order: Vec<_> = (0..n).collect();
-    order.sort_by_key(|&i| attached.contains(&(wire[i], wire[(i + 1) % n])));
+    order.sort_by_key(|&i| attached.contains(&(wire[i], next_node[wire[i]])));
     for i in order {
-        let (a, b) = (wire[i], wire[(i + 1) % n]);
+        let (a, b) = (wire[i], next_node[wire[i]]);
         if !gaps.remove(&(a, b)) {
             continue;
         }
@@ -678,7 +746,7 @@ fn frontier_adjust(points: &[Point], wire: &[usize], out: &mut Vec<(usize, Face)
             let k = pivot?;
             id += 1;
             out.push((id, [x, y, p[k]]));
-            if out.len() > n - 2 {
+            if out.len() > expected {
                 return None;
             }
             if k + 1 < p.len() {
