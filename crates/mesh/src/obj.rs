@@ -8,6 +8,7 @@ pub enum ObjError {
     Empty,
     Mesh(MeshError),
     LineTooLong,
+    TooLarge,
 }
 impl From<io::Error> for ObjError {
     fn from(e: io::Error) -> Self {
@@ -163,13 +164,28 @@ fn index(token: &str, n: usize) -> usize {
 }
 pub fn load_obj(path: impl AsRef<Path>) -> Result<(TriangleMesh, ObjInfo), ObjError> {
     let path = path.as_ref();
-    parse_obj(&std::fs::read_to_string(path)?, |name| {
+    // Count every mtllib expansion, including repeated references. Special
+    // files and streams have no trustworthy length.
+    let mut remaining = 256u64 << 20;
+    let mut read = |path: &Path| -> io::Result<String> {
+        use io::Read;
+        let file = std::fs::File::open(path)?;
+        let metadata = file.metadata()?;
+        if !metadata.is_file() || metadata.len() > remaining {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut text = String::new();
+        file.take(remaining + 1).read_to_string(&mut text)?;
+        remaining = remaining.checked_sub(text.len() as u64).ok_or(io::ErrorKind::InvalidData)?;
+        Ok(text)
+    };
+    parse_obj(&read(path)?, |name| {
         let p = if Path::new(name).exists() {
             Path::new(name).to_owned()
         } else {
             path.parent().unwrap_or(Path::new("")).join(name)
         };
-        if p.exists() { std::fs::read_to_string(p).map(Some) } else { Ok(None) }
+        if p.exists() { read(&p).map(Some) } else { Ok(None) }
     })
 }
 pub fn parse_obj(
@@ -185,6 +201,13 @@ pub fn parse_obj(
     let mut exists = false;
     for rec in records(text) {
         let (key, value) = rec?;
+        if vertices.len() > 8_000_000
+            || triangles.len() > 8_000_000
+            || info.usemtls.len() > 1_000_000
+            || coords.len() > 8_000_000
+        {
+            return Err(ObjError::TooLarge);
+        }
         let tokens = value.split_ascii_whitespace();
         match key {
             "v" => {
@@ -271,10 +294,14 @@ pub fn parse_obj(
     }
     info.is_single_mtl = info.usemtls.len() == 1 && info.materials.len() == 1;
     let mut faces = Vec::with_capacity(triangles.len());
+    let mut texture_bytes = 256usize << 20;
     for (i, t) in triangles.into_iter().enumerate() {
         faces.push(t.map(|v| v.0));
         if exists {
-            info.face(i, t.map(|v| v.1), &coords)
+            info.face(i, t.map(|v| v.1), &coords);
+            if let Some(name) = info.uv_map_pngs.get(&i) {
+                texture_bytes = texture_bytes.checked_sub(name.len()).ok_or(ObjError::TooLarge)?
+            }
         }
     }
     let mut its = IndexedTriangleSet::new(vertices, faces).map_err(ObjError::Mesh)?;

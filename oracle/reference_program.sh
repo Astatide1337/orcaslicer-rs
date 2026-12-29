@@ -9,16 +9,20 @@ source=$(realpath "$1") output=$(realpath -m "$2")
 build=${ORCA_REFERENCE_BUILD:-"$HOME/.local/share/orcaslicer-rs/refbuild"}
 image=${ORCA_REFERENCE_IMAGE:-$(docker images --format '{{.Repository}}:{{.Tag}}' orcaslicer-linux-builder | head -1)}
 inside=/__w/OrcaSlicer/OrcaSlicer
-if [[ $output -nt $source && $output -nt $0 ]]; then exit; fi
+if [[ -z ${ORCA_REFERENCE_UTILS:-} && $output -nt $source && $output -nt $0 ]]; then exit; fi
 mkdir -p "$(dirname "$output")"
-docker run --rm -i --label agent.task="${ORCA_AGENT_TASK:-orcaslicer-rs}" -u "$(id -u):$(id -g)" -v "$build:$inside:ro" \
+limits=()
+if [[ -n ${ORCA_REFERENCE_UTILS:-} || ${ORCA_AGENT_TASK:-} == hosts ]]; then limits=(--network none --memory 4g --cpus 2); fi
+docker run --rm -i "${limits[@]}" --label agent.task="${ORCA_AGENT_TASK:-orcaslicer-rs}" -u "$(id -u):$(id -g)" -v "$build:$inside:ro" \
     -v "$(dirname "$source"):/oracle:ro" -v "$(dirname "$output"):/out" -w "$inside/build" \
-    -e SOURCE="$(basename "$source")" -e OUTPUT="$(basename "$output")" "$image" python3 - <<'EOF'
-import os, shlex, subprocess
-commands = subprocess.run(["ninja", "-f", "build-Release.ninja", "-t", "commands", "libslic3r_tests"], check=True, capture_output=True, text=True).stdout
+    -e ORCA_REFERENCE_UTILS -e SOURCE="$(basename "$source")" -e OUTPUT="$(basename "$output")" "$image" python3 - <<'EOF'
+import os, re, shlex, subprocess
+utils = os.environ.get("ORCA_REFERENCE_UTILS", "").split()
+suite = "slic3rutils" if utils else "libslic3r"
+commands = subprocess.run(["ninja", "-f", "build-Release.ninja", "-t", "commands", f"{suite}_tests"], check=True, capture_output=True, text=True).stdout
 commands = commands.splitlines()
 source, output = os.environ["SOURCE"], "/out/" + os.environ["OUTPUT"]
-unit = next(c for c in commands if c.endswith("test_clipper_utils.cpp"))
+unit = next(c for c in commands if c.endswith("/Utils/Http.cpp" if utils else "test_clipper_utils.cpp"))
 flags, skip = [], 0
 args = shlex.split(unit)
 for i, arg in enumerate(args):
@@ -30,13 +34,28 @@ for i, arg in enumerate(args):
         skip = 1
     elif arg not in ("-MD", "-Werror", "-Winvalid-pch", "-fpch-instantiate-templates"):
         flags.append(arg)
-subprocess.run(flags + ["-iquote", "../src/libslic3r", "-w", "-c", "/oracle/" + source, "-o", output + ".o"], check=True)
-link = shlex.split(next(c for c in reversed(commands) if " -o tests/libslic3r/Release/libslic3r_tests " in c).split("&&")[1])
-own = [a for a in link if a.startswith("tests/libslic3r/CMakeFiles/")]
+units = ["/oracle/" + source]
+if utils:
+    if any(not re.fullmatch(r"[A-Za-z0-9_]+", name) for name in utils):
+        raise ValueError("Expected reference Utils source names")
+    units += ["../src/slic3r/Utils/" + name + ".cpp" for name in utils]
+    flags += ["-ffunction-sections", "-fdata-sections", "-O1"]
+objects = []
+for index, unit in enumerate(units):
+    obj = f"{output}.{index}.o"
+    overlay = ["-iquote", "/oracle/stubs"] if utils and unit.endswith("/OctoPrint.cpp") else []
+    subprocess.run(flags[:1] + overlay + flags[1:] + ["-iquote", "../src/libslic3r", "-w", "-c", unit, "-o", obj], check=True)
+    objects.append(obj)
+link = shlex.split(next(c for c in reversed(commands) if f" -o tests/{suite}/Release/{suite}_tests " in c).split("&&")[1])
+own = [a for a in link if a.startswith(f"tests/{suite}/CMakeFiles/")]
 drop = set(own) | {a for a in link if "Catch2" in a or "dependency-file" in a or a == "-Xlinker"}
 link = [a for a in link if a not in drop]
 link[link.index("-o") + 1] = output
-link.insert(link.index("-o"), output + ".o")
+if utils:
+    link.remove("src/slic3r/Release/liblibslic3r_gui.a")
+    link.insert(1, "-Wl,--as-needed,--gc-sections,--threads=2")
+link[link.index("-o"):link.index("-o")] = objects
 subprocess.run(link, check=True)
-os.remove(output + ".o")
+for obj in objects:
+    os.remove(obj)
 EOF
