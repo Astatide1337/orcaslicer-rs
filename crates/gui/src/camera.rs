@@ -30,7 +30,45 @@ impl Camera {
     pub fn wheel(&mut self, steps: f64, min: f64) {
         self.zoom = (self.zoom / (1. - steps.clamp(-4., 4.) * 0.1)).max(min).min(250.);
     }
-    fn rotation(&self) -> Mat4 {
+    pub fn navigate(
+        &mut self,
+        ui: &eframe::egui::Ui,
+        r: &eframe::egui::Response,
+        scene: &crate::scene::Scene,
+        reset: &mut bool,
+        previous_size: &mut Option<Vec2>,
+    ) {
+        use eframe::egui::PointerButton;
+        let rect = r.rect;
+        let [w, h, _] = scene.plates.size;
+        let size = Vec2::new(rect.width(), rect.height());
+        let span = Vec3::new(w as f32, h as f32, 0.);
+        let fit = self.fit_box(size, span, 1.25);
+        let cam = self;
+        if *reset || r.double_clicked() {
+            cam.target = Vec3::from_array(scene.center().map(|x| x as f32));
+            cam.zoom = fit;
+            *reset = false;
+        } else if let Some(previous) = *previous_size
+            && previous != size
+        {
+            // Preserve the user's zoom relative to the available canvas when
+            // translated labels wrap or the sidebar is resized.
+            cam.zoom *= fit / cam.fit_box(previous, span, 1.25);
+        }
+        *previous_size = Some(size);
+        let d = r.drag_delta();
+        if r.dragged_by(PointerButton::Primary) {
+            cam.yaw += d.x * 0.5;
+            cam.zenith = (cam.zenith + d.y * 0.5).clamp(0., 180.);
+        } else if r.dragged() {
+            cam.pan(d.x, d.y);
+        }
+        if r.hovered() {
+            cam.wheel(ui.input(|i| i.raw_scroll_delta.y) as f64 / 40., 0.2 * fit);
+        }
+    }
+    pub fn rotation(&self) -> Mat4 {
         Mat4::from_rotation_x(-self.zenith.to_radians()) * Mat4::from_rotation_z(self.yaw.to_radians())
     }
     pub fn pan(&mut self, x: f32, y: f32) {

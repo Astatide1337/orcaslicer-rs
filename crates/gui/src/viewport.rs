@@ -43,7 +43,7 @@ impl App {
         let span = Vec3::new(w as f32, h as f32, 0.);
         let fit = self.camera.fit_box(size, span, 1.25);
         let cam = &mut self.camera;
-        if self.fit {
+        if self.fit || r.double_clicked() {
             cam.target = Vec3::from_array(scene.center().map(|x| x as f32));
             cam.zoom = fit;
             self.fit = false;
@@ -129,10 +129,11 @@ impl App {
         );
         if let Some(rs) = rs {
             if self.view.as_ref().is_none_or(|v| v.revision != self.editor.revision) {
-                self.view = Some(Arc::new(render::View::new(
+                self.view = Some(Arc::new(render::View::build(
                     rs,
                     scene,
                     self.editor.revision,
+                    false,
                     self.prepare.wireframe,
                     self.prepare.brush.as_ref(),
                 )));

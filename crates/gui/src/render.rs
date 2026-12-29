@@ -19,10 +19,11 @@ pub struct View {
     geometry: Geometry,
 }
 impl View {
-    pub fn new(
+    pub fn build(
         rs: &egui_wgpu::RenderState,
         scene: &Scene,
         revision: u64,
+        bed_only: bool,
         wireframe: bool,
         brush: Option<&crate::painting::Brush>,
     ) -> Self {
@@ -102,7 +103,10 @@ impl View {
         });
         let mut data = Vec::<[f32; 9]>::new();
         let bed = &scene.plates.shapes.bed;
-        for plate in &scene.plates.plates {
+        for (i, plate) in scene.plates.plates.iter().enumerate() {
+            if bed_only && i != scene.current {
+                continue;
+            }
             let [x, y, _] = plate.origin;
             let [w, h, _] = plate.size;
             if let Some(art) = scene.artwork.as_ref()
@@ -137,7 +141,7 @@ impl View {
                 }
             }
         }
-        for (i, o) in scene.model.objects.iter().enumerate() {
+        for (i, o) in scene.model.objects.iter().enumerate().filter(|_| !bed_only) {
             let color = if scene.selected.contains(&i) {
                 Vec3::new(0.08, 0.85, 0.73)
             } else if !o.printable {

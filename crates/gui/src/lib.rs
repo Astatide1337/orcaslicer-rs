@@ -474,6 +474,7 @@ impl App {
                 ui.menu_button(self.tr("Preferences"), |ui| {
                     let dark = self.tr("Enable dark Mode");
                     ui.checkbox(&mut self.dark, dark);
+                    self.preview_preferences(ui);
                     for &(lang, name) in &self.languages {
                         if ui.selectable_label(self.cat.code == lang, name).clicked() {
                             match Language::load(&self.root, lang) {
@@ -654,7 +655,7 @@ impl App {
                 });
             });
         }
-        if !self.home && !self.preview.active && !self.prepare.collapsed {
+        if !self.home && !self.preview.external() && !self.prepare.collapsed {
             self.side(ctx);
         }
         CentralPanel::default().show(ctx, |ui| {
