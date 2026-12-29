@@ -335,7 +335,7 @@ src/libslic3r/GCode/WipeTower2.cpp	2806	partial	crates/wipetower	oracle/wipetowe
 src/libslic3r/GCode/WipeTower2.hpp	462	partial	crates/wipetower	oracle/wipetower/run.sh
 src/libslic3r/GCode/WipeTowerEstimate.cpp	285	ported	crates/wipetower	oracle/wipetower/run.sh
 src/libslic3r/GCode/WipeTowerEstimate.hpp	73	ported	crates/wipetower	oracle/wipetower/run.sh
-src/libslic3r/GCode.cpp	11845	partial	crates/seams/src/wall.rs,crates/export/src/timelapse.rs	oracle/seams/run.sh oracle/export/compare.py s7; crates/export/src/travel.rs tree retraction; crates/export/src/masses.rs oracle/cli/options.py 3; oracle/export/compare.py s39 timelapse and initial tool
+src/libslic3r/GCode.cpp	11845	partial	crates/seams/src/wall.rs,crates/export/src/timelapse.rs,crates/export/src/calibration.rs	oracle/seams/run.sh oracle/export/compare.py s7; crates/export/src/travel.rs tree retraction; crates/export/src/masses.rs oracle/cli/options.py 3; oracle/export/compare.py s39 timelapse and initial tool; oracle/calibration/compare.py DIR 9200 3 --extended
 src/libslic3r/GCode.hpp	1092	todo		
 src/libslic3r/GCodeReader.cpp	382	ported	crates/gcode/src/reader.rs	oracle/gcode/run.sh
 src/libslic3r/GCodeReader.hpp	217	ported	crates/gcode/src/reader.rs	oracle/gcode/run.sh
@@ -618,8 +618,8 @@ src/libslic3r/VariableWidth.cpp	248	ported	crates/fill	oracle/fill/run.sh,oracle
 src/libslic3r/VariableWidth.hpp	15	ported	crates/fill	oracle/fill/run.sh,oracle/perimeters/classic.sh
 src/libslic3r/Zipper.cpp	155	todo		
 src/libslic3r/Zipper.hpp	95	todo		
-src/libslic3r/calib.cpp	1008	todo		
-src/libslic3r/calib.hpp	398	todo		
+src/libslic3r/calib.cpp	1008	partial	crates/calibration/src/drawing.rs,crates/calibration/src/pattern.rs,crates/export/src/pa_line.rs	oracle/calibration/compare.py DIR 9200 3 --extended
+src/libslic3r/calib.hpp	398	partial	crates/calibration/src/lib.rs	oracle/calibration/compare.py DIR 9200 3 --extended
 src/libslic3r/clonable_ptr.hpp	170	todo		
 src/libslic3r/enum_bitmask.hpp	91	todo		
 src/libslic3r/format.hpp	58	todo		
@@ -1202,7 +1202,7 @@ src/slic3r/GUI/PhysicalPrinterDialog.cpp	847	todo
 src/slic3r/GUI/PhysicalPrinterDialog.hpp	82	todo		
 src/slic3r/GUI/PlateSettingsDialog.cpp	770	todo		
 src/slic3r/GUI/PlateSettingsDialog.hpp	212	todo		
-src/slic3r/GUI/Plater.cpp	24356	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/Plater.cpp	24356	partial	crates/gui,crates/calibration/src/setup.rs,crates/calibration/src/flow.rs,crates/calibration/src/belt.rs	oracle/gui/tables.py,cargo test -p orca-gui; oracle/calibration/compare.py DIR 9200 3 --extended
 src/slic3r/GUI/Plater.hpp	1158	todo		
 src/slic3r/GUI/PluginPermissionValidation.cpp	374	todo		
 src/slic3r/GUI/PluginPermissionValidation.hpp	43	todo		
@@ -1454,8 +1454,8 @@ src/slic3r/GUI/Widgets/WebViewHostDialog.cpp	316	todo
 src/slic3r/GUI/Widgets/WebViewHostDialog.hpp	114	todo		
 src/slic3r/GUI/WipeTowerDialog.cpp	721	todo		
 src/slic3r/GUI/WipeTowerDialog.hpp	82	todo		
-src/slic3r/GUI/calib_dlg.cpp	1891	todo		
-src/slic3r/GUI/calib_dlg.hpp	210	todo		
+src/slic3r/GUI/calib_dlg.cpp	1891	partial	crates/calibration/src/dialog.rs	cargo test -p orca-calibration
+src/slic3r/GUI/calib_dlg.hpp	210	partial	crates/calibration/src/dialog.rs	cargo test -p orca-calibration
 src/slic3r/GUI/dark_mode/IatHook.hpp	97	todo		
 src/slic3r/GUI/dark_mode/UAHMenuBar.hpp	74	todo		
 src/slic3r/GUI/dark_mode/dark_mode.hpp	276	todo		
@@ -1484,7 +1484,7 @@ src/slic3r/Utils/BBLPrinterAgent.hpp	132	todo
 src/slic3r/Utils/Bonjour.cpp	1228	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Bonjour.hpp	301	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/BoostProcessCompat.hpp	23	todo		
-src/slic3r/Utils/CalibUtils.cpp	2075	todo		
+src/slic3r/Utils/CalibUtils.cpp	2075	partial	crates/calibration/src/flow.rs,crates/calibration/src/setup.rs	oracle/calibration/compare.py DIR 9200 3 --extended
 src/slic3r/Utils/CalibUtils.hpp	110	todo		
 src/slic3r/Utils/CloudDeleteQueue.cpp	205	todo		
 src/slic3r/Utils/CloudDeleteQueue.hpp	114	todo		
