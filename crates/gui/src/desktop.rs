@@ -204,7 +204,7 @@ impl Desktop {
         edit: impl FnOnce(&mut AppConfig) -> orca_presets::Result<()>,
     ) -> orca_presets::Result<()> {
         if let Some(path) = &self.path {
-            self.config = AppConfig::update(path, |current| {
+            self.config = AppConfig::update(path, &self.baseline, |current| {
                 for (key, value) in self.config.settings["app"].as_object().unwrap() {
                     if self.baseline["app"][key] != *value {
                         current.settings["app"][key] = value.clone();
@@ -217,9 +217,6 @@ impl Desktop {
                 }
                 for name in &self.pending_recent {
                     Self::prepend(current, name.clone());
-                }
-                if !path.exists() {
-                    current.settings["app"]["slicer_uuid"] = self.config.settings["app"]["slicer_uuid"].clone();
                 }
                 edit(current)
             })?;

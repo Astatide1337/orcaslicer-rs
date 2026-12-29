@@ -66,7 +66,7 @@ def drive(program, cube, output):
                 capture('restored')
                 restored = json.loads(config.read_text())
                 for key in ('presets', 'models', 'orca_presets'):
-                    assert restored[key] == installed[key]
+                    assert restored[key] == installed[key], (key, installed[key], restored[key])
             assert app.poll() is None
         finally:
             app.terminate()
