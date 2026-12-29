@@ -296,3 +296,22 @@ upright plugs on a cube. Rotated cuts and holes have Rust regressions.
 
 Right-click in Planar Cut switches a split part between the two output groups.
 Reset parts returns to the plane cut. Connector and groove modes use their own cuts.
+
+Paint section view clips with a camera-aligned plane. Reset direction follows
+the new camera orientation. Caps use the sliced contours with negative holes.
+
+Text supports multiline TrueType/CFF outlines, 3MF text edits and top-down
+surface projection. Projection samples a subdivided extrusion and does not
+reproduce the reference surface triangulation or per-glyph placement.
+
+The displacement brush edits eight separate masks with per-slot PNG, blend,
+projection and tone settings. Apply bakes loaded layers in a single edit.
+The UI uses classic displacement. Adaptive splitting and model UV / colour
+sampling are available in the kernel, with v2 and LSCM still incomplete.
+
+Brim ears can be placed and dragged on the Prepare canvas. Release commits
+one point move. Multi-point rectangle selection is not implemented.
+
+Prepare runs expensive Apply operations on a worker with progress and cancel.
+Painting strokes, feature picking, preview splitting and small plain cuts are
+synchronous. Cancellation can wait for a kernel callback.

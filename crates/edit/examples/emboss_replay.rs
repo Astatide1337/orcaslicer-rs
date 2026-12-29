@@ -23,7 +23,10 @@ fn replay(line: &str) -> String {
             let font = std::fs::read(it.next().unwrap()).unwrap();
             let size = it.next().unwrap().parse().unwrap();
             let gap = it.next().unwrap().parse().unwrap();
-            for l in text_shapes(&font, it.next().unwrap(), size, gap, |_, _| true).unwrap() {
+            for l in
+                text_shapes(&font, &it.next().unwrap().replace('|', "\n").replace('~', "\t"), size, gap, |_, _| true)
+                    .unwrap()
+            {
                 write!(out, " g{}", l.letter as u32).unwrap();
                 for p in l.shape {
                     polygon(&mut out, &p.contour);

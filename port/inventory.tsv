@@ -145,7 +145,7 @@ src/libslic3r/EdgeGrid.cpp	1645	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/EdgeGrid.hpp	440	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/ElephantFootCompensation.cpp	653	ported	crates/slices/src/elephant.rs	oracle/elephant/run.sh
 src/libslic3r/ElephantFootCompensation.hpp	18	ported	crates/slices/src/elephant.rs	oracle/elephant/run.sh
-src/libslic3r/Emboss.cpp	2276	partial	crates/edit/src/emboss.rs	oracle/edit/run.sh
+src/libslic3r/Emboss.cpp	2276	partial	crates/edit/src/emboss.rs	oracle/edit/run.sh,cargo test -p orca-gui multiline_font_matches_cpp
 src/libslic3r/Emboss.hpp	481	partial	crates/edit/src/emboss.rs	oracle/edit/run.sh
 src/libslic3r/EmbossShape.hpp	145	partial	crates/model	metadata only
 src/libslic3r/ExPolygon.cpp	559	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/regions.sh
@@ -259,7 +259,7 @@ src/libslic3r/Format/STL.cpp	65	partial	crates/project	oracle/formats/archives.p
 src/libslic3r/Format/STL.hpp	21	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ZipperArchiveImport.cpp	156	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ZipperArchiveImport.hpp	56	partial	crates/project	oracle/formats/archives.py
-src/libslic3r/Format/bbs_3mf.cpp	10221	todo		
+src/libslic3r/Format/bbs_3mf.cpp	10221	partial	crates/project/src/bbs.rs,crates/project/src/extras.rs,crates/project/src/save.rs	cargo test -p orca-gui surface_text_edit_and_reopen
 src/libslic3r/Format/bbs_3mf.hpp	308	todo		
 src/libslic3r/Format/objparser.cpp	971	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/Format/objparser.hpp	143	partial	crates/mesh	oracle/mesh/run.sh
@@ -577,7 +577,7 @@ src/libslic3r/TextureBake/TextureBakeRepair.cpp	241	todo
 src/libslic3r/TextureBake/TextureBakeRepair.hpp	54	todo		
 src/libslic3r/TextureBake/TextureBakeSubdivide.cpp	492	todo		
 src/libslic3r/TextureBake/TextureBakeSubdivide.hpp	99	todo		
-src/libslic3r/TextureDisplacement.cpp	5980	partial	crates/edit/src/texture.rs	oracle/edit/run.sh
+src/libslic3r/TextureDisplacement.cpp	5980	partial	crates/edit/src/texture.rs,crates/edit/src/texture/adjust.rs,crates/edit/src/texture/adaptive.rs	oracle/edit/run.sh
 src/libslic3r/TextureDisplacement.hpp	1354	partial	crates/edit/src/texture.rs	oracle/edit/run.sh
 src/libslic3r/TexturePainting.cpp	758	partial	crates/project	oracle/formats/compare.py
 src/libslic3r/TexturePainting.hpp	137	partial	crates/project	oracle/formats/compare.py
@@ -990,11 +990,11 @@ src/slic3r/GUI/Gizmos/GLGizmoAssembly.cpp	203	partial	crates/gui,crates/gui/src/
 src/slic3r/GUI/Gizmos/GLGizmoAssembly.hpp	45	todo		
 src/slic3r/GUI/Gizmos/GLGizmoBase.cpp	551	todo		
 src/slic3r/GUI/Gizmos/GLGizmoBase.hpp	300	todo		
-src/slic3r/GUI/Gizmos/GLGizmoBrimEars.cpp	1238	partial	crates/edit/src/layout.rs,crates/gui/src/operations.rs	oracle/edit/run.sh,oracle/gui/gizmos.py
+src/slic3r/GUI/Gizmos/GLGizmoBrimEars.cpp	1238	partial	crates/edit/src/layout.rs,crates/gui/src/operations.rs,crates/gui/src/ears.rs	oracle/edit/run.sh,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoBrimEars.hpp	208	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoCut.cpp	4166	partial	crates/edit/src/cut.rs,crates/gui/src/gizmo.rs,crates/gui/src/gizmo/connectors.rs,crates/gui/src/gizmo/contours.rs	oracle/edit/run.sh,oracle/gui/gizmos.py,oracle/edit/placement.py
 src/slic3r/GUI/Gizmos/GLGizmoCut.hpp	413	todo		
-src/slic3r/GUI/Gizmos/GLGizmoEmboss.cpp	3912	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
+src/slic3r/GUI/Gizmos/GLGizmoEmboss.cpp	3912	partial	crates/gui,crates/gui/src/operations.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoEmboss.hpp	249	todo		
 src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.cpp	933	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.hpp	114	todo		
@@ -1020,13 +1020,13 @@ src/slic3r/GUI/Gizmos/GLGizmoScale.cpp	549	partial	crates/gui,crates/gui/src/giz
 src/slic3r/GUI/Gizmos/GLGizmoScale.hpp	121	todo		
 src/slic3r/GUI/Gizmos/GLGizmoSeam.cpp	357	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoSeam.hpp	67	todo		
-src/slic3r/GUI/Gizmos/GLGizmoSimplify.cpp	740	partial	crates/edit/src/simplify.rs,crates/gui/src/gizmo.rs	oracle/edit/run.sh,oracle/gui/gizmos.py,cargo test -p orca-gui
+src/slic3r/GUI/Gizmos/GLGizmoSimplify.cpp	740	partial	crates/edit/src/simplify.rs,crates/gui/src/gizmo.rs,crates/gui/src/edit_worker.rs	oracle/edit/run.sh,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoSimplify.hpp	160	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
-src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.cpp	8990	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
+src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.cpp	8990	partial	crates/gui,crates/gui/src/painting.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.hpp	1301	todo		
 src/slic3r/GUI/Gizmos/GLGizmoUtils.cpp	193	todo		
 src/slic3r/GUI/Gizmos/GLGizmoUtils.hpp	40	todo		
-src/slic3r/GUI/Gizmos/GLGizmosCommon.cpp	445	todo		
+src/slic3r/GUI/Gizmos/GLGizmosCommon.cpp	445	partial	crates/gui/src/section.rs,crates/gui/src/render.rs	cargo test -p orca-gui section
 src/slic3r/GUI/Gizmos/GLGizmosCommon.hpp	273	todo		
 src/slic3r/GUI/Gizmos/GLGizmosManager.cpp	1580	partial	crates/gui/src/gizmo.rs	oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmosManager.hpp	396	todo		

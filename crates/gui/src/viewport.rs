@@ -82,7 +82,9 @@ impl App {
             cam.zoom *= fit / cam.fit_box(previous, span, 1.25);
         }
         self.previous_size = Some(size);
-        if self.prepare.window().is_none()
+        let ears = matches!(self.prepare.operation, Some((_, _, operations::Operation::Ears { .. })));
+        if !ears
+            && self.prepare.window().is_none()
             && self.prepare.brush.is_none()
             && r.drag_started_by(PointerButton::Primary)
             && ui.input(|i| i.modifiers.shift)
@@ -90,7 +92,7 @@ impl App {
             self.prepare.start = ui.input(|i| i.pointer.press_origin());
         }
         if self.prepare.start.is_none()
-            && (r.dragged_by(PointerButton::Middle) || self.prepare.brush.is_none() && r.dragged())
+            && (r.dragged_by(PointerButton::Middle) || self.prepare.brush.is_none() && !ears && r.dragged())
         {
             cam.drag(&r, &self.desktop);
         }
@@ -122,7 +124,8 @@ impl App {
                     brush.previous = None;
                 }
             }
-        } else if self.prepare.window().is_none()
+        } else if !ears
+            && self.prepare.window().is_none()
             && r.clicked()
             && let Some(pos) = r.interact_pointer_pos()
         {
@@ -173,6 +176,10 @@ impl App {
             for edge in prepare::collision_edges(scene) {
                 painter.line_segment(edge.map(project), Stroke::new(1.5, Color32::from_rgb(225, 89, 42)));
             }
+        }
+        if ears {
+            self.ear_canvas(ui, &r, m);
+            return;
         }
         if self.prepare.window().is_some() {
             self.gizmo_canvas(ui, &r, m);

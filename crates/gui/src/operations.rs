@@ -7,7 +7,7 @@ pub(super) enum Operation {
     Face(Vec<orca_edit::Plane>),
     Boolean,
     Assemble { planes: [Vec<orca_edit::Plane>; 2], selected: [usize; 2] },
-    Text { value: String, font: PathBuf, size: f32, depth: f64, negative: bool },
+    Text { target: Option<usize>, surface: bool, value: String, font: PathBuf, size: f32, depth: f64, negative: bool },
     Window(Box<gizmo::Gizmo>),
     Ears { radius: f32, detection: f32, angle: f32, xy: [f64; 2] },
     Svg { file: PathBuf, depth: f64, negative: bool, scale: f64 },
@@ -97,7 +97,7 @@ impl Operation {
                 &s.model.objects[j].mesh(),
                 kind,
                 orca_edit::BooleanBackend::Cgal,
-                |_, _| true,
+                crate::edit_worker::progress,
             )?;
             if mesh.indices().is_empty() {
                 return Err("Empty result".into());
@@ -115,46 +115,79 @@ impl Operation {
         let obj = &mut s.model.objects[i];
         match self {
             Self::Assemble { .. } | Self::Boolean => unreachable!(),
-            Self::Text { value, font, size, depth, negative } => {
+            Self::Text { target, surface, value, font, size, depth, negative } => {
                 let bytes = std::fs::read(font).map_err(|e| e.to_string())?;
-                let shapes = orca_edit::emboss::text_shapes(&bytes, value, *size, 0, |_, _| true)?;
+                let shapes = orca_edit::emboss::text_shapes(&bytes, value, *size, 0, crate::edit_worker::progress)?;
                 let paths = shapes.into_iter().flat_map(|g| g.shape).collect::<Vec<_>>();
                 if paths.is_empty() {
                     return Err("No printable characters".into());
                 }
-                let mut mesh =
-                    orca_edit::emboss::polygons_to_model(&paths, Default::default(), [0., 0., *depth], |_, _| true)?;
-                let (lo, hi) = mesh.bounds();
-                let scale = *size / (hi[1] - lo[1]);
-                if !scale.is_finite() {
-                    return Err("Invalid text size".into());
-                }
+                let scale = orca_edit::emboss::text_scale(&bytes, *size)?;
                 let mut t = orca_geometry::Transformation::default();
-                t.set_scaling_factor([scale as f64, scale as f64, 1.]);
-                let bounds = obj.bounding_box_exact();
-                let [x, y, _] = bounds.center();
-                t.set_offset([x, y, bounds.max[2] - if *negative { *depth } else { 0. }]);
-                mesh.transform(obj.instances[0].transform.inverse().compose(t), true);
+                t.set_scaling_factor([scale, scale, 1.]);
+                let mut mesh =
+                    orca_edit::emboss::polygons_to_model(&paths, t, [0., 0., *depth], crate::edit_worker::progress)?;
+                let previous = target.map(|index| obj.volumes.remove(index));
+                let instance = obj.instances[0].transform;
+                let bounds = obj.instance_bounding_box(&obj.instances[0], false);
+                let [x, y, _] =
+                    previous.as_ref().map_or_else(|| bounds.center(), |v| instance.compose(v.transform).offset());
+                let mut t = orca_geometry::Transformation::default();
+                t.set_offset([x, y, if *negative { -*depth } else { 0. }]);
+                mesh.transform(t, true);
+                if *surface {
+                    let mut base = obj.raw_mesh();
+                    base.transform(instance, true);
+                    mesh = orca_edit::emboss::project_text(&mesh, &base, crate::edit_worker::progress)?;
+                } else {
+                    mesh.translate([0., 0., bounds.max[2] as f32]);
+                }
+                mesh.transform(instance.inverse(), true);
                 let kind = if *negative {
                     orca_model::ModelVolumeType::NegativeVolume
                 } else {
                     orca_model::ModelVolumeType::ModelPart
                 };
-                obj.add_volume(mesh, kind).name.clone_from(value);
+                let v = obj.add_volume(mesh, kind);
+                v.name.clone_from(value);
+                v.text_configuration = Some(orca_model::TextConfiguration {
+                    text: value.clone(),
+                    size_in_mm: *size,
+                    source: orca_model::FontSource::FilePath,
+                    path: font.to_string_lossy().into_owned(),
+                    ..Default::default()
+                });
+                v.emboss_shape = Some(orca_model::EmbossShape {
+                    scale,
+                    depth: *depth,
+                    use_surface: *surface,
+                    final_shape: paths,
+                    ..Default::default()
+                });
+                if let (Some(index), Some(old)) = (*target, previous) {
+                    v.id = old.id;
+                    v.config = old.config;
+                    v.material_id = old.material_id;
+                    let replacement = obj.volumes.pop().unwrap();
+                    obj.volumes.insert(index, replacement);
+                }
             }
             Self::Face(planes) => orca_edit::lay_on_face(obj, 0, planes[choice].normal)?,
             Self::Window(g) => return g.apply(s),
             Self::Svg { file, depth, negative, scale } => {
                 use orca_edit::emboss;
                 let data = std::fs::read(file).map_err(|e| e.to_string())?;
-                let paths = orca_geometry::union_ex(&emboss::svg_polygons(&data, 1000., 0.1, |_| true)?);
+                let paths = orca_geometry::union_ex(&emboss::svg_polygons(&data, 1000., 0.1, |_| {
+                    crate::edit_worker::progress(0, 0)
+                })?);
                 if paths.is_empty() {
                     return Err("No filled outlines".into());
                 }
                 let factor = scale * 25.4 / 9600000.;
                 let matrix =
                     orca_geometry::Transformation::from_linear([[factor, 0., 0.], [0., factor, 0.], [0., 0., 1.]]);
-                let mut mesh = emboss::polygons_to_model(&paths, matrix, [0., 0., depth + 0.01], |_, _| true)?;
+                let mut mesh =
+                    emboss::polygons_to_model(&paths, matrix, [0., 0., depth + 0.01], crate::edit_worker::progress)?;
                 let (lo, hi) = mesh.bounds();
                 let bounds = obj.bounding_box_exact();
                 let [x, y, _] = bounds.center();
@@ -188,7 +221,7 @@ impl Operation {
                 if choice == 0 {
                     obj.brim_points.clear();
                 } else {
-                    orca_edit::auto_brim_ears(obj, 0, *detection, *angle, *radius, |_, _| true)?;
+                    orca_edit::auto_brim_ears(obj, 0, *detection, *angle, *radius, crate::edit_worker::progress)?;
                 }
             }
         }
@@ -198,6 +231,7 @@ impl Operation {
 
 impl App {
     pub(super) fn begin_operation(&mut self, id: &'static str) {
+        self.prepare.ear_drag = None;
         let Some(&i) = self.editor.scene.selected.first() else {
             return;
         };
@@ -206,7 +240,15 @@ impl App {
             self.prepare.operation = Some((
                 i,
                 self.editor.revision,
-                Operation::Text { value: String::new(), font, size: 10., depth: 1., negative: false },
+                Operation::Text {
+                    target: None,
+                    surface: false,
+                    value: String::new(),
+                    font,
+                    size: 10.,
+                    depth: 1.,
+                    negative: false,
+                },
             ));
             return;
         }
@@ -237,7 +279,8 @@ impl App {
         let mut selected = None;
         let mut closed = false;
         let tr = |label| self.cat.tr(label).to_owned();
-        let response = Modal::new(Id::new("object tool")).show(ctx, |ui| {
+        let ears = matches!(op, Operation::Ears { .. });
+        let controls = |ui: &mut Ui| {
             match &mut op {
                 Operation::Assemble { planes, selected: indices } => {
                     ui.heading(tr("Assemble"));
@@ -270,11 +313,34 @@ impl App {
                         }
                     }
                 }
-                Operation::Text { value, font, size, depth, negative } => {
+                Operation::Text { target, surface, value, font, size, depth, negative } => {
                     ui.heading(tr("Text"));
-                    ui.text_edit_singleline(value);
+                    let o = &self.editor.scene.model.objects[i];
+                    let old = *target;
+                    ComboBox::from_id_salt("text target")
+                        .selected_text(target.map_or("New text", |j| o.volumes[j].name.as_str()))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(target, None, "New text");
+                            for (j, v) in o.volumes.iter().enumerate().filter(|(_, v)| v.text_configuration.is_some()) {
+                                ui.selectable_value(target, Some(j), &v.name);
+                            }
+                        });
+                    if old != *target
+                        && let Some(j) = *target
+                    {
+                        let v = &o.volumes[j];
+                        let tc = v.text_configuration.as_ref().unwrap();
+                        value.clone_from(&tc.text);
+                        *size = tc.size_in_mm;
+                        *font = PathBuf::from(&tc.path);
+                        *depth = v.emboss_shape.as_ref().map_or(1., |e| e.depth);
+                        *surface = v.emboss_shape.as_ref().is_some_and(|e| e.use_surface);
+                        *negative = !v.is_model_part();
+                    }
+                    ui.text_edit_multiline(value);
+                    ui.checkbox(surface, tr("Use surface"));
                     if ui.button(font.file_name().unwrap_or_default().to_string_lossy()).clicked() {
-                        match dialog::pick("*.ttf *.TTF") {
+                        match dialog::pick("*.ttf *.TTF *.otf *.OTF") {
                             Ok(Some(path)) => *font = path,
                             Err(e) => self.message = e,
                             _ => {}
@@ -345,13 +411,23 @@ impl App {
                     }
                 }
             }
-            closed = ui.button(tr("Cancel")).clicked();
-        });
+            closed = ui.button(tr(if ears { "Done" } else { "Cancel" })).clicked();
+        };
+        let dismiss = if ears {
+            Window::new(tr("Brim ears")).default_pos(pos2(8., 110.)).show(ctx, controls);
+            ctx.input(|i| i.key_pressed(Key::Escape))
+        } else {
+            Modal::new(Id::new("object tool")).show(ctx, controls).should_close()
+        };
         if let Some(choice) = selected {
-            if let Err(e) = self.editor.edit(|s| op.apply(s, i, choice)) {
+            if matches!(op, Operation::Text { .. } | Operation::Svg { .. } | Operation::Boolean)
+                || (ears && choice == 1)
+            {
+                self.run_edit(ctx, move |s| op.apply(s, i, choice));
+            } else if let Err(e) = self.editor.edit(|s| op.apply(s, i, choice)) {
                 self.message = e;
             }
-        } else if !closed && !response.should_close() {
+        } else if !closed && !dismiss {
             self.prepare.operation = Some((i, revision, op));
         }
     }
@@ -437,6 +513,65 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn multiline_font_matches_cpp() {
+        use std::fmt::Write;
+        let fonts = FontDefinitions::default();
+        let font = &fonts.font_data[&fonts.families[&FontFamily::Monospace][0]];
+        let mut out = String::from("text");
+        for glyph in orca_edit::emboss::text_shapes(font.font.as_ref(), "Hi\nII", 5., 0, |_, _| true).unwrap() {
+            write!(out, " g{}", glyph.letter as u32).unwrap();
+            for poly in glyph.shape {
+                for ring in std::iter::once(poly.contour).chain(poly.holes) {
+                    out.push_str(" p");
+                    for p in ring.points {
+                        write!(out, " {} {}", p.x, p.y).unwrap();
+                    }
+                }
+            }
+        }
+        out.push('\n');
+        assert_eq!(out, include_str!("../../../oracle/edit/multiline_expected.txt"));
+    }
+    #[test]
+    fn surface_text_edit_and_reopen() -> Result<(), String> {
+        let mut e = Editor::default();
+        e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
+        let obj = &mut e.scene.model.objects[0];
+        obj.volumes[0].mesh = Arc::new(orca_mesh::its_make_sphere(15., 0.1));
+        let fonts = FontDefinitions::default();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), fonts.font_data[&fonts.families[&FontFamily::Monospace][0]].font.as_ref()).unwrap();
+        let op = |target, value: &str| Operation::Text {
+            target,
+            surface: true,
+            font: file.path().into(),
+            value: value.into(),
+            size: 4.,
+            depth: 1.,
+            negative: false,
+        };
+        e.edit(|s| op(None, "Hi").apply(s, 0, 0))?;
+        let id = e.scene.model.objects[0].volumes[1].id;
+        e.edit(|s| op(Some(1), "Hi\nII").apply(s, 0, 0))?;
+        let obj = &e.scene.model.objects[0];
+        assert_eq!(obj.volumes.len(), 2);
+        let v = &obj.volumes[1];
+        assert_eq!(v.id, id);
+        let (lo, hi) = v.mesh.bounds();
+        assert!(hi[2] - lo[2] > 1.05);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("text.3mf");
+        job::save_new(&path, &e.scene.project()?)?;
+        let mut copy = Editor::default();
+        copy.load(&path)?;
+        let v = &copy.scene.model.objects[0].volumes[1];
+        assert_eq!(v.text_configuration.as_ref().unwrap().text, "Hi\nII");
+        assert!(v.emboss_shape.as_ref().unwrap().use_surface);
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects[0].volumes[1].text_configuration.as_ref().unwrap().text, "Hi");
+        Ok(())
+    }
+    #[test]
     fn raised_text_on_cube() -> Result<(), String> {
         let mut e = Editor::default();
         e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
@@ -444,7 +579,15 @@ mod tests {
         let file = tempfile::NamedTempFile::new().unwrap();
         let font = &fonts.font_data[&fonts.families[&FontFamily::Monospace][0]];
         std::fs::write(file.path(), font.font.as_ref()).unwrap();
-        let op = Operation::Text { font: file.path().into(), value: "Hi".into(), size: 5., depth: 1., negative: false };
+        let op = Operation::Text {
+            target: None,
+            surface: false,
+            font: file.path().into(),
+            value: "Hi".into(),
+            size: 5.,
+            depth: 1.,
+            negative: false,
+        };
         let before = e.scene.model.bounding_box_exact();
         e.edit(|s| op.apply(s, 0, 0))?;
         assert_eq!(e.scene.model.objects[0].volumes.len(), 2);

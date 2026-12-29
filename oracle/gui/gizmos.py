@@ -84,3 +84,27 @@ for name in ['SmartFillAngle','CursorRadius']:
 if 'wxGetApp().filaments_cnt() > 1' not in (src/'GLGizmoMmuSegmentation.cpp').read_text():
     sys.exit('Color Painting activation changed')
 print('Brush radius, smart fill angle, splitting and color selection checked')
+
+clipper = (src/'GLGizmosCommon.cpp').read_text()
+canvas = (gui/'GLCanvas3D.cpp').read_text()
+for token in ('mo->instance_bounding_box(active_inst).radius()', 'm_clp_ratio * 2 * m_active_inst_bb_radius',
+              'render_cut({ 0.25f, 0.25f, 0.25f, 1.0f }'):
+    if token not in clipper:
+        sys.exit(f'ObjectClipper changed: {token}')
+if 'normal = -wxGetApp().plater()->get_camera().get_dir_forward()' not in canvas:
+    sys.exit('Section camera orientation changed')
+print('Section radius, ratio, cap colour and camera direction checked')
+
+texture_header = (gui.parent.parent/'libslic3r/TextureDisplacement.hpp').read_text()
+if 'TEXTURE_DISPLACEMENT_MAX_LAYERS = 8;' not in texture_header:
+    sys.exit('Texture layer limit changed')
+print('Eight displacement mask slots checked')
+
+ears = (src/'GLGizmoBrimEars.cpp').read_text()
+drag = ears.split('void GLGizmoBrimEars::on_dragging(',1)[1].split('\n}',1)[0]
+if re.findall(r'brim_point.pos\[(\d)\] = pos_and_normal.first.([xy])\(\)',drag) != [('0','x'),('1','y')] or 'world_pos[2]     = -0.0001;' not in ears:
+    sys.exit('Brim ear drag coordinates changed')
+print('Brim ear local XY and placement height checked')
+if 'm_worker = std::thread(' not in panel or 'stop_worker_thread_request();' not in panel:
+    sys.exit('Simplify worker model changed')
+print('Simplify worker launch and cancellation checked')

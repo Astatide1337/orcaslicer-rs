@@ -8,6 +8,8 @@ mod device;
 pub use device::LanSession;
 mod desktop;
 mod dialog;
+mod ears;
+mod edit_worker;
 mod fields;
 mod filaments;
 mod files;
@@ -36,6 +38,7 @@ mod profiles;
 mod render;
 mod rules;
 mod scene;
+mod section;
 mod send;
 mod settings;
 mod sidebar;
@@ -754,6 +757,7 @@ impl App {
             && self.settings.pending.is_none()
             && self.settings.code.is_none()
             && !ctx.wants_keyboard_input()
+            && self.prepare.pending.is_none()
             && self.prepare.search.is_none()
             && (self.prepare.operation.is_none() || self.prepare.window().is_some())
             && !self.files.modal()
@@ -830,6 +834,7 @@ impl App {
         self.keys = open;
         self.file_dialogs(ctx);
         self.operation_dialog(ctx);
+        self.poll_edit(ctx);
         self.speed_dial(ctx);
     }
 }

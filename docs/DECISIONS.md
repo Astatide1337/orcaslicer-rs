@@ -634,3 +634,29 @@ volume order without remapping paint, classify by the first vertex off the
 plane and reuse the canvas hit test on the temporary parts. Only Apply calls
 perform_by_contour and creates a history entry. Camera and preview state
 remain outside the document.
+
+Share ObjectClipper's plane between the camera uniform, ray hit test and local
+paint stroke. Use the instance offset and bounding radius for the section
+ratio. Cap triangles are view geometry only and never enter the project.
+
+BBS text and shape elements use an undeclared slic3rpe prefix. Supply its
+namespace only while parsing the model settings. Preserve attribute line
+breaks with the numeric escapes used by utils.cpp. Store text and projection
+metadata alongside the new volume. Use the upper envelope for surface text
+and reject any missed projection ray before committing a history entry.
+This is limited to top-facing work and is not a CutSurface parity claim.
+
+Keep displacement masks indexed by the original slot even when intermediate
+layers are empty. Bake loaded layers in slot order. Only clear those masks
+after displacement, leaving unused mask channels intact. Edge smoothing is
+per layer, while the final smoothing passes and border policy are shared.
+
+Use the nearest mesh hit in object coordinates for brim ear dragging. Keep
+the original local Z and radius, and commit the cached XY once on release.
+As in GLGizmoBrimEars, place new pointer-created ears at world Z -0.0001.
+
+Run one expensive Prepare edit at a time on a scene snapshot. Accept its
+result through Editor::edit only on the launching revision. Dropping or
+cancelling the job signals progress callbacks and suppresses its commit.
+Small plain cuts (up to 1000 source triangles) stay synchronous to avoid
+thread startup on tiny meshes. This threshold is a native UI choice.
