@@ -1,101 +1,305 @@
-//! AssimpImport.cpp geometry for ASCII FBX 7, single triangle mesh with a local translation and scale.
-//! Reject binary files, hierarchies, rotation and deformation.
+//! FBX 7 geometry and OO connections, pre-transformed in scene order.
 use super::*;
-
-fn unique<'a>(text: &'a str, key: &str) -> Result<&'a str> {
-    let mut matches = text.lines().map(str::trim).filter_map(|l| l.strip_prefix(key));
-    let line = matches.next().ok_or_else(bad)?;
-    if matches.next().is_some() {
-        return Err(bad());
-    }
-    Ok(line.trim())
+mod binary;
+use std::collections::{HashMap, HashSet};
+enum Field {
+    Int(i64),
+    Float(f32),
+    Text(String),
+    Positions(Vec<f32>),
+    Indices(Vec<i32>),
+    None,
 }
-fn array<'a>(text: &'a str, key: &str) -> Result<impl Iterator<Item = &'a str>> {
-    let header = unique(text, key)?;
-    let count = header
-        .strip_prefix('*')
-        .and_then(|s| s.strip_suffix('{'))
-        .and_then(|s| s.trim().parse::<usize>().ok())
-        .ok_or_else(bad)?;
-    let data = text
-        .split_once(key)
-        .and_then(|(_, s)| s.split_once('{'))
-        .and_then(|(_, s)| s.split_once('}'))
-        .and_then(|(s, _)| s.trim().strip_prefix("a:"))
-        .ok_or_else(bad)?;
-    let values = data.split(',').map(str::trim);
-    if count > 6_000_000 || count == 0 || !count.is_multiple_of(3) || values.clone().count() != count {
-        return Err(bad());
+impl Field {
+    fn int(&self) -> Result<i64> {
+        if let Self::Int(i) = self { Ok(*i) } else { Err(bad()) }
     }
-    Ok(values)
-}
-fn property(line: &str) -> Result<[f32; 3]> {
-    let mut parts = line.rsplit(',').map(|v| scalar(v.trim()));
-    let mut next = || parts.next().ok_or_else(bad)?;
-    let z = next()?;
-    let y = next()?;
-    let x = next()?;
-    Ok([x, y, z])
-}
-pub fn load_fbx(path: &Path) -> Result<Model> {
-    let mut text = String::new();
-    std::fs::File::open(path)?.take((32 << 20) + 1).read_to_string(&mut text)?;
-    if text.len() > 32 << 20 || !unique(&text, "FBXVersion:")?.starts_with('7') || text.contains("Deformer:") {
-        return Err(bad());
+    fn num(&self) -> Result<f32> {
+        match self {
+            Self::Int(i) => Ok(*i as f32),
+            Self::Float(x) => Ok(*x),
+            _ => Err(bad()),
+        }
     }
-    let id = |key| -> Result<i64> {
-        let (id, kind) = unique(&text, key)?.split_once(',').ok_or_else(bad)?;
-        if !kind.trim_end_matches('{').trim().ends_with("\"Mesh\"") {
+    fn text(&self) -> Result<&str> {
+        if let Self::Text(s) = self { Ok(s) } else { Err(bad()) }
+    }
+}
+struct Node {
+    name: String,
+    fields: Vec<Field>,
+    children: Vec<Node>,
+}
+impl Node {
+    fn field(&self, k: usize) -> Result<&Field> {
+        self.fields.get(k).ok_or_else(bad)
+    }
+    fn child(&self, name: &str) -> Result<&Node> {
+        self.children.iter().find(|c| c.name == name).ok_or_else(bad)
+    }
+}
+fn ascii(data: &str) -> Result<Vec<Node>> {
+    let mut stack = vec![Node { name: String::new(), fields: vec![], children: vec![] }];
+    for (i, l) in data.lines().enumerate() {
+        if i > 500000 || stack.len() > 64 {
             return Err(bad());
         }
-        id.trim().parse().map_err(|_| bad())
-    };
-    let geometry = id("Geometry:")?;
-    let node = id("Model:")?;
-    let mut links = vec![];
-    let mut translation = [0.; 3];
-    let mut scale = [1.; 3];
-    for line in text.lines().map(str::trim) {
-        if let Some(link) = line.strip_prefix("C:") {
-            let mut fields = link.split(',').map(str::trim);
-            if fields.next() != Some("\"OO\"") || links.len() >= 2 {
+        let line = l.trim();
+        if line.starts_with(';') || line.is_empty() {
+            continue;
+        }
+        if line == "}" {
+            let node = stack.pop().ok_or_else(bad)?;
+            stack.last_mut().ok_or_else(bad)?.children.push(node);
+            continue;
+        }
+        let (key, values) = line.split_once(':').ok_or_else(bad)?;
+        let values = values.trim_end_matches('{').trim();
+        let parent = stack.last_mut().ok_or_else(bad)?;
+        if key == "a" {
+            let n = usize::try_from(parent.field(0)?.int()?).map_err(|_| bad())?;
+            let items = values.split(',').map(str::trim);
+            if n > 6000000 || items.clone().count() != n {
                 return Err(bad());
             }
-            let mut next = || fields.next().and_then(|s| s.parse::<i64>().ok()).ok_or_else(bad);
-            links.push((next()?, next()?));
+            parent.fields = vec![match parent.name.as_str() {
+                "Vertices" | "UV" => Field::Positions(items.map(scalar).collect::<Result<_>>()?),
+                "PolygonVertexIndex" | "UVIndex" | "Materials" => {
+                    Field::Indices(items.map(|s| s.parse().map_err(|_| bad())).collect::<Result<_>>()?)
+                }
+                _ => Field::None,
+            }];
+            continue;
         }
-        if let Some(p) = line.strip_prefix("P:") {
-            match p.trim().split(',').next() {
-                Some("\"Lcl Translation\"") => translation = property(p)?,
-                Some("\"Lcl Scaling\"") => scale = property(p)?,
-                Some("\"Lcl Rotation\"") if property(p)? == [0.; 3] => {}
-                _ => return Err(bad()),
+        let mut fields = Vec::new();
+        if !values.is_empty() {
+            for v in values.split(',').map(str::trim) {
+                if fields.len() >= 128 {
+                    return Err(bad());
+                }
+                fields.push(if v.starts_with('"') {
+                    Field::Text(v.trim_matches('"').to_owned())
+                } else if let Ok(i) = v.trim_start_matches('*').parse::<i64>() {
+                    Field::Int(i)
+                } else {
+                    Field::Float(scalar(v)?)
+                });
+            }
+        }
+        let node = Node { name: key.to_owned(), fields, children: vec![] };
+        if line.ends_with('{') {
+            stack.push(node)
+        } else {
+            parent.children.push(node);
+        }
+    }
+    if stack.len() != 1 {
+        return Err(bad());
+    }
+    let root = stack.pop().ok_or_else(bad)?;
+    if root.child("FBXHeaderExtension")?.child("FBXVersion")?.field(0)?.int()? / 1000 != 7 {
+        return Err(bad());
+    }
+    Ok(root.children)
+}
+type Matrix = [[f32; 4]; 4];
+const ID: Matrix = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]];
+fn mul(a: Matrix, b: Matrix) -> Matrix {
+    a.map(|row| std::array::from_fn(|i| row[0] * b[0][i] + row[1] * b[1][i] + row[2] * b[2][i] + row[3] * b[3][i]))
+}
+fn local(node: &Node) -> Result<Matrix> {
+    let mut pos = [0.; 3];
+    let mut scale = [1.; 3];
+    let mut rot = [0.; 3];
+    if let Ok(props) = node.child("Properties70") {
+        for p in &props.children {
+            if p.name != "P" {
+                continue;
+            }
+            let dest = match p.field(0)?.text()? {
+                "Lcl Translation" => &mut pos,
+                "Lcl Scaling" => &mut scale,
+                "Lcl Rotation" => &mut rot,
+                "RotationOrder" if p.field(4)?.int()? != 0 => return Err(bad()),
+                "PreRotation"
+                | "PostRotation"
+                | "GeometricRotation"
+                | "GeometricScaling"
+                | "GeometricTranslation"
+                | "RotationPivot"
+                | "ScalingPivot" => return Err(bad()),
+                _ => continue,
+            };
+            *dest = [p.field(4)?.num()?, p.field(5)?.num()?, p.field(6)?.num()?];
+        }
+    }
+    let mut m = ID;
+    for i in 0..3 {
+        m[i][i] = scale[i];
+    }
+    for (i, r) in rot.into_iter().enumerate() {
+        let (s, c) = r.to_radians().sin_cos();
+        let mut a = ID;
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        a[j][j] = c;
+        a[j][k] = -s;
+        a[k][j] = s;
+        a[k][k] = c;
+        m = mul(a, m);
+    }
+    for i in 0..3 {
+        m[i][3] = pos[i];
+    }
+    Ok(m)
+}
+pub fn load_fbx(path: &Path) -> Result<Model> {
+    Ok(read_scene(path, false)?.0)
+}
+pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3]>)> {
+    let mut samples = vec![];
+    let mut budget = 128usize << 20;
+    let mut images = HashMap::new();
+    let mut data = vec![];
+    std::fs::File::open(path)?.take((64 << 20) + 1).read_to_end(&mut data)?;
+    if data.len() > 64 << 20 {
+        return Err(bad());
+    }
+    let children = if data.starts_with(binary::MAGIC) {
+        binary::parse(&data)?
+    } else {
+        ascii(std::str::from_utf8(&data).map_err(|_| bad())?)?
+    };
+    let root = Node { name: String::new(), fields: vec![], children };
+    let mut objects = HashMap::new();
+    for o in &root.child("Objects")?.children {
+        if o.name == "Deformer" {
+            return Err(bad());
+        }
+        if matches!(o.name.as_str(), "Geometry" | "Model" | "Material" | "Texture") {
+            let id = o.field(0)?.int()?;
+            if id == 0 || objects.insert(id, o).is_some() {
+                return Err(bad());
             }
         }
     }
-    if geometry == node || node == 0 || !links.contains(&(geometry, node)) || !links.contains(&(node, 0)) {
-        return Err(bad());
+    let mut diffuse = HashMap::new();
+    let mut links = HashMap::<i64, Vec<i64>>::new();
+    for c in &root.child("Connections")?.children {
+        if c.name == "C" && c.field(0)?.text()? == "OP" && matches!(c.field(3)?.text()?, "DiffuseColor" | "Diffuse") {
+            diffuse.insert(c.field(2)?.int()?, c.field(1)?.int()?);
+        }
+        if c.name == "C" && c.field(0)?.text()? == "OO" {
+            links.entry(c.field(2)?.int()?).or_default().push(c.field(1)?.int()?);
+        }
     }
-    let mut positions = array(&text, "Vertices:")?.map(scalar);
-    let mut points = vec![];
-    while let Some(x) = positions.next() {
-        let p = [x?, positions.next().ok_or_else(bad)??, positions.next().ok_or_else(bad)??];
-        points.push(std::array::from_fn::<_, 3, _>(|i| p[i] * scale[i] + translation[i]));
-    }
+    let mut stack = vec![(0, ID)];
+    let mut seen = HashSet::new();
     let mut vertices = vec![];
     let mut faces = vec![];
-    for (k, value) in array(&text, "PolygonVertexIndex:")?.enumerate() {
-        let index = value.parse::<i32>().map_err(|_| bad())?;
-        if (k % 3 == 2) != (index < 0) {
+    while let Some((id, m)) = stack.pop() {
+        if !seen.insert(id) {
             return Err(bad());
         }
-        let i = if index < 0 { !index } else { index };
-        vertices.push(*points.get(i as usize).ok_or_else(bad)?);
-        if k % 3 == 2 {
-            faces.push(if scale[0] * scale[1] * scale[2] < 0. { [k, k - 1, k - 2] } else { [k - 2, k - 1, k] })
+        let Some(children) = links.get(&id) else { continue };
+        for child in children.iter().rev() {
+            let Some(node) = objects.get(child) else {
+                continue;
+            };
+            if node.name == "Model" {
+                stack.push((*child, mul(m, local(node)?)));
+            }
+        }
+        let mut solid = [204; 3];
+        let mut texture = None;
+        if colors
+            && let Some((&mat, material)) =
+                children.iter().find_map(|i| objects.get(i).filter(|o| o.name == "Material").map(|o| (i, *o)))
+        {
+            if let Ok(props) = material.child("Properties70") {
+                for p in &props.children {
+                    if p.name == "P" && matches!(p.field(0)?.text()?, "DiffuseColor" | "Diffuse") {
+                        for (k, c) in solid.iter_mut().enumerate() {
+                            *c = (p.field(4 + k)?.num()? * 255.) as u8;
+                        }
+                    }
+                }
+            }
+            if let Some(tex) = diffuse.get(&mat) {
+                if let std::collections::hash_map::Entry::Vacant(e) = images.entry(*tex) {
+                    let file = objects.get(tex).ok_or_else(bad)?.child("RelativeFilename")?.field(0)?.text()?;
+                    let raw = super::gltf::external(path, file, &mut budget)?;
+                    e.insert(super::texture::Texture::scene(raw, &mut budget)?);
+                }
+                texture = images.get(tex);
+            }
+        }
+        for child in children {
+            let Some(geo) = objects.get(child) else {
+                continue;
+            };
+            if geo.name != "Geometry" {
+                continue;
+            }
+            if geo.field(2)?.text()? != "Mesh" {
+                return Err(bad());
+            }
+            let Field::Positions(pts) = geo.child("Vertices")?.field(0)? else { return Err(bad()) };
+            let Field::Indices(indices) = geo.child("PolygonVertexIndex")?.field(0)? else { return Err(bad()) };
+            if !pts.len().is_multiple_of(3)
+                || !indices.len().is_multiple_of(3)
+                || vertices.len() + indices.len() > 6_000_000
+            {
+                return Err(bad());
+            }
+            let [a, b, c, _] = m;
+            let mirror = a[0] * (b[1] * c[2] - c[1] * b[2]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+                + a[2] * (b[0] * c[1] - b[1] * c[0])
+                < 0.;
+            let mut uv = [[0.; 2]; 3];
+            let layer = geo.child("LayerElementUV").ok();
+            for (j, &index) in indices.iter().enumerate() {
+                if (j % 3 == 2) != (index < 0) {
+                    return Err(bad());
+                }
+                let k = usize::try_from(if index < 0 { !index } else { index })
+                    .map_err(|_| bad())?
+                    .checked_mul(3)
+                    .ok_or_else(bad)?;
+                if texture.is_some()
+                    && let Some(layer) = layer
+                {
+                    let Field::Positions(coords) = layer.child("UV")?.field(0)? else { return Err(bad()) };
+                    let vi = match layer.child("UVIndex").and_then(|n| n.field(0)) {
+                        Ok(Field::Indices(idx)) => usize::try_from(*idx.get(j).ok_or_else(bad)?).map_err(|_| bad())?,
+                        _ => j,
+                    };
+                    let pair =
+                        coords.get(vi.checked_mul(2).ok_or_else(bad)?..).and_then(|p| p.get(..2)).ok_or_else(bad)?;
+                    uv[j % 3] = [pair[0], 1. - pair[1]];
+                }
+                if colors && j % 3 == 2 {
+                    if mirror {
+                        uv.swap(0, 2);
+                    }
+                    samples.push(texture.map_or(solid, |t| t.sample(uv)));
+                }
+                let p = pts.get(k..).and_then(|s| s.get(..3)).ok_or_else(bad)?;
+                let v: [f32; 3] = std::array::from_fn(|i| m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2] + m[i][3]);
+                if !v.iter().all(|x| x.is_finite()) {
+                    return Err(bad());
+                }
+                let i = vertices.len();
+                vertices.push(v);
+                if j % 3 == 2 {
+                    faces.push(if mirror { [i, i - 1, i - 2] } else { [i - 2, i - 1, i] });
+                }
+            }
         }
     }
-    super::gltf::import(path, vertices, faces)
+    if faces.is_empty() {
+        return Err(bad());
+    }
+    Ok((super::gltf::import(path, vertices, faces)?, samples))
 }
 // Assimp fast_atoreal_move rounds the integral and fractional parts separately.
 fn scalar(s: &str) -> Result<f32> {

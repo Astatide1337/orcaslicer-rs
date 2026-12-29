@@ -2376,6 +2376,7 @@ dependencies = [
  "stepmesh",
  "usvg",
  "zip",
+ "zune-jpeg",
 ]
 
 [[package]]

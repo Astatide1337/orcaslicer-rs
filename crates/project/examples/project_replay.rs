@@ -152,6 +152,21 @@ fn load(mode: &str, path: &Path) -> std::io::Result<Project> {
             Ok(p)
         }
         "step" => load_step(path).map(|model| Project { model, ..Default::default() }),
+        "scene-paint" => {
+            let mut palette = ObjPalette::default();
+            let model = paint_scene(path, &mut palette)?;
+            for [r, g, b] in palette.colors {
+                println!("@colour {r:02X}{g:02X}{b:02X}");
+            }
+            Ok(Project { model, ..Default::default() })
+        }
+        "scene" => {
+            let (model, samples) = load_scene_samples(path)?;
+            for [r, g, b] in samples {
+                println!("@sample {r} {g} {b}");
+            }
+            Ok(Project { model, ..Default::default() })
+        }
         "assimp" => {
             let load =
                 if path.extension().is_some_and(|s| s.eq_ignore_ascii_case("fbx")) { load_fbx } else { load_gltf };
@@ -473,4 +488,22 @@ fn reference_step_cylinder() {
     let model = load_step_exact(&folder.join("cylinder.step")).unwrap();
     let p = Project { model, ..Default::default() };
     assert_eq!(dump(&p).replace(folder.to_str().unwrap(), ""), include_str!("fixtures/cylinder.txt"));
+}
+
+#[test]
+fn assimp_scene_paint() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    for (name, expected) in [
+        ("hierarchy.fbx", include_str!("fixtures/hierarchy.txt")),
+        ("external.gltf", include_str!("fixtures/external.txt")),
+    ] {
+        let mut palette = ObjPalette::default();
+        let model = paint_scene(&folder.join(name), &mut palette).unwrap();
+        let mut text = String::new();
+        for [r, g, b] in palette.colors {
+            writeln!(text, "@colour {r:02X}{g:02X}{b:02X}").unwrap();
+        }
+        text.push_str(&dump(&Project { model, ..Default::default() }));
+        assert_eq!(text.replace(folder.to_str().unwrap(), ""), expected);
+    }
 }

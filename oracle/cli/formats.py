@@ -12,13 +12,16 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'formats'))
 from archives import amf
 from scene import scene
 from svg import generate
+from scenes import generate as external_scene
 
 
 def compare(cpp,seed,n):
     rng=random.Random(f'formats {seed} {n}')
     with tempfile.TemporaryDirectory() as directory:
         folder=Path(directory)
-        if cpp == 'svg':
+        if cpp == 'external':
+            path = external_scene(folder,rng,n)
+        elif cpp == 'svg':
             path = folder / 'shape.svg'
             path.write_text(generate(rng,n,n>=4))
         elif cpp == 'step':

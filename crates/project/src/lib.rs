@@ -40,6 +40,33 @@ mod texture;
 pub use texture::obj_texture_colors;
 mod quantize;
 pub use paint::ObjPalette;
+
+/// Import Assimp-compatible geometry with a colour sample at each triangle
+/// centroid, before palette clustering. CLI geometry imports ignore materials.
+pub fn load_scene_samples(path: &Path) -> Result<(Model, Vec<[u8; 3]>)> {
+    if path.extension().is_some_and(|s| s.eq_ignore_ascii_case("fbx")) {
+        fbx::read_scene(path, true)
+    } else {
+        gltf::read_scene(path, true)
+    }
+}
+
+/// Apply the requested palette to sampled scene faces. Degenerate faces
+/// removed during import must not silently shift material assignments.
+pub fn paint_scene(path: &Path, palette: &mut ObjPalette) -> Result<Model> {
+    let (mut model, samples) = load_scene_samples(path)?;
+    let info = orca_mesh::obj::ObjInfo {
+        face_colors: samples
+            .into_iter()
+            .map(|[r, g, b]| [r as f32 / 255., g as f32 / 255., b as f32 / 255., 1.])
+            .collect(),
+        ..Default::default()
+    };
+    let [object] = model.objects.as_mut_slice() else { return Err(bad()) };
+    palette.paint(object, &info)?;
+    Ok(model)
+}
+
 mod picture;
 mod sliced;
 pub use amf::load_amf;
