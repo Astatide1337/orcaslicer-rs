@@ -14,12 +14,7 @@ use crate::{
 pub fn from_config(config: &DynamicConfig, language: &str) -> Result<Box<dyn PrintHost>> {
     let option = |key| config.get(key).and_then(|opt| opt.get_int().ok());
     let string = |key| config.string(key).unwrap_or_default().to_string();
-    let connection = Connection {
-        host: string("print_host"),
-        api_key: string("printhost_apikey"),
-        ca_file: config.string("printhost_cafile").filter(|s| !s.is_empty()).map(Into::into),
-        timeout: None,
-    };
+    let connection = connection(config);
     let fff =
         option("printer_technology").unwrap_or(PrinterTechnology::Fff.to_i32()) == PrinterTechnology::Fff.to_i32();
     let host = option("host_type").unwrap_or(PrintHostType::OctoPrint.to_i32());
@@ -87,5 +82,14 @@ pub fn web_ui_url(config: &DynamicConfig) -> String {
         url.into()
     } else {
         format!("http://{url}")
+    }
+}
+
+pub fn connection(config: &DynamicConfig) -> Connection {
+    Connection {
+        host: config.string("print_host").unwrap_or_default().into(),
+        api_key: config.string("printhost_apikey").unwrap_or_default().into(),
+        ca_file: config.string("printhost_cafile").filter(|s| !s.is_empty()).map(Into::into),
+        timeout: None,
     }
 }

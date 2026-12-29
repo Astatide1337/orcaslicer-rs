@@ -4,6 +4,8 @@ use orca_device::{Command, ConnectionMode, Device, Discovery, ErrorCatalog, Prin
 use std::sync::mpsc::{Receiver, TryRecvError};
 mod ams;
 mod controls;
+mod moonraker;
+pub(super) use moonraker::Moonraker;
 mod wizard;
 /// Optional printer-agent operations outside the MQTT command channel.
 /// Queue work immediately. Deliver LIST_INFO replies on the session report stream.
@@ -374,6 +376,9 @@ impl Monitor {
 }
 impl App {
     pub(super) fn device_page(&mut self, ui: &mut Ui) {
+        if self.monitor.is_none() && self.show_moonraker(ui) {
+            return;
+        }
         let Some(monitor) = &mut self.monitor else {
             ui.heading(self.tr("Device"));
             ui.label("No LAN transport connected. The proprietary network plugin is not loaded.");
