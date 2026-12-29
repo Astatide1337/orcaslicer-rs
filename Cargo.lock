@@ -2510,6 +2510,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-occt"
+version = "2.5.5"
+
+[[package]]
 name = "orca-perimeters"
 version = "2.5.5"
 dependencies = [
@@ -2563,6 +2567,7 @@ dependencies = [
  "orca-geometry",
  "orca-mesh",
  "orca-model",
+ "orca-occt",
  "png 0.18.1",
  "roxmltree",
  "serde",
