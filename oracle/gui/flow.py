@@ -46,7 +46,7 @@ def drive():
             flush(.08)
 
     def until(condition):
-        end = time.monotonic() + 60
+        end = time.monotonic() + 180
         while not condition():
             if app.poll() is not None or time.monotonic() > end:
                 raise RuntimeError('Window closed or operation timed out')

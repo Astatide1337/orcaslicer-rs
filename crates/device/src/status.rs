@@ -194,10 +194,6 @@ impl MachineStatus {
                 .and_then(|digit| char::from(*digit).to_digit(16))
                 .is_some_and(|digit| digit & 2 != 0);
         }
-        if let Some(bits) = print["aux"].as_str().and_then(|v| u64::from_str_radix(v.trim_start_matches("0x"), 16).ok())
-        {
-            self.has_filament_track_switch = bits & (1 << 29) != 0;
-        }
         if let Some(flags) = int(&print["flag3"]) {
             self.supports_filament_edit_during_print = flags & (1 << 3) != 0;
         }

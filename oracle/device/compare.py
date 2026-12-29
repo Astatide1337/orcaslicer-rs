@@ -286,6 +286,14 @@ def main():
         indices += [i for i, entry in enumerate(inputs) if "filament_advisories" in entry][-4:]
         indices += [i for i, entry in enumerate(inputs) if "axis_move" in entry][-4:]
         indices += [i for i, entry in enumerate(inputs) if "calibration_commands" in entry][-4:]
+        # The window test replays local printers and needs one that resumes and one that refuses.
+        local = [i for i, entry in enumerate(inputs)
+                 if entry.get("discovery", {}).get("connect_type", "cloud") != "cloud"]
+        resumes = {i: any(json.loads(row[0]).get("print", {}).get("command") == "resume"
+                          for row in expected[i]["commands"]) for i in local}
+        for outcome in (True, False):
+            if not any(resumes.get(i) == outcome for i in indices):
+                indices.append(next(i for i in local if resumes[i] == outcome))
         selected = [(inputs[i], expected[i]) for i in indices]
         args.record.write_text(json.dumps(selected, ensure_ascii=False) + "\n")
 
