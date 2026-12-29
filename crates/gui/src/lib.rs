@@ -1,5 +1,6 @@
 //! Native MainFrame.cpp and Plater.cpp desktop entry.
 mod bed;
+mod calibration;
 mod camera;
 mod dialog;
 mod job;
@@ -83,6 +84,7 @@ struct App {
     previous_fit: Option<f64>,
     tool: Tool,
     dark: bool,
+    calibration: Option<calibration::Dialog>,
     printers: send::Printers,
     preview: preview::Tab,
     home: bool,
@@ -120,6 +122,7 @@ impl App {
             previous_fit: None,
             tool: Tool::Move,
             dark: false,
+            calibration: None,
             printers: Default::default(),
             preview: Default::default(),
             home: false,
@@ -171,6 +174,11 @@ impl App {
         }
     }
     fn enabled(&self, id: &str) -> bool {
+        if self.editor.scene.calibration.is_some()
+            && matches!(id, "add_plate" | "save_project" | "save_project_as" | "import_model")
+        {
+            return false;
+        }
         if id == "print_plate" {
             return self.can_send();
         }
@@ -322,6 +330,7 @@ impl App {
                         }
                     }
                 });
+                self.calibration_menu(ui);
                 self.menu(ui, "Help", &["keyboard_shortcuts"]);
             });
         });
@@ -392,7 +401,11 @@ impl App {
                         self.fit = true;
                     }
                 }
-                if ui.button("+").on_hover_text(self.tr("Add plate")).clicked() {
+                if ui
+                    .add_enabled(self.enabled("add_plate"), Button::new("+"))
+                    .on_hover_text(self.tr("Add plate"))
+                    .clicked()
+                {
                     self.action("add_plate", ctx);
                 }
             });
@@ -634,6 +647,7 @@ impl App {
         }
         self.poll_job();
         self.printer_ui(ctx);
+        self.calibration_dialog(ctx);
         self.top(ctx);
         if let Some(job) = &self.job {
             TopBottomPanel::bottom("progress").show(ctx, |ui| {

@@ -1454,8 +1454,8 @@ src/slic3r/GUI/Widgets/WebViewHostDialog.cpp	316	todo
 src/slic3r/GUI/Widgets/WebViewHostDialog.hpp	114	todo		
 src/slic3r/GUI/WipeTowerDialog.cpp	721	todo		
 src/slic3r/GUI/WipeTowerDialog.hpp	82	todo		
-src/slic3r/GUI/calib_dlg.cpp	1891	partial	crates/calibration/src/dialog.rs	cargo test -p orca-calibration
-src/slic3r/GUI/calib_dlg.hpp	210	partial	crates/calibration/src/dialog.rs	cargo test -p orca-calibration
+src/slic3r/GUI/calib_dlg.cpp	1891	partial	crates/calibration/src/dialog.rs,crates/gui/src/calibration.rs	oracle/gui/tables.py, cargo test -p orca-gui dialog_to_preview_matches_cpp
+src/slic3r/GUI/calib_dlg.hpp	210	partial	crates/calibration/src/dialog.rs,crates/gui/src/calibration.rs	oracle/gui/tables.py, cargo test -p orca-gui dialog_to_preview_matches_cpp
 src/slic3r/GUI/dark_mode/IatHook.hpp	97	todo		
 src/slic3r/GUI/dark_mode/UAHMenuBar.hpp	74	todo		
 src/slic3r/GUI/dark_mode/dark_mode.hpp	276	todo		

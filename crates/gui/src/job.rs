@@ -61,6 +61,12 @@ pub struct Job {
 
 fn slice(scene: Scene, exe: &Path, tx: &mpsc::Sender<Event>) -> Result<Output, String> {
     let dir = tempfile::Builder::new().prefix("orca-gui-").tempdir().map_err(|e| e.to_string())?;
+    if scene.calibration.is_some() {
+        tx.send(Event::Slicing).map_err(|e| e.to_string())?;
+        let (gcode, warnings) = crate::calibration::slice(scene)?;
+        save_new(&dir.path().join("plate_1.gcode"), gcode.as_bytes())?;
+        return Ok(Output { dir, plate: 1, warnings });
+    }
     let path = dir.path().join("project.3mf");
     save_new(&path, &scene.project()?)?;
     let plate = scene.current + 1;
