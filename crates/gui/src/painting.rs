@@ -16,6 +16,7 @@ pub(super) struct Brush {
     split: bool,
     overhang: f32,
     texture: Texture,
+    library: texture_library::Library,
 }
 
 pub(super) fn facets(v: &ModelVolume, channel: Option<PaintChannel>) -> &FacetsAnnotation {
@@ -98,6 +99,7 @@ impl Brush {
             split: true,
             overhang: 0.,
             texture: Texture::default(),
+            library: Default::default(),
         }
     }
     pub fn apply(&self, s: &mut scene::Scene, h: Hit, erase: bool, secondary: bool) -> Result<(), String> {
@@ -315,10 +317,11 @@ impl App {
                         .prefix(self.cat.tr("Depth"))
                         .suffix(" mm"),
                 );
+                if let Err(e) = brush.library.picker(ui, &self.root, self.desktop.path.as_deref()) {
+                    self.message = e;
+                }
                 if ui.button(self.cat.tr("Apply")).clicked() {
-                    match dialog::pick("*.png *.PNG")
-                        .and_then(|p| p.map(|p| std::fs::read(p).map_err(|e| e.to_string())).transpose())
-                    {
+                    match brush.library.load() {
                         Ok(Some(bytes)) => {
                             match self.editor.edit(|s| texture(s, &bytes, brush.depth, &brush.texture)) {
                                 Ok(()) => done = true,

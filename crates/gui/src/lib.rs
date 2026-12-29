@@ -19,6 +19,8 @@ mod logging;
 mod migrate;
 mod notifications;
 mod pages;
+mod texture_import;
+mod texture_library;
 pub use links::is_link;
 mod object_rules;
 mod operations;

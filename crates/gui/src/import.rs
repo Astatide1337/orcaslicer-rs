@@ -1,10 +1,13 @@
 //! Stage model files before changing the editor. Cancel, failed decodes
 //! and failed material assignments must leave the current project intact.
-use crate::{App, filaments};
+use crate::{
+    App, filaments,
+    texture_import::{self, Assignment, Source},
+};
 use eframe::egui::*;
 use orca_config::Value;
 use orca_model::Model;
-use orca_project::{self as project, ObjPalette, StepOptions};
+use orca_project::{self as project, StepOptions};
 use std::{
     io,
     path::{Component, Path, PathBuf},
@@ -36,7 +39,9 @@ pub enum Prompt {
 pub struct Paint {
     batch: Batch,
     pub model: Model,
-    painted: Vec<usize>,
+    sources: Vec<Source>,
+    assignments: Vec<Assignment>,
+    count: usize,
     colors: Vec<[u8; 3]>,
     slots: Vec<usize>,
 }
@@ -75,9 +80,8 @@ impl Batch {
         Ok(Self { sources, files, folders, multipart, auto, step: StepOptions::default() })
     }
     pub fn decode(self) -> Result<Paint, String> {
-        let mut palette = ObjPalette::default();
         let mut model = Model::default();
-        let mut painted = vec![];
+        let mut sources = vec![];
         for (path, selected) in &self.files {
             if !selected {
                 continue;
@@ -85,13 +89,13 @@ impl Batch {
             let archive = self.folders.iter().find(|dir| path.starts_with(dir.path()));
             let i = model.objects.len();
 
-            let (mut part, uses_color) = read(path, self.step, &mut palette, archive.is_some())
-                .map_err(|e| format!("{} — {e}", path.display()))?;
+            let (mut part, samples) =
+                read(path, self.step, i, archive.is_some()).map_err(|e| format!("{} — {e}", path.display()))?;
             if part.objects.is_empty() {
                 return Err("This file does not contain any geometry data.".into());
             }
-            if uses_color {
-                painted.push(i);
+            if let Some(src) = samples {
+                sources.push(src);
             }
             if let Some(dir) = archive {
                 let member = path.strip_prefix(dir.path()).map_err(|e| e.to_string())?.to_string_lossy();
@@ -113,14 +117,23 @@ impl Batch {
         if model.objects.is_empty() {
             return Err("No model selected".into());
         }
-        let colors = palette.colors;
-        Ok(Paint { model, batch: self, painted, slots: vec![0; colors.len()], colors })
+        let (colors, assignments) =
+            texture_import::convert(&sources, &model, 0).ok_or("Failed to convert model colors")?;
+        Ok(Paint {
+            model,
+            batch: self,
+            sources,
+            assignments,
+            count: colors.len(),
+            slots: vec![0; colors.len()],
+            colors,
+        })
     }
 }
 
-fn read(path: &Path, step: StepOptions, palette: &mut ObjPalette, archive: bool) -> io::Result<(Model, bool)> {
+fn read(path: &Path, step: StepOptions, object: usize, archive: bool) -> io::Result<(Model, Option<Source>)> {
     let mut model = Model::default();
-    let mut painted = false;
+    let mut painted = None;
     match ext(path).as_str() {
         "stl" => project::load_stl(&mut model, path, None, 80)?,
         "oltp" => project::load_stl(&mut model, path, None, 256)?,
@@ -133,9 +146,7 @@ fn read(path: &Path, step: StepOptions, palette: &mut ObjPalette, archive: bool)
             let (scene, samples) = project::load_scene_samples(path)?;
             model = scene;
             if !samples.is_empty() {
-                let [obj] = model.objects.as_mut_slice() else { return Err(io::ErrorKind::InvalidData.into()) };
-                painted = palette
-                    .paint(obj, &orca_mesh::obj::ObjInfo { face_colors: rgba(samples), ..Default::default() })?;
+                painted = Some(Source { object, samples, vertex: false });
             }
         }
         "obj" => {
@@ -170,7 +181,15 @@ fn read(path: &Path, step: StepOptions, palette: &mut ObjPalette, archive: bool)
                 info.face_colors = rgba(project::obj_texture_colors(&info, dir, obj.volumes[0].mesh.indices().len())?);
                 info.pngs.clear();
             }
-            painted = palette.paint(obj, &info)?;
+            let vertex = !info.vertex_colors.is_empty();
+            let input = if vertex { info.vertex_colors } else { info.face_colors };
+            if !input.is_empty() {
+                painted = Some(Source {
+                    object,
+                    vertex,
+                    samples: input.into_iter().map(|c| [0, 1, 2].map(|k| (c[k] * 255.) as u8)).collect(),
+                });
+            }
         }
         _ => return Err(io::Error::other("Unsupported file format")),
     }
@@ -208,11 +227,7 @@ impl App {
             return self.finish_import(paint, false);
         }
         let existing = self.import_filaments();
-        for (i, &[r, g, b]) in paint.colors.iter().enumerate() {
-            if let Some(j) = existing.iter().position(|v| v.eq_ignore_ascii_case(&format!("#{r:02X}{g:02X}{b:02X}"))) {
-                paint.slots[i] = j + 1;
-            }
-        }
+        paint.slots = texture_import::matching(&paint.colors, &existing);
         self.files.import = Some(Prompt::Colors(Box::new(paint)));
         Ok(())
     }
@@ -243,21 +258,9 @@ impl App {
                 map[i + 1] = slot as u8;
             }
         }
-        let remap = |config: &mut orca_config::DynamicConfig| {
-            let i = config.int("extruder").unwrap_or(1) as usize;
-            let slot = map.get(i).copied().unwrap_or(0).max(1);
-            config.insert("extruder", Value::Int(slot as i32));
-        };
-        for &i in &paint.painted {
-            let obj = &mut paint.model.objects[i];
-            remap(&mut obj.config);
-            for v in &mut obj.volumes {
-                remap(&mut v.config);
-                if apply {
-                    v.mmu_segmentation_facets.remap_states(&v.mesh, &map);
-                } else {
-                    v.mmu_segmentation_facets = Default::default();
-                }
+        if apply {
+            for assignment in paint.assignments {
+                assignment.apply(&mut paint.model, &map).map_err(|e| e.to_string())?;
             }
         }
         let mut backup = None;
@@ -328,6 +331,28 @@ impl App {
                 }
                 Prompt::Colors(paint) => {
                     ui.heading(self.tr("Import Model"));
+                    ui.horizontal(|ui| {
+                        ui.label(self.tr("Color Count"));
+                        ui.add(DragValue::new(&mut paint.count).range(1..=32));
+                        let auto = ui.button(self.tr("Auto")).clicked();
+                        if auto || ui.button(self.tr("Apply")).clicked() {
+                            if let Some((colors, assignments)) = texture_import::convert(
+                                &paint.sources,
+                                &paint.model,
+                                if auto { 0 } else { paint.count },
+                            ) {
+                                paint.count = colors.len();
+                                paint.slots = colors
+                                    .iter()
+                                    .map(|c| paint.colors.iter().position(|old| old == c).map_or(0, |i| paint.slots[i]))
+                                    .collect();
+                                paint.colors = colors;
+                                paint.assignments = assignments;
+                            } else {
+                                self.message = self.tr("Failed to convert model colors");
+                            }
+                        }
+                    });
                     ui.label(self.tr("Filament Mapping"));
                     let existing = self.import_filaments();
                     ScrollArea::vertical().max_height(300.).show(ui, |ui| {
@@ -516,6 +541,35 @@ mod tests {
         std::fs::write(&p, bytes).unwrap();
         drop_file(&mut app, &Context::default(), p);
         assert_eq!(app.editor.scene.model.objects[0].volumes[0].mesh.indices().len(), mesh.its().indices().len());
+    }
+    // tests/libslic3r/test_texture_import.cpp, including the external JPEG.
+    #[test]
+    fn two_color_texture_fixtures() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../oracle/texture/fixtures");
+        for name in [
+            "two_color_jpeg.glb",
+            "two_color_png.glb",
+            "two_color_sphere/test_two_color_sphere.obj",
+            "two_color_sphere/test_two_color_sphere_textured.obj",
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = App::new(root.path());
+            app.editor.scene.config.insert("filament_colour", Value::Strings(vec!["#FF0000".into(), "#0000FF".into()]));
+            app.load(&dir.join(name));
+            let Some(Prompt::Colors(paint)) = app.files.import.take() else { panic!("{name} {}", app.message) };
+            assert!(paint.colors.iter().any(|c| c[0] > c[2]), "{name}");
+            assert!(paint.colors.iter().any(|c| c[2] > c[0]), "{name}");
+            assert!(paint.slots.contains(&1) && paint.slots.contains(&2), "{name}");
+            app.finish_import(*paint, true).unwrap();
+            let v = &app.editor.scene.model.objects[0].volumes[0];
+            assert!(!v.mesh.indices().is_empty());
+            for code in ["4", "8"] {
+                assert!(
+                    (0..v.mesh.indices().len()).any(|i| v.mmu_segmentation_facets.get_triangle_as_string(i) == code),
+                    "{name}"
+                );
+            }
+        }
     }
     #[test]
     fn mixed_import_is_atomic() {
