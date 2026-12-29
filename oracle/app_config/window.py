@@ -24,6 +24,25 @@ def drive(program, cube, output):
             xt.XTestFakeButtonEvent(display, 1, on, 0)
             x.XFlush(display)
             time.sleep(.4)
+    def press(name):
+        code = x.XKeysymToKeycode(display, x.XStringToKeysym(name.encode()))
+        for on in (1, 0):
+            xt.XTestFakeKeyEvent(display, code, on, 0)
+            x.XFlush(display)
+            time.sleep(.08)
+    def focus():
+        # Xvfb has no window manager to assign keyboard focus.
+        x.XDefaultRootWindow.restype = ctypes.c_ulong
+        parent, root = ctypes.c_ulong(), ctypes.c_ulong()
+        children, count = ctypes.POINTER(ctypes.c_ulong)(), ctypes.c_uint()
+        x.XQueryTree(display, ctypes.c_ulong(x.XDefaultRootWindow(display)), ctypes.byref(root),
+                     ctypes.byref(parent), ctypes.byref(children), ctypes.byref(count))
+        for child in children[:count.value]:
+            name = ctypes.c_char_p()
+            x.XFetchName(display, ctypes.c_ulong(child), ctypes.byref(name))
+            if name.value == b'OrcaSlicer':
+                x.XSetInputFocus(display, ctypes.c_ulong(child), 2, 0)
+        x.XFlush(display)
     def capture(name):
         time.sleep(1)
         subprocess.run(['import', '-window', 'root', output / (name+'.png')], check=True)
@@ -38,27 +57,39 @@ def drive(program, cube, output):
         try:
             time.sleep(6)
             if stage=='delivery':
-                # Vendor loading is synchronous. Wait for the A1 row before selecting it.
-                def machine_row():
-                    return subprocess.check_output(['import', '-window', 'root', '-crop', '160x12+657+297', 'rgb:-'])
-                def changed(before):
-                    for _ in range(60):
-                        if machine_row() != before:
+                # Welcome, region, printers, filaments. All vendors load before the cards.
+                def card():
+                    return subprocess.check_output(['import', '-window', 'root', '-crop', '180x140+240+225', 'rgb:-'])
+                def wait(condition):
+                    for _ in range(240):
+                        if condition():
                             return
                         time.sleep(.25)
-                    raise RuntimeError("Setup Wizard machine list did not update")
-                empty = machine_row()
-                click(380,366)  # BBL
-                changed(empty)
-                time.sleep(3)
-                listed = machine_row()
-                click(724,303)  # A1 0.4
-                changed(listed)
-                click(388,603)  # Finish
-                for _ in range(60):
+                    raise RuntimeError('Setup guide did not show the printers')
+                def printers():
+                    # The selected view button is green only on the printer page.
+                    return max(subprocess.check_output(['import', '-window', 'root', '-crop', '2x8+697+170',
+                                                        '-depth', '8', 'gray:-'])) < 160
+                focus()
+                click(995,664)
+                time.sleep(1)
+                click(640,330)  # Region
+                click(995,664)
+                wait(printers)
+                time.sleep(2)
+                shown = card()
+                click(500,179)
+                for c in ['l','a','b','space','a','1']:
+                    press(c)
+                wait(lambda: card() != shown)
+                time.sleep(1)
+                click(330,290)  # A1
+                time.sleep(1)
+                for _ in range(6):
+                    click(995,664)
+                    time.sleep(2)
                     if json.loads(config.read_text()).get('models'):
                         break
-                    time.sleep(.25)
                 installed = json.loads(config.read_text())
                 assert installed['models'][0]['vendor']=='BBL'
                 assert 'A1' in installed['presets']['machine']

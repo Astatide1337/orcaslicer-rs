@@ -123,6 +123,8 @@ impl App {
             }
         });
         let mut action = None;
+        let mut modes = None;
+        let mut warnings = None;
         let saved = self.settings.bundle.as_ref().and_then(|b| {
             let collection = b.collection(kind);
             collection.find(&collection.edited.as_ref()?.name)
@@ -171,6 +173,19 @@ impl App {
                         ui.add_enabled(false, Label::new(key));
                         continue;
                     };
+                    if orca_config::imex::KEYS.contains(&key) {
+                        if key == "imex_mode_names" && c.bool("is_imex") == Some(true) {
+                            if self.settings.mode >= Mode::Advanced {
+                                let mut warn = self.desktop.text("imex_pre_slice_warnings") != "false";
+                                let tip = "Show a warning dialog before slicing if IDEX/IQEX parallel mode concerns are detected (bed temperature conflicts, filament type mismatches, multi-material conflicts). Can be suppressed from the dialog itself. Re-enable here if suppressed accidentally.";
+                                let field = ui.checkbox(&mut warn, cat.tr("Pre-slice warnings"));
+                                warnings = field.on_hover_text(cat.tr(tip)).changed().then_some(warn);
+                            }
+                            let saved = saved.map(|p| &p.config);
+                            modes = crate::modes_editor::draw(ui, c, saved, &mut self.settings.draft, cat);
+                        }
+                        continue;
+                    }
                     let Some(option) = c.get(key) else {
                         ui.add_enabled(false, Label::new(cat.tr(def.label)));
                         continue;
@@ -238,6 +253,12 @@ impl App {
         self.parameter_table(ui.ctx(), bambu, wrapping);
         if let Some((change, edit)) = action {
             self.apply_field(change, edit);
+        }
+        if let Some(on) = warnings {
+            self.desktop.config.settings["app"]["imex_pre_slice_warnings"] = if on { "true" } else { "false" }.into();
+        }
+        if let Some(action) = modes {
+            self.change_modes(action);
         }
     }
 }

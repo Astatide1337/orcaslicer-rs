@@ -18,9 +18,9 @@ src/dev-utils/platform/unix/build_linux_image.sh.in	467	todo
 src/dev-utils/platform/unix/fhs.hpp.in	2	todo		
 src/dev-utils/profile_include_dump.cpp	222	todo		
 src/dev-utils/texture_unwrap_dump.cpp	292	todo		
-src/glad/include/KHR/khrplatform.h	311	todo		
-src/glad/include/glad/gl.h	5393	todo		
-src/glad/src/gl.c	2660	todo		
+src/glad/include/KHR/khrplatform.h	311	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
+src/glad/include/glad/gl.h	5393	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
+src/glad/src/gl.c	2660	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
 src/libslic3r/AABBMesh.cpp	330	done	crates/mesh	oracle/geometry/queries.sh
 src/libslic3r/AABBMesh.hpp	146	done	crates/mesh	oracle/geometry/queries.sh
 src/libslic3r/AABBTreeIndirect.hpp	997	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/queries.sh
@@ -631,9 +631,9 @@ src/libslic3r/miniz_extension.hpp	43	todo
 src/libslic3r/pchheader.cpp	1	na	rustc	Translation unit only includes pchheader.hpp for CMake precompiled C++ headers. No runtime code.
 src/libslic3r/pchheader.hpp	129	na	rustc	C++ precompiled-header list for reference builds. Rust modules import names directly.
 src/libslic3r/utils.cpp	2405	todo		
-src/libvgcode/glad/include/KHR/khrplatform.h	311	todo		
-src/libvgcode/glad/include/glad/gles2.h	1637	todo		
-src/libvgcode/glad/src/gles2.c	877	todo		
+src/libvgcode/glad/include/KHR/khrplatform.h	311	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
+src/libvgcode/glad/include/glad/gles2.h	1637	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
+src/libvgcode/glad/src/gles2.c	877	na		Bundled library, replaced: wgpu loads the graphics API; no OpenGL loader is needed
 src/libvgcode/include/ColorPrint.hpp	24	todo		
 src/libvgcode/include/ColorRange.hpp	110	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/include/GCodeInputData.hpp	38	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
@@ -795,10 +795,10 @@ src/slic3r/GUI/ConfigManipulation.cpp	1487	partial	crates/gui	oracle/gui/tables.
 src/slic3r/GUI/ConfigManipulation.hpp	129	todo		
 src/slic3r/GUI/ConfigValueFormatter.cpp	273	todo		
 src/slic3r/GUI/ConfigValueFormatter.hpp	26	todo		
-src/slic3r/GUI/ConfigWizard.cpp	2868	todo		
-src/slic3r/GUI/ConfigWizard.hpp	50	todo		
-src/slic3r/GUI/ConfigWizardTypes.hpp	25	todo		
-src/slic3r/GUI/ConfigWizard_private.hpp	634	todo		
+src/slic3r/GUI/ConfigWizard.cpp	2868	na		Never opened: both constructor calls are commented out (GUI_App.cpp:10056, Plater.cpp:2843); WebGuideDialog took its place
+src/slic3r/GUI/ConfigWizard.hpp	50	na		Never opened: both constructor calls are commented out (GUI_App.cpp:10056, Plater.cpp:2843); WebGuideDialog took its place
+src/slic3r/GUI/ConfigWizardTypes.hpp	25	na		Never opened: both constructor calls are commented out (GUI_App.cpp:10056, Plater.cpp:2843); WebGuideDialog took its place
+src/slic3r/GUI/ConfigWizard_private.hpp	634	na		Never opened: both constructor calls are commented out (GUI_App.cpp:10056, Plater.cpp:2843); WebGuideDialog took its place
 src/slic3r/GUI/ConnectPrinter.cpp	199	todo		
 src/slic3r/GUI/ConnectPrinter.hpp	59	todo		
 src/slic3r/GUI/CrealityDiscoveryDialog.cpp	128	todo		
@@ -1048,8 +1048,8 @@ src/slic3r/GUI/I18N.cpp	15	partial	crates/i18n,crates/gui	oracle/i18n/compare.py
 src/slic3r/GUI/I18N.hpp	99	partial	crates/i18n,crates/gui	oracle/i18n/compare.py
 src/slic3r/GUI/IMEXFilamentPickerPopover.cpp	147	todo		
 src/slic3r/GUI/IMEXFilamentPickerPopover.hpp	50	todo		
-src/slic3r/GUI/IMEXModesCtrl.cpp	908	todo		
-src/slic3r/GUI/IMEXModesCtrl.hpp	269	todo		
+src/slic3r/GUI/IMEXModesCtrl.cpp	908	partial	gui	Mode table, roles, names, reset, plate choice and warnings before slicing with unit tests; the placeholder browser and the zones drawn on the plate are open
+src/slic3r/GUI/IMEXModesCtrl.hpp	269	partial	gui	Mode table, roles, names, reset, plate choice and warnings before slicing with unit tests; the placeholder browser and the zones drawn on the plate are open
 src/slic3r/GUI/IMSlider.cpp	1866	partial	crates/gcode-viewer/src/widget/slider.rs	oracle/gui/flow.py
 src/slic3r/GUI/IMSlider.hpp	247	partial	crates/gcode-viewer/src/widget/slider.rs	oracle/gui/tables.py
 src/slic3r/GUI/IMToolbar.cpp	102	todo		
@@ -1355,8 +1355,8 @@ src/slic3r/GUI/UserNotification.cpp	5	todo
 src/slic3r/GUI/UserNotification.hpp	20	todo		
 src/slic3r/GUI/WebDialog.cpp	238	todo		
 src/slic3r/GUI/WebDialog.hpp	102	todo		
-src/slic3r/GUI/WebGuideDialog.cpp	2056	todo		
-src/slic3r/GUI/WebGuideDialog.hpp	191	todo		
+src/slic3r/GUI/WebGuideDialog.cpp	2056	partial	orca-gui	guide: all pages, search, layouts, filament browser and installation; the online vendor check and editing a custom filament are open
+src/slic3r/GUI/WebGuideDialog.hpp	191	partial	orca-gui	guide: all pages, search, layouts, filament browser and installation; the online vendor check and editing a custom filament are open
 src/slic3r/GUI/WebMediaController.cpp	93	todo		
 src/slic3r/GUI/WebMediaController.hpp	32	todo		
 src/slic3r/GUI/WebPanel.cpp	118	todo		
@@ -1882,14 +1882,14 @@ tests/test_utils.hpp	294	todo
 deps_src/Shiny/	2655	todo		
 deps_src/admesh/	2684	partial	crates/mesh	oracle/mesh/run.sh
 deps_src/agg/	13766	todo		
-deps_src/ankerl/	2101	todo		
+deps_src/ankerl/	2101	na		Bundled library, replaced: std::collections::HashMap
 deps_src/clipper2/	10003	verified	crates/clipper2	oracle/clipper2/run.sh
 deps_src/earcut/	814	todo		
-deps_src/fast_float/	2449	todo		
+deps_src/fast_float/	2449	na		Bundled library, replaced: std number parsing
 deps_src/glu-libtess/	6336	ported	crates/geometry/src/tessellate	oracle/geometry/tess.sh oracle/geometry/caps.sh
 deps_src/hidapi/	3397	todo		
 deps_src/hints/	84	todo		
-deps_src/imgui/	49975	todo		
+deps_src/imgui/	49975	na		Bundled library, replaced: egui draws the interface
 deps_src/imguizmo/	3482	todo		
 deps_src/libigl/	138706	todo		
 deps_src/libnest2d/	8649	todo		
@@ -1897,9 +1897,9 @@ deps_src/mcut/	38650	todo
 deps_src/md4c/	9788	todo		
 deps_src/mdns/	3176	todo		
 deps_src/minilzo/	10340	todo		
-deps_src/miniz/	9467	todo		
+deps_src/miniz/	9467	na		Bundled library, replaced: zip, flate2 and miniz_oxide
 deps_src/nanosvg/	4603	partial	crates/project/src/nano.rs	oracle/formats/svg_profiles.py
-deps_src/nlohmann/	26634	todo		
+deps_src/nlohmann/	26634	na		Bundled library, replaced: serde_json, with orca_config::nlohmann for the number format
 deps_src/pybind11/	24403	todo		
 deps_src/qhull/	76058	partial	crates/mesh	oracle/geometry/hulls.sh (linked 2020.2 Qt, 3D)
 deps_src/qoi/	677	todo		
@@ -1909,34 +1909,34 @@ deps/Assimp/	0	todo
 deps/Blosc/	0	todo		
 deps/Boost/	0	partial	crates/voronoi	oracle/voronoi/run.sh (Boost.Polygon Voronoi 1.84.0)
 deps/CGAL/	0	todo		
-deps/CURL/	0	todo		
+deps/CURL/	0	na		Bundled library, replaced: ureq
 deps/Cereal/	0	todo		
 deps/DataChannel/	0	todo		
 deps/Draco/	0	todo		
 deps/EXPAT/	0	todo		
-deps/Eigen/	0	todo		
+deps/Eigen/	0	na		Bundled library, replaced: plain arrays and glam
 deps/FFMPEG/	0	todo		
-deps/GLFW/	0	todo		
+deps/GLFW/	0	na		Bundled library, replaced: winit through eframe
 deps/GMP/	2280	todo		
-deps/JPEG/	0	todo		
+deps/JPEG/	0	na		Bundled library, replaced: image
 deps/MPFR/	1085	todo		
 deps/NLopt/	0	todo		
 deps/NanoSVG/	0	todo		
 deps/OCCT/	0	partial	crates/occt	oracle/occt/compare.py
 deps/OpenCV/	0	todo		
 deps/OpenEXR/	0	todo		
-deps/OpenSSL/	0	todo		
+deps/OpenSSL/	0	na		Bundled library, replaced: rustls
 deps/OpenVDB/	0	todo		
-deps/PNG/	0	todo		
+deps/PNG/	0	na		Bundled library, replaced: png and image
 deps/Qhull/	0	todo		
 deps/SLVS/	65	todo		
-deps/TBB/	0	todo		
+deps/TBB/	0	na		Bundled library, replaced: rayon and std threads
 deps/WebView2/	61838	todo		
-deps/ZLIB/	0	todo		
+deps/ZLIB/	0	na		Bundled library, replaced: flate2
 deps/libnoise/	0	todo		
 deps/python3/	0	todo		
-deps/wxInspector/	0	todo		
-deps/wxWidgets/	0	todo		
+deps/wxInspector/	0	na		Bundled library, replaced: debugging aid of wxWidgets
+deps/wxWidgets/	0	na		Bundled library, replaced: egui and eframe
 resources/Icon.icns	0	todo		
 resources/calib/	0	todo		
 resources/cert/	0	todo		

@@ -201,7 +201,7 @@ fn saved_edit_matches_cli() {
     let mut app = App::new(&root);
     assert!(app.desktop.start(dir.path(), &[]).unwrap());
     app.start_profiles().unwrap();
-    app.settings.install(&mut app.desktop, &root, "BBL", "Bambu Lab A1 0.4 nozzle", &mut app.editor.scene).unwrap();
+    app.install_printer("BBL", "Bambu Lab A1", "0.4").unwrap();
     app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
     app.editor.scene.selected = [0].into();
     let mut cut = tool(&app.editor, "gizmo_cut");

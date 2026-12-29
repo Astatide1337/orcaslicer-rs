@@ -205,7 +205,7 @@ fn installed_templates() -> Result<()> {
     let mut app = App::new(&resources);
     assert!(app.desktop.start(temp.path(), &[])?);
     app.start_profiles()?;
-    app.settings.install(&mut app.desktop, &resources, "BBL", "Bambu Lab A1 0.4 nozzle", &mut app.editor.scene)?;
+    app.install_printer("BBL", "Bambu Lab A1", "0.4")?;
     let mut form = Create::new(app.settings.bundle.as_ref().unwrap(), Kind::Machine)?;
     form.existing = false;
     form.vendor = "Local".into();
