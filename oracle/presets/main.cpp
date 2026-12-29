@@ -116,6 +116,18 @@ int main(int argc, char **argv) {
   }
   if (argc == 4) {
     std::string path = argv[3];
+    if (path == "installed") {
+      bundle.load_user_presets("default", ForwardCompatibilitySubstitutionRule::Enable, true);
+      for (auto &p : bundle.filaments.get_presets()) {
+        if (!p.is_default) {
+          Json values = Json::object();
+          for (auto &k : p.config.keys())
+            values[k] = exact(p.config.option(k));
+          out << Json::array({p.name, values}).dump() << '\n';
+        }
+      }
+      return 0;
+    }
     if (path.find(".gcode") != std::string::npos) {
       ConfigSubstitutions substitutions;
       auto cfg = bundle.config_from_gcode(

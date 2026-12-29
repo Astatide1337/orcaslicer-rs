@@ -24,6 +24,10 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     }
     Ok(result?)
 }
+pub(super) fn local_info(id: &str, base: &str) -> String {
+    format!("sync_info = \nuser_id = \nsetting_id = {id}\nbase_id = {base}\nupdated_time = 0\n")
+}
+
 fn user_alias(kind: Kind, name: &str, config: &DynamicConfig) -> String {
     if kind == Kind::Filament
         && config.string("inherits") == Some("")
@@ -167,8 +171,7 @@ impl PresetCollection {
         let path = dir.join(format!("{name}.json"));
         let info = path.with_extension("info");
         let base_id = self.find(p.inherits()).map_or("", |parent| parent.setting_id.as_str());
-        let metadata =
-            format!("sync_info = \nuser_id = \nsetting_id = {}\nbase_id = {base_id}\nupdated_time = 0\n", p.setting_id);
+        let metadata = local_info(&p.setting_id, base_id);
         write_atomic(&path, self.user_json(&p, version)?.as_bytes())?;
         // Keep existing sync metadata intact when editing a local copy.
         if !info.try_exists()? {
@@ -280,10 +283,10 @@ impl PresetCollection {
         if !valid_name(new) || self.find(new).is_some() || path.try_exists()? || new_info.try_exists()? {
             return Err("invalid or duplicate preset name".into());
         }
+        let move_info = old_info.try_exists()?;
         let mut p = self.presets[old].clone();
         p.set_user_name(new);
         write_atomic(&path, self.user_json(&p, version)?.as_bytes())?;
-        let move_info = old_info.try_exists()?;
         if move_info && let Err(e) = fs::rename(&old_info, &new_info) {
             let _ = fs::remove_file(path);
             return Err(e.into());
@@ -348,6 +351,8 @@ mod tests {
         assert_eq!(c.selected()?.config.int("wall_loops"), Some(8));
         assert_eq!(c.selected()?.inherits(), "Base");
         c.rename(&dir, "Copy", "New", "2.5.5")?;
+        assert!(dir.join("New.info").exists());
+        assert!(!dir.join("Copy.info").exists());
         c.save_as(&dir, "Loose", "2.5.5", true)?;
         c.load_user(Kind::Process, &dir.join("Loose.json"), &mut ctx)?;
         assert_eq!(c.presets["Loose"].inherits(), "");

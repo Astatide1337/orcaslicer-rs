@@ -479,6 +479,7 @@ impl PresetBundle {
                 coll.presets.entry(name.clone()).or_insert(p);
             }
         }
+        self.extruder_ams_count = c.strings("extruder_ams_count").unwrap_or_default().to_vec();
         self.filament_names = names;
         self.project_config.apply_only(c, PROJECT.iter().copied().filter(|k| c.has(k)), true)?;
         Ok(())

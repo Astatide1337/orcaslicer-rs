@@ -78,8 +78,27 @@ impl PresetBundle {
 
     /// Read entries in memory. Archive paths are never extracted to disk.
     pub fn import_presets(&mut self, path: &Path, ctx: &mut SubstitutionContext) -> Result<Vec<(Kind, String)>> {
+        self.import_to(path, None, ctx)
+    }
+
+    /// Install into user/<account>, including the metadata used by load_user_presets.
+    pub fn install_presets(
+        &mut self,
+        path: &Path,
+        user: &Path,
+        ctx: &mut SubstitutionContext,
+    ) -> Result<Vec<(Kind, String)>> {
+        self.import_to(path, Some(user), ctx)
+    }
+
+    fn import_to(
+        &mut self,
+        path: &Path,
+        user: Option<&Path>,
+        ctx: &mut SubstitutionContext,
+    ) -> Result<Vec<(Kind, String)>> {
         let mut entries = vec![];
-        let mut bundle_id = None;
+        let mut manifest = None;
         if extension(path)? == "json" {
             entries.push(fs::read(path)?)
         } else {
@@ -96,16 +115,13 @@ impl PresetBundle {
                 remaining = remaining.checked_sub(bytes.len() as u64).ok_or("preset archive exceeds 64 MiB")?;
                 if file == Path::new("bundle_structure.json") {
                     let m: Json = serde_json::from_slice(&bytes)?;
-                    let id = field(&m, "bundle_id");
-                    if !valid_name(id) {
-                        return Err("invalid bundle id".into());
-                    }
-                    bundle_id = Some(id.to_owned());
+                    manifest = Some(bundle_metadata(&m)?);
                 } else {
                     entries.push(bytes)
                 }
             }
         }
+        let bundle_id = manifest.as_ref().map(|m| field(m, "id"));
         let mut imported = vec![];
         for bytes in entries {
             let j: Json = serde_json::from_slice(&bytes)?;
@@ -120,16 +136,46 @@ impl PresetBundle {
             };
             let coll = self.collection(kind);
             let mut p = coll.parse_user(kind, &bytes, ctx)?;
-            if let Some(id) = &bundle_id {
+            let version = profile_version(field(&j, "version")).ok_or("invalid version")?;
+            if let Some(id) = bundle_id {
                 p.name = format!("_local/{id}/{}", p.name);
             }
             if coll.embedded.contains_key(&p.name) || coll.find(&p.name).is_some_and(|p| p.vendor.is_some()) {
                 return Err("protected system preset".into());
             }
-            imported.push(p);
+            imported.push((p, version));
+        }
+        if let Some(user) = user {
+            let mut root = user.to_path_buf();
+            if let Some(id) = bundle_id {
+                root = root.join("_local").join(id);
+            }
+            for (p, version) in &imported {
+                let name = p.name.rsplit('/').next().unwrap();
+                let mut dir = root.join(p.kind.name());
+                if bundle_id.is_none() && p.inherits().is_empty() {
+                    dir.push("base");
+                }
+                let path = dir.join(format!("{name}.json"));
+                let coll = self.collection(p.kind);
+                let from = if bundle_id.is_some() { "Bundle" } else { "User" };
+                let bytes = coll.delta(p)?.to_json(name, from, version)?;
+                checked_write(user, &path, bytes.as_bytes())?;
+                if bundle_id.is_none() && !path.with_extension("info").try_exists()? {
+                    let base = coll.find(p.inherits()).map_or("", |v| v.setting_id.as_str());
+                    checked_write(user, &path.with_extension("info"), collection::local_info("", base).as_bytes())?;
+                }
+            }
+            if let Some(metadata) = manifest {
+                use serde::Serialize;
+                let mut bytes = vec![];
+                let format = serde_json::ser::PrettyFormatter::with_indent(b"    ");
+                metadata.serialize(&mut serde_json::Serializer::with_formatter(&mut bytes, format))?;
+                checked_write(user, &root.join("bundle_metadata.json"), &bytes)?;
+            }
         }
         let mut names = vec![];
-        for p in imported {
+        for (p, _) in imported {
             names.push((p.kind, p.name.clone()));
             self.collection_mut(p.kind).presets.insert(p.name.clone(), p);
         }
@@ -157,5 +203,75 @@ fn local_bundle_formats() -> Result<()> {
         fs::remove_file(path)?;
         assert_eq!(loaded.filaments.presets[name].config.floats("filament_cost").unwrap(), [17.25]);
     }
+    Ok(())
+}
+
+fn checked_write(root: &Path, path: &Path, data: &[u8]) -> Result<()> {
+    let mut dir = root.to_owned();
+    for component in path.strip_prefix(root)?.parent().ok_or("missing parent")?.components() {
+        if !matches!(component, Component::Normal(_)) {
+            return Err("invalid preset path".into());
+        }
+        dir.push(component);
+        if dir.is_symlink() {
+            return Err("symlink in preset destination".into());
+        }
+    }
+    collection::write_atomic(path, data)
+}
+
+fn bundle_metadata(m: &Json) -> Result<Json> {
+    let id = match field(m, "id") {
+        "" => Uuid::new_v4().to_string(),
+        s if valid_name(s) => s.to_owned(),
+        _ => return Err("invalid bundle id".into()),
+    };
+    let imported = match m["imported_time"].as_i64().unwrap_or_default() {
+        0 => std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64,
+        n => n,
+    };
+    let mut data = json!({
+        "id":id,"version":field(m,"version"),"author":field(m,"author"),
+        "name":m["name"].as_str().unwrap_or_else(||field(m,"bundle_id")),
+        "description":m["description"].as_str().unwrap_or_else(||field(m,"bundle_type")),
+        "updated_time":m["updated_time"].as_i64().unwrap_or_default(),"imported_time":imported
+    });
+    for key in ["print_presets", "filament_presets", "printer_presets"] {
+        data[key] = json!(
+            m[key]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Json::as_str)
+                .filter_map(|s| s.rsplit('/').next())
+                .collect::<Vec<_>>()
+        );
+    }
+    Ok(data)
+}
+
+#[test]
+fn installed_files_match_reference_and_reload() -> Result<()> {
+    let user = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let mut ctx = SubstitutionContext::new(orca_config::SubstitutionRule::Enable);
+    let mut b = PresetBundle::default();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../oracle/presets/cases/sample.orca_filament");
+    let names = b.install_presets(&path, &user, &mut ctx)?;
+    let folder = user.join("_local/c9137d04-fd66-417e-a74e-21869387a709");
+    assert_eq!(
+        fs::read_to_string(folder.join("bundle_metadata.json"))?,
+        include_str!("../../../oracle/presets/cases/metadata.json")
+    );
+    assert_eq!(
+        fs::read_to_string(folder.join("filament/Sample.json"))?,
+        include_str!("../../../oracle/presets/cases/sample.json")
+    );
+    let mut loaded = PresetBundle::default();
+    assert!(loaded.load_user_folder(&user, &mut ctx)?.is_empty());
+    fs::remove_dir_all(user)?;
+    let name = &names[0].1;
+    let original = &b.filaments.presets[name].config;
+    let restored = &loaded.filaments.presets[name].config;
+    assert_eq!(original.to_json(name, "Bundle", "")?, restored.to_json(name, "Bundle", "")?);
     Ok(())
 }

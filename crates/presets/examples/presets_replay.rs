@@ -19,6 +19,22 @@ fn main() -> Result<()> {
         }
         let path = Path::new(&a[3]);
         let mut bundle = PresetBundle::default();
+        let user = Path::new(&a[1]).join("user/default");
+        if a[3] == "installed" {
+            let errors = bundle.load_user_folder(&user, &mut ctx)?;
+            if !errors.is_empty() {
+                return Err(errors.join("\n").into());
+            }
+            for p in bundle.filaments.ordered() {
+                let values: BTreeMap<_, _> = p.config.iter().map(|(k, v)| (k, exact(v))).collect();
+                writeln!(out, "{}", serde_json::json!([p.name, values]))?;
+            }
+            return Ok(());
+        }
+        if std::env::var_os("INSTALL_PRESETS").is_some() {
+            bundle.install_presets(path, &user, &mut ctx)?;
+            return Ok(());
+        }
         if a[3].ends_with(".gcode") {
             let c = bundle.config_from_gcode(&std::fs::read(path)?, &mut ctx)?;
             let values: BTreeMap<_, _> = c.iter().map(|(k, v)| (k, exact(v))).collect();
