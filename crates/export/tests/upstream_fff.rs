@@ -10,13 +10,17 @@ use orca_mesh::its_make_cube;
 use orca_model::{Model, ModelObject, ModelVolumeType, PrintVolumeState};
 use orca_slicer::print::{Print, Result, validate::Kind};
 
-fn settings(options: &[(&str, &str)]) -> DynamicConfig {
-    let mut config = DynamicConfig::full_print_config();
+fn set_options(config: &mut DynamicConfig, options: &[(&str, &str)]) {
     let mut context = SubstitutionContext::new(SubstitutionRule::Disable);
     for &(key, value) in options {
         config.set_deserialize(key, value, &mut context).unwrap();
     }
     assert!(context.unrecognized_keys.is_empty(), "{context:?}");
+}
+
+fn settings(options: &[(&str, &str)]) -> DynamicConfig {
+    let mut config = DynamicConfig::full_print_config();
+    set_options(&mut config, options);
     config
 }
 
@@ -64,7 +68,6 @@ fn slice_model(model: Model, options: &[(&str, &str)], bambu: bool) -> Result<Ex
     let mut print = apply(arranged(model, &config), config, bambu);
     // The upstream helper calls validate() and discards diagnostics before process().
     // The full default config uses relative E without G92 E0 in its layer template.
-
     let plate = plate::process_valid(&mut print, 0)?;
     export(&print, &plate, 0)
 }
@@ -129,16 +132,16 @@ const COLLIDING_VOLUME: &str = "0..256;-100x-100,300x-100,300x300,-100x300";
 fn exclusion_config(mode: &str, volumes: [&str; 2], map: Vec<i32>) -> DynamicConfig {
     let mut config = settings(&[("layer_change_gcode", "G92 E0\n")]);
     config.set_num_extruders(2).unwrap();
-    let mut context = SubstitutionContext::new(SubstitutionRule::Disable);
-    for (key, value) in [
-        ("nozzle_diameter", "0.4,0.4"),
-        ("extruder_offset", "0x0,20x0"),
-        ("extruder_printable_height", "256,256"),
-        ("bed_exclude_volume_mode", mode),
-        ("filament_map_mode", "Manual"),
-    ] {
-        config.set_deserialize(key, value, &mut context).unwrap();
-    }
+    set_options(
+        &mut config,
+        &[
+            ("nozzle_diameter", "0.4,0.4"),
+            ("extruder_offset", "0x0,20x0"),
+            ("extruder_printable_height", "256,256"),
+            ("bed_exclude_volume_mode", mode),
+            ("filament_map_mode", "Manual"),
+        ],
+    );
     config.insert("extruder_bed_exclude_volumes", Value::Strings(volumes.map(str::to_owned).into()));
     config.insert("filament_map", Value::Ints(map));
     config
@@ -288,7 +291,9 @@ fn validation_checks_flow_ratio_only_on_used_filaments() {
     assert!(!used.message.is_empty());
     assert!(!used.is_warning);
     assert_eq!(used.opt_key, "filament_flow_ratio");
-    let unused = validate(&[("filament_self_index", "1,2"), ("filament_flow_ratio", "1,0")], false, 1);
+    let mut config = two_filaments(&[("filament_self_index", "1,2"), ("filament_flow_ratio", "1,0")]);
+    set_options(&mut config, &[("layer_change_gcode", "G92 E0\n")]);
+    let unused = apply(cube(), config, false).validate();
     assert!(unused.error.is_none(), "{unused:?}");
 }
 
@@ -552,6 +557,63 @@ fn bambu_first_filament_start_has_layer_placeholders() {
 }
 
 #[test]
+fn custom_gcode_statistics_match_the_final_print_statistics() {
+    use orca_gcode::processor::short_time;
+    use std::fmt::Write;
+
+    let number_keys =
+        ["total_weight", "used_filament", "total_cost", "total_wipe_tower_cost", "total_wipe_tower_filament"];
+    let time_keys = ["print_time", "normal_print_time", "silent_print_time"];
+    let mut template = String::new();
+    for key in number_keys.into_iter().chain(time_keys) {
+        writeln!(template, "; stat {key}={{{key}}}").unwrap();
+    }
+    for key in ["file_start_gcode", "machine_start_gcode", "machine_end_gcode"] {
+        for bambu in [false, true] {
+            let output = slice(
+                &[(key, &template), ("filament_density", "1.25"), ("filament_cost", "20"), ("time_cost", "2")],
+                bambu,
+            );
+            let value = |key: &str| {
+                let prefix = format!("; stat {key}=");
+                output
+                    .gcode
+                    .lines()
+                    .find_map(|line| line.strip_prefix(&prefix))
+                    .unwrap_or_else(|| panic!("missing {prefix} in the exported G-code"))
+            };
+            let statistics = output.result.filament.usage;
+            let mut weight = 0.;
+            let mut filament = 0.;
+            let mut cost = 2. * statistics.time / 3600.;
+            for (i, volume) in statistics.total {
+                let grams = volume * f64::from(statistics.densities[i]) * 0.001;
+                let radius = 0.5 * f64::from(statistics.diameters[i]);
+                weight += grams;
+                filament += volume / (std::f64::consts::PI * radius * radius) / 1000.;
+                cost += grams * f64::from(statistics.costs[i]) * 0.001;
+            }
+            assert!(weight > 0.);
+            for (key, expected) in
+                number_keys.into_iter().zip([weight, filament, cost, output.usage.tower_cost, output.usage.tower])
+            {
+                let actual = value(key);
+                assert!(!actual.contains('@'), "{key}: {actual}");
+                assert!(
+                    (actual.parse::<f64>().unwrap() - expected).abs() <= 0.006,
+                    "{key}: {actual}, expected {expected}"
+                );
+            }
+            let normal = short_time(output.result.times[0] as f32);
+            // The default profile has no silent time estimator. Upstream short_time("N/A") is "0s".
+            for (key, expected) in time_keys.into_iter().zip([normal.as_str(), normal.as_str(), "0s"]) {
+                assert_eq!(value(key), expected, "{key}");
+            }
+        }
+    }
+}
+
+#[test]
 fn custom_gcode_cannot_calculate_with_final_statistics() {
     for key in [
         "total_weight",
@@ -573,6 +635,81 @@ fn custom_gcode_cannot_calculate_with_final_statistics() {
         let error = result.err().unwrap_or_else(|| panic!("{key} was accepted"));
         assert!(error.to_string().contains("known only after the G-code is generated"), "{key}: {error}");
     }
+}
+
+#[test]
+fn sequential_printing_follows_model_order() {
+    let mut model = cube();
+    add_box(&mut model, "object.stl", [0.; 3], 10.);
+    let output = slice_model(
+        model,
+        &[
+            ("print_sequence", "by object"),
+            ("layer_height", "0.2"),
+            ("initial_layer_print_height", "0.2"),
+            ("z_hop", "0"),
+        ],
+        false,
+    )
+    .unwrap();
+    let mut reader = GCodeReader::new(&Default::default());
+    let mut first_peak = 0.;
+    let mut peak = 0.0_f32;
+    reader.parse_buffer(&output.gcode, |reader, line| {
+        if first_peak != 0. || !line.extruding(reader) {
+            return;
+        }
+        let z = reader.position[Axis::Z as usize];
+        if peak > 1. && z < 1. {
+            first_peak = peak;
+        } else {
+            peak = peak.max(z);
+        }
+    });
+    assert!((first_peak - 20.).abs() <= 0.3, "{first_peak}");
+}
+
+#[test]
+fn sequential_printing_publishes_nozzle_groups() {
+    let config = settings(&[("print_sequence", "by object")]);
+    let mut model = Model::default();
+    add_box(&mut model, "object.stl", [80., 80., 0.], 20.);
+    add_box(&mut model, "object.stl", [160., 80., 0.], 20.);
+    let mut print = apply(model, config, false);
+    plate::process_valid(&mut print, 0).unwrap();
+    assert!(print.settings.nozzle_groups.is_some());
+
+    let mut model = cube();
+    add_cube(&mut model, "object.stl", 0.);
+    let result = slice_model(
+        model,
+        &[
+            ("print_sequence", "by object"),
+            ("machine_start_gcode", "{if nozzle_diameter_at_nozzle_id[0] > 0}; SEQ-ND-OK\n{endif}"),
+        ],
+        false,
+    )
+    .unwrap();
+    assert!(result.gcode.contains("; SEQ-ND-OK"));
+}
+
+#[test]
+fn export_errors_include_the_object_name() {
+    let config = settings(&[]);
+    let mut model = arranged(cube(), &config);
+    let mut print = apply(model.clone(), config.clone(), false);
+    let object = &mut model.objects[0];
+    object.name = "floating cube".into();
+    let transform = &mut object.instances[0].transform;
+    let [x, y, z] = transform.offset();
+    transform.set_offset([x, y, z + 2.]);
+    print.apply(model, config).unwrap();
+    let result = plate::process_valid(&mut print, 0).and_then(|plate| export(&print, &plate, 0));
+    let error = result.err().expect("floating object exported");
+    assert!(matches!(error, orca_slicer::print::Error::Objects(_)));
+    let message = error.to_string();
+    assert!(message.starts_with("floating cube: "), "{message}");
+    assert!(message.contains("empty first layer"), "{message}");
 }
 
 #[test]
@@ -705,6 +842,101 @@ fn assert_thin_dense_range(print: &Print, z: f64) {
     }
     assert_eq!(mismatches, 0, "{z}%");
     assert!((first_dense_z - 10. * 100. / z).abs() <= 0.2, "{z}%: {first_dense_z}");
+}
+
+fn two_filaments(options: &[(&str, &str)]) -> DynamicConfig {
+    let mut config = settings(&[("nozzle_diameter", "0.4"), ("filament_diameter", "1.75,1.75")]);
+    config.set_num_filaments(2);
+    for key in [
+        "filament_type",
+        "filament_vendor",
+        "filament_start_gcode",
+        "filament_change_length",
+        "filament_change_length_nc",
+        "filament_ramming_travel_time",
+        "filament_ramming_travel_time_nc",
+        "filament_ramming_volumetric_speed",
+        "filament_ramming_volumetric_speed_nc",
+        "nozzle_temperature",
+        "nozzle_temperature_initial_layer",
+    ] {
+        config.get_mut(key).unwrap().resize(2, None).unwrap();
+    }
+    set_options(&mut config, &[("filament_colour", "#FF0000;#00FF00"), ("flush_volumes_matrix", "0,280,280,0")]);
+    set_options(&mut config, options);
+    config
+}
+
+fn tower_config() -> DynamicConfig {
+    two_filaments(&[
+        ("enable_prime_tower", "1"),
+        ("printable_area", "0x0,200x0,200x200,0x200"),
+        ("wipe_tower_x", "160"),
+        ("wipe_tower_y", "160"),
+        ("prime_tower_width", "20"),
+        ("layer_height", "0.2"),
+        ("initial_layer_print_height", "0.2"),
+        ("skirt_loops", "0"),
+        ("brim_type", "no_brim"),
+        ("layer_change_gcode", "G92 E0\n"),
+    ])
+}
+
+fn fine_lower_half_model() -> Model {
+    let mut model = Model::default();
+    let first = add_box(&mut model, "", [20., 20., 0.], 20.);
+    let mut range = DynamicConfig::default();
+    range.insert("layer_height", Value::Float(0.1));
+    first.layer_config_ranges.insert([0., 10.], range);
+    model
+}
+
+const MULTIFILAMENT_SUPPORT: [(&str, &str); 5] = [
+    ("enable_support", "1"),
+    ("support_type", "normal(auto)"),
+    ("support_threshold_angle", "30"),
+    ("support_filament", "1"),
+    ("support_interface_filament", "2"),
+];
+
+#[test]
+fn prime_tower_allows_different_layers_when_no_support_changes_filaments() {
+    let mut model = fine_lower_half_model();
+    add_box(&mut model, "", [60., 20., 0.], 20.);
+    let mut config = tower_config();
+    set_options(&mut config, &MULTIFILAMENT_SUPPORT);
+    let mut print = apply(model, config, false);
+    let validation = print.validate();
+    assert!(validation.error.is_none(), "{validation:?}");
+    assert!(plate::process_valid(&mut print, 0).unwrap().tower.is_none());
+}
+
+#[test]
+fn prime_tower_rejects_different_layers_when_support_changes_filaments() {
+    let mut model = fine_lower_half_model();
+    let (mut mesh, _) = orca_mesh::obj::parse_obj(include_str!("fixtures/overhang.obj"), |_| Ok(None)).unwrap();
+    mesh.scale([2.; 3]);
+    let object = model.add_object();
+    object.add_volume(mesh.its().clone(), ModelVolumeType::ModelPart);
+    object.add_instance(Default::default()).transform.set_offset([60., 20., 0.]);
+    object.ensure_on_bed(false);
+    let mut config = tower_config();
+    set_options(&mut config, &MULTIFILAMENT_SUPPORT);
+    let mut print = apply(model, config, false);
+    let validation = print.validate();
+    assert!(validation.error.is_none(), "{validation:?}");
+    let error = plate::process_valid(&mut print, 0).err().expect("incompatible layers accepted");
+    assert!(error.to_string().contains("prime tower"), "{error}");
+}
+
+#[test]
+fn prime_tower_rejects_different_layers_before_slicing_parts_with_two_filaments() {
+    let mut model = fine_lower_half_model();
+    let second = add_box(&mut model, "", [60., 20., 0.], 20.);
+    second.config.insert("extruder", Value::Int(2));
+    let validation = apply(model, tower_config(), false).validate();
+    let error = validation.error.expect("incompatible layers accepted");
+    assert!(error.message.contains("prime tower"), "{error:?}");
 }
 
 #[test]
