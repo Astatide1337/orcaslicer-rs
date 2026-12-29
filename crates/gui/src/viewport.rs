@@ -8,9 +8,6 @@ impl App {
                 ("add_plate", "Add plate", "add_plate"),
                 ("orient", "Auto orientation", "orient"),
                 ("arrange", "Arrange", "arrange"),
-                ("gizmo_move", "Move", "move"),
-                ("gizmo_rotate", "Rotate", "rotate"),
-                ("gizmo_scale", "Scale", "scale"),
             ] {
                 let image = self.icon(&format!("toolbar_{icon}{}", if self.dark { "_dark" } else { "" }));
                 if ui
@@ -23,13 +20,9 @@ impl App {
                     self.action(id, ui.ctx());
                 }
             }
+            self.gizmo_toolbar(ui);
         });
         self.brush_bar(ui);
-        if self.prepare.measure.is_some()
-            && (ui.input(|i| i.key_pressed(Key::Escape)) || ui.button(self.tr("Done")).clicked())
-        {
-            self.prepare.measure = None;
-        }
         let (rect, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         if r.clicked() || r.drag_started() {
             self.prepare.object_focus = false;
@@ -55,7 +48,10 @@ impl App {
             cam.zoom *= fit / cam.fit_box(previous, span, 1.25);
         }
         self.previous_size = Some(size);
-        if self.prepare.brush.is_none() && r.drag_started_by(PointerButton::Primary) && ui.input(|i| i.modifiers.shift)
+        if self.prepare.window().is_none()
+            && self.prepare.brush.is_none()
+            && r.drag_started_by(PointerButton::Primary)
+            && ui.input(|i| i.modifiers.shift)
         {
             self.prepare.start = ui.input(|i| i.pointer.press_origin());
         }
@@ -66,7 +62,10 @@ impl App {
         }
         cam.scroll(ui, &r, 0.2 * fit, &self.desktop);
         let m = cam.matrix(V2::new(rect.width(), rect.height()));
-        if let Some(brush) = &self.prepare.brush {
+        if let Some(brush) = &mut self.prepare.brush {
+            if !r.dragged() || r.drag_started() {
+                brush.previous = None;
+            }
             if (r.clicked()
                 || r.secondary_clicked()
                 || r.dragged_by(PointerButton::Primary)
@@ -74,39 +73,37 @@ impl App {
                 && let Some(pos) = r.interact_pointer_pos()
             {
                 let p = (pos - rect.center()) / rect.size();
-                if let Some(hit) = painting::hit(scene, m, V2::new(2. * p.x, -2. * p.y))
+                if let Some(hit) = painting::section_hit(scene, m, V2::new(2. * p.x, -2. * p.y), brush.section)
                     && scene.selected.contains(&hit.object)
                 {
                     let erase = ui.input(|i| i.modifiers.shift);
                     let secondary = r.secondary_clicked() || r.dragged_by(PointerButton::Secondary);
                     if let Err(e) = self.editor.stroke(r.dragged(), |s| brush.apply(s, hit, erase, secondary)) {
                         self.message = e;
+                        brush.previous = None;
+                    } else {
+                        brush.previous = r.dragged().then_some(hit);
                     }
+                } else {
+                    brush.previous = None;
                 }
             }
-        } else if let Some(points) = self.prepare.measure.as_mut() {
-            if r.clicked()
-                && let Some(pos) = r.interact_pointer_pos()
-            {
-                let p = (pos - rect.center()) / rect.size();
-                if let Some(hit) = painting::hit(scene, m, V2::new(2. * p.x, -2. * p.y)) {
-                    if points.len() == 2 {
-                        points.clear();
-                    }
-                    points.push(hit.world);
-                }
-            }
-        } else if r.clicked()
+        } else if self.prepare.window().is_none()
+            && r.clicked()
             && let Some(pos) = r.interact_pointer_pos()
         {
             let p = (pos - rect.center()) / rect.size();
             if !ui.input(|i| i.modifiers.command) {
+                scene.focus = None;
                 scene.selected.clear();
             }
-            if let Some(i) = render::pick(scene, m, V2::new(2. * p.x, -2. * p.y))
-                && !scene.selected.insert(i)
-            {
-                scene.selected.remove(&i);
+            if let Some(hit) = painting::hit(scene, m, V2::new(2. * p.x, -2. * p.y)) {
+                let i = hit.object;
+                let o = &scene.model.objects[i];
+                scene.focus = (o.instances.len() > 1).then_some(o.instances[hit.instance].id);
+                if !scene.selected.insert(i) {
+                    scene.selected.remove(&i);
+                }
             }
             self.view = None;
         }
@@ -128,7 +125,7 @@ impl App {
                 )));
             }
             if let Some(view) = &self.view {
-                view.paint(rs, ui.painter(), rect, m);
+                view.paint(rs, ui.painter(), rect, m, self.prepare.brush.as_ref().and_then(|b| b.section));
             }
         }
         let project = |p| {
@@ -141,21 +138,8 @@ impl App {
                 painter.line_segment(edge.map(project), Stroke::new(1.5, Color32::from_rgb(225, 89, 42)));
             }
         }
-        if let Some(points) = &self.prepare.measure {
-            let painter = ui.painter_at(rect);
-            for p in points {
-                painter.circle_filled(project(*p), 4., Color32::RED);
-            }
-            if let [a, b] = points[..] {
-                painter.line_segment([project(a), project(b)], Stroke::new(2., Color32::RED));
-                painter.text(
-                    project(a.midpoint(b)),
-                    Align2::CENTER_BOTTOM,
-                    format!("{:.3} mm", a.distance(b)),
-                    FontId::proportional(16.),
-                    Color32::RED,
-                );
-            }
+        if self.prepare.window().is_some() {
+            self.gizmo_canvas(ui, &r, m);
             return;
         }
         if self.prepare.brush.is_some() {
