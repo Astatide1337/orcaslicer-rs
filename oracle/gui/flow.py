@@ -120,18 +120,6 @@ def drive():
             parent, ancestor = ctypes.c_ulong(), ctypes.c_ulong()
             children = ctypes.POINTER(ctypes.c_ulong)()
             count = ctypes.c_uint()
-            class WindowAttributes(ctypes.Structure):
-                # Xlib.h XWindowAttributes. A titled window may not yet be mapped.
-                _fields_ = [
-                    ('x', ctypes.c_int), ('y', ctypes.c_int), ('width', ctypes.c_int),
-                    ('height', ctypes.c_int), ('border', ctypes.c_int), ('depth', ctypes.c_int),
-                    ('visual', ctypes.c_void_p), ('root', ctypes.c_ulong),
-                    ('gravity_and_backing', ctypes.c_int * 4), ('planes', ctypes.c_ulong),
-                    ('pixel', ctypes.c_ulong), ('save_under', ctypes.c_int), ('colormap', ctypes.c_ulong),
-                    ('installed', ctypes.c_int), ('map_state', ctypes.c_int),
-                    ('masks', ctypes.c_long * 3), ('override', ctypes.c_int), ('screen', ctypes.c_void_p),
-                ]
-
             def focus_main_window():
                 x.XQueryTree(display, window, ctypes.byref(ancestor), ctypes.byref(parent),
                              ctypes.byref(children), ctypes.byref(count))
