@@ -20,6 +20,56 @@ impl Transport for Probe {
 }
 
 fn replay(input: Value) -> Value {
+    if let Some(steps) = input["pa_history"].as_array() {
+        use orca_device::{NozzleFlow, PaHistoryQuery};
+        let mut device = Device { id: "mock".into(), mode: ConnectionMode::Lan, status: MachineStatus::default() };
+        let mut probe = Probe::default();
+        let mut sequence = input["sequence"].as_i64().unwrap_or_default() as i32;
+        let mut results = Vec::new();
+        for step in steps {
+            if let Some(query) = step.get("query") {
+                let flows =
+                    [NozzleFlow::Standard, NozzleFlow::HighFlow, NozzleFlow::TpuHighFlow, NozzleFlow::E3dHighFlow];
+                device
+                    .request_pa_history(
+                        &mut probe,
+                        &mut sequence,
+                        PaHistoryQuery {
+                            nozzle_diameter: query["diameter"].as_f64().unwrap() as f32,
+                            filament_id: query["filament"].as_str().unwrap().into(),
+                            extruder_id: query["extruder"].as_i64().map(|value| value as i32),
+                            nozzle_flow: query["flow"].as_u64().map(|value| flows[value as usize]),
+                            rack_nozzle: query["position"]
+                                .as_u64()
+                                .map(|position| (position as u32, query["serial"].as_str().unwrap_or_default().into())),
+                        },
+                    )
+                    .unwrap();
+            } else if step.get("reset").is_some() {
+                device.status.calibration.reset_pa_history();
+            } else {
+                let mut report = step.clone();
+                report["command"] = json!("extrusion_cali_get");
+                device.status.apply(&json!({"print":report}).to_string()).unwrap();
+            }
+            let calibration = &device.status.calibration;
+            let rows: Vec<_> = calibration
+                .pa_history
+                .iter()
+                .map(|row| {
+                    let mut value = json!(row);
+                    for (key, number) in
+                        [("nozzle_diameter", row.nozzle_diameter), ("k_value", row.k_value), ("n_coef", row.n_coef)]
+                    {
+                        value[key] = json!(f64::from(number));
+                    }
+                    value
+                })
+                .collect();
+            results.push(json!([calibration.pa_history_status, rows]));
+        }
+        return json!({"results":results,"commands":probe.0});
+    }
     if let Some(steps) = input["upgrade"].as_array() {
         let mut device = MachineStatus::default();
         device.lan_mode = input["lan"].as_bool().unwrap_or_default();
