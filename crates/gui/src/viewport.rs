@@ -55,27 +55,16 @@ impl App {
             cam.zoom *= fit / cam.fit_box(previous, span, 1.25);
         }
         self.previous_size = Some(size);
-        let d = r.drag_delta();
         if self.prepare.brush.is_none() && r.drag_started_by(PointerButton::Primary) && ui.input(|i| i.modifiers.shift)
         {
             self.prepare.start = ui.input(|i| i.pointer.press_origin());
         }
-        if self.prepare.brush.is_none() && self.prepare.start.is_none() && r.dragged_by(PointerButton::Primary) {
-            cam.yaw += d.x * 0.5;
-            cam.zenith = (cam.zenith + d.y * 0.5).clamp(0., 180.);
-        } else if self.prepare.start.is_none()
+        if self.prepare.start.is_none()
             && (r.dragged_by(PointerButton::Middle) || self.prepare.brush.is_none() && r.dragged())
         {
-            cam.pan(d.x, d.y);
+            cam.drag(&r, &self.desktop);
         }
-        if r.hovered() {
-            let offset = if self.prepare.zoom_to_mouse {
-                r.hover_pos().unwrap_or(rect.center()) - rect.center()
-            } else {
-                Vec2::ZERO
-            };
-            cam.wheel_at(ui.input(|i| i.raw_scroll_delta.y) as f64 / 40., 0.2 * fit, V2::new(offset.x, offset.y));
-        }
+        cam.scroll(ui, &r, 0.2 * fit, &self.desktop);
         let m = cam.matrix(V2::new(rect.width(), rect.height()));
         if let Some(brush) = &self.prepare.brush {
             if (r.clicked()
