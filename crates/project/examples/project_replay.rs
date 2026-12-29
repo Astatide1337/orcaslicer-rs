@@ -151,6 +151,13 @@ fn load(mode: &str, path: &Path) -> std::io::Result<Project> {
             }
             Ok(p)
         }
+        "step-split" | "step-coarse" | "step-native" => {
+            let mut opts = StepOptions { split_compound: mode == "step-split", ..StepOptions::default() };
+            if mode == "step-coarse" {
+                opts.deflection = orca_occt::Deflection { chord: 0.05, angle: 0.3 };
+            }
+            load_step_with_options(path, opts).map(|model| Project { model, ..Default::default() })
+        }
         "step" => load_step(path).map(|model| Project { model, ..Default::default() }),
         "scene-paint" => {
             let mut palette = ObjPalette::default();
@@ -506,4 +513,11 @@ fn assimp_scene_paint() {
         text.push_str(&dump(&Project { model, ..Default::default() }));
         assert_eq!(text.replace(folder.to_str().unwrap(), ""), expected);
     }
+}
+
+#[test]
+fn reference_step_sphere() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    let p = load("step-coarse", &folder.join("sphere.step")).unwrap();
+    assert_eq!(dump(&p).replace(folder.to_str().unwrap(), ""), include_str!("fixtures/sphere.txt"));
 }
