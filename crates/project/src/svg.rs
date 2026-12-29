@@ -153,6 +153,9 @@ pub fn parse_svg(data: &[u8]) -> Result<usvg::Tree> {
     {
         return Err(bad());
     }
+    if let Some(model) = super::nano::parse(&doc, path) {
+        return Ok(model);
+    }
     let options = usvg::Options {
         image_href_resolver: usvg::ImageHrefResolver {
             resolve_data: Box::new(|_, _, _| None),

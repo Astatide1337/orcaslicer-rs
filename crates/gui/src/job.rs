@@ -38,13 +38,13 @@ impl Output {
     pub fn path(&self) -> std::path::PathBuf {
         self.dir.path().join(format!("plate_{}.gcode", self.plate))
     }
-    pub fn export(&self, path: &Path) -> Result<(), String> {
-        let input = self.path();
+    pub fn export(&self, path: &Path, archive: bool) -> Result<(), String> {
+        let input = if archive { self.dir.path().join("sliced.gcode.3mf") } else { self.path() };
         let mut file =
             NamedTempFile::new_in(path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")))
                 .map_err(|e| e.to_string())?;
         std::io::copy(&mut fs::File::open(input).map_err(|e| e.to_string())?, &mut file).map_err(|e| e.to_string())?;
-        file.persist_noclobber(path).map_err(|e| e.to_string())?;
+        file.persist(path).map_err(|e| e.to_string())?;
         Ok(())
     }
 }
@@ -75,6 +75,7 @@ fn slice(scene: Scene, exe: &Path, tx: &mpsc::Sender<Event>) -> Result<Output, S
         .current_dir(dir.path())
         .arg("--slice")
         .arg(plate.to_string())
+        .args(["--export-3mf", "sliced.gcode.3mf"])
         .arg("--outputdir")
         .arg(dir.path())
         .arg(path)

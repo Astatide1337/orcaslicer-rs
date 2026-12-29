@@ -453,3 +453,10 @@ fn rectangular_step_trims() {
     let p = load("step", &folder.join("plane.step")).unwrap();
     assert_eq!(dump(&p).replace(folder.to_str().unwrap(), ""), include_str!("fixtures/plane.txt"));
 }
+
+#[test]
+fn reference_svg_prism() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    let p = load("svg", &folder.join("rect.svg")).unwrap();
+    assert_eq!(dump(&p).replace(folder.to_str().unwrap(), ""), include_str!("fixtures/rect.txt"));
+}
