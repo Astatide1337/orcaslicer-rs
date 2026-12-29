@@ -957,7 +957,7 @@ src/slic3r/GUI/GLToolbar.cpp	1702	todo
 src/slic3r/GUI/GLToolbar.hpp	471	todo		
 src/slic3r/GUI/GUI.cpp	705	todo		
 src/slic3r/GUI/GUI.hpp	96	todo		
-src/slic3r/GUI/GUI_App.cpp	10613	todo		
+src/slic3r/GUI/GUI_App.cpp	10613	partial	crates/gui/src/import.rs,crates/gui/src/dialog.rs	cargo test -p orca-gui import::tests
 src/slic3r/GUI/GUI_App.hpp	943	todo		
 src/slic3r/GUI/GUI_AuxiliaryList.cpp	314	todo		
 src/slic3r/GUI/GUI_AuxiliaryList.hpp	64	todo		
@@ -1311,8 +1311,8 @@ src/slic3r/GUI/SpeedDialDialog.hpp	79	todo
 src/slic3r/GUI/StagedBuild.hpp	62	todo		
 src/slic3r/GUI/StatusPanel.cpp	6372	todo		
 src/slic3r/GUI/StatusPanel.hpp	888	todo		
-src/slic3r/GUI/StepMeshDialog.cpp	407	todo		
-src/slic3r/GUI/StepMeshDialog.hpp	55	todo		
+src/slic3r/GUI/StepMeshDialog.cpp	407	partial	crates/gui/src/import.rs,crates/gui/src/dialog.rs	cargo test -p orca-gui import::tests
+src/slic3r/GUI/StepMeshDialog.hpp	55	partial	crates/gui/src/import.rs,crates/gui/src/dialog.rs	cargo test -p orca-gui import::tests
 src/slic3r/GUI/SurfaceDrag.cpp	739	todo		
 src/slic3r/GUI/SurfaceDrag.hpp	171	todo		
 src/slic3r/GUI/SyncAmsInfoDialog.cpp	3401	todo		

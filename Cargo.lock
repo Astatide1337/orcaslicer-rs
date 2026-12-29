@@ -2293,6 +2293,7 @@ dependencies = [
  "ureq",
  "url",
  "wgpu",
+ "zip",
 ]
 
 [[package]]

@@ -20,12 +20,13 @@ pub struct Files {
     pub project: Option<PathBuf>,
     saved: u64,
     pending: Option<Next>,
+    pub import: Option<crate::import::Prompt>,
     multi: Option<(Vec<PathBuf>, bool)>,
     closing: bool,
 }
 impl Files {
     pub fn modal(&self) -> bool {
-        self.pending.is_some() || self.multi.is_some()
+        self.pending.is_some() || self.multi.is_some() || self.import.is_some()
     }
 }
 pub fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -248,17 +249,11 @@ impl App {
             });
             match answer {
                 Some("Cancel") => {}
-                Some(choice) => match self.editor.load_many(&paths, choice == "Yes", auto) {
-                    Ok(()) => {
-                        self.home = false;
-                        self.preview.leave_file();
-                        self.fit = true;
-                        self.message.clear();
-                    }
-                    Err(e) => self.message = e,
-                },
+                Some(choice) => self.begin_import(paths, choice == "Yes", auto),
                 None => self.files.multi = Some((paths, auto)),
             }
+        } else {
+            self.import_dialog(ctx);
         }
     }
 }

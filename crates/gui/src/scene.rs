@@ -411,18 +411,30 @@ impl Scene {
 }
 
 impl Editor {
+    #[cfg(test)]
     pub fn load_many(&mut self, paths: &[std::path::PathBuf], multipart: bool, auto: bool) -> Result<(), String> {
+        let paint = crate::import::Batch::new(paths.to_vec(), multipart, auto).map_err(|e| e.to_string())?.decode()?;
+        self.insert_models(paint.model, multipart, auto, None)
+    }
+    pub fn insert_models(
+        &mut self,
+        model: Model,
+        multipart: bool,
+        auto: bool,
+        config: Option<DynamicConfig>,
+    ) -> Result<(), String> {
         self.edit(|s| {
-            let first = s.model.objects.len();
-            for path in paths {
-                let result = match path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase().as_str()
-                {
-                    "stl" => project::load_stl(&mut s.model, path, None, 80),
-                    "obj" => project::load_obj(&mut s.model, path, None).map(|_| ()),
-                    _ => return Err(format!("Unsupported model: {}", path.display())),
-                };
-                result.map_err(|e| format!("{}: {e}", path.display()))?;
+            if s.calibration.is_some() {
+                return Err("Start a new project before importing into a calibration print".into());
             }
+            if let Some(c) = config {
+                s.config = c;
+            }
+            let first = s.model.objects.len();
+            for (id, material) in model.materials {
+                s.model.materials.entry(id).or_insert(material);
+            }
+            s.model.objects.extend(model.objects);
             if multipart && s.model.objects.len() > first + 1 {
                 let rest = s.model.objects.split_off(first + 1);
                 for object in rest {
@@ -432,10 +444,12 @@ impl Editor {
             let [x, y, _] = s.center();
             for o in &mut s.model.objects[first..] {
                 o.auto_drop = auto;
-                if auto {
-                    o.center_around_origin(true);
+                if o.instances.is_empty() {
+                    if auto {
+                        o.center_around_origin(true);
+                    }
+                    o.add_instance(Default::default());
                 }
-                o.add_instance(Default::default());
                 if auto {
                     let [cx, cy, _] = o.bounding_box_exact().center();
                     o.translate_instances([x - cx, y - cy, 0.]);
