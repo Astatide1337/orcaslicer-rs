@@ -470,6 +470,18 @@ The plane extractor walks closed borders in facet order and fits circles
 with the existing Geometry/Circle.cpp sampler. Open or non-manifold
 boundaries return an explicit error when selected.
 
+### Thumbnail rendering
+
+The desktop supplies the thumbnail callback when it launches the slicer.
+The standalone CLI omits it, as in OrcaSlicer.cpp. Linux CLI project export
+uses DISPLAY as a proxy for GLFW availability and keeps the original images
+when headless. Rasterize transformed parts in software, preserving painted
+facets and instance IDs. Use four coverage samples except for picking, where
+interpolation would change IDs. GPU sample counts depend on the driver.
+Specular lighting uses the face centre. The headless release can re-encode
+existing images but cannot supply new GPU frames. Its bundled calibration
+projects contain older Bambu Studio renders with different framing.
+
 ### Native project pages
 
 Use the local homepage labels and desktop file actions. Store edits to 3MF
@@ -503,6 +515,17 @@ performed before painting. Both C++ and Rust replay subdivide first and
 then mark the same triangles. The live driver explicitly disables the v2
 pipeline, which has separate topology, refinement and decimation rules.
 A cancelled Rust bake returns an error before the caller replaces its mesh.
+
+### Notification targets and hints
+
+Discard slice messages and their links when the scene revision changes.
+Validate the single plate on the job thread before starting the CLI. For
+multiple plates the CLI owns the coordinate transforms and plate checks.
+Calibration already validates the transient model before export.
+The pinned NotificationManager::push_hint_notification returns immediately.
+Keep automatic display off and offer the requested hints through Help.
+Use the shipped texts, links and weighted selection without repeats within
+the session. No user hints.cereal file is written.
 
 
 ### Orca Cloud sync

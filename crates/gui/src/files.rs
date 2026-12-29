@@ -201,7 +201,7 @@ impl App {
             }
             "save_project" | "save_project_as" => {
                 self.plugins.event("ProjectBeforeSave", &path.to_string_lossy());
-                replace(path, &self.editor.scene.project()?)?;
+                replace(path, &self.editor.scene.project_bytes(true)?)?;
                 self.plugins.event("ProjectAfterSave", &path.to_string_lossy());
                 self.remember_project(path);
                 self.desktop.saved();
@@ -295,6 +295,32 @@ mod tests {
     use super::*;
     fn cube() -> PathBuf {
         PathBuf::from("../../oracle/export/cases/s3913_29/20mm_cube.obj")
+    }
+    #[test]
+    fn saved_project_has_rendered_plates() -> Result<(), String> {
+        use orca_project::{LoadStrategy, Picture, read_archive};
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[]).unwrap());
+        app.load(&cube());
+        app.editor.command("arrange")?;
+        let id = app.editor.scene.model.objects[0].instances[0].id.0;
+        let file = temp.path().join("pictures.3mf");
+        app.write_file("save_project_as", &file)?;
+        let p = read_archive(&file, LoadStrategy::LOAD_MODEL | LoadStrategy::LOAD_CONFIG).unwrap();
+        let read = |name: &str| Picture::from_png(&p.parts[&format!("Metadata/{name}.png")]).unwrap();
+        for (key, prefix) in orca_project::thumbnails::PICTURES {
+            let name = format!("{prefix}_1");
+            assert_eq!(p.plates[0].settings[key], format!("Metadata/{name}.png"));
+            let pic = read(&name);
+            assert_eq!((pic.width, pic.height), (512, 512));
+            assert!(pic.pixels.chunks_exact(4).any(|p| p[3] != 0));
+            if prefix == "pick" {
+                assert!(pic.pixels.chunks_exact(4).filter(|p| p[3] != 0).all(|p| p[..3] == id.to_le_bytes()[..3]));
+            }
+        }
+        assert_eq!(read("plate_1").small(), read("plate_1_small"));
+        Ok(())
     }
     #[test]
     fn save_as_overwrite_reopen_and_close() -> Result<(), String> {

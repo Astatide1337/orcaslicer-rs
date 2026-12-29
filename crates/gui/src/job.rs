@@ -21,6 +21,9 @@ pub fn save_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 impl Scene {
     pub fn project(&self) -> Result<Vec<u8>, String> {
+        self.project_bytes(false)
+    }
+    pub fn project_bytes(&self, pictures: bool) -> Result<Vec<u8>, String> {
         let mut p = Project {
             model: self.model.clone(),
             config: self.config.clone(),
@@ -33,6 +36,12 @@ impl Scene {
             p.parts.clone_from(&source.parts);
         }
         self.details.apply(&mut p);
+        if pictures {
+            for (i, plate) in self.plates.plates.iter().enumerate() {
+                let bed = plate.get_build_volume(false);
+                p.render_plate(i, [bed.min, bed.max], orca_project::thumbnails::SaveMode::Project, false);
+            }
+        }
         store_bbs_3mf(&p, SaveStrategy::SPLIT_MODEL | SaveStrategy::SHARE_MESH).map_err(|e| e.to_string())
     }
 }
@@ -121,6 +130,7 @@ fn slice(
         }
         let mut child = Command::new(exe)
             .env("ORCA_GUI_PROGRESS", "1")
+            .env("ORCA_GUI_THUMBNAILS", "1")
             .stdout(fs::File::create(&stdout).map_err(|e| e.to_string())?)
             .stderr(Stdio::piped())
             .current_dir(dir.path())

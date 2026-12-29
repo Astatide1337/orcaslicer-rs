@@ -222,6 +222,18 @@ and the Rust example with `cargo build -p orca-i18n --example catalog`.
 Unmatched dynamic messages remain in English. OS locale selection, numeric
 formatting and complex-script shaping have not been compared with wxWidgets.
 
+### Plate and G-code thumbnails
+
+Desktop Save and sliced 3MF export render four 512 px views plus the 128 px cover.
+The headless Linux CLI retains source pictures. For identical RGBA input
+`oracle/thumbnails/compare.py CPP RUST` compares complete PNG, JPG, QOI,
+BTT_TFT and COLPIC blocks with the pinned writer. Build CPP from
+`oracle/thumbnails/main.cpp` with `oracle/reference_program.sh`, and RUST with
+`cargo build --release -p orca-project --example thumb_replay`.
+`oracle/thumbnails/projects.py PROGRAM RUST RESOURCES OUTPUT` compares saved
+pictures and reports pixel differences. All three pick buffers matched in
+the shipped pressure-advance projects. Lit and unlit views still differ.
+
 ### Home and Project
 
 Home opens recent projects with embedded covers. Project edits model details
