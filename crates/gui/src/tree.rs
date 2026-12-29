@@ -326,7 +326,8 @@ impl Choices {
         self.item(ui, cat.tr("Replace with STL").into(), single, Action::Replace);
         self.item(ui, cat.tr("Fix Model").into(), single, Action::Repair);
         let len = v.mesh.indices().len();
-        self.item(ui, cat.tr("Simplify Model").into(), single && len > 4, Action::Simplify((len / 2).max(4)));
+        let simplify = if part { Action::Simplify((len / 2).max(4)) } else { Action::Command("simplify") };
+        self.item(ui, cat.tr("Simplify Model").into(), single && len > 4, simplify);
     }
     pub fn children(
         &mut self,

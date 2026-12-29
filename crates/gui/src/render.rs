@@ -62,7 +62,7 @@ impl View {
         });
         let projection = device.create_buffer(&BufferDescriptor {
             label: None,
-            size: 64,
+            size: 80,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -214,7 +214,9 @@ impl View {
         p: &egui::Painter,
         rect: egui::Rect,
         m: Mat4,
+        section: Option<f32>,
     ) {
+        rs.queue.write_buffer(&self.geometry.projection, 64, bytemuck::bytes_of(&section.unwrap_or(f32::MAX)));
         rs.queue.write_buffer(&self.geometry.projection, 0, bytemuck::cast_slice(&m.to_cols_array()));
         p.add(egui_wgpu::Callback::new_paint_callback(rect, Draw(self.clone())));
     }

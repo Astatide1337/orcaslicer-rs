@@ -13,7 +13,7 @@ pub(super) struct Prepare {
     pub collisions: bool,
     pub object_focus: bool,
     pub brush: Option<painting::Brush>,
-    pub measure: Option<Vec<Vec3>>,
+
     pub wireframe: bool,
     pub search: Option<String>,
     pub operation: Option<(usize, u64, operations::Operation)>,
@@ -366,6 +366,14 @@ pub(super) fn collision_edges(scene: &scene::Scene) -> Vec<[Vec3; 2]> {
     edges
 }
 
+impl Prepare {
+    pub(super) fn window(&self) -> Option<&gizmo::Gizmo> {
+        match &self.operation {
+            Some((_, _, operations::Operation::Window(g))) => Some(g),
+            _ => None,
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

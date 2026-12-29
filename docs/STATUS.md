@@ -10,6 +10,7 @@ The Prepare toolbar menu opens variable layer editing, arrangement and orientati
 
 Unimplemented shortcut IDs are `publish_3mf` and `mouse3d_settings`. F5 reopens the configured device URL in the browser. The table has no default key for the eight `go_to_*` actions. Speed Dial can open Home, Prepare and Preview. It cannot open Design, Device, Multi-device, Project or Calibration. Preview handles its layer, move and G-code keys separately.
 
+Shift-drag selects projected triangles, including hidden geometry. Editing works at object level. D toggles Auto Drop after an object-list click and opens displacement painting on the canvas. The tools support angled cuts with dovetails or one connector, face lists, feature measurements, part assembly and simplification, brush and fill tools with horizontal sections, manual brim points, single-line text and SVG on top, single-slot triplanar, cylindrical or spherical PNG displacement, face alignment and multipart booleans without intersecting boundaries. Full interactive gizmos, per-instance editing, multi-slot texture editing, automatic clipping of exclusion previews, mouse-device support and persistent viewport preferences remain incomplete. Use `ORCA_GUI_PREPARE=1` with the desktop flow to capture painting, cut and Speed Dial.
 Shift-drag selects projected triangles, including hidden geometry. The object tree selects instances and volumes, assigns filaments, creates primitives, edits height ranges and supports split, assembly, repair, replacement and simplification. Run `python3 oracle/gui/objects.py` for the C++ split, merge and primitive angle comparisons. Multiple parts cannot yet be selected together. D toggles Auto Drop after an object-list click and opens displacement painting on the canvas. The tools support horizontal cuts, face lists, point distances, single-line text on top, single-slot triplanar PNG displacement, two-object face alignment and booleans without intersecting boundaries. Full interactive gizmos, multi-slot texture editing, automatic clipping of exclusion previews, mouse-device support and persistent viewport preferences remain incomplete. Use `ORCA_GUI_PREPARE=1` with the desktop flow to capture painting, cut and Speed Dial.
 
 ## Units
@@ -212,6 +213,33 @@ forms. Build catalog.cpp with ORCA_REFERENCE_WX=1 and reference_program.sh,
 and the Rust example with `cargo build -p orca-i18n --example catalog`.
 Unmatched dynamic messages remain in English. OS locale selection, numeric
 formatting and complex-script shaping have not been compared with wxWidgets.
+
+### Home and Project
+
+Home opens recent projects with embedded covers. Project edits model details
+and attachments. Multi-device uses local printers and tasks when enabled.
+Cloud task history and the embedded web views are absent. Build the reference
+probe with `oracle/reference_program.sh oracle/gui/pages.cpp /tmp/pages-ref`
+and run `ORCA_PAGES_REF=/tmp/pages-ref cargo test --release -p orca-gui project_details_and_auxiliaries`
+to compare every uncompressed file in the edited cube project.
+
+### Desktop notifications
+
+The notification stack displays slice progress, validation links and export
+actions. Help opens hints from the release data. Run the desktop flow with
+`ORCA_GUI_HINT=1` to inspect a hint. Linux eject and external links have not
+been exercised. Object and layer links from plain CLI warnings require an
+object name or layer number in the text.
+
+### Bambu Device
+
+An injected LAN session supports status, temperatures, fans, local HMS,
+pause/resume, stop and printing with standard four-slot AMS mapping.
+The camera is a placeholder. Pairing, live network transport, dual-nozzle
+mapping and hardware verification remain open. With release resources
+and the release CLI, build `cargo build --release -p orca-gui --example lan_monitor`
+and run `ORCA_GUI_DEVICE=1 python3 oracle/gui/flow.py /tmp/orca-screens`
+for the Xvfb loopback flow. The example talks only to 127.0.0.1.
 
 ### Desktop settings (partial)
 
