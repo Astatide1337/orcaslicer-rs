@@ -72,6 +72,8 @@ pub struct MoveStats {
 }
 #[derive(Default)]
 pub struct Preview {
+    pub belt_tilt: f32,
+    pub belt_z_origin: f32,
     pub vertices: Vec<Vertex>,
     pub layers: Vec<Layer>,
     pub total: [f32; 2],
@@ -129,7 +131,12 @@ impl Preview {
     }
     /// LibVGCodeWrapper.cpp starts_path and convert, then ViewerImpl::load and Layers::update.
     pub fn from_result(result: &ProcessorResult) -> Self {
-        let mut p = Self { spiral: result.settings.spiral_vase, ..Default::default() };
+        let mut p = Self {
+            belt_tilt: result.belt_tilt,
+            belt_z_origin: result.belt_z_origin,
+            spiral: result.settings.spiral_vase,
+            ..Default::default()
+        };
         p.tools = result.settings.extruder_colors.iter().map(|s| filament(s)).collect();
         p.colors = p.tools.clone();
         // GCodeViewer::load_as_gcode counts processor moves, not the added path starts.

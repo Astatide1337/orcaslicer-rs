@@ -1,6 +1,8 @@
 //! Embeddable egui controls for an eframe host. Pass the returned frame to render::Scene.
 use super::*;
-use egui::{Color32, ComboBox, RichText, Slider, Ui, Window};
+use egui::{Align2, Area, Button, Color32, ComboBox, Rect, RichText, Ui, Window, vec2};
+mod slider;
+use slider::Rail;
 #[derive(Default)]
 pub struct Controls {
     pub settings: Settings,
@@ -9,6 +11,8 @@ pub struct Controls {
     pub show_text: bool,
     pub read_only: bool,
     pub has_template: bool,
+    pub collapsed: bool,
+    pub raw_belt: bool,
     lower: bool,
     jump: bool,
     destination: usize,
@@ -67,36 +71,21 @@ const VIEWS_MENU: &[(View, &str)] = &[
     (View::PressureAdvance, "Pressure Advance"),
 ];
 
-fn scrub(ui: &mut Ui, value: &mut usize, range: std::ops::RangeInclusive<usize>, name: &str) -> egui::Response {
-    let r = ui.add(
-        Slider::new(value, range.clone())
-            .custom_formatter(|x, _| format!("{}", x as usize + 1))
-            .custom_parser(|x| Some(x.parse::<usize>().ok()?.saturating_sub(1) as f64))
-            .text(name),
-    );
-    if r.hovered() {
-        ui.input_mut(|i| {
-            let delta = i.raw_scroll_delta.y + i.raw_scroll_delta.x;
-            if delta != 0. {
-                let step = if i.modifiers.command || i.modifiers.shift { 5 } else { 1 };
-                *value =
-                    value.saturating_add_signed(delta.signum() as isize * step).clamp(*range.start(), *range.end());
-                i.smooth_scroll_delta = egui::Vec2::ZERO;
-            }
-        });
-    }
-    r
-}
-
 impl Controls {
-    fn layer_slider(&mut self, ui: &mut Ui, p: &mut Preview) {
+    fn layer_slider(&mut self, ui: &mut Ui, p: &mut Preview, rect: Rect) {
         let s = &mut self.settings;
         let max = p.layers.len() - 1;
         let old = interval(s.layers, 0, max);
         s.layers = old;
-        let key = |k| !ui.ctx().wants_keyboard_input() && ui.input(|i| i.key_pressed(k));
+        let ctx = ui.ctx().clone();
+        let key = |k| !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(k));
         use egui::Key;
-        let toggle = key(Key::L);
+        let lock = Rect::from_center_size(rect.right_bottom() - vec2(24., 24.), vec2(36., 36.));
+        let toggle = key(Key::L)
+            || ui.put(lock, Button::new("▤").selected(self.one_layer)).on_hover_text("One layer (L)").clicked();
+        if p.belt_tilt > 0. && key(Key::B) {
+            self.raw_belt = !self.raw_belt;
+        }
         if toggle {
             self.one_layer = !self.one_layer;
         }
@@ -116,7 +105,7 @@ impl Controls {
             s.layers[k] = s.layers[k].saturating_add_signed(delta).min(max);
             s.layers[0] = s.layers[0].min(s.layers[1]);
         }
-        if ui.checkbox(&mut self.one_layer, "One layer").changed() || toggle {
+        if toggle {
             if self.one_layer {
                 if self.saved_layer == 0 || self.saved_layer > max {
                     self.saved_layer = max / 2;
@@ -129,16 +118,25 @@ impl Controls {
                 s.layers = [0, max];
             }
         }
-        if !self.one_layer {
-            let hi = s.layers[1];
-            if scrub(ui, &mut s.layers[0], 0..=hi, "First layer").is_pointer_button_down_on() {
-                self.lower = true;
+        let rail = Rail::layers(rect, max);
+        let response = rail.draw(ui, &mut s.layers, &mut self.lower, self.one_layer);
+        let close = (rail.at(s.layers[0]).y - rail.at(s.layers[1]).y) < 34.;
+        for k in 0..2 {
+            if k == 0 && self.one_layer {
+                continue;
             }
-        }
-        let lo = if self.one_layer { 0 } else { s.layers[0] };
-        let response = scrub(ui, &mut s.layers[1], lo..=max, "Layer");
-        if response.is_pointer_button_down_on() {
-            self.lower = false;
+            let n = s.layers[k];
+            let offset = if close && !self.one_layer { if k == 0 { 17. } else { -17. } } else { 0. };
+            let label = rail
+                .label(ui, n, format!("{}\n{:.2}", n + 1, p.layers[n].z), offset)
+                .on_hover_text(time(p.layers[n].time[s.stealth as usize]));
+            if label.is_pointer_button_down_on() {
+                self.lower = k == 0;
+            }
+            rail.drag_label(&label, &mut s.layers[k]);
+            if s.layers[0] > s.layers[1] {
+                s.layers[1 - k] = s.layers[k];
+            }
         }
         if self.jump {
             Window::new("Jump to layer").collapsible(false).show(ui.ctx(), |ui| {
@@ -159,24 +157,48 @@ impl Controls {
         if old != s.layers {
             s.moves = [0, usize::MAX];
         }
-        for &id in p.ticks.keys().filter(|&&id| id >= lo && id <= max) {
-            let x = response.rect.left() + ui.spacing().slider_width * (id - lo) as f32 / (max - lo).max(1) as f32;
-            ui.painter().circle_filled(egui::pos2(x, response.rect.bottom()), 2., Color32::ORANGE);
+        for (&i, tick) in &p.ticks {
+            let pos = rail.at(i);
+            ui.painter().line_segment(
+                [pos - vec2(12., 0.), pos + vec2(10., 0.)],
+                egui::Stroke::new(2., Color32::from_rgb(255, 111, 0)),
+            );
+            let icon = match tick.kind {
+                Command::PausePrint => "Ⅱ",
+                Command::ColorChange => "●",
+                _ => "+",
+            };
+            ui.painter().text(
+                pos - vec2(12., 0.),
+                Align2::RIGHT_CENTER,
+                icon,
+                egui::FontId::proportional(14.),
+                Color32::from_rgb(255, 111, 0),
+            );
         }
-        let id = s.layers[1];
+        let id = s.layers[usize::from(!self.lower || self.one_layer)];
         let l = &p.layers[id];
-        ui.label(format!("Layer {} · {:.3} mm · {}", id + 1, l.z, time(l.time[s.stealth as usize])));
-        if let Some(tick) = p.ticks.get(&id)
-            && ui
-                .horizontal(|ui| {
-                    ui.label(format!("{:?} {} {}", tick.kind, tick.color, tick.extra));
-                    !self.read_only && ui.small_button("Remove").clicked()
-                })
-                .inner
-        {
+        let button_pos = rail.at(id) - vec2(0., if self.lower && !self.one_layer { -23. } else { 23. });
+        let existing = p.ticks.get(&id);
+        let tooltip =
+            existing.map_or_else(|| "Layer commands".to_owned(), |t| format!("{:?} {} {}", t.kind, t.color, t.extra));
+        let add_button = ui
+            .put(
+                Rect::from_center_size(button_pos, vec2(20., 20.)),
+                Button::new(if existing.is_some() && !self.read_only { "−" } else { "+" }),
+            )
+            .on_hover_text(tooltip);
+        let remove = existing.is_some() && !self.read_only;
+        if remove && add_button.clicked() {
             p.ticks.remove(&id);
         }
         let mut menu = |ui: &mut Ui| {
+            if remove && ui.button("Remove").clicked() {
+                p.ticks.remove(&id);
+                ui.close();
+                return;
+            }
+
             if !self.read_only && !p.ticks.contains_key(&id) {
                 ui.horizontal(|ui| {
                     ui.color_edit_button_srgb(&mut self.color);
@@ -214,85 +236,151 @@ impl Controls {
             }
         };
         response.context_menu(&mut menu);
-        ui.menu_button("Layer commands", menu);
+        if !remove {
+            egui::Popup::menu(&add_button).show(menu);
+        }
     }
     pub fn show(&mut self, ui: &mut Ui, p: &mut Preview) -> Frame {
         if p.layers.is_empty() {
             ui.label("No moves");
             return Frame::default();
         }
-        self.layer_slider(ui, p);
+        let rect = ui.max_rect();
+        self.layer_slider(ui, p, rect);
+        let anchor = rect.right_top() + vec2(-slider::VERTICAL_SLIDER_WINDOW_WIDTH * slider::SCALE, 4.);
+        let legend =
+            Area::new("Legend".into()).pivot(Align2::RIGHT_TOP).fixed_pos(anchor).movable(false).show(ui.ctx(), |ui| {
+                egui::Frame::window(ui.style())
+                    .corner_radius(8.)
+                    .fill(ui.visuals().window_fill().gamma_multiply(0.8))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let s = &mut self.settings;
+                            ComboBox::from_id_salt("Preview view")
+                                .selected_text(VIEWS_MENU.iter().find(|x| x.0 == s.view).map_or("Tool", |x| x.1))
+                                .show_ui(ui, |ui| {
+                                    for &(view, label) in VIEWS_MENU {
+                                        ui.selectable_value(&mut s.view, view, label);
+                                    }
+                                });
+                            if ui.button(if self.collapsed { "▼" } else { "▲" }).clicked() {
+                                self.collapsed = !self.collapsed;
+                            }
+                        });
+                        if self.collapsed {
+                            return;
+                        }
+                        egui::ScrollArea::vertical().max_height((0.75 * rect.height() - 50.).max(50.)).show(ui, |ui| {
+                            let s = &mut self.settings;
+                            if p.belt_tilt > 0. {
+                                let mut designed = !self.raw_belt;
+                                ui.checkbox(&mut designed, "Show as designed (B)");
+                                self.raw_belt = !designed;
+                            }
+                            if p.total[1] > 0. {
+                                ui.checkbox(&mut s.stealth, "Stealth time");
+                            } else {
+                                s.stealth = false;
+                            }
+                            let mode = s.stealth as usize;
+                            if s.view == View::FeatureType || s.view == View::Summary {
+                                egui::Grid::new("Line types").spacing(vec2(7., 3.)).show(ui, |ui| {
+                                    for col in ["", "Line Type", "Time", "%", "Filament"] {
+                                        ui.strong(col);
+                                    }
+                                    ui.end_row();
+                                    for (i, role) in ROLE_NAMES.iter().enumerate().filter(|(i, _)| p.used_roles[*i]) {
+                                        swatch(ui, ROLE_COLORS[i]);
+                                        let t = p.roles[i][mode];
+                                        let (m, g) = p.material[i];
+                                        ui.checkbox(&mut s.roles[i], *role);
+                                        ui.label(time(t));
+                                        ui.label(format!("{:.1}", 100. * t / p.total[mode].max(f32::EPSILON)));
+                                        ui.label(format!("{m:.2} m  {g:.2} g"));
+                                        ui.end_row();
+                                    }
+                                });
+                            }
+                            let (m, g) = p.material.iter().fold((0., 0.), |(a, b), (m, g)| (a + m, b + g));
+                            ui.separator();
+                            ui.label(format!(
+                                "Estimated time    {}    Travel    {}",
+                                time(p.total[mode]),
+                                time(p.travel[mode])
+                            ));
+                            ui.label(format!("Filament    {m:.2} m    {g:.2} g"));
+                            ui.separator();
+                            ui.strong("Options");
+                            for (i, k) in OPTIONS.iter().enumerate().filter(|(i, _)| p.used_options[*i]) {
+                                ui.horizontal(|ui| {
+                                    swatch(ui, OPTION_COLORS[i]);
+                                    let stat = p.option_stats[i];
+                                    ui.checkbox(
+                                        &mut s.options[i],
+                                        format!(
+                                            "{k:?}  ×{}  {}  {:.2} mm",
+                                            stat.count,
+                                            time(stat.time[mode]),
+                                            stat.distance
+                                        ),
+                                    );
+                                });
+                            }
+                            if matches!(s.view, View::Summary | View::Tool | View::ColorPrint) {
+                                let palette = if s.view == View::Tool { &p.tools } else { &p.colors };
+                                for (i, &[r, g, b, _]) in palette.iter().enumerate() {
+                                    ui.horizontal(|ui| {
+                                        swatch(ui, [r, g, b]);
+                                        ui.label(format!("Filament {}", i + 1));
+                                    });
+                                }
+                                ui.checkbox(&mut s.translucent, "Translucent filaments");
+                            }
+                            ui.checkbox(&mut s.top_layer_only, "Scrub top layer only");
+                            ui.checkbox(&mut self.show_shells, "Shells");
+                            ui.checkbox(&mut self.show_marker, "Tool position");
+                            ui.checkbox(&mut self.show_text, "G-code");
+                        });
+                    });
+            });
         let s = &mut self.settings;
-        ComboBox::from_id_salt("Preview view")
-            .selected_text(VIEWS_MENU.iter().find(|x| x.0 == s.view).map_or("Tool", |x| x.1))
-            .show_ui(ui, |ui| {
-                for &(view, label) in VIEWS_MENU {
-                    ui.selectable_value(&mut s.view, view, label);
-                }
-            });
-        if p.total[1] > 0. {
-            ui.checkbox(&mut s.stealth, "Stealth time");
-        } else {
-            s.stealth = false;
-        }
         let mode = s.stealth as usize;
-        ui.label(format!("Total {} · Travel {}", time(p.total[mode]), time(p.travel[mode])));
-        for (i, role) in ROLE_NAMES.iter().enumerate().filter(|(i, _)| p.used_roles[*i]) {
-            ui.horizontal(|ui| {
-                swatch(ui, ROLE_COLORS[i]);
-                let t = p.roles[i][mode];
-                let (m, g) = p.material[i];
-                ui.checkbox(
-                    &mut s.roles[i],
-                    format!(
-                        "{role}  {}  {:.1}%  {m:.2} m  {g:.2} g",
-                        time(t),
-                        100. * t / p.total[mode].max(f32::EPSILON)
-                    ),
-                );
-            });
-        }
-        for (i, k) in OPTIONS.iter().enumerate().filter(|(i, _)| p.used_options[*i]) {
-            ui.horizontal(|ui| {
-                swatch(ui, OPTION_COLORS[i]);
-                let stat = p.option_stats[i];
-                ui.checkbox(
-                    &mut s.options[i],
-                    format!("{k:?}  ×{}  {}  {:.2} mm", stat.count, time(stat.time[mode]), stat.distance),
-                );
-            });
-        }
-        if matches!(s.view, View::Summary | View::Tool | View::ColorPrint) {
-            let palette = if s.view == View::Tool { &p.tools } else { &p.colors };
-            for (i, &[r, g, b, _]) in palette.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    swatch(ui, [r, g, b]);
-                    ui.label(format!("Filament {}", i + 1));
-                });
-            }
-            ui.checkbox(&mut s.translucent, "Translucent filaments");
-        }
-        ui.checkbox(&mut s.top_layer_only, "Scrub top layer only");
-        ui.checkbox(&mut self.show_shells, "Shells");
-        ui.checkbox(&mut self.show_marker, "Tool position");
-        ui.checkbox(&mut self.show_text, "G-code");
         let mut f = p.frame(s);
-        for (value, c) in f.range.legend().into_iter().rev() {
-            ui.horizontal(|ui| {
-                swatch(ui, c);
-                let digits = match s.view {
-                    View::PressureAdvance => 3,
-                    View::Height | View::Width | View::VolumetricFlowRate | View::ActualVolumetricFlowRate => 2,
-                    View::Jerk | View::LayerTimeLinear | View::LayerTimeLogarithmic => 1,
-                    _ => 0,
-                };
-                ui.label(format!("{value:.digits$}"));
-            });
+        let values = f.range.legend();
+        if !self.collapsed && !values.is_empty() {
+            Area::new("Scale".into())
+                .pivot(Align2::RIGHT_TOP)
+                .fixed_pos(legend.response.rect.left_top() - vec2(4., 0.))
+                .movable(false)
+                .show(ui.ctx(), |ui| {
+                    egui::Frame::window(ui.style()).show(ui, |ui| {
+                        for (value, c) in values.into_iter().rev() {
+                            ui.horizontal(|ui| {
+                                swatch(ui, c);
+                                let digits = match s.view {
+                                    View::PressureAdvance => 3,
+                                    View::Height
+                                    | View::Width
+                                    | View::VolumetricFlowRate
+                                    | View::ActualVolumetricFlowRate => 2,
+                                    View::Jerk | View::LayerTimeLinear | View::LayerTimeLogarithmic => 1,
+                                    _ => 0,
+                                };
+                                ui.label(format!("{value:.digits$}"));
+                            });
+                        }
+                    });
+                });
         }
         let [lo, hi] = f.enabled;
         let [mut start, mut end] = f.visible;
-        scrub(ui, &mut start, lo..=end, "First move");
-        scrub(ui, &mut end, start..=hi, "Move");
+        let moves = Rail::moves(rect, hi.saturating_sub(lo));
+        let mut local = [0, end.saturating_sub(lo)];
+        moves.draw(ui, &mut local, &mut false, true);
+        let label = moves.label(ui, local[1], (local[1] + 1).to_string(), 0.);
+        moves.drag_label(&label, &mut local[1]);
+        end = local[1] + lo;
+        start = start.min(end);
         use egui::Key;
         if !ui.ctx().wants_keyboard_input() {
             ui.input(|i| {
@@ -335,20 +423,38 @@ impl Controls {
         let end = f.visible[1];
         let v = &p.vertices[end];
         if self.show_marker {
-            Window::new("Tool position").show(ui.ctx(), |ui| {
-                let [x, y, z] = v.position;
-                ui.monospace(format!("X {x:.3}  Y {y:.3}  Z {z:.3} mm"));
-                ui.label(format!("{:.2} mm/s · {}", v.actual_feedrate, time(p.elapsed(end).unwrap()[mode])));
-            });
+            Window::new("Tool position")
+                .pivot(Align2::CENTER_BOTTOM)
+                .fixed_pos(rect.center_bottom() - vec2(0., 55.))
+                .title_bar(false)
+                .show(ui.ctx(), |ui| {
+                    let [x, y, z] = v.position;
+                    ui.monospace(format!("X {x:.3}  Y {y:.3}  Z {z:.3} mm"));
+                    ui.label(format!("{:.2} mm/s · {}", v.actual_feedrate, time(p.elapsed(end).unwrap()[mode])));
+                });
         }
         if self.show_text && v.gcode_id != 0 {
-            Window::new("G-code").show(ui.ctx(), |ui| {
-                let line = v.gcode_id as usize;
-                for i in line.saturating_sub(6).max(1)..=(line + 6).min(p.lines.len()) {
-                    let text = RichText::new(format!("{i:>6}  {}", p.lines[i - 1])).monospace();
-                    ui.label(if i == line { text.background_color(ui.visuals().selection.bg_fill) } else { text });
-                }
-            });
+            Window::new("G-code")
+                .title_bar(false)
+                .pivot(Align2::RIGHT_TOP)
+                .fixed_pos(legend.response.rect.right_bottom() + vec2(0., 6.))
+                .show(ui.ctx(), |ui| {
+                    ui.set_max_width(340.);
+                    let rows = ((rect.bottom() - legend.response.rect.bottom() - 75.) / 40.).clamp(1., 6.) as usize;
+                    let line = v.gcode_id as usize;
+                    for i in line.saturating_sub(rows).max(1)..=(line + rows).min(p.lines.len()) {
+                        let text = RichText::new(format!("{i:>6}  {}", p.lines[i - 1])).monospace();
+                        ui.add(
+                            egui::Label::new(if i == line {
+                                text.background_color(ui.visuals().selection.bg_fill)
+                            } else {
+                                text
+                            })
+                            .truncate(),
+                        )
+                        .on_hover_text(&p.lines[i - 1]);
+                    }
+                });
         }
         f
     }

@@ -14,7 +14,7 @@ pub(super) struct Tab {
     revision: Option<u64>,
     shells: Vec<[[f32; 3]; 3]>,
     target: Option<Target>,
-    camera: camera::Camera,
+    bed: Option<Arc<render::View>>,
     fit: bool,
 }
 struct Target {
@@ -40,7 +40,7 @@ impl Target {
             })
             .create_view(&Default::default());
         let id = rs.renderer.write().register_native_texture(&rs.device, &view, wgpu::FilterMode::Linear);
-        Self { size, view, id, renderer: gpu::Renderer::new(&rs.device, format) }
+        Self { size, view, id, renderer: gpu::Renderer::overlay(&rs.device, format) }
     }
 }
 
@@ -57,6 +57,7 @@ impl Tab {
         if data.layers.is_empty() {
             return Err("No moves".into());
         }
+        self.bed = None;
         self.shells.clear();
         self.controls.read_only = editor.is_none();
         self.revision = editor.map(|e| e.revision);
@@ -105,39 +106,37 @@ impl Tab {
         self.plates = (1..=editor.scene.plates.plates.len()).collect();
         Ok(())
     }
-    fn paint(&mut self, ui: &mut Ui, rs: &RenderState, frame: &orca_gcode_viewer::Frame) {
-        let (rect, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+    fn paint(&mut self, ui: &mut Ui, rs: &RenderState, scene: &scene::Scene, camera: &camera::Camera, rect: Rect) {
         let size = V2::new(rect.width(), rect.height()).max(V2::ONE);
-        let camera = &mut self.camera;
-        if self.fit || r.double_clicked() {
-            let (mut min, mut max) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
-            for v in self.data.vertices.iter().filter(|v| v.kind == Kind::Extrude) {
-                let p = Vec3::from(v.position);
-                min = min.min(p);
-                max = max.max(p);
+        let m = camera.matrix(size);
+        // GLCanvas3D::_render_background sends bottom_color to both gradient stops.
+        let background = if ui.visuals().dark_mode { Color32::from_rgb(84, 84, 90) } else { Color32::from_gray(231) };
+        ui.painter().rect_filled(rect, 0., background);
+        let bed = self
+            .bed
+            .get_or_insert_with(|| Arc::new(render::View::build(rs, scene, self.revision.unwrap_or_default(), true)));
+        bed.paint(rs, ui.painter(), rect, m);
+        let origin = Vec3::from_array(scene.plates.plates[scene.current].origin.map(|x| x as f32));
+        let project = |p| {
+            let q = m.project_point3(p);
+            rect.center() + vec2(q.x, -q.y) * rect.size() * 0.5
+        };
+        let start = project(origin);
+        for (axis, color) in
+            [(Vec3::X, Color32::RED), (Vec3::Y, Color32::from_rgb(29, 165, 65)), (Vec3::Z, Color32::BLUE)]
+        {
+            let d = project(origin + axis * 25.) - start;
+            if d.length_sq() > 1. {
+                ui.painter().arrow(start, d, Stroke::new(2., color));
             }
-            if min.is_finite() && max.is_finite() {
-                camera.target = (min + max) * 0.5;
-                camera.zoom = (size.min_element() * 0.86 / (max - min).length().max(1.)) as f64;
-            }
-            self.fit = false;
         }
-        let d = r.drag_delta();
-        if r.dragged_by(PointerButton::Primary) {
-            camera.yaw += d.x * 0.5;
-            camera.zenith = (camera.zenith + d.y * 0.5).clamp(0., 180.);
-        } else if r.dragged() {
-            camera.pan(d.x, d.y);
-        }
-        if r.hovered() {
-            camera.wheel(ui.input(|i| i.smooth_scroll_delta.y as f64) / 50., 0.01);
-        }
-        let rotation =
-            Mat4::from_rotation_x(-camera.zenith.to_radians()) * Mat4::from_rotation_z(camera.yaw.to_radians());
-        let eye = camera.target + rotation.transpose().transform_vector3(Vec3::Z * 1000.);
-        let view = rotation * Mat4::from_translation(-eye);
-        let h = size * 0.5 / camera.zoom as f32;
-        let projection = Mat4::orthographic_rh_gl(-h.x, h.x, -h.y, h.y, 0.01, 2000.);
+        let slot = ui.painter().add(Shape::Noop);
+        let frame = self.controls.show(ui, &mut self.data);
+        let eye = camera.target + camera.rotation().transpose().transform_vector3(Vec3::Z * 1000.) - origin;
+        let view = camera.rotation() * Mat4::from_translation(-eye);
+        // The viewer's shader expects OpenGL depth, Prepare uses WebGPU depth.
+        let gl = Mat4::from_translation(-Vec3::Z) * Mat4::from_scale(Vec3::new(1., 1., 2.));
+        let projection = gl * m * Mat4::from_translation(origin) * view.inverse();
         let cam =
             gpu::Camera { eye: eye.to_array(), view: view.to_cols_array(), projection: projection.to_cols_array() };
         let size = (size * ui.pixels_per_point()).as_uvec2().to_array();
@@ -153,14 +152,15 @@ impl Tab {
             size,
             &gpu::Scene {
                 preview: &self.data,
-                frame,
+                frame: &frame,
                 camera: &cam,
                 shells: if self.controls.show_shells { &self.shells } else { &[] },
                 show_marker: self.controls.show_marker,
             },
         );
         rs.queue.submit([encoder.finish()]);
-        ui.painter().image(target.id, rect, Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)), Color32::WHITE);
+        ui.painter()
+            .set(slot, Shape::image(target.id, rect, Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)), Color32::WHITE));
     }
 }
 
@@ -179,21 +179,24 @@ impl App {
         }
         let mut plate = tab.plate;
         let before = tab.data.ticks.clone();
-        let frame = SidePanel::right("legend")
-            .default_width(325.)
-            .show_inside(ui, |ui| {
+        let rect = ui.available_rect_before_wrap();
+        let r = ui.interact(rect, ui.id().with("preview canvas"), Sense::click_and_drag());
+        ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+            if let Some(rs) = rs {
+                tab.paint(ui, rs, &self.editor.scene, &self.camera, rect);
+            } else {
+                tab.controls.show(ui, &mut tab.data);
+            }
+        });
+        self.camera.navigate(ui, &r, &self.editor.scene, &mut tab.fit, &mut self.previous_fit);
+        if tab.plates.len() > 1 {
+            Area::new("Plate list".into()).fixed_pos(rect.left_top()).movable(false).show(ui.ctx(), |ui| {
                 ui.add_enabled_ui(self.job.is_none(), |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        for &i in &tab.plates {
-                            ui.selectable_value(&mut plate, i, format!("Plate {i}"));
-                        }
-                    })
+                    for &i in &tab.plates {
+                        ui.selectable_value(&mut plate, i, format!("Plate {i}"));
+                    }
                 });
-                ScrollArea::vertical().show(ui, |ui| tab.controls.show(ui, &mut tab.data)).inner
-            })
-            .inner;
-        if let Some(rs) = rs {
-            tab.paint(ui, rs, &frame);
+            });
         }
         if tab.data.ticks != before {
             let result = self.editor.edit(|s| {

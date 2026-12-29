@@ -1,0 +1,105 @@
+//! IMSlider::render. Coordinates are in canvas points, before display DPI scaling.
+use egui::{Align2, Color32, FontId, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+
+pub const SCALE: f32 = 0.6;
+pub const VERTICAL_SLIDER_WINDOW_WIDTH: f32 = 164.;
+const HORIZONTAL_SLIDER_WINDOW_HEIGHT: f32 = 64.;
+const GROOVE_WIDTH: f32 = 12.;
+const BRAND_COLOR: Color32 = Color32::from_rgb(0, 150, 136);
+const HANDLE_RADIUS: f32 = 12. * SCALE;
+const INSET: f32 = (20. + 56. / 4.) * SCALE;
+pub struct Rail {
+    start: Pos2,
+    end: Pos2,
+    max: usize,
+    vertical: bool,
+}
+impl Rail {
+    pub fn layers(r: Rect, max: usize) -> Self {
+        let x = r.right() - INSET;
+        let dy = (0.4 * r.height() - 60. * SCALE).max(1.);
+        Self { start: pos2(x, r.center().y + dy), end: pos2(x, r.center().y - dy), max, vertical: true }
+    }
+    pub fn moves(r: Rect, max: usize) -> Self {
+        let margin = (113. * SCALE).max(0.2 * r.width());
+        let y = r.bottom() - INSET;
+        let x = r.left() + margin + 10. * SCALE;
+        Self { start: pos2(x, y), end: pos2((r.right() - margin - 80. * SCALE).max(x + 1.), y), max, vertical: false }
+    }
+    pub fn at(&self, i: usize) -> Pos2 {
+        self.start.lerp(self.end, i as f32 / self.max.max(1) as f32)
+    }
+    fn value(&self, pos: Pos2) -> usize {
+        let d = self.end - self.start;
+        ((pos - self.start).dot(d) / d.length_sq() * self.max as f32).round().clamp(0., self.max as f32) as usize
+    }
+    pub fn draw(&self, ui: &mut Ui, range: &mut [usize; 2], lower: &mut bool, single: bool) -> Response {
+        let rect = Rect::from_two_pos(self.start, self.end);
+        let hit = rect.expand(if self.vertical { 14. } else { HORIZONTAL_SLIDER_WINDOW_HEIGHT * SCALE * 0.5 });
+        let r = ui.interact(hit, ui.id().with(("rail", self.vertical)), Sense::click_and_drag());
+        if self.vertical
+            && !single
+            && (r.drag_started() || r.clicked() || r.secondary_clicked())
+            && let Some(pos) = ui.input(|i| i.pointer.press_origin().or(i.pointer.hover_pos()))
+        {
+            *lower = self.value(pos).abs_diff(range[0]) < self.value(pos).abs_diff(range[1]);
+        }
+        let index = usize::from(single || !*lower);
+        if (r.clicked() || r.dragged() || r.secondary_clicked())
+            && let Some(pos) = r.interact_pointer_pos()
+        {
+            range[index] = self.value(pos);
+        }
+        if r.hovered() {
+            ui.input_mut(|i| {
+                let delta = i.raw_scroll_delta.x + i.raw_scroll_delta.y;
+                if delta != 0. {
+                    let step = if i.modifiers.command || i.modifiers.shift { 5 } else { 1 };
+                    range[index] = range[index].saturating_add_signed(delta.signum() as isize * step).min(self.max);
+                    i.smooth_scroll_delta = egui::Vec2::ZERO;
+                    i.raw_scroll_delta = egui::Vec2::ZERO;
+                }
+            });
+        }
+        if single {
+            range[0] = range[1];
+        }
+        if range[0] > range[1] {
+            range[1 - index] = range[index];
+        }
+        let dark = ui.visuals().dark_mode;
+        let bg = if dark { Color32::from_rgb(65, 65, 71) } else { Color32::WHITE };
+        let groove = if dark { Color32::from_rgb(45, 45, 49) } else { Color32::from_gray(206) };
+        let p = ui.painter();
+        for (width, color) in [(GROOVE_WIDTH + 12., bg), (GROOVE_WIDTH, groove)] {
+            p.line_segment([self.start, self.end], Stroke::new(width * SCALE, color));
+        }
+        p.line_segment(range.map(|i| self.at(i)), Stroke::new(8. * SCALE, BRAND_COLOR));
+        for i in 0..=1 {
+            if i == 0 && (single || !self.vertical) {
+                continue;
+            }
+            p.circle(self.at(range[i]), HANDLE_RADIUS, BRAND_COLOR, Stroke::new(2. * SCALE, bg));
+        }
+        r
+    }
+    pub fn label(&self, ui: &mut Ui, i: usize, text: String, offset: f32) -> Response {
+        let center = self.at(i) + if self.vertical { vec2(-42., offset) } else { vec2(0., -21.) };
+        let rect = Rect::from_center_size(center, vec2(46., if self.vertical { 32. } else { 18. }));
+        let r = ui.allocate_rect(rect, Sense::click_and_drag());
+        let p = ui.painter();
+        p.rect(rect, 4., ui.visuals().window_fill(), Stroke::new(1., Color32::from_gray(160)), StrokeKind::Inside);
+        p.text(center, Align2::CENTER_CENTER, text, FontId::proportional(12.), ui.visuals().text_color());
+        r
+    }
+    pub fn drag_label(&self, response: &Response, value: &mut usize) {
+        if response.dragged() {
+            let id = response.id.with("start");
+            let start = response.ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(id, || *value));
+            *value = self.value(self.at(start) + response.total_drag_delta().unwrap_or_default());
+        }
+        if response.drag_stopped() {
+            response.ctx.data_mut(|d| d.remove::<usize>(response.id.with("start")));
+        }
+    }
+}
