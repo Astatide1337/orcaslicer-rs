@@ -181,6 +181,7 @@ pub fn surface_face(
         [0, 1].map(|i| (hi[i] - lo[i]) / lengths[i])
     };
     let mut nodes = uv.to_vec();
+    let reversed_prefix = if matches!(surface, Surface::Sphere(_)) { uv.len() / 2 - 1 } else { 0 };
     let grid = deflection.surface_nodes(surface, [lo[0], hi[0]], [lo[1], hi[1]], uv)?;
     if grid.len().checked_mul(uv.len())? > 50_000_000 {
         return None;
@@ -195,7 +196,7 @@ pub fn surface_face(
             }
             last = p;
         }
-        if inside {
+        if inside && x > lo[0] + EPS {
             nodes.push([x, y]);
         }
         if nodes.len() > 16384 {
@@ -203,6 +204,6 @@ pub fn surface_face(
         }
     }
     let scaled: Vec<_> = nodes.iter().map(|p| [0, 1].map(|i| (p[i] - lo[i]) / delta[i])).collect();
-    let faces = super::with_interior(&scaled[..uv.len()], wire, &scaled[uv.len()..])?;
+    let faces = super::with_interior(&scaled[..uv.len()], wire, &scaled[uv.len()..], reversed_prefix)?;
     Some((nodes, faces.into_iter().map(|(_, f)| f).collect()))
 }

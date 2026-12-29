@@ -122,7 +122,29 @@ impl Mesh {
         let mut hits: Vec<_> = self.triangles.iter().rev().filter(|(_, t)| t.circle.hits(p)).map(|(&k, _)| k).collect();
         let Some(mut j) = hits.iter().position(|id| {
             let a = self.triangles[id].nodes.map(|k| self.points[k]);
-            (0..3).all(|k| cross(sub(a[(k + 1) % 3], a[k]), sub(p, a[k])) >= 0.)
+            // Contains exempts boundary vertices, but skips a free point
+            // whose nearest edge is a frontier closer than 1/5 its length.
+            let mut min = f64::MAX;
+            let mut near = false;
+            for k in 0..3 {
+                let edge = sub(a[(k + 1) % 3], a[k]);
+                let d = cross(edge, sub(p, a[k]));
+                if d < 0. {
+                    return false;
+                }
+                if i >= self.n {
+                    let len = norm2(edge);
+                    if len <= EPS * EPS {
+                        return false;
+                    }
+                    let sq = d * d / len;
+                    if sq < min {
+                        min = sq;
+                        near = self.triangles[id].links[k] <= self.n && d < len / 5.;
+                    }
+                }
+            }
+            !near
         }) else {
             return;
         };
@@ -163,9 +185,14 @@ pub fn triangulate(points: &[Point]) -> Option<Vec<(usize, Face)>> {
 /// Vertex registration follows the underlying edges, which may be reversed
 /// relative to traversal of the outer wire.
 pub fn triangulate_wire(points: &[Point], wire: &[usize]) -> Option<Vec<(usize, Face)>> {
-    with_interior(points, wire, &[])
+    with_interior(points, wire, &[], 0)
 }
-fn with_interior(points: &[Point], wire: &[usize], interior: &[Point]) -> Option<Vec<(usize, Face)>> {
+fn with_interior(
+    points: &[Point],
+    wire: &[usize],
+    interior: &[Point],
+    reversed_prefix: usize,
+) -> Option<Vec<(usize, Face)>> {
     let n = points.len();
     if n != wire.len() || wire.iter().any(|&i| i >= n) {
         return None;
@@ -196,7 +223,9 @@ fn with_interior(points: &[Point], wire: &[usize], interior: &[Point]) -> Option
             low[k] = low[k].min(p[k]);
             high[k] = high[k].max(p[k]);
         }
-        m.link(wire[i], wire[(i + 1) % n]);
+        // A reversed pcurve registers links in increasing parameter order.
+        let j = if i < reversed_prefix { reversed_prefix - 1 - i } else { i };
+        m.link(*wire.get(j)?, wire[(j + 1) % n]);
     }
     let [x, y] = low.map(|x| x - EPS);
     let [u, v] = high.map(|x| x + EPS);
@@ -259,6 +288,29 @@ fn with_interior(points: &[Point], wire: &[usize], interior: &[Point]) -> Option
     }
     // Rebuild adjacency from the retained domain before AddVertices. The
     // auxiliary nodes are no longer reachable, so reuse their indices.
+    // frontierAdjust deletes triangles in frontier link order. A link
+    // seen twice enters the FIFO immediately. cleanupMesh then frees the
+    // remaining hanging links in NCollection map bucket order.
+    let mut exterior: Vec<_> = m
+        .triangles
+        .values()
+        .filter_map(|t| {
+            if t.nodes.iter().all(|&i| i < n) {
+                return None;
+            }
+            t.links.into_iter().filter(|&link| link <= n).min().map(|link| (link, t.links))
+        })
+        .collect();
+    exterior.sort_unstable_by_key(|e| e.0);
+    let mut seen = std::collections::HashSet::new();
+    let mut queue = HashMap::new();
+    for (_, links) in exterior {
+        for link in links {
+            if !seen.insert(link) {
+                queue.insert(link, queue.len());
+            }
+        }
+    }
     m.triangles.clear();
     m.points.truncate(n);
     m.points.extend_from_slice(interior);
@@ -279,7 +331,7 @@ fn with_interior(points: &[Point], wire: &[usize], interior: &[Point]) -> Option
             false
         }
     });
-    free.sort_unstable();
+    free.sort_unstable_by_key(|id| (queue.get(id).copied().unwrap_or(queue.len() + *id % 101), *id));
     m.free.extend(free);
     for i in order(interior) {
         m.insert(n + i);

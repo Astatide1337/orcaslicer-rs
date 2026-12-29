@@ -9,7 +9,7 @@ struct Rim {
     samples: Vec<[f64; 3]>,
 }
 impl Rim {
-    fn read(x: &Exchange, edge: &Param, scale: f64) -> Result<Self> {
+    fn read(x: &Exchange, edge: &Param, scale: f64, deflection: orca_occt::Deflection) -> Result<Self> {
         let [_, _, _, curve, _] = record(x, edge, "ORIENTED_EDGE")? else { return Err(bad()) };
         let [_, a, b, g, same] = record(x, curve, "EDGE_CURVE")? else { return Err(bad()) };
         if id(a)? != id(b)? || !truth(same) {
@@ -25,7 +25,7 @@ impl Rim {
         if (0..3).any(|i| (p[i] - seam[i]).abs() > 1e-7) || !(1e-7..=2000.).contains(&radius) {
             return Err(bad());
         }
-        let samples = orca_occt::STEP.arc(radius, [0., TAU]).ok_or_else(bad)?;
+        let samples = deflection.arc(radius, [0., TAU]).ok_or_else(bad)?;
         if samples.len() > 4097 {
             return Err(bad());
         }
@@ -40,23 +40,35 @@ impl Rim {
         }
     }
 }
-pub(super) fn disk(x: &Exchange, edge: &Param, scale: f64, plane: &Plane) -> Result<SurfaceMesh> {
-    let rim = Rim::read(x, edge, scale)?;
+pub(super) fn disk(
+    x: &Exchange,
+    edge: &Param,
+    scale: f64,
+    plane: &Plane,
+    deflection: orca_occt::Deflection,
+) -> Result<SurfaceMesh> {
+    let rim = Rim::read(x, edge, scale, deflection)?;
     let n = rim.samples.len() - 1;
     let nodes: Vec<_> = (0..n).map(|i| rim.point(i)).collect();
     let uv: Vec<_> = nodes.iter().map(|&p| plane.uv(p)).collect();
     let wire: Vec<_> = (0..n).collect();
-    let (_, faces) = orca_occt::surface_face(&uv, &wire, orca_occt::Surface::Plane, orca_occt::STEP, |p| plane.eval(p))
+    let (_, faces) = orca_occt::surface_face(&uv, &wire, orca_occt::Surface::Plane, deflection, |p| plane.eval(p))
         .ok_or_else(bad)?;
     Ok((nodes, faces))
 }
-pub(super) fn cylinder(x: &Exchange, s: &Param, edges: &[Param], scale: f64) -> Result<SurfaceMesh> {
+pub(super) fn cylinder(
+    x: &Exchange,
+    s: &Param,
+    edges: &[Param],
+    scale: f64,
+    deflection: orca_occt::Deflection,
+) -> Result<SurfaceMesh> {
     let [_, axis, r] = record(x, s, "CYLINDRICAL_SURFACE")? else { return Err(bad()) };
     let plane = Plane::frame(x, axis, scale)?;
     let r = number(r)? * scale;
     let [top, left, base, right] = edges else { return Err(bad()) };
-    let top = Rim::read(x, top, scale)?;
-    let base = Rim::read(x, base, scale)?;
+    let top = Rim::read(x, top, scale, deflection)?;
+    let base = Rim::read(x, base, scale, deflection)?;
     let [_, _, _, a, _] = record(x, left, "ORIENTED_EDGE")? else { return Err(bad()) };
     let [_, _, _, b, _] = record(x, right, "ORIENTED_EDGE")? else { return Err(bad()) };
     if id(a)? != id(b)?
@@ -104,10 +116,47 @@ pub(super) fn cylinder(x: &Exchange, s: &Param, edges: &[Param], scale: f64) -> 
         }
     }
     let wire: Vec<_> = (0..=n).rev().chain([n + 1]).chain(n + 3..2 * n + 2).chain([n + 2]).collect();
-    let (_, faces) = orca_occt::surface_face(&uv, &wire, orca_occt::Surface::Cylinder(r), orca_occt::STEP, |[u, v]| {
+    let (_, faces) = orca_occt::surface_face(&uv, &wire, orca_occt::Surface::Cylinder(r), deflection, |[u, v]| {
         let p = plane.eval([r * u.cos(), r * u.sin()]);
         std::array::from_fn(|i| p[i] + v * normal[i])
     })
     .ok_or_else(bad)?;
     Ok((nodes, faces))
+}
+
+// STEPControl expands a spherical vertex loop into two copies of the same
+// meridian and degenerate edges at the poles. Both seams reuse the 3D curve.
+pub(super) fn sphere(
+    x: &Exchange,
+    s: &Param,
+    scale: f64,
+    pole: V,
+    deflection: orca_occt::Deflection,
+) -> Result<SurfaceMesh> {
+    use std::f64::consts::FRAC_PI_2;
+    let [_, axis, r] = either(x, s, &["SPHERICAL_SURFACE"])? else { return Err(bad()) };
+    let frame = Plane::frame(x, axis, scale)?;
+    let normal = cross(frame.u, frame.v);
+    let r = number(r)? * scale;
+    let eval = |[u, v]: [f64; 2]| {
+        let d = r * v.cos();
+        let p = frame.eval([d * u.cos(), d * u.sin()]);
+        std::array::from_fn(|i| p[i] + normal[i] * (r * v.sin()))
+    };
+    let south = eval([0., -FRAC_PI_2]);
+    if (0..3).any(|i| (pole[i] - south[i]).abs() > 1e-6) {
+        return Err(bad());
+    }
+    let arc = deflection.arc(r, [-FRAC_PI_2, FRAC_PI_2]).ok_or_else(bad)?;
+    let n = arc.len();
+    if n > 2048 {
+        return Err(bad());
+    }
+    let uv: Vec<_> = [0., TAU].into_iter().flat_map(|u| arc.iter().map(move |a| [u, a[0]])).collect();
+    let wire: Vec<_> = (0..n).rev().chain(n..2 * n).collect();
+    let (params, faces) =
+        orca_occt::surface_face(&uv, &wire, orca_occt::Surface::Sphere(r), deflection, eval).ok_or_else(bad)?;
+    let points =
+        params.into_iter().enumerate().map(|(i, p)| if i < 2 * n { eval(uv[i % n]) } else { eval(p) }).collect();
+    Ok((points, faces))
 }
