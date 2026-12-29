@@ -798,3 +798,11 @@ Measure displays strict and infinite distances separately when they differ by
 more than 0.0001 mm. Apply the reference factor 0.0393700787 to display
 values only. Copy the label and formatted value together. Delete restarts
 selection within the tool and Escape drops the last pick before closing.
+
+### Printer calibration
+
+Bind calibration selections to each LAN session. Use the selected installed filament for temperatures and volumetric speed. Reuse the manual project dialogs. Only offer direct automatic starts on the X1 series. Keep flow-ratio changes in a new user preset and send pressure advance records through the device commands.
+
+### Multi-machine queue
+
+Use the discovery ID for routing even when the user sorts rows or changes the active Device. Queue the selected plate revision and resolved PrintParams. Recheck both at dispatch. Record Sent when the caller takes ownership of the archive, without implying that printing has finished.

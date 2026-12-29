@@ -23,7 +23,7 @@ pub(super) struct Dialog {
     confirm: Option<Adjustment>,
 }
 impl Dialog {
-    fn new(mode: Option<Mode>, c: &DynamicConfig) -> Self {
+    pub(super) fn new(mode: Option<Mode>, c: &DynamicConfig) -> Self {
         Self {
             mode,
             p: mode.map(|m| m.defaults(c, false)).unwrap_or_default(),

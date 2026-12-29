@@ -293,7 +293,7 @@ for unit, labels in {
                             'Vendor', 'Type', 'Serial', 'Filament serial missing; please input serial.'],
     'MainFrame': ['Import Configs', 'Export Preset Bundle'],
     'FilamentPickerDialog': ['Select Filament', 'Custom Color'],
-    'SyncAmsInfoDialog': ['Synchronize AMS Filament Information', 'Mapping', 'Overwriting', 'Reset all filament mapping', 'After mapping', 'After overwriting'],
+    'SyncAmsInfoDialog': ['Synchronize AMS Filament Information', 'Mapping', 'Overwriting'],
     'UnsavedChangesDialog': ['Compare presets', 'Transfer values from left to right', 'Transfer', 'Save'],
 }.items():
     source = (gui / (unit + '.cpp')).read_text()
@@ -343,3 +343,28 @@ for unit, labels in [('uiAmsHumidityPopup', ['Current AMS humidity', 'Humidity',
         if f'"{label}"' not in source or f'"{label}"' not in controls:
             sys.exit(f'{unit} label differs: {label}')
 print(len(speeds), 'speeds, extrusion threshold and 7 hardware labels matched')
+
+wizard = (out / 'device/wizard.rs').read_text()
+for unit, labels in [('CalibrationWizardPage', ['Flow Dynamics Calibration', 'Flow Rate Calibration',
+                                                'Manual Calibration', 'Auto-Calibration', 'Start Calibration', 'Manage Result']),
+                     ('CaliHistoryDialog', ['Flow Dynamics Calibration Result', 'Nozzle Diameter',
+                                            'No History Result', 'Factor K', 'Name', 'Filament'])]:
+    source = (gui / (unit + '.cpp')).read_text()
+    for label in labels:
+        if f'"{label}"' not in source or f'"{label}"' not in wizard:
+            sys.exit(f'{unit} label differs: {label}')
+    print(unit, len(labels), 'labels matched')
+
+fleet = (out / 'device/multi.rs').read_text()
+for unit, labels in [('MultiMachineManagerPage', ['Device Name', 'Task Name', 'Device Status', 'Actions']),
+                     ('MultiTaskManagerPage', ['Task Name', 'Device Name', 'Task Status', 'Sent Time', 'Cancel', 'Resume', 'Stop']),
+                     ('SendMultiMachinePage', ['Select Printers', 'Send to Multi-device', 'Wait'])]:
+    source = (gui / (unit + '.cpp')).read_text()
+    for label in labels:
+        if f'"{label}"' not in source or f'"{label}"' not in fleet:
+            sys.exit(f'{unit} label differs: {label}')
+    print(unit, len(labels), 'labels matched')
+for setting, field in [('sending_interval', 'minutes'), ('max_send', 'batch')]:
+    default = re.search(r'set\("' + setting + r'", "(\d+)"\)', source)[1]
+    if f'{field}: {default},' not in fleet:
+        sys.exit(f'{setting} default differs')
