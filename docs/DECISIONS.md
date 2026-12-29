@@ -355,6 +355,12 @@ In CutUtils.cpp the groove side shift uses float division and tan before
 promotion. ModelObject::delete_volume folds the last part's transform into
 all instances when merging the temporary cuts.
 
+The connector oracle extracts the two GLGizmoCut methods from the fixed
+source without initializing a window. It checks the negative volume mesh,
+name, tolerances, counter and pose after placement. Snap profiles can
+round differently across glibc versions. Replay only cases whose C++ dumps
+agreed on both versions and keep all shapes in the live comparison.
+
 ### Painting strokes
 
 The selector keeps each subdivision in the model crate alongside the existing
@@ -393,8 +399,14 @@ the stack, preserving duplicate facet IDs on Prusa.stl. Both details affect
 the tool output. The oracle includes every facet ID in order, the entire
 angle arc, distance endpoints, and initialized assembly fields. The
 transform fields in AssemblyAction are uninitialized in get_assembly_action.
-The plane boundary extractor returns no boundary for rings needing curve
-fitting. Callers can also supply explicit world-space edges.
+Circle extrema follow the Geometric Tools adaptation in Measure.cpp and
+MeasureUtils.hpp, including normalized derivative coefficients and 128
+bisection steps. The cursor tests local distances before transforming the
+picked feature. Plane normals use the fixed-size inverse, which rounds
+differently from the dynamic block inverse used by the flatten tool.
+The plane extractor walks closed borders in facet order and fits circles
+with the existing Geometry/Circle.cpp sampler. Open or non-manifold
+boundaries return an explicit error when selected.
 
 ### Emboss geometry
 
@@ -416,3 +428,10 @@ performed before painting. Both C++ and Rust replay subdivide first and
 then mark the same triangles. The live driver explicitly disables the v2
 pipeline, which has separate topology, refinement and decimation rules.
 A cancelled Rust bake returns an error before the caller replaces its mesh.
+
+### Painting between cursor samples
+
+The capsule uses the first sample's view direction for both ends. In
+screen space the middle uses two side planes. In 3D it uses a finite
+cylinder. The comparison checks serialized paint after clipping and
+nonuniform scaling, including a separate destination for each channel.
