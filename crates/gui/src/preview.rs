@@ -75,6 +75,15 @@ fn view_for(name: &str) -> Option<View> {
     VIEW_NAMES.iter().find(|v| v.1 == name).map(|v| v.0)
 }
 impl Tab {
+    pub fn jump(&mut self, layer: usize) {
+        if layer < self.data.layers.len() {
+            self.active = true;
+            self.all = false;
+            self.controls.settings.layers = [if self.controls.one_layer { layer } else { 0 }, layer];
+            self.controls.settings.moves = [0, usize::MAX];
+        }
+    }
+
     pub fn restore(&mut self, dir: &Path) -> orca_presets::Result<()> {
         let app = orca_presets::AppConfig::load(&dir.join("OrcaSlicer.conf"))?;
         let settings = &app.settings["app"];

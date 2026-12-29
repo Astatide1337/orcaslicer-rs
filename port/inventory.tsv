@@ -1040,8 +1040,8 @@ src/slic3r/GUI/HMS.cpp	753	partial	Codex	crates/device; HMS and print error text
 src/slic3r/GUI/HMS.hpp	93	todo		
 src/slic3r/GUI/HMSPanel.cpp	293	todo		
 src/slic3r/GUI/HMSPanel.hpp	87	todo		
-src/slic3r/GUI/HintNotification.cpp	1191	todo		
-src/slic3r/GUI/HintNotification.hpp	145	todo		
+src/slic3r/GUI/HintNotification.cpp	1191	partial	crates/gui/src/notifications.rs	oracle/gui/tables.py
+src/slic3r/GUI/HintNotification.hpp	145	partial	crates/gui/src/notifications.rs	oracle/gui/tables.py
 src/slic3r/GUI/HttpServer.cpp	461	partial	Codex	crates/hosts; loopback OAuth callback server
 src/slic3r/GUI/HttpServer.hpp	182	todo		
 src/slic3r/GUI/I18N.cpp	15	partial	crates/i18n,crates/gui	oracle/i18n/compare.py
@@ -1175,8 +1175,8 @@ src/slic3r/GUI/NetworkTestDialog.cpp	391	todo
 src/slic3r/GUI/NetworkTestDialog.hpp	115	todo		
 src/slic3r/GUI/Notebook.cpp	327	todo		
 src/slic3r/GUI/Notebook.hpp	524	todo		
-src/slic3r/GUI/NotificationManager.cpp	3727	todo		
-src/slic3r/GUI/NotificationManager.hpp	1168	todo		
+src/slic3r/GUI/NotificationManager.cpp	3727	partial	crates/gui/src/notifications.rs	oracle/gui/tables.py
+src/slic3r/GUI/NotificationManager.hpp	1168	partial	crates/gui/src/notifications.rs	oracle/gui/tables.py
 src/slic3r/GUI/OAuthDialog.cpp	93	todo		
 src/slic3r/GUI/OAuthDialog.hpp	38	todo		
 src/slic3r/GUI/OG_CustomCtrl.cpp	1113	todo		

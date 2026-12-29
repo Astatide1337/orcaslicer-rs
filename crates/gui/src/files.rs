@@ -183,7 +183,11 @@ impl App {
             path
         };
         self.write_file(id, &path)?;
-        self.message = format!("Saved {}", path.display());
+        if id.starts_with("export_") {
+            self.notices.exported(&path);
+        } else {
+            self.message = format!("Saved {}", path.display());
+        }
         Ok(true)
     }
     pub fn write_file(&mut self, id: &str, path: &Path) -> Result<(), String> {

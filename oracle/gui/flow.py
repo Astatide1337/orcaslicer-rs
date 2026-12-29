@@ -95,6 +95,13 @@ def drive():
             until(lambda: (root / 'OrcaSlicer/OrcaSlicer.conf').is_file())
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_HINT'):
+                click(285, 10)
+                capture('help')
+                click(289, 53)
+                time.sleep(1)
+                capture('hint')
+                return
             if os.environ.get('ORCA_GUI_PAGES'):
                 click(522, 42)
                 capture('project')
@@ -207,6 +214,7 @@ def drive():
             capture('save_dialog')
             key('Return')
             until(lambda: list(root.glob('*.gcode')))
+            time.sleep(1)
             capture('export')
             exported, = root.glob('*.gcode')
             data = exported.read_bytes()

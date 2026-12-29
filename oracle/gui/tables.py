@@ -204,3 +204,20 @@ for label in ['Recent', 'OrcaCloud', 'Wiki', 'New Project', 'Open Project', 'Rec
     if f'>{label}<' not in home or f'"{label}"' not in pages:
         sys.exit(f'Homepage differs: {label}')
 print('Project folders and licences, Multi-device order and Home labels matched')
+
+notifications = (out / 'notifications.rs').read_text()
+manager = (gui / 'NotificationManager.hpp').read_text()
+source = (gui / 'NotificationManager.cpp').read_text()
+levels = re.findall(r'(?m)^\s*(\w+)NotificationLevel\b', manager.split('enum class NotificationLevel', 1)[1].split('};', 1)[0])
+found = re.findall(r'^    (\w+),$', notifications.split('enum Level {', 1)[1].split('}', 1)[0], re.M)
+if not levels or levels != found:
+    sys.exit(f'Notification priority differs: {levels} / {found}')
+for name, seconds in re.findall(r'case NotificationLevel::(\w+)NotificationLevel:\s+return (\d+);', manager):
+    if f'Self::{name} => {seconds},' not in notifications:
+        sys.exit(f'Notification duration differs: {name}')
+for label in ['Warning:', 'Serious warning:', 'Error:', 'Jump to', 'Exported successfully', 'Open Folder.']:
+    if f'_u8L("{label}")' not in source or label not in notifications:
+        sys.exit(f'Notification label differs: {label}')
+if scalar(source, r'FADING_OUT_DURATION = ') != scalar(notifications, r'age - duration as f32\) / '):
+    sys.exit('Notification fade time differs')
+print(len(levels), 'notification levels in order, standard durations, fade and actions matched')

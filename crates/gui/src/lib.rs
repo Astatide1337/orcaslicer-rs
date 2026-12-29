@@ -7,6 +7,7 @@ mod fields;
 mod filaments;
 mod files;
 mod job;
+mod notifications;
 mod pages;
 mod preview;
 mod profiles;
@@ -91,6 +92,7 @@ struct App {
     keys: bool,
     files: files::Files,
     message: String,
+    notices: notifications::Manager,
 }
 impl App {
     fn new(root: &Path) -> Self {
@@ -119,6 +121,7 @@ impl App {
             keys: false,
             files: Default::default(),
             message: String::new(),
+            notices: Default::default(),
         }
     }
     fn tr(&self, msg: &str) -> String {
@@ -288,6 +291,13 @@ impl App {
                         self.action(id, ui.ctx());
                         ui.close();
                     }
+                }
+                if title == "Help"
+                    && self.root.join("data/hints.ini").is_file()
+                    && ui.button(self.tr("Did you know?")).clicked()
+                {
+                    self.hint();
+                    ui.close();
                 }
                 if title == "File" {
                     self.file_menu(ui);
@@ -589,6 +599,14 @@ impl App {
     fn poll_job(&mut self) {
         let Some(job) = &mut self.job else { return };
         match job.events.try_recv() {
+            Ok(job::Event::Issue(text, jump, warning)) => {
+                if job.revision.0 == self.editor.revision {
+                    self.notices.issue(job.revision.0, text, jump, warning);
+                }
+                if !warning {
+                    self.job = None;
+                }
+            }
             Ok(job::Event::Slicing) => job.progress = Some((1, 0, "Slicing".into())),
             Ok(job::Event::Progress(n, p, msg)) => job.progress = Some((n, p, msg)),
             Ok(job::Event::Done(result)) => {
@@ -597,7 +615,7 @@ impl App {
                 } else {
                     match result {
                         Ok(output) => {
-                            self.message = format!("Slicing complete\n{}", output.warnings);
+                            self.notices.result(&self.editor.scene, job.revision.0, &output.warnings);
                             if !self.preview.external() && output.contains(self.editor.scene.current) {
                                 self.home = false;
                                 if let Err(e) = self.preview.sliced(&output, &self.editor) {
@@ -606,7 +624,7 @@ impl App {
                             }
                             self.output = Some((job.revision, output));
                         }
-                        Err(e) => self.message = e,
+                        Err(e) => self.notices.failed(e, job.revision.0),
                     }
                 }
                 self.job = None;
@@ -663,33 +681,6 @@ impl App {
         self.printer_ui(ctx);
         self.calibration_dialog(ctx);
         self.top(ctx);
-        if let Some(job) = &self.job {
-            TopBottomPanel::bottom("progress").show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    if self.editor.scene.calibration.is_none() && ui.button(self.tr("Cancel")).clicked() {
-                        job.cancel();
-                    }
-                    if let Some((n, p, msg)) = &job.progress {
-                        ui.add(ProgressBar::new(*p as f32 / 100.).desired_width(200.).show_percentage());
-                        ui.label(format!("{} {n} · {}", self.tr("Plate"), self.tr(msg)));
-                    } else {
-                        ui.spinner();
-                        ui.label(self.tr("Preparing project…"));
-                    }
-                });
-            });
-            ctx.request_repaint_after(std::time::Duration::from_millis(32));
-        }
-        if !self.message.is_empty() {
-            TopBottomPanel::bottom("message").show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    if ui.button("×").clicked() {
-                        self.message.clear();
-                    }
-                    ui.label(self.message.split('\n').map(|line| self.cat.tr(line)).collect::<Vec<_>>().join("\n"));
-                });
-            });
-        }
         if !self.home && !self.preview.external() {
             self.side(ctx);
         }
@@ -706,6 +697,7 @@ impl App {
                 self.canvas(ui, rs);
             }
         });
+        self.notifications(ctx);
         self.settings_dialogs(ctx);
         self.profile_dialog(ctx);
         self.flush_dialog(ctx);

@@ -430,3 +430,14 @@ then mark the same triangles. The live driver explicitly disables the v2
 pipeline, which has separate topology, refinement and decimation rules.
 A cancelled Rust bake returns an error before the caller replaces its mesh.
 >>>>>>> origin/main
+
+### Notification targets and hints
+
+Discard slice messages and their links when the scene revision changes.
+Validate the single plate on the job thread before starting the CLI. For
+multiple plates the CLI owns the coordinate transforms and plate checks.
+Calibration already validates the transient model before export.
+The pinned NotificationManager::push_hint_notification returns immediately.
+Keep automatic display off and offer the requested hints through Help.
+Use the shipped texts, links and weighted selection without repeats within
+the session. No user hints.cereal file is written.

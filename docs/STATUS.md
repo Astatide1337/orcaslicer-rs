@@ -212,3 +212,11 @@ Cloud task history and the embedded web views are absent. Build the reference
 probe with `oracle/reference_program.sh oracle/gui/pages.cpp /tmp/pages-ref`
 and run `ORCA_PAGES_REF=/tmp/pages-ref cargo test --release -p orca-gui project_details_and_auxiliaries`
 to compare every uncompressed file in the edited cube project.
+
+### Desktop notifications
+
+The notification stack displays slice progress, validation links and export
+actions. Help opens hints from the release data. Run the desktop flow with
+`ORCA_GUI_HINT=1` to inspect a hint. Linux eject and external links have not
+been exercised. Object and layer links from plain CLI warnings require an
+object name or layer number in the text.
