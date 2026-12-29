@@ -700,3 +700,6 @@ Organic branch growth clips collision polygons to the expanded bounds of the
 current area when first subtracting them. Retaining distant vertices changes
 the integer intersections during merges. In s72641_10, clipping restores all
 7,321 influence regions and all branch locations before and after smoothing.
+Project each assembly instance separately. GLVolume::world_matrix translates
+after the volume transform, so apply the explosion offset in volume-local axes.
+Use that same preview scene for rendering, selection and measurement.

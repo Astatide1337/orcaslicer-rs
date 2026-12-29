@@ -336,3 +336,5 @@ under the same conditions as the desktop flow. Set `ORCA_PRESETS_ORACLE` to
 the compiled presets oracle and `ORCA_PRESET_RESOURCES` to release resources
 for the GUI cross-read and restart tests. The full template catalogue,
 official colour catalogue, gradients and multi-extruder AMS are open.
+Assembly View supports independent instance selection and feature measurements
+at the assembled ratio. The exploded preview leaves plate transforms unchanged.

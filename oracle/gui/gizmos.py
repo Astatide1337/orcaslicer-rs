@@ -108,3 +108,10 @@ print('Brim ear local XY and placement height checked')
 if 'm_worker = std::thread(' not in panel or 'stop_worker_thread_request();' not in panel:
     sys.exit('Simplify worker model changed')
 print('Simplify worker launch and cancellation checked')
+measure = (src/'GLGizmoMeasure.cpp').read_text()
+volume = (gui/'3DScene.cpp').read_text()
+if ('abs(m_parent.get_explosion_ratio() - 1.0f) < 1e-2 && selection.volumes_count() > 0' not in measure
+        or 'm.translate(ofs2ass + volofs2obj)' not in volume
+        or '##ratio_slider", &m_explosion_ratio, 1.0f, 3.0f' not in canvas):
+    sys.exit("Assembly view controls or volume translation changed")
+print('Assembly ratio, measurement activation and local translation checked')
