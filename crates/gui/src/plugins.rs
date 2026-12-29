@@ -77,6 +77,7 @@ struct Package {
     worker: Worker,
     caps: BTreeMap<String, String>,
     disabled: Vec<String>,
+    export_only: std::collections::BTreeSet<String>,
     name: String,
     key: String,
 }
@@ -118,7 +119,14 @@ impl Package {
         let info = worker.call(json!({"op":"inspect","path":path}))?;
         let caps = serde_json::from_value(worker.call(json!({"op":"load","path":path,"key":key,"disabled":disabled}))?)
             .map_err(|e| e.to_string())?;
-        Ok(Self { worker, caps, disabled, key, name: info["name"].as_str().unwrap_or_default().to_owned() })
+        Ok(Self {
+            worker,
+            caps,
+            disabled,
+            export_only: Default::default(),
+            key,
+            name: info["name"].as_str().unwrap_or_default().to_owned(),
+        })
     }
     fn execute(&mut self, name: &str, mut req: Value) -> Result<String> {
         req["op"] = json!("execute");
@@ -200,6 +208,45 @@ impl Plugins {
             }
         }
     }
+    fn resolve(&mut self, config: &DynamicConfig, name: &str) -> Result<&mut Package> {
+        let refs: Vec<_> = config
+            .strings("plugins")
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|r| {
+                let (key, rest) = r.split_once(';')?;
+                let (uuid, cap) = rest.split_once(';')?;
+                (cap == name).then_some((key, uuid))
+            })
+            .collect();
+        let mut selected = self
+            .packages
+            .values_mut()
+            .filter(|p| refs.is_empty() || refs.iter().any(|(key, uuid)| uuid.is_empty() && p.key == *key))
+            .filter(|p| p.caps.get(name).is_some_and(|v| v == "SlicingPipeline") && !p.disabled.contains(name));
+        let p = selected.next().ok_or_else(|| format!("Plugin not loaded: {name}"))?;
+        if selected.next().is_some() {
+            return Err(format!("Ambiguous plugin: {name}"));
+        }
+        if !p.export_only.contains(name) {
+            return Err(format!("Select G-code post-processing in Plugins for {name}. Geometry hooks are unsupported."));
+        }
+        Ok(p)
+    }
+    // The GUI owns the export hook. Keep it on the document for saving and
+    // export, but send only geometry work to the private CLI subprocess.
+    pub fn prepare_slice(&mut self, snapshot: &mut DynamicConfig) -> Result<()> {
+        let names = snapshot.strings("slicing_pipeline_plugin").unwrap_or_default();
+        if !names.is_empty() {
+            for name in names.iter().filter(|s| !s.is_empty()) {
+                self.resolve(snapshot, name)?;
+            }
+            snapshot
+                .set("slicing_pipeline_plugin", orca_config::Value::Strings(Vec::new()))
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
     pub fn process(&mut self, path: &Path, output: &Path, config: &DynamicConfig) -> Result<()> {
         let names = config.strings("slicing_pipeline_plugin").unwrap_or_default();
         if names.is_empty() {
@@ -216,25 +263,7 @@ impl Plugins {
             }
         }
         for name in names.iter().filter(|s| !s.is_empty()) {
-            let refs: Vec<_> = config
-                .strings("plugins")
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|r| {
-                    let (key, rest) = r.split_once(';')?;
-                    let (uuid, cap) = rest.split_once(';')?;
-                    (cap == name).then_some((key, uuid))
-                })
-                .collect();
-            let mut selected = self
-                .packages
-                .values_mut()
-                .filter(|p| refs.is_empty() || refs.iter().any(|(key, uuid)| uuid.is_empty() && p.key == *key))
-                .filter(|p| p.caps.get(name).is_some_and(|v| v == "SlicingPipeline") && !p.disabled.contains(name));
-            let p = selected.next().ok_or_else(|| format!("Plugin not loaded: {name}"))?;
-            if selected.next().is_some() {
-                return Err(format!("Ambiguous plugin: {name}"));
-            }
+            let p = self.resolve(config, name)?;
             p.execute(name, json!({"path":path,"output_name":output,"config":values}))?;
             if !path.is_file() {
                 return Err(format!("{name} deleted the G-code file"));
@@ -329,14 +358,19 @@ impl App {
                         if kind == "Script" && ui.add_enabled(enabled, Button::new(tr("Run"))).clicked() {
                             plugins.message = p.execute(&name, json!({})).unwrap_or_else(|e| e);
                         } else if kind == "SlicingPipeline" {
-                            let mut active = pipeline.contains(&name);
+                            let mut active = pipeline.contains(&name) && p.export_only.contains(&name);
                             if ui
-                                .add_enabled(enabled || active, Checkbox::new(&mut active, tr("Post-processing")))
+                                .add_enabled(
+                                    enabled || active,
+                                    Checkbox::new(&mut active, tr("G-code post-processing only")),
+                                )
                                 .changed()
                             {
+                                p.export_only.remove(&name);
                                 pipeline.retain(|s| s != &name);
                                 manifest.retain(|r| r.rsplit_once(';').is_none_or(|(_, cap)| cap != name));
                                 if active {
+                                    p.export_only.insert(name.clone());
                                     manifest.push(format!("{};;{name}", p.key));
                                     pipeline.push(name.clone());
                                 }
@@ -383,6 +417,12 @@ fn script_and_pipeline_lifecycle() {
     fs::write(&file, "G1 X1\n").unwrap();
     assert!(plugins.process(&file, &file, &config).is_err());
     plugins.packages.insert(path.clone(), Package::load(&path).unwrap());
+    let mut snapshot = config.clone();
+    assert!(plugins.prepare_slice(&mut snapshot).is_err());
+    plugins.packages.get_mut(&path).unwrap().export_only.insert("Mark".into());
+    plugins.prepare_slice(&mut snapshot).unwrap();
+    assert!(snapshot.strings("slicing_pipeline_plugin").unwrap().is_empty());
+    assert_eq!(config.strings("slicing_pipeline_plugin").unwrap(), ["Mark"]);
     plugins.event("ProjectOpened", "cube.3mf");
     let echo = plugins.packages.get_mut(&path).unwrap().execute("Echo", json!({})).unwrap();
     assert!(echo.contains("cube.3mf"));

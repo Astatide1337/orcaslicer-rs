@@ -308,8 +308,12 @@ impl App {
             "slice_plate" | "slice_all" => match std::env::current_exe() {
                 Ok(exe) => {
                     self.output = None;
-                    self.job =
-                        Some(job::Job::start(self.editor.scene.clone(), self.editor.revision, exe, id == "slice_all"));
+                    let mut snapshot = self.editor.scene.clone();
+                    if let Err(err) = self.plugins.prepare_slice(&mut snapshot.config) {
+                        self.message = err;
+                        return;
+                    }
+                    self.job = Some(job::Job::start(snapshot, self.editor.revision, exe, id == "slice_all"));
                     self.message.clear();
                 }
                 Err(e) => self.message = e.to_string(),
