@@ -23,10 +23,9 @@ fn read(file: &str, hulls: Option<&mut Hulls>) -> std::result::Result<Model, Str
     let mut model = Model::default();
     let failed = "Loading of a model file failed.";
     let extension = lower.rsplit_once('.').map_or("", |p| p.1);
-    if matches!(extension, "amf" | "drc" | "glb" | "gltf" | "fbx" | "svg" | "step" | "stp") {
+    if matches!(extension, "amf" | "drc" | "glb" | "gltf" | "fbx" | "svg") {
         match extension {
             "svg" => model = orca_project::load_svg_exact(path).map_err(|e| e.to_string())?,
-            "step" | "stp" => model = orca_project::load_step_exact(path).map_err(|e| e.to_string())?,
             "amf" => model = orca_project::load_amf(path).map_err(|_| failed)?.0.model,
             "drc" => orca_project::load_drc(&mut model, path).map_err(|_| failed)?,
             "fbx" => model = orca_project::load_fbx(path).map_err(|_| failed)?,
