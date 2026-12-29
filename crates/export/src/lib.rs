@@ -2,6 +2,7 @@
 mod belt;
 mod belt_brim;
 mod blocks;
+mod calibration;
 pub mod check;
 mod exporter;
 mod extrude;
@@ -10,6 +11,7 @@ mod layer;
 mod masses;
 pub mod material;
 mod overhang;
+mod pa_line;
 mod parser;
 mod placeholders;
 pub mod plate;

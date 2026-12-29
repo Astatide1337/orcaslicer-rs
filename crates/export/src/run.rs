@@ -430,7 +430,7 @@ impl<'a> Exporter<'a> {
         let c = self.c;
         let filament = start.filament;
         self.set_placeholders(start)?;
-        if self.bbl() {
+        if self.bbl() && self.calibration.is_none() {
             self.state.exclude_objects = true;
             self.state.label_ids = self.label_ids();
         }
@@ -449,7 +449,7 @@ impl<'a> Exporter<'a> {
         }
         output.write(&self.widths()?);
         output.write("; EXECUTABLE_BLOCK_START\n");
-        if self.state.exclude_objects {
+        if self.state.exclude_objects && !self.pa_line() {
             output.write(&self.object_info()?);
         }
         output.write(";_GP_FIRST_LINE_M73_PLACEHOLDER\n");
@@ -507,7 +507,7 @@ impl<'a> Exporter<'a> {
         if !self.primes() {
             output.write(&self.set_extruder(filament, 0., ChangeOptions::default())?);
         }
-        if self.bbl() {
+        if self.bbl() && !self.pa_line() {
             output.write("M981 S1 P20000 ;open spaghetti detector\n");
         }
         for brim in self.plate.skirts.iter().flat_map(|g| &g.brims).filter(|b| !b.paths.is_empty()) {
@@ -703,6 +703,15 @@ impl<'a> Exporter<'a> {
 
 /// Writes the G-code of a plate that went through `plate::process`. `seed` starts the random numbers of templates.
 pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
+    export_calibrated(print, plate, seed, None)
+}
+
+pub fn export_calibrated(
+    print: &Print,
+    plate: &Plate,
+    seed: u32,
+    calibration: Option<(orca_calibration::Mode, &orca_calibration::Params)>,
+) -> Result<Export> {
     let own = LayerNozzles::new(print);
     let groups = print.settings.nozzle_groups.clone().unwrap_or_default();
     let c = own.config(0);
@@ -726,6 +735,7 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     let mut output = Output { text: String::new(), processor };
 
     let mut exporter = Exporter::new(print, plate, parser_of(print), &own)?;
+    exporter.calibration = calibration;
     exporter.parser.context.seed(seed);
     let orders = if by_object(c) {
         let mut first = None;
@@ -762,7 +772,9 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     if let Some(value) = exporter.pa_reset.take() {
         filters.advance.previous_pa = value;
     }
-    if single {
+    if let Some((orca_calibration::Mode::PressureLine, p)) = calibration {
+        output.write(&exporter.pressure_lines(p)?);
+    } else if single {
         exporter.print_objects(&mut output, &mut filters, &mut warnings)?;
     } else {
         exporter.most_used_extruder = orders[0].most_used_extruder(&print.settings.config);
