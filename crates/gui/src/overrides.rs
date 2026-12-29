@@ -111,9 +111,6 @@ mod tests {
             change.revision = e.revision;
             change.commit(&mut e)?;
             assert!(e.scene.config.get(key).unwrap().is_nil_at(0), "{key}");
-            e.command("undo")?;
-            assert!(!e.scene.config.get(key).unwrap().is_nil_at(0), "{key}");
-            e.command("redo")?;
         }
         Ok(())
     }

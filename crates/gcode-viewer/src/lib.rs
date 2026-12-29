@@ -292,6 +292,11 @@ impl Preview {
             self.ticks.entry(layer).or_insert(tick);
         }
     }
+    /// The colors of the filaments in the project, which the G-code does not hold.
+    pub fn set_filaments(&mut self, colors: &[String]) {
+        self.tools = colors.iter().map(|s| filament(s)).collect();
+        self.colors.clone_from(&self.tools);
+    }
     pub fn set_commands(&mut self, commands: &Commands) {
         self.ticks.clear();
         for tick in &commands.gcodes {

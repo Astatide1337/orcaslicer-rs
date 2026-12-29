@@ -450,3 +450,125 @@ fn multi_nozzle_reorder_tolerates_filaments_without_assigned_nozzles() {
     assert_eq!(actual[0], [3]);
     assert_eq!(actual[1], [3]);
 }
+
+#[test]
+fn nozzle_maps_fill_gaps_without_changing_used_layers() {
+    let config = Default::default();
+    for (maps, uses, expected) in [
+        (
+            vec![vec![0, 1], vec![0, usize::MAX], vec![0, usize::MAX], vec![0, 2]],
+            vec![vec![0, 1], vec![0], vec![0], vec![0, 1]],
+            vec![vec![0, 1], vec![0, 1], vec![0, 1], vec![0, 2]],
+        ),
+        (
+            vec![vec![0, usize::MAX], vec![0, usize::MAX], vec![0, 3]],
+            vec![vec![0], vec![0], vec![0, 1]],
+            vec![vec![0, 3], vec![0, 3], vec![0, 3]],
+        ),
+        (vec![], vec![], vec![]),
+        (vec![vec![0], vec![0, 1, 2]], vec![vec![0]], vec![vec![0], vec![0, 1, 2]]),
+        (vec![vec![2, 1, 0]], vec![vec![0, 1, 2]], vec![vec![2, 1, 0]]),
+    ] {
+        assert_eq!(NozzleGroups::stitched(&config, maps, uses).layers, expected);
+    }
+}
+
+fn hybrid_config() -> DynamicConfig {
+    let mut config = settings(&[
+        ("nozzle_diameter", "0.4,0.4"),
+        ("extruder_nozzle_stats", "Standard#1;Standard#1|High Flow#2"),
+        ("extruder_type", "Direct Drive,Direct Drive"),
+        ("nozzle_volume_type", "Standard,Hybrid"),
+        (
+            "extruder_variant_list",
+            "Direct Drive Standard,Direct Drive High Flow;Direct Drive Standard,Direct Drive High Flow",
+        ),
+        ("print_extruder_id", "1,1,2,2"),
+        (
+            "print_extruder_variant",
+            "Direct Drive Standard;Direct Drive High Flow;Direct Drive Standard;Direct Drive High Flow",
+        ),
+        ("filament_type", "PLA;PLA;PLA"),
+        ("filament_diameter", "1.75,1.75,1.75"),
+        ("filament_colour", "#FF0000;#00FF00;#0000FF"),
+        ("filament_map", "1,2,2"),
+    ]);
+    config.insert(
+        "filament_volume_map",
+        Value::Ints(vec![
+            NozzleVolumeType::Standard as i32,
+            NozzleVolumeType::Standard as i32,
+            NozzleVolumeType::HighFlow as i32,
+        ]),
+    );
+    config
+}
+
+#[test]
+fn migrating_filament_expansion_emits_one_column_per_nozzle_variant() {
+    use NozzleVolumeType::{HighFlow, Standard};
+    use orca_config::{
+        enums::ExtruderType::DirectDrive,
+        variants::{FILAMENT, FilamentVariantUse},
+    };
+    let mut config = hybrid_config();
+    set_options(
+        &mut config,
+        &[
+            ("filament_map", "1,2"),
+            ("filament_self_index", "1,1,2,2"),
+            (
+                "filament_extruder_variant",
+                "Direct Drive Standard;Direct Drive High Flow;Direct Drive Standard;Direct Drive High Flow",
+            ),
+            ("nozzle_temperature", "220,230,240,250"),
+        ],
+    );
+    let standard = FilamentVariantUse { drive: DirectDrive, volume: Standard, extruder_id: 0 };
+    let high = FilamentVariantUse { drive: DirectDrive, volume: HighFlow, extruder_id: 1 };
+    let columns = orca_config::variants::Columns {
+        keys: &["filament_self_index", "filament_extruder_variant", "nozzle_temperature"],
+        ..FILAMENT
+    };
+    for (volume_map, uses, temperatures) in [
+        (
+            vec![Standard as i32, HighFlow as i32],
+            BTreeMap::from([(0, vec![standard, high]), (1, vec![high])]),
+            &[220, 230, 250][..],
+        ),
+        (vec![Standard as i32, HighFlow as i32], BTreeMap::from([(0, vec![standard])]), &[220, 250][..]),
+        (vec![HighFlow as i32], BTreeMap::from([(0, vec![standard])]), &[220, 240][..]),
+    ] {
+        config.insert("filament_volume_map", Value::Ints(volume_map));
+        let mut expanded = config.clone();
+        let machine =
+            expanded.update_filament_config_values_for_multiple_extruders(&config, columns, 2, 3, &uses).unwrap();
+        assert_eq!(expanded.ints("nozzle_temperature").unwrap(), temperatures);
+        if temperatures.len() == 3 {
+            assert_eq!(expanded.ints("filament_self_index").unwrap(), [1, 1, 2]);
+            assert_eq!(
+                expanded.strings("filament_extruder_variant").unwrap(),
+                ["Direct Drive Standard", "Direct Drive High Flow", "Direct Drive High Flow"]
+            );
+            assert_eq!(machine, [0, 3, 3]);
+        } else {
+            assert_eq!(expanded.ints("filament_self_index").unwrap(), [1, 2]);
+        }
+    }
+}
+
+#[test]
+fn hybrid_grouping_selects_each_filaments_process_column() {
+    let mut config = hybrid_config();
+    set_options(&mut config, &[("outer_wall_speed", "30,200,50,500")]);
+    let mut print = apply(cube(), config, false);
+    let group = NozzleGroups::stitched(&print.settings.config, vec![vec![0, 1, 2]], vec![vec![0, 1, 2]]);
+    print.settings.assign_nozzles(group).unwrap();
+    let region = &print.settings.default_region_config;
+    assert_eq!(
+        region.print_extruder_variant,
+        ["Direct Drive Standard", "Direct Drive Standard", "Direct Drive High Flow"]
+    );
+    assert_eq!(region.print_extruder_id, [1, 2, 2]);
+    assert_eq!(print.settings.config.filament_map_2, [0, 1, 2]);
+}

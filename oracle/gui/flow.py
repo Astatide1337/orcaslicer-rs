@@ -45,6 +45,10 @@ def drive():
         if count > 1:
             flush(.35)
 
+    def side(a, b, *more):
+        """The sidebar was once 90 points longer above these settings."""
+        click(a, b - 90, *more)
+
     def drag(start, end):
         test.XTestFakeMotionEvent(display, -1, *start, 0)
         flush(.2)
@@ -63,13 +67,16 @@ def drive():
             test.XTestFakeKeyEvent(display, code, on, 0)
             flush(.08)
 
+    def ctrl(name):
+        held = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
+        test.XTestFakeKeyEvent(display, held, 1, 0)
+        flush(.08)
+        key(name)
+        test.XTestFakeKeyEvent(display, held, 0, 0)
+        flush(.08)
+
     def select_all():
-        ctrl = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
-        test.XTestFakeKeyEvent(display, ctrl, 1, 0)
-        flush(.08)
-        key('a')
-        test.XTestFakeKeyEvent(display, ctrl, 0, 0)
-        flush(.08)
+        ctrl('a')
 
     def until(condition):
         end = time.monotonic() + 180
@@ -95,6 +102,26 @@ def drive():
             with zipfile.ZipFile(cube, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
                 for plate, name in [(1, 'small'), (3, 'offset')]:
                     archive.write(f'crates/gcode-viewer/tests/{name}.gcode', f'Metadata/plate_{plate}.gcode')
+        if os.environ.get('ORCA_GUI_TOWER'):
+            # Two cubes with a filament each make the plate need a prime tower.
+            profiles = cube.parents[2] / 'resources/profiles/BBL'
+            settings = [profiles / 'machine/Bambu Lab A1 0.4 nozzle.json', profiles / 'process/0.20mm Standard @BBL A1.json']
+            filament = str(profiles / 'filament/Bambu PLA Basic @BBL A1.json')
+            subprocess.run([program, '--load-settings', ';'.join(map(str, settings)), '--load-filaments', f'{filament};{filament}',
+                            '--load-filament-ids', '1,2', '--arrange', '1', '--outputdir', root, '--export-3mf', 'two.3mf', cube, cube],
+                           check=True, stdout=subprocess.DEVNULL)
+            cube = root / 'two.3mf'
+        if os.environ.get('ORCA_GUI_PARTS'):
+            # Three cubes in a row as the parts of one object.
+            rows = []
+            for i in range(3):
+                rows.append(root / f'cube{i}.obj')
+                rows[i].write_text(''.join(
+                    'v {} {} {}\n'.format(float(v[1]) + 30 * i, *v[2:]) if (v := line.split()) and v[0] == 'v' else line
+                    for line in cube.read_text().splitlines(True)))
+            subprocess.run([program, '--assemble', '--outputdir', root, '--export-3mf', 'parts.3mf', *rows],
+                           check=True, stdout=subprocess.DEVNULL)
+            cube = root / 'parts.3mf'
         env.pop('DBUS_SESSION_BUS_ADDRESS', None)
         env.update(XDG_CURRENT_DESKTOP='KDE', QT_QPA_PLATFORM='xcb', GDK_BACKEND='x11')
         dialogs = os.environ.get('ORCA_GUI_DIALOGS')
@@ -139,7 +166,8 @@ def drive():
             config.parent.mkdir()
             config.write_text(json.dumps({"app": {"version": "2.5.5", "enable_cad_feature": True, "backup_switch": True, "backup_interval": "1"}}))
         grouping = os.environ.get('ORCA_GUI_GROUPING') == '1'
-        if grouping:
+        migrate = os.environ.get('ORCA_GUI_MIGRATE')
+        if grouping or migrate:
             data = root / 'OrcaSlicer'
             system = data / 'system'
             system.mkdir(parents=True)
@@ -152,6 +180,12 @@ def drive():
                             'process': '0.20mm Standard @BBL H2D',
                             'filament': 'Bambu PLA Basic @BBL H2D'},
             }))
+        if migrate:
+            # The parent listed the P1P with a 0.6 mm nozzle in an older release.
+            old = data / 'user/default/filament/Old ABS.json'
+            old.parent.mkdir(parents=True)
+            old.write_text('{"name":"Old ABS","from":"User","version":"2.4.0.0","inherits":"Bambu ABS @BBL P1P"}')
+            original = old.read_bytes()
         filament_flow = any(os.environ.get(f'ORCA_GUI_{mode}') for mode in ('MIXED', 'DECOMPOSE', 'GCODE_EDITOR', 'BED'))
         if grouping or filament_flow or os.environ.get('ORCA_GUI_PUBLISH') or os.environ.get('ORCA_GUI_FIT'):
             # Accepts the suggested name in the working folder.
@@ -272,6 +306,33 @@ def drive():
                 return min(pixels('8x8+300+600')) > 240 and max(pixels('8x8+500+6')) < 230
 
             until(focus_main_window)
+            if migrate:
+                def seen(name):
+                    capture(name)
+                    flush(.3)
+
+                seen('ask')
+                click(378, 503)
+                until(lambda: old.read_bytes() != original)
+                flush(.7)
+                seen('migrated')
+                backup, = data.glob('filament_preset_migration_*_backup.zip')
+                with zipfile.ZipFile(backup) as archive:
+                    if archive.read('user/default/filament/Old ABS.json') != original:
+                        raise RuntimeError('The backup differs from the preset')
+                printers = json.loads(old.read_text())['compatible_printers']
+                if printers[-1] != 'Bambu Lab P1P 0.6 nozzle':
+                    raise RuntimeError(printers)
+                click(373, 454)
+                flush(.7)
+                click(286, 11)
+                flush(.5)
+                seen('help')
+                click(336, 162)
+                flush(.7)
+                seen('network')
+                print('Migrated Old ABS to', printers)
+                return
             if grouping:
                 import xml.etree.ElementTree as xml
 
@@ -384,17 +445,38 @@ def drive():
                 flush(2)
                 if installed():
                     break
+            if os.environ.get('ORCA_GUI_TOWER') or os.environ.get('ORCA_GUI_PARTS'):
+                click(322, 263)  # Discard
             until(lambda: installed() and not wizard_visible())
             machine = json.loads(config.read_text())['models'][0]
             if imex:
                 time.sleep(3)
                 capture('printer')
-                click(32, 290)  # Printer
-                click(159, 446)  # Expert
+                side(32, 290)  # Printer
+                side(159, 446)  # Expert
                 flush(.5)
-                click(145, 552)  # Multimaterial
+                side(145, 552)  # Multimaterial
                 flush(1)
                 capture('settings')
+                click(747, 90)  # Plate settings
+                flush(.7)
+                click(789, 118)
+                flush(.7)
+                capture('plate_settings')
+                for i, name in enumerate(['copy', 'mirror']):
+                    if i:
+                        click(747, 90)
+                        flush(.5)
+                        click(789, 118)
+                        flush(.7)
+                    click(708, 445)  # IDEX/IQEX mode
+                    flush(.5)
+                    capture('modes')
+                    click(640, 490 + 22 * i)
+                    flush(.5)
+                    click(464, 514)
+                    flush(1)
+                    capture(name)
                 print(machine)
                 return
             if ((machine['vendor'], machine['model']) != ('BBL', 'Bambu Lab A1')
@@ -420,20 +502,21 @@ def drive():
                 def stored(name):
                     return json.loads(json.loads(config.read_text()).get('speed_dial', {}).get(name, 'null'))
 
-                if os.environ.get('ORCA_GUI_FIT'):
-                    def run(name):
-                        key('space')
-                        flush(.7)
-                        write(name)
-                        key('Return')
-                        flush(1)
+                def run(name):
+                    key('space')
+                    flush(.7)
+                    write(name)
+                    key('Return')
+                    flush(1)
 
+                if os.environ.get('ORCA_GUI_FIT'):
                     select_all()
                     run('scale to fit')
                     capture('fit')
                     subprocess.run(['convert', str(output / 'fit.png'), '-crop', '1x1+460+470', str(root / 'fit.txt')], check=True)
                     red, green, blue = map(int, re.search(r'\((\d+),(\d+),(\d+)', (root / 'fit.txt').read_text()).groups())
-                    if not (red < 40 and green > 120 and blue > 100):
+                    # The part has the color of its filament, unlike the bed and the background.
+                    if not (red > 120 and red > green + 20 > blue + 20):
                         raise RuntimeError(('The cube does not reach the corner of the bed', red, green, blue))
                     chord(b'Control_L', 'z')
                     flush(1)
@@ -522,7 +605,7 @@ def drive():
                 capture('bed_mode')
                 click(450, 439)  # Switch the settings mode
                 flush(2.5)
-                click(198, 522)  # Printable area: Set …
+                side(198, 522)  # Printable area: Set …
                 capture('bed_shape')
                 click(435, 274)
                 click(380, 318)  # Circular
@@ -537,8 +620,8 @@ def drive():
                 print('Round plate of 200 mm saved with 72 points')
                 return
             if os.environ.get('ORCA_GUI_MIXED'):
-                click(61, 353)  # Add a physical filament
-                click(207, 374)
+                side(61, 353)  # Add a physical filament
+                side(207, 374)
                 capture('mixed_open')
                 click(426, 507)
                 created = save_settings()
@@ -546,7 +629,7 @@ def drive():
                         or created['filament_mixed_components'][-1] != '1,2'
                         or created['filament_mixed_sublayer_ratios'][-1] != '0.5000,0.5000'):
                     raise RuntimeError(('Wrong mixed filament defaults', created['filament_mixed_components']))
-                click(118, 374)  # Virtual filament swatch
+                side(118, 374)  # Virtual filament swatch
                 click(422, 478)  # Gradient Effect
                 click(623, 455, count=2)  # Add a custom curve anchor
                 click(421, 561)  # Per-part gradient
@@ -557,7 +640,7 @@ def drive():
                         or edited['filament_mixed_gradient_per_part'][-1] != '1'
                         or edited['filament_mixed_gradient_curve'][-1].count('|') != 2):
                     raise RuntimeError(('Wrong gradient settings', edited['filament_mixed_gradient_curve']))
-                click(118, 374)
+                side(118, 374)
                 click(563, 591)  # Delete mixed filament
                 capture('mixed_delete')
                 click(586, 430)
@@ -567,10 +650,10 @@ def drive():
                 print('Mixed filament defaults, custom gradient and deletion saved')
                 return
             if os.environ.get('ORCA_GUI_DECOMPOSE'):
-                click(61, 353)
-                click(106, 374)
-                click(26, 395, 3)
-                click(79, 408)
+                side(61, 353)
+                side(106, 374)
+                side(26, 395, 3)
+                side(79, 408)
                 capture('decompose')
                 click(434, 503)
                 saved = save_settings()
@@ -582,10 +665,10 @@ def drive():
                 print('Material List recipe saved', actual)
                 return
             if os.environ.get('ORCA_GUI_GCODE_EDITOR'):
-                click(160, 404)  # Expert
-                click(28, 289)  # Printer settings
-                click(176, 447)  # Machine G-code
-                click(193, 577)  # Start G-code
+                side(160, 404)  # Expert
+                side(28, 289)  # Printer settings
+                side(176, 447)  # Machine G-code
+                side(193, 577)  # Start G-code
                 capture('gcode_editor')
                 click(600, 266)  # Cursor before the first character
                 click(431, 266)  # Placeholder search
@@ -704,7 +787,7 @@ def drive():
                 assert not requests, "Update check ran without a click"
                 click(285, 10)
                 capture("help_menu")
-                click(343, 114)
+                click(343, 141)
                 capture("troubleshoot")
                 click(824, 425)  # Export profile overview
                 profile = root / "ProfilesOverview.json"
@@ -727,13 +810,13 @@ def drive():
                 click(1010, 195)  # Close Troubleshoot Center
                 assert not requests, "Local Help actions contacted the release endpoint"
                 click(285, 10)
-                click(351, 142)  # Check for Updates
+                click(351, 204)  # Check for Updates
                 until(lambda: len(requests) == 1)
                 flush(1)
                 capture("release")
                 key("Escape")
                 click(285, 10)
-                click(351, 142)
+                click(351, 204)
                 until(lambda: len(requests) == 2)
                 flush(1)
                 capture("current_release")
@@ -763,6 +846,8 @@ def drive():
                     flush(.6)
 
                 shortcut('k')
+                key('Return')  # One copy
+                flush(1.5)
                 click(68, 166, 3)
                 click(112, 351)
                 shortcut('a')
@@ -807,7 +892,7 @@ def drive():
                 print('Rename, clone, drag, undo and instance printability verified')
                 return
             if os.environ.get('ORCA_GUI_COLOR'):
-                click(29, 349)
+                side(29, 349)
                 flush(.6)
                 capture('color_picker')
                 click(710, 264)
@@ -828,7 +913,7 @@ def drive():
                 if selected()['filament_colors'] != colors[0] or selected()['filament_color_types'] != '0':
                     raise RuntimeError('Unexpected primary color or gradient type')
                 capture('gradient_saved')
-                click(29, 349)
+                side(29, 349)
                 flush(.6)
                 capture('gradient_reopened')
                 click(654, 264)
@@ -839,13 +924,13 @@ def drive():
                 print('Favorite and saved gradient match', colors)
                 return
             if os.environ.get('ORCA_GUI_OVERRIDES'):
-                click(160, 401)  # Expert
-                click(30, 309)  # Filament
+                side(160, 401)  # Expert
+                side(30, 309)  # Filament
                 capture('filament')
-                click(196, 443)
+                side(196, 443)
                 capture('overrides')
-                click(16, 522)
-                click(213, 522)
+                side(16, 522)
+                side(213, 522)
                 control = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
                 test.XTestFakeKeyEvent(display, control, 1, 0)
                 key('a')
@@ -854,18 +939,18 @@ def drive():
                     key(name)
                 flush(.6)
                 capture('overridden')
-                click(16, 522)
+                side(16, 522)
                 flush(.6)
                 capture('inherited')
-                click(16, 522)
+                side(16, 522)
                 flush(.6)
                 capture('restored')
-                click(28, 287)
+                side(28, 287)
                 capture('printer')
-                click(223, 469)
+                side(223, 469)
                 flush(.6)
                 capture('extruder')
-                click(60, 422)
+                side(60, 422)
                 for c in 'retract':
                     key(c)
                 flush(.7)
@@ -881,11 +966,11 @@ def drive():
                     raise RuntimeError('Wrong override in slice project')
                 return
             if os.environ.get('ORCA_GUI_CHOOSER'):
-                click(151, 287)
+                side(151, 287)
                 flush(.7)
                 capture('machines')
                 key('Escape')
-                click(151, 309)
+                side(151, 309)
                 flush(.7)
                 capture('materials')
                 test.XTestFakeMotionEvent(display, -1, 228, 376, 0)
@@ -893,10 +978,10 @@ def drive():
                 capture('generic')
                 key('Escape')
                 key('Escape')
-                click(151, 331)
+                side(151, 331)
                 flush(.7)
                 capture('processes')
-                click(138, 416)
+                side(138, 416)
                 until(lambda: json.loads(config.read_text())['orca_presets'][0]['process'].startswith('0.12mm Fine'))
                 capture('fine')
                 chosen = json.loads(config.read_text())['orca_presets'][0]['process']
@@ -906,13 +991,13 @@ def drive():
                 return
             if os.environ.get('ORCA_GUI_MODES'):
                 for x_pos, mode in [(161, 'expert'), (90, 'advanced'), (32, 'simple')]:
-                    click(x_pos, 401)
+                    side(x_pos, 401)
                     until(lambda: json.loads(config.read_text())['app'].get('user_mode') == mode)
                     capture(mode)
                 print('Expert, Advanced and Simple saved in the temporary profile')
                 return
             if os.environ.get('ORCA_GUI_PARAMETERS'):
-                click(34, 380)
+                side(34, 380)
                 flush(.5)
                 for c in 'layer':
                     key(c)
@@ -920,7 +1005,7 @@ def drive():
                 capture('parameter_search')
                 key('Escape')
                 flush(.6)
-                click(110, 380)
+                side(110, 380)
                 flush(.7)
                 capture('parameter_table')
                 return
@@ -939,13 +1024,163 @@ def drive():
                 capture('plate_menu')
                 click(87, 141)
                 flush(.7)
+                click(789, 118)
+                flush(.7)
                 capture('plate_settings')
+                return
+            if os.environ.get('ORCA_GUI_BENCHMARK'):
+                click(286, 11)
+                flush(.5)
+                click(336, 183)
+                flush(.7)
+                capture('question')
+                key('Tab')
+                key('space')
+                flush(.7)
+                capture('unsaved')
+                click(475, 430)
+                # A software renderer needs minutes for the 1,800 frames.
+                for i in range(int(os.environ['ORCA_GUI_BENCHMARK'])):
+                    time.sleep(10)
+                    capture(f'run{i:02}')
+                return
+            if os.environ.get('ORCA_GUI_TOWER'):
+                click(63, 299)  # The second filament
+                flush(1.5)
+                capture('tower')
+                corner, middle = '60x60+490+420', '60x60+798+440'
+                tower, cube_pixels = region(corner), region(middle)
+                drag((522, 468), (850, 640))
+                flush(1)
+                capture('tower_moved')
+                drag((845, 465), (700, 600))
+                flush(1)
+                capture('part_moved')
+                if region(corner) == tower or region(middle) == cube_pixels:
+                    raise RuntimeError('Dragging left the prime tower or the part in place')
+                click(1109, 44)  # Slice plate
+                until(lambda: max(pixels('10x10+240+40')) < 200 and region('200x60+850+80') != b'')
+                time.sleep(25)
+                capture('sliced')
+                click(182, 50)
+                flush(1)
+                capture('real_tower')  # Ribs instead of the estimated box
+                return
+            if os.environ.get('ORCA_GUI_TOOLS'):
+                select_all()
+                for name in ['m', 'r', 's']:
+                    key(name)
+                    flush(1)
+                    capture(f'tool_{name}')
+                part = '360x360+640+350'
+                start = region(part)
+
+                def changed(what, action):
+                    before = region(part)
+                    action()
+                    flush(1)
+                    capture(what)
+                    if region(part) == before:
+                        raise RuntimeError((what, 'changed nothing'))
+                    ctrl('z')
+                    flush(.8)
+                    if region(part) != before:
+                        raise RuntimeError((what, 'was not undone'))
+
+                def typed():
+                    click(474, 228)
+                    for digit in '200':
+                        key(digit)
+                    key('Return')
+
+                changed('scale_typed_s', typed)
+                changed('corner_dragged_s', lambda: drag((842, 537), (900, 537)))
+                key('r')
+                flush(.7)
+                changed('turned_r', lambda: drag((850, 494), (790, 540)))
+                key('m')
+                flush(.7)
+                changed('moved_m', lambda: drag((837, 502), (930, 445)))
+                click(449, 257)  # Align left
+                flush(1)
+                capture('aligned')
+                if region(part) == start:
+                    raise RuntimeError('Aligning changed nothing')
+                return
+            if os.environ.get('ORCA_GUI_PARTS'):
+                first, middle, last = ['36x24+{}+{}'.format(*p) for p in [(748, 548), (796, 515), (842, 480)]]
+                before = {part: region(part) for part in [first, middle, last]}
+
+                def changed(what, *parts):
+                    flush(1)
+                    capture(what)
+                    found = {part for part in before if region(part) != before[part]}
+                    if found != set(parts):
+                        raise RuntimeError((what, found))
+
+                click(107, 173)
+                held = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
+                test.XTestFakeKeyEvent(display, held, 1, 0)
+                click(107, 216)
+                test.XTestFakeKeyEvent(display, held, 0, 0)
+                flush(1)
+                capture('two_selected')
+                before = {part: region(part) for part in before}
+                drag((766, 563), (836, 610))
+                changed('two_moved', first, last)
+                ctrl('z')
+                changed('moved_back')
+                key('Delete')
+                changed('two_deleted', first, middle, last)  # The object that remains is selected
+                return
+            if os.environ.get('ORCA_GUI_CLONE'):
+                click(815, 526)
+                flush(.5)
+                ctrl('k')
+                flush(.7)
+                capture('clone')
+                key('BackSpace')
+                key('3')
+                key('Return')
+                flush(1.5)
+                capture('cloned')
+                click(700, 93, 3)  # Arrange options
+                flush(.5)
+                capture('arrange')
+                click(1100, 700)
+                click(815, 500)
+                ctrl('k')
+                flush(.7)
+                click(484, 449)  # Fill
+                flush(3)
+                capture('filled')
+                return
+            if os.environ.get('ORCA_GUI_SAVE'):
+                folder = root / 'OrcaSlicer/user/default/process'
+                side(300, 332)
+                flush(.7)
+                capture('save_form')
+                click(438, 463)
+                name = '0.20mm Standard @BBL A1 - Copy'
+                until(lambda: (folder / f'{name}.info').exists())
+                data = json.loads((folder / f'{name}.json').read_text())
+                info = (folder / f'{name}.info').read_text().splitlines()
+                if data['inherits'] != '0.20mm Standard @BBL A1' or info[0] != 'sync_info = create':
+                    raise RuntimeError(('Incorrect preset', data, info))
+                time.sleep(.7)
+                side(300, 332)
+                flush(.7)
+                click(700, 399)
+                key('space')
+                flush(.5)
+                capture('refused')
+                print('Preset saved as', name)
                 return
             if os.environ.get('ORCA_GUI_PRESETS'):
                 for i, label in enumerate(('printer', 'filament', 'compare', 'picker', 'sync')):
-                    click(121, 265)
+                    side(121, 265)
                     capture('presets')
-                    click(146, 286 + 21 * i)
+                    side(146, 286 + 21 * i)
                     time.sleep(.7)
                     capture(label)
                     if label == 'filament':
@@ -1203,7 +1438,7 @@ def drive():
                 click(94, 10)  # View
                 time.sleep(1.5)
                 capture('view_menu')
-                click(90, 330)  # Enable dark Mode
+                click(90, 351)  # Enable dark Mode
                 config = root / 'OrcaSlicer/OrcaSlicer.conf'
                 until(lambda: json.loads(config.read_text())['app'].get('dark_color_mode') == '1')
                 click(510, 440)
@@ -1273,6 +1508,29 @@ def drive():
                             raise RuntimeError(('Fleet routing differs', reply))
                     second.close()
                     print('Two LAN jobs verified', job.stat().st_size)
+                    return
+                if os.environ.get('ORCA_GUI_ERRORS'):
+                    stream = client.makefile('rb')
+                    click(415, 45)
+                    report('PAUSE', print_error=0x03008003, job_id='77', subtask_id='78')
+                    time.sleep(1.5)
+                    capture('error')
+                    client.sendall((json.dumps({'print': {'command': 'project_file', 'sequence_id': '20003',
+                                                          'err_code': 0x05008061, 'err_index': 2}}) + '\n').encode())
+                    time.sleep(1)
+                    capture('refused')
+                    click(630, 500)  # Ignore this and Resume
+                    sent = json.loads(stream.readline())
+                    if sent != {'print': {'command': 'ignore', 'err': str(0x05008061), 'param': 'reserve',
+                                          'job_id': '77', 'sequence_id': '20000'}}:
+                        raise RuntimeError(('Error answer differs', sent))
+                    click(787, 207)  # Closes the print error
+                    sent = json.loads(stream.readline())['system']
+                    if (sent['command'], sent['err'], sent['sequence_id']) != ('uiop', '03008003', '20001'):
+                        raise RuntimeError(('Closing differs', sent))
+                    flush(.6)
+                    capture('answered')
+                    print('Printer errors answered over LAN loopback')
                     return
                 if dialogs:
                     def dialog_report(state, **overrides):

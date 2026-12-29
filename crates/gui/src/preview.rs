@@ -79,6 +79,16 @@ impl Tab {
     pub fn last_layer(&self) -> Option<usize> {
         self.data.layers.len().checked_sub(1).filter(|&last| last > 0)
     }
+    pub fn counts(&self) -> (usize, usize) {
+        (self.data.vertices.len(), self.data.layers.len())
+    }
+    pub fn layers(&self) -> [usize; 2] {
+        self.controls.settings.layers
+    }
+    pub fn set_layers(&mut self, layers: [usize; 2]) {
+        self.controls.settings.layers = layers;
+        self.controls.settings.moves = [0, usize::MAX];
+    }
     pub fn has_toolpaths(&self) -> bool {
         self.data.vertices.iter().any(|v| v.kind == Kind::Extrude)
     }
@@ -186,6 +196,9 @@ impl Tab {
             scene
         });
         let scene = editor.map(|e| &e.scene).or(self.standalone.as_ref()).unwrap();
+        if let Some(colors) = scene.config.strings("filament_colour").filter(|v| !v.is_empty()) {
+            data.set_filaments(colors);
+        }
         self.belt = belt::Belt::new(&data, scene, &self.shells)?;
         self.belt.select(&mut data, !self.controls.raw_belt);
         let mut tools = data.vertices.iter().filter(|v| v.kind == Kind::Extrude).map(|v| v.tool);

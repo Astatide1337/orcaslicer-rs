@@ -10,9 +10,12 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+#[derive(PartialEq)]
 pub enum Next {
     Close,
     New,
+    /// A new project for the scene benchmark.
+    Benchmark,
     Open(PathBuf),
 }
 #[derive(Default)]
@@ -76,8 +79,8 @@ impl App {
                 self.files.closing = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
-            Next::Open(path) => self.load(&path),
-            Next::New => {
+            Next::Open(ref path) => self.load(path),
+            Next::New | Next::Benchmark => {
                 self.plugins.event("NewProject", "");
                 let mut scene = Scene::default();
                 if let Some(b) = &mut self.settings.bundle {
@@ -102,6 +105,9 @@ impl App {
                 self.preview.leave_file();
                 self.home = false;
                 self.fit = true;
+                if next == Next::Benchmark {
+                    self.load_benchmark(ctx);
+                }
             }
         }
     }
@@ -187,11 +193,21 @@ impl App {
             } else {
                 suggested
             };
+            // Exports go where the last one went. A folder on a drive that is gone is not offered.
+            let last = Path::new(self.desktop.text("last_export_path"));
+            let suggested = if id.starts_with("export_") && last.is_dir() {
+                last.join(&suggested).to_string_lossy().into_owned()
+            } else {
+                suggested
+            };
             let Some(path) = dialog::save(&suggested, ext)? else { return Ok(false) };
             path
         };
         self.write_file(id, &path)?;
         if id.starts_with("export_") {
+            if let Some(folder) = path.parent() {
+                self.desktop.config.settings["app"]["last_export_path"] = folder.to_string_lossy().into();
+            }
             self.notices.exported(&path);
         } else {
             self.message = format!("Saved {}", path.display());
@@ -347,6 +363,7 @@ mod tests {
         let mut app = App::new(temp.path());
         assert!(app.desktop.start(temp.path(), &[]).unwrap());
         app.load(&cube());
+        app.load_arrange_options();
         app.editor.command("arrange")?;
         let id = app.editor.scene.model.objects[0].instances[0].id.0;
         let file = temp.path().join("pictures.3mf");

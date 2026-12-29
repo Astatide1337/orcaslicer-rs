@@ -1,6 +1,7 @@
 //! Camera.cpp select_view, set_default_orientation and Camera.hpp update_zoom.
 use glam::{Mat4, Vec2, Vec3, Vec4};
 
+#[derive(Clone)]
 pub struct Camera {
     pub target: Vec3,
     pub yaw: f32,

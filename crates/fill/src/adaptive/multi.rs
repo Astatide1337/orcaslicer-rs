@@ -485,3 +485,136 @@ pub(super) fn multiline(
         })
         .collect()
 }
+
+#[cfg(test)]
+mod upstream_fill {
+    //! OrcaSlicer v2.5.5, tests/fff_print/test_fill.cpp, adaptive cubic multiline junctions.
+    use super::*;
+    use std::{collections::BTreeMap, f64::consts::PI};
+
+    fn point(x: f64, y: f64) -> Point {
+        Point::new_scale(Scale::Standard, x, y)
+    }
+
+    fn bounds(half: f64) -> BoundingBox {
+        BoundingBox::new(point(-half, -half), point(half, half))
+    }
+
+    fn assert_no_crossings(lines: &[Line]) {
+        for (i, a) in lines.iter().enumerate() {
+            for b in &lines[i + 1..] {
+                if [a.a, a.b].iter().all(|p| ![b.a, b.b].contains(p)) {
+                    assert!(a.intersection(*b).is_none(), "{a:?} crosses {b:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn adaptive_cubic_paths_touch_where_they_bounce_off_each_other() {
+        let scale = Scale::Standard;
+        let (width, pitch, inner) = (scale.scale(0.8), scale.scale(8.), scale.scale(12.));
+        let inside = |p: Point| (p.x.abs() as f64) < inner && (p.y.abs() as f64) < inner;
+        for sweep in 0..3 {
+            for shift in [0., 0.1, 0.5, 1., 2.5, -0.5, -1.] {
+                for starting in [false, true] {
+                    let mut lines = vec![];
+                    for k in 0..3 {
+                        let (sin, cos) = (f64::from(k) * PI / 3.).sin_cos();
+                        let direction = V(cos, sin);
+                        let normal = V(-sin, cos);
+                        for i in -6..=6 {
+                            let mid = normal * (f64::from(i) * pitch + if k == 2 { shift * width } else { 0. });
+                            let start = if k == 1 && starting { -mid.1 / sin } else { -10. * pitch };
+                            let to_point = |p: V| Point::new(p.0 as Coord, p.1 as Coord);
+                            lines.push(Line::new(
+                                to_point(mid + direction * start),
+                                to_point(mid + direction * (10. * pitch)),
+                            ));
+                        }
+                    }
+                    let paths = multiline(&lines, width, 0., sweep, bounds(20.), scale);
+                    assert!(!paths.is_empty());
+                    let mut pieces = vec![];
+                    let mut owner = vec![];
+                    for (i, path) in paths.iter().enumerate() {
+                        for line in path.lines() {
+                            pieces.push(line);
+                            owner.push(i);
+                        }
+                    }
+                    assert_no_crossings(&pieces);
+                    let tree = ScaledLines::new(pieces.iter().copied());
+                    let clearance = |i| {
+                        let a: Line = pieces[i];
+                        tree.all_in_radius_squared(a.midpoint(), (0.5 * a.length() + 2. * width).powi(2))
+                            .into_iter()
+                            .filter(|&j| owner[j] != owner[i])
+                            .flat_map(|j| {
+                                let b: Line = pieces[j];
+                                [a.distance_to(b.a), a.distance_to(b.b), b.distance_to(a.a), b.distance_to(a.b)]
+                            })
+                            .fold(f64::INFINITY, f64::min)
+                    };
+                    let closest = (0..pieces.len())
+                        .filter(|&i| inside(pieces[i].midpoint()))
+                        .map(clearance)
+                        .fold(f64::INFINITY, f64::min);
+                    assert!(closest > 0.99 * width, "{sweep} {shift} {starting}: {}", closest / width);
+                    let mut widest = 0_f64;
+                    for (i, a) in lines.iter().enumerate() {
+                        for b in &lines[i + 1..] {
+                            let Some(crossing) = a.intersection(*b).filter(|&p| inside(p)) else { continue };
+                            let mut nearby: BTreeMap<_, _> = tree
+                                .all_in_radius_squared(crossing, (1.2 * width).powi(2))
+                                .into_iter()
+                                .map(|k| (owner[k], f64::INFINITY))
+                                .collect();
+                            for k in tree.all_in_radius_squared(crossing, (2. * width).powi(2)) {
+                                if let Some(distance) = nearby.get_mut(&owner[k]) {
+                                    *distance = distance.min(clearance(k));
+                                }
+                            }
+                            widest = nearby.into_values().fold(widest, f64::max);
+                        }
+                    }
+                    assert!(widest < 1.02 * width, "{sweep} {shift} {starting}: {}", widest / width);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn adaptive_cubic_paths_reach_the_line_when_another_path_ends_on_them() {
+        let scale = Scale::Standard;
+        let width = scale.scale(0.8);
+        let sin = 0.5 * 3_f64.sqrt();
+        for sweep in 0..3 {
+            for start in [0.3, 0.6, 1., 2.] {
+                let lines = [
+                    Line::new(point(-15., -30. * sin), point(15., 30. * sin)),
+                    Line::new(point(0., 0.), point(30., 0.)),
+                    Line::new(point(start * 0.8, 0.), point(start * 0.8 + 15., -30. * sin)),
+                ];
+                let paths = multiline(&lines, width, 0.1 * width, sweep, bounds(40.), scale);
+                let end_along = |line: Line| {
+                    paths
+                        .iter()
+                        .find_map(|path| {
+                            let [a, b] = [path.points[0], *path.points.last().unwrap()];
+                            (line.distance_to(a) < scale.scaled_epsilon()
+                                && line.distance_to(b) < scale.scaled_epsilon())
+                            .then(|| if a.distance_to(line.a) < b.distance_to(line.a) { a } else { b })
+                        })
+                        .unwrap_or_else(|| panic!("missing path end: {sweep} {start} {line:?}"))
+                };
+                let horizontal = end_along(lines[1]);
+                let steep = end_along(lines[2]);
+                let distance = lines[0].vector().cross(horizontal - lines[0].a).abs() / lines[0].length();
+                assert!((distance / width - 0.9).abs() <= 0.01, "{sweep} {start}: {}", distance / width);
+                assert!(lines[1].distance_to(steep) / width < 0.91, "{sweep} {start}");
+                assert_no_crossings(&paths.iter().flat_map(MultiPoint::lines).collect::<Vec<_>>());
+            }
+        }
+    }
+}

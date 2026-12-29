@@ -2378,8 +2378,10 @@ dependencies = [
  "orca-presets",
  "orca-project",
  "orca-slicer",
+ "orca-wipetower",
  "percent-encoding",
  "resvg",
+ "rustix 1.1.7",
  "semver",
  "serde",
  "serde_json",
@@ -2624,6 +2626,7 @@ dependencies = [
  "orca-config",
  "orca-fill",
  "orca-geometry",
+ "orca-mesh",
  "serde_json",
 ]
 

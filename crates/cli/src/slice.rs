@@ -352,6 +352,10 @@ fn slice_plate(
     .map_err(failed)?;
     if interactive {
         eprintln!("ORCA_LIFECYCLE SliceGeometryFinished");
+        // The window shows the finished tower in place of its estimate.
+        if let Some(shape) = plate.tower.as_ref().map(|t| &t.data.shape).filter(|s| !s.is_empty()) {
+            eprintln!("ORCA_TOWER {number} {}", serde_json::json!(shape));
+        }
     }
     if project.nozzles > 1 {
         let c = &print.settings.config;

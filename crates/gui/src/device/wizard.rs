@@ -312,13 +312,16 @@ impl App {
     fn save_ratio(&mut self, name: &str, ratio: f32) -> orca_presets::Result<()> {
         let b = self.settings.bundle.as_mut().ok_or("No presets")?;
         let old = b.filaments.edited.clone();
+        if b.filaments.presets.contains_key(name) && old.as_ref().is_none_or(|p| p.name != name) {
+            return Err("The name is the same as another existing preset name".into());
+        }
         b.filaments
             .edited
             .as_mut()
             .ok_or("No filament")?
             .config
             .set("filament_flow_ratio", orca_config::Value::Floats(vec![ratio.into()]))?;
-        if let Err(e) = self.settings.save_preset(&mut self.desktop, Kind::Filament, name) {
+        if let Err(e) = self.settings.save_preset(&crate::save_preset::Form::named(Kind::Filament, name)) {
             if let Some(b) = self.settings.bundle.as_mut() {
                 b.filaments.edited = old;
             }

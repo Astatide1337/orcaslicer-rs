@@ -45,15 +45,14 @@ fn free(bed: Box3, excluded: &[Box3]) -> Vec<Box3> {
 impl Scene {
     /// The instances the selection moves as a whole. A selected part or a part of a cut leaves none.
     fn whole_instances(&self) -> Vec<(usize, usize)> {
-        let focus = self.focus();
         let mut out = vec![];
         for &i in &self.selected {
             let o = &self.model.objects[i];
-            if o.cut_id.is_some() || o.volumes.iter().any(|v| Some(v.id) == focus) {
+            if o.cut_id.is_some() || o.volumes.iter().any(|v| self.picks(v.id)) {
                 return vec![];
             }
-            let one = o.instances.iter().position(|v| Some(v.id) == focus);
-            out.extend((0..o.instances.len()).filter(|j| one.is_none_or(|k| k == *j)).map(|j| (i, j)));
+            let some = o.instances.iter().any(|v| self.picks(v.id));
+            out.extend((0..o.instances.len()).filter(|&j| !some || self.picks(o.instances[j].id)).map(|j| (i, j)));
         }
         out
     }

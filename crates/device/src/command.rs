@@ -164,42 +164,100 @@ pub struct AmsDryingRequest {
 pub enum Command {
     Calibration(crate::CalibrationCommand),
     ResetAms,
-    ChangeAmsFilament { load: bool, ams_id: i32, slot_id: i32, temps: [i32; 2] },
-    AmsDrying { ams_id: i32, request: Option<AmsDryingRequest> },
+    ChangeAmsFilament {
+        load: bool,
+        ams_id: i32,
+        slot_id: i32,
+        temps: [i32; 2],
+    },
+    AmsDrying {
+        ams_id: i32,
+        request: Option<AmsDryingRequest>,
+    },
     PaHistory(PaHistoryQuery),
     SetAmsFilament(AmsFilamentSettings),
     StopAmsDrying,
     Pause,
     Resume,
     Stop,
-    Cancel { job_id: String },
+    Cancel {
+        job_id: String,
+    },
     SkipObjects(Vec<i32>),
     SetPrintOption(crate::PrintOption, u8, Option<crate::Sensitivity>),
     StopBuzzer,
-    SetNozzle { extruder_index: i32, target_temp: i32 },
+    SetNozzle {
+        extruder_index: i32,
+        target_temp: i32,
+    },
     RefreshNozzle,
     ReadRack,
-    Extrude { index: i32, length: i32 },
+    Extrude {
+        index: i32,
+        length: i32,
+    },
     SetChamber(i32),
     PrintSpeed(i32),
     LanControl(crate::lan_controls::LanControl),
-    Fan { index: i32, speed: i32, legacy: bool },
-    ChamberLed { secondary: bool, effect: LightEffect },
+    Fan {
+        index: i32,
+        speed: i32,
+        legacy: bool,
+    },
+    ChamberLed {
+        secondary: bool,
+        effect: LightEffect,
+    },
     RequestSnapshot,
-    ClearPrintError { subtask_id: String, code: i32 },
+    ClearPrintError {
+        subtask_id: String,
+        code: i32,
+    },
+    /// The error dialog was closed here, so the printer can close its own.
+    CloseErrorDialog(i32),
+    /// `action` is `resume`, `ignore` or `stop`.
+    AnswerError {
+        action: &'static str,
+        code: i32,
+        job_id: String,
+    },
+    IgnoreIdleError(i32),
+    /// `resume`, `reset`, `pause`, `done` or `abort`.
+    AmsControl(&'static str),
+    DisablePurification,
+    /// Repeats a command the printer refused.
+    Proceed(Value),
+    DontRemind(Value),
     CameraRecord(bool),
     CameraTimelapse(bool),
     CameraResolution(String),
-    CheckTimelapseStorage { storage: String, total_layers: i32 },
-    DeleteOldestTimelapse { storage: String, total_layers: i32 },
+    CheckTimelapseStorage {
+        storage: String,
+        total_layers: i32,
+    },
+    DeleteOldestTimelapse {
+        storage: String,
+        total_layers: i32,
+    },
     ConfirmUpgrade,
     ConfirmFirmwareConsistency,
-    StartFirmwareUpgrade { url: String, module: String, version: String },
+    StartFirmwareUpgrade {
+        url: String,
+        module: String,
+        version: String,
+    },
     GetVersion,
     GetAccessCode,
 }
 
 impl Command {
+    /// Both need the refused command. A reply without its parts offers nothing to repeat.
+    pub fn proceed(action: Value) -> Option<Self> {
+        crate::errors::proceed(action).map(Self::Proceed)
+    }
+    pub fn dont_remind(action: &Value) -> Option<Self> {
+        crate::errors::silence(action).map(Self::DontRemind)
+    }
     pub fn message(self, sequence_number: i32) -> (Value, i32) {
         let sequence = sequence_number.to_string();
         let (command, mut fields) = match self {
@@ -277,6 +335,29 @@ impl Command {
             Self::Stop => ("stop", json!({"param":""})),
             Self::Cancel { job_id } => ("stop", json!({"param":"", "job_id":job_id})),
             Self::SkipObjects(ids) => ("skip_objects", json!({"obj_list":ids})),
+            Self::AnswerError { action, code, job_id } => {
+                (action, json!({"err":code.to_string(),"param":"reserve","job_id":job_id}))
+            }
+            Self::IgnoreIdleError(code) => ("idle_ignore", json!({"err":code.to_string(),"type":0})),
+            Self::DisablePurification => ("close_air_filt", json!({})),
+            Self::AmsControl(param) => {
+                return (json!({"print":{"command":"ams_control","sequence_id":sequence,"param":param}}), 0);
+            }
+            Self::CloseErrorDialog(code) => {
+                return (
+                    json!({"system":{"command":"uiop","sequence_id":sequence,"name":"print_error","action":"close",
+                        "source":1,"type":"dialog","err":format!("{:08X}", code as u32)}}),
+                    0,
+                );
+            }
+            Self::Proceed(mut print) => {
+                print["sequence_id"] = json!(sequence);
+                return (json!({"print":print}), 0);
+            }
+            Self::DontRemind(mut print) => {
+                print["sequence_id"] = json!(sequence);
+                return (json!({"print":print}), 1);
+            }
             Self::StopBuzzer => ("buzzer_ctrl", json!({"mode":0})),
             Self::SetNozzle { extruder_index, target_temp } => {
                 ("set_nozzle_temp", json!({"extruder_index":extruder_index, "target_temp":target_temp}))

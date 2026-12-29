@@ -130,6 +130,9 @@ impl PartPlate {
     pub fn check_tpu_printable_status(&self, _: &Config, _: &[i32]) -> bool {
         true
     }
+    pub fn get_extruders(&self, m: &Model, c: &Config, custom: bool) -> Result<Vec<i32>> {
+        self.extruders(m, c, custom, true, false)
+    }
     pub fn get_extruders_under_cli(&self, m: &Model, c: &Config, custom: bool, expand: bool) -> Result<Vec<i32>> {
         self.extruders(m, c, custom, expand, true)
     }

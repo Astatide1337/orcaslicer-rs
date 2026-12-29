@@ -1,13 +1,16 @@
 //! Native MainFrame.cpp and Plater.cpp desktop entry.
+mod arranging;
 #[cfg(any(windows, target_os = "linux", test))]
 mod associations;
 mod bed;
 mod bed_shape;
 mod belt_tower;
+mod benchmark;
 mod calibration;
 mod camera;
 mod colour;
 mod device;
+mod drives;
 pub use device::{LanAgent, LanSession, MediaPacket};
 mod design;
 mod desktop;
@@ -29,6 +32,7 @@ mod job;
 mod layers;
 mod links;
 mod logging;
+mod manipulation;
 #[cfg(unix)]
 mod mcp;
 mod mesh_export;
@@ -44,6 +48,7 @@ mod texture_import;
 mod texture_library;
 pub use links::is_link;
 mod chooser;
+mod clone;
 mod object_rules;
 mod operations;
 mod overrides;
@@ -55,11 +60,13 @@ mod preferences;
 mod prepare;
 mod preset_dialogs;
 mod preview;
+mod prime_tower;
 mod profiles;
 mod publish;
 mod release_dialogs;
 mod render;
 mod rules;
+mod save_preset;
 mod scene;
 mod section;
 mod send;
@@ -151,6 +158,9 @@ pub fn run_with_printers(root: &Path, inputs: &[String], data: &str, sessions: V
             }
             app.home = inputs.is_empty() && app.desktop.text("default_page") == "0";
             let startup_error = app.start_profiles().err().map(|e| e.to_string());
+            if app.settings.profiles.wizard.is_none() {
+                app.check_filament_migration(false);
+            }
             if inputs.len() > 1
                 && inputs.iter().all(|s| import::model_file(Path::new(s)) && !s.to_ascii_lowercase().ends_with(".3mf"))
             {
@@ -191,12 +201,14 @@ struct App {
     output: Option<((u64, usize), job::Output)>,
     settings: settings::Settings,
     camera: camera::Camera,
+    benchmark: benchmark::Benchmark,
     view: Option<Arc<render::View>>,
     fit: bool,
     previous_size: Option<V2>,
-    tool: Tool,
+    tool: Option<Tool>,
     dark: bool,
     calibration: Option<calibration::Dialog>,
+    cloning: Option<clone::Form>,
     printers: send::Printers,
     preview: preview::Tab,
     home: bool,
@@ -233,12 +245,14 @@ impl App {
             output: None,
             settings: settings::Settings::new(root),
             camera: Default::default(),
+            benchmark: Default::default(),
             view: None,
             fit: true,
             previous_size: None,
-            tool: Tool::Move,
+            tool: None,
             dark: false,
             calibration: None,
+            cloning: None,
             printers: Default::default(),
             preview: Default::default(),
             home: false,
@@ -542,6 +556,7 @@ impl App {
                 Ok(paths) => self.import_paths(paths, ctx),
                 Err(e) => self.message = e,
             },
+            "clone_selected" if self.editor.enabled(id) => self.ask_clone(),
             "import_zip" => match dialog::pick("*.zip *.ZIP") {
                 Ok(path) => self.import_paths(path.into_iter().collect(), ctx),
                 Err(e) => self.message = e,
@@ -567,17 +582,18 @@ impl App {
                 };
                 let d = self.camera.step(direction, mods.shift, mods.command);
                 if let Err(e) = self.editor.edit(|scene| {
-                    for &i in &scene.selected {
-                        scene.model.objects[i].translate_instances(d);
+                    if let Some(places) = scene.places() {
+                        scene.translate(&places, d.into(), manipulation::Space::World);
+                        scene.land(&places, Tool::Move);
                     }
                     Ok(())
                 }) {
                     self.message = e;
                 }
             }
-            "gizmo_move" => self.tool = Tool::Move,
-            "gizmo_rotate" => self.tool = Tool::Rotate,
-            "gizmo_scale" => self.tool = Tool::Scale,
+            "gizmo_move" => self.toggle_tool(Tool::Move),
+            "gizmo_rotate" => self.toggle_tool(Tool::Rotate),
+            "gizmo_scale" => self.toggle_tool(Tool::Scale),
             "zoom_in" | "zoom_out" => self.camera.wheel(if id == "zoom_in" { 1. } else { -1. }, 0.01),
             key if key.starts_with("view_") => {
                 self.camera.view(key);
@@ -585,6 +601,7 @@ impl App {
             }
             _ => {
                 let current = self.editor.scene.current;
+                self.load_arrange_options();
                 match self.editor.command(id) {
                     Ok(()) => {
                         self.view = None;
@@ -592,7 +609,7 @@ impl App {
                         self.home = false;
                         self.preview.leave_file();
                         self.message.clear();
-                        if matches!(id, "undo" | "redo" | "new_project")
+                        if id == "new_project"
                             && let Err(e) = self.settings.project(&self.root, &mut self.editor.scene)
                         {
                             self.message = e.to_string();
@@ -650,6 +667,10 @@ impl App {
                     self.file_menu(ui);
                 }
                 if title == "View" {
+                    if ui.add_enabled(!self.home, Button::new(self.tr("Reset Window Layout"))).clicked() {
+                        self.reset_window_layout(ui.ctx());
+                        ui.close();
+                    }
                     if ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective")).changed() {
                         self.desktop.config.settings["app"]["use_perspective_camera"] = self.camera.perspective.into();
                         self.desktop.dirty = true;
@@ -857,6 +878,8 @@ impl App {
                                 }
                             }
                             self.plugins.event("SlicingJobComplete", "");
+                            self.editor.scene.show_real_towers(&output.towers);
+                            self.view = None;
                             self.output = Some((job.revision, output));
                         }
                         Err(e) => self.notices.failed(e, job.revision.0),
@@ -906,6 +929,7 @@ impl App {
             && self.settings.code.is_none()
             && self.settings.bed.is_none()
             && !ctx.wants_keyboard_input()
+            && ctx.memory(|m| m.top_modal_layer().is_none())
             && self.prepare.pending.is_none()
             && self.prepare.dial.is_none()
             && (self.prepare.operation.is_none() || self.prepare.window().is_some())
@@ -947,11 +971,13 @@ impl App {
                 }
             }
         }
+        self.benchmark_step(ctx);
         self.poll_device(ctx);
         self.poll_fleet(ctx);
         self.poll_job();
         self.printer_ui(ctx);
         self.calibration_dialog(ctx);
+        self.clone_dialog(ctx);
         self.top(ctx);
         self.preferences(ctx);
         self.desktop_frame(ctx);
@@ -977,6 +1003,8 @@ impl App {
                 self.canvas(ui, rs);
             }
         });
+        self.arrange_notices();
+        self.tower_notices();
         self.notifications(ctx);
         self.settings_dialogs(ctx);
         self.filament_dialogs(ctx);
@@ -1009,6 +1037,7 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
         let start = std::time::Instant::now();
         self.draw(ctx, frame.wgpu_render_state());
+        self.benchmark_dialog(ctx, start);
         self.statistics(ctx, start);
     }
 }
@@ -1131,7 +1160,7 @@ mod project_tests {
 mod drag_tests {
     use super::*;
     #[test]
-    fn pointer_drags_on_value_and_axis_undo_once() {
+    fn pointer_drags_on_handles_undo_once() {
         let ctx = Context::default();
         let mut app = App::new(Path::new("."));
         app.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"));
@@ -1144,11 +1173,16 @@ mod drag_tests {
             };
             let _ = ctx.run(raw, |ctx| app.draw(ctx, None));
         };
-        frame(&mut app, vec![]);
-        for id in [app.prepare.x_field.unwrap(), Id::new(("axis", 0usize))] {
+        for (tool, id) in [
+            (Tool::Move, Id::new(("axis", 0usize))),
+            (Tool::Rotate, Id::new(("axis", 2usize))),
+            (Tool::Scale, Id::new(("size", 1usize))),
+            (Tool::Scale, Id::new(("size", 8usize))),
+        ] {
+            app.tool = Some(tool);
             frame(&mut app, vec![]);
             frame(&mut app, vec![]);
-            let pos = ctx.read_response(id).expect("visible field or handle").rect.center();
+            let pos = ctx.read_response(id).expect("visible handle").rect.center();
             frame(&mut app, vec![Event::PointerMoved(pos)]);
             let button = |pos, pressed| Event::PointerButton {
                 pos,

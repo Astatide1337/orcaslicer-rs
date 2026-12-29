@@ -1,8 +1,10 @@
 //! Local OrcaSlicer preset collections and vendor profiles (Preset.cpp and PresetBundle.cpp).
 mod app;
 mod bed_asset;
+mod legacy;
 pub use app::AppConfig;
 pub use bed_asset::{bed_asset_too_large, portable_bed_asset_path};
+pub use legacy::{LegacyFilament, LegacyPrinters, Migration, legacy_printers};
 mod archive;
 mod bundle;
 mod cache;

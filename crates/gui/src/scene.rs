@@ -1,11 +1,15 @@
 //! Plater.cpp, Selection.cpp. History snapshots share immutable mesh storage.
+use crate::prime_tower::{Relocated, Tower};
 use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule};
 use orca_geometry::Transformation;
 use orca_model::{Model, ModelObject};
-use orca_plates::{ArrangeOptions, PartPlateList, Shapes, arrange_cli};
+use orca_plates::{PartPlateList, Shapes};
 use orca_presets::publish;
 use orca_project::{self as project, LoadStrategy as Load};
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 /// What the author published, and the values.
 pub type Import = (publish::Published, DynamicConfig);
@@ -21,11 +25,16 @@ pub struct Scene {
     pub config: DynamicConfig,
     pub plates: PartPlateList,
     pub current: usize,
-    pub placement: crate::plate_controls::Placement,
     pub focus: Option<orca_model::ObjectId>,
+    /// More parts or copies of the same object, selected along with the focused one.
+    pub also: (Option<orca_model::ObjectId>, BTreeSet<orca_model::ObjectId>),
     pub selected: BTreeSet<usize>,
     /// What the purge bar of each plate was made for.
     pub purge: Vec<Option<[i64; 15]>>,
+    /// The prime tower that each plate shows.
+    pub towers: Vec<Option<Tower>>,
+    /// The sliced towers by plate, until something else than their place changes.
+    pub real_towers: BTreeMap<usize, std::sync::Arc<Vec<[glam::Vec3; 3]>>>,
 }
 
 impl Default for Scene {
@@ -42,10 +51,12 @@ impl Default for Scene {
             config,
             plates,
             current: 0,
-            placement: Default::default(),
             focus: None,
+            also: Default::default(),
             selected: BTreeSet::new(),
             purge: vec![],
+            towers: vec![],
+            real_towers: Default::default(),
         }
     }
 }
@@ -56,10 +67,7 @@ pub(super) fn bed(c: &DynamicConfig) -> PartPlateList {
         bed.iter().map(|p| p[i]).fold(f64::NEG_INFINITY, f64::max)
             - bed.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min)
     };
-    PartPlateList::new(
-        [span(0), span(1), c.float("printable_height").unwrap_or_default()],
-        Shapes { bed, excluded: c.points("bed_exclude_area").to_vec(), ..Default::default() },
-    )
+    PartPlateList::new([span(0), span(1), c.float("printable_height").unwrap_or_default()], Shapes::read(c))
 }
 
 #[derive(Default)]
@@ -71,15 +79,31 @@ pub struct Editor {
     part_clipboard: Option<ModelObject>,
     pub revision: u64,
     dragging: bool,
+    pub placement: crate::arranging::Placement,
+    /// What the last arranging has to say.
+    pub notices: Vec<orca_plates::Notice>,
+    pub relocated: Vec<Relocated>,
+    /// Parts that a tool holds, and the tool.
+    pub landing: Option<(crate::manipulation::Places, Tool)>,
 }
 
 impl Editor {
     pub fn end_drag(&mut self) {
         // The purge bar waits until the parts are let go.
-        if std::mem::take(&mut self.dragging) && self.scene.sync_purge_tower().unwrap_or(true) {
-            self.revision += 1;
+        if std::mem::take(&mut self.dragging) {
+            if let Some((places, tool)) = self.landing.take() {
+                self.scene.land(&places, tool);
+                let _ = self.scene.plates.reload_all_objects(&self.scene.model);
+                self.revision += 1;
+            }
+            let purge = self.scene.sync_purge_tower().unwrap_or(true);
+            let moved = self.settle(true);
+            if purge || moved {
+                self.revision += 1;
+            }
         }
     }
+    #[cfg(test)]
     pub fn transform(&mut self, tool: Tool, axis: usize, delta: f64, drag: bool) -> Result<(), String> {
         if delta == 0. {
             return Ok(());
@@ -102,18 +126,73 @@ impl Editor {
         self.dragging = drag;
         Ok(())
     }
+    /// Says whether a tower changed.
+    fn settle(&mut self, compare: bool) -> bool {
+        let before = compare.then(|| (self.scene.towers.clone(), self.scene.config.clone()));
+        match self.scene.settle_towers() {
+            Ok(moved) => self.relocated.extend(moved),
+            Err(_) => return true,
+        }
+        before.is_some_and(|(towers, c)| towers != self.scene.towers || !c.diff(&self.scene.config).is_empty())
+    }
+    /// Changes settings of the whole project, which leave no step to undo.
+    pub fn configure(&mut self, f: impl FnOnce(&mut Scene) -> Result<(), String>) -> Result<(), String> {
+        self.end_drag();
+        let (past, future) = (std::mem::take(&mut self.past), std::mem::take(&mut self.future));
+        let result = self.edit(f);
+        (self.past, self.future) = (past, future);
+        result
+    }
+    /// `Plater::priv::undo_redo_to`: the settings stay as they are, and the towers get their places back.
+    fn step(&mut self, undo: bool) -> Result<(), String> {
+        let (from, to) = if undo { (&mut self.past, &mut self.future) } else { (&mut self.future, &mut self.past) };
+        let Some(mut next) = from.pop() else { return Ok(()) };
+        let mut config = self.scene.config.clone();
+        for key in ["wipe_tower_x", "wipe_tower_y"] {
+            if let Some(v) = next.config.get(key) {
+                config.insert(key, v.value.clone());
+            }
+        }
+        let changed = !next.config.diff(&config).is_empty();
+        next.artwork.clone_from(&self.scene.artwork);
+        next.config = config;
+        if changed {
+            next.real_towers.clear();
+            next.plates.set_shapes(self.scene.plates.shapes.clone());
+            next.plates.reset_size(&mut next.model, self.scene.plates.size, true)?;
+            next.sync_purge_tower()?;
+        }
+        to.push(std::mem::replace(&mut self.scene, next));
+        if changed {
+            self.settle(false);
+        }
+        self.revision += 1;
+        Ok(())
+    }
     pub fn edit(&mut self, f: impl FnOnce(&mut Scene) -> Result<(), String>) -> Result<(), String> {
         self.end_drag();
         let mut next = self.scene.clone();
+        next.real_towers.clear();
         f(&mut next)?;
         next.plates.reload_all_objects(&next.model)?;
         next.current = next.current.min(next.plates.plates.len() - 1);
         next.sync_purge_tower()?;
+        let count = self.scene.plates.plates.len();
+        // An opened project brings the places of its towers along.
+        let opened = next.original.as_ref().map(std::sync::Arc::as_ptr)
+            != self.scene.original.as_ref().map(std::sync::Arc::as_ptr);
+        if next.plates.plates.len() > count && !opened {
+            next.default_towers(count, true)?;
+        }
         self.past.push(std::mem::replace(&mut self.scene, next));
+        self.settle(false);
         if self.past.len() > 64 {
             self.past.remove(0);
         }
         self.future.clear();
+        if opened {
+            self.past.clear();
+        }
         self.revision += 1;
         Ok(())
     }
@@ -215,6 +294,7 @@ impl Editor {
                         obj.volumes.len() == 1 && matches!(ext.as_str(), "obj" | "stl")
                     })
             }
+            "fill_copies" | "fill_instances" => self.fill_source().is_some(),
             "delete_plate" => self.scene.plates.plates.len() > 1,
             "add_instance" => self.scene.selected.len() == 1,
             "remove_instance" => {
@@ -247,37 +327,23 @@ impl Editor {
             _ => false,
         }
     }
+    /// Pastes the selection next to itself without touching the clipboard.
+    pub fn clone_selected(&mut self, times: usize) -> Result<(), String> {
+        let (objects, part) = self.scene.copies();
+        self.edit(|s| match &part {
+            Some(part) => s.paste_part(part, times),
+            None => s.paste_objects(&objects, times),
+        })
+    }
     pub fn command(&mut self, id: &str) -> Result<(), String> {
         self.end_drag();
         if !self.enabled(id) {
             return Err(format!("Unavailable: {id}"));
         }
         match id {
-            "undo" | "redo" => {
-                let (from, to) =
-                    if id == "undo" { (&mut self.past, &mut self.future) } else { (&mut self.future, &mut self.past) };
-                if let Some(s) = from.pop() {
-                    to.push(std::mem::replace(&mut self.scene, s));
-                    self.revision += 1;
-                }
-                return Ok(());
-            }
+            "undo" | "redo" => return self.step(id == "undo"),
             "copy" | "cut" => {
-                let focus = self.scene.focus();
-                self.clipboard.clear();
-                self.part_clipboard = None;
-                for &i in &self.scene.selected {
-                    let mut copy = self.scene.model.objects[i].clone();
-                    if copy.volumes.iter().any(|v| Some(v.id) == focus) {
-                        copy.volumes.retain(|v| Some(v.id) == focus);
-                        self.part_clipboard = Some(copy);
-                    } else {
-                        if copy.instances.iter().any(|v| Some(v.id) == focus) {
-                            copy.instances.retain(|v| Some(v.id) == focus);
-                        }
-                        self.clipboard.push(copy);
-                    }
-                }
+                (self.clipboard, self.part_clipboard) = self.scene.copies();
                 if id == "copy" {
                     return Ok(());
                 }
@@ -293,40 +359,43 @@ impl Editor {
                 return Ok(());
             }
             "paste" => {
-                if let Some(part) = &self.part_clipboard {
-                    let mut volume = part.duplicate().volumes.remove(0);
-                    return self.edit(|s| {
-                        let obj = &mut s.model.objects[*s.selected.first().ok_or("Select an object")?];
-                        let mut offset = volume.transform.offset();
-                        offset[0] += 10.;
-                        volume.transform.set_offset(offset);
-                        s.focus = Some(volume.id);
-                        obj.volumes.push(volume);
-                        Ok(())
-                    });
+                if let Some(part) = self.part_clipboard.clone() {
+                    return self.edit(|s| s.paste_part(&part, 1));
                 }
-                let objects: Vec<_> = self.clipboard.iter().map(ModelObject::duplicate).collect();
-                return self.edit(|s| {
-                    s.selected.clear();
-                    for mut o in objects {
-                        o.translate_instances([10., 10., 0.]);
-                        s.selected.insert(s.model.objects.len());
-                        s.model.objects.push(o);
-                    }
-                    Ok(())
-                });
+                let objects = self.clipboard.clone();
+                return self.edit(|s| s.paste_objects(&objects, 1));
             }
+            "clone_selected" => return self.clone_selected(1),
+            "arrange" => return self.arrange(None),
+            "new_project" => {
+                self.configure(|s| {
+                    *s = Scene::default();
+                    Ok(())
+                })?;
+                self.past.clear();
+                self.future.clear();
+                return Ok(());
+            }
+            "arrange_plate" => return self.arrange(Some(self.scene.current)),
+            "fill_copies" | "fill_instances" => return self.fill(id == "fill_instances"),
             _ => {}
         }
+        let orient = self.placement.orient;
         self.edit(|s| {
             match id {
-                "new_project" => *s = Scene::default(),
                 "add_plate" => {
                     s.current = s.plates.create_plate(&mut s.model, true)?;
                     s.selected.clear();
                 }
                 "delete_plate" => {
                     s.plates.delete_plate(&mut s.model, s.current)?;
+                    for key in ["wipe_tower_x", "wipe_tower_y"] {
+                        let mut v = s.config.floats(key).unwrap_or_default().to_vec();
+                        if v.len() > 1 && s.current < v.len() {
+                            v.remove(s.current);
+                            s.config.set(key, orca_config::Value::Floats(v)).map_err(|e| e.to_string())?;
+                        }
+                    }
                     s.selected.clear();
                 }
                 "rotate_selection_left" => s.transform(Tool::Rotate, 2, 45.),
@@ -373,28 +442,16 @@ impl Editor {
                         }
                     }
                 }
-                "clone_selected" => {
-                    let d = s.instance_offset();
-                    for i in std::mem::take(&mut s.selected) {
-                        let source = &s.model.objects[i];
-                        let mut o = source.duplicate();
-                        if let Some(n) = source.instances.iter().position(|v| Some(v.id) == s.focus) {
-                            o.instances = vec![o.instances.remove(n)];
-                        }
-                        o.translate_instances([d, d, 0.]);
-                        s.selected.insert(s.model.objects.len());
-                        s.model.objects.push(o);
-                    }
-                }
                 "toggle_printable" | "toggle_auto_drop" => {
                     let target = s.printable_target();
-                    let focus = s.focus();
+                    let chosen = s.chosen();
                     for &i in &s.selected {
                         let o = &mut s.model.objects[i];
                         if id == "toggle_printable" {
                             let printable = target.ok_or("Select an object")?;
-                            if let Some(inst) = o.instances.iter_mut().find(|v| Some(v.id) == focus) {
-                                inst.printable = printable;
+                            if o.instances.iter().any(|v| chosen.contains(&v.id)) {
+                                let own = o.instances.iter_mut().filter(|v| chosen.contains(&v.id));
+                                own.for_each(|v| v.printable = printable);
                             } else {
                                 for inst in &mut o.instances {
                                     inst.printable = printable;
@@ -410,22 +467,15 @@ impl Editor {
                     }
                 }
                 "delete_selected" | "cut" | "delete_all" => {
-                    if id != "delete_all"
-                        && let Some(f) = s.focus()
-                    {
-                        let o = &mut s.model.objects[*s.selected.first().unwrap()];
-                        if let Some(j) = o.volumes.iter().position(|v| v.id == f) {
-                            o.volumes.remove(j);
-                            if !o.volumes.iter().any(|v| v.is_model_part()) {
-                                return Err("Cannot delete the last part".into());
-                            }
-                            s.focus = None;
-                            return Ok(());
+                    if id != "delete_all" && s.focus().is_some() {
+                        let chosen = s.chosen();
+                        let i = *s.selected.first().unwrap();
+                        if s.model.objects[i].volumes.iter().any(|v| chosen.contains(&v.id)) {
+                            return s.delete_parts(i);
                         }
-                        if o.instances.len() > 1
-                            && let Some(j) = o.instances.iter().position(|v| v.id == f)
-                        {
-                            o.instances.remove(j);
+                        let o = &mut s.model.objects[i];
+                        if o.instances.iter().any(|v| !chosen.contains(&v.id)) {
+                            o.instances.retain(|v| !chosen.contains(&v.id));
                             s.focus = None;
                             return Ok(());
                         }
@@ -439,18 +489,6 @@ impl Editor {
                     }
                     s.selected.clear();
                 }
-                "arrange" | "arrange_plate" => {
-                    let opts = ArrangeOptions {
-                        allow_rotations: s.placement.rotations,
-                        allow_multicolor_oneplate: s.placement.multi,
-                        avoid_extrusion_cali_region: s.placement.avoid,
-                        align_to_y_axis: s.placement.align,
-                        purge_tower: true,
-                        plate_to_slice: if id == "arrange_plate" { s.current + 1 } else { 0 },
-                        ..Default::default()
-                    };
-                    arrange_cli(&mut s.model, &mut s.plates, &mut s.config, &opts).map_err(|e| e.message)?;
-                }
                 "orient" | "orient_plate" => {
                     let selected = if id == "orient_plate" { s.objects_on_plate() } else { s.selected.clone() };
                     for (i, o) in s.model.objects.iter_mut().enumerate() {
@@ -462,15 +500,8 @@ impl Editor {
                             {
                                 continue;
                             }
-                            let opt = &s.placement;
-                            let params = orca_arrange::OrientParams {
-                                overhang_angle: opt.angle,
-                                min_volume: opt.min_volume,
-                                use_low_angle_face: opt.low_angle,
-                                ..Default::default()
-                            };
                             let result =
-                                orca_arrange::orient_mesh(&o.mesh(), params).map_err(|_| "Could not orient mesh")?;
+                                orca_arrange::orient_mesh(&o.mesh(), orient).map_err(|_| "Could not orient mesh")?;
                             for volume in &mut o.volumes {
                                 volume.rotate(result.angle, result.axis);
                             }
@@ -486,45 +517,106 @@ impl Editor {
     }
 }
 
-#[derive(Default, PartialEq, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Tool {
-    #[default]
     Move,
     Rotate,
     Scale,
 }
+impl Tool {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Move => "gizmo_move",
+            Self::Rotate => "gizmo_rotate",
+            Self::Scale => "gizmo_scale",
+        }
+    }
+}
 impl Scene {
-    fn instance_offset(&self) -> f64 {
+    /// The selected objects, or one object holding only the selected part.
+    fn copies(&self) -> (Vec<ModelObject>, Option<ModelObject>) {
+        let (mut objects, mut part) = (vec![], None);
+        for &i in &self.selected {
+            let mut copy = self.model.objects[i].clone();
+            if copy.volumes.iter().any(|v| self.picks(v.id)) {
+                copy.volumes.retain(|v| self.picks(v.id));
+                part = Some(copy);
+            } else {
+                if copy.instances.iter().any(|v| self.picks(v.id)) {
+                    copy.instances.retain(|v| self.picks(v.id));
+                }
+                objects.push(copy);
+            }
+        }
+        (objects, part)
+    }
+    pub(crate) fn instance_offset(&self) -> f64 {
         0.05 * self.plates.size[0].max(self.plates.size[1])
     }
     pub fn objects_on_plate(&self) -> BTreeSet<usize> {
         self.plates.plates[self.current].instances().map(|k| k.0).collect()
     }
+    /// `ObjectList::del_subobject_from_object` for the selected parts, last first until one is refused.
+    pub(crate) fn delete_parts(&mut self, object: usize) -> Result<(), String> {
+        let chosen = self.chosen();
+        let o = &mut self.model.objects[object];
+        let before = o.volumes.len();
+        for k in (0..before).rev() {
+            if !chosen.contains(&o.volumes[k].id) {
+                continue;
+            }
+            if o.volumes[k].is_model_part() && o.volumes.iter().filter(|v| v.is_model_part()).count() == 1 {
+                break;
+            }
+            o.volumes.remove(k);
+        }
+        if o.volumes.len() == before {
+            return Err("Deleting the last solid part is not allowed.".into());
+        }
+        // The only part left hands its settings to the object.
+        if let [last] = &mut o.volumes[..] {
+            let own = std::mem::take(&mut last.config);
+            o.config.apply(&own, true).map_err(|e| e.to_string())?;
+        }
+        o.ensure_on_bed(false);
+        self.focus = None;
+        Ok(())
+    }
     /// One instance is selected, and it is not a part of a cut object.
     pub fn can_mirror(&self) -> bool {
         let [i] = self.selected.iter().copied().collect::<Vec<_>>()[..] else { return false };
         let o = &self.model.objects[i];
-        o.cut_id.is_none() && (o.instances.len() == 1 || o.instances.iter().any(|v| Some(v.id) == self.focus()))
+        let copies = o.instances.iter().filter(|v| self.picks(v.id)).count();
+        o.cut_id.is_none() && (copies == 1 || copies == 0 && o.instances.len() == 1)
     }
-    /// `Selection::mirror` about the middle of the selected instance, or part of it.
+    /// `Selection::mirror` about the middle of the selected instance, or of the parts selected in it.
     pub fn mirror(&mut self, axis: usize) -> Result<(), String> {
-        let focus = self.focus();
+        let chosen = self.chosen();
         let o = &mut self.model.objects[*self.selected.first().ok_or("Select an object first.")?];
-        let one = o.instances.iter().position(|v| Some(v.id) == focus).unwrap_or(0);
-        let part = o.volumes.iter().position(|v| Some(v.id) == focus);
+        let one = o.instances.iter().position(|v| chosen.contains(&v.id)).unwrap_or(0);
+        let parts: Vec<_> = (0..o.volumes.len()).filter(|&p| chosen.contains(&o.volumes[p].id)).collect();
         let old = o.instances.get(one).ok_or("Missing instance")?.transform;
-        let bounds = match part {
-            Some(p) => orca_mesh::TriangleMesh::new((*o.volumes[p].mesh).clone())
-                .transformed_bounding_box(old.compose(o.volumes[p].transform)),
-            None => o.instance_bounding_box(&o.instances[one], false),
+        let bounds = if parts.is_empty() {
+            o.instance_bounding_box(&o.instances[one], false)
+        } else {
+            let mut all = orca_geometry::BoundingBoxf3::default();
+            for &p in &parts {
+                let b = orca_mesh::TriangleMesh::new((*o.volumes[p].mesh).clone())
+                    .transformed_bounding_box(old.compose(o.volumes[p].transform));
+                all.merge(b.min);
+                all.merge(b.max);
+            }
+            all
         };
         let mut mirror = Transformation::default();
         mirror.matrix[axis][axis] = -1.;
         mirror.matrix[axis][3] = bounds.min[axis] + bounds.max[axis];
         let low: Vec<_> = o.instances.iter().map(|i| o.instance_bounding_box(i, false).min[2]).collect();
-        if let Some(p) = part {
-            let t = &mut o.volumes[p].transform;
-            *t = old.inverse().compose(mirror).compose(old).compose(*t);
+        if !parts.is_empty() {
+            for p in parts {
+                let t = &mut o.volumes[p].transform;
+                *t = old.inverse().compose(mirror).compose(old).compose(*t);
+            }
         } else {
             let new = mirror.compose(old);
             for (i, instance) in o.instances.iter_mut().enumerate() {
@@ -572,41 +664,17 @@ impl Scene {
         let low = |i: usize| self.plates.shapes.bed.iter().map(|p| p[i]).reduce(f64::min).unwrap_or(0.);
         [x + low(0) + w / 2., y + low(1) + h / 2., 0.]
     }
+    /// Moves by mm, turns by degrees or grows by percent.
     pub fn transform(&mut self, tool: Tool, axis: usize, delta: f64) {
-        let focus = self.focus();
-        for &i in &self.selected {
-            let o = &mut self.model.objects[i];
-            let part = o.volumes.iter().position(|v| Some(v.id) == focus);
-            let one = o.instances.iter().any(|v| Some(v.id) == focus);
-            let targets = o
-                .instances
-                .iter_mut()
-                .filter(|v| part.is_none() && (!one || Some(v.id) == focus))
-                .map(|v| &mut v.transform)
-                .chain(o.volumes.iter_mut().filter(|v| Some(v.id) == focus).map(|v| &mut v.transform));
-            for t in targets {
-                match tool {
-                    Tool::Move => {
-                        let mut v = t.offset();
-                        v[axis] += delta;
-                        t.set_offset(v);
-                    }
-                    Tool::Rotate => {
-                        let mut v = t.decompose().map_or([0.; 3], |d| d.angles());
-                        v[axis] += delta.to_radians();
-                        t.set_rotation(v);
-                    }
-                    Tool::Scale => {
-                        let mut v = t.decompose().map_or([1.; 3], |d| d.scaling_factor());
-                        v[axis] = (v[axis] + delta / 100.).max(0.001);
-                        t.set_scaling_factor(v);
-                    }
-                }
-            }
-            if tool != Tool::Move && part.is_none() && !one {
-                o.ensure_on_bed(false);
-            }
+        use crate::manipulation::Space::World;
+        let Some(places) = self.places() else { return };
+        let by = glam::DVec3::AXES[axis];
+        match tool {
+            Tool::Move => self.translate(&places, by * delta, World),
+            Tool::Rotate => self.rotate(&places, (by * delta.to_radians()).into(), World, false),
+            Tool::Scale => self.resize(&places, (by * delta / 100. + 1.).into(), glam::DVec3::ZERO, World),
         }
+        self.land(&places, tool);
     }
 }
 
@@ -616,8 +684,12 @@ impl Scene {
         if next.size.iter().any(|x| !x.is_finite() || *x <= 0.) {
             return Err("Invalid bed dimensions".into());
         }
+        let changed = next.size != self.plates.size
+            || next.shapes.bed != self.plates.shapes.bed
+            || next.shapes.areas != self.plates.shapes.areas;
         self.plates.set_shapes(next.shapes);
-        self.plates.reset_size(&mut self.model, next.size, true)
+        self.plates.reset_size(&mut self.model, next.size, true)?;
+        if changed { self.default_towers(0, true) } else { Ok(()) }
     }
 }
 

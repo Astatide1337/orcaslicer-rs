@@ -89,7 +89,8 @@ impl Grouping {
         if self.revision != e.revision {
             return Err("Project changed while editing settings".into());
         }
-        e.edit(|s| {
+        let global = matches!(self.scope, Scope::Global);
+        let apply = |s: &mut crate::scene::Scene| {
             if let Some(enabled) = self.smart {
                 s.config.insert("has_filament_switcher", Value::Bool(true));
                 s.config.insert("enable_filament_dynamic_map", Value::Bool(enabled));
@@ -117,7 +118,8 @@ impl Grouping {
                 Scope::Plate(i) => apply(&mut s.plates.plates[i].config),
                 Scope::All => s.plates.plates.iter_mut().try_for_each(|p| apply(&mut p.config)),
             }
-        })
+        };
+        if global { e.configure(apply) } else { e.edit(apply) }
     }
 
     fn manual(&mut self, ui: &mut Ui, cat: &Language, c: &DynamicConfig) -> bool {

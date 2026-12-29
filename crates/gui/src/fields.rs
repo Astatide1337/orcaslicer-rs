@@ -160,7 +160,7 @@ impl Change {
         if edits.is_empty() {
             return Ok(None);
         }
-        editor.edit(|s| {
+        let apply = |s: &mut Scene| {
             let target = self.scope.target(s).ok_or("Missing object")?;
             for (k, v) in edits {
                 if let Some(v) = v {
@@ -173,7 +173,8 @@ impl Change {
                 s.refresh_bed()?;
             }
             Ok(())
-        })?;
+        };
+        if global { editor.configure(apply) } else { editor.edit(apply) }?;
         Ok(None)
     }
 }
@@ -212,8 +213,26 @@ mod tests {
         assert!(pending.commit(&mut e).unwrap().is_none());
         assert_eq!(e.scene.config.int("wall_loops"), Some(1));
         assert_eq!(e.scene.config.int("top_shell_layers"), Some(0));
+        assert!(!e.enabled("undo"));
+    }
+    #[test]
+    fn undo_leaves_the_settings_alone() {
+        let mut e = Editor::default();
+        let path = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+        e.load(path).unwrap();
+        e.load(path).unwrap();
+        assert!(change(&e, Scope::Global, "wall_loops", "7").commit(&mut e).unwrap().is_none());
+        assert!(change(&e, Scope::Global, "printable_height", "123").commit(&mut e).unwrap().is_none());
         e.command("undo").unwrap();
-        assert!(old.diff(&e.scene.config).is_empty());
+        assert_eq!(e.scene.model.objects.len(), 1);
+        assert_eq!(e.scene.config.int("wall_loops"), Some(7));
+        assert_eq!(e.scene.plates.size[2], 123.);
+        // The step back can still be taken again, and a new project ends the history.
+        assert!(change(&e, Scope::Global, "wall_loops", "5").commit(&mut e).unwrap().is_none());
+        e.command("redo").unwrap();
+        assert_eq!((e.scene.model.objects.len(), e.scene.config.int("wall_loops")), (2, Some(5)));
+        e.command("new_project").unwrap();
+        assert!(!e.enabled("undo"));
     }
     #[test]
     fn part_reset_restores_object_inheritance() {

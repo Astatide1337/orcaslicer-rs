@@ -11,6 +11,7 @@ mod command;
 pub use camera::CameraState;
 mod decoder;
 mod dialogs;
+mod errors;
 mod inventory;
 mod job;
 pub mod lan_controls;
@@ -37,6 +38,7 @@ pub use command::{
     Transport,
 };
 pub use dialogs::{drying_error, skip_objects};
+pub use errors::{ErrorActions, Reply};
 pub use inventory::{AmsDrying, AmsInventory, AmsStation, AmsTray, backup_tray_ids};
 pub use job::PrintParams;
 pub use mapping::{Assignment, Filament, MappingOptions, Station, Tray, ams_filament_mapping};

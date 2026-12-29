@@ -2,30 +2,6 @@
 use super::*;
 use orca_config::{DynamicConfig, Value, defs::PRINT_CONFIG, imex};
 use widgets::{Edit, Field};
-#[derive(Clone)]
-pub(super) struct Placement {
-    pub rotations: bool,
-    pub multi: bool,
-    pub avoid: bool,
-    pub align: Option<bool>,
-    pub angle: f64,
-    pub min_volume: bool,
-    pub low_angle: bool,
-}
-impl Default for Placement {
-    fn default() -> Self {
-        let p = orca_arrange::OrientParams::default();
-        Self {
-            rotations: false,
-            multi: true,
-            avoid: false,
-            align: None,
-            angle: 60.,
-            min_volume: p.min_volume,
-            low_angle: p.use_low_angle_face,
-        }
-    }
-}
 #[derive(Default)]
 pub(super) struct Panels {
     pub request: Option<usize>,
@@ -228,23 +204,11 @@ impl App {
                 self.prepare.panels.request = Some(s.current);
                 ui.close();
             }
-            ui.menu_button(cat.tr("Arrange"), |ui| {
-                let options = &mut s.placement;
-                ui.checkbox(&mut options.rotations, cat.tr("Enable rotation"));
-                ui.checkbox(&mut options.multi, cat.tr("Allow multiple materials on same plate"));
-                ui.checkbox(&mut options.avoid, cat.tr("Avoid extrusion calibration region"));
-                ui.horizontal(|ui| {
-                    ui.label(cat.tr("Align to Y axis"));
-                    for (name, v) in [("Default", None), ("Yes", Some(true)), ("No", Some(false))] {
-                        ui.selectable_value(&mut options.align, v, cat.tr(name));
-                    }
-                });
-            });
             ui.menu_button(cat.tr("Auto orientation"), |ui| {
-                let options = &mut s.placement;
-                ui.add(Slider::new(&mut options.angle, 0.0..=90.).text(cat.tr("Overhang angle")).suffix("°"));
+                let options = &mut self.editor.placement.orient;
+                ui.add(Slider::new(&mut options.overhang_angle, 0.0..=90.).text(cat.tr("Overhang angle")).suffix("°"));
                 ui.checkbox(&mut options.min_volume, cat.tr("Minimize support volume"));
-                ui.checkbox(&mut options.low_angle, cat.tr("Consider low angle faces"));
+                ui.checkbox(&mut options.use_low_angle_face, cat.tr("Consider low angle faces"));
             });
             if ui.add_enabled(s.selected.len() == 1, Button::new(cat.tr("Variable layer height"))).clicked() {
                 match layers::Layers::start(s) {

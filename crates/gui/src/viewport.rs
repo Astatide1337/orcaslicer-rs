@@ -14,14 +14,14 @@ impl App {
                 ("arrange", "Arrange", "arrange"),
             ] {
                 let image = self.icon(&format!("toolbar_{icon}{}", if self.dark { "_dark" } else { "" }));
-                if ui
-                    .add_enabled(
-                        self.enabled(id),
-                        Button::opt_image_and_text(image, Some(self.tr(name).into())).min_size(vec2(0., 32.)),
-                    )
-                    .clicked()
-                {
+                let button = Button::opt_image_and_text(image, Some(self.tr(name).into())).min_size(vec2(0., 32.));
+                let button = ui.add_enabled(self.enabled(id), button);
+                if button.clicked() {
                     self.action(id, ui.ctx());
+                }
+                if id == "arrange" {
+                    let menu = Popup::context_menu(&button).close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+                    menu.show(|ui| self.arrange_menu(ui));
                 }
             }
             self.placement_controls(ui);
@@ -101,7 +101,19 @@ impl App {
         } else {
             false
         };
+        let held = !plane
+            && !ears
+            && self.prepare.start.is_none()
+            && self.prepare.window().is_none()
+            && self.prepare.brush.is_none()
+            && {
+                let m = cam.matrix(size);
+                self.drag_parts(ui, &r, m)
+            };
+        let cam = &mut self.camera;
+        let scene = &mut self.editor.scene;
         if !plane
+            && !held
             && self.prepare.start.is_none()
             && (r.dragged_by(PointerButton::Middle) || self.prepare.brush.is_none() && !ears && r.dragged())
         {
@@ -141,11 +153,26 @@ impl App {
             && let Some(pos) = r.interact_pointer_pos()
         {
             let p = (pos - rect.center()) / rect.size();
-            if !ui.input(|i| i.modifiers.command) {
+            let keys = ui.input(|i| i.modifiers);
+            let hit = painting::hit(scene, m, V2::new(2. * p.x, -2. * p.y));
+            // Alt selects a part. Ctrl adds to the parts or copies of one object that are selected already.
+            let part = hit.filter(|h| {
+                let o = &scene.model.objects[h.object];
+                let parts = scene.selected.contains(&h.object) && o.volumes.iter().any(|v| scene.picks(v.id));
+                o.volumes.len() > 1 && (keys.alt || keys.command && parts)
+            });
+            if !keys.command && part.is_none() {
                 scene.focus = None;
                 scene.selected.clear();
             }
-            if let Some(hit) = painting::hit(scene, m, V2::new(2. * p.x, -2. * p.y)) {
+            if let Some(hit) = part {
+                let o = &scene.model.objects[hit.object];
+                let (object, id) = (o.id, o.volumes[hit.volume].id);
+                scene.choose(hit.object, id, keys.command);
+                self.settings.scope = scene
+                    .focus()
+                    .map_or(crate::fields::Scope::Object(object), |v| crate::fields::Scope::Part(object, v));
+            } else if let Some(hit) = hit {
                 let i = hit.object;
                 let o = &scene.model.objects[i];
                 scene.focus = (o.instances.len() > 1).then_some(o.instances[hit.instance].id);
@@ -230,42 +257,36 @@ impl App {
                 self.prepare.start = None;
             }
         }
-        if let Some(&i) = scene.selected.first() {
-            let bounds = scene.model.objects[i].bounding_box_exact();
-            let center = Vec3::from_array(bounds.center().map(|x| x as f32));
-            let start = project(center);
-            let mut edit = None;
-            for (axis, color) in [Color32::RED, Color32::from_rgb(29, 165, 65), Color32::BLUE].into_iter().enumerate() {
-                let direction = project(center + Vec3::AXES[axis]) - start;
-                if direction.length() < 0.05 {
-                    continue;
-                }
-                let unit = direction.normalized();
-                let end =
-                    project(center + Vec3::AXES[axis] * (bounds.size()[axis] as f32 * 0.5 + 20. / cam.zoom as f32));
-                let handle =
-                    ui.interact(Rect::from_center_size(end, Vec2::splat(20.)), Id::new(("axis", axis)), Sense::drag());
-                let painter = ui.painter_at(rect);
-                painter.line_segment([start, end], Stroke::new(2., color));
-                match self.tool {
-                    Tool::Move => painter.arrow(end - unit * 18., unit * 18., Stroke::new(3., color)),
-                    Tool::Rotate => {
-                        painter.circle_stroke(end, 7., Stroke::new(3., color));
-                    }
-                    Tool::Scale => {
-                        painter.rect_filled(Rect::from_center_size(end, Vec2::splat(13.)), 1., color);
-                    }
-                }
-                if handle.dragged() {
-                    let scale = if self.tool == Tool::Move { direction.length() } else { 1. };
-                    edit = Some((axis, (handle.drag_delta().dot(unit) / scale) as f64));
+        if let Some(around) = scene.frame(manipulation::Space::World) {
+            // `Selection::render_bounding_box`: the corners of the box around the selection.
+            let [low, high] = [around.center - around.half, around.center + around.half].map(|p| p.as_vec3());
+            let painter = ui.painter_at(rect);
+            for corner in 0..8 {
+                let upper = [corner & 1 != 0, corner & 2 != 0, corner & 4 != 0];
+                let at = Vec3::from_array(std::array::from_fn(|k| if upper[k] { high[k] } else { low[k] }));
+                for (k, up) in upper.into_iter().enumerate() {
+                    let step = 0.2 * (high[k] - low[k]) * if up { -1. } else { 1. };
+                    let line = [at, at + Vec3::AXES[k] * step].map(project);
+                    painter.line_segment(line, Stroke::new(1., Color32::WHITE));
                 }
             }
-            if let Some((axis, delta)) = edit
-                && let Err(e) = self.editor.transform(self.tool, axis, delta, true)
-            {
-                self.message = e;
+            // Parts that may float have an arrow below each corner.
+            if !scene.selected.iter().all(|&i| scene.model.objects[i].auto_drop) {
+                for (x, y) in [(low.x, low.y), (high.x, low.y), (high.x, high.y), (low.x, high.y)] {
+                    let tip = Vec3::new(x, y, low.z - 1.);
+                    let inward = |v: f32, low: f32| if v == low { 2. } else { -2. };
+                    let ends = [
+                        Vec3::new(0., 0., -5.),
+                        Vec3::new(inward(x, low.x), 0., -2.),
+                        Vec3::new(0., inward(y, low.y), -2.),
+                    ];
+                    for end in ends {
+                        painter.line_segment([tip, tip + end].map(project), Stroke::new(1., Color32::WHITE));
+                    }
+                }
             }
         }
+        self.tool_canvas(ui, rect, m);
+        self.tool_window(ui.ctx(), rect);
     }
 }

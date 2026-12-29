@@ -330,7 +330,7 @@ impl App {
             return Ok(());
         }
         let artwork = self.settings.bundle.as_ref().and_then(|b| settings::artwork(&self.root, b, &c));
-        self.editor.edit(|s| {
+        self.editor.configure(|s| {
             s.config = c;
             s.artwork = artwork;
             s.refresh_bed()

@@ -1,7 +1,10 @@
 //! NotificationManager.cpp. Keep links and their scene revision together.
-use super::*;
+use super::{
+    drives::{self, Drive},
+    *,
+};
 use orca_slicer::print::{Print, validate::Target};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 pub(super) mod hints;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -10,6 +13,7 @@ enum Level {
     #[expect(dead_code, reason = "the original switches this notification off")]
     Hint,
     Regular,
+    #[expect(dead_code, reason = "notices of this kind are not shown yet")]
     PrintInfo,
     PrintInfoShort,
     Important,
@@ -42,7 +46,7 @@ pub(super) struct Jump {
 enum Action {
     #[default]
     None,
-    Export(PathBuf, Option<PathBuf>),
+    Export(PathBuf, Option<Drive>),
     Jump(Jump),
 }
 struct Notice {
@@ -64,6 +68,7 @@ impl Notice {
 #[derive(Default)]
 pub(super) struct Manager {
     items: Vec<Notice>,
+    checked: Option<(Instant, Vec<Drive>)>,
     pub tips: hints::Tips,
 }
 impl Manager {
@@ -76,13 +81,36 @@ impl Manager {
         self.items.sort_by_key(|n| n.level);
     }
     pub fn exported(&mut self, path: &Path) {
-        let mount = removable(path);
+        let mount = drives::holding(path, &drives::mounted());
         self.push(
             Level::Important,
             format!("Exported successfully\n{}", path.display()),
             Action::Export(path.into(), mount),
             None,
         );
+    }
+    /// An export on a drive that was unplugged or unmounted elsewhere can no longer be opened or ejected.
+    fn watch_drives(&mut self, ctx: &Context) {
+        const PAUSE: Duration = Duration::from_secs(2);
+        let on_drive = |n: &Notice| matches!(n.action, Action::Export(_, Some(_)));
+        if !self.items.iter().any(on_drive) {
+            self.checked = None;
+            return;
+        }
+        ctx.request_repaint_after(PAUSE);
+        if self.checked.as_ref().is_none_or(|(at, _)| at.elapsed() >= PAUSE) {
+            let drives = drives::mounted();
+            if self.checked.take().is_some_and(|(_, before)| before != drives) {
+                self.items.retain(|n| !on_drive(n));
+            }
+            self.checked = Some((Instant::now(), drives));
+        }
+    }
+    pub fn regular(&mut self, text: String) {
+        self.push(Level::Regular, text, Action::None, None);
+    }
+    pub fn error(&mut self, text: String) {
+        self.push(Level::Error, text, Action::None, None);
     }
     pub fn warn(&mut self, text: String) {
         self.push(Level::Warning, text, Action::None, None);
@@ -120,16 +148,6 @@ impl Manager {
     pub fn failed(&mut self, text: String, revision: u64) {
         self.issue(revision, text, Jump::default(), false);
     }
-}
-fn removable(path: &Path) -> Option<PathBuf> {
-    // Linux desktop automount roots. Do not offer eject on the root file system.
-    let path = path.canonicalize().ok()?;
-    std::fs::read_to_string("/proc/self/mountinfo")
-        .ok()?
-        .lines()
-        .filter_map(|row| Some(PathBuf::from(row.split_whitespace().nth(4)?.replace("\\040", " "))))
-        .filter(|p| (p.starts_with("/run/media") || p.starts_with("/media")) && path.starts_with(p))
-        .max_by_key(|p| p.components().count())
 }
 pub(super) fn validate(s: &scene::Scene) -> Result<Vec<(String, Jump)>, (String, Jump)> {
     if let Some((setting, message)) = s.config.validate(false).into_iter().next() {
@@ -197,6 +215,7 @@ impl App {
             manager.push(level, text, Action::None, None);
         }
         manager.items.retain(|n| n.revision.is_none_or(|r| r == self.editor.revision));
+        manager.watch_drives(ctx);
         if manager.items.is_empty() && self.job.is_none() {
             return;
         }
@@ -255,11 +274,10 @@ impl App {
                                                 }
                                             }
                                             Action::Export(_, mount) => {
-                                                if let Some(path) = mount
+                                                if let Some(drive) = mount
                                                     && ui.button(cat.tr("Eject")).clicked()
                                                 {
-                                                    eject = Some(path.clone());
-                                                    close = Some(i);
+                                                    eject = Some(drive.clone());
                                                 }
                                             }
                                         }
@@ -303,12 +321,18 @@ impl App {
         if job.is_some() || manager.items.iter().any(|n| n.level.seconds() > 0) {
             ctx.request_repaint_after(Duration::from_millis(if job.is_some() { 32 } else { 100 }));
         }
-        if let Some(path) = eject {
-            match std::process::Command::new("gio").args(["mount", "-e"]).arg(path).output() {
-                Ok(r) if r.status.success() => manager.push(Level::PrintInfo, "Ejected".into(), Action::None, None),
-                Ok(r) => self.message = String::from_utf8_lossy(&r.stderr).into_owned(),
-                Err(e) => self.message = e.to_string(),
-            }
+        if let Some(drive) = eject {
+            let texts = if drives::eject(&drive) {
+                manager.items.retain(|n| !matches!(n.action, Action::Export(..)));
+                (
+                    Level::Regular,
+                    "Successfully unmounted. The device %s (%s) can now be safely removed from the computer.",
+                )
+            } else {
+                (Level::Error, "Ejecting of device %s (%s) has failed.")
+            };
+            let text = cat.tr(texts.1).replacen("%s", &drive.name, 1).replacen("%s", &drive.path.to_string_lossy(), 1);
+            manager.push(texts.0, text, Action::None, None);
         }
         match action {
             Action::Jump(j) => self.jump(j),

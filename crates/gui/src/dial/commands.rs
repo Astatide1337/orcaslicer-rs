@@ -10,18 +10,7 @@ pub struct Command {
     files: &'static str,
 }
 /// Commands of the original whose function this program does not have yet. The list leaves them out.
-pub const MISSING: [&str; 10] = [
-    "sync_ams",
-    "preset_bundle",
-    "sync_presets",
-    "help_migrate_filament_presets",
-    "help_network_test",
-    "help_benchmark_3d_scene",
-    "refresh_plugins",
-    "install_plugin",
-    "install_local_plugin",
-    "reset_window_layout",
-];
+pub const MISSING: [&str; 4] = ["sync_ams", "preset_bundle", "sync_presets", "install_plugin"];
 pub fn catalogue() -> impl Iterator<Item = Command> {
     include_str!("commands.tsv").lines().map(|line| {
         let mut f = line.split('\t');
@@ -295,6 +284,12 @@ impl App {
             "open_wiki" => ctx.open_url(OpenUrl::new_tab("https://www.orcaslicer.com/wiki/")),
             "open_youtube" => ctx.open_url(OpenUrl::new_tab("https://www.youtube.com/@OfficialOrcaSlicer/videos")),
             "open_plugins" => self.open_plugins(),
+            "refresh_plugins" => self.refresh_plugins(),
+            "install_local_plugin" => self.install_local_plugin(),
+            "help_migrate_filament_presets" => self.check_filament_migration(true),
+            "help_benchmark_3d_scene" => self.start_benchmark(),
+            "help_network_test" => self.open_network_test(),
+            "reset_window_layout" => self.reset_window_layout(ctx),
             _ => return Some("Unknown command."),
         }
         None

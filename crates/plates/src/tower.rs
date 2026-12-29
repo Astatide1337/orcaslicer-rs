@@ -164,6 +164,18 @@ impl PartPlate {
         })
     }
 }
+impl PartPlate {
+    /// How far a tower that is being dragged has to move back, from its corners on the bed.
+    pub fn hold_tower(&self, min: [f64; 2], max: [f64; 2]) -> [f64; 2] {
+        let s = self.scale;
+        let mut bed = self.get_shared_printable_polygon();
+        if bed.points.is_empty() {
+            bed = self.volume.polygon.clone();
+        }
+        let tower = BoundingBox::new(Point::new_scale(s, min[0], min[1]), Point::new_scale(s, max[0], max[1]));
+        move_inside(tower, bed, s.scaled(1.), s).map(f64::from)
+    }
+}
 impl PartPlateList {
     pub fn set_default_wipe_tower_pos_for_plate(
         &self,

@@ -393,7 +393,7 @@ impl App {
                     moves.extend((at..names.len()).map(|i| (i, i + added)));
                 }
             }
-            self.editor.edit(|scene| {
+            self.editor.configure(|scene| {
                 if let Some(slot) = deleted {
                     let remap = |config: &mut orca_config::DynamicConfig| {
                         if let Some(id) = config.int("extruder").filter(|&id| id > 0)

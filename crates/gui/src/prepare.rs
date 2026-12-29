@@ -19,9 +19,9 @@ pub(super) struct Prepare {
     pub pending: Option<edit_worker::Pending>,
     pub ear_drag: Option<ears::Drag>,
     pub operation: Option<(usize, u64, operations::Operation)>,
-    #[cfg(test)]
-    pub x_field: Option<Id>,
     pub start: Option<Pos2>,
+    pub drag: Option<prime_tower::Drag>,
+    pub tools: manipulation::tools::Tools,
 }
 
 pub(super) fn shortcut(chord: &str) -> Option<Key> {
@@ -48,9 +48,15 @@ pub(super) fn shortcut(chord: &str) -> Option<Key> {
 }
 
 impl App {
+    /// The sidebar in its first width and shown.
+    pub fn reset_window_layout(&mut self, ctx: &Context) {
+        ctx.data_mut(|d| d.remove::<containers::panel::PanelState>(Id::new("sidebar")));
+        self.prepare.collapsed = false;
+    }
     pub(super) fn objects(&mut self, ui: &mut Ui) {
         let mut command = None;
         let reload = self.editor.enabled("reload_from_disk");
+        let fillable = self.editor.enabled("fill_copies");
         let mut choices = tree::Choices::new(self);
         let scene = &mut self.editor.scene;
         let side = scene.primitive_side();
@@ -213,6 +219,24 @@ impl App {
                                         ui.close();
                                     }
                                 }
+                                for (id, name, about) in [
+                                    (
+                                        "fill_copies",
+                                        "Fill bed with copies",
+                                        "Fill the remaining area of bed with copies of the selected object",
+                                    ),
+                                    (
+                                        "fill_instances",
+                                        "Fill bed with instances",
+                                        "Fill the remaining area of bed with instances of the selected object",
+                                    ),
+                                ] {
+                                    let button = ui.add_enabled(fillable, Button::new(self.cat.tr(name)));
+                                    if button.on_hover_text(self.cat.tr(about)).clicked() {
+                                        command = Some(id);
+                                        ui.close();
+                                    }
+                                }
                                 let fit = Button::new(self.cat.tr("Scale to build volume"));
                                 if ui
                                     .add_enabled(scene.can_fit(), fit)
@@ -229,8 +253,10 @@ impl App {
                                 })
                                 .inner
                             {
-                                scene.selected = [i].into();
-                                scene.focus = focus;
+                                match focus {
+                                    Some(id) => scene.choose(i, id, ui.input(|i| i.modifiers.command)),
+                                    None => (scene.selected, scene.focus) = ([i].into(), None),
+                                }
                                 self.view = None;
                                 self.prepare.object_focus = true;
                             }
@@ -313,52 +339,6 @@ impl App {
             ui.separator();
             ui.strong(self.tr("Objects"));
             self.objects(ui);
-            ui.separator();
-            if !self.editor.scene.selected.is_empty() {
-                let tool = self.tool;
-                ui.strong(self.tr(match tool {
-                    Tool::Move => "Move",
-                    Tool::Rotate => "Rotate",
-                    Tool::Scale => "Scale",
-                }));
-                for (axis, label) in ["X", "Y", "Z"].into_iter().enumerate() {
-                    let i = *self.editor.scene.selected.first().unwrap();
-                    let Some(inst) = self.editor.scene.model.objects[i].instances.first() else { continue };
-                    let obj = &self.editor.scene.model.objects[i];
-                    let focus = self.editor.scene.focus();
-                    let t = obj
-                        .volumes
-                        .iter()
-                        .find(|v| Some(v.id) == focus)
-                        .map(|v| v.transform)
-                        .or_else(|| obj.instances.iter().find(|v| Some(v.id) == focus).map(|v| v.transform))
-                        .unwrap_or(inst.transform);
-                    let Some(d) = t.decompose() else { continue };
-                    let (v, unit) = match tool {
-                        Tool::Move if self.desktop.flag("use_inches") => (t.offset()[axis] / 25.4, " in"),
-                        Tool::Move => (t.offset()[axis], " mm"),
-                        Tool::Rotate => (d.angles()[axis].to_degrees(), "°"),
-                        Tool::Scale => (d.scaling_factor()[axis] * 100., "%"),
-                    };
-                    let mut next = v;
-                    let response =
-                        ui.add(DragValue::new(&mut next).speed(0.2).prefix(format!("{label}   ")).suffix(unit));
-                    #[cfg(test)]
-                    if axis == 0 {
-                        self.prepare.x_field = Some(response.id);
-                    }
-                    if response.changed()
-                        && let Err(e) = self.editor.transform(
-                            tool,
-                            axis,
-                            (next - v) * if unit == " in" { 25.4 } else { 1. },
-                            response.dragged(),
-                        )
-                    {
-                        self.message = e;
-                    }
-                }
-            }
             ui.separator();
             self.settings_panel(ui);
         });

@@ -1,6 +1,6 @@
 use super::*;
 use crate::profiles::Dialog;
-fn test_app(dir: &std::path::Path) -> Result<App> {
+pub(crate) fn test_app(dir: &std::path::Path) -> Result<App> {
     let mut app = App::new(dir);
     assert!(app.desktop.start(dir, &[])?);
     app.start_profiles()?;
@@ -138,13 +138,11 @@ fn selected_changes_only_are_saved() -> Result<()> {
     let Dialog::Unsaved(_, _, keys) = &mut dialog else { panic!("missing unsaved changes") };
     assert!(keys.remove("top_shell_layers"));
     app.answer_profile(dialog, "Save")?;
-    let mut save = app.settings.profiles.modal.take().unwrap();
-    let Dialog::Save(_, name, _) = &mut save else { panic!("missing save dialog") };
-    *name = "Seven".into();
-    app.answer_profile(save, "Save")?;
+    // The user's own preset takes the changes without asking for a name.
+    assert!(app.settings.profiles.modal.is_none());
     let collection = &app.settings.bundle.as_ref().unwrap().prints;
     assert_eq!(collection.selected()?.name, "High strength");
-    let saved = &collection.find("Seven").unwrap().config;
+    let saved = &collection.find("Standard").unwrap().config;
     assert_eq!(saved.int("wall_loops"), Some(7));
     assert_eq!(saved.int("top_shell_layers"), Some(old));
     Ok(())

@@ -95,6 +95,9 @@ pub struct MachineStatus {
     pub supports_modern_calibration: bool,
     pub supports_nozzle_rack: bool,
     pub job: BTreeMap<String, Value>,
+    /// Answers to our commands, until the window takes them.
+    #[serde(skip)]
+    pub replies: Vec<crate::Reply>,
 }
 
 impl MachineStatus {
@@ -167,6 +170,7 @@ impl MachineStatus {
                 }
             }
         }
+        self.replies.extend(crate::errors::replies(&message));
         let print = &message["print"];
         if print["command"] == "push_status" {
             self.camera_state.apply(print, now);
@@ -370,9 +374,16 @@ impl MachineStatus {
         if let Some(trays) = print.get("vir_slot").filter(|value| value.is_array()).or_else(|| print.get("vt_tray")) {
             self.external_trays.clone_from(trays);
         }
-        for key in
-            ["project_id", "profile_id", "subtask_id", "gcode_file", "subtask_name", "layer_num", "total_layer_num"]
-        {
+        for key in [
+            "project_id",
+            "profile_id",
+            "subtask_id",
+            "job_id",
+            "gcode_file",
+            "subtask_name",
+            "layer_num",
+            "total_layer_num",
+        ] {
             if let Some(value) = print.get(key) {
                 self.job.insert(key.into(), value.clone());
             }
@@ -396,7 +407,7 @@ fn temperatures(print: &Value, target: &mut [f32; 2], names: [&str; 2]) {
     }
 }
 
-fn int(value: &Value) -> Option<i32> {
+pub(crate) fn int(value: &Value) -> Option<i32> {
     value.as_i64().map(|n| n as i32).or_else(|| value.as_u64().map(|n| n as i32))
 }
 

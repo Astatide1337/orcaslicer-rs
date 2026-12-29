@@ -105,6 +105,12 @@ fn run(s: &str) -> Value {
         })
         .unwrap();
         let rows = |r: &Vec<ToolChangeResult>| r.iter().map(change).collect::<Vec<_>>();
+        // FNV-1a over the triangles, which would fill the file.
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        for v in t.shape.iter().flatten().flatten() {
+            hash = (hash ^ f64::from(*v).to_bits()).wrapping_mul(0x100_0000_01b3);
+        }
+        let shape = (t.shape.len(), hash);
         let walls = t
             .walls
             .iter()
@@ -131,7 +137,8 @@ fn run(s: &str) -> Value {
             t.bounds.map(|p| p.map(f64::to_bits)),
             t.footprint.points.into_iter().map(xy).collect::<Vec<_>>(),
             t.depths.into_iter().map(|(z, d)| [bits(z), bits(d)]).collect::<Vec<_>>(),
-            walls
+            walls,
+            shape
         ]);
     }
     if let Some(v) = q.get("bambu") {

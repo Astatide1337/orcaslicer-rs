@@ -26,6 +26,7 @@ orca-geometry.workspace = true
 orca-edit = { path = "../edit" }
 orca-project = { path = "../project" }
 orca-plates = { path = "../plates" }
+orca-wipetower = { path = "../wipetower" }
 orca-arrange = { path = "../arrange" }
 bytemuck = "1"
 egui_extras = { version = "0.33", features = ["svg"] }
@@ -45,6 +46,9 @@ orca-hosts = { path = "../hosts" }
 orca-calibration = { path = "../calibration" }
 orca-export = { path = "../export" }
 orca-slicer.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs", "process"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 wgpu = { version = "27", default-features = false, features = ["metal"] }

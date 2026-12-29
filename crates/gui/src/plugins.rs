@@ -520,6 +520,8 @@ pub struct Plugins {
     confirm: Option<Confirmation>,
     settings: Option<Settings>,
     message: String,
+    /// Name of the package installed last.
+    installed: Option<String>,
 }
 
 impl Plugins {
@@ -745,6 +747,7 @@ impl Plugins {
     fn install_file(&mut self, root: &Path, source: &Path, overwrite: bool) -> Result<()> {
         let path = install(root, source, overwrite, self)?;
         self.refresh(root)?;
+        self.installed = Some(self.rows.get(&path).map(|r| r.name.clone()).unwrap_or_default());
         self.expanded.insert(path);
         self.message = "Installed plug-in".into();
         Ok(())
@@ -791,6 +794,45 @@ impl Plugins {
 }
 
 impl App {
+    /// GUI_App::refresh_plugins, for the packages on this computer.
+    pub fn refresh_plugins(&mut self) {
+        let Some(root) = self.plugin_folder() else { return };
+        match self.plugins.refresh(&root) {
+            Ok(()) => self.notices.regular(self.cat.tr("Plugins refreshed.").into()),
+            Err(e) => self.notices.error(self.cat.tr("Failed to refresh plugins: %s").replace("%s", &e)),
+        }
+    }
+    /// GUI_App::install_local_plugin: no plug-in window, the outcome is a notification.
+    pub fn install_local_plugin(&mut self) {
+        let Some(root) = self.plugin_folder() else { return };
+        let result = dialog::pick("*.py *.whl *.PY *.WHL").and_then(|source| {
+            let Some(source) = source else { return Ok(None) };
+            if fs::symlink_metadata(root.join(plugin_key(&source)?)).is_ok_and(|m| m.is_dir()) {
+                self.plugins.confirm = Some(Confirmation::Overwrite(source));
+                return Ok(None);
+            }
+            self.plugins.install_file(&root, &source, false)?;
+            Ok(Some(()))
+        });
+        self.report_install(result);
+    }
+    fn report_install(&mut self, result: Result<Option<()>>) {
+        match result {
+            Ok(None) => {}
+            Ok(Some(())) => {
+                let name = self.plugins.installed.take().unwrap_or_default();
+                self.notices.regular(self.cat.tr("Installed \"%s\".").replace("%s", &name));
+            }
+            Err(e) => {
+                self.desktop.record("error", &format!("Plugin package installation failed: {e}"));
+                let text = "Failed to install plugin package. See the log for details.";
+                self.notices.error(self.cat.tr(text).into());
+            }
+        }
+    }
+    fn plugin_folder(&self) -> Option<PathBuf> {
+        self.desktop.path.as_deref().and_then(Path::parent).map(|dir| dir.join("orca_plugins"))
+    }
     pub fn open_plugins(&mut self) {
         self.plugins.open = true;
         if let Some(root) = self.desktop.path.as_deref().and_then(Path::parent).map(|dir| dir.join("orca_plugins"))
@@ -802,6 +844,14 @@ impl App {
 
     pub fn plugin_dialog(&mut self, ctx: &Context) {
         if !self.plugins.open {
+            if self.plugins.confirm.is_some()
+                && let Some(root) = self.plugin_folder()
+            {
+                self.plugins.installed = None;
+                let result = self.plugins.confirm_action(ctx, &root);
+                let done = self.plugins.installed.is_some();
+                self.report_install(result.map(|()| done.then_some(())));
+            }
             return;
         }
         let Some(root) = self.desktop.path.as_deref().and_then(Path::parent).map(|dir| dir.join("orca_plugins")) else {
@@ -1010,7 +1060,7 @@ impl App {
         }
         plugins.edit_settings(ctx);
         if changed
-            && let Err(e) = self.editor.edit(|s| {
+            && let Err(e) = self.editor.configure(|s| {
                 s.config.set("plugins", orca_config::Value::Strings(manifest)).map_err(|e| e.to_string())?;
                 s.config
                     .set("slicing_pipeline_plugin", orca_config::Value::Strings(pipeline))

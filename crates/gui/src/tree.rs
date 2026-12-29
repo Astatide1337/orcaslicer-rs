@@ -60,6 +60,34 @@ impl Scene {
     pub(super) fn focus(&self) -> Option<ObjectId> {
         self.focus.filter(|_| self.selected.len() == 1)
     }
+    /// Everything selected within one object. The first is the focused one.
+    pub(super) fn chosen(&self) -> Vec<ObjectId> {
+        let Some(first) = self.focus() else { return vec![] };
+        let more = if self.also.0 == self.focus { &self.also.1 } else { &std::collections::BTreeSet::new() };
+        std::iter::once(first).chain(more.iter().copied().filter(|&v| v != first)).collect()
+    }
+    pub(super) fn picks(&self, id: ObjectId) -> bool {
+        self.focus() == Some(id) || self.focus().is_some() && self.also.0 == self.focus && self.also.1.contains(&id)
+    }
+    /// Selects a part or copy of an object. With `add` it joins the others of its kind, or leaves them.
+    pub(super) fn choose(&mut self, object: usize, id: ObjectId, add: bool) {
+        let o = &self.model.objects[object];
+        let is_part = |id| o.volumes.iter().any(|v| v.id == id);
+        let known = |id| is_part(id) || o.instances.iter().any(|v| v.id == id);
+        let mut all = self.chosen();
+        let alike = all.first().is_some_and(|&v| known(v) && is_part(v) == is_part(id));
+        if !add || !alike || !self.selected.contains(&object) {
+            all.clear();
+        }
+        match all.iter().position(|&v| v == id) {
+            Some(k) if all.len() > 1 => _ = all.remove(k),
+            Some(_) => (),
+            None => all.push(id),
+        }
+        self.selected = [object].into();
+        self.focus = all.first().copied();
+        self.also = (self.focus, all.into_iter().collect());
+    }
     fn assemble(&mut self, merge: bool) -> Result<(), String> {
         let first = *self.selected.first().ok_or("Select objects")?;
         let mut out = ModelObject { name: self.model.objects[first].name.clone(), ..Default::default() };
@@ -132,6 +160,7 @@ impl Scene {
             return Ok(());
         }
         let focus = self.focus();
+        let chosen = self.chosen();
         let i = *self.selected.first().ok_or("Select an object")?;
         let o = &mut self.model.objects[i];
         let j = o.volumes.iter().position(|v| Some(v.id) == focus).unwrap_or(0);
@@ -154,20 +183,23 @@ impl Scene {
                 v.config.insert("extruder", Value::Int(extruder));
                 self.focus = Some(v.id);
             }
-            Action::Type(kind) => o.volumes[j].kind = kind,
+            Action::Type(kind) => {
+                let kept = o.volumes.iter_mut().filter(|v| chosen.contains(&v.id));
+                kept.for_each(|v| v.kind = kind);
+            }
             Action::DeletePart => {
-                o.volumes.remove(j);
-                self.focus = None;
+                return self.delete_parts(i);
             }
             Action::Filament(n) => {
                 for &idx in &self.selected {
                     let obj = &mut self.model.objects[idx];
-                    let cfg = if let Some(v) = obj.volumes.iter_mut().find(|v| Some(v.id) == focus) {
-                        &mut v.config
+                    if obj.volumes.iter().any(|v| chosen.contains(&v.id)) {
+                        for v in obj.volumes.iter_mut().filter(|v| chosen.contains(&v.id)) {
+                            v.config.insert("extruder", Value::Int(n));
+                        }
                     } else {
-                        &mut obj.config
-                    };
-                    cfg.insert("extruder", Value::Int(n));
+                        obj.config.insert("extruder", Value::Int(n));
+                    }
                 }
             }
             Action::Split(_) | Action::Repair => {
@@ -276,10 +308,33 @@ impl Scene {
     }
 }
 
+/// PrimitiveSizeDialog.cpp: the choices beside the dimensions.
+struct ShapeForm {
+    uniform: bool,
+    save: bool,
+    hide: bool,
+}
+/// How many of the three dimensions a shape uses.
+fn shape_labels(name: &str) -> &'static [&'static str] {
+    match name {
+        "Cube" => &["X", "Y", "Z"],
+        "Sphere" => &["Diameter"],
+        "Torus" => &["Inner diameter", "Tube diameter"],
+        _ => &["Diameter", "Height"],
+    }
+}
+/// Numbers separated by spaces. Anything else leaves the size alone.
+fn apply_saved(size: &mut [f64], saved: &str) {
+    let values = saved.split_whitespace().map(|v| v.parse().ok()).collect::<Option<Vec<f64>>>();
+    if let Some(values) = values.filter(|v| v.len() == size.len() && v.iter().all(|v| v.is_finite() && *v > 0.)) {
+        size.copy_from_slice(&values);
+    }
+}
 #[derive(Default)]
 pub(super) struct Tree {
     pending: Option<(Action, u64)>,
     name: String,
+    shape: Option<ShapeForm>,
 }
 impl Tree {
     pub fn split(&mut self, objects: bool, revision: u64) {
@@ -344,20 +399,25 @@ impl Choices {
         self.item(ui, cat.tr("Merge").into(), one && object_rules::can_merge(o.volumes.len()), Action::Assemble(true));
         if one {
             self.item(ui, cat.tr("Rename").into(), true, Action::Rename(None));
-            self.part(ui, cat, o, 0, false);
+            self.part(ui, cat, scene, o, 0, false);
         }
     }
-    fn part(&mut self, ui: &mut Ui, cat: &Language, o: &ModelObject, j: usize, part: bool) {
+    fn part(&mut self, ui: &mut Ui, cat: &Language, s: &Scene, o: &ModelObject, j: usize, part: bool) {
         let v = &o.volumes[j];
-        let can_remove = !v.is_model_part() || o.volumes.iter().filter(|p| p.is_model_part()).count() > 1;
+        let leaves = |p: &&orca_model::ModelVolume| p.is_model_part() && !(part && s.picks(p.id));
+        let can_remove = o.volumes.iter().any(|p| leaves(&p));
+        let several = part && s.chosen().len() > 1;
         if part {
-            self.item(ui, cat.tr("Rename").into(), true, Action::Rename(Some(v.id)));
+            self.item(ui, cat.tr("Rename").into(), !several, Action::Rename(Some(v.id)));
             ui.menu_button(cat.tr("Change Type"), |ui| {
                 for (name, k) in KINDS {
                     self.item(ui, cat.tr(&name[4..]).into(), v.kind != k && can_remove, Action::Type(k));
                 }
             });
             self.item(ui, cat.tr("Delete").into(), can_remove, Action::DeletePart);
+        }
+        if several {
+            return;
         }
         ui.menu_button(cat.tr("Split"), |ui| {
             let split = v.mesh.is_splittable();
@@ -399,13 +459,12 @@ impl Choices {
                 }
                 let r = ui
                     .horizontal(|ui| {
-                        let r = ui
-                            .selectable_label(s.focus() == Some(inst.id), format!("{} {}", cat.tr("Instance"), k + 1));
+                        let r = ui.selectable_label(s.picks(inst.id), format!("{} {}", cat.tr("Instance"), k + 1));
                         self.printable(ui, cat, i, Some(k), inst.printable);
                         r
                     })
                     .inner;
-                if r.clicked() || r.secondary_clicked() {
+                if r.clicked() || r.secondary_clicked() && !s.picks(inst.id) {
                     *scope = fields::Scope::Object(o.id);
                     focus = Some(Some(inst.id))
                 }
@@ -433,17 +492,17 @@ impl Choices {
                 let label = KINDS.iter().find(|x| x.1 == v.kind).map_or("Part", |x| &x.0[4..]);
                 let r = ui
                     .selectable_label(
-                        s.focus() == Some(v.id),
+                        s.picks(v.id),
                         format!("{} · {} [{}]", v.name, cat.tr(label), v.config.int("extruder").unwrap_or(0)),
                     )
                     .interact(Sense::drag());
                 self.drag_row(ui, &r, Row::Part(o.id, v.id), s);
-                if r.clicked() || r.secondary_clicked() {
+                if r.clicked() || r.secondary_clicked() && !s.picks(v.id) {
                     *scope = fields::Scope::Part(o.id, v.id);
                     focus = Some(Some(v.id))
                 }
                 r.context_menu(|ui| {
-                    self.part(ui, cat, o, j, true);
+                    self.part(ui, cat, s, o, j, true);
                     self.filament(ui, cat, s);
                 });
             }
@@ -490,7 +549,17 @@ impl App {
         if rev != self.editor.revision {
             return;
         }
+        let mut ask = true;
+        if let Action::Shape(_, name, size) = &mut a
+            && self.prepare.tree.shape.is_none()
+        {
+            let saved = self.desktop.config.settings["primitive_size"][*name].as_str().unwrap_or_default();
+            apply_saved(&mut size[..shape_labels(name).len()], saved);
+            ask = self.desktop.flag("enable_primitive_size_dialog");
+            self.prepare.tree.shape = ask.then_some(ShapeForm { uniform: false, save: false, hide: false });
+        }
         let title = match a {
+            _ if !ask => None,
             Action::Rename(_) => Some("Renaming"),
             Action::Shape(_, name, _) => Some(name),
             Action::Simplify(_) => Some("Simplify Model"),
@@ -511,18 +580,33 @@ impl App {
                         }
                     }
                     Action::Shape(_, name, size) => {
-                        let labels: &[&str] = match *name {
-                            "Cube" => &["X", "Y", "Z"],
-                            "Sphere" => &["Diameter"],
-                            "Torus" => &["Inner diameter", "Tube diameter"],
-                            _ => &["Diameter", "Height"],
-                        };
-                        for (label, v) in labels.iter().zip(size) {
+                        let labels = shape_labels(name);
+                        let form = self.prepare.tree.shape.as_mut().unwrap();
+                        let cat = &self.cat;
+                        let before = *size;
+                        for (i, label) in labels.iter().enumerate() {
                             ui.horizontal(|ui| {
-                                ui.label(self.tr(label));
-                                ui.add(DragValue::new(v).speed(0.1).range(0.001..=10000.).suffix(" mm"));
+                                ui.label(cat.tr(label));
+                                ui.add(DragValue::new(&mut size[i]).speed(0.1).range(0.001..=10000.).suffix(" mm"));
                             });
                         }
+                        if labels.len() > 1 {
+                            ui.checkbox(&mut form.uniform, cat.tr("Uniform scale"))
+                                .on_hover_text(cat.tr("Changing one dimension changes the others in proportion."));
+                        }
+                        if form.uniform
+                            && let Some(k) = (0..labels.len()).find(|&k| size[k] != before[k])
+                        {
+                            for i in (0..labels.len()).filter(|&i| i != k) {
+                                size[i] = before[i] * size[k] / before[k];
+                            }
+                        }
+                        ui.checkbox(&mut form.save, cat.tr("Save these settings as default")).on_hover_text(
+                            cat.tr("If enabled, these dimensions are used for this shape from now on, also when this dialog is not shown."),
+                        );
+                        ui.checkbox(&mut form.hide, cat.tr("Don't show again")).on_hover_text(
+                            cat.tr("If enabled, shapes are added at their default size without asking. The dialog can be turned back on in Preferences."),
+                        );
                     }
                     Action::Range(range) | Action::ResizeRange(_, range) => {
                         for v in range {
@@ -545,8 +629,22 @@ impl App {
             if !ok {
                 if !response.should_close() {
                     self.prepare.tree.pending = Some((a, rev));
+                } else {
+                    self.prepare.tree.shape = None;
                 }
                 return;
+            }
+        }
+        if let Action::Shape(_, name, size) = &a
+            && let Some(form) = self.prepare.tree.shape.take()
+        {
+            let settings = &mut self.desktop.config.settings;
+            if form.hide {
+                settings["app"]["enable_primitive_size_dialog"] = false.into();
+            }
+            if form.save {
+                let size = size[..shape_labels(name).len()].iter().map(f64::to_string).collect::<Vec<_>>();
+                settings["primitive_size"][*name] = size.join(" ").into();
             }
         }
         if let Action::Rename(part) = a {
@@ -776,4 +874,13 @@ mod tests {
         assert_eq!(e.scene.model.objects.len(), 2);
         Ok(())
     }
+}
+#[test]
+fn saved_shape_sizes_need_every_dimension() {
+    let sizes = ["1 2.5  3", "1 2", "1 2 x", "1 2 0", "", "1 2 inf"].map(|saved| {
+        let mut size = [9.; 3];
+        apply_saved(&mut size, saved);
+        size
+    });
+    assert_eq!(sizes, [[1., 2.5, 3.], [9.; 3], [9.; 3], [9.; 3], [9.; 3], [9.; 3]]);
 }

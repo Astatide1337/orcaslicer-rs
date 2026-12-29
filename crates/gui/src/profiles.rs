@@ -28,6 +28,8 @@ pub struct Profiles {
     pub mix: Option<crate::mixed_dialog::Mixed>,
     pub decompose: Option<crate::colour::decompose_dialog::Decompose>,
     pub remove_mix: Option<usize>,
+    /// Filament presets whose temperature warning is off until the program ends.
+    pub silenced: BTreeSet<String>,
 }
 pub struct Switch {
     pub kind: Kind,
@@ -37,7 +39,8 @@ pub struct Switch {
 }
 pub enum Dialog {
     Unsaved(Switch, Kind, BTreeSet<String>),
-    Save(Kind, String, Option<(Switch, BTreeSet<String>)>),
+    Temperatures(crate::save_preset::Warning),
+    Save(crate::save_preset::Form),
     Delete(Kind, String),
 }
 pub fn kind_name(kind: Kind) -> &'static str {
@@ -75,23 +78,6 @@ impl Settings {
         }
         Ok(())
     }
-    pub fn save_preset(&mut self, desktop: &mut Desktop, kind: Kind, name: &str) -> Result<()> {
-        let b = self.bundle.as_mut().ok_or("No preset selected")?;
-        let old = b.collection(kind).selected()?.name.clone();
-        let coll = b.collection_mut(kind);
-        if name != old && coll.find(name).is_some() {
-            return Err("A preset with this name already exists.".into());
-        }
-        coll.save_current_preset(&self.profiles.user.join(kind.name()), name, env!("CARGO_PKG_VERSION"), false)?;
-        if kind == Kind::Filament {
-            for item in &mut b.filament_names {
-                if item == &old {
-                    *item = name.into();
-                }
-            }
-        }
-        self.persist(desktop)
-    }
     pub fn remove_preset(&mut self, desktop: &mut Desktop, kind: Kind, name: &str) -> Result<()> {
         let b = self.bundle.as_mut().ok_or("No preset selected")?;
         let coll = b.collection(kind);
@@ -102,10 +88,7 @@ impl Settings {
             .ok_or("No replacement preset")?
             .name
             .clone();
-        let mut dir = self.profiles.user.join(kind.name());
-        if selected.inherits().is_empty() {
-            dir.push("base");
-        }
+        let dir = coll.user_folder(&self.profiles.user.join(kind.name()), name);
         b.collection_mut(kind).delete(&dir, name)?;
         if kind == Kind::Machine {
             b.select_printer(&replacement)?;
@@ -142,7 +125,7 @@ impl App {
         let b = self.settings.bundle.as_ref().ok_or("No preset selected")?;
         let next = b.full_config_secure()?;
         let artwork = settings::artwork(&self.root, b, &next);
-        self.editor.edit(|s| {
+        self.editor.configure(|s| {
             s.config = next;
             s.artwork = artwork;
             s.refresh_bed()
@@ -274,18 +257,8 @@ impl App {
                         }
                     });
                 }
-                Dialog::Save(_, name, _) => {
-                    ui.heading(self.tr("Save preset as"));
-                    ui.text_edit_singleline(name);
-                    ui.horizontal(|ui| {
-                        if ui.add_enabled(!name.trim().is_empty(), Button::new(self.tr("Save"))).clicked() {
-                            answer = Some("Save");
-                        }
-                        if ui.button(self.tr("Cancel")).clicked() {
-                            answer = Some("Cancel");
-                        }
-                    });
-                }
+                Dialog::Temperatures(w) => answer = self.temperature_form(ui, w),
+                Dialog::Save(form) => answer = self.save_form(ui, form),
                 Dialog::Delete(_, name) => {
                     ui.heading(self.tr("Delete preset"));
                     ui.label(name.as_str());
@@ -317,27 +290,9 @@ impl App {
                 self.settings.profiles.transfer.insert(k, keys);
                 self.choose(s, true)?;
             }
-            (Dialog::Unsaved(s, k, keys), "Save") => {
-                self.settings.profiles.modal = Some(Dialog::Save(k, String::new(), Some((s, keys))));
-            }
-            (Dialog::Save(k, name, next), "Save") => {
-                let coll = self.settings.bundle.as_mut().unwrap().collection_mut(k);
-                let original = coll.selected()?.clone();
-                if let Some((_, keys)) = &next {
-                    let mut filtered = coll.find(&original.name).ok_or("Unknown preset")?.config.clone();
-                    filtered.apply_only(&original.config, keys.iter().map(String::as_str), true)?;
-                    coll.edited.as_mut().unwrap().config = filtered;
-                }
-                if let Err(e) = self.settings.save_preset(&mut self.desktop, k, name.trim()) {
-                    self.settings.bundle.as_mut().unwrap().collection_mut(k).edited = Some(original);
-                    return Err(e);
-                }
-                if let Some((s, _)) = next {
-                    self.choose(s, true)?;
-                } else {
-                    self.refresh_profiles()?;
-                }
-            }
+            (Dialog::Unsaved(s, k, keys), "Save") => self.request_save(k, Some((s, keys)))?,
+            (Dialog::Temperatures(w), _) => self.answer_temperatures(w, answer)?,
+            (Dialog::Save(form), "OK") => self.finish_save(form)?,
             (Dialog::Delete(k, name), "Delete") => {
                 self.settings.remove_preset(&mut self.desktop, k, &name)?;
                 self.refresh_profiles()?;
@@ -361,6 +316,7 @@ impl App {
         };
         let mut action = None;
         let mut modal = None;
+        let mut save = None;
         for kind in Kind::ALL {
             let label = kind_name(kind);
             let coll = b.collection(kind);
@@ -435,11 +391,7 @@ impl App {
                         );
                         if let Some(p) = coll.edited.as_ref().filter(|_| active) {
                             if ui.small_button("↓").on_hover_text(self.cat.tr("Save preset as")).clicked() {
-                                modal = Some(Dialog::Save(
-                                    kind,
-                                    if p.vendor.is_some() { format!("{name} - Copy") } else { name.into() },
-                                    None,
-                                ));
+                                save = Some(kind);
                             }
                             if ui
                                 .add_enabled(p.vendor.is_none(), Button::new("×").small())
@@ -460,6 +412,11 @@ impl App {
         }
         if let Some(d) = modal {
             self.settings.profiles.modal = Some(d);
+        }
+        if let Some(kind) = save
+            && let Err(e) = self.request_save(kind, None)
+        {
+            self.message = e.to_string();
         }
         if let Some(s) = action
             && let Err(e) = self.choose(s, false)
@@ -504,7 +461,7 @@ mod tests {
         next.set("wall_loops", Value::Int(8))?;
         app.settings.sync_edits(&c, &next, Kind::Process)?;
         assert!(app.settings.bundle.as_ref().unwrap().prints.dirty_options().iter().any(|k| k == "wall_loops"));
-        app.settings.save_preset(&mut app.desktop, Kind::Process, "Eight walls")?;
+        app.settings.save_preset(&crate::save_preset::Form::named(Kind::Process, "Eight walls"))?;
         let b = app.settings.bundle.as_mut().unwrap();
         assert!(b.prints.dirty_options().is_empty());
         crate::filaments::resize(b, true)?;
