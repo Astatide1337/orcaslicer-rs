@@ -1,0 +1,44 @@
+//! Headless calibration projects from Plater.cpp and libslic3r/calib.hpp.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    PressureTower,
+    Temperature,
+    VolumetricSpeed,
+    Vfa,
+    Retraction,
+    Frequency,
+    Damping,
+    Cornering,
+}
+
+#[derive(Debug, Clone)]
+pub struct Params {
+    pub start: f64,
+    pub end: f64,
+    pub step: f64,
+    pub frequency_x: [f64; 2],
+    pub frequency_y: [f64; 2],
+    pub shaper_type: String,
+    pub extruder: usize,
+    pub test_model: usize,
+    pub vfa_layer_height: f64,
+    pub nozzle_based_resize: bool,
+}
+
+impl Default for Params {
+    fn default() -> Self {
+        Self {
+            start: 0.,
+            end: 1.,
+            step: 0.1,
+            frequency_x: [0., 1.],
+            frequency_y: [0., 1.],
+            shaper_type: String::new(),
+            extruder: 0,
+            test_model: 0,
+            vfa_layer_height: 0.,
+            nozzle_based_resize: true,
+        }
+    }
+}
