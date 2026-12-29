@@ -203,3 +203,12 @@ forms. Build catalog.cpp with ORCA_REFERENCE_WX=1 and reference_program.sh,
 and the Rust example with `cargo build -p orca-i18n --example catalog`.
 Unmatched dynamic messages remain in English. OS locale selection, numeric
 formatting and complex-script shaping have not been compared with wxWidgets.
+
+### Desktop settings (partial)
+
+`oracle/app_config/compare.py CPP RUST` uses the presets replay programs.
+Nine configurations matched byte for byte in both read/write orders on Linux.
+`preferences.py REFERENCE` extracts the Preferences rows from the pinned source.
+`window.py PROGRAM CUBE OUTPUT` exercises second launch, history and recovery under Xvfb.
+Several preferences only persist values. The plug-in, network test, benchmark,
+CAD controls, native association dialogs and all platform defaults are incomplete.

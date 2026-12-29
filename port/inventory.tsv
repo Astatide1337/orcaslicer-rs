@@ -31,8 +31,8 @@ src/libslic3r/Algorithm/LineSplit.hpp	76	ported	crates/perimeters/src/fuzzy/spli
 src/libslic3r/Algorithm/RegionExpansion.cpp	575	partial	crates/geometry/src/region_expansion.rs	oracle/print/run.sh
 src/libslic3r/Algorithm/RegionExpansion.hpp	119	partial	crates/geometry/src/region_expansion.rs	oracle/print/run.sh
 src/libslic3r/AnyPtr.hpp	131	todo		
-src/libslic3r/AppConfig.cpp	1987	partial	crates/presets	oracle/presets
-src/libslic3r/AppConfig.hpp	516	partial	crates/presets	oracle/presets
+src/libslic3r/AppConfig.cpp	1987	partial	crates/presets	oracle/presets,oracle/app_config/compare.py
+src/libslic3r/AppConfig.hpp	516	partial	crates/presets	oracle/presets,oracle/app_config/compare.py
 src/libslic3r/Arachne/BeadingStrategy/BeadingStrategy.cpp	79	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
 src/libslic3r/Arachne/BeadingStrategy/BeadingStrategy.hpp	121	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
 src/libslic3r/Arachne/BeadingStrategy/BeadingStrategyFactory.cpp	59	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
@@ -692,8 +692,8 @@ src/slic3r/GUI/AMSSetting.cpp	809	todo
 src/slic3r/GUI/AMSSetting.hpp	165	todo		
 src/slic3r/GUI/AVVideoDecoder.cpp	205	todo		
 src/slic3r/GUI/AVVideoDecoder.hpp	60	todo		
-src/slic3r/GUI/AboutDialog.cpp	433	todo		
-src/slic3r/GUI/AboutDialog.hpp	90	todo		
+src/slic3r/GUI/AboutDialog.cpp	433	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
+src/slic3r/GUI/AboutDialog.hpp	90	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/ActionRegistry.cpp	1070	todo		
 src/slic3r/GUI/ActionRegistry.hpp	261	todo		
 src/slic3r/GUI/AmsMappingPopup.cpp	2763	todo		
@@ -904,8 +904,8 @@ src/slic3r/GUI/DockPanel.cpp	107	todo
 src/slic3r/GUI/DockPanel.hpp	57	todo		
 src/slic3r/GUI/DownloadProgressDialog.cpp	230	todo		
 src/slic3r/GUI/DownloadProgressDialog.hpp	66	todo		
-src/slic3r/GUI/Downloader.cpp	271	todo		
-src/slic3r/GUI/Downloader.hpp	105	todo		
+src/slic3r/GUI/Downloader.cpp	271	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
+src/slic3r/GUI/Downloader.hpp	105	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/DownloaderFileGet.cpp	454	todo		
 src/slic3r/GUI/DownloaderFileGet.hpp	45	todo		
 src/slic3r/GUI/DragCanvas.cpp	265	todo		
@@ -981,8 +981,8 @@ src/slic3r/GUI/GUI_ObjectTableSettings.cpp	586	todo
 src/slic3r/GUI/GUI_ObjectTableSettings.hpp	96	todo		
 src/slic3r/GUI/GUI_Preview.cpp	861	partial	crates/gui/src/preview.rs	oracle/gui/flow.py
 src/slic3r/GUI/GUI_Preview.hpp	213	partial	crates/gui/src/preview.rs	oracle/gui/flow.py
-src/slic3r/GUI/GUI_Utils.cpp	747	todo		
-src/slic3r/GUI/GUI_Utils.hpp	546	todo		
+src/slic3r/GUI/GUI_Utils.cpp	747	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
+src/slic3r/GUI/GUI_Utils.hpp	546	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/GUI_UtilsMac.mm	127	todo		
 src/slic3r/GUI/Gizmos/GLGizmoAlignment.cpp	767	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoAlignment.hpp	109	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
@@ -1065,8 +1065,8 @@ src/slic3r/GUI/ImageDPIFrame.cpp	164	todo
 src/slic3r/GUI/ImageDPIFrame.hpp	42	todo		
 src/slic3r/GUI/ImageGrid.cpp	792	todo		
 src/slic3r/GUI/ImageGrid.h	164	todo		
-src/slic3r/GUI/InstanceCheck.cpp	697	todo		
-src/slic3r/GUI/InstanceCheck.hpp	113	todo		
+src/slic3r/GUI/InstanceCheck.cpp	697	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
+src/slic3r/GUI/InstanceCheck.hpp	113	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/InstanceCheckMac.h	12	todo		
 src/slic3r/GUI/InstanceCheckMac.mm	102	todo		
 src/slic3r/GUI/Jobs/ArrangeJob.cpp	1100	todo		
@@ -1222,8 +1222,8 @@ src/slic3r/GUI/PostProcessor.hpp	42	partial	crates/gcode/src/post.rs	cargo test 
 src/slic3r/GUI/PrePrintChecker.cpp	397	todo		
 src/slic3r/GUI/PrePrintChecker.hpp	233	todo		
 src/slic3r/GUI/PrebuildQueue.hpp	89	todo		
-src/slic3r/GUI/Preferences.cpp	2589	todo		
-src/slic3r/GUI/Preferences.hpp	142	todo		
+src/slic3r/GUI/Preferences.cpp	2589	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
+src/slic3r/GUI/Preferences.hpp	142	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/PresetBundleDialog.cpp	441	todo		
 src/slic3r/GUI/PresetBundleDialog.hpp	102	todo		
 src/slic3r/GUI/PresetComboBoxes.cpp	2187	todo		
