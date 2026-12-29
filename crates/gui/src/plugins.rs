@@ -223,13 +223,17 @@ impl Plugins {
             .packages
             .values_mut()
             .filter(|p| refs.is_empty() || refs.iter().any(|(key, uuid)| uuid.is_empty() && p.key == *key))
-            .filter(|p| p.caps.get(name).is_some_and(|v| v == "SlicingPipeline") && !p.disabled.contains(name));
+            .filter(|p| {
+                p.caps.get(name).is_some_and(|v| v == "SlicingPipeline") && !p.disabled.iter().any(|s| s == name)
+            });
         let p = selected.next().ok_or_else(|| format!("Plugin not loaded: {name}"))?;
         if selected.next().is_some() {
             return Err(format!("Ambiguous plugin: {name}"));
         }
         if !p.export_only.contains(name) {
-            return Err(format!("Select G-code post-processing in Plugins for {name}. Geometry hooks are unsupported."));
+            return Err(format!(
+                "Select G-code post-processing in Plugins for {name}. Geometry hooks are unsupported."
+            ));
         }
         Ok(p)
     }
