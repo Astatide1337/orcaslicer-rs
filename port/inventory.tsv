@@ -814,26 +814,26 @@ src/slic3r/GUI/DesktopIntegrationDialog.hpp	43	todo
 src/slic3r/GUI/DeviceCore/DevAxis.cpp	29	todo		
 src/slic3r/GUI/DeviceCore/DevAxis.h	40	todo		
 src/slic3r/GUI/DeviceCore/DevAxisCtrl.cpp	65	todo		
-src/slic3r/GUI/DeviceCore/DevBed.cpp	28	todo		
+src/slic3r/GUI/DeviceCore/DevBed.cpp	28	partial	Codex	crates/device; bed temperature snapshots and deltas
 src/slic3r/GUI/DeviceCore/DevBed.h	29	todo		
-src/slic3r/GUI/DeviceCore/DevCalib.cpp	350	todo		
+src/slic3r/GUI/DeviceCore/DevCalib.cpp	350	partial	Codex	crates/device; pressure-advance and flow-ratio results
 src/slic3r/GUI/DeviceCore/DevCalib.h	128	todo		
 src/slic3r/GUI/DeviceCore/DevChamber.cpp	53	todo		
 src/slic3r/GUI/DeviceCore/DevChamber.h	44	todo		
 src/slic3r/GUI/DeviceCore/DevChamberCtrl.cpp	20	todo		
 src/slic3r/GUI/DeviceCore/DevConfig.cpp	69	todo		
 src/slic3r/GUI/DeviceCore/DevConfig.h	85	todo		
-src/slic3r/GUI/DeviceCore/DevConfigUtil.cpp	437	todo		
+src/slic3r/GUI/DeviceCore/DevConfigUtil.cpp	437	partial	Codex	crates/device; printer configuration reading
 src/slic3r/GUI/DeviceCore/DevConfigUtil.h	238	todo		
 src/slic3r/GUI/DeviceCore/DevCtrl.cpp	74	todo		
 src/slic3r/GUI/DeviceCore/DevCtrl.h	54	todo		
 src/slic3r/GUI/DeviceCore/DevDefs.h	199	todo		
 src/slic3r/GUI/DeviceCore/DevExtensionTool.cpp	39	todo		
 src/slic3r/GUI/DeviceCore/DevExtensionTool.h	68	todo		
-src/slic3r/GUI/DeviceCore/DevExtruderSystem.cpp	353	todo		
+src/slic3r/GUI/DeviceCore/DevExtruderSystem.cpp	353	partial	Codex	crates/device; legacy and active extruder temperatures
 src/slic3r/GUI/DeviceCore/DevExtruderSystem.h	214	todo		
 src/slic3r/GUI/DeviceCore/DevExtruderSystemCtrl.cpp	19	todo		
-src/slic3r/GUI/DeviceCore/DevFan.cpp	210	todo		
+src/slic3r/GUI/DeviceCore/DevFan.cpp	210	partial	Codex	crates/device; legacy fan status replay
 src/slic3r/GUI/DeviceCore/DevFan.h	164	todo		
 src/slic3r/GUI/DeviceCore/DevFilaAmsSetting.cpp	72	todo		
 src/slic3r/GUI/DeviceCore/DevFilaAmsSetting.h	106	todo		
@@ -845,25 +845,25 @@ src/slic3r/GUI/DeviceCore/DevFilaSwitch.h	81	todo
 src/slic3r/GUI/DeviceCore/DevFilaSystem.cpp	1028	todo		
 src/slic3r/GUI/DeviceCore/DevFilaSystem.h	437	todo		
 src/slic3r/GUI/DeviceCore/DevFilaSystemCtrl.cpp	59	todo		
-src/slic3r/GUI/DeviceCore/DevFirmware.cpp	1	todo		
+src/slic3r/GUI/DeviceCore/DevFirmware.cpp	1	partial	Codex	crates/device; firmware module fields in device state
 src/slic3r/GUI/DeviceCore/DevFirmware.h	69	todo		
-src/slic3r/GUI/DeviceCore/DevHMS.cpp	75	todo		
+src/slic3r/GUI/DeviceCore/DevHMS.cpp	75	partial	Codex	crates/device; HMS decode and malformed input handling
 src/slic3r/GUI/DeviceCore/DevHMS.h	85	todo		
 src/slic3r/GUI/DeviceCore/DevInfo.cpp	6	todo		
 src/slic3r/GUI/DeviceCore/DevInfo.h	39	todo		
-src/slic3r/GUI/DeviceCore/DevLamp.cpp	19	todo		
+src/slic3r/GUI/DeviceCore/DevLamp.cpp	19	partial	Codex	crates/device; chamber light state replay
 src/slic3r/GUI/DeviceCore/DevLamp.h	44	todo		
 src/slic3r/GUI/DeviceCore/DevLampCtrl.cpp	65	todo		
-src/slic3r/GUI/DeviceCore/DevManager.cpp	1347	todo		
+src/slic3r/GUI/DeviceCore/DevManager.cpp	1347	partial	Codex	crates/device; SSDP discovery callback payload
 src/slic3r/GUI/DeviceCore/DevManager.h	186	todo		
-src/slic3r/GUI/DeviceCore/DevMapping.cpp	415	todo		
+src/slic3r/GUI/DeviceCore/DevMapping.cpp	415	partial	Codex	crates/device; decoded AMS tray mapping replay
 src/slic3r/GUI/DeviceCore/DevMapping.h	33	todo		
 src/slic3r/GUI/DeviceCore/DevMappingNozzle.cpp	467	todo		
 src/slic3r/GUI/DeviceCore/DevMappingNozzle.h	109	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleRack.cpp	116	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleRack.h	135	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleRackCtrl.cpp	290	todo		
-src/slic3r/GUI/DeviceCore/DevNozzleSystem.cpp	609	todo		
+src/slic3r/GUI/DeviceCore/DevNozzleSystem.cpp	609	partial	Codex	crates/device; legacy and modern nozzle readings
 src/slic3r/GUI/DeviceCore/DevNozzleSystem.h	200	todo		
 src/slic3r/GUI/DeviceCore/DevPrintOptions.cpp	440	todo		
 src/slic3r/GUI/DeviceCore/DevPrintOptions.h	143	todo		
@@ -882,7 +882,7 @@ src/slic3r/GUI/DeviceCore/DevUtilBackend.cpp	138	todo
 src/slic3r/GUI/DeviceCore/DevUtilBackend.h	51	todo		
 src/slic3r/GUI/DeviceErrorDialog.cpp	701	todo		
 src/slic3r/GUI/DeviceErrorDialog.hpp	142	todo		
-src/slic3r/GUI/DeviceManager.cpp	6207	todo		
+src/slic3r/GUI/DeviceManager.cpp	6207	partial	Codex	crates/device; status and selected JSON commands
 src/slic3r/GUI/DeviceManager.hpp	1016	todo		
 src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.cpp	1073	todo		
 src/slic3r/GUI/DeviceTab/uiAMSBestPositionPopup.hpp	238	todo		
@@ -1036,13 +1036,13 @@ src/slic3r/GUI/GradientCurveEditor.cpp	524	todo
 src/slic3r/GUI/GradientCurveEditor.hpp	124	todo		
 src/slic3r/GUI/GuiColor.cpp	46	todo		
 src/slic3r/GUI/GuiColor.hpp	20	todo		
-src/slic3r/GUI/HMS.cpp	753	todo		
+src/slic3r/GUI/HMS.cpp	753	partial	Codex	crates/device; HMS and print error text resources
 src/slic3r/GUI/HMS.hpp	93	todo		
 src/slic3r/GUI/HMSPanel.cpp	293	todo		
 src/slic3r/GUI/HMSPanel.hpp	87	todo		
 src/slic3r/GUI/HintNotification.cpp	1191	todo		
 src/slic3r/GUI/HintNotification.hpp	145	todo		
-src/slic3r/GUI/HttpServer.cpp	461	todo		
+src/slic3r/GUI/HttpServer.cpp	461	partial	Codex	crates/hosts; loopback OAuth callback server
 src/slic3r/GUI/HttpServer.hpp	182	todo		
 src/slic3r/GUI/I18N.cpp	15	partial	crates/i18n,crates/gui	oracle/i18n/compare.py
 src/slic3r/GUI/I18N.hpp	99	partial	crates/i18n,crates/gui	oracle/i18n/compare.py
@@ -1087,7 +1087,7 @@ src/slic3r/GUI/Jobs/FillBedJob.hpp	52	todo
 src/slic3r/GUI/Jobs/Job.hpp	70	todo		
 src/slic3r/GUI/Jobs/NotificationProgressIndicator.cpp	49	todo		
 src/slic3r/GUI/Jobs/NotificationProgressIndicator.hpp	30	todo		
-src/slic3r/GUI/Jobs/OAuthJob.cpp	133	todo		
+src/slic3r/GUI/Jobs/OAuthJob.cpp	133	partial	Codex	crates/hosts; loopback OAuth callback and token replay
 src/slic3r/GUI/Jobs/OAuthJob.hpp	72	todo		
 src/slic3r/GUI/Jobs/OrientJob.cpp	332	todo		
 src/slic3r/GUI/Jobs/OrientJob.hpp	68	todo		
@@ -1468,7 +1468,7 @@ src/slic3r/GUI/wxExtensions.hpp	382	todo
 src/slic3r/GUI/wxMediaCtrl3.cpp	656	todo		
 src/slic3r/GUI/wxMediaCtrl3.h	119	todo		
 src/slic3r/GeneratedConfig.hpp.in	6	todo		
-src/slic3r/Utils/3DPrinterOS.cpp	685	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/3DPrinterOS.cpp	685	partial	Codex	crates/hosts; login polling replay
 src/slic3r/Utils/3DPrinterOS.hpp	83	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ASCIIFolding.cpp	1975	todo		
 src/slic3r/Utils/ASCIIFolding.hpp	19	todo		
@@ -1481,7 +1481,7 @@ src/slic3r/Utils/BBLNetworkPlugin.cpp	972	todo
 src/slic3r/Utils/BBLNetworkPlugin.hpp	571	todo		
 src/slic3r/Utils/BBLPrinterAgent.cpp	856	todo		
 src/slic3r/Utils/BBLPrinterAgent.hpp	132	todo		
-src/slic3r/Utils/Bonjour.cpp	1228	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/Bonjour.cpp	1228	partial	Codex	crates/hosts; IPv4 and IPv6 loopback replay
 src/slic3r/Utils/Bonjour.hpp	301	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/BoostProcessCompat.hpp	23	todo		
 src/slic3r/Utils/CalibUtils.cpp	2075	partial	crates/calibration/src/flow.rs,crates/calibration/src/setup.rs	oracle/calibration/compare.py DIR 9200 3 --extended
@@ -1495,11 +1495,11 @@ src/slic3r/Utils/CrealityCfs.cpp	89	todo
 src/slic3r/Utils/CrealityCfs.hpp	19	todo		
 src/slic3r/Utils/CrealityHostDiscovery.cpp	152	todo		
 src/slic3r/Utils/CrealityHostDiscovery.hpp	47	todo		
-src/slic3r/Utils/CrealityPrint.cpp	749	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/CrealityPrint.cpp	749	partial	Codex	crates/hosts; CFS queries and start replay
 src/slic3r/Utils/CrealityPrint.hpp	113	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/CrealityPrintAgent.cpp	568	todo		
 src/slic3r/Utils/CrealityPrintAgent.hpp	92	todo		
-src/slic3r/Utils/Duet.cpp	274	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/Duet.cpp	274	partial	Codex	crates/hosts; RRF and DSF start and simulation replay
 src/slic3r/Utils/Duet.hpp	48	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ESP3D.cpp	169	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ESP3D.hpp	41	partial	Codex	crates/hosts; see docs/STATUS.md
@@ -1515,13 +1515,13 @@ src/slic3r/Utils/FixModelByCgal.cpp	118	todo
 src/slic3r/Utils/FixModelByCgal.hpp	21	todo		
 src/slic3r/Utils/FlashAir.cpp	227	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/FlashAir.hpp	42	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/Flashforge.cpp	711	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/Flashforge.cpp	711	partial	Codex	crates/hosts; discovery, material slots, legacy and local API replay
 src/slic3r/Utils/Flashforge.hpp	80	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/FontConfigHelp.cpp	163	todo		
 src/slic3r/Utils/FontConfigHelp.hpp	26	todo		
 src/slic3r/Utils/HexFile.cpp	114	todo		
 src/slic3r/Utils/HexFile.hpp	35	todo		
-src/slic3r/Utils/Http.cpp	1066	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/Http.cpp	1066	partial	Codex	crates/hosts; Digest auth and auth-int replay
 src/slic3r/Utils/Http.hpp	222	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ICameraSignalingChannel.hpp	39	todo		
 src/slic3r/Utils/ICloudServiceAgent.hpp	495	todo		
@@ -1539,7 +1539,7 @@ src/slic3r/Utils/Moonraker.hpp	67	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/MoonrakerFilamentSources.hpp	44	todo		
 src/slic3r/Utils/MoonrakerPrinterAgent.cpp	2664	todo		
 src/slic3r/Utils/MoonrakerPrinterAgent.hpp	274	todo		
-src/slic3r/Utils/NetworkAgent.cpp	1146	todo		
+src/slic3r/Utils/NetworkAgent.cpp	1146	partial	Codex	crates/device; open-source transport boundary
 src/slic3r/Utils/NetworkAgent.hpp	234	todo		
 src/slic3r/Utils/NetworkAgentFactory.cpp	513	todo		
 src/slic3r/Utils/NetworkAgentFactory.hpp	201	todo		
@@ -1568,25 +1568,25 @@ src/slic3r/Utils/Repetier.cpp	297	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Repetier.hpp	50	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/RetinaHelper.hpp	31	todo		
 src/slic3r/Utils/RetinaHelperImpl.mm	115	todo		
-src/slic3r/Utils/Serial.cpp	517	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/Serial.cpp	517	partial	Codex	crates/hosts; Linux PTY plus macOS and Windows type checks
 src/slic3r/Utils/Serial.hpp	100	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/SerialMessage.hpp	22	todo		
 src/slic3r/Utils/SerialMessageType.hpp	9	todo		
-src/slic3r/Utils/SimplyPrint.cpp	522	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/SimplyPrint.cpp	522	partial	Codex	crates/hosts; OAuth, chunk retry and cleanup replay
 src/slic3r/Utils/SimplyPrint.hpp	77	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/SnapmakerPrinterAgent.cpp	238	todo		
 src/slic3r/Utils/SnapmakerPrinterAgent.hpp	26	todo		
 src/slic3r/Utils/TCPConsole.cpp	221	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/TCPConsole.hpp	112	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/UltiMaker.cpp	666	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/UltiMaker.cpp	666	partial	Codex	crates/hosts; credential request replay
 src/slic3r/Utils/UltiMaker.hpp	71	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/UndoRedo.cpp	1402	todo		
 src/slic3r/Utils/UndoRedo.hpp	196	todo		
 src/slic3r/Utils/WebSocketClient.hpp	105	todo		
 src/slic3r/Utils/WxFontUtils.cpp	393	todo		
 src/slic3r/Utils/WxFontUtils.hpp	78	todo		
-src/slic3r/Utils/bambu_networking.hpp	567	todo		
-src/slic3r/Utils/json_diff.cpp	286	todo		
+src/slic3r/Utils/bambu_networking.hpp	567	partial	Codex	crates/device; print job parameter fields
+src/slic3r/Utils/json_diff.cpp	286	partial	Codex	crates/device; bed and fan reports restored from full and delta messages
 src/slic3r/Utils/json_diff.hpp	37	todo		
 src/slic3r/Utils/minilzo_extension.cpp	55	todo		
 src/slic3r/Utils/minilzo_extension.hpp	16	todo		
