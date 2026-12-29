@@ -9,6 +9,9 @@
 #include <GCPnts_TangentialDeflection.hxx>
 #include <sstream>
 #include <STEPControl_Writer.hxx>
+#include <BRep_Builder.hxx>
+#include <TopoDS_Compound.hxx>
+#include <Interface_Static.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
@@ -19,13 +22,25 @@ int main(int argc,char** argv){
     double a=std::stod(argv[3]),b=std::stod(argv[4]),h=std::stod(argv[5]);
     std::string kind=argv[2];
     TopoDS_Shape shape;
-    if(kind=="box") shape=BRepPrimAPI_MakeBox(a,b,h).Shape();
+    STEPControl_Writer writer;
+    if(kind=="assembly"){
+      Interface_Static::SetIVal("write.step.assembly",1);
+      BRep_Builder builder;
+      TopoDS_Compound compound;
+      builder.MakeCompound(compound);
+      auto box=BRepPrimAPI_MakeBox(a,b,h).Shape();
+      builder.Add(compound,box);
+      gp_Trsf tr;
+      tr.SetTranslation(gp_Vec(a+1,b,h));
+      builder.Add(compound,box.Moved(TopLoc_Location(tr)));
+      shape=compound;
+    }
+    else if(kind=="box") shape=BRepPrimAPI_MakeBox(a,b,h).Shape();
     else if(kind=="cylinder") shape=BRepPrimAPI_MakeCylinder(a,h).Shape();
     else if(kind=="cone") shape=BRepPrimAPI_MakeCone(a,b,h).Shape();
     else if(kind=="sphere") shape=BRepPrimAPI_MakeSphere(a).Shape();
     else if(kind=="torus") shape=BRepPrimAPI_MakeTorus(a,b).Shape();
     else return 1;
-    STEPControl_Writer writer;
     if(writer.Transfer(shape,STEPControl_AsIs)!=IFSelect_RetDone)return 2;
     return writer.Write(argv[1])==IFSelect_RetDone?0:3;
   }

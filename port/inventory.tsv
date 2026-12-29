@@ -241,8 +241,8 @@ src/libslic3r/Format/AMF.cpp	1405	partial	crates/project	oracle/formats/archives
 src/libslic3r/Format/AMF.hpp	20	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/AssembleList.cpp	211	partial	crates/project,crates/cli	oracle/cli/assembly.py
 src/libslic3r/Format/AssembleList.hpp	60	partial	crates/project,crates/cli	oracle/cli/assembly.py
-src/libslic3r/Format/AssimpImport.cpp	336	partial	crates/project	oracle/formats/scene.py
-src/libslic3r/Format/AssimpImport.hpp	11	partial	crates/project	oracle/formats/scene.py
+src/libslic3r/Format/AssimpImport.cpp	336	partial	crates/project	oracle/formats/scene.py,oracle/formats/scenes.py,oracle/formats/materials.py
+src/libslic3r/Format/AssimpImport.hpp	11	partial	crates/project	oracle/formats/scene.py,oracle/formats/scenes.py,oracle/formats/materials.py
 src/libslic3r/Format/DRC.cpp	192	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/DRC.hpp	26	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ModelIO.hpp	21	todo		
@@ -253,8 +253,8 @@ src/libslic3r/Format/ProjectStrategy.hpp	78	todo
 src/libslic3r/Format/ResourcePathUtils.hpp	243	todo		
 src/libslic3r/Format/SL1.cpp	543	partial	crates/sla/src/lib.rs,crates/sla/src/archive.rs	oracle/sla/run.sh,oracle/sla/stats.sh
 src/libslic3r/Format/SL1.hpp	73	todo		
-src/libslic3r/Format/STEP.cpp	793	partial	crates/project	oracle/formats/tessellation.py,oracle/formats/planar.py
-src/libslic3r/Format/STEP.hpp	133	partial	crates/project	oracle/formats/tessellation.py,oracle/formats/planar.py
+src/libslic3r/Format/STEP.cpp	793	partial	crates/project	oracle/formats/tessellation.py,oracle/formats/planar.py,oracle/formats/solids.py
+src/libslic3r/Format/STEP.hpp	133	partial	crates/project	oracle/formats/tessellation.py,oracle/formats/planar.py,oracle/formats/solids.py
 src/libslic3r/Format/STL.cpp	65	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/STL.hpp	21	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ZipperArchiveImport.cpp	156	partial	crates/project	oracle/formats/archives.py
@@ -1521,7 +1521,7 @@ src/slic3r/Utils/FontConfigHelp.cpp	163	todo
 src/slic3r/Utils/FontConfigHelp.hpp	26	todo		
 src/slic3r/Utils/HexFile.cpp	114	todo		
 src/slic3r/Utils/HexFile.hpp	35	todo		
-src/slic3r/Utils/Http.cpp	1066	partial	Codex	crates/hosts; Digest auth and auth-int replay
+src/slic3r/Utils/Http.cpp	1066	partial	Codex	crates/hosts; MD5-sess, SHA-256 and auth-int upload replay
 src/slic3r/Utils/Http.hpp	222	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ICameraSignalingChannel.hpp	39	todo		
 src/slic3r/Utils/ICloudServiceAgent.hpp	495	todo		
@@ -1547,14 +1547,14 @@ src/slic3r/Utils/Obico.cpp	220	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Obico.hpp	51	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/OctoPrint.cpp	1176	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/OctoPrint.hpp	143	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/OrcaCloudServiceAgent.cpp	3982	todo		
-src/slic3r/Utils/OrcaCloudServiceAgent.hpp	515	todo		
+src/slic3r/Utils/OrcaCloudServiceAgent.cpp	3982	partial	Codex	crates/cloud; profile UUIDs, loopback sync CRUD and encrypted token format; OAuth lifecycle open
+src/slic3r/Utils/OrcaCloudServiceAgent.hpp	515	partial	Codex	crates/cloud; profile sync records and authenticated request client
 src/slic3r/Utils/OrcaPrinterAgent.cpp	190	todo		
 src/slic3r/Utils/OrcaPrinterAgent.hpp	94	todo		
 src/slic3r/Utils/PaintCLI.cpp	208	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
 src/slic3r/Utils/PaintCLI.hpp	31	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
-src/slic3r/Utils/PresetUpdater.cpp	1927	todo		
-src/slic3r/Utils/PresetUpdater.hpp	87	todo		
+src/slic3r/Utils/PresetUpdater.cpp	1927	partial	Codex	crates/cloud; resource version eligibility; update installation open
+src/slic3r/Utils/PresetUpdater.hpp	87	partial	Codex	crates/cloud; resource version gate
 src/slic3r/Utils/PrintHost.cpp	514	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/PrintHost.hpp	171	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/PrinterNetworkTypes.hpp	34	todo		
@@ -1578,7 +1578,7 @@ src/slic3r/Utils/SnapmakerPrinterAgent.cpp	238	todo
 src/slic3r/Utils/SnapmakerPrinterAgent.hpp	26	todo		
 src/slic3r/Utils/TCPConsole.cpp	221	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/TCPConsole.hpp	112	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/UltiMaker.cpp	666	partial	Codex	crates/hosts; credential request replay
+src/slic3r/Utils/UltiMaker.cpp	666	partial	Codex	crates/hosts; credential request and isolated DSF start replay
 src/slic3r/Utils/UltiMaker.hpp	71	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/UndoRedo.cpp	1402	todo		
 src/slic3r/Utils/UndoRedo.hpp	196	todo		
