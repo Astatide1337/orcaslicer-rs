@@ -2,11 +2,15 @@
 mod bed;
 mod calibration;
 mod camera;
+mod desktop;
 mod dialog;
 mod fields;
 mod filaments;
 mod files;
 mod job;
+mod links;
+pub use links::is_link;
+mod preferences;
 mod preview;
 mod profiles;
 mod render;
@@ -29,11 +33,13 @@ use std::{
 };
 
 pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
-    let options = eframe::NativeOptions {
-        depth_buffer: 24,
-        viewport: ViewportBuilder::default().with_inner_size([1280., 820.]),
-        ..Default::default()
-    };
+    let mut desktop = desktop::Desktop::default();
+    if let Some(dir) = desktop::directory(data)
+        && !desktop.start(&dir, inputs).map_err(eframe::Error::AppCreation)?
+    {
+        return Ok(());
+    }
+    let options = eframe::NativeOptions { depth_buffer: 24, viewport: desktop.viewport(), ..Default::default() };
     eframe::run_native(
         "OrcaSlicer",
         options,
@@ -48,7 +54,15 @@ pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
             }
             cc.egui_ctx.set_fonts(fonts);
             let mut app = App::new(root);
-            let startup_error = app.start_profiles(data).err().map(|e| e.to_string());
+            app.desktop = desktop;
+            app.preview.apply_preferences(&app.desktop);
+            app.dark = app.desktop.flag("dark_color_mode");
+            app.camera.perspective = app.desktop.flag("use_perspective_camera");
+            if !app.desktop.text("language").is_empty() {
+                app.cat = Language::load(root, app.desktop.text("language"))?;
+            }
+            app.home = inputs.is_empty() && app.desktop.text("default_page") == "0";
+            let startup_error = app.start_profiles().err().map(|e| e.to_string());
             for path in inputs {
                 app.load(Path::new(path));
             }
@@ -67,6 +81,8 @@ fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str, &'static str
     })
 }
 struct App {
+    desktop: desktop::Desktop,
+    requests: links::Requests,
     root: PathBuf,
     icons: HashMap<String, ImageSource<'static>>,
     languages: Vec<(&'static str, &'static str)>,
@@ -94,6 +110,8 @@ impl App {
         let languages = orca_i18n::available(root);
         let cat = Language::load(root, &orca_i18n::system()).unwrap_or_else(|_| Language::load(root, "en").unwrap());
         Self {
+            desktop: Default::default(),
+            requests: Default::default(),
             root: root.to_owned(),
             icons: Default::default(),
             languages,
@@ -131,6 +149,12 @@ impl App {
         Some(Image::new(self.icons[name].clone()).fit_to_exact_size(Vec2::splat(21.)))
     }
     fn load(&mut self, path: &Path) {
+        if let Some(url) = path.to_str().filter(|s| is_link(s)) {
+            if let Err(e) = self.requests.open(url) {
+                self.message = e
+            }
+            return;
+        }
         let name = path.to_string_lossy().to_ascii_lowercase();
         if name.ends_with(".gcode") || name.ends_with(".gcode.3mf") {
             match self.preview.open(path) {
@@ -146,6 +170,7 @@ impl App {
         match self.editor.load(path) {
             Ok(()) => {
                 self.home = false;
+                self.desktop.log("Model opened");
                 self.preview.leave_file();
                 self.fit = true;
                 self.message.clear();
@@ -157,10 +182,16 @@ impl App {
                     .is_some_and(|p| previous.as_ref().is_none_or(|old| !Arc::ptr_eq(p, old)))
                 {
                     self.editor.clear_history();
-                    self.remember_project(path);
+                    if !self.desktop.is_backup(path) {
+                        self.remember_project(path);
+                    } else {
+                        self.files.project = None;
+                    }
                     if let Err(error) = self.settings.project(&self.root, &mut self.editor.scene) {
                         self.message = error.to_string();
                     }
+                } else {
+                    self.desktop.remember(path);
                 }
             }
             Err(e) => self.message = format!("{} — {e}", path.display()),
@@ -213,7 +244,14 @@ impl App {
         }
         matches!(
             id,
-            "search" | "open_project" | "import_model" | "keyboard_shortcuts" | "quit" | "zoom_in" | "zoom_out"
+            "preferences"
+                | "search"
+                | "open_project"
+                | "import_model"
+                | "keyboard_shortcuts"
+                | "quit"
+                | "zoom_in"
+                | "zoom_out"
         ) || id.starts_with("view_")
             || self.editor.enabled(id)
     }
@@ -227,6 +265,7 @@ impl App {
                 self.home = false;
                 self.settings.focus_search = true;
             }
+            "preferences" => self.desktop.preferences = true,
             "keyboard_shortcuts" => self.keys = true,
             "slice_plate" | "slice_all" => match std::env::current_exe() {
                 Ok(exe) => {
@@ -285,11 +324,32 @@ impl App {
                         ui.close();
                     }
                 }
+                if title == "Help" {
+                    if ui.button(self.tr("Check for Updates")).clicked() {
+                        self.update_check();
+                        ui.close();
+                    }
+                    if ui.button(self.tr("About OrcaSlicer")).clicked() {
+                        self.desktop.about = true;
+                        ui.close();
+                    }
+                    if ui.button(self.tr("System Info")).clicked() {
+                        self.desktop.info = true;
+                        ui.close();
+                    }
+                }
                 if title == "File" {
                     self.file_menu(ui);
                 }
                 if title == "View" {
-                    ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective"));
+                    if ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective")).changed() {
+                        self.desktop.config.settings["app"]["use_perspective_camera"] = self.camera.perspective.into();
+                        self.desktop.dirty = true;
+                    }
+                    if !cfg!(windows) && ui.checkbox(&mut self.dark, self.cat.tr("Enable dark Mode")).changed() {
+                        self.desktop.config.settings["app"]["dark_color_mode"] = u8::from(self.dark).to_string().into();
+                        self.desktop.dirty = true;
+                    }
                 }
             },
         );
@@ -333,20 +393,9 @@ impl App {
                         "zoom_out",
                     ],
                 );
-                ui.menu_button(self.tr("Preferences"), |ui| {
-                    let dark = self.tr("Enable dark Mode");
-                    ui.checkbox(&mut self.dark, dark);
-                    self.preview_preferences(ui);
-                    for &(lang, name) in &self.languages {
-                        if ui.selectable_label(self.cat.code == lang, name).clicked() {
-                            match Language::load(&self.root, lang) {
-                                Ok(cat) => self.cat = cat,
-                                Err(e) => self.message = e,
-                            }
-                            ui.close();
-                        }
-                    }
-                });
+                if ui.button(self.tr("Preferences")).clicked() {
+                    self.desktop.preferences = true;
+                }
                 self.calibration_menu(ui);
                 self.menu(ui, "Help", &["keyboard_shortcuts"]);
             });
@@ -505,7 +554,7 @@ impl App {
         }
         let scene = &mut self.editor.scene;
         let cam = &mut self.camera;
-        cam.navigate(ui, &r, scene, &mut self.fit, &mut self.previous_fit);
+        cam.navigate(ui, &r, scene, &mut self.fit, &mut self.previous_fit, &self.desktop);
         let m = cam.matrix(V2::new(rect.width(), rect.height()));
         if r.clicked()
             && let Some(pos) = r.interact_pointer_pos()
@@ -651,6 +700,9 @@ impl App {
         self.printer_ui(ctx);
         self.calibration_dialog(ctx);
         self.top(ctx);
+        self.preferences(ctx);
+        self.desktop_frame(ctx);
+        self.poll_requests(ctx);
         if let Some(job) = &self.job {
             TopBottomPanel::bottom("progress").show(ctx, |ui| {
                 ui.horizontal(|ui| {

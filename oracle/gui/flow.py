@@ -4,6 +4,7 @@ Requires the pinned release resources linked at target/resources, Xvfb, XTest
 and ImageMagick. Never inject input into the caller's display.
 """
 import ctypes
+import json
 import os
 import re
 import zipfile
@@ -99,8 +100,10 @@ def drive():
                 time.sleep(.7)
                 capture('all')
                 click(42, 254)
-                click(147, 10)
-                click(130, 32)  # Preferences, Dark mode
+                click(94, 10)  # View
+                click(90, 267)  # Enable dark Mode
+                config = root / 'OrcaSlicer/OrcaSlicer.conf'
+                until(lambda: json.loads(config.read_text())['app'].get('dark_color_mode') == '1')
                 click(510, 440)
                 key('c')
                 key('Home')

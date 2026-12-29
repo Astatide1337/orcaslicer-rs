@@ -37,6 +37,7 @@ impl Camera {
         scene: &crate::scene::Scene,
         reset: &mut bool,
         previous_fit: &mut Option<f64>,
+        desktop: &crate::desktop::Desktop,
     ) {
         use eframe::egui::PointerButton;
         let rect = r.rect;
@@ -54,14 +55,29 @@ impl Camera {
         }
         *previous_fit = Some(fit);
         let d = r.drag_delta();
-        if r.dragged_by(PointerButton::Primary) {
-            cam.yaw += d.x * 0.5;
-            cam.zenith = (cam.zenith + d.y * 0.5).clamp(0., 180.);
-        } else if r.dragged() {
+        let action = if r.dragged_by(PointerButton::Primary) {
+            desktop.number("left_mouse_drag_action", 2)
+        } else if r.dragged_by(PointerButton::Middle) {
+            desktop.number("middle_mouse_drag_action", 1)
+        } else {
+            desktop.number("right_mouse_drag_action", 1)
+        };
+        if r.dragged() && action == 2 {
+            let speed = desktop.text("camera_orbit_mult").parse::<f32>().unwrap_or(1.) * 0.5;
+            cam.yaw += d.x * speed;
+            cam.zenith += d.y * speed;
+            if !desktop.flag("use_free_camera") {
+                cam.zenith = cam.zenith.clamp(0., 180.);
+            }
+        } else if r.dragged() && action == 1 {
             cam.pan(d.x, d.y);
         }
         if r.hovered() {
-            cam.wheel(ui.input(|i| i.raw_scroll_delta.y) as f64 / 40., 0.2 * fit);
+            cam.wheel(
+                ui.input(|i| i.raw_scroll_delta.y) as f64
+                    / if desktop.flag("reverse_mouse_wheel_zoom") { -40. } else { 40. },
+                0.2 * fit,
+            );
         }
     }
     pub fn rotation(&self) -> Mat4 {

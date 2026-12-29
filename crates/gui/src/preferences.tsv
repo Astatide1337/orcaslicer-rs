@@ -1,0 +1,119 @@
+all	tab		General	
+all	title		Settings	
+all	language_combobox	language	Language	
+all	combobox	use_inches	Units	
+all	combobox	default_page	Default page	Set the page opened on startup.
+_WIN32	darkmode	dark_color_mode	Enable dark Mode	
+all	checkbox	single_instance	Allow only one OrcaSlicer instance	If this is enabled, when starting OrcaSlicer and another instance of the same OrcaSlicer is already running, that instance will be reactivated instead.
+all	checkbox	show_splash_screen	Show splash screen	Show the splash screen during startup.
+__linux__	checkbox	window_buttons_on_left	Use window buttons on left side	(Requires restart)
+__linux__	checkbox	prefer_discrete_gpu	Render on the discrete GPU	(Requires restart)
+all	downloads	download_path	Downloads folder	Target folder for downloaded items
+all	title		Project	
+all	combobox	project_load_behaviour	Load behavior	Should printer/filament/process settings be loaded when opening a 3MF file?
+all	backup	backup_switch	Auto backup	Backup your project periodically to help with restoring from an occasional crash.
+all	input	max_recent_count	Maximum recent files	Maximum count of recent files
+all	checkbox	recent_models	Add STL/STEP files to recent files list	
+all	checkbox	no_warn_when_modified_gcodes	Don't warn when loading 3MF with modified G-code	
+all	checkbox	enable_step_mesh_setting	Show options when importing STEP file	If enabled, a parameter settings dialog will appear during STEP file import.
+all	decimal_input	linear_deflection	STEP importing: linear deflection	Linear deflection used when meshing imported STEP files.\nSmaller values produce higher-quality meshes but increase processing time.\nUsed as the default in the import dialog, or directly when the import dialog is disabled.\nDefault: 0.003 mm.
+all	decimal_input	angle_deflection	STEP importing: angle deflection	Angle deflection used when meshing imported STEP files.\nSmaller values produce higher-quality meshes but increase processing time.\nUsed as the default in the import dialog, or directly when the import dialog is disabled.\nDefault: 0.5.
+all	checkbox	is_split_compound	STEP importing: Split into multiple objects	If enabled, compound and compsolid shapes in imported STEP files are split into multiple objects.\nUsed as the default in the import dialog, or directly when the import dialog is disabled.\nDefault: disabled.
+all	spinctrl	drc_bits	Quality level for Draco export	Controls the quantization bit depth used when compressing the mesh to Draco format.\n0 = lossless compression (geometry is preserved at full precision). Valid lossy values range from 8 to 30.\nLower values produce smaller files but lose more geometric detail; higher values preserve more detail at the cost of larger files.
+all	checkbox	export_sources_full_pathnames	Store full source file paths in projects	If enabled, saved projects store the absolute path to imported source files (STEP/STL/...), so "Reload from disk" still works when the source file is kept in a different folder than the project. If disabled, only the filename is stored, which keeps projects portable and avoids embedding absolute paths.
+all	title		Preset	
+all	checkbox	remember_printer_config	Remember printer configuration	If enabled, Orca will remember and switch filament/process configuration for each printer automatically.
+all	combobox	group_filament_presets	Group user filament presets	By vendor
+all	spinctrl	filaments_area_preferred_count	Optimize filaments area height for...	Optimizes filament area maximum height by chosen filament count.
+all	checkbox	show_shared_profiles_notification	Show shared profiles notification	Show a notification with a link to browse shared profiles when the selected printer is changed.
+all	title		Features	
+all	checkbox	enable_multi_machine	Multi device management	(Requires restart)
+all	checkbox	enable_speed_dial	Open the Speed Dial from the keyboard	When enabled, the Speed Dial keyboard shortcut (Space by default) opens the action search from any page.
+all	spinctrl	speed_dial_recent_count	Recent actions	How many recently launched actions to show at the top of the Speed Dial. Set to 0 to hide recent actions.
+all	title		Plugins	
+all	spinctrl	plugin_pages_visible_count	Visible plugin pages	Number of plugin pages shown as fixed tabs before the remaining pages collapse into a dropdown on the last tab.
+all	tab		Control	
+all	title		Behavior	
+all	combobox	auto_calculate_flush	Auto flush after changing...	Auto calculate flushing volumes when selected values changed
+all	checkbox	auto_arrange	Auto arrange plate after cloning	
+all	checkbox	enable_primitive_size_dialog	Show options when adding a primitive	If enabled, a dialog asks for the dimensions of a primitive shape before it is added.
+all	title		Slicing	
+all	auto_reslice	auto_slice_after_change	Auto slice after changes	Delay in seconds before auto slicing starts, allowing multiple edits to be grouped. Use 0 to slice immediately.
+all	checkbox	enable_high_low_temp_mixed_printing	Remove mixed temperature restriction	With this option enabled, you can print materials with a large temperature difference together.
+all	checkbox	remember_print_action	Remember last print action	If enabled, OrcaSlicer will remember the last selected option in the print button's dropdown (e.g. Print, Export plate sliced file, Export G-code file) and use it as the default on next startup.
+all	title		Camera	
+all	combobox	camera_navigation_style	Camera style	Select camera navigation style.\nDefault: LMB+move for rotation, RMB/MMB+move for panning.\nTouchpad: Alt+move for rotation, Shift+move for panning.
+all	orbit	camera_orbit_mult	Orbit speed multiplier	Multiplies the orbit speed for finer or coarser camera movement.
+all	checkbox	zoom_to_mouse	Zoom to mouse position	Zoom in towards the mouse pointer's position in the 3D view, rather than the 2D window center.
+all	checkbox	use_free_camera	Use free camera	If enabled, use free camera. If not enabled, use constrained camera.
+all	checkbox	reverse_mouse_wheel_zoom	Reverse mouse zoom	If enabled, reverses the direction of zoom with mouse wheel.
+all	combobox	left_mouse_drag_action	Left Mouse Drag	Set the action that dragging the left mouse button should perform.
+all	combobox	middle_mouse_drag_action	Middle Mouse Drag	Set the action that dragging the middle mouse button should perform.
+all	combobox	right_mouse_drag_action	Right Mouse Drag	Set the action that dragging the right mouse button should perform.
+all	title		Keyboard	
+all	button		Keyboard shortcuts	Choose the key for each action.
+all	title		Clear my choice on...	
+all	button	save_project_choise	Unsaved projects	Clear my choice on the unsaved projects.
+all	button	save_preset_choise	Unsaved presets	Clear my choice on the unsaved presets.
+all	button	sync_after_load_file_show_flag	Synchronizing printer preset	Clear my choice for synchronizing printer preset after loading the file.
+all	tab		Graphics	
+all	title		General	
+all	checkbox	opengl_phong_smooth_normals	Smooth normals	Applies smooth normals to the model.\n\nRequires manual scene reload to take effect (right-click on 3D view → "Reload All").
+all	title		Realistic View	
+all	checkbox	opengl_realistic_phong	Phong shading	Uses Phong shading inside realistic view.
+all	checkbox	opengl_realistic_preview	Enable in Preview	Also applies realistic view to the Preview canvas, not just Prepare.\nPreview draws the full toolpath geometry, so shadows and SSAO cost considerably more there than on a plain model.
+all	checkbox	opengl_phong_ssao	SSAO ambient occlusion	Applies SSAO in realistic view.
+all	combobox	opengl_realistic_shadows	Shadows	Renders cast shadows on the plate, other objects, and each object onto itself in realistic view.\nStatic: the light stays fixed in the world, so the shadows are only recomputed when the scene changes.\nOrbit: the light turns with the camera, recomputing the shadows every frame the camera moves.
+all	checkbox	opengl_realistic_gloss	Glossy toolpaths	Highlights the toolpaths in Preview as glossy plastic in realistic view.\nOff, a translucent filament is matte and an opaque one keeps the highlight of the plain view.
+all	title		Anti-aliasing	
+all	combobox	opengl_antialiasing_samples	MSAA Multiplier	Disabled
+all	checkbox	opengl_fxaa_enabled	FXAA post-processing	Applies Fast Approximate Anti-Aliasing as a screen-space pass.\nUseful for disabling or reducing the MSAA setting to improve performance.\n\nTakes effect immediately.
+all	title		FPS	
+all	spinctrl	opengl_fps_cap	FPS cap	Limits viewport frame rate to reduce GPU load and power usage.\nSet to 0 for unlimited frame rate.
+all	checkbox	opengl_scene_cache	Reuse the 3D scene while idle	Skips redrawing the 3D scene when only the mouse cursor moves over the viewport, and reuses the previous frame's scene instead. Reduces GPU load.\nDisable it if the viewport shows stale or missing contents.\n\nTakes effect immediately.
+all	checkbox	opengl_skip_identical_frames	Skip unchanged frames	Skips drawing a frame altogether when it would be identical to the one already on screen.\nOnly applies to frames that reuse the 3D scene, so it needs Reuse the 3D scene while idle.\nDisable it if a hover highlight, tooltip or animation stops updating.\n\nTakes effect immediately.
+all	checkbox	opengl_show_fps_overlay	Show FPS overlay	3D: frames per second that redrew the 3D scene.
+all	checkbox	opengl_show_render_timings	Show render timings	Adds a small overhead to each frame while enabled.
+all	button		3D scene benchmark	Replaces the current project with the OrcaSliced Combo, then measures the frame rate and render timings while the camera turns around it in Prepare and Preview, and while the layer slider moves through the sliced layers.
+all	title		G-code Preview	
+all	combobox	preview_default_view_type	Default view type	The color scheme the sliced preview opens with.\nAutomatic: Filament for multi material prints, Line Type for single material ones.\nLast used: the view type you selected last.\nAny other value always opens that view type.\nYou can still switch the view type in the preview afterwards.
+all	checkbox	preview_dim_previous_layers	Dim lower layers	When scrubbing the layer slider in the sliced preview, render the layers below the current one darkened so that only the layer being viewed is shown at full brightness.
+all	spinctrl	preview_dim_previous_layers_brightness	Dimmed layer brightness	How brightly the dimmed layers are rendered when "Dim lower layers" is enabled.\n99% is barely darkened, 0% renders them black. Capped at 99% because 100% would be the same as disabling the option.
+all	checkbox	preview_translucent_filaments	Translucent filaments	Draw the toolpaths of filaments whose color is partly transparent as see-through, as the 3D view draws their objects. Turn it off to draw every filament opaque.
+all	tab		Online	
+all	title		Connection	
+all	region_combobox	region	Login region	
+all	checkbox	stealth_mode	Stealth mode	This disables all cloud features, including Orca Cloud profile syncing. Users who prefer to work entirely offline can enable this option.\n\nNote: When Stealth Mode is enabled, your user profiles will not be backed up to Orca Cloud.
+all	checkbox	hide_login_side_panel	Hide login side panel	Hide the login side panel on the home page.
+all	button		Network test	Open Network Test
+all	title		Cloud Providers	
+all	bambu_cloud	cloud_providers	Enable Bambu Cloud	Allow logging into Bambu Cloud alongside Orca Cloud. When enabled, a Bambu login section appears on the homepage.
+all	title		Update & sync	
+all	checkbox	check_stable_update_only	Check for stable updates only	
+all	checkbox	sync_user_preset	Auto sync user presets (Printer/Filament/Process)	
+all	combobox	sync_ams_filament_mode	Filament sync mode	Color only
+all	checkbox	sync_system_preset	Update built-in presets automatically.	
+all	checkbox	use_encrypted_token_file	Use encrypted file for token storage	Store authentication tokens in an encrypted file instead of the system keychain. (Requires restart)
+all	title		Bambu network plug-in	
+all	checkbox	installed_networking	Enable Bambu network plug-in	
+all	network_plugin_version	network_plugin_version	Network plug-in version	Select the network plug-in version to use
+_WIN32	tab		Associate	
+_WIN32	title		Associate files to OrcaSlicer	
+_WIN32	checkbox	associate_3mf	Associate 3MF files to OrcaSlicer	If enabled, this sets OrcaSlicer as the default application to open 3MF files.
+_WIN32	checkbox	associate_drc	Associate DRC files to OrcaSlicer	If enabled, sets OrcaSlicer as default application to open DRC files.
+_WIN32	checkbox	associate_stl	Associate STL files to OrcaSlicer	If enabled, this sets OrcaSlicer as the default application to open STL files.
+_WIN32	checkbox	associate_step	Associate STEP files to OrcaSlicer	If enabled, this sets OrcaSlicer as the default application to open STEP files.
+_WIN32	title		Associate web links to OrcaSlicer	
+all	tab		Developer	
+all	title		Settings	
+all	checkbox	developer_mode	Developer mode	
+all	checkbox	skip_ams_blacklist_check	Skip AMS blacklist check	
+all	checkbox	show_unsupported_presets	Show unsupported presets	Show incompatible/unsupported presets in the printer and filament dropdown lists. These presets cannot be selected.
+all	checkbox	export_statistics	Export statistics with G-code	If enabled, exporting a G-code file also writes its statistics as JSON next to it, as <name>.statistics.json, and an exported sliced 3MF file holds them inside: print time, filament and feature totals, and the same per layer and per object.
+all	title		Experimental Features	
+all	checkbox	keep_painting	Keep painted feature after mesh change	Attempt to keep painted features (color/seam/support/fuzzy etc.) after changing the object mesh (such as cut/reload from disk/simplify/fix etc.)\nHighly experimental! Slow and may create artifact.
+all	checkbox	use_printer_agents	Use printer agents instead of print hosts	Route print jobs for non-Bambu printers through printer plug-in agents instead of the classic print-host upload flow.\nWhen disabled, OrcaSlicer uses the legacy print-host behavior.
+all	title		Storage	
+all	checkbox	allow_abnormal_storage	Allow Abnormal Storage	This allows the use of Storage that is marked as abnormal by the Printer.\nUse at your own risk, can cause issues!
+all	title		Log Level	
+all	loglevel_combobox	log_severity_level	Log Level	Log Level
