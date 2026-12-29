@@ -336,6 +336,7 @@ impl App {
                 ui.menu_button(self.tr("Preferences"), |ui| {
                     let dark = self.tr("Enable dark Mode");
                     ui.checkbox(&mut self.dark, dark);
+                    self.preview_preferences(ui);
                     for &(lang, name) in &self.languages {
                         if ui.selectable_label(self.cat.code == lang, name).clicked() {
                             match Language::load(&self.root, lang) {
@@ -503,29 +504,8 @@ impl App {
             return;
         }
         let scene = &mut self.editor.scene;
-        let [w, h, _] = scene.plates.size;
-        let fit = 0.7 * (rect.width() as f64 / w).min(rect.height() as f64 / h);
         let cam = &mut self.camera;
-        if self.fit {
-            cam.target = Vec3::from_array(scene.center().map(|x| x as f32));
-            cam.zoom = fit;
-            self.fit = false;
-        } else if let Some(previous) = self.previous_fit {
-            // Preserve the user's zoom relative to the available canvas when
-            // translated labels wrap or the sidebar is resized.
-            cam.zoom *= fit / previous;
-        }
-        self.previous_fit = Some(fit);
-        let d = r.drag_delta();
-        if r.dragged_by(PointerButton::Primary) {
-            cam.yaw += d.x * 0.5;
-            cam.zenith = (cam.zenith + d.y * 0.5).clamp(0., 180.);
-        } else if r.dragged() {
-            cam.pan(d.x, d.y);
-        }
-        if r.hovered() {
-            cam.wheel(ui.input(|i| i.raw_scroll_delta.y) as f64 / 40., 0.2 * fit);
-        }
+        cam.navigate(ui, &r, scene, &mut self.fit, &mut self.previous_fit);
         let m = cam.matrix(V2::new(rect.width(), rect.height()));
         if r.clicked()
             && let Some(pos) = r.interact_pointer_pos()
@@ -698,7 +678,7 @@ impl App {
                 });
             });
         }
-        if !self.home && !self.preview.active {
+        if !self.home && !self.preview.external() {
             self.side(ctx);
         }
         CentralPanel::default().show(ctx, |ui| {
