@@ -60,6 +60,23 @@ def drive():
         app = subprocess.Popen([program, cube], env=env, cwd=root)
         try:
             time.sleep(4)
+            # Xvfb has no window manager to assign keyboard focus.
+            x.XDefaultRootWindow.restype = ctypes.c_ulong
+            window = ctypes.c_ulong(x.XDefaultRootWindow(display))
+            parent, ancestor = ctypes.c_ulong(), ctypes.c_ulong()
+            children = ctypes.POINTER(ctypes.c_ulong)()
+            count = ctypes.c_uint()
+            x.XQueryTree(display, window, ctypes.byref(ancestor), ctypes.byref(parent),
+                         ctypes.byref(children), ctypes.byref(count))
+            for child in children[:count.value]:
+                name = ctypes.c_char_p()
+                x.XFetchName(display, ctypes.c_ulong(child), ctypes.byref(name))
+                if name.value == b'OrcaSlicer':
+                    x.XSetInputFocus(display, ctypes.c_ulong(child), 2, 0)
+                    flush(.2)
+                    break
+            else:
+                raise RuntimeError('No OrcaSlicer window on Xvfb')
             capture('prepare')
             click(48, 245)  # Vendor, BBL
             click(32, 355)
@@ -77,8 +94,11 @@ def drive():
             job, = root.glob('orca-gui-*/plate_1.gcode')
             click(1224, 44)
             time.sleep(.5)
+            click(480, 150)  # Path field
             for name in ['o', 'u', 't', 'Return']:
                 key(name)
+            time.sleep(.5)
+            capture('export')
             exported = root / 'out.gcode'
             until(exported.is_file)
             data = exported.read_bytes()
