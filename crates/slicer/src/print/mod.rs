@@ -41,7 +41,7 @@ pub use shared::Shared;
 pub use slice::{VolumeGroup, VolumeSlices};
 
 use crate::slicing::SlicingParameters;
-use orca_config::enums::BrimType;
+use orca_config::enums::{BeltRotationAxis, BrimType};
 use orca_config::static_config::{PrintConfig, PrintObjectConfig, PrintRegionConfig};
 use orca_config::{ConfigError, DynamicConfig};
 use orca_geometry::{BoundingBox, Coord, Point, Scale, Transformation, Vec3d};
@@ -224,6 +224,22 @@ impl PrintObject {
     }
     pub fn has_support_material(&self) -> bool {
         self.has_support() || self.has_raft()
+    }
+    /// PrintObject.cpp: whether this object requests a brim on a tilted belt.
+    pub fn has_belt_brim(&self, printer: &PrintConfig) -> bool {
+        printer.belt_printer
+            && matches!(printer.belt_slice_rotation, BeltRotationAxis::X | BeltRotationAxis::Y)
+            && (1.0..=85.).contains(&printer.belt_slice_rotation_angle.abs())
+            && !self.config.belt_purge_tower_object
+            && !self.has_raft()
+            && self.wants_belt_brim()
+    }
+    fn wants_belt_brim(&self) -> bool {
+        let brim = &self.config;
+        brim.brim_type != BrimType::NoBrim
+            && (brim.brim_width > 0.
+                || brim.brim_type != BrimType::InnerOnly
+                    && (brim.leading_brim_length > 0. || brim.extra_brim_width > 0.))
     }
     pub fn has_brim(&self) -> bool {
         let kind = self.config.brim_type;

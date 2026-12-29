@@ -45,13 +45,13 @@ fn gcode(model: Model, config: DynamicConfig) -> String {
     process_and_export(&mut prepared(model, config)).gcode
 }
 
-fn tool(cmd: &str) -> Option<i32> {
+pub(super) fn tool(cmd: &str) -> Option<i32> {
     let number = cmd.strip_prefix('T')?;
     number.as_bytes().first().filter(|b| b.is_ascii_digit())?;
     number.parse().ok()
 }
 
-fn tools_for_role(gcode: &str, role: &str) -> BTreeSet<i32> {
+pub(super) fn tools_for_role(gcode: &str, role: &str) -> BTreeSet<i32> {
     let mut current = 0;
     let mut tools = BTreeSet::new();
     GCodeReader::new(&Default::default()).parse_buffer(gcode, |reader, line| {
