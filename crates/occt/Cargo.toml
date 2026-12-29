@@ -1,0 +1,9 @@
+[package]
+name = "orca-occt"
+version.workspace = true
+edition.workspace = true
+license = "LGPL-2.1-only WITH OCCT-exception-1.0"
+publish.workspace = true
+
+[lints]
+workspace = true

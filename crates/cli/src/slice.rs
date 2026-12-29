@@ -36,9 +36,14 @@ pub struct Limits {
     pub arranged_upright: bool,
 }
 
-/// A warning of the slicer. `critical` ones about missing layers stop the program.
+/// Only critical warnings about missing layers stop the CLI without --no-check.
+enum Level {
+    NonCritical,
+    EmptyLayers,
+    Collision,
+}
 struct Warning {
-    critical: bool,
+    level: Level,
     text: String,
 }
 
@@ -231,12 +236,14 @@ fn slicing_error(error: Error, number: usize) -> Exit {
 fn report_warnings(run: &mut Run, warnings: &mut Vec<Warning>, plate: &mut SlicedPlate, limits: Limits) -> Result<()> {
     for warning in warnings.drain(..) {
         plate.warning.clone_from(&warning.text);
-        let ends = if warning.critical {
-            !limits.no_check
-        } else {
-            let details = json!({"plate_id": plate.id, "text": warning.text});
-            run.report.warn("slicing_warning_non_critical", details);
-            run.report.strict
+        let ends = match warning.level {
+            Level::Collision => false,
+            Level::EmptyLayers => !limits.no_check,
+            Level::NonCritical => {
+                let details = json!({"plate_id": plate.id, "text": warning.text});
+                run.report.warn("slicing_warning_non_critical", details);
+                run.report.strict
+            }
         };
         if ends {
             run.report.plates.push(std::mem::take(plate));
@@ -319,7 +326,13 @@ fn slice_plate(
     let number = print.settings.plate_index + 1;
     let failed = |e| slicing_error(e, number);
     let seed = std::time::SystemTime::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs() as u32);
-    let plate = plate::process_valid(print, seed).map_err(failed)?;
+    let interactive = std::env::var_os("ORCA_GUI_PROGRESS").is_some();
+    let progress = |percent: u32, step: &str| {
+        if interactive {
+            eprintln!("ORCA_PROGRESS {number} {percent} {step}");
+        }
+    };
+    let plate = plate::process_valid_with_progress(print, seed, progress).map_err(failed)?;
     if project.nozzles > 1 {
         let c = &print.settings.config;
         let mode = c.filament_map_mode.to_i32();
@@ -337,9 +350,9 @@ fn slice_plate(
         return Err(stop(GCODE_PATH_CONFLICTS, number));
     }
     // The original only logs warnings without a type of their own: those of the objects and `Export::notices`.
-    let gentle = |text: &String| Warning { critical: false, text: text.clone() };
+    let gentle = |text: &String| Warning { level: Level::NonCritical, text: text.clone() };
     warnings.extend(plate.needs_support.iter().map(gentle));
-    let empty = |text: &String| Warning { critical: true, text: text.clone() };
+    let empty = |text: &String| Warning { level: Level::EmptyLayers, text: text.clone() };
     warnings.extend(plate.empty_layers.iter().map(empty));
     report_warnings(run, warnings, &mut sliced, limits)?;
     sliced.triangles = load.triangles;
@@ -348,9 +361,21 @@ fn slice_plate(
         "" => None,
         directory => Some(NewFile::open(directory, print).map_err(failed)?),
     };
+    progress(80, "Generating G-code");
     let export = orca_export::export(print, &plate, seed).map_err(failed)?;
     // The original shows these with the next plate.
+    warnings.extend(export.precise_seam_warning.iter().map(gentle));
     warnings.extend(export.warnings.iter().map(empty));
+    if let Some(hit) = &export.result.exclusion_hit {
+        let mut text = format!(
+            "A G-code move intersects a collision volume for extruder {}. This may cause a printer collision.",
+            hit.extruder + 1
+        );
+        if hit.unknown_z {
+            text.push_str(&format!("\nThe intersecting move is at G-code line {}. Its Z position is unknown after homing, so Orca checked it against every height.",hit.gcode_id));
+        }
+        warnings.push(Warning { level: Level::Collision, text });
+    }
     let file = file.map(|f| f.finish(export.gcode.as_bytes())).transpose().map_err(failed)?;
     let bed = check::bed(print, &export);
     if bed.error_code != 0 {

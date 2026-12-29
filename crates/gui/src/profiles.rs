@@ -50,9 +50,14 @@ pub fn kind_name(kind: Kind) -> &'static str {
     }
 }
 impl Settings {
+    fn export(b: &PresetBundle, app: &mut orca_presets::AppConfig) -> Result<()> {
+        b.export_selections(app)?;
+        app.settings["presets"]["physical_printer"] = b.physical_printers.selected_full_name().into();
+        Ok(())
+    }
     pub fn persist(&self, desktop: &mut Desktop) -> Result<()> {
         let Some(b) = &self.bundle else { return Ok(()) };
-        desktop.save_with(|app| b.export_selections(app))
+        desktop.save_with(|app| Self::export(b, app))
     }
     pub fn install(
         &mut self,
@@ -89,7 +94,7 @@ impl Settings {
             let mut models = app.settings["models"].as_array().cloned().unwrap_or_default();
             models.push(serde_json::json!({"vendor":vendor,"model":model,"nozzle_diameter":variant}));
             app.settings["models"] = models.into();
-            b.export_selections(app)
+            Self::export(&b, app)
         })?;
         self.restore(&data, &desktop.config, scene)?;
         scene.artwork = settings::artwork(root, self.bundle.as_ref().unwrap(), &scene.config);
@@ -550,6 +555,11 @@ mod tests {
         assert!(b.prints.dirty_options().is_empty());
         crate::filaments::resize(b, true)?;
         assert_eq!(b.project_config.floats("flush_volumes_matrix").unwrap().len(), 4);
+        let mut printer = orca_presets::PhysicalPrinter::default();
+        printer.preset_names.insert("Local".into());
+        printer.config.set("print_host", Value::String("127.0.0.1".into()))?;
+        b.physical_printers.save(&temp.path().join("physical_printer"), "Desktop", printer, None)?;
+        b.physical_printers.select("Desktop * Local");
         app.settings.persist(&mut app.desktop)?;
         app.desktop.config.settings["app"]["language"] = serde_json::json!("de_DE");
         app.desktop.dirty = true;
@@ -564,6 +574,8 @@ mod tests {
         assert_eq!(restored.desktop.recent(), ["kept.3mf"]);
         assert_eq!(restored.desktop.config.settings["presets"]["machine"], "Local");
         let b = restored.settings.bundle.as_mut().unwrap();
+        assert_eq!(b.physical_printers.selected_full_name(), "Desktop * Local");
+        assert_eq!(b.physical_printers.printers()["Desktop"].config.string("print_host"), Some("127.0.0.1"));
         assert_eq!(b.filament_names.len(), 2);
         assert_eq!(b.prints.selected()?.config.int("wall_loops"), Some(8));
         crate::filaments::resize(b, false)?;

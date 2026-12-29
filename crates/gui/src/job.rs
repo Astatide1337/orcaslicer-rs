@@ -2,7 +2,14 @@
 //! CLI so validation, warnings, preset loading and export use one code path.
 use crate::scene::Scene;
 use orca_project::{Project, SaveStrategy, store_bbs_3mf};
-use std::{fs, io::Write, path::Path, process::Command, sync::mpsc};
+use std::{
+    fs,
+    io::Write,
+    io::{BufRead, BufReader},
+    path::Path,
+    process::{Child, Command, Stdio},
+    sync::{Arc, Mutex, mpsc},
+};
 use tempfile::{NamedTempFile, TempDir};
 
 pub fn save_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -32,102 +39,187 @@ impl Scene {
 pub struct Output {
     pub warnings: String,
     dir: TempDir,
-    plate: usize,
+    plates: Vec<usize>,
+    /// The whole project was sliced, not one plate.
+    pub all: bool,
 }
 impl Output {
-    pub fn path(&self) -> std::path::PathBuf {
-        self.dir.path().join(format!("plate_{}.gcode", self.plate))
+    pub fn path(&self, current: usize) -> std::path::PathBuf {
+        self.dir.path().join(format!("plate_{}.gcode", current + 1))
     }
-    pub fn export(&self, path: &Path) -> Result<(), String> {
-        let input = self.path();
+    pub fn contains(&self, current: usize) -> bool {
+        self.plates.contains(&(current + 1))
+    }
+    pub fn export(&self, path: &Path, archive: bool, current: usize) -> Result<(), String> {
+        let input = if archive { self.dir.path().join("sliced.gcode.3mf") } else { self.path(current) };
         let mut file =
             NamedTempFile::new_in(path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")))
                 .map_err(|e| e.to_string())?;
         std::io::copy(&mut fs::File::open(input).map_err(|e| e.to_string())?, &mut file).map_err(|e| e.to_string())?;
-        file.persist_noclobber(path).map_err(|e| e.to_string())?;
+        file.persist(path).map_err(|e| e.to_string())?;
         Ok(())
     }
 }
 pub enum Event {
     Slicing,
+    Progress(usize, u32, String),
     Done(Result<Output, String>),
 }
 pub struct Job {
     pub revision: (u64, usize),
     pub events: mpsc::Receiver<Event>,
-    pub slicing: bool,
+    pub progress: Option<(usize, u32, String)>,
+    control: Arc<Mutex<Control>>,
     worker: Option<std::thread::JoinHandle<()>>,
 }
 
-fn slice(scene: Scene, exe: &Path, tx: &mpsc::Sender<Event>) -> Result<Output, String> {
+#[derive(Default)]
+struct Control {
+    cancelled: bool,
+    child: Option<Child>,
+}
+
+fn progress(line: &str) -> Option<Event> {
+    let mut fields = line.strip_prefix("ORCA_PROGRESS ")?.splitn(3, ' ');
+    Some(Event::Progress(fields.next()?.parse().ok()?, fields.next()?.parse().ok()?, fields.next()?.to_owned()))
+}
+
+fn slice(
+    scene: Scene,
+    exe: &Path,
+    tx: &mpsc::Sender<Event>,
+    all: bool,
+    control: &Mutex<Control>,
+) -> Result<Output, String> {
     let dir = tempfile::Builder::new().prefix("orca-gui-").tempdir().map_err(|e| e.to_string())?;
     if scene.calibration.is_some() {
         tx.send(Event::Slicing).map_err(|e| e.to_string())?;
         let (gcode, warnings) = crate::calibration::slice(scene)?;
         save_new(&dir.path().join("plate_1.gcode"), gcode.as_bytes())?;
-        return Ok(Output { dir, plate: 1, warnings });
+        return Ok(Output { dir, plates: vec![1], warnings, all: false });
     }
     let path = dir.path().join("project.3mf");
     save_new(&path, &scene.project()?)?;
     let plate = scene.current + 1;
-    tx.send(Event::Slicing).map_err(|e| e.to_string())?;
-    let result = Command::new(exe)
-        .current_dir(dir.path())
-        .arg("--slice")
-        .arg(plate.to_string())
-        .arg("--outputdir")
-        .arg(dir.path())
-        .arg(path)
-        .output()
-        .map_err(|e| e.to_string())?;
+    let stdout = dir.path().join("stdout");
+    let stderr = {
+        let mut state = control.lock().unwrap();
+        if state.cancelled {
+            return Err("Slicing cancelled".into());
+        }
+        let mut child = Command::new(exe)
+            .env("ORCA_GUI_PROGRESS", "1")
+            .stdout(fs::File::create(&stdout).map_err(|e| e.to_string())?)
+            .stderr(Stdio::piped())
+            .current_dir(dir.path())
+            .arg("--slice")
+            .arg(if all { 0 } else { plate }.to_string())
+            .args(["--export-3mf", "sliced.gcode.3mf"])
+            .arg("--outputdir")
+            .arg(dir.path())
+            .arg(path)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        let stderr = child.stderr.take().unwrap();
+        state.child = Some(child);
+        stderr
+    };
+    let mut warnings = String::new();
+    for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+        if let Some(event) = progress(&line) {
+            let _ = tx.send(event);
+        } else {
+            warnings.push_str(&line);
+            warnings.push('\n');
+        }
+    }
+    let mut child = control.lock().unwrap().child.take().unwrap();
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if control.lock().unwrap().cancelled {
+        return Err("Slicing cancelled".into());
+    }
+
     let report = fs::read(dir.path().join("result.json"))
         .ok()
         .and_then(|v| serde_json::from_slice::<serde_json::Value>(&v).ok())
         .unwrap_or_default();
-    let log = String::from_utf8_lossy(&result.stderr);
-    if !result.status.success() {
+    if !status.success() {
         return Err(format!(
             "{}\n{}\n{}",
             report["error_string"].as_str().unwrap_or("Slice failed"),
-            log,
-            String::from_utf8_lossy(&result.stdout)
+            warnings,
+            fs::read_to_string(stdout).unwrap_or_default()
         ));
     }
-    let mut warnings = log.into_owned();
+
     if let Some(items) = report["warnings"].as_array() {
         for item in items {
+            warnings.push_str(item["text"].as_str().or_else(|| item.as_str()).unwrap_or(&item.to_string()));
             warnings.push('\n');
-            if let Some(text) = item.as_str() { warnings.push_str(text) } else { warnings.push_str(&item.to_string()) }
         }
     }
     if let Some(items) = report["sliced_plates"].as_array() {
         for item in items {
-            warnings.push('\n');
             warnings.push_str(item["warning_message"].as_str().unwrap_or_default());
         }
     }
-    if !dir.path().join(format!("plate_{plate}.gcode")).is_file() {
+    let plates: Vec<_> =
+        (1..=scene.plates.plates.len()).filter(|n| dir.path().join(format!("plate_{n}.gcode")).is_file()).collect();
+    if plates.is_empty() {
         return Err("Slice produced no G-code".into());
     }
-    Ok(Output { dir, plate, warnings })
+    Ok(Output { dir, plates, warnings, all })
 }
 impl Job {
-    pub fn start(scene: Scene, revision: u64, exe: std::path::PathBuf) -> Self {
+    pub fn cancel(&self) {
+        let mut state = self.control.lock().unwrap();
+        state.cancelled = true;
+        if let Some(child) = &mut state.child {
+            let _ = child.kill();
+        }
+    }
+    pub fn start(scene: Scene, revision: u64, exe: std::path::PathBuf, all: bool) -> Self {
         let (tx, events) = mpsc::channel();
         let revision = (revision, scene.current);
+        let control = Arc::new(Mutex::new(Control::default()));
+        let handle = control.clone();
         let worker = std::thread::spawn(move || {
-            let result = slice(scene, &exe, &tx);
+            let result = slice(scene, &exe, &tx, all, &handle);
             let _ = tx.send(Event::Done(result));
         });
-        Self { revision, events, slicing: false, worker: Some(worker) }
+        Self { revision, events, progress: None, control, worker: Some(worker) }
     }
 }
 
 // Finish an in-flight export before dropping its private directory on exit.
 impl Drop for Job {
     fn drop(&mut self) {
+        self.cancel();
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn milestones_and_non_progress_diagnostics() {
+        assert!(matches!(progress("ORCA_PROGRESS 2 70 Generating skirt & brim"),
+          Some(Event::Progress(2,70,text)) if text=="Generating skirt & brim"));
+        assert!(progress("Generating skirt & brim").is_none());
+        assert!(progress("ORCA_PROGRESS 2 invalid").is_none());
+    }
+
+    #[test]
+    fn cancel_before_spawn() {
+        let (tx, _) = mpsc::channel();
+        let control = Mutex::new(Control { cancelled: true, child: None });
+        assert_eq!(
+            slice(Scene::default(), Path::new("unused"), &tx, false, &control).err().as_deref(),
+            Some("Slicing cancelled")
+        );
     }
 }

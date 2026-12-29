@@ -83,6 +83,17 @@ for line in (gui / 'Tab.cpp').read_text().splitlines():
             layout.append((kind, page, group, key))
 compare('layout', layout)
 
+# Match each reported processing milestone to its source percentage and message.
+engine = gui.parents[1] / 'libslic3r'
+cpp = '\n'.join((engine / name).read_text() for name in ('PrintObject.cpp', 'PrintObjectSlice.cpp', 'Print.cpp'))
+stages = set(re.findall(r'set_status\((\d+), L\("([^"]+)"\)', cpp))
+stages.update((percent, text) for text, percent in re.findall(
+    r'message = L\("(Generating G-code)"\);\s*this->set_status\((\d+), message\)', cpp))
+rust = Path('crates/export/src/plate.rs').read_text() + Path('crates/cli/src/slice.rs').read_text()
+reported = set(re.findall(r'progress\((\d+), "([^"]+)"\)', rust))
+if not reported or reported - stages:
+    sys.exit(f'unmatched processing milestones: {reported - stages}')
+print(len(reported), 'processing milestones matched')
 viewer = (gui / 'GCodeViewer.cpp').read_text()
 labels = dict(re.findall(r'view_type == libvgcode::EViewType::(\w+)\)\s+return _u8L\("([^"]+)"\)', viewer))
 menu = viewer.split('void GCodeViewer::update_by_mode', 1)[1].split('for (int i', 1)[0]
@@ -138,3 +149,39 @@ for mode, offsets in [('PressurePattern if bowden', (0, 7, 8)), ('PressurePatter
     if not found or [float(x) for x in found[1].split(',')] != [values[i] for i in offsets]:
         sys.exit(f'{mode} defaults differ')
 print(len(entries), 'calibration actions in order, flow passes/default and pressure advance defaults matched')
+
+# GCodeViewer.hpp scales IMSlider's dimensions before the canvas DPI factor.
+rail = Path('crates/gcode-viewer/src/widget/slider.rs').read_text()
+im = (gui / 'IMSlider.cpp').read_text()
+hpp = (gui / 'GCodeViewer.hpp').read_text()
+canvas = (gui / 'GLCanvas3D.cpp').read_text()
+preview = (out / 'preview.rs').read_text()
+
+
+def scalar(text, pattern):
+    return float(re.search(pattern + r'([\d.]+)', text)[1])
+
+
+for key in ['VERTICAL_SLIDER_WINDOW_WIDTH', 'HORIZONTAL_SLIDER_WINDOW_HEIGHT', 'GROOVE_WIDTH']:
+    if scalar(im, key + r'\s*= ') != scalar(rail, key + r': f32 = '):
+        sys.exit(f'Slider dimension differs: {key}')
+if scalar(hpp, r'GCODE_VIEWER_SLIDER_SCALE = ') != scalar(rail, r'const SCALE: f32 = '):
+    sys.exit('Slider scale differs')
+if scalar(im, r'handle_radius\s*= ') != scalar(rail, r'HANDLE_RADIUS: f32 = '):
+    sys.exit('Thumb radius differs')
+brand = re.search(r'BRAND_COLOR\s*= IM_COL32\((\d+, \d+, \d+),', im)[1]
+if f'BRAND_COLOR: Color32 = Color32::from_rgb({brand})' not in rail:
+    sys.exit('Slider colour differs')
+for key in ['DEFAULT_BG_LIGHT_COLOR', 'DEFAULT_BG_LIGHT_COLOR_DARK']:
+    rgb = re.search(key + r'\s*= \{ ([\d.]+)f, ([\d.]+)f, ([\d.]+)f', canvas).groups()
+    r, g, b = [round(255 * float(v)) for v in rgb]
+    constructor = f'from_gray({r})' if r == g == b else f'from_rgb({r}, {g}, {b})'
+    if constructor not in preview:
+        sys.exit(f'Canvas colour differs: {key}')
+if not all(f'set_uniform("{end}_color", bottom_color)' in canvas for end in ['top', 'bottom']):
+    sys.exit('Canvas gradient changed')
+cpp_views = re.findall(r'\{ "(\w+)",\s+libvgcode::EViewType::(\w+) \}', viewer)
+names = re.findall(r'\(View::(\w+), "(\w+)"\)', preview)
+if not cpp_views or cpp_views != [(key, view) for view, key in names]:
+    sys.exit('Saved preview view types differ')
+print('Slider dimensions, scale, thumb radius, brand, both canvas colours and', len(names), 'saved view names matched')
