@@ -363,12 +363,12 @@ src/libslic3r/Geometry/VoronoiVisualUtils.hpp	470	na		debug drawing
 src/libslic3r/Geometry.cpp	910	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/transforms.sh
 src/libslic3r/Geometry.hpp	580	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/I18N.hpp	37	partial	crates/i18n,crates/gui	oracle/i18n/compare.py
-src/libslic3r/IMEXArrange.cpp	220	todo		
-src/libslic3r/IMEXArrange.hpp	101	todo		
-src/libslic3r/IMEXHelpers.cpp	689	partial	crates/export/src/imex.rs	oracle/export/compare.py s931
-src/libslic3r/IMEXHelpers.hpp	597	partial	crates/export/src/imex.rs	oracle/export/compare.py s931
-src/libslic3r/IMEXZones.cpp	379	partial	crates/export/src/imex.rs	oracle/export/compare.py s931
-src/libslic3r/IMEXZones.hpp	94	partial	crates/export/src/imex.rs	oracle/export/compare.py s931
+src/libslic3r/IMEXArrange.cpp	220	ported	crates/arrange	cargo test -p orca-arrange --test imex_arrange
+src/libslic3r/IMEXArrange.hpp	101	ported	crates/arrange	cargo test -p orca-arrange --test imex_arrange
+src/libslic3r/IMEXHelpers.cpp	689	partial	crates/config,crates/export	imex_helpers; imex::tests; oracle/export/compare.py s931
+src/libslic3r/IMEXHelpers.hpp	597	partial	crates/config,crates/export	imex_helpers; imex::tests; oracle/export/compare.py s931
+src/libslic3r/IMEXZones.cpp	379	ported	crates/config	cargo test -p orca-config --test imex_zones
+src/libslic3r/IMEXZones.hpp	94	ported	crates/config	cargo test -p orca-config --test imex_zones
 src/libslic3r/InstanceLock.cpp	170	partial	orca-presets,orca-gui	App config save and GUI ownership use std File::lock/try_lock; oracle/app_config/window.py; reentrant timeout/deferred writes and preset operation locks remain open
 src/libslic3r/InstanceLock.hpp	60	partial	orca-presets,orca-gui	App config save and GUI ownership use std File::lock/try_lock; oracle/app_config/window.py; reentrant timeout/deferred writes and preset operation locks remain open
 src/libslic3r/Int128.hpp	301	partial	crates/geometry	oracle/geometry/run.sh
@@ -1737,9 +1737,9 @@ tests/libslic3r/test_frame_pacer.cpp	208	todo
 tests/libslic3r/test_gcodereader.cpp	55	todo		
 tests/libslic3r/test_geometry.cpp	879	todo		
 tests/libslic3r/test_hollowing.cpp	26	todo		
-tests/libslic3r/test_imex_arrange.cpp	287	todo		
-tests/libslic3r/test_imex_helpers.cpp	1607	todo		
-tests/libslic3r/test_imex_zones.cpp	579	todo		
+tests/libslic3r/test_imex_arrange.cpp	287	ported	crates/arrange	crates/arrange/tests/imex_arrange.rs
+tests/libslic3r/test_imex_helpers.cpp	1607	partial	crates/config,crates/export	crates/config/tests/imex_helpers.rs; crates/export/src/imex/tests.rs
+tests/libslic3r/test_imex_zones.cpp	579	ported	crates/config	crates/config/tests/imex_zones.rs
 tests/libslic3r/test_indexed_triangle_set.cpp	556	todo		
 tests/libslic3r/test_instance_lock.cpp	231	todo		
 tests/libslic3r/test_kdtree.cpp	72	todo		

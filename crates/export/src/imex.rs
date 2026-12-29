@@ -41,12 +41,7 @@ impl Mode {
         let map = &c.physical_extruder_map;
         for token in tools(name).replace(|c: char| c.is_ascii_whitespace(), "").split(',') {
             let Some(head) = number(token).filter(|h| (0..64).contains(h)) else { continue };
-            let slot = overrides
-                .get(&head)
-                .map(|&slot| slot as usize - 1)
-                .filter(|&s| s < map.len())
-                .or_else(|| map.iter().position(|&h| h == head))
-                .or_else(|| (map.is_empty() && head == 0).then_some(0));
+            let slot = imex::resolve_filament_for_head(&overrides, map, head);
             mode.heads.push((head, slot))
         }
         mode
@@ -125,3 +120,6 @@ pub(crate) fn heater(c: &orca_config::static_config::PrintConfig, slot: usize) -
         slot as i32
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,7 +1,9 @@
 //! Print modes of machines with several carriages (IMEXHelpers.cpp). A mode lists its tool
 //! heads as "0:P,1:M": the head's number and the letter of its role.
-use crate::DynamicConfig;
+use crate::{DynamicConfig, Value, defs::PRINT_CONFIG, enums::ConfigEnum};
+mod zones;
 use std::collections::BTreeMap;
+pub use zones::*;
 
 pub const PRIMARY: &str = "primary";
 pub const KEYS: [&str; 3] = ["imex_mode_names", "imex_mode_active_tools", "imex_mode_gcodes"];
@@ -20,7 +22,7 @@ impl Role {
     pub fn letter(self) -> char {
         ['P', 'C', 'M', 'S'][self as usize]
     }
-    fn read(suffix: &str) -> Self {
+    pub fn read(suffix: &str) -> Self {
         Self::ALL.into_iter().find(|r| suffix.chars().eq([r.letter()])).unwrap_or(Self::Copy)
     }
 }
@@ -29,6 +31,8 @@ pub struct Mode {
     pub name: String,
     pub tools: String,
     pub gcode: String,
+    pub index: usize,
+    pub ragged: bool,
 }
 /// `std::stoi` accepts a numeric prefix.
 pub fn number(token: &str) -> Option<i32> {
@@ -75,10 +79,36 @@ pub fn filaments(text: &str) -> BTreeMap<i32, i32> {
 }
 /// `imex_mode_table`: one mode per name, with empty text where the other lists are shorter.
 pub fn table(c: &DynamicConfig) -> Vec<Mode> {
-    let [names, tools, gcodes] = KEYS.map(|key| c.strings(key).unwrap_or_default());
-    let text = |list: &[String], i: usize| list.get(i).cloned().unwrap_or_default();
-    (0..names.len()).map(|i| Mode { name: text(names, i), tools: text(tools, i), gcode: text(gcodes, i) }).collect()
+    let table = ModeRows::new(c);
+    (0..table.names.len()).map(|i| table.row(i)).collect()
 }
+
+pub fn find_mode(c: &DynamicConfig, name: &str) -> Option<Mode> {
+    let table = ModeRows::new(c);
+    table.names.iter().position(|v| v == name).map(|i| table.row(i))
+}
+
+struct ModeRows<'a> {
+    names: &'a [String],
+    tools: &'a [String],
+    gcodes: &'a [String],
+}
+impl<'a> ModeRows<'a> {
+    fn new(c: &'a DynamicConfig) -> Self {
+        let [names, tools, gcodes] = KEYS.map(|key| c.strings(key).unwrap_or_default());
+        Self { names, tools, gcodes }
+    }
+    fn row(&self, index: usize) -> Mode {
+        Mode {
+            name: self.names[index].clone(),
+            tools: self.tools.get(index).cloned().unwrap_or_default(),
+            gcode: self.gcodes.get(index).cloned().unwrap_or_default(),
+            index,
+            ragged: index >= self.tools.len() || index >= self.gcodes.len(),
+        }
+    }
+}
+
 /// `imex_plate_mode_choices`
 pub fn choices(c: &DynamicConfig) -> Vec<String> {
     let mut out = vec![PRIMARY.to_owned()];
@@ -88,4 +118,80 @@ pub fn choices(c: &DynamicConfig) -> Vec<String> {
         }
     }
     out
+}
+
+fn registered<T>(c: &DynamicConfig, key: &str, read: impl Fn(&Value) -> Option<T>) -> T {
+    c.get(key).and_then(|v| read(&v.value)).unwrap_or_else(|| {
+        let default = PRINT_CONFIG.get(key).expect("registered IMEX key").default_option();
+        read(&default.value).expect("registered IMEX option type")
+    })
+}
+
+pub fn cfg_int(c: &DynamicConfig, key: &str) -> i32 {
+    registered(c, key, |v| if let Value::Int(v) = *v { Some(v) } else { None })
+}
+
+pub fn cfg_float(c: &DynamicConfig, key: &str) -> f64 {
+    registered(c, key, |v| if let Value::Float(v) = *v { Some(v) } else { None })
+}
+
+pub fn cfg_enum<E: ConfigEnum>(c: &DynamicConfig, key: &str) -> E {
+    registered(c, key, |v| if let Value::Enum(v) = *v { E::from_i32(v) } else { None })
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GantryGroup {
+    pub gantry_index: i32,
+    pub tools: Vec<(i32, Role)>,
+    pub representative_phys: i32,
+    pub representative_role: Role,
+    pub aggregate: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GantryGrouping {
+    pub primary_phys: i32,
+    pub primary_gantry: i32,
+    pub span_on_primary: bool,
+    pub groups: Vec<GantryGroup>,
+}
+
+pub fn group_by_gantry(tools: &str, tools_per_gantry: i32) -> GantryGrouping {
+    let mut out = GantryGrouping { primary_phys: -1, primary_gantry: -1, span_on_primary: false, groups: vec![] };
+    let Some(primary) = primary(tools) else { return out };
+    let cols = tools_per_gantry.max(1);
+    out.primary_phys = primary;
+    out.primary_gantry = primary / cols;
+    let mut groups = BTreeMap::<_, Vec<_>>::new();
+    for (head, role) in parse(tools) {
+        let row = head / cols;
+        out.span_on_primary |= row == out.primary_gantry && role == Role::Span;
+        groups.entry(row).or_default().push((head, role));
+    }
+    for (gantry_index, tools) in groups {
+        let &(representative_phys, representative_role) =
+            tools.iter().min_by_key(|&&(head, _)| (head % cols != primary % cols, head)).unwrap();
+        let aggregate = out.span_on_primary
+            && gantry_index != out.primary_gantry
+            && tools.len() >= 2
+            && tools.iter().all(|&(_, role)| role == representative_role);
+        out.groups.push(GantryGroup { gantry_index, tools, representative_phys, representative_role, aggregate });
+    }
+    out
+}
+
+pub fn first_filament_for_physical_head(map: &[i32], head: i32) -> Option<usize> {
+    map.iter().position(|&h| h == head).or_else(|| (map.is_empty() && head == 0).then_some(0))
+}
+
+pub fn resolve_filament_for_head(overrides: &BTreeMap<i32, i32>, map: &[i32], head: i32) -> Option<usize> {
+    overrides
+        .get(&head)
+        .and_then(|&slot| usize::try_from(slot).ok()?.checked_sub(1))
+        .filter(|&slot| slot < map.len())
+        .or_else(|| first_filament_for_physical_head(map, head))
+}
+
+pub fn imex_pem_tool_for(filament: usize, mode: &str, map: &[i32]) -> i32 {
+    if mode.is_empty() || mode == PRIMARY { -1 } else { map.get(filament).copied().unwrap_or(-1) }
 }
