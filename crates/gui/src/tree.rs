@@ -580,6 +580,29 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn part_clipboard_and_range_resize_are_atomic() -> Result<(), String> {
+        let mut e = cube()?;
+        let path = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+        e.edit(|s| s.tree_action(Action::Import(Kind::SupportEnforcer), Some(path)))?;
+        let first = e.scene.focus().unwrap();
+        e.command("copy")?;
+        e.command("paste")?;
+        assert_ne!(first, e.scene.focus().unwrap());
+        assert_eq!(e.scene.model.objects[0].volumes.len(), 3);
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects[0].volumes.len(), 2);
+        e.edit(|s| s.tree_action(Action::Type(Kind::NegativeVolume), None))?;
+        assert_eq!(e.scene.model.objects[0].volumes[1].kind, Kind::NegativeVolume);
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects[0].volumes[1].kind, Kind::SupportEnforcer);
+        e.edit(|s| s.tree_action(Action::Range([1., 2.]), None))?;
+        e.edit(|s| s.tree_action(Action::ResizeRange(0, [3., 4.]), None))?;
+        assert_eq!(e.scene.model.objects[0].layer_config_ranges.iter().next().unwrap().0, [3., 4.]);
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects[0].layer_config_ranges.iter().next().unwrap().0, [1., 2.]);
+        Ok(())
+    }
+    #[test]
     fn assembly_preserves_world_coordinates() -> Result<(), String> {
         let mut e = cube()?;
         e.command("clone_selected")?;
