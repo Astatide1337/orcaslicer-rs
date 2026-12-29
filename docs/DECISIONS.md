@@ -621,3 +621,10 @@ from the four volume categories for standalone files. Summing rounded file
 costs can differ from summing the original in-memory print costs. The tool
 arrow uses the original 32 sectors, vertex normals and depth mask. Its
 lighting and overlay pixels have no exact comparison yet.
+
+For connector placement keep base positions in the local plane until Apply.
+Validate centres and the reference float perimeter samples against the sliced
+solid minus negatives, then transformed shape bounds and pairwise distances.
+Only then shift plug/snap centres or double dowel depths. The placement oracle
+uses the original GLGizmoCut conflict methods with a 20 mm cube clipper and
+TriangleMesh bounding boxes in place of the graphics objects.

@@ -285,3 +285,6 @@ cloud services, automatic dependencies and auditing remain open.
 Prepare supports direct simplify counts, height-range triangle splitting and a
 primary-button Enforce/Block choice. GUI tests reopen a canvas-painted 3MF and
 check engraving and undo.
+Cut supports mixed connector sets, plane clicks and rejection of overlapping,
+out-of-bounds and out-of-contour placements. The placement replay covers
+upright plugs on a cube. Rotated cuts and holes have Rust regressions.
