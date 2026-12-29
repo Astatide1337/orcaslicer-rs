@@ -7,6 +7,8 @@ The engine slices an OBJ file to the same G-code bytes as the official program f
 Prepare opens STL, OLTP, OBJ, 3MF, STEP, SVG, AMF, Draco, FBX, GLB and glTF models through the file picker or drop target. ZIP selection stages model files and relative resources. STEP exposes deflection and compound splitting. OBJ and scene colors can be mapped to existing or new physical filaments, or skipped. Texture smoothing, mixed-filament decomposition, repair prompts and the interactive import preview remain open.
 The Prepare toolbar menu opens variable layer editing, arrangement and orientation controls, assembly view and plate settings. Layer edits use the slicer profile functions. Assembly projection is read-only. Plate names, locks and overrides are saved in 3MF. Custom layer sequences and 3D mouse support are incomplete. Set `ORCA_GUI_LAYERS=1` in the native flow to inspect the panels.
 
+The sidebar groups embedded, user, system and optional unsupported presets. Filament choices check both the active printer and process. Compare priorities with `python3 oracle/gui/chooser.py`. Bundle and live AMS entries remain open.
+
 The sidebar restores the saved settings mode and the developer override. Field labels distinguish system and modified values using the configured hex colours.
 
 Search finds settings across presets, plates, objects and parts. The parameter table edits names, printability, filament, process overrides and resets. Compare its ten data columns with `python3 oracle/gui/tables.py` and inspect Search and the grid with `ORCA_GUI_PARAMETERS=1` on the desktop flow. Filament grouping is per plate. The flush dialog recalculates single-colour pairs per nozzle. Multi-colour blends, automatic nozzle assignment and cell-range paste are incomplete.

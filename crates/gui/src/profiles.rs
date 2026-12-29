@@ -509,7 +509,8 @@ impl App {
                         ui.add_enabled_ui(
                             !coll.presets.is_empty() && (kind == Kind::Machine || b.printers.edited.is_some()),
                             |ui| {
-                                let selected = if dirty && active { format!("{name} *") } else { name.into() };
+                                let display = coll.find(name).map_or(name, crate::chooser::label);
+                                let selected = if dirty && active { format!("* {display}") } else { display.into() };
                                 ComboBox::from_id_salt(label)
                                     .width((ui.available_width() - 55.).max(80.))
                                     .selected_text(selected)
@@ -538,16 +539,10 @@ impl App {
                                                 }
                                             }
                                         }
-                                        for p in coll.ordered() {
-                                            if kind != Kind::Machine
-                                                && b.printers.edited.as_ref().is_some_and(|m| !p.compatible_with(m))
-                                            {
-                                                continue;
-                                            }
-                                            if ui.selectable_label(p.name == name, &p.name).clicked() {
-                                                action =
-                                                    Some(Switch { kind, name: p.name.clone(), slot, physical: None });
-                                            }
+                                        if let Some(name) =
+                                            crate::chooser::picker(ui, b, &self.desktop, kind, name, &self.cat)
+                                        {
+                                            action = Some(Switch { kind, name, slot, physical: None });
                                         }
                                     });
                             },

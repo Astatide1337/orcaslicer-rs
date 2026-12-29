@@ -173,6 +173,19 @@ def drive():
             until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_CHOOSER'):
+                click(151, 287)
+                flush(.7)
+                capture('machines')
+                key('Escape')
+                click(151, 309)
+                flush(.7)
+                capture('materials')
+                key('Escape')
+                click(151, 331)
+                flush(.7)
+                capture('processes')
+                return
             if os.environ.get('ORCA_GUI_MODES'):
                 for x_pos, mode in [(161, 'expert'), (90, 'advanced'), (32, 'simple')]:
                     click(x_pos, 401)

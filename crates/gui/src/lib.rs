@@ -28,6 +28,7 @@ mod plate_controls;
 mod texture_import;
 mod texture_library;
 pub use links::is_link;
+mod chooser;
 mod object_rules;
 mod operations;
 mod painting;
