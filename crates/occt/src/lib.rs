@@ -128,7 +128,9 @@ impl Mesh {
         };
         let mut edges = vec![];
         loop {
-            let Some(t) = self.triangles.remove(&hits.remove(j)) else { return };
+            let Some(t) = self.triangles.remove(&hits.remove(j)) else {
+                return;
+            };
             for k in 0..3 {
                 let (link, a, b) = (t.links[k], t.nodes[k], t.nodes[(k + 1) % 3]);
                 if let Some(pos) = edges.iter().position(|&(id, _, _)| id == link) {
@@ -247,7 +249,7 @@ fn with_interior(points: &[Point], wire: &[usize], interior: &[Point]) -> Option
         result = domain.into_iter().collect();
     }
     if result.len() < n - 2 {
-        frontier_adjust(points, wire, &mut result, m.count)?;
+        frontier_adjust(points, wire, &mut result, &m)?;
     }
     if result.len() != n - 2 {
         return None;
@@ -385,9 +387,11 @@ pub fn prism(points: &[Point], height: f64) -> Option<Vec<Face>> {
     Some(faces)
 }
 
-// After removing the auxiliary vertices, a thin region can be bounded by
-// frontier links and the reverse of one or more edges of the retained mesh.
-fn frontier_adjust(points: &[Point], wire: &[usize], out: &mut Vec<(usize, Face)>, mut id: usize) -> Option<()> {
+// ProcessConstraints runs before RemoveAuxElements. A thin region can
+// contain links between real nodes whose only neighbours are auxiliary
+// triangles. Keep both directions available for the polygon walk.
+fn frontier_adjust(points: &[Point], wire: &[usize], out: &mut Vec<(usize, Face)>, mesh: &Mesh) -> Option<()> {
+    let mut id = mesh.count;
     let n = points.len();
     let mut gaps = std::collections::BTreeSet::new();
     for i in 0..n {
@@ -401,7 +405,27 @@ fn frontier_adjust(points: &[Point], wire: &[usize], out: &mut Vec<(usize, Face)
             }
         }
     }
-    for i in 0..n {
+    let boundary: std::collections::HashSet<_> = gaps.iter().map(|&(a, _)| a).collect();
+    let used: std::collections::HashSet<_> =
+        out.iter().flat_map(|(_, f)| (0..3).map(|j| key(f[j], f[(j + 1) % 3]))).collect();
+    for (&[a, b], &link) in &mesh.links {
+        if link > n && boundary.contains(&a) && boundary.contains(&b) && !used.contains(&[a, b]) {
+            gaps.insert((a, b));
+            gaps.insert((b, a));
+        }
+    }
+    // frontierAdjust visits unattached frontier links first. Links still
+    // incident to a triangle on their left only need the cleanup pass.
+    let mut attached = std::collections::HashSet::new();
+    for t in mesh.triangles.values() {
+        let f = t.nodes;
+        for j in 0..3 {
+            attached.insert((f[j], f[(j + 1) % 3]));
+        }
+    }
+    let mut order: Vec<_> = (0..n).collect();
+    order.sort_by_key(|&i| attached.contains(&(wire[i], wire[(i + 1) % n])));
+    for i in order {
         let (a, b) = (wire[i], wire[(i + 1) % n]);
         if !gaps.remove(&(a, b)) {
             continue;
@@ -413,6 +437,9 @@ fn frontier_adjust(points: &[Point], wire: &[usize], out: &mut Vec<(usize, Face)
             let u = sub(points[prev], points[cur]);
             let mut best = None;
             for &(_, next) in gaps.range((cur, 0)..=(cur, usize::MAX)) {
+                if next == prev {
+                    continue;
+                }
                 let v = sub(points[next], points[cur]);
                 let angle = cross(v, u).atan2(v[0] * u[0] + v[1] * u[1]).rem_euclid(std::f64::consts::TAU);
                 if best.is_none_or(|(old, _)| angle < old) {
@@ -502,6 +529,39 @@ mod tests {
         assert_eq!(
             triangulate(&[[0., 0.], [2., 0.], [2., 1.], [0., 1.]]),
             Some(vec![(14, [2, 0, 1]), (15, [2, 3, 0])])
+        );
+    }
+    #[test]
+    fn auxiliary_links_split_thin_regions() {
+        // oracle/occt/compare.py 9110, cases 497 and 500.
+        assert_eq!(
+            triangulate(&[
+                [3.5597572346155477, 42.34259530779758],
+                [2.4473176505079817, 70.0519325170927],
+                [1.1538471367722327, 59.23744022043981],
+                [0.4370431778250077, 16.23410133503881],
+                [0.7167998112548639, -33.7673114473687],
+                [1.8292393953624306, -61.476648656663826],
+                [3.12270990909818, -50.662156360010925],
+                [3.8395138680454046, -7.658817474609917]
+            ]),
+            Some(vec![
+                (11, [4, 5, 6]),
+                (32, [2, 3, 0]),
+                (37, [1, 2, 0]),
+                (38, [3, 4, 7]),
+                (39, [6, 7, 4]),
+                (40, [7, 0, 3])
+            ])
+        );
+        assert_eq!(
+            triangulate(&[
+                [-3.2304164326398697, 46.47409596433369],
+                [-10.592059055883897, 86.59967917340744],
+                [-12.919502794675186, -40.31647296002591],
+                [-5.557860171431159, -80.44205616909967]
+            ]),
+            Some(vec![(19, [1, 2, 0]), (20, [3, 0, 2])])
         );
     }
 }
