@@ -7,12 +7,12 @@ use std::{
     sync::mpsc,
 };
 
-struct Mock(TcpStream);
+struct Mock(TcpStream, String);
 impl Transport for Mock {
     type Error = String;
     fn publish(&mut self, mode: ConnectionMode, id: &str, msg: &str, qos: i32, flags: i32) -> Result<(), String> {
         assert_eq!(mode, ConnectionMode::Lan);
-        assert_eq!(id, "test-1");
+        assert_eq!(id, self.1);
         writeln!(&mut self.0, "{}", json!([msg, qos, flags])).map_err(|e| e.to_string())
     }
     fn start_print(&mut self, mode: ConnectionMode, params: &PrintParams) -> Result<(), String> {
@@ -30,16 +30,27 @@ fn receive(reader: &mut BufReader<TcpStream>) -> Value {
 #[test]
 fn loopback_lan() {
     let fixtures: Value = serde_json::from_str(include_str!("../../../../oracle/device/fixtures.json")).unwrap();
-    // Recording more device sequences moves this one, so find it by its printer.
-    let fixture = fixtures.as_array().unwrap().iter().find(|f| f[0]["discovery"]["dev_id"] == "test-1").unwrap();
-    let (case, expected) = (&fixture[0], &fixture[1]);
+    // Recording new device sequences changes their order and connections, so take every local printer.
+    let local = |f: &&Value| f[0]["discovery"]["connect_type"].as_str().is_some_and(|c| c != "cloud");
+    let local: Vec<_> = fixtures.as_array().unwrap().iter().filter(local).collect();
+    assert!(!local.is_empty());
+    for fixture in local {
+        replay(&fixture[0], &fixture[1]);
+    }
+}
+fn replay(case: &Value, expected: &Value) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let mut server = BufReader::new(listener.accept().unwrap().0);
     server.get_ref().set_read_timeout(Some(std::time::Duration::from_secs(3))).unwrap();
     let mut reader = BufReader::new(client.try_clone().unwrap());
     let (tx, rx) = mpsc::channel();
-    let link = LanSession::new(Discovery::parse(&case["discovery"].to_string()).unwrap(), rx, Mock(client)).unwrap();
+    let link = LanSession::new(
+        Discovery::parse(&case["discovery"].to_string()).unwrap(),
+        rx,
+        Mock(client, case["discovery"]["dev_id"].as_str().unwrap().into()),
+    )
+    .unwrap();
     let mut monitor = Monitor::new(link, Path::new("../../resources"));
     monitor.sequence = case["sequence"].as_i64().unwrap() as i32;
     let deliver =
