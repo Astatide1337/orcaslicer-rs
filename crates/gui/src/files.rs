@@ -213,6 +213,7 @@ impl App {
                 }
             }
         }
+        self.bundle_menu(ui);
     }
     pub fn file_dialogs(&mut self, ctx: &Context) {
         if let Some(next) = self.files.pending.take() {

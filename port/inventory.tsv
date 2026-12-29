@@ -803,7 +803,7 @@ src/slic3r/GUI/ConnectPrinter.cpp	199	todo
 src/slic3r/GUI/ConnectPrinter.hpp	59	todo		
 src/slic3r/GUI/CrealityDiscoveryDialog.cpp	128	todo		
 src/slic3r/GUI/CrealityDiscoveryDialog.hpp	51	todo		
-src/slic3r/GUI/CreatePresetsDialog.cpp	5191	todo		
+src/slic3r/GUI/CreatePresetsDialog.cpp	5191	partial	crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
 src/slic3r/GUI/CreatePresetsDialog.hpp	407	todo		
 src/slic3r/GUI/DailyTips.cpp	651	todo		
 src/slic3r/GUI/DailyTips.hpp	75	todo		
@@ -917,7 +917,7 @@ src/slic3r/GUI/EditGCodeDialog.hpp	273	todo
 src/slic3r/GUI/EncodedFilament.cpp	247	todo		
 src/slic3r/GUI/EncodedFilament.hpp	243	todo		
 src/slic3r/GUI/Event.hpp	116	todo		
-src/slic3r/GUI/ExportPresetBundleDialog.cpp	525	todo		
+src/slic3r/GUI/ExportPresetBundleDialog.cpp	525	partial	crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
 src/slic3r/GUI/ExportPresetBundleDialog.hpp	89	todo		
 src/slic3r/GUI/ExtraRenderers.cpp	417	todo		
 src/slic3r/GUI/ExtraRenderers.hpp	205	todo		
@@ -933,7 +933,7 @@ src/slic3r/GUI/FilamentMapDialog.cpp	480	todo
 src/slic3r/GUI/FilamentMapDialog.hpp	108	todo		
 src/slic3r/GUI/FilamentMapPanel.cpp	773	todo		
 src/slic3r/GUI/FilamentMapPanel.hpp	131	todo		
-src/slic3r/GUI/FilamentPickerDialog.cpp	856	todo		
+src/slic3r/GUI/FilamentPickerDialog.cpp	856	partial	crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
 src/slic3r/GUI/FilamentPickerDialog.hpp	126	todo		
 src/slic3r/GUI/FileArchiveDialog.cpp	425	todo		
 src/slic3r/GUI/FileArchiveDialog.hpp	137	todo		
@@ -1315,7 +1315,7 @@ src/slic3r/GUI/StepMeshDialog.cpp	407	todo
 src/slic3r/GUI/StepMeshDialog.hpp	55	todo		
 src/slic3r/GUI/SurfaceDrag.cpp	739	todo		
 src/slic3r/GUI/SurfaceDrag.hpp	171	todo		
-src/slic3r/GUI/SyncAmsInfoDialog.cpp	3401	todo		
+src/slic3r/GUI/SyncAmsInfoDialog.cpp	3401	partial	crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
 src/slic3r/GUI/SyncAmsInfoDialog.hpp	401	todo		
 src/slic3r/GUI/Tab.cpp	10197	partial	crates/gui	oracle/gui/tables.py,oracle/gui/toggles.py,cargo test -p orca-gui
 src/slic3r/GUI/Tab.hpp	848	todo		
@@ -1343,7 +1343,7 @@ src/slic3r/GUI/TroubleshootDialog.cpp	1493	todo
 src/slic3r/GUI/TroubleshootDialog.hpp	216	todo		
 src/slic3r/GUI/UVEditorCanvas.cpp	2309	todo		
 src/slic3r/GUI/UVEditorCanvas.hpp	460	todo		
-src/slic3r/GUI/UnsavedChangesDialog.cpp	2649	todo		
+src/slic3r/GUI/UnsavedChangesDialog.cpp	2649	partial	crates/gui/src/profiles.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
 src/slic3r/GUI/UnsavedChangesDialog.hpp	506	todo		
 src/slic3r/GUI/UpdateDialogs.cpp	409	todo		
 src/slic3r/GUI/UpdateDialogs.hpp	143	todo		

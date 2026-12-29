@@ -539,3 +539,14 @@ from the four volume categories for standalone files. Summing rounded file
 costs can differ from summing the original in-memory print costs. The tool
 arrow uses the original 32 sectors, vertex normals and depth mask. Its
 lighting and overlay pixels have no exact comparison yet.
+
+### Local preset creation and interchange
+
+Use the existing PresetBundle and Desktop owners. Creation detaches the
+selected profile and copies the current process and material when the new
+printer needs compatible templates. Preserve the source selection while the
+new files are being written. Bundle export removes seven host fields and
+includes local parent values because the loader reads bundles before local
+user presets. For offline AMS sync the user can open a saved push_status JSON
+report. Mapping updates existing slots and overwriting resizes the list.
+No cloud login, polling or printer discovery is required.

@@ -4,6 +4,7 @@ Requires the pinned release resources linked at target/resources, Xvfb, XTest
 and ImageMagick. Never inject input into the caller's display.
 """
 import ctypes
+import hashlib
 import json
 import os
 import re
@@ -155,6 +156,37 @@ def drive():
             until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_PRESETS'):
+                for i, label in enumerate(('printer', 'filament', 'compare', 'picker', 'sync')):
+                    click(121, 265)
+                    capture('presets')
+                    click(146, 286 + 21 * i)
+                    time.sleep(.7)
+                    capture(label)
+                    if label == 'filament':
+                        click(430, 454)
+                        for char in 'silk':
+                            key(char)
+                        click(422, 410)
+                        for char in 'sample':
+                            key(char)
+                        time.sleep(.5)
+                        capture('named')
+                        click(370, 495)
+                        capture('created')
+                        folder = root / 'OrcaSlicer/user/default/filament/base'
+                        until(lambda: list(folder.glob('sample*.json')))
+                        saved, = folder.glob('sample*.json')
+                        data = json.loads(saved.read_text())
+                        fid = 'P' + hashlib.md5(b'sample PLA silk', usedforsecurity=False).hexdigest()[:7]
+                        if (data['filament_vendor'] != ['sample'] or data.get('inherits')
+                                or data['filament_id'] != fid or data['compatible_printers'] != ['Bambu Lab A1 0.4 nozzle']):
+                            raise RuntimeError(('Incorrect filament', saved, data))
+                        print('Created filament', saved.name, fid)
+                    else:
+                        key('Escape')
+                    time.sleep(.4)
+                return
             if os.environ.get('ORCA_GUI_HINT'):
                 click(285, 10)
                 capture('help')

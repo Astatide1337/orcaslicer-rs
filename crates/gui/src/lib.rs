@@ -18,6 +18,7 @@ mod operations;
 mod painting;
 mod preferences;
 mod prepare;
+mod preset_dialogs;
 mod preview;
 mod profiles;
 mod render;
@@ -688,6 +689,7 @@ impl App {
         self.file_input(ctx);
         if self.settings.profiles.modal.is_none()
             && self.settings.profiles.wizard.is_none()
+            && !self.settings.profiles.tools.active()
             && !self.settings.profiles.flush
             && self.settings.pending.is_none()
             && self.settings.code.is_none()
@@ -750,6 +752,7 @@ impl App {
         self.notifications(ctx);
         self.settings_dialogs(ctx);
         self.profile_dialog(ctx);
+        self.preset_tools(ctx);
         self.flush_dialog(ctx);
         let mut open = self.keys;
         Window::new(self.tr("Keyboard Shortcuts")).open(&mut open).vscroll(true).show(ctx, |ui| {

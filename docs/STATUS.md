@@ -258,3 +258,13 @@ Nine configurations matched byte for byte in both read/write orders on Linux.
 `window.py PROGRAM CUBE OUTPUT` exercises second launch, history and recovery under Xvfb.
 Several preferences only persist values. The plug-in, network test, benchmark,
 CAD controls, native association dialogs and all platform defaults are incomplete.
+
+### Preset dialogs (partial)
+
+File imports and exports local profiles. Presets beside Setup Wizard creates
+printers, nozzles and filaments, compares settings, selects colours and maps
+an AMS report. Run `ORCA_GUI_PRESETS=1 python3 oracle/gui/flow.py OUTPUT`
+under the same conditions as the desktop flow. Set `ORCA_PRESETS_ORACLE` to
+the compiled presets oracle and `ORCA_PRESET_RESOURCES` to release resources
+for the GUI cross-read and restart tests. The full template catalogue,
+official colour catalogue, gradients and multi-extruder AMS are open.
