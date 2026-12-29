@@ -8,7 +8,7 @@ pub(super) struct Boolean {
     operation: usize,
     operands: [Option<usize>; 2],
     active: usize,
-    delete: [bool; 3],
+    pub(super) delete: [bool; 3],
 }
 
 const LABELS: [&str; 3] = ["Union", "Difference", "Intersection"];

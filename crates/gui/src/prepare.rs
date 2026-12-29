@@ -12,7 +12,6 @@ pub(super) struct Prepare {
     pub brush: Option<painting::Brush>,
 
     pub wireframe: bool,
-    pub preferences: bool,
     pub search: Option<String>,
     pub operation: Option<(usize, u64, operations::Operation)>,
     #[cfg(test)]

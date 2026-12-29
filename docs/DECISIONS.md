@@ -457,3 +457,9 @@ The capsule uses the first sample's view direction for both ends. In
 screen space the middle uses two side planes. In 3D it uses a finite
 cylinder. The comparison checks serialized paint after clipping and
 nonuniform scaling, including a separate destination for each channel.
+
+### Prepare gizmos
+
+The toolbar follows the constructor order in GLGizmosManager. Simplify opens from the object list. Run `python3 oracle/gui/gizmos.py` against the pinned tree to check labels, icons, keys, control values and activation predicates. The Rust tests read the stored values, drive the Cut window with key and pointer events and exercise undo. The window shares Prepare selection, camera, hit testing and history. Assembly moves a part in instance coordinates or the second instance in world coordinates. Cut uses a plane relative to the instance translation.
+
+With the release presets next to the build directory, set ORCA_GIZMO_CLI to the absolute path of the built CLI and run `cargo test -p orca-gui saved_edit_matches_cli -- --ignored --nocapture` under an isolated home. The test compares the complete G-code of a saved lower cube half from the desktop slice job and an independent CLI invocation. It covers one profile and one cut. It does not establish equivalence of all editing sequences. Object selection still groups instances. Plane and connector placement use numeric controls, with a single connector per cut. The face picker, transform handles, assembly constraints and simplify preview do not reproduce all reference interactions. Intersecting boolean boundaries remain unsupported.

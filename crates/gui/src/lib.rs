@@ -9,10 +9,10 @@ mod filaments;
 mod files;
 mod gizmo;
 mod job;
+mod links;
 mod operations;
 mod painting;
 mod prepare;
-mod links;
 pub use links::is_link;
 mod preferences;
 mod preview;
@@ -284,7 +284,7 @@ impl App {
     fn action(&mut self, id: &'static str, ctx: &Context) {
         if id.starts_with("gizmo_") {
             self.prepare.brush = None;
-            if !self.prepare.window().is_some_and(|g| g.id == id) {
+            if self.prepare.window().is_none_or(|g| g.id != id) {
                 self.prepare.operation = None;
             }
             self.view = None;
@@ -304,7 +304,6 @@ impl App {
             "gizmo_assembly" | "gizmo_mesh_boolean" | "gizmo_emboss" | "gizmo_cut" | "gizmo_flatten"
             | "gizmo_brim_ears" => self.begin_operation(id),
             "speed_dial" => self.prepare.search = Some(String::new()),
-            "preferences" => self.prepare.preferences = true,
             "show_wireframe" => {
                 self.prepare.wireframe = !self.prepare.wireframe;
                 self.view = None;
@@ -722,11 +721,6 @@ impl App {
             });
         });
         self.keys = open;
-        Window::new(self.tr("Preferences")).open(&mut self.prepare.preferences).show(ctx, |ui| {
-            ui.checkbox(&mut self.dark, self.cat.tr("Dark mode"));
-            ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective"));
-            ui.checkbox(&mut self.prepare.zoom_to_mouse, self.cat.tr("Zoom to mouse position"));
-        });
         self.file_dialogs(ctx);
         self.operation_dialog(ctx);
         self.speed_dial(ctx);

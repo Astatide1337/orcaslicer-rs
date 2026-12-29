@@ -187,8 +187,9 @@ fn saved_edit_matches_cli() {
     let root = exe.parent().unwrap().parent().unwrap().join("resources");
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::new(&root);
-    app.start_profiles(dir.path().to_str().unwrap()).unwrap();
-    app.settings.install(&root, "BBL", "Bambu Lab A1 0.4 nozzle", &mut app.editor.scene).unwrap();
+    app.desktop.path = Some(dir.path().join("OrcaSlicer.conf"));
+    app.start_profiles().unwrap();
+    app.settings.install(&mut app.desktop, &root, "BBL", "Bambu Lab A1 0.4 nozzle", &mut app.editor.scene).unwrap();
     app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
     app.editor.scene.selected = [0].into();
     let mut cut = tool(&app.editor, "gizmo_cut");
@@ -256,4 +257,65 @@ fn multipart_boolean_and_assembly_undo() {
         assert_eq!(parts.len(), 2);
         assert_eq!(parts[1].transform.offset(), [50., 0., 0.]);
     }
+}
+
+#[test]
+fn reference_controls_and_selection_rules() {
+    let mut app = App::new(Path::new("."));
+    app.home = false;
+    app.editor = cube();
+    let g = tool(&app.editor, "gizmo_cut");
+    let j = g.joinery;
+    let defaults: std::collections::BTreeMap<_, _> =
+        include_str!("defaults.tsv").lines().map(|r| r.split_once('\t').unwrap()).collect();
+    for (key, value) in [
+        ("keep_upper", g.cut.upper.keep),
+        ("keep_lower", g.cut.lower.keep),
+        ("keep_as_parts", g.cut.as_parts),
+        ("rotate_upper", g.cut.upper.flip),
+        ("rotate_lower", g.cut.lower.flip),
+        ("place_on_cut_upper", g.cut.upper.place),
+        ("place_on_cut_lower", g.cut.lower.place),
+        ("use_count", g.by_count),
+        ("diff_delete_input", g.boolean.delete[1]),
+        ("inter_delete_input", g.boolean.delete[2]),
+    ] {
+        assert_eq!(defaults[key], value.to_string());
+    }
+    for (key, value) in [
+        ("groove_count", j.groove.count as f32),
+        ("groove_gap", j.groove.gap),
+        ("connector_size", 2. * j.radius),
+        ("connector_depth_ratio", j.height),
+        ("connector_depth_ratio_tolerance", j.tolerance),
+        ("connector_size_tolerance", j.radial),
+        ("decimate_ratio", g.ratio),
+        ("max_error", g.max_error),
+        ("reduction", g.detail as f32),
+    ] {
+        assert_eq!(defaults[key].parse::<f32>().unwrap(), value);
+    }
+    for (i, value) in ERRORS.iter().enumerate() {
+        assert_eq!(defaults[format!("detail{i}").as_str()].parse::<f32>().unwrap(), *value);
+    }
+    assert_eq!(defaults["Count"], format!("{}..{}", COUNT.start(), COUNT.end()));
+    for (label, range) in [("Flap Angle", FLAP), ("Groove Angle", ANGLE)] {
+        assert_eq!(defaults[label], format!("{}..{}", range.start(), range.end()));
+    }
+    for id in ["gizmo_move", "gizmo_rotate", "gizmo_scale", "gizmo_flatten", "gizmo_measure", "simplify"] {
+        assert!(app.gizmo_enabled(id), "{id}");
+    }
+    app.settings.mode = orca_config::defs::Mode::Simple;
+    assert!(!app.gizmo_enabled("gizmo_cut"));
+    app.settings.mode = orca_config::defs::Mode::Advanced;
+    assert!(app.gizmo_enabled("gizmo_cut"));
+    assert!(!app.gizmo_enabled("gizmo_mesh_boolean"));
+    assert!(!app.gizmo_enabled("gizmo_assembly"));
+    let o = &mut app.editor.scene.model.objects[0];
+    let second = o.duplicate().volumes.remove(0);
+    o.volumes.push(second);
+    assert!(app.gizmo_enabled("gizmo_mesh_boolean"));
+    assert!(app.gizmo_enabled("gizmo_assembly"));
+    app.editor.scene.selected.clear();
+    assert!(tools().all(|t| !app.gizmo_enabled(t.0)));
 }

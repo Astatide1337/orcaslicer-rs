@@ -9,6 +9,10 @@ use orca_edit::{
 };
 use orca_geometry::{Transformation, assemble_transform};
 mod boolean;
+const ERRORS: [f32; 5] = [1e-3, 1e-2, 0.1, 0.5, 1.];
+const FLAP: std::ops::RangeInclusive<f32> = 30.0..=120.;
+const ANGLE: std::ops::RangeInclusive<f32> = 0.0..=15.;
+const COUNT: std::ops::RangeInclusive<usize> = 1..=100;
 
 pub(super) fn tools() -> impl Iterator<Item = (&'static str, &'static str, &'static str, &'static str)> {
     include_str!("gizmo/tools.tsv").lines().map(|row| {
@@ -115,18 +119,16 @@ impl Joinery {
                     dimension(ui, "Depth ", &mut g.depth);
                 });
                 ui.horizontal(|ui| {
-                    ui.add(DragValue::new(&mut g.count).range(1..=100).prefix("Count "));
+                    ui.add(DragValue::new(&mut g.count).range(COUNT).prefix("Count "));
                     dimension(ui, "Gap ", &mut g.gap);
                 });
                 ui.horizontal(|ui| {
                     let mut angle = g.flap_angle.to_degrees();
-                    if ui.add(DragValue::new(&mut angle).range(30.0..=120.).suffix("°").prefix("Flap Angle ")).changed()
-                    {
+                    if ui.add(DragValue::new(&mut angle).range(FLAP).suffix("°").prefix("Flap Angle ")).changed() {
                         g.flap_angle = angle.to_radians()
                     }
                     let mut angle = g.angle.to_degrees();
-                    if ui.add(DragValue::new(&mut angle).range(0.0..=15.).suffix("°").prefix("Groove Angle ")).changed()
-                    {
+                    if ui.add(DragValue::new(&mut angle).range(ANGLE).suffix("°").prefix("Groove Angle ")).changed() {
                         g.angle = angle.to_radians()
                     }
                 });
@@ -459,7 +461,7 @@ impl Gizmo {
                 ui.add_enabled_ui(!self.by_count, |ui| {
                     let text = ["Extra high", "High", "Medium", "Low", "Extra low"][self.detail];
                     if ui.add(Slider::new(&mut self.detail, 0..=4).show_value(false).text(text)).changed() {
-                        self.max_error = [1e-3, 1e-2, 0.1, 0.5, 1.][self.detail];
+                        self.max_error = ERRORS[self.detail];
                     }
                 });
                 ui.radio_value(&mut self.by_count, true, "Decimate ratio");

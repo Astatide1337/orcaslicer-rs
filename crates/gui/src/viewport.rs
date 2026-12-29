@@ -48,7 +48,6 @@ impl App {
             cam.zoom *= fit / cam.fit_box(previous, span, 1.25);
         }
         self.previous_size = Some(size);
-        let d = r.drag_delta();
         if self.prepare.window().is_none()
             && self.prepare.brush.is_none()
             && r.drag_started_by(PointerButton::Primary)
@@ -56,13 +55,8 @@ impl App {
         {
             self.prepare.start = ui.input(|i| i.pointer.press_origin());
         }
-        if self.prepare.brush.is_none() && self.prepare.start.is_none() && r.dragged_by(PointerButton::Primary) {
-            cam.yaw += d.x * 0.5;
-            cam.zenith = (cam.zenith + d.y * 0.5).clamp(0., 180.);
-        } else if self.prepare.start.is_none()
-            && (r.dragged_by(PointerButton::Middle) || self.prepare.brush.is_none() && r.dragged())
-        {
-            cam.pan(d.x, d.y);
+        if self.prepare.start.is_none() && (self.prepare.brush.is_none() || r.dragged_by(PointerButton::Middle)) {
+            cam.drag(&r, &self.desktop);
         }
         if r.hovered() {
             let offset = if self.prepare.zoom_to_mouse {
@@ -70,7 +64,12 @@ impl App {
             } else {
                 Vec2::ZERO
             };
-            cam.wheel_at(ui.input(|i| i.raw_scroll_delta.y) as f64 / 40., 0.2 * fit, V2::new(offset.x, offset.y));
+            cam.wheel_at(
+                ui.input(|i| i.raw_scroll_delta.y) as f64
+                    / if self.desktop.flag("reverse_mouse_wheel_zoom") { -40. } else { 40. },
+                0.2 * fit,
+                V2::new(offset.x, offset.y),
+            );
         }
         let m = cam.matrix(V2::new(rect.width(), rect.height()));
         if let Some(brush) = &self.prepare.brush {
