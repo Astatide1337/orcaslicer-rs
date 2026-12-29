@@ -4,12 +4,13 @@ use crate::fields::Scope;
 
 #[derive(Default)]
 pub(super) struct Prepare {
+    pub tree: tree::Tree,
     pub collapsed: bool,
     pub labels: bool,
     pub collisions: bool,
     pub object_focus: bool,
     pub brush: Option<painting::Brush>,
-    pub measure: Option<Vec<Vec3>>,
+
     pub wireframe: bool,
     pub search: Option<String>,
     pub operation: Option<(usize, u64, operations::Operation)>,
@@ -44,7 +45,10 @@ pub(super) fn shortcut(chord: &str) -> Option<Key> {
 impl App {
     pub(super) fn objects(&mut self, ui: &mut Ui) {
         let mut command = None;
+        let reload = self.editor.enabled("reload_from_disk");
+        let mut choices = tree::Choices::default();
         let scene = &mut self.editor.scene;
+        let side = 0.1 * scene.plates.size[0].max(scene.plates.size[1]);
         let mut rows = vec![Vec::new(); scene.plates.plates.len() + 1];
         for (i, o) in scene.model.objects.iter().enumerate() {
             let mut plates = std::collections::BTreeSet::new();
@@ -69,11 +73,15 @@ impl App {
                         );
                         if response.clicked() || response.secondary_clicked() {
                             scene.current = plate;
+                            scene.focus = None;
                             scene.selected.clear();
                             self.fit = true;
                             self.view = None;
                         }
                         response.context_menu(|ui| {
+                            ui.menu_button(self.cat.tr("Add Primitive"), |ui| {
+                                choices.shapes(ui, &self.cat, side, None)
+                            });
                             for (id, label) in [
                                 ("select_all", "Select all objects"),
                                 ("arrange_plate", "Arrange"),
@@ -96,18 +104,49 @@ impl App {
                     }
 
                     for &i in items {
-                        let o = &scene.model.objects[i];
                         ui.indent(i, |ui| {
+                            let o = &scene.model.objects[i];
                             let label = if o.instances.len() > 1 {
                                 format!("{} (×{})", o.name, o.instances.len())
                             } else {
                                 o.name.clone()
                             };
-                            let response = ui.selectable_label(
-                                scene.selected.contains(&i),
-                                if o.printable { label } else { format!("⊘ {label}") },
-                            );
+                            let filament = o.config.int("extruder").unwrap_or(1).max(1);
+                            let printable = o.printable;
+                            let id = o.id;
+                            let response = ui
+                                .horizontal(|ui| {
+                                    let color = scene
+                                        .config
+                                        .strings("filament_colour")
+                                        .and_then(|v| v.get(filament as usize - 1))
+                                        .map_or("#26A69A", String::as_str);
+                                    let [r, g, b, _] = orca_config::flush::parse_color4(color);
+                                    let fg = if 299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b) > 128000 {
+                                        Color32::BLACK
+                                    } else {
+                                        Color32::WHITE
+                                    };
+                                    ui.menu_button(
+                                        RichText::new(filament.to_string())
+                                            .background_color(Color32::from_rgb(r, g, b))
+                                            .color(fg),
+                                        |ui| {
+                                            if !scene.selected.contains(&i) {
+                                                scene.selected = [i].into();
+                                            }
+                                            scene.focus = None;
+                                            choices.filament(ui, &self.cat, scene);
+                                        },
+                                    );
+                                    ui.selectable_label(
+                                        scene.selected.contains(&i) && scene.focus().is_none(),
+                                        if printable { label } else { format!("⊘ {label}") },
+                                    )
+                                })
+                                .inner;
                             if response.clicked() || response.secondary_clicked() {
+                                scene.focus = None;
                                 self.prepare.object_focus = true;
                                 if valid && scene.current != plate {
                                     scene.current = plate;
@@ -116,19 +155,23 @@ impl App {
                                 if !(ui.input(|i| i.modifiers.command)
                                     || response.secondary_clicked() && scene.selected.contains(&i))
                                 {
+                                    scene.focus = None;
                                     scene.selected.clear();
                                 }
                                 if !scene.selected.insert(i) && response.clicked() {
                                     scene.selected.remove(&i);
                                 }
-                                self.settings.scope = Scope::Object(o.id);
+                                self.settings.scope = Scope::Object(id);
                                 self.view = None;
                             }
                             response.context_menu(|ui| {
+                                choices.object(ui, &self.cat, &scene.model.objects[i], scene, side);
+                                choices.filament(ui, &self.cat, scene);
                                 for (id, name, key) in shortcuts().filter(|(id, _, _)| {
                                     matches!(
                                         *id,
                                         "copy"
+                                            | "reload_from_disk"
                                             | "cut"
                                             | "clone_selected"
                                             | "add_instance"
@@ -141,7 +184,8 @@ impl App {
                                     let single = matches!(id, "add_instance" | "remove_instance");
                                     if ui
                                         .add_enabled(
-                                            !single || scene.selected.len() == 1,
+                                            (!single || scene.selected.len() == 1)
+                                                && (id != "reload_from_disk" || reload),
                                             Button::new(self.cat.tr(name)).shortcut_text(key),
                                         )
                                         .clicked()
@@ -151,23 +195,23 @@ impl App {
                                     }
                                 }
                             });
-                            if o.volumes.len() > 1 {
-                                ui.indent("parts", |ui| {
-                                    for part in &o.volumes {
-                                        let scope = Scope::Part(o.id, part.id);
-                                        if ui.selectable_label(scope == self.settings.scope, &part.name).clicked() {
-                                            self.settings.scope = scope;
-                                            scene.selected = [i].into();
-                                            self.view = None;
-                                        }
-                                    }
-                                });
+                            if let Some(focus) = ui
+                                .indent("children", |ui| {
+                                    choices.children(ui, &self.cat, plate, i, scene, &mut self.settings.scope)
+                                })
+                                .inner
+                            {
+                                scene.selected = [i].into();
+                                scene.focus = focus;
+                                self.view = None;
+                                self.prepare.object_focus = true;
                             }
                         });
                     }
                 });
             }
         });
+        self.tree_dialog(ui.ctx(), choices);
         if let Some(id) = command {
             self.action(id, ui.ctx());
         }
@@ -217,6 +261,7 @@ impl App {
                         .clicked()
                     {
                         self.editor.scene.current = i;
+                        self.editor.scene.focus = None;
                         self.editor.scene.selected.clear();
                         self.view = None;
                         self.fit = true;
@@ -251,9 +296,18 @@ impl App {
                 for (axis, label) in ["X", "Y", "Z"].into_iter().enumerate() {
                     let i = *self.editor.scene.selected.first().unwrap();
                     let Some(inst) = self.editor.scene.model.objects[i].instances.first() else { continue };
-                    let t = inst.transform;
+                    let obj = &self.editor.scene.model.objects[i];
+                    let focus = self.editor.scene.focus();
+                    let t = obj
+                        .volumes
+                        .iter()
+                        .find(|v| Some(v.id) == focus)
+                        .map(|v| v.transform)
+                        .or_else(|| obj.instances.iter().find(|v| Some(v.id) == focus).map(|v| v.transform))
+                        .unwrap_or(inst.transform);
                     let Some(d) = t.decompose() else { continue };
                     let (v, unit) = match tool {
+                        Tool::Move if self.desktop.flag("use_inches") => (t.offset()[axis] / 25.4, " in"),
                         Tool::Move => (t.offset()[axis], " mm"),
                         Tool::Rotate => (d.angles()[axis].to_degrees(), "°"),
                         Tool::Scale => (d.scaling_factor()[axis] * 100., "%"),
@@ -266,7 +320,12 @@ impl App {
                         self.prepare.x_field = Some(response.id);
                     }
                     if response.changed()
-                        && let Err(e) = self.editor.transform(tool, axis, next - v, response.dragged())
+                        && let Err(e) = self.editor.transform(
+                            tool,
+                            axis,
+                            (next - v) * if unit == " in" { 25.4 } else { 1. },
+                            response.dragged(),
+                        )
                     {
                         self.message = e;
                     }
@@ -300,6 +359,14 @@ pub(super) fn collision_edges(scene: &scene::Scene) -> Vec<[Vec3; 2]> {
     edges
 }
 
+impl Prepare {
+    pub(super) fn window(&self) -> Option<&gizmo::Gizmo> {
+        match &self.operation {
+            Some((_, _, operations::Operation::Window(g))) => Some(g),
+            _ => None,
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -337,6 +404,7 @@ mod tests {
         assert_eq!(e.scene.model.objects[0].bounding_box_exact(), first);
         e.command("select_all_plates")?;
         assert_eq!(e.scene.selected.len(), 2);
+        e.scene.focus = None;
         e.scene.selected.clear();
         let center = V2::from_array([first.center()[0] as f32, first.center()[1] as f32]);
         select_rect(&mut e.scene, glam::Mat4::IDENTITY, center - V2::ONE, center + V2::ONE);

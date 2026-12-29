@@ -78,11 +78,15 @@ pub struct FilamentUsage {
 }
 #[derive(Default)]
 pub struct Preview {
+    pub exported_cost: Option<f64>,
     pub usage: std::collections::BTreeMap<usize, FilamentUsage>,
     pub belt_tilt: f32,
     pub belt_z_origin: f32,
     pub vertices: Vec<Vertex>,
     pub layers: Vec<Layer>,
+    /// Processor clock includes preparation and delays absent from path vertices.
+    pub estimated: [f64; 2],
+    pub prepare: [f32; 2],
     pub total: [f32; 2],
     pub travel: [f32; 2],
     pub roles: [[f32; 2]; 20],
@@ -117,6 +121,12 @@ pub fn plate_numbers(path: &Path) -> Result<Vec<usize>, Box<dyn std::error::Erro
     Ok(plates)
 }
 impl Preview {
+    pub fn total_cost(&self) -> f64 {
+        self.exported_cost.unwrap_or_else(|| self.usage.values().map(|row| row.cost).sum())
+    }
+    pub fn estimated_seconds(&self, mode: usize) -> f32 {
+        if self.estimated[mode] > 0. { self.estimated[mode] as f32 } else { self.total[mode] }
+    }
     /// One-based plate number for an Orca .gcode.3mf. Never unpack archive paths.
     pub fn open(path: &Path, plate: usize) -> Result<Self, Box<dyn std::error::Error>> {
         let mut temp;
@@ -134,11 +144,20 @@ impl Preview {
         let mut data = Vec::new();
         std::fs::File::open(source)?.read_to_end(&mut data)?;
         preview.lines = String::from_utf8_lossy(&data).lines().map(String::from).collect();
+        preview.exported_cost = preview.lines.iter().find_map(|line| {
+            line.strip_prefix("; total filament cost = ")?
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|x| x.is_finite() && *x >= 0.)
+        });
         Ok(preview)
     }
     /// LibVGCodeWrapper.cpp starts_path and convert, then ViewerImpl::load and Layers::update.
     pub fn from_result(result: &ProcessorResult) -> Self {
         let mut p = Self {
+            estimated: result.times,
+            prepare: result.prepare,
             belt_tilt: result.belt_tilt,
             belt_z_origin: result.belt_z_origin,
             spiral: result.settings.spiral_vase,
@@ -152,7 +171,7 @@ impl Preview {
                 let Some(&diameter) = u.diameters.get(tool).filter(|d| **d > 0.) else { continue };
                 let Some(&density) = u.densities.get(tool) else { continue };
                 let metres = volume * 0.001 / (std::f64::consts::PI * (0.5 * f64::from(diameter)).powi(2));
-                let grams = volume * 0.001 * f64::from(density);
+                let grams = volume * f64::from(density) * 0.001;
                 let row = p.usage.entry(tool).or_default();
                 row.amounts[column] = [metres, grams];
                 if let Some(&price) = u.costs.get(tool) {

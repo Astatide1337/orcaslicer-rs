@@ -51,6 +51,9 @@ pub fn kind_name(kind: Kind) -> &'static str {
 }
 impl Settings {
     fn export(b: &PresetBundle, app: &mut orca_presets::AppConfig) -> Result<()> {
+        if let Some(v) = b.project_config.get("curr_bed_type") {
+            app.settings["app"]["curr_bed_type"] = v.get_int()?.to_string().into();
+        }
         b.export_selections(app)?;
         app.settings["presets"]["physical_printer"] = b.physical_printers.selected_full_name().into();
         Ok(())
@@ -77,6 +80,7 @@ impl Settings {
         let mut ctx = SubstitutionContext::new(SubstitutionRule::Enable);
         let mut b = PresetBundle::load_source_vendor(&profiles, vendor, true, &mut ctx)?;
         b.select_printer(name)?;
+        b.restore_bed(&desktop.config)?;
         let machine = b.printers.selected()?;
         let model = machine.config.string("printer_model").ok_or("Missing printer model")?;
         let variant = machine.config.string("printer_variant").ok_or("Missing printer variant")?;
@@ -166,6 +170,7 @@ impl App {
     pub fn start_profiles(&mut self) -> Result<()> {
         let data = self.desktop.path.as_deref().and_then(Path::parent).ok_or("Missing user data directory")?;
         self.settings.profiles.data = Some(data.to_owned());
+        self.pages.multi = self.desktop.flag("enable_multi_machine");
         self.settings.restore(data, &self.desktop.config, &mut self.editor.scene)?;
         if let Some(b) = &self.settings.bundle {
             self.editor.scene.artwork = settings::artwork(&self.root, b, &self.editor.scene.config);
@@ -268,6 +273,7 @@ impl App {
             self.settings.profiles.filament = switch.slot;
             return Ok(());
         }
+        let selected = switch.name.clone();
         let mut changes = Vec::new();
         for kind in Kind::ALL {
             if switch.kind != Kind::Machine && switch.kind != kind {
@@ -285,7 +291,19 @@ impl App {
         }
         match switch.kind {
             Kind::Machine => {
-                b.select_printer(&switch.name)?;
+                if self.desktop.flag("remember_printer_config")
+                    && self.desktop.config.settings["orca_presets"]
+                        .as_array()
+                        .is_some_and(|rows| rows.iter().any(|row| row["machine"] == switch.name))
+                {
+                    let mut snapshot = self.desktop.config.settings.clone();
+                    snapshot["presets"]["machine"] = switch.name.clone().into();
+                    b.load_selections(&orca_presets::AppConfig { settings: snapshot, checksum_valid: false })?;
+                    self.settings.profiles.filament = 0;
+                } else {
+                    b.select_printer(&switch.name)?;
+                }
+                b.restore_bed(&self.desktop.config)?;
                 if let Some(full) = switch.physical {
                     b.physical_printers.select(&full);
                 } else {
@@ -304,7 +322,9 @@ impl App {
                 p.config.apply_only(&c, keys.iter().map(String::as_str), true)?;
             }
         }
-        self.refresh_profiles()
+        self.refresh_profiles()?;
+        self.plugins.event("PresetSelected", &selected);
+        Ok(())
     }
     pub fn profile_dialog(&mut self, ctx: &Context) {
         self.wizard(ctx);

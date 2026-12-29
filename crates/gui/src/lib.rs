@@ -1,17 +1,29 @@
 //! Native MainFrame.cpp and Plater.cpp desktop entry.
+#[cfg(any(windows, target_os = "linux", test))]
+mod associations;
 mod bed;
 mod calibration;
 mod camera;
+mod device;
+pub use device::LanSession;
 mod desktop;
 mod dialog;
 mod fields;
 mod filaments;
 mod files;
+mod gizmo;
+mod import;
 mod job;
 mod links;
+mod logging;
+mod migrate;
+mod notifications;
+mod pages;
 pub use links::is_link;
+mod object_rules;
 mod operations;
 mod painting;
+mod plugins;
 mod preferences;
 mod prepare;
 mod preview;
@@ -22,6 +34,7 @@ mod scene;
 mod send;
 mod settings;
 mod sidebar;
+mod tree;
 mod update;
 mod viewport;
 mod widgets;
@@ -37,13 +50,25 @@ use std::{
 };
 
 pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
+    run_with_lan(root, inputs, data, None)
+}
+/// Embed the desktop with a caller-owned Bambu LAN connection.
+pub fn run_with_lan(root: &Path, inputs: &[String], data: &str, lan: Option<LanSession>) -> eframe::Result {
     let mut desktop = desktop::Desktop::default();
-    if let Some(dir) = desktop::directory(data)
-        && !desktop.start(&dir, inputs).map_err(eframe::Error::AppCreation)?
-    {
-        return Ok(());
+    if let Some(dir) = desktop::directory(data) {
+        if cfg!(target_os = "linux") && data.is_empty() && Path::new("/.flatpak-info").exists() {
+            migrate::flatpak(&dir).map_err(eframe::Error::AppCreation)?;
+        }
+        if !desktop.start(&dir, inputs).map_err(eframe::Error::AppCreation)? {
+            return Ok(());
+        }
     }
-    let options = eframe::NativeOptions { depth_buffer: 24, viewport: desktop.viewport(), ..Default::default() };
+    let mut options = eframe::NativeOptions { depth_buffer: 24, viewport: desktop.viewport(), ..Default::default() };
+    if desktop.flag("prefer_discrete_gpu")
+        && let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup
+    {
+        setup.power_preference = wgpu::PowerPreference::HighPerformance;
+    }
     eframe::run_native(
         "OrcaSlicer",
         options,
@@ -58,7 +83,26 @@ pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
             }
             cc.egui_ctx.set_fonts(fonts);
             let mut app = App::new(root);
+            app.monitor = lan.map(|link| device::Monitor::new(link, root));
             app.desktop = desktop;
+            let gpu = cc
+                .wgpu_render_state
+                .as_ref()
+                .map(|rs| {
+                    let info = rs.adapter.get_info();
+                    format!("{} ({:?}) {} {}", info.name, info.backend, info.driver, info.driver_info)
+                })
+                .unwrap_or_default();
+            app.desktop.system = format!(
+                "OrcaSlicer {}\nOS: {} {}\nCPU: {}\nGPU: {}\nResources: {}\nConfiguration: {}",
+                env!("CARGO_PKG_VERSION"),
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+                std::thread::available_parallelism().map_or(1, |n| n.get()),
+                gpu,
+                root.display(),
+                app.desktop.path.as_deref().unwrap_or(Path::new("")).display()
+            );
             app.preview.apply_preferences(&app.desktop);
             app.dark = app.desktop.flag("dark_color_mode");
             app.camera.perspective = app.desktop.flag("use_perspective_camera");
@@ -67,8 +111,14 @@ pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
             }
             app.home = inputs.is_empty() && app.desktop.text("default_page") == "0";
             let startup_error = app.start_profiles().err().map(|e| e.to_string());
-            for path in inputs {
-                app.load(Path::new(path));
+            if inputs.len() > 1
+                && inputs.iter().all(|s| import::model_file(Path::new(s)) && !s.to_ascii_lowercase().ends_with(".3mf"))
+            {
+                app.import_paths(inputs.iter().map(PathBuf::from).collect(), &cc.egui_ctx);
+            } else {
+                for path in inputs {
+                    app.load(Path::new(path));
+                }
             }
             if let Some(e) = startup_error {
                 app.message = format!("{e} {}", app.message);
@@ -85,6 +135,7 @@ fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str, &'static str
     })
 }
 struct App {
+    plugins: plugins::Plugins,
     desktop: desktop::Desktop,
     requests: links::Requests,
     root: PathBuf,
@@ -105,16 +156,20 @@ struct App {
     printers: send::Printers,
     preview: preview::Tab,
     home: bool,
+    monitor: Option<device::Monitor>,
+    pages: pages::Pages,
     keys: bool,
     files: files::Files,
     prepare: prepare::Prepare,
     message: String,
+    notices: notifications::Manager,
 }
 impl App {
     fn new(root: &Path) -> Self {
         let languages = orca_i18n::available(root);
         let cat = Language::load(root, &orca_i18n::system()).unwrap_or_else(|_| Language::load(root, "en").unwrap());
         Self {
+            plugins: Default::default(),
             desktop: Default::default(),
             requests: Default::default(),
             root: root.to_owned(),
@@ -135,10 +190,13 @@ impl App {
             printers: Default::default(),
             preview: Default::default(),
             home: false,
+            monitor: None,
+            pages: Default::default(),
             keys: false,
             files: Default::default(),
             prepare: Default::default(),
             message: String::new(),
+            notices: Default::default(),
         }
     }
     fn tr(&self, msg: &str) -> String {
@@ -172,8 +230,12 @@ impl App {
             }
             return;
         }
+        if !name.ends_with(".3mf") {
+            self.begin_import(vec![path.to_owned()], false, true);
+            return;
+        }
         let previous = self.editor.scene.original.clone();
-        match self.editor.load(path) {
+        match self.editor.load_project(path, self.desktop.text("project_load_behaviour") == "load_geometry_only") {
             Ok(()) => {
                 self.home = false;
                 self.desktop.log("Model opened");
@@ -187,6 +249,7 @@ impl App {
                     .as_ref()
                     .is_some_and(|p| previous.as_ref().is_none_or(|old| !Arc::ptr_eq(p, old)))
                 {
+                    self.plugins.event("ProjectOpened", &path.to_string_lossy());
                     self.editor.clear_history();
                     if !self.desktop.is_backup(path) {
                         self.remember_project(path);
@@ -197,10 +260,14 @@ impl App {
                         self.message = error.to_string();
                     }
                 } else {
+                    self.plugins.event("ObjectAdded", &path.to_string_lossy());
                     self.desktop.remember(path);
                 }
             }
-            Err(e) => self.message = format!("{} — {e}", path.display()),
+            Err(e) => {
+                self.desktop.record("error", &e);
+                self.message = format!("{} — {e}", path.display());
+            }
         }
     }
     fn enabled(&self, id: &str) -> bool {
@@ -218,37 +285,8 @@ impl App {
         if id.starts_with("paint_tool_") {
             return self.prepare.brush.is_some() && !self.home && !self.preview.active;
         }
-        if matches!(id, "gizmo_mesh_boolean" | "gizmo_assembly") {
-            let s = &self.editor.scene;
-            return !self.home
-                && !self.preview.active
-                && s.calibration.is_none()
-                && s.selected.len() == 2
-                && s.selected
-                    .iter()
-                    .all(|&i| s.model.objects[i].instances.len() == 1 && s.model.objects[i].volumes.len() == 1);
-        }
-        if id == "gizmo_measure" {
-            return !self.home && !self.preview.active && !self.editor.scene.model.objects.is_empty();
-        }
-        if matches!(
-            id,
-            "gizmo_emboss"
-                | "gizmo_displacement"
-                | "gizmo_fdm_supports"
-                | "gizmo_seam"
-                | "gizmo_mmu_segmentation"
-                | "gizmo_fuzzy_skin"
-                | "gizmo_cut"
-                | "gizmo_flatten"
-                | "gizmo_brim_ears"
-        ) {
-            let s = &self.editor.scene;
-            return !self.home
-                && !self.preview.active
-                && s.calibration.is_none()
-                && s.selected.len() == 1
-                && s.model.objects[*s.selected.first().unwrap()].instances.len() == 1;
+        if gizmo::tools().any(|row| row.0 == id) {
+            return self.gizmo_enabled(id);
         }
         if matches!(id, "speed_dial" | "preferences" | "go_to_home" | "go_to_prepare" | "go_to_preview") {
             return true;
@@ -310,13 +348,15 @@ impl App {
             || self.editor.enabled(id)
     }
     fn action(&mut self, id: &'static str, ctx: &Context) {
-        if id.starts_with("gizmo_") {
+        if id.starts_with("gizmo_") || matches!(id, "svg" | "simplify") {
             self.prepare.brush = None;
-            self.prepare.measure = None;
+            if self.prepare.window().is_none_or(|g| g.id != id) {
+                self.prepare.operation = None;
+            }
             self.view = None;
         }
         match id {
-            "gizmo_measure" => self.prepare.measure = Some(Vec::new()),
+            "gizmo_measure" | "simplify" => self.begin_operation(id),
             "gizmo_displacement"
             | "gizmo_fdm_supports"
             | "gizmo_seam"
@@ -327,7 +367,7 @@ impl App {
                     brush.kind = key;
                 }
             }
-            "gizmo_assembly" | "gizmo_mesh_boolean" | "gizmo_emboss" | "gizmo_cut" | "gizmo_flatten"
+            "gizmo_assembly" | "gizmo_mesh_boolean" | "svg" | "gizmo_emboss" | "gizmo_cut" | "gizmo_flatten"
             | "gizmo_brim_ears" => self.begin_operation(id),
             "speed_dial" => self.prepare.search = Some(String::new()),
             "show_wireframe" => {
@@ -357,6 +397,7 @@ impl App {
             "show_labels" => self.prepare.labels = !self.prepare.labels,
             "collapse_sidebar" => self.prepare.collapsed = !self.prepare.collapsed,
             "print_host_queue" => self.queue(),
+            "print_plate" if self.monitor.is_some() => self.device(ctx),
             "print_plate" => self.print(),
             "quit" => self.request(files::Next::Close, ctx),
             "new_project" => self.request(files::Next::New, ctx),
@@ -369,8 +410,12 @@ impl App {
             "slice_plate" | "slice_all" => match std::env::current_exe() {
                 Ok(exe) => {
                     self.output = None;
-                    self.job =
-                        Some(job::Job::start(self.editor.scene.clone(), self.editor.revision, exe, id == "slice_all"));
+                    let mut snapshot = self.editor.scene.clone();
+                    if let Err(err) = self.plugins.prepare_slice(&mut snapshot.config) {
+                        self.message = err;
+                        return;
+                    }
+                    self.job = Some(job::Job::start(snapshot, self.editor.revision, exe, id == "slice_all"));
                     self.message.clear();
                 }
                 Err(e) => self.message = e.to_string(),
@@ -442,7 +487,23 @@ impl App {
                         ui.close();
                     }
                 }
+                if title == "Help"
+                    && self.root.join("data/hints.ini").is_file()
+                    && ui.button(self.tr("Did you know?")).clicked()
+                {
+                    self.hint();
+                    ui.close();
+                }
                 if title == "Help" {
+                    if ui.button(self.tr("Plugins")).clicked() {
+                        self.open_plugins();
+                        ui.close();
+                    }
+                    #[cfg(target_os = "linux")]
+                    if ui.button(self.tr("Desktop Integration")).clicked() {
+                        self.desktop.integration = true;
+                        ui.close();
+                    }
                     if ui.button(self.tr("Check for Updates")).clicked() {
                         self.update_check();
                         ui.close();
@@ -551,14 +612,15 @@ impl App {
         let bg = if self.dark { Color32::from_rgb(45, 45, 48) } else { Color32::from_rgb(59, 68, 70) };
         TopBottomPanel::top("tabs").frame(Frame::NONE.fill(bg).inner_margin(5)).show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
+                let multi = self.pages.multi;
                 for (name, icon) in std::iter::once(("Home", "tab_home_active")).chain(
                     include_str!("tabs.tsv")
                         .lines()
                         .filter_map(|l| l.split_once('\t'))
-                        .filter(|(n, _)| !matches!(*n, "Design" | "Multi-device" | "Device (Web)")),
+                        .filter(|(n, _)| !matches!(*n, "Design" | "Device (Web)") && (*n != "Multi-device" || multi)),
                 ) {
                     let active = if self.home {
-                        "Home"
+                        self.pages.selected.unwrap_or("Home")
                     } else if self.preview.active {
                         "Preview"
                     } else {
@@ -573,12 +635,19 @@ impl App {
                     if name == active {
                         b = b.fill(ui.visuals().selection.bg_fill);
                     }
-                    if ui.add_enabled(matches!(name, "Home" | "Prepare" | "Preview" | "Device"), b).clicked() {
+                    if ui
+                        .add_enabled(
+                            matches!(name, "Home" | "Project" | "Multi-device" | "Prepare" | "Preview" | "Device"),
+                            b,
+                        )
+                        .clicked()
+                    {
                         if name == "Device" {
                             self.device(ctx);
                             continue;
                         }
-                        self.home = name == "Home";
+                        self.home = matches!(name, "Home" | "Project" | "Multi-device");
+                        self.pages.selected = self.home.then_some(name);
                         self.preview.active = name == "Preview";
                     }
                 }
@@ -607,7 +676,19 @@ impl App {
     fn poll_job(&mut self) {
         let Some(job) = &mut self.job else { return };
         match job.events.try_recv() {
-            Ok(job::Event::Slicing) => job.progress = Some((1, 0, "Slicing".into())),
+            Ok(job::Event::Issue(text, jump, warning)) => {
+                if job.revision.0 == self.editor.revision {
+                    self.notices.issue(job.revision.0, text, jump, warning);
+                }
+                if !warning {
+                    self.job = None;
+                }
+            }
+            Ok(job::Event::Lifecycle(name)) => self.plugins.event(&name, ""),
+            Ok(job::Event::Slicing) => {
+                self.plugins.event("SliceStarted", "");
+                job.progress = Some((1, 0, "Slicing".into()));
+            }
             Ok(job::Event::Progress(n, p, msg)) => job.progress = Some((n, p, msg)),
             Ok(job::Event::Done(result)) => {
                 if job.revision.0 != self.editor.revision {
@@ -615,16 +696,17 @@ impl App {
                 } else {
                     match result {
                         Ok(output) => {
-                            self.message = format!("Slicing complete\n{}", output.warnings);
+                            self.notices.result(&self.editor.scene, job.revision.0, &output.warnings);
                             if !self.preview.external() && output.contains(self.editor.scene.current) {
                                 self.home = false;
                                 if let Err(e) = self.preview.sliced(&output, &self.editor) {
                                     self.message = e;
                                 }
                             }
+                            self.plugins.event("SlicingJobComplete", "");
                             self.output = Some((job.revision, output));
                         }
-                        Err(e) => self.message = e,
+                        Err(e) => self.notices.failed(e, job.revision.0),
                     }
                 }
                 self.job = None;
@@ -643,6 +725,17 @@ impl App {
         let mut visuals = if self.dark { Visuals::dark() } else { Visuals::light() };
         visuals.selection.bg_fill =
             if self.dark { Color32::from_rgb(0, 103, 91) } else { Color32::from_rgb(0, 150, 136) };
+        // StateColor.cpp light/dark pairs.
+        let pair = |light, dark| if self.dark { dark } else { light };
+        visuals.widgets.inactive.bg_fill = pair(Color32::from_rgb(223, 223, 223), Color32::from_rgb(62, 62, 69));
+        visuals.widgets.hovered.bg_fill = pair(Color32::from_rgb(212, 212, 212), Color32::from_rgb(77, 77, 84));
+        visuals.widgets.inactive.weak_bg_fill = visuals.widgets.inactive.bg_fill;
+        visuals.widgets.hovered.weak_bg_fill = visuals.widgets.hovered.bg_fill;
+        visuals.widgets.inactive.fg_stroke.color =
+            pair(Color32::from_rgb(38, 46, 48), Color32::from_rgb(239, 239, 240));
+        visuals.hyperlink_color = pair(Color32::from_rgb(31, 142, 234), Color32::from_rgb(39, 120, 210));
+        visuals.error_fg_color = pair(Color32::from_rgb(208, 27, 27), Color32::from_rgb(187, 42, 58));
+        visuals.warn_fg_color = pair(Color32::from_rgb(255, 111, 0), Color32::from_rgb(209, 91, 0));
         visuals.selection.stroke.color = Color32::WHITE;
         visuals.panel_fill = if self.dark { Color32::from_rgb(45, 45, 49) } else { Color32::WHITE };
         ctx.set_visuals(visuals);
@@ -654,11 +747,14 @@ impl App {
             && self.settings.code.is_none()
             && !ctx.wants_keyboard_input()
             && self.prepare.search.is_none()
-            && self.prepare.operation.is_none()
+            && (self.prepare.operation.is_none() || self.prepare.window().is_some())
             && !self.files.modal()
             && !self.keys
         {
             for (id, _, chord) in shortcuts().filter(|r| !r.2.is_empty()) {
+                if id == "speed_dial" && !self.desktop.flag("enable_speed_dial") {
+                    continue;
+                }
                 if self.prepare.brush.is_some() && !id.starts_with("paint_tool_") && !chord.contains("Ctrl") {
                     continue;
                 }
@@ -683,60 +779,33 @@ impl App {
                 }
             }
         }
+        self.poll_device(ctx);
         self.poll_job();
         self.printer_ui(ctx);
         self.calibration_dialog(ctx);
         self.top(ctx);
         self.preferences(ctx);
         self.desktop_frame(ctx);
+        self.plugin_dialog(ctx);
         self.poll_requests(ctx);
-        if let Some(job) = &self.job {
-            TopBottomPanel::bottom("progress").show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    if self.editor.scene.calibration.is_none() && ui.button(self.tr("Cancel")).clicked() {
-                        job.cancel();
-                    }
-                    if let Some((n, p, msg)) = &job.progress {
-                        ui.add(ProgressBar::new(*p as f32 / 100.).desired_width(200.).show_percentage());
-                        ui.label(format!("{} {n} · {}", self.tr("Plate"), self.tr(msg)));
-                    } else {
-                        ui.spinner();
-                        ui.label(self.tr("Preparing project…"));
-                    }
-                });
-            });
-            ctx.request_repaint_after(std::time::Duration::from_millis(32));
-        }
-        if !self.message.is_empty() {
-            TopBottomPanel::bottom("message").show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    if ui.button("×").clicked() {
-                        self.message.clear();
-                    }
-                    ui.label(self.message.split('\n').map(|line| self.cat.tr(line)).collect::<Vec<_>>().join("\n"));
-                });
-            });
-        }
         if !self.home && !self.preview.external() && !self.prepare.collapsed {
             self.side(ctx);
         }
         CentralPanel::default().show(ctx, |ui| {
             if self.home {
-                ui.vertical_centered(|ui| {
-                    ui.add_space(60.);
-                    ui.heading("OrcaSlicer");
-                    for (id, label) in [("new_project", "New Project"), ("open_project", "Open Project")] {
-                        if ui.button(self.tr(label)).clicked() {
-                            self.action(id, ctx);
-                        }
-                    }
-                });
+                match self.pages.selected {
+                    Some("Device") => self.device_page(ui),
+                    Some("Project") => self.project_page(ui),
+                    Some("Multi-device") => self.multiple(ui),
+                    _ => self.homepage(ui),
+                }
             } else if self.preview.active {
                 self.show_preview(ui, rs);
             } else {
                 self.canvas(ui, rs);
             }
         });
+        self.notifications(ctx);
         self.settings_dialogs(ctx);
         self.profile_dialog(ctx);
         self.flush_dialog(ctx);
@@ -758,7 +827,9 @@ impl App {
 }
 impl eframe::App for App {
     fn update(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
+        let start = std::time::Instant::now();
         self.draw(ctx, frame.wgpu_render_state());
+        self.statistics(ctx, start);
     }
 }
 

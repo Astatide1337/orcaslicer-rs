@@ -379,6 +379,17 @@ subdomain helper is not applied to every download. Version checks are manual
 and omit the updater signature and machine identifier. The test server is
 restricted to loopback.
 
+The release compiles the JSON reader. The Rust desktop also offers a one-time
+import of OrcaSlicer.ini when no .conf exists. Preserve the INI, reject broken
+input and import enabled vendor variants. Stage the old Flatpak tree under
+the new parent and rename it only after copying regular files and directories.
+Explicit data directories bypass Flatpak migration. Do not follow symlinks.
+
+Shell registration is opt-in. Linux writes the icon and desktop entry under
+XDG data home and selects handlers with xdg-mime. Windows uses reg.exe under
+SystemRoot and per-user Classes keys. Never change UserChoice hashes. Keep
+a user's unrelated registrations when clearing a Windows association.
+
 ### Desktop print hosts
 
 Device opens the configured HTTP(S) page in the system browser. The original embeds
@@ -436,6 +447,22 @@ convex shell, including coincident vertices, duplicate triangles, winding
 and one triangular hole. Reject unsupported topology before replacing the
 volume. Face selection returns up to 254 planes as in GLGizmoFlatten.
 
+### Platform builds
+
+Use the executable location for release resources and portable data. Windows
+uses the executable directory. macOS uses Contents/Resources and looks for
+data_dir beside the bundle. Linux uses the bin and bin/Release layouts.
+Explicit --datadir wins. Enable the native Metal and Direct3D 12 backends
+for the desktop. Keep G-code bytes unchanged across platforms.
+
+Run oracle/platforms/check.sh on Linux with Clang, llvm-ar and the four
+Rust targets installed. The TLS dependency ring compiles freestanding C
+objects. The small TargetConditionals header derives its values from
+Clang's target for this check only. Apple linking still needs a real SDK.
+Build Linux packages with scripts/appimage.sh PROGRAM RESOURCES OUTPUT.AppImage
+and APPIMAGETOOL pointing at the local appimagetool AppImage. Stage the
+release icon and MIME handlers inside the image without registering them
+on the build host. No runner budget was confirmed for a CI matrix.
 ### Non-intersecting mesh boundaries
 
 In MeshBoolean.cpp, if mcut returns no fragments it concatenates both
@@ -465,6 +492,31 @@ The plane extractor walks closed borders in facet order and fits circles
 with the existing Geometry/Circle.cpp sampler. Open or non-manifold
 boundaries return an explicit error when selected.
 
+### Thumbnail rendering
+
+The desktop supplies the thumbnail callback when it launches the slicer.
+The standalone CLI omits it, as in OrcaSlicer.cpp. Linux CLI project export
+uses DISPLAY as a proxy for GLFW availability and keeps the original images
+when headless. Rasterize transformed parts in software, preserving painted
+facets and instance IDs. Use four coverage samples except for picking, where
+interpolation would change IDs. GPU sample counts depend on the driver.
+Specular lighting uses the face centre. The headless release can re-encode
+existing images but cannot supply new GPU frames. Its bundled calibration
+projects contain older Bambu Studio renders with different framing.
+
+### Native project pages
+
+Use the local homepage labels and desktop file actions. Store edits to 3MF
+metadata and Auxiliaries in the scene history, retaining unrelated members.
+Opening an attachment writes a temporary file with an allowed extension and
+uses the Linux desktop opener. Multi-device shows configured physical
+printers and the local queue, without a cloud task service.
+
+PresetBundle::load_selections selects the printer's default bed after the
+wizard, then prefers its saved override. Both CLI and desktop use the same
+lookup. Updating the typed option in place preserves the enum map needed to
+write the bed name in project_settings.config.
+
 ### Emboss geometry
 
 Share the bounded SVG reader in project. Emboss uses NSVGUtils subdivision
@@ -486,6 +538,17 @@ then mark the same triangles. The live driver explicitly disables the v2
 pipeline, which has separate topology, refinement and decimation rules.
 A cancelled Rust bake returns an error before the caller replaces its mesh.
 
+### Notification targets and hints
+
+Discard slice messages and their links when the scene revision changes.
+Validate the single plate on the job thread before starting the CLI. For
+multiple plates the CLI owns the coordinate transforms and plate checks.
+Calibration already validates the transient model before export.
+The pinned NotificationManager::push_hint_notification returns immediately.
+Keep automatic display off and offer the requested hints through Help.
+Use the shipped texts, links and weighted selection without repeats within
+the session. No user hints.cereal file is written.
+
 
 ### Orca Cloud sync
 
@@ -498,6 +561,16 @@ Refresh scheduling and cross-process locking remain caller responsibilities.
 The Linux and macOS stores use native secret collections, with the encrypted
 file store available through the same trait.
 
+### Notification targets and hints
+
+Discard slice messages and their links when the scene revision changes.
+Validate the single plate on the job thread before starting the CLI. For
+multiple plates the CLI owns the coordinate transforms and plate checks.
+Calibration already validates the transient model before export.
+The pinned NotificationManager::push_hint_notification returns immediately.
+Keep automatic display off and offer the requested hints through Help.
+Use the shipped texts, links and weighted selection without repeats within
+the session. No user hints.cereal file is written.
 
 ### Painting between cursor samples
 
@@ -519,3 +592,81 @@ Organic branch growth clips collision polygons to the expanded bounds of the
 current area when first subtracting them. Retaining distant vertices changes
 the integer intersections during merges. In s72641_10, clipping restores all
 7,321 influence regions and all branch locations before and after smoothing.
+
+### Prepare gizmos
+
+The toolbar follows the constructor order in GLGizmosManager. Simplify opens from the object list. Run `python3 oracle/gui/gizmos.py` against the pinned tree to check labels, icons, keys, control values and activation predicates. The Rust tests read the stored values, drive the Cut window with key and pointer events and exercise undo. The window shares Prepare selection, camera, hit testing and history. Assembly moves a part in instance coordinates or the second instance in world coordinates. Cut uses a plane relative to the instance translation.
+
+With the release presets next to the build directory, set ORCA_GIZMO_CLI to the absolute path of the built CLI and run `cargo test -p orca-gui saved_edit_matches_cli -- --ignored --nocapture` under an isolated home. The test compares the complete G-code of a saved lower cube half from the desktop slice job and an independent CLI invocation. It covers one profile and one cut. It does not establish equivalence of all editing sequences. Object selection still groups instances. Plane and connector placement use numeric controls, with a single connector per cut. The face picker, transform handles, assembly constraints and simplify preview do not reproduce all reference interactions. Intersecting boolean boundaries remain unsupported.
+
+### Painting and relief controls
+
+Prepare accumulates a continuous circle or sphere drag with the selector's two-point cursor, resetting on a miss, changed instance or changed part. The section height is world Z for drawing and picking. Its plane uses the third row of the volume-to-world transform for selection. This supports horizontal sections only, without section caps. Color painting requires a second filament. Tests cover a clipped pick through a cube, one undo per stroke, project round trips, raised and engraved SVG scale, and adding and removing individual brim points. The SVG tool imports filled outlines at 96 dpi and places a relief on the top plane. Texture controls bake a single painted slot. Interactive surface wrapping, multi-layer texture management, palette-accurate overlays and brim-point dragging remain open.
+### LAN monitor
+
+The desktop accepts an orca_device transport, discovery record and report
+receiver through run_with_lan. The embedding caller owns pairing, network
+access, transfer and connection lifetime. Closing the sender disconnects
+the monitor. An accepted print must take a copy of the sliced project before
+returning. Recheck the plate revision and AMS slots at confirmation. Use
+the first three bytes of the device ID for local HMS messages, as in HMS.cpp.
+The standalone binary has no proprietary plugin or default LAN connection.
+The plane boundary extractor returns no boundary for rings needing curve
+fitting. Callers can also supply explicit world-space edges.
+
+### Local Python plug-ins
+
+Read package metadata without importing code. The GUI must get explicit trust
+before running any local code. A Python process is **not a sandbox**. Never
+enable a package based only on an imported project, a legacy sidecar, or a
+manifest. Do not install dependencies or download packages. Keep worker state
+between events. Run each trusted package with its own interpreter and provide
+the original `orca` module names. Communicate over stdin/stdout with one JSON
+object per line. Requests carry `op` and its arguments. Replies contain
+`result` or `error`. Route ordinary plug-in output to stderr. Shut down
+capabilities before stopping the interpreter. Apply G-code postprocessing to
+a private copy before replacing the requested export. The command line does
+not load GUI plug-ins, matching the upstream CLI.
+
+The host starts Python in isolated mode with bytecode writes disabled.
+`inspect(path)` reads metadata, `load(path, disabled)` returns a map from
+capability name to type, `event(event, name)` forwards window or slice
+notifications, `execute(name, version)` runs a script and `unload` ends the
+worker. Pipeline execution also includes the private G-code path, output_name
+and serialized configuration, excluding host credentials. A missing, ambiguous,
+failed or unresponsive configured capability stops export before replacement.
+The timeout is ten seconds per request. Package trust lasts for the session.
+Legacy auto-load permissions do not cause execution. Capability selections
+use the package sidecar. Global settings use the typed config.json entries.
+The slicer child reports lifecycle boundaries over its existing private
+progress pipe. These are notifications only. No Python process owns live
+geometry and the worker never sees a C++ pointer. OS process separation
+does not constrain a trusted script's filesystem or network access.
+
+Keep the integrated Prepare tools and their reference secondary-button and
+Shift bindings. The primary button also accepts an explicit Block state. In
+Simplify only recompute the count when the ratio or volume changes, so a
+typed integer survives subsequent frames even when the percentage rounds.
+
+### Preview estimates and tool marker
+
+Preview uses the processor estimate for the selected time mode, including
+preparation. All plates adds each estimate into a float accumulator as in
+GCodeViewer. Prefer the exported cost when present and compute a fallback
+from the four volume categories for standalone files. Summing rounded file
+costs can differ from summing the original in-memory print costs. The tool
+arrow uses the original 32 sectors, vertex normals and depth mask. Its
+lighting and overlay pixels have no exact comparison yet.
+
+For connector placement keep base positions in the local plane until Apply.
+Validate centres and the reference float perimeter samples against the sliced
+solid minus negatives, then transformed shape bounds and pairwise distances.
+Only then shift plug/snap centres or double dowel depths. The placement oracle
+uses the original GLGizmoCut conflict methods with a 20 mm cube clipper and
+TriangleMesh bounding boxes in place of the graphics objects.
+
+Cut contour selection follows GLGizmoCut3D::PartSelection. Split in reverse
+volume order without remapping paint, classify by the first vertex off the
+plane and reuse the canvas hit test on the temporary parts. Only Apply calls
+perform_by_contour and creates a history entry. Camera and preview state
+remain outside the document.

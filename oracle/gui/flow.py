@@ -7,6 +7,7 @@ import ctypes
 import json
 import os
 import re
+import socket
 import zipfile
 from pathlib import Path
 import subprocess
@@ -30,11 +31,11 @@ def drive():
         x.XFlush(display)
         time.sleep(delay)
 
-    def click(a, b):
+    def click(a, b, button=1):
         test.XTestFakeMotionEvent(display, -1, a, b, 0)
         flush(.35)
         for on in (1, 0):
-            test.XTestFakeButtonEvent(display, 1, on, 0)
+            test.XTestFakeButtonEvent(display, button, on, 0)
             flush(.35)
 
     def key(name):
@@ -67,34 +68,136 @@ def drive():
                     archive.write(f'crates/gcode-viewer/tests/{name}.gcode', f'Metadata/plate_{plate}.gcode')
         env.pop('DBUS_SESSION_BUS_ADDRESS', None)
         env.update(XDG_CURRENT_DESKTOP='KDE', QT_QPA_PLATFORM='xcb', GDK_BACKEND='x11')
+        device = os.environ.get('ORCA_GUI_DEVICE')
+        if device:
+            listener = socket.socket()
+            listener.bind(('127.0.0.1', 0))
+            listener.listen(1)
+            listener.settimeout(30)
+            env['ORCA_GUI_DEVICE'] = str(listener.getsockname()[1])
+            program = program.parent / 'examples/lan_monitor'
+        plugin = None
+        if os.environ.get('ORCA_GUI_PLUGIN'):
+            plugin = root / 'OrcaSlicer/orca_plugins/Probe'
+            plugin.mkdir(parents=True)
+            (plugin / 'Probe.py').write_bytes(Path('oracle/plugins/fixture.py').read_bytes())
         app = subprocess.Popen([program, cube], env=env, cwd=root)
         try:
+            if device:
+                client, _ = listener.accept()
+                client.settimeout(10)
+                printer = next(case['discovery'] for case, *_ in json.loads(Path('oracle/device/fixtures.json').read_text())
+                               if case.get('discovery', {}).get('connect_type', 'cloud') != 'cloud')
+                # HMS.cpp selects its local resource by the three-byte device ID prefix.
+                printer.update(dev_id='093-loopback', dev_type='N2S')
+                client.sendall((json.dumps(printer) + '\n').encode())
+                def report(state):
+                    data = {'command': 'push_status', 'gcode_state': state, 'mc_percent': 45,
+                            'bed_temper': 54.5, 'bed_target_temper': 55, 'nozzle_temper': 218,
+                            'nozzle_target_temper': 220, 'chamber_temper': 32, 'fan_gear': 4210816,
+                            'layer_num': 9, 'total_layer_num': 20, 'mc_remaining_time': 11,
+                            'subtask_name': cube.name, 'hms': [{'attr': 0x0C000200, 'code': 0x10001}],
+                            'ams': {'ams': [{'id': '0', 'tray': [{'id': '1', 'tray_type': 'PLA',
+                                                                 'tray_color': '00FF00FF'}]}]}}
+                    client.sendall((json.dumps({'print': data}) + '\n').encode())
+                report('RUNNING')
             time.sleep(4)
+            class WindowAttributes(ctypes.Structure):
+                # Xlib.h XWindowAttributes. A titled window may not yet be mapped.
+                _fields_ = [
+                    ('x', ctypes.c_int), ('y', ctypes.c_int), ('width', ctypes.c_int),
+                    ('height', ctypes.c_int), ('border', ctypes.c_int), ('depth', ctypes.c_int),
+                    ('visual', ctypes.c_void_p), ('root', ctypes.c_ulong),
+                    ('gravity_and_backing', ctypes.c_int * 4), ('planes', ctypes.c_ulong),
+                    ('pixel', ctypes.c_ulong), ('save_under', ctypes.c_int), ('colormap', ctypes.c_ulong),
+                    ('installed', ctypes.c_int), ('map_state', ctypes.c_int),
+                    ('masks', ctypes.c_long * 3), ('override', ctypes.c_int), ('screen', ctypes.c_void_p),
+                ]
+
             # Xvfb has no window manager to assign keyboard focus.
             x.XDefaultRootWindow.restype = ctypes.c_ulong
             window = ctypes.c_ulong(x.XDefaultRootWindow(display))
             parent, ancestor = ctypes.c_ulong(), ctypes.c_ulong()
             children = ctypes.POINTER(ctypes.c_ulong)()
             count = ctypes.c_uint()
-            x.XQueryTree(display, window, ctypes.byref(ancestor), ctypes.byref(parent),
-                         ctypes.byref(children), ctypes.byref(count))
-            for child in children[:count.value]:
-                name = ctypes.c_char_p()
-                x.XFetchName(display, ctypes.c_ulong(child), ctypes.byref(name))
-                if name.value == b'OrcaSlicer':
-                    x.XSetInputFocus(display, ctypes.c_ulong(child), 2, 0)
-                    flush(.2)
-                    break
-            else:
-                raise RuntimeError('No OrcaSlicer window on Xvfb')
+            def focus_main_window():
+                x.XQueryTree(display, window, ctypes.byref(ancestor), ctypes.byref(parent),
+                             ctypes.byref(children), ctypes.byref(count))
+                for child in children[:count.value]:
+                    name = ctypes.c_char_p()
+                    x.XFetchName(display, ctypes.c_ulong(child), ctypes.byref(name))
+                    if name.value == b'OrcaSlicer':
+                        attributes = WindowAttributes()
+                        x.XGetWindowAttributes(display, ctypes.c_ulong(child), ctypes.byref(attributes))
+                        if attributes.map_state == 2:
+                            x.XSetInputFocus(display, ctypes.c_ulong(child), 2, 0)
+                            flush(.2)
+                            return True
+                return False
+
+            # Loading a vendor can take several frames on a busy machine.
+            # Wait for the wizard background and the second printer row.
+            def pixels(crop):
+                return subprocess.check_output(['import', '-window', 'root', '-crop', crop,
+                                                '-depth', '8', 'gray:-'])
+
+            def wizard_visible():
+                return min(pixels('8x8+654+261')) > 240
+
+            until(focus_main_window)
+            until(wizard_visible)
             capture('setup')
+
+            def region(rect):
+                return subprocess.check_output(['import', '-window', 'root', '-crop', rect, 'rgb:-'])
+
+            title = region('125x15+367+211')
+            row = '160x12+657+297'
+            empty = region(row)
             click(380, 366)  # BBL
+            until(lambda: region(row) != empty and min(pixels('170x14+652+295')) < 180)
             time.sleep(3)
+            available = region(row)
             click(724, 303)  # A1 0.4
+            until(lambda: region(row) != available)
             click(388, 603)  # Finish
-            until(lambda: (root / 'OrcaSlicer/OrcaSlicer.conf').is_file())
+            # Desktop can save its version before the wizard has installed a printer.
+            config = root / 'OrcaSlicer/OrcaSlicer.conf'
+            until(lambda: config.is_file() and json.loads(config.read_text()).get('models')
+                  and not wizard_visible())
+            machine = json.loads(config.read_text())['models'][0]
+            if (machine['vendor'], machine['model'], machine['nozzle_diameter']) != ('BBL', 'Bambu Lab A1', '0.4'):
+                raise RuntimeError('Wizard did not install the requested A1 preset')
+            # Reloading the installed vendor can take several frames after the config write.
+            until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_HINT'):
+                click(285, 10)
+                capture('help')
+                click(289, 53)
+                time.sleep(1)
+                capture('hint')
+                return
+            if os.environ.get('ORCA_GUI_PAGES'):
+                click(522, 42)
+                capture('project')
+                click(45, 42)
+                capture('home')
+                return
+            if os.environ.get('ORCA_GUI_OBJECTS'):
+                click(112, 145, 3)
+                capture('object_menu')
+                key('Escape')
+                flush(.5)
+                key('KP_Add')
+                flush(.7)
+                capture('instances')
+                click(105, 188)
+                key('Right')
+                flush(.6)
+                capture('instance_move')
+                return
             if os.environ.get('ORCA_GUI_PREPARE'):
                 key('l')
                 time.sleep(1)
@@ -111,12 +214,30 @@ def drive():
                 capture('speed_dial')
                 key('Escape')
                 time.sleep(.6)
+            if plugin:
+                until(lambda: json.loads((root / 'OrcaSlicer/OrcaSlicer.conf').read_text()).get('models'))
+                time.sleep(3)
+                click(286, 10)  # Help
+                click(304, 78)  # Plugins, after the release hint action
+                time.sleep(1)
+                capture('plugins')
+                assert not (plugin / 'loaded').exists()
+                click(66, 219)  # Trust and load
+                until(lambda: (plugin / 'loaded').exists())
+                click(91, 255)  # Echo
+                until(lambda: (plugin.parent / 'config.json').exists())
+                click(85, 276)  # Enable Mark for post-processing
+                capture('plugins_active')
+                click(551, 99)
+
             if os.environ.get('ORCA_GUI_ARCHIVE'):
                 click(45, 95)
                 time.sleep(.7)
                 capture('all')
                 click(42, 254)
                 click(94, 10)  # View
+                time.sleep(1.5)
+                capture('view_menu')
                 click(90, 330)  # Enable dark Mode
                 config = root / 'OrcaSlicer/OrcaSlicer.conf'
                 until(lambda: json.loads(config.read_text())['app'].get('dark_color_mode') == '1')
@@ -145,15 +266,54 @@ def drive():
                 result, = root.glob('orca-gui-*/plate_1.gcode')
                 print(result.stat().st_size, 'calibration G-code bytes')
                 return
-            click(657, 90)  # Arrange
+            click(690, 90)  # Arrange
             time.sleep(.5)
             capture('arranged')
+            preview_tab = '65x14+260+38'
+            inactive = region(preview_tab)
             click(1000, 45)  # Slice all
             until(lambda: list(root.glob('orca-gui-*/result.json')))
             time.sleep(4)
+            until(lambda: region(preview_tab) != inactive)
             capture('sliced')
             job, = root.glob('orca-gui-*/plate_1.gcode')
+            with zipfile.ZipFile(job.with_name('sliced.gcode.3mf')) as archive:
+                for name in ['plate_1', 'plate_no_light_1', 'top_1', 'pick_1', 'plate_1_small']:
+                    png = archive.read('Metadata/' + name + '.png')
+                    size = 128 if name.endswith('_small') else 512
+                    if png[16:24] != size.to_bytes(4, 'big') * 2:
+                        raise RuntimeError('Wrong thumbnail dimensions for ' + name)
+                    (output / (name + '.png')).write_bytes(png)
+            if device:
+                click(415, 45)
+                time.sleep(1)
+                capture('device')
+                stream = client.makefile('rb')
+                click(81, 424)
+                pause = json.loads(stream.readline())['print']
+                if pause['command'] != 'pause' or pause['sequence_id'] != '20000':
+                    raise RuntimeError('Pause differs from DeviceManager')
+                report('PAUSE')
+                time.sleep(1)
+                click(81, 424)
+                if json.loads(stream.readline())['print']['command'] != 'resume':
+                    raise RuntimeError('Resume not delivered')
+                click(294, 84)
+                capture('hms')
+                click(227, 85)
+                report('IDLE')
+                time.sleep(1)
+                click(36, 420)
+                capture('mapping')
+                click(40, 197)
+                reply = json.loads(stream.readline())
+                if reply['params']['ams_mapping'] != '[1]' or reply['bytes'] != job.stat().st_size:
+                    raise RuntimeError('Print job or AMS tray differs')
+                print('LAN pause, resume, mapped print verified, bytes', reply['bytes'])
+                stream.close()
+                return
             click(1252, 329)  # Layer slider
+            time.sleep(1)
             click(1252, 306)  # Add command
             time.sleep(2)
             capture('commands')
@@ -166,6 +326,10 @@ def drive():
             job, = root.glob('orca-gui-*/plate_1.gcode')
             snapshot = job.with_name('project.3mf')
             with zipfile.ZipFile(snapshot) as project:
+                settings = json.loads(project.read('Metadata/project_settings.config'))
+                # Preset::get_default_bed_type, A1 0.4 machine preset (model N2S).
+                if settings['curr_bed_type'] != 'High Temp Plate':
+                    raise RuntimeError('Wizard bed differs from Preset.cpp')
                 ticks = project.read('Metadata/custom_gcode_per_layer.xml')
                 if b'type="0"' not in ticks or b'color="#' not in ticks:
                     raise RuntimeError('Missing color change in project')
@@ -183,18 +347,6 @@ def drive():
                 if sliced.read('Metadata/plate_1.gcode') != job.read_bytes():
                     raise RuntimeError('Sliced archive differs from CLI G-code')
             click(1224, 44)
-
-            class WindowAttributes(ctypes.Structure):
-                # Xlib.h XWindowAttributes. A titled window may not yet be mapped.
-                _fields_ = [
-                    ('x', ctypes.c_int), ('y', ctypes.c_int), ('width', ctypes.c_int),
-                    ('height', ctypes.c_int), ('border', ctypes.c_int), ('depth', ctypes.c_int),
-                    ('visual', ctypes.c_void_p), ('root', ctypes.c_ulong),
-                    ('gravity_and_backing', ctypes.c_int * 4), ('planes', ctypes.c_ulong),
-                    ('pixel', ctypes.c_ulong), ('save_under', ctypes.c_int), ('colormap', ctypes.c_ulong),
-                    ('installed', ctypes.c_int), ('map_state', ctypes.c_int),
-                    ('masks', ctypes.c_long * 3), ('override', ctypes.c_int), ('screen', ctypes.c_void_p),
-                ]
 
             def focus_save_dialog():
                 x.XQueryTree(display, window, ctypes.byref(ancestor), ctypes.byref(parent),
@@ -215,9 +367,20 @@ def drive():
             capture('save_dialog')
             key('Return')
             until(lambda: list(root.glob('*.gcode')))
+            time.sleep(1)
             capture('export')
             exported, = root.glob('*.gcode')
             data = exported.read_bytes()
+            if plugin:
+                expected = ['SliceStarted', 'SliceGeometryFinished', 'GCodeExportStarted',
+                            'GCodeExportFinished', 'SlicingJobComplete']
+                events = (plugin / 'events').read_text().splitlines()
+                if events != expected * 2:
+                    raise RuntimeError(events)
+                if not job.read_bytes() or data != job.read_bytes() + b'; processed':
+                    raise RuntimeError('Expected only the plugin marker after the CLI result')
+                print(len(events), 'lifecycle events,', len(data), 'export bytes including marker checked')
+                return
             if not data or data != job.read_bytes():
                 raise RuntimeError('Export differs from the CLI result')
             print(len(data), 'G-code bytes identical')
@@ -225,6 +388,10 @@ def drive():
             if app.poll() is None:
                 app.terminate()
             app.wait()
+            if device:
+                listener.close()
+                if 'client' in locals():
+                    client.close()
 
 
 if __name__ == '__main__':

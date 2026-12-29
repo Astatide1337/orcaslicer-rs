@@ -7,6 +7,7 @@ use std::{collections::BTreeSet, path::Path};
 
 #[derive(Clone)]
 pub struct Scene {
+    pub details: crate::pages::Details,
     pub calibration: Option<(orca_calibration::Mode, orca_calibration::Params)>,
     pub original: Option<std::sync::Arc<project::Project>>,
     pub artwork: Option<std::sync::Arc<crate::bed::Artwork>>,
@@ -14,6 +15,7 @@ pub struct Scene {
     pub config: DynamicConfig,
     pub plates: PartPlateList,
     pub current: usize,
+    pub focus: Option<orca_model::ObjectId>,
     pub selected: BTreeSet<usize>,
 }
 
@@ -24,11 +26,13 @@ impl Default for Scene {
         Self {
             calibration: None,
             original: None,
+            details: Default::default(),
             artwork: None,
             model: Model::default(),
             config,
             plates,
             current: 0,
+            focus: None,
             selected: BTreeSet::new(),
         }
     }
@@ -52,6 +56,7 @@ pub struct Editor {
     past: Vec<Scene>,
     future: Vec<Scene>,
     clipboard: Vec<ModelObject>,
+    part_clipboard: Option<ModelObject>,
     pub revision: u64,
     dragging: bool,
 }
@@ -96,7 +101,11 @@ impl Editor {
         self.revision += 1;
         Ok(())
     }
+    #[cfg(test)]
     pub fn load(&mut self, path: &Path) -> Result<(), String> {
+        self.load_project(path, false)
+    }
+    pub fn load_project(&mut self, path: &Path, geometry_only: bool) -> Result<(), String> {
         self.edit(|s| {
             let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
             if s.calibration.is_some() && ext != "3mf" {
@@ -121,7 +130,7 @@ impl Editor {
                     if p.model.objects.is_empty() {
                         return Err("Empty project".into());
                     }
-                    if p.native {
+                    if p.native && !geometry_only {
                         *s = Scene::default();
                         s.config.apply(&p.config, true).map_err(|e| e.to_string())?;
                         s.plates = bed(&s.config);
@@ -188,7 +197,7 @@ impl Editor {
             | "gizmo_move"
             | "gizmo_scale"
             | "gizmo_rotate" => !self.scene.selected.is_empty(),
-            "paste" => !self.clipboard.is_empty(),
+            "paste" => !self.clipboard.is_empty() || self.part_clipboard.is_some() && self.scene.selected.len() == 1,
             "arrange_plate" | "orient_plate" => {
                 self.scene.plates.plates[self.scene.current].instances().next().is_some()
             }
@@ -215,20 +224,48 @@ impl Editor {
                 return Ok(());
             }
             "copy" | "cut" => {
-                self.clipboard = self.scene.selected.iter().map(|&i| self.scene.model.objects[i].clone()).collect();
+                let focus = self.scene.focus();
+                self.clipboard.clear();
+                self.part_clipboard = None;
+                for &i in &self.scene.selected {
+                    let mut copy = self.scene.model.objects[i].clone();
+                    if copy.volumes.iter().any(|v| Some(v.id) == focus) {
+                        copy.volumes.retain(|v| Some(v.id) == focus);
+                        self.part_clipboard = Some(copy);
+                    } else {
+                        if copy.instances.iter().any(|v| Some(v.id) == focus) {
+                            copy.instances.retain(|v| Some(v.id) == focus);
+                        }
+                        self.clipboard.push(copy);
+                    }
+                }
                 if id == "copy" {
                     return Ok(());
                 }
             }
             "select_all" => {
+                self.scene.focus = None;
                 self.scene.selected = self.scene.objects_on_plate();
                 return Ok(());
             }
             "select_all_plates" => {
+                self.scene.focus = None;
                 self.scene.selected = (0..self.scene.model.objects.len()).collect();
                 return Ok(());
             }
             "paste" => {
+                if let Some(part) = &self.part_clipboard {
+                    let mut volume = part.duplicate().volumes.remove(0);
+                    return self.edit(|s| {
+                        let obj = &mut s.model.objects[*s.selected.first().ok_or("Select an object")?];
+                        let mut offset = volume.transform.offset();
+                        offset[0] += 10.;
+                        volume.transform.set_offset(offset);
+                        s.focus = Some(volume.id);
+                        obj.volumes.push(volume);
+                        Ok(())
+                    });
+                }
                 let objects: Vec<_> = self.clipboard.iter().map(ModelObject::duplicate).collect();
                 return self.edit(|s| {
                     s.selected.clear();
@@ -258,13 +295,21 @@ impl Editor {
                 "add_instance" => {
                     let d = s.instance_offset();
                     let o = &mut s.model.objects[*s.selected.first().unwrap()];
-                    let t = o.instances.last().ok_or("Missing instance")?.transform;
+                    let t = o
+                        .instances
+                        .iter()
+                        .find(|v| Some(v.id) == s.focus)
+                        .or(o.instances.last())
+                        .ok_or("Missing instance")?
+                        .transform;
                     o.add_instance(t).translate([d, d, 0.]);
                 }
                 "remove_instance" => {
                     let i = *s.selected.first().unwrap();
                     let o = &mut s.model.objects[i];
-                    o.instances.pop();
+                    let k = o.instances.iter().position(|v| Some(v.id) == s.focus).unwrap_or(o.instances.len() - 1);
+                    o.instances.remove(k);
+                    s.focus = None;
                     if o.instances.is_empty() {
                         s.model.objects.remove(i);
                         s.selected.clear();
@@ -296,7 +341,11 @@ impl Editor {
                 "clone_selected" => {
                     let d = s.instance_offset();
                     for i in std::mem::take(&mut s.selected) {
-                        let mut o = s.model.objects[i].duplicate();
+                        let source = &s.model.objects[i];
+                        let mut o = source.duplicate();
+                        if let Some(n) = source.instances.iter().position(|v| Some(v.id) == s.focus) {
+                            o.instances = vec![o.instances.remove(n)];
+                        }
                         o.translate_instances([d, d, 0.]);
                         s.selected.insert(s.model.objects.len());
                         s.model.objects.push(o);
@@ -306,6 +355,10 @@ impl Editor {
                     for &i in &s.selected {
                         let o = &mut s.model.objects[i];
                         if id == "toggle_printable" {
+                            if let Some(inst) = o.instances.iter_mut().find(|v| Some(v.id) == s.focus) {
+                                inst.printable = !inst.printable;
+                                continue;
+                            }
                             o.printable = !o.printable;
                             for inst in &mut o.instances {
                                 inst.printable = o.printable;
@@ -319,6 +372,26 @@ impl Editor {
                     }
                 }
                 "delete_selected" | "cut" | "delete_all" => {
+                    if id != "delete_all"
+                        && let Some(f) = s.focus()
+                    {
+                        let o = &mut s.model.objects[*s.selected.first().unwrap()];
+                        if let Some(j) = o.volumes.iter().position(|v| v.id == f) {
+                            o.volumes.remove(j);
+                            if !o.volumes.iter().any(|v| v.is_model_part()) {
+                                return Err("Cannot delete the last part".into());
+                            }
+                            s.focus = None;
+                            return Ok(());
+                        }
+                        if o.instances.len() > 1
+                            && let Some(j) = o.instances.iter().position(|v| v.id == f)
+                        {
+                            o.instances.remove(j);
+                            s.focus = None;
+                            return Ok(());
+                        }
+                    }
                     if id == "delete_all" {
                         s.model.objects.clear()
                     } else {
@@ -370,10 +443,18 @@ impl Scene {
         [x + w / 2., y + h / 2., 0.]
     }
     pub fn transform(&mut self, tool: Tool, axis: usize, delta: f64) {
+        let focus = self.focus();
         for &i in &self.selected {
             let o = &mut self.model.objects[i];
-            for inst in &mut o.instances {
-                let t = &mut inst.transform;
+            let part = o.volumes.iter().position(|v| Some(v.id) == focus);
+            let one = o.instances.iter().any(|v| Some(v.id) == focus);
+            let targets = o
+                .instances
+                .iter_mut()
+                .filter(|v| part.is_none() && (!one || Some(v.id) == focus))
+                .map(|v| &mut v.transform)
+                .chain(o.volumes.iter_mut().filter(|v| Some(v.id) == focus).map(|v| &mut v.transform));
+            for t in targets {
                 match tool {
                     Tool::Move => {
                         let mut v = t.offset();
@@ -392,7 +473,7 @@ impl Scene {
                     }
                 }
             }
-            if tool != Tool::Move {
+            if tool != Tool::Move && part.is_none() && !one {
                 o.ensure_on_bed(false);
             }
         }
@@ -411,18 +492,30 @@ impl Scene {
 }
 
 impl Editor {
+    #[cfg(test)]
     pub fn load_many(&mut self, paths: &[std::path::PathBuf], multipart: bool, auto: bool) -> Result<(), String> {
+        let paint = crate::import::Batch::new(paths.to_vec(), multipart, auto).map_err(|e| e.to_string())?.decode()?;
+        self.insert_models(paint.model, multipart, auto, None)
+    }
+    pub fn insert_models(
+        &mut self,
+        model: Model,
+        multipart: bool,
+        auto: bool,
+        config: Option<DynamicConfig>,
+    ) -> Result<(), String> {
         self.edit(|s| {
-            let first = s.model.objects.len();
-            for path in paths {
-                let result = match path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase().as_str()
-                {
-                    "stl" => project::load_stl(&mut s.model, path, None, 80),
-                    "obj" => project::load_obj(&mut s.model, path, None).map(|_| ()),
-                    _ => return Err(format!("Unsupported model: {}", path.display())),
-                };
-                result.map_err(|e| format!("{}: {e}", path.display()))?;
+            if s.calibration.is_some() {
+                return Err("Start a new project before importing into a calibration print".into());
             }
+            if let Some(c) = config {
+                s.config = c;
+            }
+            let first = s.model.objects.len();
+            for (id, material) in model.materials {
+                s.model.materials.entry(id).or_insert(material);
+            }
+            s.model.objects.extend(model.objects);
             if multipart && s.model.objects.len() > first + 1 {
                 let rest = s.model.objects.split_off(first + 1);
                 for object in rest {
@@ -432,10 +525,12 @@ impl Editor {
             let [x, y, _] = s.center();
             for o in &mut s.model.objects[first..] {
                 o.auto_drop = auto;
-                if auto {
-                    o.center_around_origin(true);
+                if o.instances.is_empty() {
+                    if auto {
+                        o.center_around_origin(true);
+                    }
+                    o.add_instance(Default::default());
                 }
-                o.add_instance(Default::default());
                 if auto {
                     let [cx, cy, _] = o.bounding_box_exact().center();
                     o.translate_instances([x - cx, y - cy, 0.]);

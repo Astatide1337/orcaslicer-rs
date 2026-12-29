@@ -24,6 +24,7 @@ orca-slicer.workspace = true
 orca-toolpath = { path = "../toolpath" }
 serde.workspace = true
 serde_json.workspace = true
+url = "2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"

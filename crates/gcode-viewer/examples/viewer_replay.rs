@@ -20,6 +20,18 @@ fn replay(path: &Path, commands: &str, mut out: impl Write) -> std::io::Result<(
             }
         };
     }
+    for (time, prepare) in p.estimated.into_iter().zip(p.prepare) {
+        floats!([time]);
+        floats!([prepare]);
+    }
+    word!(p.usage.len());
+    for (id, row) in &p.usage {
+        word!(*id);
+        for pair in row.amounts {
+            floats!(pair);
+        }
+        floats!([row.cost]);
+    }
     word!(p.vertices.len());
     for v in &p.vertices {
         floats!(v.position);

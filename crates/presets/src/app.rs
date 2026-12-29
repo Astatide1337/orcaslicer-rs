@@ -1,5 +1,6 @@
 //! Editor settings (AppConfig.cpp). The caller supplies the data directory.
 use super::*;
+use orca_config::enums::{BedType, ConfigEnum};
 use serde::Serialize;
 
 #[derive(Debug)]
@@ -11,6 +12,20 @@ impl Default for AppConfig {
     fn default() -> Self {
         // Dumped by AppConfig::save in the reference editor, omitting the per-install UUID.
         let mut settings: Json = serde_json::from_str(include_str!("defaults.json")).expect("editor defaults");
+        if !cfg!(target_os = "linux") {
+            settings["app"]["use_encrypted_token_file"] = Json::Bool(false);
+        }
+        if cfg!(windows) {
+            for key in ["associate_3mf", "associate_drc", "associate_stl", "associate_step"] {
+                settings["app"][key] = Json::Bool(false);
+            }
+            settings["app"]["use_legacy_3DConnexion"] = Json::Bool(true);
+            settings["app"]["dark_color_mode"] = "0".into();
+            settings["app"]["sys_menu_enabled"] = "1".into();
+        }
+        if cfg!(target_os = "macos") {
+            settings["app"]["use_retina_opengl"] = Json::Bool(true);
+        }
         settings["app"]["slicer_uuid"] = Json::String(Uuid::new_v4().to_string());
         Self { settings, checksum_valid: false }
     }
@@ -68,13 +83,14 @@ impl AppConfig {
             return Err("expected settings object".into());
         }
         for key in ["app", "presets", "print"] {
-            if settings[key].is_null() {
+            if settings[key].is_null() || (key != "presets" && !settings[key].is_object()) {
                 settings[key] = serde_json::json!({});
             }
             if !settings[key].is_object() {
                 return Err(format!("invalid {key} section").into());
             }
         }
+        validate_sections(&mut settings)?;
         normalize_sections(&mut settings)?;
         if let Some(extras) = settings.get_mut("extras").and_then(Json::as_object_mut) {
             let printer = extras.remove("physical_printer");
@@ -250,6 +266,125 @@ fn windows_backup_recovery() -> Result<()> {
     fs::remove_dir_all(dir)?;
     Ok(())
 }
+// Typed sections in AppConfig::load use get<T>(). A type error is a load failure,
+// not permission to overwrite the file with partially restored defaults.
+fn validate_sections(settings: &mut Json) -> Result<()> {
+    use serde_json::json;
+    let sections = settings.as_object_mut().ok_or("expected settings object")?;
+    for name in ["models", "orca_presets", "filaments", "calis"] {
+        let Some(section) = sections.get_mut(name) else { continue };
+        if section.is_null() {
+            sections.remove(name);
+            continue;
+        }
+        if let Some(map) = section.as_object() {
+            *section = Json::Array(map.values().cloned().collect());
+        }
+        if !section.is_array() {
+            *section = Json::Array(vec![section.take()]);
+        }
+    }
+    if settings["local_machines"].is_null() {
+        settings.as_object_mut().unwrap().remove("local_machines");
+    }
+    let string = |v: &Json| if v.is_string() { Ok(()) } else { Err("expected string in AppConfig") };
+    for m in settings["models"].as_array().into_iter().flatten() {
+        for key in ["model", "vendor", "nozzle_diameter"] {
+            string(&m[key])?;
+        }
+    }
+    for f in settings["filaments"].as_array().into_iter().flatten() {
+        string(f)?;
+    }
+    if let Some(machines) = settings.get("local_machines") {
+        for m in machines.as_object().ok_or("invalid local machines")?.values() {
+            for key in
+                ["dev_name", "dev_ip", "model_code", "printer_type", "printer_agent_id", "access_code", "ca_file"]
+            {
+                if let Some(v) = m.get(key) {
+                    string(v)?;
+                }
+            }
+        }
+    }
+    for c in settings["calis"].as_array().into_iter().flatten() {
+        if let Some(v) = c.get("dev_id") {
+            string(v)?;
+        }
+        for key in ["cali_finished", "flow_ratio", "cache_flow_rate_calibration_type"] {
+            if c.get(key).is_some_and(|v| !v.is_number()) {
+                return Err(format!("invalid calibration {key}").into());
+            }
+        }
+        if let Some(items) = c.get("presets").filter(|v| !v.is_null()) {
+            for item in items.as_array().ok_or("invalid calibration presets")? {
+                for key in ["filament_id", "setting_id", "name"] {
+                    string(&item[key])?;
+                }
+                if let Some(v) = item.get("nozzle_sn") {
+                    string(v)?;
+                }
+                if !item["tray_id"].is_number() {
+                    return Err("invalid tray_id".into());
+                }
+                for key in ["extruder_id", "nozzle_volume_type", "bed_type", "nozzle_pos_id"] {
+                    if item.get(key).is_some_and(|v| !v.is_number()) {
+                        return Err(format!("invalid preset {key}").into());
+                    }
+                }
+            }
+        }
+    }
+    let presets = settings["presets"].as_object_mut().ok_or("invalid presets")?;
+    let mut indexed = BTreeMap::new();
+    for (key, v) in presets.iter() {
+        if key == "filaments" {
+            let values = match v {
+                Json::Null => vec![],
+                Json::Array(a) => a.iter().collect(),
+                Json::Object(o) => o.values().collect(),
+                _ => vec![v],
+            };
+            for (i, f) in values.into_iter().enumerate() {
+                string(f)?;
+                indexed.insert(if i == 0 { "filament".to_owned() } else { format!("filament_{i:02}") }, f.clone());
+            }
+        } else {
+            string(v)?;
+            if key.starts_with("filament")
+                && !matches!(key.as_str(), "filament_colors" | "filament_multi_colors" | "filament_color_types")
+            {
+                indexed.insert(key.to_owned(), v.clone());
+            }
+        }
+    }
+    presets.retain(|key, _| !indexed.contains_key(key));
+    if !indexed.is_empty() {
+        presets.insert("filaments".into(), json!(indexed.into_values().collect::<Vec<_>>()));
+    }
+    let mut arrays = BTreeMap::new();
+    for (name, section) in settings.as_object_mut().unwrap() {
+        if matches!(name.as_str(), "models" | "orca_presets" | "filaments" | "calis" | "local_machines" | "presets") {
+            continue;
+        }
+        if let Some(map) = section.as_object_mut() {
+            for key in ["filament_presets", "filament_colors", "filament_multi_colors", "filament_color_types"] {
+                if map.get(key).is_some_and(|v| !v.is_boolean()) {
+                    let v = map.remove(key).unwrap();
+                    for item in v.as_array().ok_or("invalid filament list")? {
+                        string(item)?;
+                    }
+                    arrays.insert(key, v);
+                }
+            }
+        }
+    }
+    for (key, value) in arrays {
+        settings["app"][key] = value;
+    }
+    Ok(())
+}
+
 // AppConfig.cpp AppConfig::load/save. Calibration caches are floats promoted
 // back to doubles by nlohmann::json. Preserve that rounding on both reads.
 fn normalize_sections(settings: &mut Json) -> Result<()> {
@@ -262,6 +397,7 @@ fn normalize_sections(settings: &mut Json) -> Result<()> {
         let Some(fields) = section.as_object_mut() else { return false };
         fields.retain(|key, value| {
             if name == "app"
+                && !value.is_boolean()
                 && matches!(
                     key.as_str(),
                     "filament_presets" | "filament_colors" | "filament_multi_colors" | "filament_color_types"
@@ -346,6 +482,39 @@ const CURVE: &str = "filament_mixed_gradient_curve";
 const FLUSH: [&str; 3] = ["flush_multiplier", "flush_volumes_matrix", "flush_volumes_vector"];
 
 impl PresetBundle {
+    /// `Preset::get_default_bed_type`
+    pub fn default_bed_type(&self, config: &DynamicConfig) -> BedType {
+        let name = config.string("default_bed_type").unwrap_or_default();
+        if name.is_empty() {
+            let model = config.string("printer_model").unwrap_or_default();
+            let mut models = self.vendors.values().flat_map(|v| v.models.values());
+            let id = models.find(|m| m.name == model).map_or("", |m| &m.model_id);
+            return if matches!(id, "BL-P001" | "BL-P002" | "C13") { BedType::Pc } else { BedType::Pei };
+        }
+        let number = || {
+            let digits: String = name.trim_start().chars().take_while(char::is_ascii_digit).collect();
+            digits.parse().ok()
+        };
+        let known = BedType::MAP.value(name).filter(|v| *v > 0).or_else(number);
+        known.filter(|v| *v > 0).and_then(BedType::from_i32).unwrap_or(BedType::Pei)
+    }
+
+    /// PresetBundle::load_selections starts from the selected machine after the wizard.
+    pub fn restore_bed(&mut self, app: &AppConfig) -> Result<()> {
+        let printer = self.printers.selected()?;
+        let saved = app.settings["orca_presets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|item| field(item, "machine") == printer.name)
+            .and_then(|row| field(row, "curr_bed_type").parse::<i32>().ok())
+            .filter(|v| *v > 0)
+            .and_then(BedType::from_i32);
+        let bed = saved.unwrap_or_else(|| self.default_bed_type(&printer.config));
+        self.project_config.set("curr_bed_type", Value::Enum(bed.to_i32()))?;
+        Ok(())
+    }
+
     /// PresetBundle::export_selections keeps separate snapshots for each printer.
     pub fn export_selections(&self, app: &mut AppConfig) -> Result<()> {
         use serde_json::json;
@@ -427,9 +596,6 @@ impl PresetBundle {
             field(row, "extruder_ams_count").split(',').filter(|s| !s.is_empty()).map(str::to_owned).collect();
         let n = self.filament_names.len();
         let c = &mut self.project_config;
-        if let Ok(bed @ 1..=6) = field(row, "curr_bed_type").parse::<i32>() {
-            c.insert("curr_bed_type", Value::Enum(bed));
-        }
         for key in FLUSH {
             let s = field(row, key);
             if !s.is_empty() {
@@ -468,6 +634,7 @@ impl PresetBundle {
             c.insert(key, Value::Ints(vec![default; n]));
         }
         self.select_printer(name)?;
+        self.restore_bed(app)?;
         let physical = field(presets, "physical_printer");
         self.physical_printers.select(physical.strip_suffix(".ini").unwrap_or(physical));
         Ok(())
@@ -488,6 +655,11 @@ fn restore_per_printer_slots() -> Result<()> {
     )?;
     b.load_selections(&app)?;
     assert_eq!(b.filament_names, ["F", "G"]);
+    assert_eq!(b.project_config.get("curr_bed_type").unwrap().serialize()?, "High Temp Plate");
+    let mut overridden = AppConfig::parse(&app.encode(false)?)?;
+    overridden.settings["orca_presets"][0]["curr_bed_type"] = "4".into();
+    b.load_selections(&overridden)?;
+    assert_eq!(b.full_config_secure()?.get("curr_bed_type").unwrap().serialize()?, "Textured PEI Plate");
     assert_eq!(b.project_config.floats("flush_volumes_matrix").unwrap(), [0., 101., 222., 0.]);
     let mut saved = AppConfig::default();
     b.export_selections(&mut saved)?;

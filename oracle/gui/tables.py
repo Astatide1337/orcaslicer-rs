@@ -186,6 +186,59 @@ if not cpp_views or cpp_views != [(key, view) for view, key in names]:
     sys.exit('Saved preview view types differ')
 print('Slider dimensions, scale, thumb radius, brand, both canvas colours and', len(names), 'saved view names matched')
 
+project = (gui / 'Project.cpp').read_text()
+details = (out / 'pages/project.rs').read_text()
+pages = (out / 'pages.rs').read_text()
+for name, key in [('FOLDERS', 's_default_folders'), ('LICENSES', 'license_list')]:
+    source = project.split(key + ' = {', 1)[1].split('};', 1)[0]
+    expected = re.findall(r'"([^"]+)"', re.sub(r'//.*', '', source))
+    actual = re.findall(r'"([^"]+)"', details.split('const ' + name, 1)[1].split('];', 1)[0])
+    if not expected or actual != expected:
+        sys.exit(f'{name} differ: {expected} / {actual}')
+tabs = re.findall(r'm_tabpanel->AddPage\(\w+, _L\("([^"]+)"', (gui / 'MultiMachinePage.cpp').read_text())
+if not tabs or str(tabs).replace("'", '"') not in pages:
+    sys.exit('Multi-device tab order differs')
+home = (gui.parents[2] / 'resources/web/homepage/index.html').read_text()
+for label in ['Recent', 'OrcaCloud', 'Wiki', 'New Project', 'Open Project', 'Recently opened', 'Clear all',
+              'Remove', 'Open Containing Folder']:
+    if f'>{label}<' not in home or f'"{label}"' not in pages:
+        sys.exit(f'Homepage differs: {label}')
+print('Project folders and licences, Multi-device order and Home labels matched')
+
+notifications = (out / 'notifications.rs').read_text()
+manager = (gui / 'NotificationManager.hpp').read_text()
+source = (gui / 'NotificationManager.cpp').read_text()
+levels = re.findall(r'(?m)^\s*(\w+)NotificationLevel\b', manager.split('enum class NotificationLevel', 1)[1].split('};', 1)[0])
+found = re.findall(r'^    (\w+),$', notifications.split('enum Level {', 1)[1].split('}', 1)[0], re.M)
+if not levels or levels != found:
+    sys.exit(f'Notification priority differs: {levels} / {found}')
+for name, seconds in re.findall(r'case NotificationLevel::(\w+)NotificationLevel:\s+return (\d+);', manager):
+    if f'Self::{name} => {seconds},' not in notifications:
+        sys.exit(f'Notification duration differs: {name}')
+for label in ['Warning:', 'Serious warning:', 'Error:', 'Jump to', 'Exported successfully', 'Open Folder.']:
+    if f'_u8L("{label}")' not in source or label not in notifications:
+        sys.exit(f'Notification label differs: {label}')
+if scalar(source, r'FADING_OUT_DURATION = ') != scalar(notifications, r'age - duration as f32\) / '):
+    sys.exit('Notification fade time differs')
+print(len(levels), 'notification levels in order, standard durations, fade and actions matched')
+
+monitor = (gui / 'Monitor.cpp').read_text()
+status = (gui / 'StatusPanel.cpp').read_text()
+device = (out / 'device.rs').read_text()
+mapping = (out / 'device/mapping.rs').read_text()
+select = (gui / 'SelectMachine.cpp').read_text()
+for file, labels in [(monitor, ['Status', 'Assistant(HMS)']),
+                     (status, ['Pause', 'Resume', 'Stop', 'Are you sure you want to stop this print?'])]:
+    for label in labels:
+        if f'"{label}"' not in file or f'"{label}"' not in device:
+            sys.exit(f'Device label differs: {label}')
+start = re.search(r'#define START_SEQ_ID\s+(\d+)', (gui / 'DeviceManager.hpp').read_text())[1]
+if f'sequence: {start},' not in device:
+    sys.exit('Initial LAN command number differs')
+for key in ['ams_id', 'slot_id', 'ams', 'filamentType', 'filamentId', 'sourceColor', 'targetColor']:
+    if f'["{key}"]' not in select or f'"{key}"' not in mapping:
+        sys.exit(f'AMS mapping field differs: {key}')
+print('Device tabs, actions, initial command number and seven AMS field names matched')
 # Check camera/handle constants at their original call sites.
 move = (gui / 'Gizmos/GLGizmoMove.cpp').read_text()
 viewport = (out / 'viewport.rs').read_text()
@@ -196,3 +249,29 @@ rs_gap = float(re.search(r'\+ ([0-9.]+) / cam.zoom as f32', viewport)[1])
 if (cpp_margin, cpp_gap) != (rs_margin, rs_gap):
     sys.exit('Prepare camera margin or move handle spacing differs')
 print('Plate zoom margin and move handle spacing matched')
+
+factory = (gui / 'GUI_Factories.cpp').read_text()
+tree = (out / 'tree.rs').read_text()
+shapes = re.findall(r'load_generic_subobject\(L\("(.*?)"\)', factory)
+kinds = re.findall(r'L\("(Add [^"]+)"\),\s*"menu_(?:add_part|add_negative|add_modifier|support_blocker|support_enforcer)"', factory)
+for label, cpp in [('SHAPES', shapes), ('KINDS', kinds)]:
+    decl = tree.split('const ' + label + ':')[1].split('=', 1)[1].split(';', 1)[0]
+    rust = re.findall(r'"([^"]+)"', decl)
+    if not cpp or cpp != rust:
+        sys.exit(f'{label}: {cpp} != {rust}')
+    print(label, len(cpp), 'matched')
+widget = Path('crates/gcode-viewer/src/widget.rs').read_text()
+viewer = (gui / 'GCodeViewer.cpp').read_text()
+for kind, name in re.findall(r'Kind::(\w+) => "([^"]+)"', widget):
+    if not re.search(r'EMoveType::' + kind + r':\s+\{ return _u8L\("' + re.escape(name) + r'"\);', viewer):
+        sys.exit(f'Option name differs for {kind}')
+if len(re.findall(r'Kind::(\w+) => "([^"]+)"', widget)) != 9:
+    sys.exit('Expected a label for each of the nine options')
+for name in ('im_gcode_pause', 'im_gcode_custom', 'im_slider_delete'):
+    if f'/{name}.svg' not in im or f'"{name}"' not in preview:
+        sys.exit(f'Tick resource differs for {name}')
+for name in ('tick_box', 'tick_offset', 'icon_size'):
+    a, b = re.search(name + r'\s*= ImVec2\((\d+)\.0f, (\d+)\.0f\)', im).groups()
+    if f'vec2({a}., {b}.)' not in widget and not all(f'side * {x}.' in widget for x in (a, b)):
+        sys.exit(f'Tick dimensions differ for {name}')
+print('Nine option texts, tick icons and dimensions matched')
