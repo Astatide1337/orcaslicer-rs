@@ -642,9 +642,13 @@ ratio. Cap triangles are view geometry only and never enter the project.
 BBS text and shape elements use an undeclared slic3rpe prefix. Supply its
 namespace only while parsing the model settings. Preserve attribute line
 breaks with the numeric escapes used by utils.cpp. Store text and projection
-metadata alongside the new volume. Use the upper envelope for surface text
-and reject any missed projection ray before committing a history entry.
-This is limited to top-facing work and is not a CutSurface parity claim.
+metadata alongside the new volume. Store the selected projection frame in
+the text volume transform. Clip glyphs against front-facing facets in that
+frame, sample visibility at triangle centroids and use the EmbossJob overlap
+of 0.015 mm. The planar grid and triangulation differ from CGAL corefinement.
+For a supplied patch, compare cut2model vertices, faces and contour walls
+separately from the outline-to-mesh comparison in oracle/edit/surface.py.
+Intersecting shells and partially occluded faces remain approximate.
 
 Keep displacement masks indexed by the original slot even when intermediate
 layers are empty. Bake loaded layers in slot order. Only clear those masks

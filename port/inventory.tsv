@@ -136,8 +136,8 @@ src/libslic3r/ConnectedBodies.hpp	63	partial	crates/slicer/src/print	oracle/prin
 src/libslic3r/ContourZ.cpp	252	ported	crates/slicer/src/print/contour_z.rs	oracle/contour_z/run.sh
 src/libslic3r/CustomGCode.cpp	117	partial	crates/model	oracle/model/run.sh
 src/libslic3r/CustomGCode.hpp	103	partial	crates/model	oracle/model/run.sh
-src/libslic3r/CutSurface.cpp	4129	todo		
-src/libslic3r/CutSurface.hpp	78	todo		
+src/libslic3r/CutSurface.cpp	4129	partial	crates/edit/src/emboss/surface.rs,crates/gui/src/operations.rs	oracle/edit/surface.py,cargo test -p orca-gui
+src/libslic3r/CutSurface.hpp	78	partial	crates/edit/src/emboss/surface.rs,crates/gui/src/operations.rs	oracle/edit/surface.py,cargo test -p orca-gui
 src/libslic3r/CutUtils.cpp	776	partial	crates/edit/src/cut.rs	oracle/edit/run.sh
 src/libslic3r/CutUtils.hpp	76	partial	crates/edit/src/cut.rs	oracle/edit/run.sh
 src/libslic3r/DropOldestQueue.hpp	71	todo		
@@ -1080,7 +1080,7 @@ src/slic3r/GUI/Jobs/CreateFontNameImageJob.cpp	180	todo
 src/slic3r/GUI/Jobs/CreateFontNameImageJob.hpp	85	todo		
 src/slic3r/GUI/Jobs/CreateFontStyleImagesJob.cpp	166	todo		
 src/slic3r/GUI/Jobs/CreateFontStyleImagesJob.hpp	36	todo		
-src/slic3r/GUI/Jobs/EmbossJob.cpp	1617	todo		
+src/slic3r/GUI/Jobs/EmbossJob.cpp	1617	partial	crates/edit/src/emboss/surface.rs,crates/gui/src/operations.rs	oracle/edit/surface.py,cargo test -p orca-gui
 src/slic3r/GUI/Jobs/EmbossJob.hpp	269	todo		
 src/slic3r/GUI/Jobs/FillBedJob.cpp	439	todo		
 src/slic3r/GUI/Jobs/FillBedJob.hpp	52	todo		

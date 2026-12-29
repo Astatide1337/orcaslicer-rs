@@ -68,3 +68,7 @@ test = true
 [[example]]
 name = "adaptive_replay"
 test = true
+
+[[example]]
+name = "surface_replay"
+test = true
