@@ -466,3 +466,11 @@ fn reference_svg_prism() {
         include_str!("fixtures/circle.txt")
     );
 }
+
+#[test]
+fn reference_step_cylinder() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    let model = load_step_exact(&folder.join("cylinder.step")).unwrap();
+    let p = Project { model, ..Default::default() };
+    assert_eq!(dump(&p).replace(folder.to_str().unwrap(), ""), include_str!("fixtures/cylinder.txt"));
+}

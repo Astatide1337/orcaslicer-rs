@@ -240,9 +240,10 @@ fn transfer(
             uv = nodes.iter().map(|&p| plane.uv(p)).collect();
         }
 
-        let (_, triangles) =
-            orca_occt::surface_face(&uv, &wire, orca_occt::Surface::Plane, orca_occt::STEP, |p| location.apply(plane.eval(p)))
-                .ok_or_else(bad)?;
+        let (_, triangles) = orca_occt::surface_face(&uv, &wire, orca_occt::Surface::Plane, orca_occt::STEP, |p| {
+            location.apply(plane.eval(p))
+        })
+        .ok_or_else(bad)?;
         emit(nodes, triangles, reverse)?;
     }
     let mut mesh = IndexedTriangleSet::new(vertices, faces).map_err(|_| bad())?;
