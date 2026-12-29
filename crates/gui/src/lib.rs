@@ -332,7 +332,6 @@ impl App {
             "gizmo_assembly" | "gizmo_mesh_boolean" | "gizmo_emboss" | "gizmo_cut" | "gizmo_flatten"
             | "gizmo_brim_ears" => self.begin_operation(id),
             "speed_dial" => self.prepare.search = Some(String::new()),
-            "preferences" => self.prepare.preferences = true,
             "show_wireframe" => {
                 self.prepare.wireframe = !self.prepare.wireframe;
                 self.view = None;
@@ -750,11 +749,6 @@ impl App {
             });
         });
         self.keys = open;
-        Window::new(self.tr("Preferences")).open(&mut self.prepare.preferences).show(ctx, |ui| {
-            ui.checkbox(&mut self.dark, self.cat.tr("Dark mode"));
-            ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective"));
-            ui.checkbox(&mut self.prepare.zoom_to_mouse, self.cat.tr("Zoom to mouse position"));
-        });
         self.file_dialogs(ctx);
         self.operation_dialog(ctx);
         self.speed_dial(ctx);

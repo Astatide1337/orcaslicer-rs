@@ -4,7 +4,7 @@ use eframe::{
     egui,
     egui_wgpu::{self, CallbackResources, CallbackTrait},
 };
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat4, Vec3};
 use wgpu::{util::DeviceExt, *};
 
 struct Geometry {
@@ -231,6 +231,6 @@ impl CallbackTrait for Draw {
 }
 
 #[cfg(test)]
-pub fn pick(scene: &Scene, m: Mat4, point: Vec2) -> Option<usize> {
+pub fn pick(scene: &Scene, m: Mat4, point: glam::Vec2) -> Option<usize> {
     crate::painting::hit(scene, m, point).map(|h| h.object)
 }

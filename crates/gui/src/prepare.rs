@@ -13,7 +13,6 @@ pub(super) struct Prepare {
     pub brush: Option<painting::Brush>,
     pub measure: Option<Vec<Vec3>>,
     pub wireframe: bool,
-    pub preferences: bool,
     pub search: Option<String>,
     pub operation: Option<(usize, u64, operations::Operation)>,
     #[cfg(test)]
@@ -106,16 +105,18 @@ impl App {
                     }
 
                     for &i in items {
-                        let o = &scene.model.objects[i];
                         ui.indent(i, |ui| {
+                            let o = &scene.model.objects[i];
                             let label = if o.instances.len() > 1 {
                                 format!("{} (×{})", o.name, o.instances.len())
                             } else {
                                 o.name.clone()
                             };
+                            let filament = o.config.int("extruder").unwrap_or(1).max(1);
+                            let printable = o.printable;
+                            let id = o.id;
                             let response = ui
                                 .horizontal(|ui| {
-                                    let filament = o.config.int("extruder").unwrap_or(1).max(1);
                                     let color = scene
                                         .config
                                         .strings("filament_colour")
@@ -141,7 +142,7 @@ impl App {
                                     );
                                     ui.selectable_label(
                                         scene.selected.contains(&i) && scene.focus().is_none(),
-                                        if o.printable { label } else { format!("⊘ {label}") },
+                                        if printable { label } else { format!("⊘ {label}") },
                                     )
                                 })
                                 .inner;
@@ -161,11 +162,11 @@ impl App {
                                 if !scene.selected.insert(i) && response.clicked() {
                                     scene.selected.remove(&i);
                                 }
-                                self.settings.scope = Scope::Object(o.id);
+                                self.settings.scope = Scope::Object(id);
                                 self.view = None;
                             }
                             response.context_menu(|ui| {
-                                choices.object(ui, &self.cat, o, scene, side);
+                                choices.object(ui, &self.cat, &scene.model.objects[i], scene, side);
                                 choices.filament(ui, &self.cat, scene);
                                 for (id, name, key) in shortcuts().filter(|(id, _, _)| {
                                     matches!(
@@ -262,7 +263,7 @@ impl App {
                     {
                         self.editor.scene.current = i;
                         self.editor.scene.focus = None;
-                        scene.selected.clear();
+                        self.editor.scene.selected.clear();
                         self.view = None;
                         self.fit = true;
                     }
@@ -391,7 +392,7 @@ mod tests {
         e.command("select_all_plates")?;
         assert_eq!(e.scene.selected.len(), 2);
         e.scene.focus = None;
-        scene.selected.clear();
+        e.scene.selected.clear();
         let center = V2::from_array([first.center()[0] as f32, first.center()[1] as f32]);
         select_rect(&mut e.scene, glam::Mat4::IDENTITY, center - V2::ONE, center + V2::ONE);
         assert_eq!(e.scene.selected, [0].into());
