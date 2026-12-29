@@ -169,6 +169,7 @@ impl Settings {
 impl App {
     pub fn start_profiles(&mut self, explicit: &str) -> Result<()> {
         let data = data_dir(explicit).ok_or("Missing user data directory")?;
+        self.files.restore(&data)?;
         self.settings.profiles.data = Some(data.clone());
         let app = AppConfig::load(&data.join("OrcaSlicer.conf"))?;
         if let Some(lang) = app.settings["app"]["language"].as_str().filter(|v| !v.is_empty()) {
