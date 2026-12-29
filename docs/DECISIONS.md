@@ -721,3 +721,8 @@ the integer intersections during merges. In s72641_10, clipping restores all
 Project each assembly instance separately. GLVolume::world_matrix translates
 after the volume transform, so apply the explosion offset in volume-local axes.
 Use that same preview scene for rendering, selection and measurement.
+
+Measure displays strict and infinite distances separately when they differ by
+more than 0.0001 mm. Apply the reference factor 0.0393700787 to display
+values only. Copy the label and formatted value together. Delete restarts
+selection within the tool and Escape drops the last pick before closing.

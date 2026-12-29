@@ -139,3 +139,10 @@ for control in ('tr.alignment = _u8L("Alignment")', 'tr.char_gap = _u8L("Char ga
     if control not in emboss:
         sys.exit(f"Emboss layout control changed {control}")
 print('Alignment, gap labels, font-relative bounds and multiline gating checked')
+for action in ('_u8L("Perpendicular distance")', '_u8L("Direct distance")', '_u8L("Distance XYZ")',
+               'std::abs(measure.distance_strict->dist - measure.distance_infinite->dist) > EPSILON',
+               'measure.distance_xyz->norm() > EPSILON', 'col_1 + ": " + col_2',
+               '_L("Restart selection")', 'm_selected_features.first = m_selected_features.second'):
+    if action not in measure:
+        sys.exit(f"Measurement readout or selection changed {action}")
+print('Measure distances, clipboard and selection reset checked')

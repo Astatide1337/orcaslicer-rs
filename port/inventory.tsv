@@ -1002,7 +1002,7 @@ src/slic3r/GUI/Gizmos/GLGizmoFlatten.cpp	312	partial	crates/edit/src/face.rs,cra
 src/slic3r/GUI/Gizmos/GLGizmoFlatten.hpp	77	partial	crates/edit/src/face.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.cpp	416	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.hpp	66	todo		
-src/slic3r/GUI/Gizmos/GLGizmoMeasure.cpp	2756	partial	crates/gui,crates/gui/src/gizmo.rs,crates/gui/src/plate_controls.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
+src/slic3r/GUI/Gizmos/GLGizmoMeasure.cpp	2756	partial	crates/gui,crates/gui/src/gizmo.rs,crates/gui/src/gizmo/readout.rs,crates/gui/src/plate_controls.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py,oracle/edit/measure_rows_source.py
 src/slic3r/GUI/Gizmos/GLGizmoMeasure.hpp	348	todo		
 src/slic3r/GUI/Gizmos/GLGizmoMeshBoolean.cpp	539	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoMeshBoolean.hpp	104	todo		

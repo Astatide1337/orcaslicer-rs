@@ -120,6 +120,18 @@ fn keyboard_opens_tools_and_pointer_commits_cut() {
             frame(&mut app, vec![]);
         }
         assert_eq!(app.prepare.window().map(|g| g.id), Some(id));
+        if id == "gizmo_measure" {
+            let Some((_, _, operations::Operation::Window(g))) = &mut app.prepare.operation else { unreachable!() };
+            g.points = true;
+            for x in [-0.2, 0.2] {
+                g.select(&app.editor.scene, top(&app.editor, V2::new(x, 0.1))).unwrap();
+            }
+            key(&mut app, Key::Escape);
+            assert_eq!(app.prepare.window().unwrap().picks.len(), 1);
+            key(&mut app, Key::Delete);
+            assert!(app.prepare.window().unwrap().picks.is_empty());
+            assert_eq!(app.editor.scene.model.objects.len(), 1);
+        }
 
         key(&mut app, Key::Escape);
         assert!(app.prepare.window().is_none());
