@@ -635,45 +635,45 @@ src/libvgcode/glad/include/KHR/khrplatform.h	311	todo
 src/libvgcode/glad/include/glad/gles2.h	1637	todo		
 src/libvgcode/glad/src/gles2.c	877	todo		
 src/libvgcode/include/ColorPrint.hpp	24	todo		
-src/libvgcode/include/ColorRange.hpp	110	todo		
-src/libvgcode/include/GCodeInputData.hpp	38	todo		
-src/libvgcode/include/PathVertex.hpp	142	todo		
-src/libvgcode/include/Types.hpp	241	todo		
-src/libvgcode/include/Viewer.hpp	493	todo		
+src/libvgcode/include/ColorRange.hpp	110	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/libvgcode/include/GCodeInputData.hpp	38	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/libvgcode/include/PathVertex.hpp	142	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/libvgcode/include/Types.hpp	241	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/libvgcode/include/Viewer.hpp	493	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/src/Bitset.cpp	8	todo		
 src/libvgcode/src/Bitset.hpp	106	todo		
 src/libvgcode/src/CogMarker.cpp	173	todo		
 src/libvgcode/src/CogMarker.hpp	77	todo		
 src/libvgcode/src/ColorPrint.cpp	8	todo		
-src/libvgcode/src/ColorRange.cpp	144	todo		
-src/libvgcode/src/ExtrusionRoles.cpp	44	todo		
-src/libvgcode/src/ExtrusionRoles.hpp	39	todo		
-src/libvgcode/src/GCodeInputData.cpp	8	todo		
-src/libvgcode/src/Layers.cpp	112	todo		
-src/libvgcode/src/Layers.hpp	72	todo		
+src/libvgcode/src/ColorRange.cpp	144	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/libvgcode/src/ExtrusionRoles.cpp	44	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/libvgcode/src/ExtrusionRoles.hpp	39	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/libvgcode/src/GCodeInputData.cpp	8	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/libvgcode/src/Layers.cpp	112	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/libvgcode/src/Layers.hpp	72	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/src/OpenGLUtils.cpp	99	todo		
 src/libvgcode/src/OpenGLUtils.hpp	52	todo		
-src/libvgcode/src/OptionTemplate.cpp	132	todo		
-src/libvgcode/src/OptionTemplate.hpp	56	todo		
-src/libvgcode/src/PathVertex.cpp	53	todo		
-src/libvgcode/src/Range.cpp	26	todo		
-src/libvgcode/src/Range.hpp	39	todo		
-src/libvgcode/src/SegmentTemplate.cpp	106	todo		
-src/libvgcode/src/SegmentTemplate.hpp	52	todo		
-src/libvgcode/src/Settings.cpp	9	todo		
-src/libvgcode/src/Settings.hpp	85	todo		
-src/libvgcode/src/Shaders.hpp	700	todo		
+src/libvgcode/src/OptionTemplate.cpp	132	partial	crates/gcode-viewer	oracle/gcode_viewer/image.sh
+src/libvgcode/src/OptionTemplate.hpp	56	partial	crates/gcode-viewer	oracle/gcode_viewer/image.sh
+src/libvgcode/src/PathVertex.cpp	53	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/libvgcode/src/Range.cpp	26	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/libvgcode/src/Range.hpp	39	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/libvgcode/src/SegmentTemplate.cpp	106	partial	crates/gcode-viewer	oracle/gcode_viewer/image.sh
+src/libvgcode/src/SegmentTemplate.hpp	52	partial	crates/gcode-viewer	oracle/gcode_viewer/image.sh
+src/libvgcode/src/Settings.cpp	9	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/libvgcode/src/Settings.hpp	85	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/libvgcode/src/Shaders.hpp	700	partial	crates/gcode-viewer	oracle/gcode_viewer/image.sh
 src/libvgcode/src/ShadersES.hpp	641	todo		
 src/libvgcode/src/ToolMarker.cpp	173	todo		
 src/libvgcode/src/ToolMarker.hpp	75	todo		
-src/libvgcode/src/Types.cpp	43	todo		
+src/libvgcode/src/Types.cpp	43	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/libvgcode/src/Utils.cpp	71	todo		
 src/libvgcode/src/Utils.hpp	33	todo		
-src/libvgcode/src/ViewRange.cpp	40	todo		
-src/libvgcode/src/ViewRange.hpp	57	todo		
-src/libvgcode/src/Viewer.cpp	499	todo		
-src/libvgcode/src/ViewerImpl.cpp	2782	todo		
-src/libvgcode/src/ViewerImpl.hpp	655	todo		
+src/libvgcode/src/ViewRange.cpp	40	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/libvgcode/src/ViewRange.hpp	57	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/libvgcode/src/Viewer.cpp	499	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/libvgcode/src/ViewerImpl.cpp	2782	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/libvgcode/src/ViewerImpl.hpp	655	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/slic3r/Config/Snapshot.cpp	620	todo		
 src/slic3r/Config/Snapshot.hpp	143	todo		
 src/slic3r/Config/Version.cpp	345	todo		
@@ -939,8 +939,8 @@ src/slic3r/GUI/FileArchiveDialog.cpp	425	todo
 src/slic3r/GUI/FileArchiveDialog.hpp	137	todo		
 src/slic3r/GUI/FrameProfiler.cpp	157	todo		
 src/slic3r/GUI/FrameProfiler.hpp	66	todo		
-src/slic3r/GUI/GCodeViewer.cpp	5661	todo		
-src/slic3r/GUI/GCodeViewer.hpp	565	todo		
+src/slic3r/GUI/GCodeViewer.cpp	5661	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/slic3r/GUI/GCodeViewer.hpp	565	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/slic3r/GUI/GLCanvas3D.cpp	13255	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/GLCanvas3D.hpp	1698	todo		
 src/slic3r/GUI/GLModel.cpp	1558	todo		
@@ -1050,8 +1050,8 @@ src/slic3r/GUI/IMEXFilamentPickerPopover.cpp	147	todo
 src/slic3r/GUI/IMEXFilamentPickerPopover.hpp	50	todo		
 src/slic3r/GUI/IMEXModesCtrl.cpp	908	todo		
 src/slic3r/GUI/IMEXModesCtrl.hpp	269	todo		
-src/slic3r/GUI/IMSlider.cpp	1866	todo		
-src/slic3r/GUI/IMSlider.hpp	247	todo		
+src/slic3r/GUI/IMSlider.cpp	1866	partial	crates/gcode-viewer	crates/gcode-viewer/examples/viewer_replay.rs
+src/slic3r/GUI/IMSlider.hpp	247	partial	crates/gcode-viewer	crates/gcode-viewer/examples/viewer_replay.rs
 src/slic3r/GUI/IMToolbar.cpp	102	todo		
 src/slic3r/GUI/IMToolbar.hpp	94	todo		
 src/slic3r/GUI/IMediaController.hpp	27	todo		
@@ -1122,8 +1122,8 @@ src/slic3r/GUI/Lazy.cpp	30	todo
 src/slic3r/GUI/Lazy.hpp	199	todo		
 src/slic3r/GUI/LazyPage.cpp	14	todo		
 src/slic3r/GUI/LazyPage.hpp	83	todo		
-src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.cpp	893	todo		
-src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.hpp	86	todo		
+src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.cpp	893	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
+src/slic3r/GUI/LibVGCode/LibVGCodeWrapper.hpp	86	partial	crates/gcode-viewer	oracle/gcode_viewer/compare.py
 src/slic3r/GUI/LinuxDisplayBackend.cpp	53	todo		
 src/slic3r/GUI/LinuxDisplayBackend.hpp	19	todo		
 src/slic3r/GUI/MacIME.hpp	26	todo		

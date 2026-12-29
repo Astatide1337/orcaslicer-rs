@@ -321,3 +321,12 @@ fn command_case_origin_and_long_path() {
         include_str!("../../../oracle/gcode/commands.out")
     );
 }
+
+#[test]
+fn opened_plate_with_missing_offsets_and_default_bed() {
+    let path = std::path::Path::new("../gcode-viewer/tests/offset.gcode");
+    assert_eq!(
+        dump(GCodeProcessor::process_file(path).unwrap()),
+        include_str!("../../gcode-viewer/tests/offset.processor")
+    );
+}
