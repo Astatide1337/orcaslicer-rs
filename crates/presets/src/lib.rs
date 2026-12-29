@@ -4,6 +4,7 @@ pub use app::AppConfig;
 mod archive;
 mod bundle;
 mod cache;
+pub use cache::validate_vendor_cache;
 mod collection;
 use cache::{Entry, Vendor};
 mod folder;
@@ -626,7 +627,7 @@ impl PresetBundle {
     }
 }
 // Semver.hpp renders patch as two base-100 components.
-fn profile_version(s: &str) -> Option<String> {
+pub fn profile_version(s: &str) -> Option<String> {
     let parts = s.split('.').map(str::parse::<u32>).collect::<std::result::Result<Vec<_>, _>>().ok()?;
     match parts.as_slice() {
         [a, b, p] => Some(format!("{a}.{b}.{}.{}", p / 100, p % 100)),

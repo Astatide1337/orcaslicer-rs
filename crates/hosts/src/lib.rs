@@ -10,6 +10,7 @@ mod esp3d;
 mod flashair;
 mod flashforge;
 mod http;
+mod loopback_callback;
 mod mks;
 mod moonraker;
 mod obico;
@@ -22,6 +23,7 @@ mod repetier;
 pub mod serial;
 mod settings;
 mod simplyprint;
+pub use loopback_callback::LoopbackCallback;
 mod ultimaker;
 mod websocket;
 

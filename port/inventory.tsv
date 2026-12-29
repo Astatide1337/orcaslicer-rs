@@ -1547,14 +1547,14 @@ src/slic3r/Utils/Obico.cpp	220	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Obico.hpp	51	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/OctoPrint.cpp	1176	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/OctoPrint.hpp	143	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/OrcaCloudServiceAgent.cpp	3982	partial	Codex	orca-cloud sync, encrypted sessions, PKCE token exchange and refresh; Windows keychain, browser lifecycle and cross-process coordination open
+src/slic3r/Utils/OrcaCloudServiceAgent.cpp	3982	partial	Codex	orca-cloud browser callback, locked refresh and logout, preset apply; legacy Windows Credential Manager and desktop orchestration open
 src/slic3r/Utils/OrcaCloudServiceAgent.hpp	515	partial	Codex	orca-cloud sync and token exchange APIs; GUI and keychain integration open
 src/slic3r/Utils/OrcaPrinterAgent.cpp	190	todo		
 src/slic3r/Utils/OrcaPrinterAgent.hpp	94	todo		
 src/slic3r/Utils/PaintCLI.cpp	208	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
 src/slic3r/Utils/PaintCLI.hpp	31	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
-src/slic3r/Utils/PresetUpdater.cpp	1927	partial	Codex	crates/cloud; resource version eligibility; update installation open
-src/slic3r/Utils/PresetUpdater.hpp	87	partial	Codex	crates/cloud; resource version gate
+src/slic3r/Utils/PresetUpdater.cpp	1927	partial	Codex	orca-cloud vendor version check, checksum, staged OPC and JSON installation and rollback; other updater products and discovery open
+src/slic3r/Utils/PresetUpdater.hpp	87	partial	Codex	orca-cloud VendorUpdater version, download and install API; GUI dispatch open
 src/slic3r/Utils/PrintHost.cpp	514	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/PrintHost.hpp	171	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/PrinterNetworkTypes.hpp	34	todo		

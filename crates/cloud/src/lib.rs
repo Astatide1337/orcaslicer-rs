@@ -2,14 +2,22 @@
 #![forbid(unsafe_code)]
 
 mod auth;
+mod profiles;
+pub use profiles::{ApplyReport, apply_profiles};
 #[cfg(target_os = "macos")]
 mod macos_keychain;
 #[cfg(target_os = "linux")]
 mod secret_service;
 mod secrets;
 mod sync;
+mod updater;
+#[cfg(windows)]
+mod windows_credentials;
+pub use updater::{VendorOffer, VendorUpdater};
+#[cfg(windows)]
+pub use windows_credentials::WindowsCredentialLocker;
 
-pub use auth::{OAuth, Session, SessionStore};
+pub use auth::{BrowserLogin, OAuth, Session, SessionStore};
 #[cfg(target_os = "macos")]
 pub use macos_keychain::MacKeychain;
 #[cfg(target_os = "linux")]

@@ -461,15 +461,21 @@ A cancelled Rust bake returns an error before the caller replaces its mesh.
 
 ### Orca Cloud sync
 
-The `orca-cloud` client uses caller-supplied tokens and a configured endpoint. HTTPS is required except for IPv4 loopback mock servers. Requests disallow redirects and the environment proxy. The client returns typed results and leaves applying or persisting a cursor to the preset consumer. The encrypted file uses the upstream AES-256-GCM and HMAC envelope with the platform-provided identities. Session storage has no plaintext fallback. Windows keychain support, complete preset merge logic and installing downloaded profile bundles remain open.
+The `orca-cloud` client uses caller-supplied tokens and a configured endpoint. HTTPS is required except for IPv4 loopback mock servers. Requests disallow redirects and the environment proxy. The client returns typed results and leaves applying or persisting a cursor to the preset consumer. The encrypted file uses the upstream AES-256-GCM and HMAC envelope with the platform-provided identities. Session storage has no plaintext fallback. The native Windows adapter uses Credential Locker. Migrating existing wx Credential Manager entries remains open.
 
 The OAuth exchange checks the callback state supplied by its caller. It rejects
 a missing refresh token in an otherwise successful response so it cannot
 replace a usable stored refresh session. The access token only lives in memory.
-Refresh scheduling and cross-process locking remain caller responsibilities.
+The caller runs the refresh timer on its worker. Processes sharing a profile directory take the same file lock before reading and rotating a stored refresh token.
 The Linux and macOS stores use native secret collections, with the encrypted
 file store available through the same trait.
 
+
+The vendor updater requires a SHA-256 checksum supplied by the update offer.
+It stages and validates the full archive before replacing installed files.
+Same-filesystem renames replace individual paths and an in-process rollback
+restores a failed replacement. Recovery from power loss between renames and
+automatic vendor discovery remain open.
 
 ### Painting between cursor samples
 

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import random
 import subprocess
+import tempfile
 from threading import Thread
 
 
@@ -15,6 +16,9 @@ def call(command, case):
 
 
 def observe(command, case):
+    if case["op"] == "profile_conflict":
+        with tempfile.TemporaryDirectory() as scratch:
+            return {"result": call(command, {**case, "scratch":scratch})}
     if "replies" not in case:
         return {"result": call(command, case)}
     traffic = []
@@ -63,6 +67,15 @@ def cases(seed, count):
                     "user":{"id":f"mock-{i}","user_metadata":meta}}
         yield {"op":op,"code":f"mock-code-{i}","verifier":f"mock-verifier-{i}","token":f"mock-refresh-{i}",
                "replies":[(401, "{}") if i % 4 == 3 else (200,json.dumps(response))]}
+        profile_name = f"User {i}"
+        yield {"op":"profile_conflict","profiles":[
+            {"name":"Base","id":"base","time":10,"walls":2},
+            {"name":profile_name,"id":"first","time":20,"walls":3,"parent":"Base"},
+            {"name":profile_name,"id":"equal","time":20,"walls":8,"parent":"Base"},
+            {"name":profile_name,"id":"older","time":rng.randrange(19),"walls":9,"parent":"Base"},
+            {"name":profile_name,"id":"newer","time":30,"walls":4},
+            {"name":profile_name,"id":"last","time":31,"walls":5,"parent":"Base"},
+        ]}
         yield {"op":"id","name":name,"user":f"mock-{i % 4}"}
         yield {"op":"version","current":"2.5.100","offered":f"2.{rng.randrange(4,7)}.{rng.randrange(80,220)}",
                "patch":i % 2 == 0}

@@ -18,6 +18,7 @@ pub enum CloudError {
     Http(u16),
     InvalidResponse,
     SessionStorage,
+    Callback,
 }
 
 impl fmt::Display for CloudError {
@@ -26,6 +27,7 @@ impl fmt::Display for CloudError {
             Self::Url => f.write_str("Invalid Orca cloud URL"),
             Self::Transport => f.write_str("Orca cloud request failed"),
             Self::Http(code) => write!(f, "Orca cloud returned HTTP {code}"),
+            Self::Callback => f.write_str("Orca sign-in callback failed"),
             Self::SessionStorage => f.write_str("Could not access Orca session storage"),
             Self::InvalidResponse => f.write_str("Invalid Orca cloud response"),
         }
@@ -121,6 +123,33 @@ impl Cloud {
             return Err(CloudError::InvalidResponse);
         }
         Ok((status, data))
+    }
+
+    pub(crate) fn endpoint_url(&self, path: &str) -> Result<url::Url, CloudError> {
+        self.endpoint.join(path).map_err(|_| CloudError::Url)
+    }
+
+    pub(crate) fn revoke_session(&self, api_key: &str, token: &str, refresh: &str) -> Result<(), CloudError> {
+        if [api_key, token]
+            .into_iter()
+            .any(|value| value.is_empty() || value.bytes().any(|byte| byte <= b' ' || byte >= 127))
+        {
+            return Err(CloudError::Transport);
+        }
+        let url = self.endpoint_url("/auth/v1/logout?scope=local")?;
+        let response = self
+            .agent
+            .post(url.as_str())
+            .set("User-Agent", "OrcaSlicer/2.5.5")
+            .set("apikey", api_key)
+            .set("Authorization", &format!("Bearer {token}"))
+            .set("Content-Type", "application/json")
+            .send_string(&json!({"refresh_token":refresh}).to_string())
+            .map_err(|error| match error {
+                ureq::Error::Status(code, _) => CloudError::Http(code),
+                _ => CloudError::Transport,
+            })?;
+        if (200..300).contains(&response.status()) { Ok(()) } else { Err(CloudError::Http(response.status())) }
     }
 
     pub(crate) fn token_request(&self, grant: &str, api_key: &str, body: &str) -> Result<Value, CloudError> {
