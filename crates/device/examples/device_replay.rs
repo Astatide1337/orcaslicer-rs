@@ -87,6 +87,29 @@ fn replay(input: Value) -> Value {
         }
         return json!(probe.0);
     }
+    if let Some(args) = input.get("axis_move") {
+        let mut printer = Device { id: "mock".into(), mode: ConnectionMode::Lan, status: MachineStatus::default() };
+        let mut transport = Probe::default();
+        let mut sequence = args["sequence"].as_i64().unwrap() as i32;
+        let mut steps = Vec::new();
+        for report in args["reports"].as_array().unwrap() {
+            let mut print = report.clone();
+            print["command"] = json!("push_status");
+            printer.status.apply(&json!({"print":print}).to_string()).unwrap();
+            printer.home_axis(&mut transport, &mut sequence, args["printing"] == true).unwrap();
+            let movement = &args["move"];
+            let movement = orca_device::AxisMove {
+                name: movement[0].as_str().unwrap(),
+                unit: movement[1].as_f64().unwrap(),
+                distance: movement[2].as_f64().unwrap(),
+                speed: movement[3].as_i64().unwrap() as i32,
+            };
+            let sent = printer.move_axis(&mut transport, &mut sequence, args["core_xy"] == true, movement).unwrap();
+            steps.push(json!({"home":printer.status.axis.at_home(),"sent_move":sent}));
+        }
+        let sent: Vec<_> = transport.0.into_iter().map(|row| row[0].clone()).collect();
+        return json!({"steps":steps,"sent":sent});
+    }
     if let Some(args) = input.get("filament_advisories") {
         let normal = args["normal"] == true;
         let mapped = serde_json::from_value::<Vec<Vec<Option<i32>>>>(args["mapped"].clone()).unwrap();

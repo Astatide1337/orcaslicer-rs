@@ -45,6 +45,8 @@ pub struct NozzleReading {
 pub struct MachineStatus {
     #[serde(skip)]
     decoder: PushDecoder,
+    #[serde(skip)]
+    pub axis: crate::AxisState,
     pub progress: i32,
     pub remaining_seconds: i32,
     pub stage: i32,
@@ -168,6 +170,7 @@ impl MachineStatus {
     }
 
     fn push_status(&mut self, print: &Value) {
+        self.axis.apply(print);
         if let Some(flags) = print["fun"].as_str().filter(|flags| !flags.is_empty()) {
             let bits = u64::from_str_radix(flags.trim_start_matches("0x"), 16).unwrap_or_default();
             self.supports_modern_calibration = bits & (1 << 40) != 0;

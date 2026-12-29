@@ -25,6 +25,7 @@ using namespace Slic3r;
 #include "rack.hpp"
 #include "rack.inc"
 #include "rack_replay.inc"
+#include "axis.inc"
 #include <fstream>
 
 json map_filaments(MachineObject& device, const json& input)
@@ -178,6 +179,7 @@ json replay(const json& input)
         }
         return printer.sent;
     }
+    if (input.contains("axis_move")) return AxisReference::replay_axis(input["axis_move"]);
     if (input.contains("filament_advisories")) {
         const auto& args = input["filament_advisories"];
         WarningReference::PrintDevice printer;

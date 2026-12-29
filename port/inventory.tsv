@@ -811,9 +811,9 @@ src/slic3r/GUI/DeepLinkHandlerMac.h	16	todo
 src/slic3r/GUI/DeepLinkHandlerMac.mm	46	todo		
 src/slic3r/GUI/DesktopIntegrationDialog.cpp	689	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/DesktopIntegrationDialog.hpp	43	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
-src/slic3r/GUI/DeviceCore/DevAxis.cpp	29	todo		
-src/slic3r/GUI/DeviceCore/DevAxis.h	40	todo		
-src/slic3r/GUI/DeviceCore/DevAxisCtrl.cpp	65	todo		
+src/slic3r/GUI/DeviceCore/DevAxis.cpp	29	verified	orca-device	Homing flags and MQTT and G-code commands match oracle/device seed 88427
+src/slic3r/GUI/DeviceCore/DevAxis.h	40	verified	orca-device	Homing flags and MQTT and G-code commands match oracle/device seed 88427
+src/slic3r/GUI/DeviceCore/DevAxisCtrl.cpp	65	verified	orca-device	Homing flags and MQTT and G-code commands match oracle/device seed 88427
 src/slic3r/GUI/DeviceCore/DevBed.cpp	28	partial	Codex	crates/device; bed temperature snapshots and deltas
 src/slic3r/GUI/DeviceCore/DevBed.h	29	todo		
 src/slic3r/GUI/DeviceCore/DevCalib.cpp	350	partial	orca-device	PA history and remapping, flow results; calibration workflow remains open

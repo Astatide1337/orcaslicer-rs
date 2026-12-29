@@ -249,3 +249,56 @@ with (destination / "ams.inc").open("a") as out:
               "\n".join(function(track_switch, name) for name in (
                   "void DevFilaSwitch::Reset", "bool DevFilaSwitch::IsReady", "void DevFilaSwitch::ParseFilaSwitchInfo"
               )) + "\n}\n")
+
+axis = (core / "DevAxis.cpp").read_text()
+axis_ctrl = (core / "DevAxisCtrl.cpp").read_text()
+axis_header = (core / "DevAxis.h").read_text()
+begin = axis_header.index("class DevAxis\n")
+end = axis_header.index("};", begin) + 2
+axis_methods = (axis_header[begin:end], *(function(axis, sig) for sig in (
+    "void DevAxis::ParseAxis", "bool DevAxis::IsArchCoreXY",
+)), *(function(axis_ctrl, sig) for sig in (
+    "int DevAxis::Ctrl_GoHome", "int DevAxis::Ctrl_Axis",
+)))
+(destination / "axis.inc").write_text("""
+namespace AxisReference {
+enum class PrinterArch { ARCH_CORE_XY, OTHER };
+struct MachineObject {
+    static inline int m_sequence_id;
+    bool printing{}, core_xy{};
+    json sent = json::array();
+    bool is_in_printing() const { return printing; }
+    PrinterArch get_printer_arch() const { return core_xy ? PrinterArch::ARCH_CORE_XY : PrinterArch::OTHER; }
+    int publish_json(const json& value) { sent.push_back(value.dump()); return 0; }
+    int publish_gcode(std::string gcode_str);
+};
+struct DevUtil {
+    static int get_flag_bits(const std::string& bits, int bit) {
+        return int((std::stoull(bits,nullptr,16) >> bit) & 1);
+    }
+};
+struct DevJsonValParser {
+    template <class T> static void ParseVal(const json& root, const std::string& key,T& output) {
+        if (root.contains(key)) root.at(key).get_to(output);
+    }
+};
+""" + "\n".join(axis_methods) + "\n" + function(device, "int MachineObject::publish_gcode") + """
+json replay_axis(const json& input) {
+    MachineObject printer;
+    MachineObject::m_sequence_id = input["sequence"];
+    printer.core_xy = input["core_xy"];
+    printer.printing = input["printing"];
+    auto axis = DevAxis::Create(&printer);
+    json steps = json::array();
+    for (const auto& step : input["reports"]) {
+        axis->ParseAxis(step);
+        axis->Ctrl_GoHome();
+        const auto& move = input["move"];
+        int result = axis->Ctrl_Axis(move[0],move[1],move[2],move[3]);
+        steps.push_back({{"home",{axis->IsAxisAtHomeX(),axis->IsAxisAtHomeY(),axis->IsAxisAtHomeZ()}},
+                         {"sent_move",result == 0}});
+    }
+    return {{"steps",steps},{"sent",printer.sent}};
+}
+}
+""")

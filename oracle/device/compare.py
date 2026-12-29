@@ -220,6 +220,13 @@ def cases(seed, count):
              "ratio":0.984375,"name":f"PA {i}","index":j-1,"k":0.046875,"n":1.5,"pos":j-1,"sn":f"ABC-{j}"}
             for j in range(1+i%4)],"mode":i%3,"auto":i%2==1,"sequence":200+i*10}
     for i in range(48):
+        yield {"axis_move":{
+            "sequence":rng.randrange(10000),"core_xy":i%2==0,"printing":i%3!=0,
+            "reports":[{"fun":"0","home_flag":i%8},{"home_flag":(i+1)%8},{"fun":format(1<<32,"x")},
+                       {"fun":format(1<<38,"x")},{"fun":format((1<<32) | (1<<38),"x")},{}],
+            "move":[["X","Y","Z","E","U"][i%5],rng.choice([1,0.5,2.0]),rng.choice([-10,-2.5,-1,0,0.25,1,10,25]),rng.randrange(300,4000)]
+        }}
+    for i in range(48):
         yield {"filament_advisories":{
             "normal":i%4!=1,"extruders":2 if i%3 else 1,
             "mapped":[[rng.choice([None,0,1]) for _ in range(i%4)] for _ in range(i%3+1)],
@@ -277,6 +284,7 @@ def main():
         indices += [i for i, entry in enumerate(inputs) if "rack_mapping" in entry][-4:]
         indices += [i for i, entry in enumerate(inputs) if "track_gate" in entry][-4:]
         indices += [i for i, entry in enumerate(inputs) if "filament_advisories" in entry][-4:]
+        indices += [i for i, entry in enumerate(inputs) if "axis_move" in entry][-4:]
         indices += [i for i, entry in enumerate(inputs) if "calibration_commands" in entry][-4:]
         selected = [(inputs[i], expected[i]) for i in indices]
         args.record.write_text(json.dumps(selected, ensure_ascii=False) + "\n")

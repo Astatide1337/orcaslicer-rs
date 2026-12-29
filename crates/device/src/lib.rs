@@ -1,5 +1,7 @@
 //! Open-source Bambu device state and commands, with caller-owned transport.
 #![forbid(unsafe_code)]
+mod axis;
+pub use axis::{AxisMove, AxisState};
 mod blacklist;
 mod calibration;
 mod calibration_command;
