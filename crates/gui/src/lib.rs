@@ -1,23 +1,26 @@
 //! Native MainFrame.cpp and Plater.cpp desktop entry.
 mod bed;
+mod calibration;
 mod camera;
 mod dialog;
 mod fields;
 mod filaments;
 mod files;
 mod job;
+mod preview;
 mod profiles;
 mod render;
 mod rules;
 mod scene;
+mod send;
 mod settings;
 mod sidebar;
 mod update;
 mod widgets;
 
 use eframe::{egui::*, egui_wgpu::RenderState};
-use gettext_rs::Catalog;
 use glam::{Vec2 as V2, Vec3};
+use orca_i18n::Language;
 use scene::{Editor, Tool};
 use std::{
     collections::HashMap,
@@ -66,9 +69,8 @@ fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str, &'static str
 struct App {
     root: PathBuf,
     icons: HashMap<String, ImageSource<'static>>,
-    lang: String,
-    languages: Vec<String>,
-    cat: Catalog,
+    languages: Vec<(&'static str, &'static str)>,
+    cat: Language,
     editor: Editor,
     job: Option<job::Job>,
     output: Option<((u64, usize), job::Output)>,
@@ -79,6 +81,9 @@ struct App {
     previous_fit: Option<f64>,
     tool: Tool,
     dark: bool,
+    calibration: Option<calibration::Dialog>,
+    printers: send::Printers,
+    preview: preview::Tab,
     home: bool,
     keys: bool,
     files: files::Files,
@@ -86,22 +91,13 @@ struct App {
 }
 impl App {
     fn new(root: &Path) -> Self {
-        let mut languages: Vec<_> = std::fs::read_dir(root.join("i18n"))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| e.path().join("OrcaSlicer.mo").is_file())
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect();
-        languages.push("en".into());
-        languages.sort();
-        languages.dedup();
+        let languages = orca_i18n::available(root);
+        let cat = Language::load(root, &orca_i18n::system()).unwrap_or_else(|_| Language::load(root, "en").unwrap());
         Self {
             root: root.to_owned(),
             icons: Default::default(),
-            lang: "en".into(),
             languages,
-            cat: Catalog::empty(),
+            cat,
             editor: Editor::default(),
             job: None,
             output: None,
@@ -112,6 +108,9 @@ impl App {
             previous_fit: None,
             tool: Tool::Move,
             dark: false,
+            calibration: None,
+            printers: Default::default(),
+            preview: Default::default(),
             home: false,
             keys: false,
             files: Default::default(),
@@ -119,7 +118,7 @@ impl App {
         }
     }
     fn tr(&self, msg: &str) -> String {
-        self.cat.gettext(msg).to_owned()
+        self.cat.tr(msg).to_owned()
     }
     fn icon(&mut self, name: &str) -> Option<Image<'static>> {
         if !self.icons.contains_key(name) {
@@ -132,10 +131,22 @@ impl App {
         Some(Image::new(self.icons[name].clone()).fit_to_exact_size(Vec2::splat(21.)))
     }
     fn load(&mut self, path: &Path) {
+        let name = path.to_string_lossy().to_ascii_lowercase();
+        if name.ends_with(".gcode") || name.ends_with(".gcode.3mf") {
+            match self.preview.open(path) {
+                Ok(()) => {
+                    self.home = false;
+                    self.message.clear();
+                }
+                Err(e) => self.message = e,
+            }
+            return;
+        }
         let previous = self.editor.scene.original.clone();
         match self.editor.load(path) {
             Ok(()) => {
                 self.home = false;
+                self.preview.leave_file();
                 self.fit = true;
                 self.message.clear();
                 if self
@@ -156,6 +167,38 @@ impl App {
         }
     }
     fn enabled(&self, id: &str) -> bool {
+        if self.editor.scene.calibration.is_some()
+            && matches!(
+                id,
+                "slice_all" | "add_plate" | "save_project" | "save_project_as" | "import_model" | "export_archive"
+            )
+        {
+            return false;
+        }
+        if id == "print_plate" {
+            return self.can_send();
+        }
+        if id == "print_host_queue" {
+            return true;
+        }
+        if self.preview.external()
+            && matches!(
+                id,
+                "slice_plate"
+                    | "slice_all"
+                    | "export_sliced_file"
+                    | "export_archive"
+                    | "export_stl"
+                    | "export_config"
+                    | "save_project"
+                    | "save_project_as"
+            )
+        {
+            return false;
+        }
+        if self.preview.active && self.editor.enabled(id) && !matches!(id, "new_project" | "undo" | "redo") {
+            return false;
+        }
         if matches!(id, "slice_plate" | "slice_all") {
             return self.job.is_none() && !self.editor.scene.model.objects.is_empty();
         }
@@ -176,6 +219,8 @@ impl App {
     }
     fn action(&mut self, id: &'static str, ctx: &Context) {
         match id {
+            "print_host_queue" => self.queue(),
+            "print_plate" => self.print(),
             "quit" => self.request(files::Next::Close, ctx),
             "new_project" => self.request(files::Next::New, ctx),
             "search" => {
@@ -215,6 +260,7 @@ impl App {
                     Ok(()) => {
                         self.fit |= current != self.editor.scene.current || matches!(id, "new_project" | "arrange");
                         self.home = false;
+                        self.preview.leave_file();
                         self.message.clear();
                         if matches!(id, "undo" | "redo" | "new_project")
                             && let Err(e) = self.settings.project(&self.root, &mut self.editor.scene)
@@ -228,22 +274,25 @@ impl App {
         }
     }
     fn menu(&mut self, ui: &mut Ui, title: &str, ids: &[&str]) {
-        ui.menu_button(self.tr(title), |ui| {
-            for &id in ids {
-                if let Some((id, label, key)) = shortcuts().find(|row| row.0 == id)
-                    && ui.add_enabled(self.enabled(id), Button::new(self.tr(label)).shortcut_text(key)).clicked()
-                {
-                    self.action(id, ui.ctx());
-                    ui.close();
+        ui.menu_button(
+            if title == "Edit" { self.cat.context("Menu", title).to_owned() } else { self.tr(title) },
+            |ui| {
+                for &id in ids {
+                    if let Some((id, label, key)) = shortcuts().find(|row| row.0 == id)
+                        && ui.add_enabled(self.enabled(id), Button::new(self.tr(label)).shortcut_text(key)).clicked()
+                    {
+                        self.action(id, ui.ctx());
+                        ui.close();
+                    }
                 }
-            }
-            if title == "File" {
-                self.file_menu(ui);
-            }
-            if title == "View" {
-                ui.checkbox(&mut self.camera.perspective, "Perspective");
-            }
-        });
+                if title == "File" {
+                    self.file_menu(ui);
+                }
+                if title == "View" {
+                    ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective"));
+                }
+            },
+        );
     }
     fn top(&mut self, ctx: &Context) {
         TopBottomPanel::top("menu").show(ctx, |ui| {
@@ -258,6 +307,8 @@ impl App {
                         "save_project",
                         "save_project_as",
                         "export_sliced_file",
+                        "print_plate",
+                        "print_host_queue",
                         "quit",
                     ],
                 );
@@ -283,24 +334,19 @@ impl App {
                     ],
                 );
                 ui.menu_button(self.tr("Preferences"), |ui| {
-                    let dark = self.tr("Dark mode");
+                    let dark = self.tr("Enable dark Mode");
                     ui.checkbox(&mut self.dark, dark);
-                    for lang in &self.languages {
-                        if ui.selectable_label(self.lang == *lang, lang).clicked() {
-                            let f = self.root.join("i18n").join(lang).join("OrcaSlicer.mo");
-                            if lang == "en" {
-                                self.cat = Catalog::empty();
-                                self.lang.clone_from(lang);
-                            } else if let Some(c) = std::fs::File::open(f).ok().and_then(|f| Catalog::parse(f).ok()) {
-                                self.lang.clone_from(lang);
-                                self.cat = c;
-                            } else {
-                                self.message = format!("Cannot load catalogue {lang}");
+                    for &(lang, name) in &self.languages {
+                        if ui.selectable_label(self.cat.code == lang, name).clicked() {
+                            match Language::load(&self.root, lang) {
+                                Ok(cat) => self.cat = cat,
+                                Err(e) => self.message = e,
                             }
                             ui.close();
                         }
                     }
                 });
+                self.calibration_menu(ui);
                 self.menu(ui, "Help", &["keyboard_shortcuts"]);
             });
         });
@@ -313,7 +359,13 @@ impl App {
                         .filter_map(|l| l.split_once('\t'))
                         .filter(|(n, _)| !matches!(*n, "Design" | "Multi-device" | "Device (Web)")),
                 ) {
-                    let active = if self.home { "Home" } else { "Prepare" };
+                    let active = if self.home {
+                        "Home"
+                    } else if self.preview.active {
+                        "Preview"
+                    } else {
+                        "Prepare"
+                    };
                     let mut b = Button::opt_image_and_text(
                         self.icon(icon),
                         Some(RichText::new(self.tr(name)).color(Color32::WHITE).size(15.).into()),
@@ -323,8 +375,13 @@ impl App {
                     if name == active {
                         b = b.fill(ui.visuals().selection.bg_fill);
                     }
-                    if ui.add_enabled(matches!(name, "Home" | "Prepare"), b).clicked() {
+                    if ui.add_enabled(matches!(name, "Home" | "Prepare" | "Preview" | "Device"), b).clicked() {
+                        if name == "Device" {
+                            self.device(ctx);
+                            continue;
+                        }
                         self.home = name == "Home";
+                        self.preview.active = name == "Preview";
                     }
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -344,6 +401,7 @@ impl App {
                             self.action(id, ctx);
                         }
                     }
+                    self.printer_buttons(ui);
                 });
             });
         });
@@ -360,7 +418,11 @@ impl App {
                         self.fit = true;
                     }
                 }
-                if ui.button("+").on_hover_text(self.tr("Add plate")).clicked() {
+                if ui
+                    .add_enabled(self.enabled("add_plate"), Button::new("+"))
+                    .on_hover_text(self.tr("Add plate"))
+                    .clicked()
+                {
                     self.action("add_plate", ctx);
                 }
             });
@@ -418,7 +480,7 @@ impl App {
             for (id, name, icon) in [
                 ("import_model", "Add", "open"),
                 ("add_plate", "Add plate", "add_plate"),
-                ("orient", "Auto orient", "orient"),
+                ("orient", "Auto orientation", "orient"),
                 ("arrange", "Arrange", "arrange"),
                 ("gizmo_move", "Move", "move"),
                 ("gizmo_rotate", "Rotate", "rotate"),
@@ -535,6 +597,7 @@ impl App {
     fn poll_job(&mut self) {
         let Some(job) = &mut self.job else { return };
         match job.events.try_recv() {
+            Ok(job::Event::Slicing) => job.progress = Some((1, 0, "Slicing".into())),
             Ok(job::Event::Progress(n, p, msg)) => job.progress = Some((n, p, msg)),
             Ok(job::Event::Done(result)) => {
                 if job.revision.0 != self.editor.revision {
@@ -542,11 +605,13 @@ impl App {
                 } else {
                     match result {
                         Ok(output) => {
-                            self.message = if output.warnings.is_empty() {
-                                "Slicing completed".into()
-                            } else {
-                                format!("⚠ {}", output.warnings)
-                            };
+                            self.message = format!("Slicing complete\n{}", output.warnings);
+                            if !self.preview.external() && output.contains(self.editor.scene.current) {
+                                self.home = false;
+                                if let Err(e) = self.preview.sliced(&output, &self.editor) {
+                                    self.message = e;
+                                }
+                            }
                             self.output = Some((job.revision, output));
                         }
                         Err(e) => self.message = e,
@@ -581,6 +646,9 @@ impl App {
             && !self.files.modal()
             && !self.keys
         {
+            if !self.home && ctx.input(|i| i.key_pressed(Key::Tab)) {
+                self.preview.active = !self.preview.active;
+            }
             for (id, _, chord) in shortcuts().filter(|r| !r.2.is_empty()) {
                 if !self.enabled(id) {
                     continue;
@@ -600,11 +668,13 @@ impl App {
             }
         }
         self.poll_job();
+        self.printer_ui(ctx);
+        self.calibration_dialog(ctx);
         self.top(ctx);
         if let Some(job) = &self.job {
             TopBottomPanel::bottom("progress").show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    if ui.button(self.tr("Cancel")).clicked() {
+                    if self.editor.scene.calibration.is_none() && ui.button(self.tr("Cancel")).clicked() {
                         job.cancel();
                     }
                     if let Some((n, p, msg)) = &job.progress {
@@ -624,11 +694,11 @@ impl App {
                     if ui.button("×").clicked() {
                         self.message.clear();
                     }
-                    ui.label(&self.message);
+                    ui.label(self.message.split('\n').map(|line| self.cat.tr(line)).collect::<Vec<_>>().join("\n"));
                 });
             });
         }
-        if !self.home {
+        if !self.home && !self.preview.active {
             self.side(ctx);
         }
         CentralPanel::default().show(ctx, |ui| {
@@ -642,6 +712,8 @@ impl App {
                         }
                     }
                 });
+            } else if self.preview.active {
+                self.show_preview(ui, rs);
             } else {
                 self.canvas(ui, rs);
             }

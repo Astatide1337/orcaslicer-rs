@@ -94,3 +94,58 @@ reported = set(re.findall(r'progress\((\d+), "([^"]+)"\)', rust))
 if not reported or reported - stages:
     sys.exit(f'unmatched processing milestones: {reported - stages}')
 print(len(reported), 'processing milestones matched')
+viewer = (gui / 'GCodeViewer.cpp').read_text()
+labels = dict(re.findall(r'view_type == libvgcode::EViewType::(\w+)\)\s+return _u8L\("([^"]+)"\)', viewer))
+menu = viewer.split('void GCodeViewer::update_by_mode', 1)[1].split('for (int i', 1)[0]
+order = re.findall(r'^    view_type_items.push_back\(libvgcode::EViewType::(\w+)\);', menu, re.M)
+widget = Path('crates/gcode-viewer/src/widget.rs').read_text()
+actual = re.findall(r'\(View::(\w+), "([^"]+)"\)', widget)
+if not order or actual != [(key, labels[key]) for key in order]:
+    sys.exit('Preview view labels or order differ')
+default = re.search(r'multi_material \? libvgcode::EViewType::(\w+) : libvgcode::EViewType::(\w+)', viewer)
+if not default or not re.search(r'if multi\s*\{\s*View::%s\s*\} else \{\s*View::%s' % default.groups(),
+                                (out / 'preview.rs').read_text()):
+    sys.exit('Automatic preview modes differ')
+slider = (gui / 'IMSlider.cpp').read_text().split('void IMSlider::render_add_menu()', 1)[1]
+commands = re.findall(r'menu_item_with_icon\(_u8L\("([^"]+)"', slider.split('void IMSlider::render_edit_menu', 1)[0])
+positions = [widget.index('"' + name + '"', widget.index('let mut menu =')) for name in commands]
+if not positions or positions != sorted(positions):
+    sys.exit('Layer command order differs')
+print(len(order), 'view labels in order, automatic defaults and', len(commands), 'layer commands matched')
+
+hosts = (gui / 'PrintHostDialogs.cpp').read_text()
+send = (out / 'send.rs').read_text()
+columns = re.findall(r'(?:append_text_column|AppendProgressColumn)\((?:_L_CONTEXT\(L_CONTEXT|_L)\("([^"]+)"',
+                     hosts.split('// Note: Keep these in sync with Column', 1)[1].split('//append_text_column', 1)[0])
+if not columns or columns != re.findall(r'"([^"]+)"', send.split('for label in [', 1)[1].split(']', 1)[0]):
+    sys.exit('Print queue column order differs')
+states = re.findall(r'case ST_\w+:\s+job_list->SetValue\(_L\("([^"]+)"', hosts)
+if not states or any(f'"{state}"' not in send for state in states):
+    sys.exit('Print queue status differs')
+print(len(columns), 'print queue columns in order and', len(states), 'status labels matched')
+
+frame = (gui / 'MainFrame.cpp').read_text()
+calib = (out / 'calibration.rs').read_text()
+cpp = (gui / 'calib_dlg.cpp').read_text()
+menu = frame.split('append_menu_item(m_topbar->GetCalibMenu(), wxID_ANY, _L("Temperature")', 1)
+if len(menu) != 2:
+    sys.exit('Missing calibration menu')
+entries = re.findall(r'append_menu_item\(\s*(?:m_topbar->GetCalibMenu\(\)|input_shaping_menu), wxID_ANY, _L\("([^"]+)"',
+                     frame[frame.index('append_menu_item(m_topbar->GetCalibMenu(), wxID_ANY, _L("Temperature")'):].split('#else', 1)[0])
+actual = re.findall(r'item\(ui, "([^"]+)"', calib) + re.findall(r'ui.button\("(Calibration Guide)"\)', calib)
+if not entries or entries != actual:
+    sys.exit(f'Calibration menu differs: {entries} / {actual}')
+passes = re.findall(r'_L\("([^"]+)"\)', next(l for l in cpp.splitlines() if 'Pass 1 (Coarse)' in l))
+options = re.findall(r'\(Pass::(\w+), "([^"]+)"\)', calib)
+default = int(re.search(r'm_rbType->SetSelection\((\d+)\)', cpp.split('// FlowRateCalibrationDialog', 1)[1])[1])
+if passes != [name for _, name in options] or f'pass: Pass::{options[default][0]}' not in calib:
+    sys.exit('Flow ratio pass order or default differs')
+reset = cpp.split('void PA_Calibration_Dlg::reset_params()', 1)[1].split('void PA_Calibration_Dlg::on_start', 1)[0]
+values = [float(x) for x in re.findall(r'FromDouble\(([\d.]+)\)', reset)]
+defaults = Path('crates/calibration/src/dialog.rs').read_text()
+for mode, offsets in [('PressurePattern if bowden', (0, 7, 8)), ('PressurePattern', (0, 3, 4)),
+                      ('PressureTower | PressureLine if bowden', (0, 7, 9)), ('PressureTower | PressureLine', (0, 5, 6))]:
+    found = re.search(re.escape(mode) + r' => \(([^)]+)\)', defaults)
+    if not found or [float(x) for x in found[1].split(',')] != [values[i] for i in offsets]:
+        sys.exit(f'{mode} defaults differ')
+print(len(entries), 'calibration actions in order, flow passes/default and pressure advance defaults matched')

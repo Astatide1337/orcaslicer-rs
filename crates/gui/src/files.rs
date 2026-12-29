@@ -85,7 +85,7 @@ impl App {
             && (!self.editor.scene.model.objects.is_empty() || self.files.project.is_some())
     }
     pub fn request(&mut self, next: Next, ctx: &Context) {
-        if self.dirty() {
+        if self.dirty() && self.editor.scene.calibration.is_none() {
             self.files.pending = Some(next);
         } else {
             self.proceed(next, ctx);
@@ -118,13 +118,18 @@ impl App {
                 self.files.project = None;
                 self.files.saved = self.editor.revision;
                 self.output = None;
+                self.preview.leave_file();
                 self.home = false;
                 self.fit = true;
             }
         }
     }
     pub fn file_input(&mut self, ctx: &Context) {
-        if ctx.input(|i| i.viewport().close_requested()) && !self.files.closing && self.dirty() {
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.files.closing
+            && self.dirty()
+            && self.editor.scene.calibration.is_none()
+        {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.files.pending = Some(Next::Close);
         }
@@ -136,7 +141,7 @@ impl App {
     pub fn import_paths(&mut self, mut paths: Vec<PathBuf>, ctx: &Context) {
         if paths.len() == 1 {
             let path = paths.pop().unwrap();
-            if project_path(&path) {
+            if project_path(&path) && !path.to_string_lossy().to_ascii_lowercase().ends_with(".gcode.3mf") {
                 self.request(Next::Open(path), ctx);
             } else {
                 self.load(&path);
@@ -279,6 +284,7 @@ impl App {
                 Some(choice) => match self.editor.load_many(&paths, choice == "Yes", auto) {
                     Ok(()) => {
                         self.home = false;
+                        self.preview.leave_file();
                         self.fit = true;
                         self.message.clear();
                     }

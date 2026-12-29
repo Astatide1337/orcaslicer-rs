@@ -3,7 +3,7 @@ use super::*;
 use orca_geometry::assemble_transform;
 pub fn load_amf(path: &Path) -> Result<(Project, bool)> {
     let mut f = std::fs::File::open(path)?;
-    if f.metadata()?.len() > LIMIT {
+    if !f.metadata()?.is_file() || f.metadata()?.len() > LIMIT {
         return Err(bad());
     }
     let mut prefix = [0; 2];
@@ -11,7 +11,12 @@ pub fn load_amf(path: &Path) -> Result<(Project, bool)> {
     let data = if &prefix == b"PK" {
         read_parts(path, |n| n.to_ascii_lowercase().ends_with(".amf"))?.into_values().next().ok_or_else(bad)?
     } else {
-        std::fs::read(path)?
+        let mut bytes = prefix.to_vec();
+        f.take(LIMIT - 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > LIMIT {
+            return Err(bad());
+        }
+        bytes
     };
     let doc = xml(&data)?;
     let root = doc.root_element();

@@ -2,12 +2,13 @@
 
 use orca_config::{
     DynamicConfig,
-    enums::{AuthorizationType, ConfigEnum, PrintHostType, PrinterTechnology},
+    enums::{AuthorizationType, ConfigEnum, GCodeFlavor, PrintHostType, PrinterTechnology},
 };
 
 use crate::{
-    AstroBox, Connection, Duet, Esp3d, FlashAir, Mks, Moonraker, Obico, OctoPrint, PrintHost, PrusaHost, PrusaService,
-    Repetier, Result, http,
+    AstroBox, Connection, CrealityPrint, DigestCredentials, Duet, ElegooLink, Esp3d, FlashAir, Flashforge, Mks,
+    Moonraker, Obico, OctoPrint, PrintHost, PrinterOs, PrusaHost, PrusaService, Repetier, Result, SimplyPrint,
+    UltiMaker, http,
 };
 
 pub fn from_config(config: &DynamicConfig, language: &str) -> Result<Box<dyn PrintHost>> {
@@ -24,9 +25,8 @@ pub fn from_config(config: &DynamicConfig, language: &str) -> Result<Box<dyn Pri
     let host = option("host_type").unwrap_or(PrintHostType::OctoPrint.to_i32());
     let kind = PrintHostType::from_i32(host);
     if !fff || matches!(kind, Some(PrintHostType::PrusaLink | PrintHostType::PrusaConnect)) {
-        if option("printhost_authorization_type") == Some(AuthorizationType::UserPassword.to_i32()) {
-            return Err(http::error("HTTP Digest authentication is not supported."));
-        }
+        let digest = (option("printhost_authorization_type") == Some(AuthorizationType::UserPassword.to_i32()))
+            .then(|| DigestCredentials { username: string("printhost_user"), password: string("printhost_password") });
         let service = if !fff {
             PrusaService::Sl1
         } else if kind == Some(PrintHostType::PrusaConnect) {
@@ -34,14 +34,36 @@ pub fn from_config(config: &DynamicConfig, language: &str) -> Result<Box<dyn Pri
         } else {
             PrusaService::Link
         };
-        return Ok(Box::new(PrusaHost { connection, service, language: language.into() }));
+        return Ok(Box::new(PrusaHost { connection, service, language: language.into(), digest }));
     }
 
     Ok(match kind {
+        Some(PrintHostType::UltiMaker) => Box::new(UltiMaker {
+            connection,
+            credentials: DigestCredentials {
+                username: string("printhost_user"),
+                password: string("printhost_password"),
+            },
+        }),
         Some(PrintHostType::OctoPrint) => Box::new(OctoPrint(connection)),
+        Some(PrintHostType::ElegooLink) => {
+            Box::new(ElegooLink { connection, model: string("printer_model"), serial_number: Default::default() })
+        }
+        Some(PrintHostType::SimplyPrint) => Box::new(SimplyPrint {
+            connection: Connection { host: "https://simplyprint.io".into(), ..connection },
+            api: "https://api.simplyprint.io".into(),
+            tokens: Default::default(),
+        }),
+        Some(PrintHostType::N3DPrinterOs) => Box::new(PrinterOs { connection, printer_model: string("printer_model") }),
+        Some(PrintHostType::CrealityPrint) => Box::new(CrealityPrint(connection)),
         Some(PrintHostType::Moonraker) => Box::new(Moonraker(connection)),
         Some(PrintHostType::Duet) => Box::new(Duet(connection)),
         Some(PrintHostType::FlashAir) => Box::new(FlashAir(connection)),
+        Some(PrintHostType::Flashforge) => Box::new(Flashforge {
+            connection,
+            serial_number: string("flashforge_serial_number"),
+            klipper: option("gcode_flavor") == Some(GCodeFlavor::Klipper.to_i32()),
+        }),
         Some(PrintHostType::AstroBox) => Box::new(AstroBox(connection)),
         Some(PrintHostType::Repetier) => Box::new(Repetier { connection, printer: string("printhost_port") }),
         Some(PrintHostType::Mks) => Box::new(Mks(connection)),

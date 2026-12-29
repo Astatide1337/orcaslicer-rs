@@ -14,6 +14,9 @@
 using namespace Slic3r;
 #ifdef FORMATS
 #include "paint.hpp"
+#include "Format/DRC.hpp"
+#include "Format/ZipperArchiveImport.hpp"
+#include "Format/svg.hpp"
 #endif
 static void matrix(const Transform3d &m) {
     for (int i = 0; i < 3; i++)
@@ -58,9 +61,27 @@ int main(int argc, char **argv) {
             bool b = false, o = false;
             ObjInfo info;
             std::string msg, mode = argv[1];
+#ifdef FORMATS
+            if (mode == "zipper") {
+                auto archive = read_zipper_archive(path, {".ini", ".png"}, {"preview"});
+                auto profile = extract_profile(archive, c);
+                for (auto &entry : archive.entries) {
+                    printf("@entry %s ", entry.fname.c_str());
+                    for (auto byte : entry.buf) printf("%02x", byte);
+                    puts("");
+                }
+                puts("@model 0");
+                config(profile.first);
+                continue;
+            }
+#endif
             bool ok =
 #ifdef FORMATS
                       mode == "paint" ? load_obj(path.c_str(), &m, info, msg) && paint(m, info)
+                    : mode == "drc" ? load_drc(path.c_str(), &m)
+                    : mode == "step" ? (m = Model::read_from_step(path, LoadStrategy::LoadModel, nullptr, nullptr, nullptr, 0.003, 0.5, false), true)
+                    : mode == "assimp" ? (m = Model::read_from_file(path, nullptr, nullptr, LoadStrategy::LoadModel), true)
+                    : mode == "svg" ? load_svg(path.c_str(), &m, msg)
                     : mode == "texture" ? texture(path, m, info, msg)
                     :
 #endif
@@ -155,6 +176,15 @@ int main(int argc, char **argv) {
                             printf("@f %d %d %d\n", f[0], f[1], f[2]);
                     }
                 }
+#ifdef FORMATS
+                if (argc > 3 && std::string(argv[3]) == "prusa") {
+                    m.add_default_instances();
+                    if (!store_3mf(argv[2], &m, nullptr, false)) puts("@store-error");
+                } else if (argc > 5 && std::string(argv[3]) == "drc") {
+                    auto mesh = m.objects.front()->volumes.front()->mesh();
+                    if (!store_drc(argv[2], &mesh, atoi(argv[4]), atoi(argv[5]))) puts("@store-error");
+                } else
+#endif
                 if (argc > 2 && (mode == "obj" || mode == "stl")) {
                     auto mesh = m.objects.front()->volumes.front()->mesh();
                     store_obj((std::string(argv[2]) + ".obj").c_str(), &mesh);

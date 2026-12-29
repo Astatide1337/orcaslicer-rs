@@ -42,15 +42,14 @@ pub struct Output {
     plates: Vec<usize>,
 }
 impl Output {
+    pub fn path(&self, current: usize) -> std::path::PathBuf {
+        self.dir.path().join(format!("plate_{}.gcode", current + 1))
+    }
     pub fn contains(&self, current: usize) -> bool {
         self.plates.contains(&(current + 1))
     }
     pub fn export(&self, path: &Path, archive: bool, current: usize) -> Result<(), String> {
-        let input = if archive {
-            self.dir.path().join("sliced.gcode.3mf")
-        } else {
-            self.dir.path().join(format!("plate_{}.gcode", current + 1))
-        };
+        let input = if archive { self.dir.path().join("sliced.gcode.3mf") } else { self.path(current) };
         let mut file =
             NamedTempFile::new_in(path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")))
                 .map_err(|e| e.to_string())?;
@@ -60,6 +59,7 @@ impl Output {
     }
 }
 pub enum Event {
+    Slicing,
     Progress(usize, u32, String),
     Done(Result<Output, String>),
 }
@@ -90,6 +90,12 @@ fn slice(
     control: &Mutex<Control>,
 ) -> Result<Output, String> {
     let dir = tempfile::Builder::new().prefix("orca-gui-").tempdir().map_err(|e| e.to_string())?;
+    if scene.calibration.is_some() {
+        tx.send(Event::Slicing).map_err(|e| e.to_string())?;
+        let (gcode, warnings) = crate::calibration::slice(scene)?;
+        save_new(&dir.path().join("plate_1.gcode"), gcode.as_bytes())?;
+        return Ok(Output { dir, plates: vec![1], warnings });
+    }
     let path = dir.path().join("project.3mf");
     save_new(&path, &scene.project()?)?;
     let plate = scene.current + 1;
@@ -137,7 +143,7 @@ fn slice(
         .unwrap_or_default();
     if !status.success() {
         return Err(format!(
-            "{} {} {}",
+            "{}\n{}\n{}",
             report["error_string"].as_str().unwrap_or("Slice failed"),
             warnings,
             fs::read_to_string(stdout).unwrap_or_default()

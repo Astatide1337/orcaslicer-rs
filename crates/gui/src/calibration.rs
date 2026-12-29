@@ -1,0 +1,427 @@
+//! MainFrame.cpp, calib_dlg.cpp and Plater.cpp calibration project setup.
+use super::*;
+use orca_calibration::{
+    Mode::{self, *},
+    Params, Project,
+    dialog::{self, Adjustment},
+    flow::{self, Pass, Pattern},
+};
+use orca_config::DynamicConfig;
+use orca_slicer::print::Print;
+
+pub(super) struct Dialog {
+    mode: Option<Mode>,
+    p: Params,
+    bowden: bool,
+    material: usize,
+    speeds: String,
+    accelerations: String,
+    auto: bool,
+    pass: Pass,
+    pattern: Pattern,
+    error: String,
+    confirm: Option<Adjustment>,
+}
+impl Dialog {
+    fn new(mode: Option<Mode>, c: &DynamicConfig) -> Self {
+        Self {
+            mode,
+            p: mode.map(|m| m.defaults(c, false)).unwrap_or_default(),
+            bowden: false,
+            material: 0,
+            speeds: String::new(),
+            accelerations: String::new(),
+            auto: true,
+            pass: Pass::Yolo,
+            pattern: Pattern::ArchimedeanChords,
+            error: String::new(),
+            confirm: None,
+        }
+    }
+    fn title(&self) -> &'static str {
+        match self.mode {
+            None => "Flow Ratio Calibration",
+            Some(PressureTower | PressureLine | PressurePattern) => "PA Calibration",
+            Some(Temperature) => "Temperature calibration",
+            Some(m) => m.name(),
+        }
+    }
+    fn flow(&mut self, ui: &mut Ui) {
+        ui.heading("Calibration Test Type");
+        for (pass, label) in [
+            (Pass::Coarse, "Pass 1 (Coarse)"),
+            (Pass::Fine, "Pass 2 (Fine)"),
+            (Pass::Yolo, "YOLO (Recommended)"),
+            (Pass::Perfectionist, "YOLO (Perfectionist)"),
+        ] {
+            if ui.radio(std::mem::discriminant(&self.pass) == std::mem::discriminant(&pass), label).clicked() {
+                self.pass = pass;
+            }
+        }
+        ui.separator();
+        ui.label("Top Surface Pattern");
+        if ui.radio(matches!(self.pattern, Pattern::ArchimedeanChords), "Archimedean Chords").clicked() {
+            self.pattern = Pattern::ArchimedeanChords;
+        }
+        if ui.radio(matches!(self.pattern, Pattern::Monotonic), "Monotonic").clicked() {
+            self.pattern = Pattern::Monotonic;
+        }
+    }
+    fn pa(&mut self, ui: &mut Ui, c: &DynamicConfig) {
+        let old = (self.mode, self.bowden);
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut self.bowden, false, "DDE");
+            ui.radio_value(&mut self.bowden, true, "Bowden");
+        });
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut self.mode, Some(PressureTower), "PA Tower");
+            ui.add_enabled_ui(c.bool("belt_printer") != Some(true), |ui| {
+                ui.radio_value(&mut self.mode, Some(PressureLine), "PA Line");
+                ui.radio_value(&mut self.mode, Some(PressurePattern), "PA Pattern");
+            });
+        });
+        if old != (self.mode, self.bowden) {
+            self.p = self.mode.unwrap().defaults(c, self.bowden);
+        }
+        range(ui, &mut self.p, ["Start PA: ", "End PA: ", "PA step: "], "");
+        ui.add_enabled_ui(self.mode == Some(PressureLine), |ui| {
+            ui.checkbox(&mut self.p.print_numbers, "Print numbers");
+        });
+        if self.mode == Some(PressurePattern) {
+            ui.label("Accelerations: ");
+            ui.text_edit_singleline(&mut self.accelerations);
+            ui.label("Speeds: ");
+            ui.text_edit_singleline(&mut self.speeds);
+        }
+    }
+    fn fields(&mut self, ui: &mut Ui, c: &DynamicConfig) {
+        let Some(mode) = self.mode else {
+            return self.flow(ui);
+        };
+        let p = &mut self.p;
+        match mode {
+            PressureTower | PressureLine | PressurePattern => self.pa(ui, c),
+            Temperature => {
+                ui.horizontal_wrapped(|ui| {
+                    for (i, &(name, a, b)) in dialog::TEMPERATURE_RANGES.iter().enumerate() {
+                        if ui.radio_value(&mut self.material, i, name).changed() {
+                            p.start = a.into();
+                            p.end = b.into();
+                        }
+                    }
+                });
+                for (label, value) in [("Start temp: ", &mut p.start), ("End temp: ", &mut p.end)] {
+                    if field(ui, label, value, " ℃").lost_focus() {
+                        let (n, msg) = dialog::temperature_field(*value as u32);
+                        *value = n.into();
+                        self.error = msg.unwrap_or_default().into();
+                    }
+                }
+                ui.label("Step: 5 ℃");
+            }
+            Retraction => range(ui, p, ["Start retraction length: ", "End retraction length: ", "Step"], " mm"),
+            VolumetricSpeed => range(ui, p, ["Start volumetric speed: ", "End volumetric speed: ", "Step"], " mm³/s"),
+            Vfa => {
+                range(ui, p, ["Start speed: ", "End speed: ", "Step"], " mm/s");
+                ui.checkbox(&mut self.auto, "Auto-adjust to max volumetric speed");
+            }
+            Cornering | Frequency | Damping => {
+                ui.horizontal(|ui| {
+                    ui.radio_value(&mut p.test_model, 0, "Ringing Tower");
+                    ui.radio_value(&mut p.test_model, 1, "Fast Tower");
+                    if mode == Cornering {
+                        ui.radio_value(&mut p.test_model, 2, "SCV-V2");
+                    }
+                });
+                if mode == Cornering {
+                    let units = if dialog::cornering_limits(c).0 < 1. { " mm" } else { " mm/s" };
+                    field(ui, "Start: ", &mut p.start, units);
+                    field(ui, "End: ", &mut p.end, units);
+                    if let Some(w) = dialog::cornering_warning(c, p.end) {
+                        ui.colored_label(Color32::ORANGE, w);
+                    }
+                    return;
+                }
+                ComboBox::from_label("Input Shaper").selected_text(&p.shaper_type).show_ui(ui, |ui| {
+                    for &label in dialog::shapers(c) {
+                        ui.selectable_value(&mut p.shaper_type, label.to_owned(), label);
+                    }
+                });
+                let shared = c.enumeration::<orca_config::enums::GCodeFlavor>("gcode_flavor")
+                    == Some(orca_config::enums::GCodeFlavor::RepRapFirmware);
+                for (axis, values) in [("X", &mut p.frequency_x), ("Y", &mut p.frequency_y)] {
+                    if shared && axis == "Y" {
+                        continue;
+                    }
+                    ui.horizontal(|ui| {
+                        ui.label(if shared { "Frequency" } else { axis });
+                        ui.add(DragValue::new(&mut values[0]).suffix(" Hz"));
+                        if mode == Frequency {
+                            ui.add(DragValue::new(&mut values[1]).suffix(" Hz"));
+                        }
+                    });
+                }
+                field(ui, "Damping/zeta factor", &mut p.start, "");
+                if mode == Damping {
+                    field(ui, "End: ", &mut p.end, "");
+                }
+            }
+        }
+    }
+    fn project(&mut self, app: &App, accepted: bool) -> Result<Option<Project>, String> {
+        let c = &app.editor.scene.config;
+        let Some(mode) = self.mode else {
+            return flow::flowrate(&app.root, c, self.pass, self.pattern).map(Some);
+        };
+        let mut p = self.p.clone();
+        if mode == PressurePattern {
+            let parse = |s: &str| {
+                s.split(',')
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(|v| {
+                        v.parse::<f64>()
+                            .ok()
+                            .filter(|n| n.is_finite() && *n > 0.)
+                            .ok_or_else(|| format!("Invalid value: {v}"))
+                    })
+                    .collect::<Result<Vec<_>, String>>()
+            };
+            p.accelerations = parse(&self.accelerations)?;
+            p.speeds = parse(&self.speeds)?;
+            if p.accelerations.iter().any(|a| p.speeds.iter().any(|s| s >= a)) {
+                return Err("Acceleration values must be greater than speed values.\nPlease verify the inputs.".into());
+            }
+        }
+        if mode == Vfa {
+            let mut heights = vec![];
+            if let Some(b) = &app.settings.bundle
+                && let Some(machine) = &b.printers.edited
+            {
+                heights.extend(
+                    b.prints
+                        .ordered()
+                        .filter(|p| p.compatible_with(machine))
+                        .filter_map(|p| p.config.float("layer_height")),
+                );
+            }
+            match dialog::vfa_adjustment(c, &p, self.auto, &heights)? {
+                Adjustment::None => {}
+                Adjustment::ReducedHeight(h) => p.vfa_layer_height = h,
+                a if !accepted => {
+                    self.confirm = Some(a);
+                    return Ok(None);
+                }
+                Adjustment::ConfirmLowerSpeed { height, end } => {
+                    p.vfa_layer_height = height;
+                    p.end = end;
+                }
+                Adjustment::ConfirmClamping { .. } => {}
+            }
+        }
+        orca_calibration::prepare(mode, c, p).map(Some)
+    }
+}
+fn field(ui: &mut Ui, label: &str, x: &mut f64, unit: &str) -> Response {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        ui.add(DragValue::new(x).speed(0.001).max_decimals(4).suffix(unit))
+    })
+    .inner
+}
+fn range(ui: &mut Ui, p: &mut Params, labels: [&str; 3], unit: &str) {
+    for (label, x) in labels.into_iter().zip([&mut p.start, &mut p.end, &mut p.step]) {
+        field(ui, label, x, unit);
+    }
+}
+impl App {
+    pub fn calibration_menu(&mut self, ui: &mut Ui) {
+        ui.add_enabled_ui(!self.home && !self.preview.active && self.job.is_none(), |ui| {
+            ui.menu_button("Calibration", |ui| {
+                let mut item = |ui: &mut Ui, name: &str, m| {
+                    if ui.button(name).clicked() {
+                        self.calibration = Some(Dialog::new(m, &self.editor.scene.config));
+                        ui.close();
+                    }
+                };
+                item(ui, "Temperature", Some(Temperature));
+                item(ui, "Max flowrate", Some(VolumetricSpeed));
+                item(ui, "Pressure advance", Some(PressureTower));
+                item(ui, "Flow ratio", None);
+                item(ui, "Retraction", Some(Retraction));
+                item(ui, "Cornering", Some(Cornering));
+                ui.menu_button("Input Shaping", |ui| {
+                    item(ui, "Input Shaping Frequency", Some(Frequency));
+                    item(ui, "Input Shaping Damping/zeta factor", Some(Damping));
+                });
+                item(ui, "VFA", Some(Vfa));
+                if ui.button("Calibration Guide").clicked() {
+                    ui.ctx().open_url(OpenUrl::new_tab("https://www.orcaslicer.com/wiki/calibration_guide"));
+                    ui.close();
+                }
+            });
+        });
+    }
+    fn install(&mut self, project: Project) -> Result<(), String> {
+        self.editor.edit(|s| {
+            *s = scene::Scene {
+                plates: scene::bed(&project.settings),
+                model: project.model,
+                config: project.settings,
+                calibration: project.mode.map(|m| (m, project.params)),
+                artwork: s.artwork.clone(),
+                ..Default::default()
+            };
+            Ok(())
+        })?;
+        self.fit = true;
+        self.home = false;
+        self.preview.leave_file();
+        self.output = None;
+        self.message = if self.editor.scene.calibration.is_some() {
+            "Calibration parameters apply to this plate. Export G-code to keep the test.".into()
+        } else {
+            String::new()
+        };
+        Ok(())
+    }
+    pub fn calibration_dialog(&mut self, ctx: &Context) {
+        let Some(mut d) = self.calibration.take() else {
+            return;
+        };
+        let mut open = true;
+        let mut submit = false;
+        let mut cancel = false;
+        let accepted = d.confirm.is_some();
+        Window::new(d.title()).open(&mut open).collapsible(false).show(ctx, |ui| {
+            match d.confirm {
+                Some(Adjustment::ConfirmLowerSpeed { height, end }) => {
+                    ui.label(format!("Use {height:.3} mm layers and lower the end speed to {end:.1} mm/s?"));
+                }
+                Some(Adjustment::ConfirmClamping { limit }) => {
+                    ui.label(format!("Speed will be limited to {limit:.1} mm/s. Continue?"));
+                }
+                _ => d.fields(ui, &self.editor.scene.config),
+            }
+            if !d.error.is_empty() {
+                ui.colored_label(ui.visuals().error_fg_color, &d.error);
+            }
+            ui.horizontal(|ui| {
+                submit = ui.add_enabled(self.job.is_none(), Button::new("OK")).clicked();
+                cancel = ui.button("Cancel").clicked();
+            });
+        });
+        if submit {
+            d.confirm = None;
+            match d.project(self, accepted).and_then(|p| p.map(|p| self.install(p)).transpose()) {
+                Ok(Some(())) => return,
+                Ok(None) => d.error.clear(),
+                Err(e) => d.error = e,
+            }
+        }
+        if cancel && accepted {
+            d.confirm = None;
+            cancel = false;
+        }
+        if open && !cancel {
+            self.calibration = Some(d);
+        }
+    }
+}
+
+// Calibration parameters are transient in Plater. A 3MF round trip alone would
+// silently drop per-layer changes, so use the same export entry as the oracle.
+pub fn slice(mut s: scene::Scene) -> Result<(String, String), String> {
+    if s.current != 0 || s.plates.plates.len() != 1 {
+        return Err("Calibration requires one plate".into());
+    }
+    s.model.custom_gcode = s.model.plates_custom_gcodes.get(&0).cloned().unwrap_or_default();
+    let mut print = Print::default();
+    // Match cli/slice.rs::is_bambu before Print::validate and export.
+    let bambu = s
+        .config
+        .string("printer_model")
+        .filter(|name| !name.is_empty())
+        .or_else(|| s.config.string("printer_settings_id"))
+        .is_some_and(|name| name.starts_with("Bambu Lab"));
+    print.apply(s.model, s.config).map_err(|e| e.to_string())?;
+    print.settings.is_bbl_printer = bambu;
+    let validation = print.validate();
+    if let Some(e) = validation.error {
+        return Err(e.message);
+    }
+    let plate = orca_export::plate::process_valid(&mut print, 0).map_err(|e| e.to_string())?;
+    let result = orca_export::run::export_calibrated(&print, &plate, 0, s.calibration.as_ref().map(|(m, p)| (*m, p)))
+        .map_err(|e| e.to_string())?;
+    let warnings = validation
+        .warnings
+        .into_iter()
+        .map(|i| i.message)
+        .chain(result.warnings)
+        .chain(result.notices)
+        .collect::<Vec<_>>()
+        .join("\n");
+    Ok((result.gcode, warnings))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use orca_config::{SubstitutionContext, SubstitutionRule};
+    use std::io::Read;
+    fn unstamped(mut s: String) -> String {
+        let prefix = "; generated by OrcaSlicer 2.5.5 on ";
+        let i = s.find(prefix).unwrap() + prefix.len();
+        let end = i + "YYYY-MM-DD at HH:MM:SS".len();
+        assert_eq!(s.as_bytes()[end], b'\n');
+        s.replace_range(i..end, "");
+        s
+    }
+    #[test]
+    fn dialog_to_preview_matches_cpp() {
+        for (case, mode) in [
+            ("tower", PressureTower),
+            ("line", PressureLine),
+            ("pattern", PressurePattern),
+            ("retraction", Retraction),
+            ("belt", PressureTower),
+        ] {
+            let dir = Path::new("../../oracle/calibration/cases").join(case);
+            let input = std::fs::read_to_string(dir.join("input")).unwrap();
+            let mut lines = input.lines();
+            let args: Vec<_> = lines.next().unwrap().split_whitespace().collect();
+            let mut app = App::new(Path::new("."));
+            let mut ctx = SubstitutionContext::new(SubstitutionRule::Disable);
+            for line in lines {
+                let (key, v) = line.split_once('=').unwrap();
+                app.editor.scene.config.set_deserialize(key, v, &mut ctx).unwrap();
+            }
+            let mut dialog = Dialog::new(Some(mode), &app.editor.scene.config);
+            dialog.p.start = args[1].parse().unwrap();
+            dialog.p.end = args[2].parse().unwrap();
+            dialog.p.step = args[3].parse().unwrap();
+            dialog.p.nozzle_based_resize = args[5] == "1";
+            let project = dialog.project(&app, false).unwrap().unwrap();
+            app.install(project).unwrap();
+            let job = job::Job::start(app.editor.scene.clone(), app.editor.revision, PathBuf::new(), false);
+            assert!(matches!(job.events.recv().unwrap(), job::Event::Slicing));
+            let job::Event::Done(result) = job.events.recv().unwrap() else { panic!() };
+            let output = result.unwrap();
+            let mut expected = String::new();
+            flate2::read::GzDecoder::new(std::fs::File::open(dir.join("cpp.gcode.gz")).unwrap())
+                .read_to_string(&mut expected)
+                .unwrap();
+            let got = unstamped(std::fs::read_to_string(output.path(0)).unwrap());
+            let expected = unstamped(expected);
+            assert!(
+                got == expected,
+                "{case} differs at byte {:?}",
+                got.bytes().zip(expected.bytes()).position(|(a, b)| a != b)
+            );
+            app.preview.sliced(&output, &app.editor).unwrap();
+            assert!(app.preview.active);
+            app.editor.command("undo").unwrap();
+            assert!(app.editor.scene.calibration.is_none());
+        }
+    }
+}

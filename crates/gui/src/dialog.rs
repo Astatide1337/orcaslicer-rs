@@ -1,11 +1,11 @@
 //! Linux system file dialogs. No user input passes through a shell.
 use std::{io::ErrorKind, path::PathBuf, process::Command};
 pub fn open() -> Result<Vec<PathBuf>, String> {
-    choose(None)
+    choose(None, "*.3mf *.3MF *.stl *.STL *.obj *.OBJ *.gcode *.GCODE", true)
 }
 pub fn save(name: &str, ext: &str) -> Result<Option<PathBuf>, String> {
     let initial = std::env::current_dir().map_err(|e| e.to_string())?.join(name);
-    let Some(mut path) = choose(Some((&initial.to_string_lossy(), ext)))?.pop() else { return Ok(None) };
+    let Some(mut path) = choose(Some((&initial.to_string_lossy(), ext)), "", false)?.pop() else { return Ok(None) };
     if path.extension().is_none() {
         path.set_extension(ext);
         // The native overwrite confirmation was for the unextended path.
@@ -15,7 +15,10 @@ pub fn save(name: &str, ext: &str) -> Result<Option<PathBuf>, String> {
     }
     Ok(Some(path))
 }
-fn choose(save: Option<(&str, &str)>) -> Result<Vec<PathBuf>, String> {
+pub fn pick(filter: &str) -> Result<Option<PathBuf>, String> {
+    Ok(choose(None, filter, false)?.pop())
+}
+fn choose(save: Option<(&str, &str)>, filter: &str, multiple: bool) -> Result<Vec<PathBuf>, String> {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let mut helpers = ["kdialog", "zenity"];
     if desktop.contains("GNOME") {
@@ -23,9 +26,10 @@ fn choose(save: Option<(&str, &str)>) -> Result<Vec<PathBuf>, String> {
     }
     for helper in helpers {
         let mut cmd = Command::new(helper);
-        let filter = "*.3mf *.3MF *.stl *.STL *.obj *.OBJ";
+
         match (helper, save) {
             ("kdialog", Some((name, ext))) => cmd.args(["--getsavefilename", name, &format!("*.{ext}")]),
+            ("kdialog", None) if !multiple => cmd.args(["--getopenfilename", ".", filter]),
             ("kdialog", None) => cmd.args(["--getopenfilename", ".", filter, "--multiple", "--separate-output"]),
             (_, Some((name, ext))) => cmd.args([
                 "--file-selection",
@@ -36,6 +40,7 @@ fn choose(save: Option<(&str, &str)>) -> Result<Vec<PathBuf>, String> {
                 "--file-filter",
                 &format!("*.{ext}"),
             ]),
+            (_, None) if !multiple => cmd.args(["--file-selection", "--file-filter", filter]),
             (_, None) => cmd.args(["--file-selection", "--multiple", "--separator=\n", "--file-filter", filter]),
         };
         let output = match cmd.output() {
@@ -54,7 +59,7 @@ fn choose(save: Option<(&str, &str)>) -> Result<Vec<PathBuf>, String> {
             bytes.pop();
         }
         return bytes
-            .split(|b| *b == b'\n' && save.is_none())
+            .split(|b| *b == b'\n' && multiple)
             .filter(|s| !s.is_empty())
             .map(|s| {
                 #[cfg(unix)]
