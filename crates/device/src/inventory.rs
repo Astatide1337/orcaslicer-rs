@@ -9,6 +9,16 @@ use serde_json::Value;
 pub struct AmsInventory {
     pub station_bits: u64,
     pub tray_bits: u64,
+    pub read_done_bits: u64,
+    pub reading_bits: u64,
+    pub branded_bits: u64,
+    pub calibration_state: i32,
+    pub version: i32,
+    pub change_steps: Vec<i32>,
+    pub detect_on_insert: Option<bool>,
+    pub detect_on_power_up: Option<bool>,
+    pub detect_remaining: Option<bool>,
+    pub external: Vec<(i32, AmsTray)>,
     pub stations: BTreeMap<String, AmsStation>,
 }
 
@@ -16,6 +26,9 @@ pub struct AmsInventory {
 pub struct AmsStation {
     pub kind: u8,
     pub extruders: [bool; 2],
+    pub extruder_id: i32,
+    pub switch_input: Option<u8>,
+    pub drying: AmsDrying,
     pub exists: bool,
     pub name: String,
     pub temperature: Option<f32>,
@@ -25,7 +38,41 @@ pub struct AmsStation {
     pub trays: BTreeMap<String, AmsTray>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct AmsDrying {
+    pub status: Option<u8>,
+    pub fan: [Option<u8>; 2],
+    pub substatus: Option<u8>,
+    pub settings: Option<(String, i32, i32)>,
+    pub cannot_dry: Option<Vec<i32>>,
+}
+
+impl AmsDrying {
+    pub fn is_drying(&self) -> bool {
+        matches!(self.status, Some(1 | 2 | 5 | 6))
+    }
+
+    fn apply(&mut self, report: &Value, info: Option<u64>) {
+        if let Some(bits) = info {
+            self.status = Some(((bits >> 4) & 15) as u8);
+            self.fan = [Some(((bits >> 18) & 3) as u8), Some(((bits >> 20) & 3) as u8)];
+            self.substatus = Some(((bits >> 22) & 3) as u8);
+        }
+        if let Some(settings) = report.get("dry_setting") {
+            self.settings = Some((
+                text(settings, "dry_filament"),
+                integer(&settings["dry_temperature"]).unwrap_or(-1),
+                integer(&settings["dry_duration"]).unwrap_or(-1),
+            ));
+        }
+        if let Some(reasons) = report.get("dry_sf_reason") {
+            self.cannot_dry =
+                Some(reasons.as_array().and_then(|values| values.iter().map(integer).collect()).unwrap_or_default());
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct AmsTray {
     pub exists: bool,
     pub placeholder: bool,
@@ -36,6 +83,16 @@ pub struct AmsTray {
     pub uuid: String,
     pub tag_uid: String,
     pub colors: Vec<String>,
+    pub sub_brand: String,
+    pub weight: String,
+    pub diameter: String,
+    pub temperature: String,
+    pub time: String,
+    pub bed_temp_type: String,
+    pub bed_temp: String,
+    pub nozzle_temp_min: String,
+    pub nozzle_temp_max: String,
+    pub xcam_info: String,
     pub color_type: i32,
     pub remaining: i32,
     pub k: f32,
@@ -53,7 +110,7 @@ fn flag(bits: u64, position: i64) -> bool {
 }
 
 fn integer(value: &Value) -> Option<i32> {
-    value.as_i64().and_then(|n| i32::try_from(n).ok())
+    value.as_f64().map(|value| value as i32)
 }
 
 fn text(value: &Value, key: &str) -> String {
@@ -87,12 +144,52 @@ impl AmsInventory {
     /// Updates only inventories included in this status. Absent station or tray
     /// lists preserve the previous objects. Present arrays reconcile membership.
     pub fn apply(&mut self, ams: &Value, legacy_lite: bool, has_track_switch: bool) {
+        self.apply_report(ams, legacy_lite, has_track_switch, false, false);
+    }
+
+    pub fn apply_report(
+        &mut self,
+        ams: &Value,
+        legacy_lite: bool,
+        has_track_switch: bool,
+        remote_dry: bool,
+        key_fields_only: bool,
+    ) {
         let Some(stations) = ams["ams"].as_array() else { return };
         if let Some(bits) = hex(&ams["ams_exist_bits"]) {
             self.station_bits = bits;
         }
         if let Some(bits) = hex(&ams["tray_exist_bits"]) {
             self.tray_bits = bits;
+        }
+        if let Some(state) = integer(&ams["cali_stat"]) {
+            self.calibration_state = state;
+        }
+        if key_fields_only {
+            return;
+        }
+        self.change_steps =
+            ams["cfs"].as_array().and_then(|items| items.iter().map(integer).collect()).unwrap_or_default();
+        for (key, field) in [
+            ("tray_read_done_bits", &mut self.read_done_bits),
+            ("tray_reading_bits", &mut self.reading_bits),
+            ("tray_is_bbl_bits", &mut self.branded_bits),
+        ] {
+            if let Some(bits) = hex(&ams[key]) {
+                *field = bits;
+            }
+        }
+        if let Some(version) = integer(&ams["version"]) {
+            self.version = version;
+        }
+        for (key, field) in [
+            ("insert_flag", &mut self.detect_on_insert),
+            ("power_on_flag", &mut self.detect_on_power_up),
+            ("calibrate_remain_flag", &mut self.detect_remaining),
+        ] {
+            if let Some(flag) = ams[key].as_bool() {
+                *field = Some(flag);
+            }
         }
         let mut previous = std::mem::take(&mut self.stations);
         for report in stations {
@@ -103,9 +200,16 @@ impl AmsInventory {
             if extruder == 14 && !has_track_switch {
                 continue;
             }
-            let both = extruder == 14 && info.is_some_and(|bits| (bits >> 24) & 15 <= 1);
+            let switch_input =
+                (extruder == 14).then(|| ((info.unwrap_or_default() >> 24) & 15) as u8).filter(|input| *input <= 1);
+            let both = switch_input.is_some();
             let mut station = self.stations.remove(id).or_else(|| previous.remove(id)).unwrap_or_default();
             station.kind = kind;
+            station.extruder_id = if extruder == 14 { 0 } else { extruder as i32 };
+            station.switch_input = switch_input;
+            if remote_dry {
+                station.drying.apply(report, info);
+            }
             station.extruders = [both || extruder == 0, both || extruder == 1];
             let index = protocol_id(id);
             if !id.is_empty() {
@@ -118,7 +222,7 @@ impl AmsInventory {
             }
             station.name = text(report, "display_name");
             if let Some(value) = report["temp"].as_str() {
-                station.temperature = value.parse::<f32>().ok().filter(|v| v.is_finite());
+                station.temperature = Some(crate::calibration::float(value));
             }
             for (key, target) in
                 [("humidity", &mut station.humidity_level), ("humidity_raw", &mut station.humidity_percent)]
@@ -148,17 +252,84 @@ impl AmsInventory {
             self.stations.insert(id.into(), station);
         }
     }
+    /// Reconcile the pull-mode protocol used by non-Bambu printer agents.
+    pub fn apply_agent(&mut self, data: &Value) {
+        if let Some(units) = data["units"].as_array() {
+            let mut previous = std::mem::take(&mut self.stations);
+            for unit in units {
+                let Some(id) = unit["id"].as_str().filter(|id| !id.is_empty()) else { continue };
+                let mut station = self.stations.remove(id).or_else(|| previous.remove(id)).unwrap_or_default();
+                station.kind = match unit["type"].as_str() {
+                    Some("ams_lite" | "ams-lite") => 2,
+                    Some("n3f") => 3,
+                    Some("n3s") => 4,
+                    _ => 1,
+                };
+                station.extruder_id = integer(&unit["extruder"]).unwrap_or_default();
+                station.exists = true;
+                station.temperature = unit["temperature"].as_f64().map(|value| value as f32);
+                station.humidity_percent = Some(integer(&unit["humidity_percent"]).unwrap_or(-1));
+                station.dry_minutes = Some(integer(&unit["dry_time_min"]).unwrap_or_default());
+                let mut previous = std::mem::take(&mut station.trays);
+                for slot in unit["slots"].as_array().into_iter().flatten().filter(|slot| slot.is_object()) {
+                    let id = integer(&slot["index"]).unwrap_or(-1).to_string();
+                    let mut tray = station.trays.remove(&id).or_else(|| previous.remove(&id)).unwrap_or_default();
+                    tray.update_agent(slot);
+                    tray.k = slot["k"].as_f64().unwrap_or_default() as f32;
+                    if let Some(value) = slot["diameter_mm"].as_f64() {
+                        tray.diameter = format!("{value:.6}");
+                    }
+                    if let Some(value) = integer(&slot["weight_g"]) {
+                        tray.weight = value.to_string();
+                    }
+                    tray.colors = slot["colors"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect();
+                    tray.color_type = i32::from(tray.colors.len() > 1);
+                    station.trays.insert(id, tray);
+                }
+                self.stations.insert(id.into(), station);
+            }
+        }
+        if let Some(external) = data["external"].as_array() {
+            self.external = external
+                .iter()
+                .filter(|item| item.is_object())
+                .map(|item| {
+                    let id = if integer(&item["extruder"]).unwrap_or_default() == 0 { 255 } else { 254 };
+                    let mut tray = AmsTray::default();
+                    tray.update_agent(item);
+                    (id, tray)
+                })
+                .collect();
+        }
+    }
 }
 
 impl AmsTray {
+    fn update_agent(&mut self, report: &Value) {
+        self.exists = report["loaded"].as_bool().unwrap_or_default();
+        self.material = text(report, "material");
+        self.filament_id = text(report, "preset_id");
+        if let Some(color) = report["color"].as_str().filter(|color| !color.is_empty()) {
+            color.clone_into(&mut self.color);
+        }
+        self.nozzle_temp_min = integer(&report["nozzle_temp_min"]).unwrap_or_default().to_string();
+        self.nozzle_temp_max = integer(&report["nozzle_temp_max"]).unwrap_or_default().to_string();
+        self.remaining = integer(&report["remain_percent"]).unwrap_or(-1);
+    }
+
     fn update(report: &Value, previous: Option<&Self>, exists: bool) -> Self {
         let (filament_id, material) = match (report["tray_info_idx"].as_str(), report["tray_type"].as_str()) {
             (Some(id), Some(kind)) => (
                 id.into(),
                 match (id, kind) {
-                    ("GFS00", _) | (_, "Sup.PLA" | "Support W") => "PLA-S",
-                    ("GFS01", _) | (_, "Sup.PA" | "Support G") => "PA-S",
-                    (_, "Sup.ABS") => "ABS-S",
+                    ("GFS00", _) => "PLA-S",
+                    ("GFS01", _) => "PA-S",
                     (_, kind) => kind,
                 }
                 .into(),
@@ -191,6 +362,16 @@ impl AmsTray {
                 .filter_map(Value::as_str)
                 .map(str::to_owned)
                 .collect(),
+            sub_brand: text(report, "tray_sub_brands"),
+            weight: text(report, "tray_weight"),
+            diameter: text(report, "tray_diameter"),
+            temperature: text(report, "tray_temp"),
+            time: text(report, "tray_time"),
+            bed_temp_type: text(report, "bed_temp_type"),
+            bed_temp: text(report, "bed_temp"),
+            nozzle_temp_min: text(report, "nozzle_temp_min"),
+            nozzle_temp_max: text(report, "nozzle_temp_max"),
+            xcam_info: text(report, "xcam_info"),
             color_type: integer(&report["ctype"]).unwrap_or(0),
             remaining: integer(&report["remain"]).unwrap_or(-1),
             k: number("k").or_else(|| previous.map(|tray| tray.k)).unwrap_or_default(),
@@ -199,6 +380,11 @@ impl AmsTray {
                 .or_else(|| previous.and_then(|tray| tray.calibration_index)),
         }
     }
+}
+
+/// Translate one printer backup word to the set of composite tray indices.
+pub fn backup_tray_ids(group: u32) -> impl Iterator<Item = i32> {
+    (0..28).filter(move |bit| group & (1 << bit) != 0).map(|bit| if (16..24).contains(&bit) { bit + 112 } else { bit })
 }
 
 #[cfg(test)]

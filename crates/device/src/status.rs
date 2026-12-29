@@ -61,14 +61,17 @@ pub struct MachineStatus {
     pub lan_mode: bool,
     pub firmware_refresh_requested: bool,
     pub camera: BTreeMap<String, Value>,
+    pub camera_state: crate::CameraState,
     pub ams: Value,
     pub ams_inventory: AmsInventory,
     pub legacy_ams_lite: bool,
     pub has_filament_track_switch: bool,
+    pub supports_remote_dry: bool,
     pub external_trays: Value,
     pub nozzles: Vec<NozzleReading>,
     pub nozzle_holder: Value,
     pub nozzle_rack: NozzleRackState,
+    pub rack_mapping: crate::RackMapping,
     pub storage: Storage,
     pub extruders: Value,
     pub calibration: Calibration,
@@ -96,6 +99,10 @@ impl MachineStatus {
     }
 
     pub fn apply(&mut self, source: &str) -> Result<(), serde_json::Error> {
+        self.apply_at(source, crate::camera::now_seconds())
+    }
+
+    pub fn apply_at(&mut self, source: &str, now: i64) -> Result<(), serde_json::Error> {
         let Some(message) = self.decoder.restore(serde_json::from_str(source)?) else {
             return Ok(());
         };
@@ -122,8 +129,11 @@ impl MachineStatus {
         }
         let print = &message["print"];
         if print["command"] == "push_status" {
+            self.camera_state.apply(print, now);
             self.push_status(print);
         }
+        self.rack_mapping.apply(print);
+        self.camera_state.apply_reply(&message["camera"], now);
         self.calibration.apply(print, self.supports_modern_calibration.then_some(&self.ams_inventory));
         Ok(())
     }
@@ -133,6 +143,15 @@ impl MachineStatus {
             let bits = u64::from_str_radix(flags.trim_start_matches("0x"), 16).unwrap_or_default();
             self.supports_modern_calibration = bits & (1 << 40) != 0;
             self.supports_nozzle_rack = bits & (1 << 60) != 0;
+        }
+        if let Some(flags) = print["fun2"].as_str().filter(|flags| !flags.is_empty()) {
+            self.supports_remote_dry = flags
+                .as_bytes()
+                .iter()
+                .rev()
+                .nth(1)
+                .and_then(|digit| char::from(*digit).to_digit(16))
+                .is_some_and(|digit| digit & 2 != 0);
         }
         self.storage.apply(print);
         self.firmware_refresh_requested = self.upgrade.apply(print, self.lan_mode);
@@ -255,7 +274,13 @@ impl MachineStatus {
         }
         if let Some(ams) = print.get("ams") {
             self.ams.clone_from(ams);
-            self.ams_inventory.apply(ams, self.legacy_ams_lite, self.has_filament_track_switch);
+            self.ams_inventory.apply_report(
+                ams,
+                self.legacy_ams_lite,
+                self.has_filament_track_switch,
+                self.supports_remote_dry,
+                false,
+            );
         }
         if let Some(trays) = print.get("vir_slot").filter(|value| value.is_array()).or_else(|| print.get("vt_tray")) {
             self.external_trays.clone_from(trays);

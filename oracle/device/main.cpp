@@ -18,6 +18,12 @@ using namespace Slic3r;
 #include "job_params.inc"
 #include "blacklist.inc"
 #include "upgrade.inc"
+#include "ams.hpp"
+#include "ams.inc"
+#include "ams_replay.inc"
+#include "rack.hpp"
+#include "rack.inc"
+#include "rack_replay.inc"
 #include <fstream>
 
 json map_filaments(MachineObject& device, const json& input)
@@ -108,6 +114,47 @@ json calibration_state(const DevCalib& cali)
 
 json replay(const json& input)
 {
+    if (input.contains("track_gate")) {
+        auto flags = input["track_gate"].get<std::vector<bool>>();
+        PrintDevice printer;
+        SelectMachineDialog check;
+        printer.is_support_check_track_switch_match_slice_printer = flags[0];
+        check.sliced_with_switch = flags[1];
+        printer.track.installed = flags[2];
+        printer.track.ready = flags[3];
+        check.dynamic_map = flags[4];
+        bool allow = check.CheckErrorDynamicSwitchNozzle(&printer);
+        return {allow,check.messages};
+    }
+    if (input.contains("camera_steps")) {
+        MachineObject printer;
+        MachineObject::m_sequence_id = input.value("sequence", 0);
+        json states = json::array();
+        for (const auto& step : input["camera_steps"]) {
+            printer.camera_now = step["time"];
+            if (step.contains("record")) printer.command_ipcam_record(step["record"]);
+            if (step.contains("timelapse")) printer.command_ipcam_timelapse(step["timelapse"]);
+            if (step.contains("resolution")) printer.command_ipcam_resolution_set(step["resolution"]);
+            if (step.contains("check")) printer.command_ipcam_check_timelapse_storage(step["check"][0],step["check"][1]);
+            if (step.contains("delete")) printer.command_ipcam_delete_oldest_timelapse(step["delete"][0],step["delete"][1]);
+            if (step.contains("print")) printer.apply_camera_report(step["print"], false);
+            printer.apply_camera_reply(step, false);
+            json space;
+            if (printer.timelapse_storage_check_done) space = {
+                printer.timelapse_storage_check_result,printer.timelapse_storage_is_enough,printer.timelapse_storage_file_count};
+            states.push_back({{"present",printer.has_ipcam},{"recording",printer.camera_recording_when_printing},
+                {"timelapse",printer.camera_timelapse},{"resolution",printer.camera_resolution},
+                {"resolutions",printer.camera_resolution_supported},{"local_liveview",printer.liveview_local},
+                {"remote_liveview",printer.liveview_remote},{"local_file",printer.file_local},{"remote_file",printer.file_remote},
+                {"model_download",printer.file_model_download},{"virtual_camera",printer.virtual_camera},
+                {"rtsp_url",printer.local_rtsp_url},{"stream_url",printer.webcam_stream_url},{"tutk_state",printer.tutk_state},
+                {"timelapse_storage",space},{"recording_hold_start",printer.camera_recording_ctl_start == 0 ? json() : json(printer.camera_recording_ctl_start)},
+                {"resolution_hold",printer.camera_resolution_hold_count},{"timelapse_hold",printer.camera_timelapse_hold_count}});
+        }
+        return {{"states",states},{"commands",printer.sent}};
+    }
+    if (input.contains("ams_reports")) return replay_ams(input);
+    if (input.contains("rack_mapping")) return replay_rack(input["rack_mapping"]);
     if (input.contains("pa_history")) {
         MachineObject printer;
         MachineObject::m_sequence_id = input.value("sequence", 0);

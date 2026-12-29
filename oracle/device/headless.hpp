@@ -10,6 +10,7 @@
 #include <boost/log/core.hpp>
 #include <nlohmann/json.hpp>
 #include "mapping.hpp"
+#include "slic3r/Utils/PrinterNetworkTypes.hpp"
 
 using json = nlohmann::json;
 
@@ -20,7 +21,21 @@ struct MachineObject {
     static inline int m_sequence_id;
     static constexpr int GET_VERSION_RETRYS = 5;
     static constexpr int HOLD_COUNT_CAMERA = 3;
-    std::time_t camera_recording_ctl_start = 0;
+    std::time_t camera_recording_ctl_start = 0, camera_now = 0;
+    static constexpr int HOLD_TIME_3SEC = 3;
+    bool has_ipcam = false, file_model_download = false, virtual_camera = false;
+    LiveviewLocal liveview_local = LVL_None;
+    LiveviewRemote liveview_remote = LVR_None;
+    FileLocal file_local = FL_None;
+    FileRemote file_remote = FR_None;
+    bool timelapse_storage_check_done = false, timelapse_storage_is_enough = true;
+    int timelapse_storage_check_result = -1, timelapse_storage_file_count = 0;
+    std::string webcam_stream_url, local_rtsp_url, tutk_state;
+    std::vector<std::string> camera_resolution_supported;
+    void apply_camera_report(const json& jj, bool key_field_only);
+    void apply_camera_reply(const json& j, bool key_field_only);
+    int command_ipcam_check_timelapse_storage(const std::string&, int);
+    int command_ipcam_delete_oldest_timelapse(const std::string&, int);
     bool camera_recording_when_printing = false, camera_timelapse = false;
     int camera_timelapse_hold_count = 0, camera_resolution_hold_count = 0;
     std::string camera_resolution;
