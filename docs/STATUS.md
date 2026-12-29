@@ -119,6 +119,8 @@ Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts
 
 The Rust integration suite `cargo test --release -p orca-export --test upstream_fff` covers 78 scenarios from upstream `test_print.cpp` (77 Rust tests) and all 25 scenarios from `test_perimeters.cpp`. The new cases exercise slice sharing, belt G-code and supports, filament shrinkage, tower clearance and wall generation. After tower planning, the engine checks the actual compacted tower footprint and each visit height for nozzle, toolhead, rod and lid clearance. Run `cargo test --release -p orca-export --example plate_replay stored_cases_are_identical` to compare the 53 stored G-code cases. The pinned C++ `fff_print_tests` passed 1,300 assertions with `[Print]` and 6,341 with `[Perimeters]`.
 
+All 61 active cases in upstream `test_fill.cpp` have Rust coverage. The pinned C++ `fff_print_tests '[Fill]'` passed 41,109 assertions. Run `cargo test --release -p orca-export --test upstream_fff fill::` for the 65 Rust tests that cover path geometry, spiral inset walls, smoothing, rotation, adaptive density, bridge anchors, modifier flow in exported G-code and gap-fill order. Run `cargo test --release -p orca-fill adaptive::multi::upstream_fill` for the two adaptive cubic junction tests. The reference disables its adjusted-solid-distance case and one solid-surface section.
+
 The following `test_print.cpp` scenarios were skipped because their C++ APIs have no Rust counterpart:
 
 | Upstream line | Scenario | Rust difference |

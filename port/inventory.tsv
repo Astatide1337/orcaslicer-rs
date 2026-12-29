@@ -1664,7 +1664,7 @@ tests/fff_print/test_exclusion_volumes.cpp	885	todo
 tests/fff_print/test_extrusion_entity.cpp	242	todo		
 tests/fff_print/test_extrusion_processor.cpp	1105	todo		
 tests/fff_print/test_fan_mover.cpp	48	todo		
-tests/fff_print/test_fill.cpp	2802	partial	crates/export/tests/upstream_fff/fill.rs	31 of 61 active scenarios, covering rotation, ironing, smoothing, basic spiral inset and endpoint joins.
+tests/fff_print/test_fill.cpp	2802	verified	crates/export/tests/upstream_fff/fill.rs,crates/fill/src/adaptive/multi.rs	All 61 active cases compared with pinned fff_print_tests [Fill] (41109 assertions); 65 Rust integration tests and 2 adaptive cubic junction tests.
 tests/fff_print/test_flow.cpp	108	todo		
 tests/fff_print/test_gcode.cpp	865	todo		
 tests/fff_print/test_gcode_processor.cpp	168	todo		
