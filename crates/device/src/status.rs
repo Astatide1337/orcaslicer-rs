@@ -59,6 +59,8 @@ pub struct MachineStatus {
     pub chamber: [f32; 2],
     pub nozzle: [f32; 2],
     pub fans: [i32; 4],
+    #[serde(skip)]
+    pub lan_controls: crate::lan_controls::LanControlsStatus,
     pub chamber_light_on: bool,
     pub hms: Vec<HmsItem>,
     pub firmware: BTreeMap<String, FirmwareModule>,
@@ -169,6 +171,7 @@ impl MachineStatus {
         if print["command"] == "push_status" {
             self.camera_state.apply(print, now);
             self.push_status(print);
+            self.lan_controls.apply(print, now);
             self.print_options.apply(print, now, false);
         }
         let xcam = &message["xcam"];

@@ -688,8 +688,8 @@ src/slic3r/GUI/AMSDryControl.cpp	1886	partial	crates/gui/src/device/dialogs.rs	A
 src/slic3r/GUI/AMSDryControl.hpp	265	partial	crates/gui/src/device/dialogs.rs	LAN drying form and live station state
 src/slic3r/GUI/AMSMaterialsSetting.cpp	2371	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/AMSMaterialsSetting.hpp	265	partial	crates/gui/src/device/ams.rs,crates/gui/src/preset_dialogs.rs	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/AMSSetting.cpp	809	todo		
-src/slic3r/GUI/AMSSetting.hpp	165	todo		
+src/slic3r/GUI/AMSSetting.cpp	809	partial	Codex	LAN RFID, remaining capacity, backup, air print and AMS firmware selection; AMSSettingArrangeAMSOrder is compiled out in the reference.
+src/slic3r/GUI/AMSSetting.hpp	165	partial	Codex	LAN RFID, remaining capacity, backup, air print and AMS firmware selection; AMSSettingArrangeAMSOrder is compiled out in the reference.
 src/slic3r/GUI/AVVideoDecoder.cpp	205	todo		
 src/slic3r/GUI/AVVideoDecoder.hpp	60	todo		
 src/slic3r/GUI/AboutDialog.cpp	433	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
@@ -731,8 +731,8 @@ src/slic3r/GUI/BedShapeDialog.cpp	664	todo
 src/slic3r/GUI/BedShapeDialog.hpp	125	todo		
 src/slic3r/GUI/BeltPurgeTower.cpp	465	todo		
 src/slic3r/GUI/BeltPurgeTower.hpp	48	todo		
-src/slic3r/GUI/BindDialog.cpp	1153	todo		
-src/slic3r/GUI/BindDialog.hpp	172	todo		
+src/slic3r/GUI/BindDialog.cpp	1153	na	Codex	Pin binding, account binding and unbinding require cloud login or its network agent. LAN access-code entry uses ConnectPrinter.cpp instead.
+src/slic3r/GUI/BindDialog.hpp	172	na	Codex	Pin binding, account binding and unbinding require cloud login or its network agent. LAN access-code entry uses ConnectPrinter.cpp instead.
 src/slic3r/GUI/BitmapCache.cpp	637	todo		
 src/slic3r/GUI/BitmapCache.hpp	73	todo		
 src/slic3r/GUI/BitmapComboBox.cpp	288	todo		
@@ -921,8 +921,8 @@ src/slic3r/GUI/ExportPresetBundleDialog.cpp	525	partial	crates/gui/src/preset_di
 src/slic3r/GUI/ExportPresetBundleDialog.hpp	89	todo		
 src/slic3r/GUI/ExtraRenderers.cpp	417	todo		
 src/slic3r/GUI/ExtraRenderers.hpp	205	todo		
-src/slic3r/GUI/ExtrusionCalibration.cpp	835	todo		
-src/slic3r/GUI/ExtrusionCalibration.hpp	154	todo		
+src/slic3r/GUI/ExtrusionCalibration.cpp	835	partial	Codex	Legacy LAN single-tray calibration and K result; upstream example image and model-specific preset filtering remain open.
+src/slic3r/GUI/ExtrusionCalibration.hpp	154	partial	Codex	Legacy LAN single-tray calibration and K result; upstream example image and model-specific preset filtering remain open.
 src/slic3r/GUI/Field.cpp	3029	partial	crates/gui	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/Field.hpp	739	todo		
 src/slic3r/GUI/FilamentBitmapUtils.cpp	1021	todo		
@@ -1283,8 +1283,8 @@ src/slic3r/GUI/Search.cpp	957	partial	crates/gui	oracle/gui/tables.py,cargo test
 src/slic3r/GUI/Search.hpp	278	todo		
 src/slic3r/GUI/SelectMachine.cpp	7272	partial	orca-device,crates/gui/src/device/mapping.rs	Headless rack, timelapse, track-switch, cross-extruder and blob-detection gates; oracle/gui/tables.py; remaining guards open
 src/slic3r/GUI/SelectMachine.hpp	691	partial	crates/gui/src/device/mapping.rs,crates/gui/src/device/controls.rs	oracle/gui/tables.py
-src/slic3r/GUI/SelectMachinePop.cpp	1113	todo		
-src/slic3r/GUI/SelectMachinePop.hpp	238	todo		
+src/slic3r/GUI/SelectMachinePop.cpp	1113	partial	Codex	Select and search caller-attached LAN sessions. Access-code connection and local credential removal require a discovery/authentication provider.
+src/slic3r/GUI/SelectMachinePop.hpp	238	partial	Codex	Select and search caller-attached LAN sessions. Access-code connection and local credential removal require a discovery/authentication provider.
 src/slic3r/GUI/Selection.cpp	3465	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Selection.hpp	489	todo		
 src/slic3r/GUI/SendMultiMachinePage.cpp	1796	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
@@ -1389,8 +1389,8 @@ src/slic3r/GUI/Widgets/DropDown.cpp	965	todo
 src/slic3r/GUI/Widgets/DropDown.hpp	162	todo		
 src/slic3r/GUI/Widgets/ErrorMsgStaticText.cpp	60	todo		
 src/slic3r/GUI/Widgets/ErrorMsgStaticText.hpp	30	todo		
-src/slic3r/GUI/Widgets/FanControl.cpp	1142	todo		
-src/slic3r/GUI/Widgets/FanControl.hpp	290	todo		
+src/slic3r/GUI/Widgets/FanControl.cpp	1142	partial	Codex	Ten-step fan commands, print warning, air duct mode and filter; model-specific illustrations and layout remain open.
+src/slic3r/GUI/Widgets/FanControl.hpp	290	partial	Codex	Ten-step fan commands, print warning, air duct mode and filter; model-specific illustrations and layout remain open.
 src/slic3r/GUI/Widgets/FilamentLoad.cpp	278	todo		
 src/slic3r/GUI/Widgets/FilamentLoad.hpp	74	todo		
 src/slic3r/GUI/Widgets/HyperLink.cpp	57	todo		

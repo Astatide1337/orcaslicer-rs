@@ -77,6 +77,9 @@ def drive():
         env.update(XDG_CURRENT_DESKTOP='KDE', QT_QPA_PLATFORM='xcb', GDK_BACKEND='x11')
         dialogs = os.environ.get('ORCA_GUI_DIALOGS')
         device = os.environ.get('ORCA_GUI_DEVICE') or dialogs
+        controls = device and os.environ.get('ORCA_GUI_DEVICE_CONTROLS')
+        if controls:
+            env['ORCA_GUI_FLEET'] = '1'
         if device:
             listener = socket.socket()
             listener.bind(('127.0.0.1', 0))
@@ -128,14 +131,14 @@ def drive():
                     data.update(overrides)
                     client.sendall((json.dumps({'print': data}) + '\n').encode())
                 report('RUNNING')
-                if os.environ.get('ORCA_GUI_FLEET'):
+                if env.get('ORCA_GUI_FLEET'):
                     first = client
                     client, _ = listener.accept()
                     client.settimeout(10)
                     second = client
                     printer.update(dev_id='093-secondary', dev_name='Second')
                     client.sendall((json.dumps(printer) + '\n').encode())
-                    report('IDLE')
+                    report('IDLE', **({'cfg': '0', 'fun': '0', 'aux': '0', 'stat': '0'} if controls else {}))
                     client = first
                     report('IDLE')
             time.sleep(4)
@@ -285,6 +288,52 @@ def drive():
                 if not saved['machine_start_gcode'].startswith('current_extruder;===== machine: A1'):
                     raise RuntimeError(('Placeholder missing at the cursor', saved['machine_start_gcode'][:90]))
                 print('Searched and inserted current_extruder at the start of the saved G-code')
+                return
+            if controls:
+                report('IDLE', support_update_remain=True, support_filament_backup=True, home_flag=1 << 29)
+                click(415, 45)
+                stream = client.makefile('rb')
+                click(211, 526)
+                payload = json.loads(stream.readline())['print']
+                if payload != {'command': 'gcode_line', 'param': 'M106 P1 S153 \n', 'sequence_id': '20000'}:
+                    raise RuntimeError('Legacy fan step differs')
+                click(50, 608)
+                click(30, 132)
+                settings = json.loads(stream.readline())['print']
+                if settings != {'command': 'ams_user_setting', 'sequence_id': '20001', 'ams_id': -1,
+                                'startup_read_option': True, 'tray_read_option': False,
+                                'calibrate_remain_flag': False}:
+                    raise RuntimeError('AMS startup setting differs')
+                click(30, 173)
+                if json.loads(stream.readline())['print'] != {
+                        'command': 'print_option', 'sequence_id': '20002', 'auto_switch_filament': True}:
+                    raise RuntimeError('AMS backup setting differs')
+                capture('controls_ams')
+                click(73, 629)
+                click(176, 277)
+                click(98, 319)
+                click(133, 344)
+                capture('controls_calibration')
+                click(52, 381)
+                start = json.loads(stream.readline())['print']
+                if start != {'command': 'extrusion_cali', 'sequence_id': '20003', 'tray_id': 1,
+                             'nozzle_temp': 270, 'bed_temp': 100, 'max_volumetric_speed': 15.0}:
+                    raise RuntimeError('Legacy extrusion calibration did not start for the selected tray')
+                capture('controls_calibrating')
+                click(46, 299)
+                if json.loads(stream.readline())['print'] != {'command': 'stop', 'sequence_id': '20004', 'param': ''}:
+                    raise RuntimeError('Legacy extrusion calibration did not stop')
+                click(661, 85)
+                capture('controls_picker')
+                click(60, 418)
+                click(211, 526)
+                with second.makefile('rb') as second_stream:
+                    if json.loads(second_stream.readline())['print'] != {
+                            'command': 'set_fan', 'sequence_id': '20000', 'fan_index': 1, 'speed': 60}:
+                        raise RuntimeError('Modern fan command did not reach the selected LAN printer')
+                capture('controls_selected')
+                stream.close()
+                print('LAN fan steps, AMS startup and backup, extrusion start and stop, and printer selection verified')
                 return
             if os.environ.get('ORCA_GUI_ROWS'):
                 click(112, 145, 3)

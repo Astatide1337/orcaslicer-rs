@@ -13,6 +13,7 @@ mod decoder;
 mod dialogs;
 mod inventory;
 mod job;
+pub mod lan_controls;
 mod mapping;
 mod preflight;
 mod print_options;
