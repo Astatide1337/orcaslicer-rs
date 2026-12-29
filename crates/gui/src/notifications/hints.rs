@@ -1,84 +1,162 @@
-//! HintNotification.cpp. The release file has plain text and documentation links.
+//! DailyTips.cpp and the part of HintNotification.cpp behind it. The original switches its hint notification off, so
+//! the tips show in a window of their own and below the slicing progress.
 use super::*;
+
 #[derive(Default)]
-pub(super) struct Deck {
-    entries: Vec<String>,
-    used: std::collections::HashSet<usize>,
+pub(crate) struct Tips {
+    pages: Vec<Tip>,
+    page: usize,
+    pub open: bool,
 }
-fn value<'a>(s: &'a str, key: &str) -> Option<&'a str> {
-    s.lines().filter_map(|line| line.split_once('=')).find_map(|(k, v)| (k.trim() == key).then(|| v.trim()))
+struct Tip {
+    /// The headline and, after a line break, the text with the <b> marks.
+    text: String,
+    wiki: String,
 }
-impl Deck {
-    fn choose(&mut self, tags: &[&str], seed: u64) -> Option<(String, String)> {
-        let mut eligible: Vec<_> = self
-            .entries
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| {
-                let matches = |key| value(s, key).unwrap_or_default().split(';').any(|tag| tags.contains(&tag.trim()));
-                value(s, "enabled_tags")
-                    .unwrap_or_default()
-                    .split(';')
-                    .map(str::trim)
-                    .all(|t| t.is_empty() || tags.contains(&t))
-                    && !matches("disabled_tags")
-                    && value(s, "text").is_some()
-            })
-            .collect();
-        if eligible.iter().all(|(i, _)| self.used.contains(i)) {
-            self.used.clear();
-        }
-        eligible.retain(|(i, _)| !self.used.contains(i));
-        let weight = |s: &str| value(s, "weight").and_then(|n| n.parse::<u32>().ok()).unwrap_or(1).max(1) as u64;
-        eligible.sort_by_key(|(_, s)| weight(s));
-        let mut roll = seed.checked_rem(eligible.iter().map(|(_, s)| weight(s)).sum())?;
-        for (i, s) in eligible {
-            if roll < weight(s) {
-                self.used.insert(i);
-                let text = value(s, "text")?.replace("\\n", "\n").replace("<b>", "").replace("</b>", "");
-                let link = value(s, "documentation_link").filter(|u| u.starts_with("https://")).unwrap_or_default();
-                return Some((text, link.into()));
-            }
-            roll -= weight(s);
-        }
-        None
-    }
-}
-impl App {
-    pub(crate) fn hint(&mut self) {
-        let deck = &mut self.notices.hints;
-        if deck.entries.is_empty()
-            && let Ok(file) = std::fs::read_to_string(self.root.join("data/hints.ini"))
-        {
-            deck.entries = file.split("[hint:").skip(1).map(str::to_owned).collect();
-        }
-        let mode = crate::mode::name(self.settings.mode);
-        let mut tags = vec!["FFF", mode, "Linux"];
-        if let Some(material) = self.editor.scene.config.strings("filament_type").and_then(|v| v.first()) {
-            tags.push(material);
-        }
-        if self.settings.bundle.as_ref().is_some_and(|b| b.filament_names.len() > 1) {
-            tags.push("MMU");
-        }
-        let seed =
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64;
-        if let Some((text, url)) = deck.choose(&tags, seed) {
-            self.notices.push(Level::Hint, text, Action::Hint(url), None);
+
+/// `unescape_string_cstyle`. Unknown escapes stay.
+fn unescape(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match (c, if c == '\\' { chars.next() } else { None }) {
+            ('\\', Some('n')) => out.push('\n'),
+            ('\\', Some('r')) => out.push('\r'),
+            (_, Some(c)) => out.push(c),
+            (c, None) => out.push(c),
         }
     }
+    out
 }
-#[test]
-fn eligibility_and_no_repeat() {
-    let mut deck = Deck {
-        entries: vec![
-            "text = A\nenabled_tags = FFF".into(),
-            "text = B\ndisabled_tags = expert".into(),
-            "text = C\nweight = 2".into(),
-        ],
-        ..Default::default()
+
+fn read(file: &str) -> Vec<Tip> {
+    let sections = file.lines().filter(|l| !l.trim_start().starts_with(['#', ';'])).collect::<Vec<_>>().join("\n");
+    let tip = |section: &str| {
+        let value = |key| section.lines().filter_map(|l| l.split_once('=')).find(|(k, _)| k.trim() == key);
+        let wiki = value("documentation_link").map_or("", |(_, v)| v.trim());
+        Some(Tip { text: unescape(value("text")?.1.trim()), wiki: wiki.into() })
     };
-    let tags = ["FFF", "expert"];
-    assert_eq!(deck.choose(&tags, 2).unwrap().0, "C");
-    assert_eq!(deck.choose(&tags, 0).unwrap().0, "A");
-    assert_eq!(deck.choose(&tags, 0).unwrap().0, "A");
+    sections.split("[hint:").skip(1).filter_map(tip).collect()
+}
+
+impl Tips {
+    fn load(&mut self, root: &Path) {
+        if self.pages.is_empty()
+            && let Ok(file) = std::fs::read_to_string(root.join("data/hints.ini"))
+        {
+            self.pages = read(&file);
+            self.shuffle();
+        }
+    }
+    fn shuffle(&mut self) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        self.page = (now.as_nanos() as usize).checked_rem(self.pages.len()).unwrap_or(0);
+    }
+    fn turn(&mut self, back: bool) {
+        let n = self.pages.len().max(1);
+        self.page = (self.page + if back { n - 1 } else { 1 }) % n;
+    }
+    /// A slice starts: another tip, and the window makes room for the progress.
+    pub fn slicing(&mut self, root: &Path) {
+        self.load(root);
+        self.shuffle();
+        self.open = false;
+    }
+
+    fn text(&self, ui: &mut Ui, cat: &Language) {
+        let Some(tip) = self.pages.get(self.page) else { return };
+        let text = cat.tr(&tip.text);
+        let accent = ui.visuals().selection.bg_fill;
+        // Without a line break the original shows nothing.
+        let Some((title, body)) = text.split_once('\n') else { return };
+        ui.label(RichText::new(title).strong().color(accent));
+        let mut job =
+            text::LayoutJob { wrap: text::TextWrapping::wrap_at_width(ui.available_width()), ..Default::default() };
+        let font = TextStyle::Body.resolve(ui.style());
+        for (i, part) in body.split("<b>").enumerate() {
+            let (bold, rest) = if i == 0 { ("", part) } else { part.split_once("</b>").unwrap_or((part, "")) };
+            job.append(bold, 0., TextFormat::simple(font.clone(), accent));
+            job.append(rest, 0., TextFormat::simple(font.clone(), ui.visuals().text_color()));
+        }
+        ui.label(job);
+        if !tip.wiki.is_empty() {
+            let line = cat.tr("For more information, please check out our Wiki");
+            let word = cat.tr("Wiki");
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.;
+                ui.label(line.split(word).next().unwrap_or_default());
+                ui.hyperlink_to(word, &tip.wiki);
+            });
+        }
+    }
+    fn pager(&mut self, ui: &mut Ui) {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui.button("›").clicked() {
+                self.turn(false);
+            }
+            if ui.button("‹").clicked() {
+                self.turn(true);
+            }
+            ui.label(format!("{}/{}", self.page + 1, self.pages.len()));
+        });
+    }
+
+    /// The panel below the slicing progress. It returns whether it was opened or folded.
+    pub fn panel(&mut self, ui: &mut Ui, cat: &Language, root: &Path, open: bool) -> Option<bool> {
+        self.load(root);
+        if self.pages.is_empty() {
+            return None;
+        }
+        ui.separator();
+        if !open {
+            return ui.link(RichText::new(format!("{} ▶", cat.tr("Daily Tips"))).strong()).clicked().then_some(true);
+        }
+        ScrollArea::vertical().id_salt("tip").max_height(95.).show(ui, |ui| self.text(ui, cat));
+        let mut fold = None;
+        ui.horizontal(|ui| {
+            fold = ui.link(format!("{} ▼", cat.tr("Collapse"))).clicked().then_some(false);
+            self.pager(ui);
+        });
+        fold
+    }
+}
+
+impl App {
+    pub(crate) fn daily_tips(&mut self, ctx: &Context) {
+        let tips = &mut self.notices.tips;
+        if !tips.open {
+            return;
+        }
+        tips.load(&self.root);
+        let mut open = !ctx.input(|i| i.key_pressed(Key::Escape));
+        let cat = &self.cat;
+        Window::new(cat.tr("Daily Tips"))
+            .id("daily tips".into())
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_pos(ctx.content_rect().center())
+            .pivot(Align2::CENTER_CENTER)
+            .fixed_size([400., 435.])
+            .show(ctx, |ui| {
+                ScrollArea::vertical().auto_shrink(false).max_height(400.).show(ui, |ui| tips.text(ui, cat));
+                tips.pager(ui);
+            });
+        tips.open = open;
+    }
+}
+
+#[test]
+fn tips_in_file_order() {
+    let file = "# [hint:none]\n[hint:A]\ntext = One\\nWith <b>bold</b> text\ndocumentation_link = https://a.b/c=d\n[hint:B]\n\
+        text = Two\\nSay \\\"x\\\"\nweight = 3\n";
+    let mut tips = Tips { pages: read(file), ..Default::default() };
+    assert_eq!(tips.pages.len(), 2);
+    assert_eq!(tips.pages[0].text, "One\nWith <b>bold</b> text");
+    assert_eq!(tips.pages[0].wiki, "https://a.b/c=d");
+    assert_eq!(tips.pages[1].text, "Two\nSay \"x\"");
+    tips.turn(true);
+    assert_eq!(tips.page, 1);
+    tips.turn(false);
+    assert_eq!(tips.page, 0);
 }

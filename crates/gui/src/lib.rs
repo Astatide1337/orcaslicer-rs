@@ -433,6 +433,7 @@ impl App {
         match std::env::current_exe() {
             Ok(exe) => {
                 self.output = None;
+                self.notices.tips.slicing(&self.root);
                 let mut snapshot = self.editor.scene.clone();
                 if let Err(err) = self.plugins.prepare_slice(&mut snapshot.config) {
                     self.message = err;
@@ -592,9 +593,9 @@ impl App {
                 }
                 if title == "Help"
                     && self.root.join("data/hints.ini").is_file()
-                    && ui.button(self.tr("Did you know?")).clicked()
+                    && ui.button(self.tr("Show Tip of the Day")).clicked()
                 {
-                    self.hint();
+                    self.notices.tips.open = true;
                     ui.close();
                 }
                 if title == "Help" {
@@ -956,6 +957,7 @@ impl App {
         self.settings_dialogs(ctx);
         self.filament_dialogs(ctx);
         self.filament_grouping_dialog(ctx);
+        self.daily_tips(ctx);
         self.modes_question(ctx);
         self.profile_dialog(ctx);
         self.preset_tools(ctx);

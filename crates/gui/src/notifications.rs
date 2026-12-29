@@ -2,11 +2,12 @@
 use super::*;
 use orca_slicer::print::{Print, validate::Target};
 use std::time::Duration;
-mod hints;
+pub(super) mod hints;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Level {
     ProgressBar,
+    #[expect(dead_code, reason = "the original switches this notification off")]
     Hint,
     Regular,
     PrintInfo,
@@ -43,7 +44,6 @@ enum Action {
     None,
     Export(PathBuf, Option<PathBuf>),
     Jump(Jump),
-    Hint(String),
 }
 struct Notice {
     level: Level,
@@ -64,16 +64,13 @@ impl Notice {
 #[derive(Default)]
 pub(super) struct Manager {
     items: Vec<Notice>,
-    hints: hints::Deck,
+    pub tips: hints::Tips,
 }
 impl Manager {
     fn push(&mut self, level: Level, text: String, action: Action, revision: Option<u64>) {
         self.items.retain(|n| {
             !((n.text == text && n.action == action)
-                || matches!(
-                    (&n.action, &action),
-                    (Action::Export(..), Action::Export(..)) | (Action::Hint(_), Action::Hint(_))
-                ))
+                || matches!((&n.action, &action), (Action::Export(..), Action::Export(..))))
         });
         self.items.push(Notice { level, text, action, revision, age: 0. });
         self.items.sort_by_key(|n| n.level);
@@ -205,6 +202,7 @@ impl App {
         }
         let mut action = Action::None;
         let mut close = None;
+        let (mut fold, unfolded) = (None, self.desktop.flag("show_hints"));
         let mut eject = None;
         let dt = ctx.input(|i| if i.focused { i.unstable_dt.min(0.5) } else { 0. });
         let cat = &self.cat;
@@ -256,14 +254,6 @@ impl App {
                                                     action = n.action.clone();
                                                 }
                                             }
-                                            Action::Hint(url) => {
-                                                if !url.is_empty() {
-                                                    ui.hyperlink_to(cat.tr("More"), url);
-                                                }
-                                                if ui.link(cat.tr("Next")).clicked() {
-                                                    action = n.action.clone();
-                                                }
-                                            }
                                             Action::Export(_, mount) => {
                                                 if let Some(path) = mount
                                                     && ui.button(cat.tr("Eject")).clicked()
@@ -275,6 +265,9 @@ impl App {
                                         }
                                     });
                                 });
+                                if n.level == Level::ProgressBar {
+                                    fold = manager.tips.panel(ui, cat, &self.root, unfolded);
+                                }
                             });
                         });
                     }
@@ -290,10 +283,14 @@ impl App {
                             if self.editor.scene.calibration.is_none() && ui.button(cat.tr("Cancel")).clicked() {
                                 job.cancel();
                             }
+                            fold = manager.tips.panel(ui, cat, &self.root, unfolded);
                         });
                     }
                 });
             });
+        if let Some(open) = fold {
+            self.desktop.config.settings["app"]["show_hints"] = open.into();
+        }
         if let Some(i) = close {
             manager.items.remove(i);
         }
@@ -315,7 +312,6 @@ impl App {
         }
         match action {
             Action::Jump(j) => self.jump(j),
-            Action::Hint(_) => self.hint(),
             Action::Export(path, _) => {
                 if let Some(dir) = path.parent()
                     && let Err(e) = pages::open_path(dir)

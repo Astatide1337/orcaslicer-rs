@@ -283,7 +283,7 @@ impl App {
                 }
             }
             "help_troubleshoot" => self.open_troubleshoot(ctx),
-            "help_tip_of_the_day" => self.hint(),
+            "help_tip_of_the_day" => self.notices.tips.open = true,
             "help_check_updates" => self.update_check(),
             "help_about" => self.desktop.about = true,
             "open_wiki" => ctx.open_url(OpenUrl::new_tab("https://www.orcaslicer.com/wiki/")),
