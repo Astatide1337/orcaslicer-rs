@@ -84,6 +84,12 @@ impl Manager {
             None,
         );
     }
+    pub fn regular(&mut self, text: String) {
+        self.push(Level::Regular, text, Action::None, None);
+    }
+    pub fn error(&mut self, text: String) {
+        self.push(Level::Error, text, Action::None, None);
+    }
     pub fn warn(&mut self, text: String) {
         self.push(Level::Warning, text, Action::None, None);
     }

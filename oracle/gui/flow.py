@@ -139,7 +139,8 @@ def drive():
             config.parent.mkdir()
             config.write_text(json.dumps({"app": {"version": "2.5.5", "enable_cad_feature": True, "backup_switch": True, "backup_interval": "1"}}))
         grouping = os.environ.get('ORCA_GUI_GROUPING') == '1'
-        if grouping:
+        migrate = os.environ.get('ORCA_GUI_MIGRATE')
+        if grouping or migrate:
             data = root / 'OrcaSlicer'
             system = data / 'system'
             system.mkdir(parents=True)
@@ -152,6 +153,12 @@ def drive():
                             'process': '0.20mm Standard @BBL H2D',
                             'filament': 'Bambu PLA Basic @BBL H2D'},
             }))
+        if migrate:
+            # The parent listed the P1P with a 0.6 mm nozzle in an older release.
+            old = data / 'user/default/filament/Old ABS.json'
+            old.parent.mkdir(parents=True)
+            old.write_text('{"name":"Old ABS","from":"User","version":"2.4.0.0","inherits":"Bambu ABS @BBL P1P"}')
+            original = old.read_bytes()
         filament_flow = any(os.environ.get(f'ORCA_GUI_{mode}') for mode in ('MIXED', 'DECOMPOSE', 'GCODE_EDITOR', 'BED'))
         if grouping or filament_flow or os.environ.get('ORCA_GUI_PUBLISH') or os.environ.get('ORCA_GUI_FIT'):
             # Accepts the suggested name in the working folder.
@@ -272,6 +279,33 @@ def drive():
                 return min(pixels('8x8+300+600')) > 240 and max(pixels('8x8+500+6')) < 230
 
             until(focus_main_window)
+            if migrate:
+                def seen(name):
+                    capture(name)
+                    flush(.3)
+
+                seen('ask')
+                click(378, 503)
+                until(lambda: old.read_bytes() != original)
+                flush(.7)
+                seen('migrated')
+                backup, = data.glob('filament_preset_migration_*_backup.zip')
+                with zipfile.ZipFile(backup) as archive:
+                    if archive.read('user/default/filament/Old ABS.json') != original:
+                        raise RuntimeError('The backup differs from the preset')
+                printers = json.loads(old.read_text())['compatible_printers']
+                if printers[-1] != 'Bambu Lab P1P 0.6 nozzle':
+                    raise RuntimeError(printers)
+                click(373, 454)
+                flush(.7)
+                click(286, 11)
+                flush(.5)
+                seen('help')
+                click(336, 162)
+                flush(.7)
+                seen('network')
+                print('Migrated Old ABS to', printers)
+                return
             if grouping:
                 import xml.etree.ElementTree as xml
 
@@ -420,14 +454,14 @@ def drive():
                 def stored(name):
                     return json.loads(json.loads(config.read_text()).get('speed_dial', {}).get(name, 'null'))
 
-                if os.environ.get('ORCA_GUI_FIT'):
-                    def run(name):
-                        key('space')
-                        flush(.7)
-                        write(name)
-                        key('Return')
-                        flush(1)
+                def run(name):
+                    key('space')
+                    flush(.7)
+                    write(name)
+                    key('Return')
+                    flush(1)
 
+                if os.environ.get('ORCA_GUI_FIT'):
                     select_all()
                     run('scale to fit')
                     capture('fit')
@@ -704,7 +738,7 @@ def drive():
                 assert not requests, "Update check ran without a click"
                 click(285, 10)
                 capture("help_menu")
-                click(343, 114)
+                click(343, 141)
                 capture("troubleshoot")
                 click(824, 425)  # Export profile overview
                 profile = root / "ProfilesOverview.json"
@@ -727,13 +761,13 @@ def drive():
                 click(1010, 195)  # Close Troubleshoot Center
                 assert not requests, "Local Help actions contacted the release endpoint"
                 click(285, 10)
-                click(351, 142)  # Check for Updates
+                click(351, 204)  # Check for Updates
                 until(lambda: len(requests) == 1)
                 flush(1)
                 capture("release")
                 key("Escape")
                 click(285, 10)
-                click(351, 142)
+                click(351, 204)
                 until(lambda: len(requests) == 2)
                 flush(1)
                 capture("current_release")
@@ -940,6 +974,18 @@ def drive():
                 click(87, 141)
                 flush(.7)
                 capture('plate_settings')
+                return
+            if os.environ.get('ORCA_GUI_BENCHMARK'):
+                click(286, 11)
+                flush(.5)
+                click(336, 183)
+                flush(.7)
+                capture('question')
+                key('Tab')
+                key('space')
+                for i in range(24):
+                    time.sleep(4)
+                    capture(f'run{i:02}')
                 return
             if os.environ.get('ORCA_GUI_SAVE'):
                 folder = root / 'OrcaSlicer/user/default/process'

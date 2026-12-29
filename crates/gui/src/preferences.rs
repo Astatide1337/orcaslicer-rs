@@ -182,6 +182,19 @@ impl App {
                     self.keys = true;
                 }
             }
+            "button" if title == "3D scene benchmark" => {
+                if ui.button(format!("{} …", self.cat.tr("Run"))).clicked() {
+                    d.preferences = false;
+                    self.start_benchmark();
+                    return;
+                }
+            }
+            "button" if title == "Network test" => {
+                if ui.button(format!("{} …", self.cat.tr("Test"))).clicked() {
+                    self.open_network_test();
+                    return;
+                }
+            }
             "button" if !key.is_empty() => {
                 if ui.button(self.cat.tr("Clear")).clicked() {
                     if key == "sync_after_load_file_show_flag" {

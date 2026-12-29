@@ -4,6 +4,7 @@ mod associations;
 mod bed;
 mod bed_shape;
 mod belt_tower;
+mod benchmark;
 mod calibration;
 mod camera;
 mod colour;
@@ -152,6 +153,9 @@ pub fn run_with_printers(root: &Path, inputs: &[String], data: &str, sessions: V
             }
             app.home = inputs.is_empty() && app.desktop.text("default_page") == "0";
             let startup_error = app.start_profiles().err().map(|e| e.to_string());
+            if app.settings.profiles.wizard.is_none() {
+                app.check_filament_migration(false);
+            }
             if inputs.len() > 1
                 && inputs.iter().all(|s| import::model_file(Path::new(s)) && !s.to_ascii_lowercase().ends_with(".3mf"))
             {
@@ -192,6 +196,7 @@ struct App {
     output: Option<((u64, usize), job::Output)>,
     settings: settings::Settings,
     camera: camera::Camera,
+    benchmark: benchmark::Benchmark,
     view: Option<Arc<render::View>>,
     fit: bool,
     previous_size: Option<V2>,
@@ -234,6 +239,7 @@ impl App {
             output: None,
             settings: settings::Settings::new(root),
             camera: Default::default(),
+            benchmark: Default::default(),
             view: None,
             fit: true,
             previous_size: None,
@@ -651,6 +657,10 @@ impl App {
                     self.file_menu(ui);
                 }
                 if title == "View" {
+                    if ui.add_enabled(!self.home, Button::new(self.tr("Reset Window Layout"))).clicked() {
+                        self.reset_window_layout(ui.ctx());
+                        ui.close();
+                    }
                     if ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective")).changed() {
                         self.desktop.config.settings["app"]["use_perspective_camera"] = self.camera.perspective.into();
                         self.desktop.dirty = true;
@@ -907,6 +917,7 @@ impl App {
             && self.settings.code.is_none()
             && self.settings.bed.is_none()
             && !ctx.wants_keyboard_input()
+            && ctx.memory(|m| m.top_modal_layer().is_none())
             && self.prepare.pending.is_none()
             && self.prepare.dial.is_none()
             && (self.prepare.operation.is_none() || self.prepare.window().is_some())
@@ -948,6 +959,7 @@ impl App {
                 }
             }
         }
+        self.benchmark_step(ctx);
         self.poll_device(ctx);
         self.poll_fleet(ctx);
         self.poll_job();
@@ -1010,6 +1022,7 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
         let start = std::time::Instant::now();
         self.draw(ctx, frame.wgpu_render_state());
+        self.benchmark_dialog(ctx, start);
         self.statistics(ctx, start);
     }
 }

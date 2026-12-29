@@ -10,9 +10,12 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+#[derive(PartialEq)]
 pub enum Next {
     Close,
     New,
+    /// A new project for the scene benchmark.
+    Benchmark,
     Open(PathBuf),
 }
 #[derive(Default)]
@@ -76,8 +79,8 @@ impl App {
                 self.files.closing = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
-            Next::Open(path) => self.load(&path),
-            Next::New => {
+            Next::Open(ref path) => self.load(path),
+            Next::New | Next::Benchmark => {
                 self.plugins.event("NewProject", "");
                 let mut scene = Scene::default();
                 if let Some(b) = &mut self.settings.bundle {
@@ -102,6 +105,9 @@ impl App {
                 self.preview.leave_file();
                 self.home = false;
                 self.fit = true;
+                if next == Next::Benchmark {
+                    self.load_benchmark(ctx);
+                }
             }
         }
     }

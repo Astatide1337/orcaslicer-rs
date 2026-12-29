@@ -4,6 +4,8 @@ use chrono::Local;
 use std::{fs, io};
 
 mod data;
+mod migrate;
+mod network;
 
 const TITLE: &str = "Troubleshoot Center";
 const DIAGNOSE: &str = "We need information for diagnosing source of the issue. Check wiki page for detailed guide.";
@@ -25,6 +27,8 @@ pub struct Help {
     system: Option<data::System>,
     summary: Option<data::ProfileOverview>,
     pending: Option<Prompt>,
+    migrate: Option<migrate::Migrate>,
+    network: Option<network::NetworkTest>,
     storage: (usize, u64),
     pub close_preview: Option<String>,
     pub update: Option<Result<Option<orca_cloud::ReleaseOffer>, ()>>,
@@ -49,10 +53,25 @@ enum Action {
 
 impl App {
     pub fn help_menu(&mut self, ui: &mut Ui) {
+        if ui.button(self.tr("Migrate Filament Presets")).clicked() {
+            self.check_filament_migration(true);
+            ui.close();
+        }
         if ui.button(self.tr(TITLE)).clicked() {
             self.open_troubleshoot(ui.ctx());
             ui.close();
         }
+        if ui.button(self.tr("Open Network Test")).clicked() {
+            self.open_network_test();
+            ui.close();
+        }
+        if ui.button(self.tr("Benchmark 3D Scene")).clicked() {
+            self.start_benchmark();
+            ui.close();
+        }
+    }
+    pub fn open_network_test(&mut self) {
+        self.help.network = Some(network::NetworkTest::new());
     }
     pub fn open_troubleshoot(&mut self, ctx: &Context) {
         self.help.center = true;
@@ -74,6 +93,8 @@ impl App {
     pub fn help_dialogs(&mut self, ctx: &Context) {
         self.close_preview_dialog(ctx);
         self.release_dialog(ctx);
+        self.network_test(ctx);
+        self.migrate_dialog(ctx);
         if !self.help.center {
             return;
         }

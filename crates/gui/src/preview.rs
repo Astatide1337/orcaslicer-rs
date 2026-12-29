@@ -79,6 +79,16 @@ impl Tab {
     pub fn last_layer(&self) -> Option<usize> {
         self.data.layers.len().checked_sub(1).filter(|&last| last > 0)
     }
+    pub fn counts(&self) -> (usize, usize) {
+        (self.data.vertices.len(), self.data.layers.len())
+    }
+    pub fn layers(&self) -> [usize; 2] {
+        self.controls.settings.layers
+    }
+    pub fn set_layers(&mut self, layers: [usize; 2]) {
+        self.controls.settings.layers = layers;
+        self.controls.settings.moves = [0, usize::MAX];
+    }
     pub fn has_toolpaths(&self) -> bool {
         self.data.vertices.iter().any(|v| v.kind == Kind::Extrude)
     }

@@ -48,6 +48,11 @@ pub(super) fn shortcut(chord: &str) -> Option<Key> {
 }
 
 impl App {
+    /// The sidebar in its first width and shown.
+    pub fn reset_window_layout(&mut self, ctx: &Context) {
+        ctx.data_mut(|d| d.remove::<containers::panel::PanelState>(Id::new("sidebar")));
+        self.prepare.collapsed = false;
+    }
     pub(super) fn objects(&mut self, ui: &mut Ui) {
         let mut command = None;
         let reload = self.editor.enabled("reload_from_disk");
