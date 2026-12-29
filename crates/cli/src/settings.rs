@@ -628,12 +628,12 @@ fn process_for(source: &Source, config: &DynamicConfig, printer: &str) -> Result
     let mut preset = own.unwrap_or_else(|| EmbeddedPreset {
         kind: PresetKind::Process,
         name: name.clone(),
-        version: "0.0.0".into(),
+        version: "0.0.0.0".into(),
         config: DynamicConfig::default(),
     });
     if !known {
-        let keys: Vec<_> = Kind::Process.keys().filter(|k| config.has(k)).collect();
-        preset.config.apply_only(config, keys, false).map_err(invalid)?;
+        // What the project does not say gets its default.
+        preset.config.apply_only(config, Kind::Process.keys(), false).map_err(invalid)?;
         *strings(&mut preset.config, "compatible_printers") = source.printers.clone();
         if source.process.system != *name {
             let parent = Value::String(source.process.system.clone());

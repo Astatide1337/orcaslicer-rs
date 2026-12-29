@@ -66,7 +66,7 @@ def columns(file, rng):
     c = json.loads(parts['Metadata/project_settings.config']); n = len(c.get('print_extruder_variant', [''])); name = 'Metadata/model_settings.config'
     def some(match):
         out = match[0]
-        for key, values in {'outer_wall_speed': ['41', '52', 'nil'], 'small_perimeter_speed': ['40%', '33', 'nil'], 'enable_overhang_speed': ['0', '1', 'nil'], 'top_solid_infill_flow_ratio': ['0.9', '1.1', 'nil'], 'default_acceleration': ['1500', '2500']}.items():
+        for key, values in {'outer_wall_speed': ['41', '52', 'nil'], 'small_perimeter_speed': ['40%', '33', '10000', 'nil'], 'enable_overhang_speed': ['0', '1', 'nil'], 'top_solid_infill_flow_ratio': ['0.9', '1.1', 'nil'], 'default_acceleration': ['1500', '2500']}.items():
             if rng.random() < .4: out += f'<metadata key="{key}" value="{",".join(rng.choice(values) for _ in range(n))}"/>'.encode()
         return out
     parts[name] = re.sub(rb'<(object|part) id="[^>]*>', some, parts[name])
@@ -87,6 +87,7 @@ def gcodes(file, rng):
     if broken == 7: text = text[:-rng.randrange(1, 20)]
     if broken == 8: text += rng.choice([' x', '{}', '\n'])
     if broken == 9: text = rng.choice(['', '[]', 'null', '{"gcodes": 3}', '{"gcodes": null}', '{"gcodes": {}}', '{"gcodes": {"a": 1}}'])
+    if broken == 11: text = '\ufeff' + text
     if broken != 10: open(file, 'w').write(text)
 def others(rng, ways, slicing, case):
     """Options that change a project."""

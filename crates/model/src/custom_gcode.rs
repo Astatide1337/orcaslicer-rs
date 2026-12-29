@@ -37,6 +37,7 @@ pub struct Info {
 impl Info {
     /// `Info::from_json`. Like a stream, it ignores what follows the first value.
     pub fn from_json(text: &[u8]) -> Result<Self, String> {
+        let text = text.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(text);
         let value: Option<Result<Json, _>> = serde_json::Deserializer::from_slice(text).into_iter().next();
         let value = value.ok_or("unexpected end of input")?.map_err(|e| e.to_string())?;
         let at = |value: &Json, key: &str| {

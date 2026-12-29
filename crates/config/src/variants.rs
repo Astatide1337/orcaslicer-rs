@@ -854,6 +854,10 @@ impl DynamicConfig {
                 (Value::FloatsOrPercents(own), Value::FloatsOrPercents(print)) => {
                     let nil = FloatOrPercent { value: f64::NAN, percent: false };
                     let lower = |a: FloatOrPercent, b: FloatOrPercent| if b.value < a.value { b } else { a };
+                    // The original starts its search for the lowest value with this one.
+                    let most = FloatOrPercent { value: 9999., percent: true };
+                    let own_values = own.iter_mut().filter(|v| v.value >= most.value);
+                    own_values.for_each(|v| *v = most);
                     columns(own, print, nil, &same, |v| v.value.is_nan(), lower);
                 }
                 (Value::Bools(own), Value::Bools(print)) => {
