@@ -7,6 +7,7 @@ use std::{collections::BTreeSet, path::Path};
 
 #[derive(Clone)]
 pub struct Scene {
+    pub details: crate::pages::Details,
     pub calibration: Option<(orca_calibration::Mode, orca_calibration::Params)>,
     pub original: Option<std::sync::Arc<project::Project>>,
     pub artwork: Option<std::sync::Arc<crate::bed::Artwork>>,
@@ -14,6 +15,7 @@ pub struct Scene {
     pub config: DynamicConfig,
     pub plates: PartPlateList,
     pub current: usize,
+    pub focus: Option<orca_model::ObjectId>,
     pub selected: BTreeSet<usize>,
 }
 
@@ -24,11 +26,13 @@ impl Default for Scene {
         Self {
             calibration: None,
             original: None,
+            details: Default::default(),
             artwork: None,
             model: Model::default(),
             config,
             plates,
             current: 0,
+            focus: None,
             selected: BTreeSet::new(),
         }
     }
@@ -52,6 +56,7 @@ pub struct Editor {
     past: Vec<Scene>,
     future: Vec<Scene>,
     clipboard: Vec<ModelObject>,
+    part_clipboard: Option<ModelObject>,
     pub revision: u64,
     dragging: bool,
 }
@@ -188,7 +193,7 @@ impl Editor {
             | "gizmo_move"
             | "gizmo_scale"
             | "gizmo_rotate" => !self.scene.selected.is_empty(),
-            "paste" => !self.clipboard.is_empty(),
+            "paste" => !self.clipboard.is_empty() || self.part_clipboard.is_some() && self.scene.selected.len() == 1,
             "arrange_plate" | "orient_plate" => {
                 self.scene.plates.plates[self.scene.current].instances().next().is_some()
             }
@@ -215,20 +220,48 @@ impl Editor {
                 return Ok(());
             }
             "copy" | "cut" => {
-                self.clipboard = self.scene.selected.iter().map(|&i| self.scene.model.objects[i].clone()).collect();
+                let focus = self.scene.focus();
+                self.clipboard.clear();
+                self.part_clipboard = None;
+                for &i in &self.scene.selected {
+                    let mut copy = self.scene.model.objects[i].clone();
+                    if copy.volumes.iter().any(|v| Some(v.id) == focus) {
+                        copy.volumes.retain(|v| Some(v.id) == focus);
+                        self.part_clipboard = Some(copy);
+                    } else {
+                        if copy.instances.iter().any(|v| Some(v.id) == focus) {
+                            copy.instances.retain(|v| Some(v.id) == focus);
+                        }
+                        self.clipboard.push(copy);
+                    }
+                }
                 if id == "copy" {
                     return Ok(());
                 }
             }
             "select_all" => {
+                self.scene.focus = None;
                 self.scene.selected = self.scene.objects_on_plate();
                 return Ok(());
             }
             "select_all_plates" => {
+                self.scene.focus = None;
                 self.scene.selected = (0..self.scene.model.objects.len()).collect();
                 return Ok(());
             }
             "paste" => {
+                if let Some(part) = &self.part_clipboard {
+                    let mut volume = part.duplicate().volumes.remove(0);
+                    return self.edit(|s| {
+                        let obj = &mut s.model.objects[*s.selected.first().ok_or("Select an object")?];
+                        let mut offset = volume.transform.offset();
+                        offset[0] += 10.;
+                        volume.transform.set_offset(offset);
+                        s.focus = Some(volume.id);
+                        obj.volumes.push(volume);
+                        Ok(())
+                    });
+                }
                 let objects: Vec<_> = self.clipboard.iter().map(ModelObject::duplicate).collect();
                 return self.edit(|s| {
                     s.selected.clear();
@@ -258,13 +291,21 @@ impl Editor {
                 "add_instance" => {
                     let d = s.instance_offset();
                     let o = &mut s.model.objects[*s.selected.first().unwrap()];
-                    let t = o.instances.last().ok_or("Missing instance")?.transform;
+                    let t = o
+                        .instances
+                        .iter()
+                        .find(|v| Some(v.id) == s.focus)
+                        .or(o.instances.last())
+                        .ok_or("Missing instance")?
+                        .transform;
                     o.add_instance(t).translate([d, d, 0.]);
                 }
                 "remove_instance" => {
                     let i = *s.selected.first().unwrap();
                     let o = &mut s.model.objects[i];
-                    o.instances.pop();
+                    let k = o.instances.iter().position(|v| Some(v.id) == s.focus).unwrap_or(o.instances.len() - 1);
+                    o.instances.remove(k);
+                    s.focus = None;
                     if o.instances.is_empty() {
                         s.model.objects.remove(i);
                         s.selected.clear();
@@ -296,7 +337,11 @@ impl Editor {
                 "clone_selected" => {
                     let d = s.instance_offset();
                     for i in std::mem::take(&mut s.selected) {
-                        let mut o = s.model.objects[i].duplicate();
+                        let source = &s.model.objects[i];
+                        let mut o = source.duplicate();
+                        if let Some(n) = source.instances.iter().position(|v| Some(v.id) == s.focus) {
+                            o.instances = vec![o.instances.remove(n)];
+                        }
                         o.translate_instances([d, d, 0.]);
                         s.selected.insert(s.model.objects.len());
                         s.model.objects.push(o);
@@ -306,6 +351,10 @@ impl Editor {
                     for &i in &s.selected {
                         let o = &mut s.model.objects[i];
                         if id == "toggle_printable" {
+                            if let Some(inst) = o.instances.iter_mut().find(|v| Some(v.id) == s.focus) {
+                                inst.printable = !inst.printable;
+                                continue;
+                            }
                             o.printable = !o.printable;
                             for inst in &mut o.instances {
                                 inst.printable = o.printable;
@@ -319,6 +368,26 @@ impl Editor {
                     }
                 }
                 "delete_selected" | "cut" | "delete_all" => {
+                    if id != "delete_all"
+                        && let Some(f) = s.focus()
+                    {
+                        let o = &mut s.model.objects[*s.selected.first().unwrap()];
+                        if let Some(j) = o.volumes.iter().position(|v| v.id == f) {
+                            o.volumes.remove(j);
+                            if !o.volumes.iter().any(|v| v.is_model_part()) {
+                                return Err("Cannot delete the last part".into());
+                            }
+                            s.focus = None;
+                            return Ok(());
+                        }
+                        if o.instances.len() > 1
+                            && let Some(j) = o.instances.iter().position(|v| v.id == f)
+                        {
+                            o.instances.remove(j);
+                            s.focus = None;
+                            return Ok(());
+                        }
+                    }
                     if id == "delete_all" {
                         s.model.objects.clear()
                     } else {
@@ -370,10 +439,18 @@ impl Scene {
         [x + w / 2., y + h / 2., 0.]
     }
     pub fn transform(&mut self, tool: Tool, axis: usize, delta: f64) {
+        let focus = self.focus();
         for &i in &self.selected {
             let o = &mut self.model.objects[i];
-            for inst in &mut o.instances {
-                let t = &mut inst.transform;
+            let part = o.volumes.iter().position(|v| Some(v.id) == focus);
+            let one = o.instances.iter().any(|v| Some(v.id) == focus);
+            let targets = o
+                .instances
+                .iter_mut()
+                .filter(|v| part.is_none() && (!one || Some(v.id) == focus))
+                .map(|v| &mut v.transform)
+                .chain(o.volumes.iter_mut().filter(|v| Some(v.id) == focus).map(|v| &mut v.transform));
+            for t in targets {
                 match tool {
                     Tool::Move => {
                         let mut v = t.offset();
@@ -392,7 +469,7 @@ impl Scene {
                     }
                 }
             }
-            if tool != Tool::Move {
+            if tool != Tool::Move && part.is_none() && !one {
                 o.ensure_on_bed(false);
             }
         }

@@ -18,6 +18,7 @@ pub enum Scope {
     Global,
     Object(ObjectId),
     Part(ObjectId, ObjectId),
+    Layer(ObjectId, usize),
 }
 impl Scope {
     pub fn allows(self, k: &str) -> bool {
@@ -26,17 +27,23 @@ impl Scope {
         match self {
             Self::Global => true,
             Self::Object(_) => REGION.contains(k) || OBJECT.contains(k),
+            Self::Layer(..) => k == "layer_height" || REGION.contains(k),
             Self::Part(..) => REGION.contains(k),
         }
     }
     pub fn resolve(self, s: &Scene) -> Option<(Cow<'_, DynamicConfig>, Cow<'_, DynamicConfig>)> {
         let id = match self {
             Self::Global => return Some((Cow::Borrowed(&s.config), Cow::Borrowed(&s.config))),
-            Self::Object(id) | Self::Part(id, _) => id,
+            Self::Object(id) | Self::Part(id, _) | Self::Layer(id, _) => id,
         };
         let object = s.model.objects.iter().find(|o| o.id == id)?;
         let mut next = s.config.clone();
         next.apply(&object.config, true).ok()?;
+        if let Self::Layer(_, n) = self {
+            let base = next.clone();
+            next.apply(&object.layer_config_ranges.iter().nth(n)?.1, true).ok()?;
+            return Some((Cow::Owned(next), Cow::Owned(base)));
+        }
         if let Self::Part(_, part) = self {
             let base = next.clone();
             next.apply(&object.volumes.iter().find(|v| v.id == part)?.config, true).ok()?;
@@ -47,9 +54,12 @@ impl Scope {
     fn target(self, s: &mut Scene) -> Option<&mut DynamicConfig> {
         let id = match self {
             Self::Global => return Some(&mut s.config),
-            Self::Object(id) | Self::Part(id, _) => id,
+            Self::Object(id) | Self::Part(id, _) | Self::Layer(id, _) => id,
         };
         let object = s.model.objects.iter_mut().find(|o| o.id == id)?;
+        if let Self::Layer(_, n) = self {
+            return object.layer_config_ranges.configs_mut().nth(n);
+        }
         if let Self::Part(_, part) = self {
             return Some(&mut object.volumes.iter_mut().find(|v| v.id == part)?.config);
         }

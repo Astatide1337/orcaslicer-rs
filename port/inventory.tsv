@@ -696,8 +696,8 @@ src/slic3r/GUI/AboutDialog.cpp	433	partial	crates/gui	oracle/app_config,cargo te
 src/slic3r/GUI/AboutDialog.hpp	90	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/ActionRegistry.cpp	1070	todo		
 src/slic3r/GUI/ActionRegistry.hpp	261	todo		
-src/slic3r/GUI/AmsMappingPopup.cpp	2763	todo		
-src/slic3r/GUI/AmsMappingPopup.hpp	583	todo		
+src/slic3r/GUI/AmsMappingPopup.cpp	2763	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
+src/slic3r/GUI/AmsMappingPopup.hpp	583	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
 src/slic3r/GUI/AmsMappingPopupUpdate.cpp	725	todo		
 src/slic3r/GUI/AmsWidgets.cpp	204	todo		
 src/slic3r/GUI/AmsWidgets.hpp	105	todo		
@@ -707,10 +707,10 @@ src/slic3r/GUI/AuiMgr.cpp	114	todo
 src/slic3r/GUI/AuiMgr.hpp	27	todo		
 src/slic3r/GUI/AuiPaneLayout.cpp	22	todo		
 src/slic3r/GUI/AuiPaneLayout.hpp	11	todo		
-src/slic3r/GUI/Auxiliary.cpp	1257	todo		
-src/slic3r/GUI/Auxiliary.hpp	259	todo		
-src/slic3r/GUI/AuxiliaryDataViewModel.cpp	513	todo		
-src/slic3r/GUI/AuxiliaryDataViewModel.hpp	158	todo		
+src/slic3r/GUI/Auxiliary.cpp	1257	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
+src/slic3r/GUI/Auxiliary.hpp	259	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
+src/slic3r/GUI/AuxiliaryDataViewModel.cpp	513	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
+src/slic3r/GUI/AuxiliaryDataViewModel.hpp	158	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
 src/slic3r/GUI/AuxiliaryDialog.cpp	44	todo		
 src/slic3r/GUI/AuxiliaryDialog.hpp	34	todo		
 src/slic3r/GUI/BBLStatusBar.cpp	269	todo		
@@ -963,7 +963,7 @@ src/slic3r/GUI/GUI_AuxiliaryList.cpp	314	todo
 src/slic3r/GUI/GUI_AuxiliaryList.hpp	64	todo		
 src/slic3r/GUI/GUI_Colors.cpp	39	todo		
 src/slic3r/GUI/GUI_Colors.hpp	46	todo		
-src/slic3r/GUI/GUI_Factories.cpp	2878	todo		
+src/slic3r/GUI/GUI_Factories.cpp	2878	partial	crates/gui	oracle/gui/tables.py,oracle/gui/objects.py
 src/slic3r/GUI/GUI_Factories.hpp	218	todo		
 src/slic3r/GUI/GUI_Geometry.cpp	8	todo		
 src/slic3r/GUI/GUI_Geometry.hpp	78	todo		
@@ -971,7 +971,7 @@ src/slic3r/GUI/GUI_Init.cpp	91	todo
 src/slic3r/GUI/GUI_Init.hpp	45	todo		
 src/slic3r/GUI/GUI_ObjectLayers.cpp	483	todo		
 src/slic3r/GUI/GUI_ObjectLayers.hpp	116	todo		
-src/slic3r/GUI/GUI_ObjectList.cpp	7393	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/GUI_ObjectList.cpp	7393	partial	crates/gui	oracle/gui/objects.py,oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/GUI_ObjectList.hpp	556	todo		
 src/slic3r/GUI/GUI_ObjectSettings.cpp	460	todo		
 src/slic3r/GUI/GUI_ObjectSettings.hpp	79	todo		
@@ -986,49 +986,49 @@ src/slic3r/GUI/GUI_Utils.hpp	546	partial	crates/gui	oracle/app_config,cargo test
 src/slic3r/GUI/GUI_UtilsMac.mm	127	todo		
 src/slic3r/GUI/Gizmos/GLGizmoAlignment.cpp	767	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoAlignment.hpp	109	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
-src/slic3r/GUI/Gizmos/GLGizmoAssembly.cpp	203	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/Gizmos/GLGizmoAssembly.cpp	203	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoAssembly.hpp	45	todo		
 src/slic3r/GUI/Gizmos/GLGizmoBase.cpp	551	todo		
 src/slic3r/GUI/Gizmos/GLGizmoBase.hpp	300	todo		
-src/slic3r/GUI/Gizmos/GLGizmoBrimEars.cpp	1238	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
+src/slic3r/GUI/Gizmos/GLGizmoBrimEars.cpp	1238	partial	crates/edit/src/layout.rs,crates/gui/src/operations.rs	oracle/edit/run.sh,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoBrimEars.hpp	208	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
-src/slic3r/GUI/Gizmos/GLGizmoCut.cpp	4166	partial	crates/edit/src/cut.rs	oracle/edit/run.sh
+src/slic3r/GUI/Gizmos/GLGizmoCut.cpp	4166	partial	crates/edit/src/cut.rs,crates/gui/src/gizmo.rs	oracle/edit/run.sh,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoCut.hpp	413	todo		
-src/slic3r/GUI/Gizmos/GLGizmoEmboss.cpp	3912	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/Gizmos/GLGizmoEmboss.cpp	3912	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoEmboss.hpp	249	todo		
-src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.cpp	933	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.cpp	933	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoFdmSupports.hpp	114	todo		
-src/slic3r/GUI/Gizmos/GLGizmoFlatten.cpp	312	partial	crates/edit/src/face.rs	oracle/edit/run.sh
+src/slic3r/GUI/Gizmos/GLGizmoFlatten.cpp	312	partial	crates/edit/src/face.rs,crates/gui/src/gizmo.rs	oracle/edit/run.sh,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoFlatten.hpp	77	partial	crates/edit/src/face.rs	oracle/edit/run.sh
-src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.cpp	416	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.cpp	416	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoFuzzySkin.hpp	66	todo		
-src/slic3r/GUI/Gizmos/GLGizmoMeasure.cpp	2756	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/Gizmos/GLGizmoMeasure.cpp	2756	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoMeasure.hpp	348	todo		
-src/slic3r/GUI/Gizmos/GLGizmoMeshBoolean.cpp	539	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/Gizmos/GLGizmoMeshBoolean.cpp	539	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoMeshBoolean.hpp	104	todo		
-src/slic3r/GUI/Gizmos/GLGizmoMmuSegmentation.cpp	1190	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/Gizmos/GLGizmoMmuSegmentation.cpp	1190	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoMmuSegmentation.hpp	188	todo		
-src/slic3r/GUI/Gizmos/GLGizmoMove.cpp	470	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/Gizmos/GLGizmoMove.cpp	470	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoMove.hpp	93	todo		
-src/slic3r/GUI/Gizmos/GLGizmoPainterBase.cpp	1974	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/Gizmos/GLGizmoPainterBase.cpp	1974	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoPainterBase.hpp	417	todo		
-src/slic3r/GUI/Gizmos/GLGizmoRotate.cpp	784	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/Gizmos/GLGizmoRotate.cpp	784	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoRotate.hpp	221	todo		
-src/slic3r/GUI/Gizmos/GLGizmoSVG.cpp	2317	todo		
+src/slic3r/GUI/Gizmos/GLGizmoSVG.cpp	2317	partial	crates/gui/src/operations.rs	oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoSVG.hpp	206	todo		
-src/slic3r/GUI/Gizmos/GLGizmoScale.cpp	549	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/Gizmos/GLGizmoScale.cpp	549	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoScale.hpp	121	todo		
-src/slic3r/GUI/Gizmos/GLGizmoSeam.cpp	357	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/Gizmos/GLGizmoSeam.cpp	357	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoSeam.hpp	67	todo		
-src/slic3r/GUI/Gizmos/GLGizmoSimplify.cpp	740	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
+src/slic3r/GUI/Gizmos/GLGizmoSimplify.cpp	740	partial	crates/edit/src/simplify.rs,crates/gui/src/gizmo.rs	oracle/edit/run.sh,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoSimplify.hpp	160	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
-src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.cpp	8990	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.cpp	8990	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.hpp	1301	todo		
 src/slic3r/GUI/Gizmos/GLGizmoUtils.cpp	193	todo		
 src/slic3r/GUI/Gizmos/GLGizmoUtils.hpp	40	todo		
 src/slic3r/GUI/Gizmos/GLGizmosCommon.cpp	445	todo		
 src/slic3r/GUI/Gizmos/GLGizmosCommon.hpp	273	todo		
-src/slic3r/GUI/Gizmos/GLGizmosManager.cpp	1580	todo		
+src/slic3r/GUI/Gizmos/GLGizmosManager.cpp	1580	partial	crates/gui/src/gizmo.rs	oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmosManager.hpp	396	todo		
 src/slic3r/GUI/Gizmos/GizmoObjectManipulation.cpp	1559	todo		
 src/slic3r/GUI/Gizmos/GizmoObjectManipulation.hpp	207	todo		
@@ -1038,10 +1038,10 @@ src/slic3r/GUI/GuiColor.cpp	46	todo
 src/slic3r/GUI/GuiColor.hpp	20	todo		
 src/slic3r/GUI/HMS.cpp	753	partial	Codex	crates/device; locale and code lookup replay
 src/slic3r/GUI/HMS.hpp	93	todo		
-src/slic3r/GUI/HMSPanel.cpp	293	todo		
-src/slic3r/GUI/HMSPanel.hpp	87	todo		
-src/slic3r/GUI/HintNotification.cpp	1191	todo		
-src/slic3r/GUI/HintNotification.hpp	145	todo		
+src/slic3r/GUI/HMSPanel.cpp	293	partial	crates/gui/src/device.rs	oracle/gui/flow.py
+src/slic3r/GUI/HMSPanel.hpp	87	partial	crates/gui/src/device.rs	oracle/gui/flow.py
+src/slic3r/GUI/HintNotification.cpp	1191	partial	crates/gui/src/notifications.rs	oracle/gui/tables.py
+src/slic3r/GUI/HintNotification.hpp	145	partial	crates/gui/src/notifications.rs	oracle/gui/tables.py
 src/slic3r/GUI/HttpServer.cpp	461	partial	Codex	crates/hosts; loopback OAuth callback server
 src/slic3r/GUI/HttpServer.hpp	182	todo		
 src/slic3r/GUI/I18N.cpp	15	partial	crates/i18n,crates/gui	oracle/i18n/compare.py
@@ -1142,8 +1142,8 @@ src/slic3r/GUI/MixedFilamentDialog.cpp	1855	todo
 src/slic3r/GUI/MixedFilamentDialog.hpp	186	todo		
 src/slic3r/GUI/ModelMall.cpp	226	todo		
 src/slic3r/GUI/ModelMall.hpp	74	todo		
-src/slic3r/GUI/Monitor.cpp	624	todo		
-src/slic3r/GUI/Monitor.hpp	167	todo		
+src/slic3r/GUI/Monitor.cpp	624	partial	crates/gui/src/device.rs	oracle/gui/flow.py
+src/slic3r/GUI/Monitor.hpp	167	partial	crates/gui/src/device.rs	oracle/gui/flow.py
 src/slic3r/GUI/MonitorBasePanel.cpp	439	todo		
 src/slic3r/GUI/MonitorBasePanel.h	157	todo		
 src/slic3r/GUI/MonitorPage.cpp	31	todo		
@@ -1159,8 +1159,8 @@ src/slic3r/GUI/MultiMachine.cpp	251	todo
 src/slic3r/GUI/MultiMachine.hpp	126	todo		
 src/slic3r/GUI/MultiMachineManagerPage.cpp	776	todo		
 src/slic3r/GUI/MultiMachineManagerPage.hpp	124	todo		
-src/slic3r/GUI/MultiMachinePage.cpp	524	todo		
-src/slic3r/GUI/MultiMachinePage.hpp	117	todo		
+src/slic3r/GUI/MultiMachinePage.cpp	524	partial	crates/gui/src/pages.rs	oracle/gui/tables.py
+src/slic3r/GUI/MultiMachinePage.hpp	117	partial	crates/gui/src/pages.rs	oracle/gui/tables.py
 src/slic3r/GUI/MultiPrintJob.cpp	7	todo		
 src/slic3r/GUI/MultiPrintJob.hpp	10	todo		
 src/slic3r/GUI/MultiSendMachineModel.cpp	38	todo		
@@ -1175,8 +1175,8 @@ src/slic3r/GUI/NetworkTestDialog.cpp	391	todo
 src/slic3r/GUI/NetworkTestDialog.hpp	115	todo		
 src/slic3r/GUI/Notebook.cpp	327	todo		
 src/slic3r/GUI/Notebook.hpp	524	todo		
-src/slic3r/GUI/NotificationManager.cpp	3727	todo		
-src/slic3r/GUI/NotificationManager.hpp	1168	todo		
+src/slic3r/GUI/NotificationManager.cpp	3727	partial	crates/gui/src/notifications.rs	oracle/gui/tables.py
+src/slic3r/GUI/NotificationManager.hpp	1168	partial	crates/gui/src/notifications.rs	oracle/gui/tables.py
 src/slic3r/GUI/OAuthDialog.cpp	93	todo		
 src/slic3r/GUI/OAuthDialog.hpp	38	todo		
 src/slic3r/GUI/OG_CustomCtrl.cpp	1113	todo		
@@ -1251,8 +1251,8 @@ src/slic3r/GUI/ProcessRunner.cpp	259	todo
 src/slic3r/GUI/ProcessRunner.hpp	92	todo		
 src/slic3r/GUI/ProgressStatusBar.cpp	201	todo		
 src/slic3r/GUI/ProgressStatusBar.hpp	72	todo		
-src/slic3r/GUI/Project.cpp	585	todo		
-src/slic3r/GUI/Project.hpp	119	todo		
+src/slic3r/GUI/Project.cpp	585	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
+src/slic3r/GUI/Project.hpp	119	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
 src/slic3r/GUI/ProjectDirtyStateManager.cpp	220	todo		
 src/slic3r/GUI/ProjectDirtyStateManager.hpp	70	todo		
 src/slic3r/GUI/PublishSettingsDialog.cpp	2488	todo		
@@ -1282,7 +1282,7 @@ src/slic3r/GUI/SceneRaycaster.hpp	138	todo
 src/slic3r/GUI/Search.cpp	957	todo		
 src/slic3r/GUI/Search.hpp	278	todo		
 src/slic3r/GUI/SelectMachine.cpp	7272	partial	Codex	crates/device; headless rack-reading and timelapse SD-card preflight checks
-src/slic3r/GUI/SelectMachine.hpp	691	todo		
+src/slic3r/GUI/SelectMachine.hpp	691	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
 src/slic3r/GUI/SelectMachinePop.cpp	1113	todo		
 src/slic3r/GUI/SelectMachinePop.hpp	238	todo		
 src/slic3r/GUI/Selection.cpp	3465	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
@@ -1309,8 +1309,8 @@ src/slic3r/GUI/SlicingProgressNotification.hpp	92	todo
 src/slic3r/GUI/SpeedDialDialog.cpp	547	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/SpeedDialDialog.hpp	79	todo		
 src/slic3r/GUI/StagedBuild.hpp	62	todo		
-src/slic3r/GUI/StatusPanel.cpp	6372	todo		
-src/slic3r/GUI/StatusPanel.hpp	888	todo		
+src/slic3r/GUI/StatusPanel.cpp	6372	partial	crates/gui/src/device.rs	oracle/gui/flow.py
+src/slic3r/GUI/StatusPanel.hpp	888	partial	crates/gui/src/device.rs	oracle/gui/flow.py
 src/slic3r/GUI/StepMeshDialog.cpp	407	todo		
 src/slic3r/GUI/StepMeshDialog.hpp	55	todo		
 src/slic3r/GUI/SurfaceDrag.cpp	739	todo		
