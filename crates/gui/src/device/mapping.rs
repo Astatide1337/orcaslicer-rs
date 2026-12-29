@@ -70,6 +70,9 @@ pub(crate) fn slot_name(ams: i32, slot: i32) -> String {
 pub(super) fn label(t: &Tray) -> String {
     format!("{}  {}  {}", slot_name(t.ams, t.slot), t.filament.material, t.color)
 }
+fn inlet(s: &MachineStatus, ams: i32) -> Option<u8> {
+    s.ams_inventory.stations.get(&ams.to_string())?.switch_input.map(|input| 1 - input)
+}
 fn identity(t: &Tray) -> (&Filament, bool, [bool; 2], i32, i32, &[String]) {
     (&t.filament, t.ready, t.extruders, t.ams, t.slot, &t.colors)
 }
@@ -82,6 +85,9 @@ pub(super) struct Dialog {
     switch: (bool, bool),
     timelapse: bool,
     leveling: bool,
+    sequence: Option<ams_position::Sequence>,
+    times: [f64; 2],
+    advice_open: bool,
 }
 impl Dialog {
     pub(super) fn new(e: &Editor, bundle: Option<&orca_presets::PresetBundle>, s: &MachineStatus) -> Self {
@@ -121,14 +127,90 @@ impl Dialog {
             ),
             timelapse: false,
             leveling: false,
+            sequence: None,
+            times: ["machine_load_filament_time", "machine_unload_filament_time"].map(|key| c.float(key).unwrap_or(0.)),
+            advice_open: false,
             use_ams: trays.iter().any(|t| t.ready),
             trays,
             selected,
         }
     }
+    pub(super) fn load_advice(&mut self, out: &job::Output, e: &Editor) {
+        let plate = e.scene.current;
+        let file = out.path(plate).with_file_name("sliced.gcode.3mf");
+        self.sequence = ams_position::Sequence::read(&file, plate + 1);
+    }
+
+    fn advice(&self, s: &MachineStatus) -> Option<ams_position::Advice> {
+        if !self.use_ams {
+            return None;
+        }
+        let current = self
+            .filaments
+            .iter()
+            .enumerate()
+            .filter_map(|(i, _)| {
+                let tray = self.mapped(i)?;
+                let input = inlet(s, tray.ams)?;
+                Some((i, input))
+            })
+            .collect();
+        self.sequence.as_ref()?.advice(s.has_filament_track_switch, &current, self.times)
+    }
+
+    fn advice_panel(&mut self, ctx: &Context, cat: &Language, s: &MachineStatus, advice: ams_position::Advice) {
+        let response = Modal::new(Id::new("suggested AMS position")).show(ctx, |ui| {
+            ui.set_width(560.);
+            ui.heading(cat.tr("Suggested rearrangement"));
+            let time = ams_position::format_time(advice.seconds);
+            ui.label(cat.tr("Based on the diagram below, rearrange the filaments on the printer for optimal results to save approximately %s.").replace("%s", &time));
+            ui.label(cat.tr("Filament Status:"));
+            ui.strong(cat.tr("Filament Track Switch"));
+            ui.columns(2, |columns| {
+                for (input, ui) in columns.iter_mut().enumerate() {
+                    ui.strong(cat.tr(["Filament Inlet A", "Filament Inlet B"][input]));
+                    ScrollArea::vertical().id_salt(input).max_height(220.).show(ui, |ui| {
+                        for tray in self.trays.iter().filter(|tray| inlet(s, tray.ams) == Some(input as u8)) {
+                            let used = self.selected.iter().any(|&slot| slot == tray.filament.id);
+                            let adjust = advice.moves.keys().any(|&f| self.mapped(f).is_some_and(|t| t.filament.id == tray.filament.id));
+                            let status = if adjust {cat.tr("Position adjustment required")} else if !used {cat.tr("Unused")} else {""};
+                            ui.horizontal(|ui| {
+                                let [r, g, b, a] = tray.filament.rgba;
+                                ui.label(RichText::new("■").color(Color32::from_rgba_unmultiplied(r, g, b, a)));
+                                ui.label(slot_name(tray.ams, tray.slot));
+                                ui.label(if tray.loaded { &tray.filament.material } else { cat.tr("Empty") });
+                                ui.weak(status);
+                            });
+                        }
+                    });
+                }
+            });
+            if advice.moves.is_empty() {
+                ui.label(cat.tr("Summary: This is currently the most suitable position for placement."));
+            } else {
+                ui.label(cat.tr("Summary:"));
+                for (&f, &target) in &advice.moves {
+                    let Some(tray) = self.mapped(f) else { continue };
+                    let text = cat.tr("The No.%d slicing filament is matched to '%s'. Assigning it to '%s' can save printing time.");
+                    let (left, right) = text.split_once("%s").unwrap_or((text, ""));
+                    ui.label(format!("{}{}{}", left.replace("%d", &(f + 1).to_string()), slot_name(tray.ams, tray.slot),
+                        right.replace("%s", cat.tr(["AMS on Filament Inlet A", "AMS on Filament Inlet B"][usize::from(target)]))));
+                }
+                ui.label(cat.tr("*Tips: If you have moved the spool position on the machine, please close this page and re‑match the filament."));
+            }
+            ui.horizontal(|ui| {
+                if ui.button(cat.tr("Refresh")).clicked() {
+                    self.trays = trays(s);
+                }
+                if ui.button(cat.tr("Close")).clicked() { ui.close(); }
+            });
+        });
+        self.advice_open = !response.should_close();
+    }
+
     pub(super) fn current(&self, e: &Editor, s: &MachineStatus) -> bool {
         self.revision == (e.revision, e.scene.current)
-            && self.trays.iter().map(identity).eq(trays(s).iter().map(identity))
+            && (self.advice_open || self.trays.iter().map(identity).eq(trays(s).iter().map(identity)))
     }
     fn mapped(&self, i: usize) -> Option<&Tray> {
         self.trays.iter().find(|t| {
@@ -201,6 +283,13 @@ impl Dialog {
         blacklist: &orca_device::FilamentBlacklist,
         model: &str,
     ) -> (bool, bool) {
+        if self.advice_open {
+            if let Some(advice) = self.advice(s) {
+                self.advice_panel(ctx, cat, s, advice);
+                return (true, false);
+            }
+            self.advice_open = false;
+        }
         let mut open = true;
         let mut print = false;
         let mut cancel = false;
@@ -221,6 +310,18 @@ impl Dialog {
                         ui.label(cat.tr("External spool"));
                     }
                 });
+            }
+            if let Some(advice) = self.advice(s)
+                && advice.seconds >= 1.
+                && !advice.moves.is_empty()
+                && ui
+                    .link(
+                        cat.tr("Recommended filament arrangement saves %s->")
+                            .replace("%s", &ams_position::format_time(advice.seconds)),
+                    )
+                    .clicked()
+            {
+                self.advice_open = true;
             }
             let allowed = self.allowed(s, blacklist, model, |msg| {
                 ui.label(cat.tr(msg));

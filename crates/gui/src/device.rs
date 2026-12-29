@@ -25,6 +25,7 @@ pub trait LanAgent: Send {
     fn media(&mut self, request: &str) -> Result<(), String>;
     fn set_bed(&mut self, temperature: i32, sequence: i32) -> Result<(), String>;
 }
+mod ams_position;
 mod mapping;
 mod media;
 mod multi;
@@ -440,7 +441,9 @@ impl Monitor {
         }
         if let Some((out, e)) = job {
             if request {
-                self.mapping = Some(mapping::Dialog::new(e, bundle, &self.device.status));
+                let mut dialog = mapping::Dialog::new(e, bundle, &self.device.status);
+                dialog.load_advice(out, e);
+                self.mapping = Some(dialog);
             }
             if let Some(mut dialog) = self.mapping.take() {
                 if !dialog.current(e, &self.device.status) {
@@ -459,23 +462,61 @@ impl Monitor {
     }
 }
 impl App {
+    fn compatible_monitor(&self) -> Option<&Monitor> {
+        self.monitor.as_ref().filter(|monitor| {
+            self.settings.bundle.as_ref().is_some_and(|b| {
+                b.vendors.values().flat_map(|v| v.models.values()).any(|model| {
+                    Some(model.name.as_str()) == self.editor.scene.config.string("printer_model")
+                        && model.model_id == monitor.link.printer.dev_type
+                })
+            })
+        })
+    }
+
+    pub(super) fn grouping_printer(&self) -> (bool, bool) {
+        let Some(monitor) = self.compatible_monitor() else { return (false, false) };
+        let status = &monitor.device.status;
+        let stations = &status.ams_inventory.stations;
+        (
+            true,
+            status.has_filament_track_switch
+                && !stations.is_empty()
+                && stations.values().all(|unit| unit.switch_input.is_some()),
+        )
+    }
+
+    pub(super) fn grouping_inventory(&self) -> Option<orca_slicer::print::grouping::AmsSlots> {
+        let trays = self.compatible_monitor()?.sync_trays();
+        Some(std::array::from_fn(|head| {
+            trays
+                .iter()
+                .filter(|tray| tray.ready && tray.extruders[head])
+                .map(|tray| {
+                    let material = &tray.filament.material;
+                    orca_slicer::print::grouping::AmsSlot {
+                        color: format!("#{:08x}", u32::from_be_bytes(tray.filament.rgba)),
+                        material: material.clone(),
+                        tray: mapping::slot_name(tray.ams, tray.slot),
+                        id: tray.filament.filament_id.clone(),
+                        support: material.starts_with("Sup.") || material.ends_with("-S"),
+                    }
+                })
+                .collect()
+        }))
+    }
+
     pub(super) fn device_page(&mut self, ui: &mut Ui) {
         self.lan_picker(ui);
         if self.monitor.is_none() && self.show_moonraker(ui) {
             return;
         }
+        let compatible = self.compatible_monitor().is_some();
         let Some(monitor) = &mut self.monitor else {
             ui.heading(self.tr("Device"));
             ui.label("No LAN transport connected. The proprietary network plugin is not loaded.");
             self.printer_buttons(ui);
             return;
         };
-        let compatible = self.settings.bundle.as_ref().is_some_and(|b| {
-            b.vendors.values().flat_map(|v| v.models.values()).any(|model| {
-                Some(model.name.as_str()) == self.editor.scene.config.string("printer_model")
-                    && model.model_id == monitor.link.printer.dev_type
-            })
-        });
         let job = self
             .output
             .as_ref()
