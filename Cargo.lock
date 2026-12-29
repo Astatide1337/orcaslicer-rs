@@ -644,6 +644,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "draco-core"
+version = "2.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57f956d00cde478ed3d9c47375a265cbdd00205eb431f29ec9fa9ec0cdf51a4d"
+dependencies = [
+ "bytemuck",
+]
+
+[[package]]
 name = "ecolor"
 version = "0.33.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2440,6 +2449,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-calibration"
+version = "2.5.5"
+dependencies = [
+ "flate2",
+ "orca-arrange",
+ "orca-config",
+ "orca-gcode",
+ "orca-geometry",
+ "orca-mesh",
+ "orca-model",
+ "orca-project",
+ "orca-toolpath",
+]
+
+[[package]]
 name = "orca-cli"
 version = "2.5.5"
 dependencies = [
@@ -2489,7 +2513,9 @@ dependencies = [
 name = "orca-export"
 version = "2.5.5"
 dependencies = [
+ "flate2",
  "orca-brim",
+ "orca-calibration",
  "orca-clipper2",
  "orca-config",
  "orca-gcode",
@@ -2667,6 +2693,7 @@ version = "2.5.5"
 dependencies = [
  "bitflags 2.13.2",
  "crc32fast",
+ "draco-core",
  "md5",
  "miniz_oxide 0.8.9",
  "orca-config",
@@ -2677,6 +2704,7 @@ dependencies = [
  "roxmltree",
  "serde",
  "serde_json",
+ "usvg",
  "zip",
 ]
 

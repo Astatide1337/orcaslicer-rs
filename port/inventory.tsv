@@ -235,16 +235,16 @@ src/libslic3r/FlushVolCalc.cpp	133	todo		depends on GenericFlushPredictor and Co
 src/libslic3r/FlushVolCalc.hpp	41	todo		depends on GenericFlushPredictor and ColorSpaceConvert
 src/libslic3r/FlushVolPredictor.cpp	354	todo		
 src/libslic3r/FlushVolPredictor.hpp	53	todo		
-src/libslic3r/Format/3mf.cpp	3377	todo		
-src/libslic3r/Format/3mf.hpp	65	todo		
-src/libslic3r/Format/AMF.cpp	1405	todo		
-src/libslic3r/Format/AMF.hpp	20	todo		
+src/libslic3r/Format/3mf.cpp	3377	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/3mf.hpp	65	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/AMF.cpp	1405	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/AMF.hpp	20	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/AssembleList.cpp	211	partial	crates/project,crates/cli	oracle/cli/assembly.py
 src/libslic3r/Format/AssembleList.hpp	60	partial	crates/project,crates/cli	oracle/cli/assembly.py
 src/libslic3r/Format/AssimpImport.cpp	336	todo		
 src/libslic3r/Format/AssimpImport.hpp	11	todo		
-src/libslic3r/Format/DRC.cpp	192	todo		
-src/libslic3r/Format/DRC.hpp	26	todo		
+src/libslic3r/Format/DRC.cpp	192	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/DRC.hpp	26	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ModelIO.hpp	21	todo		
 src/libslic3r/Format/ModelIO.mm	27	todo		
 src/libslic3r/Format/OBJ.cpp	419	partial	crates/mesh,crates/project	oracle/mesh/run.sh,oracle/formats/compare.py
@@ -255,16 +255,16 @@ src/libslic3r/Format/SL1.cpp	543	partial	crates/sla/src/lib.rs,crates/sla/src/ar
 src/libslic3r/Format/SL1.hpp	73	todo		
 src/libslic3r/Format/STEP.cpp	793	todo		
 src/libslic3r/Format/STEP.hpp	133	todo		
-src/libslic3r/Format/STL.cpp	65	todo		
-src/libslic3r/Format/STL.hpp	21	todo		
-src/libslic3r/Format/ZipperArchiveImport.cpp	156	todo		
-src/libslic3r/Format/ZipperArchiveImport.hpp	56	todo		
+src/libslic3r/Format/STL.cpp	65	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/STL.hpp	21	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/ZipperArchiveImport.cpp	156	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/ZipperArchiveImport.hpp	56	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/bbs_3mf.cpp	10221	todo		
 src/libslic3r/Format/bbs_3mf.hpp	308	todo		
 src/libslic3r/Format/objparser.cpp	971	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/Format/objparser.hpp	143	partial	crates/mesh	oracle/mesh/run.sh
-src/libslic3r/Format/svg.cpp	408	todo		
-src/libslic3r/Format/svg.hpp	10	todo		
+src/libslic3r/Format/svg.cpp	408	partial	crates/project	oracle/formats/tessellation.py
+src/libslic3r/Format/svg.hpp	10	partial	crates/project	oracle/formats/tessellation.py
 src/libslic3r/FramePacer.hpp	64	todo		
 src/libslic3r/GCode/AdaptivePAInterpolator.cpp	120	ported	crates/gcode/src/interpolation.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/AdaptivePAInterpolator.hpp	54	ported	crates/gcode/src/interpolation.rs	oracle/gcode/run.sh
@@ -335,7 +335,7 @@ src/libslic3r/GCode/WipeTower2.cpp	2806	partial	crates/wipetower	oracle/wipetowe
 src/libslic3r/GCode/WipeTower2.hpp	462	partial	crates/wipetower	oracle/wipetower/run.sh
 src/libslic3r/GCode/WipeTowerEstimate.cpp	285	ported	crates/wipetower	oracle/wipetower/run.sh
 src/libslic3r/GCode/WipeTowerEstimate.hpp	73	ported	crates/wipetower	oracle/wipetower/run.sh
-src/libslic3r/GCode.cpp	11845	partial	crates/seams/src/wall.rs,crates/export/src/timelapse.rs	oracle/seams/run.sh oracle/export/compare.py s7; crates/export/src/travel.rs tree retraction; crates/export/src/masses.rs oracle/cli/options.py 3; oracle/export/compare.py s39 timelapse and initial tool
+src/libslic3r/GCode.cpp	11845	partial	crates/seams/src/wall.rs,crates/export/src/timelapse.rs,crates/export/src/calibration.rs	oracle/seams/run.sh oracle/export/compare.py s7; crates/export/src/travel.rs tree retraction; crates/export/src/masses.rs oracle/cli/options.py 3; oracle/export/compare.py s39 timelapse and initial tool; oracle/calibration/compare.py DIR 9200 3 --extended
 src/libslic3r/GCode.hpp	1092	todo		
 src/libslic3r/GCodeReader.cpp	382	ported	crates/gcode/src/reader.rs	oracle/gcode/run.sh
 src/libslic3r/GCodeReader.hpp	217	ported	crates/gcode/src/reader.rs	oracle/gcode/run.sh
@@ -618,8 +618,8 @@ src/libslic3r/VariableWidth.cpp	248	ported	crates/fill	oracle/fill/run.sh,oracle
 src/libslic3r/VariableWidth.hpp	15	ported	crates/fill	oracle/fill/run.sh,oracle/perimeters/classic.sh
 src/libslic3r/Zipper.cpp	155	todo		
 src/libslic3r/Zipper.hpp	95	todo		
-src/libslic3r/calib.cpp	1008	todo		
-src/libslic3r/calib.hpp	398	todo		
+src/libslic3r/calib.cpp	1008	partial	crates/calibration/src/drawing.rs,crates/calibration/src/pattern.rs,crates/export/src/pa_line.rs	oracle/calibration/compare.py DIR 9200 3 --extended
+src/libslic3r/calib.hpp	398	partial	crates/calibration/src/lib.rs	oracle/calibration/compare.py DIR 9200 3 --extended
 src/libslic3r/clonable_ptr.hpp	170	todo		
 src/libslic3r/enum_bitmask.hpp	91	todo		
 src/libslic3r/format.hpp	58	todo		
@@ -1202,7 +1202,7 @@ src/slic3r/GUI/PhysicalPrinterDialog.cpp	847	todo
 src/slic3r/GUI/PhysicalPrinterDialog.hpp	82	todo		
 src/slic3r/GUI/PlateSettingsDialog.cpp	770	todo		
 src/slic3r/GUI/PlateSettingsDialog.hpp	212	todo		
-src/slic3r/GUI/Plater.cpp	24356	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/Plater.cpp	24356	partial	crates/gui,crates/calibration/src/setup.rs,crates/calibration/src/flow.rs,crates/calibration/src/belt.rs	oracle/gui/tables.py,cargo test -p orca-gui; oracle/calibration/compare.py DIR 9200 3 --extended
 src/slic3r/GUI/Plater.hpp	1158	todo		
 src/slic3r/GUI/PluginPermissionValidation.cpp	374	todo		
 src/slic3r/GUI/PluginPermissionValidation.hpp	43	todo		
@@ -1454,8 +1454,8 @@ src/slic3r/GUI/Widgets/WebViewHostDialog.cpp	316	todo
 src/slic3r/GUI/Widgets/WebViewHostDialog.hpp	114	todo		
 src/slic3r/GUI/WipeTowerDialog.cpp	721	todo		
 src/slic3r/GUI/WipeTowerDialog.hpp	82	todo		
-src/slic3r/GUI/calib_dlg.cpp	1891	todo		
-src/slic3r/GUI/calib_dlg.hpp	210	todo		
+src/slic3r/GUI/calib_dlg.cpp	1891	partial	crates/calibration/src/dialog.rs	cargo test -p orca-calibration
+src/slic3r/GUI/calib_dlg.hpp	210	partial	crates/calibration/src/dialog.rs	cargo test -p orca-calibration
 src/slic3r/GUI/dark_mode/IatHook.hpp	97	todo		
 src/slic3r/GUI/dark_mode/UAHMenuBar.hpp	74	todo		
 src/slic3r/GUI/dark_mode/dark_mode.hpp	276	todo		
@@ -1484,7 +1484,7 @@ src/slic3r/Utils/BBLPrinterAgent.hpp	132	todo
 src/slic3r/Utils/Bonjour.cpp	1228	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Bonjour.hpp	301	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/BoostProcessCompat.hpp	23	todo		
-src/slic3r/Utils/CalibUtils.cpp	2075	todo		
+src/slic3r/Utils/CalibUtils.cpp	2075	partial	crates/calibration/src/flow.rs,crates/calibration/src/setup.rs	oracle/calibration/compare.py DIR 9200 3 --extended
 src/slic3r/Utils/CalibUtils.hpp	110	todo		
 src/slic3r/Utils/CloudDeleteQueue.cpp	205	todo		
 src/slic3r/Utils/CloudDeleteQueue.hpp	114	todo		

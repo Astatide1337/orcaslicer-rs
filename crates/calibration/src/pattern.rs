@@ -1,0 +1,319 @@
+//! Plater::_calib_pa_pattern and CalibPressureAdvancePattern in calib.cpp.
+use crate::{
+    Mode, Params, Project, Result,
+    drawing::{BoxStyle, Drawing},
+    setup::{fill, first, set},
+};
+use orca_arrange::{ArrangeParams, Bed, arrange, get_instance_arrange_poly, get_shrink_bedpts};
+use orca_config::{
+    DynamicConfig as Config, FloatOrPercent, Value,
+    cxx::format_g,
+    static_config::{PrintConfig, StaticConfig},
+};
+use orca_gcode::GCodeWriter;
+use orca_geometry::{Point, Scale, Transformation};
+use orca_model::{
+    Model, ModelObject, ModelVolumeType,
+    custom_gcode::{Info, Item, Type},
+};
+use orca_toolpath::Flow;
+use std::f64::consts::FRAC_PI_4;
+use std::fmt::Write;
+
+struct Pattern {
+    n: usize,
+    width: f64,
+    first_width: f64,
+    first: f64,
+    layer: f64,
+    diagonal: f64,
+    spacing: f64,
+    shift: f64,
+    length: f64,
+    frame: f64,
+}
+impl Pattern {
+    fn new(p: &Params, nozzle: f64, first: f64, layer: f64) -> Self {
+        let n = ((p.end - p.start) / p.step + 1.).ceil() as usize;
+        let width = nozzle * 112.5 / 100.;
+        let first_width = nozzle * 140. / 100.;
+        let diagonal = (width - layer * (1. - FRAC_PI_4)) / FRAC_PI_4.sin();
+        let spacing = first_width - first * (1. - FRAC_PI_4);
+        let shift = 2. * spacing + first_width + 1.;
+        let length =
+            n as f64 * (2. * diagonal) + (n - 1) as f64 * (2. + width) + FRAC_PI_4.cos() * 30. + spacing * 3. + shift;
+        let frame = FRAC_PI_4.sin() * 30. * 2.;
+        Self { n, width, first_width, first, layer, diagonal, spacing, shift, length, frame }
+    }
+    fn digits(&self, p: &Params, accel: f64) -> usize {
+        (0..self.n)
+            .step_by(2)
+            .map(|i| p.start + i as f64 * p.step)
+            .chain([accel])
+            .map(|v| format_g(v, 6).len())
+            .max()
+            .unwrap()
+            .min(5)
+    }
+    fn draw(&self, c: &Config, p: &Params, object: &ModelObject, speed: f64, accel: f64) -> Result<Info> {
+        let mut cfg = PrintConfig::default();
+        cfg.apply(c).map_err(|e| e.to_string())?;
+        let z_offset = cfg.z_offset;
+        let hop = first(c, "z_hop")?;
+        let nozzle = first(c, "nozzle_diameter")? as f32;
+        let filament = first(c, "filament_diameter")? as f32;
+        let ratio = first(c, "filament_flow_ratio")?;
+        let e = |width: f64, h: f64| -> Result<f64> {
+            let area = area(width, h, nozzle)?;
+            Ok(area * (ratio as f32 as f64) / (std::f64::consts::PI * (filament as f64 / 2.).powi(2)))
+        };
+        let mut writer = GCodeWriter::new(cfg, vec![0]);
+        writer.bbl = c.string("printer_model").is_some_and(|s| s.starts_with("Bambu Lab"));
+        writer.set_extruder(0);
+        let mut d = Drawing::new(&mut writer, String::new());
+        let bb = object.bounding_box_exact();
+        let x = bb.min[0] - 1.2;
+        let y = bb.max[1] - (FRAC_PI_4.sin() * 30. + bb.size()[1] / 2.);
+        let digits = self.digits(p, accel);
+        let number_height = (3 * digits - 1) as f64;
+        let z = self.first + z_offset;
+        const START: &str = "; start pressure advance pattern for layer\n";
+        const OUTER: &str = "; FEATURE: Outer wall\n";
+        d.text += START;
+        d.travel([x, y], "Move to start XY position");
+        d.text += &d.w.travel_to_z(z, "Move to start Z position", false);
+        d.text += &d.w.set_pressure_advance(p.start, -1);
+        let frame = BoxStyle {
+            width: self.first_width,
+            layer: self.first,
+            e: e(self.first_width, self.first)?,
+            v: 1800.,
+            walls: 3,
+            filled: false,
+        };
+        d.text += OUTER;
+        d.backing([x, y], [self.length, self.frame], frame);
+        d.text += "; FEATURE: Bottom surface\n";
+        d.backing(
+            [x, y + self.frame + self.spacing],
+            [self.length, number_height + self.spacing + 2.],
+            BoxStyle { filled: true, ..frame },
+        );
+        d.text += OUTER;
+        let mut info = Info { mode: orca_model::custom_gcode::Mode::SingleExtruder, gcodes: vec![] };
+        let normal = e(self.width, self.layer)?;
+        for i in 0..4 {
+            let layer = z + i as f64 * self.layer;
+            if i > 0 {
+                d.text += START;
+                d.text += &d.w.travel_to_z(layer, "Move to layer height", false);
+                d.text += &d.w.reset_e(false);
+            }
+            if i == 1 {
+                d.text += &d.w.set_pressure_advance(p.start, -1);
+                d.text += OUTER;
+                let flow = speed * area(self.width, self.layer, nozzle)? * ratio;
+                let labels = (0..self.n)
+                    .step_by(2)
+                    .map(|j| (j, p.start + j as f64 * p.step))
+                    .chain([(self.n + 2, flow), (self.n + 4, accel)]);
+                for (j, value) in labels {
+                    let j = j as f64;
+                    let mut gx = x + self.shift + j * 2. * self.diagonal + j * self.width + j * 2.;
+                    gx += 3. * self.diagonal / 2.;
+                    gx -= (self.width + 4.) / 2.;
+                    d.number([gx, y + self.frame + 1. + self.width], value, self.width, normal, Some(digits));
+                }
+            }
+            let (mut tx, mut ty, mut side) = (x + self.shift, y, 30.);
+            if i == 0 {
+                let inset = self.spacing * 2. + self.first_width * (1. - 1. / 3.);
+                let shrink = inset / FRAC_PI_4.sin();
+                side -= shrink;
+                tx += shrink * FRAC_PI_4.sin();
+                ty += inset;
+            } else {
+                d.text += &d.w.set_acceleration(((accel - 1.) as u32).max(1), false);
+                d.hop([x, y], "Move to starting point", layer + hop, layer);
+                d.line([x, y + self.frame], normal, (speed - 1.).trunc().max(1.) * 60., "Accel/flow trick line");
+                d.text += &d.w.set_acceleration(accel as u32, false);
+            }
+            let (sx, sy) = (tx, ty);
+            d.hop([tx, ty], "Move to pattern start", layer + hop, layer);
+            let feed = if i == 0 { 1800. } else { speed.trunc() * 60. };
+            let amount = if i == 0 { e(self.width, self.first)? } else { normal };
+            for j in 0..self.n {
+                d.text += &d.w.set_pressure_advance(p.start + j as f64 * p.step, -1);
+                d.text += OUTER;
+                for k in 0..3 {
+                    for sign in [1., -1.] {
+                        tx += sign * FRAC_PI_4.cos() * side;
+                        ty += FRAC_PI_4.sin() * side;
+                        d.line([tx, ty], amount, feed, "Print pattern wall");
+                    }
+                    ty = sy;
+                    if k < 2 {
+                        tx += self.diagonal;
+                        d.hop([tx, ty], "Move to start next pattern wall", layer + hop, layer);
+                    } else if j + 1 < self.n {
+                        tx += 2. + self.width;
+                        d.hop([tx, ty], "Move to next pattern", layer + hop, layer);
+                    } else if i < 3 {
+                        d.hop([sx, sy], "Move back to start position", layer + hop, layer);
+                        d.text += &d.w.reset_e(false);
+                    }
+                }
+            }
+            if i == 3 {
+                d.text += &d.w.reset_e(false);
+                d.text += &d.w.set_pressure_advance(p.start, -1);
+            }
+            let _ = writeln!(d.text, "; end pressure advance pattern for layer");
+            info.gcodes.push(Item {
+                print_z: self.first + i as f64 * self.layer,
+                kind: Type::Custom,
+                extruder: 0,
+                color: String::new(),
+                extra: std::mem::take(&mut d.text),
+            });
+        }
+        Ok(info)
+    }
+}
+
+fn area(width: f64, h: f64, nozzle: f32) -> Result<f64> {
+    Flow::new(width as f32, h as f32, nozzle).and_then(Flow::mm3_per_mm).map_err(|e| e.to_string())
+}
+
+pub fn prepare(mut c: Config, p: Params) -> Result<Project> {
+    let nozzle = first(&c, "nozzle_diameter")?;
+    if !nozzle.is_finite() || nozzle <= 0. || c.floats("nozzle_diameter").unwrap().len() != 1 {
+        return Err("PA patterns require one nozzle".into());
+    }
+    if p.speeds.iter().chain(&p.accelerations).any(|v| !v.is_finite() || *v <= 0.) {
+        return Err("Invalid pattern speed or acceleration".into());
+    }
+    let first_height = c.float("initial_layer_print_height").ok_or("Missing initial layer height")?;
+    let layer = c.float("layer_height").ok_or("Missing layer height")?;
+    let pattern = Pattern::new(&p, nozzle, first_height, layer);
+    let fallback = |keys: [&str; 3]| keys.iter().filter_map(|k| first(&c, k).ok()).find(|v| *v != 0.).unwrap_or(0.);
+    let accel =
+        p.accelerations.iter().copied().reduce(f64::max).unwrap_or_else(|| {
+            fallback(["outer_wall_acceleration", "inner_wall_acceleration", "default_acceleration"])
+        });
+    let jerk = fallback(["outer_wall_jerk", "inner_wall_jerk", "default_jerk"]);
+    let mut speeds = p.speeds.clone();
+    let mut accels = p.accelerations.clone();
+    if accels.is_empty() {
+        accels.push(accel);
+    }
+    if speeds.is_empty() {
+        let limit = first(&c, "filament_max_volumetric_speed")? / area(pattern.width, layer, nozzle as f32)?;
+        speeds.push(first(&c, "outer_wall_speed")?.max(100.).min(limit).floor());
+    }
+    if speeds.len() == 1 {
+        fill(&mut c, "outer_wall_speed", speeds[0]);
+    }
+    for key in ["filament_retract_when_changing_layer", "filament_wipe", "wipe", "retract_when_changing_layer"] {
+        fill(&mut c, key, 0.);
+    }
+    fill(&mut c, "outer_wall_acceleration", accel);
+    if crate::dialog::junction(&c) {
+        fill(&mut c, "default_junction_deviation", 0.);
+    } else if first(&c, "default_jerk")? > 0. {
+        for key in
+            ["default_jerk", "outer_wall_jerk", "inner_wall_jerk", "top_surface_jerk", "infill_jerk", "travel_jerk"]
+        {
+            fill(&mut c, key, jerk);
+        }
+    }
+    set(
+        &mut c,
+        &[
+            ("overhang_reverse", "0"),
+            ("precise_z_height", "0"),
+            ("wipe_inward", "0"),
+            ("resonance_avoidance", "0"),
+            ("print_sequence", "by layer"),
+            ("skirt_loops", "0"),
+            ("wall_loops", "3"),
+            ("brim_type", "no_brim"),
+            ("enable_wrapping_detection", "0"),
+        ],
+    )?;
+    fill(&mut c, "initial_layer_speed", 30.);
+    for (key, value) in [("line_width", pattern.width), ("initial_layer_line_width", pattern.first_width)] {
+        c.insert(key, Value::FloatOrPercent(FloatOrPercent::new(value, false)));
+    }
+    let Some(Value::Points(points)) = c.get("printable_area").map(|v| &v.value) else {
+        return Err("Missing printable area".into());
+    };
+    let scale = Scale::Standard;
+    let params = ArrangeParams::default();
+    let pts = points.iter().map(|&[x, y]| Point::new_scale(scale, x, y)).collect::<Vec<_>>();
+    let bounds = orca_geometry::BoundingBox::from_points(&pts, false);
+    let side = 0.1 * scale.unscaled(bounds.size().x.max(bounds.size().y));
+    let mut model = Model::default();
+    let cube = model.add_object();
+    cube.name = "Cube".into();
+    cube.add_volume(orca_mesh::its_make_cube(side, side, side), ModelVolumeType::ModelPart).name = cube.name.clone();
+    cube.translate([-side / 2.; 3]);
+    cube.config.insert("extruder", Value::Int(1));
+    cube.add_instance(Transformation::default());
+    let center = bounds.center();
+    cube.translate_instances([scale.unscaled(center.x), scale.unscaled(center.y), 0.]);
+    cube.ensure_on_bed(false);
+    let digits = pattern.digits(&p, accel);
+    let label = (3 * digits - 1) as f64;
+    let z = first_height + 3. * layer;
+    let resize = |o: &mut ModelObject, size: [f64; 3]| {
+        let raw = o.raw_bounding_box().unwrap().size();
+        o.scale(std::array::from_fn(|i| size[i] / raw[i]));
+    };
+    resize(cube, [pattern.length + 4., pattern.frame + label + 2. + pattern.first_width + 4., z]);
+    let item = get_instance_arrange_poly(cube, &cube.instances[0], scale).map_err(|e| format!("{e:?}"))?;
+    let count = speeds.len().saturating_mul(accels.len());
+    let bed_size = bounds.size();
+    let bed_area = scale.unscaled(bed_size.x) * scale.unscaled(bed_size.y);
+    if count as f64 * pattern.length * pattern.frame > bed_area {
+        return Err("Pressure patterns require multiple plates".into());
+    }
+    let mut items = vec![item; count];
+    let bed = Bed::from_points(get_shrink_bedpts(pts, &params), scale);
+    arrange(&mut items, &[], &bed, &params, &mut ());
+    resize(cube, [5., 5., z]);
+    let prototype = cube.clone();
+    for (idx, item) in items.iter().enumerate() {
+        if item.bed_idx != 0 {
+            return Err("Pressure patterns do not fit on a single plate".into());
+        }
+        let (speed, accel) = (speeds[idx % speeds.len()], accels[idx / speeds.len()]);
+        if idx > 0 {
+            model.objects.push(prototype.duplicate());
+        }
+        let obj = &mut model.objects[idx];
+        obj.name = format!("pa_pattern_{}_{}", speed as i32, accel as i32);
+        for (key, values, value) in [("outer_wall_speed", &speeds, speed), ("outer_wall_acceleration", &accels, accel)]
+        {
+            if values.len() > 1 {
+                obj.config.set(key, Value::Floats(vec![value])).map_err(|e| e.to_string())?;
+            }
+        }
+        obj.instances[0].transform.set_offset([
+            scale.unscaled(item.translation.x) + (-pattern.length / 2. + 2.5 + 1.2),
+            scale.unscaled(item.translation.y) + (-label / 2. - 1.),
+            z / 2.,
+        ]);
+        obj.ensure_on_bed(false);
+        let info = pattern.draw(&c, &p, obj, speed, accel)?;
+        if idx == 0 {
+            model.custom_gcode = info;
+        } else {
+            for (layer, other) in model.custom_gcode.gcodes.iter_mut().zip(info.gcodes) {
+                layer.extra += &other.extra;
+            }
+        }
+    }
+    model.plates_custom_gcodes.insert(0, model.custom_gcode.clone());
+    Ok(Project { model, settings: c, mode: Some(Mode::PressurePattern), params: p })
+}

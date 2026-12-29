@@ -151,6 +151,24 @@ fn load(mode: &str, path: &Path) -> std::io::Result<Project> {
             }
             Ok(p)
         }
+        "svg" => load_svg(path).map(|model| Project { model, ..Default::default() }),
+        "zipper" => {
+            let a = read_zipper_archive(path, &[".ini", ".png"], &["preview"])?;
+            let (config, _) = extract_profile(&a, &mut Default::default())?;
+            for (key, data) in a.entries {
+                print!("@entry {key} ");
+                for b in data {
+                    print!("{b:02x}");
+                }
+                println!();
+            }
+            Ok(Project { config, ..Default::default() })
+        }
+        "drc" => {
+            let mut p = Project::default();
+            load_drc(&mut p.model, path)?;
+            Ok(p)
+        }
         "amf" => load_amf(path).map(|v| v.0),
         "prusa" => load_3mf(path, true),
         _ => load_bbs_3mf(
@@ -166,6 +184,25 @@ fn main() {
             Ok(p) => {
                 print!("{}", dump(&p));
                 if let Some(path) = args.get(2) {
+                    if args.get(3).is_some_and(|a| a == "prusa") {
+                        let mut model = p.model;
+                        for o in &mut model.objects {
+                            if o.instances.is_empty() {
+                                o.add_instance(Transformation::default());
+                            }
+                        }
+                        std::fs::write(path, store_3mf(&model, Path::new(path), false).unwrap()).unwrap();
+                        continue;
+                    }
+                    if args.get(3).is_some_and(|a| a == "drc") {
+                        let mesh = &p.model.objects[0].volumes[0].mesh;
+                        std::fs::write(
+                            path,
+                            store_drc(mesh, args[4].parse().unwrap(), args[5].parse().unwrap()).unwrap(),
+                        )
+                        .unwrap();
+                        continue;
+                    }
                     if matches!(args[1].as_str(), "obj" | "stl") {
                         let mesh = &p.model.objects[0].volumes[0].mesh;
                         store_obj(mesh, std::fs::File::create(format!("{path}.obj")).unwrap()).unwrap();
@@ -198,24 +235,25 @@ fn main() {
     }
 }
 
+#[cfg(test)]
+fn entries(data: &[u8]) -> Vec<(String, Vec<u8>)> {
+    use std::io::Read;
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(data)).unwrap();
+    (0..z.len())
+        .map(|i| {
+            let mut f = z.by_index(i).unwrap();
+            let mut b = Vec::new();
+            f.read_to_end(&mut b).unwrap();
+            (f.name().unwrap().into_owned(), b)
+        })
+        .collect()
+}
 #[test]
 fn reference_split_project() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/split.3mf");
     let p = load("bbs", &path).unwrap();
     assert_eq!(dump(&p), include_str!("fixtures/split.txt"));
     let bytes = store_bbs_3mf(&p, SaveStrategy::ZIP64).unwrap();
-    fn entries(data: &[u8]) -> Vec<(String, Vec<u8>)> {
-        use std::io::Read;
-        let mut z = zip::ZipArchive::new(std::io::Cursor::new(data)).unwrap();
-        (0..z.len())
-            .map(|i| {
-                let mut f = z.by_index(i).unwrap();
-                let mut b = Vec::new();
-                f.read_to_end(&mut b).unwrap();
-                (f.name().unwrap().into_owned(), b)
-            })
-            .collect()
-    }
     assert_eq!(entries(&bytes), entries(include_bytes!("fixtures/saved.3mf")));
 }
 
@@ -363,4 +401,31 @@ fn assembly_paint_matches_reference() {
         actual.push_str(&dump(&p).replace(folder.to_str().unwrap(), ""));
         assert_eq!(actual, expected);
     }
+}
+
+#[test]
+fn reference_draco() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    let p = load("drc", &folder.join("vertices.drc")).unwrap();
+    assert_eq!(dump(&p).replace(folder.to_str().unwrap(), ""), include_str!("fixtures/draco.txt"));
+    let obj = load("obj", &folder.join("vertices.obj")).unwrap();
+    assert_eq!(
+        store_drc(&obj.model.objects[0].volumes[0].mesh, 12, 0).unwrap(),
+        include_bytes!("fixtures/vertices.drc")
+    );
+}
+
+#[test]
+fn reference_prusa_mesh_export() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    let mut model = load("obj", &folder.join("vertices.obj")).unwrap().model;
+    model.objects[0].add_instance(Transformation::default());
+    let bytes = store_3mf(&model, Path::new("vertices.3mf"), false).unwrap();
+    assert_eq!(entries(&bytes), entries(include_bytes!("fixtures/vertices.3mf")));
+}
+
+#[test]
+fn zipper_layer_height_requires_existing_settings() {
+    let archive = ZipperArchive { config: "layerHeight=0.1\n".into(), ..Default::default() };
+    assert!(extract_profile(&archive, &mut Default::default()).is_err());
 }
