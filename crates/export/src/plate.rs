@@ -150,16 +150,8 @@ fn first_layer_islands(print: &Print) -> Result<Vec<Polygon>> {
 
 fn check_ported(print: &Print) -> Result<()> {
     let c = &print.settings.config;
-    let full = &print.settings.full_config;
     let missing = [
-        (
-            print.settings.has_wipe_tower()
-                && by_object(c)
-                && print.objects.iter().map(|o| o.instances.len()).sum::<usize>() > 1,
-            "Prime towers for objects that print one after another",
-        ),
         (c.is_imex, "Printing with several gantries"),
-        (full.has_bed_exclude_volumes(), "Bed exclusion volumes"),
         (!c.slicing_pipeline_plugin.is_empty(), "Slicing pipeline plugins"),
     ];
     missing.iter().find(|m| m.0).map_or(Ok(()), |m| Err(Error::Unported(m.1)))
@@ -515,6 +507,56 @@ impl Plate {
         walls.iter().map(outline).collect()
     }
 
+    /// Brim.cpp and ExclusionVolumeGeometry.cpp: resolve the first wall's
+    /// physical nozzles at layer zero. Unknown assignments need every obstacle.
+    fn brim_exclusions(&self, print: &Print) -> Vec<Vec<orca_config::bed::BedExcludeRegion>> {
+        let settings = &print.settings;
+        if !settings.full_config.has_bed_exclude_volumes() {
+            return vec![vec![]; print.objects.len()];
+        }
+        let c = &settings.config;
+        let exclusions = settings.full_config.get_bed_excluded_regions_by_extruder();
+        (0..print.objects.len())
+            .map(|i| {
+                let owner = self.first_wall_filament(print, i).saturating_sub(1) as u32;
+                let ids = orca_config::mixer::expand_mixed_filaments(
+                    &[owner],
+                    &c.filament_is_mixed,
+                    &c.filament_mixed_components,
+                );
+                let heads: Option<Vec<_>> = ids
+                    .into_iter()
+                    .map(|id| {
+                        let f = id as usize;
+                        settings
+                            .nozzle_groups
+                            .as_ref()
+                            .and_then(|g| {
+                                let map = if g.moves { g.layers.first()? } else { &g.map };
+                                g.nozzles.get(*map.get(f)?).map(|n| n.extruder)
+                            })
+                            .or_else(|| {
+                                orca_config::bed::bed_exclusion_extruder_for_filament(
+                                    f,
+                                    &c.filament_map,
+                                    c.filament_map_mode,
+                                    settings.is_bbl_printer,
+                                    settings.nozzle_groups.is_some(),
+                                    exclusions.len(),
+                                )
+                            })
+                    })
+                    .collect();
+                exclusions
+                    .iter()
+                    .enumerate()
+                    .filter(|(e, _)| heads.as_ref().is_none_or(|h| h.is_empty() || h.contains(e)))
+                    .flat_map(|(_, rs)| rs.iter().cloned())
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
     fn make_brim(&self, print: &Print) -> Result<brim::Brim> {
         let settings = &print.settings;
         let (c, scale) = (&settings.config, settings.scale);
@@ -541,6 +583,7 @@ impl Plate {
                 o.layers[0].regions.iter().map(expolygons).collect()
             })
             .collect();
+        let per_object = self.brim_exclusions(print);
         let objects: Vec<_> = print
             .objects
             .iter()
@@ -571,7 +614,7 @@ impl Plate {
                 adhesion: material::adhesion(settings, o),
                 max_speed: speeds.max_for(&o.model.config),
                 beds: &beds,
-                exclusions: &[],
+                exclusions: &per_object[i],
             })
             .collect();
         let plate = brim::Plate {

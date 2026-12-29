@@ -81,6 +81,8 @@ impl Exporter<'_> {
         z: Option<f64>,
     ) -> Result<()> {
         Self::check_filament(change, filament)?;
+        let before_xy = self.capture_xy();
+        let begin = out.len();
         let (c, frame) = (self.c, self.frame());
         let full = &self.print.settings.full_config;
         let place = |p: Place| if change.priming { p } else { frame.apply(p) };
@@ -204,6 +206,7 @@ impl Exporter<'_> {
         }
         self.leave_tower(out, change, end, !goes_down, layer_z);
         self.crossing.external_once = true;
+        self.sync_xy(before_xy, &out[begin..]);
         Ok(())
     }
 
@@ -298,6 +301,8 @@ impl Exporter<'_> {
         z: Option<f64>,
     ) -> Result<()> {
         Self::check_filament(change, filament)?;
+        let before_xy = self.capture_xy();
+        let begin = out.len();
         let filament = filament.expect("this type of tower always prints with a filament");
         let old = self.filament();
         let (c, frame) = (self.c, self.frame());
@@ -397,6 +402,7 @@ impl Exporter<'_> {
             change_gcode.push_str(&command);
         }
 
+        self.sync_xy(before_xy, &change_gcode);
         let mut arrival = String::new();
         let to = object_point(self, change_start);
         const TRAVEL: &str = "Move to start pos";
@@ -464,6 +470,7 @@ impl Exporter<'_> {
             self.retract(out, false, false, lift, true, ExtrusionRole::None);
         }
         self.crossing.external_once = true;
+        self.sync_xy(before_xy, &out[begin..]);
         Ok(())
     }
 }
