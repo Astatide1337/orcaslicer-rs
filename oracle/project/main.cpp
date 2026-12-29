@@ -79,6 +79,8 @@ int main(int argc, char **argv) {
 #ifdef FORMATS
                       mode == "paint" ? load_obj(path.c_str(), &m, info, msg) && paint(m, info)
                     : mode == "drc" ? load_drc(path.c_str(), &m)
+                    : mode == "step-coarse" ? (m = Model::read_from_step(path, LoadStrategy::LoadModel, nullptr, nullptr, nullptr, 0.05, 0.3, false), true)
+                    : mode == "step-split" ? (m = Model::read_from_step(path, LoadStrategy::LoadModel, nullptr, nullptr, nullptr, 0.003, 0.5, true), true)
                     : mode == "step" ? (m = Model::read_from_step(path, LoadStrategy::LoadModel, nullptr, nullptr, nullptr, 0.003, 0.5, false), true)
                     : mode == "scene" ? scene_samples(path,m,false)
                     : mode == "scene-paint" ? scene_samples(path,m,true)
