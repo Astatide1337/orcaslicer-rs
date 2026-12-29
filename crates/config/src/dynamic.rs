@@ -123,7 +123,23 @@ impl DynamicConfig {
     /// Replaces the value of a defined option, creating it when needed.
     pub fn set(&mut self, key: &str, value: Value) -> Result<(), ConfigError> {
         let option = self.get_or_create(key).ok_or_else(|| ConfigError::UnknownOption(key.into()))?;
-        option.set(&ConfigOption::from(value))
+        let value = match (option.option_type(), value) {
+            (OptionType::Float, Value::Int(value)) => Value::Float(f64::from(value)),
+            (OptionType::FloatOrPercent, Value::Int(value)) => {
+                Value::FloatOrPercent(FloatOrPercent { value: f64::from(value), percent: false })
+            }
+            (OptionType::FloatOrPercent, Value::Float(value)) => {
+                Value::FloatOrPercent(FloatOrPercent { value, percent: false })
+            }
+            (OptionType::String, Value::Int(value)) => Value::String(value.to_string()),
+            (OptionType::String, Value::Float(value)) => Value::String(ostream_f64(value)),
+            (_, value) => value,
+        };
+        let value = ConfigOption::from(value);
+        if option.option_type() != value.option_type() {
+            return Err(ConfigError::BadType(format!("Invalid value type for option {key}")));
+        }
+        option.set(&value)
     }
 
     pub fn string(&self, key: &str) -> Option<&str> {

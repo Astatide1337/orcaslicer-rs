@@ -20,6 +20,7 @@ pub mod nlohmann;
 pub mod option;
 pub mod placeholder;
 pub mod platform;
+pub mod plugins;
 pub mod rules;
 pub mod static_config;
 pub mod text;

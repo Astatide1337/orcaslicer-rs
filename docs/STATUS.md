@@ -121,6 +121,14 @@ The Rust integration suite `cargo test --release -p orca-export --test upstream_
 
 All 61 active cases in upstream `test_fill.cpp` have Rust coverage. The pinned C++ `fff_print_tests '[Fill]'` passed 41,109 assertions. Run `cargo test --release -p orca-export --test upstream_fff fill::` for the 65 Rust tests that cover path geometry, spiral inset walls, smoothing, rotation, adaptive density, bridge anchors, modifier flow in exported G-code and gap-fill order. Run `cargo test --release -p orca-fill adaptive::multi::upstream_fill` for the two adaptive cubic junction tests. The reference disables its adjusted-solid-distance case and one solid-surface section.
 
+Run `cargo test -p orca-config -p orca-presets --test upstream_config` for 64 Rust tests porting 79 active `test_config.cpp` scenarios. The unauthored physical-extruder map at line 2018 has coverage in `effective_map_idex_ghost_color_regression_guard` and the `rules.txt` replays. The pinned file has 82 active cases and one disabled case.
+
+- Line 322 is a C++ cereal archive round-trip for the dynamic config class.
+- Line 659 is the commented-out JSON serialization scenario.
+- Line 773 injects invalid UTF-8 into a C++ string. Rust config strings require UTF-8. The file-preservation case at line 783 uses a non-finite vector value to trigger a Rust serialization error.
+- Line 1639 covers Rust value equality, declaration order and lookup. The C++ member addresses, comparison operator and class hashes have no equivalent on these Rust types.
+- Lines 1720 and 1754 exercise equivalent option application. The C++ `apply_to` dispatch checks concern its class hierarchy.
+
 The following `test_print.cpp` scenarios were skipped because their C++ APIs have no Rust counterpart:
 
 | Upstream line | Scenario | Rust difference |

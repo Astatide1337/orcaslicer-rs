@@ -229,3 +229,31 @@ impl DynamicConfig {
         (0..count).map(of_filament).collect()
     }
 }
+
+/// Whether the flush matrix or a multiplier disables a transition between
+/// two distinct filaments used on the plate. Filament IDs are one-based.
+pub fn has_zero_flush_volume_for_used_filaments(matrix: &[f64], multipliers: &[f64], used_filaments: &[i32]) -> bool {
+    if used_filaments.len() < 2 || multipliers.is_empty() || !matrix.len().is_multiple_of(multipliers.len()) {
+        return false;
+    }
+    let block_len = matrix.len() / multipliers.len();
+    let row_len = block_len.isqrt();
+    if row_len < 2 || row_len * row_len != block_len {
+        return false;
+    }
+
+    let mut used: Vec<_> = used_filaments
+        .iter()
+        .filter_map(|&id| {
+            let id = usize::try_from(id).ok()?;
+            (1..=row_len).contains(&id).then(|| id - 1)
+        })
+        .collect();
+    used.sort_unstable();
+    used.dedup();
+    used.len() >= 2
+        && (multipliers.contains(&0.)
+            || matrix.chunks_exact(block_len).any(|block| {
+                used.iter().any(|&from| used.iter().any(|&to| from != to && block[from * row_len + to] == 0.))
+            }))
+}
