@@ -7,6 +7,7 @@ use std::{collections::BTreeSet, path::Path};
 
 #[derive(Clone)]
 pub struct Scene {
+    pub details: crate::pages::Details,
     pub calibration: Option<(orca_calibration::Mode, orca_calibration::Params)>,
     pub original: Option<std::sync::Arc<project::Project>>,
     pub artwork: Option<std::sync::Arc<crate::bed::Artwork>>,
@@ -24,6 +25,7 @@ impl Default for Scene {
         Self {
             calibration: None,
             original: None,
+            details: Default::default(),
             artwork: None,
             model: Model::default(),
             config,

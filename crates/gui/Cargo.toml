@@ -9,6 +9,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["png","jpeg","webp"] }
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 eframe = { version = "0.33", default-features = false, features = ["wgpu", "x11", "wayland", "default_fonts"] }
 wgpu = { version = "27", default-features = false, features = ["vulkan", "gles", "wgsl"] }
 glam = "0.30"

@@ -1,5 +1,6 @@
 //! Editor settings (AppConfig.cpp). The caller supplies the data directory.
 use super::*;
+use orca_config::enums::{BedType, ConfigEnum};
 use serde::Serialize;
 
 #[derive(Debug)]
@@ -199,6 +200,39 @@ const CURVE: &str = "filament_mixed_gradient_curve";
 const FLUSH: [&str; 3] = ["flush_multiplier", "flush_volumes_matrix", "flush_volumes_vector"];
 
 impl PresetBundle {
+    /// `Preset::get_default_bed_type`
+    pub fn default_bed_type(&self, config: &DynamicConfig) -> BedType {
+        let name = config.string("default_bed_type").unwrap_or_default();
+        if name.is_empty() {
+            let model = config.string("printer_model").unwrap_or_default();
+            let mut models = self.vendors.values().flat_map(|v| v.models.values());
+            let id = models.find(|m| m.name == model).map_or("", |m| &m.model_id);
+            return if matches!(id, "BL-P001" | "BL-P002" | "C13") { BedType::Pc } else { BedType::Pei };
+        }
+        let number = || {
+            let digits: String = name.trim_start().chars().take_while(char::is_ascii_digit).collect();
+            digits.parse().ok()
+        };
+        let known = BedType::MAP.value(name).filter(|v| *v > 0).or_else(number);
+        known.filter(|v| *v > 0).and_then(BedType::from_i32).unwrap_or(BedType::Pei)
+    }
+
+    /// PresetBundle::load_selections starts from the selected machine after the wizard.
+    pub fn restore_bed(&mut self, app: &AppConfig) -> Result<()> {
+        let printer = self.printers.selected()?;
+        let saved = app.settings["orca_presets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|item| field(item, "machine") == printer.name)
+            .and_then(|row| field(row, "curr_bed_type").parse::<i32>().ok())
+            .filter(|v| *v > 0)
+            .and_then(BedType::from_i32);
+        let bed = saved.unwrap_or_else(|| self.default_bed_type(&printer.config));
+        self.project_config.set("curr_bed_type", Value::Enum(bed.to_i32()))?;
+        Ok(())
+    }
+
     /// PresetBundle::export_selections keeps separate snapshots for each printer.
     pub fn export_selections(&self, app: &mut AppConfig) -> Result<()> {
         use serde_json::json;
@@ -280,9 +314,6 @@ impl PresetBundle {
             field(row, "extruder_ams_count").split(',').filter(|s| !s.is_empty()).map(str::to_owned).collect();
         let n = self.filament_names.len();
         let c = &mut self.project_config;
-        if let Ok(bed @ 1..=6) = field(row, "curr_bed_type").parse::<i32>() {
-            c.insert("curr_bed_type", Value::Enum(bed));
-        }
         for key in FLUSH {
             let s = field(row, key);
             if !s.is_empty() {
@@ -321,6 +352,7 @@ impl PresetBundle {
             c.insert(key, Value::Ints(vec![default; n]));
         }
         self.select_printer(name)?;
+        self.restore_bed(app)?;
         let physical = field(presets, "physical_printer");
         self.physical_printers.select(physical.strip_suffix(".ini").unwrap_or(physical));
         Ok(())
@@ -341,6 +373,11 @@ fn restore_per_printer_slots() -> Result<()> {
     )?;
     b.load_selections(&app)?;
     assert_eq!(b.filament_names, ["F", "G"]);
+    assert_eq!(b.project_config.get("curr_bed_type").unwrap().serialize()?, "High Temp Plate");
+    let mut overridden = AppConfig::parse(&app.encode(false)?)?;
+    overridden.settings["orca_presets"][0]["curr_bed_type"] = "4".into();
+    b.load_selections(&overridden)?;
+    assert_eq!(b.full_config_secure()?.get("curr_bed_type").unwrap().serialize()?, "Textured PEI Plate");
     assert_eq!(b.project_config.floats("flush_volumes_matrix").unwrap(), [0., 101., 222., 0.]);
     let mut saved = AppConfig::default();
     b.export_selections(&mut saved)?;

@@ -200,3 +200,12 @@ forms. Build catalog.cpp with ORCA_REFERENCE_WX=1 and reference_program.sh,
 and the Rust example with `cargo build -p orca-i18n --example catalog`.
 Unmatched dynamic messages remain in English. OS locale selection, numeric
 formatting and complex-script shaping have not been compared with wxWidgets.
+
+### Home and Project
+
+Home opens recent projects with embedded covers. Project edits model details
+and attachments. Multi-device uses local printers and tasks when enabled.
+Cloud task history and the embedded web views are absent. Build the reference
+probe with `oracle/reference_program.sh oracle/gui/pages.cpp /tmp/pages-ref`
+and run `ORCA_PAGES_REF=/tmp/pages-ref cargo test --release -p orca-gui project_details_and_auxiliaries`
+to compare every uncompressed file in the edited cube project.

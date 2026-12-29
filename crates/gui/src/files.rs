@@ -43,6 +43,9 @@ impl Files {
         let path = path.canonicalize().unwrap_or_else(|_| path.into());
         self.recent.retain(|p| p != &path);
         self.recent.insert(0, path);
+        self.save_recent(data)
+    }
+    pub fn save_recent(&mut self, data: Option<&Path>) -> orca_presets::Result<()> {
         if let Some(data) = data {
             let config = data.join("OrcaSlicer.conf");
             let mut app = AppConfig::load(&config)?;
@@ -76,6 +79,7 @@ impl App {
     pub fn remember_project(&mut self, path: &Path) {
         self.files.project = Some(path.into());
         self.files.saved = self.editor.revision;
+        self.pages.covers.remove(&path.canonicalize().unwrap_or_else(|_| path.into()));
         if let Err(e) = self.files.remember(self.settings.profiles.data.as_deref(), path) {
             self.message = e.to_string();
         }

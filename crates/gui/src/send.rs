@@ -99,6 +99,18 @@ fn input(ui: &mut Ui, c: &mut DynamicConfig, key: &str, label: &str) {
     });
 }
 impl Printers {
+    pub fn tasks(&self, ui: &mut Ui, finished: bool) {
+        Grid::new("Tasks").striped(true).show(ui, |ui| {
+            for row in self.jobs.iter().filter(|r| r.file.is_none() == finished) {
+                ui.label(&row.host);
+                ui.label(&row.name);
+                ui.label(row.status);
+                ui.label(format!("{}%", row.progress));
+                ui.label(&row.message);
+                ui.end_row();
+            }
+        });
+    }
     fn persist(
         &mut self,
         dir: &Path,

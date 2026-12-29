@@ -7,6 +7,7 @@ mod fields;
 mod filaments;
 mod files;
 mod job;
+mod pages;
 mod preview;
 mod profiles;
 mod render;
@@ -48,6 +49,7 @@ pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
             }
             cc.egui_ctx.set_fonts(fonts);
             let mut app = App::new(root);
+            app.home = inputs.is_empty();
             let startup_error = app.start_profiles(data).err().map(|e| e.to_string());
             for path in inputs {
                 app.load(Path::new(path));
@@ -85,6 +87,7 @@ struct App {
     printers: send::Printers,
     preview: preview::Tab,
     home: bool,
+    pages: pages::Pages,
     keys: bool,
     files: files::Files,
     message: String,
@@ -112,6 +115,7 @@ impl App {
             printers: Default::default(),
             preview: Default::default(),
             home: false,
+            pages: Default::default(),
             keys: false,
             files: Default::default(),
             message: String::new(),
@@ -354,14 +358,15 @@ impl App {
         let bg = if self.dark { Color32::from_rgb(45, 45, 48) } else { Color32::from_rgb(59, 68, 70) };
         TopBottomPanel::top("tabs").frame(Frame::NONE.fill(bg).inner_margin(5)).show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
+                let multi = self.pages.multi;
                 for (name, icon) in std::iter::once(("Home", "tab_home_active")).chain(
                     include_str!("tabs.tsv")
                         .lines()
                         .filter_map(|l| l.split_once('\t'))
-                        .filter(|(n, _)| !matches!(*n, "Design" | "Multi-device" | "Device (Web)")),
+                        .filter(|(n, _)| !matches!(*n, "Design" | "Device (Web)") && (*n != "Multi-device" || multi)),
                 ) {
                     let active = if self.home {
-                        "Home"
+                        self.pages.selected.unwrap_or("Home")
                     } else if self.preview.active {
                         "Preview"
                     } else {
@@ -376,12 +381,19 @@ impl App {
                     if name == active {
                         b = b.fill(ui.visuals().selection.bg_fill);
                     }
-                    if ui.add_enabled(matches!(name, "Home" | "Prepare" | "Preview" | "Device"), b).clicked() {
+                    if ui
+                        .add_enabled(
+                            matches!(name, "Home" | "Project" | "Multi-device" | "Prepare" | "Preview" | "Device"),
+                            b,
+                        )
+                        .clicked()
+                    {
                         if name == "Device" {
                             self.device(ctx);
                             continue;
                         }
-                        self.home = name == "Home";
+                        self.home = matches!(name, "Home" | "Project" | "Multi-device");
+                        self.pages.selected = self.home.then_some(name);
                         self.preview.active = name == "Preview";
                     }
                 }
@@ -683,15 +695,11 @@ impl App {
         }
         CentralPanel::default().show(ctx, |ui| {
             if self.home {
-                ui.vertical_centered(|ui| {
-                    ui.add_space(60.);
-                    ui.heading("OrcaSlicer");
-                    for (id, label) in [("new_project", "New Project"), ("open_project", "Open Project")] {
-                        if ui.button(self.tr(label)).clicked() {
-                            self.action(id, ctx);
-                        }
-                    }
-                });
+                match self.pages.selected {
+                    Some("Project") => self.project_page(ui),
+                    Some("Multi-device") => self.multiple(ui),
+                    _ => self.homepage(ui),
+                }
             } else if self.preview.active {
                 self.show_preview(ui, rs);
             } else {

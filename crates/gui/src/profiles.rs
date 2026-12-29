@@ -66,6 +66,9 @@ impl Settings {
         let Some(b) = &self.bundle else { return Ok(()) };
         let path = data.join("OrcaSlicer.conf");
         let mut app = AppConfig::load(&path)?;
+        if let Some(v) = b.project_config.get("curr_bed_type") {
+            app.settings["app"]["curr_bed_type"] = v.get_int()?.to_string().into();
+        }
         b.export_selections(&mut app)?;
         app.settings["presets"]["physical_printer"] = b.physical_printers.selected_full_name().into();
         app.save(&path)
@@ -89,6 +92,10 @@ impl Settings {
         let mut models = app.settings["models"].as_array().cloned().unwrap_or_default();
         models.push(serde_json::json!({"vendor":vendor,"model":model,"nozzle_diameter":variant}));
         app.settings["models"] = models.into();
+        b.restore_bed(&app)?;
+        if let Some(v) = b.project_config.get("curr_bed_type") {
+            app.settings["app"]["curr_bed_type"] = v.get_int()?.to_string().into();
+        }
         b.export_selections(&mut app)?;
         app.settings["presets"]["physical_printer"] = b.physical_printers.selected_full_name().into();
         for id in ["OrcaFilamentLibrary", vendor] {
@@ -175,6 +182,8 @@ impl App {
         self.settings.profiles.data = Some(data.clone());
         self.preview.restore(&data)?;
         let app = AppConfig::load(&data.join("OrcaSlicer.conf"))?;
+        let multi = &app.settings["app"]["enable_multi_machine"];
+        self.pages.multi = multi == true || multi == "true" || multi == "1";
         if let Some(lang) = app.settings["app"]["language"].as_str().filter(|v| !v.is_empty()) {
             self.cat = orca_i18n::Language::load(&self.root, lang)?;
         }
@@ -292,6 +301,9 @@ impl App {
         match switch.kind {
             Kind::Machine => {
                 b.select_printer(&switch.name)?;
+                if let Some(dir) = &self.settings.profiles.data {
+                    b.restore_bed(&AppConfig::load(&dir.join("OrcaSlicer.conf"))?)?;
+                }
                 if let Some(full) = switch.physical {
                     b.physical_printers.select(&full);
                 } else {

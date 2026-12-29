@@ -185,3 +185,22 @@ names = re.findall(r'\(View::(\w+), "(\w+)"\)', preview)
 if not cpp_views or cpp_views != [(key, view) for view, key in names]:
     sys.exit('Saved preview view types differ')
 print('Slider dimensions, scale, thumb radius, brand, both canvas colours and', len(names), 'saved view names matched')
+
+project = (gui / 'Project.cpp').read_text()
+details = (out / 'pages/project.rs').read_text()
+pages = (out / 'pages.rs').read_text()
+for name, key in [('FOLDERS', 's_default_folders'), ('LICENSES', 'license_list')]:
+    source = project.split(key + ' = {', 1)[1].split('};', 1)[0]
+    expected = re.findall(r'"([^"]+)"', re.sub(r'//.*', '', source))
+    actual = re.findall(r'"([^"]+)"', details.split('const ' + name, 1)[1].split('];', 1)[0])
+    if not expected or actual != expected:
+        sys.exit(f'{name} differ: {expected} / {actual}')
+tabs = re.findall(r'm_tabpanel->AddPage\(\w+, _L\("([^"]+)"', (gui / 'MultiMachinePage.cpp').read_text())
+if not tabs or str(tabs).replace("'", '"') not in pages:
+    sys.exit('Multi-device tab order differs')
+home = (gui.parents[2] / 'resources/web/homepage/index.html').read_text()
+for label in ['Recent', 'OrcaCloud', 'Wiki', 'New Project', 'Open Project', 'Recently opened', 'Clear all',
+              'Remove', 'Open Containing Folder']:
+    if f'>{label}<' not in home or f'"{label}"' not in pages:
+        sys.exit(f'Homepage differs: {label}')
+print('Project folders and licences, Multi-device order and Home labels matched')

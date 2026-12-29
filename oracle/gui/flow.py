@@ -4,6 +4,7 @@ Requires the pinned release resources linked at target/resources, Xvfb, XTest
 and ImageMagick. Never inject input into the caller's display.
 """
 import ctypes
+import json
 import os
 import re
 import zipfile
@@ -94,6 +95,12 @@ def drive():
             until(lambda: (root / 'OrcaSlicer/OrcaSlicer.conf').is_file())
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_PAGES'):
+                click(522, 42)
+                capture('project')
+                click(45, 42)
+                capture('home')
+                return
             if os.environ.get('ORCA_GUI_ARCHIVE'):
                 click(45, 95)
                 time.sleep(.7)
@@ -147,6 +154,10 @@ def drive():
             job, = root.glob('orca-gui-*/plate_1.gcode')
             snapshot = job.with_name('project.3mf')
             with zipfile.ZipFile(snapshot) as project:
+                settings = json.loads(project.read('Metadata/project_settings.config'))
+                # Preset::get_default_bed_type, A1 0.4 machine preset (model N2S).
+                if settings['curr_bed_type'] != 'High Temp Plate':
+                    raise RuntimeError('Wizard bed differs from Preset.cpp')
                 ticks = project.read('Metadata/custom_gcode_per_layer.xml')
                 if b'type="0"' not in ticks or b'color="#' not in ticks:
                     raise RuntimeError('Missing color change in project')

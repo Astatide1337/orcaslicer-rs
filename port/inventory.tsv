@@ -707,10 +707,10 @@ src/slic3r/GUI/AuiMgr.cpp	114	todo
 src/slic3r/GUI/AuiMgr.hpp	27	todo		
 src/slic3r/GUI/AuiPaneLayout.cpp	22	todo		
 src/slic3r/GUI/AuiPaneLayout.hpp	11	todo		
-src/slic3r/GUI/Auxiliary.cpp	1257	todo		
-src/slic3r/GUI/Auxiliary.hpp	259	todo		
-src/slic3r/GUI/AuxiliaryDataViewModel.cpp	513	todo		
-src/slic3r/GUI/AuxiliaryDataViewModel.hpp	158	todo		
+src/slic3r/GUI/Auxiliary.cpp	1257	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
+src/slic3r/GUI/Auxiliary.hpp	259	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
+src/slic3r/GUI/AuxiliaryDataViewModel.cpp	513	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
+src/slic3r/GUI/AuxiliaryDataViewModel.hpp	158	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
 src/slic3r/GUI/AuxiliaryDialog.cpp	44	todo		
 src/slic3r/GUI/AuxiliaryDialog.hpp	34	todo		
 src/slic3r/GUI/BBLStatusBar.cpp	269	todo		
@@ -1159,8 +1159,8 @@ src/slic3r/GUI/MultiMachine.cpp	251	todo
 src/slic3r/GUI/MultiMachine.hpp	126	todo		
 src/slic3r/GUI/MultiMachineManagerPage.cpp	776	todo		
 src/slic3r/GUI/MultiMachineManagerPage.hpp	124	todo		
-src/slic3r/GUI/MultiMachinePage.cpp	524	todo		
-src/slic3r/GUI/MultiMachinePage.hpp	117	todo		
+src/slic3r/GUI/MultiMachinePage.cpp	524	partial	crates/gui/src/pages.rs	oracle/gui/tables.py
+src/slic3r/GUI/MultiMachinePage.hpp	117	partial	crates/gui/src/pages.rs	oracle/gui/tables.py
 src/slic3r/GUI/MultiPrintJob.cpp	7	todo		
 src/slic3r/GUI/MultiPrintJob.hpp	10	todo		
 src/slic3r/GUI/MultiSendMachineModel.cpp	38	todo		
@@ -1251,8 +1251,8 @@ src/slic3r/GUI/ProcessRunner.cpp	259	todo
 src/slic3r/GUI/ProcessRunner.hpp	92	todo		
 src/slic3r/GUI/ProgressStatusBar.cpp	201	todo		
 src/slic3r/GUI/ProgressStatusBar.hpp	72	todo		
-src/slic3r/GUI/Project.cpp	585	todo		
-src/slic3r/GUI/Project.hpp	119	todo		
+src/slic3r/GUI/Project.cpp	585	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
+src/slic3r/GUI/Project.hpp	119	partial	crates/gui/src/pages/project.rs	oracle/gui/tables.py
 src/slic3r/GUI/ProjectDirtyStateManager.cpp	220	todo		
 src/slic3r/GUI/ProjectDirtyStateManager.hpp	70	todo		
 src/slic3r/GUI/PublishSettingsDialog.cpp	2488	todo		

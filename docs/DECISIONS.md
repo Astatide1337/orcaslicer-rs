@@ -381,3 +381,16 @@ angle arc, distance endpoints, and initialized assembly fields. The
 transform fields in AssemblyAction are uninitialized in get_assembly_action.
 The plane boundary extractor returns no boundary for rings needing curve
 fitting. Callers can also supply explicit world-space edges.
+
+### Native project pages
+
+Use the local homepage labels and desktop file actions. Store edits to 3MF
+metadata and Auxiliaries in the scene history, retaining unrelated members.
+Opening an attachment writes a temporary file with an allowed extension and
+uses the Linux desktop opener. Multi-device shows configured physical
+printers and the local queue, without a cloud task service.
+
+PresetBundle::load_selections selects the printer's default bed after the
+wizard, then prefers its saved override. Both CLI and desktop use the same
+lookup. Updating the typed option in place preserves the enum map needed to
+write the bed name in project_settings.config.
