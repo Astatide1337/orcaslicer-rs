@@ -1010,7 +1010,7 @@ src/slic3r/GUI/Gizmos/GLGizmoMmuSegmentation.cpp	1190	partial	crates/gui	oracle/
 src/slic3r/GUI/Gizmos/GLGizmoMmuSegmentation.hpp	188	todo		
 src/slic3r/GUI/Gizmos/GLGizmoMove.cpp	470	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoMove.hpp	93	todo		
-src/slic3r/GUI/Gizmos/GLGizmoPainterBase.cpp	1974	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
+src/slic3r/GUI/Gizmos/GLGizmoPainterBase.cpp	1974	partial	crates/gui,crates/gui/src/painting.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoPainterBase.hpp	417	todo		
 src/slic3r/GUI/Gizmos/GLGizmoRotate.cpp	784	partial	crates/gui,crates/gui/src/gizmo.rs	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoRotate.hpp	221	todo		
@@ -1020,7 +1020,7 @@ src/slic3r/GUI/Gizmos/GLGizmoScale.cpp	549	partial	crates/gui,crates/gui/src/giz
 src/slic3r/GUI/Gizmos/GLGizmoScale.hpp	121	todo		
 src/slic3r/GUI/Gizmos/GLGizmoSeam.cpp	357	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoSeam.hpp	67	todo		
-src/slic3r/GUI/Gizmos/GLGizmoSimplify.cpp	740	partial	crates/edit/src/simplify.rs,crates/gui/src/gizmo.rs	oracle/edit/run.sh,oracle/gui/gizmos.py
+src/slic3r/GUI/Gizmos/GLGizmoSimplify.cpp	740	partial	crates/edit/src/simplify.rs,crates/gui/src/gizmo.rs	oracle/edit/run.sh,oracle/gui/gizmos.py,cargo test -p orca-gui
 src/slic3r/GUI/Gizmos/GLGizmoSimplify.hpp	160	partial	crates/edit/src/simplify.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.cpp	8990	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui,oracle/gui/gizmos.py
 src/slic3r/GUI/Gizmos/GLGizmoTextureDisplacement.hpp	1301	todo		

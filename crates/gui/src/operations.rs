@@ -506,4 +506,20 @@ mod tests {
         assert!(e.scene.model.objects[0].brim_points.is_empty());
         Ok(())
     }
+
+    #[test]
+    fn text_from_font_creates_engraving() -> Result<(), String> {
+        let mut e = Editor::default();
+        e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
+        let font = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(font.path(), FontDefinitions::default().font_data["Hack"].font.as_ref()).unwrap();
+        let op = Operation::Text { font: font.path().into(), value: "A".into(), size: 5., depth: 1., negative: true };
+        let top = e.scene.model.objects[0].raw_mesh_bounding_box().max[2];
+        e.edit(|s| op.apply(s, 0, 0))?;
+        let v = &e.scene.model.objects[0].volumes[1];
+        assert_eq!(v.kind, orca_model::ModelVolumeType::NegativeVolume);
+        assert!(!v.mesh.indices().is_empty());
+        assert!((v.transform.offset()[2] + f64::from(v.mesh.bounds().0[2]) - (top - 1.)).abs() < 0.0001);
+        Ok(())
+    }
 }

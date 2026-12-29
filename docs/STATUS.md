@@ -268,3 +268,6 @@ G-code export hooks. Requires Python 3.11+ with tomllib. Run
 `python3 oracle/plugins/check.py REFERENCE` for the original Echo and Duo
 fixtures. Geometry mutation, printer agents, page and texture capabilities,
 cloud services, automatic dependencies and auditing remain open.
+Prepare supports direct simplify counts, height-range triangle splitting and a
+primary-button Enforce/Block choice. GUI tests reopen a canvas-painted 3MF and
+check engraving and undo.

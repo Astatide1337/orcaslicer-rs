@@ -583,3 +583,8 @@ The slicer child reports lifecycle boundaries over its existing private
 progress pipe. These are notifications only. No Python process owns live
 geometry and the worker never sees a C++ pointer. OS process separation
 does not constrain a trusted script's filesystem or network access.
+
+Keep the integrated Prepare tools and their reference secondary-button and
+Shift bindings. The primary button also accepts an explicit Block state. In
+Simplify only recompute the count when the ratio or volume changes, so a
+typed integer survives subsequent frames even when the percentage rounds.
