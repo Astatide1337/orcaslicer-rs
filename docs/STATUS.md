@@ -261,3 +261,6 @@ Reset parts returns to the plane cut. Connector and groove modes use their own c
 
 Paint section view clips with a camera-aligned plane. Reset direction follows
 the new camera orientation. Caps use the sliced contours with negative holes.
+
+Assembly View supports independent instance selection and feature measurements
+at the assembled ratio. The exploded preview leaves plate transforms unchanged.

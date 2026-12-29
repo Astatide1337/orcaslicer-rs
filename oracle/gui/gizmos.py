@@ -94,3 +94,11 @@ for token in ('mo->instance_bounding_box(active_inst).radius()', 'm_clp_ratio * 
 if 'normal = -wxGetApp().plater()->get_camera().get_dir_forward()' not in canvas:
     sys.exit('Section camera orientation changed')
 print('Section radius, ratio, cap colour and camera direction checked')
+
+measure = (src/'GLGizmoMeasure.cpp').read_text()
+volume = (gui/'3DScene.cpp').read_text()
+if ('abs(m_parent.get_explosion_ratio() - 1.0f) < 1e-2 && selection.volumes_count() > 0' not in measure
+        or 'm.translate(ofs2ass + volofs2obj)' not in volume
+        or '##ratio_slider", &m_explosion_ratio, 1.0f, 3.0f' not in canvas):
+    sys.exit("Assembly view controls or volume translation changed")
+print('Assembly ratio, measurement activation and local translation checked')

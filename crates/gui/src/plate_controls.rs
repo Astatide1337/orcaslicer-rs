@@ -31,8 +31,42 @@ pub(super) struct Panels {
     pub request: Option<usize>,
     draft: Option<Plate>,
     pub assembly: bool,
-    explode: f32,
+    projection: Assembly,
 }
+fn assembly_scene(source: &scene::Scene, ratio: f32) -> scene::Scene {
+    let mut out = source.clone();
+    out.focus = None;
+    out.selected.clear();
+    out.model.objects.clear();
+    for object in &source.model.objects {
+        for instance in &object.instances {
+            let mut o = object.clone();
+            o.instances = vec![instance.clone()];
+            let (pose, offset) = instance.assemble.unwrap_or((instance.transform, [0.; 3]));
+            o.instances[0].transform = pose;
+            for v in &mut o.volumes {
+                let t = v.transform;
+                let d = std::array::from_fn(|i| (offset[i] + t.offset()[i]) * f64::from(ratio - 1.));
+                v.transform.set_offset(t.transform_point(d));
+            }
+            out.model.objects.push(o);
+        }
+    }
+    out
+}
+#[derive(Default)]
+struct Assembly {
+    ratio: f32,
+    revision: u64,
+    scene: Option<scene::Scene>,
+    measure: Option<Box<gizmo::Gizmo>>,
+}
+impl Assembly {
+    fn can_measure(&self) -> bool {
+        (self.ratio - 1.).abs() < 1e-2 && self.scene.as_ref().is_some_and(|s| !s.selected.is_empty())
+    }
+}
+
 struct Plate {
     index: usize,
     revision: u64,
@@ -194,53 +228,98 @@ impl App {
             });
             if ui.add_enabled(available, Button::new(cat.tr("Assembly View"))).clicked() {
                 self.prepare.panels.assembly = true;
+                self.prepare.panels.projection = Assembly { ratio: 1., ..Default::default() };
                 self.view = None;
                 ui.close();
             }
         });
     }
     pub(super) fn assembly(&mut self, ui: &mut Ui, rs: Option<&RenderState>) {
+        let a = &mut self.prepare.panels.projection;
+        if a.revision != self.editor.revision || a.scene.is_none() {
+            a.revision = self.editor.revision;
+            a.measure = None;
+            a.scene = Some(assembly_scene(&self.editor.scene, a.ratio));
+            self.view = None;
+        }
+        let mut leave = false;
         ui.horizontal(|ui| {
-            ui.heading(self.tr("Assembly View"));
+            ui.heading(self.cat.tr("Assembly View"));
+            if ui.add(Slider::new(&mut a.ratio, 1.0..=3.).text(self.cat.tr("Explosion ratio"))).changed() {
+                a.scene = Some(assembly_scene(&self.editor.scene, a.ratio));
+                a.measure = None;
+                self.view = None;
+            }
             if ui
-                .add(Slider::new(&mut self.prepare.panels.explode, 0.0..=3.).text(self.cat.tr("Explosion ratio")))
-                .changed()
+                .add_enabled(a.can_measure(), Button::new(self.cat.tr("Measure")).selected(a.measure.is_some()))
+                .clicked()
             {
-                self.view = None;
+                let s = a.scene.as_ref().unwrap();
+                a.measure = if a.measure.is_some() {
+                    None
+                } else {
+                    gizmo::Gizmo::new("gizmo_measure", s, *s.selected.first().unwrap()).map(Box::new)
+                };
             }
-            if ui.button(self.tr("Return")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-                self.prepare.panels.assembly = false;
-                self.view = None;
-                self.fit = true;
-            }
+            leave = ui.button(self.cat.tr("Return")).clicked();
         });
-        if !self.prepare.panels.assembly {
+        if ui.input(|i| i.key_pressed(Key::Escape)) && a.measure.take().is_none() {
+            leave = true;
+        }
+        if leave {
+            *a = Assembly::default();
+            self.prepare.panels.assembly = false;
+            self.view = None;
+            self.fit = true;
             return;
         }
+        let s = a.scene.as_mut().unwrap();
         let (rect, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
-        let s = &self.editor.scene;
         self.camera.navigate(ui, &r, s, &mut self.fit, &mut self.previous_size, &self.desktop);
+        let m = self.camera.matrix(V2::new(rect.width(), rect.height()));
+        if r.clicked()
+            && let Some(pos) = r.interact_pointer_pos()
+        {
+            let p = (pos - rect.center()) / rect.size();
+            let hit = gizmo::pick(s, m, V2::new(2. * p.x, -2. * p.y));
+            if let Some(tool) = &mut a.measure {
+                if let Some(h) = hit
+                    && s.selected.contains(&h.object)
+                    && let Err(e) = tool.select(s, h)
+                {
+                    self.message = e;
+                }
+            } else {
+                if !ui.input(|i| i.modifiers.command) {
+                    s.selected.clear();
+                }
+                if let Some(h) = hit
+                    && !s.selected.insert(h.object)
+                {
+                    s.selected.remove(&h.object);
+                }
+                self.view = None;
+            }
+        }
         if let Some(rs) = rs {
             if self.view.as_ref().is_none_or(|v| v.revision != self.editor.revision) {
-                let mut a = s.clone();
-                a.selected.clear();
-                a.focus = None;
-                for o in &mut a.model.objects {
-                    for i in &mut o.instances {
-                        if let Some((t, d)) = i.assemble {
-                            i.transform = t;
-                            i.translate(d.map(|x| x * f64::from(self.prepare.panels.explode)));
-                        }
-                    }
-                    for v in &mut o.volumes {
-                        let t = &mut v.transform;
-                        t.set_offset(t.offset().map(|x| x * (1. + f64::from(self.prepare.panels.explode))));
-                    }
-                }
-                self.view = Some(Arc::new(render::View::build(rs, &a, self.editor.revision, false, false, None)));
+                self.view = Some(Arc::new(render::View::build(rs, s, self.editor.revision, false, false, None)));
             }
-            if let Some(view) = &self.view {
-                view.paint(rs, ui.painter(), rect, self.camera.matrix(V2::new(rect.width(), rect.height())), None);
+            self.view.as_ref().unwrap().paint(rs, ui.painter(), rect, m, None);
+        }
+        if let Some(tool) = &mut a.measure {
+            tool.draw_picks(&ui.painter_at(rect), |p| {
+                let v = m.project_point3(glam::DVec3::from(p).as_vec3());
+                rect.center() + vec2(v.x, -v.y) * rect.size() * 0.5
+            });
+            let mut open = true;
+            Window::new(self.cat.tr("Measure")).open(&mut open).show(ui.ctx(), |ui| {
+                if let Err(e) = tool.controls(ui, s) {
+                    self.message = e;
+                }
+            });
+            if !open {
+                a.measure = None;
             }
         }
     }
@@ -248,6 +327,32 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn projected_selection_is_independent() -> Result<(), String> {
+        let mut e = Editor::default();
+        e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
+        let obj = &mut e.scene.model.objects[0];
+        let original = obj.instances[0].transform;
+        let mut pose = original;
+        pose.set_offset([10., 20., 30.]);
+        obj.instances[0].assemble = Some((pose, [1., 2., 3.]));
+        obj.volumes[0].transform =
+            orca_geometry::assemble_transform([2., 0., 0.], [0., 0., std::f64::consts::FRAC_PI_2], [1.; 3], [1.; 3]);
+        let mut a = Assembly { ratio: 1., scene: Some(assembly_scene(&e.scene, 1.)), ..Default::default() };
+        assert!(!a.can_measure());
+        a.scene.as_mut().unwrap().selected.insert(0);
+        assert!(a.can_measure());
+        a.ratio = 1.1;
+        assert!(!a.can_measure());
+        let s = assembly_scene(&e.scene, 2.);
+        let o = &s.model.objects[0];
+        let origin = o.instances[0].transform.compose(o.volumes[0].transform).offset();
+        for (x, y) in origin.into_iter().zip([10., 23., 33.]) {
+            assert!((x - y).abs() < 1e-9, "{origin:?}");
+        }
+        assert_eq!(e.scene.model.objects[0].instances[0].transform, original);
+        Ok(())
+    }
     #[test]
     fn plate_round_trip() -> Result<(), String> {
         let mut e = Editor::default();

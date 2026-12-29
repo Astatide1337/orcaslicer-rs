@@ -373,7 +373,16 @@ impl Gizmo {
         }
         Ok(())
     }
-    fn select(&mut self, s: &Scene, h: Hit) -> Result<(), String> {
+    pub(super) fn draw_picks(&self, painter: &Painter, project: impl Fn([f64; 3]) -> Pos2) {
+        let positions: Vec<_> = self.picks.iter().map(|p| project(p.hit.world.transform_point(p.hit.local))).collect();
+        for &p in &positions {
+            painter.circle_filled(p, 4., Color32::YELLOW);
+        }
+        if let [a, b] = positions.as_slice() {
+            painter.line_segment([*a, *b], Stroke::new(2., Color32::YELLOW));
+        }
+    }
+    pub(super) fn select(&mut self, s: &Scene, h: Hit) -> Result<(), String> {
         let mesh = &s.model.objects[h.object].volumes[h.volume].mesh;
         let feature = if self.points {
             Picked::Point(h.world.transform_point(h.local))
@@ -387,7 +396,7 @@ impl Gizmo {
         self.picks.push(Selection { hit: h, feature });
         Ok(())
     }
-    fn controls(&mut self, ui: &mut Ui, s: &Scene) -> Result<bool, String> {
+    pub(super) fn controls(&mut self, ui: &mut Ui, s: &Scene) -> Result<bool, String> {
         let o = &s.model.objects[self.selected];
         match self.id {
             "gizmo_cut" => {
@@ -692,13 +701,7 @@ impl App {
                 Stroke::new(1.5, Color32::WHITE),
             ));
         }
-        let positions: Vec<_> = g.picks.iter().map(|p| project(p.hit.world.transform_point(p.hit.local))).collect();
-        for &p in &positions {
-            painter.circle_filled(p, 4., Color32::YELLOW);
-        }
-        if let [a, b] = positions.as_slice() {
-            painter.line_segment([*a, *b], Stroke::new(2., Color32::YELLOW));
-        }
+        g.draw_picks(&painter, project);
         let mut open = !ui.input(|i| i.key_pressed(Key::Escape));
         let title = tools().find(|t| t.0 == g.id).unwrap().1;
         let mut apply = false;
