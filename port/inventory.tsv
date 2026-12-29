@@ -241,8 +241,8 @@ src/libslic3r/Format/AMF.cpp	1405	partial	crates/project	oracle/formats/archives
 src/libslic3r/Format/AMF.hpp	20	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/AssembleList.cpp	211	partial	crates/project,crates/cli	oracle/cli/assembly.py
 src/libslic3r/Format/AssembleList.hpp	60	partial	crates/project,crates/cli	oracle/cli/assembly.py
-src/libslic3r/Format/AssimpImport.cpp	336	partial	crates/project	oracle/formats/scene.py
-src/libslic3r/Format/AssimpImport.hpp	11	partial	crates/project	oracle/formats/scene.py
+src/libslic3r/Format/AssimpImport.cpp	336	partial	crates/project	oracle/formats/scene.py,oracle/formats/scenes.py,oracle/formats/materials.py
+src/libslic3r/Format/AssimpImport.hpp	11	partial	crates/project	oracle/formats/scene.py,oracle/formats/scenes.py,oracle/formats/materials.py
 src/libslic3r/Format/DRC.cpp	192	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/DRC.hpp	26	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ModelIO.hpp	21	todo		
