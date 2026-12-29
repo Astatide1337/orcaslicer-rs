@@ -102,6 +102,18 @@ def drive():
                     client.sendall((json.dumps({'print': data}) + '\n').encode())
                 report('RUNNING')
             time.sleep(4)
+            class WindowAttributes(ctypes.Structure):
+                # Xlib.h XWindowAttributes. A titled window may not yet be mapped.
+                _fields_ = [
+                    ('x', ctypes.c_int), ('y', ctypes.c_int), ('width', ctypes.c_int),
+                    ('height', ctypes.c_int), ('border', ctypes.c_int), ('depth', ctypes.c_int),
+                    ('visual', ctypes.c_void_p), ('root', ctypes.c_ulong),
+                    ('gravity_and_backing', ctypes.c_int * 4), ('planes', ctypes.c_ulong),
+                    ('pixel', ctypes.c_ulong), ('save_under', ctypes.c_int), ('colormap', ctypes.c_ulong),
+                    ('installed', ctypes.c_int), ('map_state', ctypes.c_int),
+                    ('masks', ctypes.c_long * 3), ('override', ctypes.c_int), ('screen', ctypes.c_void_p),
+                ]
+
             # Xvfb has no window manager to assign keyboard focus.
             x.XDefaultRootWindow.restype = ctypes.c_ulong
             window = ctypes.c_ulong(x.XDefaultRootWindow(display))

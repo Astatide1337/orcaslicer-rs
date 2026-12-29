@@ -611,3 +611,13 @@ Keep the integrated Prepare tools and their reference secondary-button and
 Shift bindings. The primary button also accepts an explicit Block state. In
 Simplify only recompute the count when the ratio or volume changes, so a
 typed integer survives subsequent frames even when the percentage rounds.
+
+### Preview estimates and tool marker
+
+Preview uses the processor estimate for the selected time mode, including
+preparation. All plates adds each estimate into a float accumulator as in
+GCodeViewer. Prefer the exported cost when present and compute a fallback
+from the four volume categories for standalone files. Summing rounded file
+costs can differ from summing the original in-memory print costs. The tool
+arrow uses the original 32 sectors, vertex normals and depth mask. Its
+lighting and overlay pixels have no exact comparison yet.

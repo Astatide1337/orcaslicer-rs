@@ -320,6 +320,8 @@ impl App {
     pub fn show_preview(&mut self, ui: &mut Ui, rs: Option<&RenderState>) {
         let state = if self.preview.controls.one_layer { "on" } else { "off" };
         let mode = if self.dark { "_dark" } else { "" };
+        self.preview.controls.tick_icons = ["im_gcode_pause", "im_gcode_custom", "im_slider_delete"]
+            .map(|name| self.icon(name).map(|icon| icon.fit_to_exact_size(Vec2::splat(14.))));
         self.preview.controls.lock_icon =
             self.icon(&format!("one_layer_{state}{mode}")).map(|icon| icon.fit_to_exact_size(Vec2::splat(33.6)));
         let tab = &mut self.preview;
@@ -480,7 +482,7 @@ mod tests {
         };
         key(Key::C);
         key(Key::Home);
-        assert!(app.preview.controls.show_text);
+        assert!(app.preview.controls.show_text && app.preview.controls.show_marker);
         let frame = app.preview.data.frame(&app.preview.controls.settings);
         assert_eq!(frame.visible[1], frame.enabled[0]);
         assert!(!app.enabled("export_sliced_file"));
