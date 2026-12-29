@@ -230,6 +230,7 @@ impl CallbackTrait for Draw {
     }
 }
 
+#[cfg(test)]
 pub fn pick(scene: &Scene, m: Mat4, point: Vec2) -> Option<usize> {
     crate::painting::hit(scene, m, point).map(|h| h.object)
 }

@@ -113,10 +113,38 @@ impl App {
                             } else {
                                 o.name.clone()
                             };
-                            let response = ui.selectable_label(
-                                scene.selected.contains(&i),
-                                if o.printable { label } else { format!("⊘ {label}") },
-                            );
+                            let response = ui
+                                .horizontal(|ui| {
+                                    let filament = o.config.int("extruder").unwrap_or(1).max(1);
+                                    let color = scene
+                                        .config
+                                        .strings("filament_colour")
+                                        .and_then(|v| v.get(filament as usize - 1))
+                                        .map_or("#26A69A", String::as_str);
+                                    let [r, g, b, _] = orca_config::flush::parse_color4(color);
+                                    let fg = if 299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b) > 128000 {
+                                        Color32::BLACK
+                                    } else {
+                                        Color32::WHITE
+                                    };
+                                    ui.menu_button(
+                                        RichText::new(filament.to_string())
+                                            .background_color(Color32::from_rgb(r, g, b))
+                                            .color(fg),
+                                        |ui| {
+                                            if !scene.selected.contains(&i) {
+                                                scene.selected = [i].into();
+                                            }
+                                            scene.focus = None;
+                                            choices.filament(ui, &self.cat, scene);
+                                        },
+                                    );
+                                    ui.selectable_label(
+                                        scene.selected.contains(&i) && scene.focus().is_none(),
+                                        if o.printable { label } else { format!("⊘ {label}") },
+                                    )
+                                })
+                                .inner;
                             if response.clicked() || response.secondary_clicked() {
                                 scene.focus = None;
                                 self.prepare.object_focus = true;

@@ -9,6 +9,7 @@ mod filaments;
 mod files;
 mod job;
 mod links;
+mod object_rules;
 mod operations;
 mod painting;
 mod prepare;

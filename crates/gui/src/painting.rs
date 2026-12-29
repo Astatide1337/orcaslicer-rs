@@ -26,7 +26,7 @@ pub(super) fn facets(v: &ModelVolume, channel: Option<PaintChannel>) -> &FacetsA
 pub(super) struct Hit {
     pub object: usize,
     volume: usize,
-    instance: usize,
+    pub instance: usize,
     facet: usize,
     pub world: Vec3,
     eye: Vec3,

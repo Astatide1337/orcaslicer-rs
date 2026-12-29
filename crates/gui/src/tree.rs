@@ -1,10 +1,10 @@
 //! Object list commands use the editor's transaction boundary, including imports.
 use super::*;
+use object_rules::step;
 use orca_config::{DynamicConfig, Value};
 use orca_edit::ObjectEdit;
 use orca_model::{ModelObject, ModelVolumeType as Kind, ObjectId};
 use scene::Scene;
-use std::f64::consts::TAU;
 const SHAPES: [&str; 6] = ["Cube", "Cylinder", "Sphere", "Cone", "Disc", "Torus"];
 const KINDS: [(&str, Kind); 5] = [
     ("Add Part", Kind::ModelPart),
@@ -14,9 +14,6 @@ const KINDS: [(&str, Kind); 5] = [
     ("Add Support Enforcer", Kind::SupportEnforcer),
 ];
 
-pub(super) fn step(radius: f64) -> f64 {
-    (2. * (1. - (0.002 / radius).min(1.)).acos()).clamp(TAU / 720., TAU / 16.)
-}
 fn primitive(name: &str, [x, y, z]: [f64; 3]) -> orca_mesh::IndexedTriangleSet {
     use orca_mesh::*;
     let r = x / 2.;
@@ -258,12 +255,7 @@ impl Choices {
             count > 1 && scene.selected.iter().all(|&i| scene.model.objects[i].cut_id.is_none()),
             Action::Assemble(false),
         );
-        self.item(
-            ui,
-            cat.tr("Merge").into(),
-            one && o.volumes.iter().filter(|v| v.is_model_part()).count() > 1,
-            Action::Assemble(true),
-        );
+        self.item(ui, cat.tr("Merge").into(), one && object_rules::can_merge(o.volumes.len()), Action::Assemble(true));
         if one {
             self.part(ui, cat, o, 0, false);
         }
@@ -281,8 +273,18 @@ impl Choices {
         }
         ui.menu_button(cat.tr("Split"), |ui| {
             let split = v.mesh.is_splittable();
-            self.item(ui, cat.tr("To Objects").into(), !part && (o.volumes.len() > 1 || split), Action::Split(true));
-            self.item(ui, cat.tr("To Parts").into(), (part || o.volumes.len() == 1) && split, Action::Split(false));
+            self.item(
+                ui,
+                cat.tr("To Objects").into(),
+                object_rules::split(part, o.volumes.len(), split, true),
+                Action::Split(true),
+            );
+            self.item(
+                ui,
+                cat.tr("To Parts").into(),
+                object_rules::split(part, o.volumes.len(), split, false),
+                Action::Split(false),
+            );
         });
         let single = part || o.volumes.len() == 1;
         self.item(ui, cat.tr("Replace with STL").into(), single, Action::Replace);
