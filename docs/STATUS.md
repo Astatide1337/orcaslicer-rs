@@ -134,7 +134,18 @@ The following `test_print.cpp` scenarios were skipped because their C++ APIs hav
 | 2746, 2785, 2819 | Selective support invalidation and retained travel-lift geometry | Rust replaces objects on apply, so the C++ selective regeneration state and its assertions do not apply. |
 | 3318 | Filament switcher invalidates tower and skirt steps | Rust clears and computes nozzle groups during apply and planning without step flags. |
 
-The same Rust suite covers the saved-project basename (line 697) and renamed plate G-code with reused toolpaths (line 1120). Rust callers retain completed exports, so the C++ export-cache state checks do not carry over. It also covers 31 of 61 active fill scenarios, 24 of 57 multifilament scenarios and 20 of 32 nozzle-grouping scenarios.
+The same Rust suite covers the saved-project basename (line 697) and renamed plate G-code with reused toolpaths (line 1120). Rust callers retain completed exports, so the C++ export-cache state checks do not carry over. The suite covers all 61 active fill scenarios and 56 of 57 multifilament scenarios. The integration suite and exporter unit tests together cover 25 of 32 nozzle-grouping scenarios. The new multifilament cases exercise IMEX routing and heater lifetimes, variant-specific pressure advance and cooling, tower temperature waits and their timing, and per-filament wall flow limits. With the tower wait disabled, the Rust export matches the pinned upstream temperature trace and its timing tolerances.
+
+| Upstream scenario still open | Missing Rust behavior |
+| --- | --- |
+| Multifilament, line 2303, “Reapplying an unchanged config after slicing reports no change” | Apply rebuilds the objects and has no unchanged status for an already-sliced print. |
+| Nozzle grouping, line 592, “Filament-change-time model matches the BBS analytic simulation” | The Rust grouping cost model does not expose the upstream actual and sliced time simulation for independent AMS groups. |
+| Nozzle grouping, line 648, “NozzleStatusRecorder tracks nozzle/extruder occupancy” | The Rust planner stores occupancy in maps and has no nozzle-clear operation with the recorder's contract. |
+| Nozzle grouping, line 775, “Regrouping or rewriting the filament maps changes the config-index generation” | Export computes the columns for its own plan and has no generation counter. |
+| Nozzle grouping, line 791, “Re-applying an unchanged config after slicing keeps the result valid” | Apply does not retain the completed static slice. |
+| Nozzle grouping, line 827, “A degenerate process variant map on a custom multi-extruder printer slices to a stable result” | Apply does not retain the completed slice after the UI writes the maps back. |
+| Nozzle grouping, line 1109, “Selector write-back expands migrating filaments and survives re-apply” | Apply does not retain the selector result or its expanded columns. |
+| Nozzle grouping, line 1289, “Selector slicing keeps the result valid across re-apply” | Apply does not retain the completed dynamic slice. |
 
 `oracle/export/corpus.py SEED COUNT JOBS OPTIONS FILAMENTS TOWER OBJECTS [tree or timelapse]` slices upstream's test models with random shipped profiles, each with up to OPTIONS random changed settings, using the official binary. `oracle/export/compare.py PREFIX` slices the same models in Rust and compares every line except the one with the time of the export.
 

@@ -128,3 +128,69 @@ pub(crate) fn count_changes(order: &ToolOrdering) -> i32 {
 pub(crate) fn by_object(c: &PrintConfig) -> bool {
     c.print_sequence == PrintSequence::ByObject
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule, enums::NozzleVolumeType, option::Value};
+    use orca_mesh::its_make_cube;
+    use orca_model::{Model, ModelVolumeType};
+
+    // OrcaSlicer v2.5.5, test_toolordering_nozzle_group.cpp:975.
+    #[test]
+    fn sequential_selector_publishes_a_stitched_plan_and_caches_the_orders() {
+        let mut config = DynamicConfig::full_print_config();
+        let mut context = SubstitutionContext::new(SubstitutionRule::Disable);
+        for (key, value) in [
+            ("nozzle_diameter", "0.4,0.4"),
+            ("extruder_nozzle_stats", "Standard#1;Standard#1|High Flow#2"),
+            ("extruder_type", "Direct Drive,Direct Drive"),
+            ("nozzle_volume_type", "Standard,Standard"),
+            (
+                "extruder_variant_list",
+                "Direct Drive Standard,Direct Drive High Flow;Direct Drive Standard,Direct Drive High Flow",
+            ),
+            ("print_extruder_id", "1,1,2,2"),
+            (
+                "print_extruder_variant",
+                "Direct Drive Standard;Direct Drive High Flow;Direct Drive Standard;Direct Drive High Flow",
+            ),
+            ("filament_diameter", "1.75,1.75"),
+            ("filament_colour", "#FF0000;#00FF00"),
+            ("filament_map", "1,2"),
+            ("enable_filament_dynamic_map", "1"),
+            ("filament_map_mode", "Auto For Flush"),
+            ("print_sequence", "by object"),
+            ("flush_multiplier", "1,1"),
+        ] {
+            config.set_deserialize(key, value, &mut context).unwrap();
+        }
+        assert!(context.unrecognized_keys.is_empty());
+        config.insert("filament_volume_map", Value::Ints(vec![NozzleVolumeType::Standard as i32; 2]));
+        config.insert("flush_volumes_matrix", Value::Floats(vec![140.; 8]));
+
+        let mut model = Model::default();
+        for (i, (name, x)) in [("cube_a", 70.), ("cube_b", 150.)].into_iter().enumerate() {
+            let object = model.add_object();
+            object.name = name.into();
+            object.add_volume(its_make_cube(20., 20., 20.), ModelVolumeType::ModelPart);
+            object.add_instance(Default::default()).transform.set_offset([x, 100., 0.]);
+            if i == 1 {
+                object.config.insert("extruder", Value::Int(2));
+            }
+        }
+        let mut print = Print::default();
+        print.apply(model, config).unwrap();
+        assert_eq!(print.objects.len(), 2);
+        let plate = crate::plate::process_valid(&mut print, 0).unwrap();
+        let group = print.settings.nozzle_groups.as_ref().expect("stitched nozzle plan");
+        assert_eq!(plate.orders.len(), 2);
+        assert!(!group.layers.is_empty());
+        let c = &print.settings.config;
+        assert_eq!(c.filament_map, group.extruders());
+        assert_eq!(c.filament_self_index.len(), c.filament_extruder_variant.len());
+        assert!(c.filament_self_index.len() >= c.filament_map.len());
+        let result = crate::export(&print, &plate, 0).unwrap();
+        assert!(result.gcode.contains("\nT0") && result.gcode.contains("\nT1"));
+    }
+}

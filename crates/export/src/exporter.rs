@@ -342,8 +342,7 @@ impl<'a> Exporter<'a> {
     }
     /// Where the settings of the active nozzle are in lists with one value for each nozzle variant.
     pub(crate) fn ni(&self) -> usize {
-        let columns = &self.nozzles.nozzle_columns[self.nozzles.columns.row(self.column_layer)];
-        self.writer.filament().and_then(|f| columns.get(f)).copied().unwrap_or(0)
+        self.writer.filament().map_or(0, |f| self.nozzles.nozzle_column(f, self.column_layer))
     }
 
     pub fn is_first_layer(&self) -> bool {
@@ -426,6 +425,7 @@ impl Columns {
 pub(crate) struct LayerNozzles {
     configs: Vec<PrintConfig>,
     pub(crate) columns: Columns,
+    has_groups: bool,
     /// `Print::get_nozzle_config_index` of each filament, for each of `configs`.
     nozzle_columns: Vec<Vec<usize>>,
 }
@@ -458,7 +458,15 @@ impl LayerNozzles {
         Self {
             configs: kinds.iter().map(config).collect(),
             columns,
+            has_groups: print.settings.nozzle_groups.is_some(),
             nozzle_columns: kinds.iter().map(|k| nozzle_columns(print, k)).collect(),
+        }
+    }
+    fn nozzle_column(&self, filament: usize, layer: usize) -> usize {
+        if self.has_groups {
+            self.nozzle_columns[self.columns.row(layer)].get(filament).copied().unwrap_or(0)
+        } else {
+            self.config(layer).get_extruder_index(filament)
         }
     }
     pub(crate) fn config(&self, layer: usize) -> &PrintConfig {
@@ -491,4 +499,109 @@ fn nozzle_columns(print: &Print, groups: &NozzleGroups) -> Vec<usize> {
         get_config_index_base(nozzle.volume, drive.unwrap_or(ExtruderType::DirectDrive), id, names, ids)
     };
     (0..groups.map.len()).map(|f| groups.nozzle(f).map_or(0, column)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule, option::Value};
+    use orca_slicer::print::tool_ordering::{LayerTools, ToolOrdering};
+
+    // OrcaSlicer v2.5.5, test_toolordering_nozzle_group.cpp:709.
+    #[test]
+    fn hybrid_nozzle_columns_follow_grouping_and_fall_back_to_the_extruder_slot() {
+        use orca_config::enums::{
+            ExtruderType::DirectDrive,
+            NozzleVolumeType::{HighFlow, Standard},
+        };
+
+        let mut print = Print::default();
+        print.settings.config.filament_map = vec![1, 2, 2];
+        print.settings.config.extruder_type = vec![DirectDrive as i32; 2];
+        let region = &mut print.settings.default_region_config;
+        region.print_extruder_id = vec![1, 2, 2];
+        region.print_extruder_variant =
+            ["Direct Drive Standard", "Direct Drive Standard", "Direct Drive High Flow"].map(str::to_owned).to_vec();
+        let nozzle = |extruder, volume| Nozzle { diameter: 0.4, volume, extruder };
+        print.settings.nozzle_groups = Some(NozzleGroups {
+            nozzles: vec![nozzle(0, Standard), nozzle(1, Standard), nozzle(1, HighFlow)],
+            map: vec![0, 1, 2],
+            ..Default::default()
+        });
+        let columns = |print: &Print| {
+            let nozzles = LayerNozzles::new(print);
+            [0, 1, 2].map(|f| nozzles.nozzle_column(f, 0))
+        };
+        assert_eq!(columns(&print), [0, 1, 2]);
+        print.settings.nozzle_groups = None;
+        assert_eq!(columns(&print), [0, 1, 1]);
+    }
+
+    // OrcaSlicer v2.5.5, test_toolordering_nozzle_group.cpp:1199.
+    #[test]
+    fn filaments_after_a_migrator_use_shifted_columns() {
+        let mut config = DynamicConfig::full_print_config();
+        let mut context = SubstitutionContext::new(SubstitutionRule::Disable);
+        for (key, value) in [
+            ("nozzle_diameter", "0.4,0.4"),
+            ("extruder_nozzle_stats", "Standard#1;Standard#1|High Flow#2"),
+            ("extruder_type", "Direct Drive,Direct Drive"),
+            ("nozzle_volume_type", "Standard,Hybrid"),
+            (
+                "extruder_variant_list",
+                "Direct Drive Standard,Direct Drive High Flow;Direct Drive Standard,Direct Drive High Flow",
+            ),
+            ("print_extruder_id", "1,1,2,2"),
+            (
+                "print_extruder_variant",
+                "Direct Drive Standard;Direct Drive High Flow;Direct Drive Standard;Direct Drive High Flow",
+            ),
+            ("filament_type", "PLA;PLA;PLA"),
+            ("filament_diameter", "1.75,1.75,1.75"),
+            ("filament_colour", "#FF0000;#00FF00;#0000FF"),
+            ("filament_map", "1,2,2"),
+            ("filament_self_index", "1,1,2,2,3,3"),
+            (
+                "filament_extruder_variant",
+                "Direct Drive Standard;Direct Drive High Flow;Direct Drive Standard;Direct Drive High Flow;Direct Drive Standard;Direct Drive High Flow",
+            ),
+            ("nozzle_temperature", "200,210,220,230,240,250"),
+            ("filament_retraction_length", "0.5,0.5,0.7,0.9,1.4,1.4"),
+            ("retraction_length", "0.8,0.9,1.0,1.1"),
+            ("fan_max_speed", "10,10,20,60,30,30"),
+            ("additional_cooling_fan_speed", "1,1,2,6,3,3"),
+            ("nozzle_temperature_range_high", "230,230,240,280,250,250"),
+        ] {
+            config.set_deserialize(key, value, &mut context).unwrap();
+        }
+        assert!(context.unrecognized_keys.is_empty());
+        config
+            .insert("filament_volume_map", Value::Ints(vec![orca_config::enums::NozzleVolumeType::Standard as i32; 3]));
+        let mut print = Print::default();
+        print.apply(Default::default(), config).unwrap();
+        let group =
+            NozzleGroups::stitched(&print.settings.config, vec![vec![0, 1, 1], vec![0, 2, 1]], vec![vec![0, 1, 2]; 2]);
+        assert!(group.moves);
+        print.settings.assign_nozzles(group).unwrap();
+        let nozzles = LayerNozzles::new(&print);
+        let index = |f, l| nozzles.columns.of(f, l);
+        let resolved = &print.settings.config;
+        assert_eq!(resolved.filament_self_index, [1, 2, 2, 3]);
+        assert_eq!(resolved.nozzle_temperature, [200, 220, 230, 240]);
+        assert_eq!([index(1, 0), index(1, 1), index(2, 0), index(2, 1)], [1, 2, 3, 3]);
+        assert_eq!(resolved.retraction_length.len(), 4);
+        assert!((resolved.retraction_length[3] - 1.4).abs() <= 1e-9);
+        assert!((resolved.retraction_length[2] - 0.9).abs() <= 1e-9);
+        assert_eq!(resolved.fan_max_speed, [10., 20., 60., 30.]);
+        assert_eq!(resolved.fan_max_speed[index(1, 0)], 20.);
+        assert_eq!(resolved.fan_max_speed[index(1, 1)], 60.);
+        assert_eq!(resolved.additional_cooling_fan_speed[index(2, 1)], 3);
+        assert_eq!(resolved.nozzle_temperature_range_high[index(2, 1)], 250);
+        let mut ordering = ToolOrdering::default();
+        ordering.layers.push(LayerTools::new(0.2));
+        ordering.layers[0].extruders = vec![0, 2];
+        assert_eq!(ordering.max_additional_fan(resolved), 3.);
+        ordering.layers[0].extruders = vec![1];
+        assert_eq!(ordering.max_additional_fan(resolved), 6.);
+    }
 }
