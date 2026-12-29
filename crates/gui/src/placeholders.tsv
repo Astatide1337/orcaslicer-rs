@@ -1,0 +1,219 @@
+[Global] Slicing State/Read Only	zhop
+[Global] Slicing State/Read Write	e_position[]
+[Global] Slicing State/Read Write	e_restart_extra[]
+[Global] Slicing State/Read Write	e_retracted[]
+[Global] Slicing State/Read Write	position[]
+Slicing State	curr_bed_type
+Slicing State	current_extruder
+Slicing State	current_object_idx
+Slicing State	has_single_extruder_multi_material_priming
+Slicing State	has_wipe_tower
+Slicing State	imex_mode
+Slicing State	imex_mode_gcode
+Slicing State	imex_mode_index
+Slicing State	in_head_wrap_detect_zone
+Slicing State	initial_extruder
+Slicing State	initial_filament_type
+Slicing State	initial_no_support_extruder
+Slicing State	initial_tool
+Slicing State	is_extruder_used[]
+Slicing State	num_extruders
+Print Statistics	extruded_volume[]
+Print Statistics	extruded_volume_total
+Print Statistics	extruded_weight[]
+Print Statistics	extruded_weight_total
+Print Statistics	normal_print_time
+Print Statistics	num_printing_extruders
+Print Statistics	print_time
+Print Statistics	print_time_day
+Print Statistics	print_time_hour
+Print Statistics	print_time_minute
+Print Statistics	print_time_sec
+Print Statistics	print_time_total_sec
+Print Statistics	printing_filament_types
+Print Statistics	silent_print_time
+Print Statistics	total_cost
+Print Statistics	total_layer_count
+Print Statistics	total_toolchanges
+Print Statistics	total_weight
+Print Statistics	total_wipe_tower_cost
+Print Statistics	total_wipe_tower_filament
+Print Statistics	used_filament
+Print Statistics	used_filament_length
+Objects Info	input_filename
+Objects Info	input_filename_base
+Objects Info	num_instances
+Objects Info	num_objects
+Objects Info	plate_name
+Objects Info	scale[]
+Dimensions	first_layer_center_no_wipe_tower[]
+Dimensions	first_layer_height
+Dimensions	first_layer_print_convex_hull[]
+Dimensions	first_layer_print_max[]
+Dimensions	first_layer_print_min[]
+Dimensions	first_layer_print_size[]
+Dimensions	print_bed_max[]
+Dimensions	print_bed_min[]
+Dimensions	print_bed_size[]
+Temperatures	bed_temperature[]
+Temperatures	bed_temperature_initial_layer[]
+Temperatures	bed_temperature_initial_layer_single
+Temperatures	chamber_minimal_temperature[]
+Temperatures	chamber_temperature[]
+Temperatures	first_layer_bed_temperature[]
+Temperatures	first_layer_temperature[]
+Temperatures	overall_chamber_temperature
+Timestamps	day
+Timestamps	hour
+Timestamps	minute
+Timestamps	month
+Timestamps	second
+Timestamps	timestamp
+Timestamps	year
+Presets	filament_preset
+Presets	physical_printer_preset
+Presets	print_preset
+Presets	printer_preset
+@machine_end_gcode	layer_num
+@machine_end_gcode	layer_z
+@machine_end_gcode	max_layer_z
+@machine_end_gcode	filament_extruder_id
+@machine_end_gcode	current_filament_id
+@machine_end_gcode	current_extruder_id
+@machine_end_gcode	current_nozzle_id
+@machine_end_gcode	nozzle_diameter_at_nozzle_id[]
+@machine_end_gcode	nozzle_volume_types[]
+@before_layer_change_gcode	layer_num
+@before_layer_change_gcode	layer_z
+@before_layer_change_gcode	max_layer_z
+@layer_change_gcode	layer_num
+@layer_change_gcode	layer_z
+@layer_change_gcode	max_layer_z
+@layer_change_gcode	most_used_physical_extruder_id
+@layer_change_gcode	current_filament_id
+@layer_change_gcode	current_nozzle_id
+@layer_change_gcode	curr_y_acceleration_limit
+@layer_change_gcode	curr_accumulated_mass
+@layer_change_gcode	previous_layer_mass
+@layer_change_gcode	curr_layer_mass
+@time_lapse_gcode	layer_num
+@time_lapse_gcode	layer_z
+@time_lapse_gcode	max_layer_z
+@time_lapse_gcode	most_used_physical_extruder_id
+@time_lapse_gcode	curr_physical_extruder_id
+@time_lapse_gcode	timelapse_pos_x
+@time_lapse_gcode	timelapse_pos_y
+@time_lapse_gcode	has_timelapse_safe_pos
+@time_lapse_gcode	timelapse_inline_photo
+@time_lapse_gcode	farthest_point_timelapse_enabled
+@time_lapse_gcode	clear_to_x0
+@wrapping_detection_gcode	layer_num
+@wrapping_detection_gcode	layer_z
+@wrapping_detection_gcode	max_layer_z
+@wrapping_detection_gcode	most_used_physical_extruder_id
+@wrapping_detection_gcode	curr_physical_extruder_id
+@change_filament_gcode	layer_num
+@change_filament_gcode	layer_z
+@change_filament_gcode	max_layer_z
+@change_filament_gcode	next_extruder
+@change_filament_gcode	previous_extruder
+@change_filament_gcode	current_hotend
+@change_filament_gcode	next_hotend
+@change_filament_gcode	current_nozzle_id
+@change_filament_gcode	next_nozzle_id
+@change_filament_gcode	current_filament_id
+@change_filament_gcode	next_filament_id
+@change_filament_gcode	old_extruder_variant
+@change_filament_gcode	new_extruder_variant
+@change_filament_gcode	nozzle_diameter_at_nozzle_id[]
+@change_filament_gcode	nozzle_volume_types[]
+@change_filament_gcode	filament_retract_length_nc
+@change_filament_gcode	new_extruder_retracted_length
+@change_filament_gcode	outer_wall_volumetric_speed
+@change_filament_gcode	first_flush_volume
+@change_filament_gcode	flush_length_1
+@change_filament_gcode	flush_length_2
+@change_filament_gcode	flush_length_3
+@change_filament_gcode	flush_length_4
+@change_filament_gcode	flush_length
+@change_filament_gcode	flush_volumetric_speeds[]
+@change_filament_gcode	flush_temperatures[]
+@change_filament_gcode	filament_cooling_before_tower[]
+@change_filament_gcode	wipe_avoid_perimeter
+@change_filament_gcode	wipe_avoid_pos_x
+@change_filament_gcode	is_prime_tower_interface
+@change_filament_gcode	filament_tower_interface_purge_volume
+@change_filament_gcode	filament_tower_interface_print_temp
+@change_filament_gcode	wipe_tower_wait_pos_x
+@change_filament_gcode	wipe_tower_wait_pos_y
+@change_filament_gcode	wipe_tower_wait_pos_valid
+@change_filament_gcode	wipe_tower_center_pos_x
+@change_filament_gcode	wipe_tower_center_pos_y
+@change_filament_gcode	wipe_tower_center_pos_valid
+@change_filament_gcode	temperature[]
+@change_filament_gcode	nozzle_temperature[]
+@change_filament_gcode	first_layer_temperature[]
+@change_filament_gcode	nozzle_temperature_initial_layer[]
+@change_filament_gcode	new_filament_e_feedrate
+@change_filament_gcode	new_filament_temp
+@change_filament_gcode	new_retract_length
+@change_filament_gcode	new_retract_length_toolchange
+@change_filament_gcode	old_filament_e_feedrate
+@change_filament_gcode	old_filament_temp
+@change_filament_gcode	old_retract_length
+@change_filament_gcode	old_retract_length_toolchange
+@change_filament_gcode	relative_e_axis
+@change_filament_gcode	second_flush_volume
+@change_filament_gcode	toolchange_count
+@change_filament_gcode	toolchange_z
+@change_filament_gcode	travel_point_1_x
+@change_filament_gcode	travel_point_1_y
+@change_filament_gcode	travel_point_2_x
+@change_filament_gcode	travel_point_2_y
+@change_filament_gcode	travel_point_3_x
+@change_filament_gcode	travel_point_3_y
+@change_filament_gcode	x_after_toolchange
+@change_filament_gcode	y_after_toolchange
+@change_filament_gcode	z_after_toolchange
+@change_extrusion_role_gcode	layer_num
+@change_extrusion_role_gcode	layer_z
+@change_extrusion_role_gcode	extrusion_role
+@change_extrusion_role_gcode	last_extrusion_role
+@filament_change_extrusion_role_gcode	layer_num
+@filament_change_extrusion_role_gcode	layer_z
+@filament_change_extrusion_role_gcode	extrusion_role
+@filament_change_extrusion_role_gcode	last_extrusion_role
+@process_change_extrusion_role_gcode	layer_num
+@process_change_extrusion_role_gcode	layer_z
+@process_change_extrusion_role_gcode	extrusion_role
+@process_change_extrusion_role_gcode	last_extrusion_role
+@filament_start_gcode	layer_num
+@filament_start_gcode	layer_z
+@filament_start_gcode	max_layer_z
+@filament_start_gcode	filament_extruder_id
+@filament_start_gcode	current_filament_id
+@filament_start_gcode	current_extruder_id
+@filament_start_gcode	current_nozzle_id
+@filament_start_gcode	nozzle_diameter_at_nozzle_id[]
+@filament_start_gcode	nozzle_volume_types[]
+@filament_start_gcode	retraction_distance_when_cut
+@filament_start_gcode	long_retraction_when_cut
+@filament_start_gcode	temperature[]
+@filament_start_gcode	nozzle_temperature[]
+@filament_start_gcode	first_layer_temperature[]
+@filament_start_gcode	nozzle_temperature_initial_layer[]
+@filament_end_gcode	layer_num
+@filament_end_gcode	layer_z
+@filament_end_gcode	max_layer_z
+@filament_end_gcode	filament_extruder_id
+@filament_end_gcode	current_filament_id
+@filament_end_gcode	current_extruder_id
+@filament_end_gcode	current_nozzle_id
+@filament_end_gcode	nozzle_diameter_at_nozzle_id[]
+@filament_end_gcode	nozzle_volume_types[]
+@filament_end_gcode	retraction_distance_when_cut
+@filament_end_gcode	long_retraction_when_cut
+@filament_end_gcode	temperature[]
+@filament_end_gcode	nozzle_temperature[]
+@filament_end_gcode	first_layer_temperature[]
+@filament_end_gcode	nozzle_temperature_initial_layer[]

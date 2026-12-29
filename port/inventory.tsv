@@ -126,8 +126,8 @@ src/libslic3r/ClipperZUtils.cpp	80	verified	orca-geometry	oracle/utils/clipz see
 src/libslic3r/ClipperZUtils.hpp	160	verified	orca-geometry	Label conversion, repeat-start behavior and intersection visitor compared by oracle/utils/clipz seed 73857
 src/libslic3r/Color.cpp	436	todo		
 src/libslic3r/Color.hpp	188	todo		
-src/libslic3r/ColorDecomposeRecipe.cpp	532	partial	crates/config/src/mixer/color.rs	oracle/config/run.sh; measured blend lookup only
-src/libslic3r/ColorDecomposeRecipe.hpp	64	partial	crates/config/src/mixer/color.rs	oracle/config/run.sh; measured blend lookup only
+src/libslic3r/ColorDecomposeRecipe.cpp	532	partial	crates/config/src/mixer/color.rs; crates/gui/src/colour/decompose.rs	oracle/gui/color_decompose.py; seed 42, 500 exact recipes
+src/libslic3r/ColorDecomposeRecipe.hpp	64	partial	crates/config/src/mixer/color.rs; crates/gui/src/colour/decompose.rs	oracle/gui/color_decompose.py; seed 42, 500 exact recipes
 src/libslic3r/CommonDefs.hpp	22	todo		
 src/libslic3r/Config.cpp	2204	partial	crates/config	oracle/config/run.sh; plugin manifest and diff report missing
 src/libslic3r/Config.hpp	3154	partial	crates/config	oracle/config/run.sh; includes set_with_restore_2
@@ -785,10 +785,10 @@ src/slic3r/GUI/CapsuleButton.cpp	136	todo
 src/slic3r/GUI/CapsuleButton.hpp	37	todo		
 src/slic3r/GUI/CloneDialog.cpp	167	todo		
 src/slic3r/GUI/CloneDialog.hpp	34	todo		
-src/slic3r/GUI/ColorDecomposeDialog.cpp	964	todo		
-src/slic3r/GUI/ColorDecomposeDialog.hpp	155	todo		
-src/slic3r/GUI/ColorDecomposeSupport.cpp	427	todo		
-src/slic3r/GUI/ColorDecomposeSupport.hpp	105	todo		
+src/slic3r/GUI/ColorDecomposeDialog.cpp	964	partial	crates/gui/src/colour/decompose_dialog.rs	ORCA_GUI_DECOMPOSE; headless recipe parity
+src/slic3r/GUI/ColorDecomposeDialog.hpp	155	partial	crates/gui/src/colour/decompose_dialog.rs	ORCA_GUI_DECOMPOSE; headless recipe parity
+src/slic3r/GUI/ColorDecomposeSupport.cpp	427	partial	crates/gui/src/colour/decompose_dialog.rs	standard base color and preset resolution
+src/slic3r/GUI/ColorDecomposeSupport.hpp	105	partial	crates/gui/src/colour/decompose_dialog.rs	standard base color and preset resolution
 src/slic3r/GUI/ColorPickerDialog.cpp	1675	partial	crates/gui	oracle/gui/colors.py,cargo test -p orca-gui
 src/slic3r/GUI/ColorPickerDialog.hpp	109	todo		
 src/slic3r/GUI/ConfigManipulation.cpp	1487	partial	crates/gui	oracle/gui/tables.py,oracle/gui/toggles.py,cargo test -p orca-gui
@@ -912,8 +912,8 @@ src/slic3r/GUI/DragCanvas.cpp	265	todo
 src/slic3r/GUI/DragCanvas.hpp	80	todo		
 src/slic3r/GUI/DragDropPanel.cpp	674	todo		
 src/slic3r/GUI/DragDropPanel.hpp	124	todo		
-src/slic3r/GUI/EditGCodeDialog.cpp	929	todo		
-src/slic3r/GUI/EditGCodeDialog.hpp	273	todo		
+src/slic3r/GUI/EditGCodeDialog.cpp	929	partial	crates/gui/src/gcode_dialog.rs	ORCA_GUI_GCODE_EDITOR; oracle/gui/placeholders.py
+src/slic3r/GUI/EditGCodeDialog.hpp	273	partial	crates/gui/src/gcode_dialog.rs	ORCA_GUI_GCODE_EDITOR; oracle/gui/placeholders.py
 src/slic3r/GUI/EncodedFilament.cpp	247	todo		
 src/slic3r/GUI/EncodedFilament.hpp	243	todo		
 src/slic3r/GUI/Event.hpp	116	todo		
@@ -1138,8 +1138,8 @@ src/slic3r/GUI/MediaPlayCtrl.cpp	1138	partial	crates/gui/src/device/media.rs	ora
 src/slic3r/GUI/MediaPlayCtrl.h	153	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/MeshUtils.cpp	609	todo		
 src/slic3r/GUI/MeshUtils.hpp	260	todo		
-src/slic3r/GUI/MixedFilamentDialog.cpp	1855	todo		
-src/slic3r/GUI/MixedFilamentDialog.hpp	186	todo		
+src/slic3r/GUI/MixedFilamentDialog.cpp	1855	partial	crates/gui/src/mixed_dialog.rs	ORCA_GUI_MIXED; project keys and slot deletion
+src/slic3r/GUI/MixedFilamentDialog.hpp	186	partial	crates/gui/src/mixed_dialog.rs	ORCA_GUI_MIXED; project keys and slot deletion
 src/slic3r/GUI/ModelMall.cpp	226	todo		
 src/slic3r/GUI/ModelMall.hpp	74	todo		
 src/slic3r/GUI/Monitor.cpp	624	partial	crates/gui/src/device.rs	oracle/gui/flow.py

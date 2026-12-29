@@ -1,5 +1,7 @@
 //! Filament selection and favourites from ColorPickerDialog.cpp.
 mod channels;
+pub(crate) mod decompose;
+pub(crate) mod decompose_dialog;
 use crate::desktop::Desktop;
 use channels::{Rgba, contrast, hex, hsl, parse, rgb};
 use eframe::egui::*;

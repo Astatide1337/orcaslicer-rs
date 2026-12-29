@@ -32,6 +32,7 @@ egui_extras = { version = "0.33", features = ["svg"] }
 orca-presets = { path = "../presets" }
 tempfile = "3"
 serde_json.workspace = true
+serde = { workspace = true, features = ["derive"] }
 resvg = { version = "0.45", default-features = false }
 orca-gcode-viewer = { path = "../gcode-viewer", features = ["desktop"] }
 url = "2"
@@ -58,3 +59,7 @@ zip = { version = "9.9", default-features = false, features = ["deflate-flate2-z
 [[example]]
 name = "lan_monitor"
 path = "../../oracle/gui/lan_monitor.rs"
+
+[[example]]
+name = "color_decompose"
+path = "../../oracle/gui/color_decompose.rs"

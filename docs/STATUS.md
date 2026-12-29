@@ -310,6 +310,15 @@ under the same conditions as the desktop flow. Set `ORCA_PRESETS_ORACLE` to
 the compiled presets oracle and `ORCA_PRESET_RESOURCES` to release resources
 for the GUI cross-read and restart tests. The full template catalogue,
 official colour catalogue, gradients and multi-extruder AMS are open.
+Prepare can create, edit and remove mixed slots and open color decomposition from a
+filament swatch. Custom G-code fields share a searchable placeholder tree with
+insertion at the text cursor. Run `oracle/gui/flow.py OUTPUT` with
+`ORCA_GUI_MIXED`, `ORCA_GUI_DECOMPOSE` or `ORCA_GUI_GCODE_EDITOR` set to 1.
+The headless C++ comparison matched 500 recipes exactly (seed 42), and
+`oracle/gui/placeholders.py` checked 219 built-in and contextual entries.
+Native gradient tangent handles, mixing recommendations, cross-program
+screenshots and end-to-end standard filament provisioning remain uncovered.
+
 The desktop now migrates legacy INI and Flatpak data, writes rotating logs,
 shows About and system information, and supports explicit Linux desktop
 integration and Windows per-user associations. Native Windows registration

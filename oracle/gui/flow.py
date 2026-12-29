@@ -33,11 +33,14 @@ def drive():
         x.XFlush(display)
         time.sleep(delay)
 
-    def click(a, b, button=1):
+    def click(a, b, button=1, count=1):
         test.XTestFakeMotionEvent(display, -1, a, b, 0)
         flush(.35)
-        for on in (1, 0):
-            test.XTestFakeButtonEvent(display, button, on, 0)
+        for _ in range(count):
+            for on in (1, 0):
+                test.XTestFakeButtonEvent(display, button, on, 0)
+                flush(.07 if count > 1 else .35)
+        if count > 1:
             flush(.35)
 
     def key(name):
@@ -90,7 +93,8 @@ def drive():
                 env["ORCA_CAD_MCP"] = str(root/"design.sock")
             config.parent.mkdir()
             config.write_text(json.dumps({"app": {"version": "2.5.5", "enable_cad_feature": True, "backup_switch": True, "backup_interval": "1"}}))
-        if os.environ.get('ORCA_GUI_PUBLISH'):
+        filament_flow = any(os.environ.get(f'ORCA_GUI_{mode}') for mode in ('MIXED', 'DECOMPOSE', 'GCODE_EDITOR'))
+        if filament_flow or os.environ.get('ORCA_GUI_PUBLISH'):
             # Accepts the suggested name in the working folder.
             tool = root / 'tools/kdialog'
             tool.parent.mkdir()
@@ -202,6 +206,83 @@ def drive():
             until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
+            if filament_flow:
+                def save_settings():
+                    control = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
+                    before = {p: p.stat().st_mtime_ns for p in root.glob('*.3mf')}
+                    test.XTestFakeKeyEvent(display, control, 1, 0)
+                    key('s')
+                    test.XTestFakeKeyEvent(display, control, 0, 0)
+                    def changed():
+                        return [p for p in root.glob('*.3mf') if p.stat().st_mtime_ns != before.get(p)]
+                    until(changed)
+                    with zipfile.ZipFile(changed()[0]) as archive:
+                        return json.loads(archive.read('Metadata/project_settings.config'))
+
+            if os.environ.get('ORCA_GUI_MIXED'):
+                click(61, 353)  # Add a physical filament
+                click(207, 374)
+                capture('mixed_open')
+                click(426, 507)
+                created = save_settings()
+                if (created['filament_is_mixed'][-1] != '1'
+                        or created['filament_mixed_components'][-1] != '1,2'
+                        or created['filament_mixed_sublayer_ratios'][-1] != '0.5000,0.5000'):
+                    raise RuntimeError(('Wrong mixed filament defaults', created['filament_mixed_components']))
+                click(118, 374)  # Virtual filament swatch
+                click(422, 478)  # Gradient Effect
+                click(623, 455, count=2)  # Add a custom curve anchor
+                click(421, 561)  # Per-part gradient
+                capture('mixed_gradient')
+                click(428, 591)
+                edited = save_settings()
+                if (edited['filament_mixed_gradient_range'][-1] != '0.9000,0.1000'
+                        or edited['filament_mixed_gradient_per_part'][-1] != '1'
+                        or edited['filament_mixed_gradient_curve'][-1].count('|') != 2):
+                    raise RuntimeError(('Wrong gradient settings', edited['filament_mixed_gradient_curve']))
+                click(118, 374)
+                click(563, 591)  # Delete mixed filament
+                capture('mixed_delete')
+                click(586, 430)
+                removed = save_settings()
+                if removed['filament_is_mixed'] != ['0', '0'] or len(removed['filament_colour']) != 2:
+                    raise RuntimeError(('Mixed slot survived deletion', removed['filament_is_mixed']))
+                print('Mixed filament defaults, custom gradient and deletion saved')
+                return
+            if os.environ.get('ORCA_GUI_DECOMPOSE'):
+                click(61, 353)
+                click(106, 374)
+                click(26, 395, 3)
+                click(79, 408)
+                capture('decompose')
+                click(434, 503)
+                saved = save_settings()
+                actual = (saved['filament_mixed_components'][-1], saved['filament_mixed_sublayer_ratios'][-1],
+                          saved['filament_colour'][-1])
+                # ColorDecomposeRecipe.cpp for target #F2754E and two #26A69A PLA Basic slots.
+                if actual != ('2,3', '0.2500,0.7500', '#26A699'):
+                    raise RuntimeError(('Wrong color decomposition', actual))
+                print('Material List recipe saved', actual)
+                return
+            if os.environ.get('ORCA_GUI_GCODE_EDITOR'):
+                click(160, 404)  # Expert
+                click(28, 289)  # Printer settings
+                click(176, 447)  # Machine G-code
+                click(193, 577)  # Start G-code
+                capture('gcode_editor')
+                click(600, 266)  # Cursor before the first character
+                click(431, 266)  # Placeholder search
+                for char in 'current':
+                    key(char)
+                capture('gcode_placeholders')
+                click(419, 309, count=2)  # Insert current_extruder
+                capture('gcode_inserted')
+                click(358, 579)
+                saved = save_settings()
+                if not saved['machine_start_gcode'].startswith('current_extruder;===== machine: A1'):
+                    raise RuntimeError(('Placeholder missing at the cursor', saved['machine_start_gcode'][:90]))
+                print('Searched and inserted current_extruder at the start of the saved G-code')
+                return
             if os.environ.get('ORCA_GUI_ROWS'):
                 click(112, 145, 3)
                 capture('row_menu')
