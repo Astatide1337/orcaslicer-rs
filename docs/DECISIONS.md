@@ -333,3 +333,26 @@ incident faces per vertex in their original order. Repair supports a single
 convex shell, including coincident vertices, duplicate triangles, winding
 and one triangular hole. Reject unsupported topology before replacing the
 volume. Face selection returns up to 254 planes as in GLGizmoFlatten.
+
+### Non-intersecting mesh boundaries
+
+In MeshBoolean.cpp, if mcut returns no fragments it concatenates both
+operands for union, retains the split source for difference and returns
+no intersection. This applies even to strictly nested boxes. CGAL instead
+keeps a reversed inner shell on subtraction. Its patch copy numbers
+vertices by incoming halfedge. Both are observable in the output.
+For overlapping boxes, three runs of the C++ driver on
+`python3 oracle/edit/boolean.py 601 20 overlap` matched each other
+on 120 results. The missing boundary intersection and triangulation paths
+are port gaps. No rounding tolerance or reordered comparison is used.
+
+### Measurement order
+
+The pair overload in Measure.hpp tests parallel edges using unnormalized
+differences. The mesh traversal in Measure.cpp marks faces when popping
+the stack, preserving duplicate facet IDs on Prusa.stl. Both details affect
+the tool output. The oracle includes every facet ID in order, the entire
+angle arc, distance endpoints, and initialized assembly fields. The
+transform fields in AssemblyAction are uninitialized in get_assembly_action.
+The plane boundary extractor returns no boundary for rings needing curve
+fitting. Callers can also supply explicit world-space edges.
