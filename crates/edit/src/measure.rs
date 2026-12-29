@@ -397,8 +397,8 @@ fn planes(n: V, p: V, m: V, q: V) -> Angle {
     Angle { radius, ..edge_angle(a, b) }
 }
 
-/// A connected patch in local mesh coordinates. A missing boundary means the
-/// patch has an open or non-manifold boundary.
+/// A connected patch in local mesh coordinates. An open border gives the
+/// reference plane an undefined center. Non-manifold walks may fail entirely.
 #[derive(Debug)]
 pub struct Patch {
     pub facets: Vec<usize>,
@@ -472,7 +472,12 @@ fn extract_boundary(
         }
         let f = mesh.indices()[i];
         for j in 0..3 {
-            if ids[neighbors[i][j]?] != ids[i] {
+            let Some(other) = neighbors[i][j] else {
+                // PLANE_FAILURE clears all rings. C++ divides the zero sum
+                // by zero, producing a negative quiet NaN on x86-64.
+                return Some(Boundary { origin: [-f64::NAN; 3], edges: vec![], features: vec![] });
+            };
+            if ids[other] != ids[i] {
                 border.push((f[j], f[(j + 1) % 3]));
             }
         }
