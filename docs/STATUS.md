@@ -117,6 +117,8 @@ Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts
 
 ## Whole slices
 
+The Rust integration suite `cargo test --release -p orca-export --test upstream_fff` ports a first batch from upstream `test_print.cpp`. It covers validation, default cube slicing, G-code templates and height ranges with shrinkage compensation. The rest of the FFF suites are pending.
+
 `oracle/export/corpus.py SEED COUNT JOBS OPTIONS FILAMENTS TOWER OBJECTS [tree or timelapse]` slices upstream's test models with random shipped profiles, each with up to OPTIONS random changed settings, using the official binary. `oracle/export/compare.py PREFIX` slices the same models in Rust and compares every line except the one with the time of the export.
 
 | Seeds | Changed settings | Slices of the official program | Identical |

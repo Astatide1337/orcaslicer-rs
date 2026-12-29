@@ -1682,7 +1682,7 @@ tests/fff_print/test_multifilament.cpp	2686	todo
 tests/fff_print/test_multimaterial_segmentation.cpp	90	todo		
 tests/fff_print/test_perimeters.cpp	1729	todo		
 tests/fff_print/test_precise_seam.cpp	1550	todo		
-tests/fff_print/test_print.cpp	3335	todo		
+tests/fff_print/test_print.cpp	3335	partial	crates/export/tests/upstream_fff.rs	Upstream fff_print_tests and Rust integration tests for print validation, G-code export and compensated height ranges
 tests/fff_print/test_printobject.cpp	1073	todo		
 tests/fff_print/test_seam_placer.cpp	1590	todo		
 tests/fff_print/test_skirt_brim.cpp	1710	todo		

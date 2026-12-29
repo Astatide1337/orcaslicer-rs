@@ -2275,6 +2275,7 @@ name = "orca-export"
 version = "2.5.5"
 dependencies = [
  "flate2",
+ "orca-arrange",
  "orca-brim",
  "orca-calibration",
  "orca-clipper2",
