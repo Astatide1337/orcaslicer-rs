@@ -90,7 +90,15 @@ The macro language and preset conditions use `orca-regex` on bytes, including em
 
 `expand_expolygons` and `expand_merge_expolygons` of `RegionExpansion.cpp` are not ported: v2.5.5 never calls them.
 
+### Exclusion volumes and sequential prints
+
+PrintObject.cpp checks the transformed mesh of each instance against each nozzle's exclusion volumes. A collision rules out all of the object's printing filaments for that nozzle, including explicit support assignments. The first-layer brim follows its owner filament when nozzles have different obstacles. Travel routing operates in G-code coordinates before subtracting the plate offset. The startup position is valid only until the first model position is known. The final path checker tests the actual configured volume without the routing clearance.
+
+PrintApply.cpp passes the number of instances to `normalize_fdm_2`. More than one sequential instance switches off a requested prime tower. Smooth timelapse and wrapping detection bypass that normalization but fail sequential validation. The exporter leaves this decision to normalization and validation.
+
 ### Warnings of the command line
+
+OrcaSlicer.cpp consumes typed warnings before export. A precise seam warning from export therefore appears on the next plate, where strict mode can stop the run. A collision reported during export also reaches the next plate's warning message. The CLI only stops on critical warnings for empty layers or G-code overlap.
 
 The check for missing supports stops after 30 seconds in the official program, and one thread can then switch it off for the others, so its answer depends on the speed of the computer. The port has no time limit. Threads check several objects at once, so the order of their warnings and which one is stored as the last message depend on chance. The port uses the order of the objects, and `oracle/cli/slice.py` sorts these warnings before it compares.
 
