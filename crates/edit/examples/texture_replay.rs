@@ -40,6 +40,7 @@ fn replay(line: &str) -> String {
             }
         }
         Layer {
+            adjustments: Default::default(),
             slot,
             edge_smoothing,
             projection: match projection as usize {

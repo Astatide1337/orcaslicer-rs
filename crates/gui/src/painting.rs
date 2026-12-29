@@ -168,6 +168,7 @@ struct Texture {
     invert: bool,
     midlevel: f32,
     smoothing: f32,
+    adjustments: orca_edit::texture::Adjustments,
     options: orca_edit::texture::Options,
 }
 impl Default for Texture {
@@ -181,6 +182,7 @@ impl Default for Texture {
             invert: false,
             midlevel: 0.,
             smoothing: 0.,
+            adjustments: Default::default(),
             options: Default::default(),
         }
     }
@@ -203,6 +205,16 @@ impl Texture {
             ui.add(DragValue::new(v).speed(0.01).prefix(prefix));
         }
         ui.checkbox(&mut self.invert, "Invert");
+        let a = &mut self.adjustments;
+        for (field, label, range) in [
+            (&mut a.brightness, "Brightness", -1.0..=1.),
+            (&mut a.contrast, "Contrast", -1.0..=1.),
+            (&mut a.sharpness, "Sharpness", 0.0..=1.),
+            (&mut a.blur, "Blur", 0.0..=1.),
+            (&mut a.hue_deg, "Hue", -180.0..=180.),
+        ] {
+            ui.add(Slider::new(field, range).text(label));
+        }
         ui.add(Slider::new(&mut self.midlevel, 0.0..=1.).text("Midlevel"));
         ui.add(Slider::new(&mut self.smoothing, 0.0..=1.).text("Edge smoothing"));
         ui.checkbox(&mut self.options.displace_border, "Displace border");
@@ -220,6 +232,7 @@ fn texture(s: &mut scene::Scene, png: &[u8], depth: f32, settings: &Texture) -> 
             continue;
         }
         let layer = Layer {
+            adjustments: settings.adjustments,
             projection: [Projection::Triplanar, Projection::Cylindrical, Projection::Spherical][settings.projection],
             edge_smoothing: settings.smoothing,
             slot: 0,
