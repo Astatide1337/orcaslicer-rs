@@ -53,7 +53,9 @@ struct MachineObject {
     int command_set_nozzle_new(int, int);
     int command_refresh_nozzle();
     int command_set_chamber(int);
-    int command_get_version(bool);
+    bool lan_mode = false;
+    bool is_lan_mode_printer() const { return lan_mode; }
+    int command_get_version(bool = true);
     int command_get_access_code();
     int mc_print_stage = 0, mc_print_error_code = 0, mc_left_time = 0, print_error = 0;
     std::string m_print_error_img_id;

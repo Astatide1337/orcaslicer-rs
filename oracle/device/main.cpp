@@ -17,6 +17,7 @@ using namespace Slic3r;
 #include "preflight.inc"
 #include "job_params.inc"
 #include "blacklist.inc"
+#include "upgrade.inc"
 #include <fstream>
 
 json map_filaments(MachineObject& device, const json& input)
@@ -101,6 +102,30 @@ json calibration_state(const DevCalib& cali)
 
 json replay(const json& input)
 {
+    if (input.contains("upgrade")) {
+        MachineObject printer;
+        printer.lan_mode = input.value("lan", false);
+        auto state = DevUpgrade::Create(&printer);
+        DevNozzleRack rack;
+        json output = json::array();
+        for (const auto& step : input["upgrade"]) {
+            const auto count = printer.sent.size();
+            state->ParseUpgrade_V1_0(step);
+            if (step.contains("holder")) rack.ParseRackInfoV1_0(step["holder"]);
+            json versions = json::object();
+            for (const auto& [name, version] : state->GetNewVersionList())
+                versions[name] = {version.sw_ver, version.sw_new_ver};
+            output.push_back({
+                {"display",static_cast<int>(state->GetUpgradeState())},{"status",state->GetUpgradeStatusStr()},
+                {"progress",state->GetUpgradeProgressStr()},{"message",state->GetUpgradeMessageStr()},
+                {"module",state->GetUpgradeModuleStr()},{"ota",state->GetOtaNewVersion()},
+                {"consistency",state->IsUpgradeConsistencyRequest()},{"force",state->IsUpgradeForceUpgrade()},
+                {"versions",versions},{"refresh",printer.sent.size() > count},
+                {"rack",{rack.m_status,rack.m_position,rack.m_cali_status}},
+            });
+        }
+        return output;
+    }
     if (input.contains("filament_check")) {
         if (DevFilaBlacklist::filaments_blacklist.is_null()) {
             std::ifstream file("resources/printers/filaments_blacklist.json");

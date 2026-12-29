@@ -860,7 +860,7 @@ src/slic3r/GUI/DeviceCore/DevMapping.cpp	415	partial	Codex	crates/device; decode
 src/slic3r/GUI/DeviceCore/DevMapping.h	33	todo		
 src/slic3r/GUI/DeviceCore/DevMappingNozzle.cpp	467	todo		
 src/slic3r/GUI/DeviceCore/DevMappingNozzle.h	109	todo		
-src/slic3r/GUI/DeviceCore/DevNozzleRack.cpp	116	todo		
+src/slic3r/GUI/DeviceCore/DevNozzleRack.cpp	116	partial	Codex	crates/device; rack states and validation replay
 src/slic3r/GUI/DeviceCore/DevNozzleRack.h	135	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleRackCtrl.cpp	290	todo		
 src/slic3r/GUI/DeviceCore/DevNozzleSystem.cpp	609	partial	Codex	crates/device; legacy and modern nozzle readings
@@ -873,7 +873,7 @@ src/slic3r/GUI/DeviceCore/DevStatus.cpp	35	todo
 src/slic3r/GUI/DeviceCore/DevStatus.h	41	todo		
 src/slic3r/GUI/DeviceCore/DevStorage.cpp	63	partial	Codex	crates/device; SD card and timelapse free-space checks
 src/slic3r/GUI/DeviceCore/DevStorage.h	46	todo		
-src/slic3r/GUI/DeviceCore/DevUpgrade.cpp	139	todo		
+src/slic3r/GUI/DeviceCore/DevUpgrade.cpp	139	partial	Codex	crates/device; firmware upgrade status replay
 src/slic3r/GUI/DeviceCore/DevUpgrade.h	111	todo		
 src/slic3r/GUI/DeviceCore/DevUpgradeCtrl.cpp	60	todo		
 src/slic3r/GUI/DeviceCore/DevUtil.cpp	198	todo		

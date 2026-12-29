@@ -41,6 +41,21 @@ def cases(seed, count):
                                  "model_id":rng.choice(["O1D","BL-P001","N2S"]), "ams_id":rng.choice([0,255]),
                                  "nozzle_diameter":rng.choice([0.4,0.6]), "has_filament_switch":i % 3 == 0},
                "demote":i % 2 == 0}
+    for i in range(12):
+        steps = []
+        for j in range(8):
+            status = {"upgrade_state":{"status":rng.choice(["DOWNLOADING", "FLASHING", "UPGRADE_SUCCESS", "IDLE"]),
+                                       "progress":str(rng.randrange(101)), "new_version_state":j % 3}}
+            if rng.randrange(2):
+                status["upgrade_state"]["dis_state"] = rng.randrange(4)
+            if rng.randrange(2):
+                status["upgrade_state"]["new_ver_list"] = [{"name":"ota", "cur_ver":"01.00.00.00", "new_ver":"02.00.00.00"}]
+            if rng.randrange(2):
+                status["holder"] = {"stat":rng.randrange(-2,11),"pos":rng.randrange(-1,5),"info":rng.randrange(-1,2)}
+            if rng.randrange(2):
+                status["cfg"] = rng.choice(["00","04"])
+            steps.append(status)
+        yield {"upgrade":steps,"lan":i % 2 == 0}
     for i in range(count):
         reports = []
         for j in range(rng.randint(2, 20)):
@@ -136,7 +151,7 @@ def main():
         assert left == right, (i, inputs[i], left, right)
     if args.record:
         assert args.reference
-        args.record.write_text(json.dumps(list(zip(inputs[:3] + inputs[12:15] + inputs[24:27] + inputs[36:39] + inputs[56:59], expected[:3] + expected[12:15] + expected[24:27] + expected[36:39] + expected[56:59], strict=True)), ensure_ascii=False) + "\n")
+        args.record.write_text(json.dumps(list(zip(inputs[:3] + inputs[12:15] + inputs[24:27] + inputs[36:39] + inputs[56:59] + inputs[68:71], expected[:3] + expected[12:15] + expected[24:27] + expected[36:39] + expected[56:59] + expected[68:71], strict=True)), ensure_ascii=False) + "\n")
     print(f"{len(inputs)}/{len(inputs)} device sequences matched")
 
 

@@ -20,6 +20,24 @@ impl Transport for Probe {
 }
 
 fn replay(input: Value) -> Value {
+    if let Some(steps) = input["upgrade"].as_array() {
+        let mut device = MachineStatus::default();
+        device.lan_mode = input["lan"].as_bool().unwrap_or_default();
+        return Value::Array(steps.iter().map(|step| {
+            let mut print = step.clone();
+            print["command"] = json!("push_status");
+            if let Some(holder) = step.get("holder") {
+                print["device"]["holder"] = holder.clone();
+            }
+            device.apply(&json!({"print":print}).to_string()).unwrap();
+            let state = &device.upgrade;
+            let rack = &device.nozzle_rack;
+            json!({"display":state.display,"status":state.status,"progress":state.progress,
+                "message":state.message,"module":state.module,"ota":state.ota_version,
+                "consistency":state.consistency_request,"force":state.force_upgrade,"versions":state.versions,
+                "refresh":device.firmware_refresh_requested, "rack":[rack.status,rack.position,rack.calibration_status]})
+        }).collect());
+    }
     if let Some(check) = input.get("filament_check") {
         let blacklist = orca_device::FilamentBlacklist::read(std::path::Path::new("resources")).unwrap();
         let check = serde_json::from_value(check.clone()).unwrap();

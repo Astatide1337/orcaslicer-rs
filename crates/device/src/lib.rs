@@ -10,6 +10,7 @@ mod mapping;
 mod resources;
 mod status;
 mod storage;
+mod upgrade;
 
 pub use blacklist::{FilamentBlacklist, FilamentCheck, FilamentNotice};
 pub use calibration::{Calibration, FlowRatio, NozzleFlow, PressureAdvance};
@@ -20,3 +21,4 @@ pub use mapping::{Assignment, Filament, MappingOptions, Station, Tray, ams_filam
 pub use resources::{Discovery, ErrorCatalog, PrinterConfig};
 pub use status::{FirmwareModule, HmsItem, MachineStatus, NozzleReading};
 pub use storage::{NozzleRackState, Storage};
+pub use upgrade::UpgradeState;

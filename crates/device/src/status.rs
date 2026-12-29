@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::{AmsInventory, Calibration, NozzleRackState, PrinterConfig, Storage, decoder::PushDecoder};
+use crate::{AmsInventory, Calibration, NozzleRackState, PrinterConfig, Storage, UpgradeState, decoder::PushDecoder};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct HmsItem {
@@ -57,6 +57,9 @@ pub struct MachineStatus {
     pub chamber_light_on: bool,
     pub hms: Vec<HmsItem>,
     pub firmware: BTreeMap<String, FirmwareModule>,
+    pub upgrade: UpgradeState,
+    pub lan_mode: bool,
+    pub firmware_refresh_requested: bool,
     pub camera: BTreeMap<String, Value>,
     pub ams: Value,
     pub ams_inventory: AmsInventory,
@@ -132,6 +135,7 @@ impl MachineStatus {
             self.supports_nozzle_rack = bits & (1 << 60) != 0;
         }
         self.storage.apply(print);
+        self.firmware_refresh_requested = self.upgrade.apply(print, self.lan_mode);
         self.nozzle_rack.apply(print);
         if let Some(value) = int(&print["mc_percent"]).or_else(|| print["mc_percent"].as_str().and_then(progress)) {
             self.progress = value;

@@ -43,10 +43,19 @@ impl Storage {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct NozzleRackState {
     pub reading_count: u8,
     pub reading_index: u8,
+    pub status: i32,
+    pub position: i32,
+    pub calibration_status: i32,
+}
+
+impl Default for NozzleRackState {
+    fn default() -> Self {
+        Self { reading_count: 0, reading_index: 0, status: -1, position: 0, calibration_status: -1 }
+    }
 }
 
 impl NozzleRackState {
@@ -54,6 +63,13 @@ impl NozzleRackState {
         if let Some(bits) = status["device"]["nozzle"]["state"].as_i64() {
             self.reading_count = ((bits >> 4) & 15) as u8;
             self.reading_index = ((bits >> 8) & 15) as u8;
+        }
+        if let Some(holder) = status["device"].get("holder") {
+            self.status = holder["stat"].as_i64().filter(|value| (-1..10).contains(value)).unwrap_or(-1) as i32;
+            self.position = holder["pos"].as_i64().filter(|value| (0..4).contains(value)).unwrap_or(0) as i32;
+            if let Some(value) = holder["info"].as_i64().and_then(|n| i32::try_from(n).ok()) {
+                self.calibration_status = value;
+            }
         }
     }
 

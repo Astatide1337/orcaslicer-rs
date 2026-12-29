@@ -130,8 +130,43 @@ struct NoCloud {
     std::string from_orca_filament_id(std::string id) { return id; }
 };
 struct NoWindow {
+    template<class Callback> void CallAfter(Callback callback) { callback(); }
     NoCloud* getAgent() { return nullptr; }
 };
 inline NoWindow wxGetApp() { return {}; }
 }
 """ + function(blacklist, "void check_filaments(") + "\n}\n")
+
+upgrade = (core / "DevUpgrade.cpp").read_text()
+upgrade_header = (core / "DevUpgrade.h").read_text()
+definitions = (core / "DevDefs.h").read_text()
+begin = definitions.index("enum class DevFirmwareUpgradeState")
+enum = definitions[begin:definitions.index("\n};", begin) + 3]
+util = (core / "DevUtil.h").read_text()
+begin = util.index("class DevJsonValParser")
+parser = util[begin:util.index("\n};", begin) + 3]
+util_impl = (core / "DevUtil.cpp").read_text()
+begin = util_impl.index("int DevUtil::get_flag_bits(std::string")
+bits = util_impl[begin:util_impl.index("\n}", begin) + 2]
+rack_header = (core / "DevNozzleRack.h").read_text()
+begin = rack_header.index("    enum RackStatus")
+rack_enums = rack_header[begin:rack_header.index("\npublic:", begin)]
+rack = (core / "DevNozzleRack.cpp").read_text()
+(destination / "upgrade.inc").write_text("""
+#include "slic3r/GUI/DeviceCore/DevFirmware.h"
+namespace Slic3r {
+""" + enum + "\n" + parser + """
+struct DevUtil {
+    static int get_flag_bits(std::string, int, int = 1);
+};
+""" + bits + """
+struct DevNozzleRack {
+""" + rack_enums + """
+    RackPos m_position = RACK_POS_UNKNOWN;
+    RackStatus m_status = RACK_STATUS_UNKNOWN;
+    RackCaliStatus m_cali_status = Rack_CALI_UNKNOWN;
+    void ParseRackInfoV1_0(const json&);
+};
+""" + function(rack, "void DevNozzleRack::ParseRackInfoV1_0") + "\n}\n"
+    + "\n".join(line for line in upgrade_header.splitlines() if not line.startswith("#include")) + "\n"
+    + upgrade[upgrade.index("namespace Slic3r {"):])
