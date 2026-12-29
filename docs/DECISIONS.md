@@ -272,3 +272,12 @@ A colour change records the tick but does not insert M600. GCode.cpp disables th
 with `#if 0`. Use explicit custom G-code for machine instructions.
 The legend and sliders use a scrollable side panel. The original slider placement,
 belt transforms, remembered view preferences and simultaneous all-plate rendering remain open.
+
+### Desktop language
+
+Read the release's sorted little-endian MO tables directly. The previous
+gettext reader returned the wrong form in 4,478 Czech, Lithuanian, Polish
+and Russian lookups. Use the pinned catalogues' integer plural rules.
+Keep locale-sensitive scalar editing in the window. As in the original
+CLI without a GUI translation callback, slicing messages and G-code stay
+in their source language. Translate complete messages at display time.

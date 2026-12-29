@@ -7,18 +7,39 @@ pub struct Language {
     messages: Vec<(String, String)>,
 }
 
-pub fn available(root: &Path) -> Vec<String> {
-    let mut codes: Vec<_> = fs::read_dir(root.join("i18n"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.path().join("OrcaSlicer.mo").is_file())
-        .filter_map(|e| e.file_name().into_string().ok())
-        .collect();
-    codes.push("en".into());
-    codes.sort();
-    codes.dedup();
-    codes
+// Preferences.cpp create_item_language_combobox, sorted by wx description.
+const LANGUAGES: &[(&str, &str)] = &[
+    ("eu", "Euskara"),
+    ("ca", "Catalan"),
+    ("zh_CN", "中文(简体)"),
+    ("zh_TW", "中文(繁體)"),
+    ("cs", "Czech"),
+    ("nl", "Nederlands"),
+    ("en", "English"),
+    ("fr", "French"),
+    ("de", "Deutsch"),
+    ("hu", "Magyar"),
+    ("it", "italiano"),
+    ("ja", "日本語"),
+    ("ko", "한국어"),
+    ("lt", "Lietuvių"),
+    ("pl", "Polski"),
+    ("pt_BR", "Português (Brasil)"),
+    ("ro", "Romanian"),
+    ("ru", "Русский"),
+    ("es", "Español"),
+    ("sv", "Svenska"),
+    ("th", "ไทย"),
+    ("tr", "Turkish"),
+    ("uk", "Ukrainian"),
+    ("vi", "Tiếng Việt"),
+];
+pub fn available(root: &Path) -> Vec<(&'static str, &'static str)> {
+    LANGUAGES
+        .iter()
+        .copied()
+        .filter(|&(code, _)| code == "en" || root.join("i18n").join(code).join("OrcaSlicer.mo").is_file())
+        .collect()
 }
 
 pub fn system() -> String {
@@ -42,7 +63,7 @@ impl Language {
             _ => "en",
         };
         let file = root.join("i18n").join(code).join("OrcaSlicer.mo");
-        if code == "en" || !file.is_file() {
+        if code == "en" || !LANGUAGES.iter().any(|v| v.0 == code) || !file.is_file() {
             return Ok(Self { code: "en".into(), messages: vec![] });
         }
         let bytes = fs::read(&file).map_err(|e| e.to_string())?;

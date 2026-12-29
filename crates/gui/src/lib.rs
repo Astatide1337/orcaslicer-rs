@@ -77,7 +77,7 @@ fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str, &'static str
 struct App {
     root: PathBuf,
     icons: HashMap<String, ImageSource<'static>>,
-    languages: Vec<String>,
+    languages: Vec<(&'static str, &'static str)>,
     cat: Language,
     editor: Editor,
     job: Option<job::Job>,
@@ -300,8 +300,8 @@ impl App {
                 ui.menu_button(self.tr("Preferences"), |ui| {
                     let dark = self.tr("Enable dark Mode");
                     ui.checkbox(&mut self.dark, dark);
-                    for lang in &self.languages {
-                        if ui.selectable_label(self.cat.code == *lang, lang).clicked() {
+                    for &(lang, name) in &self.languages {
+                        if ui.selectable_label(self.cat.code == lang, name).clicked() {
                             match Language::load(&self.root, lang) {
                                 Ok(cat) => self.cat = cat,
                                 Err(e) => self.message = e,
