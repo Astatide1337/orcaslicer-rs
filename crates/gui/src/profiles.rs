@@ -259,6 +259,13 @@ impl App {
     }
     pub fn choose(&mut self, switch: Switch, keep: bool) -> Result<()> {
         let b = self.settings.bundle.as_mut().ok_or("No preset selected")?;
+        if switch.kind == Kind::Filament
+            && b.filament_names.get(switch.slot) == Some(&switch.name)
+            && b.filaments.edited.as_ref().is_some_and(|f| f.name == switch.name)
+        {
+            self.settings.profiles.filament = switch.slot;
+            return Ok(());
+        }
         let mut changes = Vec::new();
         for kind in Kind::ALL {
             if switch.kind != Kind::Machine && switch.kind != kind {
@@ -410,7 +417,8 @@ impl App {
                             coll.edited.as_ref().map(|p| p.name.as_str())
                         }
                         .unwrap_or("Default");
-                        let active = coll.edited.as_ref().is_some_and(|p| p.name == name);
+                        let active = coll.edited.as_ref().is_some_and(|p| p.name == name)
+                            && (kind != Kind::Filament || self.settings.profiles.filament == slot);
                         let text = if rows > 1 {
                             format!("{} {}", self.cat.gettext(label), slot + 1)
                         } else {

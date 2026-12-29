@@ -66,8 +66,12 @@ impl App {
         let variants = c.strings(columns.variant).unwrap_or_default();
         let ids = c.ints(columns.id).unwrap_or_default();
         let count = c.floats("nozzle_diameter").map_or(1, |v| v.len().max(1)).max(variants.len());
+        let selected_slot = self.settings.profiles.filament;
+        if kind == Kind::Filament {
+            self.settings.variant = ids.iter().position(|&id| id == selected_slot as i32 + 1).unwrap_or(selected_slot);
+        }
         self.settings.variant = self.settings.variant.min(count - 1);
-        if count > 1 {
+        if count > 1 && kind != Kind::Filament {
             ui.horizontal_wrapped(|ui| {
                 ui.label(self.cat.gettext("Extruder"));
                 for i in 0..count {
@@ -161,6 +165,8 @@ impl App {
                             variant * 2
                         } else if columns.keys.contains(&key) {
                             variant
+                        } else if kind == Kind::Filament {
+                            selected_slot
                         } else {
                             ids.get(variant).map_or(variant, |id| id.saturating_sub(1).max(0) as usize)
                         };

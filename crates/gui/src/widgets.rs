@@ -33,7 +33,15 @@ impl Field<'_> {
         ui.horizontal(|ui| {
             let changed = fields::text(self.base, self.slot).as_ref() != Some(&original);
             if changed && !def.readonly {
-                if ui.small_button("↶").on_hover_text(self.cat.gettext("Reset")).clicked() {
+                let reset =
+                    ui.add(Button::new("").small().min_size(vec2(16., 16.))).on_hover_text(self.cat.gettext("Reset"));
+                let center = reset.rect.center();
+                let points = [(-6., -1.), (-2., -5.), (-2., -2.), (3., -2.), (5., 0.), (5., 3.), (3., 5.), (-2., 5.)];
+                ui.painter().add(Shape::line(
+                    points.map(|(x, y)| center + vec2(x, y)).to_vec(),
+                    Stroke::new(1.5, ui.visuals().text_color()),
+                ));
+                if reset.clicked() {
                     let mut reset = self.base.clone();
                     if self.option.is_vector()
                         && !matches!(
