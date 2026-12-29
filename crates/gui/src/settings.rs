@@ -47,6 +47,7 @@ impl Settings {
         vendors.dedup();
         Self {
             variant: 0,
+            // Profile-free editors expose the full tool set. Native startup applies Desktop::effective_mode.
             mode: orca_config::defs::Mode::Expert,
             query: String::new(),
             focus_search: false,

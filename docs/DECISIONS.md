@@ -586,20 +586,6 @@ screen space the middle uses two side planes. In 3D it uses a finite
 cylinder. The comparison checks serialized paint after clipping and
 nonuniform scaling, including a separate destination for each channel.
 
-### Placement and seam rounding
-
-Use libnest2d's closing-edge-first trapezoid sum for the areas in the
-placement score. A different sum changed a Subplex comparison by about
-2e-16 before the contour lengths diverged. Keep the general polygon
-area routine unchanged. For aligned seams, evaluate the overhang tangent
-at float precision before promoting it. In s802_9 this restores all 2,321
-candidate records and all 148 chosen seams.
-
-Organic branch growth clips collision polygons to the expanded bounds of the
-current area when first subtracting them. Retaining distant vertices changes
-the integer intersections during merges. In s72641_10, clipping restores all
-7,321 influence regions and all branch locations before and after smoothing.
-
 ### Prepare gizmos
 
 The toolbar follows the constructor order in GLGizmosManager. Simplify opens from the object list. Run `python3 oracle/gui/gizmos.py` against the pinned tree to check labels, icons, keys, control values and activation predicates. The Rust tests read the stored values, drive the Cut window with key and pointer events and exercise undo. The window shares Prepare selection, camera, hit testing and history. Assembly moves a part in instance coordinates or the second instance in world coordinates. Cut uses a plane relative to the instance translation.
@@ -677,3 +663,72 @@ volume order without remapping paint, classify by the first vertex off the
 plane and reuse the canvas hit test on the temporary parts. Only Apply calls
 perform_by_contour and creates a history entry. Camera and preview state
 remain outside the document.
+
+Share ObjectClipper's plane between the camera uniform, ray hit test and local
+paint stroke. Use the instance offset and bounding radius for the section
+ratio. Cap triangles are view geometry only and never enter the project.
+
+BBS text and shape elements use an undeclared slic3rpe prefix. Supply its
+namespace only while parsing the model settings. Preserve attribute line
+breaks with the numeric escapes used by utils.cpp. Store text and projection
+metadata alongside the new volume. Use the upper envelope for surface text
+and reject any missed projection ray before committing a history entry.
+This is limited to top-facing work and is not a CutSurface parity claim.
+
+Keep displacement masks indexed by the original slot even when intermediate
+layers are empty. Bake loaded layers in slot order. Only clear those masks
+after displacement, leaving unused mask channels intact. Edge smoothing is
+per layer, while the final smoothing passes and border policy are shared.
+
+Use the nearest mesh hit in object coordinates for brim ear dragging. Keep
+the original local Z and radius, and commit the cached XY once on release.
+As in GLGizmoBrimEars, place new pointer-created ears at world Z -0.0001.
+
+Run one expensive Prepare edit at a time on a scene snapshot. Accept its
+result through Editor::edit only on the launching revision. Dropping or
+cancelling the job signals progress callbacks and suppresses its commit.
+Small plain cuts (up to 1000 source triangles) stay synchronous to avoid
+thread startup on tiny meshes. This threshold is a native UI choice.
+
+### CAD kernel boundary
+
+CadDocument stores a replayable feature list. Keep that data separate from
+evaluated bodies. The v6 Cereal layout comes from CadFeature::save (regenerate
+with `python3 oracle/cad/schema.py ~/.local/share/orcaslicer-rs/reference > crates/cad/src/schema.rs`).
+SketchConstraints uses finite differences and damped normal equations, separate
+from the interactive SolveSpace solver. Limit dense solves to 256 points and
+1,024 constraints and leave the input intact on failure.
+
+SketchEngine needs OCCT wires, faces, splines, prisms, revolutions and sweeps.
+GeometryEngine and CadDocument also need booleans, fillets, chamfers, offsets,
+drafts, lofts, sectioning, face/edge history, BRep I/O and mass properties.
+The existing occt triangulation and project STEP reader do not supply these
+solid operations. Keep new evaluation in cad. Unsupported operations must fail
+before returning geometry. Never substitute a legacy rectangle for an entity
+sketch that failed to form a wire.
+### Local preset creation and interchange
+
+Use the existing PresetBundle and Desktop owners. Creation detaches the
+selected profile and copies the current process and material when the new
+printer needs compatible templates. Preserve the source selection while the
+new files are being written. Bundle export removes seven host fields and
+includes local parent values because the loader reads bundles before local
+user presets. For offline AMS sync the user can open a saved push_status JSON
+report. Mapping updates existing slots and overwriting resizes the list.
+No cloud login, polling or printer discovery is required.
+### Placement and seam rounding
+
+Use libnest2d's closing-edge-first trapezoid sum for the areas in the
+placement score. A different sum changed a Subplex comparison by about
+2e-16 before the contour lengths diverged. Keep the general polygon
+area routine unchanged. For aligned seams, evaluate the overhang tangent
+at float precision before promoting it. In s802_9 this restores all 2,321
+candidate records and all 148 chosen seams.
+
+Organic branch growth clips collision polygons to the expanded bounds of the
+current area when first subtracting them. Retaining distant vertices changes
+the integer intersections during merges. In s72641_10, clipping restores all
+7,321 influence regions and all branch locations before and after smoothing.
+Project each assembly instance separately. GLVolume::world_matrix translates
+after the volume transform, so apply the explosion offset in volume-local axes.
+Use that same preview scene for rendering, selection and measurement.

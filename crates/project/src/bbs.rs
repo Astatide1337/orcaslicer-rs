@@ -269,7 +269,25 @@ fn read_model(
     p.version = orca.or_else(|| FileVersion::parse(generator?)).unwrap_or_default();
     let foreign = !p.native && p.metadata.get("orca_published").is_none_or(|v| v != "1");
 
-    let settings = parts.get(SETTINGS).map(|s| xml(s)).transpose()?;
+    // bbs_3mf.cpp emits slic3rpe:text and slic3rpe:shape under a bare
+    // <config> root. Expat accepts the prefix, roxmltree requires a binding.
+    // Bind it only in the parse buffer, preserving original archive bytes.
+    let settings_bytes = parts
+        .get(SETTINGS)
+        .map(|s| {
+            let text = std::str::from_utf8(s).map_err(|_| bad())?;
+            Ok::<_, std::io::Error>(if text.contains("<slic3rpe:") && text.contains("<config>") {
+                std::borrow::Cow::Owned(text.replacen(
+                    "<config>",
+                    r#"<config xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06">"#,
+                    1,
+                ))
+            } else {
+                std::borrow::Cow::Borrowed(text)
+            })
+        })
+        .transpose()?;
+    let settings = settings_bytes.as_ref().map(|s| xml(s.as_bytes())).transpose()?;
     let config = settings.as_ref().map(Document::root_element);
     for n in config.into_iter().flat_map(|c| children(c, "plate")) {
         p.plates.push(Plate {
