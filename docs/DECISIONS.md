@@ -703,3 +703,10 @@ the integer intersections during merges. In s72641_10, clipping restores all
 Project each assembly instance separately. GLVolume::world_matrix translates
 after the volume transform, so apply the explosion offset in volume-local axes.
 Use that same preview scene for rendering, selection and measurement.
+
+Store the committed recipe in the same immutable scene snapshots used by
+Prepare, shared across edits. Keep unrecognised recipes intact when opening
+and saving a project. Read the legacy SnapOrca member only when the current
+one is absent. A sketch without printable objects can be saved as a raw
+recipe. A body sent to Prepare becomes a new object so reevaluating Design
+cannot overwrite a user's plate edits.

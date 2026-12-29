@@ -2348,6 +2348,7 @@ dependencies = [
  "glam",
  "image",
  "orca-arrange",
+ "orca-cad",
  "orca-calibration",
  "orca-config",
  "orca-device",

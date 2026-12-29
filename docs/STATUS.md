@@ -340,3 +340,14 @@ for the GUI cross-read and restart tests. The full template catalogue,
 official colour catalogue, gradients and multi-extruder AMS are open.
 Assembly View supports independent instance selection and feature measurements
 at the assembled ratio. The exploded preview leaves plate transforms unchanged.
+
+Enable **CAD feature (experimental)** in Preferences and restart to show Design.
+Drag a rectangle or circle, or connect line endpoints on the millimetre grid.
+Select a sketch, extrude or revolve it and send a selected body to Prepare.
+Prepare receives a mesh copy. Changes to the recipe do not update earlier
+copies. Design's Open and Save As read and write raw recipe files. A 3MF
+project with objects carries the recipe at `Metadata/orca_cad.bin`.
+Run `ORCA_GUI_DESIGN=1 python3 oracle/gui/flow.py /tmp/design` and
+`/tmp/cad-ref /tmp/design/design.bin` for a GUI backup replay. The window has
+a planar editor and an isometric body preview. Full sketch tools, face picking,
+assembly, constraint editing and the upstream 3D viewport remain open.

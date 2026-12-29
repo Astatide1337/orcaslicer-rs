@@ -3,9 +3,22 @@
 #include "libslic3r/CAD/CadDocument.hpp"
 #include "libslic3r/CAD/SketchConstraints.hpp"
 #include <iostream>
+#include <fstream>
 #include <iomanip>
 using namespace Slic3r;
-int main(){
+int main(int argc, char** argv){
+    if (argc == 2) {
+        std::ifstream file(argv[1], std::ios::binary);
+        std::string recipe((std::istreambuf_iterator<char>(file)), {});
+        CadDocument doc;
+        if (!doc.deserialize_recipe(recipe) || !doc.recompute()) return 5;
+        if (doc.serialize_recipe() != recipe) return 6;
+        std::cout << doc.features.size() << " " << doc.bodies.size();
+        for (const auto& body : doc.bodies)
+            std::cout << " " << std::setprecision(17) << GeometryEngine::mass_properties(body.shape).volume;
+        std::cout << "\n";
+        return 0;
+    }
     int kind; double x,y,w,h,z;
     while(std::cin>>kind>>x>>y>>w>>h>>z){
         CadDocument d;
