@@ -12,8 +12,10 @@ pub trait LanAgent: Send {
     fn set_bed(&mut self, temperature: i32, sequence: i32) -> Result<(), String>;
 }
 mod mapping;
+mod multi;
 pub(crate) use ams::palette;
 pub(crate) use mapping::slot_name;
+pub(crate) use multi::Fleet;
 
 /// A connected local transport, its discovery identity and the incoming push stream.
 /// The transport must enqueue commands without waiting for a printer response.

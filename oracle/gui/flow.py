@@ -106,6 +106,16 @@ def drive():
                                                                  'tray_color': '00FF00FF'}, {'id': '2'}, {'id': '3'}]}]}}
                     client.sendall((json.dumps({'print': data}) + '\n').encode())
                 report('RUNNING')
+                if os.environ.get('ORCA_GUI_FLEET'):
+                    first = client
+                    client, _ = listener.accept()
+                    client.settimeout(10)
+                    second = client
+                    printer.update(dev_id='093-secondary', dev_name='Second')
+                    client.sendall((json.dumps(printer) + '\n').encode())
+                    report('IDLE')
+                    client = first
+                    report('IDLE')
             time.sleep(4)
             # Xvfb has no window manager to assign keyboard focus.
             x.XDefaultRootWindow.restype = ctypes.c_ulong
@@ -345,6 +355,8 @@ def drive():
             preview_tab = '65x14+260+38'
             inactive = region(preview_tab)
             click(1000, 45)  # Slice all
+            if os.environ.get("ORCA_GUI_FLEET"):
+                capture("dispatch")
             until(lambda: list(root.glob('orca-gui-*/result.json')))
             time.sleep(4)
             until(lambda: region(preview_tab) != inactive)
@@ -358,6 +370,25 @@ def drive():
                         raise RuntimeError('Wrong thumbnail dimensions for ' + name)
                     (output / (name + '.png')).write_bytes(png)
             if device:
+                if os.environ.get('ORCA_GUI_FLEET'):
+                    click(520, 45)
+                    capture('fleet')
+                    click(15, 158)
+                    click(15, 179)
+                    capture('choices')
+                    click(226, 200)
+                    capture('sending')
+                    click(180, 83)
+                    capture('sent')
+                    for socket_, expected in [(client, '093-loopback'), (second, '093-secondary')]:
+                        with socket_.makefile('rb') as f:
+                            reply = json.loads(f.readline())
+                        if (reply['params']['dev_id'] != expected or reply['params']['ams_mapping'] != '[1]'
+                                or reply['bytes'] != job.stat().st_size):
+                            raise RuntimeError(('Fleet routing differs', reply))
+                    second.close()
+                    print('Two LAN jobs verified', job.stat().st_size)
+                    return
                 click(415, 45)
                 time.sleep(1)
                 capture('device')

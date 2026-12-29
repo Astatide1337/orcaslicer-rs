@@ -354,3 +354,17 @@ for unit, labels in [('CalibrationWizardPage', ['Flow Dynamics Calibration', 'Fl
         if f'"{label}"' not in source or f'"{label}"' not in wizard:
             sys.exit(f'{unit} label differs: {label}')
     print(unit, len(labels), 'labels matched')
+
+fleet = (out / 'device/multi.rs').read_text()
+for unit, labels in [('MultiMachineManagerPage', ['Device Name', 'Task Name', 'Device Status', 'Actions']),
+                     ('MultiTaskManagerPage', ['Task Name', 'Device Name', 'Task Status', 'Sent Time', 'Cancel', 'Resume', 'Stop']),
+                     ('SendMultiMachinePage', ['Select Printers', 'Send to Multi-device', 'Wait'])]:
+    source = (gui / (unit + '.cpp')).read_text()
+    for label in labels:
+        if f'"{label}"' not in source or f'"{label}"' not in fleet:
+            sys.exit(f'{unit} label differs: {label}')
+    print(unit, len(labels), 'labels matched')
+for setting, field in [('sending_interval', 'minutes'), ('max_send', 'batch')]:
+    default = re.search(r'set\("' + setting + r'", "(\d+)"\)', source)[1]
+    if f'{field}: {default},' not in fleet:
+        sys.exit(f'{setting} default differs')

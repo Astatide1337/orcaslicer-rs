@@ -1155,18 +1155,18 @@ src/slic3r/GUI/MsgDialog.cpp	915	todo
 src/slic3r/GUI/MsgDialog.hpp	477	todo		
 src/slic3r/GUI/MultiChoiceDialog.cpp	71	todo		
 src/slic3r/GUI/MultiChoiceDialog.hpp	43	todo		
-src/slic3r/GUI/MultiMachine.cpp	251	todo		
-src/slic3r/GUI/MultiMachine.hpp	126	todo		
-src/slic3r/GUI/MultiMachineManagerPage.cpp	776	todo		
-src/slic3r/GUI/MultiMachineManagerPage.hpp	124	todo		
-src/slic3r/GUI/MultiMachinePage.cpp	524	partial	crates/gui/src/pages.rs	oracle/gui/tables.py
-src/slic3r/GUI/MultiMachinePage.hpp	117	partial	crates/gui/src/pages.rs	oracle/gui/tables.py
+src/slic3r/GUI/MultiMachine.cpp	251	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/MultiMachine.hpp	126	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/MultiMachineManagerPage.cpp	776	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/MultiMachineManagerPage.hpp	124	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/MultiMachinePage.cpp	524	partial	crates/gui/src/pages.rs,crates/gui/src/device/multi.rs	oracle/gui/tables.py
+src/slic3r/GUI/MultiMachinePage.hpp	117	partial	crates/gui/src/pages.rs,crates/gui/src/device/multi.rs	oracle/gui/tables.py
 src/slic3r/GUI/MultiPrintJob.cpp	7	todo		
 src/slic3r/GUI/MultiPrintJob.hpp	10	todo		
 src/slic3r/GUI/MultiSendMachineModel.cpp	38	todo		
 src/slic3r/GUI/MultiSendMachineModel.hpp	26	todo		
-src/slic3r/GUI/MultiTaskManagerPage.cpp	1557	todo		
-src/slic3r/GUI/MultiTaskManagerPage.hpp	215	todo		
+src/slic3r/GUI/MultiTaskManagerPage.cpp	1557	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/MultiTaskManagerPage.hpp	215	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/NativeCommands.cpp	680	todo		
 src/slic3r/GUI/NativeCommands.hpp	41	todo		
 src/slic3r/GUI/NetworkPluginDialog.cpp	352	todo		
@@ -1287,8 +1287,8 @@ src/slic3r/GUI/SelectMachinePop.cpp	1113	todo
 src/slic3r/GUI/SelectMachinePop.hpp	238	todo		
 src/slic3r/GUI/Selection.cpp	3465	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/Selection.hpp	489	todo		
-src/slic3r/GUI/SendMultiMachinePage.cpp	1796	todo		
-src/slic3r/GUI/SendMultiMachinePage.hpp	226	todo		
+src/slic3r/GUI/SendMultiMachinePage.cpp	1796	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/SendMultiMachinePage.hpp	226	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/SendSystemInfoDialog.cpp	832	todo		
 src/slic3r/GUI/SendSystemInfoDialog.hpp	14	todo		
 src/slic3r/GUI/SendToPrinter.cpp	2098	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
@@ -1323,8 +1323,8 @@ src/slic3r/GUI/TabButton.cpp	245	todo
 src/slic3r/GUI/TabButton.hpp	74	todo		
 src/slic3r/GUI/Tabbook.cpp	225	todo		
 src/slic3r/GUI/Tabbook.hpp	419	todo		
-src/slic3r/GUI/TaskManager.cpp	450	todo		
-src/slic3r/GUI/TaskManager.hpp	200	todo		
+src/slic3r/GUI/TaskManager.cpp	450	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/TaskManager.hpp	200	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/TerminalDialog.cpp	185	todo		
 src/slic3r/GUI/TerminalDialog.hpp	45	todo		
 src/slic3r/GUI/TextLines.cpp	372	todo		

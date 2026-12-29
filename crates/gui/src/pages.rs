@@ -12,7 +12,7 @@ pub(crate) struct Details {
 pub(super) struct Pages {
     pub selected: Option<&'static str>,
     pub multi: bool,
-    section: usize,
+    pub(crate) section: usize,
     pub(super) covers: HashMap<PathBuf, Option<TextureHandle>>,
     preview: Option<(String, TextureHandle)>,
     opened: Vec<tempfile::NamedTempFile>,
@@ -129,6 +129,9 @@ impl App {
             }
         });
         ui.separator();
+        if self.monitor.is_some() {
+            self.fleet_page(ui, self.pages.section);
+        }
         if self.pages.section == 0 {
             if let Some(bundle) = &self.settings.bundle {
                 for (name, printer) in bundle.physical_printers.printers() {

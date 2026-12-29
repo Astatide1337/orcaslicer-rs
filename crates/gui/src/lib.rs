@@ -65,6 +65,10 @@ pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
 }
 /// Embed the desktop with a caller-owned Bambu LAN connection.
 pub fn run_with_lan(root: &Path, inputs: &[String], data: &str, lan: Option<LanSession>) -> eframe::Result {
+    run_with_printers(root, inputs, data, lan.into_iter().collect())
+}
+/// Supply one queued LAN transport per unique printer. The first is selected.
+pub fn run_with_printers(root: &Path, inputs: &[String], data: &str, sessions: Vec<LanSession>) -> eframe::Result {
     let mut desktop = desktop::Desktop::default();
     if let Some(dir) = desktop::directory(data) {
         if cfg!(target_os = "linux") && data.is_empty() && Path::new("/.flatpak-info").exists() {
@@ -94,7 +98,7 @@ pub fn run_with_lan(root: &Path, inputs: &[String], data: &str, lan: Option<LanS
             }
             cc.egui_ctx.set_fonts(fonts);
             let mut app = App::new(root);
-            app.monitor = lan.map(|link| device::Monitor::new(link, root));
+            app.attach(sessions, root);
             app.desktop = desktop;
             let gpu = cc
                 .wgpu_render_state
@@ -169,6 +173,7 @@ struct App {
     preview: preview::Tab,
     home: bool,
     monitor: Option<device::Monitor>,
+    fleet: device::Fleet,
     pages: pages::Pages,
     keys: bool,
     files: files::Files,
@@ -203,6 +208,7 @@ impl App {
             preview: Default::default(),
             home: false,
             monitor: None,
+            fleet: Default::default(),
             pages: Default::default(),
             keys: false,
             files: Default::default(),
@@ -626,7 +632,7 @@ impl App {
         let bg = if self.dark { Color32::from_rgb(45, 45, 48) } else { Color32::from_rgb(59, 68, 70) };
         TopBottomPanel::top("tabs").frame(Frame::NONE.fill(bg).inner_margin(5)).show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
-                let multi = self.pages.multi;
+                let multi = self.pages.multi || !self.fleet.others.is_empty();
                 for (name, icon) in std::iter::once(("Home", "tab_home_active")).chain(
                     include_str!("tabs.tsv")
                         .lines()
@@ -685,7 +691,11 @@ impl App {
                             self.action(id, ctx);
                         }
                     }
-                    self.printer_buttons(ui);
+                    if multi && ui.available_width() < 210. {
+                        ui.menu_button(self.tr("Printer"), |ui| self.printer_buttons(ui));
+                    } else {
+                        self.printer_buttons(ui);
+                    }
                 });
             });
         });
@@ -799,6 +809,7 @@ impl App {
             }
         }
         self.poll_device(ctx);
+        self.poll_fleet(ctx);
         self.poll_job();
         self.printer_ui(ctx);
         self.calibration_dialog(ctx);
