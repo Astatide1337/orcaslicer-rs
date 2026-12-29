@@ -54,15 +54,21 @@ fn replay(path: &Path, commands: &str, mut out: impl Write) -> std::io::Result<(
             roles: std::array::from_fn(|i| roles >> i & 1 != 0),
             options: std::array::from_fn(|i| options >> i & 1 != 0),
             layers: [lo % n, hi % n],
+            top_layer_only: options & 512 != 0,
             moves: [a, b],
             ..Default::default()
         };
         let f = p.frame(&s);
-        for x in f.full.into_iter().chain(f.visible) {
+        for x in f.full.into_iter().chain(f.enabled).chain(f.visible) {
             word!(x);
         }
         if (3..=15).contains(&view) {
             floats!(f.range.bounds);
+            let legend = f.range.legend();
+            word!(legend.len());
+            for (v, _) in legend {
+                floats!([v]);
+            }
         }
         for c in f.colors {
             out.write_all(&c)?;
@@ -93,4 +99,18 @@ fn reference() {
     let expected = include_bytes!("../tests/small.bin");
     assert_eq!(actual.len(), expected.len());
     assert_eq!(actual.iter().zip(expected).position(|(a, b)| a != b), None);
+}
+
+#[test]
+fn archived_plate() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("preview.gcode.3mf");
+    let mut archive = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    archive.start_file("Metadata/plate_1.gcode", zip::write::SimpleFileOptions::default()).unwrap();
+    archive.write_all(include_bytes!("../tests/small.gcode")).unwrap();
+    archive.finish().unwrap();
+    let mut actual = vec![];
+    replay(&path, include_str!("../tests/settings.txt"), &mut actual).unwrap();
+    assert_eq!(actual.as_slice(), include_bytes!("../tests/small.bin"));
+    assert!(Preview::open(&path, 2).is_err());
 }

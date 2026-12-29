@@ -55,7 +55,7 @@ pub fn filament(hex: &str) -> Rgba {
         return DUMMY;
     }
     let mut c = [255; 4];
-    for (i, x) in s.as_bytes().chunks_exact(2).enumerate() {
+    for (i, x) in s.as_bytes().as_chunks::<2>().0.iter().enumerate() {
         c[i] = u8::from_str_radix(std::str::from_utf8(x).unwrap(), 16).unwrap();
     }
     let a = (c[3] as f32 / 255.).max(0.1);
@@ -163,7 +163,7 @@ impl ColorRange {
         match self.count {
             0 => vec![],
             1 => vec![(a, self.at(a))],
-            2 => vec![(a, self.at(a)), (b, self.at(b))],
+            2 => vec![(a, PALETTE[0]), (b, PALETTE[10])],
             _ => PALETTE
                 .iter()
                 .enumerate()

@@ -71,6 +71,12 @@ pub enum Tick {
     Custom(String),
     Tool(usize),
 }
+#[derive(Default, Clone, Copy)]
+pub struct MoveStats {
+    pub count: usize,
+    pub time: [f32; 2],
+    pub distance: f32,
+}
 #[derive(Default)]
 pub struct Preview {
     pub vertices: Vec<Vertex>,
@@ -78,6 +84,9 @@ pub struct Preview {
     pub total: [f32; 2],
     pub travel: [f32; 2],
     pub roles: [[f32; 2]; 20],
+    pub option_stats: [MoveStats; 9],
+    /// Length in metres, mass in grams, indexed like ROLES.
+    pub material: [(f64, f64); 20],
     pub used_roles: [bool; 20],
     pub used_options: [bool; 9],
     pub tools: Vec<Rgba>,
@@ -115,6 +124,23 @@ impl Preview {
         let mut p = Self { spiral: result.settings.spiral_vase, ..Default::default() };
         p.tools = result.settings.extruder_colors.iter().map(|s| filament(s)).collect();
         p.colors = p.tools.clone();
+        // GCodeViewer::load_as_gcode counts processor moves, not the added path starts.
+        for v in result.moves.iter().filter(|v| !v.internal_only) {
+            if let Some(i) = option(v.kind) {
+                let stats = &mut p.option_stats[i];
+                stats.count += 1;
+                add(&mut stats.time, v.time);
+                stats.distance +=
+                    if matches!(v.kind, Kind::Retract | Kind::Unretract) { v.delta_e.abs() } else { v.travel_dist };
+            }
+        }
+        p.option_stats[5].time = [result.load_time + result.unload_time + result.change_time; 2];
+        if result.seam_gap + result.seam_scarf > 0. {
+            p.option_stats[4].distance = result.seam_gap + result.seam_scarf;
+        }
+        for (i, r) in ROLES.iter().enumerate() {
+            p.material[i] = result.filament.by_role.get(&(*r as u8)).copied().unwrap_or_default();
+        }
         let mut layer = 0;
         for (i, pair) in result.moves.windows(2).enumerate() {
             let (prev, curr) = (&pair[0], &pair[1]);
@@ -215,6 +241,7 @@ pub struct Settings {
     pub options: [bool; 9],
     pub layers: [usize; 2],
     pub moves: [usize; 2],
+    pub top_layer_only: bool,
     pub stealth: bool,
     pub translucent: bool,
 }
@@ -226,6 +253,7 @@ impl Default for Settings {
             options: [false, false, false, false, true, false, false, false, false],
             layers: [0, usize::MAX],
             moves: [0, usize::MAX],
+            top_layer_only: false,
             stealth: false,
             translucent: true,
         }
@@ -246,6 +274,7 @@ impl Settings {
 #[derive(Default)]
 pub struct Frame {
     pub full: [usize; 2],
+    pub enabled: [usize; 2],
     pub visible: [usize; 2],
     pub segments: Vec<usize>,
     pub markers: Vec<usize>,
@@ -279,9 +308,26 @@ impl Preview {
             if a != b {
                 f.full = [a, b];
             }
+            f.enabled = f.full;
+            if s.top_layer_only {
+                let mut first = (self.layers[hi].vertices[0].max(f.full[0])..v.len())
+                    .find(|&i| s.visible(&v[i]))
+                    .unwrap_or(v.len());
+                if first != f.full[0] {
+                    first = first.saturating_sub(1);
+                }
+                if self.spiral && lo > 0 && lo == hi {
+                    first = first.saturating_sub(1);
+                }
+                f.enabled = [first, f.full[1]];
+                f.enabled.sort();
+            }
         }
-        f.visible = interval(s.moves, f.full[0], f.full[1]);
+        f.visible = interval(s.moves, f.enabled[0], f.enabled[1]);
         let [mut a, mut b] = f.visible;
+        if s.top_layer_only {
+            a = f.full[0];
+        }
         if marker(v[b].kind) && b + 1 < v.len() {
             b += 1;
         }

@@ -12,6 +12,6 @@ gui=${ORCA_REFERENCE_BUILD:-"$HOME/.local/share/orcaslicer-rs/refbuild"}/src/sli
 cp oracle/gcode_viewer/main.cpp "$out/"
 sed -e 's/agent.task=orcaslicer-rs/agent.task=gcode-viewer --memory=4g/' \
     -e 's|flags + \[|flags + ["-I../src/glad/include", |' \
-    -e '/^link.insert/a link.extend(["src/libvgcode/Release/liblibvgcode.a", "src/glad/Release/libglad.a", "-ldl"])' \
+    -e '/^link.insert/a link.extend(["src/libvgcode/Release/liblibvgcode.a", "src/glad/Release/libglad.a", "-ldl", "-lEGL"])' \
     oracle/reference_program.sh > "$out/compile.sh"
 bash "$out/compile.sh" "$out/main.cpp" "$out/oracle"

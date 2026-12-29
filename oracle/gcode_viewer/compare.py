@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory(prefix="viewer-") as tmp:
                                           "G1 E-0.4", "G1 E0.4", "M106 S127", ";PAUSE_PRINT"]), file=f)
                         e = rng.choice(["", " E0.5", " E1.33"])
                         print(f"G1 X{rng.randrange(100)} Y{rng.randrange(100)}{e} F{rng.randrange(300,6000)}", file=f)
-        commands = "".join(f"{v} {rng.getrandbits(20)} {rng.getrandbits(9)} {rng.randrange(300)} "
+        commands = "".join(f"{v} {rng.getrandbits(20)} {rng.getrandbits(10)} {rng.randrange(300)} "
                            f"{rng.randrange(300)} {rng.randrange(30)} {rng.choice([rng.randrange(200),4294967295])}\n"
                            for v in rng.sample(range(17), 17)).encode()
         with tempfile.TemporaryFile() as ref, tempfile.TemporaryFile() as rust:

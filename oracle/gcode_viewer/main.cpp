@@ -5,6 +5,7 @@
 #include "Color.hpp"
 #include <boost/log/core.hpp>
 #include <glad/gl.h>
+#include <EGL/egl.h>
 #include "libvgcode/include/Viewer.hpp"
 #include "libvgcode/include/GCodeInputData.hpp"
 #define private public
@@ -33,11 +34,38 @@ int main(int argc,char** argv){
     Slic3r::GCodeProcessor::s_IsBBLPrinter=true;
     Slic3r::GCodeProcessor p;
     p.process_file(argv[2]);
-    stubs();
     ViewerImpl v;
-    v.m_initialized=true;
+    if(argc==4){
+        auto display=eglGetDisplay(EGL_DEFAULT_DISPLAY);
+        if(!eglInitialize(display,nullptr,nullptr)||!eglBindAPI(EGL_OPENGL_API))return 2;
+        EGLint attrs[]={EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_BIT,
+            EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,EGL_DEPTH_SIZE,24,EGL_NONE};
+        EGLConfig config; EGLint count;
+        if(!eglChooseConfig(display,attrs,&config,1,&count)||!count)return 3;
+        EGLint size[]={EGL_WIDTH,512,EGL_HEIGHT,512,EGL_NONE};
+        auto surface=eglCreatePbufferSurface(display,config,size);
+        auto context=eglCreateContext(display,config,EGL_NO_CONTEXT,nullptr);
+        if(!eglMakeCurrent(display,surface,surface,context))return 4;
+        v.init("4.5");
+        std::cerr<<glGetString(GL_RENDERER)<<std::endl;
+        for(auto key:{EGL_RED_SIZE,EGL_GREEN_SIZE,EGL_BLUE_SIZE,EGL_ALPHA_SIZE}){EGLint bits;eglGetConfigAttrib(display,config,key,&bits);std::cerr<<bits<<" ";}std::cerr<<std::endl;
+    }else{
+        stubs();
+        v.m_initialized=true;
+    }
     Viewer unused;
     v.load(convert(p.result(),{"#16395980","#FFA520"},{"#16395980","#FFA520"},unused,nullptr));
+    if(argc==4){
+        glEnable(GL_DEPTH_TEST);
+        glClearColor(0,0,0,1);
+        glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        v.render({1,0,0,0, 0,1,0,0, 0,0,1,0, -16,-16,-50,1},
+                 {0.0625,0,0,0, 0,0.0625,0,0, 0,0,-0.02f,0, 0,0,-1,1});
+        std::vector<unsigned char> pixels(512*512*4);
+        glReadPixels(0,0,512,512,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+        for(int i=511;i>=0;--i)std::fwrite(&pixels[i*2048],1,2048,stdout);
+        return glGetError()!=GL_NO_ERROR;
+    }
     word(v.m_vertices.size());
     for(auto& x:v.m_vertices){
         put(x.position);put(x.height);put(x.width);put(x.feedrate);put(x.actual_feedrate);
@@ -54,6 +82,7 @@ int main(int argc,char** argv){
     while(std::cin>>view>>roles>>opts>>lo>>hi>>a>>b && v.m_layers.count()){
         auto& s=v.m_settings;
         s.view_type=EViewType(view);
+        s.top_layer_only_view_range=opts&512;
         for(int i=0;i<20;++i)s.extrusion_roles_visibility[i]=roles>>i&1;
         for(int i=0;i<9;++i)s.options_visibility[i]=opts>>i&1;
         v.m_layers.set_view_range(lo%v.m_layers.count(),hi%v.m_layers.count());
@@ -61,8 +90,15 @@ int main(int argc,char** argv){
         v.m_view_range.set_visible(a,b);
         v.update_colors();v.update_enabled_entities();
         for(auto x:v.m_view_range.get_full())word(x);
+        for(auto x:v.m_view_range.get_enabled())word(x);
         for(auto x:v.m_view_range.get_visible())word(x);
-        if(view>=3 && view<=15)put(v.get_color_range(s.view_type).get_range());
+        if(view>=3 && view<=15){
+            const auto& range=v.get_color_range(s.view_type);
+            put(range.get_range());
+            auto values=range.get_values();
+            word(values.size());
+            for(auto x:values)put(x);
+        }
         for(auto c:v.m_vertices_colors)put(c);
         for(auto id:{v.m_enabled_segments_buf_id,v.m_enabled_options_buf_id}){
             word(buffers[id].size());for(auto x:buffers[id])put(x);
