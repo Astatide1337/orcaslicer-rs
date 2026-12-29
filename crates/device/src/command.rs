@@ -163,7 +163,10 @@ impl Command {
                 );
             }
             Self::RequestSnapshot => {
-                return (json!({"pushing":{"command":"pushall","sequence_id":sequence,"version":1,"push_target":1}}), 0);
+                return (
+                    json!({"pushing":{"command":"pushall","sequence_id":sequence,"version":1,"push_target":1}}),
+                    0,
+                );
             }
             Self::ClearPrintError { subtask_id, code } => {
                 return (
