@@ -616,3 +616,36 @@ pub fn apply_cut_connectors(
         .connectors_cnt = number;
     Ok(start)
 }
+
+/// Plane coordinates relative to the selected instance's translation.
+pub fn cut_contours(obj: &Object, instance: usize, plane: Matrix) -> Vec<orca_geometry::ExPolygon> {
+    use orca_mesh::slicer::{MeshSlicingParams, MeshSlicingParamsEx, slice_mesh_ex};
+    let Some(instance) = obj.instances.get(instance) else { return vec![] };
+    let local = plane.inverse().compose(instance.matrix(true));
+    let (mut solid, mut negative) = (vec![], vec![]);
+    for v in &obj.volumes {
+        let dst = match v.kind {
+            Kind::ModelPart => &mut solid,
+            Kind::NegativeVolume => &mut negative,
+            _ => continue,
+        };
+        let params = MeshSlicingParamsEx {
+            base: MeshSlicingParams { trafo: local.compose(v.transform), ..Default::default() },
+            ..Default::default()
+        };
+        let layer = slice_mesh_ex(&v.mesh, &[0.], params).remove(0);
+        *dst = orca_geometry::union_ex_pair(dst, &layer);
+    }
+    orca_geometry::diff_ex(&solid, &negative)
+}
+
+impl Connector {
+    /// Before extrusion, position is the base in plane coordinates and height
+    /// is the visible depth. GLGizmoCut checks the unit mesh's transformed box.
+    pub fn placement_bounds(self, plane: Matrix, space: f32, bulge: f32) -> BoundingBoxf3 {
+        let (min, max) = self.mesh(space, bulge).bounds();
+        let scale = [self.radius.into(), self.radius.into(), self.height.into()];
+        let transform = assemble_transform(self.position, [0.; 3], scale, [1.; 3]);
+        BoundingBoxf3::new(min.map(f64::from), max.map(f64::from)).transformed(plane.compose(transform))
+    }
+}

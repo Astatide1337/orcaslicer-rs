@@ -357,6 +357,17 @@ subdomain helper is not applied to every download. Version checks are manual
 and omit the updater signature and machine identifier. The test server is
 restricted to loopback.
 
+The release compiles the JSON reader. The Rust desktop also offers a one-time
+import of OrcaSlicer.ini when no .conf exists. Preserve the INI, reject broken
+input and import enabled vendor variants. Stage the old Flatpak tree under
+the new parent and rename it only after copying regular files and directories.
+Explicit data directories bypass Flatpak migration. Do not follow symlinks.
+
+Shell registration is opt-in. Linux writes the icon and desktop entry under
+XDG data home and selects handlers with xdg-mime. Windows uses reg.exe under
+SystemRoot and per-user Classes keys. Never change UserChoice hashes. Keep
+a user's unrelated registrations when clearing a Windows association.
+
 ### Desktop print hosts
 
 Device opens the configured HTTP(S) page in the system browser. The original embeds
@@ -414,6 +425,22 @@ convex shell, including coincident vertices, duplicate triangles, winding
 and one triangular hole. Reject unsupported topology before replacing the
 volume. Face selection returns up to 254 planes as in GLGizmoFlatten.
 
+### Platform builds
+
+Use the executable location for release resources and portable data. Windows
+uses the executable directory. macOS uses Contents/Resources and looks for
+data_dir beside the bundle. Linux uses the bin and bin/Release layouts.
+Explicit --datadir wins. Enable the native Metal and Direct3D 12 backends
+for the desktop. Keep G-code bytes unchanged across platforms.
+
+Run oracle/platforms/check.sh on Linux with Clang, llvm-ar and the four
+Rust targets installed. The TLS dependency ring compiles freestanding C
+objects. The small TargetConditionals header derives its values from
+Clang's target for this check only. Apple linking still needs a real SDK.
+Build Linux packages with scripts/appimage.sh PROGRAM RESOURCES OUTPUT.AppImage
+and APPIMAGETOOL pointing at the local appimagetool AppImage. Stage the
+release icon and MIME handlers inside the image without registering them
+on the build host. No runner budget was confirmed for a CI matrix.
 ### Non-intersecting mesh boundaries
 
 In MeshBoolean.cpp, if mcut returns no fragments it concatenates both
@@ -537,6 +564,42 @@ the monitor. An accepted print must take a copy of the sliced project before
 returning. Recheck the plate revision and AMS slots at confirmation. Use
 the first three bytes of the device ID for local HMS messages, as in HMS.cpp.
 The standalone binary has no proprietary plugin or default LAN connection.
+The plane boundary extractor returns no boundary for rings needing curve
+fitting. Callers can also supply explicit world-space edges.
+
+### Local Python plug-ins
+
+Read package metadata without importing code. The GUI must get explicit trust
+before running any local code. A Python process is **not a sandbox**. Never
+enable a package based only on an imported project, a legacy sidecar, or a
+manifest. Do not install dependencies or download packages. Keep worker state
+between events. Run each trusted package with its own interpreter and provide
+the original `orca` module names. Communicate over stdin/stdout with one JSON
+object per line. Requests carry `op` and its arguments. Replies contain
+`result` or `error`. Route ordinary plug-in output to stderr. Shut down
+capabilities before stopping the interpreter. Apply G-code postprocessing to
+a private copy before replacing the requested export. The command line does
+not load GUI plug-ins, matching the upstream CLI.
+
+The host starts Python in isolated mode with bytecode writes disabled.
+`inspect(path)` reads metadata, `load(path, disabled)` returns a map from
+capability name to type, `event(event, name)` forwards window or slice
+notifications, `execute(name, version)` runs a script and `unload` ends the
+worker. Pipeline execution also includes the private G-code path, output_name
+and serialized configuration, excluding host credentials. A missing, ambiguous,
+failed or unresponsive configured capability stops export before replacement.
+The timeout is ten seconds per request. Package trust lasts for the session.
+Legacy auto-load permissions do not cause execution. Capability selections
+use the package sidecar. Global settings use the typed config.json entries.
+The slicer child reports lifecycle boundaries over its existing private
+progress pipe. These are notifications only. No Python process owns live
+geometry and the worker never sees a C++ pointer. OS process separation
+does not constrain a trusted script's filesystem or network access.
+
+Keep the integrated Prepare tools and their reference secondary-button and
+Shift bindings. The primary button also accepts an explicit Block state. In
+Simplify only recompute the count when the ratio or volume changes, so a
+typed integer survives subsequent frames even when the percentage rounds.
 
 ### Preview estimates and tool marker
 
@@ -558,3 +621,15 @@ includes local parent values because the loader reads bundles before local
 user presets. For offline AMS sync the user can open a saved push_status JSON
 report. Mapping updates existing slots and overwriting resizes the list.
 No cloud login, polling or printer discovery is required.
+For connector placement keep base positions in the local plane until Apply.
+Validate centres and the reference float perimeter samples against the sliced
+solid minus negatives, then transformed shape bounds and pairwise distances.
+Only then shift plug/snap centres or double dowel depths. The placement oracle
+uses the original GLGizmoCut conflict methods with a 20 mm cube clipper and
+TriangleMesh bounding boxes in place of the graphics objects.
+
+Cut contour selection follows GLGizmoCut3D::PartSelection. Split in reverse
+volume order without remapping paint, classify by the first vertex off the
+plane and reuse the canvas hit test on the temporary parts. Only Apply calls
+perform_by_contour and creates a history entry. Camera and preview state
+remain outside the document.

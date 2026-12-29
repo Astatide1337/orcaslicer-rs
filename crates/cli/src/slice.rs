@@ -332,7 +332,13 @@ fn slice_plate(
             eprintln!("ORCA_PROGRESS {number} {percent} {step}");
         }
     };
+    if interactive {
+        eprintln!("ORCA_LIFECYCLE SliceStarted");
+    }
     let plate = plate::process_valid_with_progress(print, seed, progress).map_err(failed)?;
+    if interactive {
+        eprintln!("ORCA_LIFECYCLE SliceGeometryFinished");
+    }
     if project.nozzles > 1 {
         let c = &print.settings.config;
         let mode = c.filament_map_mode.to_i32();
@@ -361,6 +367,9 @@ fn slice_plate(
         "" => None,
         directory => Some(NewFile::open(directory, print).map_err(failed)?),
     };
+    if interactive {
+        eprintln!("ORCA_LIFECYCLE GCodeExportStarted");
+    }
     progress(80, "Generating G-code");
     let exporter = if std::env::var_os("ORCA_GUI_THUMBNAILS").is_some() {
         orca_export::run::export_with_thumbnails
@@ -382,6 +391,9 @@ fn slice_plate(
         warnings.push(Warning { level: Level::Collision, text });
     }
     let file = file.map(|f| f.finish(export.gcode.as_bytes())).transpose().map_err(failed)?;
+    if interactive {
+        eprintln!("ORCA_LIFECYCLE GCodeExportFinished");
+    }
     let bed = check::bed(print, &export);
     if bed.error_code != 0 {
         return Err(stop(GCODE_PATH_IN_UNPRINTABLE_AREA, number));
