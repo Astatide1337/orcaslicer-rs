@@ -28,6 +28,7 @@ pub trait Transport {
 #[derive(Debug, PartialEq, Eq)]
 pub enum DispatchError<E> {
     ResumeRequiresPrinter,
+    CalibrationRequiresFilament,
     Transport(E),
 }
 
@@ -69,6 +70,17 @@ impl Device {
         self.send(transport, sequence, Command::PaHistory(query))
     }
 
+    pub fn send_with_camera_state<T: Transport>(
+        &mut self,
+        transport: &mut T,
+        sequence: &mut i32,
+        command: Command,
+        now: i64,
+    ) -> Result<(), DispatchError<T::Error>> {
+        self.status.camera_state.note_command(&command, now);
+        self.send(transport, sequence, command)
+    }
+
     pub fn send<T: Transport>(
         &self,
         transport: &mut T,
@@ -77,6 +89,11 @@ impl Device {
     ) -> Result<(), DispatchError<T::Error>> {
         if matches!(command, Command::Resume) && self.status.job_state > 1 {
             return Err(DispatchError::ResumeRequiresPrinter);
+        }
+        if let Command::Calibration(calibration) = &command
+            && !calibration.has_required_rows()
+        {
+            return Err(DispatchError::CalibrationRequiresFilament);
         }
         let (payload, qos) = command.message(*sequence);
         *sequence = sequence.wrapping_add(1);
@@ -122,7 +139,20 @@ pub struct PaHistoryQuery {
     pub rack_nozzle: Option<(u32, String)>,
 }
 
+pub struct AmsDryingRequest {
+    pub filament: String,
+    pub temperature: i32,
+    pub hours: i32,
+    pub rotate_tray: bool,
+    pub cooling_temp: i32,
+    pub close_power_conflict: bool,
+}
+
 pub enum Command {
+    Calibration(crate::CalibrationCommand),
+    ResetAms,
+    ChangeAmsFilament { load: bool, ams_id: i32, slot_id: i32, temps: [i32; 2] },
+    AmsDrying { ams_id: i32, request: Option<AmsDryingRequest> },
     PaHistory(PaHistoryQuery),
     SetAmsFilament(AmsFilamentSettings),
     StopAmsDrying,
@@ -143,6 +173,8 @@ pub enum Command {
     CameraRecord(bool),
     CameraTimelapse(bool),
     CameraResolution(String),
+    CheckTimelapseStorage { storage: String, total_layers: i32 },
+    DeleteOldestTimelapse { storage: String, total_layers: i32 },
     ConfirmUpgrade,
     ConfirmFirmwareConsistency,
     StartFirmwareUpgrade { url: String, module: String, version: String },
@@ -154,6 +186,40 @@ impl Command {
     pub fn message(self, sequence: i32) -> (Value, i32) {
         let sequence = sequence.to_string();
         let (command, mut fields) = match self {
+            Self::Calibration(command) => return command.message(sequence),
+            Self::ChangeAmsFilament { load, ams_id, slot_id, temps } => {
+                let tray = if ams_id < 16 { ams_id.wrapping_mul(4).wrapping_add(slot_id) } else { 0 };
+                let ams_id = if ams_id == 254 { 255 } else { ams_id };
+                let target = if !load {
+                    255
+                } else if tray == 0 {
+                    ams_id
+                } else {
+                    tray
+                };
+                let slot_id = if load { slot_id } else { 255 };
+                return (
+                    json!({"print":{"command":"ams_change_filament","sequence_id":sequence,
+                    "curr_temp":temps[0],"tar_temp":temps[1],"ams_id":ams_id,"target":target,"slot_id":slot_id}}),
+                    0,
+                );
+            }
+            Self::ResetAms => return (json!({"print":{"command":"ams_reset","sequence_id":sequence}}), 0),
+            Self::AmsDrying { ams_id, request } => {
+                let mut fields = json!({"command":"ams_filament_drying","sequence_id":sequence,
+                    "ams_id":ams_id,"mode":0,"filament":"","temp":0,"duration":0,"humidity":0,
+                    "rotate_tray":false,"cooling_temp":0,"close_power_conflict":false});
+                if let Some(request) = request {
+                    fields["mode"] = json!(1);
+                    fields["filament"] = json!(request.filament);
+                    fields["temp"] = json!(request.temperature);
+                    fields["duration"] = json!(request.hours);
+                    fields["rotate_tray"] = json!(request.rotate_tray);
+                    fields["cooling_temp"] = json!(request.cooling_temp);
+                    fields["close_power_conflict"] = json!(request.close_power_conflict);
+                }
+                return (json!({"print":fields}), 0);
+            }
             Self::PaHistory(query) => {
                 let diameter = nozzle_diameter(query.nozzle_diameter);
                 let mut print = json!({"command":"extrusion_cali_get","sequence_id":sequence,
@@ -162,12 +228,7 @@ impl Command {
                     print["extruder_id"] = json!(extruder_id);
                 }
                 if let Some(nozzle_flow) = query.nozzle_flow {
-                    let code = match nozzle_flow {
-                        NozzleFlow::Standard => 'S',
-                        NozzleFlow::E3dHighFlow => 'B',
-                        NozzleFlow::HighFlow | NozzleFlow::TpuHighFlow => 'H',
-                    };
-                    print["nozzle_id"] = json!(format!("H{code}00-{diameter}"));
+                    print["nozzle_id"] = json!(nozzle_id(nozzle_flow, query.nozzle_diameter));
                 }
                 if let Some((position, serial)) = query.rack_nozzle {
                     print["nozzle_pos"] = json!(position);
@@ -207,6 +268,20 @@ impl Command {
             Self::PrintSpeed(level) => {
                 return (
                     json!({"print":{"command":"print_speed","sequence_id":sequence,"param":level.to_string()}}),
+                    0,
+                );
+            }
+            Self::CheckTimelapseStorage { storage, total_layers } => {
+                return (
+                    json!({"camera":{"command":"ipcam_get_media_info","sequence_id":sequence,
+                    "sub_command":"is_timelapse_storage_enough","storage":storage,"total_layer":total_layers}}),
+                    0,
+                );
+            }
+            Self::DeleteOldestTimelapse { storage, total_layers } => {
+                return (
+                    json!({"camera":{"command":"ipcam_delete_oldest_timelapse","sequence_id":sequence,
+                    "storage":storage,"total_layer":total_layers}}),
                     0,
                 );
             }
@@ -277,9 +352,18 @@ fn upgrade(command: &str, sequence: String, mut fields: Value) -> (Value, i32) {
     (json!({"upgrade": fields}), 0)
 }
 
-fn nozzle_diameter(diameter: f32) -> &'static str {
+pub(crate) fn nozzle_diameter(diameter: f32) -> &'static str {
     [(0.2, "0.2"), (0.4, "0.4"), (0.6, "0.6"), (0.8, "0.8")]
         .into_iter()
         .find_map(|(specific, name)| ((f64::from(diameter) - specific).abs() < f64::from(0.001_f32)).then_some(name))
         .unwrap_or("0")
+}
+
+pub(crate) fn nozzle_id(flow: NozzleFlow, diameter: f32) -> String {
+    let code = match flow {
+        NozzleFlow::Standard => 'S',
+        NozzleFlow::E3dHighFlow => 'B',
+        NozzleFlow::HighFlow | NozzleFlow::TpuHighFlow => 'H',
+    };
+    format!("H{code}00-{}", nozzle_diameter(diameter))
 }

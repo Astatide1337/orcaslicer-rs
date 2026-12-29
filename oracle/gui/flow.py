@@ -104,8 +104,12 @@ def drive():
                             'nozzle_target_temper': 220, 'chamber_temper': 32, 'fan_gear': 4210816,
                             'layer_num': 9, 'total_layer_num': 20, 'mc_remaining_time': 11,
                             'subtask_name': cube.name, 'hms': [{'attr': 0x0C000200, 'code': 0x10001}],
-                            'ams': {'ams': [{'id': '0', 'tray': [{'id': '1', 'tray_type': 'PLA',
-                                                                 'tray_color': '00FF00FF'}]}]}}
+                            'ams': {'ams_exist_bits': '1', 'tray_exist_bits': '2', 'tray_now': '1',
+                                    'ams': [{'id': '0', 'humidity_raw': '29', 'temp': '25.5',
+                                             'tray': [{'id': '0'}, {'id': '1', 'tray_type': 'PLA',
+                                                       'tray_info_idx': 'GFL99', 'remain': 67,
+                                                       'nozzle_temp_min': '190', 'nozzle_temp_max': '230',
+                                                                 'tray_color': '00FF00FF'}, {'id': '2'}, {'id': '3'}]}]}}
                     client.sendall((json.dumps({'print': data}) + '\n').encode())
                 report('RUNNING')
             time.sleep(4)
@@ -510,6 +514,25 @@ def drive():
                 click(227, 85)
                 report('IDLE')
                 time.sleep(1)
+                click(734, 520)
+                capture('selected')
+                click(792, 580)
+                capture('material')
+                click(50, 302)
+                command = json.loads(stream.readline())['print']
+                if command != {'command': 'ams_filament_setting', 'sequence_id': '20002',
+                               'ams_id': 0, 'slot_id': 1, 'tray_id': 1, 'tray_info_idx': 'GFL99',
+                               'setting_id': '', 'tray_color': '00FF00FF', 'tray_type': 'PLA',
+                               'nozzle_temp_min': 190, 'nozzle_temp_max': 230}:
+                    raise RuntimeError(('AMS material differs', command))
+                for i, (x_pos, target) in enumerate([(840, 1), (890, 255)]):
+                    click(x_pos, 580)
+                    command = json.loads(stream.readline())['print']
+                    if command != {'command': 'ams_change_filament', 'sequence_id': str(20003 + i),
+                                   'curr_temp': 210, 'tar_temp': 210, 'ams_id': 0,
+                                   'slot_id': target, 'target': target}:
+                        raise RuntimeError(('AMS change differs', command))
+                print('AMS material, load and unload verified')
                 click(36, 420)
                 capture('mapping')
                 click(40, 197)

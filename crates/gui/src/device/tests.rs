@@ -33,12 +33,18 @@ fn loopback_lan() {
     // Recording new device sequences changes their order and connections, so take every local printer.
     let local = |f: &&Value| f[0]["discovery"]["connect_type"].as_str().is_some_and(|c| c != "cloud");
     let local: Vec<_> = fixtures.as_array().unwrap().iter().filter(local).collect();
-    assert!(!local.is_empty());
+    let mut outcomes = [false; 2];
     for fixture in local {
-        replay(&fixture[0], &fixture[1]);
+        let recorded = fixture[1]["commands"].as_array().unwrap().iter().any(|row| {
+            let msg: Value = serde_json::from_str(row[0].as_str().unwrap()).unwrap();
+            msg["print"]["command"] == "resume"
+        });
+        outcomes[usize::from(recorded)] = true;
+        replay(&fixture[0], &fixture[1], recorded);
     }
+    assert_eq!(outcomes, [true, true], "need accepting and rejecting LAN recordings");
 }
-fn replay(case: &Value, expected: &Value) {
+fn replay(case: &Value, expected: &Value, recorded: bool) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let mut server = BufReader::new(listener.accept().unwrap().0);
@@ -73,9 +79,9 @@ fn replay(case: &Value, expected: &Value) {
         }
     }
     monitor.send(Command::Pause).unwrap();
-    assert!(monitor.send(Command::Resume).is_err());
+    assert_eq!(monitor.send(Command::Resume).is_ok(), recorded, "recorded Resume");
     monitor.send(Command::Stop).unwrap();
-    for command in &expected["commands"].as_array().unwrap()[..2] {
+    for command in &expected["commands"].as_array().unwrap()[..2 + usize::from(recorded)] {
         assert_eq!(receive(&mut server), *command);
     }
     if let Some(cli) = std::env::var_os("ORCA_LAN_CLI") {

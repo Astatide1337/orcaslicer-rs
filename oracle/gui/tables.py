@@ -293,7 +293,7 @@ for unit, labels in {
                             'Vendor', 'Type', 'Serial', 'Filament serial missing; please input serial.'],
     'MainFrame': ['Import Configs', 'Export Preset Bundle'],
     'FilamentPickerDialog': ['Select Filament', 'Custom Color'],
-    'SyncAmsInfoDialog': ['Synchronize AMS Filament Information', 'Mapping', 'Overwriting'],
+    'SyncAmsInfoDialog': ['Synchronize AMS Filament Information', 'Mapping', 'Overwriting', 'Reset all filament mapping', 'After mapping', 'After overwriting'],
     'UnsavedChangesDialog': ['Compare presets', 'Transfer values from left to right', 'Transfer', 'Save'],
 }.items():
     source = (gui / (unit + '.cpp')).read_text()
@@ -307,3 +307,23 @@ secure = Path('crates/presets/src/bundle.rs').read_text().split('fn remove_host_
 if not host_fields or host_fields != re.findall(r'"([^"]+)"', secure):
     sys.exit('Printer bundle host redaction fields differ')
 print(len(host_fields), 'host fields matched')
+
+ams = (out / 'device/ams.rs').read_text()
+materials = (gui / 'AMSMaterialsSetting.cpp').read_text()
+palette = re.findall(r'm_def_colors.push_back\(wxColour\("(#[a-fA-F0-9]+)"', materials)
+if not palette or palette != re.findall(r'"(#[a-fA-F0-9]+)"', ams):
+    sys.exit('AMS palette or order differs')
+for limit in ['MIN_TEMP', 'MAX_TEMP']:
+    value = re.search(r'#define FILAMENT_' + limit + r'\s+(\d+)', materials)[1]
+    if f'const {limit}: i32 = {value};' not in ams:
+        sys.exit(f'AMS {limit} differs')
+w, h = re.search(r'AMS_CAN_LIB_SIZE wxSize\(FromDIP\((\d+)\), FromDIP\((\d+)\)',
+                 (gui / 'Widgets/AMSItem.hpp').read_text()).groups()
+if f'CARD: Vec2 = vec2({w}., {h}.);' not in ams:
+    sys.exit('AMS slot size differs')
+for source, labels in [(materials, ['Confirm', 'Reset', 'Filament', 'Are you sure you want to clear the filament information?']),
+                       ((gui / 'Widgets/AMSControl.cpp').read_text(), ['Load', 'Unload'])]:
+    for label in labels:
+        if f'"{label}"' not in source or f'"{label}"' not in ams:
+            sys.exit(f'AMS label differs: {label}')
+print(len(palette), 'AMS colors, limits, slot size and labels matched')

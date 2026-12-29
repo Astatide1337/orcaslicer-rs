@@ -622,6 +622,16 @@ costs can differ from summing the original in-memory print costs. The tool
 arrow uses the original 32 sectors, vertex normals and depth mask. Its
 lighting and overlay pixels have no exact comparison yet.
 
+### Local preset creation and interchange
+
+Use the existing PresetBundle and Desktop owners. Creation detaches the
+selected profile and copies the current process and material when the new
+printer needs compatible templates. Preserve the source selection while the
+new files are being written. Bundle export removes seven host fields and
+includes local parent values because the loader reads bundles before local
+user presets. For offline AMS sync the user can open a saved push_status JSON
+report. Mapping updates existing slots and overwriting resizes the list.
+No cloud login, polling or printer discovery is required.
 For connector placement keep base positions in the local plane until Apply.
 Validate centres and the reference float perimeter samples against the sliced
 solid minus negatives, then transformed shape bounds and pairwise distances.
@@ -724,3 +734,10 @@ changes outside Design. Regenerate the supported descriptors with
 `python3 oracle/cad/tools.py ~/.local/share/orcaslicer-rs/reference > crates/gui/src/cad-tools.json`.
 Variable and expression recursion is limited to 64 levels. Invalid expressions
 reject the edit and preserve the prior document.
+### AMS controls and LAN replay
+
+Use the device inventory for station indices, occupancy and bindings. Accept
+older saved reports without occupancy bits or preset IDs for sync. Recheck
+the tag and preset before sending an edit and wait for the printer to echo it.
+The replay compares command strings in order, including Resume only when
+recorded by C++. Require both outcomes among the LAN recordings.

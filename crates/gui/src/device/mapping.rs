@@ -1,11 +1,8 @@
-//! SelectMachineDialog::get_ams_mapping_result for the standard four-slot AMS.
+//! SelectMachineDialog::get_ams_mapping_result using the reconciled station inventory.
 use super::*;
 use orca_device::{Filament, MachineStatus, MappingOptions, Station, Tray, ams_filament_mapping};
-use serde_json::{Value, json};
+use serde_json::json;
 
-fn number(v: &Value) -> Option<i32> {
-    v.as_str().and_then(|s| s.parse().ok()).or_else(|| v.as_i64()?.try_into().ok())
-}
 fn rgba(color: &str) -> [u8; 4] {
     let hex = color.trim_start_matches('#');
     match u32::from_str_radix(hex, 16) {
@@ -15,40 +12,66 @@ fn rgba(color: &str) -> [u8; 4] {
     }
 }
 pub(super) fn trays(s: &MachineStatus) -> Vec<Tray> {
+    let inventory = &s.ams_inventory;
     let mut result = vec![];
-    for unit in s.ams["ams"].as_array().into_iter().flatten() {
-        let Some(ams @ 0..=3) = number(&unit["id"]) else { continue };
-        for slot_data in unit["tray"].as_array().into_iter().flatten() {
-            let Some(slot @ 0..=3) = number(&slot_data["id"]) else { continue };
-            let text = |k: &str| slot_data[k].as_str().unwrap_or_default().to_owned();
-            let material = text("tray_type");
-            let color = text("tray_color");
-            let ready = !material.is_empty();
-            let filament =
-                Filament { id: ams * 4 + slot, material, filament_id: text("tray_info_idx"), rgba: rgba(&color) };
+    for (key, unit) in &inventory.stations {
+        let Ok(ams @ 0..=253) = key.parse::<i32>() else { continue };
+        let station = match unit.kind {
+            2 => Station::AmsLite,
+            3 => Station::N3f,
+            4 => Station::N3s,
+            5 => Station::AmsLiteMixed,
+            _ => Station::Ams,
+        };
+        for (name, data) in &unit.trays {
+            let Ok(slot @ 0..=31) = name.parse::<i32>() else { continue };
+            let Some(id) = inventory.tray_index(ams, slot) else { continue };
+            // Older saved reports have neither occupancy bits nor preset IDs.
+            let sparse = s.ams.get("tray_exist_bits").is_none() && inventory.tray_bits == 0;
+            let mut material = data.material.clone();
+            if sparse && material.is_empty() {
+                material = s.ams["ams"]
+                    .as_array()
+                    .and_then(|units| units.iter().find(|u| u["id"] == *key))
+                    .and_then(|u| u["tray"].as_array())
+                    .and_then(|slots| slots.iter().find(|t| t["id"] == *name))
+                    .and_then(|t| t["tray_type"].as_str())
+                    .unwrap_or_default()
+                    .into();
+            }
+            let loaded = !data.placeholder && (data.exists || sparse && !material.is_empty());
+            let bit = if station == Station::N3s { ams - 128 + 16 } else { id };
+            let reading = inventory.reading_bits & 1u64.checked_shl(bit as u32).unwrap_or(0) != 0;
+            let ready = loaded && !reading && !material.is_empty() && !data.color.is_empty();
+            let filament = Filament { id, material, filament_id: data.filament_id.clone(), rgba: rgba(&data.color) };
             result.push(Tray {
-                station: Station::Ams,
+                station,
                 ams,
                 slot,
-                extruders: [true, false],
+                extruders: unit.extruders,
                 ready,
-                loaded: ready,
+                loaded,
                 filament,
-                color,
-                ctype: number(&slot_data["ctype"]).unwrap_or_default(),
-                colors: slot_data["cols"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|v| v.as_str().map(str::to_owned))
-                    .collect(),
+                color: data.color.clone(),
+                ctype: data.color_type,
+                colors: data.colors.clone(),
             });
         }
     }
     result
 }
+pub(crate) fn slot_name(ams: i32, slot: i32) -> String {
+    match ams {
+        0..=25 => format!("{}{}", (b'A' + ams as u8) as char, slot + 1),
+        254 | 255 => format!("Ext {}", 256 - ams),
+        _ => format!("{}-{}", ams, slot + 1),
+    }
+}
 pub(super) fn label(t: &Tray) -> String {
-    format!("{}{}  {}  {}", (b'A' + t.ams as u8) as char, t.slot + 1, t.filament.material, t.color)
+    format!("{}  {}  {}", slot_name(t.ams, t.slot), t.filament.material, t.color)
+}
+fn identity(t: &Tray) -> (&Filament, bool, [bool; 2], i32, i32, &[String]) {
+    (&t.filament, t.ready, t.extruders, t.ams, t.slot, &t.colors)
 }
 pub(super) struct Dialog {
     revision: (u64, usize),
@@ -96,7 +119,7 @@ impl Dialog {
     }
     pub(super) fn current(&self, e: &Editor, s: &MachineStatus) -> bool {
         self.revision == (e.revision, e.scene.current)
-            && self.trays.iter().map(|t| &t.filament).eq(trays(s).iter().map(|t| &t.filament))
+            && self.trays.iter().map(identity).eq(trays(s).iter().map(identity))
     }
     fn mapped(&self, i: usize) -> Option<&Tray> {
         self.trays.iter().find(|t| {

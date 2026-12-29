@@ -39,6 +39,27 @@ impl Default for UpgradeState {
 }
 
 impl UpgradeState {
+    pub fn progress_percent(&self) -> i32 {
+        crate::status::decimal_prefix(&self.progress).unwrap_or_default()
+    }
+
+    pub fn error_message(&self) -> &'static str {
+        match self.error {
+            0 => "Update successful.",
+            -1 => "Downloading failed.",
+            -2 => "Verification failed.",
+            _ => "Update failed.",
+        }
+    }
+
+    pub fn is_upgrading(&self) -> bool {
+        self.display == 2
+    }
+
+    pub fn has_available_upgrade(&self) -> bool {
+        self.display == 1
+    }
+
     /// Returns whether upstream would request a fresh firmware version report.
     pub(crate) fn apply(&mut self, print: &Value, lan: bool) -> bool {
         let mut refresh = false;

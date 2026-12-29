@@ -21,12 +21,30 @@ names = (
     "command_task_cancel", "command_task_partskip", "command_stop_buzzer",
     "command_set_nozzle_new", "command_refresh_nozzle", "command_set_chamber",
     "command_ams_filament_settings", "command_ams_drying_stop", "command_get_pa_calibration_tab",
+    "command_start_pa_calibration", "command_set_pa_calibration", "command_delete_pa_calibration",
+    "commnad_select_pa_calibration", "command_start_flow_ratio_calibration",
+    "command_get_flow_ratio_calibration_result", "command_get_pa_calibration_result",
     "command_get_version", "command_get_access_code", "update_print_progress",
     "get_flag_bits(int", "command_set_printing_speed", "command_ipcam_record",
     "command_ipcam_timelapse", "command_ipcam_resolution_set",
 )
 chunks = [function(device, re.search(r"^(?:int|void) MachineObject::" + re.escape(name), device, re.M)[0])
           for name in names]
+# A deterministic clock stands in for time(nullptr) in camera replays.
+for idx, name in enumerate(names):
+    if name.startswith("command_ipcam_"):
+        chunks[idx] = chunks[idx].replace("time(nullptr)", "camera_now")
+start = device.index("                    if (!key_field_only) {", device.index("#pragma region  camera"))
+end = device.index('\n\n                        try {\n                            if (jj.contains("xcam"))', start)
+chunks += [function(device, "static ENUM enum_index_of").join(["template <class ENUM>\n",""]),
+           "void MachineObject::apply_camera_report(const json& jj, bool key_field_only) {\n"
+            + device[start:end].replace("time(nullptr)", "camera_now") + "\n}\n}",
+           function(device, "int MachineObject::command_ipcam_check_timelapse_storage"),
+           function(device, "int MachineObject::command_ipcam_delete_oldest_timelapse")]
+start = device.rindex("        if (!key_field_only) {", 0, device.index('if (j.contains("camera"))', device.index("m_fan->command_handle_response")))
+end = device.index("        if (!key_field_only)", start + 30)
+chunks.append("void MachineObject::apply_camera_reply(const json& j, bool key_field_only) {\n"
+              + device[start:end].replace("time(nullptr)", "camera_now") + "\n}")
 definition_file = (core / "DevDefs.h").read_text()
 chunks.insert(0, "\n".join(re.findall(r"^#define VIRTUAL_TRAY_(?:MAIN|DEPUTY)_ID[^\n]*", definition_file, re.M)))
 chunks.insert(1, function(device, "std::string to_string_nozzle_diameter") + "\n"
@@ -113,7 +131,8 @@ struct HMSQuery {
 select = (reference / "SelectMachine.cpp").read_text()
 (destination / "preflight.inc").write_text(
     function(select, "bool SelectMachineDialog::check_sdcard_for_timelpase").replace("MachineObject*", "PrintDevice*") + "\n"
-    + function(select, "bool SelectMachineDialog::CheckErrorRackStatus").replace("MachineObject*", "PrintDevice*")
+    + function(select, "bool SelectMachineDialog::CheckErrorRackStatus").replace("MachineObject*", "PrintDevice*") + "\n"
+    + function(select, "bool SelectMachineDialog::CheckErrorDynamicSwitchNozzle").replace("MachineObject*", "PrintDevice*")
 )
 
 networking = (reference.parent / "Utils/bambu_networking.hpp").read_text()
@@ -177,7 +196,7 @@ struct DevNozzleRack {
 };
 """ + function(rack, "void DevNozzleRack::ParseRackInfoV1_0") + "\n}\n"
     + "\n".join(line for line in upgrade_header.splitlines() if not line.startswith("#include")) + "\n"
-    + upgrade[upgrade.index("namespace Slic3r {"):])
+    + upgrade[upgrade.index("namespace Slic3r {"):].replace("_L(", "wxString("))
 
 upgrade_ctrl = (core / "DevUpgradeCtrl.cpp").read_text()
 with (destination / "upgrade.inc").open("a") as output:
@@ -185,3 +204,28 @@ with (destination / "upgrade.inc").open("a") as output:
         function(upgrade_ctrl, f"int DevUpgrade::{method}(")
         for method in ("CtrlUpgradeConfirm", "CtrlUpgradeConsistencyConfirm", "CtrlUpgradeModule")
     ) + "\n}\n")
+
+ams_parser = (core / "DevFilaSystem.cpp").read_text()
+ams_control = (core / "DevFilaSystemCtrl.cpp").read_text()
+extruder = (core / "DevExtruderSystem.cpp").read_text()
+(destination / "ams.inc").write_text(
+    "namespace AmsReference {\n" + parser + "\n" + bits + "\n"
+    + function(util_impl, "float DevUtil::string_to_float") + "\n"
+    + "\n".join(function(ams_parser, signature) for signature in (
+        "void DevAmsTray::UpdateColorFromStr", "bool DevAms::AmsIsDrying",
+        "void DevFilaSystemParser::ParseV1_0", "static DevAms::AmsType ams_type_from_string",
+        "void DevFilaSystemParser::ParseAgentFilament",
+    )) + "\n"
+    + ams_control.split("namespace Slic3r", 1)[1].lstrip().removeprefix("{")
+    .rstrip().removesuffix("}") + "\n"
+    + extruder[extruder.index("    std::unordered_map<int, bool> DevExtder::GetBackupStatus"):
+               extruder.index("    DevExtderSystem::DevExtderSystem")] + "\n}\n"
+)
+
+rack_mapping = (core / "DevMappingNozzle.cpp").read_text()
+rack_methods_begin = rack_mapping.index("int DevNozzleMappingCtrl::CtrlGetAutoNozzleMappingV0")
+rack_methods_end = rack_mapping.index("wxString DevNozzleMappingCtrl::GetMappedNozzlePosStrByFilaId")
+begin = util.index("static std::string s_get_diameter_str(float")
+end = util.index("\n}", util.index("static std::string s_get_diameter_str(const")) + 2
+(destination / "rack.inc").write_text("namespace RackReference {\n" + parser + "\n" + util[begin:end] + "\n" +
+    rack_mapping[rack_methods_begin:rack_methods_end].replace("Slic3r::GUI::Plater", "GUI::Plater") + "\n}\n")
