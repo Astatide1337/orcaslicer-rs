@@ -11,7 +11,7 @@ image=${ORCA_REFERENCE_IMAGE:-$(docker images --format '{{.Repository}}:{{.Tag}}
 inside=/__w/OrcaSlicer/OrcaSlicer
 if [[ $output -nt $source && $output -nt $0 ]]; then exit; fi
 mkdir -p "$(dirname "$output")"
-docker run --rm -i --label agent.task=orcaslicer-rs -u "$(id -u):$(id -g)" -v "$build:$inside:ro" \
+docker run --rm -i --label agent.task="${ORCA_AGENT_TASK:-orcaslicer-rs}" -u "$(id -u):$(id -g)" -v "$build:$inside:ro" \
     -v "$(dirname "$source"):/oracle:ro" -v "$(dirname "$output"):/out" -w "$inside/build" \
     -e SOURCE="$(basename "$source")" -e OUTPUT="$(basename "$output")" "$image" python3 - <<'EOF'
 import os, shlex, subprocess
