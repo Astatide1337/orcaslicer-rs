@@ -2,7 +2,7 @@
 
 use std::{
     fs::{self, File},
-    io::{self, BufRead, BufReader, Cursor, Read, Write},
+    io::{self, BufRead, BufReader, Cursor, Read, Seek, Write},
     net::{TcpStream, ToSocketAddrs},
     sync::Arc,
     time::Duration,
@@ -18,10 +18,14 @@ pub(crate) fn error(message: impl Into<String>) -> HostError {
 }
 
 pub(crate) fn agent(connection: &Connection) -> Result<ureq::Agent> {
+    agent_with_connect_timeout(connection, Duration::from_secs(10))
+}
+
+pub(crate) fn agent_with_connect_timeout(connection: &Connection, connect_timeout: Duration) -> Result<ureq::Agent> {
     let mut builder = ureq::AgentBuilder::new()
         .try_proxy_from_env(false)
         .redirects(0)
-        .timeout_connect(Duration::from_secs(10))
+        .timeout_connect(connection.timeout.map_or(connect_timeout, |timeout| timeout.min(connect_timeout)))
         .user_agent("OrcaSlicer/2.5.5");
     if let Some(timeout) = connection.timeout {
         builder = builder.timeout(timeout);
@@ -100,16 +104,18 @@ pub(crate) fn raw_request(
     if !body.is_empty() && observer.progress(Progress::default()) {
         return Err(HostError::Cancelled);
     }
-    let deadline = connection.timeout.unwrap_or(Duration::from_secs(10));
+    let deadline = connection.timeout;
     let address = (hostname, port)
         .to_socket_addrs()
         .map_err(socket_error)?
         .next()
         .ok_or_else(|| error("Missing print host address"))?;
-    let connect_timeout = deadline.min(Duration::from_secs(if method == "PUT" { 30 } else { 10 }));
+    // ElegooLink sets 30 seconds explicitly for its raw PUT upload.
+    let default_connect = Duration::from_secs(if method == "PUT" { 30 } else { 10 });
+    let connect_timeout = deadline.map_or(default_connect, |timeout| timeout.min(default_connect));
     let tcp = TcpStream::connect_timeout(&address, connect_timeout).map_err(socket_error)?;
-    tcp.set_read_timeout(Some(deadline)).map_err(socket_error)?;
-    tcp.set_write_timeout(Some(deadline)).map_err(socket_error)?;
+    tcp.set_read_timeout(deadline).map_err(socket_error)?;
+    tcp.set_write_timeout(deadline).map_err(socket_error)?;
     fn exchange(
         mut stream: impl Read + Write,
         request: &str,
@@ -366,12 +372,14 @@ pub(crate) fn upload_part(
     let suffix = format!("\r\n{}--{boundary}--\r\n", multipart_fields(&boundary, part.trailing));
     let total = prefix.len() as u64 + part.size + suffix.len() as u64;
     let body = Cursor::new(prefix.into_bytes()).chain(part.data).chain(Cursor::new(suffix.into_bytes()));
-    let request = match digest {
-        Some(_) if observer.progress(Progress::default()) => return Err(HostError::Cancelled),
-        Some(digest) => digest.probe(request)?,
-        None => request,
-    };
-    send(request.set("Content-Type", &format!("multipart/form-data; boundary={boundary}")), body, total, observer)
+    send_with_headers(
+        request,
+        body,
+        total,
+        observer,
+        digest,
+        Some(&format!("multipart/form-data; boundary={boundary}")),
+    )
 }
 
 fn multipart_fields(boundary: &str, fields: &[(&str, &str)]) -> String {
@@ -408,17 +416,55 @@ pub(crate) fn send_authenticated(
     observer: &mut dyn UploadObserver,
     digest: Option<&DigestCredentials>,
 ) -> Result<Response> {
+    send_with_headers(request, reader, total, observer, digest, None)
+}
+
+fn send_with_headers(
+    request: ureq::Request,
+    mut source: impl Read,
+    total: u64,
+    observer: &mut dyn UploadObserver,
+    digest: Option<&DigestCredentials>,
+    content_type: Option<&str>,
+) -> Result<Response> {
     if observer.progress(Progress::default()) {
         observer.progress(Progress::default());
         return Err(HostError::Cancelled);
     }
+    let mut buffered = None;
     let request = match digest {
-        Some(digest) => digest.probe(request)?,
+        Some(digest) => digest.probe(request, |algorithm| {
+            let mut file = tempfile::tempfile().map_err(socket_error)?;
+            let mut copied = 0;
+            let mut block = [0; 8192];
+            while copied < total {
+                if observer.progress(Progress::default()) {
+                    return Err(HostError::Cancelled);
+                }
+                let size = block.len().min((total - copied).try_into().unwrap_or(usize::MAX));
+                let count = source.read(&mut block[..size]).map_err(socket_error)?;
+                if count == 0 {
+                    return Err(error("print file truncated"));
+                }
+                file.write_all(&block[..count]).map_err(socket_error)?;
+                copied += count as u64;
+            }
+            file.rewind().map_err(socket_error)?;
+            let hash = algorithm.entity(&mut file)?;
+            file.rewind().map_err(socket_error)?;
+            buffered = Some(file);
+            Ok(hash)
+        })?,
         None => request,
     };
+    let request =
+        if let Some(content_type) = content_type { request.set("Content-Type", content_type) } else { request };
     let mut uploaded = 0;
     let mut cancelled = false;
-    let mut reader = reader;
+    let reader: &mut dyn Read = match &mut buffered {
+        Some(file) => file,
+        None => &mut source,
+    };
     let counted = ReadWith(|out: &mut [u8]| {
         if uploaded != 0 && observer.progress(Progress { uploaded, total }) {
             cancelled = true;
