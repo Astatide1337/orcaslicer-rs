@@ -1,5 +1,5 @@
 //! Shell integration runs only in response to an explicit user action.
-#[cfg(any(target_os = "linux", windows))]
+
 use std::io;
 #[cfg(any(target_os = "linux", test))]
 use std::path::Path;
