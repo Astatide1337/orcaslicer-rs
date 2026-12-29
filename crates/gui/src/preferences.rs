@@ -229,6 +229,9 @@ impl App {
         }
         if d.config.settings["app"][key] != next {
             d.config.settings["app"][key] = next;
+            if key == "developer_mode" {
+                self.settings.mode = d.effective_mode();
+            }
             if key.starts_with("preview_") {
                 self.preview.apply_preferences(d)
             }

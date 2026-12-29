@@ -122,7 +122,17 @@ impl App {
                 let Some(def) = PRINT_CONFIG.get(key) else { continue };
                 let Some(base) = self.editor.scene.config.get(key) else { continue };
                 let option = p.config.get(key).unwrap_or(base);
-                let field = Field { cat, def, base, option, slot: 0, enabled: true, single_gantry: false };
+                let field = Field {
+                    labels: crate::mode::Labels::new(&self.desktop, self.dark),
+                    system: None,
+                    cat,
+                    def,
+                    base,
+                    option,
+                    slot: 0,
+                    enabled: true,
+                    single_gantry: false,
+                };
                 if let Some(edit) = ui.push_id(key, |ui| field.draw(ui, &mut p.input)).inner {
                     match edit {
                         Edit::Reset(_) => {

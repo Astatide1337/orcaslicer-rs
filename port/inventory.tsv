@@ -957,7 +957,7 @@ src/slic3r/GUI/GLToolbar.cpp	1702	todo
 src/slic3r/GUI/GLToolbar.hpp	471	todo		
 src/slic3r/GUI/GUI.cpp	705	todo		
 src/slic3r/GUI/GUI.hpp	96	todo		
-src/slic3r/GUI/GUI_App.cpp	10613	todo		
+src/slic3r/GUI/GUI_App.cpp	10613	partial	crates/gui	oracle/gui/modes.py,cargo test -p orca-gui
 src/slic3r/GUI/GUI_App.hpp	943	todo		
 src/slic3r/GUI/GUI_AuxiliaryList.cpp	314	todo		
 src/slic3r/GUI/GUI_AuxiliaryList.hpp	64	todo		

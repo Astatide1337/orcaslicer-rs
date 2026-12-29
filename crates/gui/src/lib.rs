@@ -13,6 +13,7 @@ mod gizmo;
 mod job;
 mod layers;
 mod links;
+mod mode;
 mod notifications;
 mod nozzles;
 mod pages;
@@ -75,6 +76,7 @@ pub fn run_with_lan(root: &Path, inputs: &[String], data: &str, lan: Option<LanS
             let mut app = App::new(root);
             app.monitor = lan.map(|link| device::Monitor::new(link, root));
             app.desktop = desktop;
+            app.settings.mode = app.desktop.effective_mode();
             app.preview.apply_preferences(&app.desktop);
             app.dark = app.desktop.flag("dark_color_mode");
             app.camera.perspective = app.desktop.flag("use_perspective_camera");

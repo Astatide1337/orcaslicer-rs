@@ -176,6 +176,9 @@ impl App {
                                 continue;
                             }
                             let Some(def) = PRINT_CONFIG.get(key) else { continue };
+                            if def.mode == orca_config::defs::Mode::Develop && def.mode > self.settings.mode {
+                                continue;
+                            }
                             if ui
                                 .selectable_label(
                                     false,
@@ -218,6 +221,7 @@ impl App {
                 self.settings.query = key.into();
                 if mode > self.settings.mode {
                     self.settings.mode = mode;
+                    self.desktop.select_mode(mode);
                 }
                 params.search = false;
             } else if response.should_close() {
@@ -347,6 +351,8 @@ impl App {
                                     0
                                 };
                                 let field = Field {
+                                    labels: crate::mode::Labels::new(&self.desktop, self.dark),
+                                    system: None,
                                     cat,
                                     def,
                                     option,

@@ -15,7 +15,9 @@ impl App {
         ui.horizontal(|ui| {
             for (mode, name) in [(Mode::Simple, "Simple"), (Mode::Advanced, "Advanced"), (Mode::Expert, "Expert")] {
                 let label = self.cat.context("Settings Mode", name);
-                ui.selectable_value(&mut self.settings.mode, mode, label);
+                if ui.selectable_value(&mut self.settings.mode, mode, label).changed() {
+                    self.desktop.select_mode(mode);
+                }
             }
         });
         let hint = self.tr("Search in preset");
@@ -125,6 +127,14 @@ impl App {
             let collection = b.collection(kind);
             collection.find(&collection.edited.as_ref()?.name)
         });
+        let system = saved.and_then(|p| {
+            if p.vendor.is_some() {
+                Some(p)
+            } else {
+                self.settings.bundle.as_ref()?.collection(kind).find_parent(p.inherits())
+            }
+        });
+        let labels = crate::mode::Labels::new(&self.desktop, self.dark);
         let cat = &self.cat;
         ScrollArea::vertical().id_salt(("fields", tab, self.settings.page, scope)).auto_shrink([false, false]).show(
             ui,
@@ -185,6 +195,8 @@ impl App {
                     };
                     ui.push_id((tab, index, key, scope, slot), |ui| {
                         let field = widgets::Field {
+                            labels,
+                            system: if scope == Scope::Global { system.and_then(|p| p.config.get(key)) } else { None },
                             cat,
                             def,
                             option,

@@ -167,6 +167,13 @@ def drive():
             until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_MODES'):
+                for x_pos, mode in [(161, 'expert'), (90, 'advanced'), (32, 'simple')]:
+                    click(x_pos, 401)
+                    until(lambda: json.loads(config.read_text())['app'].get('user_mode') == mode)
+                    capture(mode)
+                print('Expert, Advanced and Simple saved in the temporary profile')
+                return
             if os.environ.get('ORCA_GUI_PARAMETERS'):
                 click(34, 380)
                 flush(.5)

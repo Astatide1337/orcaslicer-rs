@@ -47,7 +47,7 @@ impl Settings {
         vendors.dedup();
         Self {
             variant: 0,
-            mode: orca_config::defs::Mode::Expert,
+            mode: orca_config::defs::Mode::Simple,
             query: String::new(),
             focus_search: false,
             profiles: Default::default(),

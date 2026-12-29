@@ -6,6 +6,8 @@ The engine slices an OBJ file to the same G-code bytes as the official program f
 
 The Prepare toolbar menu opens variable layer editing, arrangement and orientation controls, assembly view and plate settings. Layer edits use the slicer profile functions. Assembly projection is read-only. Plate names, locks and overrides are saved in 3MF. Custom layer sequences and 3D mouse support are incomplete. Set `ORCA_GUI_LAYERS=1` in the native flow to inspect the panels.
 
+The sidebar restores the saved settings mode and the developer override. Field labels distinguish system and modified values using the configured hex colours.
+
 Search finds settings across presets, plates, objects and parts. The parameter table edits names, printability, filament, process overrides and resets. Compare its ten data columns with `python3 oracle/gui/tables.py` and inspect Search and the grid with `ORCA_GUI_PARAMETERS=1` on the desktop flow. Filament grouping is per plate. The flush dialog recalculates single-colour pairs per nozzle. Multi-colour blends, automatic nozzle assignment and cell-range paste are incomplete.
 
 ### Prepare shortcuts
