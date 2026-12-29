@@ -151,6 +151,12 @@ fn load(mode: &str, path: &Path) -> std::io::Result<Project> {
             }
             Ok(p)
         }
+        "step" => load_step(path).map(|model| Project { model, ..Default::default() }),
+        "assimp" => {
+            let load =
+                if path.extension().is_some_and(|s| s.eq_ignore_ascii_case("fbx")) { load_fbx } else { load_gltf };
+            load(path).map(|model| Project { model, ..Default::default() })
+        }
         "svg" => load_svg(path).map(|model| Project { model, ..Default::default() }),
         "zipper" => {
             let a = read_zipper_archive(path, &[".ini", ".png"], &["preview"])?;
@@ -428,4 +434,22 @@ fn reference_prusa_mesh_export() {
 fn zipper_layer_height_requires_existing_settings() {
     let archive = ZipperArchive { config: "layerHeight=0.1\n".into(), ..Default::default() };
     assert!(extract_profile(&archive, &mut Default::default()).is_err());
+}
+
+#[test]
+fn embedded_scene_geometry() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    for (file, expected) in
+        [("test.fbx", include_str!("fixtures/fbx.txt")), ("test.gltf", include_str!("fixtures/gltf.txt"))]
+    {
+        let p = load("assimp", &folder.join(file)).unwrap();
+        assert_eq!(dump(&p).replace(folder.to_str().unwrap(), ""), expected);
+    }
+}
+
+#[test]
+fn rectangular_step_trims() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    let p = load("step", &folder.join("plane.step")).unwrap();
+    assert_eq!(dump(&p).replace(folder.to_str().unwrap(), ""), include_str!("fixtures/plane.txt"));
 }
