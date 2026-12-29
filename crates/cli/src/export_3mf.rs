@@ -44,13 +44,7 @@ const PLATE_KEYS: [&str; 15] = [
     "filament_maps",
     "filament_volume_maps",
 ];
-/// Where a plate names its pictures and what a saved file calls them.
-const PICTURES: [(&str, &str); 4] = [
-    ("thumbnail_file", "plate"),
-    ("thumbnail_no_light_file", "plate_no_light"),
-    ("top_file", "top"),
-    ("pick_file", "pick"),
-];
+use orca_project::thumbnails::{PICTURES, SaveMode};
 
 /// `bed_type_to_gcode_string`
 fn bed_name(bed: BedType) -> &'static str {
@@ -281,7 +275,7 @@ pub fn write(
         new_metadata.extend((!version.is_empty()).then(|| ("MakerLabVersion".into(), version.into())));
     }
     new_metadata.extend(run.list("metadata_name").into_iter().zip(run.list("metadata_value")));
-    let project = Project {
+    let mut project = Project {
         model,
         config,
         metadata: source.metadata,
@@ -292,6 +286,21 @@ pub fn write(
         export_plate: chosen.checked_sub(1),
         ..Project::default()
     };
+    // GLFW needs a display in the Linux CLI. The desktop always supplies a renderer.
+    let desktop = std::env::var_os("ORCA_GUI_THUMBNAILS").is_some();
+    if desktop || !cfg!(target_os = "linux") || std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty()) {
+        for (i, plate) in list.plates.iter().enumerate() {
+            if chosen == 0 || chosen == i + 1 {
+                let bed = plate.get_build_volume(false);
+                project.render_plate(
+                    i,
+                    [bed.min, bed.max],
+                    if desktop { SaveMode::Sliced } else { SaveMode::Cli },
+                    run.flag("skip_useless_pick"),
+                );
+            }
+        }
+    }
     let mut flags = SaveStrategy::SILENCE
         | SaveStrategy::WITH_GCODE
         | SaveStrategy::SPLIT_MODEL

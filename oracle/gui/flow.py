@@ -76,6 +76,11 @@ def drive():
             listener.settimeout(30)
             env['ORCA_GUI_DEVICE'] = str(listener.getsockname()[1])
             program = program.parent / 'examples/lan_monitor'
+        plugin = None
+        if os.environ.get('ORCA_GUI_PLUGIN'):
+            plugin = root / 'OrcaSlicer/orca_plugins/Probe'
+            plugin.mkdir(parents=True)
+            (plugin / 'Probe.py').write_bytes(Path('oracle/plugins/fixture.py').read_bytes())
         app = subprocess.Popen([program, cube], env=env, cwd=root)
         try:
             if device:
@@ -97,12 +102,6 @@ def drive():
                     client.sendall((json.dumps({'print': data}) + '\n').encode())
                 report('RUNNING')
             time.sleep(4)
-            # Xvfb has no window manager to assign keyboard focus.
-            x.XDefaultRootWindow.restype = ctypes.c_ulong
-            window = ctypes.c_ulong(x.XDefaultRootWindow(display))
-            parent, ancestor = ctypes.c_ulong(), ctypes.c_ulong()
-            children = ctypes.POINTER(ctypes.c_ulong)()
-            count = ctypes.c_uint()
             class WindowAttributes(ctypes.Structure):
                 # Xlib.h XWindowAttributes. A titled window may not yet be mapped.
                 _fields_ = [
@@ -115,6 +114,12 @@ def drive():
                     ('masks', ctypes.c_long * 3), ('override', ctypes.c_int), ('screen', ctypes.c_void_p),
                 ]
 
+            # Xvfb has no window manager to assign keyboard focus.
+            x.XDefaultRootWindow.restype = ctypes.c_ulong
+            window = ctypes.c_ulong(x.XDefaultRootWindow(display))
+            parent, ancestor = ctypes.c_ulong(), ctypes.c_ulong()
+            children = ctypes.POINTER(ctypes.c_ulong)()
+            count = ctypes.c_uint()
             def focus_main_window():
                 x.XQueryTree(display, window, ctypes.byref(ancestor), ctypes.byref(parent),
                              ctypes.byref(children), ctypes.byref(count))
@@ -209,6 +214,22 @@ def drive():
                 capture('speed_dial')
                 key('Escape')
                 time.sleep(.6)
+            if plugin:
+                until(lambda: json.loads((root / 'OrcaSlicer/OrcaSlicer.conf').read_text()).get('models'))
+                time.sleep(3)
+                click(286, 10)  # Help
+                click(304, 78)  # Plugins, after the release hint action
+                time.sleep(1)
+                capture('plugins')
+                assert not (plugin / 'loaded').exists()
+                click(66, 219)  # Trust and load
+                until(lambda: (plugin / 'loaded').exists())
+                click(91, 255)  # Echo
+                until(lambda: (plugin.parent / 'config.json').exists())
+                click(85, 276)  # Enable Mark for post-processing
+                capture('plugins_active')
+                click(551, 99)
+
             if os.environ.get('ORCA_GUI_ARCHIVE'):
                 click(45, 95)
                 time.sleep(.7)
@@ -256,6 +277,13 @@ def drive():
             until(lambda: region(preview_tab) != inactive)
             capture('sliced')
             job, = root.glob('orca-gui-*/plate_1.gcode')
+            with zipfile.ZipFile(job.with_name('sliced.gcode.3mf')) as archive:
+                for name in ['plate_1', 'plate_no_light_1', 'top_1', 'pick_1', 'plate_1_small']:
+                    png = archive.read('Metadata/' + name + '.png')
+                    size = 128 if name.endswith('_small') else 512
+                    if png[16:24] != size.to_bytes(4, 'big') * 2:
+                        raise RuntimeError('Wrong thumbnail dimensions for ' + name)
+                    (output / (name + '.png')).write_bytes(png)
             if device:
                 click(415, 45)
                 time.sleep(1)
@@ -343,6 +371,16 @@ def drive():
             capture('export')
             exported, = root.glob('*.gcode')
             data = exported.read_bytes()
+            if plugin:
+                expected = ['SliceStarted', 'SliceGeometryFinished', 'GCodeExportStarted',
+                            'GCodeExportFinished', 'SlicingJobComplete']
+                events = (plugin / 'events').read_text().splitlines()
+                if events != expected * 2:
+                    raise RuntimeError(events)
+                if not job.read_bytes() or data != job.read_bytes() + b'; processed':
+                    raise RuntimeError('Expected only the plugin marker after the CLI result')
+                print(len(events), 'lifecycle events,', len(data), 'export bytes including marker checked')
+                return
             if not data or data != job.read_bytes():
                 raise RuntimeError('Export differs from the CLI result')
             print(len(data), 'G-code bytes identical')

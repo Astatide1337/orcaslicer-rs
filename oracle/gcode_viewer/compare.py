@@ -26,10 +26,10 @@ with tempfile.TemporaryDirectory(prefix="viewer-") as tmp:
             with path.open("w") as f:
                 print("G90\nM83\nM104 S210", file=f)
                 for layer in range(rng.randint(1, 8)):
-                    print(f";LAYER_CHANGE\nG1 Z{(layer+1)/5} F900", file=f)
+                    print(f"; CHANGE_LAYER\nG1 Z{(layer+1)/5} F900", file=f)
                     for _ in range(rng.randint(3, 30)):
-                        print(rng.choice([";TYPE:Outer wall", ";TYPE:Inner wall", ";TYPE:Sparse infill",
-                                          "G1 E-0.4", "G1 E0.4", "M106 S127", ";PAUSE_PRINT"]), file=f)
+                        print(rng.choice(["; FEATURE: Outer wall", "; FEATURE: Inner wall", "; FEATURE: Sparse infill",
+                                          "G1 E-0.4", "G1 E0.4", "M106 S127", "; PAUSE_PRINT"]), file=f)
                         e = rng.choice(["", " E0.5", " E1.33"])
                         print(f"G1 X{rng.randrange(100)} Y{rng.randrange(100)}{e} F{rng.randrange(300,6000)}", file=f)
         commands = "".join(f"{v} {rng.getrandbits(20)} {rng.getrandbits(10)} {rng.randrange(300)} "
@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory(prefix="viewer-") as tmp:
                            for v in rng.sample(range(17), 17)).encode()
         with tempfile.TemporaryFile() as ref, tempfile.TemporaryFile() as rust:
             subprocess.run([oracle, resources, path], input=commands, stdout=ref, check=True)
-            subprocess.run(["target/release/examples/viewer_replay", path], input=commands, stdout=rust, check=True)
+            subprocess.run([Path(os.environ.get("CARGO_TARGET_DIR","target"))/"release/examples/viewer_replay", path], input=commands, stdout=rust, check=True)
             ref.seek(0)
             rust.seek(0)
             offset = 0

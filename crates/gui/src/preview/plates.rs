@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 pub(super) struct Card {
     paths: Vec<[Pos2; 2]>,
     usage: BTreeMap<usize, FilamentUsage>,
-    seconds: [f32; 2],
+    seconds: [f64; 2],
+    cost: f64,
     sliced: bool,
 }
 impl Card {
@@ -19,7 +20,7 @@ impl Card {
             .filter(|v| v[0].kind == Kind::Extrude && v[1].kind == Kind::Extrude)
             .map(|v| [0, 1].map(|i| pos2(v[i].position[0], -v[i].position[1])))
             .collect();
-        Self { paths, usage: data.usage.clone(), seconds: data.total, sliced: true }
+        Self { paths, usage: data.usage.clone(), seconds: data.estimated, cost: data.total_cost(), sliced: true }
     }
     pub fn from_plate(scene: &scene::Scene, id: usize) -> Self {
         let mut paths = Vec::new();
@@ -118,7 +119,7 @@ impl Tab {
                     let mut total = BTreeMap::<usize, FilamentUsage>::new();
                     let mut seconds = 0.;
                     for card in self.cards.values() {
-                        seconds += card.seconds[self.controls.settings.stealth as usize];
+                        seconds = (f64::from(seconds) + card.seconds[self.controls.settings.stealth as usize]) as f32;
                         for (&tool, row) in &card.usage {
                             let sum = total.entry(tool).or_default();
                             sum.cost += row.cost;
@@ -134,7 +135,7 @@ impl Tab {
                     ui.label(format!("{}   {:.2} m   {:.2} g", tr("Filament"), grand[0], grand[1]));
                     let t = seconds as u64;
                     ui.label(format!("{}   {}:{:02}:{:02}", tr("Total time"), t / 3600, t / 60 % 60, t % 60));
-                    ui.label(format!("{}   {:.2}", tr("Total cost"), total.values().map(|v| v.cost).sum::<f64>()));
+                    ui.label(format!("{}   {:.2}", tr("Total cost"), self.cards.values().map(|v| v.cost).sum::<f64>()));
                 },
             );
             self.all = open;
