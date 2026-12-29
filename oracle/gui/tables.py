@@ -318,3 +318,19 @@ for source, labels in [(materials, ['Confirm', 'Reset', 'Filament', 'Are you sur
         if f'"{label}"' not in source or f'"{label}"' not in ams:
             sys.exit(f'AMS label differs: {label}')
 print(len(palette), 'AMS colors, limits, slot size and labels matched')
+
+controls = (out / 'device/controls.rs').read_text()
+status = (gui / 'StatusPanel.cpp').read_text()
+speeds = re.findall(r'step->AppendItem\(_L(?:_CONTEXT)?\("([^"]+)"', status)
+if not speeds or speeds != re.findall(r'"([^"]+)"', controls.split('const SPEEDS', 1)[1].split('=', 1)[1].split(';', 1)[0]):
+    sys.exit('Print speed choices differ')
+threshold = re.search(r'TEMP_THRESHOLD_ALLOW_E_CTRL (\d+)\.0f', status)[1]
+if f'MIN_EXTRUDE: f32 = {threshold}.;' not in controls:
+    sys.exit('Extrusion threshold differs')
+for unit, labels in [('uiAmsHumidityPopup', ['Current AMS humidity', 'Humidity', 'Temperature', 'Left Time']),
+                     ('wgtDeviceNozzleRack', ['Induction Hotend Rack', 'Hotends Info', 'Read All'])]:
+    source = (gui / 'DeviceTab' / (unit + '.cpp')).read_text()
+    for label in labels:
+        if f'"{label}"' not in source or f'"{label}"' not in controls:
+            sys.exit(f'{unit} label differs: {label}')
+print(len(speeds), 'speeds, extrusion threshold and 7 hardware labels matched')

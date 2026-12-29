@@ -334,6 +334,13 @@ def drive():
                 click(81, 424)
                 if json.loads(stream.readline())['print']['command'] != 'resume':
                     raise RuntimeError('Resume not delivered')
+                click(36, 450)
+                for node in ['chamber_light', 'chamber_light2']:
+                    light = json.loads(stream.readline())['system']
+                    if light != {'command': 'ledctrl', 'sequence_id': str(20002 + int(node.endswith('2'))),
+                                 'led_node': node, 'led_mode': 'on', 'led_on_time': 500,
+                                 'led_off_time': 500, 'loop_times': 1, 'interval_time': 1000}:
+                        raise RuntimeError(('LED differs', light))
                 click(294, 84)
                 capture('hms')
                 click(227, 85)
@@ -345,7 +352,7 @@ def drive():
                 capture('material')
                 click(50, 302)
                 command = json.loads(stream.readline())['print']
-                if command != {'command': 'ams_filament_setting', 'sequence_id': '20002',
+                if command != {'command': 'ams_filament_setting', 'sequence_id': '20004',
                                'ams_id': 0, 'slot_id': 1, 'tray_id': 1, 'tray_info_idx': 'GFL99',
                                'setting_id': '', 'tray_color': '00FF00FF', 'tray_type': 'PLA',
                                'nozzle_temp_min': 190, 'nozzle_temp_max': 230}:
@@ -353,7 +360,7 @@ def drive():
                 for i, (x_pos, target) in enumerate([(840, 1), (890, 255)]):
                     click(x_pos, 580)
                     command = json.loads(stream.readline())['print']
-                    if command != {'command': 'ams_change_filament', 'sequence_id': str(20003 + i),
+                    if command != {'command': 'ams_change_filament', 'sequence_id': str(20005 + i),
                                    'curr_temp': 210, 'tar_temp': 210, 'ams_id': 0,
                                    'slot_id': target, 'target': target}:
                         raise RuntimeError(('AMS change differs', command))

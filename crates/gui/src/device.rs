@@ -3,6 +3,13 @@ use super::*;
 use orca_device::{Command, ConnectionMode, Device, Discovery, ErrorCatalog, PrintParams, Transport};
 use std::sync::mpsc::{Receiver, TryRecvError};
 mod ams;
+mod controls;
+/// Optional printer-agent operations outside the MQTT command channel.
+/// Queue work immediately. Deliver LIST_INFO replies on the session report stream.
+pub trait LanAgent: Send {
+    fn media(&mut self, request: &str) -> Result<(), String>;
+    fn set_bed(&mut self, temperature: i32, sequence: i32) -> Result<(), String>;
+}
 mod mapping;
 pub(crate) use ams::palette;
 pub(crate) use mapping::slot_name;
@@ -11,11 +18,16 @@ pub(crate) use mapping::slot_name;
 /// The transport must enqueue commands without waiting for a printer response.
 /// For start_print it must copy the supplied project before returning.
 pub struct LanSession {
+    agent: Option<Box<dyn LanAgent>>,
     printer: Discovery,
     reports: Receiver<String>,
     transport: Box<dyn Transport<Error = String> + Send>,
 }
 impl LanSession {
+    pub fn with_agent(mut self, agent: impl LanAgent + 'static) -> Self {
+        self.agent = Some(Box::new(agent));
+        self
+    }
     pub fn new(
         printer: Discovery,
         reports: Receiver<String>,
@@ -24,7 +36,7 @@ impl LanSession {
         if printer.connect_type != "lan" || printer.dev_id.is_empty() {
             return Err("Expected a LAN printer".into());
         }
-        Ok(Self { printer, reports, transport: Box::new(transport) })
+        Ok(Self { agent: None, printer, reports, transport: Box::new(transport) })
     }
 }
 impl Transport for LanSession {
@@ -44,13 +56,29 @@ pub(super) struct Monitor {
     disconnected: bool,
     submitted: bool,
     hms: ErrorCatalog,
-    assistant: bool,
+    controls: controls::Controls,
+    blacklist: orca_device::FilamentBlacklist,
     stop: bool,
     ams: ams::Panel,
     mapping: Option<mapping::Dialog>,
 }
 pub(super) fn report_trays(s: &orca_device::MachineStatus) -> Vec<orca_device::Tray> {
     mapping::trays(s)
+}
+impl controls::Controls {
+    pub fn tabs(&mut self, ui: &mut Ui, cat: &Language, files: bool) {
+        for (page, name) in [
+            (controls::Page::Status, "Status"),
+            (controls::Page::Assistant, "Assistant(HMS)"),
+            (controls::Page::Hardware, "Printer"),
+            (controls::Page::History, "Print History"),
+        ] {
+            ui.selectable_value(&mut self.page, page, cat.tr(name));
+        }
+        if files {
+            ui.selectable_value(&mut self.page, controls::Page::Media, cat.tr("Files"));
+        }
+    }
 }
 impl Monitor {
     pub(super) fn sync_trays(&self) -> Vec<orca_device::Tray> {
@@ -65,6 +93,8 @@ impl Monitor {
             .and_then(|prefix| ErrorCatalog::load(root, "en", prefix).ok())
             .unwrap_or_default();
         Self {
+            controls: controls::Controls::new(root, &link.printer.dev_type),
+            blacklist: orca_device::FilamentBlacklist::read(root).unwrap_or_default(),
             link,
             device,
             sequence: 20000,
@@ -72,7 +102,7 @@ impl Monitor {
             disconnected: false,
             submitted: false,
             hms,
-            assistant: false,
+
             stop: false,
             ams: Default::default(),
             mapping: None,
@@ -82,7 +112,16 @@ impl Monitor {
         for _ in 0..64 {
             match self.link.reports.try_recv() {
                 Ok(json) => {
+                    if json.contains("\"sequence\"")
+                        && let Ok(value) = serde_json::from_str::<serde_json::Value>(&json)
+                        && value.get("sequence").is_some()
+                        && value.get("result").is_some()
+                    {
+                        self.controls.reply(&json)?;
+                        continue;
+                    }
                     self.device.status.apply(&json).map_err(|e| e.to_string())?;
+                    self.controls.observe(&self.device.status);
                     self.live = !self.device.status.print_state.is_empty();
                     if matches!(self.device.status.print_state.as_str(), "RUNNING" | "PREPARE" | "PAUSE") {
                         self.submitted = false;
@@ -104,10 +143,17 @@ impl Monitor {
         if !self.live {
             return Err("Printer offline".into());
         }
+        if let Command::ChamberLed { secondary: false, effect } = c {
+            return self
+                .device
+                .set_chamber_light(&mut self.link, &mut self.sequence, effect)
+                .map_err(|e| format!("{e:?}"));
+        }
         self.device.send(&mut self.link, &mut self.sequence, c).map_err(|e| format!("{e:?}"))
     }
     fn start(&mut self, params: PrintParams) -> Result<(), String> {
         if self.submitted
+            || !controls::can_send(&self.device.status)
             || !self.live
             || !matches!(self.device.status.print_state.as_str(), "IDLE" | "FINISH" | "FAILED")
         {
@@ -129,8 +175,7 @@ impl Monitor {
             ui.heading(&self.link.printer.dev_name);
             ui.weak(format!("LAN · {}", self.link.printer.dev_ip));
             ui.separator();
-            ui.selectable_value(&mut self.assistant, false, cat.tr("Status"));
-            ui.selectable_value(&mut self.assistant, true, cat.tr("Assistant(HMS)"));
+            self.controls.tabs(ui, cat, self.link.agent.is_some());
         });
         ui.separator();
         if !self.live {
@@ -138,7 +183,13 @@ impl Monitor {
             self.mapping = None;
             return Ok(());
         }
-        if self.assistant {
+        if !matches!(self.controls.page, controls::Page::Status | controls::Page::Assistant) {
+            if let Some(c) = self.controls.details(ui, cat, s, &mut self.link.agent)? {
+                self.send(c)?;
+            }
+            return Ok(());
+        }
+        if self.controls.page == controls::Page::Assistant {
             if s.print_error > 0 {
                 ui.strong(s.print_error_code());
                 if let Some(text) = self.hms.print_error("en", s.print_error) {
@@ -160,6 +211,7 @@ impl Monitor {
         }
         let mut cmd = None;
         let mut request = false;
+        let mut bed = None;
         let paused = s.print_state == "PAUSE";
         let running = matches!(s.print_state.as_str(), "RUNNING" | "PREPARE" | "PAUSE");
         let idle = matches!(s.print_state.as_str(), "IDLE" | "FINISH" | "FAILED");
@@ -183,7 +235,12 @@ impl Monitor {
                     ui.label(format!("{} {layer} / {total}", cat.tr("Layer")));
                 }
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(!self.submitted && idle && job.is_some(), Button::new(cat.tr("Print"))).clicked()
+                    if ui
+                        .add_enabled(
+                            !self.submitted && idle && job.is_some() && controls::can_send(s),
+                            Button::new(cat.tr("Print")),
+                        )
+                        .clicked()
                     {
                         request = true;
                     }
@@ -204,6 +261,8 @@ impl Monitor {
                     }
                 });
             });
+            bed =
+                self.controls.show(&mut cols[0], cat, s, idle && !self.submitted, &mut cmd, self.link.agent.is_some());
             cols[1].group(|ui| {
                 ui.set_width(ui.available_width());
                 ui.heading(cat.tr("Temperature"));
@@ -249,6 +308,13 @@ impl Monitor {
             });
             self.stop &= open;
         }
+        if let Some(target) = bed
+            && let Some(agent) = &mut self.link.agent
+        {
+            let sequence = self.sequence;
+            self.sequence = sequence.wrapping_add(1);
+            agent.set_bed(target, sequence)?;
+        }
         if let Some(c) = cmd {
             self.send(c)?;
         }
@@ -263,7 +329,8 @@ impl Monitor {
                 if !dialog.current(e, &self.device.status) {
                     return Err("Plate or AMS changed. Review the mapping again.".into());
                 }
-                let (open, print) = dialog.show(ui.ctx(), cat);
+                let (open, print) =
+                    dialog.show(ui.ctx(), cat, &self.device.status, &self.blacklist, &self.link.printer.dev_type);
                 if print {
                     self.start(dialog.params(&self.link.printer, out, e)?)?;
                 } else if open {

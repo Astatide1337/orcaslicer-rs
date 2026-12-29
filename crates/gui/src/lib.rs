@@ -5,7 +5,7 @@ mod bed;
 mod calibration;
 mod camera;
 mod device;
-pub use device::LanSession;
+pub use device::{LanAgent, LanSession};
 mod desktop;
 mod dialog;
 mod fields;

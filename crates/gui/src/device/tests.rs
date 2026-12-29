@@ -84,6 +84,32 @@ fn replay(case: &Value, expected: &Value, recorded: bool) {
     for command in &expected["commands"].as_array().unwrap()[..2 + usize::from(recorded)] {
         assert_eq!(receive(&mut server), *command);
     }
+    // Use the input vector for each control and its independently recorded wire row.
+    for input in case["commands"].as_array().unwrap() {
+        let int = |i: usize| input[i].as_i64().unwrap() as i32;
+        let (command, wire) = match input[0].as_str().unwrap() {
+            "nozzle" => (Command::SetNozzle { extruder_index: int(1), target_temp: int(2) }, "set_nozzle_temp"),
+            "chamber" => (Command::SetChamber(int(1)), "set_ctt"),
+            "speed" => (Command::PrintSpeed(int(1)), "print_speed"),
+            "fan" => {
+                let legacy = input[3].as_bool().unwrap();
+                (Command::Fan { index: int(1), speed: int(2), legacy }, if legacy { "gcode_line" } else { "set_fan" })
+            }
+            _ => continue,
+        };
+        let (row, msg) = expected["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find_map(|r| {
+                let msg: Value = serde_json::from_str(r[0].as_str().unwrap()).unwrap();
+                (msg["print"]["command"] == wire).then_some((r, msg))
+            })
+            .unwrap();
+        monitor.sequence = msg["print"]["sequence_id"].as_str().unwrap().parse().unwrap();
+        monitor.send(command).unwrap();
+        assert_eq!(receive(&mut server), *row);
+    }
     if let Some(cli) = std::env::var_os("ORCA_LAN_CLI") {
         let cli = PathBuf::from(cli).canonicalize().unwrap();
         let root = cli.parent().unwrap().parent().unwrap().join("resources");

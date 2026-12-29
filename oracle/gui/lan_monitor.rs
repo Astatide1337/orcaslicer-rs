@@ -7,6 +7,14 @@ use std::{
     sync::mpsc,
 };
 struct Local(TcpStream);
+impl orca_gui::LanAgent for Local {
+    fn media(&mut self, request: &str) -> Result<(), String> {
+        writeln!(self.0, "{request}").map_err(|e| e.to_string())
+    }
+    fn set_bed(&mut self, temperature: i32, sequence: i32) -> Result<(), String> {
+        writeln!(self.0, "{}", serde_json::json!({"bed":temperature,"sequence":sequence})).map_err(|e| e.to_string())
+    }
+}
 impl Transport for Local {
     type Error = String;
     fn publish(&mut self, mode: ConnectionMode, _: &str, msg: &str, _: i32, _: i32) -> Result<(), String> {
@@ -44,7 +52,8 @@ fn main() {
             }
         }
     });
-    let session = orca_gui::LanSession::new(printer, rx, Local(stream)).unwrap();
+    let session =
+        orca_gui::LanSession::new(printer, rx, Local(stream.try_clone().unwrap())).unwrap().with_agent(Local(stream));
     let resources = PathBuf::from(release.parent().unwrap()).join("resources");
     orca_gui::run_with_lan(&resources, &args, "", Some(session)).unwrap();
 }
