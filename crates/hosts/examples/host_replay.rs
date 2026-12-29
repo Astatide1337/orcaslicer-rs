@@ -1,8 +1,9 @@
 use std::{env, path::PathBuf};
 
 use orca_hosts::{
-    AstroBox, Connection, Duet, Esp3d, FlashAir, HostError, Mks, Moonraker, Obico, OctoPrint, PostUploadAction,
-    PrintHost, Progress, PrusaHost, PrusaService, Repetier, Upload, UploadObserver,
+    AstroBox, Connection, CrealityPrint, DigestCredentials, Duet, ElegooLink, Esp3d, FlashAir, Flashforge, HostError,
+    Mks, Moonraker, Obico, OctoPrint, PostUploadAction, PrintHost, PrinterOs, Progress, PrusaHost, PrusaService,
+    Repetier, SimplyPrint, SimplyPrintTokens, UltiMaker, Upload, UploadObserver,
 };
 use serde_json::json;
 
@@ -37,13 +38,52 @@ fn main() {
         timeout: (args[4] == "timeout").then(|| std::time::Duration::from_secs(1)),
     };
     let host: Box<dyn PrintHost> = match args[1].as_str() {
+        "creality" => Box::new(CrealityPrint(connection)),
+        "ultimaker" => {
+            connection.host = connection.host.trim_start_matches("http://").into();
+            Box::new(UltiMaker {
+                connection,
+                credentials: DigestCredentials { username: "mock-user".into(), password: "mock-password".into() },
+            })
+        }
+        "elegoo-cc2" | "elegoo-cc" | "elegoo" => Box::new(ElegooLink {
+            connection,
+            model: match args[1].as_str() {
+                "elegoo-cc2" => "Elegoo Centauri 2",
+                "elegoo-cc" => "Elegoo Centauri Carbon",
+                _ => "",
+            }
+            .into(),
+            serial_number: Default::default(),
+        }),
+        "simplyprint" => {
+            use std::net::ToSocketAddrs;
+            for name in ["simplyprint.io", "api.simplyprint.io"] {
+                let addresses: Vec<_> = (name, 443).to_socket_addrs().unwrap().collect();
+                assert!(!addresses.is_empty() && addresses.iter().all(|a| a.ip().is_loopback()));
+            }
+            connection.host = "https://simplyprint.io".into();
+            Box::new(SimplyPrint {
+                api: "https://api.simplyprint.io".into(),
+                tokens: std::sync::Mutex::new(SimplyPrintTokens {
+                    access_token: connection.api_key.clone(),
+                    refresh_token: "mock-refresh".into(),
+                }),
+                connection,
+            })
+        }
+        "printeros" => Box::new(PrinterOs { connection, printer_model: "Mock Model".into() }),
         "octoprint" => Box::new(OctoPrint(connection)),
         "moonraker" => Box::new(Moonraker(connection)),
         "astrobox" => Box::new(AstroBox(connection)),
         "duet" => Box::new(Duet(connection)),
         "flashair" => Box::new(FlashAir(connection)),
+        "flashforge-legacy" => {
+            connection.host = "127.0.0.1".into();
+            Box::new(Flashforge { connection, serial_number: String::new(), klipper: false })
+        }
+        "flashforge" => Box::new(Flashforge { connection, serial_number: "dummy-serial".into(), klipper: false }),
         "mks" => {
-            assert_eq!(args[4], "test");
             connection.host = "127.0.0.1".into();
             Box::new(Mks(connection))
         }
@@ -53,7 +93,7 @@ fn main() {
         }
         "obico" => Box::new(Obico { connection, printer_id: "test-printer".into() }),
         "repetier" => Box::new(Repetier { connection, printer: "test-printer".into() }),
-        "prusalink" | "prusaconnect" | "sl1" => Box::new(PrusaHost {
+        "prusalink" | "prusalink-digest" | "prusaconnect" | "sl1" => Box::new(PrusaHost {
             connection,
             service: match args[1].as_str() {
                 "prusaconnect" => PrusaService::Connect,
@@ -61,6 +101,8 @@ fn main() {
                 _ => PrusaService::Link,
             },
             language: "en_US".into(),
+            digest: (args[1] == "prusalink-digest")
+                .then(|| DigestCredentials { username: "mock-user".into(), password: "mock-password".into() }),
         }),
         other => panic!("Unknown host {other}"),
     };
@@ -75,6 +117,7 @@ fn main() {
         "storages" => host.storages().map(|items| storages.extend(items.into_iter().map(|s| (s.path, s.name)))),
         _ => {
             let upload = Upload {
+                use_3mf: false,
                 source: PathBuf::from(&args[5]),
                 destination: args[6].clone(),
                 storage: args[7].clone(),
@@ -85,13 +128,20 @@ fn main() {
                     "simulate" => PostUploadAction::StartSimulation,
                     _ => PostUploadAction::None,
                 },
-                extended: [("plateindex".into(), args[8].clone())].into(),
+                extended: [
+                    ("plateindex".into(), args[8].clone()),
+                    ("project".into(), args[7].clone()),
+                    ("timeLapse".into(), "1".into()),
+                    ("heatedBedLeveling".into(), "1".into()),
+                    ("bedType".into(), "6".into()),
+                ]
+                .into(),
             };
             host.upload(&upload, &mut observer)
         }
     };
     let ok = result.is_ok() && (operation != "storages" || !storages.is_empty());
-    if ok && matches!(operation, "print" | "upload" | "queue") {
+    if ok && args[1] != "flashforge-legacy" && matches!(operation, "print" | "upload" | "queue") {
         assert!(observer.maximum > 0);
     }
     if let Err(HostError::Message(message)) = result {

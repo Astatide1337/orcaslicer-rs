@@ -22,11 +22,26 @@ fn read(file: &str, hulls: Option<&mut Hulls>) -> std::result::Result<Model, Str
     let path = Path::new(file);
     let mut model = Model::default();
     let failed = "Loading of a model file failed.";
-    let mesh = match lower.rsplit_once('.').map_or("", |p| p.1) {
+    let extension = lower.rsplit_once('.').map_or("", |p| p.1);
+    if matches!(extension, "amf" | "drc" | "glb" | "gltf" | "fbx") {
+        match extension {
+            "amf" => model = orca_project::load_amf(path).map_err(|_| failed)?.0.model,
+            "drc" => orca_project::load_drc(&mut model, path).map_err(|_| failed)?,
+            "fbx" => model = orca_project::load_fbx(path).map_err(|_| failed)?,
+            _ => model = orca_project::load_gltf(path).map_err(|_| failed)?,
+        }
+        if model.objects.is_empty() {
+            return Err("The supplied file couldn't be read because it's empty.".into());
+        }
+        for obj in &mut model.objects {
+            obj.input_file = file.into();
+        }
+        add_default_instances(&mut model);
+        return Ok(model);
+    }
+    let mesh = match extension {
         kind @ ("stl" | "oltp") => {
-            let bytes = std::fs::read(path).map_err(|_| failed)?;
-            orca_mesh::TriangleMesh::from_stl_bytes(&bytes, true, if kind == "stl" { 80 } else { 256 })
-                .map_err(|_| failed)?
+            orca_project::read_stl(path, if kind == "stl" { 80 } else { 256 }).map_err(|_| failed)?
         }
         "obj" => orca_mesh::obj::load_obj(path).map_err(|_| failed)?.0,
         _ => return Err("Unknown file format: input file must have .stl, .obj, or .amf(.xml) extension.".into()),
@@ -70,7 +85,7 @@ pub fn load(run: &mut Run, mut hulls: Option<&mut Hulls>) -> Result<(Vec<Model>,
             return Err(FILE_NOT_FOUND.into());
         }
         let extension = Path::new(file).extension().unwrap_or_default().to_ascii_lowercase();
-        if ["amf", "svg", "drc", "glb", "gltf", "fbx", "step", "stp"].iter().any(|e| extension == *e) {
+        if ["svg", "step", "stp"].iter().any(|e| extension == *e) {
             return Err(unported(&format!("Loading .{} files", extension.to_string_lossy())));
         }
         let mut model = if file.to_ascii_lowercase().ends_with(".3mf") {

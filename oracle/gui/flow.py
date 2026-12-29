@@ -79,14 +79,33 @@ def drive():
                     break
             else:
                 raise RuntimeError('No OrcaSlicer window on Xvfb')
+            capture('setup')
+            click(380, 366)  # BBL
+            time.sleep(3)
+            click(724, 303)  # A1 0.4
+            click(388, 603)  # Finish
+            until(lambda: (root / 'OrcaSlicer/OrcaSlicer.conf').is_file())
+            time.sleep(3)
             capture('prepare')
-            click(48, 245)  # Vendor, BBL
-            click(32, 355)
-            time.sleep(9)
-            click(142, 267)  # Printer, A1 0.4
-            capture("printers")
-            click(142, 312)
-            time.sleep(4)
+            if os.environ.get('ORCA_GUI_CALIBRATION'):
+                click(232, 11)
+                time.sleep(1)
+                capture('calmenu')
+                click(249, 75)
+                time.sleep(1)
+                capture('padialog')
+                click(34, 192)
+                time.sleep(1)
+                capture('tower')
+                click(1100, 44)
+                time.sleep(3)
+                capture('towerstatus')
+                until(lambda: list(root.glob('orca-gui-*/plate_1.gcode')))
+                time.sleep(4)
+                capture('towerpreview')
+                result, = root.glob('orca-gui-*/plate_1.gcode')
+                print(result.stat().st_size, 'calibration G-code bytes')
+                return
             click(657, 90)  # Arrange
             time.sleep(.5)
             capture('arranged')

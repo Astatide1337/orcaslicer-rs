@@ -1,14 +1,21 @@
 //! Native MainFrame.cpp and Plater.cpp desktop entry.
 mod bed;
+mod calibration;
 mod camera;
 mod dialog;
+mod fields;
+mod filaments;
 mod job;
 mod preview;
+mod profiles;
 mod render;
 mod rules;
 mod scene;
+mod send;
 mod settings;
 mod sidebar;
+mod update;
+mod widgets;
 
 use eframe::{egui::*, egui_wgpu::RenderState};
 use glam::{Vec2 as V2, Vec3};
@@ -40,23 +47,7 @@ pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
             }
             cc.egui_ctx.set_fonts(fonts);
             let mut app = App::new(root);
-            let mut startup_error = None;
-            if !data.is_empty() {
-                let scene = &mut app.editor.scene;
-                if let Err(e) =
-                    orca_presets::AppConfig::load(&Path::new(data).join("OrcaSlicer.conf")).and_then(|config| {
-                        if let Some(lang) = config.settings["app"]["language"].as_str().filter(|v| !v.is_empty()) {
-                            app.cat = Language::load(root, lang)?;
-                        }
-                        app.settings.restore(Path::new(data), &config, scene)
-                    })
-                {
-                    startup_error = Some(e.to_string());
-                }
-                if let Some(b) = &app.settings.bundle {
-                    scene.artwork = settings::artwork(root, b, &scene.config);
-                }
-            }
+            let startup_error = app.start_profiles(data).err().map(|e| e.to_string());
             for path in inputs {
                 app.load(Path::new(path));
             }
@@ -89,6 +80,8 @@ struct App {
     previous_fit: Option<f64>,
     tool: Tool,
     dark: bool,
+    calibration: Option<calibration::Dialog>,
+    printers: send::Printers,
     preview: preview::Tab,
     home: bool,
     keys: bool,
@@ -116,6 +109,8 @@ impl App {
             previous_fit: None,
             tool: Tool::Move,
             dark: false,
+            calibration: None,
+            printers: Default::default(),
             preview: Default::default(),
             home: false,
             keys: false,
@@ -166,6 +161,17 @@ impl App {
         }
     }
     fn enabled(&self, id: &str) -> bool {
+        if self.editor.scene.calibration.is_some()
+            && matches!(id, "add_plate" | "save_project" | "save_project_as" | "import_model")
+        {
+            return false;
+        }
+        if id == "print_plate" {
+            return self.can_send();
+        }
+        if id == "print_host_queue" {
+            return true;
+        }
         if self.preview.external()
             && matches!(id, "slice_plate" | "export_sliced_file" | "save_project" | "save_project_as")
         {
@@ -191,6 +197,8 @@ impl App {
     }
     fn action(&mut self, id: &'static str, ctx: &Context) {
         match id {
+            "print_host_queue" => self.queue(),
+            "print_plate" => self.print(),
             "quit" => ctx.send_viewport_cmd(ViewportCommand::Close),
             "search" => {
                 self.home = false;
@@ -273,6 +281,8 @@ impl App {
                         "save_project",
                         "save_project_as",
                         "export_sliced_file",
+                        "print_plate",
+                        "print_host_queue",
                         "quit",
                     ],
                 );
@@ -310,6 +320,7 @@ impl App {
                         }
                     }
                 });
+                self.calibration_menu(ui);
                 self.menu(ui, "Help", &["keyboard_shortcuts"]);
             });
         });
@@ -338,7 +349,11 @@ impl App {
                     if name == active {
                         b = b.fill(ui.visuals().selection.bg_fill);
                     }
-                    if ui.add_enabled(matches!(name, "Home" | "Prepare" | "Preview"), b).clicked() {
+                    if ui.add_enabled(matches!(name, "Home" | "Prepare" | "Preview" | "Device"), b).clicked() {
+                        if name == "Device" {
+                            self.device(ctx);
+                            continue;
+                        }
                         self.home = name == "Home";
                         self.preview.active = name == "Preview";
                     }
@@ -359,6 +374,7 @@ impl App {
                             self.action(id, ctx);
                         }
                     }
+                    self.printer_buttons(ui);
                 });
             });
         });
@@ -375,7 +391,11 @@ impl App {
                         self.fit = true;
                     }
                 }
-                if ui.button("+").on_hover_text(self.tr("Add plate")).clicked() {
+                if ui
+                    .add_enabled(self.enabled("add_plate"), Button::new("+"))
+                    .on_hover_text(self.tr("Add plate"))
+                    .clicked()
+                {
                     self.action("add_plate", ctx);
                 }
             });
@@ -593,7 +613,15 @@ impl App {
                 self.load(&p);
             }
         }
-        if !ctx.wants_keyboard_input() && self.dialog.is_none() && !self.keys {
+        if self.settings.profiles.modal.is_none()
+            && self.settings.profiles.wizard.is_none()
+            && !self.settings.profiles.flush
+            && self.settings.pending.is_none()
+            && self.settings.code.is_none()
+            && !ctx.wants_keyboard_input()
+            && self.dialog.is_none()
+            && !self.keys
+        {
             if !self.home && ctx.input(|i| i.key_pressed(Key::Tab)) {
                 self.preview.active = !self.preview.active;
             }
@@ -616,6 +644,8 @@ impl App {
             }
         }
         self.poll_job();
+        self.printer_ui(ctx);
+        self.calibration_dialog(ctx);
         self.top(ctx);
         if let Some(job) = &self.job {
             TopBottomPanel::bottom("progress").show(ctx, |ui| {
@@ -656,6 +686,9 @@ impl App {
                 self.canvas(ui, rs);
             }
         });
+        self.settings_dialogs(ctx);
+        self.profile_dialog(ctx);
+        self.flush_dialog(ctx);
         let mut open = self.keys;
         Window::new(self.tr("Keyboard Shortcuts")).open(&mut open).vscroll(true).show(ctx, |ui| {
             Grid::new("keys").striped(true).show(ui, |ui| {
