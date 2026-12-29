@@ -208,11 +208,15 @@ def drive():
                 click(168, 43)
                 time.sleep(1)
                 capture("design")
+                slot = bool(os.environ.get("ORCA_GUI_DESIGN_SLOT"))
+                if slot:
+                    click(204, 113)
+                    capture("slot_tool")
                 test.XTestFakeMotionEvent(display, -1, 565, 320, 0)
                 flush(.3)
                 test.XTestFakeButtonEvent(display, 1, 1, 0)
                 flush(.3)
-                test.XTestFakeMotionEvent(display, -1, 765, 470, 0)
+                test.XTestFakeMotionEvent(display, -1, 765, 345 if slot else 470, 0)
                 flush(.4)
                 test.XTestFakeButtonEvent(display, 1, 0, 0)
                 flush(.5)
@@ -240,8 +244,10 @@ def drive():
                 until(sent)
                 if ref := os.environ.get("ORCA_CAD_REFERENCE"):
                     fields = subprocess.check_output([ref, output/"design.bin"], text=True).split()
-                    # 200 x 150 px at 5 px/mm, 10 mm deep.
-                    if fields[:2] != ["2", "1"] or abs(float(fields[2])-40*30*10) > 1e-8:
+                    # 5 px/mm. The slot has 40 mm between centres and 5 mm radius.
+                    import math
+                    expected = (40*10 + math.pi*25 if slot else 40*30)*10
+                    if fields[:2] != ["2", "1"] or abs(float(fields[2])-expected) > 1e-8:
                         raise ValueError(fields)
                     print("C++ replay matched bytes, features, bodies, volume:", fields)
                 print("Design backup contains two features and the additional object")

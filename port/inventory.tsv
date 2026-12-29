@@ -749,14 +749,14 @@ src/slic3r/GUI/CAD/DesignPanel.cpp	12677	partial	crates/gui/src/design.rs	oracle
 src/slic3r/GUI/CAD/DesignPanel.hpp	1059	partial	crates/gui/src/design.rs	oracle/gui/flow.py,oracle/cad/main.cpp
 src/slic3r/GUI/CAD/DesignRowList.cpp	397	todo		
 src/slic3r/GUI/CAD/DesignRowList.hpp	126	todo		
-src/slic3r/GUI/CAD/DesignSketchTool.cpp	12375	partial	crates/gui/src/design.rs	oracle/gui/flow.py,oracle/cad/main.cpp
-src/slic3r/GUI/CAD/DesignSketchTool.hpp	1674	partial	crates/gui/src/design.rs	oracle/gui/flow.py,oracle/cad/main.cpp
-src/slic3r/GUI/CAD/DesignTextDialog.cpp	316	todo		
-src/slic3r/GUI/CAD/DesignTextDialog.hpp	81	todo		
+src/slic3r/GUI/CAD/DesignSketchTool.cpp	12375	partial	crates/gui/src/design/tools.rs	oracle/gui/flow.py,crates/gui/src/design/sketch.tsv
+src/slic3r/GUI/CAD/DesignSketchTool.hpp	1674	partial	crates/gui/src/design/tools.rs	oracle/gui/flow.py,crates/gui/src/design/sketch.tsv
+src/slic3r/GUI/CAD/DesignTextDialog.cpp	316	partial	crates/gui/src/design/tools.rs	oracle/gui/flow.py,crates/gui/src/design/sketch.tsv
+src/slic3r/GUI/CAD/DesignTextDialog.hpp	81	partial	crates/gui/src/design/tools.rs	oracle/gui/flow.py,crates/gui/src/design/sketch.tsv
 src/slic3r/GUI/CAD/McpControl.cpp	2304	partial	crates/gui/src/mcp.rs	oracle/cad/control.py,oracle/cad/tools.py
 src/slic3r/GUI/CAD/McpControl.hpp	26	partial	crates/gui/src/mcp.rs	oracle/cad/control.py,oracle/cad/tools.py
-src/slic3r/GUI/CAD/SketchInlineEditor.cpp	257	todo		
-src/slic3r/GUI/CAD/SketchInlineEditor.hpp	115	todo		
+src/slic3r/GUI/CAD/SketchInlineEditor.cpp	257	partial	crates/gui/src/design/tools.rs	oracle/gui/flow.py,crates/gui/src/design/sketch.tsv
+src/slic3r/GUI/CAD/SketchInlineEditor.hpp	115	partial	crates/gui/src/design/tools.rs	oracle/gui/flow.py,crates/gui/src/design/sketch.tsv
 src/slic3r/GUI/CaliHistoryDialog.cpp	1037	todo		
 src/slic3r/GUI/CaliHistoryDialog.hpp	122	todo		
 src/slic3r/GUI/Calibration.cpp	374	todo		
@@ -1820,7 +1820,7 @@ tests/slic3rutils/test_colour_picker_field.cpp	47	todo
 tests/slic3rutils/test_config_value_formatter.cpp	70	todo		
 tests/slic3rutils/test_creality_cfs_match.cpp	237	todo		
 tests/slic3rutils/test_creality_print.cpp	804	todo		
-tests/slic3rutils/test_design_sketch_tool.cpp	707	todo		
+tests/slic3rutils/test_design_sketch_tool.cpp	707	partial	crates/gui/src/design/tools.rs	oracle/gui/flow.py,crates/gui/src/design/sketch.tsv
 tests/slic3rutils/test_dev_extruder_system.cpp	66	todo		
 tests/slic3rutils/test_dev_mapping.cpp	256	todo		
 tests/slic3rutils/test_device_access.cpp	177	todo		

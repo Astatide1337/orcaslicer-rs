@@ -335,15 +335,22 @@ ported scenarios (54 at this revision, some cover a subset of sections).
 The C++ comparison includes volume and archive checks for feature chains.
 
 Enable **CAD feature (experimental)** in Preferences and restart to show Design.
-Drag a rectangle or circle, or connect line endpoints on the millimetre grid.
+Pick a base plane and drag a rectangle, circle, line, quarter arc, ellipse,
+hexagon or horizontal slot. Hold Alt to bypass line inference. Constrain
+converts a closed profile into connected edges. Pick a line to add a length
+or axis constraint and a badge to delete it. Text uses the bundled HarmonyOS
+font. SVG uses filled outlines. The fit command frames the selected sketch.
+Drag an axis on the body preview to translate the body.
 Select a sketch, extrude or revolve it and send a selected body to Prepare.
 Prepare receives a mesh copy. Changes to the recipe do not update earlier
 copies. Design's Open and Save As read and write raw recipe files. A 3MF
 project with objects carries the recipe at `Metadata/orca_cad.bin`.
 Run `ORCA_GUI_DESIGN=1 python3 oracle/gui/flow.py /tmp/design` and
 `/tmp/cad-ref /tmp/design/design.bin` for a GUI backup replay. The window has
-a planar editor and an isometric body preview. Full sketch tools, face picking,
-assembly, constraint editing and the upstream 3D viewport remain open.
+a planar editor and an isometric body preview. Add ORCA_GUI_DESIGN_SLOT=1
+to replay the line-and-arc slot. Open differences include arbitrary arc and
+spline editing, font selection, full dimension tools, persistent face picking,
+assembly and the upstream 3D viewport. Ellipses are sketch-only.
 
 On Unix, enable Design and set `ORCA_CAD_MCP` to an unused local socket
 path (`1` selects `/tmp/orca-cad-mcp.sock`). The JSON-RPC 2.0 protocol uses

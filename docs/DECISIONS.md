@@ -729,3 +729,12 @@ the walls. Restrict picked edge IDs to the measured rectangular extrusion
 case. Reject overlapping patterns and unsupported topology changes. A test
 name in the generated table counts only when its Rust scenario runs. The
 table reports scenario coverage, independently of the seeded C++ comparison.
+
+### Sketch interaction
+
+Persist geometry and dimensions in the recipe. Keep the active drag, tool,
+badge and entity picks transient. A single selection enum prevents a badge
+and an entity remaining selected together. Reference plane picking uses
+the closest positive ray intersection. The preview can measure triangle
+extents but does not assign synthetic OCCT face IDs. The upstream tool
+tests run as Rust scenarios with an independent seeded sight-line sampler.
