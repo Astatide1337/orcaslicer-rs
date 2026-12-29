@@ -832,7 +832,7 @@ impl<'a> Exporter<'a> {
             out.push_str(&gcode);
         }
         out.push_str(";_SET_FAN_SPEED_CHANGING_LAYER\n");
-        self.calibration_layer(&mut out, print_z)?;
+        self.calibration_layer(&mut out, print_z, layer.object)?;
         if first_layer {
             self.start_first_layer(&mut out);
         }

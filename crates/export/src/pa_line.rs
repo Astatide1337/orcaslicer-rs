@@ -16,7 +16,8 @@ impl Exporter<'_> {
     pub(crate) fn line_dimensions(&self, mut bed: [[f64; 2]; 2]) -> [f64; 5] {
         if self.c.printable_area.len() > 4 {
             for coord in bed.iter_mut().flatten() {
-                *coord *= (1.0f32 / 1.41421f32) as f64;
+                // calib.cpp uses exactly five decimal places for the diagonal.
+                *coord *= (1.0f32 / (141421.0f32 / 100000.0)) as f64;
             }
         }
         let [[x, y], [u, v]] = bed;

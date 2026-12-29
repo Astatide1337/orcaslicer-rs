@@ -1,4 +1,4 @@
-//! Plater.cpp, flat-bed calibration commands. Input is a full preset bundle.
+//! Plater.cpp, calibration commands. Input is a full preset bundle.
 use super::{
     Mode::{self, *},
     Params, Project, Result,
@@ -122,15 +122,15 @@ pub fn prepare(mode: Mode, presets: &Config, mut p: Params) -> Result<Project> {
         p.frequency_y = p.frequency_x;
     }
     mode.validate(presets, &p)?;
-    if presets.bool("belt_printer") == Some(true) {
-        return Err("Belt calibration is not supported".into());
+    if matches!(mode, PressureLine | PressurePattern) && crate::belt::tilt(presets).is_some() {
+        return Err("PA Line and PA Pattern tests are not enabled yet on belt printers.\nPlease use the PA Tower method instead.".into());
     }
     if ![p.start, p.end, p.step, p.vfa_layer_height]
         .into_iter()
         .chain(p.frequency_x)
         .chain(p.frequency_y)
         .all(f64::is_finite)
-        || (matches!(mode, PressureTower | PressureLine | VolumetricSpeed | Retraction | Vfa)
+        || (matches!(mode, PressureTower | PressureLine | PressurePattern | VolumetricSpeed | Retraction | Vfa)
             && (p.step <= 0. || p.end < p.start || (p.end - p.start) / p.step > 1e6))
     {
         return Err("Invalid calibration range".into());
@@ -149,14 +149,22 @@ pub fn prepare(mode: Mode, presets: &Config, mut p: Params) -> Result<Project> {
     if mode == PressurePattern {
         return crate::pattern::prepare(settings, p);
     }
-    let mut model = load(mode, p.test_model, [(left + right) / 2., (front + back) / 2., 0.])?;
-    let o = &mut model.objects[0];
+
     let n = first(c, "nozzle_diameter")?;
     if c.floats("nozzle_diameter").is_some_and(|v| v.len() != 1) {
         return Err("Calibration requires one nozzle".into());
     }
-    if n <= 0. {
+    if !n.is_finite() || n <= 0. {
         return Err("Invalid nozzle diameter".into());
+    }
+    let center = [(left + right) / 2., (front + back) / 2., 0.];
+    if mode == Temperature && c.bool("belt_printer") == Some(true) {
+        return crate::belt::temperature(settings, p, center, n);
+    }
+    let mut model = load(mode, p.test_model, center)?;
+    let o = &mut model.objects[0];
+    if matches!(mode, Frequency | Damping | Cornering) && p.test_model == 0 && crate::belt::tilt(c).is_some() {
+        o.rotate(std::f64::consts::PI, orca_geometry::Axis::Z);
     }
     c.insert("resonance_avoidance", Value::Bool(false));
     if matches!(mode, PressureTower | Temperature | Retraction | VolumetricSpeed | Vfa) {
@@ -331,6 +339,7 @@ pub fn prepare(mode: Mode, presets: &Config, mut p: Params) -> Result<Project> {
             brim(&mut o.config, "outer_only", 3.)?;
         }
     }
+    crate::belt::apply(c, &mut model)?;
     Ok(Project { model, settings, mode: Some(mode), params: p })
 }
 

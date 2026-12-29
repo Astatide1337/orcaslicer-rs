@@ -42,6 +42,9 @@ impl Mode {
         };
         let mut p = Params { start, end, step, ..Default::default() };
         p.print_numbers = matches!(self, PressureLine | PressurePattern);
+        if matches!(self, Frequency | Damping) {
+            p.shaper_type = shapers(c)[0].into();
+        }
         if self == Frequency {
             p.frequency_x = [15., 110.];
         }
@@ -80,7 +83,7 @@ impl Mode {
                 "Please input a valid damping factor (0 <= DampingStart < DampingEnd <= 1)"
             }
             Cornering => {
-                let max = if junction(c) { 0.3 } else { 100. };
+                let (max, _) = cornering_limits(c);
                 if a >= 0. && b <= max && a < b {
                     return Ok(());
                 }
@@ -148,4 +151,81 @@ pub fn vfa_adjustment(c: &DynamicConfig, p: &Params, auto: bool, heights: &[f64]
         }
     }
     Ok(Adjustment::ConfirmClamping { limit })
+}
+
+/// Temperature picker labels paired with on_filament_type_changed by index.
+/// The upstream enum includes TPU_AMS after TPU, but the radio group omits
+/// that label. Preserve the shifted mapping of its three final buttons.
+pub const TEMPERATURE_RANGES: &[(&str, i32, i32)] = &[
+    ("PLA", 230, 190),
+    ("ABS/ASA", 270, 230),
+    ("PETG", 250, 230),
+    ("PCTG", 280, 240),
+    ("TPU", 240, 210),
+    ("PA-CF", 240, 210),
+    ("PET-CF", 320, 280),
+    ("Custom", 320, 280),
+];
+
+/// The focus handler rounds down after clamping. The displayed lower bound
+/// really is different from the bound used by the control.
+pub fn temperature_field(value: u32) -> (u32, Option<&'static str>) {
+    let clamped = value.clamp(155, 500);
+    (clamped / 5 * 5, (clamped != value).then_some("Supported range: 170℃ - 500℃"))
+}
+
+/// Tab.cpp input_shaper_types_for_flavor, omitting Disable as the dialog does.
+pub fn shapers(c: &DynamicConfig) -> &'static [&'static str] {
+    match c.enumeration::<GCodeFlavor>("gcode_flavor") {
+        Some(GCodeFlavor::Klipper) => &["Default", "ZV", "MZV", "ZVD", "EI", "2HUMP_EI", "3HUMP_EI"],
+        Some(GCodeFlavor::RepRapFirmware) => &["Default", "MZV", "ZVD", "ZVDD", "ZVDDD", "EI2", "EI3", "DAA"],
+        Some(GCodeFlavor::MarlinFirmware) => &["ZV"],
+        _ => &["Default"],
+    }
+}
+
+/// Upper limit and layer-shift warning threshold, in mm for junction
+/// deviation and mm/s for jerk.
+pub fn cornering_limits(c: &DynamicConfig) -> (f64, f64) {
+    if junction(c) { (0.3, 0.25) } else { (100., 20.) }
+}
+
+pub fn cornering_warning(c: &DynamicConfig, end: f64) -> Option<String> {
+    let (_, threshold) = cornering_limits(c);
+    (end > threshold).then(|| format!("NOTE: High values may cause Layer shift (>{threshold:.3})"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::setup::set;
+    #[test]
+    fn limits_and_firmware() {
+        let mut c = DynamicConfig::full_print_config();
+        for mode in [
+            PressureLine,
+            PressureTower,
+            PressurePattern,
+            Temperature,
+            Retraction,
+            VolumetricSpeed,
+            Vfa,
+            Frequency,
+            Damping,
+            Cornering,
+        ] {
+            mode.validate(&c, &mode.defaults(&c, false)).unwrap();
+        }
+        assert_eq!(temperature_field(157), (155, None));
+        assert_eq!(temperature_field(501), (500, Some("Supported range: 170℃ - 500℃")));
+        set(&mut c, &[("gcode_flavor", "marlin2"), ("machine_max_junction_deviation", "0.02")]).unwrap();
+        assert_eq!(Frequency.defaults(&c, false).shaper_type, "ZV");
+        let mut p = Cornering.defaults(&c, false);
+        assert!(cornering_warning(&c, p.end).is_none());
+        p.end = 0.3;
+        Cornering.validate(&c, &p).unwrap();
+        assert!(cornering_warning(&c, p.end).is_some());
+        p.end = 0.31;
+        assert!(Cornering.validate(&c, &p).is_err());
+    }
 }

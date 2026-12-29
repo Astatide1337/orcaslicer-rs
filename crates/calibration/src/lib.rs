@@ -51,6 +51,7 @@ impl Default for Params {
     }
 }
 
+mod belt;
 pub mod dialog;
 pub mod drawing;
 pub mod flow;

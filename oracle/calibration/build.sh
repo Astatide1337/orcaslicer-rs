@@ -8,11 +8,21 @@ test "$(git -C "$ref" rev-parse HEAD)" = 3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49
 plater=$ref/src/slic3r/GUI/Plater.cpp
 sed -n '384,420p;1410,1422p' "$plater" >"$out/helpers.hpp"
 {
+    echo 'auto belt_calib_rotation_params=[&](double& angle_rad,Vec3d& axis) { const auto& printer_config=c;'
+    sed -n '16777,16792p' "$plater"
+    echo '}; double angle_rad=0; Vec3d axis; if (mode>=10 && params.test_model==0 && belt_calib_rotation_params(angle_rad,axis)) m.objects.front()->rotate(M_PI,Vec3d::UnitZ());'
     echo 'switch(params.mode) { case CalibMode::Calib_PA_Line: case CalibMode::Calib_PA_Tower: {'
     sed -n '/print_config->set_key_value("overhang_reverse"/,+3p' <(sed -n '16903,16941p' "$plater")
     echo 'if (params.mode == CalibMode::Calib_PA_Line) break;'
     sed -n '17208,17216p;17218,17230p;17240,17244p' "$plater" | sed 's/print_config\./print_config->/g'
     echo 'break; } case CalibMode::Calib_Temp_Tower: {'
+    echo 'if (belt_temp && params.test_model) { auto *belt_printer_config=&c,*belt_print_config=&c,*belt_filament_config=&c; int plate_idx=0;'
+    sed -n '17496,17511p;17513,17524p;17531,17539p;17541,17547p;17549,17558p' "$plater"
+    echo 'break; } if (belt_temp) { belt_calib_rotation_params(angle_rad,axis); double belt_angle_rad=std::abs(angle_rad);'
+    sed -n '17650,17653p;17657,17676p' "$plater"
+    echo 'add_drc();'
+    sed -n '17678,17731p' "$plater"
+    echo 'break; }'
     sed -n '17449,17451p;17571,17624p;17626,17630p' "$plater"
     echo 'break; } case CalibMode::Calib_Vol_speed_Tower: {'
     sed -n '17754,17796p;17805,17810p;17814,17818p' "$plater"
@@ -66,6 +76,9 @@ FLOW
     }
 PATTERN
     echo 'break; } default: abort(); }'
+    echo 'if (!belt_temp) [&](){'
+    sed -n '16808,16812p;16814,16896p' "$plater"
+    echo '}();'
 } >"$out/setup.hpp"
 cp oracle/calibration/main.cpp "$out/"
 oracle/reference_program.sh "$out/main.cpp" "$out/original"

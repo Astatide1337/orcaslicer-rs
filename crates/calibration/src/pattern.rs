@@ -187,7 +187,7 @@ fn area(width: f64, h: f64, nozzle: f32) -> Result<f64> {
 
 pub fn prepare(mut c: Config, p: Params) -> Result<Project> {
     let nozzle = first(&c, "nozzle_diameter")?;
-    if nozzle <= 0. || c.floats("nozzle_diameter").unwrap().len() != 1 {
+    if !nozzle.is_finite() || nozzle <= 0. || c.floats("nozzle_diameter").unwrap().len() != 1 {
         return Err("PA patterns require one nozzle".into());
     }
     if p.speeds.iter().chain(&p.accelerations).any(|v| !v.is_finite() || *v <= 0.) {
@@ -272,7 +272,13 @@ pub fn prepare(mut c: Config, p: Params) -> Result<Project> {
     };
     resize(cube, [pattern.length + 4., pattern.frame + label + 2. + pattern.first_width + 4., z]);
     let item = get_instance_arrange_poly(cube, &cube.instances[0], scale).map_err(|e| format!("{e:?}"))?;
-    let mut items = vec![item; speeds.len() * accels.len()];
+    let count = speeds.len().saturating_mul(accels.len());
+    let bed_size = bounds.size();
+    let bed_area = scale.unscaled(bed_size.x) * scale.unscaled(bed_size.y);
+    if count as f64 * pattern.length * pattern.frame > bed_area {
+        return Err("Pressure patterns require multiple plates".into());
+    }
+    let mut items = vec![item; count];
     let bed = Bed::from_points(get_shrink_bedpts(pts, &params), scale);
     arrange(&mut items, &[], &bed, &params, &mut ());
     resize(cube, [5., 5., z]);

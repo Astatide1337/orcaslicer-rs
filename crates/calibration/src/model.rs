@@ -31,6 +31,38 @@ pub fn load(mode: Mode, test: usize, center: [f64; 3]) -> Result<Model> {
     let vertices = (0..word()).map(|_| std::array::from_fn(|_| f32::from_bits(word()))).collect();
     let faces = (0..word()).map(|_| std::array::from_fn(|_| word() as usize)).collect();
     let mesh = IndexedTriangleSet::new(vertices, faces).map_err(|e| format!("{name}: {e:?}"))?;
+    from_mesh(name, mesh, center)
+}
+
+pub fn overhang(start: i32, end: i32, center: [f64; 3]) -> Result<Model> {
+    macro_rules! asset {
+        ($range:literal) => {
+            (
+                concat!("belt_temp_tower_", $range, ".stl"),
+                &include_bytes!(concat!("../models/belt_temp_tower_", $range, ".stl.gz"))[..],
+            )
+        };
+    }
+    let (name, data) = match (start, end) {
+        (230, 190) => asset!("230_190"),
+        (240, 210) => asset!("240_210"),
+        (250, 230) => asset!("250_230"),
+        (270, 230) => asset!("270_230"),
+        (280, 240) => asset!("280_240"),
+        (320, 280) => asset!("320_280"),
+        _ => {
+            return Err(format!(
+                "No belt temperature tower is available for the range {start} to {end}℃. Use a range the tower models cover, for example 230 to 190."
+            ));
+        }
+    };
+    let mut bytes = Vec::new();
+    flate2::read::GzDecoder::new(data).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    let mesh = orca_mesh::TriangleMesh::from_stl_bytes(&bytes, true, 80).map_err(|e| format!("{e:?}"))?;
+    from_mesh(name, mesh.its().clone(), center)
+}
+
+fn from_mesh(name: &str, mesh: IndexedTriangleSet, center: [f64; 3]) -> Result<Model> {
     let mut m = Model::default();
     let o = m.add_object();
     o.name = name.into();

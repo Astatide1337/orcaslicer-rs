@@ -7,16 +7,28 @@ use orca_slicer::print::Result;
 use std::fmt::Write;
 
 impl Exporter<'_> {
-    pub(crate) fn calibration_layer(&mut self, out: &mut String, z: f64) -> Result<()> {
+    pub(crate) fn calibration_layer(&mut self, out: &mut String, mut z: f64, object: usize) -> Result<()> {
         let Some((mode, p)) = self.calibration else { return Ok(()) };
         let index = self.layer_index;
         let count = self.layer_count;
+        let obj = &self.print.objects[object];
+        let mut ratio = (index > 1).then(|| index as f32 / (count as f32 - 1.));
+        let mut temperature = None;
+        if self.c.belt_printer {
+            let first = obj.layers.iter().find(|l| !l.lslices.is_empty());
+            if let (Some(lo), Some(hi)) = (first.or(obj.layers.first()), obj.layers.last()) {
+                let span = hi.print_z - lo.print_z;
+                ratio = (z > lo.print_z + orca_geometry::EPSILON && span > orca_geometry::EPSILON)
+                    .then(|| ((z - lo.print_z) / span).min(1.) as f32);
+            }
+            if let Some(first) = first {
+                z -= first.print_z - first.height;
+            }
+            temperature = obj.model.name.strip_prefix("temp_").and_then(|s| s.parse::<u32>().ok()).filter(|&t| t > 0);
+        }
         let interpolate = |[a, b]: [f64; 2], step: f64| {
             let (a, b, step) = (a as f32, b as f32, step as f32);
-            if index <= 1 {
-                return a;
-            }
-            let ratio = index as f32 / (count as f32 - 1.);
+            let Some(ratio) = ratio else { return a };
             if step > 0. {
                 let bands = ((b - a).abs() / step).round() as i32 + 1;
                 let band = (bands - 1).min((ratio * bands as f32) as i32);
@@ -32,7 +44,7 @@ impl Exporter<'_> {
             PressureLine => unreachable!("PA lines replace the layer stream"),
             PressureTower => out.push_str(&writer.set_pressure_advance(interpolate(range, p.step) as f64, -1)),
             Temperature => out.push_str(&writer.set_temperature(
-                interpolate(range, 5.) as u32,
+                temperature.unwrap_or_else(|| interpolate(range, 5.) as u32),
                 false,
                 writer.filament().map_or(-1, |i| i as i32),
             )),

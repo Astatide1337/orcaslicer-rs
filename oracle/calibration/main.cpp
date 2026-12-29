@@ -18,49 +18,70 @@ int main(int argc, char **argv) {
     std::ifstream in(argv[1]);
     Calib_Params params;
     int mode;
-    in >> mode >> params.start >> params.end >> params.step >> params.test_model >> params.nozzle_based_resize
-       >> params.freqStartX >> params.freqEndX >> params.freqStartY >> params.freqEndY >> params.shaper_type;
+    in >> mode >> params.start >> params.end >> params.step >> params.test_model >> params.nozzle_based_resize >>
+        params.freqStartX >> params.freqEndX >> params.freqStartY >> params.freqEndY >> params.shaper_type;
     params.mode = CalibMode(mode);
     params.print_numbers = params.mode == CalibMode::Calib_PA_Line && params.test_model == 1;
     std::string line;
-    while (getline(in, line)) if (!line.empty()) {
-        size_t pos = line.find('=');
-        c.set_deserialize_strict(line.substr(0,pos), line.substr(pos+1));
-    }
+    while (getline(in, line))
+        if (!line.empty()) {
+            size_t pos = line.find('=');
+            c.set_deserialize_strict(line.substr(0, pos), line.substr(pos + 1));
+        }
     auto before = c;
     auto *printer_config = &c, *print_config = &c, *filament_config = &c;
     Model m;
     const auto center = get_extents(c.option<ConfigOptionPoints>("printable_area")->values).center();
-    if (params.mode == CalibMode::Calib_Flow_Rate) {
-        m = Model::read_from_file(argv[2], nullptr, nullptr, LoadStrategy::LoadModel | LoadStrategy::AddDefaultInstances);
-        for (auto *obj: m.objects) obj->ensure_on_bed();
+    const bool belt_temp = c.opt_bool("belt_printer") && params.mode == CalibMode::Calib_Temp_Tower;
+    auto add_drc = [&]() {
+        if (!load_drc(argv[2], &m))
+            throw std::runtime_error("DRC load failed");
+        auto *o = m.objects.back();
+        o->center_around_origin();
+        o->add_instance();
+        o->translate_instances(Vec3d(center.x(), center.y(), 0));
+        o->ensure_on_bed();
+    };
+    if (belt_temp) {
+        if (params.test_model) {
+            // Plater::add_model requests LoadModel only. load_model_objects
+            // centers objects that have no instances before placing them.
+            m = Model::read_from_file(argv[2], nullptr, nullptr, LoadStrategy::LoadModel);
+            auto *o = m.objects.front();
+            o->center_around_origin();
+            o->add_instance();
+            o->translate_instances(Vec3d(center.x(), center.y(), 0));
+            o->ensure_on_bed();
+        }
+    } else if (params.mode == CalibMode::Calib_Flow_Rate) {
+        m = Model::read_from_file(argv[2], nullptr, nullptr,
+                                  LoadStrategy::LoadModel | LoadStrategy::AddDefaultInstances);
+        for (auto *obj : m.objects)
+            obj->ensure_on_bed();
         m.center_instances_around_point(center);
     } else if (params.mode == CalibMode::Calib_PA_Pattern) {
-        const auto bed=get_extents(c.option<ConfigOptionPoints>("printable_area")->values);
-        double side=0.1*bed.size().maxCoeff();
-        auto *cube=m.add_object();
-        cube->name="Cube";
+        const auto bed = get_extents(c.option<ConfigOptionPoints>("printable_area")->values);
+        double side = 0.1 * bed.size().maxCoeff();
+        auto *cube = m.add_object();
+        cube->name = "Cube";
         cube->add_instance();
-        cube->add_volume(TriangleMesh(its_make_cube(side,side,side)))->name="Cube";
-        cube->config.set_key_value("extruder",new ConfigOptionInt(1));
-        cube->translate(-Vec3d::Constant(side/2));
-        cube->instances.front()->set_offset(Vec3d(center.x(),center.y(),0));
+        cube->add_volume(TriangleMesh(its_make_cube(side, side, side)))->name = "Cube";
+        cube->config.set_key_value("extruder", new ConfigOptionInt(1));
+        cube->translate(-Vec3d::Constant(side / 2));
+        cube->instances.front()->set_offset(Vec3d(center.x(), center.y(), 0));
         cube->ensure_on_bed();
-        if (params.test_model) {params.speeds={80,100};params.accelerations={500,1000};}
+        if (params.test_model) {
+            params.speeds = {80, 100};
+            params.accelerations = {500, 1000};
+        }
     } else {
-        if (!load_drc(argv[2], &m)) return 1;
-
-    auto *o = m.objects.front();
-    o->center_around_origin();
-    o->add_instance();
-    o->translate_instances(Vec3d(center.x(),center.y(),0));
-    o->ensure_on_bed();
+        add_drc();
     }
-    auto model = [&]() -> Model& {return m;};
+    auto model = [&]() -> Model & { return m; };
     auto cut_horizontal = [&](int i, int j, double z, ModelObjectCutAttributes flags) {
         auto *object = m.objects[i];
         const Vec3d offset = object->instances[j]->get_offset();
-        Cut cut(object,j,Geometry::translation_transform(z*Vec3d::UnitZ()-offset),flags);
+        Cut cut(object, j, Geometry::translation_transform(z * Vec3d::UnitZ() - offset), flags);
         auto parts = cut.perform_with_plane();
         m.delete_object(size_t(i));
         m.add_object(*parts.at(0))->ensure_on_bed();
@@ -70,41 +91,56 @@ int main(int argc, char **argv) {
         float nozzle = c.option<ConfigOptionFloats>("nozzle_diameter")->values[0];
         float height = c.opt_float("layer_height");
         float width = c.get_abs_value("line_width", nozzle);
-        if (width <= 0.) width = Flow::auto_extrusion_width(frPerimeter, nozzle);
+        if (width <= 0.)
+            width = Flow::auto_extrusion_width(frPerimeter, nozzle);
         c.option<ConfigOptionFloatsNullable>(key)->values[0] =
-            c.option<ConfigOptionFloats>("filament_max_volumetric_speed")->values[0] / Flow(width,height,nozzle).mm3_per_mm();
+            c.option<ConfigOptionFloats>("filament_max_volumetric_speed")->values[0] /
+            Flow(width, height, nozzle).mm3_per_mm();
     };
 #include "setup.hpp"
 
     std::ofstream out(argv[3], std::ios::binary);
-    auto write = [&](auto x) {out.write(reinterpret_cast<char*>(&x),sizeof x);};
-    for (double v : {params.start,params.end,params.step,params.vfa_layer_height}) write(v);
-    for(auto *o: m.objects) {
-    for (auto t : {o->instances.front()->get_matrix(),o->volumes.front()->get_matrix()})
-        for(int i=0;i<3;i++) for(int j=0;j<4;j++) write(t(i,j));
-    auto &mesh = o->volumes.front()->mesh().its;
-    write(uint32_t(mesh.vertices.size()));
-    for(auto &v: mesh.vertices) out.write((const char*)v.data(),12);
-    write(uint32_t(mesh.indices.size()));
-    for(auto &f: mesh.indices) out.write((const char*)f.data(),12);
-    out << o->name << "\n";
-    auto dump = [&](auto &config,auto keys) {
-        std::sort(keys.begin(),keys.end());
-        for (auto &k: keys) out << k << "=" << config.opt_serialize(k) << "\n";
-    };
-    dump(c,c.diff(before));
-    dump(o->config.get(),o->config.get().keys());
+    auto write = [&](auto x) { out.write(reinterpret_cast<char *>(&x), sizeof x); };
+    for (double v : {params.start, params.end, params.step, params.vfa_layer_height})
+        write(v);
+    for (auto *o : m.objects) {
+        for (auto t : {o->instances.front()->get_matrix(), o->volumes.front()->get_matrix()})
+            for (int i = 0; i < 3; i++)
+                for (int j = 0; j < 4; j++)
+                    write(t(i, j));
+        auto &mesh = o->volumes.front()->mesh().its;
+        write(uint32_t(mesh.vertices.size()));
+        for (auto &v : mesh.vertices)
+            out.write((const char *)v.data(), 12);
+        write(uint32_t(mesh.indices.size()));
+        for (auto &f : mesh.indices)
+            out.write((const char *)f.data(), 12);
+        out << o->name << "\n";
+        auto dump = [&](auto &config, auto keys) {
+            std::sort(keys.begin(), keys.end());
+            for (auto &k : keys)
+                out << k << "=" << config.opt_serialize(k) << "\n";
+        };
+        dump(c, c.diff(before));
+        dump(o->config.get(), o->config.get().keys());
     }
-    if (params.mode == CalibMode::Calib_PA_Pattern)
-        for (const auto &item:m.plates_custom_gcodes[0].gcodes) {write(item.print_z);out<<item.extra;}
+    if (m.plates_custom_gcodes.count(0))
+        for (const auto &item : m.plates_custom_gcodes[0].gcodes) {
+            write(item.print_z);
+            out << item.extra;
+        }
     out.close();
     Print print;
-    print.apply(m,c);
-    if (params.mode != CalibMode::Calib_Flow_Rate) print.set_calib_params(params);
+    print.apply(m, c);
+    if (params.mode != CalibMode::Calib_Flow_Rate && !(belt_temp && params.test_model))
+        print.set_calib_params(params);
     print.set_status_silent();
     auto error = print.validate();
-    if (!error.string.empty()) throw std::runtime_error(error.string);
+    if (!error.string.empty()) {
+        std::ofstream(std::string(argv[4]) + ".validation") << error.string;
+        return 2;
+    }
     print.process();
     GCodeProcessorResult result;
-    print.export_gcode(argv[4],&result,nullptr);
+    print.export_gcode(argv[4], &result, nullptr);
 }

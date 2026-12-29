@@ -712,9 +712,6 @@ pub fn export_calibrated(
     seed: u32,
     calibration: Option<(orca_calibration::Mode, &orca_calibration::Params)>,
 ) -> Result<Export> {
-    if calibration.is_some() && print.settings.config.belt_printer {
-        return Err(fail("Belt calibration is not supported"));
-    }
     let own = LayerNozzles::new(print);
     let groups = print.settings.nozzle_groups.clone().unwrap_or_default();
     let c = own.config(0);

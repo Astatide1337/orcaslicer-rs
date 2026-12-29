@@ -44,8 +44,8 @@ impl Pass {
 
 /// Load the original calibration 3MF from the application's resources directory.
 pub fn flowrate(resources: &Path, c: &DynamicConfig, pass: Pass, pattern: Pattern) -> Result<Project> {
-    if c.bool("belt_printer") == Some(true) || c.floats("nozzle_diameter").is_none_or(|v| v.len() != 1) {
-        return Err("Flow calibration requires a flat bed and one nozzle".into());
+    if c.floats("nozzle_diameter").is_none_or(|v| v.len() != 1) {
+        return Err("Flow calibration requires one nozzle".into());
     }
     let path = resources.join("calib/filament_flow").join(pass.file());
     let mut model = read_archive(&path, LoadStrategy::LOAD_MODEL | LoadStrategy::ADD_DEFAULT_INSTANCES)
@@ -170,5 +170,6 @@ pub fn flowrate(resources: &Path, c: &DynamicConfig, pass: Pass, pattern: Patter
     )?;
     settings.insert("layer_height", Value::Float(height));
     settings.insert("initial_layer_print_height", Value::Float(initial));
+    crate::belt::apply(&mut settings, &mut model)?;
     Ok(Project { model, settings, mode: None, params: Default::default() })
 }
