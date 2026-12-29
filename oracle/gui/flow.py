@@ -58,6 +58,7 @@ def drive():
         subprocess.run(['import', '-window', 'root', str(output / (name + '.png'))], check=True)
 
     output = Path(sys.argv[1]).resolve()
+    help_flow = bool(os.environ.get("ORCA_GUI_HELP"))
     cube = Path.home() / '.local/share/orcaslicer-rs/reference/tests/data/20mm_cube.obj'
     program = Path(os.environ.get('CARGO_TARGET_DIR', 'target'), 'release/orca-slicer').resolve()
     with tempfile.TemporaryDirectory(prefix='desktop-') as temp:
@@ -97,6 +98,40 @@ def drive():
             tool.write_text('#!/bin/sh\nprintf "%s\\n" "$2"\n')
             tool.chmod(0o755)
             env['PATH'] = f"{tool.parent}:{env['PATH']}"
+        help_server = None
+        requests = []
+        if help_flow:
+            from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+            from threading import Thread
+
+            class Releases(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    requests.append(self.path)
+                    body = json.dumps([{"tag_name": "v2.5.6", "prerelease": False,
+                                        "html_url": "https://github.com/OrcaSlicer/OrcaSlicer/releases/tag/v2.5.6",
+                                        "body": "## Loopback release notes\nA fixture for Check for Updates."}]).encode()
+                    if len(requests) > 1:
+                        body = b"[]"
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+                def log_message(self, *args):
+                    pass
+
+            help_server = ThreadingHTTPServer(("127.0.0.1", 0), Releases)
+            Thread(target=help_server.serve_forever, daemon=True).start()
+            config = root / "OrcaSlicer/OrcaSlicer.conf"
+            config.parent.mkdir(exist_ok=True)
+            config.write_text(json.dumps({"app": {"version": "2.5.5",
+                "version_check_url": f"http://127.0.0.1:{help_server.server_port}/latest"}}))
+            tools = root / "tools"
+            tools.mkdir()
+            chooser = tools / "kdialog"
+            chooser.write_text('#!/bin/sh\nprintf "%s\\n" "$2"\n')
+            chooser.chmod(0o755)
+            env["PATH"] = f"{tools}:{env['PATH']}"
         app = subprocess.Popen([program, cube], env=env, cwd=root)
         try:
             if device:
@@ -202,6 +237,47 @@ def drive():
             until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
+            if help_flow:
+                assert not requests, "Update check ran without a click"
+                click(285, 10)
+                capture("help_menu")
+                click(343, 114)
+                capture("troubleshoot")
+                click(824, 425)  # Export profile overview
+                profile = root / "ProfilesOverview.json"
+                until(profile.is_file)
+                overview = json.loads(profile.read_bytes())
+                assert overview["printers_enabled"] == ["Bambu Lab A1"]
+                assert overview["Overview"]["printers__act"] == 1
+                capture("profile_export")
+                key("Escape")
+                click(746, 351)  # Pack current session
+                capture("logs_only")
+                click(466, 433)  # Acknowledge that no project is open
+                until(lambda: list(root.glob("OrcaSlicer_PackedDebugInfo_*.zip")))
+                archive, = root.glob("OrcaSlicer_PackedDebugInfo_*.zip")
+                with zipfile.ZipFile(archive) as packed:
+                    log, = packed.namelist()
+                    assert log.startswith("debug_") and log.endswith(".log.0")
+                    assert packed.read(log) == (root / "OrcaSlicer/log" / log).read_bytes()
+                key("Escape")
+                click(1010, 195)  # Close Troubleshoot Center
+                assert not requests, "Local Help actions contacted the release endpoint"
+                click(285, 10)
+                click(351, 142)  # Check for Updates
+                until(lambda: len(requests) == 1)
+                flush(1)
+                capture("release")
+                key("Escape")
+                click(285, 10)
+                click(351, 142)
+                until(lambda: len(requests) == 2)
+                flush(1)
+                capture("current_release")
+                assert all(path.startswith("/latest?") and "iid=" not in path for path in requests)
+                print("Help: profile JSON, exact session log bytes, release offer and current-version response")
+                return
+
             if os.environ.get('ORCA_GUI_ROWS'):
                 click(112, 145, 3)
                 capture('row_menu')
@@ -842,6 +918,9 @@ def drive():
             if app.poll() is None:
                 app.terminate()
             app.wait()
+            if help_server:
+                help_server.shutdown()
+                help_server.server_close()
             if device:
                 listener.close()
                 if 'client' in locals():

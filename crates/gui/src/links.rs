@@ -1,6 +1,6 @@
 //! Downloader.cpp, DownloaderFileGet.cpp and GUI_App.cpp check_new_version_sf.
 use super::*;
-use orca_cloud::ReleaseQuery;
+use orca_cloud::{ReleaseOffer, ReleaseQuery};
 use percent_encoding::percent_decode_str;
 use std::{
     io::{Read, Write},
@@ -52,7 +52,7 @@ fn get(url: &Url) -> orca_presets::Result<ureq::Response> {
     }
     Ok(response)
 }
-fn update(endpoint: &str, stable: bool, iid: &str) -> orca_presets::Result<String> {
+fn update(endpoint: &str, stable: bool) -> orca_presets::Result<Option<ReleaseOffer>> {
     let url = Url::parse(endpoint)?;
     if !(url.scheme() == "http" && url.host_str() == Some("127.0.0.1")
         || url.scheme() == "https" && url.domain() == Some("check-version.orcaslicer.com"))
@@ -71,11 +71,8 @@ fn update(endpoint: &str, stable: bool, iid: &str) -> orca_presets::Result<Strin
         "x86_64" => "x86_64",
         _ => "unknown",
     };
-    let query = ReleaseQuery { installation: iid, version: env!("CARGO_PKG_VERSION"), os, architecture, os_info: "" };
-    Ok(match orca_cloud::check_release(url.as_str(), query, stable, None)? {
-        Some(offer) => format!("Update available\n{}", offer.version),
-        None => "OrcaSlicer is up to date".into(),
-    })
+    let query = ReleaseQuery { version: env!("CARGO_PKG_VERSION"), os, architecture, ..Default::default() };
+    orca_cloud::check_release(url.as_str(), query, stable, None)
 }
 fn download(url: Url, dir: PathBuf) -> orca_presets::Result<PathBuf> {
     let name = url.path_segments().and_then(|mut s| s.next_back()).ok_or("Missing model name")?;
@@ -97,6 +94,7 @@ fn download(url: Url, dir: PathBuf) -> orca_presets::Result<PathBuf> {
 }
 pub enum Response {
     File(PathBuf),
+    Release(Result<Option<ReleaseOffer>, ()>),
     Message(String),
 }
 #[derive(Default)]
@@ -122,13 +120,7 @@ impl App {
         let value = self.desktop.text("version_check_url");
         let endpoint = if value.is_empty() { "https://check-version.orcaslicer.com/latest" } else { value }.to_owned();
         let stable = self.desktop.flag("check_stable_update_only");
-        let iid = ["updater_iid", "iid"]
-            .into_iter()
-            .map(|key| self.desktop.text(key))
-            .find(|id| !id.is_empty())
-            .unwrap_or_default()
-            .to_owned();
-        self.requests.start(move || update(&endpoint, stable, &iid).map(Response::Message));
+        self.requests.start(move || Ok(Response::Release(update(&endpoint, stable).map_err(|_| ()))));
     }
     pub fn poll_requests(&mut self, ctx: &Context) {
         if let Some(url) = self.requests.confirm.clone() {
@@ -154,6 +146,7 @@ impl App {
         }
         for rx in std::mem::take(&mut self.requests.pending) {
             match rx.try_recv() {
+                Ok(Response::Release(result)) => self.help.update = Some(result),
                 Ok(Response::File(path)) => self.load(&path),
                 Ok(Response::Message(s)) => self.message = s,
                 Err(mpsc::TryRecvError::Empty) => self.requests.pending.push(rx),
@@ -178,8 +171,8 @@ fn loopback_versions_and_host_boundaries() {
                 .unwrap();
         }
     });
-    assert!(update(&url, true, "").unwrap().ends_with("2.5.6"));
-    assert!(update(&url, false, "").unwrap().ends_with("2.6.0-beta"));
+    assert!(update(&url, true).unwrap().unwrap().version == "2.5.6");
+    assert!(update(&url, false).unwrap().unwrap().version == "2.6.0-beta");
     serve.join().unwrap();
     assert!(target("PrusaSlicer://open/?file=https%3A%2F%2Ffiles.printables.com%2Fx.3mf").is_some());
     for host in ["evilprintables.com", "printables.com.evil.org", "printables.com@evil.org"] {

@@ -129,6 +129,9 @@ impl Tab {
         self.active = false;
         self.source = None;
     }
+    pub fn external_name(&self) -> Option<String> {
+        self.source.as_deref()?.file_name().map(|name| name.to_string_lossy().into_owned())
+    }
     pub fn external(&self) -> bool {
         self.active && self.source.is_some()
     }
