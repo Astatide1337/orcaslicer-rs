@@ -316,3 +316,14 @@ angle arc, distance endpoints, and initialized assembly fields. The
 transform fields in AssemblyAction are uninitialized in get_assembly_action.
 The plane boundary extractor returns no boundary for rings needing curve
 fitting. Callers can also supply explicit world-space edges.
+
+### Emboss geometry
+
+Share the bounded SVG reader in project. Emboss uses NSVGUtils subdivision
+and integer rounding separately from the file importer's fixed samples.
+The TrueType path rounds implied on-curve points down before splitting
+quadratic curves, including the first point of closed contours. A first
+mixed-case run differed on 350 of 400 words before correcting that start
+point. Font files stay in the read-only reference. Stored offline cases
+cover SVG contours and orthogonal projection. Live comparison also uses
+Sarabun-Medium.ttf for centered text.

@@ -141,15 +141,12 @@ fn extrude(mut rings: Vec<Polygon>) -> Result<IndexedTriangleSet> {
     IndexedTriangleSet::new(vertices, faces).map_err(|_| bad())
 }
 
-/// Import filled SVG outlines for geometry inspection. This uses a different
-/// tessellator from the official program and is not enabled in the slicing CLI.
-pub fn load_svg(path: &Path) -> Result<Model> {
-    let mut data = vec![];
-    std::fs::File::open(path)?.take((8 << 20) + 1).read_to_end(&mut data)?;
+/// Shared parser for model import and emboss. External resource resolution is disabled.
+pub fn parse_svg(data: &[u8]) -> Result<usvg::Tree> {
     if data.len() > 8 << 20 {
         return Err(bad());
     }
-    let doc = xml(&data)?;
+    let doc = xml(data)?;
     if doc
         .descendants()
         .any(|n| matches!(n.tag_name().name(), "use" | "image" | "text") || n.ancestors().take(129).count() > 128)
@@ -163,7 +160,15 @@ pub fn load_svg(path: &Path) -> Result<Model> {
         },
         ..Default::default()
     };
-    let tree = usvg::Tree::from_xmltree(&doc, &options).map_err(|_| bad())?;
+    usvg::Tree::from_xmltree(&doc, &options).map_err(|_| bad())
+}
+
+/// Import filled SVG outlines for geometry inspection. This uses a different
+/// tessellator from the official program and is not enabled in the slicing CLI.
+pub fn load_svg(path: &Path) -> Result<Model> {
+    let mut data = vec![];
+    std::fs::File::open(path)?.take((8 << 20) + 1).read_to_end(&mut data)?;
+    let tree = parse_svg(&data)?;
     let mut model = Model::default();
     let obj = model.add_object();
     obj.input_file = path.to_string_lossy().into_owned();

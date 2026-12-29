@@ -145,8 +145,8 @@ src/libslic3r/EdgeGrid.cpp	1645	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/EdgeGrid.hpp	440	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/ElephantFootCompensation.cpp	653	ported	crates/slices/src/elephant.rs	oracle/elephant/run.sh
 src/libslic3r/ElephantFootCompensation.hpp	18	ported	crates/slices/src/elephant.rs	oracle/elephant/run.sh
-src/libslic3r/Emboss.cpp	2276	todo		
-src/libslic3r/Emboss.hpp	481	todo		
+src/libslic3r/Emboss.cpp	2276	partial	crates/edit/src/emboss.rs	oracle/edit/run.sh
+src/libslic3r/Emboss.hpp	481	partial	crates/edit/src/emboss.rs	oracle/edit/run.sh
 src/libslic3r/EmbossShape.hpp	145	partial	crates/model	metadata only
 src/libslic3r/ExPolygon.cpp	559	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/regions.sh
 src/libslic3r/ExPolygon.hpp	623	partial	crates/geometry	oracle/geometry/run.sh
@@ -416,8 +416,8 @@ src/libslic3r/MultiPoint.hpp	200	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/MutablePolygon.cpp	391	partial	crates/supports/src/smooth.rs	oracle/export/compare.py s72_4; smooth_outward
 src/libslic3r/MutablePolygon.hpp	379	todo		
 src/libslic3r/MutablePriorityQueue.hpp	457	partial	crates/geometry	oracle/chain/run.sh
-src/libslic3r/NSVGUtils.cpp	555	todo		
-src/libslic3r/NSVGUtils.hpp	85	todo		
+src/libslic3r/NSVGUtils.cpp	555	partial	crates/edit/src/emboss.rs	oracle/edit/run.sh
+src/libslic3r/NSVGUtils.hpp	85	partial	crates/edit/src/emboss.rs	oracle/edit/run.sh
 src/libslic3r/NormalUtils.cpp	147	partial	crates/seams/src/visibility.rs	oracle/seams/run.sh
 src/libslic3r/NormalUtils.hpp	70	partial	crates/seams/src/visibility.rs	oracle/seams/run.sh
 src/libslic3r/ObjColorUtils.cpp	17	partial	crates/project	oracle/formats/compare.py

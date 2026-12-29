@@ -17,7 +17,7 @@ mod amf;
 mod draco;
 mod svg;
 pub use draco::{load_drc, store_drc};
-pub use svg::load_svg;
+pub use svg::{load_svg, parse_svg};
 mod bbs;
 mod prusa;
 mod prusa_save;

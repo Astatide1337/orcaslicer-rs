@@ -104,4 +104,5 @@ pub fn edit_object(
 
 mod boolean;
 pub use boolean::*;
+pub mod emboss;
 pub mod measure;
