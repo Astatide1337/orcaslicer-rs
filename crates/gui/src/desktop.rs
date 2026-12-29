@@ -1,0 +1,382 @@
+//! GUI_App.cpp, GUI_Utils.cpp WindowMetrics and InstanceCheck.cpp.
+//! A per-data-directory mailbox keeps local filenames off the network.
+use super::*;
+use orca_config::escape::{escape_strings, unescape_strings};
+use orca_presets::AppConfig;
+use serde_json::json;
+use std::{
+    fs::{self, File},
+    io::{self, Write},
+    time::{Duration, Instant},
+};
+
+pub fn directory(data: &str) -> Option<PathBuf> {
+    if !data.is_empty() {
+        return Some(data.into());
+    }
+    let var = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let base = if cfg!(windows) {
+        var("APPDATA")?
+    } else if cfg!(target_os = "macos") {
+        var("HOME")?.join("Library/Application Support")
+    } else {
+        var("XDG_CONFIG_HOME").filter(|p| p.is_absolute()).or_else(|| Some(var("HOME")?.join(".config")))?
+    };
+    Some(base.join("OrcaSlicer"))
+}
+
+#[derive(Default)]
+pub struct Desktop {
+    pub config: AppConfig,
+    baseline: serde_json::Value,
+    pending_recent: Vec<String>,
+    pub path: Option<PathBuf>,
+    pub preferences: bool,
+    pub about: bool,
+    pub info: bool,
+    pub tab: usize,
+    pub dirty: bool,
+    owner: Option<File>,
+    last_poll: Option<Instant>,
+    changed: Option<Instant>,
+    reslice: Option<Instant>,
+    log: Option<File>,
+    revision: u64,
+    backup: Option<PathBuf>,
+    recovery: Option<PathBuf>,
+}
+impl Desktop {
+    pub fn flag(&self, key: &str) -> bool {
+        let value = &self.config.settings["app"][key];
+        value == true || value == "1" || value == "true"
+    }
+    pub fn text(&self, key: &str) -> &str {
+        self.config.settings["app"][key].as_str().unwrap_or_default()
+    }
+    pub fn number(&self, key: &str, default: u64) -> u64 {
+        self.text(key).parse().unwrap_or(default)
+    }
+    pub fn start(&mut self, dir: &Path, inputs: &[String]) -> orca_presets::Result<bool> {
+        let path = dir.join("OrcaSlicer.conf");
+        self.config = AppConfig::load(&path)?;
+        self.baseline = self.config.settings.clone();
+        let cache = dir.join("cache");
+        fs::create_dir_all(&cache)?;
+        let lock =
+            File::options().read(true).write(true).create(true).truncate(false).open(cache.join("editor.lock"))?;
+        match lock.try_lock() {
+            Ok(()) => {
+                self.owner = Some(lock);
+                let backup = cache.join("unsaved.3mf");
+                if backup.is_file() {
+                    self.recovery = Some(backup.clone())
+                }
+                self.backup = Some(backup);
+            }
+            Err(fs::TryLockError::WouldBlock) if self.flag("single_instance") => {
+                let mut args = vec![std::env::current_exe()?.to_string_lossy().into_owned()];
+                args.extend_from_slice(inputs);
+                let mut tmp = tempfile::NamedTempFile::new_in(&cache)?;
+                tmp.write_all(escape_strings(&args).as_bytes())?;
+                let dest = tmp.path().with_extension("message");
+                tmp.persist_noclobber(dest)?;
+                return Ok(false);
+            }
+            Err(fs::TryLockError::WouldBlock) => (),
+            Err(e) => return Err(e.into()),
+        }
+        self.path = Some(path);
+        if self.text("version") != env!("CARGO_PKG_VERSION") {
+            self.config.settings["app"]["version"] = json!(env!("CARGO_PKG_VERSION"));
+            self.dirty = true;
+        }
+        let logs = dir.join("log");
+        fs::create_dir_all(&logs)?;
+        self.log = Some(
+            File::options().create(true).append(true).open(logs.join(format!("debug_{}.log", std::process::id())))?,
+        );
+        self.log("OrcaSlicer started");
+        Ok(true)
+    }
+    pub fn log(&mut self, event: &str) {
+        if !matches!(self.text("log_severity_level"), "fatal" | "error" | "warning")
+            && let Some(file) = self.log.as_mut()
+        {
+            let _ = writeln!(file, "{:?} [info] {event}", std::time::SystemTime::now());
+        }
+    }
+    pub fn saved(&mut self) {
+        self.changed = None;
+        if self.recovery.is_none()
+            && let Some(path) = &self.backup
+            && path.is_file()
+            && let Err(e) = fs::remove_file(path)
+        {
+            eprintln!("{e}")
+        }
+        self.log("Project saved");
+    }
+    pub fn viewport(&self) -> ViewportBuilder {
+        let view = ViewportBuilder::default().with_inner_size([1280., 820.]);
+        let fields =
+            self.text("window_mainframe").split(';').map(|v| v.trim().parse::<i32>()).collect::<Result<Vec<_>, _>>();
+        if let Ok(v) = fields
+            && let [x, y, w, h, m] = v[..]
+            && w > 0
+            && h > 0
+        {
+            return view
+                .with_position([x as f32, y as f32])
+                .with_inner_size([w as f32, h as f32])
+                .with_maximized(m != 0);
+        }
+        view
+    }
+    pub fn recent(&self) -> Vec<String> {
+        Self::recent_files(&self.config)
+    }
+    fn recent_files(config: &AppConfig) -> Vec<String> {
+        config.settings["recent_projects"]
+            .as_object()
+            .into_iter()
+            .flat_map(|m| m.values())
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect()
+    }
+    pub fn is_backup(&self, path: &Path) -> bool {
+        self.backup.as_deref() == Some(path)
+    }
+    pub fn remember(&mut self, path: &Path) {
+        if self.path.is_none()
+            || !(path.extension().is_some_and(|v| v.eq_ignore_ascii_case("3mf")) || self.flag("recent_models"))
+            || self.is_backup(path)
+        {
+            return;
+        }
+        let name = path.to_string_lossy().into_owned();
+        self.pending_recent.push(name.clone());
+        self.dirty = true;
+        Self::prepend(&mut self.config, name);
+    }
+    fn prepend(config: &mut AppConfig, name: String) {
+        let mut files = Self::recent_files(config);
+        files.retain(|v| *v != name);
+        files.insert(0, name);
+        config.settings["recent_projects"] = serde_json::Value::Object(
+            files
+                .into_iter()
+                .take(config.settings["app"]["max_recent_count"].as_str().and_then(|v| v.parse().ok()).unwrap_or(18))
+                .enumerate()
+                .map(|(i, v)| (format!("{:03}", i + 1), json!(v)))
+                .collect(),
+        );
+    }
+    fn messages(&mut self) -> io::Result<Vec<String>> {
+        if self.owner.is_none() || self.last_poll.is_some_and(|t| t.elapsed() < Duration::from_millis(400)) {
+            return Ok(vec![]);
+        }
+        self.last_poll = Some(Instant::now());
+        let mut paths = vec![];
+        let Some(dir) = self.path.as_deref().and_then(Path::parent) else { return Ok(paths) };
+        for entry in fs::read_dir(dir.join("cache"))? {
+            let entry = entry?;
+            let path = entry.path();
+            if !entry.file_name().to_string_lossy().starts_with(".tmp")
+                || path.extension().is_none_or(|v| v != "message")
+                || !entry.file_type()?.is_file()
+                || entry.metadata()?.len() > 1024 * 1024
+            {
+                continue;
+            }
+            let mut args = vec![];
+            if unescape_strings(&fs::read_to_string(&path)?, &mut args) {
+                paths.extend(args.into_iter().skip(1));
+                fs::remove_file(path)?;
+            }
+        }
+        Ok(paths)
+    }
+    pub fn save(&mut self) -> orca_presets::Result<()> {
+        if self.dirty {
+            self.save_with(|_| Ok(()))?;
+        }
+        Ok(())
+    }
+    pub fn save_with(
+        &mut self,
+        edit: impl FnOnce(&mut AppConfig) -> orca_presets::Result<()>,
+    ) -> orca_presets::Result<()> {
+        if let Some(path) = &self.path {
+            self.config = AppConfig::update(path, &self.baseline, |current| {
+                for (key, value) in self.config.settings["app"].as_object().unwrap() {
+                    if self.baseline["app"][key] != *value {
+                        current.settings["app"][key] = value.clone();
+                    }
+                }
+                for key in self.baseline["app"].as_object().unwrap().keys() {
+                    if self.config.settings["app"].get(key).is_none() {
+                        current.settings["app"].as_object_mut().unwrap().remove(key);
+                    }
+                }
+                for name in &self.pending_recent {
+                    Self::prepend(current, name.clone());
+                }
+                edit(current)
+            })?;
+            self.pending_recent.clear();
+            self.baseline = self.config.settings.clone();
+            self.dirty = false;
+        }
+        Ok(())
+    }
+}
+
+impl App {
+    pub fn desktop_frame(&mut self, ctx: &Context) {
+        if self.desktop.path.is_none() {
+            return;
+        }
+        if self.desktop.owner.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(500))
+        }
+        match self.desktop.messages() {
+            Ok(paths) => {
+                for path in paths {
+                    self.load(Path::new(&path));
+                    ctx.send_viewport_cmd(ViewportCommand::Focus);
+                }
+            }
+            Err(e) => self.message = e.to_string(),
+        }
+        if let Some(path) = self.desktop.recovery.clone() {
+            Window::new(self.tr("Unsaved projects")).collapsible(false).show(ctx, |ui| {
+                ui.label(self.tr("Previously unsaved items have been detected. Do you want to restore them?"));
+                if ui.button(self.tr("Restore")).clicked() {
+                    self.load(&path);
+                    if self.message.is_empty() {
+                        self.desktop.recovery = None;
+                    }
+                }
+                if ui.button(self.tr("Discard")).clicked() {
+                    match fs::remove_file(&path) {
+                        Ok(()) => self.desktop.recovery = None,
+                        Err(e) => self.message = e.to_string(),
+                    }
+                }
+            });
+        }
+        let d = &mut self.desktop;
+        if d.revision != self.editor.revision {
+            d.revision = self.editor.revision;
+            d.changed = Some(Instant::now());
+            d.reslice = d.flag("auto_slice_after_change").then(Instant::now);
+        }
+        if let Some(t) = d.changed
+            && d.flag("backup_switch")
+            && d.recovery.is_none()
+            && let Some(path) = &d.backup
+            && t.elapsed().as_secs() >= d.number("backup_interval", 10).max(1)
+            && !self.editor.scene.model.objects.is_empty()
+        {
+            let result = self.editor.scene.project().and_then(|bytes| {
+                let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap()).map_err(|e| e.to_string())?;
+                tmp.write_all(&bytes).map_err(|e| e.to_string())?;
+                tmp.persist(path).map_err(|e| e.to_string())?;
+                Ok(())
+            });
+            match result {
+                Ok(()) => d.changed = None,
+                Err(e) => {
+                    self.message = e;
+                    d.changed = Some(Instant::now())
+                }
+            }
+        }
+        if ctx.input(|i| i.viewport().close_requested())
+            && let Some((pos, size, max)) = ctx.input(|i| {
+                let v = i.viewport();
+                Some((v.outer_rect?.min, v.inner_rect?.size(), v.maximized.unwrap_or(false)))
+            })
+        {
+            d.config.settings["app"]["window_mainframe"] = json!(format!(
+                "{}; {}; {}; {}; {}",
+                pos.x as i32,
+                pos.y as i32,
+                size.x as i32,
+                size.y as i32,
+                i32::from(max)
+            ));
+            d.dirty = true;
+            d.log("Window closed");
+        }
+        if d.reslice.is_some_and(|t| t.elapsed().as_secs() >= d.number("auto_slice_change_delay_seconds", 1))
+            && self.job.is_none()
+        {
+            d.reslice = None;
+            if !self.editor.scene.model.objects.is_empty() && !self.preview.external() {
+                self.action("slice_plate", ctx);
+            }
+        }
+        if let Err(e) = self.desktop.save() {
+            self.message = e.to_string()
+        }
+    }
+}
+
+#[test]
+fn preferences_preserve_independent_selections() -> orca_presets::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut d = Desktop::default();
+    assert!(d.start(dir.path(), &[])?);
+    d.save()?;
+    let path = dir.path().join("OrcaSlicer.conf");
+    let mut other = AppConfig::load(&path)?;
+    other.settings["presets"]["machine"] = json!("test");
+    other.save(&path)?;
+    d.config.settings["app"]["language"] = json!("de_DE");
+    d.dirty = true;
+    d.save()?;
+    let loaded = AppConfig::load(&path)?;
+    assert_eq!(loaded.settings["presets"]["machine"], other.settings["presets"]["machine"]);
+    assert_eq!(loaded.settings["app"]["language"], d.config.settings["app"]["language"]);
+    Ok(())
+}
+
+#[test]
+fn two_editors_keep_selections_preferences_and_recent_files() -> orca_presets::Result<()> {
+    const CHILD_DIR: &str = "ORCA_TEST_SECOND_EDITOR_DIR";
+    let mut desktop = Desktop::default();
+    if let Some(dir) = std::env::var_os(CHILD_DIR) {
+        assert!(desktop.start(Path::new(&dir), &[])?);
+        desktop.remember(Path::new("second.3mf"));
+        desktop.save_with(|app| {
+            let lock = File::options().read(true).write(true).open(Path::new(&dir).join("OrcaSlicer.conf.lock"))?;
+            assert!(matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock)));
+            app.settings["presets"]["machine"] = json!("Second printer");
+            app.settings["models"] = json!([{"vendor":"BBL","model":"A1","nozzle_diameter":"0.4"}]);
+            app.settings["app"]["backup_interval"] = json!("37");
+            Ok(())
+        })?;
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    assert!(desktop.start(dir.path(), &[])?);
+    desktop.save()?;
+    desktop.remember(Path::new("first.3mf"));
+    desktop.config.settings["app"]["language"] = json!("de_DE");
+    let status = std::process::Command::new(std::env::current_exe()?)
+        .args(["--exact", "desktop::two_editors_keep_selections_preferences_and_recent_files"])
+        .env(CHILD_DIR, dir.path())
+        .status()?;
+    assert!(status.success());
+    desktop.save()?;
+    drop(desktop);
+    let mut restarted = Desktop::default();
+    assert!(restarted.start(dir.path(), &[])?);
+    assert_eq!(restarted.text("language"), "de_DE");
+    assert_eq!(restarted.text("backup_interval"), "37");
+    assert_eq!(restarted.recent(), ["first.3mf", "second.3mf"]);
+    assert_eq!(restarted.config.settings["models"][0]["model"], "A1");
+    assert_eq!(restarted.config.settings["presets"]["machine"], "Second printer");
+    Ok(())
+}
