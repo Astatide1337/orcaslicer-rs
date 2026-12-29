@@ -491,6 +491,10 @@ impl Scene {
     pub fn objects_on_plate(&self) -> BTreeSet<usize> {
         self.plates.plates[self.current].instances().map(|k| k.0).collect()
     }
+    /// The usual size of a new shape.
+    pub fn primitive_side(&self) -> f64 {
+        0.1 * self.plates.size[0].max(self.plates.size[1])
+    }
     pub fn center(&self) -> [f64; 3] {
         let [x, y, _] = self.plates.plates[self.current].origin;
         let [w, h, _] = self.plates.size;

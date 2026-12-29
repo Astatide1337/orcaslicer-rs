@@ -76,6 +76,9 @@ fn view_for(name: &str) -> Option<View> {
     VIEW_NAMES.iter().find(|v| v.1 == name).map(|v| v.0)
 }
 impl Tab {
+    pub fn last_layer(&self) -> Option<usize> {
+        self.data.layers.len().checked_sub(1).filter(|&last| last > 0)
+    }
     pub fn jump(&mut self, layer: usize) {
         if layer < self.data.layers.len() {
             self.active = true;

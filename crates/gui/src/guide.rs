@@ -199,7 +199,7 @@ impl Guide {
             custom: false,
             notice: false,
             region: app.settings["app"]["region"].as_str().unwrap_or_default().to_owned(),
-            stealth: false,
+            stealth: stealth(app),
             unsaved: false,
             error: String::new(),
             covers: HashMap::new(),
@@ -480,5 +480,10 @@ impl App {
         self.install_choice(&models, &BTreeSet::new(), false)
     }
 }
+fn stealth(app: &AppConfig) -> bool {
+    let value = &app.settings["app"]["stealth_mode"];
+    value == true || matches!(value.as_str(), Some("true" | "1"))
+}
+
 #[cfg(test)]
 mod tests;

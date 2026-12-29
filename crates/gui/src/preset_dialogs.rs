@@ -292,16 +292,22 @@ impl App {
         }
         if ui.button(self.tr("Import Configs")).clicked() {
             ui.close();
-            match dialog::pick("*.json *.zip *.orca_printer *.orca_filament") {
-                Ok(Some(path)) => self.settings.profiles.tools.open(Page::Import(path)),
-                Ok(None) => {}
-                Err(e) => self.message = e,
-            }
+            self.import_configs();
         }
         if ui.button(self.tr("Export Preset Bundle")).clicked() {
             ui.close();
-            self.settings.profiles.tools.open(Page::Export { ext: "orca_printer", selected: BTreeSet::new() });
+            self.export_bundle();
         }
+    }
+    pub fn import_configs(&mut self) {
+        match dialog::pick("*.json *.zip *.orca_printer *.orca_filament") {
+            Ok(Some(path)) => self.settings.profiles.tools.open(Page::Import(path)),
+            Ok(None) => {}
+            Err(e) => self.message = e,
+        }
+    }
+    pub fn export_bundle(&mut self) {
+        self.settings.profiles.tools.open(Page::Export { ext: "orca_printer", selected: BTreeSet::new() });
     }
     pub fn create_preset(&mut self, kind: Kind) {
         let Some(b) = self.settings.bundle.as_ref() else { return };

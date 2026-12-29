@@ -7,6 +7,13 @@ use orca_model::{ModelObject, ModelVolumeType as Kind, ObjectId};
 use scene::Scene;
 pub(super) mod rows;
 use rows::Row;
+fn shape_size(name: &str, side: f64) -> [f64; 3] {
+    match name {
+        "Disc" => [side, 0.2, side],
+        "Torus" => [0.75 * side, 0.25 * side, side],
+        _ => [side; 3],
+    }
+}
 const SHAPES: [&str; 6] = ["Cube", "Cylinder", "Sphere", "Cone", "Disc", "Torus"];
 const KINDS: [(&str, Kind); 5] = [
     ("Add Part", Kind::ModelPart),
@@ -274,6 +281,17 @@ pub(super) struct Tree {
     pending: Option<(Action, u64)>,
     name: String,
 }
+impl Tree {
+    pub fn split(&mut self, objects: bool, revision: u64) {
+        self.pending = Some((Action::Split(objects), revision));
+    }
+    /// Asks for the size of a new object. The name may be in lower case.
+    pub fn add_shape(&mut self, name: &str, side: f64, revision: u64) {
+        if let Some(name) = SHAPES.into_iter().find(|s| s.eq_ignore_ascii_case(name)) {
+            self.pending = Some((Action::Shape(None, name, shape_size(name, side)), revision));
+        }
+    }
+}
 #[derive(Default)]
 pub(super) struct Choices(Option<Action>, Option<[Image<'static>; 2]>);
 impl Choices {
@@ -304,12 +322,7 @@ impl Choices {
             self.item(ui, cat.tr("Load...").into(), true, Action::Import(k));
         }
         for name in SHAPES {
-            let size = match name {
-                "Disc" => [side, 0.2, side],
-                "Torus" => [0.75 * side, 0.25 * side, side],
-                _ => [side; 3],
-            };
-            self.item(ui, cat.tr(name).into(), true, Action::Shape(kind, name, size));
+            self.item(ui, cat.tr(name).into(), true, Action::Shape(kind, name, shape_size(name, side)));
         }
     }
     pub fn object(&mut self, ui: &mut Ui, cat: &Language, o: &ModelObject, scene: &Scene, side: f64) {

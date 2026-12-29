@@ -235,7 +235,7 @@ def drive():
             click(*advance)
             # All vendors are read before the printers appear.
             # The selected view button is green only on that page.
-            until(lambda: max(pixels('2x8+697+170')) < 160)
+            until(lambda: max(pixels('6x2+708+166')) < 160)
             flush(2)
             click(500, 179)
             shown = region(first_card)
@@ -263,8 +263,10 @@ def drive():
                 time.sleep(3)
                 capture('printer')
                 click(32, 290)  # Printer
-                click(159, 425)  # Expert
+                click(159, 446)  # Expert
                 flush(.5)
+                click(145, 552)  # Multimaterial
+                flush(1)
                 capture('settings')
                 print(machine)
                 return
@@ -275,6 +277,64 @@ def drive():
             until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_DIAL'):
+                def chord(modifier, name):
+                    held = x.XKeysymToKeycode(display, x.XStringToKeysym(modifier))
+                    test.XTestFakeKeyEvent(display, held, 1, 0)
+                    key(name)
+                    test.XTestFakeKeyEvent(display, held, 0, 0)
+                    flush(.3)
+
+                def write(text):
+                    for c in text:
+                        key('space' if c == ' ' else c)
+                    flush(.3)
+
+                def stored(name):
+                    return json.loads(json.loads(config.read_text()).get('speed_dial', {}).get(name, 'null'))
+
+                before = region('1280x770+0+50')
+                key('space')
+                until(lambda: region('1280x770+0+50') != before)
+                flush(.5)
+                capture('dial')
+                write('sparse infill dens')
+                capture('dial_search')
+                key('Return')
+                flush(1)
+                capture('dial_setting')
+                setting = 'orca_setting:sparse_infill_density:1'
+                until(lambda: setting in (stored('stats') or {}))
+                key('space')
+                flush(.5)
+                write('auto orient')
+                chord(b'Control_L', 'b')
+                until(lambda: len(stored('favourite_actions') or []) == 1)
+                capture('dial_favourite')
+                key('Escape')
+                key('Escape')
+                flush(.5)
+                key('space')
+                flush(.5)
+                write('go to tab')
+                key('Return')
+                flush(.7)
+                write('calib')
+                capture('dial_tab')
+                key('Return')
+                flush(1)
+                capture('dial_calibration')
+                key('space')
+                flush(.5)
+                chord(b'Alt_L', '1')
+                flush(1)
+                capture('dial_oriented')
+                until(lambda: len(stored('stats')) == 3)
+                stats, pinned = stored('stats'), stored('favourite_actions')
+                if pinned[0] not in stats or any(s['count'] != 1 for s in stats.values()):
+                    raise RuntimeError(('Wrong Speed Dial history', stats, pinned))
+                print('Speed Dial ran', sorted(stats), 'with favourite', pinned)
+                return
             if filament_flow:
                 def save_settings():
                     control = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))

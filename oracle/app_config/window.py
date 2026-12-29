@@ -69,7 +69,7 @@ def drive(program, cube, output):
                     raise RuntimeError('Setup guide did not show the printers')
                 def printers():
                     # The selected view button is green only on the printer page.
-                    return max(subprocess.check_output(['import', '-window', 'root', '-crop', '2x8+697+170',
+                    return max(subprocess.check_output(['import', '-window', 'root', '-crop', '6x2+708+166',
                                                         '-depth', '8', 'gray:-'])) < 160
                 focus()
                 click(995,664)

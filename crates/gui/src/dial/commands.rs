@@ -1,0 +1,262 @@
+//! `NativeCommands.cpp`
+use super::*;
+
+pub struct Command {
+    pub key: &'static str,
+    pub title: &'static str,
+    pub group: &'static str,
+    pub input: Input,
+    pub icon: &'static str,
+    files: &'static str,
+}
+/// Commands of the original whose function this program does not have yet. The list leaves them out.
+pub const MISSING: [&str; 22] = [
+    "export_3mf",
+    "export_all_sliced_file",
+    "obj_mirror_x",
+    "obj_mirror_y",
+    "obj_mirror_z",
+    "obj_fit_volume",
+    "plate_duplicate",
+    "sync_ams",
+    "preset_bundle",
+    "sync_presets",
+    "import_zip_archive",
+    "export_stl_multi",
+    "export_drc_single",
+    "export_drc_multi",
+    "export_toolpaths_obj",
+    "help_migrate_filament_presets",
+    "help_network_test",
+    "help_benchmark_3d_scene",
+    "refresh_plugins",
+    "install_plugin",
+    "install_local_plugin",
+    "reset_window_layout",
+];
+pub fn catalogue() -> impl Iterator<Item = Command> {
+    include_str!("commands.tsv").lines().map(|line| {
+        let mut f = line.split('\t');
+        let mut next = || f.next().unwrap_or_default();
+        let (key, title, group) = (next(), next(), next());
+        let input = match next() {
+            "percent" => Input::Percent,
+            "tab" => Input::Tab,
+            _ => Input::None,
+        };
+        Command { key, title, group, input, icon: next(), files: next() }
+    })
+}
+/// The layer at a percentage of all layers.
+pub fn layer(percent: &str, last: usize) -> usize {
+    let percent = percent.parse::<f64>().unwrap_or(50.).clamp(0., 100.);
+    (percent / 100. * last as f64).round() as usize
+}
+
+impl App {
+    fn show_prepare(&mut self) {
+        self.home = false;
+        self.preview.active = false;
+    }
+    /// A command on the selected objects, with the message for an empty selection.
+    fn object_command(&mut self, id: &'static str, ctx: &Context) -> Option<&'static str> {
+        self.show_prepare();
+        if !self.enabled(id) {
+            return Some("Select an object first.");
+        }
+        self.action(id, ctx);
+        None
+    }
+    fn edit_selected(&mut self, f: impl FnOnce(&mut scene::Scene) -> Result<(), String>) -> Option<&'static str> {
+        self.show_prepare();
+        if self.editor.scene.selected.is_empty() {
+            return Some("Select an object first.");
+        }
+        if let Err(e) = self.editor.edit(f) {
+            self.message = e;
+        }
+        self.view = None;
+        None
+    }
+    /// Runs a command of the catalogue. Returns what the user has to know.
+    pub fn command(&mut self, key: &'static str, param: &str, ctx: &Context) -> Option<&'static str> {
+        use orca_calibration::Mode as Test;
+        let test = |app: &mut Self, mode| {
+            app.show_prepare();
+            if app.job.is_none() {
+                app.calibration = Some(calibration::Dialog::new(mode, &app.editor.scene.config));
+            }
+        };
+        let mode = |app: &mut Self, mode| {
+            app.desktop.select_mode(mode);
+            app.settings.mode = mode;
+        };
+        match key {
+            "slice_and_preview" => {
+                if self.enabled("slice_plate") {
+                    self.action("slice_plate", ctx);
+                }
+                self.home = false;
+                self.preview.active = true;
+            }
+            "go_to_layer" => {
+                self.home = false;
+                self.preview.active = true;
+                if let Some(last) = self.preview.last_layer() {
+                    self.preview.jump(layer(param, last));
+                }
+            }
+            "go_to_tab" => self.open_tab(param, ctx),
+            "load_project" => self.action("open_project", ctx),
+            "import_file" => self.action("import_model", ctx),
+            "save_project" | "save_project_as" => {
+                if self.enabled(key) {
+                    self.action(key, ctx);
+                }
+            }
+            "open_preferences" => self.desktop.preferences = true,
+            "mode_simple" => mode(self, Mode::Simple),
+            "mode_advanced" => mode(self, Mode::Advanced),
+            "mode_expert" => mode(self, Mode::Expert),
+            "toggle_developer_mode" => {
+                let on = !self.desktop.flag("developer_mode");
+                self.desktop.config.settings["app"]["developer_mode"] = on.into();
+                self.desktop.dirty = true;
+                self.settings.mode = self.desktop.effective_mode();
+                return Some(if on { "Developer mode enabled." } else { "Developer mode disabled." });
+            }
+            "export_gcode" | "export_sliced_file" | "export_stl" => {
+                let id = match key {
+                    "export_gcode" => "export_sliced_file",
+                    "export_stl" => "export_stl",
+                    _ => "export_archive",
+                };
+                if self.enabled(id)
+                    && let Err(e) = self.save_file(id)
+                {
+                    self.message = e;
+                }
+            }
+            "calib_temperature" => test(self, Some(Test::Temperature)),
+            "calib_max_volumetric" => test(self, Some(Test::VolumetricSpeed)),
+            "calib_pressure_advance" => test(self, Some(Test::PressureTower)),
+            "calib_flow_ratio" => test(self, None),
+            "calib_retraction" => test(self, Some(Test::Retraction)),
+            "calib_cornering" => test(self, Some(Test::Cornering)),
+            "calib_input_shaping_freq" => test(self, Some(Test::Frequency)),
+            "calib_input_shaping_damp" => test(self, Some(Test::Damping)),
+            "calib_vfa" => test(self, Some(Test::Vfa)),
+            "view_default" => {
+                self.camera.view("view_plate");
+                self.fit = true;
+            }
+            "view_fit_bed" => self.fit = true,
+            "view_toggle_perspective" => {
+                self.camera.perspective ^= true;
+                self.desktop.config.settings["app"]["use_perspective_camera"] = self.camera.perspective.into();
+                self.desktop.dirty = true;
+            }
+            key if key.starts_with("view_") => self.camera.view(key),
+            "obj_delete" => return self.object_command("delete_selected", ctx),
+            "obj_delete_all" => return self.object_command("delete_all", ctx),
+            "obj_instances_up" => return self.object_command("add_instance", ctx),
+            "obj_instances_down" => return self.object_command("remove_instance", ctx),
+            "obj_arrange" => return self.object_command("arrange", ctx),
+            "obj_orient" => return self.object_command("orient", ctx),
+            "obj_split_objects" | "obj_split_parts" => {
+                self.show_prepare();
+                if self.editor.scene.selected.len() != 1 {
+                    return Some("Select an object first.");
+                }
+                self.prepare.tree.split(key == "obj_split_objects", self.editor.revision);
+            }
+            "obj_center" => {
+                return self.edit_selected(|s| {
+                    let to = s.center();
+                    let boxes: Vec<_> = s.selected.iter().map(|&i| s.model.objects[i].bounding_box_exact()).collect();
+                    let delta = std::array::from_fn(|a| {
+                        let min = boxes.iter().map(|b| b.min[a]).fold(f64::INFINITY, f64::min);
+                        let max = boxes.iter().map(|b| b.max[a]).fold(f64::NEG_INFINITY, f64::max);
+                        if a == 2 { 0. } else { to[a] - (min + max) / 2. }
+                    });
+                    for &i in &s.selected {
+                        s.model.objects[i].translate_instances(delta);
+                    }
+                    Ok(())
+                });
+            }
+            "obj_drop" => {
+                return self.edit_selected(|s| {
+                    let low = |i: &usize| s.model.objects[*i].bounding_box_exact().min[2];
+                    let z = s.selected.iter().map(low).fold(f64::INFINITY, f64::min);
+                    for &i in &s.selected {
+                        s.model.objects[i].translate_instances([0., 0., -z]);
+                    }
+                    Ok(())
+                });
+            }
+            "add_primitive_text" => return self.object_command("gizmo_emboss", ctx),
+            "add_primitive_svg" => return self.object_command("svg", ctx),
+            key if key.starts_with("add_primitive_") => {
+                self.show_prepare();
+                let side = self.editor.scene.primitive_side();
+                self.prepare.tree.add_shape(&key["add_primitive_".len()..], side, self.editor.revision);
+            }
+            key if key.starts_with("add_handy_") => {
+                self.show_prepare();
+                let files = catalogue().find(|c| c.key == key).map_or("", |c| c.files);
+                let folder = self.root.join("handy_models");
+                self.import_paths(files.split(',').map(|f| folder.join(f)).collect(), ctx);
+            }
+            "plate_add" | "plate_delete" => {
+                let id = if key == "plate_add" { "add_plate" } else { "delete_plate" };
+                if !self.enabled(id) {
+                    return Some(match key {
+                        "plate_add" => "Cannot add another plate (maximum reached).",
+                        _ => "Cannot delete the only plate.",
+                    });
+                }
+                self.action(id, ctx);
+            }
+            "plate_rename" => self.prepare.panels.request = Some(self.editor.scene.current),
+            "plate_toggle_lock" => {
+                let locked = self.editor.edit(|s| {
+                    s.plates.plates[s.current].locked ^= true;
+                    Ok(())
+                });
+                if let Err(e) = locked {
+                    self.message = e;
+                }
+            }
+            "plate_goto" => {
+                let s = &mut self.editor.scene;
+                let index = param.parse::<i64>().unwrap_or(0).clamp(0, s.plates.plates.len() as i64 - 1) as usize;
+                if s.current != index {
+                    s.current = index;
+                    s.selected.clear();
+                    self.view = None;
+                    self.fit = true;
+                }
+            }
+            "import_configs" => self.import_configs(),
+            "export_config" => self.export_bundle(),
+            "help_keyboard_shortcuts" => self.keys = true,
+            "help_setup_wizard" => self.start_guide(guide::Page::Welcome, false),
+            "help_open_config_folder" => {
+                let folder = self.desktop.path.as_deref().and_then(Path::parent);
+                if let Some(Err(e)) = folder.map(pages::open_path) {
+                    self.message = e;
+                }
+            }
+            "help_troubleshoot" => self.open_troubleshoot(ctx),
+            "help_tip_of_the_day" => self.hint(),
+            "help_check_updates" => self.update_check(),
+            "help_about" => self.desktop.about = true,
+            "open_wiki" => ctx.open_url(OpenUrl::new_tab("https://www.orcaslicer.com/wiki/")),
+            "open_youtube" => ctx.open_url(OpenUrl::new_tab("https://www.youtube.com/@OfficialOrcaSlicer/videos")),
+            "open_plugins" => self.open_plugins(),
+            _ => return Some("Unknown command."),
+        }
+        None
+    }
+}

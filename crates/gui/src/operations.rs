@@ -525,58 +525,6 @@ impl App {
             self.prepare.operation = Some((i, revision, op));
         }
     }
-    pub(super) fn speed_dial(&mut self, ctx: &Context) {
-        let Some(mut query) = self.prepare.search.take() else {
-            return;
-        };
-        let mut choice = None;
-        let modal = Modal::new(Id::new("speed dial")).show(ctx, |ui| {
-            ui.heading(self.tr("Speed Dial"));
-            let search =
-                ui.add(TextEdit::singleline(&mut query).hint_text(self.tr("Search actions")).desired_width(380.));
-            search.request_focus();
-            let lower = query.to_lowercase();
-            let mut first = true;
-            ScrollArea::vertical().max_height(360.).show(ui, |ui| {
-                let mut items =
-                    shortcuts().filter(|(id, _, _)| *id != "speed_dial" && self.enabled(id)).collect::<Vec<_>>();
-                let recent = self
-                    .desktop
-                    .text("speed_dial_recent")
-                    .split(';')
-                    .take(self.desktop.number("speed_dial_recent_count", 5) as usize)
-                    .collect::<Vec<_>>();
-                items.sort_by_key(|(id, _, _)| recent.iter().position(|name| name == id).unwrap_or(usize::MAX));
-                for (id, label, key) in items {
-                    let label = self.tr(label);
-                    if !label.to_lowercase().contains(&lower) {
-                        continue;
-                    }
-                    if ui.add(Button::new(label).shortcut_text(key)).clicked()
-                        || (first && ui.input(|i| i.key_pressed(Key::Enter)))
-                    {
-                        choice = Some(id);
-                    }
-                    first = false;
-                }
-            });
-            if first {
-                ui.label(self.tr("No actions yet"));
-            }
-        });
-        if let Some(id) = choice {
-            let recent = std::iter::once(id)
-                .chain(self.desktop.text("speed_dial_recent").split(';').filter(|s| !s.is_empty() && *s != id))
-                .take(20)
-                .collect::<Vec<_>>()
-                .join(";");
-            self.desktop.config.settings["app"]["speed_dial_recent"] = recent.into();
-            self.desktop.dirty = true;
-            self.action(id, ctx);
-        } else if !modal.should_close() {
-            self.prepare.search = Some(query);
-        }
-    }
 }
 
 #[cfg(test)]

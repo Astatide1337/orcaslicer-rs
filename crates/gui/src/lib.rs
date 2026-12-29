@@ -9,6 +9,7 @@ mod device;
 pub use device::{LanAgent, LanSession, MediaPacket};
 mod design;
 mod desktop;
+mod dial;
 mod dialog;
 mod ears;
 mod edit_worker;
@@ -446,7 +447,7 @@ impl App {
             }
             "gizmo_assembly" | "gizmo_mesh_boolean" | "svg" | "gizmo_emboss" | "gizmo_cut" | "gizmo_flatten"
             | "gizmo_brim_ears" => self.begin_operation(id),
-            "speed_dial" => self.prepare.search = Some(String::new()),
+            "speed_dial" => self.open_dial(),
             "show_wireframe" => {
                 self.prepare.wireframe = !self.prepare.wireframe;
                 self.view = None;
@@ -616,6 +617,27 @@ impl App {
             },
         );
     }
+    /// The tabs in their order, with their pictures.
+    fn tabs(&self) -> Vec<(&'static str, &'static str)> {
+        let multi = self.pages.multi || !self.fleet.others.is_empty();
+        let design = self.design.enabled;
+        let tabs = include_str!("tabs.tsv").lines().filter_map(|l| l.split_once('\t'));
+        let tabs =
+            tabs.filter(|(n, _)| *n != "Device (Web)" && (*n != "Design" || design) && (*n != "Multi-device" || multi));
+        std::iter::once(("Home", "tab_home_active")).chain(tabs).collect()
+    }
+    fn open_tab(&mut self, name: &str, ctx: &Context) {
+        let Some((name, _)) = self.tabs().into_iter().find(|t| t.0 == name) else { return };
+        if name == "Prepare" && self.preview.external() {
+            self.confirm_new_project(ctx);
+        } else if name == "Device" {
+            self.device(ctx);
+        } else {
+            self.home = matches!(name, "Home" | "Design" | "Project" | "Multi-device" | "Calibration");
+            self.pages.selected = self.home.then_some(name);
+            self.preview.active = name == "Preview";
+        }
+    }
     fn top(&mut self, ctx: &Context) {
         TopBottomPanel::top("menu").show(ctx, |ui| {
             MenuBar::new().ui(ui, |ui| {
@@ -691,13 +713,7 @@ impl App {
         let bg = if self.dark { Color32::from_rgb(45, 45, 48) } else { Color32::from_rgb(59, 68, 70) };
         TopBottomPanel::top("tabs").frame(Frame::NONE.fill(bg).inner_margin(5)).show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
-                let multi = self.pages.multi || !self.fleet.others.is_empty();
-                let design = self.design.enabled;
-                for (name, icon) in std::iter::once(("Home", "tab_home_active")).chain(
-                    include_str!("tabs.tsv").lines().filter_map(|l| l.split_once('\t')).filter(|(n, _)| {
-                        *n != "Device (Web)" && (*n != "Design" || design) && (*n != "Multi-device" || multi)
-                    }),
-                ) {
+                for (name, icon) in self.tabs() {
                     let active = if self.home {
                         self.pages.selected.unwrap_or("Home")
                     } else if self.preview.active {
@@ -731,17 +747,7 @@ impl App {
                         )
                         .clicked()
                     {
-                        if name == "Prepare" && self.preview.external() {
-                            self.confirm_new_project(ctx);
-                            continue;
-                        }
-                        if name == "Device" {
-                            self.device(ctx);
-                            continue;
-                        }
-                        self.home = matches!(name, "Home" | "Design" | "Project" | "Multi-device" | "Calibration");
-                        self.pages.selected = self.home.then_some(name);
-                        self.preview.active = name == "Preview";
+                        self.open_tab(name, ctx);
                     }
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -761,7 +767,7 @@ impl App {
                             self.action(id, ctx);
                         }
                     }
-                    if multi && ui.available_width() < 210. {
+                    if self.tabs().iter().any(|t| t.0 == "Multi-device") && ui.available_width() < 210. {
                         ui.menu_button(self.tr("Printer"), |ui| self.printer_buttons(ui));
                     } else {
                         self.printer_buttons(ui);
@@ -850,7 +856,7 @@ impl App {
             && self.settings.code.is_none()
             && !ctx.wants_keyboard_input()
             && self.prepare.pending.is_none()
-            && self.prepare.search.is_none()
+            && self.prepare.dial.is_none()
             && (self.prepare.operation.is_none() || self.prepare.window().is_some())
             && !self.files.modal()
             && !self.keys

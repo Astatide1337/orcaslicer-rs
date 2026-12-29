@@ -15,7 +15,7 @@ pub(super) struct Prepare {
     pub brush: Option<painting::Brush>,
 
     pub wireframe: bool,
-    pub search: Option<String>,
+    pub dial: Option<Box<dial::Dial>>,
     pub pending: Option<edit_worker::Pending>,
     pub ear_drag: Option<ears::Drag>,
     pub operation: Option<(usize, u64, operations::Operation)>,
@@ -53,7 +53,7 @@ impl App {
         let reload = self.editor.enabled("reload_from_disk");
         let mut choices = tree::Choices::new(self);
         let scene = &mut self.editor.scene;
-        let side = 0.1 * scene.plates.size[0].max(scene.plates.size[1]);
+        let side = scene.primitive_side();
         let mut rows = vec![Vec::new(); scene.plates.plates.len() + 1];
         for (i, o) in scene.model.objects.iter().enumerate() {
             let mut plates = std::collections::BTreeSet::new();

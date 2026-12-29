@@ -123,3 +123,14 @@ fn pages_match_the_reference() {
         assert_eq!(serde_json::json!(chosen), case["chosen"], "case {n}");
     }
 }
+
+/// The guide for printers alone does not show the stealth page, and must not change the choice.
+#[test]
+fn stealth_choice_is_kept() {
+    let mut app = AppConfig::default();
+    assert!(!stealth(&app));
+    for (value, on) in [("true".into(), true), (true.into(), true), ("1".into(), true), ("false".into(), false)] {
+        app.settings["app"]["stealth_mode"] = value;
+        assert_eq!(stealth(&app), on);
+    }
+}

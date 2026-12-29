@@ -50,14 +50,17 @@ enum Action {
 impl App {
     pub fn help_menu(&mut self, ui: &mut Ui) {
         if ui.button(self.tr(TITLE)).clicked() {
-            self.help.center = true;
-            self.help.hidden = false;
-            self.help.system = Some(data::System::collect(&self.desktop.system, ui.ctx()));
-            self.refresh_log_storage();
-            self.help.summary =
-                Some(data::ProfileOverview::new(self.settings.bundle.as_ref(), &self.desktop.config.settings));
+            self.open_troubleshoot(ui.ctx());
             ui.close();
         }
+    }
+    pub fn open_troubleshoot(&mut self, ctx: &Context) {
+        self.help.center = true;
+        self.help.hidden = false;
+        self.help.system = Some(data::System::collect(&self.desktop.system, ctx));
+        self.refresh_log_storage();
+        self.help.summary =
+            Some(data::ProfileOverview::new(self.settings.bundle.as_ref(), &self.desktop.config.settings));
     }
 
     fn refresh_log_storage(&mut self) {

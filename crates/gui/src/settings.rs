@@ -18,6 +18,8 @@ pub struct Settings {
     pub mode: orca_config::defs::Mode,
     pub query: String,
     pub focus_search: bool,
+    /// The setting to scroll to.
+    pub show: Option<&'static str>,
     pub profiles: crate::profiles::Profiles,
     pub bundle: Option<PresetBundle>,
     pub tab: &'static str,
@@ -39,6 +41,7 @@ impl Settings {
             mode: orca_config::defs::Mode::Expert,
             query: String::new(),
             focus_search: false,
+            show: None,
             profiles: Default::default(),
             bundle: None,
             tab: "Process",

@@ -8,6 +8,22 @@ use eframe::egui::*;
 use orca_config::defs::{Mode, PRINT_CONFIG};
 use orca_presets::Kind;
 impl App {
+    /// Whether the printer is one of Bambu Lab, and whether it can detect wrapped nozzles.
+    pub fn printer_kind(&self, c: &orca_config::DynamicConfig) -> (bool, bool) {
+        let bambu = self
+            .settings
+            .bundle
+            .as_ref()
+            .and_then(|b| b.vendors.get("BBL"))
+            .is_some_and(|v| v.models.contains_key(c.string("printer_model").unwrap_or_default()));
+        let wrapping = self.settings.bundle.as_ref().is_some_and(|b| {
+            b.vendors
+                .values()
+                .filter_map(|v| v.models.get(c.string("printer_model").unwrap_or_default()))
+                .any(|model| self.settings.wrapping_models.contains(&model.model_id))
+        });
+        (bambu, wrapping)
+    }
     pub fn settings_panel(&mut self, ui: &mut Ui) {
         self.preset_controls(ui);
         self.nozzle_controls(ui);
@@ -93,18 +109,7 @@ impl App {
             });
         }
         let variant = self.settings.variant;
-        let bambu = self
-            .settings
-            .bundle
-            .as_ref()
-            .and_then(|b| b.vendors.get("BBL"))
-            .is_some_and(|v| v.models.contains_key(c.string("printer_model").unwrap_or_default()));
-        let wrapping = self.settings.bundle.as_ref().is_some_and(|b| {
-            b.vendors
-                .values()
-                .filter_map(|v| v.models.get(c.string("printer_model").unwrap_or_default()))
-                .any(|model| self.settings.wrapping_models.contains(&model.model_id))
-        });
+        let (bambu, wrapping) = self.printer_kind(c);
         let rules = match self.settings.tab {
             "Printer" => rules::printer(c, variant, bambu, self.settings.mode >= Mode::Expert, wrapping),
             "Filament" => rules::filament(c, variant, bambu),
@@ -122,6 +127,7 @@ impl App {
                 }
             }
         });
+        let show = self.settings.show.take();
         let mut action = None;
         let mut modes = None;
         let mut warnings = None;
@@ -210,6 +216,11 @@ impl App {
                     } else {
                         0
                     };
+                    if show == Some(key) {
+                        let place = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 24.));
+                        ui.painter().rect_filled(place, 3., ui.visuals().warn_fg_color.gamma_multiply(0.3));
+                        ui.scroll_to_rect(place, Some(Align::Center));
+                    }
                     ui.push_id((tab, index, key, scope, slot), |ui| {
                         let field = widgets::Field {
                             labels,
