@@ -7,11 +7,19 @@
 #include <iomanip>
 using namespace Slic3r;
 int main(int argc, char** argv){
-    if (argc == 2) {
+    if (argc == 2 || argc == 3) {
         std::ifstream file(argv[1], std::ios::binary);
         std::string recipe((std::istreambuf_iterator<char>(file)), {});
         CadDocument doc;
-        if (!doc.deserialize_recipe(recipe) || !doc.recompute()) return 5;
+        bool ok = doc.deserialize_recipe(recipe);
+        if (argc == 3 && std::string(argv[2]) == "--normalize") {
+            // The upstream v4/v5 fixtures contain features whose geometry may
+            // fail. Compare the deserialized feature records independently.
+            if (doc.features.empty()) return 7;
+            std::cout << doc.serialize_recipe();
+            return 0;
+        }
+        if (!ok || !doc.recompute()) return 5;
         if (doc.serialize_recipe() != recipe) return 6;
         std::cout << doc.features.size() << " " << doc.bodies.size();
         for (const auto& body : doc.bodies)

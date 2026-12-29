@@ -13,6 +13,8 @@ mod files;
 mod gizmo;
 mod job;
 mod links;
+#[cfg(unix)]
+mod mcp;
 mod notifications;
 mod pages;
 pub use links::is_link;
@@ -73,6 +75,8 @@ pub fn run_with_lan(root: &Path, inputs: &[String], data: &str, lan: Option<LanS
             app.monitor = lan.map(|link| device::Monitor::new(link, root));
             app.desktop = desktop;
             app.design.enabled = app.desktop.flag("enable_cad_feature");
+            #[cfg(unix)]
+            app.start_control();
             app.preview.apply_preferences(&app.desktop);
             app.dark = app.desktop.flag("dark_color_mode");
             app.camera.perspective = app.desktop.flag("use_perspective_camera");
@@ -101,6 +105,8 @@ fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str, &'static str
 struct App {
     desktop: desktop::Desktop,
     design: design::Design,
+    #[cfg(unix)]
+    control: Option<mcp::Server>,
     requests: links::Requests,
     root: PathBuf,
     icons: HashMap<String, ImageSource<'static>>,
@@ -135,6 +141,8 @@ impl App {
         Self {
             desktop: Default::default(),
             design: Default::default(),
+            #[cfg(unix)]
+            control: None,
             requests: Default::default(),
             root: root.to_owned(),
             icons: Default::default(),
@@ -681,6 +689,8 @@ impl App {
         visuals.panel_fill = if self.dark { Color32::from_rgb(45, 45, 49) } else { Color32::WHITE };
         ctx.set_visuals(visuals);
         self.file_input(ctx);
+        #[cfg(unix)]
+        self.poll_control(ctx);
         if self.settings.profiles.modal.is_none()
             && self.settings.profiles.wizard.is_none()
             && !self.settings.profiles.flush

@@ -91,10 +91,13 @@ impl Body {
             || !u.is_normalized()
             || !v.is_normalized()
             || !w.is_normalized()
-            || u.cross(v).distance(w) > 1e-9
+            || u.cross(v).distance(w).min(u.cross(v).distance(-w)) > 1e-9
         {
             return Err("Invalid sketch plane");
         }
+        // SketchPlane::XZ has +Y normal but X cross Z is -Y.
+        // Extrusion follows normal. Rotation follows the basis handedness.
+        let normal = u.cross(v);
         let mut result = Self::default();
         let mut layer = |f: &dyn Fn(V) -> W| {
             result.vertices.extend(p.ring.iter().map(|&q| (origin + f(q)).to_array()));
@@ -141,7 +144,11 @@ impl Body {
                 let angle = if op.flip { -t } else { t };
                 let (s, c) = angle.sin_cos();
                 layer(&|q| {
-                    if x { u * q.x + v * (q.y * c) + w * (q.y * s) } else { v * q.y + u * (q.x * c) - w * (q.x * s) }
+                    if x {
+                        u * q.x + v * (q.y * c) + normal * (q.y * s)
+                    } else {
+                        v * q.y + u * (q.x * c) - normal * (q.x * s)
+                    }
                 });
             }
             result.volume = p.area * r.abs() * theta;
@@ -182,12 +189,10 @@ impl Body {
 impl Document {
     pub fn recompute(&self) -> Result<Vec<Body>> {
         let mut bodies = Vec::new();
-        for (i, f) in self.recipe.features.iter().enumerate() {
+        let features = self.recipe.evaluated()?;
+        for (i, f) in features.iter().enumerate() {
             if !f.enabled {
                 continue;
-            }
-            if !f.expr.is_empty() {
-                return Err("Feature expressions are unsupported");
             }
             match f.kind {
                 CadFeatureType::Sketch => continue,
@@ -200,7 +205,7 @@ impl Document {
                         s.kind = CadFeatureType::Sketch;
                         s
                     } else {
-                        self.recipe.features[..i]
+                        features[..i]
                             .get(f.sketch_ref as usize)
                             .filter(|s| s.enabled && s.kind == CadFeatureType::Sketch)
                             .ok_or("Missing active source sketch")?

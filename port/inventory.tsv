@@ -753,8 +753,8 @@ src/slic3r/GUI/CAD/DesignSketchTool.cpp	12375	partial	crates/gui/src/design.rs	o
 src/slic3r/GUI/CAD/DesignSketchTool.hpp	1674	partial	crates/gui/src/design.rs	oracle/gui/flow.py,oracle/cad/main.cpp
 src/slic3r/GUI/CAD/DesignTextDialog.cpp	316	todo		
 src/slic3r/GUI/CAD/DesignTextDialog.hpp	81	todo		
-src/slic3r/GUI/CAD/McpControl.cpp	2304	todo		
-src/slic3r/GUI/CAD/McpControl.hpp	26	todo		
+src/slic3r/GUI/CAD/McpControl.cpp	2304	partial	crates/gui/src/mcp.rs	oracle/cad/control.py,oracle/cad/tools.py
+src/slic3r/GUI/CAD/McpControl.hpp	26	partial	crates/gui/src/mcp.rs	oracle/cad/control.py,oracle/cad/tools.py
 src/slic3r/GUI/CAD/SketchInlineEditor.cpp	257	todo		
 src/slic3r/GUI/CAD/SketchInlineEditor.hpp	115	todo		
 src/slic3r/GUI/CaliHistoryDialog.cpp	1037	todo		

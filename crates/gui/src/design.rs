@@ -6,6 +6,9 @@ pub const RECIPE: &str = "Metadata/orca_cad.bin";
 #[derive(Default)]
 pub struct Design {
     pub enabled: bool,
+    pub draft: Option<Feature>,
+    #[cfg(unix)]
+    pub selection: std::collections::BTreeSet<usize>,
     mode: usize,
     start: Option<Pos2>,
     selected: Option<usize>,
@@ -13,14 +16,22 @@ pub struct Design {
     zoom: Option<f32>,
     selected_body: Option<usize>,
 }
+#[cfg(unix)]
+impl Design {
+    pub fn dragging(&self) -> bool {
+        self.start.is_some()
+    }
+}
 impl Editor {
     pub fn design_doc(&self) -> Result<Document, String> {
         self.scene.cad.as_ref().map_or_else(|| Ok(Document::default()), |v| Document::decode(v).map_err(String::from))
     }
     pub fn commit_design(&mut self, d: &Document) -> Result<(), String> {
         d.recompute()?;
+        let mut evaluated = d.clone();
+        evaluated.recipe.features = d.recipe.evaluated()?;
         self.edit(|s| {
-            s.cad = Some(Arc::new(d.encode()));
+            s.cad = Some(Arc::new(evaluated.encode()));
             Ok(())
         })
     }
@@ -153,6 +164,18 @@ impl App {
                 return Ok(());
             }
         };
+        if self.design.draft.is_some() {
+            ui.horizontal(|ui| {
+                ui.label(self.tr("Sketch"));
+                if ui.button(self.tr("Cancel")).clicked() {
+                    self.design.draft = None;
+                }
+            });
+            let Some(draft) = self.design.draft.as_ref() else { return Ok(()) };
+            let (response, p) = ui.allocate_painter(ui.available_size(), Sense::hover());
+            draw(&p, response.rect.center(), 5., draft, Color32::from_rgb(22, 152, 203));
+            return Ok(());
+        }
         let mut changed = false;
         let sketches = &d.recipe.features;
         let source = self
@@ -280,7 +303,10 @@ impl App {
                     .nth(i)
             {
                 ui.horizontal(|ui| {
-                    if op.kind == Kind::Extrude {
+                    let key = if op.kind == Kind::Extrude { "distance" } else { "revolve_angle" };
+                    if let Some(expr) = op.expr.get(key) {
+                        ui.label(format!("{key} = {expr}"));
+                    } else if op.kind == Kind::Extrude {
                         ui.label(self.tr("Distance"));
                         changed |= ui
                             .add(DragValue::new(&mut op.distance).range(0.01..=10000.).speed(0.1).suffix(" mm"))
