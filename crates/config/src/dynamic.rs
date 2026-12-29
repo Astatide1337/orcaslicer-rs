@@ -11,6 +11,7 @@ use crate::option::{
 };
 use crate::{cxx, thumbnails, variants};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// What to do with a value this version does not know
 /// (`ForwardCompatibilitySubstitutionRule`).
@@ -50,11 +51,12 @@ impl SubstitutionContext {
     }
 }
 
-/// Options by name, in name order.
+/// Options by name, in name order. Copies share the options until one of them changes: a vendor has thousands of
+/// presets, and each differs from its parent in a few options.
 #[derive(Debug, Clone)]
 pub struct DynamicConfig {
     def: &'static ConfigDef,
-    options: BTreeMap<String, ConfigOption>,
+    options: BTreeMap<Arc<str>, Arc<ConfigOption>>,
 }
 
 impl Default for DynamicConfig {
@@ -73,11 +75,11 @@ impl DynamicConfig {
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&str, &ConfigOption)> {
-        self.options.iter().map(|(k, v)| (k.as_str(), v))
+        self.options.iter().map(|(k, v)| (&**k, &**v))
     }
 
     pub fn keys(&self) -> impl Iterator<Item = &str> {
-        self.options.keys().map(String::as_str)
+        self.options.keys().map(|k| &**k)
     }
 
     pub fn len(&self) -> usize {
@@ -93,29 +95,29 @@ impl DynamicConfig {
     }
 
     pub fn get(&self, key: &str) -> Option<&ConfigOption> {
-        self.options.get(key)
+        self.options.get(key).map(|o| &**o)
     }
 
     pub fn get_mut(&mut self, key: &str) -> Option<&mut ConfigOption> {
-        self.options.get_mut(key)
+        self.options.get_mut(key).map(Arc::make_mut)
     }
 
     /// `option(key, create = true)`: `None` when the option is not defined.
     pub fn get_or_create(&mut self, key: &str) -> Option<&mut ConfigOption> {
         if !self.options.contains_key(key) {
             let option = self.def.get(key)?.default_option();
-            self.options.insert(key.to_string(), option);
+            self.options.insert(key.into(), Arc::new(option));
         }
-        self.options.get_mut(key)
+        self.options.get_mut(key).map(Arc::make_mut)
     }
 
     /// `set_key_value`: stores an option without looking at its definition.
     pub fn insert(&mut self, key: &str, option: impl Into<ConfigOption>) {
-        self.options.insert(key.to_string(), option.into());
+        self.options.insert(key.into(), Arc::new(option.into()));
     }
 
     pub fn remove(&mut self, key: &str) -> Option<ConfigOption> {
-        self.options.remove(key)
+        self.options.remove(key).map(Arc::unwrap_or_clone)
     }
 
     /// Replaces the value of a defined option, creating it when needed.
@@ -250,7 +252,7 @@ impl DynamicConfig {
     /// `null_nullables`: every nullable list becomes a single nil.
     pub fn null_nullables(&mut self) -> Result<(), ConfigError> {
         for option in self.options.values_mut().filter(|o| o.nullable) {
-            option.deserialize("nil", false)?;
+            Arc::make_mut(option).deserialize("nil", false)?;
         }
         Ok(())
     }

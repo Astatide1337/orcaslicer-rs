@@ -2,6 +2,7 @@
 use crate::{Candidate, Mode};
 use orca_fill::random::Random;
 use orca_geometry::{AabbTreeTriangles, KDTreeIndirect, Vec3f as V};
+use rayon::prelude::*;
 use std::array::from_fn;
 
 fn sub(a: V, b: V) -> V {
@@ -40,14 +41,14 @@ pub struct Samples {
     pub radius: f32,
 }
 impl Samples {
-    pub fn apply<'a>(&self, points: impl IntoIterator<Item = &'a mut Candidate>) {
+    pub fn apply<'a>(&self, points: impl ParallelIterator<Item = &'a mut Candidate>) {
         let positions: Vec<_> = self.samples.iter().map(|s| s.position.map(f64::from)).collect();
         let tree = KDTreeIndirect::new(&positions);
-        for p in points {
+        points.for_each(|p| {
             let ids = tree.nearby(p.position.map(f64::from), self.radius.into());
             if ids.is_empty() {
                 p.visibility = 1.;
-                continue;
+                return;
             }
             let mut sum = 0.;
             let mut weight = 0.;
@@ -59,7 +60,7 @@ impl Samples {
                 weight += w;
             }
             p.visibility = sum / weight;
-        }
+        });
     }
 }
 pub const SAMPLE_COUNT: usize = 30000;
@@ -94,53 +95,56 @@ pub fn sample(
         let r = 2. * (y - y * y).sqrt();
         [theta.cos() * r, theta.sin() * r, (1. - 2. * y).abs()]
     });
-    let mut samples = Vec::with_capacity(count);
-    for _ in 0..count {
-        let t = random() * f64::from(total);
-        let mut face = areas.partition_point(|&a| f64::from(a) <= t);
-        while face + 1 < areas.len() && areas[face + 1] == areas[face] {
-            face += 1
-        }
-        let u = random().sqrt();
-        let v = random();
-        let [a, b, c] = faces[face].map(|i| vertices[i]);
-        let position: V =
-            from_fn(|i| a[i] * ((1. - u) as f32) + b[i] * ((u * (1. - v)) as f32) + c[i] * ((v * u) as f32));
-        let normal = unit(cross(sub(b, a), sub(c, b)));
-        let mut visibility = 1.;
-        if mode == Mode::AlignedBack {
-            visibility += ((-normal[1] + 1.2) * 0.5).clamp(0., 1.)
-        }
-        let z = unit(normal);
-        let axis = if z[0].abs() > 0.99 { [0., 1., 0.] } else { [1., 0., 0.] };
-        let y = unit(cross(z, axis));
-        let x = cross(y, z);
-        let sign = if face >= negative_start { -1. } else { 1. };
-        let origin = from_fn(|i| f64::from(position[i] + sign * normal[i] * 0.01));
-        for [u, v, w] in directions {
-            let dir: V = from_fn(|i| sign * (u * x[i] + v * y[i] + w * z[i]));
-            let ray = dir.map(f64::from);
-            let occluded = if negative_start >= faces.len() {
-                tree.first_hit(origin, ray, 1e-6).is_some_and(|h| dot(normals[h.face], dir) <= 0.)
-            } else {
-                let hits = tree.all_hits(origin, ray, 1e-6);
-                !hits.is_empty()
-                    && hits
-                        .iter()
-                        .map(|h| {
-                            let d = dot(normals[h.face], dir);
-                            let side = i32::from(d > 0.) - i32::from(d < 0.);
-                            if h.face >= negative_start { -side } else { side }
-                        })
-                        .sum::<i32>()
-                        == 0
-            };
-            if occluded {
-                visibility -= 1. / 25.
+    // The draws depend on each other; the rays do not.
+    let draws: Vec<_> = (0..count).map(|_| [random(), random(), random()]).collect();
+    let samples = draws
+        .into_par_iter()
+        .map(|[t, u, v]| {
+            let t = t * f64::from(total);
+            let mut face = areas.partition_point(|&a| f64::from(a) <= t);
+            while face + 1 < areas.len() && areas[face + 1] == areas[face] {
+                face += 1
             }
-        }
-        samples.push(Sample { position, normal, face, visibility })
-    }
+            let u = u.sqrt();
+            let [a, b, c] = faces[face].map(|i| vertices[i]);
+            let position: V =
+                from_fn(|i| a[i] * ((1. - u) as f32) + b[i] * ((u * (1. - v)) as f32) + c[i] * ((v * u) as f32));
+            let normal = unit(cross(sub(b, a), sub(c, b)));
+            let mut visibility = 1.;
+            if mode == Mode::AlignedBack {
+                visibility += ((-normal[1] + 1.2) * 0.5).clamp(0., 1.)
+            }
+            let z = unit(normal);
+            let axis = if z[0].abs() > 0.99 { [0., 1., 0.] } else { [1., 0., 0.] };
+            let y = unit(cross(z, axis));
+            let x = cross(y, z);
+            let sign = if face >= negative_start { -1. } else { 1. };
+            let origin = from_fn(|i| f64::from(position[i] + sign * normal[i] * 0.01));
+            for [u, v, w] in directions {
+                let dir: V = from_fn(|i| sign * (u * x[i] + v * y[i] + w * z[i]));
+                let ray = dir.map(f64::from);
+                let occluded = if negative_start >= faces.len() {
+                    tree.first_hit(origin, ray, 1e-6).is_some_and(|h| dot(normals[h.face], dir) <= 0.)
+                } else {
+                    let hits = tree.all_hits(origin, ray, 1e-6);
+                    !hits.is_empty()
+                        && hits
+                            .iter()
+                            .map(|h| {
+                                let d = dot(normals[h.face], dir);
+                                let side = i32::from(d > 0.) - i32::from(d < 0.);
+                                if h.face >= negative_start { -side } else { side }
+                            })
+                            .sum::<i32>()
+                            == 0
+                };
+                if occluded {
+                    visibility -= 1. / 25.
+                }
+            }
+            Sample { position, normal, face, visibility }
+        })
+        .collect();
     let area = 4. / (-0.9f32.ln() * (count as f32 / total));
     Some(Samples { samples, radius: (f64::from(area) / std::f64::consts::PI).sqrt() as f32 })
 }

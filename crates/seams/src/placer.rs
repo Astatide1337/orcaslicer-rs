@@ -11,6 +11,7 @@ use orca_mesh::IndexedTriangleSet;
 use orca_model::ModelVolumeType;
 use orca_slicer::print::{PrintObject, PrintSettings, Result};
 use orca_toolpath::{ExtrusionLoop, FlowRole};
+use rayon::prelude::*;
 
 #[derive(Clone, Debug)]
 pub struct Seam {
@@ -84,6 +85,51 @@ fn distance(a: Vec3f, b: Vec3f) -> f32 {
 fn keys(l: usize, layer: &[Seam]) -> Vec<Key> {
     layer.iter().enumerate().flat_map(|(w, s)| (0..s.points.len()).map(move |i| Key { l, w, i })).collect()
 }
+/// A wall after the modifiers, before its points are measured.
+struct Prepared {
+    wall: wall::Wall,
+    width: f32,
+    nozzle: f32,
+    reversed: bool,
+    strong: Option<Point>,
+    weak: Vec<crate::paint::Segment>,
+    whole_blocker: Option<usize>,
+}
+impl Prepared {
+    /// Also returns the blocker that covers the whole wall.
+    fn seam(self, paint: &painted::Index<'_>, z: f32, scale: Scale) -> (Option<Seam>, Option<usize>) {
+        let modified = self.strong.is_some() || !self.weak.is_empty();
+        let (mut points, exact_green, exact_red, middles) =
+            paint.process(self.wall.polygon, z, self.nozzle, self.width, scale, modified);
+        if self.reversed {
+            for p in &mut points {
+                if p.angle != 0. {
+                    p.angle = -p.angle
+                }
+            }
+        }
+        let mut blocker = None;
+        if !self.weak.is_empty() {
+            crate::paint::apply_weak(&mut points, &self.weak, scale);
+            blocker = self.whole_blocker.filter(|_| points.iter().all(|p| p.paint == Paint::Blocked));
+        }
+        crate::paint::mark_center(&mut points, &middles);
+        let precise = self.strong.and_then(|q| crate::paint::apply_strong(&mut points, q, scale));
+        let seam = (!points.is_empty()).then_some(Seam {
+            points,
+            width: self.width,
+            hole: self.wall.hole,
+            exact_green,
+            exact_red,
+            index: 0,
+            position: [0.; 3],
+            finalized: false,
+            unsupported: vec![],
+            precise,
+        });
+        (seam, blocker)
+    }
+}
 impl Placer {
     pub fn new(o: &PrintObject, settings: &PrintSettings) -> Result<Self> {
         Self::with_cancel(o, settings, &mut || Ok(()))
@@ -106,11 +152,14 @@ impl Placer {
         let painted = painted::Facets::new(o, scale);
         let paint = painted.index();
         let mut modifiers = crate::precise::Modifiers::new(o, scale);
-        let mut layers = vec![];
-        for (l, layer) in o.layers.iter().enumerate() {
+        let precise = modifiers.active();
+        let walls: Vec<_> = o.layers.par_iter().map(|layer| wall::extract(layer, precise)).collect();
+        // Modifiers count what they touch, so the layers pass them in order.
+        let mut prepared = Vec::with_capacity(walls.len());
+        for (l, (layer, walls)) in o.layers.iter().zip(walls).enumerate() {
             check()?;
-            let mut seams = vec![];
-            for mut w in wall::extract(layer, modifiers.active()) {
+            let mut out = Vec::with_capacity(walls.len());
+            for mut w in walls {
                 let (width, nozzle) = if let Some(r) = w.region {
                     let flow = o.flow(settings, layer, r, FlowRole::ExternalPerimeter)?;
                     (flow.width, flow.nozzle_diameter)
@@ -119,50 +168,42 @@ impl Placer {
                 };
                 let reversed = w.polygon.set_counter_clockwise(true);
                 let (strong, weak) = modifiers.apply(l, &mut w.polygon, scale);
-                let (mut points, exact_green, exact_red, middles) = paint.process(
-                    w.polygon,
-                    layer.slice_z as f32,
+                out.push(Prepared {
+                    wall: w,
+                    width,
                     nozzle,
-                    width,
-                    scale,
-                    strong.is_some() || !weak.is_empty(),
-                );
-                if reversed {
-                    for p in &mut points {
-                        if p.angle != 0. {
-                            p.angle = -p.angle
-                        }
-                    }
-                }
-                if !weak.is_empty() {
-                    crate::paint::apply_weak(&mut points, &weak, scale);
-                    if let Some(id) = modifiers.whole_blocker
-                        && points.iter().all(|p| p.paint == Paint::Blocked)
-                    {
-                        modifiers.usage.get_mut(&id).unwrap().fully_blocked = true;
-                    }
-                }
-                crate::paint::mark_center(&mut points, &middles);
-                let precise = strong.and_then(|q| crate::paint::apply_strong(&mut points, q, scale));
-                if points.is_empty() {
-                    continue;
-                }
-                seams.push(Seam {
-                    points,
-                    width,
-                    hole: w.hole,
-                    exact_green,
-                    exact_red,
-                    index: 0,
-                    position: [0.; 3],
-                    finalized: false,
-                    unsupported: vec![],
-                    precise,
+                    reversed,
+                    strong,
+                    weak,
+                    whole_blocker: modifiers.whole_blocker,
                 })
             }
-            wall::measure(&mut seams, layer, l.checked_sub(1).map(|i| &o.layers[i]), scale);
+            prepared.push(out)
+        }
+        let measured: Vec<_> = prepared
+            .into_par_iter()
+            .enumerate()
+            .map(|(l, walls)| {
+                let layer = &o.layers[l];
+                let mut blocked = vec![];
+                let mut seams = vec![];
+                for w in walls {
+                    let (seam, blocker) = w.seam(&paint, layer.slice_z as f32, scale);
+                    seams.extend(seam);
+                    blocked.extend(blocker);
+                }
+                wall::measure(&mut seams, layer, l.checked_sub(1).map(|i| &o.layers[i]), scale);
+                (seams, blocked)
+            })
+            .collect();
+        let mut layers = Vec::with_capacity(measured.len());
+        for (seams, blocked) in measured {
+            for id in blocked {
+                modifiers.usage.get_mut(&id).unwrap().fully_blocked = true;
+            }
             layers.push(seams)
         }
+        check()?;
         if matches!(mode, Mode::Nearest | Mode::Aligned | Mode::AlignedBack) {
             let mut mesh = IndexedTriangleSet::default();
             let mut negative = IndexedTriangleSet::default();
@@ -187,17 +228,17 @@ impl Placer {
                 visibility::sample(mesh.vertices(), mesh.indices(), split, mode, visibility::SAMPLE_COUNT)
             {
                 check()?;
-                samples.apply(layers.iter_mut().flatten().flat_map(|s| &mut s.points))
+                samples.apply(layers.par_iter_mut().flatten_iter().flat_map_iter(|s| &mut s.points))
             }
         }
-        for s in layers.iter_mut().flatten() {
+        layers.par_iter_mut().flatten_iter().for_each(|s| {
             if mode == Mode::Nearest {
                 s.position = s.points[0].position;
-                continue;
+                return;
             }
             (s.index, s.position) = s.perimeter().pick(mode, [0.; 2]).unwrap();
             s.finalized = mode == Mode::Random;
-        }
+        });
         let mut result =
             Self { modifier_usage: modifiers.usage, layers, mode, scale, stagger: o.config.staggered_inner_seams };
         if !matches!(mode, Mode::Nearest | Mode::Random) {

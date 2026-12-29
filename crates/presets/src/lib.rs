@@ -11,6 +11,7 @@ mod cache;
 pub use cache::validate_vendor_cache;
 mod collection;
 use cache::{Entry, Vendor};
+use rayon::prelude::*;
 mod folder;
 mod physical;
 mod project;
@@ -454,7 +455,11 @@ impl PresetBundle {
         }
         let mut data = Vendor { vendor, models, entries: Default::default(), errors: 0 };
         for (kind, entries) in cache::KINDS.into_iter().zip(&mut data.entries) {
-            for entry in index[format!("{}_list", kind.name())].as_array().into_iter().flatten() {
+            let listed = index[format!("{}_list", kind.name())].as_array().map_or(&[][..], Vec::as_slice);
+            let rule = ctx.rule;
+            let parse = |entry: &Json| -> Result<_> {
+                let mut ctx = SubstitutionContext::new(rule);
+                let mut errors = 0;
                 let path = subpath(&dir, entry)?;
                 let mut src = DynamicConfig::default();
                 let failed = || {
@@ -464,7 +469,7 @@ impl PresetBundle {
                         root.display()
                     )
                 };
-                let h = src.load_json_file(&path, ctx, false).map_err(|_| failed())?;
+                let h = src.load_json_file(&path, &mut ctx, false).map_err(|_| failed())?;
                 let get = |k: &str| h.get(k).map_or("", String::as_str);
                 let mut name = get("name");
                 let hidden = get("instantiation") == "false"
@@ -475,7 +480,7 @@ impl PresetBundle {
 
                 let instantiation = if hidden { "false" } else { get("instantiation") };
                 if !matches!(instantiation, "true" | "false") {
-                    data.errors += 1 + u64::from(!h.contains_key("instantiation"));
+                    errors += 1 + u64::from(!h.contains_key("instantiation"));
                 }
                 let mut includes = Vec::new();
                 if let Some(raw) = h.get("include") {
@@ -484,14 +489,14 @@ impl PresetBundle {
                         if let Some(name) = item.as_str() {
                             includes.push(name.to_owned());
                         } else {
-                            data.errors += 1;
+                            errors += 1;
                         }
                     }
                 }
                 if h.get("inherits").is_some_and(String::is_empty) {
                     return Err(failed().into());
                 }
-                entries.push(Entry {
+                let entry = Entry {
                     name: name.into(),
                     path: field(entry, "sub_path").into(),
                     src,
@@ -502,7 +507,17 @@ impl PresetBundle {
                     setting_id: get("setting_id").into(),
                     filament_id: get("filament_id").into(),
                     renamed_from: list(get("renamed_from")),
-                });
+                };
+                Ok((entry, errors, ctx))
+            };
+            // The first failure in the order of the index is the one that counts.
+            let parsed: Vec<_> = listed.par_iter().map(|e| parse(e).map_err(|e| e.to_string())).collect();
+            for one in parsed {
+                let (entry, errors, local) = one?;
+                entries.push(entry);
+                data.errors += errors;
+                ctx.substitutions.extend(local.substitutions);
+                ctx.unrecognized_keys.extend(local.unrecognized_keys);
             }
         }
         Ok(data)
