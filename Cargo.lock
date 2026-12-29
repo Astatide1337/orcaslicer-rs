@@ -2178,6 +2178,7 @@ dependencies = [
  "crc32fast",
  "md5",
  "orca-config",
+ "orca-project",
  "serde",
  "serde_json",
  "uuid",
@@ -2220,6 +2221,16 @@ dependencies = [
  "orca-slicer",
  "orca-slices",
  "orca-toolpath",
+]
+
+[[package]]
+name = "orca-sla"
+version = "2.5.5"
+dependencies = [
+ "crc32fast",
+ "miniz_oxide 0.8.9",
+ "orca-geometry",
+ "orca-mesh",
 ]
 
 [[package]]

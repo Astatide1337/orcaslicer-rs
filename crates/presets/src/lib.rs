@@ -7,10 +7,13 @@ mod cache;
 mod collection;
 use cache::{Entry, Vendor};
 mod folder;
+mod physical;
+mod project;
 use orca_config::{
     DynamicConfig, SubstitutionContext, Value, escape::unescape_strings, keys::*, placeholder::PlaceholderParser,
     variants::is_filament_extruder_override_key,
 };
+pub use physical::{PhysicalPrinter, PhysicalPrinters};
 use serde_json::Value as Json;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -178,6 +181,7 @@ pub struct PresetCollection {
     pub presets: BTreeMap<String, Preset>,
     pub edited: Option<Preset>,
     pub renamed: BTreeMap<String, String>,
+    embedded: BTreeMap<String, String>,
 }
 #[derive(Debug)]
 pub struct VendorProfile {
@@ -237,12 +241,14 @@ impl PrinterModel {
 #[derive(Debug)]
 pub struct PresetBundle {
     pub printers: PresetCollection,
+    pub physical_printers: PhysicalPrinters,
     pub filaments: PresetCollection,
     pub prints: PresetCollection,
     pub vendors: BTreeMap<String, VendorProfile>,
     pub warnings: Vec<String>,
     pub failed_vendors: BTreeMap<String, String>,
     pub filament_names: Vec<String>,
+    pub extruder_ams_count: Vec<String>,
     pub project_config: DynamicConfig,
 }
 fn field<'a>(j: &'a Json, k: &str) -> &'a str {
