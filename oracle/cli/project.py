@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """project.py SEED COUNT [JOBS [WAYS]]: projects that the original exports from the command lines of arrange.py, sliced by both programs.
 
-WAYS says what else happens to each: `presets` brings other printers, processes and filaments, `options` sets single settings, `old` changes the file as if another version had written it, `update` passes the presets again, `scripts` adds G-code between layers, `switch` brings another printer with other nozzles, `skip` leaves out objects and `gcodes` reads the G-code between layers from a file."""
+WAYS says what else happens to each: `presets` brings other printers, processes and filaments, `options` sets single settings, `old` changes the file as if another version had written it, `update` passes the presets again, `scripts` adds G-code between layers, `switch` brings another printer with other nozzles, `skip` leaves out objects and `gcodes` reads the G-code between layers from a file. `seams` adds a precise seam modifier and a second plate to observe export warnings."""
 import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import json, os, random as chance, re, shutil, subprocess, sys, zipfile
 import arrange
@@ -124,8 +124,54 @@ def run(program, d, args):
     r = subprocess.run([programs[program], '--outputdir', out, *args, d + '/x.3mf'], capture_output=True, text=True, env=hidden, cwd=out, timeout=200)
     open(out + '/log', 'w').write(r.stdout + r.stderr)
     return r.returncode, in_order(report(out + '/result.json')), {f: lines(f'{out}/{f}') for f in os.listdir(out) if f.endswith('.gcode')}, r.stderr[-200:]
+def seam_project(seed, n):
+    """Export two identical parts and turn one into a precise seam modifier.
+    The CLI collects export warnings at the start of the next plate.
+    """
+    rng = chance.Random(f'{seed} {n}')
+    pattern = os.environ.get('ORCA_CASES', 's9303_')
+    dirs = sorted(d for d in arrange.glob.glob(f'{cache}/export/e2e/{pattern}*')
+                  if os.path.exists(d + '/plate_1.gcode'))
+    source = rng.choice(dirs)
+    d = f'{cache}/cli/projects/s{seed}_{n}/seams'
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    args = arguments(source)
+    args = [a for a in args if not a.startswith('--bed-exclude-volumes=')]
+    path = d + '/x.3mf'
+    subprocess.run([programs['theirs'], '--outputdir', d, '--export-3mf', 'x.3mf', '--assemble', *args, args[-1]],
+                   capture_output=True, env=hidden, cwd=d, timeout=200, check=True)
+    with zipfile.ZipFile(path) as z:
+        parts = {i.filename: z.read(i) for i in z.infolist()}
+    model, settings = '3D/3dmodel.model', 'Metadata/model_settings.config'
+    config = json.loads(parts['Metadata/project_settings.config'])
+    xs = [float(p.split('x')[0]) for p in config['printable_area']]
+    stride = 1.2 * int(max(xs) - min(xs))
+    xml = parts[model].decode()
+    item = re.search(r'<item [^>]+/>', xml)[0]
+    transform = re.search(r'transform="([^"]+)"', item)[1]
+    values = transform.split()
+    values[9] = str(float(values[9]) + stride)
+    copy = re.sub(r' p:UUID="[^"]+"', '', item.replace(transform, ' '.join(values)))
+    parts[model] = xml.replace(item, item + '\n  ' + copy).encode()
+    xml = parts[settings].decode()
+    plate = re.search(r'<plate>.*?</plate>', xml, re.S)[0]
+    copy = plate.replace('key="plater_id" value="1"', 'key="plater_id" value="2"')
+    copy = copy.replace('key="instance_id" value="0"', 'key="instance_id" value="1"')
+    copy = re.sub(r'key="identify_id" value="[0-9]+"', 'key="identify_id" value="10000"', copy)
+    xml = xml.replace(plate, plate + '\n  ' + copy)
+    start = xml.rindex('subtype="normal_part">')
+    mode = rng.choice(['center', 'left', 'right', 'blocked'])
+    modifier = f'subtype="modifier_part">\n      <metadata key="precise_seam_type" value="precise_seam_{mode}"/>'
+    parts[settings] = (xml[:start] + xml[start:].replace('subtype="normal_part">', modifier, 1)).encode()
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+        for name, data in parts.items():
+            z.writestr(name, data)
+    return d, ['--slice', '0', '--arrange', '0']
+
 def prepare(seed, n, ways=()):
     """The folder of a case with its project, and what the command lines say besides it."""
+    if ways == ('seams',): return seam_project(seed, n)
     d = make(seed, n); rng = chance.Random(f'{seed} {n} {ways}')
     if not os.path.exists(d + '/x.3mf'): return None, []
     args = [['--slice', '0'], ['--slice', '1'], ['--slice', '0', '--export-settings', 'all.json'], ['--slice', '2'], ['--slice', '0', '--arrange', '1']][n % 5] + others(rng, ways, n % 5, (seed, n))
