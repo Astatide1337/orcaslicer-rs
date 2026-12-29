@@ -30,8 +30,9 @@ fn receive(reader: &mut BufReader<TcpStream>) -> Value {
 #[test]
 fn loopback_lan() {
     let fixtures: Value = serde_json::from_str(include_str!("../../../../oracle/device/fixtures.json")).unwrap();
-    let case = &fixtures[1][0];
-    let expected = &fixtures[1][1];
+    let fixture = fixtures.as_array().unwrap().iter().find(|f| f[0]["discovery"]["dev_id"] == "test-1").unwrap();
+    let case = &fixture[0];
+    let expected = &fixture[1];
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let mut server = BufReader::new(listener.accept().unwrap().0);
