@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+chrono = {version="0.4",default-features=false,features=["clock"]}
 eframe = { version = "0.33", default-features = false, features = ["wgpu", "x11", "wayland", "default_fonts"] }
 wgpu = { version = "27", default-features = false, features = ["vulkan", "gles", "wgsl"] }
 glam = "0.30"

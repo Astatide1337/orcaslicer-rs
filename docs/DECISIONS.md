@@ -330,6 +330,17 @@ subdomain helper is not applied to every download. Version checks are manual
 and omit the updater signature and machine identifier. The test server is
 restricted to loopback.
 
+The release compiles the JSON reader. The Rust desktop also offers a one-time
+import of OrcaSlicer.ini when no .conf exists. Preserve the INI, reject broken
+input and import enabled vendor variants. Stage the old Flatpak tree under
+the new parent and rename it only after copying regular files and directories.
+Explicit data directories bypass Flatpak migration. Do not follow symlinks.
+
+Shell registration is opt-in. Linux writes the icon and desktop entry under
+XDG data home and selects handlers with xdg-mime. Windows uses reg.exe under
+SystemRoot and per-user Classes keys. Never change UserChoice hashes. Keep
+a user's unrelated registrations when clearing a Windows association.
+
 ### Desktop print hosts
 
 Device opens the configured HTTP(S) page in the system browser. The original embeds

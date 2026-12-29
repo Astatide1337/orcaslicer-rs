@@ -285,7 +285,18 @@ impl App {
         }
         match switch.kind {
             Kind::Machine => {
-                b.select_printer(&switch.name)?;
+                if self.desktop.flag("remember_printer_config")
+                    && self.desktop.config.settings["orca_presets"]
+                        .as_array()
+                        .is_some_and(|rows| rows.iter().any(|row| row["machine"] == switch.name))
+                {
+                    let mut snapshot = self.desktop.config.settings.clone();
+                    snapshot["presets"]["machine"] = switch.name.clone().into();
+                    b.load_selections(&orca_presets::AppConfig { settings: snapshot, checksum_valid: false })?;
+                    self.settings.profiles.filament = 0;
+                } else {
+                    b.select_printer(&switch.name)?;
+                }
                 if let Some(full) = switch.physical {
                     b.physical_printers.select(&full);
                 } else {

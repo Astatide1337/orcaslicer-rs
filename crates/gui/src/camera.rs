@@ -73,11 +73,20 @@ impl Camera {
             cam.pan(d.x, d.y);
         }
         if r.hovered() {
+            let old = cam.zoom;
             cam.wheel(
                 ui.input(|i| i.raw_scroll_delta.y) as f64
                     / if desktop.flag("reverse_mouse_wheel_zoom") { -40. } else { 40. },
                 0.2 * fit,
             );
+            if desktop.flag("zoom_to_mouse")
+                && old != cam.zoom
+                && let Some(cursor) = r.hover_pos()
+            {
+                let offset = cursor - rect.center();
+                let factor = 1. - (cam.zoom / old) as f32;
+                cam.pan(offset.x * factor, offset.y * factor);
+            }
         }
     }
     pub fn rotation(&self) -> Mat4 {

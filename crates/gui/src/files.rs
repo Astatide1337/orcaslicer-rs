@@ -22,6 +22,7 @@ pub struct Files {
     pending: Option<Next>,
     multi: Option<(Vec<PathBuf>, bool)>,
     closing: bool,
+    remember_choice: bool,
 }
 impl Files {
     pub fn modal(&self) -> bool {
@@ -51,7 +52,15 @@ impl App {
     }
     pub fn request(&mut self, next: Next, ctx: &Context) {
         if self.dirty() && self.editor.scene.calibration.is_none() {
-            self.files.pending = Some(next);
+            match self.desktop.text("save_project_choise") {
+                "yes" => match self.save_file("save_project") {
+                    Ok(true) => self.proceed(next, ctx),
+                    Ok(false) => (),
+                    Err(e) => self.message = e,
+                },
+                "no" => self.proceed(next, ctx),
+                _ => self.files.pending = Some(next),
+            }
         } else {
             self.proceed(next, ctx);
         }
@@ -214,6 +223,7 @@ impl App {
             let mut choice = None;
             Modal::new(Id::new("save changes")).show(ctx, |ui| {
                 ui.label(self.tr("The current project has unsaved changes. Would you like to save before continuing?"));
+                ui.checkbox(&mut self.files.remember_choice, self.cat.tr("Remember my choice."));
                 ui.horizontal(|ui| {
                     for label in ["Save", "Don't save", "Cancel"] {
                         if ui.button(self.tr(label)).clicked() {
@@ -222,6 +232,14 @@ impl App {
                     }
                 });
             });
+            if let Some(answer) = choice
+                && std::mem::take(&mut self.files.remember_choice)
+                && answer != "Cancel"
+            {
+                self.desktop.config.settings["app"]["save_project_choise"] =
+                    if answer == "Save" { "yes" } else { "no" }.into();
+                self.desktop.dirty = true;
+            }
             match choice {
                 Some("Save") => match self.save_file("save_project") {
                     Ok(true) => self.proceed(next, ctx),

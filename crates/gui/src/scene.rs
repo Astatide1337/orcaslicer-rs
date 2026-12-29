@@ -93,7 +93,11 @@ impl Editor {
         self.revision += 1;
         Ok(())
     }
+    #[cfg(test)]
     pub fn load(&mut self, path: &Path) -> Result<(), String> {
+        self.load_project(path, false)
+    }
+    pub fn load_project(&mut self, path: &Path, geometry_only: bool) -> Result<(), String> {
         self.edit(|s| {
             let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
             if s.calibration.is_some() && ext != "3mf" {
@@ -118,7 +122,7 @@ impl Editor {
                     if p.model.objects.is_empty() {
                         return Err("Empty project".into());
                     }
-                    if p.native {
+                    if p.native && !geometry_only {
                         *s = Scene::default();
                         s.config.apply(&p.config, true).map_err(|e| e.to_string())?;
                         s.plates = bed(&s.config);

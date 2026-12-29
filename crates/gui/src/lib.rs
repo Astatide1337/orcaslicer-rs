@@ -1,4 +1,6 @@
 //! Native MainFrame.cpp and Plater.cpp desktop entry.
+#[cfg(any(windows, target_os = "linux", test))]
+mod associations;
 mod bed;
 mod calibration;
 mod camera;
@@ -9,6 +11,8 @@ mod filaments;
 mod files;
 mod job;
 mod links;
+mod logging;
+mod migrate;
 pub use links::is_link;
 mod preferences;
 mod preview;
@@ -34,12 +38,20 @@ use std::{
 
 pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
     let mut desktop = desktop::Desktop::default();
-    if let Some(dir) = desktop::directory(data)
-        && !desktop.start(&dir, inputs).map_err(eframe::Error::AppCreation)?
-    {
-        return Ok(());
+    if let Some(dir) = desktop::directory(data) {
+        if cfg!(target_os = "linux") && data.is_empty() && Path::new("/.flatpak-info").exists() {
+            migrate::flatpak(&dir).map_err(eframe::Error::AppCreation)?;
+        }
+        if !desktop.start(&dir, inputs).map_err(eframe::Error::AppCreation)? {
+            return Ok(());
+        }
     }
-    let options = eframe::NativeOptions { depth_buffer: 24, viewport: desktop.viewport(), ..Default::default() };
+    let mut options = eframe::NativeOptions { depth_buffer: 24, viewport: desktop.viewport(), ..Default::default() };
+    if desktop.flag("prefer_discrete_gpu")
+        && let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup
+    {
+        setup.power_preference = wgpu::PowerPreference::HighPerformance;
+    }
     eframe::run_native(
         "OrcaSlicer",
         options,
@@ -55,6 +67,24 @@ pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
             cc.egui_ctx.set_fonts(fonts);
             let mut app = App::new(root);
             app.desktop = desktop;
+            let gpu = cc
+                .wgpu_render_state
+                .as_ref()
+                .map(|rs| {
+                    let info = rs.adapter.get_info();
+                    format!("{} ({:?}) {} {}", info.name, info.backend, info.driver, info.driver_info)
+                })
+                .unwrap_or_default();
+            app.desktop.system = format!(
+                "OrcaSlicer {}\nOS: {} {}\nCPU: {}\nGPU: {}\nResources: {}\nConfiguration: {}",
+                env!("CARGO_PKG_VERSION"),
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+                std::thread::available_parallelism().map_or(1, |n| n.get()),
+                gpu,
+                root.display(),
+                app.desktop.path.as_deref().unwrap_or(Path::new("")).display()
+            );
             app.preview.apply_preferences(&app.desktop);
             app.dark = app.desktop.flag("dark_color_mode");
             app.camera.perspective = app.desktop.flag("use_perspective_camera");
@@ -167,7 +197,7 @@ impl App {
             return;
         }
         let previous = self.editor.scene.original.clone();
-        match self.editor.load(path) {
+        match self.editor.load_project(path, self.desktop.text("project_load_behaviour") == "load_geometry_only") {
             Ok(()) => {
                 self.home = false;
                 self.desktop.log("Model opened");
@@ -194,7 +224,10 @@ impl App {
                     self.desktop.remember(path);
                 }
             }
-            Err(e) => self.message = format!("{} — {e}", path.display()),
+            Err(e) => {
+                self.desktop.record("error", &e);
+                self.message = format!("{} — {e}", path.display());
+            }
         }
     }
     fn enabled(&self, id: &str) -> bool {
@@ -325,6 +358,11 @@ impl App {
                     }
                 }
                 if title == "Help" {
+                    #[cfg(target_os = "linux")]
+                    if ui.button(self.tr("Desktop Integration")).clicked() {
+                        self.desktop.integration = true;
+                        ui.close();
+                    }
                     if ui.button(self.tr("Check for Updates")).clicked() {
                         self.update_check();
                         ui.close();
@@ -506,6 +544,7 @@ impl App {
                     let t = inst.transform;
                     let Some(d) = t.decompose() else { continue };
                     let (v, unit) = match tool {
+                        Tool::Move if self.desktop.flag("use_inches") => (t.offset()[axis] / 25.4, " in"),
                         Tool::Move => (t.offset()[axis], " mm"),
                         Tool::Rotate => (d.angles()[axis].to_degrees(), "°"),
                         Tool::Scale => (d.scaling_factor()[axis] * 100., "%"),
@@ -514,7 +553,12 @@ impl App {
                     let response =
                         ui.add(DragValue::new(&mut next).speed(0.2).prefix(format!("{label}   ")).suffix(unit));
                     if response.changed()
-                        && let Err(e) = self.editor.transform(tool, axis, next - v, response.dragged())
+                        && let Err(e) = self.editor.transform(
+                            tool,
+                            axis,
+                            (next - v) * if unit == " in" { 25.4 } else { 1. },
+                            response.dragged(),
+                        )
                     {
                         self.message = e;
                     }
@@ -662,6 +706,17 @@ impl App {
         let mut visuals = if self.dark { Visuals::dark() } else { Visuals::light() };
         visuals.selection.bg_fill =
             if self.dark { Color32::from_rgb(0, 103, 91) } else { Color32::from_rgb(0, 150, 136) };
+        // StateColor.cpp light/dark pairs.
+        let pair = |light, dark| if self.dark { dark } else { light };
+        visuals.widgets.inactive.bg_fill = pair(Color32::from_rgb(223, 223, 223), Color32::from_rgb(62, 62, 69));
+        visuals.widgets.hovered.bg_fill = pair(Color32::from_rgb(212, 212, 212), Color32::from_rgb(77, 77, 84));
+        visuals.widgets.inactive.weak_bg_fill = visuals.widgets.inactive.bg_fill;
+        visuals.widgets.hovered.weak_bg_fill = visuals.widgets.hovered.bg_fill;
+        visuals.widgets.inactive.fg_stroke.color =
+            pair(Color32::from_rgb(38, 46, 48), Color32::from_rgb(239, 239, 240));
+        visuals.hyperlink_color = pair(Color32::from_rgb(31, 142, 234), Color32::from_rgb(39, 120, 210));
+        visuals.error_fg_color = pair(Color32::from_rgb(208, 27, 27), Color32::from_rgb(187, 42, 58));
+        visuals.warn_fg_color = pair(Color32::from_rgb(255, 111, 0), Color32::from_rgb(209, 91, 0));
         visuals.selection.stroke.color = Color32::WHITE;
         visuals.panel_fill = if self.dark { Color32::from_rgb(45, 45, 49) } else { Color32::WHITE };
         ctx.set_visuals(visuals);
@@ -675,6 +730,12 @@ impl App {
             && !self.files.modal()
             && !self.keys
         {
+            if self.desktop.flag("enable_speed_dial")
+                && ctx.input(|i| i.key_pressed(Key::Space) && i.modifiers.is_none())
+            {
+                self.desktop.speed_dial = true;
+                self.desktop.filter.clear();
+            }
             if !self.home && ctx.input(|i| i.key_pressed(Key::Tab)) {
                 self.preview.active = !self.preview.active;
             }
@@ -701,6 +762,7 @@ impl App {
         self.calibration_dialog(ctx);
         self.top(ctx);
         self.preferences(ctx);
+        self.speed_dial(ctx);
         self.desktop_frame(ctx);
         self.poll_requests(ctx);
         if let Some(job) = &self.job {
@@ -769,7 +831,9 @@ impl App {
 }
 impl eframe::App for App {
     fn update(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
+        let start = std::time::Instant::now();
         self.draw(ctx, frame.wgpu_render_state());
+        self.statistics(ctx, start);
     }
 }
 

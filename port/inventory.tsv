@@ -31,8 +31,8 @@ src/libslic3r/Algorithm/LineSplit.hpp	76	ported	crates/perimeters/src/fuzzy/spli
 src/libslic3r/Algorithm/RegionExpansion.cpp	575	partial	crates/geometry/src/region_expansion.rs	oracle/print/run.sh
 src/libslic3r/Algorithm/RegionExpansion.hpp	119	partial	crates/geometry/src/region_expansion.rs	oracle/print/run.sh
 src/libslic3r/AnyPtr.hpp	131	todo		
-src/libslic3r/AppConfig.cpp	1987	partial	crates/presets	oracle/presets,oracle/app_config/compare.py
-src/libslic3r/AppConfig.hpp	516	partial	crates/presets	oracle/presets,oracle/app_config/compare.py
+src/libslic3r/AppConfig.cpp	1987	partial	crates/presets	oracle/presets,oracle/app_config/compare.py,oracle/app_config/malformed.py
+src/libslic3r/AppConfig.hpp	516	partial	crates/presets	oracle/presets,oracle/app_config/compare.py,oracle/app_config/malformed.py
 src/libslic3r/Arachne/BeadingStrategy/BeadingStrategy.cpp	79	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
 src/libslic3r/Arachne/BeadingStrategy/BeadingStrategy.hpp	121	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
 src/libslic3r/Arachne/BeadingStrategy/BeadingStrategyFactory.cpp	59	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
@@ -809,8 +809,8 @@ src/slic3r/GUI/DailyTips.cpp	651	todo
 src/slic3r/GUI/DailyTips.hpp	75	todo		
 src/slic3r/GUI/DeepLinkHandlerMac.h	16	todo		
 src/slic3r/GUI/DeepLinkHandlerMac.mm	46	todo		
-src/slic3r/GUI/DesktopIntegrationDialog.cpp	689	todo		
-src/slic3r/GUI/DesktopIntegrationDialog.hpp	43	todo		
+src/slic3r/GUI/DesktopIntegrationDialog.cpp	689	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
+src/slic3r/GUI/DesktopIntegrationDialog.hpp	43	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/DeviceCore/DevAxis.cpp	29	todo		
 src/slic3r/GUI/DeviceCore/DevAxis.h	40	todo		
 src/slic3r/GUI/DeviceCore/DevAxisCtrl.cpp	65	todo		
@@ -957,8 +957,8 @@ src/slic3r/GUI/GLToolbar.cpp	1702	todo
 src/slic3r/GUI/GLToolbar.hpp	471	todo		
 src/slic3r/GUI/GUI.cpp	705	todo		
 src/slic3r/GUI/GUI.hpp	96	todo		
-src/slic3r/GUI/GUI_App.cpp	10613	todo		
-src/slic3r/GUI/GUI_App.hpp	943	todo		
+src/slic3r/GUI/GUI_App.cpp	10613	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
+src/slic3r/GUI/GUI_App.hpp	943	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/GUI_AuxiliaryList.cpp	314	todo		
 src/slic3r/GUI/GUI_AuxiliaryList.hpp	64	todo		
 src/slic3r/GUI/GUI_Colors.cpp	39	todo		
@@ -1428,7 +1428,7 @@ src/slic3r/GUI/Widgets/SideTools.hpp	137	todo
 src/slic3r/GUI/Widgets/SpinInput.cpp	367	todo		
 src/slic3r/GUI/Widgets/SpinInput.hpp	123	todo		
 src/slic3r/GUI/Widgets/StateColor.cpp	331	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
-src/slic3r/GUI/Widgets/StateColor.hpp	116	todo		
+src/slic3r/GUI/Widgets/StateColor.hpp	116	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/Widgets/StateHandler.cpp	140	todo		
 src/slic3r/GUI/Widgets/StateHandler.hpp	67	todo		
 src/slic3r/GUI/Widgets/StaticBox.cpp	270	todo		

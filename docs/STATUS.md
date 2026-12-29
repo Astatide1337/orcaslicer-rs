@@ -217,3 +217,9 @@ Nine configurations matched byte for byte in both read/write orders on Linux.
 `window.py PROGRAM CUBE OUTPUT` exercises second launch, history and recovery under Xvfb.
 Several preferences only persist values. The plug-in, network test, benchmark,
 CAD controls, native association dialogs and all platform defaults are incomplete.
+
+The desktop now migrates legacy INI and Flatpak data, writes rotating logs,
+shows About and system information, and supports explicit Linux desktop
+integration and Windows per-user associations. Native Windows registration
+and macOS defaults still need on-device verification. The Linux
+`oracle/app_config/malformed.py CPP RUST` probe covers typed and unknown sections.

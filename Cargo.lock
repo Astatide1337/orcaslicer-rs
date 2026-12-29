@@ -2283,6 +2283,7 @@ version = "2.5.5"
 dependencies = [
  "base64",
  "bytemuck",
+ "chrono",
  "eframe",
  "egui_extras",
  "flate2",

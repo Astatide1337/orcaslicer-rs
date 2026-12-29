@@ -8,6 +8,7 @@ use orca_gcode_viewer::{Kind, Preview, View, render as gpu, widget::Controls};
 #[derive(Default)]
 pub(super) struct Tab {
     pub active: bool,
+    dim: Option<f32>,
     preference: String,
     last: Option<View>,
     applied: Option<String>,
@@ -76,6 +77,9 @@ fn view_for(name: &str) -> Option<View> {
 }
 impl Tab {
     pub fn apply_preferences(&mut self, d: &desktop::Desktop) {
+        self.dim = d
+            .flag("preview_dim_previous_layers")
+            .then(|| d.number("preview_dim_previous_layers_brightness", 40).min(100) as f32 * 0.01);
         self.controls.settings.translucent = d.flag("preview_translucent_filaments");
         let settings = &d.config.settings["app"];
         self.preference = settings["preview_default_view_type"].as_str().unwrap_or("auto").to_owned();
@@ -248,7 +252,28 @@ impl Tab {
             }
         }
         let slot = ui.painter().add(Shape::Noop);
-        let frame = self.controls.show_translated(ui, &mut self.data, &|s| cat.tr(s).to_owned());
+        let mut frame = self.controls.show_translated(ui, &mut self.data, &|s| cat.tr(s).to_owned());
+        if let Some(brightness) = self.dim
+            && self.controls.settings.top_layer_only
+            && !self.data.layers.is_empty()
+        {
+            let [lo, hi] = self.controls.settings.layers;
+            let last = self.data.layers.len() - 1;
+            let hi = hi.min(last);
+            let top = hi < last || frame.full[1] != frame.visible[1];
+            if lo > 0 || top {
+                frame.grey_below = 0;
+                for (i, (color, vertex)) in frame.colors.iter_mut().zip(&self.data.vertices).enumerate() {
+                    let layer = vertex.layer_id as usize;
+                    if (lo > 0 && lo == layer) || (top && hi == layer) || (self.data.spiral && i == frame.enabled[0]) {
+                        continue;
+                    }
+                    for v in &mut color[..3] {
+                        *v = (*v as f32 * brightness).round() as u8;
+                    }
+                }
+            }
+        }
         self.belt.select(&mut self.data, !self.controls.raw_belt);
         let eye = camera.target + camera.rotation().transpose().transform_vector3(Vec3::Z * 1000.) - origin;
         let view = camera.rotation() * Mat4::from_translation(-eye);

@@ -11,6 +11,20 @@ impl Default for AppConfig {
     fn default() -> Self {
         // Dumped by AppConfig::save in the reference editor, omitting the per-install UUID.
         let mut settings: Json = serde_json::from_str(include_str!("defaults.json")).expect("editor defaults");
+        if !cfg!(target_os = "linux") {
+            settings["app"]["use_encrypted_token_file"] = Json::Bool(false);
+        }
+        if cfg!(windows) {
+            for key in ["associate_3mf", "associate_drc", "associate_stl", "associate_step"] {
+                settings["app"][key] = Json::Bool(false);
+            }
+            settings["app"]["use_legacy_3DConnexion"] = Json::Bool(true);
+            settings["app"]["dark_color_mode"] = "0".into();
+            settings["app"]["sys_menu_enabled"] = "1".into();
+        }
+        if cfg!(target_os = "macos") {
+            settings["app"]["use_retina_opengl"] = Json::Bool(true);
+        }
         settings["app"]["slicer_uuid"] = Json::String(Uuid::new_v4().to_string());
         Self { settings, checksum_valid: false }
     }
@@ -68,13 +82,14 @@ impl AppConfig {
             return Err("expected settings object".into());
         }
         for key in ["app", "presets", "print"] {
-            if settings[key].is_null() {
+            if settings[key].is_null() || (key != "presets" && !settings[key].is_object()) {
                 settings[key] = serde_json::json!({});
             }
             if !settings[key].is_object() {
                 return Err(format!("invalid {key} section").into());
             }
         }
+        validate_sections(&mut settings)?;
         normalize_sections(&mut settings)?;
         if let Some(extras) = settings.get_mut("extras").and_then(Json::as_object_mut) {
             let printer = extras.remove("physical_printer");
@@ -250,6 +265,125 @@ fn windows_backup_recovery() -> Result<()> {
     fs::remove_dir_all(dir)?;
     Ok(())
 }
+// Typed sections in AppConfig::load use get<T>(). A type error is a load failure,
+// not permission to overwrite the file with partially restored defaults.
+fn validate_sections(settings: &mut Json) -> Result<()> {
+    use serde_json::json;
+    let sections = settings.as_object_mut().ok_or("expected settings object")?;
+    for name in ["models", "orca_presets", "filaments", "calis"] {
+        let Some(section) = sections.get_mut(name) else { continue };
+        if section.is_null() {
+            sections.remove(name);
+            continue;
+        }
+        if let Some(map) = section.as_object() {
+            *section = Json::Array(map.values().cloned().collect());
+        }
+        if !section.is_array() {
+            *section = Json::Array(vec![section.take()]);
+        }
+    }
+    if settings["local_machines"].is_null() {
+        settings.as_object_mut().unwrap().remove("local_machines");
+    }
+    let string = |v: &Json| if v.is_string() { Ok(()) } else { Err("expected string in AppConfig") };
+    for m in settings["models"].as_array().into_iter().flatten() {
+        for key in ["model", "vendor", "nozzle_diameter"] {
+            string(&m[key])?;
+        }
+    }
+    for f in settings["filaments"].as_array().into_iter().flatten() {
+        string(f)?;
+    }
+    if let Some(machines) = settings.get("local_machines") {
+        for m in machines.as_object().ok_or("invalid local machines")?.values() {
+            for key in
+                ["dev_name", "dev_ip", "model_code", "printer_type", "printer_agent_id", "access_code", "ca_file"]
+            {
+                if let Some(v) = m.get(key) {
+                    string(v)?;
+                }
+            }
+        }
+    }
+    for c in settings["calis"].as_array().into_iter().flatten() {
+        if let Some(v) = c.get("dev_id") {
+            string(v)?;
+        }
+        for key in ["cali_finished", "flow_ratio", "cache_flow_rate_calibration_type"] {
+            if c.get(key).is_some_and(|v| !v.is_number()) {
+                return Err(format!("invalid calibration {key}").into());
+            }
+        }
+        if let Some(items) = c.get("presets").filter(|v| !v.is_null()) {
+            for item in items.as_array().ok_or("invalid calibration presets")? {
+                for key in ["filament_id", "setting_id", "name"] {
+                    string(&item[key])?;
+                }
+                if let Some(v) = item.get("nozzle_sn") {
+                    string(v)?;
+                }
+                if !item["tray_id"].is_number() {
+                    return Err("invalid tray_id".into());
+                }
+                for key in ["extruder_id", "nozzle_volume_type", "bed_type", "nozzle_pos_id"] {
+                    if item.get(key).is_some_and(|v| !v.is_number()) {
+                        return Err(format!("invalid preset {key}").into());
+                    }
+                }
+            }
+        }
+    }
+    let presets = settings["presets"].as_object_mut().ok_or("invalid presets")?;
+    let mut indexed = BTreeMap::new();
+    for (key, v) in presets.iter() {
+        if key == "filaments" {
+            let values = match v {
+                Json::Null => vec![],
+                Json::Array(a) => a.iter().collect(),
+                Json::Object(o) => o.values().collect(),
+                _ => vec![v],
+            };
+            for (i, f) in values.into_iter().enumerate() {
+                string(f)?;
+                indexed.insert(if i == 0 { "filament".to_owned() } else { format!("filament_{i:02}") }, f.clone());
+            }
+        } else {
+            string(v)?;
+            if key.starts_with("filament")
+                && !matches!(key.as_str(), "filament_colors" | "filament_multi_colors" | "filament_color_types")
+            {
+                indexed.insert(key.to_owned(), v.clone());
+            }
+        }
+    }
+    presets.retain(|key, _| !indexed.contains_key(key));
+    if !indexed.is_empty() {
+        presets.insert("filaments".into(), json!(indexed.into_values().collect::<Vec<_>>()));
+    }
+    let mut arrays = BTreeMap::new();
+    for (name, section) in settings.as_object_mut().unwrap() {
+        if matches!(name.as_str(), "models" | "orca_presets" | "filaments" | "calis" | "local_machines" | "presets") {
+            continue;
+        }
+        if let Some(map) = section.as_object_mut() {
+            for key in ["filament_presets", "filament_colors", "filament_multi_colors", "filament_color_types"] {
+                if map.get(key).is_some_and(|v| !v.is_boolean()) {
+                    let v = map.remove(key).unwrap();
+                    for item in v.as_array().ok_or("invalid filament list")? {
+                        string(item)?;
+                    }
+                    arrays.insert(key, v);
+                }
+            }
+        }
+    }
+    for (key, value) in arrays {
+        settings["app"][key] = value;
+    }
+    Ok(())
+}
+
 // AppConfig.cpp AppConfig::load/save. Calibration caches are floats promoted
 // back to doubles by nlohmann::json. Preserve that rounding on both reads.
 fn normalize_sections(settings: &mut Json) -> Result<()> {
@@ -262,6 +396,7 @@ fn normalize_sections(settings: &mut Json) -> Result<()> {
         let Some(fields) = section.as_object_mut() else { return false };
         fields.retain(|key, value| {
             if name == "app"
+                && !value.is_boolean()
                 && matches!(
                     key.as_str(),
                     "filament_presets" | "filament_colors" | "filament_multi_colors" | "filament_color_types"

@@ -41,6 +41,8 @@ pub struct Desktop {
     pub path: Option<PathBuf>,
     pub preferences: bool,
     pub about: bool,
+    #[cfg(target_os = "linux")]
+    pub integration: bool,
     pub info: bool,
     pub tab: usize,
     pub dirty: bool,
@@ -48,7 +50,13 @@ pub struct Desktop {
     last_poll: Option<Instant>,
     changed: Option<Instant>,
     reslice: Option<Instant>,
-    log: Option<File>,
+    log: Option<crate::logging::Log>,
+    pub speed_dial: bool,
+    pub filter: String,
+    pub system: String,
+    pub fps: f32,
+    pub frames: u32,
+    pub frame_start: Option<Instant>,
     revision: u64,
     backup: Option<PathBuf>,
     recovery: Option<PathBuf>,
@@ -66,8 +74,12 @@ impl Desktop {
     }
     pub fn start(&mut self, dir: &Path, inputs: &[String]) -> orca_presets::Result<bool> {
         let path = dir.join("OrcaSlicer.conf");
-        self.config = AppConfig::load(&path)?;
+        self.config = crate::migrate::load(&path)?;
         self.baseline = self.config.settings.clone();
+        if self.config.settings["app"]["enable_speed_dial"].is_null() {
+            self.config.settings["app"]["enable_speed_dial"] = json!(true);
+            self.dirty = true;
+        }
         let cache = dir.join("cache");
         fs::create_dir_all(&cache)?;
         let lock =
@@ -98,19 +110,17 @@ impl Desktop {
             self.config.settings["app"]["version"] = json!(env!("CARGO_PKG_VERSION"));
             self.dirty = true;
         }
-        let logs = dir.join("log");
-        fs::create_dir_all(&logs)?;
-        self.log = Some(
-            File::options().create(true).append(true).open(logs.join(format!("debug_{}.log", std::process::id())))?,
-        );
+        self.log = Some(crate::logging::Log::new(&dir.join("log"))?);
         self.log("OrcaSlicer started");
         Ok(true)
     }
     pub fn log(&mut self, event: &str) {
-        if !matches!(self.text("log_severity_level"), "fatal" | "error" | "warning")
-            && let Some(file) = self.log.as_mut()
-        {
-            let _ = writeln!(file, "{:?} [info] {event}", std::time::SystemTime::now());
+        self.record("info", event)
+    }
+    pub fn record(&mut self, severity: &str, event: &str) {
+        let threshold = self.config.settings["app"]["log_severity_level"].as_str().unwrap_or("info");
+        if let Some(file) = self.log.as_mut() {
+            let _ = file.record(threshold, severity, event);
         }
     }
     pub fn saved(&mut self) {
@@ -165,6 +175,21 @@ impl Desktop {
         self.pending_recent.push(name.clone());
         self.dirty = true;
         Self::prepend(&mut self.config, name);
+    }
+    pub fn limit_history(&mut self) {
+        Self::trim_history(&mut self.config);
+    }
+    fn trim_history(config: &mut AppConfig) {
+        let limit =
+            config.settings["app"]["max_recent_count"].as_str().and_then(|v| v.parse::<usize>().ok()).unwrap_or(18);
+        if let Some(files) = config.settings["recent_projects"].as_object_mut() {
+            let mut remaining = limit;
+            files.retain(|_, _| {
+                let keep = remaining > 0;
+                remaining = remaining.saturating_sub(1);
+                keep
+            });
+        }
     }
     fn prepend(config: &mut AppConfig, name: String) {
         let mut files = Self::recent_files(config);
@@ -225,6 +250,9 @@ impl Desktop {
                     if self.config.settings["app"].get(key).is_none() {
                         current.settings["app"].as_object_mut().unwrap().remove(key);
                     }
+                }
+                if self.baseline["app"]["max_recent_count"] != self.config.settings["app"]["max_recent_count"] {
+                    Self::trim_history(current);
                 }
                 for name in &self.pending_recent {
                     Self::prepend(current, name.clone());
