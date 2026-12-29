@@ -338,7 +338,7 @@ impl PresetBundle {
             "print_compatible_printers",
             process.config.strings("compatible_printers").unwrap_or_default().to_vec(),
         );
-        out.insert("extruder_ams_count", Value::Strings(vec![]));
+        out.insert("extruder_ams_count", Value::Strings(self.extruder_ams_count.clone()));
         Ok(out)
     }
     pub fn config_from_gcode(&self, bytes: &[u8], ctx: &mut SubstitutionContext) -> Result<DynamicConfig> {
@@ -501,6 +501,7 @@ impl Default for PresetBundle {
             warnings: vec![],
             failed_vendors: BTreeMap::new(),
             filament_names: vec![],
+            extruder_ams_count: vec![],
         }
     }
 }

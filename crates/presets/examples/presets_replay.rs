@@ -145,6 +145,10 @@ fn main() -> Result<()> {
         }
         if req[4].is_string() {
             let name = s(4);
+            let mut app = orca_presets::AppConfig::default();
+            app.settings["app"]["slicer_uuid"] = serde_json::json!("00112233-4455-4677-8899-000011112222");
+            b.export_selections(&mut app)?;
+            writeln!(out, "{}", serde_json::json!(app.encode(false)?))?;
             let version = &b.vendors[process.vendor.as_ref().unwrap()].version;
             b.prints.save_as(&home.join("rust"), name, version, false)?;
             if std::env::var_os("PREPARE").is_none() {

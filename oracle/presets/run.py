@@ -59,7 +59,12 @@ for source in [{}, {"legacy_networking": True, "angle_defletion":"1.7","main_fra
     outputs=[]
     for first, second in [(cpp,rust),(rust,cpp)]:
         path=root/"home"/"OrcaSlicer.conf"
-        path.write_text(json.dumps({"app":source, "extras":{"physical_printer":"X"}, "presets":{"filaments":["A","B"]}}))
+        path.write_text(json.dumps({
+            "app": source, "extras": {"physical_printer": "X"}, "presets": {"filaments": ["A","B"]},
+            "models": [{"vendor": "Z", "model": "Q", "nozzle_diameter": "0.8;0.4;0.8"}],
+            "filaments": ["Q","A","Q"],
+            "orca_presets": [{"machine":"Z","x":1},{"machine":"A","flag":False}],
+        }))
         for exe in (first,second):
             subprocess.run([exe,root/"home",root/"settings"],check=True)
             outputs.append(path.read_bytes())

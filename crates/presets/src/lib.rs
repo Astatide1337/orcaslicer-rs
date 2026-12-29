@@ -248,6 +248,7 @@ pub struct PresetBundle {
     pub warnings: Vec<String>,
     pub failed_vendors: BTreeMap<String, String>,
     pub filament_names: Vec<String>,
+    pub extruder_ams_count: Vec<String>,
     pub project_config: DynamicConfig,
 }
 fn field<'a>(j: &'a Json, k: &str) -> &'a str {
