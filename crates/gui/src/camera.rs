@@ -47,3 +47,53 @@ impl Camera {
         projection * self.rotation() * Mat4::from_translation(-self.target)
     }
 }
+impl Camera {
+    /// Camera::calc_zoom_to_bounding_box_factor, evaluated in camera space.
+    pub fn fit_box(&self, viewport: Vec2, span: Vec3) -> f64 {
+        let r = self.rotation();
+        let projected = r.x_axis.truncate().truncate().abs() * span.x
+            + r.y_axis.truncate().truncate().abs() * span.y
+            + r.z_axis.truncate().truncate().abs() * span.z;
+        (viewport / (projected * 1.025)).min_element() as f64
+    }
+    pub fn step(&self, direction: Vec3, slow: bool, camera_space: bool) -> [f64; 3] {
+        let d = if camera_space { self.rotation().transpose().transform_vector3(direction) } else { direction };
+        let multiplier = if slow { 1. } else { 10. };
+        [d.x as f64 * multiplier, d.y as f64 * multiplier, 0.]
+    }
+    pub fn wheel_at(&mut self, steps: f64, min: f64, offset: Vec2) {
+        let old = self.zoom;
+        self.wheel(steps, min);
+        let delta = offset * ((self.zoom / old - 1.) as f32);
+        self.pan(-delta.x, -delta.y);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn orthogonal_views_and_cursor_anchor() {
+        let mut c = Camera::default();
+        let size = Vec2::new(800., 600.);
+        for (view, eye) in [
+            ("view_front", -Vec3::Y),
+            ("view_rear", Vec3::Y),
+            ("view_left", -Vec3::X),
+            ("view_right", Vec3::X),
+            ("view_top", Vec3::Z),
+            ("view_bottom", -Vec3::Z),
+        ] {
+            c.view(view);
+            assert!(c.rotation().transform_vector3(eye).abs_diff_eq(Vec3::Z, 1e-5));
+        }
+        c.view("view_top");
+        let point = Vec3::new(50., -80., 0.);
+        let old = c.matrix(size).project_point3(point);
+        c.wheel_at(2., 0.2, Vec2::new(50., 80.));
+        assert!(old.abs_diff_eq(c.matrix(size).project_point3(point), 1e-5));
+        let span = Vec3::new(100., 200., 20.);
+        let zoom = c.fit_box(size, span);
+        assert!((zoom * 200. * 1.025 - 600.).abs() < 1e-3);
+    }
+}

@@ -155,6 +155,19 @@ impl Editor {
         match id {
             "undo" => !self.past.is_empty(),
             "redo" => !self.future.is_empty(),
+            "reload_from_disk" => {
+                !self.scene.selected.is_empty()
+                    && self.scene.original.is_none()
+                    && self.scene.selected.iter().all(|&i| {
+                        let obj = &self.scene.model.objects[i];
+                        let ext = Path::new(&obj.input_file)
+                            .extension()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_ascii_lowercase();
+                        obj.volumes.len() == 1 && matches!(ext.as_str(), "obj" | "stl")
+                    })
+            }
             "delete_plate" => self.scene.plates.plates.len() > 1,
             "add_instance" | "remove_instance" => self.scene.selected.len() == 1,
             "toggle_printable"
@@ -237,10 +250,6 @@ impl Editor {
                     s.plates.delete_plate(&mut s.model, s.current)?;
                     s.selected.clear();
                 }
-                "move_selection_left" => s.transform(Tool::Move, 0, -10.),
-                "move_selection_right" => s.transform(Tool::Move, 0, 10.),
-                "move_selection_up" => s.transform(Tool::Move, 1, 10.),
-                "move_selection_down" => s.transform(Tool::Move, 1, -10.),
                 "rotate_selection_left" => s.transform(Tool::Rotate, 2, 45.),
                 "rotate_selection_right" => s.transform(Tool::Rotate, 2, -45.),
                 "add_instance" => {
@@ -256,6 +265,29 @@ impl Editor {
                     if o.instances.is_empty() {
                         s.model.objects.remove(i);
                         s.selected.clear();
+                    }
+                }
+                "reload_from_disk" => {
+                    for &i in &s.selected {
+                        let obj = &mut s.model.objects[i];
+                        let path = Path::new(&obj.input_file);
+                        let mut model = Model::default();
+                        if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("obj")) {
+                            project::load_obj(&mut model, path, None).map_err(|e| e.to_string())?;
+                        } else {
+                            project::load_stl(&mut model, path, None, 80).map_err(|e| e.to_string())?;
+                        }
+                        let mut source = model.objects.remove(0);
+                        source.center_around_origin(true);
+                        let mut volume = source.volumes.remove(0);
+                        let old = &obj.volumes[0];
+                        volume.id = old.id;
+                        volume.name.clone_from(&old.name);
+                        volume.config.clone_from(&old.config);
+                        obj.volumes[0] = volume;
+                        if obj.auto_drop {
+                            obj.ensure_on_bed(false);
+                        }
                     }
                 }
                 "clone_selected" => {

@@ -7,6 +7,7 @@ mod fields;
 mod filaments;
 mod files;
 mod job;
+mod prepare;
 mod preview;
 mod profiles;
 mod render;
@@ -87,6 +88,7 @@ struct App {
     home: bool,
     keys: bool,
     files: files::Files,
+    prepare: prepare::Prepare,
     message: String,
 }
 impl App {
@@ -114,6 +116,7 @@ impl App {
             home: false,
             keys: false,
             files: Default::default(),
+            prepare: Default::default(),
             message: String::new(),
         }
     }
@@ -175,6 +178,16 @@ impl App {
         {
             return false;
         }
+        if matches!(id, "preferences" | "go_to_home" | "go_to_prepare" | "go_to_preview") {
+            return true;
+        }
+        if matches!(id, "tab_next" | "tab_previous") {
+            return true;
+        }
+        if matches!(id, "show_wireframe" | "switch_view" | "collapse_sidebar" | "show_labels") {
+            return !self.home
+                && (!self.preview.active || !matches!(id, "collapse_sidebar" | "show_labels" | "show_wireframe"));
+        }
         if id == "print_plate" {
             return self.can_send();
         }
@@ -219,6 +232,32 @@ impl App {
     }
     fn action(&mut self, id: &'static str, ctx: &Context) {
         match id {
+            "preferences" => self.prepare.preferences = true,
+            "show_wireframe" => {
+                self.prepare.wireframe = !self.prepare.wireframe;
+                self.view = None;
+            }
+            "switch_view" => self.preview.active = !self.preview.active,
+            "go_to_home" | "go_to_prepare" | "go_to_preview" | "tab_next" | "tab_previous" => {
+                let tab = if self.home {
+                    0
+                } else if self.preview.active {
+                    2
+                } else {
+                    1
+                };
+                let next = match id {
+                    "go_to_home" => 0,
+                    "go_to_prepare" => 1,
+                    "go_to_preview" => 2,
+                    "tab_next" => (tab + 1) % 3,
+                    _ => (tab + 2) % 3,
+                };
+                self.home = next == 0;
+                self.preview.active = next == 2;
+            }
+            "show_labels" => self.prepare.labels = !self.prepare.labels,
+            "collapse_sidebar" => self.prepare.collapsed = !self.prepare.collapsed,
             "print_host_queue" => self.queue(),
             "print_plate" => self.print(),
             "quit" => self.request(files::Next::Close, ctx),
@@ -246,6 +285,24 @@ impl App {
                     self.message = e;
                 }
             }
+            "move_selection_left" | "move_selection_right" | "move_selection_up" | "move_selection_down" => {
+                let mods = ctx.input(|i| i.modifiers);
+                let direction = match id {
+                    "move_selection_left" => -Vec3::X,
+                    "move_selection_right" => Vec3::X,
+                    "move_selection_up" => Vec3::Y,
+                    _ => -Vec3::Y,
+                };
+                let d = self.camera.step(direction, mods.shift, mods.command);
+                if let Err(e) = self.editor.edit(|scene| {
+                    for &i in &scene.selected {
+                        scene.model.objects[i].translate_instances(d);
+                    }
+                    Ok(())
+                }) {
+                    self.message = e;
+                }
+            }
             "gizmo_move" => self.tool = Tool::Move,
             "gizmo_rotate" => self.tool = Tool::Rotate,
             "gizmo_scale" => self.tool = Tool::Scale,
@@ -258,6 +315,7 @@ impl App {
                 let current = self.editor.scene.current;
                 match self.editor.command(id) {
                     Ok(()) => {
+                        self.view = None;
                         self.fit |= current != self.editor.scene.current || matches!(id, "new_project" | "arrange");
                         self.home = false;
                         self.preview.leave_file();
@@ -290,6 +348,7 @@ impl App {
                 }
                 if title == "View" {
                     ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective"));
+                    ui.checkbox(&mut self.prepare.zoom_to_mouse, self.cat.tr("Zoom to mouse position"));
                 }
             },
         );
@@ -415,6 +474,8 @@ impl App {
                         .clicked()
                     {
                         self.editor.scene.current = i;
+                        self.editor.scene.selected.clear();
+                        self.view = None;
                         self.fit = true;
                     }
                 }
@@ -425,23 +486,17 @@ impl App {
                 {
                     self.action("add_plate", ctx);
                 }
-            });
-            ui.separator();
-            ui.strong(self.tr("Objects"));
-            ScrollArea::vertical().max_height(200.).show(ui, |ui| {
-                let s = &mut self.editor.scene;
-                for (i, o) in s.model.objects.iter().enumerate() {
-                    if ui.selectable_label(s.selected.contains(&i), &o.name).clicked() {
-                        if !ui.input(|i| i.modifiers.command) {
-                            s.selected.clear();
-                        }
-                        if !s.selected.insert(i) {
-                            s.selected.remove(&i);
-                        }
-                        self.view = None;
+                for (id, label) in
+                    [("arrange_plate", "Arrange"), ("orient_plate", "Auto orient"), ("delete_plate", "Delete plate")]
+                {
+                    if ui.add_enabled(self.enabled(id), Button::new(self.tr(label))).clicked() {
+                        self.action(id, ctx);
                     }
                 }
             });
+            ui.separator();
+            ui.strong(self.tr("Objects"));
+            self.objects(ui);
             ui.separator();
             if !self.editor.scene.selected.is_empty() {
                 let tool = self.tool;
@@ -463,6 +518,10 @@ impl App {
                     let mut next = v;
                     let response =
                         ui.add(DragValue::new(&mut next).speed(0.2).prefix(format!("{label}   ")).suffix(unit));
+                    #[cfg(test)]
+                    if axis == 0 {
+                        self.prepare.x_field = Some(response.id);
+                    }
                     if response.changed()
                         && let Err(e) = self.editor.transform(tool, axis, next - v, response.dragged())
                     {
@@ -504,7 +563,8 @@ impl App {
         }
         let scene = &mut self.editor.scene;
         let [w, h, _] = scene.plates.size;
-        let fit = 0.7 * (rect.width() as f64 / w).min(rect.height() as f64 / h);
+        let size = V2::new(rect.width(), rect.height());
+        let fit = self.camera.fit_box(size, Vec3::new(w as f32, h as f32, 0.));
         let cam = &mut self.camera;
         if self.fit {
             cam.target = Vec3::from_array(scene.center().map(|x| x as f32));
@@ -517,14 +577,22 @@ impl App {
         }
         self.previous_fit = Some(fit);
         let d = r.drag_delta();
-        if r.dragged_by(PointerButton::Primary) {
+        if r.drag_started_by(PointerButton::Primary) && ui.input(|i| i.modifiers.shift) {
+            self.prepare.start = ui.input(|i| i.pointer.press_origin());
+        }
+        if self.prepare.start.is_none() && r.dragged_by(PointerButton::Primary) {
             cam.yaw += d.x * 0.5;
             cam.zenith = (cam.zenith + d.y * 0.5).clamp(0., 180.);
-        } else if r.dragged() {
+        } else if self.prepare.start.is_none() && r.dragged() {
             cam.pan(d.x, d.y);
         }
         if r.hovered() {
-            cam.wheel(ui.input(|i| i.raw_scroll_delta.y) as f64 / 40., 0.2 * fit);
+            let offset = if self.prepare.zoom_to_mouse {
+                r.hover_pos().unwrap_or(rect.center()) - rect.center()
+            } else {
+                Vec2::ZERO
+            };
+            cam.wheel_at(ui.input(|i| i.raw_scroll_delta.y) as f64 / 40., 0.2 * fit, V2::new(offset.x, offset.y));
         }
         let m = cam.matrix(V2::new(rect.width(), rect.height()));
         if r.clicked()
@@ -548,18 +616,50 @@ impl App {
         );
         if let Some(rs) = rs {
             if self.view.as_ref().is_none_or(|v| v.revision != self.editor.revision) {
-                self.view = Some(Arc::new(render::View::new(rs, scene, self.editor.revision)));
+                self.view = Some(Arc::new(render::View::new(rs, scene, self.editor.revision, self.prepare.wireframe)));
             }
             if let Some(view) = &self.view {
                 view.paint(rs, ui.painter(), rect, m);
             }
         }
+        let project = |p| {
+            let q = m.project_point3(p);
+            rect.center() + vec2(q.x, -q.y) * rect.size() * 0.5
+        };
+        if self.prepare.labels {
+            for o in &scene.model.objects {
+                let center = Vec3::from_array(o.bounding_box_exact().center().map(|x| x as f32));
+                let pos = project(center);
+                let painter = ui.painter_at(rect);
+                let galley = painter.layout_no_wrap(o.name.clone(), FontId::proportional(14.), Color32::WHITE);
+                let label = Rect::from_center_size(pos, galley.size());
+                painter.rect_filled(label.expand(4.), 3., Color32::from_black_alpha(196));
+                painter.galley(label.min, galley, Color32::WHITE);
+            }
+        }
+        if let Some(start) = self.prepare.start {
+            if let Some(pos) = r.interact_pointer_pos() {
+                let bounds = Rect::from_two_pos(start, pos).intersect(rect);
+                ui.painter().rect_stroke(
+                    bounds,
+                    0.,
+                    Stroke::new(1.5, Color32::from_rgb(0, 150, 136)),
+                    StrokeKind::Inside,
+                );
+                if r.drag_stopped() {
+                    let a = (bounds.min - rect.center()) / rect.size() * 2.;
+                    let b = (bounds.max - rect.center()) / rect.size() * 2.;
+                    prepare::select_rect(scene, m, V2::new(a.x, -b.y), V2::new(b.x, -a.y));
+                    self.view = None;
+                }
+            }
+            if !ui.input(|i| i.pointer.primary_down()) {
+                self.prepare.start = None;
+            }
+        }
         if let Some(&i) = scene.selected.first() {
-            let center = Vec3::from_array(scene.model.objects[i].bounding_box_exact().center().map(|x| x as f32));
-            let project = |p| {
-                let q = m.project_point3(p);
-                rect.center() + vec2(q.x, -q.y) * rect.size() * 0.5
-            };
+            let bounds = scene.model.objects[i].bounding_box_exact();
+            let center = Vec3::from_array(bounds.center().map(|x| x as f32));
             let start = project(center);
             let mut edit = None;
             for (axis, color) in [Color32::RED, Color32::from_rgb(29, 165, 65), Color32::BLUE].into_iter().enumerate() {
@@ -568,7 +668,8 @@ impl App {
                     continue;
                 }
                 let unit = direction.normalized();
-                let end = start + unit * 72.;
+                let end =
+                    project(center + Vec3::AXES[axis] * (bounds.size()[axis] as f32 * 0.5 + 20. / cam.zoom as f32));
                 let handle =
                     ui.interact(Rect::from_center_size(end, Vec2::splat(20.)), Id::new(("axis", axis)), Sense::drag());
                 let painter = ui.painter_at(rect);
@@ -646,22 +747,20 @@ impl App {
             && !self.files.modal()
             && !self.keys
         {
-            if !self.home && ctx.input(|i| i.key_pressed(Key::Tab)) {
-                self.preview.active = !self.preview.active;
-            }
             for (id, _, chord) in shortcuts().filter(|r| !r.2.is_empty()) {
                 if !self.enabled(id) {
                     continue;
                 }
-                let key = chord.rsplit('+').next().unwrap_or_default();
-                let Some(key) = Key::from_name(if key == "DELETE" { "Delete" } else { key }) else { continue };
+                let Some(key) = prepare::shortcut(chord) else { continue };
                 if ctx.input(|i| {
                     i.events.iter().any(|event| {
+                        matches!((id,event),("copy",Event::Copy)|("cut",Event::Cut)|("paste",Event::Paste(_))) ||
                         matches!(event,Event::Key{key:pressed,pressed:true,modifiers,..}
-                        if *pressed==key && modifiers.command==chord.contains("Ctrl")
-                        && (key==Key::Questionmark||modifiers.shift==chord.contains("Shift"))&&!modifiers.alt)
+                        if *pressed==key && (id.starts_with("move_selection_")||modifiers.command==chord.contains("Ctrl"))
+                        && (id.starts_with("move_selection_")||matches!(key,Key::Questionmark|Key::Plus)||modifiers.shift==chord.contains("Shift"))&&!modifiers.alt)
                     })
                 }) {
+                    if key==Key::Tab {ctx.memory_mut(|m|m.move_focus(FocusDirection::None));}
                     self.action(id, ctx);
                     break;
                 }
@@ -698,7 +797,7 @@ impl App {
                 });
             });
         }
-        if !self.home && !self.preview.active {
+        if !self.home && !self.preview.active && !self.prepare.collapsed {
             self.side(ctx);
         }
         CentralPanel::default().show(ctx, |ui| {
@@ -732,6 +831,11 @@ impl App {
             });
         });
         self.keys = open;
+        Window::new(self.tr("Preferences")).open(&mut self.prepare.preferences).show(ctx, |ui| {
+            ui.checkbox(&mut self.dark, self.cat.tr("Dark mode"));
+            ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective"));
+            ui.checkbox(&mut self.prepare.zoom_to_mouse, self.cat.tr("Zoom to mouse position"));
+        });
         self.file_dialogs(ctx);
     }
 }
@@ -770,6 +874,23 @@ mod tests {
             let _ = ctx.run(RawInput { events, modifiers, ..Default::default() }, |ctx| app.draw(ctx, None));
             assert!(app.message.is_empty(), "{}", app.message);
         };
+        key(&mut app, Key::ArrowLeft, Modifiers::NONE);
+        assert_eq!(app.editor.scene.model.bounding_box_exact().center()[0], original.center()[0] - 10.);
+        key(&mut app, Key::ArrowRight, Modifiers::SHIFT);
+        assert_eq!(app.editor.scene.model.bounding_box_exact().center()[0], original.center()[0] - 9.);
+        for _ in 0..2 {
+            key(&mut app, Key::Z, Modifiers::COMMAND);
+        }
+        key(&mut app, Key::Plus, Modifiers::NONE);
+        assert_eq!(app.editor.scene.model.objects[0].instances.len(), 2);
+        key(&mut app, Key::Minus, Modifiers::NONE);
+        assert_eq!(app.editor.scene.model.objects[0].instances.len(), 1);
+        key(&mut app, Key::E, Modifiers::COMMAND);
+        assert!(app.prepare.labels);
+        key(&mut app, Key::Tab, Modifiers::SHIFT);
+        assert!(app.prepare.collapsed && !app.preview.active);
+        key(&mut app, Key::Tab, Modifiers::SHIFT);
+        assert!(!app.prepare.collapsed);
         key(&mut app, Key::C, Modifiers::COMMAND);
         key(&mut app, Key::V, Modifiers::COMMAND);
         assert_eq!(app.editor.scene.model.objects.len(), 2);
@@ -855,8 +976,11 @@ mod drag_tests {
             };
             let _ = ctx.run(raw, |ctx| app.draw(ctx, None));
         };
-        for pos in [pos2(40., 171.), pos2(871., 402.)] {
+        frame(&mut app, vec![]);
+        for id in [app.prepare.x_field.unwrap(), Id::new(("axis", 0usize))] {
             frame(&mut app, vec![]);
+            frame(&mut app, vec![]);
+            let pos = ctx.read_response(id).expect("visible field or handle").rect.center();
             frame(&mut app, vec![Event::PointerMoved(pos)]);
             let button = |pos, pressed| Event::PointerButton {
                 pos,
