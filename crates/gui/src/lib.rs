@@ -14,15 +14,20 @@ mod files;
 mod gizmo;
 mod import;
 mod job;
+mod layers;
 mod links;
 mod logging;
 mod migrate;
+mod mode;
 mod notifications;
+mod nozzles;
 mod pages;
+mod plate_controls;
 pub use links::is_link;
 mod object_rules;
 mod operations;
 mod painting;
+mod parameters;
 mod plugins;
 mod preferences;
 mod prepare;
@@ -103,6 +108,7 @@ pub fn run_with_lan(root: &Path, inputs: &[String], data: &str, lan: Option<LanS
                 root.display(),
                 app.desktop.path.as_deref().unwrap_or(Path::new("")).display()
             );
+            app.settings.mode = app.desktop.effective_mode();
             app.preview.apply_preferences(&app.desktop);
             app.dark = app.desktop.flag("dark_color_mode");
             app.camera.perspective = app.desktop.flag("use_perspective_camera");
@@ -336,7 +342,8 @@ impl App {
         }
         matches!(
             id,
-            "preferences"
+            "reload_device_page"
+                | "preferences"
                 | "search"
                 | "open_project"
                 | "import_model"
@@ -405,6 +412,7 @@ impl App {
                 self.home = false;
                 self.settings.focus_search = true;
             }
+            "reload_device_page" => self.device(ctx),
             "preferences" => self.desktop.preferences = true,
             "keyboard_shortcuts" => self.keys = true,
             "slice_plate" | "slice_all" => match std::env::current_exe() {

@@ -271,6 +271,9 @@ impl App {
             if key == "max_recent_count" {
                 d.limit_history();
             }
+            if key == "developer_mode" {
+                self.settings.mode = d.effective_mode();
+            }
             if key.starts_with("preview_") {
                 self.preview.apply_preferences(d)
             }
