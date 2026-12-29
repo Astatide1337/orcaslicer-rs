@@ -170,6 +170,10 @@ impl App {
     pub fn start_profiles(&mut self, explicit: &str) -> Result<()> {
         let data = data_dir(explicit).ok_or("Missing user data directory")?;
         self.settings.profiles.data = Some(data.clone());
+        let app = AppConfig::load(&data.join("OrcaSlicer.conf"))?;
+        if let Some(lang) = app.settings["app"]["language"].as_str().filter(|v| !v.is_empty()) {
+            self.cat = orca_i18n::Language::load(&self.root, lang)?;
+        }
         self.settings.restore(&data, &mut self.editor.scene)?;
         if let Some(b) = &self.settings.bundle {
             self.editor.scene.artwork = settings::artwork(&self.root, b, &self.editor.scene.config);
@@ -420,9 +424,9 @@ impl App {
                         let active = coll.edited.as_ref().is_some_and(|p| p.name == name)
                             && (kind != Kind::Filament || self.settings.profiles.filament == slot);
                         let text = if rows > 1 {
-                            format!("{} {}", self.cat.gettext(label), slot + 1)
+                            format!("{} {}", self.cat.tr(label), slot + 1)
                         } else {
-                            self.cat.gettext(label).into()
+                            self.cat.tr(label).into()
                         };
                         if ui.selectable_label(self.settings.tab == label && active, text).clicked() {
                             self.settings.tab = label;
@@ -478,7 +482,7 @@ impl App {
                             },
                         );
                         if let Some(p) = coll.edited.as_ref().filter(|_| active) {
-                            if ui.small_button("↓").on_hover_text(self.cat.gettext("Save preset as")).clicked() {
+                            if ui.small_button("↓").on_hover_text(self.cat.tr("Save preset as")).clicked() {
                                 modal = Some(Dialog::Save(
                                     kind,
                                     if p.vendor.is_some() { format!("{name} - Copy") } else { name.into() },
@@ -487,7 +491,7 @@ impl App {
                             }
                             if ui
                                 .add_enabled(p.vendor.is_none(), Button::new("×").small())
-                                .on_hover_text(self.cat.gettext("Delete preset"))
+                                .on_hover_text(self.cat.tr("Delete preset"))
                                 .clicked()
                             {
                                 modal = Some(Dialog::Delete(kind, name.into()));

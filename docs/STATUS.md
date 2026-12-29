@@ -187,3 +187,12 @@ The 12 upstream 3MF files and an official CLI export of `20mm_cube.obj` matched 
 The C++ writer iterates a map keyed by object pointers for model settings. It wrote object IDs 4, 7, 33 for OrcaSliced alone and 7, 4, 33 after other files. Rust uses model order. Strict archive comparison still counts these differences. The last run had eight such mismatches in 13 archives, an earlier run nine. All other entries matched and the differing records matched byte for byte when checked individually. With CPUs 0–2 and a virtual memory limit of 8,000,000 KiB, the two seeded BBS load, dump and save batches together took 0.784 s in Rust and 2.465 s in C++. These are whole-process timings including output and filesystem costs.
 
 Partial coverage includes plate statistics, embedded presets, text and emboss, backup recovery, version and substitution handling, malformed files and strategy combinations. The reader caps ZIP input and total uncompressed data at 256 MiB each and bounds XML nodes and component expansion. Restore uses sibling object archives and ignores external paths in origin.txt. Secure content, standalone SVG geometry, STEP, Draco, Assimp and SLA remain outside this unit. The C++ brim importer indexes four values per point without checking for a partial final group. Rust ignores that incomplete point.
+
+### Desktop translations
+
+`oracle/i18n/compare.py RESOURCES CPP RUST` matched 262,223 lookups in
+23 release dictionaries against GUI/I18N.hpp, including context and plural
+forms. Build catalog.cpp with ORCA_REFERENCE_WX=1 and reference_program.sh,
+and the Rust example with `cargo build -p orca-i18n --example catalog`.
+Unmatched dynamic messages remain in English. OS locale selection, numeric
+formatting and complex-script shaping have not been compared with wxWidgets.

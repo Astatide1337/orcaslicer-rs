@@ -60,7 +60,7 @@ impl App {
                     let mut rgb = [r, g, b];
                     if ui
                         .color_edit_button_srgb(&mut rgb)
-                        .on_hover_text(format!("{} {}", self.cat.gettext("Filament"), i + 1))
+                        .on_hover_text(format!("{} {}", self.cat.tr("Filament"), i + 1))
                         .changed()
                     {
                         *color = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]);
@@ -81,7 +81,7 @@ impl App {
                     }
                 }
             }
-            if ui.add_enabled(n > 1, Button::new(self.cat.gettext("Flushing volumes"))).clicked() {
+            if ui.add_enabled(n > 1, Button::new(self.cat.tr("Flushing volumes"))).clicked() {
                 self.settings.profiles.flush = true;
             }
         });
@@ -105,10 +105,10 @@ impl App {
             .unwrap_or_else(|| matrix.to_vec());
         let mut answer = None;
         Modal::new(Id::new("flush")).show(ctx, |ui| {
-            ui.heading(self.cat.gettext("Flushing volumes"));
+            ui.heading(self.cat.tr("Flushing volumes"));
             ScrollArea::both().max_height(430.).max_width(640.).show(ui, |ui| {
                 for (i, m) in values.chunks_exact_mut(n * n).enumerate() {
-                    ui.label(format!("{} {} (mm³)", self.cat.gettext("Extruder"), i + 1));
+                    ui.label(format!("{} {} (mm³)", self.cat.tr("Extruder"), i + 1));
                     Grid::new(("matrix", i)).show(ui, |ui| {
                         ui.label("↘");
                         for j in 0..n {
@@ -126,10 +126,10 @@ impl App {
                 }
             });
             ui.horizontal(|ui| {
-                if ui.button(self.cat.gettext("OK")).clicked() {
+                if ui.button(self.cat.tr("OK")).clicked() {
                     answer = Some(true);
                 }
-                if ui.button(self.cat.gettext("Cancel")).clicked() {
+                if ui.button(self.cat.tr("Cancel")).clicked() {
                     answer = Some(false);
                 }
             });

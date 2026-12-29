@@ -18,8 +18,8 @@ mod update;
 mod widgets;
 
 use eframe::{egui::*, egui_wgpu::RenderState};
-use gettext_rs::Catalog;
 use glam::{Vec2 as V2, Vec3};
+use orca_i18n::Language;
 use scene::{Editor, Tool};
 use std::{
     collections::HashMap,
@@ -68,9 +68,8 @@ fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str, &'static str
 struct App {
     root: PathBuf,
     icons: HashMap<String, ImageSource<'static>>,
-    lang: String,
-    languages: Vec<String>,
-    cat: Catalog,
+    languages: Vec<(&'static str, &'static str)>,
+    cat: Language,
     editor: Editor,
     job: Option<job::Job>,
     output: Option<((u64, usize), job::Output)>,
@@ -93,22 +92,13 @@ struct App {
 }
 impl App {
     fn new(root: &Path) -> Self {
-        let mut languages: Vec<_> = std::fs::read_dir(root.join("i18n"))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| e.path().join("OrcaSlicer.mo").is_file())
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect();
-        languages.push("en".into());
-        languages.sort();
-        languages.dedup();
+        let languages = orca_i18n::available(root);
+        let cat = Language::load(root, &orca_i18n::system()).unwrap_or_else(|_| Language::load(root, "en").unwrap());
         Self {
             root: root.to_owned(),
             icons: Default::default(),
-            lang: "en".into(),
             languages,
-            cat: Catalog::empty(),
+            cat,
             editor: Editor::default(),
             job: None,
             output: None,
@@ -131,7 +121,7 @@ impl App {
         }
     }
     fn tr(&self, msg: &str) -> String {
-        self.cat.gettext(msg).to_owned()
+        self.cat.tr(msg).to_owned()
     }
     fn icon(&mut self, name: &str) -> Option<Image<'static>> {
         if !self.icons.contains_key(name) {
@@ -261,19 +251,22 @@ impl App {
         }
     }
     fn menu(&mut self, ui: &mut Ui, title: &str, ids: &[&str]) {
-        ui.menu_button(self.tr(title), |ui| {
-            for &id in ids {
-                if let Some((id, label, key)) = shortcuts().find(|row| row.0 == id)
-                    && ui.add_enabled(self.enabled(id), Button::new(self.tr(label)).shortcut_text(key)).clicked()
-                {
-                    self.action(id, ui.ctx());
-                    ui.close();
+        ui.menu_button(
+            if title == "Edit" { self.cat.context("Menu", title).to_owned() } else { self.tr(title) },
+            |ui| {
+                for &id in ids {
+                    if let Some((id, label, key)) = shortcuts().find(|row| row.0 == id)
+                        && ui.add_enabled(self.enabled(id), Button::new(self.tr(label)).shortcut_text(key)).clicked()
+                    {
+                        self.action(id, ui.ctx());
+                        ui.close();
+                    }
                 }
-            }
-            if title == "View" {
-                ui.checkbox(&mut self.camera.perspective, "Perspective");
-            }
-        });
+                if title == "View" {
+                    ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective"));
+                }
+            },
+        );
     }
     fn top(&mut self, ctx: &Context) {
         TopBottomPanel::top("menu").show(ctx, |ui| {
@@ -315,19 +308,13 @@ impl App {
                     ],
                 );
                 ui.menu_button(self.tr("Preferences"), |ui| {
-                    let dark = self.tr("Dark mode");
+                    let dark = self.tr("Enable dark Mode");
                     ui.checkbox(&mut self.dark, dark);
-                    for lang in &self.languages {
-                        if ui.selectable_label(self.lang == *lang, lang).clicked() {
-                            let f = self.root.join("i18n").join(lang).join("OrcaSlicer.mo");
-                            if lang == "en" {
-                                self.cat = Catalog::empty();
-                                self.lang.clone_from(lang);
-                            } else if let Some(c) = std::fs::File::open(f).ok().and_then(|f| Catalog::parse(f).ok()) {
-                                self.lang.clone_from(lang);
-                                self.cat = c;
-                            } else {
-                                self.message = format!("Cannot load catalogue {lang}");
+                    for &(lang, name) in &self.languages {
+                        if ui.selectable_label(self.cat.code == lang, name).clicked() {
+                            match Language::load(&self.root, lang) {
+                                Ok(cat) => self.cat = cat,
+                                Err(e) => self.message = e,
                             }
                             ui.close();
                         }
@@ -466,7 +453,7 @@ impl App {
             for (id, name, icon) in [
                 ("import_model", "Add", "open"),
                 ("add_plate", "Add plate", "add_plate"),
-                ("orient", "Auto orient", "orient"),
+                ("orient", "Auto orientation", "orient"),
                 ("arrange", "Arrange", "arrange"),
                 ("gizmo_move", "Move", "move"),
                 ("gizmo_rotate", "Rotate", "rotate"),
@@ -590,7 +577,7 @@ impl App {
                 } else {
                     match result {
                         Ok(output) => {
-                            self.message = format!("Slicing completed. {}", output.warnings);
+                            self.message = format!("Slicing complete\n{}", output.warnings);
                             if !self.preview.external() {
                                 self.home = false;
                                 if let Err(e) = self.preview.sliced(&output, &self.editor) {
@@ -664,7 +651,7 @@ impl App {
             TopBottomPanel::bottom("progress").show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(if job.slicing { "Slicing plate…" } else { "Preparing project…" });
+                    ui.label(self.tr(if job.slicing { "Slicing" } else { "Preparing 3MF file..." }));
                 });
             });
             ctx.request_repaint_after(std::time::Duration::from_millis(80));
@@ -675,7 +662,7 @@ impl App {
                     if ui.button("×").clicked() {
                         self.message.clear();
                     }
-                    ui.label(&self.message);
+                    ui.label(self.message.split('\n').map(|line| self.cat.tr(line)).collect::<Vec<_>>().join("\n"));
                 });
             });
         }
@@ -716,7 +703,7 @@ impl App {
         if let Some(id) = self.dialog {
             let label = "Save";
             Window::new(self.tr(label)).collapsible(false).show(ctx, |ui| {
-                ui.label(if id == "export_sliced_file" { "G-code" } else { "3MF" });
+                ui.label(self.tr(if id == "export_sliced_file" { "G-code" } else { "3MF" }));
                 let response = ui.text_edit_singleline(&mut self.path);
                 if std::mem::take(&mut self.focus_path) {
                     response.request_focus();

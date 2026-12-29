@@ -4,11 +4,11 @@ use crate::{
     fields::{self, Change},
 };
 use eframe::egui::*;
-use gettext_rs::Catalog;
 use orca_config::{
     ConfigOption, Value,
     defs::{GuiType, OptionDef, PRINT_CONFIG},
 };
+use orca_i18n::Language;
 
 pub enum Edit {
     Text(String),
@@ -16,7 +16,7 @@ pub enum Edit {
     Reset(ConfigOption),
 }
 pub struct Field<'a> {
-    pub cat: &'a Catalog,
+    pub cat: &'a Language,
     pub def: &'static OptionDef,
     pub option: &'a ConfigOption,
     pub base: &'a ConfigOption,
@@ -28,13 +28,13 @@ impl Field<'_> {
     pub fn draw(&self, ui: &mut Ui, draft: &mut Option<(Id, String)>) -> Option<Edit> {
         let def = self.def;
         let original = fields::text(self.option, self.slot)?;
-        let label = self.cat.gettext(if def.label.is_empty() { def.key } else { def.label });
+        let label = self.cat.tr(if def.label.is_empty() { def.key } else { def.label });
         let mut commit = None;
         ui.horizontal(|ui| {
             let changed = fields::text(self.base, self.slot).as_ref() != Some(&original);
             if changed && !def.readonly {
                 let reset =
-                    ui.add(Button::new("").small().min_size(vec2(16., 16.))).on_hover_text(self.cat.gettext("Reset"));
+                    ui.add(Button::new("").small().min_size(vec2(16., 16.))).on_hover_text(self.cat.tr("Reset"));
                 let center = reset.rect.center();
                 let points = [(-6., -1.), (-2., -5.), (-2., -2.), (3., -2.), (5., 0.), (5., 3.), (3., 5.), (-2., 5.)];
                 ui.painter().add(Shape::line(
@@ -63,7 +63,7 @@ impl Field<'_> {
             ui.add_enabled_ui(!def.readonly && self.enabled, |ui| {
                 ui.add_sized([ui.available_width() * 0.46, 20.], Label::new(label).truncate()).on_hover_text(format!(
                     "{label}\n{}\n{}",
-                    self.cat.gettext(def.tooltip),
+                    self.cat.tr(def.tooltip),
                     def.key
                 ));
                 if matches!(self.option.value, Value::Bool(_) | Value::Bools(_)) && original != "nil" {
@@ -73,7 +73,7 @@ impl Field<'_> {
                     }
                 } else if !def.enum_values.is_empty() && matches!(self.option.value, Value::Enum(_) | Value::Enums(_)) {
                     let label = |i: usize| {
-                        self.cat.gettext(if self.single_gantry && i < 2 {
+                        self.cat.tr(if self.single_gantry && i < 2 {
                             ["Left", "Right"][i]
                         } else {
                             def.enum_labels.get(i).copied().unwrap_or(def.enum_values[i])
@@ -91,7 +91,7 @@ impl Field<'_> {
                         }
                     });
                 } else if def.is_code || def.multiline {
-                    if ui.button(self.cat.gettext("Edit")).on_hover_text(&original).clicked() {
+                    if ui.button(self.cat.tr("Edit")).on_hover_text(&original).clicked() {
                         commit = Some(Edit::Code(original));
                     }
                 } else if def.gui_type == GuiType::Color || def.key.ends_with("_colour") {
@@ -131,7 +131,7 @@ impl Field<'_> {
                             }));
                         }
                     } else {
-                        ui.small(self.cat.gettext(def.sidetext));
+                        ui.small(self.cat.tr(def.sidetext));
                     }
                 }
             });
