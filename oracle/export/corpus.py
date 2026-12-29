@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS [tree|timelapse|belt|nozzles|bambu|bambu-nozzles|mixed|mixed-bambu|mixed-nozzles|dynamic|exclusion|detour|reach|sequential|imex[-MODE]]]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
+"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS [tree|timelapse|belt|nozzles|bambu|bambu-nozzles|mixed|mixed-bambu|mixed-nozzles|dynamic|exclusion|detour|reach|sequential|bambu-extra|imex[-MODE]]]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
 import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import shutil, json, os, random, subprocess, sys, time, glob
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import overrides
@@ -11,11 +11,11 @@ here = os.environ.get('ORCA_ORACLE_CACHE', os.path.expanduser('~/.cache/orcaslic
 models = [m for m in sorted(glob.glob(root + '/reference/tests/data/*.obj'))]
 belt = sys.argv[8:] == ['belt']
 mode = sys.argv[8] if len(sys.argv) > 8 else ''; mixed = mode.startswith('mixed')
-nozzles = mode in ('nozzles', 'bambu-nozzles', 'mixed-nozzles', 'dynamic', 'reach')
-bambu = mode in ('bambu', 'bambu-nozzles', 'mixed-bambu', 'mixed-nozzles', 'dynamic', 'reach')
+nozzles = mode in ('nozzles', 'bambu-nozzles', 'mixed-nozzles', 'dynamic', 'reach', 'bambu-extra')
+bambu = mode in ('bambu', 'bambu-nozzles', 'mixed-bambu', 'mixed-nozzles', 'dynamic', 'reach', 'bambu-extra')
 trees = sys.argv[8:] == ['tree']
 imex, _, imex_mode = mode.partition('-')
-if mode in ('exclusion', 'detour', 'reach', 'sequential') or imex == 'imex':
+if mode in ('exclusion', 'detour', 'reach', 'sequential', 'bambu-extra') or imex == 'imex':
     models = [m for m in models if os.path.basename(m) in
               ('2x20x10.obj', 'small_dorito.obj', 'pyramid.obj', '20mm_cube.obj')]
 if trees:
@@ -145,6 +145,17 @@ def case(n):
             choices = get(ms, m, 'imex_mode_names')
             c['options'].update(imex_parallel_mode=imex_mode or rng.choice(choices),
                 enable_pressure_advance=rng.choice('01'), pressure_advance='0.036')
+        if mode == 'bambu-extra':
+            # There are no shipping BBL profiles with >2 extruders. Expand
+            # a real profile and supply a complete purge matrix per head.
+            heads = rng.choice([3, 4])
+            diameter = get(ms, m, 'nozzle_diameter')[0]
+            c['options'].update(nozzle_diameter=','.join([diameter] * heads),
+                extruder_max_nozzle_count=','.join(['1'] * heads),
+                flush_multiplier=','.join(['1'] * heads),
+                flush_volumes_matrix=','.join('0' if i == j else str(rng.choice([80, 150, 280]))
+                    for _ in range(heads) for i in range(filaments) for j in range(filaments)),
+                filament_map_mode='Auto For Flush')
         if mode == 'sequential':
             c['options'].update(print_sequence='by object', extruder_clearance_radius='20',
                 extruder_clearance_height_to_rod='400', extruder_clearance_height_to_lid='400')
@@ -194,6 +205,10 @@ def hidden(c):
     for k in ('farthest_point_timelapse', 'support_fast_purge_mode', 'deretract_speed_extruder_change', 'flush_multiplier_fast'):
         if (v := get(ms, own, k)) is not None: out[k] = ','.join(v) if isinstance(v, list) else v
     out.update({k: v for k, v in c['options'].items() if k in out or k in ('farthest_point_timelapse', 'enable_filament_dynamic_map', 'has_filament_switcher')})
+    if mode == 'bambu-extra':
+        # BBL writes the resolved formula in the G-code. An inherited
+        # machine default can differ from the value used by the process.
+        del out['bed_temperature_formula']
     if imex == 'imex':
         for key in ('is_imex', 'imex_gantry_count', 'imex_tools_per_gantry', 'imex_tool_layout',
                     'imex_nozzle_clearance_x', 'imex_nozzle_clearance_y', 'imex_mode_names',
