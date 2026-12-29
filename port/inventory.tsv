@@ -1,5 +1,5 @@
 path	loc	status	rust	evidence
-src/OrcaSlicer.cpp	8677	partial	crates/cli,crates/plates/src/arrangement.rs	oracle/cli/slice.py,oracle/cli/options.py,oracle/arrange/step.sh,oracle/cli/arrange.py,oracle/platforms/check.sh,oracle/platforms/compare.py
+src/OrcaSlicer.cpp	8677	partial	crates/cli,crates/plates/src/arrangement.rs	oracle/cli/slice.py,oracle/cli/options.py,oracle/arrange/step.sh,oracle/cli/arrange.py,oracle/platforms/check.sh,oracle/platforms/compare.py; oracle/cli/slicedata.py
 src/OrcaSlicer.hpp	99	todo		
 src/OrcaSlicer_app_msvc.cpp	321	todo		
 src/dev-utils/BaseException.cpp	412	todo		
@@ -288,7 +288,7 @@ src/libslic3r/GCode/ExclusionVolumeTravelAvoidance.hpp	78	partial	crates/export/
 src/libslic3r/GCode/ExtrusionProcessor.hpp	718	partial	crates/slicer/src/print/curled.rs	oracle/curled/run.sh
 src/libslic3r/GCode/FanMover.cpp	550	ported	crates/gcode/src/fan.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/FanMover.hpp	107	ported	crates/gcode/src/fan.rs	oracle/gcode/run.sh
-src/libslic3r/GCode/GCodeProcessor.cpp	8595	partial	crates/gcode/src/processor	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics
+src/libslic3r/GCode/GCodeProcessor.cpp	8595	partial	crates/gcode/src/processor	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics; oracle/cli/slicedata.py
 src/libslic3r/GCode/GCodeProcessor.hpp	1818	partial	crates/gcode/src/processor	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics
 src/libslic3r/GCode/GCodeStatistics.cpp	200	ported	crates/gcode/src/statistics.rs	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics
 src/libslic3r/GCode/GCodeStatistics.hpp	16	ported	crates/gcode/src/statistics.rs	oracle/gcode/run.sh; oracle/cli/options.py 3 statistics
@@ -458,7 +458,7 @@ src/libslic3r/PresetCacheFormat.cpp	666	partial	crates/presets	oracle/presets/op
 src/libslic3r/PresetCacheFormat.hpp	213	partial	crates/presets	oracle/presets/opc.sh
 src/libslic3r/PrincipalComponents2D.cpp	146	partial	crates/perimeters	oracle/bridge/run.sh
 src/libslic3r/PrincipalComponents2D.hpp	23	partial	crates/perimeters	oracle/bridge/run.sh
-src/libslic3r/Print.cpp	7343	partial	crates/export/src/plate.rs	oracle/export/compare.py s7; first-layer islands, brims and skirts
+src/libslic3r/Print.cpp	7343	partial	crates/export/src/plate.rs,crates/cli/src/cache.rs	oracle/export/compare.py s7; first-layer islands, brims and skirts; oracle/cli/slicedata.py
 src/libslic3r/Print.hpp	1701	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/PrintApply.cpp	2341	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/PrintBase.cpp	171	partial	crates/export/src/placeholders.rs	oracle/cli/arrange.py 715 1 1 15

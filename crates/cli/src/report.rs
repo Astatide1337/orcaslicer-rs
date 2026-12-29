@@ -36,6 +36,8 @@ codes! {
     NO_SUITABLE_OBJECTS = -50, "The plate has nothing to slice: it is empty, or no object on it is both printable and fully inside the print volume.";
     VALIDATE_ERROR = -51, "There are some incorrect slicing parameters in the 3mf. Please verify the slicing of all plates in Orca Slicer before uploading.";
     OBJECTS_PARTLY_INSIDE = -52, "Some objects are located over the boundary of the heated bed.";
+    EXPORT_CACHE_DIRECTORY_CREATE_FAILED = -53, "Failed creating directory when exporting cache data.";
+    EXPORT_CACHE_WRITE_FAILED = -54, "Failed exporting cache data.";
     SLICING_TIME_EXCEEDS_LIMIT = -58, "Slicing time of a certain plate exceeds the limit. Please simplify the model or use a larger slicing layer height.";
     TRIANGLE_COUNT_EXCEEDS_LIMIT = -59, "Triangle count of single plate exceeds the limit. Please simplify the model and try to upload again.";
     NO_SUITABLE_OBJECTS_AFTER_SKIP = -60, "No printable objects to slice after skipping.";

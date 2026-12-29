@@ -264,6 +264,7 @@ pub fn write(
         plate.settings.insert("gcode_file".into(), format!("Metadata/plate_{}.gcode", i + 1));
     }
     let chosen = run.chosen() as usize;
+    run.pipe.progress(94, "Generate thumbnails");
     let mut parts = pictures(&source, changes, chosen, &mut plates);
     parts.extend(source.parts.into_iter().filter(|(name, _)| name.starts_with("Auxiliaries/")));
 
@@ -275,6 +276,7 @@ pub fn write(
         new_metadata.extend((!version.is_empty()).then(|| ("MakerLabVersion".into(), version.into())));
     }
     new_metadata.extend(run.list("metadata_name").into_iter().zip(run.list("metadata_value")));
+    run.pipe.progress(97, "Exporting 3mf");
     let mut project = Project {
         model,
         config,

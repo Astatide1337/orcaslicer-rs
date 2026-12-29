@@ -2181,6 +2181,7 @@ dependencies = [
 name = "orca-cli"
 version = "2.5.5"
 dependencies = [
+ "libc",
  "orca-arrange",
  "orca-config",
  "orca-export",
@@ -2193,6 +2194,7 @@ dependencies = [
  "orca-presets",
  "orca-project",
  "orca-slicer",
+ "orca-toolpath",
  "serde",
  "serde_json",
  "url",
