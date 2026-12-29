@@ -35,8 +35,8 @@ impl Extrusion {
     ) {
         let Some(bundle) = bundle.filter(|_| !s.supports_modern_calibration) else { return };
         let trays = mapping::trays(s);
-        let trays = trays.iter().filter(|t| (0..=3).contains(&t.ams) && (0..4).contains(&t.slot));
-        let now_running = matches!(s.print_state.as_str(), "RUNNING" | "PREPARE" | "PAUSE");
+        let trays = trays.iter().filter(|t| (0..=253).contains(&t.ams) && (0..4).contains(&t.slot));
+        let now_running = matches!(s.print_state.as_str(), "RUNNING" | "PREPARE" | "PAUSE" | "SLICING");
         let recipe =
             s.job.get("gcode_file").and_then(|v| v.as_str()).is_some_and(|name| name.contains("extrusion_cali"));
         let starting = self.started.is_some_and(|start| start.elapsed() < Duration::from_secs(20));

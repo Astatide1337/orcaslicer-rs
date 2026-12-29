@@ -106,7 +106,11 @@ impl LanControlsStatus {
         let extruder = &print["device"]["extruder"];
         if let Some(info) = extruder["info"]
             .as_array()
-            .and_then(|rows| rows.iter().find(|row| row["id"] == extruder["state"] || (rows.len() == 1)))
+            .and_then(|rows| {
+                rows.iter().find(|row| {
+                    row["id"].as_i64() == extruder["state"].as_i64().map(|bits| (bits >> 4) & 15) || rows.len() == 1
+                })
+            })
             .and_then(|row| row["info"].as_i64())
         {
             self.external_filament = info & 2 != 0;
@@ -130,7 +134,7 @@ impl LanControlsStatus {
                 *value = print["ams"][key].as_bool().or(*value);
             }
         }
-        if let Some(flags) = print["home_flag"].as_u64() {
+        if let Some(flags) = print["home_flag"].as_i64() {
             self.air_print = (flags & (1 << 29) != 0 && self.ams_firmware["current_run_firmware_id"] != 1)
                 .then_some(flags & (1 << 28) != 0);
             if !self.modern && now >= self.read_until {

@@ -16,7 +16,7 @@ impl App {
         let mut open = true;
         let mut select = None;
         Window::new(self.cat.tr("Select Printer")).collapsible(false).open(&mut open).show(ui.ctx(), |ui| {
-            ui.add(egui::TextEdit::singleline(&mut search).hint_text(self.cat.tr("Search")));
+            ui.add(TextEdit::singleline(&mut search).hint_text(self.cat.tr("Search")));
             let query = search.trim().to_lowercase();
             ScrollArea::vertical().max_height(300.).show(ui, |ui| {
                 if let Some(current) = &self.monitor {

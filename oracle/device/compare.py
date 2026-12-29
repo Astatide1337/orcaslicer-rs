@@ -133,10 +133,11 @@ def cases(seed, count):
         tray = rng.choice([0, 3, 7, 15, 255])
         nozzle, bed = rng.randrange(180, 270), rng.randrange(35, 110)
         speed, k = rng.choice([9.4, 12.0, 24.3]), rng.choice([0.026, 0.1, 1.987])
-        yield {"sequence": rng.randrange(1 << 30), "messages": [], "control_packets": True,
+        yield {"sequence": rng.randrange(1 << 30), "messages": [{"print": {"command": "push_status", "gcode_state": "RUNNING"}}],
+               "control_packets": True,
                "discovery": {"dev_name": "Controls", "dev_id": "loopback-controls", "dev_ip": "127.0.0.1",
                              "dev_type": "C12", "dev_signal": "-42", "bind_state": "bound", "connect_type": "lan"},
-               "commands": [["fan_step", 1 + step % 3, step, True], ["fan_step", step % 7, step, False],
+               "commands": [["pause"], ["resume"], ["stop"], ["fan_step", 1 + step % 3, step, True], ["fan_step", step % 7, step, False],
                             *[["air_duct", *mode] for mode in modes],
                             ["ams_read", bool(step & 1), bool(step & 2), bool(step & 4)],
                             ["ams_refill", bool(step & 1)], ["ams_air_print", bool(step & 2)], ["ams_type", step % 2],
