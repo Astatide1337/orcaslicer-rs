@@ -1473,8 +1473,8 @@ src/slic3r/Utils/3DPrinterOS.hpp	83	todo
 src/slic3r/Utils/ASCIIFolding.cpp	1975	todo		
 src/slic3r/Utils/ASCIIFolding.hpp	19	todo		
 src/slic3r/Utils/AsioUtils.hpp	72	todo		
-src/slic3r/Utils/AstroBox.cpp	176	todo		
-src/slic3r/Utils/AstroBox.hpp	49	todo		
+src/slic3r/Utils/AstroBox.cpp	176	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/AstroBox.hpp	49	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/BBLCloudServiceAgent.cpp	954	todo		
 src/slic3r/Utils/BBLCloudServiceAgent.hpp	143	todo		
 src/slic3r/Utils/BBLNetworkPlugin.cpp	972	todo		
@@ -1499,10 +1499,10 @@ src/slic3r/Utils/CrealityPrint.cpp	749	todo
 src/slic3r/Utils/CrealityPrint.hpp	113	todo		
 src/slic3r/Utils/CrealityPrintAgent.cpp	568	todo		
 src/slic3r/Utils/CrealityPrintAgent.hpp	92	todo		
-src/slic3r/Utils/Duet.cpp	274	todo		
-src/slic3r/Utils/Duet.hpp	48	todo		
-src/slic3r/Utils/ESP3D.cpp	169	todo		
-src/slic3r/Utils/ESP3D.hpp	41	todo		
+src/slic3r/Utils/Duet.cpp	274	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/Duet.hpp	48	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/ESP3D.cpp	169	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/ESP3D.hpp	41	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ElegooLink.cpp	1309	todo		
 src/slic3r/Utils/ElegooLink.hpp	103	todo		
 src/slic3r/Utils/EmbossStyleManager.cpp	861	todo		
@@ -1513,29 +1513,29 @@ src/slic3r/Utils/FileTransferUtils.cpp	231	todo
 src/slic3r/Utils/FileTransferUtils.hpp	254	todo		
 src/slic3r/Utils/FixModelByCgal.cpp	118	todo		
 src/slic3r/Utils/FixModelByCgal.hpp	21	todo		
-src/slic3r/Utils/FlashAir.cpp	227	todo		
-src/slic3r/Utils/FlashAir.hpp	42	todo		
+src/slic3r/Utils/FlashAir.cpp	227	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/FlashAir.hpp	42	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Flashforge.cpp	711	todo		
 src/slic3r/Utils/Flashforge.hpp	80	todo		
 src/slic3r/Utils/FontConfigHelp.cpp	163	todo		
 src/slic3r/Utils/FontConfigHelp.hpp	26	todo		
 src/slic3r/Utils/HexFile.cpp	114	todo		
 src/slic3r/Utils/HexFile.hpp	35	todo		
-src/slic3r/Utils/Http.cpp	1066	todo		
-src/slic3r/Utils/Http.hpp	222	todo		
+src/slic3r/Utils/Http.cpp	1066	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/Http.hpp	222	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/ICameraSignalingChannel.hpp	39	todo		
 src/slic3r/Utils/ICloudServiceAgent.hpp	495	todo		
 src/slic3r/Utils/IPrinterAgent.hpp	499	todo		
 src/slic3r/Utils/InstanceID.cpp	212	todo		
 src/slic3r/Utils/InstanceID.hpp	20	todo		
-src/slic3r/Utils/MKS.cpp	141	todo		
-src/slic3r/Utils/MKS.hpp	40	todo		
+src/slic3r/Utils/MKS.cpp	141	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/MKS.hpp	40	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/MacDarkMode.hpp	31	todo		
 src/slic3r/Utils/MacDarkMode.mm	496	todo		
 src/slic3r/Utils/MeshInspect.cpp	67	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
 src/slic3r/Utils/MeshInspect.hpp	21	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
-src/slic3r/Utils/Moonraker.cpp	338	todo		
-src/slic3r/Utils/Moonraker.hpp	67	todo		
+src/slic3r/Utils/Moonraker.cpp	338	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/Moonraker.hpp	67	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/MoonrakerFilamentSources.hpp	44	todo		
 src/slic3r/Utils/MoonrakerPrinterAgent.cpp	2664	todo		
 src/slic3r/Utils/MoonrakerPrinterAgent.hpp	274	todo		
@@ -1543,10 +1543,10 @@ src/slic3r/Utils/NetworkAgent.cpp	1146	todo
 src/slic3r/Utils/NetworkAgent.hpp	234	todo		
 src/slic3r/Utils/NetworkAgentFactory.cpp	513	todo		
 src/slic3r/Utils/NetworkAgentFactory.hpp	201	todo		
-src/slic3r/Utils/Obico.cpp	220	todo		
-src/slic3r/Utils/Obico.hpp	51	todo		
-src/slic3r/Utils/OctoPrint.cpp	1176	todo		
-src/slic3r/Utils/OctoPrint.hpp	143	todo		
+src/slic3r/Utils/Obico.cpp	220	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/Obico.hpp	51	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/OctoPrint.cpp	1176	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/OctoPrint.hpp	143	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/OrcaCloudServiceAgent.cpp	3982	todo		
 src/slic3r/Utils/OrcaCloudServiceAgent.hpp	515	todo		
 src/slic3r/Utils/OrcaPrinterAgent.cpp	190	todo		
@@ -1555,8 +1555,8 @@ src/slic3r/Utils/PaintCLI.cpp	208	ported	crates/cli/src/inspect.rs	oracle/cli/op
 src/slic3r/Utils/PaintCLI.hpp	31	ported	crates/cli/src/inspect.rs	oracle/cli/options.py 3
 src/slic3r/Utils/PresetUpdater.cpp	1927	todo		
 src/slic3r/Utils/PresetUpdater.hpp	87	todo		
-src/slic3r/Utils/PrintHost.cpp	514	todo		
-src/slic3r/Utils/PrintHost.hpp	171	todo		
+src/slic3r/Utils/PrintHost.cpp	514	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/PrintHost.hpp	171	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/PrinterNetworkTypes.hpp	34	todo		
 src/slic3r/Utils/Process.cpp	167	todo		
 src/slic3r/Utils/Process.hpp	25	todo		
@@ -1564,8 +1564,8 @@ src/slic3r/Utils/QidiPrinterAgent.cpp	623	todo
 src/slic3r/Utils/QidiPrinterAgent.hpp	101	todo		
 src/slic3r/Utils/RaycastManager.cpp	395	todo		
 src/slic3r/Utils/RaycastManager.hpp	185	todo		
-src/slic3r/Utils/Repetier.cpp	297	todo		
-src/slic3r/Utils/Repetier.hpp	50	todo		
+src/slic3r/Utils/Repetier.cpp	297	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/Repetier.hpp	50	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/RetinaHelper.hpp	31	todo		
 src/slic3r/Utils/RetinaHelperImpl.mm	115	todo		
 src/slic3r/Utils/Serial.cpp	517	todo		
@@ -1576,8 +1576,8 @@ src/slic3r/Utils/SimplyPrint.cpp	522	todo
 src/slic3r/Utils/SimplyPrint.hpp	77	todo		
 src/slic3r/Utils/SnapmakerPrinterAgent.cpp	238	todo		
 src/slic3r/Utils/SnapmakerPrinterAgent.hpp	26	todo		
-src/slic3r/Utils/TCPConsole.cpp	221	todo		
-src/slic3r/Utils/TCPConsole.hpp	112	todo		
+src/slic3r/Utils/TCPConsole.cpp	221	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/TCPConsole.hpp	112	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/UltiMaker.cpp	666	todo		
 src/slic3r/Utils/UltiMaker.hpp	71	todo		
 src/slic3r/Utils/UndoRedo.cpp	1402	todo		

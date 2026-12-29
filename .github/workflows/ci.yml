@@ -13,3 +13,5 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --release
+      - run: cargo build --release -p orca-hosts --example host_replay
+      - run: python3 oracle/hosts/compare.py --rust target/release/examples/host_replay --tls

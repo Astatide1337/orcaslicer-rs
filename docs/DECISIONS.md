@@ -78,6 +78,9 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 - **Short purge tables** (`ToolOrdering.cpp`): with several nozzles and `flush_volumes_matrix` for fewer, the reference reads past the list. The port reports "Invalid tool or flush matrix dimensions".
 - **Small pictures of plates that are not square** (`bbs_3mf.cpp`): shrinking to 128×128 reads past the picture. The port stays inside.
 
+- **Print-host TLS and redirects** (`Utils/Http.cpp`). The original disables certificate and hostname verification by default, even when a CA file is supplied by the host. Rust verifies both and uses the explicit PEM file as the trust root when configured. The loopback oracle checked a matching certificate, an untrusted certificate, and a trusted certificate for the wrong address. Rust refuses redirects and ignores ambient proxy settings so the connection stays with the configured endpoint and print credentials cannot be forwarded to a redirect target or ambient proxy.
+- **Print-host filenames** (`Utils/Http.cpp`, `Duet.cpp`, `MKS.cpp`, `ESP3D.cpp`). Encode line breaks in quoted multipart filenames. The original sends them literally, which lets a filename affect part headers. The Rust start commands reject filename delimiters that could introduce an extra G-code argument or command. ESP3D's 8.3 name truncation ends on a UTF-8 character boundary.
+
 Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text, and `diff_ex` with two single polygons (`ClipperUtils.cpp`), which ignores its safety offset. `PrintObject::clip_fill_surfaces` is not ported: the constant `infill_only_where_needed` turns it off.
 
 ## 7. Known differences
@@ -89,6 +92,14 @@ For `--inspect-mesh`, compute each input hull before centering its float vertice
 The macro language and preset conditions use `orca-regex` on bytes, including empty matches between the bytes of a UTF-8 character. When converting a replacement back to a config string, invalid UTF-8 becomes U+FFFD. Boost keeps those bytes. The matcher uses Boost's complexity estimate but counts visits in its own instruction set. The exact failure threshold can differ. It also bounds the memory used by saved alternatives.
 
 `expand_expolygons` and `expand_merge_expolygons` of `RegionExpansion.cpp` are not ported: v2.5.5 never calls them.
+
+### Network print hosts
+
+The headless `PrintHost` trait takes an upload path, destination, settings and an observer for progress and info. The queue borrows no UI and leaves the source file owned by the submitting caller. It sends completion after the host acknowledges any post-upload action and reserves 100% for that completion. Upload cancellation is checked during body streaming and cannot interrupt a blocked response read. The optional deadline applies to each HTTP request. Generic transport and some malformed JSON messages still differ from the original's libcurl and Boost diagnostics. PrusaLink, Prusa Connect and SL1 accept API keys only so far. Repetier and Obico list parsing has further error paths to compare. The comparison covers cancellation before body transmission. Mid-upload cancellation, progress timing, redirects beyond refusal, and platform-specific connection behavior need more evidence.
+
+Duet legacy print and simulation percent-encode the double quote delimiters in the `rr_gcode` query. The original sends literal double quotes. All other compared Duet request targets and bodies matched. `oracle/hosts/run.sh --count 0 --duet` retains the strict comparison for these two open cases. FlashAir and MKS have Rust hosts, with C++ wire replay still pending. TCPConsole has a Rust loopback test. Serial and Bonjour/mDNS discovery are pending, as are UltiMaker, CrealityPrint, Flashforge, SimplyPrint, ElegooLink and 3DPrinterOS.
+
+The closed-source Bambu plug-in stays behind a vendor-provided implementation boundary. A future adapter takes the configured printer and its authenticated session plus the file, remote name and post-upload action. It reports transfer progress, cancellation and the final result through the same job interface. This crate supplies no Bambu transport, credentials, or plug-in loader.
 
 ### Warnings of the command line
 
