@@ -1664,7 +1664,7 @@ tests/fff_print/test_exclusion_volumes.cpp	885	todo
 tests/fff_print/test_extrusion_entity.cpp	242	todo		
 tests/fff_print/test_extrusion_processor.cpp	1105	todo		
 tests/fff_print/test_fan_mover.cpp	48	todo		
-tests/fff_print/test_fill.cpp	2802	todo		
+tests/fff_print/test_fill.cpp	2802	partial	crates/export/tests/upstream_fff/fill.rs	31 of 61 active scenarios, covering rotation, ironing, smoothing, basic spiral inset and endpoint joins.
 tests/fff_print/test_flow.cpp	108	todo		
 tests/fff_print/test_gcode.cpp	865	todo		
 tests/fff_print/test_gcode_processor.cpp	168	todo		
@@ -1678,11 +1678,11 @@ tests/fff_print/test_imex_mode_gcode.cpp	390	todo
 tests/fff_print/test_imex_slice_offset.cpp	495	todo		
 tests/fff_print/test_mixed_filament.cpp	410	todo		
 tests/fff_print/test_model.cpp	68	todo		
-tests/fff_print/test_multifilament.cpp	2686	todo		
+tests/fff_print/test_multifilament.cpp	2686	partial	crates/export/tests/upstream_fff/multifilament.rs	24 of 57 scenarios, covering feature tools, painted filament, temperature, maps and tower regressions.
 tests/fff_print/test_multimaterial_segmentation.cpp	90	todo		
 tests/fff_print/test_perimeters.cpp	1729	verified	crates/export/tests/upstream_fff/perimeters.rs	All 25 upstream scenarios compared with pinned fff_print_tests and run through Rust slicing and G-code export.
 tests/fff_print/test_precise_seam.cpp	1550	todo		
-tests/fff_print/test_print.cpp	3335	partial	crates/export/tests/upstream_fff.rs	78 upstream scenarios in 77 Rust tests. 11 C++-specific skips and 2 metadata scenarios open; see STATUS.md.
+tests/fff_print/test_print.cpp	3335	partial	crates/export/tests/upstream_fff.rs	Saved-project output name and renamed plate export added. Existing skips and the plate export-cache assertions are C++-specific.
 tests/fff_print/test_printobject.cpp	1073	todo		
 tests/fff_print/test_seam_placer.cpp	1590	todo		
 tests/fff_print/test_skirt_brim.cpp	1710	todo		
@@ -1790,7 +1790,7 @@ tests/libslic3r/test_stl.cpp	88	todo
 tests/libslic3r/test_texture_displacement.cpp	3538	todo		
 tests/libslic3r/test_texture_import.cpp	81	todo		
 tests/libslic3r/test_timeutils.cpp	53	todo		
-tests/libslic3r/test_toolordering_nozzle_group.cpp	1361	todo		
+tests/libslic3r/test_toolordering_nozzle_group.cpp	1361	partial	crates/export/tests/upstream_fff/tool_ordering.rs	20 of 32 scenarios, covering AMS selection, nozzle inventory, grouping and cyclic ordering.
 tests/libslic3r/test_triangle_selector.cpp	208	todo		
 tests/libslic3r/test_trianglemesh_slicer.cpp	56	todo		
 tests/libslic3r/test_utils.cpp	670	todo		

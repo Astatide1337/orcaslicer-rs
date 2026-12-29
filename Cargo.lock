@@ -2280,6 +2280,7 @@ dependencies = [
  "orca-calibration",
  "orca-clipper2",
  "orca-config",
+ "orca-fill",
  "orca-gcode",
  "orca-geometry",
  "orca-mesh",

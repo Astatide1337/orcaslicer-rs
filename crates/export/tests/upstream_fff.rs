@@ -1,4 +1,6 @@
 //! Scenarios from OrcaSlicer v2.5.5, tests/fff_print/test_print.cpp.
+//! Line 1120: Rust callers own completed exports. The C++ retained-file,
+//! finished flag and explicit export-step invalidation checks do not apply.
 
 use orca_arrange::{ArrangeParams, Bed, arrange_objects};
 use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule, option::Value};
@@ -234,6 +236,30 @@ fn validate(options: &[(&str, &str)], bambu: bool, count: usize) -> orca_slicer:
 
 const ACCELERATION: [(&str, &str); 2] =
     [("machine_max_acceleration_extruding", "100"), ("default_acceleration", "100000")];
+
+#[test]
+fn saved_project_basename_does_not_replace_first_object_name() {
+    let mut model = Model::default();
+    add_cube(&mut model, "WidgetPart", 0.);
+    let print = apply(model, settings(&[("filename_format", "{first_object_name}")]), false);
+    assert_eq!(orca_export::output_filename_with_base(&print, "SavedProject").unwrap(), "WidgetPart.gcode");
+}
+
+#[test]
+fn renamed_plate_reaches_gcode_when_exported_again() {
+    let config = settings(&[("machine_start_gcode", "; Plate {plate_name}")]);
+    let mut print = apply(arranged(cube(), &config), config, false);
+    print.settings.plate_name = "First".into();
+    let plate = plate::process_valid(&mut print, 0).unwrap();
+    let first = export(&print, &plate, 0).unwrap();
+    assert!(first.gcode.contains("; Plate First"));
+
+    print.settings.plate_name = "Second".into();
+    assert!(first.gcode.contains("; Plate First"));
+    let regenerated = export(&print, &plate, 0).unwrap();
+    assert!(regenerated.gcode.contains("; Plate Second"));
+    assert!(!regenerated.gcode.contains("; Plate First"));
+}
 
 #[test]
 fn independent_validation_warnings_stack() {
@@ -2150,3 +2176,10 @@ fn organic_support_blockers_follow_the_object_layers_above_a_raft() {
 
 #[path = "upstream_fff/perimeters.rs"]
 mod perimeters;
+
+#[path = "upstream_fff/fill.rs"]
+mod fill;
+#[path = "upstream_fff/multifilament.rs"]
+mod multifilament;
+#[path = "upstream_fff/tool_ordering.rs"]
+mod tool_ordering;

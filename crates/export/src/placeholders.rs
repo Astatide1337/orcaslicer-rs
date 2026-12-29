@@ -85,7 +85,16 @@ fn object_placeholders(print: &Print, config: &mut DynamicConfig) {
 /// `Print::output_filename` before the print is exported: the file name that the settings ask for.
 /// Numbers that the export finds are not known yet, so a template with them fails or keeps their names.
 pub fn output_filename(print: &Print) -> Result<String> {
-    let parser = parser_of(print);
+    output_filename_with_base(print, "")
+}
+
+/// Resolves the filename with a saved project's basename, when available.
+pub fn output_filename_with_base(print: &Print, filename_base: &str) -> Result<String> {
+    let mut parser = parser_of(print);
+    if !filename_base.is_empty() {
+        parser.config.insert("input_filename", Value::String(format!("{filename_base}.gcode")));
+        parser.config.insert("input_filename_base", Value::String(filename_base.into()));
+    }
     let mut known = DynamicConfig::default();
     for key in [
         "print_time",
@@ -109,7 +118,7 @@ pub fn output_filename(print: &Print) -> Result<String> {
     let nozzles = print.settings.config.nozzle_diameter.len() as i32;
     known.insert("num_filaments", Value::Int(nozzles));
     known.insert("num_extruders", Value::Int(nozzles));
-    known.insert("plate_name", Value::String(String::new()));
+    known.insert("plate_name", Value::String(print.settings.plate_name.clone()));
     known.insert("plate_number", Value::String(format!("{:02}", print.settings.plate_index + 1)));
     known.insert("model_name", Value::String(String::new()));
     let names = print.settings.full_config.strings("filament_settings_id").unwrap_or_default();
@@ -322,7 +331,7 @@ impl Exporter<'_> {
         for (key, value) in [
             ("bed_temperature_initial_layer_vector", ""),
             ("model_name", ""),
-            ("plate_name", ""),
+            ("plate_name", print.settings.plate_name.as_str()),
             ("imex_mode", self.imex.name.as_str()),
             ("imex_mode_gcode", self.imex.script.as_str()),
             ("plate_number", &plate_number),

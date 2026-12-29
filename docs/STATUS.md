@@ -132,7 +132,7 @@ The following `test_print.cpp` scenarios were skipped because their C++ APIs hav
 | 2746, 2785, 2819 | Selective support invalidation and retained travel-lift geometry | Rust replaces objects on apply, so the C++ selective regeneration state and its assertions do not apply. |
 | 3318 | Filament switcher invalidates tower and skirt steps | Rust clears and computes nozzle groups during apply and planning without step flags. |
 
-Two filename and plate metadata cases remain open. The Rust filename API has no saved-project basename argument (line 697), and the plate name placeholder has no rename and invalidation path (line 1120). The fill and multifilament suites remain pending.
+The same Rust suite covers the saved-project basename (line 697) and renamed plate G-code with reused toolpaths (line 1120). Rust callers retain completed exports, so the C++ export-cache state checks do not carry over. It also covers 31 of 61 active fill scenarios, 24 of 57 multifilament scenarios and 20 of 32 nozzle-grouping scenarios.
 
 `oracle/export/corpus.py SEED COUNT JOBS OPTIONS FILAMENTS TOWER OBJECTS [tree or timelapse]` slices upstream's test models with random shipped profiles, each with up to OPTIONS random changed settings, using the official binary. `oracle/export/compare.py PREFIX` slices the same models in Rust and compares every line except the one with the time of the export.
 
