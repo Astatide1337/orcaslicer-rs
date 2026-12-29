@@ -187,7 +187,7 @@ fn saved_edit_matches_cli() {
     let root = exe.parent().unwrap().parent().unwrap().join("resources");
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::new(&root);
-    app.desktop.path = Some(dir.path().join("OrcaSlicer.conf"));
+    assert!(app.desktop.start(dir.path(), &[]).unwrap());
     app.start_profiles().unwrap();
     app.settings.install(&mut app.desktop, &root, "BBL", "Bambu Lab A1 0.4 nozzle", &mut app.editor.scene).unwrap();
     app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
