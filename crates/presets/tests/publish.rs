@@ -71,8 +71,9 @@ fn metadata_survives_a_3mf() -> orca_presets::Result<()> {
     assert_eq!(values.float("layer_height"), Some(0.28));
     // The column that the author's printer uses, with the default in the others.
     assert_eq!(values.ints("nozzle_temperature"), Some(&[200, 220, 200][..]));
-    // A value with a line break stays with the author, and so does what was not selected.
-    assert!(!values.has("post_process") && !values.has("enable_support"));
+    // A line break travels escaped, and what was not selected stays with the author.
+    assert_eq!(values.strings("post_process"), Some(&["a\nb".to_owned()][..]));
+    assert!(!values.has("enable_support"));
     strip(&mut loaded.metadata);
     assert!(read(&loaded.metadata, &mut ctx).is_none() && loaded.metadata["Title"] == "Cube");
     Ok(())
