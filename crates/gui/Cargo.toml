@@ -26,3 +26,4 @@ tempfile = "3"
 serde_json.workspace = true
 resvg = { version = "0.45", default-features = false }
 orca-gcode-viewer = { path = "../gcode-viewer", features = ["desktop"] }
+orca-hosts = { path = "../hosts" }

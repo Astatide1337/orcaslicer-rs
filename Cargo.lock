@@ -2137,6 +2137,7 @@ dependencies = [
  "orca-arrange",
  "orca-config",
  "orca-gcode-viewer",
+ "orca-hosts",
  "orca-mesh",
  "orca-model",
  "orca-plates",
