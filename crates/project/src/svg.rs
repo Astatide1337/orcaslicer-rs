@@ -141,6 +141,37 @@ fn extrude(mut rings: Vec<Polygon>) -> Result<IndexedTriangleSet> {
     IndexedTriangleSet::new(vertices, faces).map_err(|_| bad())
 }
 
+/// Parses the XML and refuses oversized, deeply nested and unsupported documents.
+fn document(data: &[u8]) -> Result<usvg::roxmltree::Document<'_>> {
+    if data.len() > 8 << 20 {
+        return Err(bad());
+    }
+    let doc = xml(data)?;
+    if doc
+        .descendants()
+        .any(|n| matches!(n.tag_name().name(), "use" | "image" | "text") || n.ancestors().take(129).count() > 128)
+    {
+        return Err(bad());
+    }
+    Ok(doc)
+}
+
+/// Shared parser for model import and emboss. External resource resolution is disabled.
+pub fn parse_svg(data: &[u8]) -> Result<usvg::Tree> {
+    outlines(&document(data)?)
+}
+
+fn outlines(doc: &usvg::roxmltree::Document) -> Result<usvg::Tree> {
+    let options = usvg::Options {
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _| None),
+            resolve_string: Box::new(|_, _| None),
+        },
+        ..Default::default()
+    };
+    usvg::Tree::from_xmltree(doc, &options).map_err(|_| bad())
+}
+
 /// Geometry inspection also permits the approximate outline fallback.
 pub fn load_svg(path: &Path) -> Result<Model> {
     read_svg(path, false)
@@ -152,16 +183,7 @@ pub fn load_svg_exact(path: &Path) -> Result<Model> {
 fn read_svg(path: &Path, strict: bool) -> Result<Model> {
     let mut data = vec![];
     std::fs::File::open(path)?.take((8 << 20) + 1).read_to_end(&mut data)?;
-    if data.len() > 8 << 20 {
-        return Err(bad());
-    }
-    let doc = xml(&data)?;
-    if doc
-        .descendants()
-        .any(|n| matches!(n.tag_name().name(), "use" | "image" | "text") || n.ancestors().take(129).count() > 128)
-    {
-        return Err(bad());
-    }
+    let doc = document(&data)?;
     if let Some(model) = super::nano::parse(&doc, path) {
         return Ok(model);
     }
@@ -169,14 +191,7 @@ fn read_svg(path: &Path, strict: bool) -> Result<Model> {
         let tag = doc.root_element().children().find(|n| n.is_element()).map_or("svg", |n| n.tag_name().name());
         return Err(Error::new(io::ErrorKind::Unsupported, format!("Unsupported SVG outline in <{tag}>")));
     }
-    let options = usvg::Options {
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: Box::new(|_, _, _| None),
-            resolve_string: Box::new(|_, _| None),
-        },
-        ..Default::default()
-    };
-    let tree = usvg::Tree::from_xmltree(&doc, &options).map_err(|_| bad())?;
+    let tree = outlines(&doc)?;
     let mut model = Model::default();
     let obj = model.add_object();
     obj.input_file = path.to_string_lossy().into_owned();

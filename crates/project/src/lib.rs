@@ -18,7 +18,7 @@ mod draco;
 mod nano;
 mod svg;
 pub use draco::{load_drc, store_drc};
-pub use svg::{load_svg, load_svg_exact};
+pub use svg::{load_svg, load_svg_exact, parse_svg};
 mod bbs;
 mod prusa;
 mod prusa_save;

@@ -1,9 +1,11 @@
 //! Upstream `slic3r/Utils/SimplyPrint.cpp`.
 
 use std::{
-    io::{Read, Seek, SeekFrom},
+    io::{Read, Seek, SeekFrom, Write},
+    net::{Ipv4Addr, TcpListener, TcpStream},
     sync::Mutex,
-    time::Duration,
+    thread,
+    time::{Duration, Instant},
 };
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -28,6 +30,130 @@ pub struct SimplyPrintLogin {
     pub url: String,
     verifier: String,
     state: String,
+}
+
+/// Bound before opening the browser so the redirect endpoint cannot be raced.
+pub struct SimplyPrintCallback {
+    listener: TcpListener,
+    login: SimplyPrintLogin,
+}
+
+impl SimplyPrintCallback {
+    pub fn authorization_url(&self) -> &str {
+        &self.login.url
+    }
+
+    pub fn wait(self, host: &SimplyPrint, timeout: Duration, mut cancelled: impl FnMut() -> bool) -> Result<()> {
+        let start = Instant::now();
+        while let Some(left) = timeout.checked_sub(start.elapsed()).filter(|left| !left.is_zero()) {
+            if cancelled() {
+                return Err(HostError::Cancelled);
+            }
+            match self.listener.accept() {
+                Ok((mut stream, _)) => {
+                    let target = match callback_target(&mut stream, left) {
+                        Ok(target) => target,
+                        Err(_) => {
+                            let _ = stream.write_all(
+                                b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                            );
+                            continue;
+                        }
+                    };
+                    if target.path() != "/callback" {
+                        let _ = stream
+                            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        continue;
+                    }
+                    let mut pairs = target.query_pairs().collect::<Vec<_>>();
+                    let mut take =
+                        |key| pairs.iter().position(|(name, _)| name == key).map(|index| pairs.swap_remove(index).1);
+                    let state = take("state").unwrap_or_default();
+                    let code = take("code").unwrap_or_default();
+                    let error = take("error_code").unwrap_or_default();
+                    let result = if state != self.login.state {
+                        Err(http::error("The provided state is not correct."))
+                    } else if code.is_empty() {
+                        let message = if error == "user_denied" {
+                            "Please give the required permissions when authorizing this application."
+                        } else {
+                            "Something unexpected happened when trying to log in, please try again."
+                        };
+                        Err(http::error(message))
+                    } else {
+                        host.complete_login(self.login, &code, &state)
+                    };
+                    // The upstream success and failure redirect to the same page.
+                    let location = http::url(host.host(), "login-success");
+                    if let Ok(url) = url::Url::parse(&location) {
+                        let escaped = url
+                            .as_str()
+                            .replace('&', "&amp;")
+                            .replace('"', "&quot;")
+                            .replace('<', "&lt;")
+                            .replace('>', "&gt;");
+                        let page = format!(
+                            concat!(
+                                "<html><head><meta charset=\"utf-8\">",
+                                "<meta http-equiv=\"refresh\" content=\"0;url={}\">",
+                                "<style>body{{font-family:Arial,sans-serif;background:#f7f7f7;color:#222;margin:32px;}}",
+                                "a.button{{display:inline-block;padding:10px 16px;margin-top:12px;background:#0f8bff;color:#fff;text-decoration:none;border-radius:6px;}}",
+                                "</style></head><body><div class=\"container\">",
+                                "<h2>Authentication complete</h2>",
+                                "<p>You can return to OrcaSlicer. If your browser does not redirect automatically, use the button below.</p>",
+                                "<a class=\"button\" href=\"{}\">Continue</a>",
+                                "<script>setTimeout(function(){{try{{window.close();}}catch(e){{}}}},1500);</script>",
+                                "</div></body></html>"
+                            ),
+                            escaped, escaped
+                        );
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 302 Found\r\nLocation: {url}\r\ncontent-type: text/html\r\ncontent-length: {}\r\n\r\n{page}",
+                            page.len()
+                        );
+                    }
+                    return result;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(left.min(Duration::from_millis(25)));
+                }
+                Err(error) => return Err(http::error(error.to_string())),
+            }
+        }
+        Err(http::error("OAuth callback timed out"))
+    }
+}
+
+fn callback_target(stream: &mut TcpStream, timeout: Duration) -> Result<url::Url> {
+    let parse_error = || http::error("Invalid OAuth callback request");
+    let timeout = timeout.min(Duration::from_secs(1));
+    let start = Instant::now();
+    stream.set_write_timeout(Some(timeout)).map_err(|_| parse_error())?;
+    let mut buffer = [0; 8192];
+    let mut filled = 0;
+    let request = loop {
+        let remaining = timeout.checked_sub(start.elapsed()).filter(|left| !left.is_zero()).ok_or_else(parse_error)?;
+        stream.set_read_timeout(Some(remaining)).map_err(|_| parse_error())?;
+        let read = stream.read(&mut buffer[filled..]).map_err(|_| parse_error())?;
+        if read == 0 {
+            return Err(parse_error());
+        }
+        filled += read;
+        if let Some(end) = buffer[..filled].windows(4).position(|bytes| bytes == b"\r\n\r\n") {
+            let header = std::str::from_utf8(&buffer[..end]).map_err(|_| parse_error())?;
+            break header.lines().next().unwrap_or_default();
+        }
+    };
+    let mut fields = request.split_ascii_whitespace();
+    match (fields.next(), fields.next(), fields.next(), fields.next()) {
+        (Some("GET"), Some(target), Some("HTTP/1.0" | "HTTP/1.1"), None)
+            if target.starts_with('/') && !target.starts_with("//") =>
+        {
+            url::Url::parse(&format!("http://localhost{target}")).map_err(|_| parse_error())
+        }
+        _ => Err(parse_error()),
+    }
 }
 
 pub struct SimplyPrint {
@@ -62,23 +188,42 @@ impl SimplyPrint {
         })
     }
 
+    pub fn listen_for_login(&self) -> Result<SimplyPrintCallback> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 21328)).map_err(|e| http::error(e.to_string()))?;
+        listener.set_nonblocking(true).map_err(|e| http::error(e.to_string()))?;
+        Ok(SimplyPrintCallback { listener, login: self.login()? })
+    }
+
     pub fn complete_login(&self, login: SimplyPrintLogin, code: &str, state: &str) -> Result<()> {
         if login.state != state {
             return Err(http::error("Invalid OAuth callback state"));
         }
-        let agent = http::agent(&self.connection)?;
-        let tokens = self.token(
-            &agent,
-            &[
-                ("grant_type", "authorization_code"),
+        let tokens = self
+            .token(&[
                 ("client_id", CLIENT),
                 ("redirect_uri", CALLBACK),
+                ("grant_type", "authorization_code"),
                 ("code", code),
                 ("code_verifier", &login.verifier),
-            ],
-        )?;
+                ("scope", SCOPE),
+            ])
+            .map_err(|failure| {
+                let message = failure.to_string();
+                let description = message
+                    .split_once(": ")
+                    .and_then(|(_, body)| serde_json::from_str::<Value>(body).ok())
+                    .and_then(|body| body["error_description"].as_str().map(str::to_owned));
+                http::error(description.unwrap_or_else(|| "Unknown error".into()))
+            })?;
         *self.tokens.lock().map_err(|_| http::error("SimplyPrint token state is unavailable"))? = tokens;
         Ok(())
+    }
+
+    fn current_tokens(&self) -> Result<SimplyPrintTokens> {
+        self.tokens
+            .lock()
+            .map(|tokens| tokens.clone())
+            .map_err(|_| http::error("SimplyPrint token state is unavailable"))
     }
 
     pub fn logout(&self) -> Result<()> {
@@ -87,9 +232,12 @@ impl SimplyPrint {
         Ok(())
     }
 
-    fn token(&self, agent: &ureq::Agent, fields: &[(&str, &str)]) -> Result<SimplyPrintTokens> {
+    fn token(&self, fields: &[(&str, &str)]) -> Result<SimplyPrintTokens> {
         let url = http::url(&self.api, "oauth2/Token");
-        let reply = http::form(agent.post(&url).timeout(Duration::from_secs(5)), fields, false)?;
+        let timeout = Duration::from_secs(5);
+        let agent = http::agent_with_connect_timeout(&self.connection, timeout)?;
+        let timeout = self.connection.timeout.map_or(timeout, |limit| limit.min(timeout));
+        let reply = http::form(agent.post(&url).timeout(timeout), fields, false)?;
         let value: Value = serde_json::from_str(&reply.body).map_err(|_| http::error("Unknown error"))?;
         let token = |key| {
             value[key].as_str().filter(|s| !s.is_empty()).map(str::to_owned).ok_or_else(|| http::error("Unknown error"))
@@ -99,12 +247,11 @@ impl SimplyPrint {
 
     fn call(
         &self,
-        agent: &ureq::Agent,
         request: ureq::Request,
+        initial: &SimplyPrintTokens,
         mut send: impl FnMut(ureq::Request) -> Result<http::Response>,
     ) -> Result<http::Response> {
         let label = "SimplyPrint token state is unavailable";
-        let initial = self.tokens.lock().map_err(|_| http::error(label))?.clone();
         if initial.access_token.is_empty() {
             return Err(http::error("SimplyPrint account not linked. Go to Connect options to set it up."));
         }
@@ -119,16 +266,11 @@ impl SimplyPrint {
                 if message.starts_with("HTTP 401:") && !initial.refresh_token.is_empty() =>
             {
                 let mut tokens = self.tokens.lock().map_err(|_| http::error(label))?;
-                if tokens.access_token == initial.access_token {
-                    *tokens = self.token(
-                        agent,
-                        &[
-                            ("grant_type", "refresh_token"),
-                            ("client_id", CLIENT),
-                            ("refresh_token", &initial.refresh_token),
-                        ],
-                    )?;
-                }
+                *tokens = self.token(&[
+                    ("grant_type", "refresh_token"),
+                    ("client_id", CLIENT),
+                    ("refresh_token", &initial.refresh_token),
+                ])?;
                 let request = make(&tokens.access_token);
                 drop(tokens);
                 send(request)
@@ -142,10 +284,11 @@ impl SimplyPrint {
         agent: &ureq::Agent,
         upload: &Upload,
         chunk: Option<&str>,
+        initial: &SimplyPrintTokens,
         observer: &mut dyn UploadObserver,
     ) -> Result<()> {
         let request = agent.post(&http::url(self.host(), "api/files/TempUpload"));
-        let reply = self.call(agent, request, |request| match chunk {
+        let reply = self.call(request, initial, |request| match chunk {
             Some(id) => http::form_fields(request, "chunkId", id),
             None => http::multipart(request, &[], upload, observer),
         })?;
@@ -162,7 +305,14 @@ impl SimplyPrint {
         Ok(())
     }
 
-    fn chunks(&self, agent: &ureq::Agent, upload: &Upload, size: u64, observer: &mut dyn UploadObserver) -> Result<()> {
+    fn chunks(
+        &self,
+        agent: &ureq::Agent,
+        upload: &Upload,
+        size: u64,
+        initial: &SimplyPrintTokens,
+        observer: &mut dyn UploadObserver,
+    ) -> Result<()> {
         let count = size.div_ceil(CHUNK_SIZE);
         let route = http::url(&self.api, "0/files/ChunkReceive");
         let mut id = String::new();
@@ -182,7 +332,7 @@ impl SimplyPrint {
                     query.push(("id", &id));
                 }
                 let request = agent.post(&format!("{route}?{}", encode_query(&query)));
-                let reply = self.call(agent, request, |request| {
+                let reply = self.call(request, initial, |request| {
                     let (mut file, _) = http::upload_file(upload)?;
                     file.seek(SeekFrom::Start(position)).map_err(|e| http::error(e.to_string()))?;
                     let mut chunk_observer = ChunkObserver { observer, position, size };
@@ -206,11 +356,11 @@ impl SimplyPrint {
                     delete_token = value["delete_token"].as_str().ok_or_else(|| http::error("Unknown error"))?.into();
                 }
             }
-            self.complete(agent, upload, Some(&id), observer)
+            self.complete(agent, upload, Some(&id), initial, observer)
         })();
         if result.is_err() && !id.is_empty() && !delete_token.is_empty() {
             let query = encode_query(&[("id", &id), ("temp", "true"), ("delete", &delete_token)]);
-            let _ = self.call(agent, agent.get(&format!("{route}?{query}")), |r| http::response(r.call()));
+            let _ = self.call(agent.get(&format!("{route}?{query}")), initial, |r| http::response(r.call()));
         }
         result
     }
@@ -245,15 +395,20 @@ impl PrintHost for SimplyPrint {
     fn test(&self) -> Result<()> {
         let agent = http::agent(&self.connection)?;
         let request = agent.get(&http::url(&self.api, "oauth2/TokenInfo")).set("Accept", "application/json");
-        self.call(&agent, request, |r| http::response(r.call())).map(|_| ()).map_err(|_| HostError::Rejected)
+        self.call(request, &self.current_tokens()?, |r| http::response(r.call()))
+            .map(|_| ())
+            .map_err(|_| HostError::Rejected)
     }
     fn upload(&self, upload: &Upload, observer: &mut dyn UploadObserver) -> Result<()> {
         let agent = http::agent(&self.connection)?;
         let (_, size) = http::upload_file(upload)?;
+        // The original saves refreshed credentials for subsequent sessions.
+        // Other requests in this upload continue to use the opening tokens.
+        let initial = self.current_tokens()?;
         if size > MAX_SINGLE {
-            self.chunks(&agent, upload, size, observer)
+            self.chunks(&agent, upload, size, &initial, observer)
         } else {
-            self.complete(&agent, upload, None, observer)
+            self.complete(&agent, upload, None, &initial, observer)
         }
     }
 }
