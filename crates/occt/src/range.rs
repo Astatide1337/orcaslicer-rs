@@ -46,7 +46,7 @@ impl Deflection {
             return None;
         }
         let (du, dv, shift) = match surface {
-            Surface::Plane | Surface::Cylinder => return Some(vec![]),
+            Surface::Plane | Surface::Cylinder(_) => return Some(vec![]),
             Surface::Sphere(r) => {
                 let step = 0.7 * self.step(r, false)?;
                 (su / ((su / step).floor() + 1.), sv / ((sv / step).floor() + 1.), true)
@@ -117,7 +117,7 @@ impl Deflection {
 }
 pub enum Surface {
     Plane,
-    Cylinder,
+    Cylinder(f64),
     Sphere(f64),
     Cone { radius: f64, semi_angle: f64 },
     Torus { major: f64, minor: f64 },
@@ -156,7 +156,7 @@ pub fn surface_face(
     }
     let lo = [0, 1].map(|i| uv.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min));
     let hi = [0, 1].map(|i| uv.iter().map(|p| p[i]).fold(f64::NEG_INFINITY, f64::max));
-    let delta = [0, 1].map(|i| {
+    let lengths = [0, 1].map(|i| {
         let j = 1 - i;
         let at = |v| [lo[j], (lo[j] + hi[j]) * 0.5, hi[j]].map(|w| evaluate(if i == 0 { [v, w] } else { [w, v] }));
         let step = (hi[i] - lo[i]) * 0.05;
@@ -173,8 +173,13 @@ pub fn surface_face(
             length += a + b + c;
             prev = next;
         }
-        (hi[i] - lo[i]) / (length / 3.)
+        length / 3.
     });
+    let delta = if let Surface::Cylinder(radius) = surface {
+        [deflection.step(radius, false)? / lengths[1].max(hi[1] - lo[1]), 1.]
+    } else {
+        [0, 1].map(|i| (hi[i] - lo[i]) / lengths[i])
+    };
     let mut nodes = uv.to_vec();
     let grid = deflection.surface_nodes(surface, [lo[0], hi[0]], [lo[1], hi[1]], uv)?;
     if grid.len().checked_mul(uv.len())? > 50_000_000 {
