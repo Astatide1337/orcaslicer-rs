@@ -108,3 +108,4 @@ pub mod bake;
 pub mod emboss;
 pub mod measure;
 pub mod texture;
+pub mod uv;

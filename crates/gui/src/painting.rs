@@ -1,4 +1,5 @@
 //! Mesh hit testing and editing in the volume's coordinate system.
+mod uv_editor;
 use super::*;
 use crate::section::Section;
 use glam::Mat4;
@@ -166,6 +167,9 @@ impl Brush {
 struct Texture {
     colors: bool,
     has_color: bool,
+    uv: Option<uv_editor::Canvas>,
+    unwrap: bool,
+    seam: f32,
     refine: bool,
     edge: f64,
     projection: usize,
@@ -187,6 +191,9 @@ impl Default for Texture {
             colors: false,
             has_color: false,
             projection: 0,
+            uv: None,
+            unwrap: false,
+            seam: 30.,
             refine: true,
             edge: 1.,
             tile: 1,
@@ -244,6 +251,10 @@ impl Texture {
             ui.add(Slider::new(field, range).text(label));
         }
         ui.add(Slider::new(&mut self.midlevel, 0.0..=1.).text("Midlevel"));
+        if self.unwrap {
+            ui.label("UV edits use the original mesh");
+            return;
+        }
         ui.checkbox(&mut self.refine, "Refine mesh");
         if self.refine {
             ui.add(DragValue::new(&mut self.edge).speed(0.05).range(0.01..=100.).prefix("Edge length ").suffix(" mm"));
@@ -305,9 +316,17 @@ fn texture(s: &mut scene::Scene, settings: &[Texture], options: orca_edit::textu
         }
         let progress = |percent| crate::edit_worker::progress(percent, 100);
         let active = layers.iter().filter(|l| !v.texture_displacement_facets[l.slot].is_empty());
+        let mut layouts = std::collections::HashMap::new();
+        for l in active.clone().filter(|l| settings[l.slot].unwrap) {
+            let canvas = settings[l.slot].uv.as_ref().ok_or("Open UV Editor to unwrap the painted patch")?;
+            if !Arc::ptr_eq(&canvas.mesh, &v.mesh) || canvas.paint != v.texture_displacement_facets[l.slot] {
+                return Err("Paint changed. Unwrap the patch again.".into());
+            }
+            layouts.insert(l.slot, canvas.edits.per_vertex(&canvas.layout, v.mesh.vertices().len()));
+        }
         // Colors belong to the original faces, so painted colors keep the topology.
         let refine = active.clone().all(|l| settings[l.slot].refine && !l.color_enabled);
-        let refined = if refine {
+        let refined = if layouts.is_empty() && refine {
             let length = active.map(|l| settings[l.slot].edge).fold(f64::MAX, f64::min);
             texture::refined(v, &layers, length, progress)?
         } else {
@@ -315,11 +334,12 @@ fn texture(s: &mut scene::Scene, settings: &[Texture], options: orca_edit::textu
         };
         let texture::Bake { mesh, colors } = match refined {
             Some(mesh) => texture::Bake { mesh, colors: vec![] },
-            None => texture::bake(
+            None => texture::bake_slots(
                 v,
                 &layers,
                 options,
                 None,
+                &layouts,
                 |rgb| lookup(rgb).map(|index| palette[index as usize].0),
                 progress,
             )?,
@@ -420,6 +440,44 @@ impl App {
                     }
                 }
                 let t = &mut brush.textures[brush.slot];
+                ui.checkbox(&mut t.unwrap, "Unwrap");
+                if t.unwrap {
+                    if ui.add(DragValue::new(&mut t.seam).range(0.0..=180.).prefix("Seam angle ").suffix("°")).changed()
+                    {
+                        t.uv = None;
+                    }
+                    if ui.button("UV Editor").clicked() {
+                        let scene = &self.editor.scene;
+                        let volumes: Vec<_> = scene
+                            .selected
+                            .iter()
+                            .filter_map(|&i| scene.model.objects.get(i))
+                            .flat_map(|o| &o.volumes)
+                            .filter(|v| !v.texture_displacement_facets[brush.slot].is_empty())
+                            .collect();
+                        if let [v] = volumes.as_slice() {
+                            if let Some(c) = &mut t.uv
+                                && Arc::ptr_eq(&c.mesh, &v.mesh)
+                                && c.paint == v.texture_displacement_facets[brush.slot]
+                            {
+                                c.open = true
+                            } else {
+                                match uv_editor::Canvas::new(v, brush.slot, t.seam) {
+                                    Ok(c) => t.uv = Some(c),
+                                    Err(e) => self.message = e,
+                                }
+                            }
+                        } else {
+                            self.message = "Paint one part to edit its UV islands".into()
+                        }
+                    }
+                    if let Some(c) = &mut t.uv
+                        && c.open
+                    {
+                        c.show(ui.ctx(), t.scale, t.angle, t.offset, t.tile != 0)
+                    }
+                }
+
                 ui.menu_button("Texture", |ui| {
                     t.controls(ui, &mut brush.options);
                     let names = ["Add", "Subtract", "Multiply", "Divide", "Override"];

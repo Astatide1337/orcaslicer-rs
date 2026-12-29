@@ -344,6 +344,18 @@ pub fn bake(
     layers: &[Layer<'_>],
     opt: Options,
     model_uv: Option<&[[f32; 2]]>,
+    quantize: impl FnMut(V) -> Option<u8>,
+    progress: impl FnMut(usize) -> bool,
+) -> Result<Bake, &'static str> {
+    bake_slots(volume, layers, opt, model_uv, &HashMap::new(), quantize, progress)
+}
+/// One unwrapped coordinate per compact vertex per edited slot. Hand-edited seam copies take priority.
+pub fn bake_slots(
+    volume: &ModelVolume,
+    layers: &[Layer<'_>],
+    opt: Options,
+    model_uv: Option<&[[f32; 2]]>,
+    layouts: &HashMap<usize, Vec<[f32; 2]>>,
     mut quantize: impl FnMut(V) -> Option<u8>,
     mut progress: impl FnMut(usize) -> bool,
 ) -> Result<Bake, &'static str> {
@@ -391,7 +403,8 @@ pub fn bake(
         let corners = model_uv
             .filter(|uv| matches!(l.projection, Projection::ModelUv) && uv.len() == 3 * mesh.indices().len())
             .map(|uv| model_corners(&mesh, uv, &patch, &sources));
-        let mut vertex_uv = vec![];
+        let mut vertex_uv: Vec<Option<[f32; 2]>> =
+            layouts.get(&l.slot).map(|uv| uv.iter().copied().map(Some).collect()).unwrap_or_default();
         if let Some(c) = &corners {
             vertex_uv.resize(patch.vertices().len(), None);
             for (&v, &p) in patch.indices().iter().flatten().zip(c) {

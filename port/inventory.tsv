@@ -577,8 +577,8 @@ src/libslic3r/TextureBake/TextureBakeRepair.cpp	241	todo
 src/libslic3r/TextureBake/TextureBakeRepair.hpp	54	todo		
 src/libslic3r/TextureBake/TextureBakeSubdivide.cpp	492	partial	crates/edit/src/bake	oracle/texture/bake.py
 src/libslic3r/TextureBake/TextureBakeSubdivide.hpp	99	partial	crates/edit/src/bake	oracle/texture/bake.py
-src/libslic3r/TextureDisplacement.cpp	5980	partial	crates/edit/src/texture.rs,crates/edit/src/texture/adjust.rs,crates/edit/src/texture/adaptive.rs	oracle/edit/run.sh
-src/libslic3r/TextureDisplacement.hpp	1354	partial	crates/edit/src/texture.rs	oracle/edit/run.sh
+src/libslic3r/TextureDisplacement.cpp	5980	partial	crates/edit/src/texture.rs,crates/edit/src/texture/adjust.rs,crates/edit/src/texture/adaptive.rs	oracle/edit/run.sh,oracle/texture/uv.py
+src/libslic3r/TextureDisplacement.hpp	1354	partial	crates/edit/src/texture.rs	oracle/edit/run.sh,oracle/texture/uv.py
 src/libslic3r/TexturePainting.cpp	758	partial	crates/project	oracle/formats/compare.py
 src/libslic3r/TexturePainting.hpp	137	partial	crates/project	oracle/formats/compare.py
 src/libslic3r/TextureToColor/Callbacks.hpp	15	todo		
@@ -1341,8 +1341,8 @@ src/slic3r/GUI/TickCode.cpp	212	todo
 src/slic3r/GUI/TickCode.hpp	62	todo		
 src/slic3r/GUI/TroubleshootDialog.cpp	1493	todo		
 src/slic3r/GUI/TroubleshootDialog.hpp	216	todo		
-src/slic3r/GUI/UVEditorCanvas.cpp	2309	todo		
-src/slic3r/GUI/UVEditorCanvas.hpp	460	todo		
+src/slic3r/GUI/UVEditorCanvas.cpp	2309	partial	crates/gui/src/painting/uv_editor.rs	cargo test -p orca-gui edit_cube_and_bake
+src/slic3r/GUI/UVEditorCanvas.hpp	460	partial	crates/gui/src/painting/uv_editor.rs	cargo test -p orca-gui edit_cube_and_bake
 src/slic3r/GUI/UnsavedChangesDialog.cpp	2649	partial	crates/gui/src/profiles.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs
 src/slic3r/GUI/UnsavedChangesDialog.hpp	506	todo		
 src/slic3r/GUI/UpdateDialogs.cpp	409	todo		
