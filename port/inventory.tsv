@@ -783,8 +783,8 @@ src/slic3r/GUI/CameraUtils.cpp	143	todo
 src/slic3r/GUI/CameraUtils.hpp	71	todo		
 src/slic3r/GUI/CapsuleButton.cpp	136	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/CapsuleButton.hpp	37	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
-src/slic3r/GUI/CloneDialog.cpp	167	todo		
-src/slic3r/GUI/CloneDialog.hpp	34	todo		
+src/slic3r/GUI/CloneDialog.cpp	167	partial	crates/gui/src/clone.rs	unit test; oracle/gui/flow.py CLONE; no Fill button
+src/slic3r/GUI/CloneDialog.hpp	34	partial	crates/gui/src/clone.rs	unit test; oracle/gui/flow.py CLONE; no Fill button
 src/slic3r/GUI/ColorDecomposeDialog.cpp	964	partial	crates/gui/src/colour/decompose_dialog.rs	ORCA_GUI_DECOMPOSE; headless recipe parity
 src/slic3r/GUI/ColorDecomposeDialog.hpp	155	partial	crates/gui/src/colour/decompose_dialog.rs	ORCA_GUI_DECOMPOSE; headless recipe parity
 src/slic3r/GUI/ColorDecomposeSupport.cpp	427	partial	crates/gui/src/colour/decompose_dialog.rs	standard base color and preset resolution
@@ -1230,8 +1230,8 @@ src/slic3r/GUI/PresetComboBoxes.cpp	2187	partial	crates/gui/src/chooser.rs,crate
 src/slic3r/GUI/PresetComboBoxes.hpp	295	partial	crates/gui/src/chooser.rs,crates/gui/src/profiles.rs	oracle/gui/chooser.py,cargo test -p orca-gui chooser::tests
 src/slic3r/GUI/PresetHints.cpp	318	na		the original returns empty texts
 src/slic3r/GUI/PresetHints.hpp	37	na		the original returns empty texts
-src/slic3r/GUI/PrimitiveSizeDialog.cpp	169	todo		
-src/slic3r/GUI/PrimitiveSizeDialog.hpp	50	todo		
+src/slic3r/GUI/PrimitiveSizeDialog.cpp	169	ported	crates/gui/src/tree.rs	unit tests; seen in a window
+src/slic3r/GUI/PrimitiveSizeDialog.hpp	50	ported	crates/gui/src/tree.rs	unit tests; seen in a window
 src/slic3r/GUI/PrintHostDialogs.cpp	2289	partial	crates/gui/src/send.rs	oracle/gui/tables.py
 src/slic3r/GUI/PrintHostDialogs.hpp	315	partial	crates/gui/src/send.rs	oracle/gui/tables.py
 src/slic3r/GUI/PrintOptionsDialog.cpp	1913	partial	crates/gui/src/device/dialogs.rs	Capability-gated options and LAN commands; printer parts editor open

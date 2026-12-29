@@ -63,13 +63,16 @@ def drive():
             test.XTestFakeKeyEvent(display, code, on, 0)
             flush(.08)
 
+    def ctrl(name):
+        held = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
+        test.XTestFakeKeyEvent(display, held, 1, 0)
+        flush(.08)
+        key(name)
+        test.XTestFakeKeyEvent(display, held, 0, 0)
+        flush(.08)
+
     def select_all():
-        ctrl = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
-        test.XTestFakeKeyEvent(display, ctrl, 1, 0)
-        flush(.08)
-        key('a')
-        test.XTestFakeKeyEvent(display, ctrl, 0, 0)
-        flush(.08)
+        ctrl('a')
 
     def until(condition):
         end = time.monotonic() + 180
@@ -990,6 +993,18 @@ def drive():
                 for i in range(int(os.environ['ORCA_GUI_BENCHMARK'])):
                     time.sleep(10)
                     capture(f'run{i:02}')
+                return
+            if os.environ.get('ORCA_GUI_CLONE'):
+                click(815, 526)
+                flush(.5)
+                ctrl('k')
+                flush(.7)
+                capture('clone')
+                key('BackSpace')
+                key('3')
+                key('Return')
+                flush(1.5)
+                capture('cloned')
                 return
             if os.environ.get('ORCA_GUI_SAVE'):
                 folder = root / 'OrcaSlicer/user/default/process'

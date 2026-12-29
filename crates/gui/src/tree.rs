@@ -276,10 +276,33 @@ impl Scene {
     }
 }
 
+/// PrimitiveSizeDialog.cpp: the choices beside the dimensions.
+struct ShapeForm {
+    uniform: bool,
+    save: bool,
+    hide: bool,
+}
+/// How many of the three dimensions a shape uses.
+fn shape_labels(name: &str) -> &'static [&'static str] {
+    match name {
+        "Cube" => &["X", "Y", "Z"],
+        "Sphere" => &["Diameter"],
+        "Torus" => &["Inner diameter", "Tube diameter"],
+        _ => &["Diameter", "Height"],
+    }
+}
+/// Numbers separated by spaces. Anything else leaves the size alone.
+fn apply_saved(size: &mut [f64], saved: &str) {
+    let values = saved.split_whitespace().map(|v| v.parse().ok()).collect::<Option<Vec<f64>>>();
+    if let Some(values) = values.filter(|v| v.len() == size.len() && v.iter().all(|v| v.is_finite() && *v > 0.)) {
+        size.copy_from_slice(&values);
+    }
+}
 #[derive(Default)]
 pub(super) struct Tree {
     pending: Option<(Action, u64)>,
     name: String,
+    shape: Option<ShapeForm>,
 }
 impl Tree {
     pub fn split(&mut self, objects: bool, revision: u64) {
@@ -490,7 +513,17 @@ impl App {
         if rev != self.editor.revision {
             return;
         }
+        let mut ask = true;
+        if let Action::Shape(_, name, size) = &mut a
+            && self.prepare.tree.shape.is_none()
+        {
+            let saved = self.desktop.config.settings["primitive_size"][*name].as_str().unwrap_or_default();
+            apply_saved(&mut size[..shape_labels(name).len()], saved);
+            ask = self.desktop.flag("enable_primitive_size_dialog");
+            self.prepare.tree.shape = ask.then_some(ShapeForm { uniform: false, save: false, hide: false });
+        }
         let title = match a {
+            _ if !ask => None,
             Action::Rename(_) => Some("Renaming"),
             Action::Shape(_, name, _) => Some(name),
             Action::Simplify(_) => Some("Simplify Model"),
@@ -511,18 +544,33 @@ impl App {
                         }
                     }
                     Action::Shape(_, name, size) => {
-                        let labels: &[&str] = match *name {
-                            "Cube" => &["X", "Y", "Z"],
-                            "Sphere" => &["Diameter"],
-                            "Torus" => &["Inner diameter", "Tube diameter"],
-                            _ => &["Diameter", "Height"],
-                        };
-                        for (label, v) in labels.iter().zip(size) {
+                        let labels = shape_labels(name);
+                        let form = self.prepare.tree.shape.as_mut().unwrap();
+                        let cat = &self.cat;
+                        let before = *size;
+                        for (i, label) in labels.iter().enumerate() {
                             ui.horizontal(|ui| {
-                                ui.label(self.tr(label));
-                                ui.add(DragValue::new(v).speed(0.1).range(0.001..=10000.).suffix(" mm"));
+                                ui.label(cat.tr(label));
+                                ui.add(DragValue::new(&mut size[i]).speed(0.1).range(0.001..=10000.).suffix(" mm"));
                             });
                         }
+                        if labels.len() > 1 {
+                            ui.checkbox(&mut form.uniform, cat.tr("Uniform scale"))
+                                .on_hover_text(cat.tr("Changing one dimension changes the others in proportion."));
+                        }
+                        if form.uniform
+                            && let Some(k) = (0..labels.len()).find(|&k| size[k] != before[k])
+                        {
+                            for i in (0..labels.len()).filter(|&i| i != k) {
+                                size[i] = before[i] * size[k] / before[k];
+                            }
+                        }
+                        ui.checkbox(&mut form.save, cat.tr("Save these settings as default")).on_hover_text(
+                            cat.tr("If enabled, these dimensions are used for this shape from now on, also when this dialog is not shown."),
+                        );
+                        ui.checkbox(&mut form.hide, cat.tr("Don't show again")).on_hover_text(
+                            cat.tr("If enabled, shapes are added at their default size without asking. The dialog can be turned back on in Preferences."),
+                        );
                     }
                     Action::Range(range) | Action::ResizeRange(_, range) => {
                         for v in range {
@@ -545,8 +593,22 @@ impl App {
             if !ok {
                 if !response.should_close() {
                     self.prepare.tree.pending = Some((a, rev));
+                } else {
+                    self.prepare.tree.shape = None;
                 }
                 return;
+            }
+        }
+        if let Action::Shape(_, name, size) = &a
+            && let Some(form) = self.prepare.tree.shape.take()
+        {
+            let settings = &mut self.desktop.config.settings;
+            if form.hide {
+                settings["app"]["enable_primitive_size_dialog"] = false.into();
+            }
+            if form.save {
+                let size = size[..shape_labels(name).len()].iter().map(f64::to_string).collect::<Vec<_>>();
+                settings["primitive_size"][*name] = size.join(" ").into();
             }
         }
         if let Action::Rename(part) = a {
@@ -776,4 +838,13 @@ mod tests {
         assert_eq!(e.scene.model.objects.len(), 2);
         Ok(())
     }
+}
+#[test]
+fn saved_shape_sizes_need_every_dimension() {
+    let sizes = ["1 2.5  3", "1 2", "1 2 x", "1 2 0", "", "1 2 inf"].map(|saved| {
+        let mut size = [9.; 3];
+        apply_saved(&mut size, saved);
+        size
+    });
+    assert_eq!(sizes, [[1., 2.5, 3.], [9.; 3], [9.; 3], [9.; 3], [9.; 3], [9.; 3]]);
 }

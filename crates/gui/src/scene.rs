@@ -247,6 +247,14 @@ impl Editor {
             _ => false,
         }
     }
+    /// Pastes the selection next to itself without touching the clipboard.
+    pub fn clone_selected(&mut self, times: usize) -> Result<(), String> {
+        let (objects, part) = self.scene.copies();
+        self.edit(|s| match &part {
+            Some(part) => s.paste_part(part, times),
+            None => s.paste_objects(&objects, times),
+        })
+    }
     pub fn command(&mut self, id: &str) -> Result<(), String> {
         self.end_drag();
         if !self.enabled(id) {
@@ -263,21 +271,7 @@ impl Editor {
                 return Ok(());
             }
             "copy" | "cut" => {
-                let focus = self.scene.focus();
-                self.clipboard.clear();
-                self.part_clipboard = None;
-                for &i in &self.scene.selected {
-                    let mut copy = self.scene.model.objects[i].clone();
-                    if copy.volumes.iter().any(|v| Some(v.id) == focus) {
-                        copy.volumes.retain(|v| Some(v.id) == focus);
-                        self.part_clipboard = Some(copy);
-                    } else {
-                        if copy.instances.iter().any(|v| Some(v.id) == focus) {
-                            copy.instances.retain(|v| Some(v.id) == focus);
-                        }
-                        self.clipboard.push(copy);
-                    }
-                }
+                (self.clipboard, self.part_clipboard) = self.scene.copies();
                 if id == "copy" {
                     return Ok(());
                 }
@@ -293,29 +287,13 @@ impl Editor {
                 return Ok(());
             }
             "paste" => {
-                if let Some(part) = &self.part_clipboard {
-                    let mut volume = part.duplicate().volumes.remove(0);
-                    return self.edit(|s| {
-                        let obj = &mut s.model.objects[*s.selected.first().ok_or("Select an object")?];
-                        let mut offset = volume.transform.offset();
-                        offset[0] += 10.;
-                        volume.transform.set_offset(offset);
-                        s.focus = Some(volume.id);
-                        obj.volumes.push(volume);
-                        Ok(())
-                    });
+                if let Some(part) = self.part_clipboard.clone() {
+                    return self.edit(|s| s.paste_part(&part, 1));
                 }
-                let objects: Vec<_> = self.clipboard.iter().map(ModelObject::duplicate).collect();
-                return self.edit(|s| {
-                    s.selected.clear();
-                    for mut o in objects {
-                        o.translate_instances([10., 10., 0.]);
-                        s.selected.insert(s.model.objects.len());
-                        s.model.objects.push(o);
-                    }
-                    Ok(())
-                });
+                let objects = self.clipboard.clone();
+                return self.edit(|s| s.paste_objects(&objects, 1));
             }
+            "clone_selected" => return self.clone_selected(1),
             _ => {}
         }
         self.edit(|s| {
@@ -371,19 +349,6 @@ impl Editor {
                         if obj.auto_drop {
                             obj.ensure_on_bed(false);
                         }
-                    }
-                }
-                "clone_selected" => {
-                    let d = s.instance_offset();
-                    for i in std::mem::take(&mut s.selected) {
-                        let source = &s.model.objects[i];
-                        let mut o = source.duplicate();
-                        if let Some(n) = source.instances.iter().position(|v| Some(v.id) == s.focus) {
-                            o.instances = vec![o.instances.remove(n)];
-                        }
-                        o.translate_instances([d, d, 0.]);
-                        s.selected.insert(s.model.objects.len());
-                        s.model.objects.push(o);
                     }
                 }
                 "toggle_printable" | "toggle_auto_drop" => {
@@ -494,7 +459,25 @@ pub enum Tool {
     Scale,
 }
 impl Scene {
-    fn instance_offset(&self) -> f64 {
+    /// The selected objects, or one object holding only the selected part.
+    fn copies(&self) -> (Vec<ModelObject>, Option<ModelObject>) {
+        let focus = self.focus();
+        let (mut objects, mut part) = (vec![], None);
+        for &i in &self.selected {
+            let mut copy = self.model.objects[i].clone();
+            if copy.volumes.iter().any(|v| Some(v.id) == focus) {
+                copy.volumes.retain(|v| Some(v.id) == focus);
+                part = Some(copy);
+            } else {
+                if copy.instances.iter().any(|v| Some(v.id) == focus) {
+                    copy.instances.retain(|v| Some(v.id) == focus);
+                }
+                objects.push(copy);
+            }
+        }
+        (objects, part)
+    }
+    pub(crate) fn instance_offset(&self) -> f64 {
         0.05 * self.plates.size[0].max(self.plates.size[1])
     }
     pub fn objects_on_plate(&self) -> BTreeSet<usize> {

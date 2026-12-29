@@ -46,6 +46,7 @@ mod texture_import;
 mod texture_library;
 pub use links::is_link;
 mod chooser;
+mod clone;
 mod object_rules;
 mod operations;
 mod overrides;
@@ -204,6 +205,7 @@ struct App {
     tool: Tool,
     dark: bool,
     calibration: Option<calibration::Dialog>,
+    cloning: Option<clone::Form>,
     printers: send::Printers,
     preview: preview::Tab,
     home: bool,
@@ -247,6 +249,7 @@ impl App {
             tool: Tool::Move,
             dark: false,
             calibration: None,
+            cloning: None,
             printers: Default::default(),
             preview: Default::default(),
             home: false,
@@ -550,6 +553,7 @@ impl App {
                 Ok(paths) => self.import_paths(paths, ctx),
                 Err(e) => self.message = e,
             },
+            "clone_selected" if self.editor.enabled(id) => self.ask_clone(),
             "import_zip" => match dialog::pick("*.zip *.ZIP") {
                 Ok(path) => self.import_paths(path.into_iter().collect(), ctx),
                 Err(e) => self.message = e,
@@ -966,6 +970,7 @@ impl App {
         self.poll_job();
         self.printer_ui(ctx);
         self.calibration_dialog(ctx);
+        self.clone_dialog(ctx);
         self.top(ctx);
         self.preferences(ctx);
         self.desktop_frame(ctx);
