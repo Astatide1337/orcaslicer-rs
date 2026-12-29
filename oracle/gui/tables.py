@@ -250,6 +250,16 @@ if (cpp_margin, cpp_gap) != (rs_margin, rs_gap):
     sys.exit('Prepare camera margin or move handle spacing differs')
 print('Plate zoom margin and move handle spacing matched')
 
+factory = (gui / 'GUI_Factories.cpp').read_text()
+tree = (out / 'tree.rs').read_text()
+shapes = re.findall(r'load_generic_subobject\(L\("(.*?)"\)', factory)
+kinds = re.findall(r'L\("(Add [^"]+)"\),\s*"menu_(?:add_part|add_negative|add_modifier|support_blocker|support_enforcer)"', factory)
+for label, cpp in [('SHAPES', shapes), ('KINDS', kinds)]:
+    decl = tree.split('const ' + label + ':')[1].split('=', 1)[1].split(';', 1)[0]
+    rust = re.findall(r'"([^"]+)"', decl)
+    if not cpp or cpp != rust:
+        sys.exit(f'{label}: {cpp} != {rust}')
+    print(label, len(cpp), 'matched')
 widget = Path('crates/gcode-viewer/src/widget.rs').read_text()
 viewer = (gui / 'GCodeViewer.cpp').read_text()
 for kind, name in re.findall(r'Kind::(\w+) => "([^"]+)"', widget):

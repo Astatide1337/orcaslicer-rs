@@ -241,7 +241,7 @@ impl Tab {
         let bed = self.bed.get_or_insert_with(|| {
             Arc::new(render::View::build(rs, scene, self.revision.unwrap_or_default(), true, false, None))
         });
-        bed.paint(rs, ui.painter(), rect, m);
+        bed.paint(rs, ui.painter(), rect, m, None);
         let origin = Vec3::from_array(scene.plates.plates[scene.current].origin.map(|x| x as f32));
         let project = |p| {
             let q = m.project_point3(p);

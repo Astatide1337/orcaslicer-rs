@@ -32,11 +32,11 @@ def drive():
         x.XFlush(display)
         time.sleep(delay)
 
-    def click(a, b):
+    def click(a, b, button=1):
         test.XTestFakeMotionEvent(display, -1, a, b, 0)
         flush(.35)
         for on in (1, 0):
-            test.XTestFakeButtonEvent(display, 1, on, 0)
+            test.XTestFakeButtonEvent(display, button, on, 0)
             flush(.35)
 
     def key(name):
@@ -82,8 +82,8 @@ def drive():
             if device:
                 client, _ = listener.accept()
                 client.settimeout(10)
-                fixtures = json.loads(Path('oracle/device/fixtures.json').read_text())
-                printer = next(c['discovery'] for c, _ in fixtures if c.get('discovery', {}).get('connect_type') == 'lan')
+                printer = next(case['discovery'] for case, *_ in json.loads(Path('oracle/device/fixtures.json').read_text())
+                               if case.get('discovery', {}).get('connect_type', 'cloud') != 'cloud')
                 # HMS.cpp selects its local resource by the three-byte device ID prefix.
                 printer.update(dev_id='093-loopback', dev_type='N2S')
                 client.sendall((json.dumps(printer) + '\n').encode())
@@ -98,6 +98,12 @@ def drive():
                     client.sendall((json.dumps({'print': data}) + '\n').encode())
                 report('RUNNING')
             time.sleep(4)
+            # Xvfb has no window manager to assign keyboard focus.
+            x.XDefaultRootWindow.restype = ctypes.c_ulong
+            window = ctypes.c_ulong(x.XDefaultRootWindow(display))
+            parent, ancestor = ctypes.c_ulong(), ctypes.c_ulong()
+            children = ctypes.POINTER(ctypes.c_ulong)()
+            count = ctypes.c_uint()
             class WindowAttributes(ctypes.Structure):
                 # Xlib.h XWindowAttributes. A titled window may not yet be mapped.
                 _fields_ = [
@@ -110,27 +116,32 @@ def drive():
                     ('masks', ctypes.c_long * 3), ('override', ctypes.c_int), ('screen', ctypes.c_void_p),
                 ]
 
-            # Xvfb has no window manager to assign keyboard focus.
-            x.XDefaultRootWindow.restype = ctypes.c_ulong
-            window = ctypes.c_ulong(x.XDefaultRootWindow(display))
-            parent, ancestor = ctypes.c_ulong(), ctypes.c_ulong()
-            children = ctypes.POINTER(ctypes.c_ulong)()
-            count = ctypes.c_uint()
-            def focus_main():
+            def focus_main_window():
                 x.XQueryTree(display, window, ctypes.byref(ancestor), ctypes.byref(parent),
                              ctypes.byref(children), ctypes.byref(count))
                 for child in children[:count.value]:
                     name = ctypes.c_char_p()
                     x.XFetchName(display, ctypes.c_ulong(child), ctypes.byref(name))
-                    attributes = WindowAttributes()
-                    x.XGetWindowAttributes(display, ctypes.c_ulong(child), ctypes.byref(attributes))
-                    if attributes.map_state == 2 and name.value == b'OrcaSlicer':
-                        x.XSetInputFocus(display, ctypes.c_ulong(child), 2, 0)
-                        flush(.2)
-                        return True
+                    if name.value == b'OrcaSlicer':
+                        attributes = WindowAttributes()
+                        x.XGetWindowAttributes(display, ctypes.c_ulong(child), ctypes.byref(attributes))
+                        if attributes.map_state == 2:
+                            x.XSetInputFocus(display, ctypes.c_ulong(child), 2, 0)
+                            flush(.2)
+                            return True
                 return False
 
-            until(focus_main)
+            # Loading a vendor can take several frames on a busy machine.
+            # Wait for the wizard background and the second printer row.
+            def pixels(crop):
+                return subprocess.check_output(['import', '-window', 'root', '-crop', crop,
+                                                '-depth', '8', 'gray:-'])
+
+            def wizard_visible():
+                return min(pixels('8x8+654+261')) > 240
+
+            until(focus_main_window)
+            until(wizard_visible)
             capture('setup')
 
             def region(rect):
@@ -140,7 +151,7 @@ def drive():
             row = '160x12+657+297'
             empty = region(row)
             click(380, 366)  # BBL
-            until(lambda: region(row) != empty)
+            until(lambda: region(row) != empty and min(pixels('170x14+652+295')) < 180)
             time.sleep(3)
             available = region(row)
             click(724, 303)  # A1 0.4
@@ -148,7 +159,8 @@ def drive():
             click(388, 603)  # Finish
             # Desktop can save its version before the wizard has installed a printer.
             config = root / 'OrcaSlicer/OrcaSlicer.conf'
-            until(lambda: config.is_file() and json.loads(config.read_text()).get('models'))
+            until(lambda: config.is_file() and json.loads(config.read_text()).get('models')
+                  and not wizard_visible())
             machine = json.loads(config.read_text())['models'][0]
             if (machine['vendor'], machine['model'], machine['nozzle_diameter']) != ('BBL', 'Bambu Lab A1', '0.4'):
                 raise RuntimeError('Wizard did not install the requested A1 preset')
@@ -199,6 +211,19 @@ def drive():
                 capture('project')
                 click(45, 42)
                 capture('home')
+                return
+            if os.environ.get('ORCA_GUI_OBJECTS'):
+                click(112, 145, 3)
+                capture('object_menu')
+                key('Escape')
+                flush(.5)
+                key('KP_Add')
+                flush(.7)
+                capture('instances')
+                click(105, 188)
+                key('Right')
+                flush(.6)
+                capture('instance_move')
                 return
             if os.environ.get('ORCA_GUI_PREPARE'):
                 key('l')
@@ -252,7 +277,7 @@ def drive():
                 result, = root.glob('orca-gui-*/plate_1.gcode')
                 print(result.stat().st_size, 'calibration G-code bytes')
                 return
-            click(657, 90)  # Arrange
+            click(690, 90)  # Arrange
             time.sleep(.5)
             capture('arranged')
             preview_tab = '65x14+260+38'

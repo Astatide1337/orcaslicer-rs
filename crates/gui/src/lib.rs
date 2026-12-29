@@ -9,11 +9,13 @@ mod dialog;
 mod fields;
 mod filaments;
 mod files;
+mod gizmo;
 mod job;
 mod links;
 mod notifications;
 mod pages;
 pub use links::is_link;
+mod object_rules;
 mod operations;
 mod painting;
 mod preferences;
@@ -27,6 +29,7 @@ mod scene;
 mod send;
 mod settings;
 mod sidebar;
+mod tree;
 mod update;
 mod viewport;
 mod widgets;
@@ -234,37 +237,8 @@ impl App {
         if id.starts_with("paint_tool_") {
             return self.prepare.brush.is_some() && !self.home && !self.preview.active;
         }
-        if matches!(id, "gizmo_mesh_boolean" | "gizmo_assembly") {
-            let s = &self.editor.scene;
-            return !self.home
-                && !self.preview.active
-                && s.calibration.is_none()
-                && s.selected.len() == 2
-                && s.selected
-                    .iter()
-                    .all(|&i| s.model.objects[i].instances.len() == 1 && s.model.objects[i].volumes.len() == 1);
-        }
-        if id == "gizmo_measure" {
-            return !self.home && !self.preview.active && !self.editor.scene.model.objects.is_empty();
-        }
-        if matches!(
-            id,
-            "gizmo_emboss"
-                | "gizmo_displacement"
-                | "gizmo_fdm_supports"
-                | "gizmo_seam"
-                | "gizmo_mmu_segmentation"
-                | "gizmo_fuzzy_skin"
-                | "gizmo_cut"
-                | "gizmo_flatten"
-                | "gizmo_brim_ears"
-        ) {
-            let s = &self.editor.scene;
-            return !self.home
-                && !self.preview.active
-                && s.calibration.is_none()
-                && s.selected.len() == 1
-                && s.model.objects[*s.selected.first().unwrap()].instances.len() == 1;
+        if gizmo::tools().any(|row| row.0 == id) {
+            return self.gizmo_enabled(id);
         }
         if matches!(id, "speed_dial" | "preferences" | "go_to_home" | "go_to_prepare" | "go_to_preview") {
             return true;
@@ -326,13 +300,15 @@ impl App {
             || self.editor.enabled(id)
     }
     fn action(&mut self, id: &'static str, ctx: &Context) {
-        if id.starts_with("gizmo_") {
+        if id.starts_with("gizmo_") || matches!(id, "svg" | "simplify") {
             self.prepare.brush = None;
-            self.prepare.measure = None;
+            if self.prepare.window().is_none_or(|g| g.id != id) {
+                self.prepare.operation = None;
+            }
             self.view = None;
         }
         match id {
-            "gizmo_measure" => self.prepare.measure = Some(Vec::new()),
+            "gizmo_measure" | "simplify" => self.begin_operation(id),
             "gizmo_displacement"
             | "gizmo_fdm_supports"
             | "gizmo_seam"
@@ -343,7 +319,7 @@ impl App {
                     brush.kind = key;
                 }
             }
-            "gizmo_assembly" | "gizmo_mesh_boolean" | "gizmo_emboss" | "gizmo_cut" | "gizmo_flatten"
+            "gizmo_assembly" | "gizmo_mesh_boolean" | "svg" | "gizmo_emboss" | "gizmo_cut" | "gizmo_flatten"
             | "gizmo_brim_ears" => self.begin_operation(id),
             "speed_dial" => self.prepare.search = Some(String::new()),
             "show_wireframe" => {
@@ -695,7 +671,7 @@ impl App {
             && self.settings.code.is_none()
             && !ctx.wants_keyboard_input()
             && self.prepare.search.is_none()
-            && self.prepare.operation.is_none()
+            && (self.prepare.operation.is_none() || self.prepare.window().is_some())
             && !self.files.modal()
             && !self.keys
         {

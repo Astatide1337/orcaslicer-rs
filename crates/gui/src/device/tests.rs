@@ -30,9 +30,15 @@ fn receive(reader: &mut BufReader<TcpStream>) -> Value {
 #[test]
 fn loopback_lan() {
     let fixtures: Value = serde_json::from_str(include_str!("../../../../oracle/device/fixtures.json")).unwrap();
-    let fixture = fixtures.as_array().unwrap().iter().find(|f| f[0]["discovery"]["connect_type"] == "lan").unwrap();
-    let case = &fixture[0];
-    let expected = &fixture[1];
+    // Recording new device sequences changes their order and connections, so take every local printer.
+    let local = |f: &&Value| f[0]["discovery"]["connect_type"].as_str().is_some_and(|c| c != "cloud");
+    let local: Vec<_> = fixtures.as_array().unwrap().iter().filter(local).collect();
+    assert!(!local.is_empty());
+    for fixture in local {
+        replay(&fixture[0], &fixture[1]);
+    }
+}
+fn replay(case: &Value, expected: &Value) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let mut server = BufReader::new(listener.accept().unwrap().0);
@@ -42,7 +48,7 @@ fn loopback_lan() {
     let link = LanSession::new(
         Discovery::parse(&case["discovery"].to_string()).unwrap(),
         rx,
-        Mock(client, case["discovery"]["dev_id"].as_str().unwrap().to_owned()),
+        Mock(client, case["discovery"]["dev_id"].as_str().unwrap().into()),
     )
     .unwrap();
     let mut monitor = Monitor::new(link, Path::new("../../resources"));
