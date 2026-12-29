@@ -182,6 +182,7 @@ pub enum Command {
     Extrude { index: i32, length: i32 },
     SetChamber(i32),
     PrintSpeed(i32),
+    LanControl(crate::lan_controls::LanControl),
     Fan { index: i32, speed: i32, legacy: bool },
     ChamberLed { secondary: bool, effect: LightEffect },
     RequestSnapshot,
@@ -199,8 +200,8 @@ pub enum Command {
 }
 
 impl Command {
-    pub fn message(self, sequence: i32) -> (Value, i32) {
-        let sequence = sequence.to_string();
+    pub fn message(self, sequence_number: i32) -> (Value, i32) {
+        let sequence = sequence_number.to_string();
         let (command, mut fields) = match self {
             Self::SetPrintOption(option, value, sensitivity) => return option.message(sequence, value, sensitivity),
             Self::Calibration(command) => return command.message(sequence),
@@ -314,6 +315,7 @@ impl Command {
                     0,
                 );
             }
+            Self::LanControl(action) => return action.message(sequence_number),
             Self::Fan { index, speed, legacy: true } => {
                 return (
                     json!({"print":{"command":"gcode_line","sequence_id":sequence,"param":format!("M106 P{index} S{speed} \n")}}),

@@ -5,6 +5,10 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 mod ams;
 mod controls;
 mod dialogs;
+mod extrusion;
+mod fans;
+mod picker;
+mod preferences;
 mod wizard;
 /// Optional printer-agent operations outside the MQTT command channel.
 /// Queue work immediately. Deliver LIST_INFO replies on the session report stream.
@@ -71,6 +75,8 @@ pub(super) struct Monitor {
     controls: controls::Controls,
     dialogs: dialogs::Dialogs,
     wizard: wizard::Wizard,
+    preferences: preferences::Preferences,
+    extrusion: extrusion::Extrusion,
     blacklist: orca_device::FilamentBlacklist,
     stop: bool,
     ams: ams::Panel,
@@ -115,6 +121,8 @@ impl Monitor {
             .unwrap_or_default();
         Self {
             wizard: Default::default(),
+            preferences: preferences::Preferences::new(root, &link.printer.dev_type),
+            extrusion: Default::default(),
             dialogs: dialogs::Dialogs::new(root, &link.printer.dev_type),
             controls: controls::Controls::new(root, &link.printer.dev_type),
             blacklist: orca_device::FilamentBlacklist::read(root).unwrap_or_default(),
@@ -195,8 +203,13 @@ impl Monitor {
                 .set_print_option(&mut self.link, &mut self.sequence, option, value, sensitivity)
                 .map_err(|e| format!("{e:?}"));
         }
+        let control = if let Command::LanControl(action) = &c { Some(action.clone()) } else { None };
         let confirming_upgrade = matches!(c, Command::ConfirmUpgrade);
         self.device.send(&mut self.link, &mut self.sequence, c).map_err(|e| format!("{e:?}"))?;
+        if let Some(action) = control {
+            self.device.status.lan_controls.sent(&action, chrono::Utc::now().timestamp());
+            self.extrusion.sent(&action);
+        }
         if confirming_upgrade {
             self.device.status.upgrade.confirmation_sent();
         }
@@ -231,6 +244,7 @@ impl Monitor {
             ui.weak(format!("LAN · {}", self.link.printer.dev_ip));
             ui.separator();
             self.controls.tabs(ui, cat, self.link.agent.is_some());
+            picker::button(ui, cat);
         });
         ui.separator();
         if !self.live {
@@ -384,6 +398,8 @@ impl Monitor {
                 }
             }
         });
+        self.preferences.show(ui, cat, s, &mut cmd);
+        self.extrusion.show(ui, cat, s, bundle, idle && !self.submitted, &mut cmd);
         if ui.input(|input| input.key_pressed(Key::Escape)) {
             self.dialogs.options = false;
             self.dialogs.skip = false;
@@ -455,6 +471,7 @@ impl Monitor {
 }
 impl App {
     pub(super) fn device_page(&mut self, ui: &mut Ui) {
+        self.lan_picker(ui);
         let Some(monitor) = &mut self.monitor else {
             ui.heading(self.tr("Device"));
             ui.label("No LAN transport connected. The proprietary network plugin is not loaded.");

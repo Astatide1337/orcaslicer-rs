@@ -204,6 +204,11 @@ def drive():
             until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
+            if device and os.environ.get('ORCA_GUI_DEVICE_CONTROLS'):
+                report('IDLE', ams_settings=True)
+                click(415, 45)
+                capture('controls_device')
+                return
             if os.environ.get('ORCA_GUI_ROWS'):
                 click(112, 145, 3)
                 capture('row_menu')

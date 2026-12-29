@@ -549,7 +549,28 @@ fn replay(input: Value) -> Value {
             device.set_chamber_light(&mut probe, &mut sequence, effect).unwrap();
             continue;
         }
+        use orca_device::lan_controls::{ExtrusionFilament, LanControl};
+        let toggle = |i: usize| command[i].as_bool().unwrap();
+        let filament = || ExtrusionFilament { nozzle: int(2), bed: int(3), speed: command[4].as_f64().unwrap() as f32 };
         let command = match command[0].as_str().unwrap() {
+            "fan_step" => Command::LanControl(LanControl::FanStep { index: int(1), step: int(2), legacy: toggle(3) }),
+            "air_duct" => Command::LanControl(LanControl::AirDuct { mode: int(1), submode: int(2) }),
+            "ams_read" => Command::LanControl(LanControl::AmsRead {
+                startup: toggle(1),
+                insertion: toggle(2),
+                remaining: toggle(3),
+            }),
+            "ams_type" => Command::LanControl(LanControl::AmsType(int(1))),
+            "ams_refill" => Command::LanControl(LanControl::AmsRefill(toggle(1))),
+            "ams_air_print" => Command::LanControl(LanControl::AmsAirPrint(toggle(1))),
+            "extrusion_start" => Command::LanControl(LanControl::ExtrusionStart { tray: int(1), filament: filament() }),
+            "extrusion_stop" if toggle(1) => Command::Stop,
+            "extrusion_stop" => continue,
+            "extrusion_save" => Command::LanControl(LanControl::ExtrusionSave {
+                tray: int(1),
+                k: command[5].as_f64().unwrap() as f32,
+                filament: Some(filament()),
+            }),
             "pause" => Command::Pause,
             "resume" => Command::Resume,
             "stop" => Command::Stop,

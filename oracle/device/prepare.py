@@ -19,6 +19,8 @@ names = (
     "publish_gcode", "command_request_push_all", "command_clean_print_error",
     "command_task_pause", "command_task_resume", "command_task_abort",
     "command_task_cancel", "command_task_partskip", "command_stop_buzzer",
+    "command_ams_user_settings", "command_ams_switch_filament", "command_ams_air_print_detect",
+    "command_start_extrusion_cali", "command_stop_extrusion_cali", "command_extrusion_cali_set",
     "command_set_nozzle_new", "command_refresh_nozzle", "command_set_chamber",
     "command_ams_filament_settings", "command_ams_drying_stop", "command_get_pa_calibration_tab",
     "command_start_pa_calibration", "command_set_pa_calibration", "command_delete_pa_calibration",
@@ -53,6 +55,12 @@ fan = (core / "DevFan.cpp").read_text()
 chunks.append(function(fan, "void Slic3r::DevFan::ParseV1_0"))
 chunks.append(function(fan, "int Slic3r::DevFan::command_control_fan("))
 chunks.append(function(fan, "int Slic3r::DevFan::command_control_fan_new("))
+chunks.append(function(fan, "int Slic3r::DevFan::command_control_air_duct("))
+chunks.append("namespace Slic3r::GUI {\n" + function(
+    (reference / "Widgets/FanControl.cpp").read_text(), "void FanControlNew::command_control_fan()") + "\n}")
+ams_switch = (core / "DevFilaAmsSettingCtrl.cpp").read_text()
+start = ams_switch.index("int DevAmsSystemFirmwareSwitch::CrtlSwitchFirmware")
+chunks.append(ams_switch[start:ams_switch.index("\n}", start)])
 lamp_ctrl = (core / "DevLampCtrl.cpp").read_text()
 lamp_ctrl = lamp_ctrl.replace('#include "slic3r/GUI/DeviceManager.hpp"', '#include "headless.hpp"')
 (destination / "DevLampCtrl.cpp").write_text(lamp_ctrl)

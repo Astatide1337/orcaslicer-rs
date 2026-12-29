@@ -20,7 +20,7 @@ pub(super) struct Controls {
     pub page: Page,
     capabilities: Value,
     target: [Option<i32>; 3],
-    fans: [Option<i32>; 3],
+    fans: super::fans::Fans,
     history: Vec<(String, String, i32)>,
     confirm: bool,
 }
@@ -198,22 +198,8 @@ impl Controls {
                     }
                     ui.end_row();
                 }
-                for (i, label) in ["Part cooling fan", "Auxiliary part cooling fan", "Chamber fan"].iter().enumerate() {
-                    if i == 1 && caps["support_aux_fan"] != true || i == 2 && caps["support_chamber_fan"] != true {
-                        continue;
-                    }
-                    ui.label(cat.tr(label));
-                    let mut percent = self.fans[i].unwrap_or((s.fans[i] * 100 + 127) / 255);
-                    if ui.add(Slider::new(&mut percent, 0..=100).suffix("%")).changed() {
-                        self.fans[i] = Some(percent);
-                    }
-                    if ui.add_enabled(self.fans[i].is_some(), Button::new(cat.tr("Set"))).clicked() {
-                        *cmd = Some(Command::Fan { index: i as i32 + 1, speed: percent * 255 / 100, legacy: false });
-                        self.fans[i] = None;
-                    }
-                    ui.end_row();
-                }
             });
+            self.fans.show(ui, cat, s, caps, cmd);
             ui.horizontal(|ui| {
                 ui.label(cat.tr("Extruder"));
                 for length in [-10, 10] {

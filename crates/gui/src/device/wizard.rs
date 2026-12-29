@@ -26,7 +26,7 @@ pub(super) struct Wizard {
     diameter: Option<f32>,
     ratio: Option<f32>,
 }
-const BEDS: [(&str, &str); 4] = [
+pub(super) const BEDS: [(&str, &str); 4] = [
     ("Textured PEI Plate", "textured_plate_temp"),
     ("Smooth PEI Plate / High Temp Plate", "hot_plate_temp"),
     ("Cool Plate", "cool_plate_temp"),
