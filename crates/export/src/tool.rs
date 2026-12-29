@@ -275,8 +275,7 @@ impl Exporter<'_> {
         if on(&c.enable_pressure_advance, i) {
             let value = *get_at(&c.pressure_advance, i);
             self.pa_reset = Some(value);
-            let tool =
-                if self.imex.parallel() { c.physical_extruder_map.get(filament).copied().unwrap_or(-1) } else { -1 };
+            let tool = orca_config::imex::imex_pem_tool_for(filament, &self.imex.name, &c.physical_extruder_map);
             out.push_str(&self.writer.set_pressure_advance(value, tool));
         }
     }

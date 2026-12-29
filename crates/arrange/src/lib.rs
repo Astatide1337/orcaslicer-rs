@@ -1,4 +1,5 @@
 //! Native plate arrangement (Arrange.cpp and ModelArrange.cpp).
+pub mod imex;
 mod model;
 mod pack;
 mod params;
