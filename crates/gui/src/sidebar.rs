@@ -135,7 +135,7 @@ impl App {
         self.settings.variant = self.settings.variant.min(count - 1);
         if count > 1 {
             ui.horizontal_wrapped(|ui| {
-                ui.label(self.tr("Extruder"));
+                ui.label(self.cat.tr("Extruder"));
                 for i in 0..count {
                     ui.selectable_value(&mut self.settings.variant, i, (i + 1).to_string());
                 }
@@ -209,7 +209,7 @@ impl App {
         ui.add_enabled_ui(!def.readonly && enabled, |ui| {
             ui.horizontal(|ui| {
                 ui.add_sized([ui.available_width() * 0.5, 20.], Label::new(&label).truncate())
-                    .on_hover_text(format!("{label}\n{}", self.tr(def.tooltip)));
+                    .on_hover_text(format!("{label}\n{}", self.cat.tr(def.tooltip)));
                 if let Value::Bool(mut v) = option.value {
                     if ui.checkbox(&mut v, "").changed() {
                         commit = Some(u8::from(v).to_string());
@@ -222,10 +222,13 @@ impl App {
                         .and_then(|i| def.enum_labels.get(i))
                         .copied()
                         .unwrap_or(&original);
-                    ComboBox::from_id_salt(key).width(100.).selected_text(self.tr(selected)).show_ui(ui, |ui| {
+                    ComboBox::from_id_salt(key).width(100.).selected_text(self.cat.tr(selected)).show_ui(ui, |ui| {
                         for (i, &v) in def.enum_values.iter().enumerate() {
                             if ui
-                                .selectable_label(v == original, self.tr(def.enum_labels.get(i).copied().unwrap_or(v)))
+                                .selectable_label(
+                                    v == original,
+                                    self.cat.tr(def.enum_labels.get(i).copied().unwrap_or(v)),
+                                )
                                 .clicked()
                             {
                                 commit = Some(v.to_owned());
@@ -248,7 +251,7 @@ impl App {
                         self.settings.draft = None;
                         commit = Some(if scalar { text.replace(',', ".") } else { text });
                     }
-                    ui.small(self.tr(def.sidetext));
+                    ui.small(self.cat.tr(def.sidetext));
                 }
             });
         });
