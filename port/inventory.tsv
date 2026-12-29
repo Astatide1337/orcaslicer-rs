@@ -241,8 +241,8 @@ src/libslic3r/Format/AMF.cpp	1405	partial	crates/project	oracle/formats/archives
 src/libslic3r/Format/AMF.hpp	20	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/AssembleList.cpp	211	partial	crates/project,crates/cli	oracle/cli/assembly.py
 src/libslic3r/Format/AssembleList.hpp	60	partial	crates/project,crates/cli	oracle/cli/assembly.py
-src/libslic3r/Format/AssimpImport.cpp	336	todo		
-src/libslic3r/Format/AssimpImport.hpp	11	todo		
+src/libslic3r/Format/AssimpImport.cpp	336	partial	crates/project	oracle/formats/scene.py
+src/libslic3r/Format/AssimpImport.hpp	11	partial	crates/project	oracle/formats/scene.py
 src/libslic3r/Format/DRC.cpp	192	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/DRC.hpp	26	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ModelIO.hpp	21	todo		
@@ -253,8 +253,8 @@ src/libslic3r/Format/ProjectStrategy.hpp	78	todo
 src/libslic3r/Format/ResourcePathUtils.hpp	243	todo		
 src/libslic3r/Format/SL1.cpp	543	partial	crates/sla/src/lib.rs,crates/sla/src/archive.rs	oracle/sla/run.sh,oracle/sla/stats.sh
 src/libslic3r/Format/SL1.hpp	73	todo		
-src/libslic3r/Format/STEP.cpp	793	todo		
-src/libslic3r/Format/STEP.hpp	133	todo		
+src/libslic3r/Format/STEP.cpp	793	partial	crates/project	oracle/formats/tessellation.py,oracle/formats/planar.py
+src/libslic3r/Format/STEP.hpp	133	partial	crates/project	oracle/formats/tessellation.py,oracle/formats/planar.py
 src/libslic3r/Format/STL.cpp	65	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/STL.hpp	21	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ZipperArchiveImport.cpp	156	partial	crates/project	oracle/formats/archives.py
