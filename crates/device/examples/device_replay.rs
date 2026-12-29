@@ -20,6 +20,254 @@ impl Transport for Probe {
 }
 
 fn replay(input: Value) -> Value {
+    if let Some(filaments) = input["calibration_commands"].as_array() {
+        use orca_device::{CalibrationCommand, CalibrationFilament, NozzleFlow, PressureAdvance};
+        let device = Device { id: "mock".into(), mode: ConnectionMode::Lan, status: MachineStatus::default() };
+        let mut probe = Probe::default();
+        let mut sequence = input["sequence"].as_i64().unwrap() as i32;
+        let int = |value: &Value| value.as_i64().unwrap() as i32;
+        let float = |value: &Value| value.as_f64().unwrap() as f32;
+        let code = |value: &Value| {
+            [NozzleFlow::Standard, NozzleFlow::HighFlow, NozzleFlow::TpuHighFlow, NozzleFlow::E3dHighFlow]
+                [int(value) as usize]
+        };
+        let text = |value: &Value| value.as_str().unwrap().to_owned();
+        let values = || {
+            filaments
+                .iter()
+                .map(|fila| CalibrationFilament {
+                    tray_id: int(&fila["tray"]),
+                    extruder_id: int(&fila["extruder"]),
+                    ams_id: int(&fila["ams"]),
+                    slot_id: int(&fila["slot"]),
+                    bed_temp: int(&fila["bed"]),
+                    nozzle_temp: int(&fila["temp"]),
+                    diameter: float(&fila["diameter"]),
+                    flow: code(&fila["flow"]),
+                    filament_id: text(&fila["filament"]),
+                    setting_id: text(&fila["setting"]),
+                    max_volumetric_speed: float(&fila["speed"]),
+                    flow_ratio: float(&fila["ratio"]),
+                })
+                .collect()
+        };
+        let results: Vec<_> = filaments
+            .iter()
+            .map(|fila| PressureAdvance {
+                extruder_id: int(&fila["extruder"]),
+                nozzle_flow: code(&fila["flow"]),
+                tray_id: int(&fila["tray"]),
+                ams_id: int(&fila["ams"]),
+                slot_id: int(&fila["slot"]),
+                cali_idx: int(&fila["index"]),
+                nozzle_pos: int(&fila["pos"]),
+                nozzle_diameter: float(&fila["diameter"]),
+                nozzle_sn: text(&fila["sn"]),
+                filament_id: text(&fila["filament"]),
+                setting_id: text(&fila["setting"]),
+                name: text(&fila["name"]),
+                k_value: float(&fila["k"]),
+                n_coef: float(&fila["n"]),
+                confidence: 0,
+            })
+            .collect();
+        let mut send = |command| device.send(&mut probe, &mut sequence, Command::Calibration(command)).unwrap();
+        send(CalibrationCommand::StartPressureAdvance { filaments: values(), mode: int(&input["mode"]) });
+        send(CalibrationCommand::StartFlowRatio(values()));
+        send(CalibrationCommand::SetPressureAdvance {
+            values: results.clone(),
+            automatic: input["auto"].as_bool().unwrap(),
+        });
+        for row in results {
+            let diameter = row.nozzle_diameter;
+            send(CalibrationCommand::DeletePressureAdvance(row.clone()));
+            send(CalibrationCommand::SelectPressureAdvance(row));
+            send(CalibrationCommand::PressureAdvanceResult(diameter));
+            send(CalibrationCommand::FlowRatioResult(diameter));
+        }
+        return json!(probe.0);
+    }
+    if let Some(flags) = input["track_gate"].as_array() {
+        let f = |i: usize| flags[i].as_bool().unwrap_or_default();
+        let (advisory, blocker) = orca_device::track_switch_issues(f(0), f(1), f(2), f(3), f(4));
+        let messages: Vec<_> = [advisory, blocker].into_iter().flatten().map(|issue| issue.message()).collect();
+        return json!([blocker.is_none(), messages]);
+    }
+    if let Some(rack) = input.get("rack_mapping") {
+        use orca_device::{
+            LogicalNozzle, MappingFilament, NozzleFlow, PhysicalNozzle, RackMapping, RackMappingRequest,
+        };
+        let int = |value: &Value| value.as_i64().unwrap() as i32;
+        let text = |value: &Value| value.as_str().unwrap().to_owned();
+        let groups = |value: &Value| {
+            value
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| LogicalNozzle {
+                    group: int(&row[0]),
+                    extruder: int(&row[1]),
+                    diameter: text(&row[2]),
+                    flow: [NozzleFlow::Standard, NozzleFlow::HighFlow, NozzleFlow::TpuHighFlow][int(&row[3]) as usize],
+                })
+                .collect::<Vec<_>>()
+        };
+        let filaments = rack["filaments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|fila| MappingFilament {
+                id: int(&fila["id"]) as u8,
+                ams: int(&fila["ams"]) as u8,
+                slot: int(&fila["slot"]) as u8,
+                category: text(&fila["category"]),
+                color: text(&fila["color"]),
+                nozzles: groups(&fila["groups"]),
+            })
+            .collect::<Vec<_>>();
+        let request = if rack["dynamic"] == true {
+            RackMappingRequest::Dynamic(groups(&rack["groups"]))
+        } else {
+            RackMappingRequest::Static {
+                sequence: rack["order"].as_array().unwrap().iter().map(|value| int(value) as u8).collect(),
+                filaments: filaments.clone(),
+                calibration: int(&rack["calibration"]),
+                pa_value: int(&rack["pa"]),
+                inventory: rack["inventory"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|nozzle| PhysicalNozzle {
+                        position: int(&nozzle["position"]),
+                        diameter: text(&nozzle["diameter"]),
+                        flow: text(&nozzle["flow"]),
+                        wear: nozzle["wear"].as_f64().unwrap() as f32,
+                        category: text(&nozzle["category"]),
+                        color: text(&nozzle["color"]),
+                    })
+                    .collect(),
+            }
+        };
+        let mut state = RackMapping::default();
+        let replacement = rack.get("replacement").map(int);
+        let commands = [state.request(int(&rack["sequence"]), request, replacement).unwrap().to_string()];
+        let mut results = Vec::new();
+        for reply in rack["replies"].as_array().unwrap() {
+            state.apply(reply);
+            let mut snapshot = json!(state);
+            snapshot["effective"] = json!(
+                filaments
+                    .iter()
+                    .map(|fila| { (fila.id, state.positions_for(i32::from(fila.id), &fila.nozzles, replacement)) })
+                    .collect::<std::collections::BTreeMap<_, _>>()
+            );
+            results.push(snapshot);
+        }
+        return json!({"commands":commands,"results":results});
+    }
+    if let Some(steps) = input["camera_steps"].as_array() {
+        let mut device = Device { id: "mock".into(), mode: ConnectionMode::Lan, status: MachineStatus::default() };
+        let mut probe = Probe::default();
+        let mut sequence = input["sequence"].as_i64().unwrap_or_default() as i32;
+        let mut states = Vec::new();
+        for step in steps {
+            let now = step["time"].as_i64().unwrap();
+            for (key, command) in [
+                ("record", step["record"].as_bool().map(Command::CameraRecord)),
+                ("timelapse", step["timelapse"].as_bool().map(Command::CameraTimelapse)),
+                ("resolution", step["resolution"].as_str().map(|value| Command::CameraResolution(value.into()))),
+                (
+                    "check",
+                    step["check"].as_array().map(|fields| Command::CheckTimelapseStorage {
+                        storage: fields[0].as_str().unwrap().into(),
+                        total_layers: fields[1].as_i64().unwrap() as i32,
+                    }),
+                ),
+                (
+                    "delete",
+                    step["delete"].as_array().map(|fields| Command::DeleteOldestTimelapse {
+                        storage: fields[0].as_str().unwrap().into(),
+                        total_layers: fields[1].as_i64().unwrap() as i32,
+                    }),
+                ),
+            ] {
+                if step.get(key).is_some() {
+                    device.send_with_camera_state(&mut probe, &mut sequence, command.unwrap(), now).unwrap();
+                }
+            }
+            let mut report = step.clone();
+            if report["print"].is_object() {
+                report["print"]["command"] = json!("push_status");
+            }
+            device.status.apply_at(&report.to_string(), now).unwrap();
+            states.push(json!(device.status.camera_state));
+        }
+        return json!({"states":states,"commands":probe.0});
+    }
+    if let Some(steps) = input["ams_reports"].as_array() {
+        use orca_device::{AmsDryingRequest, AmsInventory, backup_tray_ids};
+        let mut inventory = AmsInventory::default();
+        let enabled = |key| input[key].as_bool().unwrap_or_default();
+        let mut reports = Vec::new();
+        for step in steps {
+            if let Some(agent) = step.get("agent") {
+                inventory.apply_agent(agent);
+            } else {
+                inventory.apply_report(
+                    &step["ams"],
+                    enabled("lite"),
+                    enabled("track"),
+                    enabled("remote"),
+                    step["key_only"].as_bool().unwrap_or_default(),
+                );
+            }
+            let mut state = json!(inventory);
+            for (id, station) in &inventory.stations {
+                let projected = &mut state["stations"][id];
+                projected["temperature"] = json!(station.temperature.map(f64::from));
+                projected["dry_minutes"] = json!(station.dry_minutes.unwrap_or_default());
+                projected["humidity_percent"] = json!(station.humidity_percent.filter(|value| *value != -1));
+                projected["humidity_level"] = json!(station.humidity_level.filter(|value| *value != -1));
+                projected["is_drying"] = json!(station.drying.is_drying());
+                for (id, tray) in &station.trays {
+                    projected["trays"][id]["k"] = json!(f64::from(tray.k));
+                    projected["trays"][id]["n"] = json!(f64::from(tray.n));
+                }
+            }
+            reports.push(state);
+        }
+        let mut sequence = input["sequence"].as_i64().unwrap_or_default() as i32;
+        let mut commands = Vec::new();
+        for fields in input["dry_controls"].as_array().unwrap() {
+            let number = |i: usize| fields[i].as_i64().unwrap() as i32;
+            let command = if fields.as_array().unwrap().is_empty() {
+                Command::ResetAms
+            } else {
+                let request = (fields.as_array().unwrap().len() > 1).then(|| AmsDryingRequest {
+                    filament: fields[1].as_str().unwrap().into(),
+                    temperature: number(2),
+                    hours: number(3),
+                    rotate_tray: fields[4].as_bool().unwrap(),
+                    cooling_temp: number(5),
+                    close_power_conflict: fields[6].as_bool().unwrap(),
+                });
+                Command::AmsDrying { ams_id: number(0), request }
+            };
+            commands.push(command.message(sequence).0.to_string());
+            sequence += 1;
+        }
+        let backup = input["backup"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|mask| {
+                let mut ids: Vec<_> = backup_tray_ids(mask.as_u64().unwrap() as u32).collect();
+                ids.sort_unstable();
+                ids
+            })
+            .collect::<Vec<_>>();
+        return json!({"reports":reports,"commands":commands,"backup":backup});
+    }
     if let Some(steps) = input["pa_history"].as_array() {
         use orca_device::{NozzleFlow, PaHistoryQuery};
         let mut device = Device { id: "mock".into(), mode: ConnectionMode::Lan, status: MachineStatus::default() };
@@ -82,10 +330,15 @@ fn replay(input: Value) -> Value {
             device.apply(&json!({"print":print}).to_string()).unwrap();
             let state = &device.upgrade;
             let rack = &device.nozzle_rack;
-            json!({"display":state.display,"status":state.status,"progress":state.progress,
+            let mut result = json!({"display":state.display,"status":state.status,"progress":state.progress,
                 "message":state.message,"module":state.module,"ota":state.ota_version,
                 "consistency":state.consistency_request,"force":state.force_upgrade,"versions":state.versions,
-                "refresh":device.firmware_refresh_requested, "rack":[rack.status,rack.position,rack.calibration_status]})
+                "refresh":device.firmware_refresh_requested, "rack":[rack.status,rack.position,rack.calibration_status]});
+            if input["upgrade_metrics"] == true {
+                result["metrics"] = json!([state.progress_percent(),state.error_message(),state.is_upgrading(),
+                    state.has_available_upgrade()]);
+            }
+            result
         }).collect());
     }
     if let Some(check) = input.get("filament_check") {

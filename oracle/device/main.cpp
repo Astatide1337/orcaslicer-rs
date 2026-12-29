@@ -7,6 +7,7 @@
 #include "calibration.hpp"
 #include "slic3r/Utils/json_diff.hpp"
 #include "libslic3r/Utils.hpp"
+#include "libslic3r/LocalesUtils.hpp"
 #include <iostream>
 
 using namespace Slic3r;
@@ -18,6 +19,12 @@ using namespace Slic3r;
 #include "job_params.inc"
 #include "blacklist.inc"
 #include "upgrade.inc"
+#include "ams.hpp"
+#include "ams.inc"
+#include "ams_replay.inc"
+#include "rack.hpp"
+#include "rack.inc"
+#include "rack_replay.inc"
 #include <fstream>
 
 json map_filaments(MachineObject& device, const json& input)
@@ -108,6 +115,110 @@ json calibration_state(const DevCalib& cali)
 
 json replay(const json& input)
 {
+    if (input.contains("calibration_commands")) {
+        MachineObject printer;
+        MachineObject::m_sequence_id = input["sequence"];
+        const NozzleVolumeType flows[] = {NozzleVolumeType::nvtStandard, NozzleVolumeType::nvtHighFlow,
+            NozzleVolumeType::nvtTPUHighFlow, NozzleVolumeType::nvtE3DHighFlow};
+        X1CCalibInfos data;
+        std::vector<PACalibResult> values;
+        std::vector<PACalibIndexInfo> callbacks;
+        for (const auto& fila : input["calibration_commands"]) {
+            X1CCalibInfos::X1CCalibInfo item;
+            item.extruder_id = fila["extruder"];
+            item.tray_id = fila["tray"];
+            item.ams_id = fila["ams"];
+            item.slot_id = fila["slot"];
+            item.bed_temp = fila["bed"];
+            item.nozzle_temp = fila["temp"];
+            item.nozzle_diameter = fila["diameter"];
+            item.nozzle_volume_type = flows[fila["flow"].get<int>()];
+            item.filament_id = fila["filament"];
+            item.setting_id = fila["setting"];
+            item.max_volumetric_speed = fila["speed"];
+            item.flow_rate = fila["ratio"];
+            data.calib_datas.push_back(item);
+            PACalibResult value;
+            value.extruder_id = item.extruder_id;
+            value.tray_id = item.tray_id;
+            value.ams_id = item.ams_id;
+            value.slot_id = item.slot_id;
+            value.nozzle_volume_type = item.nozzle_volume_type;
+            value.nozzle_diameter = item.nozzle_diameter;
+            value.filament_id = item.filament_id;
+            value.setting_id = item.setting_id;
+            value.name = fila["name"];
+            value.cali_idx = fila["index"];
+            value.k_value = fila["k"];
+            value.n_coef = fila["n"];
+            value.nozzle_pos_id = fila["pos"];
+            value.nozzle_sn = fila["sn"];
+            values.push_back(value);
+            PACalibIndexInfo callback;
+            callback.extruder_id = value.extruder_id;
+            callback.tray_id = value.tray_id;
+            callback.ams_id = value.ams_id;
+            callback.slot_id = value.slot_id;
+            callback.nozzle_volume_type = value.nozzle_volume_type;
+            callback.nozzle_diameter = value.nozzle_diameter;
+            callback.filament_id = value.filament_id;
+            callback.cali_idx = value.cali_idx;
+            callback.nozzle_pos_id = value.nozzle_pos_id;
+            callback.nozzle_sn = value.nozzle_sn;
+            callbacks.push_back(callback);
+        }
+        printer.command_start_pa_calibration(data,input["mode"]);
+        printer.command_start_flow_ratio_calibration(data);
+        printer.command_set_pa_calibration(values,input["auto"]);
+        for (const auto& fila : callbacks) {
+            printer.command_delete_pa_calibration(fila);
+            printer.commnad_select_pa_calibration(fila);
+            printer.command_get_pa_calibration_result(fila.nozzle_diameter);
+            printer.command_get_flow_ratio_calibration_result(fila.nozzle_diameter);
+        }
+        return printer.sent;
+    }
+    if (input.contains("track_gate")) {
+        auto flags = input["track_gate"].get<std::vector<bool>>();
+        PrintDevice printer;
+        SelectMachineDialog check;
+        printer.is_support_check_track_switch_match_slice_printer = flags[0];
+        check.sliced_with_switch = flags[1];
+        printer.track.installed = flags[2];
+        printer.track.ready = flags[3];
+        check.dynamic_map = flags[4];
+        bool allow = check.CheckErrorDynamicSwitchNozzle(&printer);
+        return {allow,check.messages};
+    }
+    if (input.contains("camera_steps")) {
+        MachineObject printer;
+        MachineObject::m_sequence_id = input.value("sequence", 0);
+        json states = json::array();
+        for (const auto& step : input["camera_steps"]) {
+            printer.camera_now = step["time"];
+            if (step.contains("record")) printer.command_ipcam_record(step["record"]);
+            if (step.contains("timelapse")) printer.command_ipcam_timelapse(step["timelapse"]);
+            if (step.contains("resolution")) printer.command_ipcam_resolution_set(step["resolution"]);
+            if (step.contains("check")) printer.command_ipcam_check_timelapse_storage(step["check"][0],step["check"][1]);
+            if (step.contains("delete")) printer.command_ipcam_delete_oldest_timelapse(step["delete"][0],step["delete"][1]);
+            if (step.contains("print")) printer.apply_camera_report(step["print"], false);
+            printer.apply_camera_reply(step, false);
+            json space;
+            if (printer.timelapse_storage_check_done) space = {
+                printer.timelapse_storage_check_result,printer.timelapse_storage_is_enough,printer.timelapse_storage_file_count};
+            states.push_back({{"present",printer.has_ipcam},{"recording",printer.camera_recording_when_printing},
+                {"timelapse",printer.camera_timelapse},{"resolution",printer.camera_resolution},
+                {"resolutions",printer.camera_resolution_supported},{"local_liveview",printer.liveview_local},
+                {"remote_liveview",printer.liveview_remote},{"local_file",printer.file_local},{"remote_file",printer.file_remote},
+                {"model_download",printer.file_model_download},{"virtual_camera",printer.virtual_camera},
+                {"rtsp_url",printer.local_rtsp_url},{"stream_url",printer.webcam_stream_url},{"tutk_state",printer.tutk_state},
+                {"timelapse_storage",space},{"recording_hold_start",printer.camera_recording_ctl_start == 0 ? json() : json(printer.camera_recording_ctl_start)},
+                {"resolution_hold",printer.camera_resolution_hold_count},{"timelapse_hold",printer.camera_timelapse_hold_count}});
+        }
+        return {{"states",states},{"commands",printer.sent}};
+    }
+    if (input.contains("ams_reports")) return replay_ams(input);
+    if (input.contains("rack_mapping")) return replay_rack(input["rack_mapping"]);
     if (input.contains("pa_history")) {
         MachineObject printer;
         MachineObject::m_sequence_id = input.value("sequence", 0);
@@ -161,6 +272,10 @@ json replay(const json& input)
                 {"versions",versions},{"refresh",printer.sent.size() > count},
                 {"rack",{rack.m_status,rack.m_position,rack.m_cali_status}},
             });
+            if (input.value("upgrade_metrics",false)) {
+                output.back()["metrics"] = {state->GetUpgradeProgressInt(), std::string(state->GetUpgradeErrCodeStr().ToUTF8()),
+                    state->IsUpgrading(),state->IsUpgradeAvaliable()};
+            }
         }
         return output;
     }

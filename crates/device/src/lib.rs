@@ -2,11 +2,20 @@
 #![forbid(unsafe_code)]
 mod blacklist;
 mod calibration;
+mod calibration_command;
+pub use calibration_command::{CalibrationCommand, CalibrationFilament};
+mod camera;
 mod command;
+pub use camera::CameraState;
 mod decoder;
 mod inventory;
 mod job;
 mod mapping;
+mod rack_mapping;
+pub use rack_mapping::{
+    LogicalNozzle, MappingFilament, PhysicalNozzle, RackMapping, RackMappingRequest, TrackSwitchIssue,
+    track_switch_issues,
+};
 mod resources;
 mod status;
 mod storage;
@@ -15,9 +24,10 @@ mod upgrade;
 pub use blacklist::{FilamentBlacklist, FilamentCheck, FilamentNotice};
 pub use calibration::{Calibration, FlowRatio, HistoryStatus, NozzleFlow, PressureAdvance};
 pub use command::{
-    AmsFilamentSettings, Command, ConnectionMode, Device, DispatchError, LightEffect, PaHistoryQuery, Transport,
+    AmsDryingRequest, AmsFilamentSettings, Command, ConnectionMode, Device, DispatchError, LightEffect, PaHistoryQuery,
+    Transport,
 };
-pub use inventory::{AmsInventory, AmsStation, AmsTray};
+pub use inventory::{AmsDrying, AmsInventory, AmsStation, AmsTray, backup_tray_ids};
 pub use job::PrintParams;
 pub use mapping::{Assignment, Filament, MappingOptions, Station, Tray, ams_filament_mapping};
 pub use resources::{Discovery, ErrorCatalog, PrinterConfig};
