@@ -687,7 +687,14 @@ impl App {
                         .add_enabled(
                             matches!(
                                 name,
-                                "Home" | "Design" | "Project" | "Multi-device" | "Prepare" | "Preview" | "Device" | "Calibration"
+                                "Home"
+                                    | "Design"
+                                    | "Project"
+                                    | "Multi-device"
+                                    | "Prepare"
+                                    | "Preview"
+                                    | "Device"
+                                    | "Calibration"
                             ),
                             b,
                         )
