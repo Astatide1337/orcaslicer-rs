@@ -383,6 +383,29 @@ fn with_interior(
             attached.insert((a, b), id);
         }
     }
+    // BRepMesh_Delaun::frontierAdjust removes triangles crossing missing
+    // frontiers before cleanupMesh propagates exterior removal. Otherwise
+    // an unmeshed concavity lets cleanup reach the inside of a thin stroke.
+    let missing: Vec<_> = (0..n).filter(|&a| !attached.contains_key(&(a, next[a]))).collect();
+    if !missing.is_empty() {
+        let side = |a: usize, b: usize, c: usize| cross(sub(points[b], points[a]), sub(points[c], points[a]));
+        let crosses = |a: usize, b: usize| {
+            missing.iter().any(|&i| {
+                let j = next[i];
+                side(i, j, a) * side(i, j, b) < 0. && side(a, b, i) * side(a, b, j) < 0.
+            })
+        };
+        result.retain(|&(_, f)| {
+            if !(0..3).any(|i| crosses(f[i], f[(i + 1) % 3])) {
+                return true;
+            }
+            for i in 0..3 {
+                attached.remove(&(f[i], f[(i + 1) % 3]));
+            }
+            false
+        });
+        m.links.retain(|&[a, b], _| a >= n || b >= n || !crosses(a, b));
+    }
     if !outside.is_empty() {
         let mut domain: BTreeMap<_, _> = result.into_iter().collect();
         while let Some(id) = outside.pop() {

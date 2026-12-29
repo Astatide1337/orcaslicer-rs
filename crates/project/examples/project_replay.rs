@@ -486,6 +486,11 @@ fn reference_svg_prism() {
         dump(&Project { model, ..Default::default() }).replace(folder.to_str().unwrap(), ""),
         include_str!("fixtures/compound.txt")
     );
+    let model = load_svg_exact(&folder.join("polyline.svg")).unwrap();
+    assert_eq!(
+        dump(&Project { model, ..Default::default() }).replace(folder.to_str().unwrap(), ""),
+        include_str!("fixtures/polyline.txt")
+    );
     // Seed 50111, case 105. Closing the projected wire changes the cap diagonal.
     let model = load_svg_exact(&folder.join("circle.svg")).unwrap();
     assert_eq!(
