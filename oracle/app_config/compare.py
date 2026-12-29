@@ -4,6 +4,7 @@ from pathlib import Path
 
 cpp,rust=map(Path,sys.argv[1:])
 cases=[
+    {'app':{'version':'02.05.05.00','backup_switch':False}},
     {},
     {'app':{'language':'zh_CN','window_mainframe':'16; 22; 1234; 700; 1','legacy_networking':True,'main_frame_pos':'3','angle_defletion':'1.7'}},
     {'app':{'filament_presets':['X','Y'],'filament_colors':['#FF00FF'],'filament_multi_colors':['#001122'],'filament_color_types':['1'],'installed_networking':True}},

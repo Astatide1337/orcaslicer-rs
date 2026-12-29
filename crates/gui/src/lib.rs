@@ -1,8 +1,12 @@
 //! Native MainFrame.cpp and Plater.cpp desktop entry.
 mod bed;
 mod camera;
+mod desktop;
 mod dialog;
 mod job;
+mod links;
+pub use links::is_link;
+mod preferences;
 mod preview;
 mod render;
 mod rules;
@@ -21,11 +25,13 @@ use std::{
 };
 
 pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
-    let options = eframe::NativeOptions {
-        depth_buffer: 24,
-        viewport: ViewportBuilder::default().with_inner_size([1280., 820.]),
-        ..Default::default()
-    };
+    let mut desktop = desktop::Desktop::default();
+    if let Some(dir) = desktop::directory(data)
+        && !desktop.start(&dir, inputs).map_err(eframe::Error::AppCreation)?
+    {
+        return Ok(());
+    }
+    let options = eframe::NativeOptions { depth_buffer: 24, viewport: desktop.viewport(), ..Default::default() };
     eframe::run_native(
         "OrcaSlicer",
         options,
@@ -40,17 +46,18 @@ pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
             }
             cc.egui_ctx.set_fonts(fonts);
             let mut app = App::new(root);
+            app.desktop = desktop;
+            app.preview.apply_preferences(&app.desktop);
+            app.dark = app.desktop.flag("dark_color_mode");
+            app.camera.perspective = app.desktop.flag("use_perspective_camera");
+            if !app.desktop.text("language").is_empty() {
+                app.cat = Language::load(root, app.desktop.text("language"))?;
+            }
+            app.home = inputs.is_empty() && app.desktop.text("default_page") == "0";
             let mut startup_error = None;
             if !data.is_empty() {
                 let scene = &mut app.editor.scene;
-                if let Err(e) =
-                    orca_presets::AppConfig::load(&Path::new(data).join("OrcaSlicer.conf")).and_then(|config| {
-                        if let Some(lang) = config.settings["app"]["language"].as_str().filter(|v| !v.is_empty()) {
-                            app.cat = Language::load(root, lang)?;
-                        }
-                        app.settings.restore(Path::new(data), &config, scene)
-                    })
-                {
+                if let Err(e) = app.settings.restore(Path::new(data), &app.desktop.config, scene) {
                     startup_error = Some(e.to_string());
                 }
                 if let Some(b) = &app.settings.bundle {
@@ -75,6 +82,8 @@ fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str, &'static str
     })
 }
 struct App {
+    desktop: desktop::Desktop,
+    requests: links::Requests,
     root: PathBuf,
     icons: HashMap<String, ImageSource<'static>>,
     languages: Vec<(&'static str, &'static str)>,
@@ -102,6 +111,8 @@ impl App {
         let languages = orca_i18n::available(root);
         let cat = Language::load(root, &orca_i18n::system()).unwrap_or_else(|_| Language::load(root, "en").unwrap());
         Self {
+            desktop: Default::default(),
+            requests: Default::default(),
             root: root.to_owned(),
             icons: Default::default(),
             languages,
@@ -139,6 +150,12 @@ impl App {
         Some(Image::new(self.icons[name].clone()).fit_to_exact_size(Vec2::splat(21.)))
     }
     fn load(&mut self, path: &Path) {
+        if let Some(url) = path.to_str().filter(|s| is_link(s)) {
+            if let Err(e) = self.requests.open(url) {
+                self.message = e
+            }
+            return;
+        }
         let name = path.to_string_lossy().to_ascii_lowercase();
         if name.ends_with(".gcode") || name.ends_with(".gcode.3mf") {
             match self.preview.open(path) {
@@ -153,6 +170,8 @@ impl App {
         match self.editor.load(path) {
             Ok(()) => {
                 self.home = false;
+                self.desktop.log("Model opened");
+                self.desktop.remember(path);
                 self.preview.leave_file();
                 self.fit = true;
                 self.message.clear();
@@ -185,7 +204,14 @@ impl App {
         }
         matches!(
             id,
-            "search" | "open_project" | "import_model" | "keyboard_shortcuts" | "quit" | "zoom_in" | "zoom_out"
+            "preferences"
+                | "search"
+                | "open_project"
+                | "import_model"
+                | "keyboard_shortcuts"
+                | "quit"
+                | "zoom_in"
+                | "zoom_out"
         ) || id.starts_with("view_")
             || self.editor.enabled(id)
     }
@@ -196,6 +222,7 @@ impl App {
                 self.home = false;
                 self.settings.focus_search = true;
             }
+            "preferences" => self.desktop.preferences = true,
             "keyboard_shortcuts" => self.keys = true,
             "slice_plate" => match std::env::current_exe() {
                 Ok(exe) => {
@@ -254,8 +281,39 @@ impl App {
                         ui.close();
                     }
                 }
+                if title == "Help" {
+                    if ui.button(self.tr("Check for Updates")).clicked() {
+                        self.update_check();
+                        ui.close();
+                    }
+                    if ui.button(self.tr("About OrcaSlicer")).clicked() {
+                        self.desktop.about = true;
+                        ui.close();
+                    }
+                    if ui.button(self.tr("System Info")).clicked() {
+                        self.desktop.info = true;
+                        ui.close();
+                    }
+                }
+                if title == "File" && !self.desktop.recent().is_empty() {
+                    ui.menu_button(self.tr("Recent files"), |ui| {
+                        for path in self.desktop.recent() {
+                            if ui.button(&path).clicked() {
+                                self.load(Path::new(&path));
+                                ui.close();
+                            }
+                        }
+                    });
+                }
                 if title == "View" {
-                    ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective"));
+                    if ui.checkbox(&mut self.camera.perspective, self.cat.tr("Perspective")).changed() {
+                        self.desktop.config.settings["app"]["use_perspective_camera"] = self.camera.perspective.into();
+                        self.desktop.dirty = true;
+                    }
+                    if !cfg!(windows) && ui.checkbox(&mut self.dark, self.cat.tr("Enable dark Mode")).changed() {
+                        self.desktop.config.settings["app"]["dark_color_mode"] = u8::from(self.dark).to_string().into();
+                        self.desktop.dirty = true;
+                    }
                 }
             },
         );
@@ -297,19 +355,9 @@ impl App {
                         "zoom_out",
                     ],
                 );
-                ui.menu_button(self.tr("Preferences"), |ui| {
-                    let dark = self.tr("Enable dark Mode");
-                    ui.checkbox(&mut self.dark, dark);
-                    for &(lang, name) in &self.languages {
-                        if ui.selectable_label(self.cat.code == lang, name).clicked() {
-                            match Language::load(&self.root, lang) {
-                                Ok(cat) => self.cat = cat,
-                                Err(e) => self.message = e,
-                            }
-                            ui.close();
-                        }
-                    }
-                });
+                if ui.button(self.tr("Preferences")).clicked() {
+                    self.desktop.preferences = true;
+                }
                 self.menu(ui, "Help", &["keyboard_shortcuts"]);
             });
         });
@@ -470,14 +518,29 @@ impl App {
         }
         self.previous_fit = Some(fit);
         let d = r.drag_delta();
-        if r.dragged_by(PointerButton::Primary) {
-            cam.yaw += d.x * 0.5;
-            cam.zenith = (cam.zenith + d.y * 0.5).clamp(0., 180.);
-        } else if r.dragged() {
+        let action = if r.dragged_by(PointerButton::Primary) {
+            self.desktop.number("left_mouse_drag_action", 2)
+        } else if r.dragged_by(PointerButton::Middle) {
+            self.desktop.number("middle_mouse_drag_action", 1)
+        } else {
+            self.desktop.number("right_mouse_drag_action", 1)
+        };
+        if r.dragged() && action == 2 {
+            let speed = self.desktop.text("camera_orbit_mult").parse::<f32>().unwrap_or(1.) * 0.5;
+            cam.yaw += d.x * speed;
+            cam.zenith += d.y * speed;
+            if !self.desktop.flag("use_free_camera") {
+                cam.zenith = cam.zenith.clamp(0., 180.);
+            }
+        } else if r.dragged() && action == 1 {
             cam.pan(d.x, d.y);
         }
         if r.hovered() {
-            cam.wheel(ui.input(|i| i.raw_scroll_delta.y) as f64 / 40., 0.2 * fit);
+            cam.wheel(
+                ui.input(|i| i.raw_scroll_delta.y) as f64
+                    / if self.desktop.flag("reverse_mouse_wheel_zoom") { -40. } else { 40. },
+                0.2 * fit,
+            );
         }
         let m = cam.matrix(V2::new(rect.width(), rect.height()));
         if r.clicked()
@@ -617,6 +680,9 @@ impl App {
         }
         self.poll_job();
         self.top(ctx);
+        self.preferences(ctx);
+        self.desktop_frame(ctx);
+        self.poll_requests(ctx);
         if let Some(job) = &self.job {
             TopBottomPanel::bottom("progress").show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -693,7 +759,13 @@ impl App {
                         self.editor.scene.project().and_then(|v| job::save_new(&path, &v))
                     };
                     self.message = match result {
-                        Ok(()) => format!("Saved {}", path.display()),
+                        Ok(()) => {
+                            if !export {
+                                self.desktop.saved();
+                                self.desktop.remember(&path);
+                            }
+                            format!("Saved {}", path.display())
+                        }
                         Err(e) => e,
                     };
                     self.dialog = None;

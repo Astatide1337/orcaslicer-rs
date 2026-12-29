@@ -129,6 +129,9 @@ impl AppConfig {
             }
         }
         let app = &mut settings["app"];
+        if field(app, "version") < "01.06.00.00" {
+            app["backup_switch"] = Json::Bool(true);
+        }
         for (old, new) in [("linear_defletion", "linear_deflection"), ("angle_defletion", "angle_deflection")] {
             if app[new] == "" && !empty(&app[old]) {
                 app[new] = app[old].clone();

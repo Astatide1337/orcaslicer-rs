@@ -1,0 +1,235 @@
+//! Preferences.cpp create_items. Rows are extracted by oracle/app_config/preferences.py.
+use super::*;
+use serde_json::json;
+
+fn rows() -> impl Iterator<Item = [&'static str; 4]> {
+    include_str!("preferences.tsv").lines().filter_map(|line| {
+        let mut fields = line.split('\t');
+        match fields.next()? {
+            "_WIN32" if !cfg!(windows) => return None,
+            "__linux__" if !cfg!(target_os = "linux") => return None,
+            _ => (),
+        }
+        Some([fields.next()?, fields.next()?, fields.next()?, fields.next()?])
+    })
+}
+fn choices(key: &str) -> &'static [&'static str] {
+    match key {
+        "group_filament_presets" => &["All", "None", "By type", "By vendor"],
+        "sync_ams_filament_mode" => &["Filament & Color", "Color only"],
+        "region" => &["Asia-Pacific", "China", "Europe", "North America", "Others"],
+        "project_load_behaviour" => &["Load All", "Ask When Relevant", "Always Ask", "Load Geometry Only"],
+        "opengl_realistic_shadows" => &["Off", "Static", "Orbit"],
+        "opengl_antialiasing_samples" => &["Disabled", "2x", "4x", "8x", "16x"],
+        "auto_calculate_flush" => &["All", "Color", "None"],
+        "default_page" => &["Home", "Prepare"],
+        "use_inches" => &["Metric", "Imperial"],
+        "camera_navigation_style" => &["Default", "Touchpad"],
+        "left_mouse_drag_action" | "middle_mouse_drag_action" | "right_mouse_drag_action" => &["None", "Pan", "Rotate"],
+        "log_severity_level" => &["fatal", "error", "warning", "info", "debug", "trace"],
+        _ => &[],
+    }
+}
+impl App {
+    pub fn preferences(&mut self, ctx: &Context) {
+        if self.desktop.about {
+            Window::new(self.tr("About OrcaSlicer")).open(&mut self.desktop.about).show(ctx, |ui| {
+                ui.heading(concat!("OrcaSlicer ", env!("CARGO_PKG_VERSION")));
+                ui.label("GNU Affero General Public License v3");
+                ui.hyperlink("https://github.com/OrcaSlicer/OrcaSlicer");
+            });
+        }
+        if self.desktop.info {
+            Window::new(self.tr("System Info")).open(&mut self.desktop.info).show(ctx, |ui| {
+                ui.monospace(format!(
+                    "OrcaSlicer {}\n{} {}\n{} CPUs\n{}",
+                    env!("CARGO_PKG_VERSION"),
+                    std::env::consts::OS,
+                    std::env::consts::ARCH,
+                    std::thread::available_parallelism().map_or(1, |n| n.get()),
+                    self.root.display()
+                ));
+            });
+        }
+        if !self.desktop.preferences {
+            return;
+        }
+        let mut open = true;
+        Window::new(self.tr("Preferences"))
+            .id(Id::new("preferences"))
+            .open(&mut open)
+            .default_size([680., 530.])
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    for (i, [_, _, title, _]) in rows().filter(|v| v[0] == "tab").enumerate() {
+                        ui.selectable_value(&mut self.desktop.tab, i, self.cat.tr(title));
+                    }
+                });
+                ui.separator();
+                ScrollArea::vertical().id_salt(self.desktop.tab).show(ui, |ui| {
+                    let mut tab = 0;
+                    for [kind, key, title, tip] in rows() {
+                        if kind == "tab" {
+                            tab += 1;
+                            continue;
+                        }
+                        if tab != self.desktop.tab + 1 {
+                            continue;
+                        }
+                        if kind == "title" {
+                            ui.add_space(8.);
+                            ui.strong(self.tr(title));
+                            ui.separator();
+                            continue;
+                        }
+                        let enabled = match key {
+                            "opengl_skip_identical_frames" => self.desktop.flag("opengl_scene_cache"),
+                            "sync_user_preset" | "cloud_providers" => !self.desktop.flag("stealth_mode"),
+                            "speed_dial_recent_count" => self.desktop.flag("enable_speed_dial"),
+                            "preview_dim_previous_layers_brightness" => {
+                                self.desktop.flag("preview_dim_previous_layers")
+                            }
+                            _ => true,
+                        };
+                        ui.add_enabled_ui(enabled, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.allocate_ui_with_layout(vec2(310., 24.), Layout::top_down(Align::Min), |ui| {
+                                    ui.set_width(310.);
+                                    ui.add(Label::new(self.tr(title)).wrap())
+                                        .on_hover_text(self.tr(&tip.replace("\\n", "\n")));
+                                });
+                                self.preference(ui, kind, key, title);
+                            })
+                        });
+                    }
+                });
+            });
+        self.desktop.preferences = open;
+    }
+    fn preference(&mut self, ui: &mut Ui, kind: &str, key: &str, title: &str) {
+        let d = &mut self.desktop;
+        let value = &d.config.settings["app"][key];
+        let mut next = value.clone();
+        match kind {
+            _ if key == "preview_default_view_type" => {
+                let names = std::iter::once(("auto", "Automatic")).chain(
+                    preview::VIEW_KEYS.iter().copied().zip(orca_gcode_viewer::widget::VIEWS_MENU.iter().map(|v| v.1)),
+                );
+                let selected = names.clone().find(|v| v.0 == d.text(key)).map_or("Automatic", |v| v.1);
+                ComboBox::from_id_salt(key).selected_text(self.cat.tr(selected)).show_ui(ui, |ui| {
+                    for (k, name) in names {
+                        if ui.selectable_label(k == d.text(key), self.cat.tr(name)).clicked() {
+                            next = json!(k)
+                        }
+                    }
+                });
+            }
+            "language_combobox" => {
+                ComboBox::from_id_salt(key)
+                    .selected_text(self.languages.iter().find(|v| v.0 == self.cat.code).map_or("English", |v| v.1))
+                    .show_ui(ui, |ui| {
+                        for &(code, name) in &self.languages {
+                            if ui.selectable_label(code == self.cat.code, name).clicked() {
+                                match Language::load(&self.root, code) {
+                                    Ok(lang) => {
+                                        self.cat = lang;
+                                        next = json!(code);
+                                    }
+                                    Err(e) => self.message = e,
+                                }
+                            }
+                        }
+                    });
+            }
+            "button" if title == "Keyboard shortcuts" => {
+                if ui.button(self.cat.tr("Edit")).clicked() {
+                    self.keys = true;
+                }
+            }
+            "button" if !key.is_empty() => {
+                if ui.button(self.cat.tr("Clear")).clicked() {
+                    if key == "sync_after_load_file_show_flag" {
+                        d.config.settings["app"].as_object_mut().unwrap().remove(key);
+                        d.dirty = true;
+                        return;
+                    }
+                    next = json!("");
+                }
+            }
+            "checkbox" | "darkmode" | "backup" | "auto_reslice" | "bambu_cloud" => {
+                let mut checked =
+                    if kind == "bambu_cloud" { d.text(key).split(';').any(|v| v == "bbl") } else { d.flag(key) };
+                if ui.checkbox(&mut checked, "").changed() {
+                    next = if kind == "bambu_cloud" {
+                        json!(if checked { "orca;bbl" } else { "orca" })
+                    } else if kind == "darkmode" || key == "recent_models" {
+                        json!(u8::from(checked).to_string())
+                    } else {
+                        json!(checked)
+                    };
+                    if kind == "darkmode" {
+                        self.dark = checked
+                    }
+                }
+                if matches!(kind, "backup" | "auto_reslice") {
+                    let name = if kind == "backup" { "backup_interval" } else { "auto_slice_change_delay_seconds" };
+                    let mut secs = d.number(name, 1);
+                    if ui.add_enabled(checked, DragValue::new(&mut secs).range(1..=3600).suffix(" s")).changed() {
+                        d.config.settings["app"][name] = json!(secs.to_string());
+                        d.dirty = true;
+                    }
+                }
+            }
+            "orbit" | "decimal_input" => {
+                let mut n = d.text(key).parse::<f64>().unwrap_or(1.);
+                if ui.add(DragValue::new(&mut n).speed(0.01).range(0.001..=100.)).changed() {
+                    next = json!(n.to_string())
+                }
+            }
+            "input" | "spinctrl" => {
+                let mut n = d.number(key, 0);
+                if ui.add(DragValue::new(&mut n).range(0..=999)).changed() {
+                    next = json!(n.to_string())
+                }
+            }
+            _ if !choices(key).is_empty() => {
+                let list = choices(key);
+                let stored: &[&str] = match key {
+                    "log_severity_level" | "region" => list,
+                    "project_load_behaviour" => &["load_all", "ask_when_relevant", "always_ask", "load_geometry_only"],
+                    "opengl_realistic_shadows" => &["off", "static", "orbit"],
+                    "opengl_antialiasing_samples" => &["0", "2", "4", "8", "16"],
+                    "auto_calculate_flush" => &["all", "color change", "disabled"],
+                    _ => &["0", "1", "2", "3"],
+                };
+                let index = stored.iter().position(|&v| v == d.text(key)).unwrap_or_default();
+                ComboBox::from_id_salt(key)
+                    .selected_text(self.cat.tr(list.get(index).copied().unwrap_or_default()))
+                    .show_ui(ui, |ui| {
+                        for (i, &text) in list.iter().enumerate() {
+                            if ui.selectable_label(i == index, self.cat.tr(text)).clicked() {
+                                next = json!(stored[i]);
+                            }
+                        }
+                    });
+            }
+            "downloads" => {
+                let mut text = d.text(key).to_owned();
+                if ui.text_edit_singleline(&mut text).changed() {
+                    next = json!(text)
+                }
+            }
+            _ => {
+                ui.weak(if d.text(key).is_empty() { self.cat.tr("Not available") } else { d.text(key) });
+            }
+        }
+        if d.config.settings["app"][key] != next {
+            d.config.settings["app"][key] = next;
+            if key.starts_with("preview_") {
+                self.preview.apply_preferences(d)
+            }
+            d.dirty = true;
+        }
+    }
+}

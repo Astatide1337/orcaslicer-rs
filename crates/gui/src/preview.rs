@@ -6,6 +6,7 @@ use orca_gcode_viewer::{Kind, Preview, View, render as gpu, widget::Controls};
 #[derive(Default)]
 pub(super) struct Tab {
     pub active: bool,
+    preferred: Option<View>,
     data: Preview,
     controls: Controls,
     source: Option<PathBuf>,
@@ -44,7 +45,35 @@ impl Target {
     }
 }
 
+pub const VIEW_KEYS: &[&str] = &[
+    "summary",
+    "feature_type",
+    "color_print",
+    "speed",
+    "actual_speed",
+    "acceleration",
+    "jerk",
+    "height",
+    "width",
+    "volumetric_flow_rate",
+    "actual_volumetric_flow_rate",
+    "layer_time_linear",
+    "layer_time_logarithmic",
+    "fan_speed",
+    "temperature",
+    "pressure_advance",
+];
 impl Tab {
+    pub fn apply_preferences(&mut self, d: &desktop::Desktop) {
+        self.controls.settings.translucent = d.flag("preview_translucent_filaments");
+        self.preferred = VIEW_KEYS
+            .iter()
+            .position(|k| *k == d.text("preview_default_view_type"))
+            .map(|i| orca_gcode_viewer::widget::VIEWS_MENU[i].0);
+        if let Some(view) = self.preferred {
+            self.controls.settings.view = view;
+        }
+    }
     pub fn leave_file(&mut self) {
         self.active = false;
         self.source = None;
@@ -81,7 +110,8 @@ impl Tab {
         let first = tools.next();
         let multi = tools.any(|t| Some(t) != first);
         if self.plate != plate || !self.active || self.source.is_some() || editor.is_none() {
-            self.controls.settings.view = if multi { View::ColorPrint } else { View::FeatureType };
+            self.controls.settings.view =
+                self.preferred.unwrap_or(if multi { View::ColorPrint } else { View::FeatureType });
             self.controls.settings.layers = [0, usize::MAX];
             self.fit = true;
         }

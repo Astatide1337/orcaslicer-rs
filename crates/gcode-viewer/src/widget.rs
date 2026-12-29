@@ -48,7 +48,7 @@ fn time(t: f32) -> String {
     format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
 }
 // GCodeViewer::update_by_mode and get_view_type_string.
-const VIEWS_MENU: &[(View, &str)] = &[
+pub const VIEWS_MENU: &[(View, &str)] = &[
     (View::Summary, "Summary"),
     (View::FeatureType, "Line Type"),
     (View::ColorPrint, "Filament"),

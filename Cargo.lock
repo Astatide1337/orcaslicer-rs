@@ -2079,9 +2079,13 @@ dependencies = [
  "orca-plates",
  "orca-presets",
  "orca-project",
+ "percent-encoding",
  "resvg",
+ "semver",
  "serde_json",
  "tempfile",
+ "ureq",
+ "url",
  "wgpu",
 ]
 
