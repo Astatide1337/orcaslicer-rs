@@ -20,6 +20,9 @@ pub struct View {
 }
 impl View {
     pub fn new(rs: &egui_wgpu::RenderState, scene: &Scene, revision: u64) -> Self {
+        Self::build(rs, scene, revision, false)
+    }
+    pub fn build(rs: &egui_wgpu::RenderState, scene: &Scene, revision: u64, bed_only: bool) -> Self {
         let device = &rs.device;
         let shader = device.create_shader_module(include_wgsl!("view.wgsl"));
         let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
@@ -96,7 +99,10 @@ impl View {
         });
         let mut data = Vec::<[f32; 9]>::new();
         let bed = &scene.plates.shapes.bed;
-        for plate in &scene.plates.plates {
+        for (i, plate) in scene.plates.plates.iter().enumerate() {
+            if bed_only && i != scene.current {
+                continue;
+            }
             let [x, y, _] = plate.origin;
             let [w, h, _] = plate.size;
             if let Some(art) = scene.artwork.as_ref()
@@ -131,7 +137,7 @@ impl View {
                 }
             }
         }
-        for (i, o) in scene.model.objects.iter().enumerate() {
+        for (i, o) in scene.model.objects.iter().enumerate().filter(|_| !bed_only) {
             let mesh = o.mesh();
             let color =
                 if scene.selected.contains(&i) { Vec3::new(0.08, 0.85, 0.73) } else { Vec3::new(0.93, 0.78, 0.46) };

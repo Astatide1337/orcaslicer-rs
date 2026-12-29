@@ -393,7 +393,7 @@ src/libslic3r/MaterialType.cpp	173	todo
 src/libslic3r/MaterialType.hpp	32	todo		
 src/libslic3r/Measure.cpp	1452	partial	crates/edit/src/measure.rs	oracle/edit/run.sh
 src/libslic3r/Measure.hpp	239	partial	crates/edit/src/measure.rs	oracle/edit/run.sh
-src/libslic3r/MeasureUtils.hpp	393	partial	crates/edit/src/measure.rs	oracle/edit/run.sh
+src/libslic3r/MeasureUtils.hpp	393	partial	crates/edit/src/measure/circles.rs	oracle/edit/run.sh
 src/libslic3r/MeshBoolean.cpp	1028	partial	crates/edit/src/boolean.rs	oracle/edit/run.sh
 src/libslic3r/MeshBoolean.hpp	128	partial	crates/edit/src/boolean.rs	oracle/edit/run.sh
 src/libslic3r/MeshRepair.cpp	1215	partial	crates/edit/src/repair.rs	oracle/edit/run.sh
@@ -992,7 +992,7 @@ src/slic3r/GUI/Gizmos/GLGizmoBase.cpp	551	todo
 src/slic3r/GUI/Gizmos/GLGizmoBase.hpp	300	todo		
 src/slic3r/GUI/Gizmos/GLGizmoBrimEars.cpp	1238	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoBrimEars.hpp	208	partial	crates/edit/src/layout.rs	oracle/edit/run.sh
-src/slic3r/GUI/Gizmos/GLGizmoCut.cpp	4166	todo		
+src/slic3r/GUI/Gizmos/GLGizmoCut.cpp	4166	partial	crates/edit/src/cut.rs	oracle/edit/run.sh
 src/slic3r/GUI/Gizmos/GLGizmoCut.hpp	413	todo		
 src/slic3r/GUI/Gizmos/GLGizmoEmboss.cpp	3912	todo		
 src/slic3r/GUI/Gizmos/GLGizmoEmboss.hpp	249	todo		
@@ -1050,8 +1050,8 @@ src/slic3r/GUI/IMEXFilamentPickerPopover.cpp	147	todo
 src/slic3r/GUI/IMEXFilamentPickerPopover.hpp	50	todo		
 src/slic3r/GUI/IMEXModesCtrl.cpp	908	todo		
 src/slic3r/GUI/IMEXModesCtrl.hpp	269	todo		
-src/slic3r/GUI/IMSlider.cpp	1866	partial	crates/gcode-viewer	crates/gcode-viewer/examples/viewer_replay.rs
-src/slic3r/GUI/IMSlider.hpp	247	partial	crates/gcode-viewer	crates/gcode-viewer/examples/viewer_replay.rs
+src/slic3r/GUI/IMSlider.cpp	1866	partial	crates/gcode-viewer/src/widget/slider.rs	oracle/gui/flow.py
+src/slic3r/GUI/IMSlider.hpp	247	partial	crates/gcode-viewer/src/widget/slider.rs	oracle/gui/tables.py
 src/slic3r/GUI/IMToolbar.cpp	102	todo		
 src/slic3r/GUI/IMToolbar.hpp	94	todo		
 src/slic3r/GUI/IMediaController.hpp	27	todo		
