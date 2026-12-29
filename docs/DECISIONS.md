@@ -247,3 +247,13 @@ selection. Return owned objects so cancelling cannot change the source.
 In CutUtils.cpp the groove side shift uses float division and tan before
 promotion. ModelObject::delete_volume folds the last part's transform into
 all instances when merging the temporary cuts.
+
+### Painting strokes
+
+The selector keeps each subdivision in the model crate alongside the existing
+paint serializer. The edit crate chooses the channel. For bucket and gap
+fills, matching opposite edges after recursively splitting them at shared
+midpoints includes neighbours across T-junctions. Gap fills use the lowest
+adjacent state and apply all patch changes together. The headless reference
+build extracts the patch methods from GLGizmoPainterBase.cpp and turns off
+wireframe vertex attributes.

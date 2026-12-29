@@ -16,3 +16,7 @@ orca-mesh.workspace = true
 [[example]]
 name = "cut_replay"
 test = true
+
+[[example]]
+name = "brush_replay"
+test = true

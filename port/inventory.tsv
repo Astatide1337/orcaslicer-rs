@@ -601,8 +601,8 @@ src/libslic3r/TriangleMeshDeal.cpp	43	todo
 src/libslic3r/TriangleMeshDeal.hpp	11	todo		
 src/libslic3r/TriangleMeshSlicer.cpp	2698	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/caps.sh
 src/libslic3r/TriangleMeshSlicer.hpp	142	partial	crates/mesh	oracle/mesh/run.sh oracle/geometry/slice_ex.sh oracle/geometry/caps.sh
-src/libslic3r/TriangleSelector.cpp	2617	partial	crates/model	oracle/model/paint.sh oracle/model/remap.sh
-src/libslic3r/TriangleSelector.hpp	603	partial	crates/model	oracle/model/paint.sh oracle/model/remap.sh
+src/libslic3r/TriangleSelector.cpp	2617	partial	crates/model	oracle/model/paint.sh oracle/model/remap.sh oracle/edit/run.sh
+src/libslic3r/TriangleSelector.hpp	603	partial	crates/model	oracle/model/paint.sh oracle/model/remap.sh oracle/edit/run.sh
 src/libslic3r/TriangleSetSampling.cpp	76	ported	crates/seams	oracle/seams/run.sh
 src/libslic3r/TriangleSetSampling.hpp	22	ported	crates/seams	oracle/seams/run.sh
 src/libslic3r/TriangulateWall.cpp	158	todo		
