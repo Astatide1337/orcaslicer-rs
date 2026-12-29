@@ -2247,6 +2247,7 @@ dependencies = [
  "orca-arrange",
  "orca-calibration",
  "orca-config",
+ "orca-edit",
  "orca-export",
  "orca-gcode-viewer",
  "orca-hosts",

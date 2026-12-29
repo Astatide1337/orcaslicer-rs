@@ -19,10 +19,13 @@ pub struct View {
     geometry: Geometry,
 }
 impl View {
-    pub fn new(rs: &egui_wgpu::RenderState, scene: &Scene, revision: u64) -> Self {
-        Self::build(rs, scene, revision, false)
+    pub fn new(rs: &egui_wgpu::RenderState, scene: &Scene, revision: u64, wireframe: bool) -> Self {
+        Self::geometry(rs, scene, revision, false, wireframe)
     }
     pub fn build(rs: &egui_wgpu::RenderState, scene: &Scene, revision: u64, bed_only: bool) -> Self {
+        Self::geometry(rs, scene, revision, bed_only, false)
+    }
+    fn geometry(rs: &egui_wgpu::RenderState, scene: &Scene, revision: u64, bed_only: bool, wireframe: bool) -> Self {
         let device = &rs.device;
         let shader = device.create_shader_module(include_wgsl!("view.wgsl"));
         let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
@@ -139,15 +142,20 @@ impl View {
         }
         for (i, o) in scene.model.objects.iter().enumerate().filter(|_| !bed_only) {
             let mesh = o.mesh();
-            let color =
-                if scene.selected.contains(&i) { Vec3::new(0.08, 0.85, 0.73) } else { Vec3::new(0.93, 0.78, 0.46) };
+            let color = if scene.selected.contains(&i) {
+                Vec3::new(0.08, 0.85, 0.73)
+            } else if !o.printable {
+                Vec3::splat(0.48)
+            } else {
+                Vec3::new(0.93, 0.78, 0.46)
+            };
             for f in mesh.indices() {
                 let [a, b, c] = f.map(|v| Vec3::from(mesh.vertices()[v]));
                 let normal = (b - a).cross(c - a).normalize_or_zero();
                 let light = 0.46 + 0.54 * normal.dot(Vec3::new(-0.35, -0.45, 0.82)).max(0.);
                 let rgb = color * light;
-                for p in [a, b, c] {
-                    data.push([p.x, p.y, p.z, rgb.x, rgb.y, rgb.z, 0., 0., 0.]);
+                for (p, [u, v]) in [(a, [0., 0.]), (b, [1., 0.]), (c, [0., 1.])] {
+                    data.push([p.x, p.y, p.z, rgb.x, rgb.y, rgb.z, if wireframe { -1. } else { 0. }, u, v]);
                 }
             }
         }
