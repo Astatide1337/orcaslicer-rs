@@ -167,6 +167,28 @@ def drive():
             until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_ROWS'):
+                click(112, 145, 3)
+                capture('row_menu')
+                click(153, 330)
+                flush(.6)
+                capture('rename')
+                control = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
+                test.XTestFakeKeyEvent(display, control, 1, 0)
+                key('a')
+                test.XTestFakeKeyEvent(display, control, 0, 0)
+                for c in 'shell':
+                    key(c)
+                key('Return')
+                flush(.6)
+                capture('renamed')
+                key('KP_Add')
+                flush(.6)
+                click(102, 188)
+                key('v')
+                flush(.6)
+                capture('printable')
+                return
             if os.environ.get('ORCA_GUI_MODES'):
                 for x_pos, mode in [(161, 'expert'), (90, 'advanced'), (32, 'simple')]:
                     click(x_pos, 401)

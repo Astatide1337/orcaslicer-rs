@@ -125,7 +125,7 @@ impl App {
                                 o.name.clone()
                             };
                             let filament = o.config.int("extruder").unwrap_or(1).max(1);
-                            let printable = o.printable;
+                            let printable = tree::rows::printed(o);
                             let id = o.id;
                             let response = ui
                                 .horizontal(|ui| {
@@ -157,7 +157,9 @@ impl App {
                                         if printable { label } else { format!("⊘ {label}") },
                                     )
                                 })
-                                .inner;
+                                .inner
+                                .interact(Sense::drag());
+                            choices.drag_row(ui, &response, tree::rows::Row::Object(id), scene);
                             if response.clicked() || response.secondary_clicked() {
                                 scene.focus = None;
                                 self.prepare.object_focus = true;

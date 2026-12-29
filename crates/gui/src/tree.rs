@@ -5,6 +5,8 @@ use orca_config::{DynamicConfig, Value};
 use orca_edit::ObjectEdit;
 use orca_model::{ModelObject, ModelVolumeType as Kind, ObjectId};
 use scene::Scene;
+pub(super) mod rows;
+use rows::Row;
 const SHAPES: [&str; 6] = ["Cube", "Cylinder", "Sphere", "Cone", "Disc", "Torus"];
 const KINDS: [(&str, Kind); 5] = [
     ("Add Part", Kind::ModelPart),
@@ -29,6 +31,8 @@ fn primitive(name: &str, [x, y, z]: [f64; 3]) -> orca_mesh::IndexedTriangleSet {
 #[derive(Clone, Copy)]
 enum Action {
     Command(&'static str),
+    Move(Row, Row),
+    Rename(Option<ObjectId>),
     Shape(Option<Kind>, &'static str, [f64; 3]),
     Type(Kind),
     DeletePart,
@@ -88,6 +92,9 @@ impl Scene {
         Ok(())
     }
     fn tree_action(&mut self, a: Action, path: Option<&Path>) -> Result<(), String> {
+        if let Action::Move(from, to) = a {
+            return self.move_row(from, to);
+        }
         if let Action::Assemble(merge) = a {
             return self.assemble(merge);
         }
@@ -252,6 +259,7 @@ impl Scene {
 #[derive(Default)]
 pub(super) struct Tree {
     pending: Option<(Action, u64)>,
+    name: String,
 }
 #[derive(Default)]
 pub(super) struct Choices(Option<Action>);
@@ -293,6 +301,7 @@ impl Choices {
         );
         self.item(ui, cat.tr("Merge").into(), one && object_rules::can_merge(o.volumes.len()), Action::Assemble(true));
         if one {
+            self.item(ui, cat.tr("Rename").into(), true, Action::Rename(None));
             self.part(ui, cat, o, 0, false);
         }
     }
@@ -300,6 +309,7 @@ impl Choices {
         let v = &o.volumes[j];
         let can_remove = !v.is_model_part() || o.volumes.iter().filter(|p| p.is_model_part()).count() > 1;
         if part {
+            self.item(ui, cat.tr("Rename").into(), true, Action::Rename(Some(v.id)));
             ui.menu_button(cat.tr("Change Type"), |ui| {
                 for (name, k) in KINDS {
                     self.item(ui, cat.tr(&name[4..]).into(), v.kind != k && can_remove, Action::Type(k));
@@ -371,11 +381,17 @@ impl Choices {
         }
         if o.volumes.len() > 1 {
             for (j, v) in o.volumes.iter().enumerate() {
+                if !rows::visible(o, j) {
+                    continue;
+                }
                 let label = KINDS.iter().find(|x| x.1 == v.kind).map_or("Part", |x| &x.0[4..]);
-                let r = ui.selectable_label(
-                    s.focus() == Some(v.id),
-                    format!("{} · {} [{}]", v.name, cat.tr(label), v.config.int("extruder").unwrap_or(0)),
-                );
+                let r = ui
+                    .selectable_label(
+                        s.focus() == Some(v.id),
+                        format!("{} · {} [{}]", v.name, cat.tr(label), v.config.int("extruder").unwrap_or(0)),
+                    )
+                    .interact(Sense::drag());
+                self.drag_row(ui, &r, Row::Part(o.id, v.id), s);
                 if r.clicked() || r.secondary_clicked() {
                     *scope = fields::Scope::Part(o.id, v.id);
                     focus = Some(Some(v.id))
@@ -416,6 +432,12 @@ impl App {
             return;
         }
         if let Some(action) = choice.0 {
+            if let Action::Rename(part) = action {
+                let s = &self.editor.scene;
+                let Some(obj) = s.selected.first().and_then(|&i| s.model.objects.get(i)) else { return };
+                let name = obj.volumes.iter().find(|v| Some(v.id) == part).map_or(&obj.name, |v| &v.name);
+                self.prepare.tree.name.clone_from(name);
+            }
             self.prepare.tree.pending = Some((action, self.editor.revision));
         }
         let Some((mut a, rev)) = self.prepare.tree.pending.take() else { return };
@@ -423,6 +445,7 @@ impl App {
             return;
         }
         let title = match a {
+            Action::Rename(_) => Some("Renaming"),
             Action::Shape(_, name, _) => Some(name),
             Action::Simplify(_) => Some("Simplify Model"),
             Action::Range(_) | Action::ResizeRange(..) => Some("Height Range Modifier"),
@@ -433,6 +456,14 @@ impl App {
             let response = Modal::new(Id::new("tree-edit")).show(ctx, |ui| {
                 ui.heading(self.tr(title));
                 match &mut a {
+                    Action::Rename(_) => {
+                        ui.label(format!("{}:", self.tr("Enter new name")));
+                        let r = ui.text_edit_singleline(&mut self.prepare.tree.name);
+                        ok = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                        if !r.lost_focus() {
+                            r.request_focus();
+                        }
+                    }
                     Action::Shape(_, name, size) => {
                         let labels: &[&str] = match *name {
                             "Cube" => &["X", "Y", "Z"],
@@ -459,7 +490,7 @@ impl App {
                     _ => {}
                 }
                 ui.horizontal(|ui| {
-                    ok = ui.button(self.tr("OK")).clicked();
+                    ok |= ui.button(self.tr("OK")).clicked();
                     if ui.button(self.tr("Cancel")).clicked() {
                         ui.close();
                     }
@@ -471,6 +502,23 @@ impl App {
                 }
                 return;
             }
+        }
+        if let Action::Rename(part) = a {
+            let name = &self.prepare.tree.name;
+            if name.is_empty() {
+                return;
+            }
+            if rows::invalid(name) {
+                self.message = rows::warning(&self.cat);
+                return;
+            }
+            if let Err(err) = self.editor.edit(|s| {
+                let index = *s.selected.first().ok_or("Select an object")?;
+                rows::rename(&mut s.model.objects[index], part, name)
+            }) {
+                self.message = err;
+            }
+            return;
         }
         let path = if matches!(a, Action::Replace | Action::Import(_)) {
             match dialog::pick(if matches!(a, Action::Replace) { "*.stl *.STL" } else { "*.stl *.STL *.obj *.OBJ" }) {
@@ -488,6 +536,11 @@ impl App {
             self.message = e;
         } else {
             self.view = None;
+            if let Action::Move(_, _) = a {
+                let s = &self.editor.scene;
+                let oid = s.model.objects[*s.selected.first().unwrap()].id;
+                self.settings.scope = s.focus().map_or(fields::Scope::Object(oid), |v| fields::Scope::Part(oid, v));
+            }
             if matches!(a, Action::RemoveRange(_) | Action::ResizeRange(..)) {
                 self.settings.scope = fields::Scope::Global;
             }
@@ -498,6 +551,53 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reorder_and_rename_round_trip() -> Result<(), String> {
+        let mut e = cube()?;
+        e.edit(|s| rows::rename(&mut s.model.objects[0], None, "Box"))?;
+        assert_eq!(e.scene.model.objects[0].volumes[0].name, "Box");
+        e.command("clone_selected")?;
+        let ids = e.scene.model.objects.iter().map(|o| Row::Object(o.id)).collect::<Vec<_>>();
+        e.edit(|s| s.move_row(ids[1], ids[0]))?;
+        assert_eq!(Row::Object(e.scene.model.objects[0].id), ids[1]);
+        e.command("undo")?;
+        assert_eq!(Row::Object(e.scene.model.objects[0].id), ids[0]);
+        e.command("redo")?;
+        e.edit(|s| s.tree_action(Action::Shape(Some(Kind::ModelPart), "Cube", [5.; 3]), None))?;
+        let o = &e.scene.model.objects[0];
+        let id = o.volumes[1].id;
+        let from = Row::Part(o.id, id);
+        let to = Row::Part(o.id, o.volumes[0].id);
+        e.edit(|s| rows::rename(&mut s.model.objects[0], Some(id), "Small"))?;
+        e.edit(|s| s.move_row(from, to))?;
+        assert_eq!(e.scene.focus(), Some(id));
+        let copy = reopen(&e)?;
+        assert_eq!(copy.scene.model.objects[0].volumes[0].name, "Small");
+        assert_eq!(copy.scene.model.objects[0].volumes[1].name, "Box");
+        Ok(())
+    }
+    #[test]
+    fn printable_propagates_first_selection_and_aggregates_instances() -> Result<(), String> {
+        let mut e = cube()?;
+        e.command("clone_selected")?;
+        e.command("toggle_printable")?;
+        e.command("select_all_plates")?;
+        e.command("toggle_printable")?;
+        assert!(e.scene.model.objects.iter().all(|o| !rows::printed(o)));
+        e.command("undo")?;
+        assert!(rows::printed(&e.scene.model.objects[0]));
+        assert!(!rows::printed(&e.scene.model.objects[1]));
+        e.scene.selected = [0].into();
+        e.command("add_instance")?;
+        for n in 0..2 {
+            e.scene.focus = Some(e.scene.model.objects[0].instances[n].id);
+            e.command("toggle_printable")?;
+            assert_eq!(rows::printed(&e.scene.model.objects[0]), n == 0);
+        }
+        e.command("toggle_printable")?;
+        assert!(rows::printed(&e.scene.model.objects[0]));
+        Ok(())
+    }
     fn cube() -> Result<Editor, String> {
         let mut editor = Editor::default();
         editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;

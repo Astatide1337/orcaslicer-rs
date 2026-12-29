@@ -180,8 +180,8 @@ impl Editor {
             }
             "delete_plate" => self.scene.plates.plates.len() > 1,
             "add_instance" | "remove_instance" => self.scene.selected.len() == 1,
-            "toggle_printable"
-            | "toggle_auto_drop"
+            "toggle_printable" => self.scene.printable_target().is_some(),
+            "toggle_auto_drop"
             | "clone_selected"
             | "move_selection_left"
             | "move_selection_right"
@@ -350,17 +350,20 @@ impl Editor {
                     }
                 }
                 "toggle_printable" | "toggle_auto_drop" => {
+                    let target = s.printable_target();
+                    let focus = s.focus();
                     for &i in &s.selected {
                         let o = &mut s.model.objects[i];
                         if id == "toggle_printable" {
-                            if let Some(inst) = o.instances.iter_mut().find(|v| Some(v.id) == s.focus) {
-                                inst.printable = !inst.printable;
-                                continue;
+                            let printable = target.ok_or("Select an object")?;
+                            if let Some(inst) = o.instances.iter_mut().find(|v| Some(v.id) == focus) {
+                                inst.printable = printable;
+                            } else {
+                                for inst in &mut o.instances {
+                                    inst.printable = printable;
+                                }
                             }
-                            o.printable = !o.printable;
-                            for inst in &mut o.instances {
-                                inst.printable = o.printable;
-                            }
+                            o.printable = o.instances.iter().any(|v| v.printable);
                         } else {
                             o.auto_drop = !o.auto_drop;
                             if o.auto_drop {
