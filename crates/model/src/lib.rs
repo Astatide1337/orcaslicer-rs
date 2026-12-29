@@ -126,6 +126,20 @@ pub struct CutId {
     pub connectors_cnt: usize,
 }
 
+/// The convex hull of a mesh, which copies of a volume share as long as they keep that mesh.
+#[derive(Debug, Clone, Default)]
+struct HullCache(Arc<std::sync::Mutex<Option<KnownHull>>>);
+type KnownHull = (std::sync::Weak<IndexedTriangleSet>, Arc<IndexedTriangleSet>);
+impl HullCache {
+    fn get(&self, mesh: &Arc<IndexedTriangleSet>) -> Option<Arc<IndexedTriangleSet>> {
+        let known = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        known.as_ref().filter(|(source, _)| source.ptr_eq(&Arc::downgrade(mesh))).map(|(_, hull)| hull.clone())
+    }
+    fn set(&self, mesh: &Arc<IndexedTriangleSet>, hull: Option<Arc<IndexedTriangleSet>>) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = hull.map(|h| (Arc::downgrade(mesh), h));
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ModelVolume {
     /// CutUtils.cpp marks the lower volumes of a cut kept as parts.
@@ -135,7 +149,7 @@ pub struct ModelVolume {
     pub name: String,
     pub kind: ModelVolumeType,
     pub mesh: Arc<IndexedTriangleSet>,
-    centered_hull: Option<(std::sync::Weak<IndexedTriangleSet>, Arc<IndexedTriangleSet>)>,
+    hull: HullCache,
     /// What was found when the mesh was read and repaired, before it was moved to its center.
     pub loaded_stats: Option<orca_mesh::TriangleMeshStats>,
     pub transform: Transformation,
@@ -167,7 +181,7 @@ impl ModelVolume {
         }
         let mesh = Arc::new(mesh);
         let mut volume = Self::sharing(mesh, kind);
-        volume.centered_hull = hull.map(|h| (Arc::downgrade(&volume.mesh), h));
+        volume.hull.set(&volume.mesh, hull);
         volume.transform.set_offset(shift);
         volume.source.mesh_offset = shift;
         volume
@@ -183,7 +197,7 @@ impl ModelVolume {
             emboss_shape: None,
             name: String::new(),
             kind,
-            centered_hull: None,
+            hull: Default::default(),
             mesh,
             loaded_stats: None,
             transform: Transformation::default(),

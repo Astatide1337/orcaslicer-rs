@@ -2,6 +2,7 @@
 use crate::{ModelInstance, ModelObject, ModelVolume, ModelVolumeType};
 use orca_geometry::{BoundingBoxf3, MultiPoint, Point, Polygon, Scale, Transformation, Vec3d, convex_hull};
 use orca_mesh::{Axis, HullMergeRequired, IndexedTriangleSet, its_convex_hull};
+use std::sync::Arc;
 
 fn plus(a: Vec3d, b: Vec3d) -> Vec3d {
     std::array::from_fn(|i| a[i] + b[i])
@@ -30,13 +31,13 @@ impl ModelVolume {
         ]);
         self.transform.set_rotation(plus(self.transform.decompose().unwrap().angles(), r.rotation_angles()));
     }
-    pub fn convex_hull(&self) -> Result<IndexedTriangleSet, HullMergeRequired> {
-        if let Some((source, hull)) = &self.centered_hull
-            && source.ptr_eq(&std::sync::Arc::downgrade(&self.mesh))
-        {
-            return Ok((**hull).clone());
+    pub fn convex_hull(&self) -> Result<Arc<IndexedTriangleSet>, HullMergeRequired> {
+        if let Some(hull) = self.hull.get(&self.mesh) {
+            return Ok(hull);
         }
-        its_convex_hull(self.mesh.vertices())
+        let hull = Arc::new(its_convex_hull(self.mesh.vertices())?);
+        self.hull.set(&self.mesh, Some(hull.clone()));
+        Ok(hull)
     }
     pub fn convex_hull_2d(&self, instance: Transformation, scale: Scale) -> Result<Polygon, HullMergeRequired> {
         let t = instance.compose(self.transform);
@@ -218,4 +219,18 @@ impl ModelObject {
         }
         Ok(convex_hull(pts))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn copies_share_a_hull_until_the_mesh_changes() {
+    let mut o = ModelObject::default();
+    let mesh = orca_mesh::its_make_cube(1., 2., 3.);
+    let first = o.add_volume(mesh, crate::ModelVolumeType::ModelPart).clone();
+    let hull = first.convex_hull().unwrap();
+    let mut second = first.clone();
+    assert!(Arc::ptr_eq(&hull, &second.convex_hull().unwrap()));
+    Arc::make_mut(&mut second.mesh).translate([5., 0., 0.]);
+    assert_eq!(second.convex_hull().unwrap().bounds().0[0], hull.bounds().0[0] + 5.);
+    assert_eq!(first.convex_hull().unwrap().bounds(), hull.bounds());
 }

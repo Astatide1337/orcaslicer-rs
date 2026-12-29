@@ -117,7 +117,7 @@ pub fn lay_on_face_planes(o: &ModelObject) -> Result<Vec<Plane>, HullMergeRequir
     let instance = first.matrix(true);
     let mut parts = IndexedTriangleSet::default();
     for v in o.volumes.iter().filter(|v| v.is_model_part()) {
-        let mut part = v.convex_hull()?;
+        let mut part = v.convex_hull().map(std::sync::Arc::unwrap_or_clone)?;
         part.transform(v.transform, false);
         parts.merge(&part);
     }

@@ -119,7 +119,8 @@ impl Scene {
                 let (Some(bed), scale) = (plate.volume.circle, plate.scale) else { return Ok(()) };
                 let (mut points, mut height) = (vec![], 0f64);
                 for (t, v) in self.meshes(&keys) {
-                    let mut hull = v.convex_hull().map_err(|_| "Unable to generate convex hull")?;
+                    let mut hull =
+                        v.convex_hull().map(Arc::unwrap_or_clone).map_err(|_| "Unable to generate convex hull")?;
                     hull.transform(t, false);
                     let hull = orca_mesh::TriangleMesh::new(hull);
                     let b = hull.transformed_bounding_box(Transformation::default());
