@@ -32,6 +32,8 @@ pub struct Export {
     pub usage: Usage,
     /// About layers without anything to print.
     pub warnings: Vec<String>,
+    /// Non-critical warning prepared by SeamPlacer during export.
+    pub precise_seam_warning: Option<String>,
     /// About everything else.
     pub notices: Vec<String>,
     pub filaments: FilamentUse,
@@ -510,6 +512,15 @@ impl<'a> Exporter<'a> {
         if self.bbl() {
             output.write("M981 S1 P20000 ;open spaghetti detector\n");
         }
+        if !self.spaces.is_empty() && !self.last_pos_defined {
+            let mut pos = output.processor.current_position();
+            if pos.axis_known[0] && pos.axis_known[1] {
+                for i in 0..2 {
+                    pos.position[i] += self.print.settings.origin[i] as f32 as f64;
+                }
+                self.startup = Some(pos);
+            }
+        }
         for brim in self.plate.skirts.iter().flat_map(|g| &g.brims).filter(|b| !b.paths.is_empty()) {
             self.state.brims.extend(&brim.instances);
         }
@@ -706,11 +717,12 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     let own = LayerNozzles::new(print);
     let groups = print.settings.nozzle_groups.clone().unwrap_or_default();
     let c = own.config(0);
-    // A prime tower among objects that print one after another means that there is only one.
+    // GCode.cpp streams all copies by layer when a tower survives normalization.
     let single = by_object(c) && plate.tower.is_none();
     // The estimate of the time knows nothing of the nozzles that filaments without use would get.
     let known = print.settings.config.clone();
     let mut processor = GCodeProcessor::with_printer(known, print.settings.is_bbl_printer);
+    processor.configure_exclusion_volume_path_check();
     processor.plate_offset = [print.settings.origin[0], print.settings.origin[1]];
     crate::masses::install(&mut processor, print);
     processor.result.nozzle_group = Some(NozzleGroup {
@@ -755,6 +767,8 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
 
     let (mut warnings, mut notices) = (vec![], vec![]);
     exporter.begin(&mut output, &start)?;
+    let seam = orca_seams::precise::warning(print, &exporter.placers);
+    let precise_seam_warning = (!seam.is_empty()).then_some(seam);
     let layers = if single { vec![] } else { layers_of_all(print, &mut warnings)? };
     if !layers.is_empty() && plate.tower.is_some() {
         exporter.begin_tower(&mut output, &layers, &mut notices)?;
@@ -786,5 +800,14 @@ pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     let values = ExportValues { tower_cost: usage.tower_cost, tower_filament: usage.tower };
     let (result, gcode) = processor.finalize_export(&text, &values);
     let filament_map = exporter.c.filament_map.clone();
-    Ok(Export { gcode, result, usage, warnings, notices, filaments: exporter.filament_use, filament_map })
+    Ok(Export {
+        gcode,
+        result,
+        usage,
+        warnings,
+        precise_seam_warning,
+        notices,
+        filaments: exporter.filament_use,
+        filament_map,
+    })
 }

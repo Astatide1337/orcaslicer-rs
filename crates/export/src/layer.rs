@@ -713,10 +713,16 @@ impl<'a> Exporter<'a> {
         self.crossing.disabled_once = true;
         Ok(())
     }
-    fn brim(&mut self, out: &mut String, instance: Instance) -> Result<()> {
+    fn brim(&mut self, out: &mut String, instance: Instance, filament: usize) -> Result<()> {
         let plate = self.plate;
         let Some(group) = plate.skirts.iter().find(|g| g.instances.contains(&instance)) else { return Ok(()) };
         for brim in group.brims.iter().filter(|b| b.instances.contains(&instance)) {
+            if brim.filament != filament
+                && self.print.settings.full_config.active_bed_exclude_volume_mode()
+                    != orca_config::enums::BedExcludeVolumeMode::Shared
+            {
+                continue;
+            }
             if brim.paths.is_empty() || !brim.instances.iter().any(|i| self.state.brims.contains(i)) {
                 continue;
             }
@@ -1077,7 +1083,7 @@ impl<'a> Exporter<'a> {
                 self.skirt(out, group, object.config.skirt_start_angle, tools, first_layer)?;
             }
             if !c.belt_printer && first_layer {
-                self.brim(out, visit.instance)?;
+                self.brim(out, visit.instance, filament)?;
             }
         }
         let (current, over_raft, end) = self.arrive(out, visit, at)?;

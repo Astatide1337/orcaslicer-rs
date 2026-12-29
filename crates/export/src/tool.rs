@@ -284,6 +284,7 @@ impl Exporter<'_> {
         if !self.writer.need_toolchange(filament) {
             return Ok(String::new());
         }
+        let before = self.capture_xy();
         let mut out = String::new();
         if self.writer.multiple() {
             out = self.change_filament(filament, print_z, options)?;
@@ -298,6 +299,7 @@ impl Exporter<'_> {
             self.start_filament(&mut out, filament, true, None, false);
             self.filament_pressure_advance(&mut out, filament);
         }
+        self.sync_xy(before, &out);
         Ok(out)
     }
 

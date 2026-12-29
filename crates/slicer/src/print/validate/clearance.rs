@@ -104,6 +104,30 @@ impl Print {
         let shift = Point::new_scale(s, x, y);
         Polygon::new(r.polygon.iter().map(|&[x, y]| Point::new(x.into(), y.into()) + shift).collect())
     }
+    /// PrintObject.cpp, printing_extruders: include explicit support assignments.
+    pub(in crate::print) fn printing_filaments(&self, o: &PrintObject) -> Vec<u32> {
+        let n = self.settings.config.filament_diameter.len();
+        let mut ids = o.object_filaments(n, self.has_brim());
+        if o.has_support_material() {
+            for f in [o.config.support_filament, o.config.support_interface_filament] {
+                if f > 0 {
+                    ids.push((f as u32 - 1).min(n.saturating_sub(1) as u32))
+                }
+            }
+        }
+        if ids.is_empty() {
+            ids.push(0)
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+    pub(in crate::print) fn intersects_exclusions(&self, o: &PrintObject, regions: &[BedExcludeRegion]) -> bool {
+        o.instances.iter().any(|&copy| {
+            let inst = Instance { o, model: self.model_index(o), copy };
+            regions.iter().any(|r| inst.intersects(self.region(r), r, self.settings.scale))
+        })
+    }
     fn exclusion(&self, inst: &Instance, regions: &[Vec<BedExcludeRegion>]) -> Option<String> {
         let first = regions.first()?;
         let hits = |rs: &[BedExcludeRegion], volume| {
@@ -120,18 +144,7 @@ impl Print {
                 .all(|rs| hits(rs, true))
                 .then(|| format!("{name} intersects collision volumes for every available extruder."));
         }
-        let n = c.filament_diameter.len();
-        let mut ids = inst.o.object_filaments(n, self.has_brim());
-        if inst.o.has_support_material() {
-            for f in [inst.o.config.support_filament, inst.o.config.support_interface_filament] {
-                if f > 0 {
-                    ids.push((f as u32 - 1).min(n.saturating_sub(1) as u32))
-                }
-            }
-        }
-        if ids.is_empty() {
-            ids.push(0)
-        }
+        let ids = self.printing_filaments(inst.o);
         for id in expand_mixed_filaments(&ids, &c.filament_is_mixed, &c.filament_mixed_components) {
             if let Some(i) = bed_exclusion_extruder_for_filament(
                 id as usize,

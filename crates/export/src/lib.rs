@@ -3,6 +3,7 @@ mod belt;
 mod belt_brim;
 mod blocks;
 pub mod check;
+mod exclusion;
 mod exporter;
 mod extrude;
 mod labels;

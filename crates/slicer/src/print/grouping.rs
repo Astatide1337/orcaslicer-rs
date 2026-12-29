@@ -220,22 +220,17 @@ fn extents(polygons: &[Polygon]) -> BoundingBox {
 }
 
 /// `PrintObject::detect_extruder_geometric_unprintables`: filaments with extrusions that an extruder cannot reach.
-fn out_of_reach(print: &Print, o: &PrintObject, out: &mut [Set]) -> Result<()> {
+fn out_of_reach(print: &Print, o: &PrintObject, out: &mut [Set]) {
     let settings = &print.settings;
     let (c, scale) = (&settings.config, settings.scale);
-    for (extruder, regions) in settings.full_config.get_bed_excluded_regions_by_extruder().iter().enumerate() {
-        for region in regions {
-            let [x, y, _] = settings.origin.map(|v| scale.scaled(v));
-            let points = region.polygon.iter().map(|p| Point::new(i64::from(p[0]) + x, i64::from(p[1]) + y));
-            let polygon = Polygon::new(points.collect());
-            for i in &o.instances {
-                let hull = o.model.convex_hull_2d(o.model.instances[i.instance].transform, scale)?;
-                if extruder < out.len() && !intersection(&vec![polygon.clone()], &vec![hull]).is_empty() {
-                    return Err(Error::Unported("Objects over excluded areas of printers with several nozzles"));
-                }
-            }
+    let used = print.printing_filaments(o);
+    for (set, regions) in out.iter_mut().zip(settings.full_config.get_bed_excluded_regions_by_extruder()) {
+        if print.intersects_exclusions(o, &regions) {
+            set.extend(used.iter().map(|&f| f as usize));
         }
     }
+    // The parallel printable-area pass uses a separate set, then merges it.
+    let mut area_hits = vec![Set::new(); out.len()];
     let area = |points: &[[f64; 2]]| Polygon::new(points.iter().map(|p| Point::new_scale(scale, p[0], p[1])).collect());
     let bed = vec![area(&c.printable_area)];
     let place = o.instances.first().map_or(Point::default(), |i| i.shift);
@@ -273,7 +268,7 @@ fn out_of_reach(print: &Print, o: &PrintObject, out: &mut [Set]) -> Result<()> {
                 }
             }
             for (extruder, area) in forbidden.iter().enumerate().take(out.len()) {
-                let set = &mut out[extruder];
+                let set = &mut area_hits[extruder];
                 let mut bad = has_infill && infill.iter().any(|f| set.contains(f));
                 if has_infill
                     && !infill.iter().all(|f| set.contains(f))
@@ -292,7 +287,9 @@ fn out_of_reach(print: &Print, o: &PrintObject, out: &mut [Set]) -> Result<()> {
             }
         }
     }
-    Ok(())
+    for (set, hits) in out.iter_mut().zip(area_hits) {
+        set.extend(hits);
+    }
 }
 
 /// What decides where filaments go, apart from the order in which they print.
@@ -348,7 +345,7 @@ impl<'a> Rules<'a> {
         rules.geometric = vec![Set::new(); c.nozzle_diameter.len()];
         if c.nozzle_diameter.len() > 1 {
             for o in &print.objects {
-                out_of_reach(print, o, &mut rules.geometric)?;
+                out_of_reach(print, o, &mut rules.geometric);
             }
             for set in &mut rules.geometric {
                 let ids: Vec<u32> = set.iter().map(|f| *f as u32).collect();
