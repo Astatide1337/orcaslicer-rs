@@ -18,10 +18,14 @@ pub(crate) fn error(message: impl Into<String>) -> HostError {
 }
 
 pub(crate) fn agent(connection: &Connection) -> Result<ureq::Agent> {
+    agent_with_connect_timeout(connection, Duration::from_secs(10))
+}
+
+pub(crate) fn agent_with_connect_timeout(connection: &Connection, connect_timeout: Duration) -> Result<ureq::Agent> {
     let mut builder = ureq::AgentBuilder::new()
         .try_proxy_from_env(false)
         .redirects(0)
-        .timeout_connect(Duration::from_secs(10))
+        .timeout_connect(connection.timeout.map_or(connect_timeout, |timeout| timeout.min(connect_timeout)))
         .user_agent("OrcaSlicer/2.5.5");
     if let Some(timeout) = connection.timeout {
         builder = builder.timeout(timeout);

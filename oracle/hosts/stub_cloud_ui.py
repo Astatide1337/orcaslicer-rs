@@ -85,4 +85,3 @@ http_server = http_server.replace('#include "I18N.hpp"', '#include "slic3r/GUI/I
 for header in ("CloudProvider.hpp", "GUI_App.hpp", "slic3r/Utils/NetworkAgent.hpp", "slic3r/Utils/BBLNetworkPlugin.hpp"):
     http_server = http_server.replace(f'#include "{header}"', "")
 (destination / "HttpServer.cpp").write_text(http_server)
-

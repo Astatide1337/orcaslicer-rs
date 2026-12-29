@@ -4,6 +4,7 @@ import argparse
 from contextlib import ExitStack
 import base64
 import hashlib
+import filecmp
 import http.client
 import struct
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -97,8 +98,11 @@ def observe(command, case, source, tls=None):
                 digest = base64.urlsafe_b64encode(hashlib.sha256(verifier).digest()).rstrip(b"=").decode()
                 assert digest == auth["code_challenge"]
                 body = body[:match.start(1)] + b"<verifier>" + body[match.end(1):]
-            payload = ({"bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()}
-                       if case.get("file_size") else base64.b64encode(body).decode("ascii"))
+            if case.get("file_size"):
+                source.with_suffix(f".wire.{len(requests)}").write_bytes(body)
+                payload = {"bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()}
+            else:
+                payload = base64.b64encode(body).decode("ascii")
             requests.append([self.command, self.path, headers, payload])
             status, response = next(replies, (500, "unexpected request"))
             if case["operation"] == "timeout":
@@ -529,8 +533,9 @@ def cloud_cases(seed):
 
     for label, fields, state, replies in [
         ("accepted", {"code": token}, "valid", [(200, '{"access_token":"mock-OAuth","refresh_token":"mock-refresh"}')]),
+        ("token rejected", {"code": token}, "valid", [(400, '{"error_description":"Mock refused code"}')]),
         ("state mismatch", {"code": token}, "invalid", []),
-        ("access denied", {"error_code": "user_denied"}, "valid", []),
+        ("access denied", {"code": "", "error_code": "user_denied"}, "valid", []),
     ]:
         yield dict(host="simplyprint", operation="oauth", callback=fields, state=state, replies=replies,
                    label=f"OAuth {label}")
@@ -679,7 +684,16 @@ def compare(args, source):
                 reference_source.write_bytes(original_payload)
         if case["host"] not in ("duet", "flashair", "mks", "elegoo-cc", "flashforge-legacy"):
             verified.append((case, expected))
-        if actual != expected:
+        wire_matches = True
+        if args.reference and case.get("file_size") and actual == expected:
+            for index, entry in enumerate(actual["requests"]):
+                if len(entry) == 4 and isinstance(entry[3], dict):
+                    rust_wire = source.with_suffix(f".wire.{index}")
+                    cpp_wire = reference_source.with_suffix(f".wire.{index}")
+                    wire_matches &= filecmp.cmp(rust_wire, cpp_wire, shallow=False)
+                    rust_wire.unlink()
+                    cpp_wire.unlink()
+        if actual != expected or not wire_matches:
             differences += 1
             if differences <= 5:
                 print(json.dumps({"case": case, "expected": expected, "actual": actual}, ensure_ascii=False))

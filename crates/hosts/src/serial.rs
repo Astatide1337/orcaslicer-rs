@@ -65,12 +65,8 @@ fn scan_ports(devices: &Path, tty_class: &Path) -> io::Result<Vec<SerialPortInfo
 pub fn open_serial_port(path: &Path, baud: BaudRate) -> io::Result<File> {
     let file = OpenOptions::new().read(true).write(true).custom_flags(O_NOCTTY).open(path)?;
     let mut settings = tcgetattr(&file)?;
-    #[cfg(target_os = "linux")]
-    let hardware_flow = ControlFlags::CRTSCTS;
-    #[cfg(target_os = "macos")]
-    let hardware_flow = ControlFlags::CCTS_OFLOW | ControlFlags::CRTS_IFLOW;
     cfmakeraw(&mut settings);
-    settings.control_flags.remove(ControlFlags::CSTOPB | ControlFlags::PARENB | hardware_flow);
+    settings.control_flags.remove(ControlFlags::CSTOPB | ControlFlags::PARENB | ControlFlags::CRTSCTS);
     settings.control_flags.insert(ControlFlags::CLOCAL | ControlFlags::CREAD);
     cfsetspeed(&mut settings, baud)?;
     tcsetattr(&file, SetArg::TCSANOW, &settings)?;

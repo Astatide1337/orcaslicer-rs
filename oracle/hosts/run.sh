@@ -44,4 +44,4 @@ if [[ $record == 1 ]]; then args+=(--fixtures /work/captured.json); fi
 oracle/reference_program.sh "$main" "$work/reference-hosts"
 taskset -c "$ORCA_REFERENCE_CORES" cargo build -p orca-hosts --example host_replay
 docker run --rm --network none --memory 4g --cpuset-cpus "$ORCA_REFERENCE_CORES" --label agent.task=hosts     --add-host simplyprint.io:127.0.0.1 --add-host api.simplyprint.io:127.0.0.1     -u "$(id -u):$(id -g)" -v "$PWD:/project:ro" -v "$work:/work"     -v "$(realpath "$CARGO_TARGET_DIR"):/target:ro" -w /project -e ORCA_HOSTS_TMP=/work -e TZ=UTC     "$ORCA_REFERENCE_IMAGE" python3 oracle/hosts/compare.py --reference /work/reference-hosts     --rust /target/debug/examples/host_replay "${args[@]}"
-if [[ $record == 1 ]]; then cp "$work/captured.json" oracle/hosts/fixtures.json; fi
+if [[ $record == 1 ]]; then cp "$work/captured.json" "${ORCA_HOSTS_RECORD_PATH:-oracle/hosts/fixtures.json}"; fi
