@@ -78,6 +78,7 @@ cpp = '\n'.join((engine / name).read_text() for name in ('PrintObject.cpp', 'Pri
 stages = set(re.findall(r'set_status\((\d+), L\("([^"]+)"\)', cpp))
 stages.update((percent, text) for text, percent in re.findall(
     r'message = L\("(Generating G-code)"\);\s*this->set_status\((\d+), message\)', cpp))
+stages.update(re.findall(r'SlicingStatus slicing_status\{(\d+), "([^"]+)"\}', (gui.parents[1] / 'OrcaSlicer.cpp').read_text()))
 rust = Path('crates/export/src/plate.rs').read_text() + Path('crates/cli/src/slice.rs').read_text()
 reported = set(re.findall(r'progress\((\d+), "([^"]+)"\)', rust))
 if not reported or reported - stages:
