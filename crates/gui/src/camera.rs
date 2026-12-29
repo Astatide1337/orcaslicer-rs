@@ -30,7 +30,57 @@ impl Camera {
     pub fn wheel(&mut self, steps: f64, min: f64) {
         self.zoom = (self.zoom / (1. - steps.clamp(-4., 4.) * 0.1)).max(min).min(250.);
     }
-    fn rotation(&self) -> Mat4 {
+    pub fn navigate(
+        &mut self,
+        ui: &eframe::egui::Ui,
+        r: &eframe::egui::Response,
+        scene: &crate::scene::Scene,
+        reset: &mut bool,
+        previous_fit: &mut Option<f64>,
+        desktop: &crate::desktop::Desktop,
+    ) {
+        use eframe::egui::PointerButton;
+        let rect = r.rect;
+        let [w, h, _] = scene.plates.size;
+        let fit = 0.7 * (rect.width() as f64 / w).min(rect.height() as f64 / h);
+        let cam = self;
+        if *reset || r.double_clicked() {
+            cam.target = Vec3::from_array(scene.center().map(|x| x as f32));
+            cam.zoom = fit;
+            *reset = false;
+        } else if let Some(previous) = *previous_fit {
+            // Preserve the user's zoom relative to the available canvas when
+            // translated labels wrap or the sidebar is resized.
+            cam.zoom *= fit / previous;
+        }
+        *previous_fit = Some(fit);
+        let d = r.drag_delta();
+        let action = if r.dragged_by(PointerButton::Primary) {
+            desktop.number("left_mouse_drag_action", 2)
+        } else if r.dragged_by(PointerButton::Middle) {
+            desktop.number("middle_mouse_drag_action", 1)
+        } else {
+            desktop.number("right_mouse_drag_action", 1)
+        };
+        if r.dragged() && action == 2 {
+            let speed = desktop.text("camera_orbit_mult").parse::<f32>().unwrap_or(1.) * 0.5;
+            cam.yaw += d.x * speed;
+            cam.zenith += d.y * speed;
+            if !desktop.flag("use_free_camera") {
+                cam.zenith = cam.zenith.clamp(0., 180.);
+            }
+        } else if r.dragged() && action == 1 {
+            cam.pan(d.x, d.y);
+        }
+        if r.hovered() {
+            cam.wheel(
+                ui.input(|i| i.raw_scroll_delta.y) as f64
+                    / if desktop.flag("reverse_mouse_wheel_zoom") { -40. } else { 40. },
+                0.2 * fit,
+            );
+        }
+    }
+    pub fn rotation(&self) -> Mat4 {
         Mat4::from_rotation_x(-self.zenith.to_radians()) * Mat4::from_rotation_z(self.yaw.to_radians())
     }
     pub fn pan(&mut self, x: f32, y: f32) {

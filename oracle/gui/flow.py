@@ -4,6 +4,7 @@ Requires the pinned release resources linked at target/resources, Xvfb, XTest
 and ImageMagick. Never inject input into the caller's display.
 """
 import ctypes
+import json
 import os
 import re
 import zipfile
@@ -59,6 +60,11 @@ def drive():
         root = Path(temp)
         env = dict(os.environ, TMPDIR=temp, HOME=temp, XDG_CONFIG_HOME=temp, XDG_RUNTIME_DIR=temp)
         env.pop('WAYLAND_DISPLAY', None)
+        if os.environ.get('ORCA_GUI_ARCHIVE'):
+            cube = root / 'multi.gcode.3mf'
+            with zipfile.ZipFile(cube, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+                for plate, name in [(1, 'small'), (3, 'offset')]:
+                    archive.write(f'crates/gcode-viewer/tests/{name}.gcode', f'Metadata/plate_{plate}.gcode')
         env.pop('DBUS_SESSION_BUS_ADDRESS', None)
         env.update(XDG_CURRENT_DESKTOP='KDE', QT_QPA_PLATFORM='xcb', GDK_BACKEND='x11')
         app = subprocess.Popen([program, cube], env=env, cwd=root)
@@ -89,6 +95,21 @@ def drive():
             until(lambda: (root / 'OrcaSlicer/OrcaSlicer.conf').is_file())
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_ARCHIVE'):
+                click(45, 95)
+                time.sleep(.7)
+                capture('all')
+                click(42, 254)
+                click(94, 10)  # View
+                click(90, 267)  # Enable dark Mode
+                config = root / 'OrcaSlicer/OrcaSlicer.conf'
+                until(lambda: json.loads(config.read_text())['app'].get('dark_color_mode') == '1')
+                click(510, 440)
+                key('c')
+                key('Home')
+                time.sleep(1)
+                capture('thirdplate')
+                return
             if os.environ.get('ORCA_GUI_CALIBRATION'):
                 click(232, 11)
                 time.sleep(1)
@@ -116,12 +137,12 @@ def drive():
             time.sleep(4)
             capture('sliced')
             job, = root.glob('orca-gui-*/plate_1.gcode')
-            click(996, 148)
-            click(985, 187)
+            click(1252, 329)  # Layer slider
+            click(1252, 306)  # Add command
             time.sleep(2)
             capture('commands')
             first = job.read_bytes()
-            click(989, 342)  # Color change
+            click(989, 460)  # Color change
             until(lambda: not job.exists())
             until(lambda: list(root.glob('orca-gui-*/result.json')))
             time.sleep(4)
@@ -146,22 +167,36 @@ def drive():
                 if sliced.read('Metadata/plate_1.gcode') != job.read_bytes():
                     raise RuntimeError('Sliced archive differs from CLI G-code')
             click(1224, 44)
-            time.sleep(2)
+
+            class WindowAttributes(ctypes.Structure):
+                # Xlib.h XWindowAttributes. A titled window may not yet be mapped.
+                _fields_ = [
+                    ('x', ctypes.c_int), ('y', ctypes.c_int), ('width', ctypes.c_int),
+                    ('height', ctypes.c_int), ('border', ctypes.c_int), ('depth', ctypes.c_int),
+                    ('visual', ctypes.c_void_p), ('root', ctypes.c_ulong),
+                    ('gravity_and_backing', ctypes.c_int * 4), ('planes', ctypes.c_ulong),
+                    ('pixel', ctypes.c_ulong), ('save_under', ctypes.c_int), ('colormap', ctypes.c_ulong),
+                    ('installed', ctypes.c_int), ('map_state', ctypes.c_int),
+                    ('masks', ctypes.c_long * 3), ('override', ctypes.c_int), ('screen', ctypes.c_void_p),
+                ]
+
+            def focus_save_dialog():
+                x.XQueryTree(display, window, ctypes.byref(ancestor), ctypes.byref(parent),
+                             ctypes.byref(children), ctypes.byref(count))
+                for child in children[:count.value]:
+                    name = ctypes.c_char_p()
+                    x.XFetchName(display, ctypes.c_ulong(child), ctypes.byref(name))
+                    attributes = WindowAttributes()
+                    x.XGetWindowAttributes(display, ctypes.c_ulong(child), ctypes.byref(attributes))
+                    if (attributes.map_state == 2 and attributes.width > 300 and name.value
+                            and (b'Save' in name.value or b'KDialog' in name.value)):
+                        x.XSetInputFocus(display, ctypes.c_ulong(child), 2, 0)
+                        flush(.2)
+                        return True
+                return False
+
+            until(focus_save_dialog)
             capture('save_dialog')
-            x.XQueryTree(display, window, ctypes.byref(ancestor), ctypes.byref(parent),
-                         ctypes.byref(children), ctypes.byref(count))
-            for child in children[:count.value]:
-                name = ctypes.c_char_p()
-                x.XFetchName(display, ctypes.c_ulong(child), ctypes.byref(name))
-                geometry = [ctypes.c_uint() for _ in range(6)]
-                x.XGetGeometry(display, ctypes.c_ulong(child), ctypes.byref(ancestor),
-                               *[ctypes.byref(v) for v in geometry])
-                if name.value and (b'Save' in name.value or b'KDialog' in name.value) and geometry[2].value > 300:
-                    x.XSetInputFocus(display, ctypes.c_ulong(child), 2, 0)
-                    flush(.2)
-                    break
-            else:
-                raise RuntimeError('No native save dialog on Xvfb')
             key('Return')
             until(lambda: list(root.glob('*.gcode')))
             capture('export')

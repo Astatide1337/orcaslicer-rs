@@ -77,7 +77,7 @@ fn resources() -> PathBuf {
 
 fn absolute(path: &str) -> String {
     let is_link = ["http", "orcaslicer"].iter().any(|p| path.starts_with(&format!("{p}://")));
-    if path.is_empty() || is_link || Path::new(path).is_absolute() {
+    if path.is_empty() || orca_gui::is_link(path) || is_link || Path::new(path).is_absolute() {
         return path.into();
     }
     let Ok(joined) = std::env::current_dir().map(|dir| dir.join(path)) else { return path.into() };

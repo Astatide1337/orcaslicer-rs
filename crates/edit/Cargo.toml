@@ -56,3 +56,7 @@ test = true
 [[example]]
 name = "texture_replay"
 test = true
+
+[[example]]
+name = "connector_replay"
+test = true

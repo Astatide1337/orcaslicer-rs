@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::{Calibration, PrinterConfig, decoder::PushDecoder};
+use crate::{AmsInventory, Calibration, NozzleRackState, PrinterConfig, Storage, UpgradeState, decoder::PushDecoder};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct HmsItem {
@@ -57,13 +57,23 @@ pub struct MachineStatus {
     pub chamber_light_on: bool,
     pub hms: Vec<HmsItem>,
     pub firmware: BTreeMap<String, FirmwareModule>,
+    pub upgrade: UpgradeState,
+    pub lan_mode: bool,
+    pub firmware_refresh_requested: bool,
     pub camera: BTreeMap<String, Value>,
     pub ams: Value,
+    pub ams_inventory: AmsInventory,
+    pub legacy_ams_lite: bool,
+    pub has_filament_track_switch: bool,
     pub external_trays: Value,
     pub nozzles: Vec<NozzleReading>,
     pub nozzle_holder: Value,
+    pub nozzle_rack: NozzleRackState,
+    pub storage: Storage,
     pub extruders: Value,
     pub calibration: Calibration,
+    pub supports_modern_calibration: bool,
+    pub supports_nozzle_rack: bool,
     pub job: BTreeMap<String, Value>,
 }
 
@@ -114,11 +124,19 @@ impl MachineStatus {
         if print["command"] == "push_status" {
             self.push_status(print);
         }
-        self.calibration.apply(print);
+        self.calibration.apply(print, self.supports_modern_calibration.then_some(&self.ams_inventory));
         Ok(())
     }
 
     fn push_status(&mut self, print: &Value) {
+        if let Some(flags) = print["fun"].as_str().filter(|flags| !flags.is_empty()) {
+            let bits = u64::from_str_radix(flags.trim_start_matches("0x"), 16).unwrap_or_default();
+            self.supports_modern_calibration = bits & (1 << 40) != 0;
+            self.supports_nozzle_rack = bits & (1 << 60) != 0;
+        }
+        self.storage.apply(print);
+        self.firmware_refresh_requested = self.upgrade.apply(print, self.lan_mode);
+        self.nozzle_rack.apply(print);
         if let Some(value) = int(&print["mc_percent"]).or_else(|| print["mc_percent"].as_str().and_then(progress)) {
             self.progress = value;
         }
@@ -237,6 +255,7 @@ impl MachineStatus {
         }
         if let Some(ams) = print.get("ams") {
             self.ams.clone_from(ams);
+            self.ams_inventory.apply(ams, self.legacy_ams_lite, self.has_filament_track_switch);
         }
         if let Some(trays) = print.get("vir_slot").filter(|value| value.is_array()).or_else(|| print.get("vt_tray")) {
             self.external_trays.clone_from(trays);

@@ -1,0 +1,49 @@
+; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+    FBXHeaderVersion: 1003
+    FBXVersion: 7400
+}
+Objects: {
+    Geometry: 1, "Geometry::Tetra", "Mesh" {
+        Vertices: *12 {
+            a: 0,0,0,10,0,0,0,10,0,0,0,10
+        }
+        PolygonVertexIndex: *12 {
+            a: 0,2,-2,0,1,-4,1,2,-4,2,0,-4
+        }
+        LayerElementMaterial: 0 {
+            Version: 101
+            Name: ""
+            MappingInformationType: "AllSame"
+            ReferenceInformationType: "IndexToDirect"
+            Materials: *1 {
+                a: 0
+            }
+        }
+        Layer: 0 {
+            Version: 100
+            LayerElement: {
+                Type: "LayerElementMaterial"
+                TypedIndex: 0
+            }
+        }
+    }
+    Model: 2, "Model::Tetra", "Mesh" {
+        Version: 232
+        Properties70:  {
+            P: "Lcl Translation", "Lcl Translation", "", "A",1,2,3
+        }
+    }
+    Material: 3, "Material::Solid", "" {
+        Version: 102
+        ShadingModel: "phong"
+        Properties70: {
+            P: "DiffuseColor", "Color", "", "A",0.2,0.5,0.8
+        }
+    }
+}
+Connections: {
+    C: "OO",1,2
+    C: "OO",3,2
+    C: "OO",2,0
+}

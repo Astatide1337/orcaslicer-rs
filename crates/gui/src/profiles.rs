@@ -2,28 +2,17 @@
 //! Project geometry, secrets and the active project's overrides stay separate.
 use crate::{
     App,
+    desktop::Desktop,
     scene::Scene,
     settings::{self, Settings},
 };
 use eframe::egui::*;
 use orca_config::{DynamicConfig, SubstitutionContext, SubstitutionRule};
-use orca_presets::{AppConfig, Kind, PresetBundle, Result};
+use orca_presets::{Kind, PresetBundle, Result};
 use std::{
-    env, fs,
+    fs,
     path::{Path, PathBuf},
 };
-
-pub fn data_dir(explicit: &str) -> Option<PathBuf> {
-    if !explicit.is_empty() {
-        return Some(explicit.into());
-    }
-    let home = env::var_os("HOME").map(PathBuf::from);
-    let config = env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| home.map(|h| h.join(".config")))?;
-    Some(config.join("OrcaSlicer"))
-}
 
 #[derive(Default)]
 pub struct Profiles {
@@ -61,15 +50,23 @@ pub fn kind_name(kind: Kind) -> &'static str {
     }
 }
 impl Settings {
-    pub fn persist(&self) -> Result<()> {
-        let Some(data) = &self.profiles.data else { return Ok(()) };
-        let Some(b) = &self.bundle else { return Ok(()) };
-        let path = data.join("OrcaSlicer.conf");
-        let mut app = AppConfig::load(&path)?;
-        b.export_selections(&mut app)?;
-        app.save(&path)
+    fn export(b: &PresetBundle, app: &mut orca_presets::AppConfig) -> Result<()> {
+        b.export_selections(app)?;
+        app.settings["presets"]["physical_printer"] = b.physical_printers.selected_full_name().into();
+        Ok(())
     }
-    pub fn install(&mut self, root: &Path, vendor: &str, name: &str, scene: &mut Scene) -> Result<()> {
+    pub fn persist(&self, desktop: &mut Desktop) -> Result<()> {
+        let Some(b) = &self.bundle else { return Ok(()) };
+        desktop.save_with(|app| Self::export(b, app))
+    }
+    pub fn install(
+        &mut self,
+        desktop: &mut Desktop,
+        root: &Path,
+        vendor: &str,
+        name: &str,
+        scene: &mut Scene,
+    ) -> Result<()> {
         let data = self.profiles.data.clone().ok_or("Missing data directory")?;
         if !self.vendors.iter().any(|v| v == vendor) {
             return Err("Unknown printer manufacturer".into());
@@ -83,12 +80,6 @@ impl Settings {
         let machine = b.printers.selected()?;
         let model = machine.config.string("printer_model").ok_or("Missing printer model")?;
         let variant = machine.config.string("printer_variant").ok_or("Missing printer variant")?;
-        let path = data.join("OrcaSlicer.conf");
-        let mut app = AppConfig::load(&path)?;
-        let mut models = app.settings["models"].as_array().cloned().unwrap_or_default();
-        models.push(serde_json::json!({"vendor":vendor,"model":model,"nozzle_diameter":variant}));
-        app.settings["models"] = models.into();
-        b.export_selections(&mut app)?;
         for id in ["OrcaFilamentLibrary", vendor] {
             let source = profiles.join(format!("{id}.opc"));
             let dest = folder.join(format!("{id}.opc"));
@@ -99,8 +90,13 @@ impl Settings {
         if !folder.join(format!("{vendor}.opc")).is_file() && !folder.join(format!("{vendor}.json")).is_file() {
             return Err("Missing system preset cache".into());
         }
-        app.save(&path)?;
-        self.restore(&data, scene)?;
+        desktop.save_with(|app| {
+            let mut models = app.settings["models"].as_array().cloned().unwrap_or_default();
+            models.push(serde_json::json!({"vendor":vendor,"model":model,"nozzle_diameter":variant}));
+            app.settings["models"] = models.into();
+            Self::export(&b, app)
+        })?;
+        self.restore(&data, &desktop.config, scene)?;
         scene.artwork = settings::artwork(root, self.bundle.as_ref().unwrap(), &scene.config);
         Ok(())
     }
@@ -119,7 +115,7 @@ impl Settings {
         }
         Ok(())
     }
-    pub fn save_preset(&mut self, kind: Kind, name: &str) -> Result<()> {
+    pub fn save_preset(&mut self, desktop: &mut Desktop, kind: Kind, name: &str) -> Result<()> {
         let b = self.bundle.as_mut().ok_or("No preset selected")?;
         let old = b.collection(kind).selected()?.name.clone();
         let coll = b.collection_mut(kind);
@@ -134,9 +130,9 @@ impl Settings {
                 }
             }
         }
-        self.persist()
+        self.persist(desktop)
     }
-    pub fn remove_preset(&mut self, kind: Kind, name: &str) -> Result<()> {
+    pub fn remove_preset(&mut self, desktop: &mut Desktop, kind: Kind, name: &str) -> Result<()> {
         let b = self.bundle.as_mut().ok_or("No preset selected")?;
         let coll = b.collection(kind);
         let selected = coll.selected()?;
@@ -163,19 +159,14 @@ impl Settings {
                 }
             }
         }
-        self.persist()
+        self.persist(desktop)
     }
 }
 impl App {
-    pub fn start_profiles(&mut self, explicit: &str) -> Result<()> {
-        let data = data_dir(explicit).ok_or("Missing user data directory")?;
-        self.files.restore(&data)?;
-        self.settings.profiles.data = Some(data.clone());
-        let app = AppConfig::load(&data.join("OrcaSlicer.conf"))?;
-        if let Some(lang) = app.settings["app"]["language"].as_str().filter(|v| !v.is_empty()) {
-            self.cat = orca_i18n::Language::load(&self.root, lang)?;
-        }
-        self.settings.restore(&data, &mut self.editor.scene)?;
+    pub fn start_profiles(&mut self) -> Result<()> {
+        let data = self.desktop.path.as_deref().and_then(Path::parent).ok_or("Missing user data directory")?;
+        self.settings.profiles.data = Some(data.to_owned());
+        self.settings.restore(data, &self.desktop.config, &mut self.editor.scene)?;
         if let Some(b) = &self.settings.bundle {
             self.editor.scene.artwork = settings::artwork(&self.root, b, &self.editor.scene.config);
             if b.printers.edited.is_none() {
@@ -232,7 +223,13 @@ impl App {
             }
             ui.horizontal(|ui| {
                 if ui.add_enabled(!w.machine.is_empty(), Button::new(self.tr("Finish"))).clicked() {
-                    match self.settings.install(&self.root, &w.vendor, &w.machine, &mut self.editor.scene) {
+                    match self.settings.install(
+                        &mut self.desktop,
+                        &self.root,
+                        &w.vendor,
+                        &w.machine,
+                        &mut self.editor.scene,
+                    ) {
                         Ok(()) => {
                             done = true;
                             self.fit = true;
@@ -260,7 +257,7 @@ impl App {
             s.refresh_bed()
         })?;
         self.fit = true;
-        self.settings.persist()
+        self.settings.persist(&mut self.desktop)
     }
     pub fn choose(&mut self, switch: Switch, keep: bool) -> Result<()> {
         let b = self.settings.bundle.as_mut().ok_or("No preset selected")?;
@@ -377,7 +374,7 @@ impl App {
                     self.settings.profiles.modal = Some(Dialog::Save(k, String::new(), Some(s)));
                 }
                 (Dialog::Save(k, name, next), "Save") => {
-                    self.settings.save_preset(k, name.trim())?;
+                    self.settings.save_preset(&mut self.desktop, k, name.trim())?;
                     if let Some(s) = next {
                         self.choose(s, false)?;
                     } else {
@@ -385,7 +382,7 @@ impl App {
                     }
                 }
                 (Dialog::Delete(k, name), "Delete") => {
-                    self.settings.remove_preset(k, &name)?;
+                    self.settings.remove_preset(&mut self.desktop, k, &name)?;
                     self.refresh_profiles()?;
                 }
                 _ => {}
@@ -529,7 +526,8 @@ mod tests {
     fn dirty_save_reload_delete_and_resize() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let mut app = App::new(temp.path());
-        app.start_profiles(temp.path().to_str().unwrap())?;
+        assert!(app.desktop.start(temp.path(), &[])?);
+        app.start_profiles()?;
         let b = app.settings.bundle.as_mut().unwrap();
         let mut context = SubstitutionContext::new(SubstitutionRule::Enable);
         for (kind, key, name) in [
@@ -552,20 +550,37 @@ mod tests {
         next.set("wall_loops", Value::Int(8))?;
         app.settings.sync_edits(&c, &next, Kind::Process)?;
         assert!(app.settings.bundle.as_ref().unwrap().prints.dirty_options().iter().any(|k| k == "wall_loops"));
-        app.settings.save_preset(Kind::Process, "Eight walls")?;
+        app.settings.save_preset(&mut app.desktop, Kind::Process, "Eight walls")?;
         let b = app.settings.bundle.as_mut().unwrap();
         assert!(b.prints.dirty_options().is_empty());
         crate::filaments::resize(b, true)?;
         assert_eq!(b.project_config.floats("flush_volumes_matrix").unwrap().len(), 4);
-        app.settings.persist()?;
+        let mut printer = orca_presets::PhysicalPrinter::default();
+        printer.preset_names.insert("Local".into());
+        printer.config.set("print_host", Value::String("127.0.0.1".into()))?;
+        b.physical_printers.save(&temp.path().join("physical_printer"), "Desktop", printer, None)?;
+        b.physical_printers.select("Desktop * Local");
+        app.settings.persist(&mut app.desktop)?;
+        app.desktop.config.settings["app"]["language"] = serde_json::json!("de_DE");
+        app.desktop.dirty = true;
+        app.desktop.save()?;
+        app.desktop.remember(Path::new("kept.3mf"));
+        app.desktop.save()?;
+        drop(app);
         let mut restored = App::new(temp.path());
-        restored.start_profiles(temp.path().to_str().unwrap())?;
+        assert!(restored.desktop.start(temp.path(), &[])?);
+        restored.start_profiles()?;
+        assert_eq!(restored.desktop.text("language"), "de_DE");
+        assert_eq!(restored.desktop.recent(), ["kept.3mf"]);
+        assert_eq!(restored.desktop.config.settings["presets"]["machine"], "Local");
         let b = restored.settings.bundle.as_mut().unwrap();
+        assert_eq!(b.physical_printers.selected_full_name(), "Desktop * Local");
+        assert_eq!(b.physical_printers.printers()["Desktop"].config.string("print_host"), Some("127.0.0.1"));
         assert_eq!(b.filament_names.len(), 2);
         assert_eq!(b.prints.selected()?.config.int("wall_loops"), Some(8));
         crate::filaments::resize(b, false)?;
         assert_eq!(b.project_config.floats("flush_volumes_matrix").unwrap().len(), 1);
-        restored.settings.remove_preset(Kind::Process, "Eight walls")?;
+        restored.settings.remove_preset(&mut restored.desktop, Kind::Process, "Eight walls")?;
         assert!(!restored.settings.profiles.user.join("process/Eight walls.json").exists());
         Ok(())
     }

@@ -1,4 +1,5 @@
 //! Measure.cpp. Inputs are in world coordinates, with unit normals.
+mod circles;
 use orca_geometry::Vec3d as V;
 pub type Edge = [V; 2];
 #[derive(Clone, Copy, Debug)]
@@ -239,7 +240,7 @@ pub fn measure(a: Feature<'_>, b: Feature<'_>, centers: bool) -> Result<Measurem
             } else if parallel(n, k) {
                 m.infinite = Some(circles(a, b, n, r, s))
             } else {
-                return Err("skew circle extrema required");
+                m.infinite = Some(circles::closest(a, b, n, k, r, s));
             }
         }
         (Circle { center: c, normal: n, radius: r }, Plane { normal: k, origin: o, edges }) => {
@@ -397,16 +398,27 @@ fn planes(n: V, p: V, m: V, q: V) -> Angle {
 }
 
 /// A connected patch in local mesh coordinates. A missing boundary means the
-/// patch needs circular feature fitting or has non-manifold edges.
+/// patch has an open or non-manifold boundary.
 #[derive(Debug)]
 pub struct Patch {
     pub facets: Vec<usize>,
     pub normal: V,
-    pub boundary: Option<(V, Vec<Edge>)>,
+    pub boundary: Option<Boundary>,
+}
+#[derive(Debug)]
+pub struct Boundary {
+    pub origin: V,
+    pub edges: Vec<Edge>,
+    pub features: Vec<Outline>,
+}
+#[derive(Debug, Clone, Copy)]
+pub enum Outline {
+    Edge(Edge, Option<V>),
+    Circle(V, f64),
 }
 impl Patch {
     pub fn plane(&self) -> Option<Feature<'_>> {
-        let (origin, edges) = self.boundary.as_ref()?;
+        let Boundary { origin, edges, .. } = self.boundary.as_ref()?;
         Some(Plane { normal: self.normal, origin: *origin, edges })
     }
 }
@@ -441,19 +453,23 @@ pub fn patches(
             }
         }
         facets.sort_unstable();
-        let boundary = straight_boundary(mesh, &facets, &neighbors, &ids);
+        let boundary = extract_boundary(mesh, &facets, &neighbors, &ids, normal.map(f64::from));
         result.push(Patch { facets, normal: normal.map(f64::from), boundary });
     }
     Ok(result)
 }
-fn straight_boundary(
+fn extract_boundary(
     mesh: &orca_mesh::IndexedTriangleSet,
     faces: &[usize],
     neighbors: &[orca_mesh::Neighbors],
     ids: &[usize],
-) -> Option<(V, Vec<Edge>)> {
+    normal: V,
+) -> Option<Boundary> {
     let mut border = vec![];
-    for &i in faces {
+    for (k, &i) in faces.iter().enumerate() {
+        if k > 0 && faces[k - 1] == i {
+            continue;
+        }
         let f = mesh.indices()[i];
         for j in 0..3 {
             if ids[neighbors[i][j]?] != ids[i] {
@@ -461,24 +477,147 @@ fn straight_boundary(
             }
         }
     }
-    // Longer borders may be circles or contain arc segments.
-    if !(3..=4).contains(&border.len()) {
+    if border.len() < 3 {
         return None;
     }
-    let mut ring = vec![];
-    let start = border[0].0;
-    let mut next = start;
-    while !border.is_empty() {
-        let i = border.iter().position(|&(v, _)| v == next)?;
-        ring.push(mesh.vertices()[next].map(f64::from));
-        next = border.remove(i).1;
-    }
-    if next != start {
+    let mut links: std::collections::HashMap<_, _> = border.iter().copied().collect();
+    if links.len() != border.len() {
         return None;
     }
-    let origin = ring.iter().copied().fold([0.; 3], add).map(|x| x / ring.len() as f64);
-    let mut edges: Vec<_> = ring.windows(2).map(|p| [p[0], p[1]]).collect();
-    edges.push([ring[0], *ring.last()?]);
+    let mut points = 0;
+    let mut sum = [0.; 3];
+    let mut features = vec![];
+    for (start, _) in border {
+        if !links.contains_key(&start) {
+            continue;
+        }
+        let mut ring = vec![];
+        let mut next = start;
+        loop {
+            let p = mesh.vertices()[next].map(f64::from);
+            points += 1;
+            sum = add(sum, p);
+            ring.push(p);
+            next = links.remove(&next)?;
+            if next == start {
+                break;
+            }
+        }
+        if ring.len() < 3 {
+            return None;
+        }
+        extract_ring(&ring, normal, &mut features);
+    }
+    let edges =
+        features.iter().filter_map(|f| if let Outline::Edge(edge, _) = f { Some(*edge) } else { None }).collect();
+    Some(Boundary { origin: sum.map(|x| x / points as f64), features, edges })
+}
+fn fit_circle(ring: &[V], normal: V) -> Option<(V, f64)> {
+    let frame = crate::face::flatten(normal);
+    let mut z = 0.;
+    let xy: Vec<_> = ring
+        .iter()
+        .map(|&p| {
+            let [x, y, h] = frame.transform_point(p);
+            z = h;
+            [x, y]
+        })
+        .collect();
+    let n = ring.len();
+    let (fit, error) = orca_geometry::circle_ransac(
+        &xy,
+        if n < 10 {
+            2
+        } else if n < 100 {
+            4
+        } else {
+            6
+        },
+    )?;
+    let center = frame.inverse().transform_point([fit.center[0], fit.center[1], z]);
+    (error < 0.05).then_some((center, fit.radius))
+}
+fn extract_ring(ring: &[V], normal: V, out: &mut Vec<Outline>) {
+    let n = ring.len();
+    if n > 4
+        && ring.windows(3).all(|p| (sq(sub(p[2], p[1])) - sq(sub(p[1], p[0]))).abs() < 0.01)
+        && let Some((c, r)) = fit_circle(ring, normal)
+    {
+        if n > 8 {
+            out.push(Outline::Circle(c, r))
+        } else {
+            for i in 0..n {
+                out.push(Outline::Edge([ring[(i + n - 1) % n], ring[i]], Some(c)))
+            }
+        }
+        return;
+    }
+    let mut angles = vec![];
+    let mut lengths = vec![];
+    let mut first = 0;
+    for i in 0..n {
+        let v = sub(ring[(i + 1) % n], ring[i]);
+        let w = sub(ring[i], ring[(i + n - 1) % n]);
+        let angle = (-dot(normal, cross(v, w))).atan2(-dot(v, w)) + std::f64::consts::PI;
+        let angle = if angle > std::f64::consts::PI { std::f64::consts::TAU - angle } else { angle };
+        angles.push(angle);
+        lengths.push(norm(w));
+        if first == 0 && i > 0 && (angles[i] - angles[i - 1]).abs() >= 0.01 {
+            first = i
+        }
+    }
+    let mut arcs = vec![];
+    let mut start = None;
+    let mut arc = vec![];
+    let mut length = 0.;
+    for step in 1..=n {
+        let i = (first + step) % n;
+        let prev = (i + n - 1) % n;
+        if (angles[i] - angles[prev]).abs() < 0.01 && i != first && Some(i) != start {
+            if arc.is_empty() {
+                let j = (i + n - 2) % n;
+                start = Some(j);
+                arc.extend([ring[j], ring[prev]]);
+                length = lengths[prev];
+            }
+            arc.push(ring[i]);
+            length += lengths[i];
+        } else {
+            if arc.len() >= 5 {
+                arc.push(ring[i]);
+                length += lengths[i];
+                let j = start.unwrap();
+                let equal = (3..arc.len() - 1).all(|k| (lengths[(j + k - 1) % n] - lengths[(j + k) % n]).abs() < 0.01);
+                if equal
+                    && let Some((c, r)) = fit_circle(&arc, normal)
+                    && length / r > 0.9 * std::f64::consts::PI / 2.
+                {
+                    arcs.push((j, i));
+                    out.push(Outline::Circle(c, r))
+                }
+            }
+            arc.clear();
+        }
+    }
+    let mut edges = vec![];
+    if arcs.is_empty() {
+        edges.extend(ring.windows(2).map(|w| [w[0], w[1]]));
+        edges.push([ring[0], ring[n - 1]]);
+    } else if arcs.len() > 1 || arcs[0].0 != arcs[0].1 {
+        let mut i = arcs[0].1;
+        let mut next = 1;
+        for _ in 0..n {
+            edges.push([ring[i], ring[(i + 1) % n]]);
+            i = (i + 1) % n;
+            if next < arcs.len() && arcs[next].0 == i {
+                i = arcs[next].1;
+                next += 1
+            }
+            if i == arcs[0].0 {
+                break;
+            }
+        }
+    }
     for i in (0..edges.len()).rev() {
         let j = if i == 0 { edges.len() - 1 } else { i - 1 };
         let [a, b] = edges[j];
@@ -488,5 +627,88 @@ fn straight_boundary(
             edges.remove(i);
         }
     }
-    Some((origin, edges))
+    out.extend(edges.into_iter().map(|e| Outline::Edge(e, None)));
+}
+/// A selection owns the transformed boundary so callers can borrow both
+/// picked features while computing distances between them.
+#[derive(Debug)]
+pub enum Picked {
+    Point(V),
+    Edge(Edge, Option<V>),
+    Circle { center: V, normal: V, radius: f64 },
+    Plane { index: usize, origin: V, normal: V, edges: Vec<Edge> },
+}
+impl Picked {
+    pub fn feature(&self) -> Feature<'_> {
+        match self {
+            Self::Point(p) => Point(*p),
+            Self::Edge(e, _) => Edge(*e),
+            Self::Circle { center, normal, radius } => Circle { center: *center, normal: *normal, radius: *radius },
+            Self::Plane { origin, normal, edges, .. } => Plane { origin: *origin, normal: *normal, edges },
+        }
+    }
+}
+
+/// Measure.cpp get_feature tests hover distances in mesh space, then
+/// transforms only the selected feature into the instance's frame.
+pub fn pick(
+    patches: &[Patch],
+    face: usize,
+    point: V,
+    world: orca_geometry::Transformation,
+    only_plane: bool,
+) -> Result<Option<Picked>, &'static str> {
+    let Some((index, patch)) = patches.iter().enumerate().find(|(_, p)| p.facets.binary_search(&face).is_ok()) else {
+        return Ok(None);
+    };
+    let Some(Boundary { origin, edges, features }) = &patch.boundary else {
+        return Err("complex patch boundary required");
+    };
+    let transform = |p| world.transform_point(p);
+    if !only_plane {
+        let mut min = 0.5;
+        let mut nearest = None;
+        for &f in features {
+            let distance = match f {
+                Outline::Edge(e, _) => point_edge(point, e).0.length,
+                Outline::Circle(c, r) => point_circle(point, c, patch.normal, r, false).length,
+            };
+            if distance < min {
+                min = distance;
+                nearest = Some(f)
+            }
+        }
+        if let Some(Outline::Circle(center, radius)) = nearest {
+            let n = patch.normal;
+            let dir = if n[0].abs() > f64::from(1. - 1e-3f32) { [0., 1., 0.] } else { [1., 0., 0.] };
+            let project = |p: V| add(p, mul(unit(n), dot(sub(center, p), unit(n))));
+            let r = unit(sub(project(project(add(center, dir))), center));
+            let c = transform(center);
+            return Ok(Some(Picked::Circle {
+                center: c,
+                normal: unit(sub(transform(add(center, n)), c)),
+                radius: norm(sub(transform(add(center, mul(r, radius))), c)),
+            }));
+        }
+        if let Some(Outline::Edge(edge, polygon_center)) = nearest {
+            let limit = (0.1 * 0.1 * sq(sub(edge[1], edge[0]))).clamp(0.025 * 0.025, 0.5 * 0.5);
+            for p in edge {
+                if sq(sub(point, p)) < limit {
+                    return Ok(Some(Picked::Point(transform(p))));
+                }
+            }
+            return Ok(Some(Picked::Edge(edge.map(transform), polygon_center.map(transform))));
+        }
+    }
+    let m = world.inverse().linear();
+    let normal = unit(std::array::from_fn(|i| dot([m[0][i], m[1][i], m[2][i]], patch.normal)));
+    if !normal.iter().all(|x| x.is_finite()) {
+        return Err("invalid plane transform");
+    }
+    Ok(Some(Picked::Plane {
+        index,
+        origin: transform(*origin),
+        normal,
+        edges: edges.iter().map(|e| e.map(transform)).collect(),
+    }))
 }

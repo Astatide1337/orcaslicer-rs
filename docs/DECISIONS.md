@@ -47,6 +47,10 @@ FirstFit uses libstdc++ introsort. Its sequential comparison checks the area rat
 ## 6. Reference defects that are not reproduced
 
 - **Malformed HMS items** (`DevHMS.cpp`). The original appends entries with uninitialized identifiers when `attr` or `code` is missing and asserts on wrong JSON types with assertions enabled. The pinned `DevHMS.cpp` aborts with `Parse HMS items failed` when given `[{"attr":[],"code":0}]` in this build. Rust drops malformed entries and applies the valid entries in the same report.
+- **Digest auth-int with a streamed upload** (`Http.cpp`). On the pinned libcurl path the authorization response signs the empty entity while sending the nonempty G-code body. The mock rejects that request. Rust signs the entire entity as transmitted and the same mock accepts it.
+
+- **UltiMaker DSF upload** (`UltiMaker.cpp`). Upstream's PUT with Digest retries aborts against HTTP/1.0 because chunked upload is unavailable and crashes against the HTTP/1.1 loopback mock. The differential oracle exercises the original DSF start method with an already staged file. The Rust HTTP client retains its bounded multipart upload path.
+
 - **SimplyPrint OAuth callbacks** (`OAuthJob.cpp`, `HttpServer.cpp`). Rust binds the callback port to IPv4 loopback, limits request size and read time, requires an exact callback route with valid state, and parses named query parameters. Upstream's substring parser can interpret `error_code=user_denied` as a supplied authorization code when there is no `code` parameter. Rust handles it as denial without a token request. PKCE verifier and state use the operating system's secure random source.
 
 - **Cutting with an assigned material** (CutUtils.cpp). With a 10 mm cube, PLA and a horizontal cut at 5 mm, the reference crashed twice in ModelMaterial copying through add_cut_volume. To reproduce, use `10 10 10 5 0 1031 0 0 0 0 0 -1 -` with the cut oracle. Rust retains the material ID on the new volumes.
@@ -124,11 +128,11 @@ PrintApply.cpp passes the number of instances to `normalize_fdm_2`. More than on
 
 ### Network print hosts
 
-The headless `PrintHost` trait takes an upload path, destination, settings and an observer for progress and info. The queue borrows no UI and leaves the source file owned by the submitting caller. It sends completion after the host acknowledges any post-upload action and reserves 100% for that completion. Upload cancellation is checked during body streaming and cannot interrupt a blocked response read. The optional deadline applies to each HTTP request. Generic transport and some malformed JSON messages still differ from the original's libcurl and Boost diagnostics. The config factory selects an available host and reports unsupported types explicitly. PrusaLink, Prusa Connect and SL1 support API keys and HTTP Digest with MD5 and SHA-256 variants. The Digest replay validates both sides against the same mock password and challenge before comparing stable fields. The random client nonce and response hash differ. The loopback oracle exercises MD5 Digest auth and auth-int. For authenticated bodies, Rust spools the entity only when auth-int is selected, then hashes and streams exactly those bytes. MD5-sess, SHA-256 and auth-int uploads need further libcurl replay. Repetier and Obico list parsing has further error paths to compare. The comparison covers cancellation before body transmission. Mid-upload cancellation, progress timing, redirects beyond refusal, and platform-specific connection behavior need more evidence.
+The headless `PrintHost` trait takes an upload path, destination, settings and an observer for progress and info. The queue borrows no UI and leaves the source file owned by the submitting caller. It sends completion after the host acknowledges any post-upload action and reserves 100% for that completion. Upload cancellation is checked during body streaming and cannot interrupt a blocked response read. The optional deadline applies to each HTTP request. Generic transport and some malformed JSON messages still differ from the original's libcurl and Boost diagnostics. The config factory selects an available host and reports unsupported types explicitly. PrusaLink, Prusa Connect and SL1 support API keys and HTTP Digest with MD5 and SHA-256 variants. The Digest replay validates both sides against the same mock password and challenge before comparing stable fields. The random client nonce and response hash differ. The loopback oracle exercises MD5 Digest auth and auth-int. For authenticated bodies, Rust spools the entity only when auth-int is selected, then hashes and streams exactly those bytes. The pinned libcurl replay covers MD5-sess, SHA-256 and SHA-256-sess, and confirms the streamed auth-int upload difference in section 6. Repetier and Obico list parsing has further error paths to compare. The comparison covers cancellation before body transmission. Mid-upload cancellation, progress timing, redirects beyond refusal, and platform-specific connection behavior need more evidence.
 
 Duet sends literal quote delimiters in the legacy `rr_gcode` query. The bounded HTTP exchange also supports Elegoo CC2's UTF-8 filename header, which the normal client's header validator rejects. MKS connection, upload and start, and both Flashforge upload protocols matched the original. The SDCP replay validates generated UUIDs and millisecond timestamps before comparing the otherwise byte-identical multipart and WebSocket payloads. Rust escapes the filename in the SDCP start JSON so quotes in a name cannot change the command structure. Bonjour matches the IPv6 multicast A and AAAA queries and their loopback reply with a local multicast route in an isolated network namespace. Its IPv4 multicast and stored PTR, A, and AAAA cases also run on loopback. Linux serial configuration includes 250000 baud in the pseudoterminal replay. macOS enumerates callout paths and configures standard POSIX rates. Windows uses the system serial inventory and COM settings command. macOS IOKit metadata, arbitrary macOS baud, and device execution on either platform remain open.
 
-The six additional hosts have headless upload implementations. Creality's file listing and start WebSocket messages matched on a loopback mock. UltiMaker transforms the Griffin header in memory and leaves the original file intact. Cloud login and browser navigation are split into host operations and caller-owned UI actions. Cloud tests map SimplyPrint's domain names to loopback inside an isolated namespace and use generated certificates and fake tokens. The loopback tests cover OAuth authorization-code exchange and callback responses, 3DPrinterOS login polling, SimplyPrint chunk retry and cleanup, Flashforge discovery and material slots, Creality CFS queries, UltiMaker credential requests, and Duet DSF start and simulation. SimplyPrint retains the opening credentials for each request in an upload and uses new credentials for the immediate retry. The C++ instance writes refreshed credentials to disk. The Rust instance makes those credentials available to subsequent operations. Flashforge callers specify the broadcast addresses, so callers can select an interface and the oracle can use only loopback. UltiMaker DSF start and additional Creality error paths remain open.
+The six additional hosts have headless upload implementations. Creality's file listing and start WebSocket messages matched on a loopback mock. UltiMaker transforms the Griffin header in memory and leaves the original file intact. Cloud login and browser navigation are split into host operations and caller-owned UI actions. Cloud tests map SimplyPrint's domain names to loopback inside an isolated namespace and use generated certificates and fake tokens. The loopback tests cover OAuth authorization-code exchange and callback responses, 3DPrinterOS login polling, SimplyPrint chunk retry and cleanup, Flashforge discovery and material slots, Creality CFS queries, UltiMaker credential requests, and Duet DSF start and simulation. SimplyPrint retains the opening credentials for each request in an upload and uses new credentials for the immediate retry. The C++ instance writes refreshed credentials to disk. The Rust instance makes those credentials available to subsequent operations. Flashforge callers specify the broadcast addresses, so callers can select an interface and the oracle can use only loopback. UltiMaker DSF start requests and failure messages replay with an already staged file. Additional Creality error paths remain open.
 
 The closed-source Bambu plug-in stays behind a vendor-provided implementation boundary. A future adapter takes the configured printer and its authenticated session plus the file, remote name and post-upload action. It reports transfer progress, cancellation and the final result through the same job interface. This crate supplies no Bambu transport, credentials, or plug-in loader.
 
@@ -139,6 +143,9 @@ The closed-source Bambu plug-in stays behind a vendor-provided implementation bo
 Upstream `GUI_App::download_plugin` looks up and downloads a matching network package. `BBLNetworkPlugin` loads its versioned shared library, while `NetworkAgent` delegates transport and callbacks to the loaded implementation. The proprietary library stays an open integration point. The device crate includes the open-source discovery callback format, and SSDP packet reception and plugin-specific transport remain open.
 
 The headless oracle compiles the pinned bed, lamp, HMS and delta units and unchanged device, mapping and calibration methods with headless substitutes for UI and state dependencies. The port covers core status, print and camera commands and filament assignment from decoded tray inputs. Full AMS inventory extraction and drying state, nozzle-rack and calibration-history behavior, modern auto-calibration tray remapping, device registry and callback lifecycles, firmware upgrade behavior and additional command builders need more coverage. Print parameters and HMS text lookup still need differential replay.
+
+
+Device follow-up seed 72109 checked HMS language fallback, storage state, two SelectMachine preflight checks, PrintParams serialization against the struct fields, and resource blacklist rules. The AMS inventory retains omitted tray lists, drops stale members of present lists, and supplies slot IDs for newer pressure-advance results. AMS state reconciliation and newer calibration are covered by focused Rust checks, with broader device replay still open. The SelectMachine oracle covers the SD-card and rack-reading checks. It does not stand in for the entire send dialog. The replay also checks rack status and firmware upgrade reports, including the request to refresh firmware versions. Preset-specific filament compatibility, full nozzle-rack transitions, camera and upgrade controls remain open.
 
 
 ### Warnings of the command line
@@ -303,8 +310,22 @@ on demand. Standalone G-code and compressed G-code plates are read-only.
 The layer menu edits the model's plate commands and sends a new 3MF snapshot to the CLI.
 A colour change records the tick but does not insert M600. GCode.cpp disables that block
 with `#if 0`. Use explicit custom G-code for machine instructions.
-The legend and sliders use a scrollable side panel. The original slider placement,
-belt transforms, remembered view preferences and simultaneous all-plate rendering remain open.
+Preview shares the Prepare camera, textured bed and grid. GLCanvas3D supplies the
+same colour to both gradient stops in this release. The transparent toolpath pass
+has its own depth buffer, so looking through the bed from below can differ.
+The docked sidebar stays visible in project Preview. The standalone viewer uses
+the file's bed dimensions and a generic grid. The legend, sliders and windows
+overlay the canvas. Preferences stores automatic, last used or a fixed view in
+OrcaSlicer.conf. Slider labels and tick icons approximate ImGui's styling.
+
+All plates opens combined filament, cost and time statistics for nonempty plates.
+Slice all invokes the Rust CLI with plate zero. The toolbar draws sampled paths
+or mesh edges in place of upstream rendered thumbnails. Opening an archive reads
+additional plates sequentially for their thumbnails and totals.
+Belt mode swaps raw and back-transformed positions, preserving the original layer
+index and compensating for G-code Z origin. The model anchor excludes supports,
+skirts, brims and tower where possible. Nozzle tilt, mass overlays and exact
+belt placement against a C++ rendering are unverified.
 
 ### Desktop language
 
@@ -314,11 +335,35 @@ and Russian lookups. Use the pinned catalogues' integer plural rules.
 Keep locale-sensitive scalar editing in the window. As in the original
 CLI without a GUI translation callback, slicing messages and G-code stay
 in their source language. Translate complete messages at display time.
+
+### Desktop configuration and recovery
+
+Use the existing presets AppConfig reader. A malformed configuration fails
+startup unless Windows has a valid checksummed backup. Keep the main
+configuration and backup writes inside a file lock. Desktop resolves the
+data directory once and owns the window's AppConfig. Re-read under the
+same lock, apply changed preferences and recent paths, then export any
+pending selection into that copy before replacing the file. As in AppConfig.cpp,
+a wrong checksum alone permits a manually edited settings file.
+
+The Rust desktop sends escaped argument lists through a private data-directory
+mailbox. It does not interoperate with wxWidgets instance discovery. Only
+the owning window writes the recovery project. The archive is a snapshot
+of the supported 3MF fields, not a complete upstream recovery directory.
+
+Deep links require confirmation and HTTPS on a supported provider domain.
+Reject credentials and redirects. This narrows Downloader.cpp, where the
+subdomain helper is not applied to every download. Version checks are manual
+and omit the updater signature and machine identifier. The test server is
+restricted to loopback.
+
 ### Desktop print hosts
 
 Device opens the configured HTTP(S) page in the system browser. The original embeds
-a web view. The desktop reads the selected physical printer, keeps subsequent dialog
-edits in memory and never puts host secrets in project snapshots. It clears credentials
+a web view. Physical Printer saves named local printers with the active machine
+preset through the presets collection. The app config stores the selection.
+Host credentials stay in the local printer JSON and out of project snapshots.
+The dialog clears credentials
 on host changes. Queue entries own private copies until completion so reslicing cannot
 replace a pending upload. The OctoPrint GUI queue test replays the C++ fixture 1555:2
 on 127.0.0.1. Check the remaining host limitations above.
@@ -344,6 +389,12 @@ selection. Return owned objects so cancelling cannot change the source.
 In CutUtils.cpp the groove side shift uses float division and tan before
 promotion. ModelObject::delete_volume folds the last part's transform into
 all instances when merging the temporary cuts.
+
+The connector oracle extracts the two GLGizmoCut methods from the fixed
+source without initializing a window. It checks the negative volume mesh,
+name, tolerances, counter and pose after placement. Snap profiles can
+round differently across glibc versions. Replay only cases whose C++ dumps
+agreed on both versions and keep all shapes in the live comparison.
 
 ### Painting strokes
 
@@ -383,8 +434,14 @@ the stack, preserving duplicate facet IDs on Prusa.stl. Both details affect
 the tool output. The oracle includes every facet ID in order, the entire
 angle arc, distance endpoints, and initialized assembly fields. The
 transform fields in AssemblyAction are uninitialized in get_assembly_action.
-The plane boundary extractor returns no boundary for rings needing curve
-fitting. Callers can also supply explicit world-space edges.
+Circle extrema follow the Geometric Tools adaptation in Measure.cpp and
+MeasureUtils.hpp, including normalized derivative coefficients and 128
+bisection steps. The cursor tests local distances before transforming the
+picked feature. Plane normals use the fixed-size inverse, which rounds
+differently from the dynamic block inverse used by the flatten tool.
+The plane extractor walks closed borders in facet order and fits circles
+with the existing Geometry/Circle.cpp sampler. Open or non-manifold
+boundaries return an explicit error when selected.
 
 ### Emboss geometry
 
@@ -406,3 +463,14 @@ performed before painting. Both C++ and Rust replay subdivide first and
 then mark the same triangles. The live driver explicitly disables the v2
 pipeline, which has separate topology, refinement and decimation rules.
 A cancelled Rust bake returns an error before the caller replaces its mesh.
+
+
+### Orca Cloud sync
+
+The `orca-cloud` client uses caller-supplied tokens and a configured endpoint. HTTPS is required except for IPv4 loopback mock servers. Requests disallow redirects and the environment proxy. The client returns typed results and leaves applying or persisting a cursor to the preset consumer. The encrypted file uses the upstream AES-256-GCM and HMAC envelope with the platform-provided identities. Session storage has no plaintext fallback. Platform keychain, session refresh locking, complete preset merge logic and installing downloaded profile bundles remain open.
+### Painting between cursor samples
+
+The capsule uses the first sample's view direction for both ends. In
+screen space the middle uses two side planes. In 3D it uses a finite
+cylinder. The comparison checks serialized paint after clipping and
+nonuniform scaling, including a separate destination for each channel.
