@@ -197,6 +197,28 @@ impl<'a> Exporter<'a> {
         (if accelerates { round(acceleration) } else { 0 }, if jerks { jerk.max(0.) } else { 0. })
     }
 
+    fn route_exclusions(&mut self, travel: &mut Polyline, heights: (f64, f64)) -> bool {
+        if self.spaces.is_empty() || self.writer.filament().is_none() {
+            return false;
+        }
+        let tool = self.tool();
+        let path = travel
+            .points
+            .iter()
+            .map(|&p| {
+                let [x, y] = self.point_to_gcode(p);
+                // GCode.cpp constructs Point(double, double) here, which rounds.
+                Point::rounded(self.scale.scale(x), self.scale.scale(y))
+            })
+            .collect();
+        let Some(route) = self.spaces.get_mut(tool).and_then(|space| space.route(path, heights)) else { return false };
+        travel.points = route
+            .into_iter()
+            .map(|p| self.gcode_to_point([self.scale.unscaled(p.x), self.scale.unscaled(p.y)]))
+            .collect();
+        true
+    }
+
     /// Moves to a point, at the height of the layer or at `z`.
     pub fn travel_to(
         &mut self,
@@ -206,7 +228,9 @@ impl<'a> Exporter<'a> {
         text: &str,
         z: Option<f64>,
     ) -> Result<()> {
-        let mut travel = Polyline::new(vec![self.last_pos, to]);
+        let startup = self.startup.filter(|_| !self.last_pos_defined && !self.writer.position_clear);
+        let start = startup.map_or(self.last_pos, |p| self.gcode_to_point([p.position[0], p.position[1]]));
+        let mut travel = Polyline::new(vec![start, to]);
         let external_once = self.crossing.external_once;
         let mut lift = self.retraction_for(&travel, role);
         let short = travel.length() < self.scale.scale(*get_at(&self.c.retraction_minimum_travel, self.fi()));
@@ -220,6 +244,12 @@ impl<'a> Exporter<'a> {
         let avoids = self.c.reduce_crossing_wall && self.current.is_some();
         if avoids && !self.crossing.disabled_once && self.writer.position_clear {
             travel = self.avoid_crossing(to)?;
+            lift = self.retraction_for(&travel, role);
+        }
+        let target = z.unwrap_or(self.nominal_z);
+        let start_z = startup.filter(|p| p.axis_known[2]).map_or(self.writer.position[2], |p| p.position[2]);
+        let mut rerouted = self.route_exclusions(&mut travel, (start_z, target));
+        if rerouted {
             lift = self.retraction_for(&travel, role);
         }
         self.crossing.reset_once();
@@ -237,6 +267,11 @@ impl<'a> Exporter<'a> {
                     }
                 }
             }
+            if !self.spaces.is_empty() {
+                let [x, y] = self.point_to_gcode(to);
+                let heights = self.writer.planned_travel_z([x, y, target], self.need_layer_lift);
+                rerouted = self.route_exclusions(&mut travel, heights) || before == self.last_pos && rerouted;
+            }
         } else {
             self.wipe.reset();
         }
@@ -244,13 +279,24 @@ impl<'a> Exporter<'a> {
         if travel.points.len() < 2 {
             return Ok(());
         }
-        let target = z.unwrap_or(self.nominal_z);
+
         let lifted = self.writer.lifted > EPSILON && self.writer.position[2] > target + EPSILON;
+        let slope = if rerouted && z.is_some() && !lifted {
+            let [x, y] = self.point_to_gcode(travel.points[1]);
+            (self.writer.planned_travel_z([x, y, target], self.need_layer_lift).1 <= target + EPSILON)
+                .then(|| (self.writer.position[2], travel.length().max(1.)))
+        } else {
+            Option::None
+        };
+        let mut distance = 0.;
         let layer_z_first = travel.points.len() > 2 && !lifted;
         let last = travel.points.len() - 1;
         for (i, &p) in travel.points.iter().enumerate().skip(1) {
             let [x, y] = self.point_to_gcode(p);
-            let height = if i == 1 && layer_z_first {
+            let height = if let Some((from, length)) = slope {
+                distance += p.distance_to(travel.points[i - 1]);
+                from + (target - from) * (distance / length).min(1.)
+            } else if i == 1 && layer_z_first {
                 self.nominal_z
             } else if i == last && (z.is_some() || !layer_z_first) {
                 target

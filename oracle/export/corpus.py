@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS [tree|timelapse|belt|nozzles|bambu|bambu-nozzles|mixed|mixed-bambu|mixed-nozzles|dynamic]]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
+"""corpus.py SEED COUNT [JOBS [OPTIONS [FILAMENTS [TOWER [OBJECTS [tree|timelapse|belt|nozzles|bambu|bambu-nozzles|mixed|mixed-bambu|mixed-nozzles|dynamic|exclusion|detour|reach|sequential]]]]]]: slices random system profiles and models with the official program into e2e/s<seed>_<n>. TOWER: 0, 1, type1 or type2."""
 import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); import limit
 import shutil, json, os, random, subprocess, sys, time, glob
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import overrides
@@ -11,9 +11,12 @@ here = os.environ.get('ORCA_ORACLE_CACHE', os.path.expanduser('~/.cache/orcaslic
 models = [m for m in sorted(glob.glob(root + '/reference/tests/data/*.obj'))]
 belt = sys.argv[8:] == ['belt']
 mode = sys.argv[8] if len(sys.argv) > 8 else ''; mixed = mode.startswith('mixed')
-nozzles = mode in ('nozzles', 'bambu-nozzles', 'mixed-nozzles', 'dynamic')
-bambu = mode in ('bambu', 'bambu-nozzles', 'mixed-bambu', 'mixed-nozzles', 'dynamic')
+nozzles = mode in ('nozzles', 'bambu-nozzles', 'mixed-nozzles', 'dynamic', 'reach')
+bambu = mode in ('bambu', 'bambu-nozzles', 'mixed-bambu', 'mixed-nozzles', 'dynamic', 'reach')
 trees = sys.argv[8:] == ['tree']
+if mode in ('exclusion', 'detour', 'reach', 'sequential'):
+    models = [m for m in models if os.path.basename(m) in
+              ('2x20x10.obj', 'small_dorito.obj', 'pyramid.obj', '20mm_cube.obj')]
 if trees:
     models = [m for m in models if os.path.basename(m) in
               ('overhang.obj', 'bridge.obj', 'A_upsidedown.obj', 'V_standing.obj', 'sloping_hole.obj')]
@@ -126,6 +129,24 @@ def case(n):
                 leading_brim_length="15" if n % 12 == 1 else "0", extra_brim_width="2" if n % 12 == 5 else "0",
                 enable_support=str(int(n % 4 == 2)), support_type=rng.choice(['normal(auto)', 'tree(auto)']),
                 raft_layers='2' if n % 17 == 3 else '0')
+        if mode == 'sequential':
+            c['options'].update(print_sequence='by object', extruder_clearance_radius='20',
+                extruder_clearance_height_to_rod='400', extruder_clearance_height_to_lid='400')
+        if mode in ('exclusion', 'detour', 'reach'):
+            points = c['bed'] if isinstance(c['bed'], list) else c['bed'].split(',')
+            xs, ys = zip(*(map(float, q.split('x')) for q in points))
+            x, y = [round((min(a) + max(a)) / 2 + j) for a, j in zip((xs, ys), c['jitter'])]
+            if mode == 'reach':
+                volume = f'0..{rng.randint(1, 10)};{x-5}x{y-5},{x+5}x{y-5},{x+5}x{y+5},{x-5}x{y+5}'
+                pair = [f'"{volume}"', '""']
+                c['options'].update(bed_exclude_volume_mode='per_extruder',
+                    extruder_bed_exclude_volumes=';'.join(pair[::rng.choice([-1, 1])]),
+                    filament_map_mode='Auto For Flush')
+            else:
+                if mode == 'detour':
+                    c['options']['machine_start_gcode'] = f'G90\nG1 X{x-45} Y{y} Z0.4 F3600'
+                x -= rng.randint(16, 35)
+                c['options']['bed_exclude_volumes'] = f'0..{rng.randint(1, 20)};{x-5}x{y-8},{x}x{y-8},{x}x{y+8},{x-5}x{y+8}'
         return c
 def place(c, out):
     """The model, moved to a random place near the middle of the bed."""

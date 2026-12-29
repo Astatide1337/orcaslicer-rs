@@ -105,6 +105,12 @@ The macro language and preset conditions use `orca-regex` on bytes, including em
 
 `expand_expolygons` and `expand_merge_expolygons` of `RegionExpansion.cpp` are not ported: v2.5.5 never calls them.
 
+### Exclusion volumes and sequential prints
+
+PrintObject.cpp checks the transformed mesh of each instance against each nozzle's exclusion volumes. A collision rules out all of the object's printing filaments for that nozzle, including explicit support assignments. The first-layer brim follows its owner filament when nozzles have different obstacles. Travel routing operates in G-code coordinates before subtracting the plate offset. The startup position is valid only until the first model position is known. The final path checker tests the actual configured volume without the routing clearance.
+
+PrintApply.cpp passes the number of instances to `normalize_fdm_2`. More than one sequential instance switches off a requested prime tower. Smooth timelapse and wrapping detection bypass that normalization but fail sequential validation. The exporter leaves this decision to normalization and validation.
+
 ### Network print hosts
 
 The headless `PrintHost` trait takes an upload path, destination, settings and an observer for progress and info. The queue borrows no UI and leaves the source file owned by the submitting caller. It sends completion after the host acknowledges any post-upload action and reserves 100% for that completion. Upload cancellation is checked during body streaming and cannot interrupt a blocked response read. The optional deadline applies to each HTTP request. Generic transport and some malformed JSON messages still differ from the original's libcurl and Boost diagnostics. The config factory selects an available host and reports unsupported types explicitly. PrusaLink, Prusa Connect and SL1 support API keys and HTTP Digest with MD5 and SHA-256 variants. The Digest replay validates both sides against the same mock password and challenge before comparing stable fields. The random client nonce and response hash differ. Digest auth-int, MD5-sess and SHA-256 interop need further replay. Repetier and Obico list parsing has further error paths to compare. The comparison covers cancellation before body transmission. Mid-upload cancellation, progress timing, redirects beyond refusal, and platform-specific connection behavior need more evidence.
@@ -116,6 +122,8 @@ The six additional hosts have headless upload implementations. Creality's file l
 The closed-source Bambu plug-in stays behind a vendor-provided implementation boundary. A future adapter takes the configured printer and its authenticated session plus the file, remote name and post-upload action. It reports transfer progress, cancellation and the final result through the same job interface. This crate supplies no Bambu transport, credentials, or plug-in loader.
 
 ### Warnings of the command line
+
+OrcaSlicer.cpp consumes typed warnings before export. A precise seam warning from export therefore appears on the next plate, where strict mode can stop the run. A collision reported during export also reaches the next plate's warning message. The CLI only stops on critical warnings for empty layers or G-code overlap.
 
 The check for missing supports stops after 30 seconds in the official program, and one thread can then switch it off for the others, so its answer depends on the speed of the computer. The port has no time limit. Threads check several objects at once, so the order of their warnings and which one is stored as the last message depend on chance. The port uses the order of the objects, and `oracle/cli/slice.py` sorts these warnings before it compares.
 

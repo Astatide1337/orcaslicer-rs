@@ -4,6 +4,7 @@ mod belt_brim;
 mod blocks;
 mod calibration;
 pub mod check;
+mod exclusion;
 mod exporter;
 mod extrude;
 mod labels;
