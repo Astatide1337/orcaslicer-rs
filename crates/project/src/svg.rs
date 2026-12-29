@@ -141,9 +141,15 @@ fn extrude(mut rings: Vec<Polygon>) -> Result<IndexedTriangleSet> {
     IndexedTriangleSet::new(vertices, faces).map_err(|_| bad())
 }
 
-/// Import filled SVG outlines for geometry inspection. This uses a different
-/// tessellator from the official program and is not enabled in the slicing CLI.
+/// Geometry inspection also permits the approximate outline fallback.
 pub fn load_svg(path: &Path) -> Result<Model> {
+    read_svg(path, false)
+}
+/// CLI import accepts only the native NanoSVG / OCCT path.
+pub fn load_svg_exact(path: &Path) -> Result<Model> {
+    read_svg(path, true)
+}
+fn read_svg(path: &Path, strict: bool) -> Result<Model> {
     let mut data = vec![];
     std::fs::File::open(path)?.take((8 << 20) + 1).read_to_end(&mut data)?;
     if data.len() > 8 << 20 {
@@ -158,6 +164,10 @@ pub fn load_svg(path: &Path) -> Result<Model> {
     }
     if let Some(model) = super::nano::parse(&doc, path) {
         return Ok(model);
+    }
+    if strict {
+        let tag = doc.root_element().children().find(|n| n.is_element()).map_or("svg", |n| n.tag_name().name());
+        return Err(Error::new(io::ErrorKind::Unsupported, format!("Unsupported SVG outline in <{tag}>")));
     }
     let options = usvg::Options {
         image_href_resolver: usvg::ImageHrefResolver {
