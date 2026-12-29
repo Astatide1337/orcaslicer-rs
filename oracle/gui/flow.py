@@ -241,9 +241,33 @@ def drive():
                 click(29, 349)
                 flush(.6)
                 capture('color_picker')
-                click(749, 283)
+                click(710, 264)
                 flush(.6)
                 capture('gradient')
+                click(408, 559)
+                until(lambda: json.loads(json.loads(config.read_text())['color_picker']['favorites']))
+                favorites = json.loads(json.loads(config.read_text())['color_picker']['favorites'])
+                favorite, = favorites
+                if favorite['type'] != 'gradient' or len(favorite['colors']) != 2:
+                    raise RuntimeError('Gradient was not saved as an ordered pair')
+                capture('favorite')
+                click(352, 580)
+                colors = [c[:7] if c.endswith('FF') else c for c in favorite['colors']]
+                def selected():
+                    return json.loads(config.read_text())['orca_presets'][0]
+                until(lambda: selected().get('filament_multi_colors') == ' '.join(colors))
+                if selected()['filament_colors'] != colors[0] or selected()['filament_color_types'] != '0':
+                    raise RuntimeError('Unexpected primary color or gradient type')
+                capture('gradient_saved')
+                click(29, 349)
+                flush(.6)
+                capture('gradient_reopened')
+                click(654, 264)
+                key('Escape')
+                flush(.6)
+                if selected()['filament_multi_colors'] != ' '.join(colors):
+                    raise RuntimeError('Cancelling an edit changed the saved gradient')
+                print('Favorite and saved gradient match', colors)
                 return
             if os.environ.get('ORCA_GUI_MODES'):
                 for x_pos, mode in [(161, 'expert'), (90, 'advanced'), (32, 'simple')]:
