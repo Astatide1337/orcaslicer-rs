@@ -69,6 +69,7 @@ pub fn paint_scene(path: &Path, palette: &mut ObjPalette) -> Result<Model> {
 
 mod picture;
 mod sliced;
+pub mod thumbnails;
 pub use amf::load_amf;
 pub use mesh::*;
 pub use picture::Picture;

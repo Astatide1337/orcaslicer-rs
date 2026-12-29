@@ -36,8 +36,11 @@ impl Picture {
 
     /// The same bytes as miniz writes.
     pub fn to_png(&self) -> Vec<u8> {
-        // Probes of the highest level and a zlib header.
-        let mut compressor = CompressorOxide::new(1500 | 0x1000);
+        self.png(1500)
+    }
+    pub(crate) fn png(&self, probes: u32) -> Vec<u8> {
+        // Probes for the selected level and a zlib header.
+        let mut compressor = CompressorOxide::new(probes | 0x1000);
         let mut data = vec![];
         let mut add = |bytes: &[u8], flush| {
             compress_to_output(&mut compressor, bytes, flush, |out| {

@@ -1,7 +1,11 @@
 //! Linux system file dialogs. No user input passes through a shell.
 use std::{io::ErrorKind, path::PathBuf, process::Command};
 pub fn open() -> Result<Vec<PathBuf>, String> {
-    choose(None, "*.3mf *.3MF *.stl *.STL *.obj *.OBJ *.gcode *.GCODE", true)
+    choose(
+        None,
+        "*.3mf *.3MF *.stl *.STL *.oltp *.OLTP *.obj *.OBJ *.step *.STEP *.stp *.STP *.svg *.SVG *.amf *.AMF *.xml *.XML *.gltf *.GLTF *.glb *.GLB *.fbx *.FBX *.drc *.DRC *.zip *.ZIP *.gcode *.GCODE",
+        true,
+    )
 }
 pub fn save(name: &str, ext: &str) -> Result<Option<PathBuf>, String> {
     let initial = std::env::current_dir().map_err(|e| e.to_string())?.join(name);

@@ -1,0 +1,532 @@
+//! Stage model files before changing the editor. Cancel, failed decodes
+//! and failed material assignments must leave the current project intact.
+use crate::{App, filaments};
+use eframe::egui::*;
+use orca_config::Value;
+use orca_model::Model;
+use orca_project::{self as project, ObjPalette, StepOptions};
+use std::{
+    io,
+    path::{Component, Path, PathBuf},
+};
+
+fn ext(p: &Path) -> String {
+    p.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase()
+}
+pub fn model_file(p: &Path) -> bool {
+    matches!(
+        ext(p).as_str(),
+        "stl" | "oltp" | "obj" | "3mf" | "amf" | "xml" | "drc" | "svg" | "step" | "stp" | "fbx" | "glb" | "gltf"
+    )
+}
+
+pub struct Batch {
+    sources: Vec<PathBuf>,
+    files: Vec<(PathBuf, bool)>,
+    folders: Vec<tempfile::TempDir>,
+    multipart: bool,
+    auto: bool,
+    step: StepOptions,
+}
+pub enum Prompt {
+    Archive(Batch),
+    Step(Batch),
+    Colors(Box<Paint>),
+}
+pub struct Paint {
+    batch: Batch,
+    pub model: Model,
+    painted: Vec<usize>,
+    colors: Vec<[u8; 3]>,
+    slots: Vec<usize>,
+}
+fn local(p: &Path) -> bool {
+    p.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+}
+impl Batch {
+    pub fn new(sources: Vec<PathBuf>, multipart: bool, auto: bool) -> io::Result<Self> {
+        let mut files = vec![];
+        let mut folders = vec![];
+        for source in &sources {
+            if ext(source) != "zip" {
+                files.push((source.clone(), true));
+                continue;
+            }
+            let dir = tempfile::tempdir()?;
+            let mut count = 0;
+            for (name, bytes) in project::model_archive_entries(source)? {
+                let member = Path::new(&name);
+                if !local(member) {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                let p = dir.path().join(member);
+                std::fs::create_dir_all(p.parent().ok_or(io::ErrorKind::InvalidData)?)?;
+                std::fs::write(&p, bytes)?;
+                if model_file(&p) {
+                    count += 1;
+                    files.push((p, true));
+                }
+            }
+            if count == 0 {
+                return Err(io::Error::other("No supported files found in the archive."));
+            }
+            folders.push(dir);
+        }
+        Ok(Self { sources, files, folders, multipart, auto, step: StepOptions::default() })
+    }
+    pub fn decode(self) -> Result<Paint, String> {
+        let mut palette = ObjPalette::default();
+        let mut model = Model::default();
+        let mut painted = vec![];
+        for (path, selected) in &self.files {
+            if !selected {
+                continue;
+            }
+            let archive = self.folders.iter().find(|dir| path.starts_with(dir.path()));
+            let i = model.objects.len();
+
+            let (mut part, uses_color) = read(path, self.step, &mut palette, archive.is_some())
+                .map_err(|e| format!("{} — {e}", path.display()))?;
+            if part.objects.is_empty() {
+                return Err("This file does not contain any geometry data.".into());
+            }
+            if uses_color {
+                painted.push(i);
+            }
+            if let Some(dir) = archive {
+                let member = path.strip_prefix(dir.path()).map_err(|e| e.to_string())?.to_string_lossy();
+                for obj in &mut part.objects {
+                    obj.input_file.clear();
+                    if obj.name.is_empty() {
+                        obj.name = member.to_string();
+                    }
+                    for volume in &mut obj.volumes {
+                        volume.source.input_file.clear();
+                    }
+                }
+            }
+            for (id, material) in part.materials {
+                model.materials.entry(id).or_insert(material);
+            }
+            model.objects.append(&mut part.objects);
+        }
+        if model.objects.is_empty() {
+            return Err("No model selected".into());
+        }
+        let colors = palette.colors;
+        Ok(Paint { model, batch: self, painted, slots: vec![0; colors.len()], colors })
+    }
+}
+
+fn read(path: &Path, step: StepOptions, palette: &mut ObjPalette, archive: bool) -> io::Result<(Model, bool)> {
+    let mut model = Model::default();
+    let mut painted = false;
+    match ext(path).as_str() {
+        "stl" => project::load_stl(&mut model, path, None, 80)?,
+        "oltp" => project::load_stl(&mut model, path, None, 256)?,
+        "drc" => project::load_drc(&mut model, path)?,
+        "amf" | "xml" => model = project::load_amf(path)?.0.model,
+        "3mf" => model = project::read_archive(path, project::LoadStrategy::LOAD_MODEL)?.model,
+        "svg" => model = project::load_svg_exact(path)?,
+        "stp" | "step" => model = project::load_step_with_options(path, step)?,
+        "fbx" | "glb" | "gltf" => {
+            let (scene, samples) = project::load_scene_samples(path)?;
+            model = scene;
+            if !samples.is_empty() {
+                let [obj] = model.objects.as_mut_slice() else { return Err(io::ErrorKind::InvalidData.into()) };
+                painted = palette
+                    .paint(obj, &orca_mesh::obj::ObjInfo { face_colors: rgba(samples), ..Default::default() })?;
+            }
+        }
+        "obj" => {
+            let dir = path.parent().unwrap_or(Path::new("."));
+            // OBJ normally searches the current working directory first.
+            // Archive material references must stay in the extracted tree.
+            let mut info = if archive {
+                let mut remaining = 256u64 << 20;
+                let mut text = |file: &Path| -> io::Result<String> {
+                    remaining = remaining.checked_sub(file.metadata()?.len()).ok_or(io::ErrorKind::InvalidData)?;
+                    std::fs::read_to_string(file)
+                };
+                let obj = text(path)?;
+                let (mesh, info) = orca_mesh::obj::parse_obj(&obj, |name| {
+                    if !local(Path::new(name)) {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
+                    let p = dir.join(name);
+                    if p.is_file() { text(&p).map(Some) } else { Ok(None) }
+                })
+                .map_err(|_| io::ErrorKind::InvalidData)?;
+                project::add_imported_mesh(&mut model, path, None, mesh)?;
+                info
+            } else {
+                project::load_obj(&mut model, path, None)?
+            };
+            let obj = &mut model.objects[0];
+            if !info.pngs.is_empty() && info.vertex_colors.is_empty() {
+                if archive && info.materials.values().any(|m| !local(Path::new(&m.map_kd))) {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                info.face_colors = rgba(project::obj_texture_colors(&info, dir, obj.volumes[0].mesh.indices().len())?);
+                info.pngs.clear();
+            }
+            painted = palette.paint(obj, &info)?;
+        }
+        _ => return Err(io::Error::other("Unsupported file format")),
+    }
+    Ok((model, painted))
+}
+fn rgba(samples: Vec<[u8; 3]>) -> Vec<[f32; 4]> {
+    samples.into_iter().map(|[r, g, b]| [r as f32 / 255., g as f32 / 255., b as f32 / 255., 1.]).collect()
+}
+
+impl App {
+    pub fn begin_import(&mut self, paths: Vec<PathBuf>, multipart: bool, auto: bool) {
+        let result = Batch::new(paths, multipart, auto).map_err(|e| e.to_string()).and_then(|batch| {
+            if !batch.folders.is_empty() {
+                self.files.import = Some(Prompt::Archive(batch));
+                Ok(())
+            } else {
+                self.step_prompt(batch)
+            }
+        });
+        if let Err(e) = result {
+            self.message = e;
+        }
+    }
+    fn step_prompt(&mut self, batch: Batch) -> Result<(), String> {
+        if batch.files.iter().any(|(p, on)| *on && matches!(ext(p).as_str(), "stp" | "step")) {
+            self.files.import = Some(Prompt::Step(batch));
+            Ok(())
+        } else {
+            self.prepare_import(batch)
+        }
+    }
+    fn prepare_import(&mut self, batch: Batch) -> Result<(), String> {
+        let mut paint = batch.decode()?;
+        if paint.colors.is_empty() {
+            return self.finish_import(paint, false);
+        }
+        let existing = self.import_filaments();
+        for (i, &[r, g, b]) in paint.colors.iter().enumerate() {
+            if let Some(j) = existing.iter().position(|v| v.eq_ignore_ascii_case(&format!("#{r:02X}{g:02X}{b:02X}"))) {
+                paint.slots[i] = j + 1;
+            }
+        }
+        self.files.import = Some(Prompt::Colors(Box::new(paint)));
+        Ok(())
+    }
+    fn import_filaments(&self) -> Vec<String> {
+        if let Some(b) = &self.settings.bundle {
+            let mut colors = b.project_config.strings("filament_colour").unwrap_or_default().to_vec();
+            colors.resize(b.filament_names.len(), "#26A69A".into());
+            colors
+        } else {
+            self.editor.scene.config.strings("filament_colour").unwrap_or_default().to_vec()
+        }
+    }
+    fn finish_import(&mut self, mut paint: Paint, apply: bool) -> Result<(), String> {
+        let mut colors = self.import_filaments();
+        let original = colors.len();
+        let mut map = [0u8; 33];
+        if apply {
+            for (i, (&slot, &[r, g, b])) in paint.slots.iter().zip(&paint.colors).enumerate() {
+                let slot = if slot == 0 {
+                    colors.push(format!("#{r:02X}{g:02X}{b:02X}"));
+                    colors.len()
+                } else {
+                    slot
+                };
+                if slot > 32 || slot > colors.len() {
+                    return Err("The material list supports at most 32 colors.".into());
+                }
+                map[i + 1] = slot as u8;
+            }
+        }
+        let remap = |config: &mut orca_config::DynamicConfig| {
+            let i = config.int("extruder").unwrap_or(1) as usize;
+            let slot = map.get(i).copied().unwrap_or(0).max(1);
+            config.insert("extruder", Value::Int(slot as i32));
+        };
+        for &i in &paint.painted {
+            let obj = &mut paint.model.objects[i];
+            remap(&mut obj.config);
+            for v in &mut obj.volumes {
+                remap(&mut v.config);
+                if apply {
+                    v.mmu_segmentation_facets.remap_states(&v.mesh, &map);
+                } else {
+                    v.mmu_segmentation_facets = Default::default();
+                }
+            }
+        }
+        let mut backup = None;
+        let result = (|| {
+            let mut config = None;
+            if colors.len() > original {
+                if let Some(b) = &mut self.settings.bundle {
+                    backup = Some((b.filament_names.clone(), b.project_config.clone()));
+                    for _ in original..colors.len() {
+                        filaments::resize(b, true).map_err(|e| e.to_string())?;
+                    }
+                    b.project_config.insert("filament_colour", Value::Strings(colors));
+                    config = Some(b.full_config_secure().map_err(|e| e.to_string())?);
+                } else {
+                    let mut c = self.editor.scene.config.clone();
+                    c.insert("filament_colour", Value::Strings(colors));
+                    config = Some(c);
+                }
+            }
+            self.editor.insert_models(paint.model, paint.batch.multipart, paint.batch.auto, config)
+        })();
+        if let Err(e) = result {
+            if let (Some(b), Some((names, config))) = (&mut self.settings.bundle, backup) {
+                b.filament_names = names;
+                b.project_config = config;
+            }
+            return Err(e);
+        }
+        for source in &paint.batch.sources {
+            self.desktop.remember(source);
+        }
+        self.home = false;
+        self.preview.leave_file();
+        self.fit = true;
+        self.message.clear();
+        self.desktop.log("Model opened");
+        Ok(())
+    }
+    pub fn import_dialog(&mut self, ctx: &Context) {
+        let Some(mut prompt) = self.files.import.take() else { return };
+        let mut answer = None;
+        let modal = Modal::new(Id::new("model import")).show(ctx, |ui| {
+            match &mut prompt {
+                Prompt::Archive(batch) => {
+                    ui.heading(self.tr("Select files to import"));
+                    ScrollArea::vertical().max_height(300.).show(ui, |ui| {
+                        for (path, on) in &mut batch.files {
+                            let name =
+                                batch.folders.iter().find_map(|dir| path.strip_prefix(dir.path()).ok()).unwrap_or(path);
+                            ui.checkbox(on, name.to_string_lossy().as_ref());
+                        }
+                    });
+                }
+                Prompt::Step(batch) => {
+                    ui.heading(self.tr("STEP file import parameters"));
+                    let opt = &mut batch.step;
+                    ui.add(
+                        Slider::new(&mut opt.deflection.chord, 0.001..=0.1)
+                            .step_by(0.001)
+                            .text(self.tr("Linear Deflection")),
+                    );
+                    ui.add(
+                        Slider::new(&mut opt.deflection.angle, 0.01..=1.)
+                            .step_by(0.01)
+                            .text(self.tr("Angle Deflection")),
+                    );
+                    ui.checkbox(&mut opt.split_compound, self.tr("Split compound and compsolid into multiple objects"));
+                }
+                Prompt::Colors(paint) => {
+                    ui.heading(self.tr("Import Model"));
+                    ui.label(self.tr("Filament Mapping"));
+                    let existing = self.import_filaments();
+                    ScrollArea::vertical().max_height(300.).show(ui, |ui| {
+                        for (i, (&[r, g, b], slot)) in paint.colors.iter().zip(&mut paint.slots).enumerate() {
+                            ui.horizontal(|ui| {
+                                ui.colored_label(Color32::from_rgb(r, g, b), "■");
+                                ui.monospace(format!("#{r:02X}{g:02X}{b:02X}"));
+                                let label = |i: usize| {
+                                    if i == 0 {
+                                        self.tr("Add filament")
+                                    } else {
+                                        format!("{}  {}", i, existing.get(i - 1).map_or("", String::as_str))
+                                    }
+                                };
+                                ComboBox::from_id_salt(i).selected_text(label(*slot)).show_ui(ui, |ui| {
+                                    for i in 0..=existing.len().min(32) {
+                                        ui.selectable_value(slot, i, label(i));
+                                    }
+                                });
+                            });
+                        }
+                    });
+                    if ui
+                        .button(self.tr("Skip Matching"))
+                        .on_hover_text(self.tr("Skip filament mapping and import as a single-color model"))
+                        .clicked()
+                    {
+                        answer = Some(false);
+                    }
+                }
+            }
+            ui.horizontal(|ui| {
+                let ok = if matches!(prompt, Prompt::Colors(_)) { "Confirm" } else { "OK" };
+                if ui.button(self.tr(ok)).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                    answer = Some(true);
+                }
+                ui.button(self.tr("Cancel")).clicked()
+            })
+            .inner
+        });
+        if modal.inner || modal.should_close() {
+            return;
+        }
+        let Some(apply) = answer else {
+            self.files.import = Some(prompt);
+            return;
+        };
+        let result = match prompt {
+            Prompt::Archive(batch) => self.step_prompt(batch),
+            Prompt::Step(batch) => self.prepare_import(batch),
+            Prompt::Colors(paint) => self.finish_import(*paint, apply),
+        };
+        if let Err(e) = result {
+            self.message = e;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn fixture(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../project/examples/fixtures").join(name)
+    }
+    fn drop_file(app: &mut App, ctx: &Context, path: PathBuf) {
+        let file = DroppedFile { path: Some(path), ..Default::default() };
+        let _ = ctx.run(RawInput { dropped_files: vec![file], ..Default::default() }, |ctx| app.draw(ctx, None));
+        assert!(app.message.is_empty(), "{}", app.message);
+    }
+    fn key(app: &mut App, ctx: &Context, key: Key) {
+        let events = [true, false]
+            .map(|pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE })
+            .to_vec();
+        let _ = ctx.run(RawInput { events, ..Default::default() }, |ctx| app.draw(ctx, None));
+    }
+    #[test]
+    fn drop_step_and_cancel_then_accept() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(root.path());
+        let ctx = Context::default();
+        let p = fixture("cylinder.step");
+        drop_file(&mut app, &ctx, p.clone());
+        assert!(matches!(app.files.import, Some(Prompt::Step(_))));
+        key(&mut app, &ctx, Key::Escape);
+        assert!(app.files.import.is_none());
+        assert!(app.editor.scene.model.objects.is_empty());
+        drop_file(&mut app, &ctx, p.clone());
+        let Some(Prompt::Step(batch)) = &mut app.files.import else { panic!() };
+        batch.step.deflection.chord = 0.08;
+        batch.step.split_compound = true;
+        let expected = project::load_step_with_options(&p, batch.step).unwrap();
+        key(&mut app, &ctx, Key::Enter);
+        let actual = &app.editor.scene.model;
+        assert_eq!(actual.objects.len(), expected.objects.len(), "{}", app.message);
+        assert_eq!(actual.objects[0].name, expected.objects[0].name);
+        assert_eq!(actual.objects[0].volumes[0].mesh.indices(), expected.objects[0].volumes[0].mesh.indices());
+        app.editor.command("undo").unwrap();
+        assert!(app.editor.scene.model.objects.is_empty());
+    }
+    #[test]
+    fn import_scene_and_obj_colors() {
+        for name in ["vertices.obj", "material.obj", "external.gltf"] {
+            let root = tempfile::tempdir().unwrap();
+            let mut app = App::new(root.path());
+            let ctx = Context::default();
+            app.editor.scene.config.insert("filament_colour", Value::Strings(vec!["#111111".into(), "#222222".into()]));
+            drop_file(&mut app, &ctx, fixture(name));
+            let Some(Prompt::Colors(paint)) = &mut app.files.import else { panic!("{name}") };
+            assert!(!paint.colors.is_empty());
+            paint.slots.fill(2);
+            key(&mut app, &ctx, Key::Enter);
+            assert_eq!(app.editor.scene.model.objects.len(), 1, "{name}: {}", app.message);
+            let obj = &app.editor.scene.model.objects[0];
+            assert_eq!(obj.config.int("extruder"), Some(2));
+            assert_eq!(obj.volumes[0].config.int("extruder"), Some(2));
+        }
+    }
+    #[test]
+    fn archive_selection_and_traversal() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(root.path());
+        let ctx = Context::default();
+        let p = root.path().join("parts.zip");
+        let write = |names: &[&str]| {
+            let mut archive = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
+            for name in names {
+                archive.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+                archive.write_all(&std::fs::read(fixture("compound.svg")).unwrap()).unwrap();
+            }
+            archive.finish().unwrap();
+        };
+        write(&["sub/One.svg", "Two.svg"]);
+        drop_file(&mut app, &ctx, p.clone());
+        let Some(Prompt::Archive(batch)) = &mut app.files.import else { panic!() };
+        assert_eq!(batch.files.len(), 2);
+        let dir = batch.folders[0].path().to_owned();
+        batch.files[0].1 = false;
+        key(&mut app, &ctx, Key::Enter);
+        assert!(!dir.exists());
+        assert_eq!(app.editor.scene.model.objects.len(), 1, "{}", app.message);
+        assert!(app.editor.scene.model.objects[0].input_file.is_empty());
+        write(&["../escape.svg"]);
+        app.load(&p);
+        assert!(!app.message.is_empty());
+        assert!(app.files.import.is_none());
+        assert_eq!(app.editor.scene.model.objects.len(), 1);
+    }
+    #[test]
+    fn zipped_amf_and_scene_geometry() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(root.path());
+        let ctx = Context::default();
+        let p = root.path().join("solid.zip.amf");
+        let mut archive = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
+        archive.start_file("solid.amf", zip::write::SimpleFileOptions::default()).unwrap();
+        write!(archive, r#"<amf unit="millimeter"><object id="1"><mesh><vertices>"#).unwrap();
+        for [x, y, z] in [[0, 0, 0], [12, 0, 0], [0, 8, 0], [0, 0, 9]] {
+            write!(archive, "<vertex><coordinates><x>{x}</x><y>{y}</y><z>{z}</z></coordinates></vertex>").unwrap();
+        }
+        write!(archive, "</vertices><volume>").unwrap();
+        for [a, b, c] in [[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]] {
+            write!(archive, "<triangle><v1>{a}</v1><v2>{b}</v2><v3>{c}</v3></triangle>").unwrap();
+        }
+        write!(archive, "</volume></mesh></object></amf>").unwrap();
+        archive.finish().unwrap();
+        drop_file(&mut app, &ctx, p);
+        assert_eq!(app.editor.scene.model.objects[0].volumes[0].mesh.indices().len(), 4);
+        drop_file(&mut app, &ctx, fixture("hierarchy.fbx"));
+        if app.files.import.is_some() {
+            key(&mut app, &ctx, Key::Enter);
+        }
+        assert_eq!(app.editor.scene.model.objects.len(), 2, "{}", app.message);
+    }
+    #[test]
+    fn oltp_extended_header() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(root.path());
+        let source = project::load_svg_exact(&fixture("compound.svg")).unwrap();
+        let mesh = orca_mesh::TriangleMesh::new((*source.objects[0].volumes[0].mesh).clone());
+        let mut bytes = Vec::new();
+        project::store_stl(&mesh, &mut bytes, true).unwrap();
+        bytes.splice(80..80, [0; 176]);
+        let p = root.path().join("model.OLTP");
+        std::fs::write(&p, bytes).unwrap();
+        drop_file(&mut app, &Context::default(), p);
+        assert_eq!(app.editor.scene.model.objects[0].volumes[0].mesh.indices().len(), mesh.its().indices().len());
+    }
+    #[test]
+    fn mixed_import_is_atomic() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(root.path());
+        app.begin_import(vec![fixture("vertices.drc"), fixture("missing.stl")], false, true);
+        assert!(!app.message.is_empty());
+        assert!(app.editor.scene.model.objects.is_empty());
+        app.begin_import(vec![fixture("vertices.drc"), fixture("compound.svg")], false, true);
+        assert_eq!(app.editor.scene.model.objects.len(), 2, "{}", app.message);
+        app.editor.command("undo").unwrap();
+        assert!(app.editor.scene.model.objects.is_empty());
+    }
+}

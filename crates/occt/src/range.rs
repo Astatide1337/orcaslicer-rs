@@ -239,6 +239,7 @@ pub fn surface_face_oriented(
     let scaled: Vec<_> = nodes.iter().map(|p| [0, 1].map(|i| (p[i] - lo[i]) / delta[i])).collect();
     let control =
         refine.then_some(super::refine::Control { nodes: &mut nodes, eval: &evaluate, lo, delta, deflection });
-    let faces = super::with_interior(&scaled[..uv.len()], wire, &scaled[uv.len()..], reversed_runs, control)?;
+    let faces =
+        super::with_interior(&scaled[..uv.len()], wire, &scaled[uv.len()..], reversed_runs, control, &[uv.len()])?;
     Some((nodes, faces.into_iter().map(|(_, f)| f).collect()))
 }

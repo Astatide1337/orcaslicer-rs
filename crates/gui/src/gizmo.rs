@@ -9,6 +9,8 @@ use orca_edit::{
 };
 use orca_geometry::{Transformation, assemble_transform};
 mod boolean;
+mod connectors;
+mod contours;
 const ERRORS: [f32; 5] = [1e-3, 1e-2, 0.1, 0.5, 1.];
 const FLAP: std::ops::RangeInclusive<f32> = 30.0..=120.;
 const ANGLE: std::ops::RangeInclusive<f32> = 0.0..=15.;
@@ -62,6 +64,7 @@ enum Joint {
 
 struct Joinery {
     mode: Joint,
+    placed: Vec<orca_edit::Connector>,
     groove: Groove,
     xy: [f64; 2],
     radius: f32,
@@ -75,6 +78,7 @@ impl Joinery {
     fn new(radius: f32) -> Self {
         Self {
             mode: Joint::Plane,
+            placed: vec![],
             groove: Groove {
                 width: 4.,
                 depth: 2.,
@@ -144,6 +148,19 @@ impl Joinery {
                 });
             }
             Joint::Connector(kind) => {
+                ui.horizontal(|ui| {
+                    ui.label(format!("Connector {}", self.placed.len() + 1));
+                    if ui.button("Add connector").clicked() {
+                        self.add_pin(kind);
+                    }
+                    if ui.add_enabled(!self.placed.is_empty(), Button::new("Remove previous")).clicked() {
+                        self.placed.pop();
+                    }
+                    if ui.button("Remove all").clicked() {
+                        self.placed.clear();
+                        self.mode = Joint::Plane;
+                    }
+                });
                 if kind != ConnectorKind::Snap {
                     ui.horizontal(|ui| {
                         for (i, name) in ["Triangle", "Square", "Hexagon", "Circle"].into_iter().enumerate() {
@@ -184,30 +201,10 @@ impl Joinery {
             cut.as_parts = false;
             cut.upper.keep = true;
             cut.lower.keep = true;
-            cut.create_dowels = kind == ConnectorKind::Dowel;
-            dowels = usize::from(cut.create_dowels);
-            let [x, y] = self.xy;
-            let z = if cut.create_dowels { 0. } else { 0.5 * f64::from(self.height) };
-            let c = orca_edit::Connector {
-                kind,
-                style: if self.tapered && kind == ConnectorKind::Plug {
-                    orca_edit::ConnectorStyle::Frustum
-                } else {
-                    orca_edit::ConnectorStyle::Prism
-                },
-                shape: {
-                    use orca_edit::ConnectorShape::*;
-                    if kind == ConnectorKind::Snap { Circle } else { [Triangle, Square, Hexagon, Circle][self.shape] }
-                },
-                position: cut.plane.transform_point([x, y, z]),
-                rotation: cut.plane.without_offset(),
-                radius: self.radius,
-                height: if cut.create_dowels { self.height * 2. } else { self.height },
-                radius_tolerance: self.radial,
-                height_tolerance: self.tolerance,
-                z_angle: 0.,
-            };
-            cut.connector_start = Some(orca_edit::apply_cut_connectors(o, &[c], "Connector", 0.3, 0.15, |_, _| true)?);
+            let pins = self.prepare(kind, o, cut.plane)?;
+            dowels = pins.iter().filter(|p| p.kind == ConnectorKind::Dowel).count();
+            cut.create_dowels = dowels > 0;
+            cut.connector_start = Some(orca_edit::apply_cut_connectors(o, &pins, "Connector", 0.3, 0.15, |_, _| true)?);
         }
         if cut.upper.keep && cut.lower.keep && (o.cut_id.is_some() || self.mode != Joint::Plane) {
             let id = o.cut_id.get_or_insert_with(|| orca_model::CutId {
@@ -231,6 +228,7 @@ pub(super) struct Gizmo {
 
     selected: usize,
     joinery: Joinery,
+    parts: Option<Box<contours::Parts>>,
     cut: Cut,
     center: [f64; 3],
     angles: [f64; 3],
@@ -255,6 +253,7 @@ impl Gizmo {
             id,
 
             selected,
+            parts: None,
             joinery: Joinery::new(0.5 * DVec3::from(o.raw_bounding_box()?.size()).length() as f32),
             cut: Cut {
                 instance: 0,
@@ -277,7 +276,7 @@ impl Gizmo {
             points: false,
             centers: false,
             offset: 0.,
-            target: (o.volumes[volume].mesh.indices().len() / 2).max(4),
+            target: o.volumes[volume].mesh.indices().len().div_ceil(2),
             volume,
         })
     }
@@ -286,6 +285,9 @@ impl Gizmo {
         self.joinery.groove.depth = depth.max(1.);
         self.joinery.groove.width = 4. * self.joinery.groove.depth;
         self
+    }
+    fn count_by_ratio(&mut self, count: usize) {
+        self.target = (count as f32 * (100. - self.ratio) / 100.).round() as usize;
     }
     fn intersects(&self, o: &orca_model::ModelObject) -> bool {
         let Some(bounds) = o.raw_bounding_box() else { return false };
@@ -307,7 +309,12 @@ impl Gizmo {
         let o = &mut s.model.objects[self.selected];
         match self.id {
             "gizmo_cut" => {
-                let mut parts = self.joinery.perform(Cut { plane: self.cut_plane(), ..self.cut }, o)?;
+                let cut = Cut { plane: self.cut_plane(), ..self.cut };
+                let mut parts = if let Some(parts) = self.parts.as_ref().filter(|p| p.valid(self)) {
+                    parts.perform(cut, o)?
+                } else {
+                    self.joinery.perform(cut, o)?
+                };
                 if parts.is_empty() {
                     return Err("No pieces to keep".into());
                 }
@@ -388,6 +395,12 @@ impl Gizmo {
         match self.id {
             "gizmo_cut" => {
                 self.joinery.controls(ui);
+                if self.joinery.mode == Joint::Plane && !self.cut.as_parts {
+                    ui.label("Right-click a part to switch sides");
+                    if self.parts.is_some() && ui.button("Reset parts").clicked() {
+                        self.parts = None;
+                    }
+                }
                 let connected = matches!(self.joinery.mode, Joint::Connector(_));
                 if connected {
                     self.cut.upper.keep = true;
@@ -432,7 +445,8 @@ impl Gizmo {
                 ui.checkbox(&mut self.cut.keep_paint, "Keep painting");
                 return Ok(ui
                     .add_enabled(
-                        self.intersects(o)
+                        self.parts.as_ref().is_none_or(|p| p.both_sides())
+                            && self.intersects(o)
                             && if self.cut.as_parts {
                                 self.cut.upper.keep && self.cut.lower.keep
                             } else {
@@ -452,7 +466,7 @@ impl Gizmo {
                         )
                         .changed()
                     {
-                        self.target = (v.mesh.indices().len() / 2).max(4)
+                        self.count_by_ratio(v.mesh.indices().len())
                     }
                 }
                 let count = o.volumes[self.volume].mesh.indices().len();
@@ -465,8 +479,15 @@ impl Gizmo {
                     }
                 });
                 ui.radio_value(&mut self.by_count, true, "Decimate ratio");
-                ui.add_enabled(self.by_count, Slider::new(&mut self.ratio, 0.0..=100.).suffix("%"));
-                self.target = (count as f32 * (100. - self.ratio) / 100.).round() as usize;
+                if ui.add_enabled(self.by_count, Slider::new(&mut self.ratio, 0.0..=100.).suffix("%")).changed() {
+                    self.count_by_ratio(count);
+                }
+                if ui
+                    .add_enabled(self.by_count, DragValue::new(&mut self.target).range(0..=count).suffix(" triangles"))
+                    .changed()
+                {
+                    self.ratio = 100. * (1. - self.target as f32 / count.max(1) as f32);
+                }
                 ui.checkbox(&mut self.cut.keep_paint, "Keep painting");
                 return Ok(ui.add_enabled(!self.by_count || self.target < count, Button::new("Apply")).clicked());
             }
@@ -609,6 +630,7 @@ impl App {
         if revision != self.editor.revision || !self.enabled(g.id) || !self.editor.scene.selected.contains(&i) {
             return;
         }
+        let had_preview = g.parts.is_some();
         let rect = r.rect;
         let project = |world: [f64; 3]| {
             let q = m.project_point3(DVec3::from(world).as_vec3());
@@ -638,29 +660,41 @@ impl App {
             }
         }
         if g.id == "gizmo_cut" {
+            if r.secondary_clicked()
+                && ui.input(|i| i.modifiers.is_none())
+                && let Some(pos) = r.interact_pointer_pos()
+            {
+                let p = (pos - rect.center()) / rect.size();
+                match g.contour_pick(&self.editor.scene, m, V2::new(2. * p.x, -2. * p.y)) {
+                    Ok(true) => {
+                        self.view = None;
+                        ui.ctx().request_repaint();
+                    }
+                    Ok(false) => (),
+                    Err(e) => self.message = e,
+                }
+            }
             let o = &self.editor.scene.model.objects[g.selected];
             let offset = DVec3::from(o.instances[0].transform.offset());
             let size = DVec3::from(o.raw_bounding_box().unwrap().size()).length() * 0.55;
             let corners = [[-size, -size, 0.], [size, -size, 0.], [size, size, 0.], [-size, size, 0.]]
                 .map(|p| project((offset + DVec3::from(g.cut_plane().transform_point(p))).to_array()));
-            if matches!(g.joinery.mode, Joint::Connector(_)) {
-                let [x, y] = g.joinery.xy;
-                let circle = (0..48)
-                    .map(|i| {
-                        let angle = std::f64::consts::TAU * i as f64 / 48.;
-                        let r = f64::from(g.joinery.radius);
-                        project(
-                            (offset
-                                + DVec3::from(g.cut_plane().transform_point([
-                                    x + r * angle.cos(),
-                                    y + r * angle.sin(),
-                                    0.,
-                                ])))
-                            .to_array(),
-                        )
-                    })
-                    .collect();
-                painter.add(Shape::closed_line(circle, Stroke::new(2., Color32::YELLOW)));
+            if let Joint::Connector(kind) = g.joinery.mode {
+                if r.clicked()
+                    && let Some(pos) = r.interact_pointer_pos()
+                {
+                    let p = (pos - rect.center()) / rect.size();
+                    if let Some(xy) = connectors::plane_hit(m, V2::new(2. * p.x, -2. * p.y), offset, g.cut_plane()) {
+                        g.joinery.xy = xy;
+                        ui.ctx().request_repaint();
+                    }
+                }
+                for c in g.joinery.pins(kind) {
+                    let outline = connectors::perimeter(&c)
+                        .map(|p| project((offset + DVec3::from(g.cut_plane().transform_point(p))).to_array()))
+                        .collect();
+                    painter.add(Shape::closed_line(outline, Stroke::new(2., Color32::YELLOW)));
+                }
             }
             painter.add(Shape::convex_polygon(
                 corners.to_vec(),
@@ -687,12 +721,19 @@ impl App {
                 Ok(value) => apply = value,
                 Err(e) => self.message = e,
             });
+        if g.parts.as_ref().is_some_and(|p| !p.valid(&g)) {
+            g.parts = None;
+        }
         if apply {
             ui.ctx().request_repaint();
             match self.editor.edit(|s| g.apply(s)) {
                 Ok(()) => open = false,
                 Err(e) => self.message = e,
             }
+        }
+        if (had_preview || g.parts.is_some()) && (!open || g.parts.is_none()) {
+            self.view = None;
+            ui.ctx().request_repaint();
         }
         if open {
             self.prepare.operation = Some((i, self.editor.revision, operations::Operation::Window(g)))
