@@ -31,7 +31,7 @@ pub use extras::{EmbeddedPreset, PresetKind};
 mod gltf;
 pub use gltf::load_gltf;
 mod step;
-pub use step::{load_step, load_step_exact};
+pub use step::{StepOptions, load_step, load_step_exact, load_step_with_options};
 mod fbx;
 pub use fbx::load_fbx;
 mod mesh;
