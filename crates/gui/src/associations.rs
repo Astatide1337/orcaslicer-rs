@@ -51,8 +51,11 @@ pub fn install(root: &Path) -> io::Result<()> {
         .lines()
         .find_map(|s| s.strip_prefix("MimeType="))
         .ok_or_else(|| io::Error::other("Missing MIME types"))?;
-    let result =
-        std::process::Command::new("xdg-mime").args(["default", id]).args(types.split_terminator(';')).output()?;
+    let result = std::process::Command::new("xdg-mime")
+        .args(["default", id])
+        .args(types.split_terminator(';'))
+        .output()
+        .map_err(|e| io::Error::other(format!("xdg-mime: {e}")))?;
     if !result.status.success() {
         return Err(io::Error::other(format!(
             "xdg-mime {} {}",
