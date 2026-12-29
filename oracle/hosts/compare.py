@@ -33,23 +33,43 @@ HEADERS = {
 DIGEST_CHALLENGE = 'Digest realm="mock-printer", nonce="orcaslicer-mock-nonce", qop="auth", algorithm=MD5'
 
 
-def validate_digest(header, method, path, body, qop):
+def validate_digest(header, method, path, body, qop, algorithm):
     assert header.startswith("Digest ")
     fields = {}
     for key, quoted, plain in re.findall(r'(\w+)= *(?:"([^"]*)"|([^, ]+))', header[7:]):
         fields[key] = quoted or plain
-    def md5(value):
-        return hashlib.md5(value.encode()).hexdigest()
+    def digest(value):
+        if isinstance(value, str):
+            value = value.encode()
+        hash_name = algorithm.lower().removesuffix("-sess").replace("-", "")
+        return hashlib.new(hash_name, value).hexdigest()
     assert fields["username"] == "mock-user"
     assert fields["realm"] == "mock-printer"
     assert fields["nonce"] == "orcaslicer-mock-nonce"
     assert fields["uri"] == path
     assert fields["qop"] == qop and fields["nc"] == "00000001"
-    a1 = md5("mock-user:mock-printer:mock-password")
-    entity = ":" + hashlib.md5(body).hexdigest() if qop == "auth-int" else ""
-    a2 = md5(f"{method}:{path}{entity}")
-    assert fields["response"] == md5(f"{a1}:{fields['nonce']}:00000001:{fields['cnonce']}:{qop}:{a2}")
-    return {key: fields[key] for key in ("username", "realm", "nonce", "uri", "qop", "nc", "algorithm")}
+    assert fields["algorithm"].lower() == algorithm.lower()
+    a1 = digest("mock-user:mock-printer:mock-password")
+    if algorithm.lower().endswith("-sess"):
+        a1 = digest(f"{a1}:{fields['nonce']}:{fields['cnonce']}")
+    entity = ":" + digest(body) if qop == "auth-int" else ""
+    a2 = digest(f"{method}:{path}{entity}")
+    def response(a2):
+        return digest(f"{a1}:{fields['nonce']}:00000001:{fields['cnonce']}:{qop}:{a2}")
+    stable = {key: fields[key] for key in ("username", "realm", "nonce", "uri", "qop", "nc", "algorithm")}
+    if fields["response"] != response(a2):
+        if qop != "auth-int" or not body:
+            raise AssertionError("Invalid Digest response")
+        for label, alternate in [
+            ("empty-entity", digest(f"{method}:{path}:{digest(b'')}")),
+            ("omitted-entity", digest(f"{method}:{path}")),
+        ]:
+            if fields["response"] == response(alternate):
+                stable["invalid_auth_int"] = label
+                break
+        else:
+            stable["invalid_auth_int"] = "unrecognized"
+    return stable
 
 
 def observe(command, case, source, tls=None):
@@ -58,7 +78,7 @@ def observe(command, case, source, tls=None):
     auth = {}
 
     class Handler(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.0"
+        protocol_version = case.get("protocol", "HTTP/1.0")
 
         def log_message(self, *_):
             pass
@@ -70,13 +90,22 @@ def observe(command, case, source, tls=None):
                                       "flowcalibration", "firstlayerinspection", "timelapsevideo",
                                       "usematlstation", "gcodetoolcnt", "materialmappings"}
             headers = {k.lower(): v for k, v in self.headers.items() if k.lower() in selected}
-            body = self.rfile.read(int(headers.get("content-length", "0")))
+            if self.headers.get("Transfer-Encoding") == "chunked":
+                headers["transfer-encoding"] = "chunked"
+                chunks = []
+                while size := int(self.rfile.readline(100).split(b";", 1)[0], 16):
+                    chunks.append(self.rfile.read(size))
+                    assert self.rfile.read(2) == b"\r\n"
+                assert self.rfile.readline(100) == b"\r\n"
+                body = b"".join(chunks)
+            else:
+                body = self.rfile.read(int(headers.get("content-length", "0")))
             if case["host"] in ("elegoo-cc2", "elegoo-cc"):
                 for k in ("content-range", "x-file-name", "x-file-md5", "x-token"):
                     if k in self.headers:
                         headers[k] = self.headers[k]
             if case.get("digest") and headers.get("authorization"):
-                headers["authorization"] = validate_digest(headers["authorization"], self.command, self.path, body, case.get("qop", "auth"))
+                headers["authorization"] = validate_digest(headers["authorization"], self.command, self.path, body, case.get("qop", "auth"), case.get("algorithm", "MD5"))
             boundary = re.search(r"boundary=([^ ;]+)", headers.get("content-type", ""))
             if case["host"] == "esp3d" and self.path == "/upload_serial":
                 headers["connection"] = self.headers.get("Connection")
@@ -105,12 +134,14 @@ def observe(command, case, source, tls=None):
                 payload = base64.b64encode(body).decode("ascii")
             requests.append([self.command, self.path, headers, payload])
             status, response = next(replies, (500, "unexpected request"))
+            if isinstance(headers.get("authorization"), dict) and "invalid_auth_int" in headers["authorization"]:
+                status, response = 401, "Digest entity does not match"
             if case["operation"] == "timeout":
                 time.sleep(1.2)
             response = response.encode("utf-8")
             self.send_response(status)
             if case.get("digest") and status == 401:
-                self.send_header("WWW-Authenticate", DIGEST_CHALLENGE.replace('qop="auth"', f'qop="{case.get("qop", "auth")}"'))
+                self.send_header("WWW-Authenticate", DIGEST_CHALLENGE.replace('qop="auth"', f'qop="{case.get("qop", "auth")}"').replace("algorithm=MD5", "algorithm=" + case.get("algorithm", "MD5")))
             self.send_header("Content-Length", str(len(response)))
             self.end_headers()
             try:
@@ -464,6 +495,22 @@ def advanced_cases(seed):
     yield dict(host="prusalink-digest", operation="test", digest=True, qop="auth-int",
                replies=[(401, "credentials required"), (200, '{"api":"1","text":"PrusaLink"}')],
                label="Prusa Digest auth-int")
+    for algorithm, qop, operation in [
+        ("MD5-sess", "auth", "test"), ("SHA-256", "auth", "test"),
+        ("SHA-256-sess", "auth", "test"), ("MD5", "auth-int", "print"),
+    ]:
+        replies = [(401, "credentials required"),
+                   (200, '{"api":"1","text":"PrusaLink","capabilities":{"upload-by-put":true}}')]
+        if operation == "print":
+            replies.extend([(401, "credentials required"), (201, "stored")])
+        name = 'jobs/' + "".join(rng.choices('abcé漢 " ', k=12)) + ".gcode"
+        yield dict(host="prusalink-digest", operation=operation, name=name, digest=True, qop=qop,
+                   algorithm=algorithm, replies=replies, griffin=True, label=f"Digest {algorithm} {qop} {operation}")
+
+    for status, reply in [(200, "started"), (500, "cannot start")]:
+        yield dict(host="ultimaker", operation="dsf-start", name="jobs/café " + str(rng.randrange(1000)) + ".gcode",
+                   digest=True, protocol="HTTP/1.1", replies=[(401,"credentials required"), (status,reply)],
+                   label=f"UltiMaker DSF start ({status})")
     serial = "".join(rng.choices("ABC012", k=10))
     yield dict(host="ultimaker", operation="pair", replies=[(200, json.dumps({"id": serial, "key": "mock-key"}))],
                label="UltiMaker pairing")
@@ -633,6 +680,28 @@ def tls_checks(args, source):
         print(f"TLS {scenario}: {'accepted' if actual['result']['ok'] else 'rejected'}")
 
 
+def matches_secure_auth_int(case, expected, actual):
+    """The pinned libcurl signs an empty entity on streamed PUT uploads."""
+    if case.get("qop") != "auth-int" or case["operation"] != "print":
+        return False
+    reference = expected["requests"]
+    rust = actual["requests"]
+    if len(reference) != 4 or len(rust) != 4 or reference[:3] != rust[:3]:
+        return False
+    reference_header = reference[-1][2]["authorization"].copy()
+    if reference_header.pop("invalid_auth_int", None) != "empty-entity":
+        return False
+    reference_headers = {**reference[-1][2], "authorization": reference_header}
+    return (
+        [*reference[-1][:2], reference_headers, reference[-1][3]] == rust[-1]
+        and reference[-1][3] != ""
+        and expected["result"] == {"ok": False, "storages": [],
+                                   "events": [["set_complete_off", ""], ["error", "HTTP 401: Digest entity does not match"]]}
+        and actual["result"] == {"ok": True, "storages": [],
+                                 "events": [["set_complete_off", ""], ["complete", ""]]}
+    )
+
+
 def compare(args, source):
     fixtures = args.fixtures
     if args.reference:
@@ -656,8 +725,11 @@ def compare(args, source):
         results = json.loads(fixtures.read_text())
     verified = []
     differences = 0
+    secure_differences = 0
     cloud_tls = cloud_certificates(source.parent) if args.cloud else None
     for case, expected in results:
+        if case.get("griffin"):
+            source.write_bytes(ADVANCED_PAYLOAD)
         tls = cloud_tls if case["host"] == "simplyprint" and case["operation"] != "oauth" else None
         if case.get("file_size"):
             original_payload = source.read_bytes()
@@ -693,15 +765,23 @@ def compare(args, source):
                     wire_matches &= filecmp.cmp(rust_wire, cpp_wire, shallow=False)
                     rust_wire.unlink()
                     cpp_wire.unlink()
-        if actual != expected or not wire_matches:
+        if args.reference and matches_secure_auth_int(case, expected, actual):
+            secure_differences += 1
+            verified[-1] = (case, actual)
+        elif actual != expected or not wire_matches:
             differences += 1
             if differences <= 5:
                 print(json.dumps({"case": case, "expected": expected, "actual": actual}, ensure_ascii=False))
-    print(f"{len(results) - differences}/{len(results)} host cases matched")
+    print(f"{len(results) - differences - secure_differences}/{len(results)} host cases matched")
+    if secure_differences:
+        print(f"{secure_differences} auth-int upload used a verified body hash where libcurl signed an empty entity")
     if differences:
         raise SystemExit(1)
     if args.record:
         fixtures.write_text(json.dumps(verified, ensure_ascii=False, indent=2) + "\n")
+
+
+ADVANCED_PAYLOAD = b"; loopback fixture\n;START_OF_HEADER\n; generated by OrcaSlicer 20:35:00\n;PRINT.TIME:0\n; estimated printing time (normal mode) = 2m 12s\nG28\n"
 
 
 def main():
@@ -729,7 +809,7 @@ def main():
         source = Path(directory) / "print.gcode"
         source.write_bytes(b"; loopback fixture\nG28\nG1 X1 Y2\n")
         if args.advanced:
-            source.write_bytes(b"; loopback fixture\n;START_OF_HEADER\n; generated by OrcaSlicer 20:35:00\n;PRINT.TIME:0\n; estimated printing time (normal mode) = 2m 12s\nG28\n")
+            source.write_bytes(ADVANCED_PAYLOAD)
         compare(args, source)
         if args.tls:
             tls_checks(args, source)

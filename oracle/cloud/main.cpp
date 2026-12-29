@@ -1,0 +1,138 @@
+#include "slic3r/Utils/Http.hpp"
+#include "libslic3r/Semver.hpp"
+#include <nlohmann/json.hpp>
+#include <boost/log/trivial.hpp>
+#include <boost/log/core.hpp>
+#include <boost/format.hpp>
+#include <boost/beast/core/detail/base64.hpp>
+#include <boost/uuid/name_generator_sha1.hpp>
+#include <boost/uuid/string_generator.hpp>
+#include <boost/uuid/uuid_io.hpp>
+#include <openssl/evp.h>
+#include <openssl/hmac.h>
+#include <openssl/rand.h>
+#include <openssl/sha.h>
+#include <iostream>
+#include <random>
+
+using json = nlohmann::json;
+using Slic3r::Http;
+using Slic3r::Semver;
+#include "types.inc"
+
+constexpr int BAMBU_NETWORK_SUCCESS = 0;
+constexpr int BAMBU_NETWORK_ERR_GET_SETTING_LIST_FAILED = -1;
+constexpr int BAMBU_NETWORK_ERR_INVALID_RESULT = -2;
+constexpr int BAMBU_NETWORK_ERR_DEL_SETTING_FAILED = -3;
+constexpr auto ORCA_JSON_KEY_UPDATE_TIME = "updated_time";
+constexpr auto ORCA_JSON_KEY_CREATED_TIME = "created_time";
+
+bool is_uuid(const std::string& value)
+{
+    if (value.size() != 36) return false;
+    try { boost::uuids::string_generator()(value); return true; }
+    catch (...) { return false; }
+}
+
+std::string get_json_string_field(const json& body, const std::string& key)
+{
+    return body.is_object() && body.contains(key) && body[key].is_string() ? body[key].get<std::string>() : "";
+}
+
+struct OrcaCloudServiceAgent {
+    std::string base;
+    SyncState sync_state;
+    static std::string generate_uuid_for_setting_id(const std::string&, const std::string&);
+    int sync_pull(std::function<void(const SyncPullResponse&)>, std::function<void(int, const std::string&)>);
+    SyncPushResult sync_push(const std::string&, const std::string&, const json&, const std::string&, bool);
+    int delete_setting_as(const std::string&, const std::string&);
+    void clear_sync_state() { sync_state = {}; }
+    void invoke_http_error_callback(int, const std::string&) {}
+    int request(Http http, std::string* body, unsigned* status) {
+        int result = -1;
+        http.header("Authorization", "Bearer mock-token").timeout_max(30)
+            .on_complete([&](std::string value, unsigned code) { *body = value; *status = code; result = 0; })
+            .on_error([&](std::string value, std::string, unsigned code) { *body = value; *status = code; })
+            .perform_sync();
+        return result;
+    }
+    int http_get(const std::string& path, std::string* body, unsigned* status) {
+        return request(Http::get(base + path), body, status);
+    }
+    int http_post(const std::string& path, const std::string& send, std::string* body, unsigned* status) {
+        auto http = Http::post(base + path);
+        http.header("Content-Type", "application/json").set_post_body(send);
+        return request(std::move(http), body, status);
+    }
+    int http_delete(const std::string& path, std::string* body, unsigned* status, const std::string&) {
+        return request(Http::del(base + path), body, status);
+    }
+};
+
+#include "methods.inc"
+
+bool candidate(Semver current_version, Semver online_version, bool check_patch)
+{
+#include "version.inc"
+}
+
+json profile(const ProfileUpsert& item)
+{
+    return {{"id",item.id},{"name",item.name},{"updated_time",item.updated_time},
+            {"created_time",item.created_time},{"content",item.content}};
+}
+
+json replay(const json& input)
+{
+    const auto op = input.at("op").get<std::string>();
+    if (op == "id")
+        return OrcaCloudServiceAgent::generate_uuid_for_setting_id(input["name"], input["user"]);
+    if (op == "version")
+        return candidate(*Semver::parse(input["current"].get<std::string>()),
+                         *Semver::parse(input["offered"].get<std::string>()), input["patch"]);
+    if (op == "seal" || op == "open") {
+        const auto key = sha256_bytes("mock-host:mock-user");
+        std::string out;
+        if (op == "seal") {
+            if (!aes256gcm_encrypt(input["secret"], key, out)) return nullptr;
+            return "v2:" + hmac_sha256_hex(out, key) + ":" + out;
+        }
+        const std::string envelope = input["sealed"];
+        if (envelope.size() < 68 || envelope.substr(0,3) != "v2:" || envelope[67] != ':') return nullptr;
+        const auto payload = envelope.substr(68);
+        if (hmac_sha256_hex(payload, key) != envelope.substr(3, 64)) return nullptr;
+        return aes256gcm_decrypt(payload, key, out) ? json(out) : json();
+    }
+    OrcaCloudServiceAgent agent;
+    agent.base = input.at("endpoint");
+    if (agent.base.rfind("http://127.0.0.1:", 0) != 0 || agent.base.find_first_not_of("0123456789", sizeof("http://127.0.0.1:") - 1) != std::string::npos)
+        throw std::runtime_error("Expected numeric loopback endpoint");
+    if (op == "pull") {
+        agent.sync_state.last_sync_timestamp = input.value("cursor", 0);
+        json result;
+        agent.sync_pull([&](const SyncPullResponse& resp) {
+            json upserts = json::array();
+            for (const auto& entry : resp.upserts) upserts.push_back(profile(entry));
+            result = {{"next_cursor",resp.next_cursor},{"upserts",upserts},{"deletes",resp.deletes}};
+        }, [&](int code, const std::string&) { result = {{"status",code}}; });
+        return result;
+    }
+    if (op == "push") {
+        auto push = agent.sync_push(input["id"], input["name"], input["content"], input["cursor"], input["force"]);
+        if (push.success) return {{"Updated",push.new_updated_time}};
+        if (push.http_code == 409) return {{"Conflict",{{"code",push.conflict_code},
+            {"server",push.server_version.id.empty() ? json() : profile(push.server_version)},
+            {"server_deleted",push.server_deleted}}}};
+        if (push.http_code == 200) return nullptr;
+        return {{"status",push.http_code}};
+    }
+    return agent.delete_setting_as("", input["id"]) == 0;
+}
+
+int main()
+{
+    boost::log::core::get()->set_logging_enabled(false);
+    std::string line;
+    while (std::getline(std::cin, line))
+        std::cout << replay(json::parse(line)).dump() << '\n';
+}
