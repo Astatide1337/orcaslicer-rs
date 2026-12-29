@@ -82,7 +82,15 @@ fn resources() -> PathBuf {
 }
 
 fn absolute(path: &str) -> String {
-    let is_link = ["http", "orcaslicer"].iter().any(|p| path.starts_with(&format!("{p}://")));
+    // Desktop launchers pass %U as local paths or escaped file URLs.
+    if path.starts_with("file://")
+        && let Ok(url) = url::Url::parse(path)
+        && url.host().is_none()
+        && let Ok(file) = url.to_file_path()
+    {
+        return file.to_string_lossy().into_owned();
+    }
+    let is_link = path.starts_with("http://");
     if path.is_empty() || orca_gui::is_link(path) || is_link || Path::new(path).is_absolute() {
         return path.into();
     }
@@ -454,4 +462,12 @@ impl Run {
         self.report.export_time = start.elapsed().as_secs();
         Ok(chosen)
     }
+}
+
+#[test]
+fn desktop_file_url() {
+    let file = std::env::temp_dir().join("A #1.3mf");
+    let uri = url::Url::from_file_path(&file).unwrap();
+    assert_eq!(Path::new(&absolute(uri.as_str())), file);
+    assert_eq!(absolute("orcaslicer://open"), "orcaslicer://open");
 }

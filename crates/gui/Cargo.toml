@@ -36,6 +36,12 @@ orca-calibration = { path = "../calibration" }
 orca-export = { path = "../export" }
 orca-slicer.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "27", default-features = false, features = ["metal"] }
+
+[target.'cfg(windows)'.dependencies]
+wgpu = { version = "27", default-features = false, features = ["dx12"] }
+
 [dev-dependencies]
 base64 = "0.22"
 flate2 = "1"

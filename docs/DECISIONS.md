@@ -355,3 +355,20 @@ incident faces per vertex in their original order. Repair supports a single
 convex shell, including coincident vertices, duplicate triangles, winding
 and one triangular hole. Reject unsupported topology before replacing the
 volume. Face selection returns up to 254 planes as in GLGizmoFlatten.
+
+### Platform builds
+
+Use the executable location for release resources and portable data. Windows
+uses the executable directory. macOS uses Contents/Resources and looks for
+data_dir beside the bundle. Linux uses the bin and bin/Release layouts.
+Explicit --datadir wins. Enable the native Metal and Direct3D 12 backends
+for the desktop. Keep G-code bytes unchanged across platforms.
+
+Run oracle/platforms/check.sh on Linux with Clang, llvm-ar and the four
+Rust targets installed. The TLS dependency ring compiles freestanding C
+objects. The small TargetConditionals header derives its values from
+Clang's target for this check only. Apple linking still needs a real SDK.
+Build Linux packages with scripts/appimage.sh PROGRAM RESOURCES OUTPUT.AppImage
+and APPIMAGETOOL pointing at the local appimagetool AppImage. Stage the
+release icon and MIME handlers inside the image without registering them
+on the build host. No runner budget was confirmed for a CI matrix.

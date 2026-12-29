@@ -1,5 +1,5 @@
 path	loc	status	rust	evidence
-src/OrcaSlicer.cpp	8677	partial	crates/cli,crates/plates/src/arrangement.rs	oracle/cli/slice.py,oracle/cli/options.py,oracle/arrange/step.sh,oracle/cli/arrange.py
+src/OrcaSlicer.cpp	8677	partial	crates/cli,crates/plates/src/arrangement.rs	oracle/cli/slice.py,oracle/cli/options.py,oracle/arrange/step.sh,oracle/cli/arrange.py,oracle/platforms/check.sh,oracle/platforms/compare.py
 src/OrcaSlicer.hpp	99	todo		
 src/OrcaSlicer_app_msvc.cpp	321	todo		
 src/dev-utils/BaseException.cpp	412	todo		
@@ -13,7 +13,7 @@ src/dev-utils/platform/msw/OrcaSlicer-gcodeviewer.rc.in	25	todo
 src/dev-utils/platform/msw/OrcaSlicer.manifest.in	38	todo		
 src/dev-utils/platform/msw/OrcaSlicer.rc.in	25	todo		
 src/dev-utils/platform/osx/Info.plist.in	139	todo		
-src/dev-utils/platform/unix/build_appimage.sh.in	51	todo		
+src/dev-utils/platform/unix/build_appimage.sh.in	51	partial	scripts/appimage.sh,scripts/com.orcaslicer.OrcaSlicer.desktop	oracle/platforms/compare.py
 src/dev-utils/platform/unix/build_linux_image.sh.in	467	todo		
 src/dev-utils/platform/unix/fhs.hpp.in	2	todo		
 src/dev-utils/profile_include_dump.cpp	222	todo		
@@ -369,8 +369,8 @@ src/libslic3r/IMEXHelpers.cpp	689	todo
 src/libslic3r/IMEXHelpers.hpp	597	todo		
 src/libslic3r/IMEXZones.cpp	379	todo		
 src/libslic3r/IMEXZones.hpp	94	todo		
-src/libslic3r/InstanceLock.cpp	170	todo		
-src/libslic3r/InstanceLock.hpp	60	todo		
+src/libslic3r/InstanceLock.cpp	170	partial	crates/gui/src/desktop.rs	oracle/app_config/window.py
+src/libslic3r/InstanceLock.hpp	60	partial	crates/gui/src/desktop.rs	oracle/app_config/window.py
 src/libslic3r/Int128.hpp	301	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/IntersectionPoints.cpp	51	todo		
 src/libslic3r/IntersectionPoints.hpp	28	todo		
