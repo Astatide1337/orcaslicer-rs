@@ -111,7 +111,9 @@ Bambu Lab printers with several nozzles can move filaments to other nozzles betw
 
 Mixed filaments, which other filaments print together, need the last argument `mixed`, `mixed-bambu` or `mixed-nozzles`. For seeds 831–835 and 841–847 (up to 5 filaments, gradients, curves, towers, several objects and nozzles) all 139 files are identical. `ORCA_PARTS=1` makes `arrange.py` join the models into one object, so that gradients run through each part: seeds 9401–9403 match 48 of 48. Objects that print one after another only announce the filaments of their settings, so a component can be missing there; the original then goes on with the data of the next filament, and so does this program.
 
-The exporter refuses what is not ported, with an error: independent dual extruder (IMEX) printers, more than two Bambu Lab extruders, objects over excluded areas of printers with several nozzles, prime towers for several copies that print one after another, bed exclusion volumes and pipeline plug-ins. Before that, it runs `Print::validate` and reports its error.
+Seeds 9302–9305 matched all 561 G-code files from printers with nozzle-specific limits (139), common exclusions (160), startup detours (120) and sequential copies requesting a prime tower (142). The original switches the tower off for these copies. Older seeds 30 and 75 matched all 38 files.
+
+The exporter refuses what is not ported, with an error: independent dual extruder (IMEX) printers, more than two Bambu Lab extruders, and pipeline plug-ins. Before that, it runs `Print::validate` and reports its error.
 
 ### Belt printers
 
@@ -155,7 +157,7 @@ The official program opens its window when a command line names no action. The s
 
 The reference now and then dies with `free(): invalid pointer` (exit 134) when many programs run at once. Repeat such a case alone.
 
-The program refuses what is missing, with "Unsupported CLI instruction.": `--pipe` and stored slicing data. A project that moves to a printer with other nozzles without a process preset needs `BBL/process_full/*.json`, which the official release does not contain; both programs then report a missing file. The warning about precise seams is missing too.
+The program refuses what is missing, with "Unsupported CLI instruction.": `--pipe` and stored slicing data. A project that moves to a printer with other nozzles without a process preset needs `BBL/process_full/*.json`, which the official release does not contain; both programs then report a missing file. All 120 two-plate projects on seed 9306 matched, including the precise seam warning on the second plate.
 
 Assembly lists load STL and OBJ copies, merged volumes, plate settings and height ranges. Vertex and MTL colours become painted filaments. As upstream, textured OBJ assemblies keep their assigned filament. The project library samples PNG textures separately. `oracle/formats/compare.py CPP 9101 300` matched 422 model dumps including 37 errors. `oracle/cli/assembly.py 9102 14 2` matched 13 runs through slicing and 3MF export. Case 3 crashes upstream and returns a data error here (DECISIONS §6). JPEG sampling, texture subdivision and exhaustive large palettes remain open.
 

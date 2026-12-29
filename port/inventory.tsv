@@ -156,8 +156,8 @@ src/libslic3r/ExPolygonSerialize.hpp	29	todo
 src/libslic3r/ExPolygonsIndex.cpp	89	todo		
 src/libslic3r/ExPolygonsIndex.hpp	76	todo		
 src/libslic3r/Exception.hpp	55	todo		
-src/libslic3r/ExclusionVolumeGeometry.cpp	186	todo		
-src/libslic3r/ExclusionVolumeGeometry.hpp	63	todo		
+src/libslic3r/ExclusionVolumeGeometry.cpp	186	partial	crates/export/src/exclusion.rs,crates/export/src/plate.rs	oracle/export/compare.py s930
+src/libslic3r/ExclusionVolumeGeometry.hpp	63	partial	crates/export/src/exclusion.rs,crates/export/src/plate.rs	oracle/export/compare.py s930
 src/libslic3r/Execution/Execution.hpp	129	todo		
 src/libslic3r/Execution/ExecutionSeq.hpp	87	todo		
 src/libslic3r/Execution/ExecutionTBB.hpp	81	todo		
@@ -283,8 +283,8 @@ src/libslic3r/GCode/CoolingBuffer.hpp	73	ported	crates/gcode/src/cooling.rs	orac
 src/libslic3r/GCode/ElegooGCodeProcessorHelper.cpp	193	ported	crates/gcode/src/elegoo.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/ExclusionVolumePathCheck.cpp	234	ported	crates/gcode/src/processor/exclusion.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/ExclusionVolumePathCheck.hpp	90	ported	crates/gcode/src/processor/exclusion.rs	oracle/gcode/run.sh
-src/libslic3r/GCode/ExclusionVolumeTravelAvoidance.cpp	672	todo		
-src/libslic3r/GCode/ExclusionVolumeTravelAvoidance.hpp	78	todo		
+src/libslic3r/GCode/ExclusionVolumeTravelAvoidance.cpp	672	partial	crates/export/src/exclusion.rs,crates/export/src/plate.rs	oracle/export/compare.py s930
+src/libslic3r/GCode/ExclusionVolumeTravelAvoidance.hpp	78	partial	crates/export/src/exclusion.rs,crates/export/src/plate.rs	oracle/export/compare.py s930
 src/libslic3r/GCode/ExtrusionProcessor.hpp	718	partial	crates/slicer/src/print/curled.rs	oracle/curled/run.sh
 src/libslic3r/GCode/FanMover.cpp	550	ported	crates/gcode/src/fan.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/FanMover.hpp	107	ported	crates/gcode/src/fan.rs	oracle/gcode/run.sh
@@ -335,7 +335,7 @@ src/libslic3r/GCode/WipeTower2.cpp	2806	partial	crates/wipetower	oracle/wipetowe
 src/libslic3r/GCode/WipeTower2.hpp	462	partial	crates/wipetower	oracle/wipetower/run.sh
 src/libslic3r/GCode/WipeTowerEstimate.cpp	285	ported	crates/wipetower	oracle/wipetower/run.sh
 src/libslic3r/GCode/WipeTowerEstimate.hpp	73	ported	crates/wipetower	oracle/wipetower/run.sh
-src/libslic3r/GCode.cpp	11845	partial	crates/seams/src/wall.rs,crates/export/src/timelapse.rs,crates/export/src/calibration.rs	oracle/seams/run.sh oracle/export/compare.py s7; crates/export/src/travel.rs tree retraction; crates/export/src/masses.rs oracle/cli/options.py 3; oracle/export/compare.py s39 timelapse and initial tool; oracle/calibration/compare.py DIR 9200 3 --extended
+src/libslic3r/GCode.cpp	11845	partial	crates/seams/src/wall.rs,crates/export/src/timelapse.rs,crates/export/src/calibration.rs	oracle/seams/run.sh oracle/export/compare.py s7; crates/export/src/travel.rs tree retraction; crates/export/src/masses.rs oracle/cli/options.py 3; oracle/export/compare.py s39 timelapse and initial tool; oracle/calibration/compare.py DIR 9200 3 --extended; oracle/cli/project.py 9306 120 1 seams; oracle/export/compare.py s9304_
 src/libslic3r/GCode.hpp	1092	todo		
 src/libslic3r/GCodeReader.cpp	382	ported	crates/gcode/src/reader.rs	oracle/gcode/run.sh
 src/libslic3r/GCodeReader.hpp	217	ported	crates/gcode/src/reader.rs	oracle/gcode/run.sh
@@ -466,7 +466,7 @@ src/libslic3r/PrintBase.hpp	699	todo
 src/libslic3r/PrintConfig.cpp	14506	partial	crates/config	oracle/config/run.sh oracle/geometry/regions.sh
 src/libslic3r/PrintConfig.hpp	2836	partial	crates/config	oracle/config/run.sh
 src/libslic3r/PrintConfigConstants.hpp	7	done	crates/config/src/defs/table.rs	generated from the reference
-src/libslic3r/PrintObject.cpp	5620	partial	crates/slicer/src/print	oracle/print/run.sh oracle/layer_fill/run.sh oracle/curled/run.sh oracle/contour_z/run.sh oracle/export/compare.py s7; crates/supports/src/generate.rs
+src/libslic3r/PrintObject.cpp	5620	partial	crates/slicer/src/print	oracle/print/run.sh oracle/layer_fill/run.sh oracle/curled/run.sh oracle/contour_z/run.sh oracle/export/compare.py s7; crates/supports/src/generate.rs; oracle/export/compare.py s9302_
 src/libslic3r/PrintObjectSlice.cpp	1821	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/PrintRegion.cpp	120	partial	crates/slicer/src/print	oracle/print/run.sh
 src/libslic3r/PrinterBedAssets.hpp	20	todo		
