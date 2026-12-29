@@ -235,16 +235,16 @@ src/libslic3r/FlushVolCalc.cpp	133	todo		depends on GenericFlushPredictor and Co
 src/libslic3r/FlushVolCalc.hpp	41	todo		depends on GenericFlushPredictor and ColorSpaceConvert
 src/libslic3r/FlushVolPredictor.cpp	354	todo		
 src/libslic3r/FlushVolPredictor.hpp	53	todo		
-src/libslic3r/Format/3mf.cpp	3377	todo		
-src/libslic3r/Format/3mf.hpp	65	todo		
-src/libslic3r/Format/AMF.cpp	1405	todo		
-src/libslic3r/Format/AMF.hpp	20	todo		
+src/libslic3r/Format/3mf.cpp	3377	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/3mf.hpp	65	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/AMF.cpp	1405	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/AMF.hpp	20	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/AssembleList.cpp	211	partial	crates/project,crates/cli	oracle/cli/assembly.py
 src/libslic3r/Format/AssembleList.hpp	60	partial	crates/project,crates/cli	oracle/cli/assembly.py
 src/libslic3r/Format/AssimpImport.cpp	336	todo		
 src/libslic3r/Format/AssimpImport.hpp	11	todo		
-src/libslic3r/Format/DRC.cpp	192	todo		
-src/libslic3r/Format/DRC.hpp	26	todo		
+src/libslic3r/Format/DRC.cpp	192	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/DRC.hpp	26	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ModelIO.hpp	21	todo		
 src/libslic3r/Format/ModelIO.mm	27	todo		
 src/libslic3r/Format/OBJ.cpp	419	partial	crates/mesh,crates/project	oracle/mesh/run.sh,oracle/formats/compare.py
@@ -255,16 +255,16 @@ src/libslic3r/Format/SL1.cpp	543	partial	crates/sla/src/lib.rs,crates/sla/src/ar
 src/libslic3r/Format/SL1.hpp	73	todo		
 src/libslic3r/Format/STEP.cpp	793	todo		
 src/libslic3r/Format/STEP.hpp	133	todo		
-src/libslic3r/Format/STL.cpp	65	todo		
-src/libslic3r/Format/STL.hpp	21	todo		
-src/libslic3r/Format/ZipperArchiveImport.cpp	156	todo		
-src/libslic3r/Format/ZipperArchiveImport.hpp	56	todo		
+src/libslic3r/Format/STL.cpp	65	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/STL.hpp	21	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/ZipperArchiveImport.cpp	156	partial	crates/project	oracle/formats/archives.py
+src/libslic3r/Format/ZipperArchiveImport.hpp	56	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/bbs_3mf.cpp	10221	todo		
 src/libslic3r/Format/bbs_3mf.hpp	308	todo		
 src/libslic3r/Format/objparser.cpp	971	partial	crates/mesh	oracle/mesh/run.sh
 src/libslic3r/Format/objparser.hpp	143	partial	crates/mesh	oracle/mesh/run.sh
-src/libslic3r/Format/svg.cpp	408	todo		
-src/libslic3r/Format/svg.hpp	10	todo		
+src/libslic3r/Format/svg.cpp	408	partial	crates/project	oracle/formats/tessellation.py
+src/libslic3r/Format/svg.hpp	10	partial	crates/project	oracle/formats/tessellation.py
 src/libslic3r/FramePacer.hpp	64	todo		
 src/libslic3r/GCode/AdaptivePAInterpolator.cpp	120	ported	crates/gcode/src/interpolation.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/AdaptivePAInterpolator.hpp	54	ported	crates/gcode/src/interpolation.rs	oracle/gcode/run.sh
