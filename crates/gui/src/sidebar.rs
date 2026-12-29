@@ -36,7 +36,7 @@ impl App {
                     .string(key)
                     .or_else(|| c.strings(key)?.first().map(String::as_str))
                     .filter(|s| !s.is_empty())
-                    .unwrap_or("Default");
+                    .unwrap_or_else(|| self.cat.tr("Default"));
                 let Some(b) = self.settings.bundle.as_mut() else {
                     ui.add_enabled(false, Button::new(name));
                     return;
@@ -135,7 +135,7 @@ impl App {
         self.settings.variant = self.settings.variant.min(count - 1);
         if count > 1 {
             ui.horizontal_wrapped(|ui| {
-                ui.label(self.cat.gettext("Extruder"));
+                ui.label(self.tr("Extruder"));
                 for i in 0..count {
                     ui.selectable_value(&mut self.settings.variant, i, (i + 1).to_string());
                 }
@@ -209,19 +209,23 @@ impl App {
         ui.add_enabled_ui(!def.readonly && enabled, |ui| {
             ui.horizontal(|ui| {
                 ui.add_sized([ui.available_width() * 0.5, 20.], Label::new(&label).truncate())
-                    .on_hover_text(format!("{label}\n{}", self.cat.gettext(def.tooltip)));
+                    .on_hover_text(format!("{label}\n{}", self.tr(def.tooltip)));
                 if let Value::Bool(mut v) = option.value {
                     if ui.checkbox(&mut v, "").changed() {
                         commit = Some(u8::from(v).to_string());
                     }
                 } else if !def.enum_values.is_empty() && matches!(option.value, Value::Enum(_)) {
-                    ComboBox::from_id_salt(key).width(100.).selected_text(&original).show_ui(ui, |ui| {
+                    let selected = def
+                        .enum_values
+                        .iter()
+                        .position(|&v| v == original)
+                        .and_then(|i| def.enum_labels.get(i))
+                        .copied()
+                        .unwrap_or(&original);
+                    ComboBox::from_id_salt(key).width(100.).selected_text(self.tr(selected)).show_ui(ui, |ui| {
                         for (i, &v) in def.enum_values.iter().enumerate() {
                             if ui
-                                .selectable_label(
-                                    v == original,
-                                    self.cat.gettext(def.enum_labels.get(i).copied().unwrap_or(v)),
-                                )
+                                .selectable_label(v == original, self.tr(def.enum_labels.get(i).copied().unwrap_or(v)))
                                 .clicked()
                             {
                                 commit = Some(v.to_owned());
@@ -229,12 +233,11 @@ impl App {
                         }
                     });
                 } else {
-                    let mut text = self
-                        .settings
-                        .draft
-                        .as_ref()
-                        .filter(|d| d.0 == key)
-                        .map_or_else(|| original.clone(), |d| d.1.clone());
+                    let scalar = matches!(option.value, Value::Float(_) | Value::Percent(_) | Value::FloatOrPercent(_));
+                    let mut text = self.settings.draft.as_ref().filter(|d| d.0 == key).map_or_else(
+                        || if scalar { self.cat.number(&original) } else { original.clone() },
+                        |d| d.1.clone(),
+                    );
                     let edit =
                         if def.multiline { TextEdit::multiline(&mut text) } else { TextEdit::singleline(&mut text) };
                     let response = ui.add(edit.desired_width(80.));
@@ -243,9 +246,9 @@ impl App {
                     }
                     if response.lost_focus() && self.settings.draft.as_ref().is_some_and(|d| d.0 == key) {
                         self.settings.draft = None;
-                        commit = Some(text);
+                        commit = Some(if scalar { text.replace(',', ".") } else { text });
                     }
-                    ui.small(self.cat.gettext(def.sidetext));
+                    ui.small(self.tr(def.sidetext));
                 }
             });
         });

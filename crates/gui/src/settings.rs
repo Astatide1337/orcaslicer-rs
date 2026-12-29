@@ -81,8 +81,12 @@ pub fn select(b: &mut PresetBundle, kind: Kind, name: &str) -> orca_presets::Res
 impl Settings {
     /// Only an explicitly selected data directory supplies installed profiles.
     /// Never copy host credentials into the print configuration.
-    pub fn restore(&mut self, data: &Path, scene: &mut crate::scene::Scene) -> orca_presets::Result<()> {
-        let app = orca_presets::AppConfig::load(&data.join("OrcaSlicer.conf"))?;
+    pub fn restore(
+        &mut self,
+        data: &Path,
+        app: &orca_presets::AppConfig,
+        scene: &mut crate::scene::Scene,
+    ) -> orca_presets::Result<()> {
         let folder = app.settings["app"]["preset_folder"].as_str().filter(|n| !n.is_empty()).unwrap_or("default");
         if Path::new(folder).file_name() != Some(folder.as_ref()) {
             return Err("Invalid preset folder".into());
@@ -96,7 +100,7 @@ impl Settings {
         warnings.extend(b.physical_printers.load(&data.join("physical_printer"), &mut context)?);
         b.normalize_compatible_presets();
         if app.settings["presets"]["machine"].as_str().is_some_and(|s| !s.is_empty()) {
-            b.load_selections(&app)?;
+            b.load_selections(app)?;
             scene.config = b.full_config_secure()?;
             scene.refresh_bed()?;
         }
@@ -158,8 +162,8 @@ mod tests {
 
 #[cfg(test)]
 mod projects {
-    use orca_config::Value;
     use super::*;
+    use orca_config::Value;
     use orca_project::{EmbeddedPreset, PresetKind, Project};
     #[test]
     fn project_only_process_is_removed_on_new_project() -> orca_presets::Result<()> {
