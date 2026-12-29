@@ -979,8 +979,8 @@ src/slic3r/GUI/GUI_ObjectTable.cpp	3603	todo
 src/slic3r/GUI/GUI_ObjectTable.hpp	658	todo		
 src/slic3r/GUI/GUI_ObjectTableSettings.cpp	586	todo		
 src/slic3r/GUI/GUI_ObjectTableSettings.hpp	96	todo		
-src/slic3r/GUI/GUI_Preview.cpp	861	todo		
-src/slic3r/GUI/GUI_Preview.hpp	213	todo		
+src/slic3r/GUI/GUI_Preview.cpp	861	partial	crates/gui/src/preview.rs	oracle/gui/flow.py
+src/slic3r/GUI/GUI_Preview.hpp	213	partial	crates/gui/src/preview.rs	oracle/gui/flow.py
 src/slic3r/GUI/GUI_Utils.cpp	747	todo		
 src/slic3r/GUI/GUI_Utils.hpp	546	todo		
 src/slic3r/GUI/GUI_UtilsMac.mm	127	todo		
