@@ -2207,6 +2207,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-device"
+version = "2.5.5"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "orca-edit"
 version = "2.5.5"
 dependencies = [

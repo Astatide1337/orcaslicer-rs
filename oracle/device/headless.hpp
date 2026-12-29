@@ -1,0 +1,58 @@
+#pragma once
+#include <charconv>
+#include <cmath>
+#include <ctime>
+#include <string>
+#include <vector>
+#include <boost/log/trivial.hpp>
+#include <boost/log/core.hpp>
+#include <nlohmann/json.hpp>
+#include "mapping.hpp"
+
+using json = nlohmann::json;
+
+namespace Slic3r {
+using DevPrintingSpeedLevel = int;
+struct MachineObject {
+    static inline int m_sequence_id;
+    static constexpr int GET_VERSION_RETRYS = 5;
+    static constexpr int HOLD_COUNT_CAMERA = 3;
+    std::time_t camera_recording_ctl_start = 0;
+    bool camera_recording_when_printing = false, camera_timelapse = false;
+    int camera_timelapse_hold_count = 0, camera_resolution_hold_count = 0;
+    std::string camera_resolution;
+    int command_set_printing_speed(DevPrintingSpeedLevel);
+    int command_ipcam_record(bool);
+    int command_ipcam_timelapse(bool);
+    int command_ipcam_resolution_set(std::string);
+    int get_version_retry = 0, mc_print_percent = 0, jobState_ = 0;
+    BBLSubTask* get_subtask() { return nullptr; }
+    DevFilaSystem filament_system;
+    std::vector<DevAmsTray> vt_slot;
+    const DevFilaSystem* GetFilaSystem() const { return &filament_system; }
+    int check_resume_condition() const { return jobState_ > 1; }
+    json sent = json::array();
+    int publish_json(const json& value, int qos = 0, int flags = 0) {
+        sent.push_back({value.dump(), qos, flags});
+        return 0;
+    }
+    int command_task_pause();
+    int command_task_resume();
+    int command_task_abort();
+    int command_task_cancel(std::string);
+    int command_task_partskip(std::vector<int>);
+    int command_stop_buzzer();
+    int command_set_nozzle_new(int, int);
+    int command_refresh_nozzle();
+    int command_set_chamber(int);
+    int command_get_version(bool);
+    int command_get_access_code();
+    void update_print_progress(const json&);
+    int get_flag_bits(int, int, int, int = 10) const;
+};
+struct DevFan {
+    unsigned fan_gear = 0;
+    int cooling_fan_speed = 0, big_fan1_speed = 0, big_fan2_speed = 0, heatbreak_fan_speed = 0;
+    void ParseV1_0(const json&);
+};
+}
