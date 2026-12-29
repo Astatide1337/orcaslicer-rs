@@ -1,0 +1,259 @@
+use super::*;
+fn cube() -> Editor {
+    let mut e = Editor::default();
+    e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
+    e.scene.selected.insert(0);
+    e
+}
+fn tool(e: &Editor, id: &'static str) -> Gizmo {
+    Gizmo::new(id, &e.scene, 0).unwrap()
+}
+fn top(e: &Editor, p: V2) -> Hit {
+    let mut cam = camera::Camera::default();
+    cam.view("view_top");
+    cam.target = Vec3::from(e.scene.model.objects[0].bounding_box_exact().center().map(|x| x as f32));
+    cam.zoom = 10.;
+    pick(&e.scene, cam.matrix(V2::splat(400.)), p).unwrap()
+}
+#[test]
+fn cut_and_simplify_are_undoable() {
+    for id in ["gizmo_cut", "simplify"] {
+        let mut e = cube();
+        let before = e.scene.model.objects[0].volumes[0].mesh.indices().len();
+        let mut g = tool(&e, id);
+        g.by_count = true;
+        e.edit(|s| g.apply(s)).unwrap();
+        if id == "gizmo_cut" {
+            assert_eq!(e.scene.model.objects.len(), 2);
+            for o in &e.scene.model.objects {
+                assert!((o.bounding_box_exact().size()[2] - 10.).abs() < 0.001)
+            }
+        } else {
+            assert!(e.scene.model.objects[0].volumes[0].mesh.indices().len() < before)
+        }
+        e.command("undo").unwrap();
+        assert_eq!(e.scene.model.objects.len(), 1);
+        assert_eq!(e.scene.model.objects[0].volumes[0].mesh.indices().len(), before);
+    }
+}
+#[test]
+fn surface_picks() {
+    let e = cube();
+    let mut g = tool(&e, "gizmo_measure");
+    g.points = true;
+    let a = top(&e, V2::new(-0.2, 0.1));
+    let b = top(&e, V2::new(0.2, 0.1));
+    for h in [a, b] {
+        g.select(&e.scene, h).unwrap()
+    }
+    let m = measure::measure(g.picks[0].feature.feature(), g.picks[1].feature.feature(), false).unwrap();
+    assert!((m.strict.unwrap().length - 8.).abs() < 0.001);
+}
+#[test]
+fn face_assembly() {
+    let mut e = cube();
+    let first = top(&e, V2::new(0.1, 0.1));
+    let mut g = tool(&e, "gizmo_assembly");
+    let mut second = e.scene.model.objects[0].duplicate();
+    let inst = &mut second.instances[0];
+    let mut offset = inst.transform.offset();
+    offset[0] += 50.;
+    inst.transform.set_offset(offset);
+    let world = inst.transform.compose(second.volumes[0].transform);
+    e.scene.model.objects.push(second);
+    g.select(&e.scene, first).unwrap();
+    g.select(&e.scene, Hit { object: 1, world, ..first }).unwrap();
+    e.edit(|s| g.apply(s)).unwrap();
+    let objects = &e.scene.model.objects;
+    assert!((objects[0].bounding_box_exact().max[2] - objects[1].bounding_box_exact().min[2]).abs() < 0.001);
+}
+#[test]
+fn joints_keep_paired_parts() {
+    for mode in [
+        Joint::Groove,
+        Joint::Connector(ConnectorKind::Plug),
+        Joint::Connector(ConnectorKind::Dowel),
+        Joint::Connector(ConnectorKind::Snap),
+    ] {
+        let mut e = cube();
+        let mut g = tool(&e, "gizmo_cut");
+        g.joinery.mode = mode;
+        e.edit(|s| g.apply(s)).unwrap();
+        let objects = &e.scene.model.objects;
+        assert_eq!(objects.len(), if mode == Joint::Connector(ConnectorKind::Dowel) { 3 } else { 2 });
+        assert!(objects.iter().all(|o| o.cut_id.as_ref().unwrap().id == objects[0].cut_id.as_ref().unwrap().id));
+        if mode != Joint::Groove {
+            assert!(objects[0].volumes.iter().any(|v| v.kind == orca_model::ModelVolumeType::NegativeVolume));
+        }
+    }
+}
+#[test]
+fn keyboard_opens_tools_and_pointer_commits_cut() {
+    let ctx = Context::default();
+    let mut app = App::new(Path::new("."));
+    app.editor = cube();
+    let frame = |app: &mut App, events| {
+        ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400., 900.))),
+                events,
+                ..Default::default()
+            },
+            |ctx| app.draw(ctx, None),
+        )
+    };
+    let key = |app: &mut App, key: Key| {
+        let events = [true, false]
+            .map(|pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE })
+            .to_vec();
+        frame(app, events);
+    };
+    frame(&mut app, vec![]);
+    for (id, _, _, _) in tools().filter(|t| window(t.0)) {
+        if !app.enabled(id) {
+            continue;
+        }
+        if let Some((_, _, chord)) = shortcuts().find(|r| r.0 == id) {
+            key(&mut app, Key::from_name(chord).unwrap());
+        } else {
+            app.action(id, &ctx);
+            frame(&mut app, vec![]);
+        }
+        assert_eq!(app.prepare.window().map(|g| g.id), Some(id));
+
+        key(&mut app, Key::Escape);
+        assert!(app.prepare.window().is_none());
+    }
+    key(&mut app, Key::C);
+    frame(&mut app, vec![]);
+    let output = frame(&mut app, vec![]);
+    let pos = output
+        .shapes
+        .into_iter()
+        .find_map(|s| {
+            if let Shape::Text(t) = s.shape
+                && t.galley.text() == "Perform cut"
+            {
+                Some(t.visual_bounding_rect().center())
+            } else {
+                None
+            }
+        })
+        .expect("visible cut button");
+    for pressed in [true, false] {
+        frame(
+            &mut app,
+            vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE },
+            ],
+        );
+    }
+    assert_eq!(app.editor.scene.model.objects.len(), 2, "{}", app.message);
+    assert!(app.prepare.window().is_none());
+}
+#[test]
+fn recut_appends_parts_and_updates_previous_pair() {
+    let mut e = cube();
+    let mut cut = tool(&e, "gizmo_cut");
+    cut.joinery.mode = Joint::Groove;
+    e.edit(|s| cut.apply(s)).unwrap();
+    let prior = e.scene.model.objects[1].id;
+    let checksum = e.scene.model.objects[1].cut_id.as_ref().unwrap().check_sum;
+    e.scene.selected = [0].into_iter().collect();
+    let next = tool(&e, "gizmo_cut");
+    e.edit(|s| next.apply(s)).unwrap();
+    assert_eq!(e.scene.model.objects[0].id, prior);
+    assert_eq!(e.scene.selected, [1, 2].into_iter().collect());
+    assert!(e.scene.model.objects.iter().all(|o| o.cut_id.as_ref().unwrap().check_sum == checksum + 1));
+}
+
+#[test]
+fn perspective_picks_visible_face() {
+    let e = cube();
+    let bounds = e.scene.model.objects[0].bounding_box_exact();
+    let camera = camera::Camera { target: Vec3::from(bounds.center().map(|x| x as f32)), ..Default::default() };
+    let h = pick(&e.scene, camera.matrix(V2::splat(600.)), V2::ZERO).unwrap();
+    let point = h.world.transform_point(h.local);
+    assert!((point[2] - bounds.max[2]).abs() < 0.001);
+}
+/// Live equivalence check. Needs the built Rust CLI and release resources.
+/// Run with the same fixed wall clock for both child processes.
+#[test]
+#[ignore = "requires ORCA_GIZMO_CLI and the release preset bundle"]
+fn saved_edit_matches_cli() {
+    use std::{fs, process::Command};
+    let exe = PathBuf::from(std::env::var_os("ORCA_GIZMO_CLI").unwrap());
+    let root = exe.parent().unwrap().parent().unwrap().join("resources");
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::new(&root);
+    app.start_profiles(dir.path().to_str().unwrap()).unwrap();
+    app.settings.install(&root, "BBL", "Bambu Lab A1 0.4 nozzle", &mut app.editor.scene).unwrap();
+    app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
+    app.editor.scene.selected = [0].into();
+    let mut cut = tool(&app.editor, "gizmo_cut");
+    cut.cut.upper.keep = false;
+    app.editor.edit(|s| cut.apply(s)).unwrap();
+    assert!((app.editor.scene.model.bounding_box_exact().size()[2] - 10.).abs() < 0.001);
+    let file = dir.path().join("cut.3mf");
+    app.write_file("save_project_as", &file).unwrap();
+    let job = job::Job::start(app.editor.scene.clone(), app.editor.revision, exe.clone(), false);
+    let mut cli = Command::new(exe)
+        .current_dir(dir.path())
+        .args(["--slice", "1", "--outputdir"])
+        .arg(dir.path())
+        .arg(file)
+        .spawn()
+        .unwrap();
+    let result = loop {
+        if let job::Event::Done(out) = job.events.recv().unwrap() {
+            break out;
+        }
+    };
+    assert!(cli.wait().unwrap().success());
+    let output = result.unwrap();
+    let a = fs::read(output.path(0)).unwrap();
+    let b = fs::read(dir.path().join("plate_1.gcode")).unwrap();
+    assert!(!a.is_empty());
+    assert!(
+        a == b,
+        "{} vs {} bytes, first difference at {:?}",
+        a.len(),
+        b.len(),
+        a.iter().zip(&b).position(|(x, y)| x != y)
+    );
+    println!("{} identical G-code bytes", a.len());
+}
+
+#[test]
+fn multipart_boolean_and_assembly_undo() {
+    for id in ["gizmo_mesh_boolean", "gizmo_assembly"] {
+        let mut e = cube();
+        let first = top(&e, V2::new(0.1, 0.1));
+        let o = &mut e.scene.model.objects[0];
+        let mut second = o.duplicate().volumes.remove(0);
+        second.transform.set_offset([50., 0., 0.]);
+        let world = o.instances[0].transform.compose(second.transform);
+        o.volumes.push(second);
+        let mut g = tool(&e, id);
+        if id == "gizmo_assembly" {
+            g.select(&e.scene, first).unwrap();
+            g.select(&e.scene, Hit { volume: 1, world, ..first }).unwrap();
+        } else {
+            g.boolean.pick(0);
+            g.boolean.pick(1);
+        }
+        e.edit(|s| g.apply(s)).unwrap();
+        let o = &e.scene.model.objects[0];
+        if id == "gizmo_assembly" {
+            assert!((o.bounding_box_exact().size()[2] - 40.).abs() < 0.001);
+        } else {
+            assert_eq!(o.volumes.len(), 1);
+            assert_eq!(o.volumes[0].mesh.indices().len(), 24);
+        }
+        e.command("undo").unwrap();
+        let parts = &e.scene.model.objects[0].volumes;
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[1].transform.offset(), [50., 0., 0.]);
+    }
+}

@@ -10,7 +10,7 @@ pub(super) struct Prepare {
     pub collisions: bool,
     pub object_focus: bool,
     pub brush: Option<painting::Brush>,
-    pub measure: Option<Vec<Vec3>>,
+
     pub wireframe: bool,
     pub preferences: bool,
     pub search: Option<String>,
@@ -127,6 +127,16 @@ impl App {
                                 self.view = None;
                             }
                             response.context_menu(|ui| {
+                                if ui
+                                    .add_enabled(
+                                        scene.selected.len() == 1 && scene.calibration.is_none(),
+                                        Button::new(self.cat.tr("Simplify")),
+                                    )
+                                    .clicked()
+                                {
+                                    command = Some("simplify");
+                                    ui.close();
+                                }
                                 for (id, name, key) in shortcuts().filter(|(id, _, _)| {
                                     matches!(
                                         *id,
@@ -302,6 +312,14 @@ pub(super) fn collision_edges(scene: &scene::Scene) -> Vec<[Vec3; 2]> {
     edges
 }
 
+impl Prepare {
+    pub(super) fn window(&self) -> Option<&gizmo::Gizmo> {
+        match &self.operation {
+            Some((_, _, operations::Operation::Window(g))) => Some(g),
+            _ => None,
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,6 +1,6 @@
 //! Prepare tools. Apply the completed operation in one undo record.
 use super::*;
-use orca_edit::{Cut, CutSide};
+
 use scene::Scene;
 
 pub(super) enum Operation {
@@ -8,12 +8,12 @@ pub(super) enum Operation {
     Boolean,
     Assemble { planes: [Vec<orca_edit::Plane>; 2], selected: [usize; 2] },
     Text { value: String, font: PathBuf, size: f32, depth: f64, negative: bool },
-    Cut { z: f64, limits: [f64; 2], upper: bool, lower: bool },
+    Window(Box<gizmo::Gizmo>),
     Ears { radius: f32, detection: f32, angle: f32 },
 }
 
 impl Operation {
-    fn new(id: &str, s: &Scene, i: usize) -> Result<Self, String> {
+    fn new(id: &'static str, s: &Scene, i: usize) -> Result<Self, String> {
         let obj = &s.model.objects[i];
         Ok(match id {
             "gizmo_assembly" => {
@@ -35,10 +35,7 @@ impl Operation {
                 }
                 Self::Face(faces)
             }
-            "gizmo_cut" => {
-                let b = obj.bounding_box_exact();
-                Self::Cut { z: b.center()[2], limits: [b.min[2], b.max[2]], upper: true, lower: true }
-            }
+            id if gizmo::window(id) => Self::Window(Box::new(gizmo::Gizmo::new(id, s, i).ok_or("No editable volume")?)),
             "gizmo_brim_ears" => {
                 let nozzle = s
                     .config
@@ -139,25 +136,7 @@ impl Operation {
                 obj.add_volume(mesh, kind).name.clone_from(value);
             }
             Self::Face(planes) => orca_edit::lay_on_face(obj, 0, planes[choice].normal)?,
-            Self::Cut { z, upper, lower, .. } => {
-                let mut cut = Cut {
-                    instance: 0,
-                    plane: Default::default(),
-                    upper: CutSide { keep: *upper, flip: false, place: true },
-                    lower: CutSide { keep: *lower, flip: false, place: false },
-                    as_parts: false,
-                    keep_paint: true,
-                    create_dowels: false,
-                    connector_start: None,
-                };
-                cut.plane.set_offset([0., 0., z - obj.instances[0].transform.offset()[2]]);
-                let parts = cut.perform_with_plane(obj, |_, _| true)?;
-                if parts.is_empty() {
-                    return Err("Cut failed".into());
-                }
-                s.selected = (i..i + parts.len()).collect();
-                s.model.objects.splice(i..=i, parts);
-            }
+            Self::Window(g) => return g.apply(s),
             Self::Ears { radius, detection, angle } => {
                 if choice == 0 {
                     obj.brim_points.clear();
@@ -171,7 +150,7 @@ impl Operation {
 }
 
 impl App {
-    pub(super) fn begin_operation(&mut self, id: &str) {
+    pub(super) fn begin_operation(&mut self, id: &'static str) {
         let Some(&i) = self.editor.scene.selected.first() else {
             return;
         };
@@ -184,12 +163,24 @@ impl App {
             ));
             return;
         }
+        if self.prepare.window().is_some_and(|g| g.id == id) {
+            self.prepare.operation = None;
+            return;
+        }
+        if gizmo::window(id) {
+            self.prepare.operation = gizmo::Gizmo::new(id, &self.editor.scene, i)
+                .map(|g| (i, self.editor.revision, Operation::Window(Box::new(g.with_zoom(self.camera.zoom)))));
+            return;
+        }
         match Operation::new(id, &self.editor.scene, i) {
             Ok(op) => self.prepare.operation = Some((i, self.editor.revision, op)),
             Err(e) => self.message = e,
         }
     }
     pub(super) fn operation_dialog(&mut self, ctx: &Context) {
+        if self.prepare.window().is_some() {
+            return;
+        }
         let Some((i, revision, mut op)) = self.prepare.operation.take() else {
             return;
         };
@@ -260,21 +251,7 @@ impl App {
                         }
                     });
                 }
-                Operation::Cut { z, limits, upper, lower } => {
-                    ui.heading(tr("Cut"));
-                    ui.add(Slider::new(z, limits[0]..=limits[1]).text(tr("Cut position")).suffix(" mm"));
-                    ui.checkbox(upper, tr("Upper part"));
-                    ui.checkbox(lower, tr("Lower part"));
-                    if ui
-                        .add_enabled(
-                            (*upper || *lower) && *z > limits[0] && *z < limits[1],
-                            Button::new(tr("Perform cut")),
-                        )
-                        .clicked()
-                    {
-                        selected = Some(0);
-                    }
-                }
+                Operation::Window(_) => unreachable!(),
                 Operation::Ears { radius, detection, angle } => {
                     ui.heading(tr("Brim ears"));
                     ui.add(Slider::new(radius, 0.1..=100.).text(tr("Radius")).suffix(" mm"));
