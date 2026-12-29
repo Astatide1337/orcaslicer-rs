@@ -115,7 +115,22 @@ Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts
 
 ## Whole slices
 
-The Rust integration suite `cargo test --release -p orca-export --test upstream_fff` ports a first batch from upstream `test_print.cpp`. It covers validation, default cube slicing, G-code templates and height ranges with shrinkage compensation. The engine rejects incompatible object layers when generated support triggers a prime tower. The remaining FFF scenarios are pending.
+The Rust integration suite `cargo test --release -p orca-export --test upstream_fff` covers 78 scenarios from upstream `test_print.cpp` (77 Rust tests) and all 25 scenarios from `test_perimeters.cpp`. The new cases exercise slice sharing, belt G-code and supports, filament shrinkage, tower clearance and wall generation. After tower planning, the engine checks the actual compacted tower footprint and each visit height for nozzle, toolhead, rod and lid clearance. Run `cargo test --release -p orca-export --example plate_replay stored_cases_are_identical` to compare the 53 stored G-code cases. The pinned C++ `fff_print_tests` passed 1,300 assertions with `[Print]` and 6,341 with `[Perimeters]`.
+
+The following `test_print.cpp` scenarios were skipped because their C++ APIs have no Rust counterpart:
+
+| Upstream line | Scenario | Rust difference |
+|---|---|---|
+| 171 | Keep owned layers until a sharing object takes over | No slicing-pipeline plugin hook or in-place `Print::apply` object retention. |
+| 595, 637 | Lifecycle events with and without metadata | No C++-style global lifecycle hook or previous-file export path. |
+| 776 | Validate with a null warnings pointer | Rust returns diagnostics by value. |
+| 1155 | Background-thread invalidation after an interrupted post-process | No C++ worker callback or retained on-disk result in the exporter. |
+| 1316 | Export with a null result pointer | Rust returns G-code and processed results together. |
+| 2628 | Invalidate only export on a precision change | Rust has no C++ print-step validity flags. |
+| 2746, 2785, 2819 | Selective support invalidation and retained travel-lift geometry | Rust replaces objects on apply, so the C++ selective regeneration state and its assertions do not apply. |
+| 3318 | Filament switcher invalidates tower and skirt steps | Rust clears and computes nozzle groups during apply and planning without step flags. |
+
+Two filename and plate metadata cases remain open. The Rust filename API has no saved-project basename argument (line 697), and the plate name placeholder has no rename and invalidation path (line 1120). The fill and multifilament suites remain pending.
 
 `oracle/export/corpus.py SEED COUNT JOBS OPTIONS FILAMENTS TOWER OBJECTS [tree or timelapse]` slices upstream's test models with random shipped profiles, each with up to OPTIONS random changed settings, using the official binary. `oracle/export/compare.py PREFIX` slices the same models in Rust and compares every line except the one with the time of the export.
 

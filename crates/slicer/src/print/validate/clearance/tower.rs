@@ -1,7 +1,10 @@
 //! Print.cpp: estimated prime tower before slicing and compacted tower clearance.
 use super::*;
+use orca_config::static_config::PrintConfig;
 use orca_geometry::diff;
 use orca_wipetower::{footprint, outline, resolve_type};
+
+const COMPACTED_CLEARANCE_ERROR: &str = "The relative position of the model and the prime tower does not meet the requirements of the \"No sparse layers\" feature. Please adjust their relative positions, lower the model height, or turn off \"No sparse layers\".";
 
 impl Print {
     pub(super) fn tower(&self, hulls: &[Polygon], wrap: &Polygon, w: &mut Issue, v: &mut Validation) -> Check {
@@ -95,9 +98,7 @@ impl Print {
         }
         Ok(())
     }
-    fn compacted(&self, mut tower: Polygon, v: &mut Validation) -> Check {
-        let c = &self.settings.config;
-        let s = self.settings.scale;
+    fn grow_tower_for_lift(c: &PrintConfig, s: Scale, tower: &mut Polygon) {
         let reach = c
             .z_hop
             .iter()
@@ -106,11 +107,59 @@ impl Print {
             .map(|(&h, &a)| 2. * h.min(5.) / (2. * std::f64::consts::PI * a.atan()))
             .fold(0., f64::max);
         if reach > EPSILON {
-            let grown = grow(&tower, reach, s);
+            let grown = grow(tower, reach, s);
             if !grown.is_empty() {
-                tower = convex_hull(grown.into_iter().flat_map(|p| p.points).collect())
+                *tower = convex_hull(grown.into_iter().flat_map(|p| p.points).collect())
             }
         }
+    }
+
+    /// Print.cpp: compare the actual compacted tower to the height the part has reached at each visit.
+    pub fn validate_compacted_tower_clearance(
+        &self,
+        mut tower: Polygon,
+        visits: &[(f64, f64)],
+    ) -> crate::print::Result<()> {
+        if tower.points.is_empty() {
+            return Ok(());
+        }
+        let c = &self.settings.config;
+        let s = self.settings.scale;
+        Self::grow_tower_for_lift(c, s, &mut tower);
+        let ring = |p: &Polygon, diameter| grow(p, 0.5 * (diameter - 0.2), s);
+        let nozzle = ring(&tower, 4.);
+        let body = ring(&tower, c.extruder_clearance_radius);
+        let bed = bounds(&tower);
+        let rod = 2 * s.scaled(c.extruder_clearance_dist_to_rod * 0.5);
+        for inst in self.copies() {
+            let top = s.unscaled(inst.o.max_z);
+            let rise = visits.iter().map(|&(print_z, tower_z)| top.min(print_z) - tower_z).fold(0., f64::max);
+            let hull = convex_hull(inst.hulls(s).into_iter().flat_map(|p| p.points).collect());
+            if hull.points.is_empty() {
+                continue;
+            }
+            let at = bounds(&hull);
+            let overlaps_rod = at.max.y.min(bed.max.y) - at.min.y.max(bed.min.y) + rod > 0;
+            let mut allowed =
+                if overlaps_rod { c.extruder_clearance_height_to_rod } else { c.extruder_clearance_height_to_lid };
+            if !intersection(&nozzle, &ring(&hull, 4.)).is_empty() {
+                allowed = 0.;
+            } else if rise > c.nozzle_height + EPSILON
+                && !intersection(&body, &ring(&hull, c.extruder_clearance_radius)).is_empty()
+            {
+                allowed = allowed.min(c.nozzle_height);
+            }
+            if rise > allowed + EPSILON {
+                return Err(crate::print::Error::Slicing(COMPACTED_CLEARANCE_ERROR.into()));
+            }
+        }
+        Ok(())
+    }
+
+    fn compacted(&self, mut tower: Polygon, v: &mut Validation) -> Check {
+        let c = &self.settings.config;
+        let s = self.settings.scale;
+        Self::grow_tower_for_lift(c, s, &mut tower);
         let ring = |p: &Polygon, d: f64| grow(p, 0.5 * (d - 0.2), s);
         let radius = c.extruder_clearance_radius;
         let nozzle = ring(&tower, 4.);
@@ -156,10 +205,7 @@ impl Print {
             v.collisions.extend(body)
         }
         v.collisions.extend(offenders);
-        let mut e = issue(
-            "The relative position of the model and the prime tower does not meet the requirements of the \"No sparse layers\" feature. Please adjust their relative positions, lower the model height, or turn off \"No sparse layers\".",
-            "",
-        ).kind(Kind::Layered);
+        let mut e = issue(COMPACTED_CLEARANCE_ERROR, "").kind(Kind::Layered);
         e.object = object;
         Err(e)
     }
