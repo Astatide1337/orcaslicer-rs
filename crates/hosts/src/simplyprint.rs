@@ -1,0 +1,259 @@
+//! Upstream `slic3r/Utils/SimplyPrint.cpp`.
+
+use std::{
+    io::{Read, Seek, SeekFrom},
+    sync::Mutex,
+    time::Duration,
+};
+
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use crate::{Connection, HostError, PostUploadAction, PrintHost, Progress, Result, Upload, UploadObserver, http};
+
+const CLIENT: &str = "simplyprintorcaslicer";
+const CALLBACK: &str = "http://localhost:21328/callback";
+const SCOPE: &str = "user.read files.temp_upload";
+const MAX_SINGLE: u64 = 100_000_000;
+const CHUNK_SIZE: u64 = MAX_SINGLE - 1_000_000;
+
+#[derive(Clone, Default)]
+pub struct SimplyPrintTokens {
+    pub access_token: String,
+    pub refresh_token: String,
+}
+
+pub struct SimplyPrintLogin {
+    pub url: String,
+    verifier: String,
+    state: String,
+}
+
+pub struct SimplyPrint {
+    pub connection: Connection,
+    pub api: String,
+    pub tokens: Mutex<SimplyPrintTokens>,
+}
+
+impl SimplyPrint {
+    pub fn login(&self) -> Result<SimplyPrintLogin> {
+        let nonce = || {
+            let mut bytes = [0; 32];
+            getrandom::fill(&mut bytes).map_err(|_| http::error("Could not generate OAuth nonce"))?;
+            Ok::<String, HostError>(bytes.iter().map(|b| format!("{b:02x}")).collect())
+        };
+        let verifier = nonce()?;
+        let state = nonce()?;
+        let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(&verifier));
+        let query = encode_query(&[
+            ("client_id", CLIENT),
+            ("redirect_uri", CALLBACK),
+            ("scope", SCOPE),
+            ("response_type", "code"),
+            ("state", &state),
+            ("code_challenge", &challenge),
+            ("code_challenge_method", "S256"),
+        ]);
+        Ok(SimplyPrintLogin {
+            url: http::url(self.host(), &format!("panel/oauth2/authorize?{query}")),
+            verifier,
+            state,
+        })
+    }
+
+    pub fn complete_login(&self, login: SimplyPrintLogin, code: &str, state: &str) -> Result<()> {
+        if login.state != state {
+            return Err(http::error("Invalid OAuth callback state"));
+        }
+        let agent = http::agent(&self.connection)?;
+        let tokens = self.token(
+            &agent,
+            &[
+                ("grant_type", "authorization_code"),
+                ("client_id", CLIENT),
+                ("redirect_uri", CALLBACK),
+                ("code", code),
+                ("code_verifier", &login.verifier),
+            ],
+        )?;
+        *self.tokens.lock().map_err(|_| http::error("SimplyPrint token state is unavailable"))? = tokens;
+        Ok(())
+    }
+
+    pub fn logout(&self) -> Result<()> {
+        *self.tokens.lock().map_err(|_| http::error("SimplyPrint token state is unavailable"))? =
+            SimplyPrintTokens::default();
+        Ok(())
+    }
+
+    fn token(&self, agent: &ureq::Agent, fields: &[(&str, &str)]) -> Result<SimplyPrintTokens> {
+        let url = http::url(&self.api, "oauth2/Token");
+        let reply = http::form(agent.post(&url).timeout(Duration::from_secs(5)), fields, false)?;
+        let value: Value = serde_json::from_str(&reply.body).map_err(|_| http::error("Unknown error"))?;
+        let token = |key| {
+            value[key].as_str().filter(|s| !s.is_empty()).map(str::to_owned).ok_or_else(|| http::error("Unknown error"))
+        };
+        Ok(SimplyPrintTokens { access_token: token("access_token")?, refresh_token: token("refresh_token")? })
+    }
+
+    fn call(
+        &self,
+        agent: &ureq::Agent,
+        request: ureq::Request,
+        mut send: impl FnMut(ureq::Request) -> Result<http::Response>,
+    ) -> Result<http::Response> {
+        let label = "SimplyPrint token state is unavailable";
+        let initial = self.tokens.lock().map_err(|_| http::error(label))?.clone();
+        if initial.access_token.is_empty() {
+            return Err(http::error("SimplyPrint account not linked. Go to Connect options to set it up."));
+        }
+        let make = |access| {
+            request
+                .clone()
+                .set("Authorization", &format!("Bearer {access}"))
+                .set("User-Agent", "SimplyPrint Orca Plugin")
+        };
+        match send(make(&initial.access_token)) {
+            Err(HostError::Message(message))
+                if message.starts_with("HTTP 401:") && !initial.refresh_token.is_empty() =>
+            {
+                let mut tokens = self.tokens.lock().map_err(|_| http::error(label))?;
+                if tokens.access_token == initial.access_token {
+                    *tokens = self.token(
+                        agent,
+                        &[
+                            ("grant_type", "refresh_token"),
+                            ("client_id", CLIENT),
+                            ("refresh_token", &initial.refresh_token),
+                        ],
+                    )?;
+                }
+                let request = make(&tokens.access_token);
+                drop(tokens);
+                send(request)
+            }
+            result => result,
+        }
+    }
+
+    fn complete(
+        &self,
+        agent: &ureq::Agent,
+        upload: &Upload,
+        chunk: Option<&str>,
+        observer: &mut dyn UploadObserver,
+    ) -> Result<()> {
+        let request = agent.post(&http::url(self.host(), "api/files/TempUpload"));
+        let reply = self.call(agent, request, |request| match chunk {
+            Some(id) => http::form_fields(request, "chunkId", id),
+            None => http::multipart(request, &[], upload, observer),
+        })?;
+        let body: Value = serde_json::from_str(&reply.body).map_err(|_| http::error("Unknown error"))?;
+        let id = body["uuid"].as_str().ok_or_else(|| http::error("Unknown error"))?;
+        let url = http::url(
+            self.host(),
+            &format!(
+                "panel?{}",
+                encode_query(&[("import", &format!("tmp:{id}")), ("filename", upload.filename_and_path().0),])
+            ),
+        );
+        observer.info("open_url", &url);
+        Ok(())
+    }
+
+    fn chunks(&self, agent: &ureq::Agent, upload: &Upload, size: u64, observer: &mut dyn UploadObserver) -> Result<()> {
+        let count = size.div_ceil(CHUNK_SIZE);
+        let route = http::url(&self.api, "0/files/ChunkReceive");
+        let mut id = String::new();
+        let mut delete_token = String::new();
+        let filename = upload.filename_and_path().0;
+        let result = (|| {
+            for i in 0..count {
+                let position = i * CHUNK_SIZE;
+                let length = CHUNK_SIZE.min(size - position);
+                let index = i.to_string();
+                let chunks = count.to_string();
+                let total = size.to_string();
+                let mut query = vec![("i", index.as_str()), ("temp", "true")];
+                if i == 0 {
+                    query.extend([("filename", filename), ("chunks", &chunks), ("totalsize", &total)]);
+                } else {
+                    query.push(("id", &id));
+                }
+                let request = agent.post(&format!("{route}?{}", encode_query(&query)));
+                let reply = self.call(agent, request, |request| {
+                    let (mut file, _) = http::upload_file(upload)?;
+                    file.seek(SeekFrom::Start(position)).map_err(|e| http::error(e.to_string()))?;
+                    let mut chunk_observer = ChunkObserver { observer, position, size };
+                    http::upload_part(
+                        request,
+                        &[],
+                        http::MultipartFile {
+                            field: "file",
+                            name: filename,
+                            data: file.take(length),
+                            size: length,
+                            trailing: &[],
+                        },
+                        &mut chunk_observer,
+                        None,
+                    )
+                })?;
+                if i == 0 {
+                    let value: Value = serde_json::from_str(&reply.body).map_err(|_| http::error("Unknown error"))?;
+                    id = value["id"].as_u64().ok_or_else(|| http::error("Unknown error"))?.to_string();
+                    delete_token = value["delete_token"].as_str().ok_or_else(|| http::error("Unknown error"))?.into();
+                }
+            }
+            self.complete(agent, upload, Some(&id), observer)
+        })();
+        if result.is_err() && !id.is_empty() && !delete_token.is_empty() {
+            let query = encode_query(&[("id", &id), ("temp", "true"), ("delete", &delete_token)]);
+            let _ = self.call(agent, agent.get(&format!("{route}?{query}")), |r| http::response(r.call()));
+        }
+        result
+    }
+}
+
+pub(crate) struct ChunkObserver<'a> {
+    pub observer: &'a mut dyn UploadObserver,
+    pub position: u64,
+    pub size: u64,
+}
+impl UploadObserver for ChunkObserver<'_> {
+    fn progress(&mut self, progress: Progress) -> bool {
+        self.observer
+            .progress(Progress { uploaded: (self.position + progress.uploaded).min(self.size), total: self.size })
+    }
+}
+
+pub(crate) fn encode_query(fields: &[(&str, &str)]) -> String {
+    fields.iter().map(|(k, v)| format!("{k}={}", http::percent_encode(v.as_bytes()))).collect::<Vec<_>>().join("&")
+}
+
+impl PrintHost for SimplyPrint {
+    fn name(&self) -> &'static str {
+        "SimplyPrint"
+    }
+    fn host(&self) -> &str {
+        &self.connection.host
+    }
+    fn post_upload_actions(&self) -> &'static [PostUploadAction] {
+        &[PostUploadAction::QueuePrint]
+    }
+    fn test(&self) -> Result<()> {
+        let agent = http::agent(&self.connection)?;
+        let request = agent.get(&http::url(&self.api, "oauth2/TokenInfo")).set("Accept", "application/json");
+        self.call(&agent, request, |r| http::response(r.call())).map(|_| ()).map_err(|_| HostError::Rejected)
+    }
+    fn upload(&self, upload: &Upload, observer: &mut dyn UploadObserver) -> Result<()> {
+        let agent = http::agent(&self.connection)?;
+        let (_, size) = http::upload_file(upload)?;
+        if size > MAX_SINGLE {
+            self.chunks(&agent, upload, size, observer)
+        } else {
+            self.complete(&agent, upload, None, observer)
+        }
+    }
+}
