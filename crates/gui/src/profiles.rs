@@ -268,6 +268,7 @@ impl App {
             self.settings.profiles.filament = switch.slot;
             return Ok(());
         }
+        let selected = switch.name.clone();
         let mut changes = Vec::new();
         for kind in Kind::ALL {
             if switch.kind != Kind::Machine && switch.kind != kind {
@@ -315,7 +316,9 @@ impl App {
                 p.config.apply_only(&c, keys.iter().map(String::as_str), true)?;
             }
         }
-        self.refresh_profiles()
+        self.refresh_profiles()?;
+        self.plugins.event("PresetSelected", &selected);
+        Ok(())
     }
     pub fn profile_dialog(&mut self, ctx: &Context) {
         self.wizard(ctx);

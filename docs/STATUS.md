@@ -223,3 +223,10 @@ shows About and system information, and supports explicit Linux desktop
 integration and Windows per-user associations. Native Windows registration
 and macOS defaults still need on-device verification. The Linux
 `oracle/app_config/malformed.py CPP RUST` probe covers typed and unknown sections.
+
+Help → Plugins discovers local Python packages under `orca_plugins`, installs
+PEP 723 scripts and pure Python wheels, and runs trusted scripts and plain
+G-code export hooks. Requires Python 3.11+ with tomllib. Run
+`python3 oracle/plugins/check.py REFERENCE` for the original Echo and Duo
+fixtures. Geometry mutation, printer agents, page and texture capabilities,
+cloud services, automatic dependencies and auditing remain open.

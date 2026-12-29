@@ -1602,27 +1602,27 @@ src/slic3r/plugin/CloudPluginService.hpp	47	todo
 src/slic3r/plugin/PluginAuditManager.cpp	2263	todo		
 src/slic3r/plugin/PluginAuditManager.hpp	293	todo		
 src/slic3r/plugin/PluginBindingUtils.hpp	109	todo		
-src/slic3r/plugin/PluginConfig.cpp	724	todo		
-src/slic3r/plugin/PluginConfig.hpp	130	todo		
-src/slic3r/plugin/PluginDescriptor.hpp	219	todo		
-src/slic3r/plugin/PluginFsUtils.cpp	1584	todo		
-src/slic3r/plugin/PluginFsUtils.hpp	181	todo		
+src/slic3r/plugin/PluginConfig.cpp	724	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
+src/slic3r/plugin/PluginConfig.hpp	130	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
+src/slic3r/plugin/PluginDescriptor.hpp	219	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
+src/slic3r/plugin/PluginFsUtils.cpp	1584	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
+src/slic3r/plugin/PluginFsUtils.hpp	181	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
 src/slic3r/plugin/PluginHooks.cpp	144	todo		
 src/slic3r/plugin/PluginHooks.hpp	22	todo		
 src/slic3r/plugin/PluginJsonPy.hpp	88	todo		
-src/slic3r/plugin/PluginLoader.cpp	809	todo		
-src/slic3r/plugin/PluginLoader.hpp	51	todo		
-src/slic3r/plugin/PluginManager.cpp	2641	todo		
-src/slic3r/plugin/PluginManager.hpp	539	todo		
+src/slic3r/plugin/PluginLoader.cpp	809	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
+src/slic3r/plugin/PluginLoader.hpp	51	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
+src/slic3r/plugin/PluginManager.cpp	2641	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
+src/slic3r/plugin/PluginManager.hpp	539	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
 src/slic3r/plugin/PluginResolver.cpp	495	todo		
 src/slic3r/plugin/PluginResolver.hpp	92	todo		
 src/slic3r/plugin/PyPluginPackage.hpp	27	todo		
 src/slic3r/plugin/PyPluginTrampoline.hpp	238	todo		
 src/slic3r/plugin/PythonInterpreter.cpp	1274	todo		
 src/slic3r/plugin/PythonInterpreter.hpp	234	todo		
-src/slic3r/plugin/PythonPluginBridge.cpp	771	todo		
-src/slic3r/plugin/PythonPluginBridge.hpp	63	todo		
-src/slic3r/plugin/PythonPluginInterface.hpp	228	todo		
+src/slic3r/plugin/PythonPluginBridge.cpp	771	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
+src/slic3r/plugin/PythonPluginBridge.hpp	63	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
+src/slic3r/plugin/PythonPluginInterface.hpp	228	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
 src/slic3r/plugin/host/PluginHost.cpp	52	todo		
 src/slic3r/plugin/host/PluginHost.hpp	17	todo		
 src/slic3r/plugin/host/PluginHostApp.cpp	190	todo		
@@ -1648,12 +1648,12 @@ src/slic3r/plugin/pluginTypes/printerAgent/PrinterAgentPluginCapabilityTrampolin
 src/slic3r/plugin/pluginTypes/resourceTexture/ResourceTexturePluginCapability.cpp	32	todo		
 src/slic3r/plugin/pluginTypes/resourceTexture/ResourceTexturePluginCapability.hpp	28	todo		
 src/slic3r/plugin/pluginTypes/resourceTexture/ResourceTexturePluginCapabilityTrampoline.hpp	30	todo		
-src/slic3r/plugin/pluginTypes/script/ScriptPluginCapability.cpp	25	todo		
-src/slic3r/plugin/pluginTypes/script/ScriptPluginCapability.hpp	19	todo		
-src/slic3r/plugin/pluginTypes/script/ScriptPluginCapabilityTrampoline.hpp	27	todo		
-src/slic3r/plugin/pluginTypes/slicingPipeline/SlicingPipelinePluginCapability.cpp	101	todo		
-src/slic3r/plugin/pluginTypes/slicingPipeline/SlicingPipelinePluginCapability.hpp	44	todo		
-src/slic3r/plugin/pluginTypes/slicingPipeline/SlicingPipelinePluginCapabilityTrampoline.hpp	30	todo		
+src/slic3r/plugin/pluginTypes/script/ScriptPluginCapability.cpp	25	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
+src/slic3r/plugin/pluginTypes/script/ScriptPluginCapability.hpp	19	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
+src/slic3r/plugin/pluginTypes/script/ScriptPluginCapabilityTrampoline.hpp	27	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
+src/slic3r/plugin/pluginTypes/slicingPipeline/SlicingPipelinePluginCapability.cpp	101	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
+src/slic3r/plugin/pluginTypes/slicingPipeline/SlicingPipelinePluginCapability.hpp	44	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
+src/slic3r/plugin/pluginTypes/slicingPipeline/SlicingPipelinePluginCapabilityTrampoline.hpp	30	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
 src/slic3r/win_platform.hpp	19	todo		
 tests/fff_print/fff_print_tests.cpp	4	todo		
 tests/fff_print/test_adaptive_pressure_advance.cpp	143	todo		

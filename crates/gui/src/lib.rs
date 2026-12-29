@@ -14,6 +14,7 @@ mod links;
 mod logging;
 mod migrate;
 pub use links::is_link;
+mod plugins;
 mod preferences;
 mod preview;
 mod profiles;
@@ -111,6 +112,7 @@ fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str, &'static str
     })
 }
 struct App {
+    plugins: plugins::Plugins,
     desktop: desktop::Desktop,
     requests: links::Requests,
     root: PathBuf,
@@ -140,6 +142,7 @@ impl App {
         let languages = orca_i18n::available(root);
         let cat = Language::load(root, &orca_i18n::system()).unwrap_or_else(|_| Language::load(root, "en").unwrap());
         Self {
+            plugins: Default::default(),
             desktop: Default::default(),
             requests: Default::default(),
             root: root.to_owned(),
@@ -211,6 +214,7 @@ impl App {
                     .as_ref()
                     .is_some_and(|p| previous.as_ref().is_none_or(|old| !Arc::ptr_eq(p, old)))
                 {
+                    self.plugins.event("ProjectOpened", &path.to_string_lossy());
                     self.editor.clear_history();
                     if !self.desktop.is_backup(path) {
                         self.remember_project(path);
@@ -221,6 +225,7 @@ impl App {
                         self.message = error.to_string();
                     }
                 } else {
+                    self.plugins.event("ObjectAdded", &path.to_string_lossy());
                     self.desktop.remember(path);
                 }
             }
@@ -358,6 +363,10 @@ impl App {
                     }
                 }
                 if title == "Help" {
+                    if ui.button(self.tr("Plugins")).clicked() {
+                        self.open_plugins();
+                        ui.close();
+                    }
                     #[cfg(target_os = "linux")]
                     if ui.button(self.tr("Desktop Integration")).clicked() {
                         self.desktop.integration = true;
@@ -670,7 +679,11 @@ impl App {
     fn poll_job(&mut self) {
         let Some(job) = &mut self.job else { return };
         match job.events.try_recv() {
-            Ok(job::Event::Slicing) => job.progress = Some((1, 0, "Slicing".into())),
+            Ok(job::Event::Lifecycle(name)) => self.plugins.event(&name, ""),
+            Ok(job::Event::Slicing) => {
+                self.plugins.event("SliceStarted", "");
+                job.progress = Some((1, 0, "Slicing".into()));
+            }
             Ok(job::Event::Progress(n, p, msg)) => job.progress = Some((n, p, msg)),
             Ok(job::Event::Done(result)) => {
                 if job.revision.0 != self.editor.revision {
@@ -685,6 +698,7 @@ impl App {
                                     self.message = e;
                                 }
                             }
+                            self.plugins.event("SlicingJobComplete", "");
                             self.output = Some((job.revision, output));
                         }
                         Err(e) => self.message = e,
@@ -764,6 +778,7 @@ impl App {
         self.preferences(ctx);
         self.speed_dial(ctx);
         self.desktop_frame(ctx);
+        self.plugin_dialog(ctx);
         self.poll_requests(ctx);
         if let Some(job) = &self.job {
             TopBottomPanel::bottom("progress").show(ctx, |ui| {

@@ -444,3 +444,18 @@ object per line. Requests carry `op` and its arguments. Replies contain
 capabilities before stopping the interpreter. Apply G-code postprocessing to
 a private copy before replacing the requested export. The command line does
 not load GUI plug-ins, matching the upstream CLI.
+
+The host starts Python in isolated mode with bytecode writes disabled.
+`inspect(path)` reads metadata, `load(path, disabled)` returns a map from
+capability name to type, `event(event, name)` forwards window or slice
+notifications, `execute(name, version)` runs a script and `unload` ends the
+worker. Pipeline execution also includes the private G-code path, output_name
+and serialized configuration, excluding host credentials. A missing, ambiguous,
+failed or unresponsive configured capability stops export before replacement.
+The timeout is ten seconds per request. Package trust lasts for the session.
+Legacy auto-load permissions do not cause execution. Capability selections
+use the package sidecar. Global settings use the typed config.json entries.
+The slicer child reports lifecycle boundaries over its existing private
+progress pipe. These are notifications only. No Python process owns live
+geometry and the worker never sees a C++ pointer. OS process separation
+does not constrain a trusted script's filesystem or network access.
