@@ -109,6 +109,9 @@ pub enum Command {
     CameraRecord(bool),
     CameraTimelapse(bool),
     CameraResolution(String),
+    ConfirmUpgrade,
+    ConfirmFirmwareConsistency,
+    StartFirmwareUpgrade { url: String, module: String, version: String },
     GetVersion,
     GetAccessCode,
 }
@@ -174,6 +177,11 @@ impl Command {
                     0,
                 );
             }
+            Self::ConfirmUpgrade => return upgrade("upgrade_confirm", sequence, json!({})),
+            Self::ConfirmFirmwareConsistency => return upgrade("consistency_confirm", sequence, json!({})),
+            Self::StartFirmwareUpgrade { url, module, version } => {
+                return upgrade("start", sequence, json!({"url":url,"module":module,"version":version}));
+            }
             Self::GetVersion => return (json!({"info":{"command":"get_version","sequence_id":sequence}}), 1),
             Self::GetAccessCode => return (json!({"system":{"command":"get_access_code","sequence_id":sequence}}), 0),
         };
@@ -186,4 +194,12 @@ impl Command {
 fn camera(command: &str, enabled: bool, sequence: String) -> (Value, i32) {
     let control = if enabled { "enable" } else { "disable" };
     (json!({"camera":{"command":command,"control":control,"sequence_id":sequence}}), 0)
+}
+
+// DeviceCore/DevUpgradeCtrl.cpp uses the default QoS and identifies the slicer as source 1.
+fn upgrade(command: &str, sequence: String, mut fields: Value) -> (Value, i32) {
+    fields["command"] = json!(command);
+    fields["sequence_id"] = json!(sequence);
+    fields["src_id"] = json!(1);
+    (json!({"upgrade": fields}), 0)
 }

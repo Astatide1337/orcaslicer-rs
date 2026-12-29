@@ -170,3 +170,10 @@ struct DevNozzleRack {
 """ + function(rack, "void DevNozzleRack::ParseRackInfoV1_0") + "\n}\n"
     + "\n".join(line for line in upgrade_header.splitlines() if not line.startswith("#include")) + "\n"
     + upgrade[upgrade.index("namespace Slic3r {"):])
+
+upgrade_ctrl = (core / "DevUpgradeCtrl.cpp").read_text()
+with (destination / "upgrade.inc").open("a") as output:
+    output.write("\nnamespace Slic3r {\n" + "\n".join(
+        function(upgrade_ctrl, f"int DevUpgrade::{method}(")
+        for method in ("CtrlUpgradeConfirm", "CtrlUpgradeConsistencyConfirm", "CtrlUpgradeModule")
+    ) + "\n}\n")

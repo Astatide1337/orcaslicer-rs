@@ -128,6 +128,13 @@ fn replay(input: Value) -> Value {
             "fan" => Command::Fan { index: int(1), speed: int(2), legacy: command[3].as_bool().unwrap() },
             "snapshot" => Command::RequestSnapshot,
             "clear_error" => Command::ClearPrintError { subtask_id: command[1].as_str().unwrap().into(), code: int(2) },
+            "upgrade_confirm" => Command::ConfirmUpgrade,
+            "consistency_confirm" => Command::ConfirmFirmwareConsistency,
+            "upgrade_start" => Command::StartFirmwareUpgrade {
+                url: command[1].as_str().unwrap().into(),
+                module: command[2].as_str().unwrap().into(),
+                version: command[3].as_str().unwrap().into(),
+            },
             "version" => Command::GetVersion,
             "access" => Command::GetAccessCode,
             other => panic!("Unknown command {other}"),
