@@ -44,6 +44,9 @@ struct MachineObject {
         sent.push_back({value.dump(), qos, flags});
         return 0;
     }
+    int command_ams_filament_settings(int, int, std::string, std::string, std::string, std::string, int,
+                                      int, const std::vector<std::string>&, int);
+    int command_ams_drying_stop();
     int command_task_pause();
     int command_task_resume();
     int command_task_abort();

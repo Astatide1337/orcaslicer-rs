@@ -1,0 +1,10 @@
+bed_temperature_formula = by_highest_temp
+prime_volume_mode = Default
+is_imex = 1
+imex_gantry_count = 2
+imex_tools_per_gantry = 1
+imex_tool_layout = rear-left
+imex_mode_names = "primary";"copy";"mirror"
+imex_mode_gcodes = "SET_PRINT_MODE MODE=PRIMARY";"SET_PRINT_MODE MODE=COPY";"SET_PRINT_MODE MODE=MIRROR"
+imex_mode_active_tools = "0:P";"0:P,1:C";"0:P,1:M"
+imex_parallel_mode = copy

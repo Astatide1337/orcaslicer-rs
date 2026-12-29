@@ -1,33 +1,67 @@
 [
   [
     {
+      "op": "pkce",
+      "code": "mock-code-0",
+      "verifier": "mock-verifier-0",
+      "token": "mock-refresh-0",
+      "replies": [
+        [
+          200,
+          "{\"access_token\": \"mock-access\", \"refresh_token\": \"rotated-mock\", \"user\": {\"id\": \"mock-0\", \"user_metadata\": {\"username\": \"mock\", \"name\": \"\\u05d0\\u03b3\\u05d1\\\" \\\" \\u03b3\\u03b3\"}}}"
+        ]
+      ]
+    },
+    {
+      "result": {
+        "avatar": "",
+        "nickname": "אγב\" \" γγ",
+        "user": "mock-0",
+        "username": "mock"
+      },
+      "requests": [
+        [
+          "POST",
+          "/auth/v1/token?grant_type=pkce",
+          false,
+          "application/json",
+          "OrcaSlicer/2.5.5",
+          "{\"auth_code\":\"mock-code-0\",\"code_verifier\":\"mock-verifier-0\"}",
+          "mock-key",
+          true
+        ]
+      ]
+    }
+  ],
+  [
+    {
       "op": "id",
-      "name": "\" x בγγ\"γ",
+      "name": "אγב\" \" γγ",
       "user": "mock-0"
     },
     {
-      "result": "929b18a8-2d92-507e-bced-35fb3850729e"
+      "result": "3755d3e4-7c9e-5091-9701-8400a378b8df"
     }
   ],
   [
     {
       "op": "version",
       "current": "2.5.100",
-      "offered": "2.4.165",
+      "offered": "2.5.139",
       "patch": true
     },
     {
-      "result": false
+      "result": true
     }
   ],
   [
     {
       "op": "pull",
-      "cursor": 44922,
+      "cursor": 43500,
       "replies": [
         [
           200,
-          "{\"next_cursor\": 44922, \"deletes\": [\"12345678-0000-4000-8000-123456781234\"], \"upserts\": [{\"id\": \"12345678-0000-4000-8000-123456781234\", \"name\": \"\\\" x \\u05d1\\u03b3\\u03b3\\\"\\u03b3\", \"updated_time\": 44922}]}"
+          "{\"next_cursor\": 43500, \"deletes\": [\"12345678-0000-4000-8000-123456781234\"], \"upserts\": [{\"id\": \"12345678-0000-4000-8000-123456781234\", \"name\": \"\\u05d0\\u03b3\\u05d1\\\" \\\" \\u03b3\\u03b3\", \"updated_time\": 43500}]}"
         ]
       ]
     },
@@ -36,21 +70,21 @@
         "deletes": [
           "12345678-0000-4000-8000-123456781234"
         ],
-        "next_cursor": 44922,
+        "next_cursor": 43500,
         "upserts": [
           {
             "content": null,
             "created_time": 0,
             "id": "12345678-0000-4000-8000-123456781234",
-            "name": "\" x בγγ\"γ",
-            "updated_time": 44922
+            "name": "אγב\" \" γγ",
+            "updated_time": 43500
           }
         ]
       },
       "requests": [
         [
           "GET",
-          "/api/v1/sync/pull?cursor=44922",
+          "/api/v1/sync/pull?cursor=43500",
           true,
           null,
           "OrcaSlicer/2.5.5",
@@ -63,24 +97,24 @@
     {
       "op": "push",
       "id": "12345678-0000-4000-8000-123456781234",
-      "name": "\" x בγγ\"γ",
+      "name": "אγב\" \" γγ",
       "content": {
-        "name": "\" x בγγ\"γ",
+        "name": "אγב\" \" γγ",
         "type": "filament",
         "density": "0.1"
       },
-      "cursor": "44922",
+      "cursor": "43500",
       "force": false,
       "replies": [
         [
           200,
-          "{\"updated_time\": 44923}"
+          "{\"updated_time\": 43501}"
         ]
       ]
     },
     {
       "result": {
-        "Updated": 44923
+        "Updated": 43501
       },
       "requests": [
         [
@@ -89,7 +123,7 @@
           true,
           "application/json",
           "OrcaSlicer/2.5.5",
-          "{\"content\":{\"density\":\"0.1\",\"name\":\"\\\" x בγγ\\\"γ\",\"type\":\"filament\"},\"id\":\"12345678-0000-4000-8000-123456781234\",\"name\":\"\\\" x בγγ\\\"γ\",\"original_updated_time\":\"44922\"}"
+          "{\"content\":{\"density\":\"0.1\",\"name\":\"אγב\\\" \\\" γγ\",\"type\":\"filament\"},\"id\":\"12345678-0000-4000-8000-123456781234\",\"name\":\"אγב\\\" \\\" γγ\",\"original_updated_time\":\"43500\"}"
         ]
       ]
     }
@@ -121,19 +155,53 @@
   ],
   [
     {
+      "op": "refresh_token",
+      "code": "mock-code-1",
+      "verifier": "mock-verifier-1",
+      "token": "mock-refresh-1",
+      "replies": [
+        [
+          200,
+          "{\"access_token\": \"mock-access\", \"refresh_token\": \"rotated-mock\", \"user\": {\"id\": \"mock-1\", \"user_metadata\": {\"username\": \"mock\", \"full_name\": \"\\u05d1\\\" \\u05d0\\u05d0  \\u05d0\\u05d0\"}}}"
+        ]
+      ]
+    },
+    {
+      "result": {
+        "avatar": "",
+        "nickname": "ב\" אא  אא",
+        "user": "mock-1",
+        "username": "mock"
+      },
+      "requests": [
+        [
+          "POST",
+          "/auth/v1/token?grant_type=refresh_token",
+          false,
+          "application/json",
+          "OrcaSlicer/2.5.5",
+          "{\"refresh_token\":\"mock-refresh-1\"}",
+          "mock-key",
+          true
+        ]
+      ]
+    }
+  ],
+  [
+    {
       "op": "id",
-      "name": "\"\"x\"x  א\"",
+      "name": "ב\" אא  אא",
       "user": "mock-1"
     },
     {
-      "result": "71e56964-a41d-58ff-9e1a-fd51d85632a2"
+      "result": "1babfc08-c991-546b-a70f-bd1f29d18cce"
     }
   ],
   [
     {
       "op": "version",
       "current": "2.5.100",
-      "offered": "2.4.165",
+      "offered": "2.4.179",
       "patch": false
     },
     {
@@ -143,7 +211,7 @@
   [
     {
       "op": "pull",
-      "cursor": 57224,
+      "cursor": 65504,
       "replies": [
         [
           410,
@@ -151,7 +219,7 @@
         ],
         [
           200,
-          "{\"next_cursor\": 57224, \"deletes\": [\"12345678-0000-4000-8000-123456781234\"], \"upserts\": [{\"id\": \"12345678-0000-4000-8000-123456781234\", \"name\": \"\\\"\\\"x\\\"x  \\u05d0\\\"\", \"updated_time\": 57224}]}"
+          "{\"next_cursor\": 65504, \"deletes\": [\"12345678-0000-4000-8000-123456781234\"], \"upserts\": [{\"id\": \"12345678-0000-4000-8000-123456781234\", \"name\": \"\\u05d1\\\" \\u05d0\\u05d0  \\u05d0\\u05d0\", \"updated_time\": 65504}]}"
         ]
       ]
     },
@@ -160,21 +228,21 @@
         "deletes": [
           "12345678-0000-4000-8000-123456781234"
         ],
-        "next_cursor": 57224,
+        "next_cursor": 65504,
         "upserts": [
           {
             "content": null,
             "created_time": 0,
             "id": "12345678-0000-4000-8000-123456781234",
-            "name": "\"\"x\"x  א\"",
-            "updated_time": 57224
+            "name": "ב\" אא  אא",
+            "updated_time": 65504
           }
         ]
       },
       "requests": [
         [
           "GET",
-          "/api/v1/sync/pull?cursor=57224",
+          "/api/v1/sync/pull?cursor=65504",
           true,
           null,
           "OrcaSlicer/2.5.5",
@@ -195,13 +263,13 @@
     {
       "op": "push",
       "id": "12345678-0000-4000-8000-123456781234",
-      "name": "\"\"x\"x  א\"",
+      "name": "ב\" אא  אא",
       "content": {
-        "name": "\"\"x\"x  א\"",
+        "name": "ב\" אא  אא",
         "type": "filament",
         "density": "0.1"
       },
-      "cursor": "57224",
+      "cursor": "65504",
       "force": true,
       "replies": [
         [
@@ -225,7 +293,7 @@
           true,
           "application/json",
           "OrcaSlicer/2.5.5",
-          "{\"content\":{\"density\":\"0.1\",\"name\":\"\\\"\\\"x\\\"x  א\\\"\",\"type\":\"filament\"},\"id\":\"12345678-0000-4000-8000-123456781234\",\"name\":\"\\\"\\\"x\\\"x  א\\\"\",\"original_updated_time\":\"57224\"}"
+          "{\"content\":{\"density\":\"0.1\",\"name\":\"ב\\\" אא  אא\",\"type\":\"filament\"},\"id\":\"12345678-0000-4000-8000-123456781234\",\"name\":\"ב\\\" אא  אא\",\"original_updated_time\":\"65504\"}"
         ]
       ]
     }
@@ -243,122 +311,57 @@
   ],
   [
     {
+      "op": "pkce",
+      "code": "mock-code-2",
+      "verifier": "mock-verifier-2",
+      "token": "mock-refresh-2",
+      "replies": [
+        [
+          200,
+          "{\"access_token\": \"mock-access\", \"refresh_token\": \"rotated-mock\", \"user\": {\"id\": \"mock-2\", \"user_metadata\": {\"username\": \"mock\", \"nickname\": \"\\u03b3 \\\"\\u03b3  \\u05d0  \"}}}"
+        ]
+      ]
+    },
+    {
+      "result": {
+        "avatar": "",
+        "nickname": "γ \"γ  א  ",
+        "user": "mock-2",
+        "username": "mock"
+      },
+      "requests": [
+        [
+          "POST",
+          "/auth/v1/token?grant_type=pkce",
+          false,
+          "application/json",
+          "OrcaSlicer/2.5.5",
+          "{\"auth_code\":\"mock-code-2\",\"code_verifier\":\"mock-verifier-2\"}",
+          "mock-key",
+          true
+        ]
+      ]
+    }
+  ],
+  [
+    {
       "op": "id",
-      "name": "\" \"xבγאבγ",
+      "name": "γ \"γ  א  ",
       "user": "mock-2"
     },
     {
-      "result": "89a66b13-c254-5e45-ba85-024e23516a7d"
+      "result": "7573849e-f5b0-508e-9c05-aa141955fbc7"
     }
   ],
   [
     {
       "op": "version",
       "current": "2.5.100",
-      "offered": "2.6.145",
+      "offered": "2.5.145",
       "patch": true
     },
     {
-      "result": false
-    }
-  ],
-  [
-    {
-      "op": "pull",
-      "cursor": 5699,
-      "replies": [
-        [
-          200,
-          "{\"next_cursor\": 5699, \"deletes\": [\"12345678-0000-4000-8000-123456781234\"], \"upserts\": [{\"id\": \"12345678-0000-4000-8000-123456781234\", \"name\": \"\\\" \\\"x\\u05d1\\u03b3\\u05d0\\u05d1\\u03b3\", \"updated_time\": 5699}]}"
-        ]
-      ]
-    },
-    {
-      "result": {
-        "deletes": [
-          "12345678-0000-4000-8000-123456781234"
-        ],
-        "next_cursor": 5699,
-        "upserts": [
-          {
-            "content": null,
-            "created_time": 0,
-            "id": "12345678-0000-4000-8000-123456781234",
-            "name": "\" \"xבγאבγ",
-            "updated_time": 5699
-          }
-        ]
-      },
-      "requests": [
-        [
-          "GET",
-          "/api/v1/sync/pull?cursor=5699",
-          true,
-          null,
-          "OrcaSlicer/2.5.5",
-          ""
-        ]
-      ]
-    }
-  ],
-  [
-    {
-      "op": "push",
-      "id": "12345678-0000-4000-8000-123456781234",
-      "name": "\" \"xבγאבγ",
-      "content": {
-        "name": "\" \"xבγאבγ",
-        "type": "filament",
-        "density": "0.1"
-      },
-      "cursor": "5699",
-      "force": false,
-      "replies": [
-        [
-          200,
-          "{\"updated_time\": 5700}"
-        ]
-      ]
-    },
-    {
-      "result": {
-        "Updated": 5700
-      },
-      "requests": [
-        [
-          "POST",
-          "/api/v1/sync/push",
-          true,
-          "application/json",
-          "OrcaSlicer/2.5.5",
-          "{\"content\":{\"density\":\"0.1\",\"name\":\"\\\" \\\"xבγאבγ\",\"type\":\"filament\"},\"id\":\"12345678-0000-4000-8000-123456781234\",\"name\":\"\\\" \\\"xבγאבγ\",\"original_updated_time\":\"5699\"}"
-        ]
-      ]
-    }
-  ],
-  [
-    {
-      "op": "delete",
-      "id": "12345678-0000-4000-8000-123456781234",
-      "replies": [
-        [
-          404,
-          "{\"status\":\"failed\"}"
-        ]
-      ]
-    },
-    {
-      "result": true,
-      "requests": [
-        [
-          "DELETE",
-          "/api/v1/sync/delete?resource=profiles&id=12345678-0000-4000-8000-123456781234",
-          true,
-          null,
-          "OrcaSlicer/2.5.5",
-          ""
-        ]
-      ]
+      "result": true
     }
   ]
 ]
