@@ -687,3 +687,16 @@ includes local parent values because the loader reads bundles before local
 user presets. For offline AMS sync the user can open a saved push_status JSON
 report. Mapping updates existing slots and overwriting resizes the list.
 No cloud login, polling or printer discovery is required.
+### Placement and seam rounding
+
+Use libnest2d's closing-edge-first trapezoid sum for the areas in the
+placement score. A different sum changed a Subplex comparison by about
+2e-16 before the contour lengths diverged. Keep the general polygon
+area routine unchanged. For aligned seams, evaluate the overhang tangent
+at float precision before promoting it. In s802_9 this restores all 2,321
+candidate records and all 148 chosen seams.
+
+Organic branch growth clips collision polygons to the expanded bounds of the
+current area when first subtracting them. Retaining distant vertices changes
+the integer intersections during merges. In s72641_10, clipping restores all
+7,321 influence regions and all branch locations before and after smoothing.

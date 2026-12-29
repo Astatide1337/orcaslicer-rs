@@ -73,7 +73,7 @@ src/libslic3r/Arachne/utils/SquareGrid.hpp	113	ported	crates/arachne/src/outline
 src/libslic3r/Arachne/utils/linearAlg2D.hpp	68	ported	crates/arachne/src/outline.rs	oracle/arachne/run.sh
 src/libslic3r/ArcFitter.cpp	159	ported	crates/geometry	oracle/geometry/arcs.sh
 src/libslic3r/ArcFitter.hpp	56	ported	crates/geometry	oracle/geometry/arcs.sh
-src/libslic3r/Arrange.cpp	1468	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh oracle/cli/arrange.py
+src/libslic3r/Arrange.cpp	1468	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh oracle/cli/arrange.py oracle/arrange/contours.py
 src/libslic3r/Arrange.hpp	266	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh
 src/libslic3r/BeltBrim.cpp	602	todo		
 src/libslic3r/BeltBrim.hpp	178	todo		
@@ -311,7 +311,7 @@ src/libslic3r/GCode/RetractWhenCrossingPerimeters.cpp	65	ported	crates/gcode/src
 src/libslic3r/GCode/RetractWhenCrossingPerimeters.hpp	33	ported	crates/gcode/src/extents.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/SeamContour.cpp	261	ported	crates/seams	oracle/seams/run.sh
 src/libslic3r/GCode/SeamContour.hpp	61	ported	crates/seams	oracle/seams/run.sh
-src/libslic3r/GCode/SeamPlacer.cpp	2459	partial	crates/seams	oracle/seams/run.sh
+src/libslic3r/GCode/SeamPlacer.cpp	2459	partial	crates/seams	oracle/seams/run.sh oracle/export/compare.py s802_9
 src/libslic3r/GCode/SeamPlacer.hpp	197	partial	crates/seams	oracle/seams/run.sh
 src/libslic3r/GCode/SmallAreaInfillFlowCompensator.cpp	123	ported	crates/gcode/src/interpolation.rs	oracle/gcode/run.sh
 src/libslic3r/GCode/SmallAreaInfillFlowCompensator.hpp	37	ported	crates/gcode/src/interpolation.rs	oracle/gcode/run.sh
@@ -543,7 +543,7 @@ src/libslic3r/Support/TreeModelVolumes.cpp	945	ported	crates/supports/src/tree.r
 src/libslic3r/Support/TreeModelVolumes.hpp	567	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; collision, avoidance, placement and walls cached by radius and layer
 src/libslic3r/Support/TreeSupport.cpp	4101	ported	crates/supports/src/tree_contacts.rs,crates/supports/src/tree_overhang.rs	oracle/supports/run.sh; tree_drop.rs and toolpaths.rs cover branch dropping, smoothing, walls, ironing, lightning and belt landings oracle/export/compare.py s7; oracle/cli/arrange.py 1/38 and 714/22
 src/libslic3r/Support/TreeSupport.hpp	555	ported	crates/supports/src/tree_contacts.rs	oracle/supports/run.sh; tree_drop.rs and toolpaths.rs cover branch dropping, smoothing, walls, ironing, lightning and belt landings
-src/libslic3r/Support/TreeSupport3D.cpp	4358	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; tree/ covers sampling, routing, merging, smoothing, mesh slicing, model contacts, vertical paint and belt clipping
+src/libslic3r/Support/TreeSupport3D.cpp	4358	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; tree/ covers sampling, routing, merging, smoothing, mesh slicing, model contacts, vertical paint and belt clipping; oracle/export/compare.py s72641_10
 src/libslic3r/Support/TreeSupport3D.hpp	344	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; tree/ covers sampling, routing, merging, smoothing, mesh slicing, model contacts, vertical paint and belt clipping
 src/libslic3r/Support/TreeSupportCommon.hpp	810	ported	crates/supports/src/tree.rs	oracle/supports/run.sh; branch geometry, layer heights, roof placement and support infill
 src/libslic3r/Surface.cpp	100	ported	crates/geometry/src/surface.rs	oracle/bridge/run.sh
