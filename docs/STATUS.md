@@ -288,3 +288,6 @@ check engraving and undo.
 Cut supports mixed connector sets, plane clicks and rejection of overlapping,
 out-of-bounds and out-of-contour placements. The placement replay covers
 upright plugs on a cube. Rotated cuts and holes have Rust regressions.
+
+Right-click in Planar Cut switches a split part between the two output groups.
+Reset parts returns to the plane cut. Connector and groove modes use their own cuts.
