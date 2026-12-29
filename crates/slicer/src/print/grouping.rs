@@ -13,7 +13,7 @@ use orca_toolorder::filament::{Set, max_group_size, remove_intersection, unprint
 use orca_toolorder::flow::Assignment;
 use orca_toolorder::{
     filament::{Color, Filament, MachineFilament, Slot, filament_type, machine_filaments},
-    grouping::{Budget, ChangeTimes, Grouping, Inventory, used_filaments},
+    grouping::{Budget, ChangeTimes, GroupResult, Grouping, Inventory, used_filaments},
 };
 
 /// An occupied AMS slot from the connected printer, scoped to a slice job.
@@ -701,19 +701,18 @@ impl<'a> Rules<'a> {
                 matched
             }
         } else {
-            let mut result = grouping.solve(Budget::default());
+            let result = grouping.solve(Budget::default());
+            let (model, machine) = self.ams_inventory();
+            let inventory =
+                Inventory { switcher: self.switcher, model: &model, ids: &c.filament_ids, machine: &machine };
+            let best = grouping.select_for_ams(&result, &inventory, 20.).to_vec();
             if mode == FilamentMapMode::AutoForMatch {
-                result.map
+                best
             } else {
-                result.map = self.prefer_master(&grouping, &used, result.map);
-                if self.switcher || self.ams_slots.is_none() {
-                    result.map
-                } else {
-                    let (model, machine) = self.ams_inventory();
-                    let inventory =
-                        Inventory { switcher: self.switcher, model: &model, ids: &c.filament_ids, machine: &machine };
-                    grouping.select_for_ams(&result, &inventory, 20.).to_vec()
-                }
+                // The master extruder is preferred unless the other way fits the loaded filaments better.
+                let map = self.prefer_master(&grouping, &used, best.clone());
+                let both = GroupResult { map, alternatives: vec![best], ..result };
+                grouping.select_for_ams(&both, &inventory, 20.).to_vec()
             }
         };
         let nozzles = if several { nozzles } else { plain_nozzles(c) };

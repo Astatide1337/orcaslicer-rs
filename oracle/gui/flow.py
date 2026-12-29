@@ -153,7 +153,7 @@ def drive():
                             'filament': 'Bambu PLA Basic @BBL H2D'},
             }))
         filament_flow = any(os.environ.get(f'ORCA_GUI_{mode}') for mode in ('MIXED', 'DECOMPOSE', 'GCODE_EDITOR', 'BED'))
-        if grouping or filament_flow or os.environ.get('ORCA_GUI_PUBLISH'):
+        if grouping or filament_flow or os.environ.get('ORCA_GUI_PUBLISH') or os.environ.get('ORCA_GUI_FIT'):
             # Accepts the suggested name in the working folder.
             tool = root / 'tools/kdialog'
             tool.parent.mkdir()
@@ -404,7 +404,7 @@ def drive():
             until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
-            if os.environ.get('ORCA_GUI_DIAL'):
+            if os.environ.get('ORCA_GUI_DIAL') or os.environ.get('ORCA_GUI_FIT'):
                 def chord(modifier, name):
                     held = x.XKeysymToKeycode(display, x.XStringToKeysym(modifier))
                     test.XTestFakeKeyEvent(display, held, 1, 0)
@@ -420,6 +420,41 @@ def drive():
                 def stored(name):
                     return json.loads(json.loads(config.read_text()).get('speed_dial', {}).get(name, 'null'))
 
+                if os.environ.get('ORCA_GUI_FIT'):
+                    def run(name):
+                        key('space')
+                        flush(.7)
+                        write(name)
+                        key('Return')
+                        flush(1)
+
+                    select_all()
+                    run('scale to fit')
+                    capture('fit')
+                    subprocess.run(['convert', str(output / 'fit.png'), '-crop', '1x1+460+470', str(root / 'fit.txt')], check=True)
+                    red, green, blue = map(int, re.search(r'\((\d+),(\d+),(\d+)', (root / 'fit.txt').read_text()).groups())
+                    if not (red < 40 and green > 120 and blue > 100):
+                        raise RuntimeError(('The cube does not reach the corner of the bed', red, green, blue))
+                    chord(b'Control_L', 'z')
+                    flush(1)
+                    capture('fit_undone')
+                    legend = region('300x300+960+80')
+                    run('slice and preview')
+                    until(lambda: region('300x300+960+80') != legend)
+                    flush(3)
+                    capture('fit_sliced')
+                    run('toolpaths as')
+                    until(lambda: list(root.glob('*.mtl')))
+                    flush(1)
+                    toolpaths, = root.glob('*.obj')
+                    points = [[float(v) for v in line.split()[1:]] for line in toolpaths.read_text().splitlines()
+                              if line.startswith('v ')]
+                    points = [p for p in points if p[2] > 1]  # Above the lines of the start G-code.
+                    low, high = [[round(f(axis), 2) for axis in zip(*points)] for f in (min, max)]
+                    print('Cube fitted to the bed; toolpaths of the cube', low, high, len(points), 'toolpath vertices')
+                    if any(abs(size - 20) > .2 for size in (high[0] - low[0], high[1] - low[1], high[2])):
+                        raise RuntimeError('The toolpaths are not those of the cube')
+                    return
                 before = region('1280x770+0+50')
                 key('space')
                 until(lambda: region('1280x770+0+50') != before)
