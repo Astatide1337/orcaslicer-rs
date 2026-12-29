@@ -430,3 +430,17 @@ angle arc, distance endpoints, and initialized assembly fields. The
 transform fields in AssemblyAction are uninitialized in get_assembly_action.
 The plane boundary extractor returns no boundary for rings needing curve
 fitting. Callers can also supply explicit world-space edges.
+
+### Local Python plug-ins
+
+Read package metadata without importing code. The GUI must get explicit trust
+before running any local code. A Python process is **not a sandbox**. Never
+enable a package based only on an imported project, a legacy sidecar, or a
+manifest. Do not install dependencies or download packages. Keep worker state
+between events. Run each trusted package with its own interpreter and provide
+the original `orca` module names. Communicate over stdin/stdout with one JSON
+object per line. Requests carry `op` and its arguments. Replies contain
+`result` or `error`. Route ordinary plug-in output to stderr. Shut down
+capabilities before stopping the interpreter. Apply G-code postprocessing to
+a private copy before replacing the requested export. The command line does
+not load GUI plug-ins, matching the upstream CLI.
