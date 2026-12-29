@@ -451,6 +451,11 @@ pub fn triangulate_edges(pts: &[Point], edges: &[Edge]) -> Vec<Tri> {
         if inside[f] {
             continue;
         }
+        // An open boundary (e.g. coincident SVG edges) may leak into
+        // the infinite face. Its sentinel is never a caller's point.
+        if s.slots[f].contains(&INF) {
+            return vec![];
+        }
         inside[f] = true;
         for i in 0..3 {
             let (a, b) = edge(s.slots[f], i);
@@ -460,4 +465,14 @@ pub fn triangulate_edges(pts: &[Point], edges: &[Edge]) -> Vec<Tri> {
         }
     }
     s.slots.into_iter().zip(inside).filter(|&(_, ok)| ok).map(|(t, _)| t).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn open_constraint_cannot_emit_infinite_vertex() {
+        let pts = [Point::new(0, 0), Point::new(10, 0), Point::new(0, 10)];
+        assert!(triangulate_edges(&pts, &[(0, 1)]).is_empty());
+    }
 }

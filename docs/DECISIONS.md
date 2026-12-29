@@ -281,9 +281,10 @@ Read the installed resources alongside the binary using the CLI resource path.
 The desktop slices a private 3MF snapshot using the same Rust executable with
 an explicit slice action. The job owns the temporary output directory. Export
 copies the resulting bytes only while both plate and edit revision still
-match. Save and export refuse existing paths. This keeps CLI validation in
-one place and avoids overwriting the input project while project metadata
-and attachments have incomplete round-trip support.
+match. Save replaces the open project atomically. Save As and exports use
+the native overwrite prompt. If completing a missing extension would
+overwrite another file, the user must select that file explicitly.
+Project metadata and attachments have incomplete round-trip support.
 
 ### Desktop Preview
 
