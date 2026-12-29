@@ -8,7 +8,7 @@ out = Path('crates/gui/src')
 
 
 def compare(name, rows):
-    data = ''.join('\t'.join(row) + '\n' for row in rows)
+    data = ''.join('\t'.join(row).rstrip() + '\n' for row in rows)
     path = out / (name + '.tsv')
     if '--write' in sys.argv:
         path.write_text(data)

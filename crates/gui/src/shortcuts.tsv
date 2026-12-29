@@ -82,14 +82,14 @@ preferences	Preferences	GLOBAL	Ctrl+P
 search	Search	GLOBAL	Ctrl+F
 switch_view	Switch between Prepare/Preview	CANVAS	TAB
 collapse_sidebar	Collapse/Expand the sidebar	CANVAS	Shift+TAB
-go_to_home	Go to the Home tab	GLOBAL	
-go_to_design	Go to the Design tab	GLOBAL	
-go_to_prepare	Go to the Prepare tab	GLOBAL	
-go_to_preview	Go to the Preview tab	GLOBAL	
-go_to_device	Go to the Device tab	GLOBAL	
-go_to_multi_device	Go to the Multi-device tab	GLOBAL	
-go_to_project	Go to the Project tab	GLOBAL	
-go_to_calibration	Go to the Calibration tab	GLOBAL	
+go_to_home	Go to the Home tab	GLOBAL
+go_to_design	Go to the Design tab	GLOBAL
+go_to_prepare	Go to the Prepare tab	GLOBAL
+go_to_preview	Go to the Preview tab	GLOBAL
+go_to_device	Go to the Device tab	GLOBAL
+go_to_multi_device	Go to the Multi-device tab	GLOBAL
+go_to_project	Go to the Project tab	GLOBAL
+go_to_calibration	Go to the Calibration tab	GLOBAL
 tab_next	Switch to the next tab	GLOBAL	Ctrl+TAB
 tab_previous	Switch to the previous tab	GLOBAL	Ctrl+Shift+TAB
 reload_device_page	Reload the device page	CANVAS	F5

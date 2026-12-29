@@ -24,6 +24,14 @@ pub fn run(root: &Path, inputs: &[String]) -> eframe::Result {
         options,
         Box::new(|cc| {
             egui_extras::install_image_loaders(&cc.egui_ctx);
+            let mut fonts = FontDefinitions::default();
+            for name in ["HarmonyOS_Sans_SC_Regular", "NanumGothic-Regular", "Sarabun-Medium"] {
+                if let Ok(bytes) = std::fs::read(root.join(format!("fonts/{name}.ttf"))) {
+                    fonts.font_data.insert(name.into(), Arc::new(FontData::from_owned(bytes)));
+                    fonts.families.entry(FontFamily::Proportional).or_default().push(name.into());
+                }
+            }
+            cc.egui_ctx.set_fonts(fonts);
             let mut app = App::new(root);
             for path in inputs {
                 app.load(Path::new(path));
@@ -36,7 +44,7 @@ pub fn run(root: &Path, inputs: &[String]) -> eframe::Result {
 fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
     include_str!("shortcuts.tsv").lines().filter_map(|line| {
         let mut fields = line.split('\t');
-        Some((fields.next()?, fields.next()?, fields.nth(1)?))
+        Some((fields.next()?, fields.next()?, fields.nth(1).unwrap_or_default()))
     })
 }
 struct App {
