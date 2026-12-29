@@ -2,6 +2,7 @@
 //! Derived from Open CASCADE Technology 8.0.1, © 1993-1999 Matra Datavision, © 1999-2014 OPEN CASCADE SAS.
 //! LGPL-2.1 with the Open CASCADE exception, see the files in this crate.
 mod range;
+mod refine;
 pub use range::*;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 pub type Point = [f64; 2];
@@ -281,13 +282,14 @@ pub fn triangulate(points: &[Point]) -> Option<Vec<(usize, Face)>> {
 /// Vertex registration follows the underlying edges, which may be reversed
 /// relative to traversal of the outer wire.
 pub fn triangulate_wire(points: &[Point], wire: &[usize]) -> Option<Vec<(usize, Face)>> {
-    with_interior(points, wire, &[], &[])
+    with_interior(points, wire, &[], &[], None)
 }
 fn with_interior(
     points: &[Point],
     wire: &[usize],
     interior: &[Point],
     reversed_runs: &[usize],
+    control: Option<refine::Control<'_>>,
 ) -> Option<Vec<(usize, Face)>> {
     let n = points.len();
     if n != wire.len() || wire.iter().any(|&i| i >= n) {
@@ -449,10 +451,18 @@ fn with_interior(
     }
     m.grid = Some(grid);
     for i in order(interior) {
-        m.insert(n + i);
+        // For a single biquadratic span the splitter has just one
+        // interior knot in each direction. filterParameters appends
+        // both first and last, so all four entries reuse one node ID.
+        for _ in 0..if control.is_some() { 4 } else { 1 } {
+            m.insert(n + i);
+        }
         if m.triangles.len() > 4 * m.points.len() + 10 {
             return None;
         }
+    }
+    if let Some(control) = control {
+        control.perform(&mut m)?;
     }
     let mut result: Vec<_> = m.triangles.into_iter().map(|(id, t)| (id, t.nodes)).collect();
     m.domain.order(&mut result);

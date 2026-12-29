@@ -54,6 +54,7 @@ impl Deflection {
         }
         let (du, dv, shift) = match surface {
             Surface::Plane | Surface::Cylinder(_) => return Some(vec![]),
+            Surface::Biquadratic => return Some(vec![[(a + b) / 2., (c + d) / 2.]]),
             Surface::Sphere(r) => {
                 let step = 0.7 * self.step(r, false)?;
                 (su / ((su / step).floor() + 1.), sv / ((sv / step).floor() + 1.), true)
@@ -122,6 +123,7 @@ impl Deflection {
 }
 pub enum Surface {
     Plane,
+    Biquadratic,
     Cylinder(f64),
     Sphere(f64),
     Cone { radius: f64, semi_angle: f64 },
@@ -180,7 +182,8 @@ pub fn surface_face_oriented(
     // DefaultRangeSplitter::updateRange clips periodic overshoot without
     // translating the original boundary nodes.
     for i in 0..2 {
-        if (i == 0 && !matches!(surface, Surface::Plane) || matches!(surface, Surface::Torus { .. }))
+        if (i == 0 && !matches!(surface, Surface::Plane | Surface::Biquadratic)
+            || matches!(surface, Surface::Torus { .. }))
             && hi[i] - lo[i] > std::f64::consts::TAU
         {
             hi[i] = lo[i] + std::f64::consts::TAU;
@@ -211,6 +214,7 @@ pub fn surface_face_oriented(
         [0, 1].map(|i| (hi[i] - lo[i]) / lengths[i])
     };
     let mut nodes = uv.to_vec();
+    let refine = matches!(surface, Surface::Biquadratic);
     let grid = deflection.surface_nodes(surface, [lo[0], hi[0]], [lo[1], hi[1]], uv)?;
     if grid.len().checked_mul(uv.len())? > 50_000_000 {
         return None;
@@ -233,6 +237,8 @@ pub fn surface_face_oriented(
         }
     }
     let scaled: Vec<_> = nodes.iter().map(|p| [0, 1].map(|i| (p[i] - lo[i]) / delta[i])).collect();
-    let faces = super::with_interior(&scaled[..uv.len()], wire, &scaled[uv.len()..], reversed_runs)?;
+    let control =
+        refine.then_some(super::refine::Control { nodes: &mut nodes, eval: &evaluate, lo, delta, deflection });
+    let faces = super::with_interior(&scaled[..uv.len()], wire, &scaled[uv.len()..], reversed_runs, control)?;
     Some((nodes, faces.into_iter().map(|(_, f)| f).collect()))
 }

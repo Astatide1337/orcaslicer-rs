@@ -2,6 +2,7 @@
 use super::*;
 mod p21;
 mod round;
+mod spline;
 use p21::{Exchange, Value as Param};
 
 fn record<'a>(x: &'a Exchange, p: &Param, name: &str) -> Result<&'a [Param]> {
@@ -205,6 +206,11 @@ fn transfer(
                 continue;
             }
             let [_, Param::List(edges)] = either(x, boundary, &["EDGE_LOOP", "POLY_LOOP"])? else { return Err(bad()) };
+            if record(x, s, "B_SPLINE_SURFACE_WITH_KNOTS").is_ok() {
+                let (p, f) = spline::patch(x, s, edges, scale, deflection)?;
+                emit(p, f, reverse)?;
+                continue;
+            }
             if record(x, s, "TOROIDAL_SURFACE").is_ok() {
                 let (p, f) = round::torus(x, s, edges, scale, deflection)?;
                 emit(p, f, reverse)?;

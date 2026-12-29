@@ -11,7 +11,7 @@ def compare(cpp, generator, seed, count):
     rng = random.Random(seed)
     total = different = 0
     with tempfile.TemporaryDirectory() as root:
-        for shape in ('open', 'compound', 'assembly', 'cylinder', 'sphere'):
+        for shape in ('open', 'compound', 'assembly', 'cylinder', 'sphere', 'cone', 'torus', 'flat-spline', 'spline'):
             for n in range(count):
                 path = Path(root) / f'{shape}.step'
                 args = [rng.uniform(3, 10), rng.uniform(1, 2), rng.uniform(5, 20)]
