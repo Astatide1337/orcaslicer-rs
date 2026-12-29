@@ -1,5 +1,6 @@
 //! Headless print hosts from upstream `slic3r/Utils/PrintHost.hpp`.
 
+pub mod bonjour;
 mod console;
 mod duet;
 mod esp3d;
@@ -12,6 +13,9 @@ mod octoprint;
 mod prusa;
 mod queue;
 mod repetier;
+#[cfg(target_os = "linux")]
+pub mod serial;
+mod settings;
 
 use std::{collections::BTreeMap, fmt, path::PathBuf, time::Duration};
 
@@ -26,6 +30,7 @@ pub use octoprint::{AstroBox, OctoPrint};
 pub use prusa::{PrusaHost, PrusaService};
 pub use queue::{Job, JobEvent, JobQueue};
 pub use repetier::Repetier;
+pub use settings::{from_config, web_ui_url};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PostUploadAction {

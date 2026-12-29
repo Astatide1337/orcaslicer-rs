@@ -3,6 +3,9 @@
 #include "slic3r/Utils/Moonraker.hpp"
 #include "slic3r/Utils/Repetier.hpp"
 #include "slic3r/Utils/Duet.hpp"
+#include "slic3r/Utils/Bonjour.hpp"
+#include "slic3r/Utils/FlashAir.hpp"
+#include "slic3r/Utils/MKS.hpp"
 #include "slic3r/Utils/ESP3D.hpp"
 #include "slic3r/Utils/Obico.hpp"
 #include "slic3r/Utils/AstroBox.hpp"
@@ -43,17 +46,43 @@ public:
     }
 };
 
+static bool loopback(std::string address)
+{
+    for (const std::string prefix : {"http://127.0.0.1:", "https://127.0.0.1:"}) {
+        if (address.rfind(prefix, 0) == 0) {
+            address.erase(0, prefix.size());
+            const auto port = address.substr(0, address.find('/'));
+            return !port.empty() && port.find_first_not_of("0123456789") == std::string::npos;
+        }
+    }
+    return false;
+}
+
 int main(int argc, char **argv)
 {
-    // A numeric address with a loopback prefix prevents any need for name resolution.
-    if (argc != 11 || (std::string(argv[2]).rfind("http://127.0.0.1:", 0) != 0 &&
-                       std::string(argv[2]).rfind("https://127.0.0.1:", 0) != 0))
+    if (argc == 2 && std::string(argv[1]) == "dns-queries") {
+        nlohmann::json queries = nlohmann::json::array();
+        for (const auto &query : {Slic3r::BonjourRequest::make_PTR("octoprint", "tcp"),
+                                  Slic3r::BonjourRequest::make_A("test-printer"),
+                                  Slic3r::BonjourRequest::make_AAAA("test-printer")}) {
+            std::vector<unsigned char> bytes(query->m_data.begin(), query->m_data.end());
+            queries.push_back(bytes);
+        }
+        std::cout << queries.dump() << '\n';
+        return 0;
+    }
+    if (argc != 11 || !loopback(argv[2]))
         return 2;
     setlocale(LC_ALL, "C.UTF-8");
     Slic3r::DynamicPrintConfig config;
     std::string hostname = argv[2];
     if (std::string(argv[1]) == "esp3d")
         hostname = hostname.substr(7);
+    else if (std::string(argv[1]) == "mks") {
+        if (std::string(argv[4]) != "test")
+            return 2;
+        hostname = "127.0.0.1";
+    }
     config.set_key_value("print_host", new Slic3r::ConfigOptionString(hostname));
     config.set_key_value("print_host_webui", new Slic3r::ConfigOptionString(""));
     config.set_key_value("printhost_apikey", new Slic3r::ConfigOptionString(argv[3]));
@@ -86,6 +115,10 @@ int main(int argc, char **argv)
         host = std::make_unique<Slic3r::ESP3D>(&config);
     else if (std::string(argv[1]) == "obico")
         host = std::make_unique<Slic3r::Obico>(&config);
+    else if (std::string(argv[1]) == "flashair")
+        host = std::make_unique<Slic3r::FlashAir>(&config);
+    else if (std::string(argv[1]) == "mks")
+        host = std::make_unique<Slic3r::MKS>(&config);
     else if (std::string(argv[1]) == "sl1")
         host = std::make_unique<Slic3r::SL1Host>(&config);
     else

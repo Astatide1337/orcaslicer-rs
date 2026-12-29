@@ -12,11 +12,11 @@ inside=/__w/OrcaSlicer/OrcaSlicer
 if [[ -z ${ORCA_REFERENCE_UTILS:-} && $output -nt $source && $output -nt $0 ]]; then exit; fi
 mkdir -p "$(dirname "$output")"
 limits=()
-if [[ -n ${ORCA_REFERENCE_UTILS:-} ]]; then limits=(--network none --memory 4g --cpus 2); fi
+if [[ -n ${ORCA_REFERENCE_UTILS:-} || ${ORCA_REFERENCE_TASK:-} == hosts ]]; then limits=(--network none --memory 4g --cpus 2); fi
 docker run --rm -i "${limits[@]}" --label agent.task="${ORCA_REFERENCE_TASK:-orcaslicer-rs}" -u "$(id -u):$(id -g)" -v "$build:$inside:ro" \
     -v "$(dirname "$source"):/oracle:ro" -v "$(dirname "$output"):/out" -w "$inside/build" \
     -e ORCA_REFERENCE_UTILS -e SOURCE="$(basename "$source")" -e OUTPUT="$(basename "$output")" "$image" python3 - <<'EOF'
-import os, shlex, subprocess
+import os, re, shlex, subprocess
 utils = os.environ.get("ORCA_REFERENCE_UTILS", "").split()
 suite = "slic3rutils" if utils else "libslic3r"
 commands = subprocess.run(["ninja", "-f", "build-Release.ninja", "-t", "commands", f"{suite}_tests"], check=True, capture_output=True, text=True).stdout
@@ -36,7 +36,7 @@ for i, arg in enumerate(args):
         flags.append(arg)
 units = ["/oracle/" + source]
 if utils:
-    if any(not name.isidentifier() for name in utils):
+    if any(not re.fullmatch(r"[A-Za-z0-9_]+", name) for name in utils):
         raise ValueError("Expected reference Utils source names")
     units += ["../src/slic3r/Utils/" + name + ".cpp" for name in utils]
     flags += ["-ffunction-sections", "-fdata-sections", "-O1"]

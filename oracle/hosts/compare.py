@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import random
 import re
+import socketserver
 import ssl
 import subprocess
 import tempfile
@@ -57,7 +58,21 @@ def observe(command, case, source, tls=None):
 
         do_GET = do_POST = do_PUT = handle_request
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+    class Console(socketserver.StreamRequestHandler):
+        def handle(self):
+            self.connection.settimeout(2)
+            line = self.rfile.readline(1024)
+            requests.append(["tcp", base64.b64encode(line).decode("ascii")])
+            self.wfile.write(b"busy\n Ok \r\n")
+
+    if case["host"] == "mks":
+        server_context = socketserver.ThreadingTCPServer(("127.0.0.1", 8080), Console, bind_and_activate=False)
+        server_context.allow_reuse_address = True
+        server_context.server_bind()
+        server_context.server_activate()
+    else:
+        server_context = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    with server_context as server:
         if tls:
             certificate, key, ca = tls
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -68,7 +83,7 @@ def observe(command, case, source, tls=None):
         thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
         thread.start()
         try:
-            port = server.server_port
+            port = server.server_address[1]
             environment = {k: v for k, v in os.environ.items() if "proxy" not in k.lower()}
             environment.pop("DISPLAY", None)
             environment.pop("WAYLAND_DISPLAY", None)
@@ -87,7 +102,7 @@ def observe(command, case, source, tls=None):
             server.shutdown()
             thread.join()
     for request in requests:
-        if request[2].get("host") == f"127.0.0.1:{port}":
+        if len(request) > 2 and request[2].get("host") == f"127.0.0.1:{port}":
             request[2]["host"] = "127.0.0.1:<port>"
     return {"result": result, "requests": requests}
 
@@ -181,6 +196,16 @@ def extra_protocols():
     yield dict(host="octoprint", operation="timeout", replies=[(200, '{"api":"1"}')], label="HTTP total timeout")
 
 
+def device_cases():
+    yield dict(host="mks", operation="test", replies=[], label="MKS console M105")
+    yield dict(host="flashair", operation="test", replies=[(200, "1")], label="FlashAir enabled")
+    yield dict(host="flashair", operation="test", replies=[(200, "0")], label="FlashAir disabled")
+    yield dict(host="flashair", operation="upload", name="jobs/子 quote \".gcode", label="FlashAir upload",
+               replies=[(200, "1"), (200, "SUCCESS"), (200, "Success"), (200, "Success")])
+    yield dict(host="flashair", operation="upload", name="jobs/gcode.gcode", label="FlashAir refusal",
+               replies=[(200, "1"), (200, "SUCCESS"), (200, "error")])
+
+
 def duet_cases():
     for operation in ("test", "upload", "print", "simulate"):
         for firmware in ("rrf", "dsf"):
@@ -245,6 +270,8 @@ def compare(args, source):
             cases += list(extra_protocols())
         if args.duet:
             cases += list(duet_cases())
+        if args.devices:
+            cases += list(device_cases())
         results = [(case, None) for case in cases]
     else:
         results = json.loads(fixtures.read_text())
@@ -252,13 +279,13 @@ def compare(args, source):
     differences = 0
     for case, expected in results:
         if args.reference:
-            if case["host"] == "duet":
+            if case["host"] in ("duet", "flashair"):
                 now = time.time()
                 if now % 1 > 0.2:
                     time.sleep(1 - now % 1)
             expected = observe(args.reference, case, source)
         actual = observe(args.rust, case, source)
-        if case["host"] != "duet":
+        if case["host"] not in ("duet", "flashair", "mks"):
             verified.append((case, expected))
         if actual != expected:
             differences += 1
@@ -282,6 +309,7 @@ def main():
     parser.add_argument("--extra-protocols", action="store_true")
     parser.add_argument("--tls", action="store_true")
     parser.add_argument("--duet", action="store_true")
+    parser.add_argument("--devices", action="store_true", help="Includes the MKS console bound to loopback port 8080")
     args = parser.parse_args()
     if args.record and not args.reference:
         parser.error("--record requires --reference")

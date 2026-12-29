@@ -8,10 +8,15 @@ publish.workspace = true
 
 [dependencies]
 fastrand = "2"
+orca-config.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 serde_json.workspace = true
+socket2 = "0.6"
 
 [lints]
 workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { version = "0.32", features = ["term"] }

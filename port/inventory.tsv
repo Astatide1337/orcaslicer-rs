@@ -1481,8 +1481,8 @@ src/slic3r/Utils/BBLNetworkPlugin.cpp	972	todo
 src/slic3r/Utils/BBLNetworkPlugin.hpp	571	todo		
 src/slic3r/Utils/BBLPrinterAgent.cpp	856	todo		
 src/slic3r/Utils/BBLPrinterAgent.hpp	132	todo		
-src/slic3r/Utils/Bonjour.cpp	1228	todo		
-src/slic3r/Utils/Bonjour.hpp	301	todo		
+src/slic3r/Utils/Bonjour.cpp	1228	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/Bonjour.hpp	301	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/BoostProcessCompat.hpp	23	todo		
 src/slic3r/Utils/CalibUtils.cpp	2075	todo		
 src/slic3r/Utils/CalibUtils.hpp	110	todo		
@@ -1568,8 +1568,8 @@ src/slic3r/Utils/Repetier.cpp	297	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/Repetier.hpp	50	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/RetinaHelper.hpp	31	todo		
 src/slic3r/Utils/RetinaHelperImpl.mm	115	todo		
-src/slic3r/Utils/Serial.cpp	517	todo		
-src/slic3r/Utils/Serial.hpp	100	todo		
+src/slic3r/Utils/Serial.cpp	517	partial	Codex	crates/hosts; see docs/STATUS.md
+src/slic3r/Utils/Serial.hpp	100	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/SerialMessage.hpp	22	todo		
 src/slic3r/Utils/SerialMessageType.hpp	9	todo		
 src/slic3r/Utils/SimplyPrint.cpp	522	todo		

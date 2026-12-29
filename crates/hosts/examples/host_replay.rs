@@ -1,8 +1,8 @@
 use std::{env, path::PathBuf};
 
 use orca_hosts::{
-    AstroBox, Connection, Duet, Esp3d, HostError, Moonraker, Obico, OctoPrint, PostUploadAction, PrintHost, Progress,
-    PrusaHost, PrusaService, Repetier, Upload, UploadObserver,
+    AstroBox, Connection, Duet, Esp3d, FlashAir, HostError, Mks, Moonraker, Obico, OctoPrint, PostUploadAction,
+    PrintHost, Progress, PrusaHost, PrusaService, Repetier, Upload, UploadObserver,
 };
 use serde_json::json;
 
@@ -28,7 +28,8 @@ impl UploadObserver for Observer {
 fn main() {
     let args: Vec<_> = env::args().collect();
     assert_eq!(args.len(), 11);
-    assert!(args[2].starts_with("http://127.0.0.1:") || args[2].starts_with("https://127.0.0.1:"));
+    let address = args[2].strip_prefix("http://127.0.0.1:").or_else(|| args[2].strip_prefix("https://127.0.0.1:"));
+    assert!(address.and_then(|address| address.split('/').next()?.parse::<u16>().ok()).is_some());
     let mut connection = Connection {
         host: args[2].clone(),
         api_key: args[3].clone(),
@@ -40,6 +41,12 @@ fn main() {
         "moonraker" => Box::new(Moonraker(connection)),
         "astrobox" => Box::new(AstroBox(connection)),
         "duet" => Box::new(Duet(connection)),
+        "flashair" => Box::new(FlashAir(connection)),
+        "mks" => {
+            assert_eq!(args[4], "test");
+            connection.host = "127.0.0.1".into();
+            Box::new(Mks(connection))
+        }
         "esp3d" => {
             connection.host = connection.host.trim_start_matches("http://").into();
             Box::new(Esp3d(connection))
