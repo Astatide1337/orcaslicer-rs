@@ -36,23 +36,27 @@ impl Camera {
         r: &eframe::egui::Response,
         scene: &crate::scene::Scene,
         reset: &mut bool,
-        previous_fit: &mut Option<f64>,
+        previous_size: &mut Option<Vec2>,
     ) {
         use eframe::egui::PointerButton;
         let rect = r.rect;
         let [w, h, _] = scene.plates.size;
-        let fit = 0.7 * (rect.width() as f64 / w).min(rect.height() as f64 / h);
+        let size = Vec2::new(rect.width(), rect.height());
+        let span = Vec3::new(w as f32, h as f32, 0.);
+        let fit = self.fit_box(size, span, 1.25);
         let cam = self;
         if *reset || r.double_clicked() {
             cam.target = Vec3::from_array(scene.center().map(|x| x as f32));
             cam.zoom = fit;
             *reset = false;
-        } else if let Some(previous) = *previous_fit {
+        } else if let Some(previous) = *previous_size
+            && previous != size
+        {
             // Preserve the user's zoom relative to the available canvas when
             // translated labels wrap or the sidebar is resized.
-            cam.zoom *= fit / previous;
+            cam.zoom *= fit / cam.fit_box(previous, span, 1.25);
         }
-        *previous_fit = Some(fit);
+        *previous_size = Some(size);
         let d = r.drag_delta();
         if r.dragged_by(PointerButton::Primary) {
             cam.yaw += d.x * 0.5;
@@ -83,12 +87,12 @@ impl Camera {
 }
 impl Camera {
     /// Camera::calc_zoom_to_bounding_box_factor, evaluated in camera space.
-    pub fn fit_box(&self, viewport: Vec2, span: Vec3) -> f64 {
+    pub fn fit_box(&self, viewport: Vec2, span: Vec3, margin: f32) -> f64 {
         let r = self.rotation();
         let projected = r.x_axis.truncate().truncate().abs() * span.x
             + r.y_axis.truncate().truncate().abs() * span.y
             + r.z_axis.truncate().truncate().abs() * span.z;
-        (viewport / (projected * 1.025)).min_element() as f64
+        (viewport / (projected * margin)).min_element() as f64
     }
     pub fn step(&self, direction: Vec3, slow: bool, camera_space: bool) -> [f64; 3] {
         let d = if camera_space { self.rotation().transpose().transform_vector3(direction) } else { direction };
@@ -127,7 +131,7 @@ mod tests {
         c.wheel_at(2., 0.2, Vec2::new(50., 80.));
         assert!(old.abs_diff_eq(c.matrix(size).project_point3(point), 1e-5));
         let span = Vec3::new(100., 200., 20.);
-        let zoom = c.fit_box(size, span);
+        let zoom = c.fit_box(size, span, 1.025);
         assert!((zoom * 200. * 1.025 - 600.).abs() < 1e-3);
     }
 }

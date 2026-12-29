@@ -7,6 +7,10 @@ pub(super) struct Prepare {
     pub zoom_to_mouse: bool,
     pub collapsed: bool,
     pub labels: bool,
+    pub collisions: bool,
+    pub object_focus: bool,
+    pub brush: Option<painting::Brush>,
+    pub measure: Option<Vec<Vec3>>,
     pub wireframe: bool,
     pub preferences: bool,
     pub search: Option<String>,
@@ -25,6 +29,9 @@ pub(super) fn shortcut(chord: &str) -> Option<Key> {
         "UP" => Key::ArrowUp,
         "DOWN" => Key::ArrowDown,
         "PAGEUP" => Key::PageUp,
+        "HOME" => Key::Home,
+        "END" => Key::End,
+        "?" => Key::Questionmark,
         "PAGEDOWN" => Key::PageDown,
         _ => match chord.rsplit('+').next()? {
             "RETURN" => Key::Enter,
@@ -103,6 +110,7 @@ impl App {
                                 if o.printable { label } else { format!("⊘ {label}") },
                             );
                             if response.clicked() || response.secondary_clicked() {
+                                self.prepare.object_focus = true;
                                 if valid && scene.current != plate {
                                     scene.current = plate;
                                     self.fit = true;
@@ -201,9 +209,113 @@ pub(super) fn select_rect(scene: &mut scene::Scene, m: glam::Mat4, min: V2, max:
     }
 }
 
+impl App {
+    pub(super) fn side(&mut self, ctx: &Context) {
+        SidePanel::left("sidebar").default_width(345.).show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for i in 0..self.editor.scene.plates.plates.len() {
+                    if ui
+                        .selectable_label(self.editor.scene.current == i, format!("{} {}", self.tr("Plate"), i + 1))
+                        .clicked()
+                    {
+                        self.editor.scene.current = i;
+                        self.editor.scene.selected.clear();
+                        self.view = None;
+                        self.fit = true;
+                    }
+                }
+                if ui
+                    .add_enabled(self.enabled("add_plate"), Button::new("+"))
+                    .on_hover_text(self.tr("Add plate"))
+                    .clicked()
+                {
+                    self.action("add_plate", ctx);
+                }
+                for (id, label) in
+                    [("arrange_plate", "Arrange"), ("orient_plate", "Auto orient"), ("delete_plate", "Delete plate")]
+                {
+                    if ui.add_enabled(self.enabled(id), Button::new(self.tr(label))).clicked() {
+                        self.action(id, ctx);
+                    }
+                }
+            });
+            ui.separator();
+            ui.strong(self.tr("Objects"));
+            self.objects(ui);
+            ui.separator();
+            if !self.editor.scene.selected.is_empty() {
+                let tool = self.tool;
+                ui.strong(self.tr(match tool {
+                    Tool::Move => "Move",
+                    Tool::Rotate => "Rotate",
+                    Tool::Scale => "Scale",
+                }));
+                for (axis, label) in ["X", "Y", "Z"].into_iter().enumerate() {
+                    let i = *self.editor.scene.selected.first().unwrap();
+                    let Some(inst) = self.editor.scene.model.objects[i].instances.first() else { continue };
+                    let t = inst.transform;
+                    let Some(d) = t.decompose() else { continue };
+                    let (v, unit) = match tool {
+                        Tool::Move => (t.offset()[axis], " mm"),
+                        Tool::Rotate => (d.angles()[axis].to_degrees(), "°"),
+                        Tool::Scale => (d.scaling_factor()[axis] * 100., "%"),
+                    };
+                    let mut next = v;
+                    let response =
+                        ui.add(DragValue::new(&mut next).speed(0.2).prefix(format!("{label}   ")).suffix(unit));
+                    #[cfg(test)]
+                    if axis == 0 {
+                        self.prepare.x_field = Some(response.id);
+                    }
+                    if response.changed()
+                        && let Err(e) = self.editor.transform(tool, axis, next - v, response.dragged())
+                    {
+                        self.message = e;
+                    }
+                }
+            }
+            ui.separator();
+            self.settings_panel(ui);
+        });
+    }
+}
+
+/// Full-height PartPlate exclusion prisms, including the per-extruder groups
+/// selected by DynamicConfig. PrintConfig uses 1e-6 mm coordinate units.
+pub(super) fn collision_edges(scene: &scene::Scene) -> Vec<[Vec3; 2]> {
+    let mut edges = Vec::new();
+    for r in scene.config.get_bed_excluded_regions().iter().filter(|r| r.collision) {
+        let bottom = if r.has_z_range { r.z_min } else { 0. };
+        for plate in &scene.plates.plates {
+            let [x, y, _] = plate.origin;
+            let point = |i: usize, z: f64| {
+                let [a, b] = r.polygon[i % r.polygon.len()];
+                Vec3::new((x + a as f64 * 1e-6) as f32, (y + b as f64 * 1e-6) as f32, z as f32)
+            };
+            for i in 0..r.polygon.len() {
+                edges.push([point(i, bottom), point(i + 1, bottom)]);
+                edges.push([point(i, r.z_max), point(i + 1, r.z_max)]);
+                edges.push([point(i, bottom), point(i, r.z_max)]);
+            }
+        }
+    }
+    edges
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn collision_prism_and_shortcut_keys() {
+        let mut scene = scene::Scene::default();
+        scene.config.append_bed_exclude_volumes("2..9;0x0,5x0,5x8,0x8");
+        let edges = collision_edges(&scene);
+        assert_eq!(edges.len(), 12);
+        assert!(edges.contains(&[Vec3::new(5., 8., 2.), Vec3::new(5., 8., 9.)]));
+        for (id, _, chord) in shortcuts().filter(|r| !r.2.is_empty()) {
+            assert!(shortcut(chord).is_some(), "{id} {chord}");
+        }
+    }
     #[test]
     fn plate_selection_instances_and_history() -> Result<(), String> {
         let mut e = Editor::default();

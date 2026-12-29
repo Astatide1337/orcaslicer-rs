@@ -64,17 +64,20 @@ impl Editor {
         if delta == 0. {
             return Ok(());
         }
+        self.stroke(drag, |s| {
+            s.transform(tool, axis, delta);
+            Ok(())
+        })
+    }
+    pub fn stroke(&mut self, drag: bool, f: impl FnOnce(&mut Scene) -> Result<(), String>) -> Result<(), String> {
         if drag && self.dragging {
             let mut next = self.scene.clone();
-            next.transform(tool, axis, delta);
+            f(&mut next)?;
             next.plates.reload_all_objects(&next.model)?;
             self.scene = next;
             self.revision += 1;
         } else {
-            self.edit(|s| {
-                s.transform(tool, axis, delta);
-                Ok(())
-            })?;
+            self.edit(f)?;
         }
         self.dragging = drag;
         Ok(())
