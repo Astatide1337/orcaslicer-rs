@@ -9,6 +9,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+draco-core = "2.8.0"
+usvg = { version = "0.45.1", default-features = false }
 orca-config.workspace = true
 orca-geometry.workspace = true
 orca-mesh.workspace = true
@@ -21,6 +23,8 @@ md5 = "0.8"
 miniz_oxide = "0.8"
 png = "0.18"
 serde = { workspace = true, features = ["derive"] }
+base64 = "0.22"
+stepmesh = "=0.2.0"
 serde_json.workspace = true
 
 [[example]]

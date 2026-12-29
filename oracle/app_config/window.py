@@ -38,6 +38,17 @@ def drive(program, cube, output):
         try:
             time.sleep(6)
             if stage=='delivery':
+                click(380,366)  # BBL
+                time.sleep(3)
+                click(724,303)  # A1 0.4
+                click(388,603)  # Finish
+                for _ in range(60):
+                    if json.loads(config.read_text()).get('models'):
+                        break
+                    time.sleep(.25)
+                installed = json.loads(config.read_text())
+                assert installed['models'][0]['vendor']=='BBL'
+                assert 'A1' in installed['presets']['machine']
                 subprocess.run([*cmd, cube], check=True, timeout=15)
                 for _ in range(60):
                     if backup.is_file():
@@ -53,6 +64,9 @@ def drive(program, cube, output):
                 capture(stage)
                 click(64,173)
                 capture('restored')
+                restored = json.loads(config.read_text())
+                for key in ('presets', 'models', 'orca_presets'):
+                    assert restored[key] == installed[key]
             assert app.poll() is None
         finally:
             app.terminate()

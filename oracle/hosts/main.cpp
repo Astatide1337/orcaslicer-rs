@@ -5,6 +5,7 @@
 #include "slic3r/Utils/Duet.hpp"
 #include "slic3r/Utils/Bonjour.hpp"
 #include "slic3r/Utils/FlashAir.hpp"
+#include "slic3r/Utils/Flashforge.hpp"
 #include "slic3r/Utils/MKS.hpp"
 #include "slic3r/Utils/ESP3D.hpp"
 #include "slic3r/Utils/Obico.hpp"
@@ -79,12 +80,11 @@ int main(int argc, char **argv)
     if (std::string(argv[1]) == "esp3d")
         hostname = hostname.substr(7);
     else if (std::string(argv[1]) == "mks") {
-        if (std::string(argv[4]) != "test")
-            return 2;
         hostname = "127.0.0.1";
     }
     config.set_key_value("print_host", new Slic3r::ConfigOptionString(hostname));
     config.set_key_value("print_host_webui", new Slic3r::ConfigOptionString(""));
+    config.set_key_value("flashforge_serial_number", new Slic3r::ConfigOptionString("dummy-serial"));
     config.set_key_value("printhost_apikey", new Slic3r::ConfigOptionString(argv[3]));
     config.set_key_value("printhost_cafile", new Slic3r::ConfigOptionString(argv[10]));
     config.set_key_value("printhost_ssl_ignore_revoke", new Slic3r::ConfigOptionBool(false));
@@ -117,6 +117,8 @@ int main(int argc, char **argv)
         host = std::make_unique<Slic3r::Obico>(&config);
     else if (std::string(argv[1]) == "flashair")
         host = std::make_unique<Slic3r::FlashAir>(&config);
+    else if (std::string(argv[1]) == "flashforge")
+        host = std::make_unique<Slic3r::Flashforge>(&config);
     else if (std::string(argv[1]) == "mks")
         host = std::make_unique<Slic3r::MKS>(&config);
     else if (std::string(argv[1]) == "sl1")

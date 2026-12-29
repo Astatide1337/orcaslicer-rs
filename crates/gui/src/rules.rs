@@ -861,6 +861,16 @@ pub fn printer(c: &DynamicConfig, i: usize, bambu: bool, expert: bool, wrapping:
         r.field(key, false);
         r.line(key, count == 2);
     }
+    if b("is_imex") && n("imex_gantry_count") < 2. {
+        let normalized = match c.enumeration("imex_tool_layout") {
+            Some(ImexToolLayout::RearLeft) => Some(ImexToolLayout::FrontLeft),
+            Some(ImexToolLayout::RearRight) => Some(ImexToolLayout::FrontRight),
+            _ => None,
+        };
+        if let Some(layout) = normalized {
+            r.corrections.push(("imex_tool_layout", Value::Enum(layout as i32)));
+        }
+    }
     let firmware = b("use_firmware_retraction");
     let retract = n("retraction_length") > 0. || firmware;
     for key in ["retraction_minimum_travel", "z_hop", "retract_when_changing_layer"] {

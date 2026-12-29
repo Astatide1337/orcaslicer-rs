@@ -128,6 +128,8 @@ pub struct CutId {
 
 #[derive(Debug, Clone)]
 pub struct ModelVolume {
+    /// CutUtils.cpp marks the lower volumes of a cut kept as parts.
+    pub from_upper: bool,
     pub cut_info: Option<CutInfo>,
     pub id: ObjectId,
     pub name: String,
@@ -175,6 +177,7 @@ impl ModelVolume {
         // Volume, config, four paint channels and eight displacement channels.
         Self {
             id: ObjectId::allocate(14),
+            from_upper: true,
             cut_info: None,
             text_configuration: None,
             emboss_shape: None,

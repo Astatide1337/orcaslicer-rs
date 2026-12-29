@@ -29,6 +29,10 @@ impl AppConfig {
         Self::load_with_backup(path, cfg!(windows))
     }
     fn load_with_backup(path: &Path, windows: bool) -> Result<Self> {
+        let _lock = windows.then(|| Self::lock(path)).transpose()?;
+        Self::read_config(path, windows)
+    }
+    fn read_config(path: &Path, windows: bool) -> Result<Self> {
         let bytes = match fs::read(path) {
             Ok(v) => v,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
@@ -41,7 +45,7 @@ impl AppConfig {
                 && let Ok(config) = Self::parse(&text)
                 && config.checksum_valid
             {
-                Self::write_locked(path, text.as_bytes(), false)?;
+                collection::write_atomic(path, text.as_bytes())?;
                 return Ok(config);
             }
         }
@@ -189,7 +193,19 @@ impl AppConfig {
     pub fn save(&self, path: &Path) -> Result<()> {
         Self::write_locked(path, self.encode(cfg!(windows))?.as_bytes(), cfg!(windows))
     }
+    /// Serialize the entire read-modify-replace operation across editor processes.
+    pub fn update(path: &Path, edit: impl FnOnce(&mut Self) -> Result<()>) -> Result<Self> {
+        let _lock = Self::lock(path)?;
+        let mut current = Self::read_config(path, cfg!(windows))?;
+        edit(&mut current)?;
+        Self::write_files(path, current.encode(cfg!(windows))?.as_bytes(), cfg!(windows))?;
+        Ok(current)
+    }
     fn write_locked(path: &Path, bytes: &[u8], backup: bool) -> Result<()> {
+        let _lock = Self::lock(path)?;
+        Self::write_files(path, bytes, backup)
+    }
+    fn lock(path: &Path) -> Result<fs::File> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -200,6 +216,9 @@ impl AppConfig {
             .write(true)
             .open(path.with_added_extension("lock"))?;
         lock.lock()?;
+        Ok(lock)
+    }
+    fn write_files(path: &Path, bytes: &[u8], backup: bool) -> Result<()> {
         collection::write_atomic(path, bytes)?;
         if backup {
             collection::write_atomic(&path.with_added_extension("bak"), bytes)?

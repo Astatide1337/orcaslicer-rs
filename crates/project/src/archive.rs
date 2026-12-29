@@ -1,6 +1,7 @@
 //! Format/ZipperArchiveImport.cpp. Never extract member paths to disk.
 use super::*;
-pub(crate) const LIMIT: u64 = 256 << 20;
+/// The original has no limit. This one is the most that the XML reader takes, and stops archives that expand forever.
+pub(crate) const LIMIT: u64 = u32::MAX as u64;
 pub(crate) fn safe(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('/')
@@ -98,6 +99,10 @@ pub fn extract_profile(
                 && value.trim().parse::<f64>().is_ok()
             {
                 for k in ["layer_height", "initial_layer_height"] {
+                    // DynamicPrintConfig::set only updates an existing option.
+                    if !fallback.has(k) {
+                        return Err(bad());
+                    }
                     option(fallback, k, value.trim(), &mut ctx)?
                 }
             }
