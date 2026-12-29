@@ -696,8 +696,8 @@ src/slic3r/GUI/AboutDialog.cpp	433	todo
 src/slic3r/GUI/AboutDialog.hpp	90	todo		
 src/slic3r/GUI/ActionRegistry.cpp	1070	todo		
 src/slic3r/GUI/ActionRegistry.hpp	261	todo		
-src/slic3r/GUI/AmsMappingPopup.cpp	2763	todo		
-src/slic3r/GUI/AmsMappingPopup.hpp	583	todo		
+src/slic3r/GUI/AmsMappingPopup.cpp	2763	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
+src/slic3r/GUI/AmsMappingPopup.hpp	583	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
 src/slic3r/GUI/AmsMappingPopupUpdate.cpp	725	todo		
 src/slic3r/GUI/AmsWidgets.cpp	204	todo		
 src/slic3r/GUI/AmsWidgets.hpp	105	todo		
@@ -1038,8 +1038,8 @@ src/slic3r/GUI/GuiColor.cpp	46	todo
 src/slic3r/GUI/GuiColor.hpp	20	todo		
 src/slic3r/GUI/HMS.cpp	753	partial	Codex	crates/device; HMS and print error text resources
 src/slic3r/GUI/HMS.hpp	93	todo		
-src/slic3r/GUI/HMSPanel.cpp	293	todo		
-src/slic3r/GUI/HMSPanel.hpp	87	todo		
+src/slic3r/GUI/HMSPanel.cpp	293	partial	crates/gui/src/device.rs	oracle/gui/flow.py
+src/slic3r/GUI/HMSPanel.hpp	87	partial	crates/gui/src/device.rs	oracle/gui/flow.py
 src/slic3r/GUI/HintNotification.cpp	1191	partial	crates/gui/src/notifications.rs	oracle/gui/tables.py
 src/slic3r/GUI/HintNotification.hpp	145	partial	crates/gui/src/notifications.rs	oracle/gui/tables.py
 src/slic3r/GUI/HttpServer.cpp	461	partial	Codex	crates/hosts; loopback OAuth callback server
@@ -1142,8 +1142,8 @@ src/slic3r/GUI/MixedFilamentDialog.cpp	1855	todo
 src/slic3r/GUI/MixedFilamentDialog.hpp	186	todo		
 src/slic3r/GUI/ModelMall.cpp	226	todo		
 src/slic3r/GUI/ModelMall.hpp	74	todo		
-src/slic3r/GUI/Monitor.cpp	624	todo		
-src/slic3r/GUI/Monitor.hpp	167	todo		
+src/slic3r/GUI/Monitor.cpp	624	partial	crates/gui/src/device.rs	oracle/gui/flow.py
+src/slic3r/GUI/Monitor.hpp	167	partial	crates/gui/src/device.rs	oracle/gui/flow.py
 src/slic3r/GUI/MonitorBasePanel.cpp	439	todo		
 src/slic3r/GUI/MonitorBasePanel.h	157	todo		
 src/slic3r/GUI/MonitorPage.cpp	31	todo		
@@ -1281,8 +1281,8 @@ src/slic3r/GUI/SceneRaycaster.cpp	347	todo
 src/slic3r/GUI/SceneRaycaster.hpp	138	todo		
 src/slic3r/GUI/Search.cpp	957	todo		
 src/slic3r/GUI/Search.hpp	278	todo		
-src/slic3r/GUI/SelectMachine.cpp	7272	todo		
-src/slic3r/GUI/SelectMachine.hpp	691	todo		
+src/slic3r/GUI/SelectMachine.cpp	7272	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
+src/slic3r/GUI/SelectMachine.hpp	691	partial	crates/gui/src/device/mapping.rs	oracle/gui/tables.py
 src/slic3r/GUI/SelectMachinePop.cpp	1113	todo		
 src/slic3r/GUI/SelectMachinePop.hpp	238	todo		
 src/slic3r/GUI/Selection.cpp	3465	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
@@ -1309,8 +1309,8 @@ src/slic3r/GUI/SlicingProgressNotification.hpp	92	todo
 src/slic3r/GUI/SpeedDialDialog.cpp	547	todo		
 src/slic3r/GUI/SpeedDialDialog.hpp	79	todo		
 src/slic3r/GUI/StagedBuild.hpp	62	todo		
-src/slic3r/GUI/StatusPanel.cpp	6372	todo		
-src/slic3r/GUI/StatusPanel.hpp	888	todo		
+src/slic3r/GUI/StatusPanel.cpp	6372	partial	crates/gui/src/device.rs	oracle/gui/flow.py
+src/slic3r/GUI/StatusPanel.hpp	888	partial	crates/gui/src/device.rs	oracle/gui/flow.py
 src/slic3r/GUI/StepMeshDialog.cpp	407	todo		
 src/slic3r/GUI/StepMeshDialog.hpp	55	todo		
 src/slic3r/GUI/SurfaceDrag.cpp	739	todo		

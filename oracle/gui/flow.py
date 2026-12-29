@@ -7,6 +7,7 @@ import ctypes
 import json
 import os
 import re
+import socket
 import zipfile
 from pathlib import Path
 import subprocess
@@ -67,8 +68,33 @@ def drive():
                     archive.write(f'crates/gcode-viewer/tests/{name}.gcode', f'Metadata/plate_{plate}.gcode')
         env.pop('DBUS_SESSION_BUS_ADDRESS', None)
         env.update(XDG_CURRENT_DESKTOP='KDE', QT_QPA_PLATFORM='xcb', GDK_BACKEND='x11')
+        device = os.environ.get('ORCA_GUI_DEVICE')
+        if device:
+            listener = socket.socket()
+            listener.bind(('127.0.0.1', 0))
+            listener.listen(1)
+            listener.settimeout(30)
+            env['ORCA_GUI_DEVICE'] = str(listener.getsockname()[1])
+            program = program.parent / 'examples/lan_monitor'
         app = subprocess.Popen([program, cube], env=env, cwd=root)
         try:
+            if device:
+                client, _ = listener.accept()
+                client.settimeout(10)
+                printer = json.loads(Path('oracle/device/fixtures.json').read_text())[1][0]['discovery']
+                # HMS.cpp selects its local resource by the three-byte device ID prefix.
+                printer.update(dev_id='093-loopback', dev_type='N2S')
+                client.sendall((json.dumps(printer) + '\n').encode())
+                def report(state):
+                    data = {'command': 'push_status', 'gcode_state': state, 'mc_percent': 45,
+                            'bed_temper': 54.5, 'bed_target_temper': 55, 'nozzle_temper': 218,
+                            'nozzle_target_temper': 220, 'chamber_temper': 32, 'fan_gear': 4210816,
+                            'layer_num': 9, 'total_layer_num': 20, 'mc_remaining_time': 11,
+                            'subtask_name': cube.name, 'hms': [{'attr': 0x0C000200, 'code': 0x10001}],
+                            'ams': {'ams': [{'id': '0', 'tray': [{'id': '1', 'tray_type': 'PLA',
+                                                                 'tray_color': '00FF00FF'}]}]}}
+                    client.sendall((json.dumps({'print': data}) + '\n').encode())
+                report('RUNNING')
             time.sleep(4)
             # Xvfb has no window manager to assign keyboard focus.
             x.XDefaultRootWindow.restype = ctypes.c_ulong
@@ -148,6 +174,34 @@ def drive():
             time.sleep(4)
             capture('sliced')
             job, = root.glob('orca-gui-*/plate_1.gcode')
+            if device:
+                click(415, 45)
+                time.sleep(1)
+                capture('device')
+                stream = client.makefile('rb')
+                click(81, 424)
+                pause = json.loads(stream.readline())['print']
+                if pause['command'] != 'pause' or pause['sequence_id'] != '20000':
+                    raise RuntimeError('Pause differs from DeviceManager')
+                report('PAUSE')
+                time.sleep(1)
+                click(81, 424)
+                if json.loads(stream.readline())['print']['command'] != 'resume':
+                    raise RuntimeError('Resume not delivered')
+                click(294, 84)
+                capture('hms')
+                click(227, 85)
+                report('IDLE')
+                time.sleep(1)
+                click(36, 420)
+                capture('mapping')
+                click(40, 197)
+                reply = json.loads(stream.readline())
+                if reply['params']['ams_mapping'] != '[1]' or reply['bytes'] != job.stat().st_size:
+                    raise RuntimeError('Print job or AMS tray differs')
+                print('LAN pause, resume, mapped print verified, bytes', reply['bytes'])
+                stream.close()
+                return
             click(1252, 329)  # Layer slider
             click(1252, 306)  # Add command
             time.sleep(2)
@@ -225,6 +279,10 @@ def drive():
             if app.poll() is None:
                 app.terminate()
             app.wait()
+            if device:
+                listener.close()
+                if 'client' in locals():
+                    client.close()
 
 
 if __name__ == '__main__':

@@ -221,3 +221,21 @@ for label in ['Warning:', 'Serious warning:', 'Error:', 'Jump to', 'Exported suc
 if scalar(source, r'FADING_OUT_DURATION = ') != scalar(notifications, r'age - duration as f32\) / '):
     sys.exit('Notification fade time differs')
 print(len(levels), 'notification levels in order, standard durations, fade and actions matched')
+
+monitor = (gui / 'Monitor.cpp').read_text()
+status = (gui / 'StatusPanel.cpp').read_text()
+device = (out / 'device.rs').read_text()
+mapping = (out / 'device/mapping.rs').read_text()
+select = (gui / 'SelectMachine.cpp').read_text()
+for file, labels in [(monitor, ['Status', 'Assistant(HMS)']),
+                     (status, ['Pause', 'Resume', 'Stop', 'Are you sure you want to stop this print?'])]:
+    for label in labels:
+        if f'"{label}"' not in file or f'"{label}"' not in device:
+            sys.exit(f'Device label differs: {label}')
+start = re.search(r'#define START_SEQ_ID\s+(\d+)', (gui / 'DeviceManager.hpp').read_text())[1]
+if f'sequence: {start},' not in device:
+    sys.exit('Initial LAN command number differs')
+for key in ['ams_id', 'slot_id', 'ams', 'filamentType', 'filamentId', 'sourceColor', 'targetColor']:
+    if f'["{key}"]' not in select or f'"{key}"' not in mapping:
+        sys.exit(f'AMS mapping field differs: {key}')
+print('Device tabs, actions, initial command number and seven AMS field names matched')

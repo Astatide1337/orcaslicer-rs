@@ -2,6 +2,8 @@
 mod bed;
 mod calibration;
 mod camera;
+mod device;
+pub use device::LanSession;
 mod dialog;
 mod fields;
 mod filaments;
@@ -31,6 +33,10 @@ use std::{
 };
 
 pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
+    run_with_lan(root, inputs, data, None)
+}
+/// Embed the desktop with a caller-owned Bambu LAN connection.
+pub fn run_with_lan(root: &Path, inputs: &[String], data: &str, lan: Option<LanSession>) -> eframe::Result {
     let options = eframe::NativeOptions {
         depth_buffer: 24,
         viewport: ViewportBuilder::default().with_inner_size([1280., 820.]),
@@ -50,6 +56,7 @@ pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
             }
             cc.egui_ctx.set_fonts(fonts);
             let mut app = App::new(root);
+            app.monitor = lan.map(|link| device::Monitor::new(link, root));
             app.home = inputs.is_empty();
             let startup_error = app.start_profiles(data).err().map(|e| e.to_string());
             for path in inputs {
@@ -88,6 +95,7 @@ struct App {
     printers: send::Printers,
     preview: preview::Tab,
     home: bool,
+    monitor: Option<device::Monitor>,
     pages: pages::Pages,
     keys: bool,
     files: files::Files,
@@ -117,6 +125,7 @@ impl App {
             printers: Default::default(),
             preview: Default::default(),
             home: false,
+            monitor: None,
             pages: Default::default(),
             keys: false,
             files: Default::default(),
@@ -227,6 +236,7 @@ impl App {
     fn action(&mut self, id: &'static str, ctx: &Context) {
         match id {
             "print_host_queue" => self.queue(),
+            "print_plate" if self.monitor.is_some() => self.device(ctx),
             "print_plate" => self.print(),
             "quit" => self.request(files::Next::Close, ctx),
             "new_project" => self.request(files::Next::New, ctx),
@@ -677,6 +687,7 @@ impl App {
                 }
             }
         }
+        self.poll_device(ctx);
         self.poll_job();
         self.printer_ui(ctx);
         self.calibration_dialog(ctx);
@@ -687,6 +698,7 @@ impl App {
         CentralPanel::default().show(ctx, |ui| {
             if self.home {
                 match self.pages.selected {
+                    Some("Device") => self.device_page(ui),
                     Some("Project") => self.project_page(ui),
                     Some("Multi-device") => self.multiple(ui),
                     _ => self.homepage(ui),

@@ -459,3 +459,13 @@ The capsule uses the first sample's view direction for both ends. In
 screen space the middle uses two side planes. In 3D it uses a finite
 cylinder. The comparison checks serialized paint after clipping and
 nonuniform scaling, including a separate destination for each channel.
+
+### LAN monitor
+
+The desktop accepts an orca_device transport, discovery record and report
+receiver through run_with_lan. The embedding caller owns pairing, network
+access, transfer and connection lifetime. Closing the sender disconnects
+the monitor. An accepted print must take a copy of the sliced project before
+returning. Recheck the plate revision and AMS slots at confirmation. Use
+the first three bytes of the device ID for local HMS messages, as in HMS.cpp.
+The standalone binary has no proprietary plugin or default LAN connection.

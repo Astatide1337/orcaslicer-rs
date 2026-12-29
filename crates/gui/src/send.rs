@@ -537,7 +537,16 @@ impl App {
         self.printers.prepare((self.editor.revision, self.editor.scene.current));
     }
     pub fn device(&mut self, ctx: &Context) {
-        self.printers.device(ctx);
+        if self.monitor.is_some()
+            || (!self.printers.configured()
+                && self.editor.scene.config.string("printer_model").is_some_and(|m| m.starts_with("Bambu Lab")))
+        {
+            self.home = true;
+            self.pages.selected = Some("Device");
+            self.preview.active = false;
+        } else {
+            self.printers.device(ctx);
+        }
     }
     pub fn queue(&mut self) {
         self.printers.queue_open = true;
