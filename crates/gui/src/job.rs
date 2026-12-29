@@ -35,8 +35,11 @@ pub struct Output {
     plate: usize,
 }
 impl Output {
+    pub fn path(&self) -> std::path::PathBuf {
+        self.dir.path().join(format!("plate_{}.gcode", self.plate))
+    }
     pub fn export(&self, path: &Path) -> Result<(), String> {
-        let input = self.dir.path().join(format!("plate_{}.gcode", self.plate));
+        let input = self.path();
         let mut file =
             NamedTempFile::new_in(path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")))
                 .map_err(|e| e.to_string())?;
@@ -58,6 +61,12 @@ pub struct Job {
 
 fn slice(scene: Scene, exe: &Path, tx: &mpsc::Sender<Event>) -> Result<Output, String> {
     let dir = tempfile::Builder::new().prefix("orca-gui-").tempdir().map_err(|e| e.to_string())?;
+    if scene.calibration.is_some() {
+        tx.send(Event::Slicing).map_err(|e| e.to_string())?;
+        let (gcode, warnings) = crate::calibration::slice(scene)?;
+        save_new(&dir.path().join("plate_1.gcode"), gcode.as_bytes())?;
+        return Ok(Output { dir, plate: 1, warnings });
+    }
     let path = dir.path().join("project.3mf");
     save_new(&path, &scene.project()?)?;
     let plate = scene.current + 1;
@@ -78,7 +87,7 @@ fn slice(scene: Scene, exe: &Path, tx: &mpsc::Sender<Event>) -> Result<Output, S
     let log = String::from_utf8_lossy(&result.stderr);
     if !result.status.success() {
         return Err(format!(
-            "{} {} {}",
+            "{}\n{}\n{}",
             report["error_string"].as_str().unwrap_or("Slice failed"),
             log,
             String::from_utf8_lossy(&result.stdout)
@@ -87,11 +96,13 @@ fn slice(scene: Scene, exe: &Path, tx: &mpsc::Sender<Event>) -> Result<Output, S
     let mut warnings = log.into_owned();
     if let Some(items) = report["warnings"].as_array() {
         for item in items {
-            warnings.push_str(&item.to_string());
+            warnings.push('\n');
+            if let Some(text) = item.as_str() { warnings.push_str(text) } else { warnings.push_str(&item.to_string()) }
         }
     }
     if let Some(items) = report["sliced_plates"].as_array() {
         for item in items {
+            warnings.push('\n');
             warnings.push_str(item["warning_message"].as_str().unwrap_or_default());
         }
     }

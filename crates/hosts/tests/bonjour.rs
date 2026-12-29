@@ -77,3 +77,18 @@ fn discovers_and_resolves_a_loopback_printer() {
     .unwrap();
     assert_eq!(sent, expected);
 }
+
+#[test]
+#[ignore = "Run manually with only the loopback interface in an isolated network namespace"]
+fn joins_and_exchanges_multicast_on_loopback() {
+    let (reader, group) = Bonjour::interface_v4(Ipv4Addr::LOCALHOST).unwrap();
+    let (writer, _) = Bonjour::interface_v4(Ipv4Addr::LOCALHOST).unwrap();
+    writer.set_multicast_ttl_v4(0).unwrap();
+    writer.set_multicast_loop_v4(true).unwrap();
+    reader.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    writer.send_to(b"loopback multicast test", group).unwrap();
+    let mut bytes = [0; 128];
+    let (size, source) = reader.recv_from(&mut bytes).unwrap();
+    assert_eq!(source.ip(), IpAddr::V4(Ipv4Addr::LOCALHOST));
+    assert_eq!(&bytes[..size], b"loopback multicast test");
+}

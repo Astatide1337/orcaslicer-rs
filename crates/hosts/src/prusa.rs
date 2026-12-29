@@ -6,7 +6,8 @@ use std::io::Read;
 use serde_json::Value;
 
 use crate::{
-    Connection, HostError, PostUploadAction, PrintHost, Result, START_PRINT, Storage, Upload, UploadObserver, http,
+    Connection, DigestCredentials, HostError, PostUploadAction, PrintHost, Result, START_PRINT, Storage, Upload,
+    UploadObserver, http,
     octoprint::{property_text, version},
 };
 
@@ -22,6 +23,7 @@ pub struct PrusaHost {
     pub connection: Connection,
     pub service: PrusaService,
     pub language: String,
+    pub digest: Option<DigestCredentials>,
 }
 
 impl PrusaHost {
@@ -30,7 +32,22 @@ impl PrusaHost {
             PrusaService::Sl1 => &["Prusa SLA"],
             _ => &["PrusaLink", "OctoPrint"],
         };
-        version(http::response(http::request(agent, &self.connection, "GET", "api/version").call())?, expected, false)
+        version(http::response(self.call(self.request(agent, "GET", "api/version"))?)?, expected, false)
+    }
+
+    fn request(&self, agent: &ureq::Agent, method: &str, path: &str) -> ureq::Request {
+        if self.digest.is_some() {
+            agent.request(method, &http::url(&self.connection.host, path))
+        } else {
+            http::request(agent, &self.connection, method, path)
+        }
+    }
+
+    fn call(&self, request: ureq::Request) -> Result<std::result::Result<ureq::Response, ureq::Error>> {
+        match &self.digest {
+            Some(digest) => digest.call(request),
+            None => Ok(request.call()),
+        }
     }
 
     fn language(&self) -> String {
@@ -82,9 +99,8 @@ impl PrintHost for PrusaHost {
 
     fn storages(&self) -> Result<Vec<Storage>> {
         let agent = http::agent(&self.connection)?;
-        let reply = http::request(&agent, &self.connection, "GET", "api/v1/storage")
-            .set("Accept-Language", &self.language())
-            .call();
+        let reply =
+            self.call(self.request(&agent, "GET", "api/v1/storage").set("Accept-Language", &self.language()))?;
         let reply = match reply {
             Err(ureq::Error::Status(..)) => return Ok(vec![]),
             result => http::response(result).map_err(|error| {
@@ -147,14 +163,15 @@ impl PrintHost for PrusaHost {
                 .map(|part| http::percent_encode(part.as_bytes()))
                 .collect::<Vec<_>>()
                 .join("/");
-            let request = http::request(&agent, &self.connection, "PUT", &format!("api/v1/files{storage}/{path}"))
+            let request = self
+                .request(&agent, "PUT", &format!("api/v1/files{storage}/{path}"))
                 .set("Content-Type", "text/x.gcode")
                 .set("Overwrite", "?1");
             let request = if want_print { request.set("Print-After-Upload", "?1") } else { request };
             let (file, len) = http::upload_file(upload)?;
-            http::send(request, file.take(len), len, observer)?
+            http::send_authenticated(request, file.take(len), len, observer, self.digest.as_ref())?
         } else {
-            let request = http::request(&agent, &self.connection, "POST", &format!("api/files{storage}"));
+            let request = self.request(&agent, "POST", &format!("api/files{storage}"));
             let mut fields = Vec::new();
             let request = if connect {
                 match upload.action {
@@ -168,7 +185,7 @@ impl PrintHost for PrusaHost {
                 request
             };
             fields.push(("path", upload.filename_and_path().1));
-            http::multipart(request, &fields, upload, observer)?
+            http::multipart_authenticated(request, &fields, "file", upload, observer, self.digest.as_ref())?
         };
         let tag = if !use_put && connect && reply.status == 202 { "complete_with_warning" } else { "complete" };
         observer.info(tag, if connect { &reply.body } else { "" });
