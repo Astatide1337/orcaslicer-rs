@@ -8,6 +8,39 @@ from pathlib import Path
 
 def cases(seed, count):
     rng = random.Random(seed)
+    for i in range(12):
+        code = f"{rng.randrange(1 << 32):08X}"
+        hms = "030001000001" + code[-4:]
+        catalog = {
+            "device_error": {"es": [{"ecode": code.lower(), "intro": f"Error {i} ñ"}],
+                             "en": [{"ecode": code, "intro": f"Error {i}"}, {"ecode": code, "intro": "duplicate"}]},
+            "device_hms": {"es": [{"ecode": hms.lower(), "intro": f"Más {i}"}],
+                           "en": [{"ecode": hms, "intro": f"Report {i}"}], **({"": []} if i % 2 else {})},
+        }
+        yield {"catalog": catalog, "queries": [["error", lang, code] for lang in ["en", "es", "zz", ""]]
+               + [["hms", lang, key] for lang in ["en", "es", "zz", ""] for key in [hms, hms.lower(), ""]]}
+    for _ in range(12):
+        steps = []
+        for _ in range(10):
+            camera = {f"tl_{side}_free_kb": rng.choice([-1,0,20479,20480,20481])
+                      for side in ("external", "internal") if rng.randrange(2)}
+            state = {"device":{"cam":camera}}
+            if rng.randrange(2):
+                state["sdcard"] = bool(rng.randrange(2))
+            steps.append({"status":state,"count":rng.randrange(4),
+                          **{key:bool(rng.randrange(2)) for key in ["supported","visible","enabled","kit","internal"]}})
+        yield {"preflight":steps}
+    for i in range(12):
+        yield {"job_params":{"dev_id":f"mock-printer-{i}", "filename":f"té st {i}.3mf",
+                            "plate_index":rng.randrange(1, 9), "task_bed_leveling":i % 2 == 0,
+                            "try_emmc_print":i % 3 == 1, "username":"mock-user",
+                            "extruder_cali_manual_mode":rng.randrange(-1, 3), "ams_mapping":"[0,1]"}}
+    for i in range(20):
+        material = rng.choice(["TPU","PLA","PET-CF","PVA","PLA Glow","PPA-CF","PA6-GF"])
+        yield {"filament_check":{"fila_name":f"Bambu {material}", "fila_type":material, "fila_vendor":"Bambu Lab",
+                                 "model_id":rng.choice(["O1D","BL-P001","N2S"]), "ams_id":rng.choice([0,255]),
+                                 "nozzle_diameter":rng.choice([0.4,0.6]), "has_filament_switch":i % 3 == 0},
+               "demote":i % 2 == 0}
     for i in range(count):
         reports = []
         for j in range(rng.randint(2, 20)):
@@ -103,7 +136,7 @@ def main():
         assert left == right, (i, inputs[i], left, right)
     if args.record:
         assert args.reference
-        args.record.write_text(json.dumps(list(zip(inputs[:3], expected[:3], strict=True)), ensure_ascii=False) + "\n")
+        args.record.write_text(json.dumps(list(zip(inputs[:3] + inputs[12:15] + inputs[24:27] + inputs[36:39] + inputs[56:59], expected[:3] + expected[12:15] + expected[24:27] + expected[36:39] + expected[56:59], strict=True)), ensure_ascii=False) + "\n")
     print(f"{len(inputs)}/{len(inputs)} device sequences matched")
 
 

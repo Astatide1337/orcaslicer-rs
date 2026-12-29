@@ -11,6 +11,13 @@
 
 using namespace Slic3r;
 #include "methods.inc"
+#include "hms_lookup.inc"
+#include "DevStorage.h"
+#include "preflight.hpp"
+#include "preflight.inc"
+#include "job_params.inc"
+#include "blacklist.inc"
+#include <fstream>
 
 json map_filaments(MachineObject& device, const json& input)
 {
@@ -94,6 +101,84 @@ json calibration_state(const DevCalib& cali)
 
 json replay(const json& input)
 {
+    if (input.contains("filament_check")) {
+        if (DevFilaBlacklist::filaments_blacklist.is_null()) {
+            std::ifstream file("resources/printers/filaments_blacklist.json");
+            file >> DevFilaBlacklist::filaments_blacklist;
+        }
+        const auto& data = input["filament_check"];
+        DevFilaBlacklist::CheckFilamentInfo info;
+        info.model_id = data.value("model_id", "");
+        info.fila_id = data.value("fila_id", "");
+        info.fila_type = data.value("fila_type", "");
+        info.fila_name = data.value("fila_name", "");
+        info.fila_vendor = data.value("fila_vendor", "");
+        info.calib_mode = data.value("calib_mode", "");
+        info.has_filament_switch = data.value("has_filament_switch", false);
+        info.ams_id = data.value("ams_id", 0);
+        info.slot_id = data.value("slot_id", 0);
+        if (data.contains("extruder_id")) info.extruder_id = data["extruder_id"].get<int>();
+        if (data.contains("nozzle_flow")) info.nozzle_flow = data["nozzle_flow"].get<std::string>();
+        if (data.contains("nozzle_diameter")) info.nozzle_diameter = data["nozzle_diameter"].get<float>();
+        if (data.contains("used_for_print_support")) info.used_for_print_support = data["used_for_print_support"].get<bool>();
+        if (data.contains("used_for_print_object")) info.used_for_print_object = data["used_for_print_object"].get<bool>();
+        DevFilaBlacklist::CheckResult matched;
+        if (info.ams_id >= 0 && info.slot_id >= 0) check_filaments(info, matched);
+        if (input.value("demote", false)) {
+            const auto items = matched.get_items_by_action("prohibition");
+            if (!items.empty()) {
+                for (const auto& item : items) matched.action_items["warning"].push_back(item);
+                matched.action_items.erase("prohibition");
+            }
+        }
+        json output = json::object();
+        for (const auto& [action, items] : matched.action_items) {
+            for (const auto& item : items) {
+                const auto message = item.info_msg.ToUTF8();
+                const auto wiki = item.wiki_url.ToUTF8();
+                output[action].push_back({{"action",item.action},{"message",message ? message.data() : ""},
+                                          {"wiki_url",wiki ? wiki.data() : ""}});
+            }
+        }
+        return output;
+    }
+    if (input.contains("job_params")) return replay_job_params(input["job_params"]);
+    if (input.contains("preflight")) {
+        PrintDevice printer;
+        SelectMachineDialog ui;
+        json output = json::array();
+        for (const auto& step : input["preflight"]) {
+            DevStorage::ParseV1_0(step["status"], &printer.storage);
+            printer.rack.count = step["count"];
+            printer.rack.supported = step["supported"];
+            printer.m_has_timelapse_kit = step["kit"];
+            printer.is_support_internal_timelapse = step["internal"];
+            ui.checkbox.shown = step["visible"];
+            ui.checkbox.enabled = step["enabled"];
+            output.push_back({
+                {"card", printer.storage.get_sdcard_state() == DevStorage::HAS_SDCARD_NORMAL},
+                {"internal_low", printer.storage.is_timelapse_storage_low("internal")},
+                {"external_low", printer.storage.is_timelapse_storage_low("external")},
+                {"sdcard_block", ui.check_sdcard_for_timelpase(&printer)},
+                {"rack_allows", ui.CheckErrorRackStatus(&printer)},
+            });
+        }
+        return output;
+    }
+    if (input.contains("catalog")) {
+        HMSQuery query;
+        query.m_hms_info_jsons["mock"] = input["catalog"];
+        json results = json::array();
+        for (const auto& entry : input["queries"]) {
+            const std::string locale = entry[1];
+            const std::string code = entry[2];
+            const auto result = entry[0] == "hms" ? query._query_hms_msg("mock", code, locale)
+                                                    : query._query_error_msg("mock", code, locale);
+            const auto utf8 = result.ToUTF8();
+            results.push_back(utf8.data() ? std::string(utf8.data(), utf8.length()) : std::string());
+        }
+        return results;
+    }
     MachineObject device;
     MachineObject::m_sequence_id = input.value("sequence", 0);
     DevBed bed(&device);

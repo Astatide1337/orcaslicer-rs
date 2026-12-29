@@ -132,6 +132,9 @@ Upstream `GUI_App::download_plugin` looks up and downloads a matching network pa
 The headless oracle compiles the pinned bed, lamp, HMS and delta units and unchanged device, mapping and calibration methods with headless substitutes for UI and state dependencies. The port covers core status, print and camera commands and filament assignment from decoded tray inputs. Full AMS inventory extraction and drying state, nozzle-rack and calibration-history behavior, modern auto-calibration tray remapping, device registry and callback lifecycles, firmware upgrade behavior and additional command builders need more coverage. Print parameters and HMS text lookup still need differential replay.
 
 
+Device follow-up seed 34867 checked HMS language fallback, storage state, two SelectMachine preflight checks, PrintParams serialization against the struct fields, and resource blacklist rules. The AMS inventory retains omitted tray lists, drops stale members of present lists, and supplies slot IDs for newer pressure-advance results. AMS state reconciliation and newer calibration are covered by focused Rust checks, with broader device replay still open. The SelectMachine oracle covers the SD-card and rack-reading checks. It does not stand in for the entire send dialog. Preset-specific filament compatibility, nozzle rack transitions, camera and firmware upgrade state remain partial.
+
+
 ### Warnings of the command line
 
 OrcaSlicer.cpp consumes typed warnings before export. A precise seam warning from export therefore appears on the next plate, where strict mode can stop the run. A collision reported during export also reaches the next plate's warning message. The CLI only stops on critical warnings for empty layers or G-code overlap.

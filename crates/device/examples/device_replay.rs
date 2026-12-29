@@ -20,6 +20,52 @@ impl Transport for Probe {
 }
 
 fn replay(input: Value) -> Value {
+    if let Some(check) = input.get("filament_check") {
+        let blacklist = orca_device::FilamentBlacklist::read(std::path::Path::new("resources")).unwrap();
+        let check = serde_json::from_value(check.clone()).unwrap();
+        return json!(blacklist.check(&check, input["demote"].as_bool().unwrap_or_default()));
+    }
+    if let Some(params) = input.get("job_params") {
+        return json!(serde_json::from_value::<PrintParams>(params.clone()).unwrap());
+    }
+    if let Some(steps) = input["preflight"].as_array() {
+        let mut device = MachineStatus::default();
+        return Value::Array(steps.iter().map(|step| {
+            let mut status = step["status"].clone();
+            status["command"] = json!("push_status");
+            status["device"]["nozzle"]["state"] = json!(step["count"].as_i64().unwrap() << 4);
+            device.apply(&json!({"print":status}).to_string()).unwrap();
+            let flag = |key| step[key].as_bool().unwrap();
+            json!({
+                "card":device.storage.has_sdcard,
+                "internal_low":device.storage.timelapse_storage_low("internal"),
+                "external_low":device.storage.timelapse_storage_low("external"),
+                "sdcard_block":device.storage.timelapse_requires_sdcard(flag("visible"), flag("enabled"), flag("kit"), flag("internal")),
+                "rack_allows":device.nozzle_rack.allow_print(flag("supported")),
+            })
+        }).collect());
+    }
+    if let Some(catalog) = input.get("catalog") {
+        let mut errors = orca_device::ErrorCatalog::default();
+        errors.extend(&catalog.to_string()).unwrap();
+        return Value::Array(
+            input["queries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|query| {
+                    let locale = query[1].as_str().unwrap();
+                    let code = query[2].as_str().unwrap();
+                    let result = if query[0] == "hms" {
+                        errors.hms(locale, code)
+                    } else {
+                        errors.print_error(locale, u32::from_str_radix(code, 16).unwrap() as i32)
+                    };
+                    json!(result.unwrap_or_default())
+                })
+                .collect(),
+        );
+    }
     let mut device = Device { id: "mock".into(), mode: ConnectionMode::Lan, status: MachineStatus::default() };
     let mut sequence = input["sequence"].as_i64().unwrap_or_default() as i32;
     let mut probe = Probe::default();

@@ -50,7 +50,7 @@ chunks.append("json discovery(json j) {\n" + extract + """    return json{{"dev_
 }
 """)
 (destination / "methods.inc").write_text("\n\n".join(chunks))
-for name in ("DevBed", "DevHMS", "DevLamp"):
+for name in ("DevBed", "DevHMS", "DevLamp", "DevStorage"):
     (destination / f"{name}.h").write_bytes((core / f"{name}.h").read_bytes())
     source = (core / f"{name}.cpp").read_text().replace('#include "slic3r/GUI/DeviceManager.hpp"', '#include "headless.hpp"')
     (destination / f"{name}.cpp").write_text(source)
@@ -89,3 +89,49 @@ parser_end = calibration.index("void DevCalib::ParseCalibVersion", parser_start)
     + function(calibration, "void DevCalib::FlowrateGetResultParse")
     + "\n}\n"
 )
+
+hms = (reference / "HMS.cpp").read_text()
+(destination / "hms_lookup.inc").write_text("""
+#include <boost/algorithm/string.hpp>
+struct HMSQuery {
+    std::map<std::string, json> m_hms_info_jsons;
+    void init_hms_info(const std::string&) {}
+    wxString _query_hms_msg(const std::string&, const std::string&, const std::string&);
+    wxString _query_error_msg(const std::string&, const std::string&, const std::string&);
+};
+""" + function(hms, "wxString HMSQuery::_query_hms_msg") + "\n"
+    + function(hms, "wxString HMSQuery::_query_error_msg"))
+
+select = (reference / "SelectMachine.cpp").read_text()
+(destination / "preflight.inc").write_text(
+    function(select, "bool SelectMachineDialog::check_sdcard_for_timelpase").replace("MachineObject*", "PrintDevice*") + "\n"
+    + function(select, "bool SelectMachineDialog::CheckErrorRackStatus").replace("MachineObject*", "PrintDevice*")
+)
+
+networking = (reference.parent / "Utils/bambu_networking.hpp").read_text()
+start = networking.index("struct PrintParams {")
+record = networking[start:networking.index("\n};", start) + 3]
+declarations = re.findall(r"^\s*(std::string|bool|int)\s+(\w+)\s*(?:\{[^}]*\}|=\s*[^;]+)?;", record, re.M)
+members = "\n".join(f'    if (input.contains("{name}")) input.at("{name}").get_to(params.{name});' for _, name in declarations)
+result = ",".join(f'{{"{name}",params.{name}}}' for _, name in declarations)
+(destination / "job_params.inc").write_text(record + "\njson replay_job_params(const json& input) {\n"
+    + "    PrintParams params{};\n" + members + "\n    return json{" + result + "};\n}\n")
+
+blacklist = (core / "DevFilaBlackList.cpp").read_text()
+(destination / "blacklist.inc").write_text("""
+#include "DevFilaBlackList.h"
+#define L(value) value
+static std::string _get_filament_name_from_ams(int, int) { return {}; }
+namespace Slic3r {
+json DevFilaBlacklist::filaments_blacklist;
+bool DevFilaBlacklist::load_filaments_blacklist_config() { return true; }
+namespace GUI {
+struct NoCloud {
+    std::string from_orca_filament_id(std::string id) { return id; }
+};
+struct NoWindow {
+    NoCloud* getAgent() { return nullptr; }
+};
+inline NoWindow wxGetApp() { return {}; }
+}
+""" + function(blacklist, "void check_filaments(") + "\n}\n")
