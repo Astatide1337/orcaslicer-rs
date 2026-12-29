@@ -7,7 +7,7 @@ use std::{
     path::Path,
 };
 
-struct Texture {
+pub(super) struct Texture {
     width: usize,
     height: usize,
     channels: usize,
@@ -20,8 +20,33 @@ impl Texture {
         if !file.metadata()?.is_file() {
             return Err(bad());
         }
-        let mut decoder =
-            png::Decoder::new_with_limits(std::io::BufReader::new(file.take(LIMIT)), png::Limits { bytes: *budget });
+        Self::decode(std::io::BufReader::new(file.take(LIMIT)), budget)
+    }
+    pub(super) fn scene(bytes: Vec<u8>, budget: &mut usize) -> Result<Self> {
+        if bytes.starts_with(&[0xff, 0xd8]) {
+            use zune_jpeg::{JpegDecoder, zune_core::bytestream::ZCursor};
+            let mut jpeg = JpegDecoder::new(ZCursor::new(&bytes));
+            jpeg.decode_headers().map_err(|_| bad())?;
+            let info = jpeg.info().ok_or_else(bad)?;
+            let (width, height) = (usize::from(info.width), usize::from(info.height));
+            let size = jpeg.output_buffer_size().ok_or_else(bad)?;
+            if width == 0
+                || height == 0
+                || size != width.checked_mul(height).and_then(|n| n.checked_mul(3)).ok_or_else(bad)?
+            {
+                return Err(bad());
+            }
+            *budget = budget.checked_sub(size).ok_or_else(bad)?;
+            let pixels = jpeg.decode().map_err(|_| bad())?;
+            if pixels.len() != size {
+                return Err(bad());
+            }
+            return Ok(Self { width, height, channels: 3, pixels });
+        }
+        Self::decode(std::io::Cursor::new(bytes), budget)
+    }
+    fn decode(reader: impl std::io::BufRead + std::io::Seek, budget: &mut usize) -> Result<Self> {
+        let mut decoder = png::Decoder::new_with_limits(reader, png::Limits { bytes: *budget });
         decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
         let mut reader = decoder.read_info().map_err(|_| bad())?;
         let len = reader.output_buffer_size().ok_or_else(bad)?;
@@ -36,7 +61,7 @@ impl Texture {
         })
     }
 
-    fn sample(&self, uv: [[f32; 2]; 3]) -> [u8; 3] {
+    pub(super) fn sample(&self, uv: [[f32; 2]; 3]) -> [u8; 3] {
         let axis = |values: [f32; 3], size: usize| {
             let t = (values[0] + values[1] + values[2]) / 3.;
             let x = (t - t.floor()) * (size - 1) as f32;
@@ -44,7 +69,7 @@ impl Texture {
             (i, (i + 1).min(size - 1), x - i as f32)
         };
         let (x0, x1, wx) = axis(uv.map(|v| v[0]), self.width);
-        let (y0, y1, wy) = axis(uv.map(|v| 1. - v[1]), self.height);
+        let (y0, y1, wy) = axis(uv.map(|v| v[1]), self.height);
         std::array::from_fn(|k| {
             let at = |x: usize, y: usize| {
                 f32::from(self.pixels[(y * self.width + x) * self.channels + if self.channels < 3 { 0 } else { k }])
@@ -99,7 +124,7 @@ pub fn obj_texture_colors(info: &ObjInfo, dir: &Path, faces: usize) -> Result<Ve
                 .and_then(|s| info.materials.get(&s.name));
             let texture = m.map_or(fallback, |m| textures.get(&m.map_kd));
             if let Some(t) = texture {
-                t.sample(info.uvs.get(i).copied().unwrap_or_default())
+                t.sample(info.uvs.get(i).copied().unwrap_or_default().map(|[u, v]| [u, 1. - v]))
             } else {
                 m.map_or([192; 3], |m| m.kd.map(|v| (v * 255.) as u8))
             }
