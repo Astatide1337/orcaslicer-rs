@@ -365,3 +365,8 @@ angle arc, distance endpoints, and initialized assembly fields. The
 transform fields in AssemblyAction are uninitialized in get_assembly_action.
 The plane boundary extractor returns no boundary for rings needing curve
 fitting. Callers can also supply explicit world-space edges.
+
+
+### Orca Cloud sync
+
+The `orca-cloud` client uses caller-supplied tokens and a configured endpoint. HTTPS is required except for IPv4 loopback mock servers. Requests disallow redirects and the environment proxy. The client returns typed results and leaves applying or persisting a cursor to the preset consumer. The encrypted file uses the upstream AES-256-GCM and HMAC envelope with the platform-provided identities. Session storage has no plaintext fallback. Platform keychain, session refresh locking, complete preset merge logic and installing downloaded profile bundles remain open.
