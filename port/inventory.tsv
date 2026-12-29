@@ -1063,8 +1063,8 @@ src/slic3r/GUI/ImGuiWrapper.cpp	3705	todo
 src/slic3r/GUI/ImGuiWrapper.hpp	469	todo		
 src/slic3r/GUI/ImageDPIFrame.cpp	164	todo		
 src/slic3r/GUI/ImageDPIFrame.hpp	42	todo		
-src/slic3r/GUI/ImageGrid.cpp	792	todo		
-src/slic3r/GUI/ImageGrid.h	164	todo		
+src/slic3r/GUI/ImageGrid.cpp	792	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/ImageGrid.h	164	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/InstanceCheck.cpp	697	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/InstanceCheck.hpp	113	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/InstanceCheckMac.h	12	todo		
@@ -1132,10 +1132,10 @@ src/slic3r/GUI/MainFrame.cpp	4947	partial	crates/gui	oracle/gui/tables.py,cargo 
 src/slic3r/GUI/MainFrame.hpp	604	todo		
 src/slic3r/GUI/MarkdownTip.cpp	360	todo		
 src/slic3r/GUI/MarkdownTip.hpp	77	todo		
-src/slic3r/GUI/MediaFilePanel.cpp	721	todo		
-src/slic3r/GUI/MediaFilePanel.h	120	todo		
-src/slic3r/GUI/MediaPlayCtrl.cpp	1138	todo		
-src/slic3r/GUI/MediaPlayCtrl.h	153	todo		
+src/slic3r/GUI/MediaFilePanel.cpp	721	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/MediaFilePanel.h	120	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/MediaPlayCtrl.cpp	1138	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/MediaPlayCtrl.h	153	partial	crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/MeshUtils.cpp	609	todo		
 src/slic3r/GUI/MeshUtils.hpp	260	todo		
 src/slic3r/GUI/MixedFilamentDialog.cpp	1855	todo		
@@ -1237,8 +1237,8 @@ src/slic3r/GUI/PrintHostDialogs.hpp	315	partial	crates/gui/src/send.rs	oracle/gu
 src/slic3r/GUI/PrintOptionsDialog.cpp	1913	todo		
 src/slic3r/GUI/PrintOptionsDialog.hpp	227	todo		
 src/slic3r/GUI/Printer/BambuTunnel.h	160	todo		
-src/slic3r/GUI/Printer/PrinterFileSystem.cpp	1910	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/Printer/PrinterFileSystem.h	417	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/Printer/PrinterFileSystem.cpp	1910	partial	crates/gui/src/device/controls.rs,crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py,oracle/gui/tables.py,oracle/gui/flow.py
+src/slic3r/GUI/Printer/PrinterFileSystem.h	417	partial	crates/gui/src/device/controls.rs,crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py,oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/PrinterCloudAuthDialog.cpp	119	todo		
 src/slic3r/GUI/PrinterCloudAuthDialog.hpp	55	todo		
 src/slic3r/GUI/PrinterWebView.cpp	393	partial	crates/gui/src/send.rs	oracle/gui/tables.py

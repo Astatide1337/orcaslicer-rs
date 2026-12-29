@@ -5,7 +5,7 @@ mod bed;
 mod calibration;
 mod camera;
 mod device;
-pub use device::{LanAgent, LanSession};
+pub use device::{LanAgent, LanSession, MediaPacket};
 mod desktop;
 mod dialog;
 mod ears;

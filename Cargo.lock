@@ -2347,6 +2347,7 @@ dependencies = [
  "flate2",
  "glam",
  "image",
+ "md5",
  "orca-arrange",
  "orca-calibration",
  "orca-config",

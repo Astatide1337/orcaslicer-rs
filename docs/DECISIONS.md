@@ -723,3 +723,7 @@ Bind calibration selections to each LAN session. Use the selected installed fila
 ### Multi-machine queue
 
 Use the discovery ID for routing even when the user sorts rows or changes the active Device. Queue the selected plate revision and resolved PrintParams. Recheck both at dispatch. Record Sent when the caller takes ownership of the archive, without implying that printing has finished.
+
+### LAN media
+
+Accept separately framed image bytes and tunnel replies through LanAgent. Never use remote file paths as local download destinations. Check each offset, total and final MD5 before publishing the temporary file without overwriting an existing file. Use the storage-print callback for from_sdcard_view. The adapter owns stream decoding and printer access.

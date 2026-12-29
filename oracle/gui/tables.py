@@ -368,3 +368,17 @@ for setting, field in [('sending_interval', 'minutes'), ('max_send', 'batch')]:
     default = re.search(r'set\("' + setting + r'", "(\d+)"\)', source)[1]
     if f'{field}: {default},' not in fleet:
         sys.exit(f'{setting} default differs')
+
+media = (out / 'device/media.rs').read_text()
+for unit, labels in [('MediaFilePanel', ['Timelapse', 'Video', 'Model', 'Delete', 'Download', 'Year', 'Month', 'All Files', 'Select All', 'Delete files']),
+                     ('MediaPlayCtrl', ['Playing...', 'LAN Connection Failed (Failed to start liveview)'])]:
+    source = (gui / (unit + '.cpp')).read_text()
+    for label in labels:
+        if f'"{label}"' not in source or f'"{label}"' not in media:
+            sys.exit(f'{unit} differs: {label}')
+protocol = (gui / 'Printer/PrinterFileSystem.h').read_text()
+for command in ['LIST_INFO', 'FILE_DEL', 'FILE_DOWNLOAD', 'TASK_CANCEL']:
+    code = int(re.search(r'\b' + command + r'\s*=\s*(0x\w+)', protocol)[1], 16)
+    if not re.search(r'self\.send\(\s*agent,\s*' + str(code) + ',', media):
+        sys.exit(f'Media packet code differs: {command}')
+print('12 media labels and 4 command codes matched')
