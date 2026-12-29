@@ -10,13 +10,17 @@ from slice import lines,in_order
 from export_3mf import files,texts,difference
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'formats'))
 from archives import amf
+from scene import scene
 
 
 def compare(cpp,seed,n):
     rng=random.Random(f'formats {seed} {n}')
     with tempfile.TemporaryDirectory() as directory:
         folder=Path(directory)
-        if n%2:
+        if cpp == 'scene':
+            path = folder / ['part.glb','part.gltf','part.fbx'][n%3]
+            scene(path,rng,n)
+        elif n%2:
             path=amf(folder,rng,n//2)
         else:
             path=folder/'part.drc'

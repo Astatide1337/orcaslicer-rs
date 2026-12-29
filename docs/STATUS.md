@@ -155,6 +155,8 @@ Assembly lists load STL and OBJ copies, merged volumes, plate settings and heigh
 
 The CLI loads AMF and float-position Draco meshes. The project library writes model-only Prusa 3MF and Draco, and reads SVG outlines as 10 mm prisms. Compare with `oracle/formats/archives.py CPP 9104 25` and `oracle/cli/formats.py CPP 9105 14`. Binary STL colour fields are ignored upstream and here. Prusa export omits print presets, thumbnails, custom G-code and SLA data. SVG uses usvg and native triangulation. Its tessellation differs from NanoSVG and OpenCASCADE, so the CLI still refuses SVG.
 
+The CLI imports triangle geometry from embedded single-buffer glTF 2.0, GLB and simple single-mesh ASCII FBX 7. External buffers, binary FBX, skins, morphs and material painting remain open. The library reads STEP with stepmesh and a planar fallback. Of five upstream files only the rectangular trims match exactly. The tilted cone gives 760 faces against 6,958 in OpenCASCADE, with a maximum bounding-box difference of 0.0015 mm. The open shell fails. The tetrahedron and three named boxes have matching counts and bounds but different index order. STEP remains disabled for CLI slicing. See `oracle/formats/{scene,planar,tessellation}.py`.
+
 The command line reads the files of PrusaSlicer like those of any other program. The reader made for them (`load_3mf`) is for the window. Unlike the original it refuses vertices that are not numbers. Files that use an XML prefix without declaring it are refused too. So are files whose overlapping parts or repeated model files would grow past fixed limits.
 
 `--export-3mf` takes over the pictures of a project but renders none; the reference renders them only with a display.

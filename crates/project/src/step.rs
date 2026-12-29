@@ -1,4 +1,4 @@
-//! STEP geometry for inspection. OpenCASCADE and stepmesh use different tessellators.
+//! Format/STEP.cpp geometry for inspection. OpenCASCADE and stepmesh use different tessellators.
 use super::*;
 use stepmesh::p21::{Exchange, Record, Value as Param};
 
@@ -35,7 +35,7 @@ fn single<'a>(x: &'a Exchange, name: &str) -> Result<&'a Record> {
     Ok(r)
 }
 fn truth(p: &Param) -> bool {
-    matches!(p,Param::Enum(s) if s=="T")
+    matches!(p, Param::Enum(s) if s == "T")
 }
 fn finite(p: [f64; 3]) -> Result<[f32; 3]> {
     let p = p.map(|v| v as f32);

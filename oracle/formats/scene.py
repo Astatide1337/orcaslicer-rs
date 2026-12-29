@@ -1,4 +1,4 @@
-"""Compare embedded glTF GLB and ASCII FBX files, including transformed and damaged scenes."""
+"""Compare embedded glTF, GLB and ASCII FBX files, including transformed and damaged scenes."""
 import base64
 import json
 import random

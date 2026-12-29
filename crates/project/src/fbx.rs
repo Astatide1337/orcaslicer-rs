@@ -1,4 +1,4 @@
-//! ASCII FBX 7, single triangle mesh with a local translation and scale.
+//! AssimpImport.cpp geometry for ASCII FBX 7, single triangle mesh with a local translation and scale.
 //! Reject binary files, hierarchies, rotation and deformation.
 use super::*;
 
