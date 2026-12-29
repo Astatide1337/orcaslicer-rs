@@ -197,6 +197,9 @@ impl ModelVolume {
     pub fn is_model_part(&self) -> bool {
         self.kind == ModelVolumeType::ModelPart
     }
+    pub fn is_modifier(&self) -> bool {
+        self.kind == ModelVolumeType::ParameterModifier
+    }
 }
 
 /// ModelInstanceEPrintVolumeState in Model.hpp.

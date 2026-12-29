@@ -666,6 +666,7 @@ dependencies = [
  "orca-config",
  "orca-geometry",
  "orca-mesh",
+ "serde_json",
 ]
 
 [[package]]
