@@ -26,11 +26,26 @@ fn empty(v: &Json) -> bool {
 }
 impl AppConfig {
     pub fn load(path: &Path) -> Result<Self> {
-        match fs::read_to_string(path) {
-            Ok(text) => Self::parse(&text),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e.into()),
+        Self::load_with_backup(path, cfg!(windows))
+    }
+    fn load_with_backup(path: &Path, windows: bool) -> Result<Self> {
+        let bytes = match fs::read(path) {
+            Ok(v) => v,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) => return Err(e.into()),
+        };
+        let result = std::str::from_utf8(&bytes).map_err(Into::into).and_then(Self::parse);
+        if result.is_err() && windows {
+            let backup = path.with_added_extension("bak");
+            if let Ok(text) = fs::read_to_string(&backup)
+                && let Ok(config) = Self::parse(&text)
+                && config.checksum_valid
+            {
+                Self::write_locked(path, text.as_bytes(), false)?;
+                return Ok(config);
+            }
         }
+        result
     }
     pub fn parse(text: &str) -> Result<Self> {
         let text = text.trim_start_matches('\u{feff}');
@@ -49,6 +64,7 @@ impl AppConfig {
                 return Err(format!("invalid {key} section").into());
             }
         }
+        normalize_sections(&mut settings)?;
         if let Some(extras) = settings.get_mut("extras").and_then(Json::as_object_mut) {
             let printer = extras.remove("physical_printer");
             if extras.is_empty() {
@@ -168,8 +184,109 @@ impl AppConfig {
         Ok(format!("{body}\n{suffix}"))
     }
     pub fn save(&self, path: &Path) -> Result<()> {
-        collection::write_atomic(path, self.encode(cfg!(windows))?.as_bytes())
+        Self::write_locked(path, self.encode(cfg!(windows))?.as_bytes(), cfg!(windows))
     }
+    fn write_locked(path: &Path, bytes: &[u8], backup: bool) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let lock = fs::File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(path.with_added_extension("lock"))?;
+        lock.lock()?;
+        collection::write_atomic(path, bytes)?;
+        if backup {
+            collection::write_atomic(&path.with_added_extension("bak"), bytes)?
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn windows_backup_recovery() -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("orca-settings-{}", Uuid::new_v4()));
+    let path = dir.join("OrcaSlicer.conf");
+    let text = AppConfig::default().encode(true)?;
+    AppConfig::write_locked(&path, text.as_bytes(), true)?;
+    fs::write(&path, "{")?;
+    assert!(AppConfig::load_with_backup(&path, true)?.checksum_valid);
+    assert_eq!(fs::read_to_string(&path)?, text);
+    fs::write(&path, "{")?;
+    fs::write(path.with_added_extension("bak"), text.replace("OrcaSlicer", "changed"))?;
+    assert!(AppConfig::load_with_backup(&path, true).is_err());
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+// AppConfig.cpp AppConfig::load/save. Calibration caches are floats promoted
+// back to doubles by nlohmann::json. Preserve that rounding on both reads.
+fn normalize_sections(settings: &mut Json) -> Result<()> {
+    use serde_json::json;
+    let sections = settings.as_object_mut().ok_or("invalid configuration")?;
+    sections.retain(|name, section| {
+        if matches!(name.as_str(), "models" | "orca_presets" | "filaments" | "presets" | "calis" | "local_machines") {
+            return true;
+        }
+        let Some(fields) = section.as_object_mut() else { return false };
+        fields.retain(|key, value| {
+            if name == "app"
+                && matches!(
+                    key.as_str(),
+                    "filament_presets" | "filament_colors" | "filament_multi_colors" | "filament_color_types"
+                )
+            {
+                return value.as_array().is_some_and(|v| !v.is_empty());
+            }
+            if let Some("true" | "false") = value.as_str() {
+                *value = Json::Bool(value == "true")
+            }
+            value.is_boolean() || value.is_string()
+        });
+        !name.is_empty() && (!fields.is_empty() || matches!(name.as_str(), "app" | "print"))
+    });
+    if let Some(machines) = sections.get_mut("local_machines").and_then(Json::as_object_mut) {
+        for (id, m) in machines {
+            let ip = field(m, "dev_ip");
+            let mut agent = field(m, "printer_agent_id");
+            if agent.is_empty() && id != ip && !id.contains(['.', ':']) {
+                agent = "bbl"
+            }
+            let mut machine = json!({"dev_name":field(m,"dev_name"),"dev_ip":ip,"printer_type":field(m,"printer_type"),"printer_agent_id":agent,"access_code":field(m,"access_code")});
+            for key in ["model_code", "ca_file"] {
+                if !field(m, key).is_empty() {
+                    machine[key] = m[key].clone()
+                }
+            }
+            *m = machine;
+        }
+    }
+    if let Some(calis) = sections.get_mut("calis").and_then(Json::as_array_mut) {
+        for item in calis {
+            let mut record = json!({"dev_id":field(item,"dev_id"),"flow_ratio":item["flow_ratio"].as_f64().unwrap_or_default() as f32 as f64,
+                "cali_finished":i32::from(item["cali_finished"].as_i64()!=Some(0)),
+                "cache_flow_rate_calibration_type":item["cache_flow_rate_calibration_type"].as_i64().unwrap_or_default()});
+            if let Some(presets) = item["presets"].as_array().filter(|v| !v.is_empty()) {
+                let mut saved = vec![];
+                for p in presets {
+                    let mut preset = json!({"nozzle_sn":field(p,"nozzle_sn"),"filament_id":field(p,"filament_id"),"setting_id":field(p,"setting_id"),"name":field(p,"name"),"nozzle_diameter":p["nozzle_diameter"].as_f64().ok_or("missing nozzle diameter")? as f32 as f64});
+                    for key in ["tray_id", "extruder_id", "nozzle_volume_type", "bed_type", "nozzle_pos_id"] {
+                        preset[key] = json!(p[key].as_i64().unwrap_or(if key == "nozzle_pos_id" { -1 } else { 0 }));
+                    }
+                    saved.push(preset);
+                }
+                record["presets"] = Json::Array(saved);
+            }
+            *item = record;
+        }
+    }
+    sections.retain(|name, section| {
+        !matches!(name.as_str(), "local_machines" | "calis")
+            || section.as_array().is_some_and(|v| !v.is_empty())
+            || section.as_object().is_some_and(|v| !v.is_empty())
+    });
+    Ok(())
 }
 
 #[test]
