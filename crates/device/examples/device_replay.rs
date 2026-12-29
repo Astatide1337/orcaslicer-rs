@@ -20,6 +20,56 @@ impl Transport for Probe {
 }
 
 fn replay(input: Value) -> Value {
+    if let Some(steps) = input["pa_history"].as_array() {
+        use orca_device::{NozzleFlow, PaHistoryQuery};
+        let mut device = Device { id: "mock".into(), mode: ConnectionMode::Lan, status: MachineStatus::default() };
+        let mut probe = Probe::default();
+        let mut sequence = input["sequence"].as_i64().unwrap_or_default() as i32;
+        let mut results = Vec::new();
+        for step in steps {
+            if let Some(query) = step.get("query") {
+                let flows =
+                    [NozzleFlow::Standard, NozzleFlow::HighFlow, NozzleFlow::TpuHighFlow, NozzleFlow::E3dHighFlow];
+                device
+                    .request_pa_history(
+                        &mut probe,
+                        &mut sequence,
+                        PaHistoryQuery {
+                            nozzle_diameter: query["diameter"].as_f64().unwrap() as f32,
+                            filament_id: query["filament"].as_str().unwrap().into(),
+                            extruder_id: query["extruder"].as_i64().map(|value| value as i32),
+                            nozzle_flow: query["flow"].as_u64().map(|value| flows[value as usize]),
+                            rack_nozzle: query["position"]
+                                .as_u64()
+                                .map(|position| (position as u32, query["serial"].as_str().unwrap_or_default().into())),
+                        },
+                    )
+                    .unwrap();
+            } else if step.get("reset").is_some() {
+                device.status.calibration.reset_pa_history();
+            } else {
+                let mut report = step.clone();
+                report["command"] = json!("extrusion_cali_get");
+                device.status.apply(&json!({"print":report}).to_string()).unwrap();
+            }
+            let calibration = &device.status.calibration;
+            let rows: Vec<_> = calibration
+                .pa_history
+                .iter()
+                .map(|row| {
+                    let mut value = json!(row);
+                    for (key, number) in
+                        [("nozzle_diameter", row.nozzle_diameter), ("k_value", row.k_value), ("n_coef", row.n_coef)]
+                    {
+                        value[key] = json!(f64::from(number));
+                    }
+                    value
+                })
+                .collect();
+            results.push(json!([calibration.pa_history_status, rows]));
+        }
+        return json!({"results":results,"commands":probe.0});
+    }
     if let Some(steps) = input["upgrade"].as_array() {
         let mut device = MachineStatus::default();
         device.lan_mode = input["lan"].as_bool().unwrap_or_default();
@@ -128,6 +178,26 @@ fn replay(input: Value) -> Value {
             "fan" => Command::Fan { index: int(1), speed: int(2), legacy: command[3].as_bool().unwrap() },
             "snapshot" => Command::RequestSnapshot,
             "clear_error" => Command::ClearPrintError { subtask_id: command[1].as_str().unwrap().into(), code: int(2) },
+            "dry_stop" => Command::StopAmsDrying,
+            "filament" => Command::SetAmsFilament(orca_device::AmsFilamentSettings {
+                ams_id: int(1),
+                slot_id: int(2),
+                filament_id: command[3].as_str().unwrap().into(),
+                setting_id: command[4].as_str().unwrap().into(),
+                color: command[5].as_str().unwrap().into(),
+                material: command[6].as_str().unwrap().into(),
+                nozzle_temp_min: int(7),
+                nozzle_temp_max: int(8),
+                colors: serde_json::from_value(command[9].clone()).unwrap(),
+                color_type: int(10),
+            }),
+            "upgrade_confirm" => Command::ConfirmUpgrade,
+            "consistency_confirm" => Command::ConfirmFirmwareConsistency,
+            "upgrade_start" => Command::StartFirmwareUpgrade {
+                url: command[1].as_str().unwrap().into(),
+                module: command[2].as_str().unwrap().into(),
+                version: command[3].as_str().unwrap().into(),
+            },
             "version" => Command::GetVersion,
             "access" => Command::GetAccessCode,
             other => panic!("Unknown command {other}"),

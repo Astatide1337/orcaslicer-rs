@@ -115,7 +115,11 @@ def cases(seed, count):
         yield {"sequence":rng.randrange(1 << 30), "messages":reports, "mapping":mapping, "model":rng.choice(["BL-P001","C12","N2S","O1D"]), "firmware":"01.08.00.00",
                "commands":[["pause"], ["resume"], ["stop"], ["cancel",f"é 漢 \"{i}"], ["skip",[i,42]],
                            ["buzzer"], ["nozzle",i % 2,rng.randrange(180,290)], ["refresh"],
-                           ["chamber",rng.randrange(100)], ["speed",rng.randrange(1,5)], ["record",i % 2 == 0],
+                           ["chamber",rng.randrange(100)], ["speed",rng.randrange(1,5)], ["dry_stop"],
+                           ["filament", rng.choice([0,1,7,128,254,255]), rng.randrange(4), f"材質{i}",
+                            f"filament-{i}", "F123ABFF", rng.choice(["PLA","PETG","ABS"]), 180, 240,
+                            ["123456FF", "ABCDEF00"] if i % 2 == 0 else [], i % 3],
+                           ["upgrade_confirm"], ["consistency_confirm"], ["upgrade_start",f"http://127.0.0.1/firmware-{i}",rng.choice(["ota","ams","mc"]),f"01.00.{i:02}.01"], ["record",i % 2 == 0],
                            ["timelapse",i % 3 == 1], ["resolution",rng.choice(["720p","1080p"])],
                            ["fan",i % 3,rng.randrange(255),i % 2 == 1], ["light",i % 2 == 1], ["snapshot"],
                            ["clear_error",f"job-{i}",0x07ffc010], ["version"], ["access"]],
@@ -123,6 +127,21 @@ def cases(seed, count):
                             "dev_type":"BL-P001", "dev_signal":"-42", "bind_state":"bound",
                             "connect_type":rng.choice(["farm","lan","cloud"]),
                             **({"ssdp_version":"2", "sec_link":"secure"} if i % 2 else {})}}
+
+    for i in range(20):
+        query = {"filament": f"測試 {i}", "diameter": rng.choice([0.2, 0.4, 0.6, 0.8, 0.5992, 0.41])}
+        if i % 2 == 0:
+            query.update(position=i, serial=f"nozzle-{i}", extruder=i % 2)
+        if i % 3:
+            query["flow"] = i % 4
+        reply = {"filaments": [{"name": query["filament"], "k_value": rng.choice([0, 0.024, "0.062", 10, 10.1, -1]),
+                                 "nozzle_id": rng.choice(["HS00-0.4", "HU00-0.4", "HB00-0.4", "HH00-0.4"]),
+                                 "nozzle_pos": i, "nozzle_sn": f"nozzle-{i}"}],
+                 "nozzle_diameter": rng.choice(["0.4", 0.6])}
+        if i % 3 == 0:
+            reply.update(result="fail", reason="printer rejected query")
+        yield {"sequence": rng.randrange(1 << 30), "pa_history": [
+            reply, {"query": query}, reply, {"filaments": []}, {"reset": True}, reply]}
 
 
 def run(binary, inputs):
@@ -151,7 +170,7 @@ def main():
         assert left == right, (i, inputs[i], left, right)
     if args.record:
         assert args.reference
-        args.record.write_text(json.dumps(list(zip(inputs[:3] + inputs[12:15] + inputs[24:27] + inputs[36:39] + inputs[56:59] + inputs[68:71], expected[:3] + expected[12:15] + expected[24:27] + expected[36:39] + expected[56:59] + expected[68:71], strict=True)), ensure_ascii=False) + "\n")
+        args.record.write_text(json.dumps(list(zip(inputs[:3] + inputs[12:15] + inputs[24:27] + inputs[36:39] + inputs[56:59] + inputs[68:71] + inputs[-4:], expected[:3] + expected[12:15] + expected[24:27] + expected[36:39] + expected[56:59] + expected[68:71] + expected[-4:], strict=True)), ensure_ascii=False) + "\n")
     print(f"{len(inputs)}/{len(inputs)} device sequences matched")
 
 
