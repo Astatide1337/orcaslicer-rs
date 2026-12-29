@@ -241,8 +241,8 @@ src/libslic3r/Format/AMF.cpp	1405	partial	crates/project	oracle/formats/archives
 src/libslic3r/Format/AMF.hpp	20	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/AssembleList.cpp	211	partial	crates/project,crates/cli	oracle/cli/assembly.py
 src/libslic3r/Format/AssembleList.hpp	60	partial	crates/project,crates/cli	oracle/cli/assembly.py
-src/libslic3r/Format/AssimpImport.cpp	336	todo		
-src/libslic3r/Format/AssimpImport.hpp	11	todo		
+src/libslic3r/Format/AssimpImport.cpp	336	partial	crates/project	oracle/formats/scene.py
+src/libslic3r/Format/AssimpImport.hpp	11	partial	crates/project	oracle/formats/scene.py
 src/libslic3r/Format/DRC.cpp	192	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/DRC.hpp	26	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ModelIO.hpp	21	todo		
@@ -253,8 +253,8 @@ src/libslic3r/Format/ProjectStrategy.hpp	78	todo
 src/libslic3r/Format/ResourcePathUtils.hpp	243	todo		
 src/libslic3r/Format/SL1.cpp	543	partial	crates/sla/src/lib.rs,crates/sla/src/archive.rs	oracle/sla/run.sh,oracle/sla/stats.sh
 src/libslic3r/Format/SL1.hpp	73	todo		
-src/libslic3r/Format/STEP.cpp	793	todo		
-src/libslic3r/Format/STEP.hpp	133	todo		
+src/libslic3r/Format/STEP.cpp	793	partial	crates/project	oracle/formats/tessellation.py,oracle/formats/planar.py
+src/libslic3r/Format/STEP.hpp	133	partial	crates/project	oracle/formats/tessellation.py,oracle/formats/planar.py
 src/libslic3r/Format/STL.cpp	65	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/STL.hpp	21	partial	crates/project	oracle/formats/archives.py
 src/libslic3r/Format/ZipperArchiveImport.cpp	156	partial	crates/project	oracle/formats/archives.py
@@ -1198,8 +1198,8 @@ src/slic3r/GUI/PartPlate.hpp	1204	partial	crates/plates	oracle/plates/run.sh
 src/slic3r/GUI/PartSkipCommon.hpp	20	todo		
 src/slic3r/GUI/PartSkipDialog.cpp	1035	todo		
 src/slic3r/GUI/PartSkipDialog.hpp	173	todo		
-src/slic3r/GUI/PhysicalPrinterDialog.cpp	847	todo		
-src/slic3r/GUI/PhysicalPrinterDialog.hpp	82	todo		
+src/slic3r/GUI/PhysicalPrinterDialog.cpp	847	partial	crates/gui/src/send.rs	oracle/gui/tables.py
+src/slic3r/GUI/PhysicalPrinterDialog.hpp	82	partial	crates/gui/src/send.rs	oracle/gui/tables.py
 src/slic3r/GUI/PlateSettingsDialog.cpp	770	todo		
 src/slic3r/GUI/PlateSettingsDialog.hpp	212	todo		
 src/slic3r/GUI/Plater.cpp	24356	partial	crates/gui,crates/calibration/src/setup.rs,crates/calibration/src/flow.rs,crates/calibration/src/belt.rs	oracle/gui/tables.py,cargo test -p orca-gui; oracle/calibration/compare.py DIR 9200 3 --extended
@@ -1232,8 +1232,8 @@ src/slic3r/GUI/PresetHints.cpp	318	todo
 src/slic3r/GUI/PresetHints.hpp	37	todo		
 src/slic3r/GUI/PrimitiveSizeDialog.cpp	169	todo		
 src/slic3r/GUI/PrimitiveSizeDialog.hpp	50	todo		
-src/slic3r/GUI/PrintHostDialogs.cpp	2289	todo		
-src/slic3r/GUI/PrintHostDialogs.hpp	315	todo		
+src/slic3r/GUI/PrintHostDialogs.cpp	2289	partial	crates/gui/src/send.rs	oracle/gui/tables.py
+src/slic3r/GUI/PrintHostDialogs.hpp	315	partial	crates/gui/src/send.rs	oracle/gui/tables.py
 src/slic3r/GUI/PrintOptionsDialog.cpp	1913	todo		
 src/slic3r/GUI/PrintOptionsDialog.hpp	227	todo		
 src/slic3r/GUI/Printer/BambuTunnel.h	160	todo		
@@ -1241,8 +1241,8 @@ src/slic3r/GUI/Printer/PrinterFileSystem.cpp	1910	todo
 src/slic3r/GUI/Printer/PrinterFileSystem.h	417	todo		
 src/slic3r/GUI/PrinterCloudAuthDialog.cpp	119	todo		
 src/slic3r/GUI/PrinterCloudAuthDialog.hpp	55	todo		
-src/slic3r/GUI/PrinterWebView.cpp	393	todo		
-src/slic3r/GUI/PrinterWebView.hpp	85	todo		
+src/slic3r/GUI/PrinterWebView.cpp	393	partial	crates/gui/src/send.rs	oracle/gui/tables.py
+src/slic3r/GUI/PrinterWebView.hpp	85	partial	crates/gui/src/send.rs	oracle/gui/tables.py
 src/slic3r/GUI/PrinterWebViewHandler.cpp	333	todo		
 src/slic3r/GUI/PrinterWebViewHandler.hpp	38	todo		
 src/slic3r/GUI/PrivacyUpdateDialog.cpp	211	todo		
