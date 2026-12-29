@@ -17,6 +17,7 @@ mod filaments;
 mod files;
 mod gcode_dialog;
 mod gizmo;
+mod help;
 mod import;
 mod job;
 mod layers;
@@ -47,6 +48,7 @@ mod preset_dialogs;
 mod preview;
 mod profiles;
 mod publish;
+mod release_dialogs;
 mod render;
 mod rules;
 mod scene;
@@ -170,6 +172,7 @@ struct App {
     #[cfg(unix)]
     control: Option<mcp::Server>,
     requests: links::Requests,
+    help: help::Help,
     root: PathBuf,
     icons: HashMap<String, ImageSource<'static>>,
     languages: Vec<(&'static str, &'static str)>,
@@ -209,6 +212,7 @@ impl App {
             #[cfg(unix)]
             control: None,
             requests: Default::default(),
+            help: Default::default(),
             root: root.to_owned(),
             icons: Default::default(),
             languages,
@@ -462,7 +466,7 @@ impl App {
             "print_plate" if self.monitor.is_some() => self.device(ctx),
             "print_plate" => self.print(),
             "quit" => self.request(files::Next::Close, ctx),
-            "new_project" => self.request(files::Next::New, ctx),
+            "new_project" => self.confirm_new_project(ctx),
             "search" => {
                 self.home = false;
                 self.settings.focus_search = true;
@@ -568,6 +572,7 @@ impl App {
                         self.desktop.integration = true;
                         ui.close();
                     }
+                    self.help_menu(ui);
                     if ui.button(self.tr("Check for Updates")).clicked() {
                         self.update_check();
                         ui.close();
@@ -717,6 +722,10 @@ impl App {
                         )
                         .clicked()
                     {
+                        if name == "Prepare" && self.preview.external() {
+                            self.confirm_new_project(ctx);
+                            continue;
+                        }
                         if name == "Device" {
                             self.device(ctx);
                             continue;
@@ -882,6 +891,7 @@ impl App {
         self.desktop_frame(ctx);
         self.plugin_dialog(ctx);
         self.poll_requests(ctx);
+        self.help_dialogs(ctx);
         if !self.home && !self.preview.external() && !self.prepare.collapsed {
             self.side(ctx);
         }

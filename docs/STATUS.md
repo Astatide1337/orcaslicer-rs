@@ -20,6 +20,8 @@ Search finds settings across presets, plates, objects and parts. The parameter t
 
 Prepare opens STL, OLTP, OBJ, 3MF, STEP, SVG, AMF, Draco, FBX, GLB and glTF models through the file picker or drop target. ZIP selection stages model files and relative resources. STEP exposes deflection and compound splitting. OBJ and scene colors can be mapped to existing or new physical filaments, or skipped. Texture smoothing, mixed-filament decomposition, repair prompts and the interactive import preview remain open.
 
+Help opens Troubleshoot Center and Check for Updates. Troubleshoot Center copies local system details, exports the loaded-profile overview and packages session or stored logs locally. Check for Updates fetches release notes on click, respects the stable-only preference and opens the release page on a second click. Leaving an external G-code preview for a new project and stopping a print use confirmations from ReleaseNote.cpp. Run `ORCA_GUI_HELP=1 python3 oracle/gui/flow.py SCREENSHOT_DIRECTORY` to check exports and application update notes under Xvfb with a loopback release server. The telemetry prompt has no caller in the pinned source. Cache cleanup rebuilds bundled profiles and requires a manual restart. Firmware release notes, networking plug-in OTA and cloud confirmations remain open.
+
 ### Prepare shortcuts
 
 The unimplemented shortcut ID is `mouse3d_settings`. F5 opens the configured Device page or printer web address. The table has no default key for the eight `go_to_*` actions. Speed Dial can open Home, Prepare and Preview. It cannot open Design, Device, Multi-device, Project or Calibration. Preview handles its layer, move and G-code keys separately.

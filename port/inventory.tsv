@@ -1263,8 +1263,8 @@ src/slic3r/GUI/RammingChart.cpp	346	todo
 src/slic3r/GUI/RammingChart.hpp	127	todo		
 src/slic3r/GUI/RecenterDialog.cpp	178	todo		
 src/slic3r/GUI/RecenterDialog.hpp	46	todo		
-src/slic3r/GUI/ReleaseNote.cpp	2313	todo		
-src/slic3r/GUI/ReleaseNote.hpp	394	todo		
+src/slic3r/GUI/ReleaseNote.cpp	2313	partial	crates/gui/src/release_dialogs.rs	ORCA_GUI_HELP=1 python3 oracle/gui/flow.py; application update notes, external Preview and print-stop confirmations. Firmware notes and networking plug-in OTA require vendor backends. PrintErrorDialog na: no constructor call outside its definition.
+src/slic3r/GUI/ReleaseNote.hpp	394	partial	crates/gui/src/release_dialogs.rs	ReleaseNote.cpp coverage; PrintErrorDialog na: no constructor call. InputIpAddressDialog has upstream callers and is outside the Help port.
 src/slic3r/GUI/RemovableDriveManager.cpp	567	todo		
 src/slic3r/GUI/RemovableDriveManager.hpp	145	todo		
 src/slic3r/GUI/RemovableDriveManagerMM.h	12	todo		
@@ -1289,8 +1289,8 @@ src/slic3r/GUI/Selection.cpp	3465	partial	crates/gui	oracle/gui/tables.py,cargo 
 src/slic3r/GUI/Selection.hpp	489	todo		
 src/slic3r/GUI/SendMultiMachinePage.cpp	1796	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/SendMultiMachinePage.hpp	226	partial	crates/gui/src/device/multi.rs	oracle/gui/tables.py,oracle/gui/flow.py
-src/slic3r/GUI/SendSystemInfoDialog.cpp	832	todo		
-src/slic3r/GUI/SendSystemInfoDialog.hpp	14	todo		
+src/slic3r/GUI/SendSystemInfoDialog.cpp	832	na	Codex	The only constructor call is in show_send_system_info_dialog_if_needed, which has no caller in pinned src.
+src/slic3r/GUI/SendSystemInfoDialog.hpp	14	na	Codex	Declares show_send_system_info_dialog_if_needed, which has no caller in pinned src.
 src/slic3r/GUI/SendToPrinter.cpp	2098	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/SendToPrinter.hpp	243	partial	crates/gui/src/device/controls.rs	oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/SequentialPrintClearance.hpp	63	todo		
@@ -1339,8 +1339,8 @@ src/slic3r/GUI/ThermalPreconditioningDialog.cpp	129	todo
 src/slic3r/GUI/ThermalPreconditioningDialog.hpp	49	todo		
 src/slic3r/GUI/TickCode.cpp	212	todo		
 src/slic3r/GUI/TickCode.hpp	62	todo		
-src/slic3r/GUI/TroubleshootDialog.cpp	1493	todo		
-src/slic3r/GUI/TroubleshootDialog.hpp	216	todo		
+src/slic3r/GUI/TroubleshootDialog.cpp	1493	partial	crates/gui/src/help.rs	ORCA_GUI_HELP=1 python3 oracle/gui/flow.py; profile JSON, local ZIP and Help actions. Cache is rebuilt from bundled profiles and requires manual restart. Hardware details use native renderer and current monitor.
+src/slic3r/GUI/TroubleshootDialog.hpp	216	partial	crates/gui/src/help.rs	TroubleshootDialog.cpp coverage.
 src/slic3r/GUI/UVEditorCanvas.cpp	2309	partial	crates/gui/src/painting/uv_editor.rs	cargo test -p orca-gui edit_cube_and_bake
 src/slic3r/GUI/UVEditorCanvas.hpp	460	partial	crates/gui/src/painting/uv_editor.rs	cargo test -p orca-gui edit_cube_and_bake
 src/slic3r/GUI/UnsavedChangesDialog.cpp	2649	partial	crates/gui/src/profiles.rs	oracle/gui/tables.py,crates/gui/src/preset_dialogs/tests.rs

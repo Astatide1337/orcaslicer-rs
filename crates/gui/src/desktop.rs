@@ -112,6 +112,9 @@ impl Desktop {
         self.log("OrcaSlicer started");
         Ok(true)
     }
+    pub fn session_logs(&self) -> Vec<PathBuf> {
+        self.log.as_ref().map_or_else(Vec::new, crate::logging::Log::paths)
+    }
     pub fn log(&mut self, event: &str) {
         self.record("info", event)
     }

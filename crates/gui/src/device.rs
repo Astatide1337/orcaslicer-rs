@@ -421,20 +421,7 @@ impl Monitor {
             }
         }
         if self.stop {
-            let mut open = running;
-            Window::new(cat.tr("Stop")).collapsible(false).open(&mut open).show(ui.ctx(), |ui| {
-                ui.label(cat.tr("Are you sure you want to stop this print?"));
-                ui.horizontal(|ui| {
-                    if ui.button(cat.tr("Stop")).clicked() {
-                        cmd = Some(Command::Stop);
-                        self.stop = false;
-                    }
-                    if ui.button(cat.tr("Cancel")).clicked() {
-                        self.stop = false;
-                    }
-                });
-            });
-            self.stop &= open;
+            self.stop = release_dialogs::cancel_print(ui.ctx(), cat, running, &mut cmd);
         }
         if let Some(target) = bed
             && let Some(agent) = &mut self.link.agent
