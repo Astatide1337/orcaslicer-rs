@@ -72,7 +72,10 @@ impl App {
             );
         }
         let m = cam.matrix(V2::new(rect.width(), rect.height()));
-        if let Some(brush) = &self.prepare.brush {
+        if let Some(brush) = &mut self.prepare.brush {
+            if !r.dragged() || r.drag_started() {
+                brush.previous = None;
+            }
             if (r.clicked()
                 || r.secondary_clicked()
                 || r.dragged_by(PointerButton::Primary)
@@ -80,14 +83,19 @@ impl App {
                 && let Some(pos) = r.interact_pointer_pos()
             {
                 let p = (pos - rect.center()) / rect.size();
-                if let Some(hit) = painting::hit(scene, m, V2::new(2. * p.x, -2. * p.y))
+                if let Some(hit) = painting::section_hit(scene, m, V2::new(2. * p.x, -2. * p.y), brush.section)
                     && scene.selected.contains(&hit.object)
                 {
                     let erase = ui.input(|i| i.modifiers.shift);
                     let secondary = r.secondary_clicked() || r.dragged_by(PointerButton::Secondary);
                     if let Err(e) = self.editor.stroke(r.dragged(), |s| brush.apply(s, hit, erase, secondary)) {
                         self.message = e;
+                        brush.previous = None;
+                    } else {
+                        brush.previous = r.dragged().then_some(hit);
                     }
+                } else {
+                    brush.previous = None;
                 }
             }
         } else if self.prepare.window().is_none()
@@ -123,7 +131,7 @@ impl App {
                 )));
             }
             if let Some(view) = &self.view {
-                view.paint(rs, ui.painter(), rect, m);
+                view.paint(rs, ui.painter(), rect, m, self.prepare.brush.as_ref().and_then(|b| b.section));
             }
         }
         let project = |p| {

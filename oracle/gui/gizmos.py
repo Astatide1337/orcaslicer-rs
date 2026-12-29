@@ -70,3 +70,17 @@ for name,parts in rules.items():
         if part not in code:
             sys.exit(f'{name} activation condition changed: {part}')
 print(len(values),'control values and',len(rules),'activation predicates matched')
+
+painter = (src/'GLGizmoPainterBase.hpp').read_text()
+rust = (out.parent/'painting.rs').read_text()
+for key, field in [('m_cursor_radius','radius'), ('m_smart_fill_angle','angle'), ('m_triangle_splitting_enabled','split')]:
+    value = re.search(r'^            '+field+r': ([\w.]+),',rust,re.M)[1]
+    if initial(painter,key) != (value if value in ('true','false') else str(float(value))):
+        sys.exit(f'{key} differs from Rust')
+for name in ['SmartFillAngle','CursorRadius']:
+    lo,hi = [initial(painter,name+bound) for bound in ('Min','Max')]
+    if f'{lo}..={hi.rstrip("0")}' not in rust:
+        sys.exit(f'{name} range differs from Rust')
+if 'wxGetApp().filaments_cnt() > 1' not in (src/'GLGizmoMmuSegmentation.cpp').read_text():
+    sys.exit('Color Painting activation changed')
+print('Brush radius, smart fill angle, splitting and color selection checked')

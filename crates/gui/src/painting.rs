@@ -10,6 +10,12 @@ pub(super) struct Brush {
     pub kind: &'static str,
     radius: f32,
     state: u8,
+    pub previous: Option<Hit>,
+    pub section: Option<f32>,
+    angle: f32,
+    split: bool,
+    overhang: f32,
+    texture: Texture,
 }
 
 pub(super) fn facets(v: &ModelVolume, channel: Option<PaintChannel>) -> &FacetsAnnotation {
@@ -23,6 +29,7 @@ pub(super) fn facets(v: &ModelVolume, channel: Option<PaintChannel>) -> &FacetsA
         PaintChannel::FuzzySkin => &v.fuzzy_skin_facets,
     }
 }
+#[derive(Clone, Copy)]
 pub(super) struct Hit {
     pub object: usize,
     pub volume: usize,
@@ -32,6 +39,9 @@ pub(super) struct Hit {
     eye: Vec3,
 }
 pub(super) fn hit(scene: &scene::Scene, m: Mat4, p: V2) -> Option<Hit> {
+    section_hit(scene, m, p, None)
+}
+pub(super) fn section_hit(scene: &scene::Scene, m: Mat4, p: V2, section: Option<f32>) -> Option<Hit> {
     let mut nearest = 1.;
     let mut found = None;
     let inverse = m.inverse();
@@ -47,13 +57,17 @@ pub(super) fn hit(scene: &scene::Scene, m: Mat4, p: V2) -> Option<Hit> {
                     let (s, t) = (w.perp_dot(v) / d, u.perp_dot(w) / d);
                     let z = a.z + s * (b.z - a.z) + t * (c.z - a.z);
                     if s >= 0. && t >= 0. && s + t <= 1. && (0.0..nearest).contains(&z) {
+                        let world = inverse.project_point3(p.extend(z));
+                        if section.is_some_and(|height| world.z > height) {
+                            continue;
+                        }
                         nearest = z;
                         found = Some(Hit {
                             object,
                             volume,
                             instance,
                             facet,
-                            world: inverse.project_point3(p.extend(z)),
+                            world,
                             eye: inverse.project_point3(p.extend(0.)),
                         });
                     }
@@ -78,6 +92,12 @@ impl Brush {
             kind: "paint_tool_circle",
             radius: 1.,
             state: 1,
+            previous: None,
+            section: None,
+            angle: 30.,
+            split: true,
+            overhang: 0.,
+            texture: Texture::default(),
         }
     }
     pub fn apply(&self, s: &mut scene::Scene, h: Hit, erase: bool, secondary: bool) -> Result<(), String> {
@@ -85,9 +105,21 @@ impl Brush {
         let v = &mut o.volumes[h.volume];
         let transform = o.instances[h.instance].transform.compose(v.transform);
         let local = transform.inverse();
+        let end = local.transform_point_f32(h.world.to_array());
+        let prev = self.previous.filter(|p| {
+            p.object == h.object
+                && p.instance == h.instance
+                && p.volume == h.volume
+                && p.world != h.world
+                && matches!(self.kind, "paint_tool_sphere" | "paint_tool_circle")
+        });
+        let radius = self.radius;
         let tool = match self.kind {
+            "paint_tool_circle" if prev.is_some() => PaintTool::Capsule2D { radius, end },
+            "paint_tool_sphere" if prev.is_some() => PaintTool::Capsule3D { radius, end },
+            "smart_fill" => PaintTool::SmartFill(self.angle),
             "paint_tool_sphere" => PaintTool::Sphere(self.radius),
-            "paint_tool_fill" => PaintTool::Bucket { angle: 0., propagate: true },
+            "paint_tool_fill" => PaintTool::Bucket { angle: self.angle, propagate: true },
             "paint_tool_gap_fill" => PaintTool::GapFill(self.radius),
             "paint_tool_height_range" => PaintTool::HeightRange { z: h.world.z, height: self.radius },
             "paint_tool_triangle" => PaintTool::Bucket { angle: 0., propagate: false },
@@ -100,17 +132,21 @@ impl Brush {
         } else {
             self.state
         };
+        let h = prev.unwrap_or(h);
         let stroke = PaintStroke {
             tool,
             facet: h.facet,
             hit: local.transform_point_f32(h.world.to_array()),
             eye: local.transform_point_f32(h.eye.to_array()),
             transform,
-            clip: None,
+            clip: self.section.map(|z| {
+                let [a, b, c] = transform.linear()[2].map(|x| x as f32);
+                [a, b, c, z - transform.offset()[2] as f32]
+            }),
             state,
-            split: true,
+            split: self.split,
             partial: false,
-            highlight_degrees: 0.,
+            highlight_degrees: self.overhang,
             up: [0., 0., 1.],
         };
         if let Some(channel) = self.channel {
@@ -123,7 +159,58 @@ impl Brush {
     }
 }
 
-fn texture(s: &mut scene::Scene, png: &[u8], depth: f32) -> Result<(), String> {
+struct Texture {
+    projection: usize,
+    tile: usize,
+    scale: f32,
+    angle: f32,
+    offset: [f32; 2],
+    invert: bool,
+    midlevel: f32,
+    smoothing: f32,
+    options: orca_edit::texture::Options,
+}
+impl Default for Texture {
+    fn default() -> Self {
+        Self {
+            projection: 0,
+            tile: 1,
+            scale: 12.5,
+            angle: 0.,
+            offset: [0.; 2],
+            invert: false,
+            midlevel: 0.,
+            smoothing: 0.,
+            options: Default::default(),
+        }
+    }
+}
+impl Texture {
+    fn controls(&mut self, ui: &mut Ui) {
+        for (label, index, choices) in [
+            ("Projection", &mut self.projection, ["Triplanar", "Cylindrical", "Spherical"]),
+            ("Tiling", &mut self.tile, ["Off", "Repeat", "Mirror"]),
+        ] {
+            ComboBox::from_label(label).selected_text(choices[*index]).show_ui(ui, |ui| {
+                for (i, name) in choices.into_iter().enumerate() {
+                    ui.selectable_value(index, i, name);
+                }
+            });
+        }
+        ui.add(DragValue::new(&mut self.scale).speed(0.1).range(0.01..=10000.).prefix("Size ").suffix(" mm"));
+        ui.add(DragValue::new(&mut self.angle).prefix("Rotation ").suffix("°"));
+        for (v, prefix) in self.offset.iter_mut().zip(["Offset X ", "Y "]) {
+            ui.add(DragValue::new(v).speed(0.01).prefix(prefix));
+        }
+        ui.checkbox(&mut self.invert, "Invert");
+        ui.add(Slider::new(&mut self.midlevel, 0.0..=1.).text("Midlevel"));
+        ui.add(Slider::new(&mut self.smoothing, 0.0..=1.).text("Edge smoothing"));
+        ui.checkbox(&mut self.options.displace_border, "Displace border");
+        ui.add(DragValue::new(&mut self.options.smooth_iterations).range(0..=100).prefix("Smoothing iterations "));
+        ui.add(Slider::new(&mut self.options.smooth_strength, 0.0..=1.).text("Strength"));
+    }
+}
+fn texture(s: &mut scene::Scene, png: &[u8], depth: f32, settings: &Texture) -> Result<(), String> {
     use orca_edit::texture::{self, Blend, Layer, Projection, Tile};
     let i = *s.selected.first().ok_or("Select an object")?;
     let o = &mut s.model.objects[i];
@@ -133,20 +220,20 @@ fn texture(s: &mut scene::Scene, png: &[u8], depth: f32) -> Result<(), String> {
             continue;
         }
         let layer = Layer {
-            projection: Projection::Triplanar,
-            edge_smoothing: 0.,
+            projection: [Projection::Triplanar, Projection::Cylindrical, Projection::Spherical][settings.projection],
+            edge_smoothing: settings.smoothing,
             slot: 0,
             png,
             depth_mm: depth,
-            tile_mm: 12.5,
-            rotation_deg: 0.,
-            offset: [0.; 2],
-            invert: false,
-            midlevel: 0.,
-            tile: Tile::Repeat,
+            tile_mm: settings.scale,
+            rotation_deg: settings.angle,
+            offset: settings.offset,
+            invert: settings.invert,
+            midlevel: settings.midlevel,
+            tile: [Tile::Off, Tile::Repeat, Tile::Mirror][settings.tile],
             blend: Blend::Add,
         };
-        let mesh = texture::displace(v, &[layer], texture::Options::default(), |_| true)?;
+        let mesh = texture::displace(v, &[layer], settings.options, |_| true)?;
         if mesh.vertices() == v.mesh.vertices() {
             return Err("No vertices displaced".into());
         }
@@ -172,12 +259,49 @@ impl App {
             for (id, name, _) in shortcuts().filter(|r| r.0.starts_with("paint_tool_")) {
                 ui.selectable_value(&mut brush.kind, id, self.cat.tr(name));
             }
-            ui.add(DragValue::new(&mut brush.radius).range(0.1..=100.).speed(0.1).suffix(" mm"));
+            ui.selectable_value(&mut brush.kind, "smart_fill", self.cat.tr("Smart fill"));
+            match brush.kind {
+                "paint_tool_fill" | "smart_fill" => {
+                    ui.add(Slider::new(&mut brush.angle, 0.0..=90.).suffix("°"));
+                }
+                "paint_tool_triangle" => {}
+                "paint_tool_height_range" | "paint_tool_gap_fill" => {
+                    ui.add(
+                        DragValue::new(&mut brush.radius)
+                            .range(0.1..=100.)
+                            .speed(0.1)
+                            .suffix(if brush.kind == "paint_tool_gap_fill" { " mm²" } else { " mm" }),
+                    );
+                }
+                _ => {
+                    ui.add(DragValue::new(&mut brush.radius).range(0.4..=8.).speed(0.1).suffix(" mm"));
+                    ui.checkbox(&mut brush.split, self.cat.tr("Split triangles"));
+                }
+            }
+            if matches!(brush.channel, Some(PaintChannel::Support)) {
+                ui.add(
+                    DragValue::new(&mut brush.overhang)
+                        .range(0.0..=90.)
+                        .prefix(self.cat.tr("Overhang angle"))
+                        .suffix("°"),
+                );
+            }
+            if let Some(&i) = self.editor.scene.selected.first() {
+                let bounds = self.editor.scene.model.objects[i].bounding_box_exact();
+                let mut section = brush.section.is_some();
+                if ui.checkbox(&mut section, self.cat.tr("Section view")).changed() {
+                    brush.section = section.then_some(bounds.center()[2] as f32);
+                }
+                if let Some(height) = &mut brush.section {
+                    ui.add(Slider::new(height, bounds.min[2] as f32..=bounds.max[2] as f32).suffix(" mm"));
+                }
+            }
             if matches!(brush.channel, Some(PaintChannel::Colour)) {
                 let n = self.settings.bundle.as_ref().map_or(1, |b| b.filament_names.len()).clamp(1, 32) as u8;
                 ui.add(DragValue::new(&mut brush.state).range(1..=n).prefix(self.cat.tr("Filament")));
             }
             if brush.channel.is_none() {
+                ui.menu_button("Texture", |ui| brush.texture.controls(ui));
                 ui.add(
                     DragValue::new(&mut brush.depth)
                         .range(0.01..=10.)
@@ -189,10 +313,12 @@ impl App {
                     match dialog::pick("*.png *.PNG")
                         .and_then(|p| p.map(|p| std::fs::read(p).map_err(|e| e.to_string())).transpose())
                     {
-                        Ok(Some(bytes)) => match self.editor.edit(|s| texture(s, &bytes, brush.depth)) {
-                            Ok(()) => done = true,
-                            Err(e) => self.message = e,
-                        },
+                        Ok(Some(bytes)) => {
+                            match self.editor.edit(|s| texture(s, &bytes, brush.depth, &brush.texture)) {
+                                Ok(()) => done = true,
+                                Err(e) => self.message = e,
+                            }
+                        }
                         Ok(None) => {}
                         Err(e) => self.message = e,
                     }
@@ -222,7 +348,7 @@ mod tests {
         let mut image = resvg::tiny_skia::Pixmap::new(4, 4).unwrap();
         image.fill(resvg::tiny_skia::Color::WHITE);
         let png = image.encode_png().unwrap();
-        e.edit(|s| texture(s, &png, 0.4))?;
+        e.edit(|s| texture(s, &png, 0.4, &Texture::default()))?;
         assert_ne!(e.scene.model.objects[0].volumes[0].mesh.vertices(), original.vertices());
         e.command("undo")?;
         assert_eq!(e.scene.model.objects[0].volumes[0].mesh.vertices(), original.vertices());
@@ -250,6 +376,41 @@ mod tests {
             assert_eq!(painted, facets(&copy.scene.model.objects[0].volumes[0], brush.channel), "{tool}");
             e.command("undo")?;
             assert!(facets(&e.scene.model.objects[0].volumes[0], brush.channel).is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn section_and_drag() -> Result<(), String> {
+        let mut e = Editor::default();
+        e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
+        let mut cam = camera::Camera::default();
+        cam.view("view_top");
+        cam.target = Vec3::from_array(e.scene.model.bounding_box_exact().center().map(|v| v as f32));
+        cam.zoom = 10.;
+        let matrix = cam.matrix(V2::splat(400.));
+        let p = V2::new(-0.2, 0.07);
+        let front = hit(&e.scene, matrix, p).unwrap();
+        let back = section_hit(&e.scene, matrix, p, Some(cam.target.z)).unwrap();
+        assert!((front.world.z - back.world.z - 20.).abs() < 0.001);
+        let end = hit(&e.scene, matrix, V2::new(0.2, 0.07)).unwrap();
+        for kind in [
+            "paint_tool_circle",
+            "paint_tool_sphere",
+            "paint_tool_fill",
+            "smart_fill",
+            "paint_tool_triangle",
+            "paint_tool_height_range",
+        ] {
+            let mut brush = Brush::new("gizmo_seam");
+            brush.kind = kind;
+            e.stroke(true, |s| brush.apply(s, front, false, false))?;
+            brush.previous = Some(front);
+            e.stroke(true, |s| brush.apply(s, end, false, false))?;
+            e.end_drag();
+            assert!(!e.scene.model.objects[0].volumes[0].seam_facets.is_empty(), "{kind}");
+            e.command("undo")?;
+            assert!(e.scene.model.objects[0].volumes[0].seam_facets.is_empty(), "{kind}");
         }
         Ok(())
     }

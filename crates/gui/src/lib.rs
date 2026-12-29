@@ -282,7 +282,7 @@ impl App {
             || self.editor.enabled(id)
     }
     fn action(&mut self, id: &'static str, ctx: &Context) {
-        if id.starts_with("gizmo_") {
+        if id.starts_with("gizmo_") || matches!(id, "svg" | "simplify") {
             self.prepare.brush = None;
             if self.prepare.window().is_none_or(|g| g.id != id) {
                 self.prepare.operation = None;
@@ -301,7 +301,7 @@ impl App {
                     brush.kind = key;
                 }
             }
-            "gizmo_assembly" | "gizmo_mesh_boolean" | "gizmo_emboss" | "gizmo_cut" | "gizmo_flatten"
+            "gizmo_assembly" | "gizmo_mesh_boolean" | "svg" | "gizmo_emboss" | "gizmo_cut" | "gizmo_flatten"
             | "gizmo_brim_ears" => self.begin_operation(id),
             "speed_dial" => self.prepare.search = Some(String::new()),
             "show_wireframe" => {

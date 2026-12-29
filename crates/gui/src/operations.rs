@@ -9,7 +9,8 @@ pub(super) enum Operation {
     Assemble { planes: [Vec<orca_edit::Plane>; 2], selected: [usize; 2] },
     Text { value: String, font: PathBuf, size: f32, depth: f64, negative: bool },
     Window(Box<gizmo::Gizmo>),
-    Ears { radius: f32, detection: f32, angle: f32 },
+    Ears { radius: f32, detection: f32, angle: f32, xy: [f64; 2] },
+    Svg { file: PathBuf, depth: f64, negative: bool, scale: f64 },
 }
 
 impl Operation {
@@ -36,6 +37,7 @@ impl Operation {
                 Self::Face(faces)
             }
             id if gizmo::window(id) => Self::Window(Box::new(gizmo::Gizmo::new(id, s, i).ok_or("No editable volume")?)),
+            "svg" => Self::Svg { file: PathBuf::new(), depth: 1., negative: false, scale: 100. },
             "gizmo_brim_ears" => {
                 let nozzle = s
                     .config
@@ -49,7 +51,12 @@ impl Operation {
                     return Err("Missing first layer width".into());
                 };
                 let width = if width.percent { width.value * nozzle / 100. } else { width.value };
-                Self::Ears { radius: ((8. * width) as f32).clamp(0.1, 100.), detection: 1., angle: 125. }
+                Self::Ears {
+                    radius: ((8. * width) as f32).clamp(0.1, 100.),
+                    detection: 1.,
+                    angle: 125.,
+                    xy: obj.bounding_box_exact().center()[..2].try_into().unwrap(),
+                }
             }
             _ => return Err("Unknown tool".into()),
         })
@@ -137,7 +144,47 @@ impl Operation {
             }
             Self::Face(planes) => orca_edit::lay_on_face(obj, 0, planes[choice].normal)?,
             Self::Window(g) => return g.apply(s),
-            Self::Ears { radius, detection, angle } => {
+            Self::Svg { file, depth, negative, scale } => {
+                use orca_edit::emboss;
+                let data = std::fs::read(file).map_err(|e| e.to_string())?;
+                let paths = orca_geometry::union_ex(&emboss::svg_polygons(&data, 1000., 0.1, |_| true)?);
+                if paths.is_empty() {
+                    return Err("No filled outlines".into());
+                }
+                let factor = scale * 25.4 / 9600000.;
+                let matrix =
+                    orca_geometry::Transformation::from_linear([[factor, 0., 0.], [0., factor, 0.], [0., 0., 1.]]);
+                let mut mesh = emboss::polygons_to_model(&paths, matrix, [0., 0., depth + 0.01], |_, _| true)?;
+                let (lo, hi) = mesh.bounds();
+                let bounds = obj.bounding_box_exact();
+                let [x, y, _] = bounds.center();
+                let mut t = orca_geometry::Transformation::default();
+                t.set_offset([
+                    x - f64::from(lo[0] + hi[0]) * 0.5,
+                    y - f64::from(lo[1] + hi[1]) * 0.5,
+                    bounds.max[2] - if *negative { *depth } else { 0.01 },
+                ]);
+                mesh.transform(obj.instances[0].transform.inverse().compose(t), true);
+                let kind = if *negative {
+                    orca_model::ModelVolumeType::NegativeVolume
+                } else {
+                    orca_model::ModelVolumeType::ModelPart
+                };
+                obj.add_volume(mesh, kind).name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            }
+            Self::Ears { radius, detection, angle, xy } => {
+                if choice == 2 {
+                    let pos =
+                        obj.instances[0].transform.inverse().transform_point([xy[0], xy[1], 0.]).map(|x| x as f32);
+                    if !orca_edit::add_brim_ear(obj, orca_model::BrimPoint { pos, head_front_radius: *radius }) {
+                        return Err("Point already exists".into());
+                    }
+                    return Ok(());
+                }
+                if choice >= 3 {
+                    obj.brim_points.remove(choice - 3);
+                    return Ok(());
+                }
                 if choice == 0 {
                     obj.brim_points.clear();
                 } else {
@@ -252,11 +299,44 @@ impl App {
                     });
                 }
                 Operation::Window(_) => unreachable!(),
-                Operation::Ears { radius, detection, angle } => {
+                Operation::Svg { file, depth, negative, scale } => {
+                    ui.heading(tr("SVG"));
+                    if ui.button(if file.is_file() { file.display().to_string() } else { tr("Load SVG") }).clicked() {
+                        match dialog::pick("*.svg *.SVG") {
+                            Ok(Some(path)) => *file = path,
+                            Err(e) => self.message = e,
+                            _ => {}
+                        }
+                    }
+                    ui.add(DragValue::new(scale).range(0.01..=10000.).prefix(tr("Scale")).suffix("%"));
+                    ui.add(DragValue::new(depth).speed(0.1).range(0.01..=100.).prefix(tr("Depth")).suffix(" mm"));
+                    ui.checkbox(negative, tr("Engrave"));
+                    if ui.add_enabled(file.is_file(), Button::new(tr("Apply"))).clicked() {
+                        selected = Some(0);
+                    }
+                }
+                Operation::Ears { radius, detection, angle, xy } => {
                     ui.heading(tr("Brim ears"));
                     ui.add(Slider::new(radius, 0.1..=100.).text(tr("Radius")).suffix(" mm"));
                     ui.add(Slider::new(detection, 0.0..=100.).text(tr("Detection radius")).suffix(" mm"));
                     ui.add(Slider::new(angle, 0.0..=180.).text(tr("Max angle")).suffix("°"));
+                    ui.horizontal(|ui| {
+                        for (v, label) in xy.iter_mut().zip(["X ", "Y "]) {
+                            ui.add(DragValue::new(v).speed(0.1).prefix(label).suffix(" mm"));
+                        }
+                        if ui.button(tr("Add point")).clicked() {
+                            selected = Some(2);
+                        }
+                    });
+                    let obj = &self.editor.scene.model.objects[i];
+                    ScrollArea::vertical().max_height(140.).show(ui, |ui| {
+                        for (j, p) in obj.brim_points.iter().enumerate() {
+                            let [x, y, _] = obj.instances[0].transform.transform_point_f32(p.pos);
+                            if ui.button(format!("{} ({x:.2}, {y:.2})", tr("Remove"))).clicked() {
+                                selected = Some(j + 3);
+                            }
+                        }
+                    });
                     if ui.button(tr("Auto-generate points")).clicked() {
                         selected = Some(1);
                     }
@@ -380,6 +460,34 @@ mod tests {
             assert_eq!(e.scene.model.bounding_box_exact(), bounds);
             assert!(e.scene.model.objects[0].brim_points.is_empty());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn svg_and_manual_ears() -> Result<(), String> {
+        let mut e = Editor::default();
+        e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(),br#"<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><path d="M0 0L96 0L96 96L0 96Z"/></svg>"#).unwrap();
+        for negative in [false, true] {
+            let op = Operation::Svg { file: file.path().into(), scale: 50., depth: 1., negative };
+            e.edit(|s| op.apply(s, 0, 0))?;
+            let part = &e.scene.model.objects[0].volumes[1];
+            assert_eq!(part.is_model_part(), !negative);
+            let (min, max) = part.mesh.bounds();
+            assert!((max[0] - min[0] - 12.7).abs() < 0.001);
+            e.command("undo")?;
+            assert_eq!(e.scene.model.objects[0].volumes.len(), 1);
+        }
+        let op = Operation::new("gizmo_brim_ears", &e.scene, 0)?;
+        e.edit(|s| op.apply(s, 0, 2))?;
+        assert!(e.edit(|s| op.apply(s, 0, 2)).is_err());
+        e.edit(|s| op.apply(s, 0, 3))?;
+        assert!(e.scene.model.objects[0].brim_points.is_empty());
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects[0].brim_points.len(), 1);
+        e.command("undo")?;
+        assert!(e.scene.model.objects[0].brim_points.is_empty());
         Ok(())
     }
 }

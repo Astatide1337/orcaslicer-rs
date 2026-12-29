@@ -543,20 +543,17 @@ impl App {
         };
         match id {
             "gizmo_move" | "gizmo_rotate" | "gizmo_scale" => true,
-            "gizmo_flatten"
-            | "gizmo_brim_ears"
-            | "gizmo_fdm_supports"
-            | "gizmo_seam"
-            | "gizmo_fuzzy_skin"
-            | "gizmo_mmu_segmentation"
-            | "gizmo_displacement"
-            | "gizmo_emboss" => single,
+            "gizmo_flatten" | "gizmo_brim_ears" | "gizmo_fdm_supports" | "gizmo_seam" | "gizmo_fuzzy_skin"
+            | "gizmo_displacement" | "gizmo_emboss" | "svg" => single,
             "gizmo_cut" => {
                 single
                     && self.settings.mode != orca_config::defs::Mode::Simple
                     && !(o.cut_id.is_some()
                         && o.volumes.len() == 1
                         && o.volumes[0].cut_info.as_ref().is_some_and(|c| c.connector_type == 1))
+            }
+            "gizmo_mmu_segmentation" => {
+                single && self.settings.bundle.as_ref().is_some_and(|b| b.filament_names.len() > 1)
             }
             "gizmo_mesh_boolean" => single && o.volumes.len() > 1,
             "gizmo_measure" => volumes() > 0,
@@ -575,6 +572,13 @@ impl App {
                     | "gizmo_flatten"
                     | "gizmo_cut"
                     | "gizmo_mesh_boolean"
+                    | "gizmo_fdm_supports"
+                    | "gizmo_seam"
+                    | "gizmo_fuzzy_skin"
+                    | "gizmo_mmu_segmentation"
+                    | "gizmo_displacement"
+                    | "gizmo_emboss"
+                    | "svg"
                     | "gizmo_measure"
                     | "gizmo_assembly"
                     | "gizmo_brim_ears"
@@ -590,7 +594,11 @@ impl App {
                 .then(|| text.clone().into());
             let active = self.prepare.window().is_some_and(|g| g.id == id);
             let b = Button::opt_image_and_text(image, label).min_size(vec2(0., 32.)).selected(active);
-            if ui.add_enabled(self.enabled(id), b).on_hover_text(format!("{text} [{key}]")).clicked() {
+            if ui
+                .add_enabled(self.enabled(id), b)
+                .on_hover_text(if key.is_empty() { text } else { format!("{text} [{key}]") })
+                .clicked()
+            {
                 self.action(id, ui.ctx())
             }
         }
