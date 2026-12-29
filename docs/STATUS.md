@@ -328,3 +328,12 @@ Extrude and Revolve support new bodies from strictly convex polygons and
 circles. Curves use 128 steps per turn for printing. Axis contact, mixed
 wires, holes, fillets, booleans, face selection and taper are unsupported.
 The replay also compares analytic volumes against OCCT.
+### Preset dialogs (partial)
+
+File imports and exports local profiles. Presets beside Setup Wizard creates
+printers, nozzles and filaments, compares settings, selects colours and maps
+an AMS report. Run `ORCA_GUI_PRESETS=1 python3 oracle/gui/flow.py OUTPUT`
+under the same conditions as the desktop flow. Set `ORCA_PRESETS_ORACLE` to
+the compiled presets oracle and `ORCA_PRESET_RESOURCES` to release resources
+for the GUI cross-read and restart tests. The full template catalogue,
+official colour catalogue, gradients and multi-extruder AMS are open.

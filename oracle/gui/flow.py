@@ -4,6 +4,7 @@ Requires the pinned release resources linked at target/resources, Xvfb, XTest
 and ImageMagick. Never inject input into the caller's display.
 """
 import ctypes
+import hashlib
 import json
 import os
 import re
@@ -102,6 +103,12 @@ def drive():
                     client.sendall((json.dumps({'print': data}) + '\n').encode())
                 report('RUNNING')
             time.sleep(4)
+            # Xvfb has no window manager to assign keyboard focus.
+            x.XDefaultRootWindow.restype = ctypes.c_ulong
+            window = ctypes.c_ulong(x.XDefaultRootWindow(display))
+            parent, ancestor = ctypes.c_ulong(), ctypes.c_ulong()
+            children = ctypes.POINTER(ctypes.c_ulong)()
+            count = ctypes.c_uint()
             class WindowAttributes(ctypes.Structure):
                 # Xlib.h XWindowAttributes. A titled window may not yet be mapped.
                 _fields_ = [
@@ -114,12 +121,6 @@ def drive():
                     ('masks', ctypes.c_long * 3), ('override', ctypes.c_int), ('screen', ctypes.c_void_p),
                 ]
 
-            # Xvfb has no window manager to assign keyboard focus.
-            x.XDefaultRootWindow.restype = ctypes.c_ulong
-            window = ctypes.c_ulong(x.XDefaultRootWindow(display))
-            parent, ancestor = ctypes.c_ulong(), ctypes.c_ulong()
-            children = ctypes.POINTER(ctypes.c_ulong)()
-            count = ctypes.c_uint()
             def focus_main_window():
                 x.XQueryTree(display, window, ctypes.byref(ancestor), ctypes.byref(parent),
                              ctypes.byref(children), ctypes.byref(count))
@@ -208,6 +209,37 @@ def drive():
                 click(87, 141)
                 flush(.7)
                 capture('plate_settings')
+                return
+            if os.environ.get('ORCA_GUI_PRESETS'):
+                for i, label in enumerate(('printer', 'filament', 'compare', 'picker', 'sync')):
+                    click(121, 265)
+                    capture('presets')
+                    click(146, 286 + 21 * i)
+                    time.sleep(.7)
+                    capture(label)
+                    if label == 'filament':
+                        click(430, 454)
+                        for char in 'silk':
+                            key(char)
+                        click(422, 410)
+                        for char in 'sample':
+                            key(char)
+                        time.sleep(.5)
+                        capture('named')
+                        click(370, 495)
+                        capture('created')
+                        folder = root / 'OrcaSlicer/user/default/filament/base'
+                        until(lambda: list(folder.glob('sample*.json')))
+                        saved, = folder.glob('sample*.json')
+                        data = json.loads(saved.read_text())
+                        fid = 'P' + hashlib.md5(b'sample PLA silk', usedforsecurity=False).hexdigest()[:7]
+                        if (data['filament_vendor'] != ['sample'] or data.get('inherits')
+                                or data['filament_id'] != fid or data['compatible_printers'] != ['Bambu Lab A1 0.4 nozzle']):
+                            raise RuntimeError(('Incorrect filament', saved, data))
+                        print('Created filament', saved.name, fid)
+                    else:
+                        key('Escape')
+                    time.sleep(.4)
                 return
             if os.environ.get('ORCA_GUI_HINT'):
                 click(285, 10)

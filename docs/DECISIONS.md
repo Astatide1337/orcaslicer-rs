@@ -677,3 +677,13 @@ The existing occt triangulation and project STEP reader do not supply these
 solid operations. Keep new evaluation in cad. Unsupported operations must fail
 before returning geometry. Never substitute a legacy rectangle for an entity
 sketch that failed to form a wire.
+### Local preset creation and interchange
+
+Use the existing PresetBundle and Desktop owners. Creation detaches the
+selected profile and copies the current process and material when the new
+printer needs compatible templates. Preserve the source selection while the
+new files are being written. Bundle export removes seven host fields and
+includes local parent values because the loader reads bundles before local
+user presets. For offline AMS sync the user can open a saved push_status JSON
+report. Mapping updates existing slots and overwriting resizes the list.
+No cloud login, polling or printer discovery is required.

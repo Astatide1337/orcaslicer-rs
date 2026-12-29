@@ -157,8 +157,7 @@ impl PresetBundle {
         c.insert("flush_volumes_vector", Value::Floats(pairs));
         c.insert("flush_volumes_matrix", Value::Floats(matrix));
     }
-    pub fn full_config_secure(&self) -> Result<DynamicConfig> {
-        let mut c = self.full_config(false)?;
+    pub(super) fn remove_host_settings(c: &mut DynamicConfig) {
         for k in [
             "print_host",
             "print_host_webui",
@@ -170,6 +169,10 @@ impl PresetBundle {
         ] {
             c.remove(k);
         }
+    }
+    pub fn full_config_secure(&self) -> Result<DynamicConfig> {
+        let mut c = self.full_config(false)?;
+        Self::remove_host_settings(&mut c);
         Ok(c)
     }
     pub fn full_config(&self, apply_extruder: bool) -> Result<DynamicConfig> {
