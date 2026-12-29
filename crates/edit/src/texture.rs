@@ -1,4 +1,6 @@
 //! TextureDisplacement.cpp. Topology-preserving bake in the mesh's local frame.
+mod adaptive;
+pub use adaptive::*;
 mod adjust;
 pub use adjust::Adjustments;
 use orca_mesh::IndexedTriangleSet as Mesh;
