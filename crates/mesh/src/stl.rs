@@ -122,7 +122,7 @@ impl TriangleMesh {
         if let Some(i) = facets.iter().flat_map(|f| f.v).position(|v| v.iter().any(|x| !x.is_finite())) {
             return Err(StlError::Mesh(MeshError::NonFiniteVertex(i)));
         }
-        Ok(Self::new(repair::indexed(facets, repair)))
+        Ok(Self::new(repair::indexed(facets, repair, true)))
     }
     pub fn write_ascii(&self, mut out: impl Write) -> io::Result<()> {
         fn vector(out: &mut impl Write, v: Vec3f) -> io::Result<()> {
@@ -160,5 +160,19 @@ impl TriangleMesh {
             out.write_all(&[0; 2])?
         }
         Ok(())
+    }
+}
+
+impl IndexedTriangleSet {
+    /// TriangleMesh::from_stl for generated facets (e.g. STEP), with normals
+    /// computed from winding and the same repair pass as file-based input.
+    pub fn repair_stl_facets(self) -> Self {
+        let facets = (0..self.indices.len())
+            .map(|i| {
+                let v = self.triangle(i);
+                Facet { normal: repair::normal(v), v }
+            })
+            .collect();
+        repair::indexed(facets, true, false)
     }
 }

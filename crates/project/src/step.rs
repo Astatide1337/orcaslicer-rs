@@ -2,6 +2,7 @@
 use super::*;
 mod p21;
 mod round;
+mod spline;
 use p21::{Exchange, Value as Param};
 
 fn record<'a>(x: &'a Exchange, p: &Param, name: &str) -> Result<&'a [Param]> {
@@ -128,7 +129,8 @@ impl Placement {
 }
 fn transfer(
     x: &Exchange,
-    solid: &Param,
+    solids: &[&Param],
+    deflection: orca_occt::Deflection,
     scale: f64,
     location: Placement,
     budget: &mut usize,
@@ -136,13 +138,21 @@ fn transfer(
     let mut vertices = Vec::new();
     let mut faces = Vec::new();
     let mut shared = std::collections::HashMap::new();
-    let items = if let Ok([_, Param::List(items)]) = record(x, solid, "GEOMETRIC_SET") {
-        items
-    } else {
-        let [_, shell] = either(x, solid, &["FACETED_BREP", "MANIFOLD_SOLID_BREP"])? else { return Err(bad()) };
-        let [_, Param::List(items)] = either(x, shell, &["CLOSED_SHELL"])? else { return Err(bad()) };
-        items
-    };
+    let mut items = vec![];
+    for &solid in solids {
+        let group =
+            if let Ok([_, Param::List(items)]) = either(x, solid, &["GEOMETRIC_SET", "OPEN_SHELL", "CLOSED_SHELL"]) {
+                items
+            } else {
+                let [_, shell] = either(x, solid, &["FACETED_BREP", "MANIFOLD_SOLID_BREP"])? else { return Err(bad()) };
+                let [_, Param::List(items)] = either(x, shell, &["CLOSED_SHELL"])? else { return Err(bad()) };
+                items
+            };
+        if items.len() + group.len() > 100000 {
+            return Err(bad());
+        }
+        items.extend(group);
+    }
     let mut emit = |nodes: Vec<V>, triangles: Vec<[usize; 3]>, reverse: bool| -> Result<()> {
         *budget = budget.checked_sub(nodes.len()).ok_or_else(bad)?;
         for mut f in triangles {
@@ -188,16 +198,38 @@ fn transfer(
             reverse = !truth(sense);
             let [bound] = bounds.as_slice() else { return Err(bad()) };
             let [_, boundary, ori] = either(x, bound, &["FACE_BOUND", "FACE_OUTER_BOUND"])? else { return Err(bad()) };
+            if let Ok([_, vertex]) = record(x, boundary, "VERTEX_LOOP") {
+                let [_, point_ref] = record(x, vertex, "VERTEX_POINT")? else { return Err(bad()) };
+                let pole = point(x, point_ref, "CARTESIAN_POINT")?.map(|v| v * scale);
+                let (p, f) = round::sphere(x, s, scale, pole, deflection)?;
+                emit(p, f, reverse)?;
+                continue;
+            }
             let [_, Param::List(edges)] = either(x, boundary, &["EDGE_LOOP", "POLY_LOOP"])? else { return Err(bad()) };
+            if record(x, s, "B_SPLINE_SURFACE_WITH_KNOTS").is_ok() {
+                let (p, f) = spline::patch(x, s, edges, scale, deflection)?;
+                emit(p, f, reverse)?;
+                continue;
+            }
+            if record(x, s, "TOROIDAL_SURFACE").is_ok() {
+                let (p, f) = round::torus(x, s, edges, scale, deflection)?;
+                emit(p, f, reverse)?;
+                continue;
+            }
+            if record(x, s, "CONICAL_SURFACE").is_ok() {
+                let (p, f) = round::cone(x, s, edges, scale, deflection)?;
+                emit(p, f, reverse)?;
+                continue;
+            }
             if record(x, s, "CYLINDRICAL_SURFACE").is_ok() {
-                let (p, f) = round::cylinder(x, s, edges, scale)?;
+                let (p, f) = round::cylinder(x, s, edges, scale, deflection)?;
                 emit(p, f, reverse)?;
                 continue;
             }
             either(x, s, &["PLANE"])?;
             plane = Plane::read(x, s, scale)?;
             if let [edge] = edges.as_slice() {
-                let (p, f) = round::disk(x, edge, scale, &plane)?;
+                let (p, f) = round::disk(x, edge, scale, &plane, deflection)?;
                 emit(p, f, reverse)?;
                 continue;
             }
@@ -240,19 +272,15 @@ fn transfer(
             uv = nodes.iter().map(|&p| plane.uv(p)).collect();
         }
 
-        let (_, triangles) = orca_occt::surface_face(&uv, &wire, orca_occt::Surface::Plane, orca_occt::STEP, |p| {
+        let (_, triangles) = orca_occt::surface_face(&uv, &wire, orca_occt::Surface::Plane, deflection, |p| {
             location.apply(plane.eval(p))
         })
         .ok_or_else(bad)?;
         emit(nodes, triangles, reverse)?;
     }
-    let mut mesh = IndexedTriangleSet::new(vertices, faces).map_err(|_| bad())?;
-    mesh.merge_vertices();
-    mesh.remove_degenerate_faces();
-    mesh.compactify_vertices();
-    Ok(mesh)
+    Ok(IndexedTriangleSet::new(vertices, faces).map_err(|_| bad())?.repair_stl_facets())
 }
-fn planar(data: &[u8]) -> Result<Vec<(String, IndexedTriangleSet)>> {
+fn transfer_products(data: &[u8], options: StepOptions) -> Result<Vec<(String, IndexedTriangleSet)>> {
     let x = p21::parse(data)?;
     let mut scale = None;
     let mut volumes = vec![];
@@ -335,19 +363,57 @@ fn planar(data: &[u8]) -> Result<Vec<(String, IndexedTriangleSet)>> {
                 "GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION",
                 "FACETED_BREP_SHAPE_REPRESENTATION",
                 "ADVANCED_BREP_SHAPE_REPRESENTATION",
+                "MANIFOLD_SURFACE_SHAPE_REPRESENTATION",
+                "SHAPE_REPRESENTATION",
             ],
         )?
         else {
             return Err(bad());
         };
+        let mut solids = vec![];
+        let mut shells = vec![];
+        let mut loose = vec![];
+        let mut all = vec![];
         for item in items {
             if record(&x, item, "AXIS2_PLACEMENT_3D").is_ok() {
                 continue;
             }
-            if name.len() > 4096 || volumes.len() >= 4096 {
+            if let Ok([_, Param::List(group)]) = record(&x, item, "SHELL_BASED_SURFACE_MODEL") {
+                if group.len() + all.len() > 4096 {
+                    return Err(bad());
+                }
+                shells.extend(group);
+                all.extend(group);
+            } else {
+                if record(&x, item, "GEOMETRIC_SET").is_ok() {
+                    loose.push(item);
+                } else {
+                    solids.push(item);
+                }
+                all.push(item);
+            }
+        }
+        let mut add = |label: String, parts: &[&Param]| -> Result<()> {
+            if label.len() > 4096 || volumes.len() >= 4096 {
                 return Err(bad());
             }
-            volumes.push((name.clone(), transfer(&x, item, scale, location, &mut budget)?));
+            volumes.push((label, transfer(&x, parts, options.deflection, scale, location, &mut budget)?));
+            Ok(())
+        };
+        if name.len() > 4096 || all.is_empty() {
+            return Err(bad());
+        }
+        if options.split_compound && all.len() > 1 {
+            for (kind, parts) in [("SOLID", solids), ("SHELL", shells)] {
+                for (index, part) in parts.into_iter().enumerate() {
+                    add(format!("{name}-{kind}-{}", index + 1), &[part])?;
+                }
+            }
+            if !loose.is_empty() {
+                add(name.clone(), &loose)?;
+            }
+        } else {
+            add(name.clone(), &all)?;
         }
     }
     if volumes.is_empty() || visited.len() != labels.len() {
@@ -355,13 +421,30 @@ fn planar(data: &[u8]) -> Result<Vec<(String, IndexedTriangleSet)>> {
     }
     Ok(volumes)
 }
+#[derive(Clone, Copy)]
+pub struct StepOptions {
+    pub deflection: orca_occt::Deflection,
+    pub split_compound: bool,
+}
+impl Default for StepOptions {
+    fn default() -> Self {
+        Self { deflection: orca_occt::STEP, split_compound: false }
+    }
+}
+pub fn load_step_with_options(path: &Path, options: StepOptions) -> Result<Model> {
+    let d = options.deflection;
+    if ![d.chord, d.angle].into_iter().all(|v| v.is_finite() && v > 1e-7) {
+        return Err(bad());
+    }
+    read_step(path, Some(options))
+}
 pub fn load_step(path: &Path) -> Result<Model> {
-    read_step(path, false)
+    read_step(path, None)
 }
 pub fn load_step_exact(path: &Path) -> Result<Model> {
-    read_step(path, true)
+    load_step_with_options(path, StepOptions::default())
 }
-fn read_step(path: &Path, strict: bool) -> Result<Model> {
+fn read_step(path: &Path, native: Option<StepOptions>) -> Result<Model> {
     let mut data = Vec::new();
     std::fs::File::open(path)?.take((16 << 20) + 1).read_to_end(&mut data)?;
     if data.len() > 16 << 20 {
@@ -385,13 +468,13 @@ fn read_step(path: &Path, strict: bool) -> Result<Model> {
         v.source.volume_idx = Some(n);
         Ok(())
     };
-    match planar(&data) {
+    match transfer_products(&data, native.unwrap_or_default()) {
         Ok(parts) => {
             for (name, mesh) in parts {
                 add(name, mesh)?;
             }
         }
-        Err(e) if strict => return Err(e),
+        Err(e) if native.is_some() => return Err(e),
         Err(_) => {
             let m = stepmesh::read_step(&data, &options).map_err(|_| bad())?;
             for solid in m.solids {
