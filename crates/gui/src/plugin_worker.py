@@ -12,10 +12,40 @@ import sys
 import tempfile
 import tomllib
 import types
+import stat
+
+
+# PluginFsUtils.cpp validates member names before extraction. Keep wheels in
+# place for zipimport and check the same boundaries before inspecting/importing.
+MAX_PACKAGE_BYTES = 64 * 1024 * 1024
+MAX_EXPANDED_BYTES = 256 * 1024 * 1024
+MAX_MEMBERS = 8192
+
+
+def validate_wheel(archive):
+    entries = archive.infolist()
+    if len(entries) > MAX_MEMBERS or sum(e.file_size for e in entries) > MAX_EXPANDED_BYTES:
+        raise ValueError('Wheel exceeds the archive limits')
+    names = set()
+    for entry in entries:
+        name = entry.orig_filename
+        key = name.removesuffix('/')
+        mode = stat.S_IFMT(entry.external_attr >> 16)
+        if (any(c in name for c in '\\:\0')
+                or any(part in ('', '.', '..') for part in key.split('/'))):
+            raise ValueError('Invalid wheel member path: ' + name)
+        if mode not in (0, stat.S_IFDIR if entry.is_dir() else stat.S_IFREG):
+            raise ValueError('Wheel links and special files are not supported')
+        if entry.flag_bits & 1 or entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            raise ValueError('Wheel contains an unsupported entry')
+        if key in names:
+            raise ValueError('Duplicate wheel member: ' + name)
+        names.add(key)
 
 
 def wheel_metadata(path):
     with zipfile.ZipFile(path) as archive:
+        validate_wheel(archive)
         meta, = (f for f in archive.namelist() if f.endswith('.dist-info/METADATA'))
         prefix = meta.rsplit('/', 1)[0] + '/'
 
@@ -41,11 +71,17 @@ def wheel_metadata(path):
 
 
 def metadata(path):
-    if path.suffix == '.whl':
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_PACKAGE_BYTES:
+        raise ValueError('Expected a regular plug-in package of at most 64 MiB')
+    if path.suffix.lower() == '.whl':
         return wheel_metadata(path)
     lines = path.read_text(encoding='utf-8-sig').splitlines()
-    start = lines.index('# /// script') + 1
-    end = lines.index('# ///', start)
+    try:
+        start = lines.index('# /// script') + 1
+        end = lines.index('# ///', start)
+    except ValueError as exc:
+        raise ValueError('Missing PEP 723 script metadata') from exc
     block = lines[start:end]
     if any(line != '#' and not line.startswith('# ') for line in block):
         raise ValueError('Invalid PEP 723 script metadata')
@@ -54,7 +90,9 @@ def metadata(path):
     if not isinstance(fields.get('name'), str) or not fields['name'].strip():
         raise ValueError('Missing plugin name')
     fields['name'] = fields['name'].replace(';', '_')
-    return {k: fields.get(k, '') for k in ('name', 'version', 'description', 'author')}
+    info = {k: fields.get(k, '') for k in ('name', 'version', 'description', 'author', 'type')}
+    info['dependencies'] = doc.get('dependencies', [])
+    return info
 
 
 def module(name):
@@ -238,10 +276,11 @@ def unload():
 
 def load(req):
     global version
-    path = Path(req['path']).resolve()
+    path = Path(req['path'])
     info = metadata(path)
+    path = path.resolve()
     version = info['version']
-    if path.suffix == '.whl':
+    if path.suffix.lower() == '.whl':
         spec = zipimport.zipimporter(str(path)).find_spec(info['entry'])
         if spec is None:
             raise ImportError(info['entry'])
