@@ -2129,6 +2129,7 @@ dependencies = [
 name = "orca-gui"
 version = "2.5.5"
 dependencies = [
+ "base64",
  "bytemuck",
  "eframe",
  "egui_extras",
@@ -2146,6 +2147,7 @@ dependencies = [
  "resvg",
  "serde_json",
  "tempfile",
+ "url",
  "wgpu",
 ]
 
