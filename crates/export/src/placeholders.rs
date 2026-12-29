@@ -132,7 +132,7 @@ pub fn output_filename(print: &Print) -> Result<String> {
 }
 
 /// The smallest box around some points, in millimeters.
-fn bounds(points: impl IntoIterator<Item = [f64; 2]>) -> [[f64; 2]; 2] {
+pub(crate) fn bounds(points: impl IntoIterator<Item = [f64; 2]>) -> [[f64; 2]; 2] {
     let mut points = points.into_iter();
     let Some(first) = points.next() else { return Default::default() };
     points
@@ -403,7 +403,19 @@ impl Exporter<'_> {
         pair("print_bed_size", size(bed));
         let hull = &self.plate.first_layer_hull;
         let place = |p: &Point| [scale.unscaled(p.x) - origin[0], scale.unscaled(p.y) - origin[1]];
-        let points: Vec<_> = hull.points.iter().map(place).collect();
+        let points: Vec<_> = if matches!(self.calibration, Some((orca_calibration::Mode::PressurePattern, _))) {
+            let [[x, y], [u, v]] = bed;
+            vec![[x + 25., y + 25.], [u - 25., y + 25.], [u - 25., v - 25.], [x + 25., v - 25.]]
+        } else if self.pa_line() {
+            let [x, _, _, long, width] = self.line_dimensions(bed);
+            let x0 = x.max(bed[0][0] + 25.);
+            let x1 = (x + 40. + long + width + 24.).min(bed[1][0] - 25.);
+            let y0 = bed[0][1] + 25.;
+            let y1 = bed[1][1] - 25.;
+            vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+        } else {
+            hull.points.iter().map(place).collect()
+        };
         let first = bounds(points.iter().copied());
         pair("first_layer_print_min", first[0]);
         pair("first_layer_print_max", first[1]);
@@ -432,6 +444,9 @@ impl Exporter<'_> {
         set.insert("bed_mesh_probe_count", Value::Ints(probes.to_vec()));
         set.insert("bed_mesh_algo", Value::String(if coarse { "lagrange" } else { "bicubic" }.into()));
         set.insert("first_layer_print_convex_hull", Value::Points(points));
+        if self.pa_line() {
+            set.insert("scan_first_layer", Value::Bool(false));
+        }
         set.insert("in_head_wrap_detect_zone", Value::Bool(self.in_detection_zone(hull)));
         let top = print.objects.iter().flat_map(|o| &o.layers).fold(0., |z: f64, l| z.max(l.print_z));
         set.insert("max_print_z", Value::Int(top.ceil() as i32));

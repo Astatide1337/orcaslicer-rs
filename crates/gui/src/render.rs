@@ -30,9 +30,9 @@ impl View {
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
                 buffers: &[VertexBufferLayout {
-                    array_stride: 28,
+                    array_stride: 36,
                     step_mode: VertexStepMode::Vertex,
-                    attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x4],
+                    attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x4,2=>Float32x2],
                 }],
             },
             fragment: Some(FragmentState {
@@ -59,18 +59,75 @@ impl View {
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let image = scene.artwork.as_ref().and_then(|a| a.texture.as_ref());
+        let texture = device.create_texture_with_data(
+            &rs.queue,
+            &TextureDescriptor {
+                label: Some("Bed"),
+                size: Extent3d {
+                    width: image.map_or(1, |i| i.width()),
+                    height: image.map_or(1, |i| i.height()),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: TextureDimension::D2,
+                format: TextureFormat::Rgba8Unorm,
+                usage: TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            util::TextureDataOrder::LayerMajor,
+            image.map_or(&[0u8; 4][..], |i| i.data()),
+        );
+        let view = texture.create_view(&Default::default());
+        let sampler = device.create_sampler(&SamplerDescriptor {
+            min_filter: FilterMode::Linear,
+            mag_filter: FilterMode::Linear,
+            ..Default::default()
+        });
         let group = device.create_bind_group(&BindGroupDescriptor {
             label: None,
             layout: &pipeline.get_bind_group_layout(0),
-            entries: &[BindGroupEntry { binding: 0, resource: projection.as_entire_binding() }],
+            entries: &[
+                BindGroupEntry { binding: 0, resource: projection.as_entire_binding() },
+                BindGroupEntry { binding: 1, resource: BindingResource::TextureView(&view) },
+                BindGroupEntry { binding: 2, resource: BindingResource::Sampler(&sampler) },
+            ],
         });
-        let mut data = Vec::<[f32; 7]>::new();
+        let mut data = Vec::<[f32; 9]>::new();
         let bed = &scene.plates.shapes.bed;
         for plate in &scene.plates.plates {
             let [x, y, _] = plate.origin;
+            let [w, h, _] = plate.size;
+            if let Some(art) = scene.artwork.as_ref()
+                && let Some(mesh) = &art.mesh
+            {
+                let mut offset = Vec3::new((x + w / 2.) as f32, (y + h / 2.) as f32, -0.45);
+                if art.bbl
+                    && let Some([a, b]) = bed.get(2)
+                {
+                    offset -= Vec3::new(*a as f32 / 2., *b as f32 / 2., 0.);
+                }
+                for face in mesh.its().indices() {
+                    for &v in face {
+                        let p = Vec3::from(mesh.its().vertices()[v]) + offset;
+                        data.push([p.x, p.y, p.z, 0.17, 0.19, 0.20, 0., 0., 0.]);
+                    }
+                }
+            }
             for i in 2..bed.len() {
                 for [a, b] in [bed[0], bed[i - 1], bed[i]] {
-                    data.push([(x + a) as f32, (y + b) as f32, -0.01, 0.23, 0.26, 0.27, 1.]);
+                    data.push([
+                        (x + a) as f32,
+                        (y + b) as f32,
+                        -0.04,
+                        0.23,
+                        0.26,
+                        0.27,
+                        1.,
+                        (a / w) as f32,
+                        1. - (b / h) as f32,
+                    ]);
                 }
             }
         }
@@ -84,7 +141,7 @@ impl View {
                 let light = 0.46 + 0.54 * normal.dot(Vec3::new(-0.35, -0.45, 0.82)).max(0.);
                 let rgb = color * light;
                 for p in [a, b, c] {
-                    data.push([p.x, p.y, p.z, rgb.x, rgb.y, rgb.z, 0.]);
+                    data.push([p.x, p.y, p.z, rgb.x, rgb.y, rgb.z, 0., 0., 0.]);
                 }
             }
         }
