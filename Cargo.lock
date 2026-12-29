@@ -2244,8 +2244,11 @@ version = "2.5.5"
 dependencies = [
  "crc32fast",
  "miniz_oxide 0.8.9",
+ "orca-config",
  "orca-geometry",
  "orca-mesh",
+ "png",
+ "zip",
 ]
 
 [[package]]
