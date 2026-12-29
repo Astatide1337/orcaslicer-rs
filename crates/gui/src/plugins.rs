@@ -1060,7 +1060,7 @@ impl App {
         }
         plugins.edit_settings(ctx);
         if changed
-            && let Err(e) = self.editor.edit(|s| {
+            && let Err(e) = self.editor.configure(|s| {
                 s.config.set("plugins", orca_config::Value::Strings(manifest)).map_err(|e| e.to_string())?;
                 s.config
                     .set("slicing_pipeline_plugin", orca_config::Value::Strings(pipeline))

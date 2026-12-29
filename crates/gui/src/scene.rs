@@ -6,7 +6,10 @@ use orca_model::{Model, ModelObject};
 use orca_plates::{PartPlateList, Shapes};
 use orca_presets::publish;
 use orca_project::{self as project, LoadStrategy as Load};
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 /// What the author published, and the values.
 pub type Import = (publish::Published, DynamicConfig);
@@ -30,6 +33,8 @@ pub struct Scene {
     pub purge: Vec<Option<[i64; 15]>>,
     /// The prime tower that each plate shows.
     pub towers: Vec<Option<Tower>>,
+    /// The sliced towers by plate, until something else than their place changes.
+    pub real_towers: BTreeMap<usize, std::sync::Arc<Vec<[glam::Vec3; 3]>>>,
 }
 
 impl Default for Scene {
@@ -51,6 +56,7 @@ impl Default for Scene {
             selected: BTreeSet::new(),
             purge: vec![],
             towers: vec![],
+            real_towers: Default::default(),
         }
     }
 }
@@ -129,9 +135,44 @@ impl Editor {
         }
         before.is_some_and(|(towers, c)| towers != self.scene.towers || !c.diff(&self.scene.config).is_empty())
     }
+    /// Changes settings of the whole project, which leave no step to undo.
+    pub fn configure(&mut self, f: impl FnOnce(&mut Scene) -> Result<(), String>) -> Result<(), String> {
+        self.end_drag();
+        let (past, future) = (std::mem::take(&mut self.past), std::mem::take(&mut self.future));
+        let result = self.edit(f);
+        (self.past, self.future) = (past, future);
+        result
+    }
+    /// `Plater::priv::undo_redo_to`: the settings stay as they are, and the towers get their places back.
+    fn step(&mut self, undo: bool) -> Result<(), String> {
+        let (from, to) = if undo { (&mut self.past, &mut self.future) } else { (&mut self.future, &mut self.past) };
+        let Some(mut next) = from.pop() else { return Ok(()) };
+        let mut config = self.scene.config.clone();
+        for key in ["wipe_tower_x", "wipe_tower_y"] {
+            if let Some(v) = next.config.get(key) {
+                config.insert(key, v.value.clone());
+            }
+        }
+        let changed = !next.config.diff(&config).is_empty();
+        next.artwork.clone_from(&self.scene.artwork);
+        next.config = config;
+        if changed {
+            next.real_towers.clear();
+            next.plates.set_shapes(self.scene.plates.shapes.clone());
+            next.plates.reset_size(&mut next.model, self.scene.plates.size, true)?;
+            next.sync_purge_tower()?;
+        }
+        to.push(std::mem::replace(&mut self.scene, next));
+        if changed {
+            self.settle(false);
+        }
+        self.revision += 1;
+        Ok(())
+    }
     pub fn edit(&mut self, f: impl FnOnce(&mut Scene) -> Result<(), String>) -> Result<(), String> {
         self.end_drag();
         let mut next = self.scene.clone();
+        next.real_towers.clear();
         f(&mut next)?;
         next.plates.reload_all_objects(&next.model)?;
         next.current = next.current.min(next.plates.plates.len() - 1);
@@ -149,6 +190,9 @@ impl Editor {
             self.past.remove(0);
         }
         self.future.clear();
+        if opened {
+            self.past.clear();
+        }
         self.revision += 1;
         Ok(())
     }
@@ -297,15 +341,7 @@ impl Editor {
             return Err(format!("Unavailable: {id}"));
         }
         match id {
-            "undo" | "redo" => {
-                let (from, to) =
-                    if id == "undo" { (&mut self.past, &mut self.future) } else { (&mut self.future, &mut self.past) };
-                if let Some(s) = from.pop() {
-                    to.push(std::mem::replace(&mut self.scene, s));
-                    self.revision += 1;
-                }
-                return Ok(());
-            }
+            "undo" | "redo" => return self.step(id == "undo"),
             "copy" | "cut" => {
                 (self.clipboard, self.part_clipboard) = self.scene.copies();
                 if id == "copy" {
@@ -331,6 +367,15 @@ impl Editor {
             }
             "clone_selected" => return self.clone_selected(1),
             "arrange" => return self.arrange(None),
+            "new_project" => {
+                self.configure(|s| {
+                    *s = Scene::default();
+                    Ok(())
+                })?;
+                self.past.clear();
+                self.future.clear();
+                return Ok(());
+            }
             "arrange_plate" => return self.arrange(Some(self.scene.current)),
             "fill_copies" | "fill_instances" => return self.fill(id == "fill_instances"),
             _ => {}
@@ -338,7 +383,6 @@ impl Editor {
         let orient = self.placement.orient;
         self.edit(|s| {
             match id {
-                "new_project" => *s = Scene::default(),
                 "add_plate" => {
                     s.current = s.plates.create_plate(&mut s.model, true)?;
                     s.selected.clear();

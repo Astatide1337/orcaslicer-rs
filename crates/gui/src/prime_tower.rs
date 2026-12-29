@@ -20,6 +20,8 @@ pub struct Tower {
     /// Slots of the filaments on the plate, from 1.
     pub filaments: Vec<i32>,
     angle: f32,
+    /// The shape that slicing gave it, in place of the estimate.
+    real: Option<std::sync::Arc<Vec<[Vec3; 3]>>>,
 }
 
 /// A place that a tower could not keep.
@@ -45,7 +47,14 @@ impl Tower {
             }
         }
         let angle = c.float("wipe_tower_rotation_angle").unwrap_or_default().to_radians() as f32;
-        Self { size, brim, low, high, scale, filaments, angle }
+        Self { size, brim, low, high, scale, filaments, angle, real: None }
+    }
+    /// `GLVolumeCollection::load_real_wipe_tower_preview`
+    fn show_real(&mut self, shape: &std::sync::Arc<Vec<[Vec3; 3]>>) {
+        let points = || shape.iter().flatten();
+        let (low, high) = (points().copied().fold(Vec3::MAX, Vec3::min), points().copied().fold(Vec3::MIN, Vec3::max));
+        (self.low, self.high) = (low.xy().as_dvec2().into(), high.xy().as_dvec2().into());
+        self.real = Some(shape.clone());
     }
     fn place(&self, at: Vec3) -> Mat4 {
         Mat4::from_translation(at) * Mat4::from_rotation_z(self.angle)
@@ -55,6 +64,10 @@ impl Tower {
         let place = self.place(at);
         let mut out = vec![];
         let mut add = |points: [Vec3; 3], filament| out.push((points.map(|p| place.transform_point3(p)), filament));
+        if let Some(shape) = &self.real {
+            shape.iter().for_each(|&t| add(t, self.filaments[0]));
+            return out;
+        }
         let [w, d, h] = self.size;
         let depth = d / self.filaments.len() as f32;
         for (i, &filament) in self.filaments.iter().enumerate() {
@@ -85,6 +98,18 @@ impl Tower {
     pub fn hit(&self, at: Vec3, from: Vec3, to: Vec3) -> Option<Vec3> {
         let back = self.place(at).inverse();
         let [a, b] = [from, to].map(|p| back.transform_point3(p));
+        if let Some(shape) = &self.real {
+            let direction = b - a;
+            let nearest = shape.iter().filter_map(|&[p, q, r]| {
+                let normal = (q - p).cross(r - p);
+                let steep = normal.dot(direction);
+                let t = (p - a).dot(normal) / steep;
+                let x = a + direction * t;
+                let inside = [(p, q), (q, r), (r, p)].iter().all(|&(u, v)| (v - u).cross(x - u).dot(normal) >= 0.);
+                (steep < 0. && t >= 0. && inside).then_some(t)
+            });
+            return nearest.reduce(f32::min).map(|t| from + (to - from) * t);
+        }
         let brim = [self.low, self.high].map(|p| V2::new(p[0] as f32, p[1] as f32));
         let boxes = [(Vec3::ZERO, Vec3::from(self.size)), (brim[0].extend(0.), brim[1].extend(BRIM_HEIGHT))];
         let nearest = boxes.into_iter().filter_map(|(low, high)| {
@@ -125,6 +150,21 @@ impl Scene {
         let at = [to[0] + back[0] - p.origin[0], to[1] + back[1] - p.origin[1]];
         self.put_tower(plate, at)
     }
+    /// Shows the towers of the plates that were sliced, by plate number.
+    pub fn show_real_towers(&mut self, sliced: &[(usize, Vec<[[f32; 3]; 3]>)]) {
+        for (number, shape) in sliced {
+            let shape = shape.iter().map(|t| t.map(Vec3::from)).collect();
+            self.real_towers.insert(number - 1, std::sync::Arc::new(shape));
+        }
+        self.apply_real_towers();
+    }
+    fn apply_real_towers(&mut self) {
+        for (&i, shape) in &self.real_towers {
+            if let Some(Some(tower)) = self.towers.get_mut(i) {
+                tower.show_real(shape);
+            }
+        }
+    }
     /// Gives plates from `first` on the usual place for a tower.
     pub fn default_towers(&mut self, first: usize, init: bool) -> Result<(), String> {
         if !KEYS.iter().all(|k| self.config.floats(k).is_some_and(|v| !v.is_empty())) {
@@ -161,6 +201,7 @@ impl Scene {
                 }
             }
         }
+        self.apply_real_towers();
         Ok(out)
     }
     /// The nearest tower on a ray.
@@ -243,6 +284,8 @@ impl App {
         if let Some(to) = r.interact_pointer_pos().and_then(|pos| follow(m, at(pos), drag.start))
             && to != drag.last
         {
+            // What is only moved keeps the sliced towers.
+            let real = self.editor.scene.real_towers.clone();
             let result = self.editor.stroke(true, |s| match drag.held {
                 Held::Tower(plate, place) => s.drag_tower(plate, (place + to - drag.start).xy()),
                 Held::Parts => {
@@ -253,6 +296,8 @@ impl App {
                     Ok(())
                 }
             });
+            self.editor.scene.real_towers = real;
+            self.editor.scene.apply_real_towers();
             drag.last = to;
             self.prepare.drag = Some(drag);
             if let Err(e) = result {
@@ -307,6 +352,37 @@ mod tests {
         x.iter().zip(y).map(|(&x, &y)| [x, y]).collect()
     }
 
+    #[test]
+    fn a_sliced_tower_replaces_its_estimate_until_something_changes() {
+        let mut e = editor();
+        e.edit(|s| {
+            s.model.objects[0].config.insert("extruder", Value::Int(2));
+            Ok(())
+        })
+        .unwrap();
+        // A wedge that is wider than the estimate.
+        let point = |x, y, z| [x, y, z];
+        let shape = vec![
+            [point(-9., -9., 30.), point(90., -9., 30.), point(-9., 90., 30.)],
+            [point(-9., -9., 0.), point(-9., 90., 0.), point(90., -9., 0.)],
+        ];
+        e.scene.show_real_towers(&[(1, shape.clone())]);
+        let tower = e.scene.towers[0].clone().unwrap();
+        let at = e.scene.tower_place(0);
+        assert_eq!(tower.triangles(at).len(), 2);
+        assert_eq!((tower.low, tower.high), ([-9.; 2], [90.; 2]));
+        let down = |x, y| tower.hit(at, at + Vec3::new(x, y, 100.), at + Vec3::new(x, y, 99.));
+        assert!((down(60., 5.).unwrap().z - 30.).abs() < 1e-3);
+        assert!(down(60., 60.).is_none());
+        e.edit(|s| {
+            s.model.objects[1].config.insert("wall_loops", Value::Int(4));
+            Ok(())
+        })
+        .unwrap();
+        assert!(e.scene.towers[0].as_ref().unwrap().real.is_none());
+        e.command("undo").unwrap();
+        assert!(e.scene.towers[0].as_ref().unwrap().real.is_some());
+    }
     #[test]
     fn towers_follow_the_filaments_of_a_plate() {
         let mut e = editor();

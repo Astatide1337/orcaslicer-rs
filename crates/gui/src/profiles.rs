@@ -125,7 +125,7 @@ impl App {
         let b = self.settings.bundle.as_ref().ok_or("No preset selected")?;
         let next = b.full_config_secure()?;
         let artwork = settings::artwork(&self.root, b, &next);
-        self.editor.edit(|s| {
+        self.editor.configure(|s| {
             s.config = next;
             s.artwork = artwork;
             s.refresh_bed()

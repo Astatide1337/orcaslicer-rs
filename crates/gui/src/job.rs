@@ -58,6 +58,8 @@ pub struct Output {
     pub warnings: String,
     dir: TempDir,
     plates: Vec<usize>,
+    /// The finished prime towers by plate number, as triangles.
+    pub towers: Vec<(usize, Vec<[[f32; 3]; 3]>)>,
     /// The whole project was sliced, not one plate.
     pub all: bool,
 }
@@ -126,7 +128,7 @@ fn slice(
         tx.send(Event::Slicing).map_err(|e| e.to_string())?;
         let (gcode, warnings) = crate::calibration::slice(scene)?;
         save_new(&dir.path().join("plate_1.gcode"), gcode.as_bytes())?;
-        return Ok(Output { dir, plates: vec![1], warnings, all: false });
+        return Ok(Output { dir, plates: vec![1], warnings, towers: vec![], all: false });
     }
     let path = dir.path().join("project.3mf");
     save_new(&path, &scene.project()?)?;
@@ -163,11 +165,14 @@ fn slice(
         stderr
     };
     let mut warnings = String::new();
+    let mut towers = vec![];
     for line in BufReader::new(stderr).lines().map_while(Result::ok) {
         if let Some(event @ ("SliceStarted" | "SliceGeometryFinished" | "GCodeExportStarted" | "GCodeExportFinished")) =
             line.strip_prefix("ORCA_LIFECYCLE ")
         {
             let _ = tx.send(Event::Lifecycle(event.into()));
+        } else if let Some((plate, shape)) = line.strip_prefix("ORCA_TOWER ").and_then(|v| v.split_once(' ')) {
+            towers.extend(plate.parse().ok().zip(serde_json::from_str(shape).ok()));
         } else if let Some(event) = progress(&line) {
             let _ = tx.send(event);
         } else {
@@ -210,7 +215,7 @@ fn slice(
     if plates.is_empty() {
         return Err("Slice produced no G-code".into());
     }
-    Ok(Output { dir, plates, warnings, all })
+    Ok(Output { dir, plates, warnings, towers, all })
 }
 impl Job {
     pub fn cancel(&self) {
@@ -292,7 +297,13 @@ mod tests {
 
 #[test]
 fn export_failure_keeps_previous_file_and_preview() {
-    let output = Output { warnings: String::new(), dir: tempfile::tempdir().unwrap(), plates: vec![1], all: false };
+    let output = Output {
+        warnings: String::new(),
+        dir: tempfile::tempdir().unwrap(),
+        plates: vec![1],
+        towers: vec![],
+        all: false,
+    };
     let path = output.dir.path().join("export.gcode");
     fs::write(&path, "previous").unwrap();
     fs::write(output.path(0), "preview").unwrap();

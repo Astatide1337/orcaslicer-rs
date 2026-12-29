@@ -70,6 +70,8 @@ pub struct TowerData {
     pub bounds: [[f64; 2]; 2],
     /// `WipeTowerMeshData::bottom`.
     pub footprint: Polygon,
+    /// Triangles of `WipeTowerMeshData::{real_wipe_tower_mesh, real_brim_mesh}`.
+    pub shape: Vec<[[f32; 3]; 3]>,
     pub depths: Vec<(f32, f32)>,
     /// The paths of the outer wall by height. Type1 alone has them.
     pub walls: Vec<(f32, Vec<Vec<Point>>)>,
@@ -82,38 +84,106 @@ pub fn build(request: &TowerRequest<'_>) -> Result<TowerData, &'static str> {
         _ => type_one(request)?,
     };
     data.footprint = bottom(request, &data);
+    data.shape = shape(request, &data);
     Ok(data)
 }
+/// `WipeTower::rib_section`
+fn rib_section(r: &TowerRequest<'_>, t: &TowerData, length: f32) -> Polygon {
+    let (w, d, s) = (t.width, t.depth, r.scale);
+    let p = |x, y| Point::new(s.scaled_f32(x), s.scaled_f32(y));
+    let (sin, cos) = (w / d).atan().sin_cos();
+    let a = t.rib_width / 2.;
+    let diag = (w * w + d * d).sqrt();
+    let l = (length - diag) / 2.;
+    let (x, y) = (w / diag, d / diag);
+    let mut pts = vec![];
+    for (u, v, i, j) in [(0., 0., -1., -1.), (w, 0., 1., -1.), (w, d, 1., 1.), (0., d, -1., 1.)] {
+        let a1 = p(u, v - j * (a / sin));
+        let a2 = p(u - i * (a / cos), v);
+        let q = |k: f32| p(u + i * x * l - k * j * y * a, v + j * y * l + k * i * x * a);
+        let (start, end) = if i == j { (a1, a2) } else { (a2, a1) };
+        pts.extend([start, q(-1.), q(1.), end]);
+    }
+    pts.dedup();
+    let poly = Polygon::new(pts);
+    if flag(r.config, "wipe_tower_fillet_wall") { rounded_section(poly, s) } else { poly }
+}
+fn has_cone(r: &TowerRequest<'_>) -> bool {
+    choice(r.config, "wipe_tower_wall_type", WipeTowerWallType::Rectangle) == WipeTowerWallType::Cone
+        && resolve_type(r.config) == WipeTowerType::Type2
+        && number(r.config, "wipe_tower_cone_angle") > EPSILON
+}
+fn has_ribs(r: &TowerRequest<'_>, t: &TowerData) -> bool {
+    let wall = choice(r.config, "wipe_tower_wall_type", WipeTowerWallType::Rectangle);
+    wall == WipeTowerWallType::Rib && t.rib_length > EPSILON as f32
+}
+const BRIM_HEIGHT: f32 = 0.08;
+/// `WipeTowerData::construct_mesh`: the tower as a box or with ribs that shrink to the top, and its brim.
+fn shape(r: &TowerRequest<'_>, t: &TowerData) -> Vec<[[f32; 3]; 3]> {
+    let s = r.scale;
+    let mut out = vec![];
+    // Walls between two outlines with the same number of points, and both ends.
+    let mut join = |low: &Polygon, high: &Polygon, top: f32, by: [f32; 2]| {
+        let tiny = s.scaled(EPSILON) as f64;
+        if low.points.len() != high.points.len() || low.area() < tiny || high.area() < tiny {
+            return;
+        }
+        let at = |p: Point, z: f32| [s.unscaled_f32(p.x) + by[0], s.unscaled_f32(p.y) + by[1], z];
+        let ends =
+            |p: &Polygon| orca_geometry::triangulation::triangulate(&ExPolygon { contour: p.clone(), holes: vec![] });
+        out.extend(ends(low).iter().map(|t| [t[1], t[0], t[2]].map(|i| at(low.points[i], 0.))));
+        out.extend(ends(high).iter().map(|t| t.map(|i| at(high.points[i], top))));
+        let n = low.points.len();
+        for i in 0..n {
+            let j = (i + 1) % n;
+            let (a, b) = (at(low.points[i], 0.), at(low.points[j], 0.));
+            let (c, d) = (at(high.points[i], top), at(high.points[j], top));
+            out.extend([[a, b, c], [d, c, b]]);
+        }
+    };
+    if t.footprint.points.is_empty() {
+        return out;
+    }
+    let (w, d, b) = (t.width, t.depth, t.brim);
+    let cube = |x: f32, y: f32, z: f32, by: f32| {
+        let mut m = orca_mesh::its_make_cube(x.into(), y.into(), z.into());
+        m.translate([by, by, 0.]);
+        m.indices().iter().map(|f| f.map(|i| m.vertices()[i])).collect::<Vec<_>>()
+    };
+    let brim = brimmed(r, t);
+    if has_ribs(r, t) {
+        let (low, high) = (rib_section(r, t, t.rib_length), rib_section(r, t, (w * w + d * d).sqrt()));
+        join(&low, &high, t.height, t.rib_offset);
+        join(&brim, &brim, BRIM_HEIGHT, t.rib_offset);
+    } else {
+        let has_cone = has_cone(r);
+        if has_cone {
+            join(&brim, &brim, BRIM_HEIGHT, [0.; 2]);
+        } else {
+            out = cube(w + 2. * b, d + 2. * b, BRIM_HEIGHT, -b);
+        }
+        out.splice(..0, cube(w, d, t.height, 0.));
+    }
+    out
+}
 fn bottom(r: &TowerRequest<'_>, t: &TowerData) -> Polygon {
+    let mut poly = brimmed(r, t);
+    if has_ribs(r, t) {
+        poly.translate(Point::new(r.scale.scaled_f32(t.rib_offset[0]), r.scale.scaled_f32(t.rib_offset[1])));
+    }
+    poly
+}
+/// The first layer with its brim, without the offset of the ribs.
+fn brimmed(r: &TowerRequest<'_>, t: &TowerData) -> Polygon {
     let (w, d, h, b) = (t.width, t.depth, t.height, t.brim);
     let s = r.scale;
     let p = |x, y| Point::new(s.scaled_f32(x), s.scaled_f32(y));
     if w.min(d).min(h) < EPSILON as f32 {
         return Polygon::default();
     }
-    let wall = choice(r.config, "wipe_tower_wall_type", WipeTowerWallType::Rectangle);
-    let rib = wall == WipeTowerWallType::Rib && t.rib_length > EPSILON as f32;
-    let mut poly = if rib {
-        let (sin, cos) = (w / d).atan().sin_cos();
-        let a = t.rib_width / 2.;
-        let diag = (w * w + d * d).sqrt();
-        let l = (t.rib_length - diag) / 2.;
-        let (x, y) = (w / diag, d / diag);
-        let mut pts = vec![];
-        for (u, v, i, j) in [(0., 0., -1., -1.), (w, 0., 1., -1.), (w, d, 1., 1.), (0., d, -1., 1.)] {
-            let a1 = p(u, v - j * (a / sin));
-            let a2 = p(u - i * (a / cos), v);
-            let q = |k: f32| p(u + i * x * l - k * j * y * a, v + j * y * l + k * i * x * a);
-            let (start, end) = if i == j { (a1, a2) } else { (a2, a1) };
-            pts.extend([start, q(-1.), q(1.), end]);
-        }
-        pts.dedup();
-        let poly = Polygon::new(pts);
-        if flag(r.config, "wipe_tower_fillet_wall") { rounded_section(poly, s) } else { poly }
-    } else if wall == WipeTowerWallType::Cone
-        && resolve_type(r.config) == WipeTowerType::Type2
-        && number(r.config, "wipe_tower_cone_angle") > EPSILON
-    {
+    let mut poly = if has_ribs(r, t) {
+        rib_section(r, t, t.rib_length)
+    } else if has_cone(r) {
         outline(
             r.config,
             WipeTowerType::Type2,
@@ -125,9 +195,6 @@ fn bottom(r: &TowerRequest<'_>, t: &TowerData) -> Polygon {
     };
     if let Some(q) = offset_polygon(&poly, s.scaled_f32(b) as f32, Join::MITER).into_iter().next() {
         poly = q;
-    }
-    if rib {
-        poly.translate(p(t.rib_offset[0], t.rib_offset[1]));
     }
     poly
 }

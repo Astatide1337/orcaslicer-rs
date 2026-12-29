@@ -111,6 +111,17 @@ def drive():
                             '--load-filament-ids', '1,2', '--arrange', '1', '--outputdir', root, '--export-3mf', 'two.3mf', cube, cube],
                            check=True, stdout=subprocess.DEVNULL)
             cube = root / 'two.3mf'
+        if os.environ.get('ORCA_GUI_PARTS'):
+            # Three cubes in a row as the parts of one object.
+            rows = []
+            for i in range(3):
+                rows.append(root / f'cube{i}.obj')
+                rows[i].write_text(''.join(
+                    'v {} {} {}\n'.format(float(v[1]) + 30 * i, *v[2:]) if (v := line.split()) and v[0] == 'v' else line
+                    for line in cube.read_text().splitlines(True)))
+            subprocess.run([program, '--assemble', '--outputdir', root, '--export-3mf', 'parts.3mf', *rows],
+                           check=True, stdout=subprocess.DEVNULL)
+            cube = root / 'parts.3mf'
         env.pop('DBUS_SESSION_BUS_ADDRESS', None)
         env.update(XDG_CURRENT_DESKTOP='KDE', QT_QPA_PLATFORM='xcb', GDK_BACKEND='x11')
         dialogs = os.environ.get('ORCA_GUI_DIALOGS')
@@ -434,7 +445,7 @@ def drive():
                 flush(2)
                 if installed():
                     break
-            if os.environ.get('ORCA_GUI_TOWER'):
+            if os.environ.get('ORCA_GUI_TOWER') or os.environ.get('ORCA_GUI_PARTS'):
                 click(322, 263)  # Discard
             until(lambda: installed() and not wizard_visible())
             machine = json.loads(config.read_text())['models'][0]
@@ -1051,6 +1062,9 @@ def drive():
                 until(lambda: max(pixels('10x10+240+40')) < 200 and region('200x60+850+80') != b'')
                 time.sleep(25)
                 capture('sliced')
+                click(182, 50)
+                flush(1)
+                capture('real_tower')  # Ribs instead of the estimated box
                 return
             if os.environ.get('ORCA_GUI_TOOLS'):
                 select_all()
@@ -1092,6 +1106,32 @@ def drive():
                 capture('aligned')
                 if region(part) == start:
                     raise RuntimeError('Aligning changed nothing')
+                return
+            if os.environ.get('ORCA_GUI_PARTS'):
+                first, middle, last = ['36x24+{}+{}'.format(*p) for p in [(748, 548), (796, 515), (842, 480)]]
+                before = {part: region(part) for part in [first, middle, last]}
+
+                def changed(what, *parts):
+                    flush(1)
+                    capture(what)
+                    found = {part for part in before if region(part) != before[part]}
+                    if found != set(parts):
+                        raise RuntimeError((what, found))
+
+                click(107, 173)
+                held = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
+                test.XTestFakeKeyEvent(display, held, 1, 0)
+                click(107, 216)
+                test.XTestFakeKeyEvent(display, held, 0, 0)
+                flush(1)
+                capture('two_selected')
+                before = {part: region(part) for part in before}
+                drag((766, 563), (836, 610))
+                changed('two_moved', first, last)
+                ctrl('z')
+                changed('moved_back')
+                key('Delete')
+                changed('two_deleted', first, middle, last)  # The object that remains is selected
                 return
             if os.environ.get('ORCA_GUI_CLONE'):
                 click(815, 526)

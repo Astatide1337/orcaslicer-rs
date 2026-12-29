@@ -1580,8 +1580,8 @@ src/slic3r/Utils/TCPConsole.cpp	221	partial	Codex	crates/hosts; see docs/STATUS.
 src/slic3r/Utils/TCPConsole.hpp	112	partial	Codex	crates/hosts; see docs/STATUS.md
 src/slic3r/Utils/UltiMaker.cpp	666	partial	Codex	crates/hosts; credential request and isolated DSF start replay
 src/slic3r/Utils/UltiMaker.hpp	71	partial	Codex	crates/hosts; see docs/STATUS.md
-src/slic3r/Utils/UndoRedo.cpp	1402	todo		
-src/slic3r/Utils/UndoRedo.hpp	196	todo		
+src/slic3r/Utils/UndoRedo.cpp	1402	partial	crates/gui	cargo test -p orca-gui
+src/slic3r/Utils/UndoRedo.hpp	196	partial	crates/gui	cargo test -p orca-gui
 src/slic3r/Utils/WebSocketClient.hpp	105	todo		
 src/slic3r/Utils/WxFontUtils.cpp	393	todo		
 src/slic3r/Utils/WxFontUtils.hpp	78	todo		

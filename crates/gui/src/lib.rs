@@ -609,7 +609,7 @@ impl App {
                         self.home = false;
                         self.preview.leave_file();
                         self.message.clear();
-                        if matches!(id, "undo" | "redo" | "new_project")
+                        if id == "new_project"
                             && let Err(e) = self.settings.project(&self.root, &mut self.editor.scene)
                         {
                             self.message = e.to_string();
@@ -878,6 +878,8 @@ impl App {
                                 }
                             }
                             self.plugins.event("SlicingJobComplete", "");
+                            self.editor.scene.show_real_towers(&output.towers);
+                            self.view = None;
                             self.output = Some((job.revision, output));
                         }
                         Err(e) => self.notices.failed(e, job.revision.0),

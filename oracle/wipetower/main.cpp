@@ -232,6 +232,16 @@ json whole(T &tower, const PrintConfig &cfg, const json &q, json priming) {
                           : 0.f);
   for (auto p : data.wipe_tower_mesh_data->bottom.points)
     bottom.push_back({p.x(), p.y()});
+  uint64_t hash = 0xcbf29ce484222325;
+  size_t faces = 0;
+  for (auto *mesh : {&data.wipe_tower_mesh_data->real_wipe_tower_mesh,
+                     &data.wipe_tower_mesh_data->real_brim_mesh})
+    for (auto &face : mesh->its.indices) {
+      ++faces;
+      for (int i : face)
+        for (int k = 0; k < 3; k++)
+          hash = (hash ^ bits(mesh->its.vertices[i][k])) * 0x100000001b3;
+    }
   for (auto &layer : data.tool_changes) {
     json row = json::array();
     for (auto &t : layer)
@@ -256,7 +266,8 @@ json whole(T &tower, const PrintConfig &cfg, const json &q, json priming) {
            {bits(bb.max.x()), bits(bb.max.y())}},
           bottom,
           pairs,
-          walls};
+          walls,
+          {faces, hash}};
 }
 json build(const DynamicPrintConfig &c, const json &q) {
   PrintConfig cfg;
