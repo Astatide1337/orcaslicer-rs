@@ -6,7 +6,7 @@ use orca_arrange::{
 };
 use orca_config::{
     DynamicConfig, Value,
-    enums::{BedExcludeVolumeMode, PrintSequence},
+    enums::{BedExcludeVolumeMode, BeltRotationAxis, BrimType, PrintSequence},
 };
 use orca_geometry::{BoundingBox, Point, Polygon, Scale, convex_hull};
 use std::collections::BTreeSet;
@@ -37,6 +37,9 @@ pub struct ArrangeOptions {
     pub slice_filament_count: usize,
     pub smooth_timelapse: bool,
     pub wrapping_exclude_area: Vec<[f64; 2]>,
+    /// The window makes the purge bar of a belt printer itself: `ArrangeJob` leaves it alone, keeps its place free and
+    /// lines the parts up along the belt.
+    pub purge_tower: bool,
 }
 impl Default for ArrangeOptions {
     fn default() -> Self {
@@ -56,6 +59,7 @@ impl Default for ArrangeOptions {
             slice_filament_count: 0,
             smooth_timelapse: false,
             wrapping_exclude_area: vec![],
+            purge_tower: false,
         }
     }
 }
@@ -73,6 +77,47 @@ fn obstacle(poly: Polygon, bed: usize, name: &str) -> ArrangePolygon {
 fn rectangle(points: &[[f64; 2]], s: Scale) -> Polygon {
     BoundingBox::from_points(&points.iter().map(|&[x, y]| Point::new_scale(s, x, y)).collect::<Vec<_>>(), true)
         .polygon()
+}
+
+/// `init_arrange_params`: a rotation about X prints toward +Y and one about Y toward -X, a negative angle flips that,
+/// and a leaning layer reaches past the far edge of a part.
+fn belt_params(c: &DynamicConfig, p: &mut ArrangeParams) {
+    let axis = c.enumeration("belt_slice_rotation").unwrap_or(BeltRotationAxis::X);
+    let angle = c.float("belt_slice_rotation_angle").unwrap_or_default();
+    let tilted = matches!(axis, BeltRotationAxis::X | BeltRotationAxis::Y) && angle.abs() > EPSILON;
+    p.is_belt = true;
+    p.belt_axis = usize::from(axis != BeltRotationAxis::Y);
+    p.belt_reversed = tilted && (axis == BeltRotationAxis::Y) != (angle < 0.);
+    p.belt_tilt_slope =
+        if tilted { (1. / (std::f64::consts::PI * angle.abs().clamp(5., 90.) / 180.).tan()) as f32 } else { 0. };
+}
+
+/// `prepare_belt_regions`: the strip of the purge bar and the brim along each edge.
+fn belt_regions(c: &DynamicConfig, axis: usize, filaments: usize) -> Vec<[[f64; 2]; 2]> {
+    let area = c.points("printable_area");
+    let edge = |a: usize, end: f64, pick: fn(f64, f64) -> f64| area.iter().map(|p| p[a]).fold(end, pick);
+    let min = [0, 1].map(|a| edge(a, f64::INFINITY, f64::min));
+    let max = [0, 1].map(|a| edge(a, f64::NEG_INFINITY, f64::max));
+    let mut out = vec![];
+    if c.bool("enable_belt_purge_tower") == Some(true) && filaments > 1 {
+        let least = 2. * (filaments - 1) as f64 - 1.;
+        let width = c.float("belt_purge_tower_width").unwrap_or_default().max(least) + 1.;
+        let mut strip = [min, max];
+        strip[0][1 - axis] = min[1 - axis].max(max[1 - axis] - width);
+        out.push(strip);
+    }
+    let size = |key| c.float(key).unwrap_or_default();
+    // The arranger adds the last millimetre to what it keeps free.
+    let brim = size("brim_width") + size("brim_object_gap") + size("extra_brim_width") - 1.;
+    if c.enumeration("brim_type") != Some(BrimType::NoBrim) && brim > 0. {
+        out.extend([
+            [min, [min[0] + brim, max[1]]],
+            [[max[0] - brim, min[1]], max],
+            [min, [max[0], min[1] + brim]],
+            [[min[0], max[1] - brim], max],
+        ]);
+    }
+    out
 }
 
 fn set_tower(c: &mut DynamicConfig, i: usize, [x, y]: [f64; 2]) -> Result<()> {
@@ -395,8 +440,14 @@ fn run(
     let mut outside = vec![];
     let mut locked = vec![];
     let objects = assembly.map_or_else(|| (0..m.objects.len()).collect(), |v| v.objects.clone());
+    if o.purge_tower && c.bool("belt_printer") == Some(true) {
+        belt_params(c, &mut params);
+    }
     for j in objects {
         let obj = &m.objects[j];
+        if o.purge_tower && obj.config.bool("belt_purge_tower_object") == Some(true) {
+            continue;
+        }
         for (k, inst) in obj.instances.iter().enumerate() {
             let key = (j, k);
             let mut a = configured_instance(obj, inst, c, s).map_err(|_| no_fit())?;
@@ -434,6 +485,15 @@ fn run(
         a.inflation = s.scaled(1.);
         for bed in 0..beds {
             fixed.push(ArrangePolygon { bed_idx: bed as i32, ..a.clone() });
+        }
+    }
+    if params.is_belt && !seq {
+        let used = selected.iter().chain(&fixed).filter(|a| !a.is_virt_object).flat_map(|a| a.extrude_ids.iter());
+        let regions = belt_regions(c, params.belt_axis, used.copied().collect::<BTreeSet<_>>().len());
+        for bed in 0..current.map_or(MAX_PLATES, |i| i + 1) {
+            fixed.extend(
+                regions.iter().enumerate().map(|(i, r)| obstacle(rectangle(r, s), bed, &format!("BeltRegion{i}"))),
+            );
         }
     }
     if assembly.is_some() && o.avoid_extrusion_cali_region {

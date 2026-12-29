@@ -24,6 +24,8 @@ pub struct Scene {
     pub placement: crate::plate_controls::Placement,
     pub focus: Option<orca_model::ObjectId>,
     pub selected: BTreeSet<usize>,
+    /// What the purge bar of each plate was made for.
+    pub purge: Vec<Option<[i64; 15]>>,
 }
 
 impl Default for Scene {
@@ -43,6 +45,7 @@ impl Default for Scene {
             placement: Default::default(),
             focus: None,
             selected: BTreeSet::new(),
+            purge: vec![],
         }
     }
 }
@@ -72,7 +75,10 @@ pub struct Editor {
 
 impl Editor {
     pub fn end_drag(&mut self) {
-        self.dragging = false;
+        // The purge bar waits until the parts are let go.
+        if std::mem::take(&mut self.dragging) && self.scene.sync_purge_tower().unwrap_or(true) {
+            self.revision += 1;
+        }
     }
     pub fn transform(&mut self, tool: Tool, axis: usize, delta: f64, drag: bool) -> Result<(), String> {
         if delta == 0. {
@@ -102,6 +108,7 @@ impl Editor {
         f(&mut next)?;
         next.plates.reload_all_objects(&next.model)?;
         next.current = next.current.min(next.plates.plates.len() - 1);
+        next.sync_purge_tower()?;
         self.past.push(std::mem::replace(&mut self.scene, next));
         if self.past.len() > 64 {
             self.past.remove(0);
@@ -438,6 +445,7 @@ impl Editor {
                         allow_multicolor_oneplate: s.placement.multi,
                         avoid_extrusion_cali_region: s.placement.avoid,
                         align_to_y_axis: s.placement.align,
+                        purge_tower: true,
                         plate_to_slice: if id == "arrange_plate" { s.current + 1 } else { 0 },
                         ..Default::default()
                     };

@@ -22,6 +22,7 @@ struct Vertex {
     let tex = textureSample(artwork, filtering, v.uv) * v.bed;
     let barycentric = vec3f(v.uv, 1. - v.uv.x - v.uv.y);
     let distance = barycentric / max(fwidth(barycentric), vec3f(0.00001));
+    if (v.bed == 3.) { return vec4f(v.color, 0.66); }
     if (v.bed <= 0. && dot(v.world,camera.section.xyz) > camera.section.w) { discard; }
     if (v.bed == 2.) { if (v.world.z < -0.001) { discard; } return vec4f(v.color, 1.); }
     if (v.bed < 0.) {

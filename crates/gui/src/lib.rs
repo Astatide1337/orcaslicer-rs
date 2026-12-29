@@ -3,6 +3,7 @@
 mod associations;
 mod bed;
 mod bed_shape;
+mod belt_tower;
 mod calibration;
 mod camera;
 mod colour;
