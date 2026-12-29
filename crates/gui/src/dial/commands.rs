@@ -10,13 +10,10 @@ pub struct Command {
     files: &'static str,
 }
 /// Commands of the original whose function this program does not have yet. The list leaves them out.
-pub const MISSING: [&str; 13] = [
-    "obj_fit_volume",
+pub const MISSING: [&str; 10] = [
     "sync_ams",
     "preset_bundle",
     "sync_presets",
-    "import_zip_archive",
-    "export_toolpaths_obj",
     "help_migrate_filament_presets",
     "help_network_test",
     "help_benchmark_3d_scene",
@@ -182,6 +179,15 @@ impl App {
                 }
                 return self.edit_selected(|s| s.mirror(axis));
             }
+            "obj_fit_volume" => return self.object_command("fit_print_volume", ctx),
+            "import_zip_archive" => self.action("import_zip", ctx),
+            "export_toolpaths_obj" => {
+                if self.enabled("export_toolpaths")
+                    && let Err(e) = self.save_file("export_toolpaths")
+                {
+                    self.message = e;
+                }
+            }
             "obj_center" => {
                 return self.edit_selected(|s| {
                     let to = s.center();
@@ -283,7 +289,7 @@ impl App {
                 }
             }
             "help_troubleshoot" => self.open_troubleshoot(ctx),
-            "help_tip_of_the_day" => self.hint(),
+            "help_tip_of_the_day" => self.notices.tips.open = true,
             "help_check_updates" => self.update_check(),
             "help_about" => self.desktop.about = true,
             "open_wiki" => ctx.open_url(OpenUrl::new_tab("https://www.orcaslicer.com/wiki/")),

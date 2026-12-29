@@ -11,7 +11,7 @@ use orca_config::{
 use std::collections::BTreeMap;
 type Counts = Vec<BTreeMap<Volume, i32>>;
 
-fn counts(c: &DynamicConfig) -> Option<Counts> {
+pub(super) fn counts(c: &DynamicConfig) -> Option<Counts> {
     let max = c.ints("extruder_max_nozzle_count")?;
     if !has_multi_nozzle_extruder(max) {
         return None;

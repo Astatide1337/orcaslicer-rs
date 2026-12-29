@@ -6,7 +6,7 @@ use std::{
     fs,
     io::Write,
     io::{BufRead, BufReader},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex, mpsc},
 };
@@ -118,6 +118,7 @@ fn slice(
     exe: &Path,
     tx: &mpsc::Sender<Event>,
     all: bool,
+    inventory: Option<orca_slicer::print::grouping::AmsSlots>,
     control: &Mutex<Control>,
 ) -> Result<Output, String> {
     let dir = tempfile::Builder::new().prefix("orca-gui-").tempdir().map_err(|e| e.to_string())?;
@@ -131,12 +132,19 @@ fn slice(
     save_new(&path, &scene.project()?)?;
     let plate = scene.current + 1;
     let stdout = dir.path().join("stdout");
+    let mut command = Command::new(exe);
+    command.env_remove("ORCA_GUI_AMS_SLOTS");
+    if let Some(inventory) = inventory {
+        let path = dir.path().join("ams-slots.json");
+        save_new(&path, &serde_json::to_vec(&inventory).map_err(|e| e.to_string())?)?;
+        command.env("ORCA_GUI_AMS_SLOTS", path);
+    }
     let stderr = {
         let mut state = control.lock().unwrap();
         if state.cancelled {
             return Err("Slicing cancelled".into());
         }
-        let mut child = Command::new(exe)
+        let mut child = command
             .env("ORCA_GUI_PROGRESS", "1")
             .env("ORCA_GUI_THUMBNAILS", "1")
             .stdout(fs::File::create(&stdout).map_err(|e| e.to_string())?)
@@ -212,7 +220,18 @@ impl Job {
             let _ = child.kill();
         }
     }
-    pub fn start(scene: Scene, revision: u64, exe: std::path::PathBuf, all: bool) -> Self {
+    #[cfg(test)]
+    pub fn start(scene: Scene, revision: u64, exe: PathBuf, all: bool) -> Self {
+        Self::with_inventory(scene, revision, exe, all, None)
+    }
+
+    pub fn with_inventory(
+        scene: Scene,
+        revision: u64,
+        exe: PathBuf,
+        all: bool,
+        inventory: Option<orca_slicer::print::grouping::AmsSlots>,
+    ) -> Self {
         let (tx, events) = mpsc::channel();
         let revision = (revision, scene.current);
         let control = Arc::new(Mutex::new(Control::default()));
@@ -231,7 +250,7 @@ impl Job {
                     }
                 }
             }
-            let result = slice(scene, &exe, &tx, all, &handle);
+            let result = slice(scene, &exe, &tx, all, inventory, &handle);
             let _ = tx.send(Event::Done(result));
         });
         Self { revision, events, progress: None, control, worker: Some(worker) }
@@ -265,7 +284,7 @@ mod tests {
         let (tx, _) = mpsc::channel();
         let control = Mutex::new(Control { cancelled: true, child: None });
         assert_eq!(
-            slice(Scene::default(), Path::new("unused"), &tx, false, &control).err().as_deref(),
+            slice(Scene::default(), Path::new("unused"), &tx, false, None, &control).err().as_deref(),
             Some("Slicing cancelled")
         );
     }

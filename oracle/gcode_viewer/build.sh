@@ -9,6 +9,12 @@ gui=${ORCA_REFERENCE_BUILD:-"$HOME/.local/share/orcaslicer-rs/refbuild"}/src/sli
     sed -n '/^namespace libvgcode {/,/^static void convert_lines_to_vertices/{ /^static void convert_lines_to_vertices/!p; }' "$gui/LibVGCode/LibVGCodeWrapper.cpp"
     echo '}'
 } > "$out/wrapper.inc"
+{
+    echo 'namespace Slic3r { namespace GUI {'
+    sed -n '/^struct FilePtr/,/^};/p;/^class ToolpathsObjExporter/,/^const float ToolpathsObjExporter/p' "$gui/GCodeViewer.cpp" |
+        sed 's/const libvgcode::Viewer& /const libvgcode::ViewerImpl\& /'
+    echo '}}'
+} > "$out/obj.inc"
 cp oracle/gcode_viewer/main.cpp "$out/"
 export ORCA_AGENT_TASK=${ORCA_AGENT_TASK:-gcode-viewer}
 sed -e 's|docker run --rm |docker run --rm --network none --memory=4g --cpus=2 |' \

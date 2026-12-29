@@ -2,7 +2,7 @@
 use super::*;
 pub type Rgb = [u8; 3];
 pub type Rgba = [u8; 4];
-const DUMMY: Rgba = [64, 64, 64, 255];
+pub(crate) const DUMMY: Rgba = [64, 64, 64, 255];
 pub const ROLE_COLORS: [Rgb; 20] = [
     [230, 179, 179],
     [255, 230, 77],

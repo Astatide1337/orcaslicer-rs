@@ -1,4 +1,5 @@
 //! 3DScene.cpp and 3DBed.cpp. A depth-tested egui_wgpu callback.
+use crate::belt_tower::is_prism;
 use crate::scene::Scene;
 use eframe::{
     egui,
@@ -46,7 +47,10 @@ impl View {
                 module: &shader,
                 entry_point: Some("fs"),
                 compilation_options: Default::default(),
-                targets: &[Some(rs.target_format.into())],
+                targets: &[Some(ColorTargetState {
+                    blend: Some(BlendState::ALPHA_BLENDING),
+                    ..rs.target_format.into()
+                })],
             }),
             primitive: Default::default(),
             depth_stencil: Some(DepthStencilState {
@@ -141,7 +145,11 @@ impl View {
                 }
             }
         }
-        for (i, o) in scene.model.objects.iter().enumerate().filter(|_| !bed_only) {
+        // The purge bar of a belt printer shows what is behind it.
+        let (bars, parts): (Vec<_>, Vec<_>) =
+            scene.model.objects.iter().enumerate().filter(|_| !bed_only).partition(|(_, o)| is_prism(o));
+        for (i, o) in parts.into_iter().chain(bars) {
+            let clear = is_prism(o);
             let color = if scene.selected.contains(&i) {
                 Vec3::new(0.08, 0.85, 0.73)
             } else if !o.printable {
@@ -175,7 +183,17 @@ impl View {
                             let light = 0.46 + 0.54 * normal.dot(Vec3::new(-0.35, -0.45, 0.82)).max(0.);
                             let rgb = color * light;
                             for (p, [u, v]) in [(a, [0., 0.]), (b, [1., 0.]), (c, [0., 1.])] {
-                                data.push([p.x, p.y, p.z, rgb.x, rgb.y, rgb.z, if wireframe { -1. } else { 0. }, u, v]);
+                                data.push([
+                                    p.x,
+                                    p.y,
+                                    p.z,
+                                    rgb.x,
+                                    rgb.y,
+                                    rgb.z,
+                                    if wireframe { -1. } else { f32::from(clear) * 3. },
+                                    u,
+                                    v,
+                                ]);
                             }
                         }
                     };

@@ -3,7 +3,9 @@ use super::*;
 use orca_device::{Command, ConnectionMode, Device, Discovery, ErrorCatalog, PrintParams, Transport};
 use std::sync::mpsc::{Receiver, TryRecvError};
 mod ams;
+mod camera;
 mod controls;
+pub(crate) use camera::SECTION as CAMERA;
 mod dialogs;
 mod extrusion;
 mod fans;
@@ -25,6 +27,7 @@ pub trait LanAgent: Send {
     fn media(&mut self, request: &str) -> Result<(), String>;
     fn set_bed(&mut self, temperature: i32, sequence: i32) -> Result<(), String>;
 }
+mod ams_position;
 mod mapping;
 mod media;
 mod multi;
@@ -83,6 +86,7 @@ pub(super) struct Monitor {
     stop: bool,
     ams: ams::Panel,
     media: media::Media,
+    camera: camera::Camera,
     mapping: Option<mapping::Dialog>,
 }
 pub(super) fn report_trays(s: &orca_device::MachineStatus) -> Vec<orca_device::Tray> {
@@ -139,6 +143,7 @@ impl Monitor {
             stop: false,
             ams: Default::default(),
             media: Default::default(),
+            camera: Default::default(),
             mapping: None,
         }
     }
@@ -238,6 +243,7 @@ impl Monitor {
         cat: &Language,
         job: Option<(&job::Output, &Editor)>,
         bundle: Option<&orca_presets::PresetBundle>,
+        settings: &mut serde_json::Value,
     ) -> Result<(), String> {
         let s = &self.device.status;
         let page_was_firmware = self.controls.page == controls::Page::Firmware;
@@ -305,8 +311,14 @@ impl Monitor {
         ui.columns(2, |cols| {
             cols[0].group(|ui| {
                 ui.set_width(ui.available_width());
-                ui.heading(cat.tr("Camera"));
-                self.media.camera(ui, cat);
+                ui.horizontal(|ui| {
+                    ui.heading(cat.tr("Camera"));
+                    self.camera.menu(ui, cat, s, self.controls.capabilities(), settings, &mut cmd);
+                });
+                match self.camera.frame(settings) {
+                    None => self.media.printer(ui, cat),
+                    Some(frame) => self.media.custom(ui, cat, frame),
+                }
             });
             cols[0].group(|ui| {
                 ui.set_width(ui.available_width());
@@ -440,7 +452,9 @@ impl Monitor {
         }
         if let Some((out, e)) = job {
             if request {
-                self.mapping = Some(mapping::Dialog::new(e, bundle, &self.device.status));
+                let mut dialog = mapping::Dialog::new(e, bundle, &self.device.status);
+                dialog.load_advice(out, e);
+                self.mapping = Some(dialog);
             }
             if let Some(mut dialog) = self.mapping.take() {
                 if !dialog.current(e, &self.device.status) {
@@ -459,23 +473,61 @@ impl Monitor {
     }
 }
 impl App {
+    fn compatible_monitor(&self) -> Option<&Monitor> {
+        self.monitor.as_ref().filter(|monitor| {
+            self.settings.bundle.as_ref().is_some_and(|b| {
+                b.vendors.values().flat_map(|v| v.models.values()).any(|model| {
+                    Some(model.name.as_str()) == self.editor.scene.config.string("printer_model")
+                        && model.model_id == monitor.link.printer.dev_type
+                })
+            })
+        })
+    }
+
+    pub(super) fn grouping_printer(&self) -> (bool, bool) {
+        let Some(monitor) = self.compatible_monitor() else { return (false, false) };
+        let status = &monitor.device.status;
+        let stations = &status.ams_inventory.stations;
+        (
+            true,
+            status.has_filament_track_switch
+                && !stations.is_empty()
+                && stations.values().all(|unit| unit.switch_input.is_some()),
+        )
+    }
+
+    pub(super) fn grouping_inventory(&self) -> Option<orca_slicer::print::grouping::AmsSlots> {
+        let trays = self.compatible_monitor()?.sync_trays();
+        Some(std::array::from_fn(|head| {
+            trays
+                .iter()
+                .filter(|tray| tray.ready && tray.extruders[head])
+                .map(|tray| {
+                    let material = &tray.filament.material;
+                    orca_slicer::print::grouping::AmsSlot {
+                        color: format!("#{:08x}", u32::from_be_bytes(tray.filament.rgba)),
+                        material: material.clone(),
+                        tray: mapping::slot_name(tray.ams, tray.slot),
+                        id: tray.filament.filament_id.clone(),
+                        support: material.starts_with("Sup.") || material.ends_with("-S"),
+                    }
+                })
+                .collect()
+        }))
+    }
+
     pub(super) fn device_page(&mut self, ui: &mut Ui) {
         self.lan_picker(ui);
         if self.monitor.is_none() && self.show_moonraker(ui) {
             return;
         }
+        let compatible = self.compatible_monitor().is_some();
         let Some(monitor) = &mut self.monitor else {
             ui.heading(self.tr("Device"));
             ui.label("No LAN transport connected. The proprietary network plugin is not loaded.");
             self.printer_buttons(ui);
             return;
         };
-        let compatible = self.settings.bundle.as_ref().is_some_and(|b| {
-            b.vendors.values().flat_map(|v| v.models.values()).any(|model| {
-                Some(model.name.as_str()) == self.editor.scene.config.string("printer_model")
-                    && model.model_id == monitor.link.printer.dev_type
-            })
-        });
         let job = self
             .output
             .as_ref()
@@ -486,8 +538,9 @@ impl App {
                     && o.contains(self.editor.scene.current)
             })
             .map(|(_, out)| (out, &self.editor));
+        let camera = &mut self.desktop.config.settings[CAMERA];
         ScrollArea::vertical().show(ui, |ui| {
-            if let Err(e) = monitor.show(ui, &self.cat, job, self.settings.bundle.as_ref()) {
+            if let Err(e) = monitor.show(ui, &self.cat, job, self.settings.bundle.as_ref(), camera) {
                 self.message = e;
             }
         });
@@ -496,6 +549,7 @@ impl App {
         if let Some(monitor) = &mut self.monitor
             && !monitor.disconnected
         {
+            monitor.camera.rest();
             if let Err(e) = monitor.poll() {
                 self.message = e;
             }

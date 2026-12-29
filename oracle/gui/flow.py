@@ -16,6 +16,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, 'oracle')
@@ -43,6 +44,18 @@ def drive():
                 flush(.07 if count > 1 else .35)
         if count > 1:
             flush(.35)
+
+    def drag(start, end):
+        test.XTestFakeMotionEvent(display, -1, *start, 0)
+        flush(.2)
+        test.XTestFakeButtonEvent(display, 1, 1, 0)
+        flush(.2)
+        for i in range(1, 9):
+            point = tuple(a + (b - a) * i // 8 for a, b in zip(start, end))
+            test.XTestFakeMotionEvent(display, -1, *point, 0)
+            flush(.08)
+        test.XTestFakeButtonEvent(display, 1, 0, 0)
+        flush(.4)
 
     def key(name):
         code = x.XKeysymToKeycode(display, x.XStringToKeysym(name.encode()))
@@ -125,8 +138,22 @@ def drive():
                 env["ORCA_CAD_MCP"] = str(root/"design.sock")
             config.parent.mkdir()
             config.write_text(json.dumps({"app": {"version": "2.5.5", "enable_cad_feature": True, "backup_switch": True, "backup_interval": "1"}}))
+        grouping = os.environ.get('ORCA_GUI_GROUPING') == '1'
+        if grouping:
+            data = root / 'OrcaSlicer'
+            system = data / 'system'
+            system.mkdir(parents=True)
+            profiles = cube.parents[2] / 'resources/profiles'
+            for name in ('BBL', 'BBL.json', 'OrcaFilamentLibrary', 'OrcaFilamentLibrary.json'):
+                (system / name).symlink_to(profiles / name)
+            (data / 'OrcaSlicer.conf').write_text(json.dumps({
+                'app': {'version': '2.5.5'},
+                'presets': {'machine': 'Bambu Lab H2D 0.4 nozzle',
+                            'process': '0.20mm Standard @BBL H2D',
+                            'filament': 'Bambu PLA Basic @BBL H2D'},
+            }))
         filament_flow = any(os.environ.get(f'ORCA_GUI_{mode}') for mode in ('MIXED', 'DECOMPOSE', 'GCODE_EDITOR', 'BED'))
-        if filament_flow or os.environ.get('ORCA_GUI_PUBLISH'):
+        if grouping or filament_flow or os.environ.get('ORCA_GUI_PUBLISH') or os.environ.get('ORCA_GUI_FIT'):
             # Accepts the suggested name in the working folder.
             tool = root / 'tools/kdialog'
             tool.parent.mkdir()
@@ -245,6 +272,43 @@ def drive():
                 return min(pixels('8x8+300+600')) > 240 and max(pixels('8x8+500+6')) < 230
 
             until(focus_main_window)
+            if grouping:
+                import xml.etree.ElementTree as xml
+
+                capture('grouping-prepare')
+                click(1109, 44)  # Slice plate
+                capture('grouping-before-slice')
+                key('Escape')
+                assert not list(root.glob('orca-gui-*/project.3mf'))
+                click(1109, 44)
+                click(445, 358)  # Custom
+                capture('grouping-manual')
+                drag((436, 436), (700, 436))  # PLA, left to right
+                capture('grouping-dragged')
+                click(388, 495)  # OK
+                until(lambda: list(root.glob('orca-gui-*/result.json')))
+                capture('grouping-sliced')
+                job, = root.glob('orca-gui-*/plate_1.gcode')
+                with zipfile.ZipFile(job.with_name('sliced.gcode.3mf')) as sliced:
+                    filament = xml.fromstring(sliced.read('Metadata/slice_info.config')).find('plate/filament')
+                    assert filament is not None and filament.attrib['id'] == '1'
+                    groups = json.loads(sliced.read('Metadata/filament_sequence.json'))
+                    assert groups['plate_1']['optimal_assignment'] == [1], groups
+                control = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
+                test.XTestFakeKeyEvent(display, control, 1, 0)
+                key('s')
+                test.XTestFakeKeyEvent(display, control, 0, 0)
+                until(lambda: list(root.glob('*.3mf')))
+                saved, = root.glob('*.3mf')
+                with zipfile.ZipFile(saved) as archive:
+                    model = xml.fromstring(archive.read('Metadata/model_settings.config'))
+                    plate = model.find('plate')
+                    settings = {entry.attrib['key']: entry.attrib['value'] for entry in plate.findall('metadata')}
+                    assert settings['filament_map_mode'] == 'Manual', settings
+                    assert settings['filament_maps'] == '2', settings
+                    assert settings['filament_volume_maps'] == '0', settings
+                print('H2D grouping: Cancel prevented slicing, dragged PLA to Right Nozzle, sliced and saved Manual/2/0')
+                return
             if moonraker:
                 def text(name):
                     capture(name)
@@ -340,7 +404,7 @@ def drive():
             until(lambda: region('125x15+367+211') != title)
             time.sleep(3)
             capture('prepare')
-            if os.environ.get('ORCA_GUI_DIAL'):
+            if os.environ.get('ORCA_GUI_DIAL') or os.environ.get('ORCA_GUI_FIT'):
                 def chord(modifier, name):
                     held = x.XKeysymToKeycode(display, x.XStringToKeysym(modifier))
                     test.XTestFakeKeyEvent(display, held, 1, 0)
@@ -356,6 +420,41 @@ def drive():
                 def stored(name):
                     return json.loads(json.loads(config.read_text()).get('speed_dial', {}).get(name, 'null'))
 
+                if os.environ.get('ORCA_GUI_FIT'):
+                    def run(name):
+                        key('space')
+                        flush(.7)
+                        write(name)
+                        key('Return')
+                        flush(1)
+
+                    select_all()
+                    run('scale to fit')
+                    capture('fit')
+                    subprocess.run(['convert', str(output / 'fit.png'), '-crop', '1x1+460+470', str(root / 'fit.txt')], check=True)
+                    red, green, blue = map(int, re.search(r'\((\d+),(\d+),(\d+)', (root / 'fit.txt').read_text()).groups())
+                    if not (red < 40 and green > 120 and blue > 100):
+                        raise RuntimeError(('The cube does not reach the corner of the bed', red, green, blue))
+                    chord(b'Control_L', 'z')
+                    flush(1)
+                    capture('fit_undone')
+                    legend = region('300x300+960+80')
+                    run('slice and preview')
+                    until(lambda: region('300x300+960+80') != legend)
+                    flush(3)
+                    capture('fit_sliced')
+                    run('toolpaths as')
+                    until(lambda: list(root.glob('*.mtl')))
+                    flush(1)
+                    toolpaths, = root.glob('*.obj')
+                    points = [[float(v) for v in line.split()[1:]] for line in toolpaths.read_text().splitlines()
+                              if line.startswith('v ')]
+                    points = [p for p in points if p[2] > 1]  # Above the lines of the start G-code.
+                    low, high = [[round(f(axis), 2) for axis in zip(*points)] for f in (min, max)]
+                    print('Cube fitted to the bed; toolpaths of the cube', low, high, len(points), 'toolpath vertices')
+                    if any(abs(size - 20) > .2 for size in (high[0] - low[0], high[1] - low[1], high[2])):
+                        raise RuntimeError('The toolpaths are not those of the cube')
+                    return
                 before = region('1280x770+0+50')
                 key('space')
                 until(lambda: region('1280x770+0+50') != before)
@@ -502,6 +601,59 @@ def drive():
                 print('Searched and inserted current_extruder at the start of the saved G-code')
                 return
             if controls:
+                def camera_source():
+                    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+                    from io import BytesIO
+                    from PIL import Image
+                    pictures = []
+                    for color in ('red', 'lime'):
+                        out = BytesIO()
+                        Image.new('RGB', (320, 180), color).save(out, 'JPEG')
+                        pictures.append(out.getvalue())
+
+                    class Stream(BaseHTTPRequestHandler):
+                        def do_GET(self):
+                            self.send_response(200)
+                            self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=x')
+                            self.end_headers()
+                            for picture in pictures:
+                                self.wfile.write(b'--x\r\nContent-Type: image/jpeg\r\n\r\n' + picture + b'\r\n')
+                            time.sleep(20)
+
+                        def log_message(self, *_):
+                            pass
+
+                    server = ThreadingHTTPServer(('127.0.0.1', 0), Stream)
+                    server.daemon_threads = True
+                    threading.Thread(target=server.serve_forever, daemon=True).start()
+                    capture('camera_before')
+                    click(94, 125)
+                    click(190, 189)
+                    shift = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Shift_L'))
+                    for char in f'127.0.0.1:{server.server_port}':
+                        test.XTestFakeKeyEvent(display, shift, char == ':', 0)
+                        key({'.': 'period', ':': 'colon'}.get(char, char))
+                    test.XTestFakeKeyEvent(display, shift, 0, 0)
+                    capture('camera_menu')
+                    click(328, 189)
+                    flush(1.5)
+                    capture('camera_custom')
+
+                    def pixel(name):
+                        with Image.open(output / (name + '.png')) as image:
+                            return image.convert('RGB').getpixel((322, 260))
+
+                    red, green, blue = pixel('camera_custom')
+                    if red > 10 or green < 245 or blue > 10:
+                        raise RuntimeError(('The last picture of the stream is not shown', red, green, blue))
+                    key('Escape')
+                    click(94, 125)  # Back to the printer's own picture
+                    flush(1)
+                    capture('camera_own')
+                    if pixel('camera_own')[0] < 200:
+                        raise RuntimeError('The printer picture did not return')
+                    server.shutdown()
+
                 report('IDLE', support_update_remain=True, support_filament_backup=True, home_flag=1 << 29)
                 click(415, 45)
                 stream = client.makefile('rb')
@@ -544,6 +696,7 @@ def drive():
                             'command': 'set_fan', 'sequence_id': '20000', 'fan_index': 1, 'speed': 60}:
                         raise RuntimeError('Modern fan command did not reach the selected LAN printer')
                 capture('controls_selected')
+                camera_source()
                 stream.close()
                 print('LAN fan steps, AMS startup and backup, extrusion start and stop, and printer selection verified')
                 return
@@ -896,6 +1049,10 @@ def drive():
                 click(289, 53)
                 time.sleep(1)
                 capture('hint')
+                key('Escape')
+                click(1000, 45)  # Slice all
+                until(lambda: list(root.glob('orca-gui-*/result.json')))
+                capture('tip_folded')
                 return
             if os.environ.get('ORCA_GUI_PAGES'):
                 click(522, 42)
@@ -1154,15 +1311,18 @@ def drive():
                     flush(.6)
                     click(137, 587)
                     capture('skip_objects')
+                    click(94, 132)  # Zoom In
+                    capture('skip_zoom')
+                    click(31, 132)  # Zoom Out to the original crop
                     pixel = subprocess.check_output(['convert', str(output / 'pick_1.png'),
                                                      '-crop', '1x1+250+232', '-depth', '8', 'rgba:-'])
                     if len(pixel) != 4 or pixel[3] != 255:
                         raise RuntimeError('No object at the selected position in the sliced pick image')
                     selected = int.from_bytes(pixel[:3], 'little')
-                    click(160, 250)
-                    click(43, 478)
+                    click(160, 272)
+                    click(39, 517)
                     capture('skip_confirm')
-                    click(47, 513)
+                    click(47, 552)
                     expect('print', command='skip_objects', sequence_id='20001', obj_list=[selected])
 
                     dialog_report('IDLE')

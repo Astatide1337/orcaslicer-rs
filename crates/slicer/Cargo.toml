@@ -22,6 +22,8 @@ orca-toolorder = { path = "../toolorder" }
 orca-wipetower = { path = "../wipetower" }
 rayon.workspace = true
 
+serde = { workspace = true, features = ["derive"] }
+
 [dev-dependencies]
 serde_json.workspace = true
 

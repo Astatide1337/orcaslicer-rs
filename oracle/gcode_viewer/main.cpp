@@ -4,6 +4,12 @@
 #include "Utils.hpp"
 #include "Color.hpp"
 #include <boost/log/core.hpp>
+#include <boost/log/trivial.hpp>
+#include <boost/nowide/cstdio.hpp>
+#include "LocalesUtils.hpp"
+#include <filesystem>
+#include <fstream>
+#include <unistd.h>
 #include <glad/gl.h>
 #include <EGL/egl.h>
 #include "libvgcode/include/Viewer.hpp"
@@ -12,6 +18,7 @@
 #include "libvgcode/src/ViewerImpl.hpp"
 #undef private
 #include "wrapper.inc"
+#include "obj.inc"
 using namespace libvgcode;
 static unsigned bound, next_id;
 static std::map<unsigned,std::vector<uint32_t>> buffers;
@@ -31,7 +38,16 @@ void word(size_t v){put(uint32_t(v));}
 int main(int argc,char** argv){
     boost::log::core::get()->set_logging_enabled(false);
     Slic3r::set_resources_dir(argv[1]);
-    Slic3r::GCodeProcessor::s_IsBBLPrinter=true;
+    // The program knows this from the selected printer.
+    {
+        std::ifstream file(argv[2]);
+        const std::string key="; printer_model = ";
+        std::string line;
+        Slic3r::GCodeProcessor::s_IsBBLPrinter=true;
+        while(std::getline(file,line))
+            if(line.rfind(key,0)==0)
+                Slic3r::GCodeProcessor::s_IsBBLPrinter=line.size()==key.size()||line.rfind("Bambu Lab",key.size())==key.size();
+    }
     Slic3r::GCodeProcessor p;
     p.process_file(argv[2]);
     ViewerImpl v;
@@ -131,6 +147,18 @@ int main(int argc,char** argv){
         for(auto c:v.m_vertices_colors)put(c);
         for(auto id:{v.m_enabled_segments_buf_id,v.m_enabled_options_buf_id}){
             word(buffers[id].size());for(auto x:buffers[id])put(x);
+        }
+        // Large plates would only repeat the same cases many million times.
+        if(v.m_vertices.size()<20000){
+            const auto dir=std::filesystem::path("/tmp/orca-obj-"+std::to_string(getpid()));
+            std::filesystem::create_directory(dir);
+            Slic3r::GUI::ToolpathsObjExporter(v).export_to((dir/"toolpaths.obj").string());
+            for(auto name:{"toolpaths.obj","toolpaths.mtl"}){
+                std::ifstream file(dir/name,std::ios::binary);
+                std::string text((std::istreambuf_iterator<char>(file)),{});
+                word(text.size());std::fwrite(text.data(),1,text.size(),stdout);
+            }
+            std::filesystem::remove_all(dir);
         }
     }
 }

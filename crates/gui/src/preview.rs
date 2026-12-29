@@ -79,6 +79,17 @@ impl Tab {
     pub fn last_layer(&self) -> Option<usize> {
         self.data.layers.len().checked_sub(1).filter(|&last| last > 0)
     }
+    pub fn has_toolpaths(&self) -> bool {
+        self.data.vertices.iter().any(|v| v.kind == Kind::Extrude)
+    }
+    /// The visible toolpaths, and their colours in a file beside it.
+    pub fn export_obj(&self, path: &Path) -> Result<(), String> {
+        let materials = path.with_extension("mtl");
+        let name = materials.file_name().unwrap_or_default().to_string_lossy();
+        let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
+        let text = self.data.write_obj(&self.controls.settings, &name, std::io::BufWriter::new(file));
+        std::fs::write(&materials, text.map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    }
     pub fn jump(&mut self, layer: usize) {
         if layer < self.data.layers.len() {
             self.active = true;

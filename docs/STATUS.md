@@ -14,9 +14,11 @@ The sidebar restores the saved settings mode and the developer override. Field l
 
 Publish 3MF (File menu, Ctrl+Shift+E) writes chosen printer, filament and process settings into a project for others. Opening such a file applies them to the reader's own presets. `oracle/publish/compare.py REFERENCE RUST SEED COUNT [import|export]` compares both directions with PublishSettings.cpp. `ORCA_GUI_PUBLISH=1` drives the window. Extruders are tabs instead of a switch, and a gradient is a colour ramp instead of a plot.
 
-Search finds settings across presets, plates, objects and parts. The parameter table edits names, printability, filament, process overrides and resets. Compare its ten data columns with `python3 oracle/gui/tables.py` and inspect Search and the grid with `ORCA_GUI_PARAMETERS=1` on the desktop flow. Filament grouping is per plate. The flush dialog recalculates single-colour pairs per nozzle. Multi-colour blends, automatic nozzle assignment and cell-range paste are incomplete.
+Search finds settings across presets, plates, objects and parts. The parameter table edits names, printability, filament, process overrides and resets. Compare its ten data columns with `python3 oracle/gui/tables.py` and inspect Search and the grid with `ORCA_GUI_PARAMETERS=1` on the desktop flow. The flush dialog recalculates single-colour pairs per nozzle. Multi-colour blends, automatic nozzle assignment and cell-range paste are incomplete.
+
+Filament grouping supports project-wide and plate settings, including Same as Global, left/right drag and drop, mixed-slot component handling and physical nozzle flow selection. Filament-Saving Mode uses the slicing solver and Convenience Mode uses a compatible connected printer's AMS inventory. On Linux, a Bambu dual-nozzle slice opens the grouping dialog before starting. The `ORCA_GUI_GROUPING=1 python3 oracle/gui/flow.py OUTPUT` replay changes an H2D assignment, checks the sliced archive and inspects the saved project. The non-Linux hover popup, in-dialog physical nozzle setup and a window replay of live Convenience Mode remain open.
 Prepare opens STL, OLTP, OBJ, 3MF, STEP, SVG, AMF, Draco, FBX, GLB and glTF models through the file picker or drop target. ZIP selection stages model files and relative resources. STEP exposes deflection and compound splitting. OBJ and scene colors can be mapped to existing or new physical filaments, or skipped. The desktop uses adaptive or fixed Lab palettes and splits low-poly vertex colors. The displacement library lists shipped and user images. See `oracle/texture/color.py` for palette and triangle comparisons. Texture smoothing, mixed-filament decomposition, repair prompts and the interactive import preview remain open.
-Search finds settings across presets, plates, objects and parts. The parameter table edits names, printability, filament, process overrides and resets. Compare its ten data columns with `python3 oracle/gui/tables.py` and inspect Search and the grid with `ORCA_GUI_PARAMETERS=1` on the desktop flow. Filament swatches edit solid colours and ordered gradients with opacity, palettes and favourites. Screen sampling is unavailable. Filament grouping is per plate. The flush dialog recalculates single-colour pairs per nozzle. Multi-colour blends, automatic nozzle assignment and cell-range paste are incomplete.
+Search finds settings across presets, plates, objects and parts. The parameter table edits names, printability, filament, process overrides and resets. Compare its ten data columns with `python3 oracle/gui/tables.py` and inspect Search and the grid with `ORCA_GUI_PARAMETERS=1` on the desktop flow. Filament swatches edit solid colours and ordered gradients with opacity, palettes and favourites. Screen sampling is unavailable. The flush dialog recalculates single-colour pairs per nozzle. Multi-colour blends, automatic nozzle assignment and cell-range paste are incomplete.
 
 Prepare opens STL, OLTP, OBJ, 3MF, STEP, SVG, AMF, Draco, FBX, GLB and glTF models through the file picker or drop target. ZIP selection stages model files and relative resources. STEP exposes deflection and compound splitting. OBJ and scene colors can be mapped to existing or new physical filaments, or skipped. Texture smoothing, mixed-filament decomposition, repair prompts and the interactive import preview remain open.
 
@@ -115,7 +117,22 @@ Set `ORCA_SEED` to compare on other random inputs, or pass a seed to the scripts
 
 ## Whole slices
 
-The Rust integration suite `cargo test --release -p orca-export --test upstream_fff` ports a first batch from upstream `test_print.cpp`. It covers validation, default cube slicing, G-code templates and height ranges with shrinkage compensation. The engine rejects incompatible object layers when generated support triggers a prime tower. The remaining FFF scenarios are pending.
+The Rust integration suite `cargo test --release -p orca-export --test upstream_fff` covers 78 scenarios from upstream `test_print.cpp` (77 Rust tests) and all 25 scenarios from `test_perimeters.cpp`. The new cases exercise slice sharing, belt G-code and supports, filament shrinkage, tower clearance and wall generation. After tower planning, the engine checks the actual compacted tower footprint and each visit height for nozzle, toolhead, rod and lid clearance. Run `cargo test --release -p orca-export --example plate_replay stored_cases_are_identical` to compare the 53 stored G-code cases. The pinned C++ `fff_print_tests` passed 1,300 assertions with `[Print]` and 6,341 with `[Perimeters]`.
+
+The following `test_print.cpp` scenarios were skipped because their C++ APIs have no Rust counterpart:
+
+| Upstream line | Scenario | Rust difference |
+|---|---|---|
+| 171 | Keep owned layers until a sharing object takes over | No slicing-pipeline plugin hook or in-place `Print::apply` object retention. |
+| 595, 637 | Lifecycle events with and without metadata | No C++-style global lifecycle hook or previous-file export path. |
+| 776 | Validate with a null warnings pointer | Rust returns diagnostics by value. |
+| 1155 | Background-thread invalidation after an interrupted post-process | No C++ worker callback or retained on-disk result in the exporter. |
+| 1316 | Export with a null result pointer | Rust returns G-code and processed results together. |
+| 2628 | Invalidate only export on a precision change | Rust has no C++ print-step validity flags. |
+| 2746, 2785, 2819 | Selective support invalidation and retained travel-lift geometry | Rust replaces objects on apply, so the C++ selective regeneration state and its assertions do not apply. |
+| 3318 | Filament switcher invalidates tower and skirt steps | Rust clears and computes nozzle groups during apply and planning without step flags. |
+
+The same Rust suite covers the saved-project basename (line 697) and renamed plate G-code with reused toolpaths (line 1120). Rust callers retain completed exports, so the C++ export-cache state checks do not carry over. It also covers 31 of 61 active fill scenarios, 24 of 57 multifilament scenarios and 20 of 32 nozzle-grouping scenarios.
 
 `oracle/export/corpus.py SEED COUNT JOBS OPTIONS FILAMENTS TOWER OBJECTS [tree or timelapse]` slices upstream's test models with random shipped profiles, each with up to OPTIONS random changed settings, using the official binary. `oracle/export/compare.py PREFIX` slices the same models in Rust and compares every line except the one with the time of the export.
 
@@ -168,6 +185,8 @@ The release replay (`python3 oracle/export/compare.py s7264 1`) matched all 82 f
 With the normal cache, `python3 oracle/cli/arrange.py 9001 40 3` matched 40/40, including statistics. The two belt projects `s5_9` and `s6_14` match as well.
 
 `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` passed (167 tests on glibc 2.44). The three new belt tests also passed with the Ubuntu glibc 2.39 loader. They check the reversed brim strip, bidirectional speed transitions and signed rounding at a split.
+
+The window adds the purge bar (`crates/gui/src/belt_tower.rs`) when a plate uses more than one filament, sizes it anew when the parts or settings change, and keeps its strip and the brim edges free when it arranges the parts. `python3 oracle/gui/belt_tower.py REFERENCE 90101 20000` runs the sizing code of the original; all 20,000 cases agree exactly, and 120 of them are a test. Arranging on belt plates has only been checked for what it keeps free, not against the original window.
 
 ## Command line
 
@@ -255,6 +274,12 @@ BTT_TFT and COLPIC blocks with the pinned writer. Build CPP from
 pictures and reports pixel differences. All three pick buffers matched in
 the shipped pressure-advance projects. Lit and unlit views still differ.
 
+### Toolpaths as OBJ
+
+Export toolpaths as OBJ writes the visible extrusions and a material file. `oracle/gcode_viewer/compare.py ORACLE SEED COUNT`
+compares both files with the original's exporter for every plate below 20,000 path vertices, along with the preview data.
+As in the original, a view that starts inside a path refers to vertices that do not exist.
+
 ### Home and Project
 
 Home opens recent projects with embedded covers. Project edits model details
@@ -267,18 +292,22 @@ to compare every uncompressed file in the edited cube project.
 ### Desktop notifications
 
 The notification stack displays slice progress, validation links and export
-actions. Help opens hints from the release data. Run the desktop flow with
+actions. Help opens the Daily Tips from the release data, which also fold under the slicing progress. Run the desktop flow with
 `ORCA_GUI_HINT=1` to inspect a hint. Linux eject and external links have not
 been exercised. Object and layer links from plain CLI warnings require an
 object name or layer number in the text.
 
 ### Bambu Device
 
-LAN media accepts camera frames, lists and transfers storage files, deletes selected items and submits a stored plate. Camera decoding from the proprietary stream and hardware testing remain open.
+LAN media accepts camera frames, lists and transfers storage files, deletes selected items and submits a stored plate. The camera menu sets recording and resolution and can show an MJPEG stream or picture of the user's own camera; web pages as a camera, Go Live and the virtual camera are open. Camera decoding from the proprietary stream and hardware testing remain open.
 
 Multi-device accepts caller-owned LAN sessions. Select up to six printers, send the current plate in batches and inspect queued or sent tasks. No cloud queue, persistence or transfer progress.
 
 The LAN monitor exposes print options, AMS drying, part skipping for jobs submitted from the local sliced package, and firmware versions and updates. The headless device oracle matched 418 sequences with seed 61219 and count 32, including option packets and bitfields, drying status and blockers, skip limits and stop behavior, and firmware commands and progress. Run the desktop path with `ORCA_GUI_DIALOGS=1 python3 oracle/gui/flow.py OUTPUT`. Printer-side package retrieval, cloud release notes, and physical hardware remain open.
+
+The local-job Skip Objects canvas supports zoom, pan, selection by pick image or list, and confirmation of skip or stop. The loopback `ORCA_GUI_DIALOGS=1` flow checks the selected ID in the printer command. Loading pick data from printers for jobs started elsewhere remains open.
+
+Print plate shows Suggested rearrangement when the mapped AMS slots on a filament track switch can save time. `python3 oracle/gui/ams_position.py ORACLE` builds the pinned C++ oracle. `ORCA_AMS_POSITION_ORACLE=ORACLE cargo test --release -p orca-gui reference_inlet_advice -- --nocapture` compares 256 inlet-placement and timing cases at seed 771. The comparison covers one logical nozzle per head with no preload. Native AMS artwork, window parity, preload or other nozzle topologies, and a live rearrangement replay remain open.
 
 The LAN Device page supports selecting attached printers, ten-step fan controls with legacy and new protocol packets, air duct mode and filter, AMS preferences and firmware selection, and legacy single-tray extrusion calibration. The device replay matched 429/429 sequences with seed 47105 and count 32, including eleven fan, AMS and legacy calibration packet sequences from extracted C++ methods. The Device window can be replayed with `ORCA_GUI_DEVICE=1 ORCA_GUI_DEVICE_CONTROLS=1 python3 oracle/gui/flow.py OUTPUT`. New connection and credential management, cloud binding, model-specific calibration illustrations, and physical printer verification remain open.
 
@@ -415,8 +444,7 @@ a larger set (4,500 cases agree). `ORCA_GUI_DIAL=1` runs it in the window.
 Plug-in actions are not listed yet. Text and SVG need a selected object, while
 the original also makes new objects; the wall hint after adding Orca String Hell
 is missing. These commands are left out because the
-program cannot do them yet: toolpaths as OBJ, scaling to the print volume, AMS
-and preset synchronization, importing a ZIP archive, migrating filament
+program cannot do them yet: AMS and preset synchronization, migrating filament
 presets, the network test, the 3D benchmark, plug-in refresh and installation,
 and resetting the window layout. Exporting objects into separate files replaces
 slashes in their names, so that a project cannot write outside the chosen

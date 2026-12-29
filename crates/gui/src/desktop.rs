@@ -258,11 +258,12 @@ impl Desktop {
                         current.settings["app"][key] = value.clone();
                     }
                 }
-                // The Speed Dial keeps its favourites and history in a section of its own.
-                let dial = &self.config.settings[dial::SECTION];
-                for (key, value) in dial.as_object().into_iter().flatten() {
-                    if self.baseline[dial::SECTION][key] != *value {
-                        current.settings[dial::SECTION][key] = value.clone();
+                // The Speed Dial and the camera have sections of their own.
+                for section in [dial::SECTION, device::CAMERA] {
+                    for (key, value) in self.config.settings[section].as_object().into_iter().flatten() {
+                        if self.baseline[section][key] != *value {
+                            current.settings[section][key] = value.clone();
+                        }
                     }
                 }
                 for key in self.baseline["app"].as_object().unwrap().keys() {

@@ -2280,6 +2280,7 @@ dependencies = [
  "orca-calibration",
  "orca-clipper2",
  "orca-config",
+ "orca-fill",
  "orca-gcode",
  "orca-geometry",
  "orca-mesh",
@@ -2326,6 +2327,7 @@ version = "2.5.5"
 dependencies = [
  "bytemuck",
  "egui",
+ "orca-config",
  "orca-gcode",
  "orca-model",
  "orca-toolpath",
@@ -2556,6 +2558,7 @@ dependencies = [
  "orca-toolpath",
  "orca-wipetower",
  "rayon",
+ "serde",
  "serde_json",
 ]
 

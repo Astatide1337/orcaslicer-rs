@@ -18,6 +18,7 @@ pub(super) struct Media {
     group: usize,
     pub frame: Option<Vec<u8>>,
     texture: Option<TextureHandle>,
+    custom: bool,
     paused: bool,
     message: String,
 }
@@ -57,7 +58,30 @@ impl Download {
     }
 }
 impl Media {
-    pub fn camera(&mut self, ui: &mut Ui, cat: &Language) {
+    /// A picture of the user's own camera instead of the printer's.
+    pub fn custom(&mut self, ui: &mut Ui, cat: &Language, frame: Result<Option<Vec<u8>>, &str>) {
+        self.frame = None;
+        self.custom = true;
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+        match frame {
+            Ok(frame) => {
+                self.frame = frame;
+                self.camera(ui, cat);
+            }
+            Err(e) => {
+                self.texture = None;
+                ui.allocate_ui(vec2(ui.available_width(), 165.), |ui| ui.label(e));
+            }
+        }
+    }
+    /// The printer's own picture. The last one of the user's camera must not stand in for it.
+    pub fn printer(&mut self, ui: &mut Ui, cat: &Language) {
+        if std::mem::take(&mut self.custom) {
+            self.texture = None;
+        }
+        self.camera(ui, cat);
+    }
+    fn camera(&mut self, ui: &mut Ui, cat: &Language) {
         if !self.paused
             && let Some(bytes) = self.frame.take()
         {

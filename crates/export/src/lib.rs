@@ -30,5 +30,5 @@ mod wipe;
 pub mod wipe_path;
 
 pub use exporter::{Crossing, Current, Exporter, SeamTotals, Tag, Wipe};
-pub use placeholders::output_filename;
+pub use placeholders::{output_filename, output_filename_with_base};
 pub use run::{Export, export};
