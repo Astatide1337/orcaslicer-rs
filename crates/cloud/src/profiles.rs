@@ -86,6 +86,30 @@ fn profile_name(profile: &Profile) -> &str {
         .unwrap_or(&profile.id)
 }
 
+/// The account folder and loaded printer, filament and process profiles.
+pub struct ProfileFolder<'a> {
+    pub root: &'a Path,
+    pub account: &'a str,
+    pub bundle: &'a mut PresetBundle,
+}
+
+impl crate::Cloud {
+    /// Pull profiles and apply them through the preset loader. The caller
+    /// stores the returned cursor only after the complete operation succeeds.
+    pub fn sync_profiles(
+        &self,
+        token: &str,
+        cursor: i64,
+        folder: ProfileFolder<'_>,
+        ctx: &mut SubstitutionContext,
+    ) -> orca_presets::Result<(i64, ApplyReport)> {
+        let (response, complete) = self.pull_snapshot(token, cursor)?;
+        let next_cursor = if response.next_cursor == 0 { cursor } else { response.next_cursor };
+        let report = apply_profiles(folder.bundle, folder.root, folder.account, &response, complete, ctx)?;
+        Ok((next_cursor, report))
+    }
+}
+
 /// Apply an incremental pull or a complete snapshot to one account's user
 /// folder. The caller commits the returned pull cursor after this succeeds.
 pub fn apply_profiles(

@@ -168,6 +168,16 @@ fn replace_vendor(
     representations: [&str; 3],
     replacement: &[&str],
 ) -> orca_presets::Result<()> {
+    if let [only] = replacement
+        && representations.iter().filter(|name| *name != only).all(|name| {
+            matches!(fs::symlink_metadata(root.join(name)), Err(error) if error.kind() == io::ErrorKind::NotFound)
+        })
+    {
+        // A cache-only installation has a single live path. Replace it
+        // directly so concurrent readers always see either complete cache.
+        fs::rename(data.join(only), root.join(only))?;
+        return Ok(());
+    }
     let backup = tempfile::Builder::new().prefix(".orca-update-rollback-").tempdir_in(root)?;
     let mut moved = Vec::new();
     let mut installed = Vec::new();

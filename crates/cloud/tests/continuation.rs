@@ -265,3 +265,45 @@ fn refresh_rotation_serializes_processes() -> TestResult {
     assert_eq!(secret["refresh_token"], "mock-token-2");
     Ok(())
 }
+
+#[test]
+fn expired_cursor_applies_full_snapshot_without_advancing_on_no_change() -> TestResult {
+    let server = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let endpoint = format!("http://{}", server.local_addr()?);
+    let mock = thread::spawn(move || -> io::Result<()> {
+        for (url, code, body) in [
+            ("/api/v1/sync/pull?cursor=12", "410 Gone", Value::Null),
+            ("/api/v1/sync/pull", "200 OK", json!({"next_cursor":14,"upserts":[sync_profile("Fresh",14,7)]})),
+            ("/api/v1/sync/pull?cursor=14", "304 Not Modified", Value::Null),
+        ] {
+            let (mut stream, _) = server.accept()?;
+            let (line, _, _) = request(&mut stream)?;
+            assert_eq!(line, format!("GET {url} HTTP/1.1"));
+            let bytes = if body.is_null() { String::new() } else { body.to_string() };
+            respond(&mut stream, code, bytes.as_bytes())?;
+        }
+        Ok(())
+    });
+    let root = tempfile::tempdir()?;
+    let mut bundle = PresetBundle::default();
+    let local = Pull { upserts: vec![sync_profile("Deleted", 11, 2)], ..Pull::default() };
+    apply_profiles(&mut bundle, root.path(), "mock", &local, false, &mut context())?;
+    let cloud = orca_cloud::Cloud::new(&endpoint)?;
+    let (cursor, stats) = cloud.sync_profiles(
+        "mock",
+        12,
+        orca_cloud::ProfileFolder { root: root.path(), account: "mock", bundle: &mut bundle },
+        &mut context(),
+    )?;
+    assert_eq!((cursor, stats.removed, stats.saved), (14, 1, 1));
+    let (cursor, stats) = cloud.sync_profiles(
+        "mock",
+        cursor,
+        orca_cloud::ProfileFolder { root: root.path(), account: "mock", bundle: &mut bundle },
+        &mut context(),
+    )?;
+    assert_eq!((cursor, stats.removed, stats.saved), (14, 0, 0));
+    assert!(root.path().join("process/base/Fresh.json").is_file());
+    mock.join().unwrap()?;
+    Ok(())
+}

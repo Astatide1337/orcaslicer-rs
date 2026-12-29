@@ -3,7 +3,7 @@
 
 mod auth;
 mod profiles;
-pub use profiles::{ApplyReport, apply_profiles};
+pub use profiles::{ApplyReport, ProfileFolder, apply_profiles};
 #[cfg(target_os = "macos")]
 mod macos_keychain;
 #[cfg(target_os = "linux")]
