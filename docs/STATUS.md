@@ -247,3 +247,7 @@ Nine configurations matched byte for byte in both read/write orders on Linux.
 `window.py PROGRAM CUBE OUTPUT` exercises second launch, history and recovery under Xvfb.
 Several preferences only persist values. The plug-in, network test, benchmark,
 CAD controls, native association dialogs and all platform defaults are incomplete.
+
+Cut supports mixed connector sets, plane clicks and rejection of overlapping,
+out-of-bounds and out-of-contour placements. The placement replay covers
+upright plugs on a cube. Rotated cuts and holes have Rust regressions.

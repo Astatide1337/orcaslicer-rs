@@ -525,3 +525,10 @@ the monitor. An accepted print must take a copy of the sliced project before
 returning. Recheck the plate revision and AMS slots at confirmation. Use
 the first three bytes of the device ID for local HMS messages, as in HMS.cpp.
 The standalone binary has no proprietary plugin or default LAN connection.
+
+For connector placement keep base positions in the local plane until Apply.
+Validate centres and the reference float perimeter samples against the sliced
+solid minus negatives, then transformed shape bounds and pairwise distances.
+Only then shift plug/snap centres or double dowel depths. The placement oracle
+uses the original GLGizmoCut conflict methods with a 20 mm cube clipper and
+TriangleMesh bounding boxes in place of the graphics objects.

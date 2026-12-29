@@ -9,6 +9,7 @@ use orca_edit::{
 };
 use orca_geometry::{Transformation, assemble_transform};
 mod boolean;
+mod connectors;
 const ERRORS: [f32; 5] = [1e-3, 1e-2, 0.1, 0.5, 1.];
 const FLAP: std::ops::RangeInclusive<f32> = 30.0..=120.;
 const ANGLE: std::ops::RangeInclusive<f32> = 0.0..=15.;
@@ -62,6 +63,7 @@ enum Joint {
 
 struct Joinery {
     mode: Joint,
+    placed: Vec<orca_edit::Connector>,
     groove: Groove,
     xy: [f64; 2],
     radius: f32,
@@ -75,6 +77,7 @@ impl Joinery {
     fn new(radius: f32) -> Self {
         Self {
             mode: Joint::Plane,
+            placed: vec![],
             groove: Groove {
                 width: 4.,
                 depth: 2.,
@@ -144,6 +147,19 @@ impl Joinery {
                 });
             }
             Joint::Connector(kind) => {
+                ui.horizontal(|ui| {
+                    ui.label(format!("Connector {}", self.placed.len() + 1));
+                    if ui.button("Add connector").clicked() {
+                        self.add_pin(kind);
+                    }
+                    if ui.add_enabled(!self.placed.is_empty(), Button::new("Remove previous")).clicked() {
+                        self.placed.pop();
+                    }
+                    if ui.button("Remove all").clicked() {
+                        self.placed.clear();
+                        self.mode = Joint::Plane;
+                    }
+                });
                 if kind != ConnectorKind::Snap {
                     ui.horizontal(|ui| {
                         for (i, name) in ["Triangle", "Square", "Hexagon", "Circle"].into_iter().enumerate() {
@@ -184,30 +200,10 @@ impl Joinery {
             cut.as_parts = false;
             cut.upper.keep = true;
             cut.lower.keep = true;
-            cut.create_dowels = kind == ConnectorKind::Dowel;
-            dowels = usize::from(cut.create_dowels);
-            let [x, y] = self.xy;
-            let z = if cut.create_dowels { 0. } else { 0.5 * f64::from(self.height) };
-            let c = orca_edit::Connector {
-                kind,
-                style: if self.tapered && kind == ConnectorKind::Plug {
-                    orca_edit::ConnectorStyle::Frustum
-                } else {
-                    orca_edit::ConnectorStyle::Prism
-                },
-                shape: {
-                    use orca_edit::ConnectorShape::*;
-                    if kind == ConnectorKind::Snap { Circle } else { [Triangle, Square, Hexagon, Circle][self.shape] }
-                },
-                position: cut.plane.transform_point([x, y, z]),
-                rotation: cut.plane.without_offset(),
-                radius: self.radius,
-                height: if cut.create_dowels { self.height * 2. } else { self.height },
-                radius_tolerance: self.radial,
-                height_tolerance: self.tolerance,
-                z_angle: 0.,
-            };
-            cut.connector_start = Some(orca_edit::apply_cut_connectors(o, &[c], "Connector", 0.3, 0.15, |_, _| true)?);
+            let pins = self.prepare(kind, o, cut.plane)?;
+            dowels = pins.iter().filter(|p| p.kind == ConnectorKind::Dowel).count();
+            cut.create_dowels = dowels > 0;
+            cut.connector_start = Some(orca_edit::apply_cut_connectors(o, &pins, "Connector", 0.3, 0.15, |_, _| true)?);
         }
         if cut.upper.keep && cut.lower.keep && (o.cut_id.is_some() || self.mode != Joint::Plane) {
             let id = o.cut_id.get_or_insert_with(|| orca_model::CutId {
@@ -643,24 +639,22 @@ impl App {
             let size = DVec3::from(o.raw_bounding_box().unwrap().size()).length() * 0.55;
             let corners = [[-size, -size, 0.], [size, -size, 0.], [size, size, 0.], [-size, size, 0.]]
                 .map(|p| project((offset + DVec3::from(g.cut_plane().transform_point(p))).to_array()));
-            if matches!(g.joinery.mode, Joint::Connector(_)) {
-                let [x, y] = g.joinery.xy;
-                let circle = (0..48)
-                    .map(|i| {
-                        let angle = std::f64::consts::TAU * i as f64 / 48.;
-                        let r = f64::from(g.joinery.radius);
-                        project(
-                            (offset
-                                + DVec3::from(g.cut_plane().transform_point([
-                                    x + r * angle.cos(),
-                                    y + r * angle.sin(),
-                                    0.,
-                                ])))
-                            .to_array(),
-                        )
-                    })
-                    .collect();
-                painter.add(Shape::closed_line(circle, Stroke::new(2., Color32::YELLOW)));
+            if let Joint::Connector(kind) = g.joinery.mode {
+                if r.clicked()
+                    && let Some(pos) = r.interact_pointer_pos()
+                {
+                    let p = (pos - rect.center()) / rect.size();
+                    if let Some(xy) = connectors::plane_hit(m, V2::new(2. * p.x, -2. * p.y), offset, g.cut_plane()) {
+                        g.joinery.xy = xy;
+                        ui.ctx().request_repaint();
+                    }
+                }
+                for c in g.joinery.pins(kind) {
+                    let outline = connectors::perimeter(&c)
+                        .map(|p| project((offset + DVec3::from(g.cut_plane().transform_point(p))).to_array()))
+                        .collect();
+                    painter.add(Shape::closed_line(outline, Stroke::new(2., Color32::YELLOW)));
+                }
             }
             painter.add(Shape::convex_polygon(
                 corners.to_vec(),
