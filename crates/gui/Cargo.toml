@@ -51,6 +51,7 @@ wgpu = { version = "27", default-features = false, features = ["dx12"] }
 [dev-dependencies]
 base64 = "0.22"
 flate2 = "1"
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [[example]]
 name = "lan_monitor"

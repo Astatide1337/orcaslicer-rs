@@ -12,6 +12,7 @@ mod fields;
 mod filaments;
 mod files;
 mod gizmo;
+mod import;
 mod job;
 mod links;
 mod logging;
@@ -110,8 +111,14 @@ pub fn run_with_lan(root: &Path, inputs: &[String], data: &str, lan: Option<LanS
             }
             app.home = inputs.is_empty() && app.desktop.text("default_page") == "0";
             let startup_error = app.start_profiles().err().map(|e| e.to_string());
-            for path in inputs {
-                app.load(Path::new(path));
+            if inputs.len() > 1
+                && inputs.iter().all(|s| import::model_file(Path::new(s)) && !s.to_ascii_lowercase().ends_with(".3mf"))
+            {
+                app.import_paths(inputs.iter().map(PathBuf::from).collect(), &cc.egui_ctx);
+            } else {
+                for path in inputs {
+                    app.load(Path::new(path));
+                }
             }
             if let Some(e) = startup_error {
                 app.message = format!("{e} {}", app.message);
@@ -221,6 +228,10 @@ impl App {
                 }
                 Err(e) => self.message = e,
             }
+            return;
+        }
+        if !name.ends_with(".3mf") {
+            self.begin_import(vec![path.to_owned()], false, true);
             return;
         }
         let previous = self.editor.scene.original.clone();
