@@ -173,9 +173,31 @@ struct Outline {
     points: Vec<Point>,
     last: P,
     flat: f32,
-    unsupported: bool,
 }
 impl Outline {
+    // stbtt__tesselate_cubic uses the squared control polygon length
+    // minus the squared chord, not the SVG flatness test.
+    fn bezier(&mut self, [a, b, c, d]: [P; 4], depth: u8) {
+        if depth > 16 {
+            return;
+        }
+        let length = |p: P, q: P| f64::from((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt();
+        let long = (length(a, b) + length(b, c) + length(c, d)) as f32;
+        let short = length(a, d) as f32;
+        if long * long - short * short > self.flat * self.flat {
+            let ab = mid(a, b);
+            let bc = mid(b, c);
+            let cd = mid(c, d);
+            let x = mid(ab, bc);
+            let y = mid(bc, cd);
+            let center = mid(x, y);
+            self.bezier([a, ab, x, center], depth + 1);
+            self.bezier([center, y, cd, d], depth + 1);
+        } else {
+            self.points.push(point(d, 1000.));
+        }
+    }
+
     fn quad(&mut self, a: P, b: P, c: P, depth: u8) {
         if depth > 16 {
             return;
@@ -203,8 +225,10 @@ impl ttf_parser::OutlineBuilder for Outline {
         self.quad(self.last, [x, y], end, 0);
         self.last = end;
     }
-    fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, _: f32, _: f32) {
-        self.unsupported = true
+    fn curve_to(&mut self, x: f32, y: f32, u: f32, v: f32, a: f32, b: f32) {
+        let end = [a.trunc(), b.trunc()];
+        self.bezier([self.last, [x.trunc(), y.trunc()], [u.trunc(), v.trunc()], end], 0);
+        self.last = end;
     }
     fn close(&mut self) {
         if self.points.first() == self.points.last() {
@@ -223,7 +247,13 @@ pub struct Glyph {
     pub letter: char,
     pub shape: Vec<ExPolygon>,
 }
-/// Centered single-line TrueType outlines. Font units are multiplied by 1000.
+/// Emboss::get_text_shape_scale converts 1000 integer steps per font unit to mm.
+pub fn text_scale(data: &[u8], size_mm: f32) -> Result<f64, &'static str> {
+    let face = ttf_parser::Face::parse(data, 0).map_err(|_| "invalid font")?;
+    Ok(f64::from(size_mm) / f64::from(face.units_per_em()) * 0.001)
+}
+
+/// Centered TrueType and CFF outlines. Font units are multiplied by 1000.
 pub fn text_shapes(
     data: &[u8],
     text: &str,
@@ -234,26 +264,31 @@ pub fn text_shapes(
     let face = ttf_parser::Face::parse(data, 0).map_err(|_| "invalid font")?;
     let ascent = face.tables().hhea.ascender;
     let flat = (ascent as f32 * 0.0125 / size_mm).max(0.0125);
+    let hhea = face.tables().hhea;
+    let height = (i64::from(ascent) - i64::from(hhea.descender) + i64::from(hhea.line_gap)) * 1000;
+    let mut baseline = 0;
     let mut cursor = 0;
     let mut letters = vec![];
     for (i, letter) in text.char_indices() {
         if !progress(i, text.len()) {
             return Err("emboss cancelled");
         }
-        if letter == '\n' {
-            return Err("multiline layout required");
+        if matches!(letter, '\n' | '\r') {
+            if letter == '\n' {
+                cursor = 0;
+                baseline -= height;
+            }
+            letters.push(Glyph { letter, shape: vec![] });
+            continue;
         }
         let mut shape = vec![];
         if let Some(id) = face.glyph_index(if letter == '\t' { ' ' } else { letter }) {
-            let mut path = Outline { rings: vec![], points: vec![], last: [0.; 2], flat, unsupported: false };
+            let mut path = Outline { rings: vec![], points: vec![], last: [0.; 2], flat };
             face.outline_glyph(id, &mut path);
-            if path.unsupported {
-                return Err("cubic font outlines required");
-            }
             shape = union_ex(&union(&path.rings));
             for p in &mut shape {
                 for r in std::iter::once(&mut p.contour).chain(&mut p.holes) {
-                    r.translate(Point::new(cursor, 0))
+                    r.translate(Point::new(cursor, baseline))
                 }
             }
             cursor += (i64::from(face.glyph_hor_advance(id).unwrap_or(0)) + i64::from(gap))
@@ -261,12 +296,19 @@ pub fn text_shapes(
         }
         letters.push(Glyph { letter, shape })
     }
-    let mut xs = letters.iter().flat_map(|l| &l.shape).flat_map(|p| &p.contour.points).map(|p| p.x);
-    if let Some((lo, hi)) = xs.next().map(|x| xs.fold((x, x), |(l, h), x| (l.min(x), h.max(x)))) {
-        let offset = Point::new(-((lo + hi) / 2), -(ascent as f64 * 1000. / 3.).round() as i64);
-        for p in letters.iter_mut().flat_map(|l| &mut l.shape) {
-            for r in std::iter::once(&mut p.contour).chain(&mut p.holes) {
-                r.translate(offset)
+    let extent = |line: &[Glyph]| {
+        let mut xs = line.iter().flat_map(|l| &l.shape).flat_map(|p| &p.contour.points).map(|p| p.x);
+        xs.next().map(|x| xs.fold((x, x), |(lo, hi), x| (lo.min(x), hi.max(x))))
+    };
+    if let Some((lo, hi)) = extent(&letters) {
+        let y = -(ascent as f64 * 1000. / 3.).round() as i64 - baseline / 2;
+        for line in letters.split_mut(|l| l.letter == '\n') {
+            let Some((left, right)) = extent(line) else { continue };
+            let offset = Point::new(-((lo + hi) / 2) + (hi - lo - (right - left)) / 2, y);
+            for p in line.iter_mut().flat_map(|l| &mut l.shape) {
+                for r in std::iter::once(&mut p.contour).chain(&mut p.holes) {
+                    r.translate(offset);
+                }
             }
         }
     }
