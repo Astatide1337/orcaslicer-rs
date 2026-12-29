@@ -11,7 +11,7 @@ if [[ -z ${ORCA_PRESETS_ORACLE:-} ]]; then
 fi
 cpp=${ORCA_PRESETS_ORACLE:-$tmp/main}
 rust=target/release/examples/presets_replay
-cargo build -j3 --release --example presets_replay
+cargo build -j"${CARGO_BUILD_JOBS:-3}" --release --example presets_replay
 ulimit -v 4000000
 export HOME=$tmp
 vendors=()

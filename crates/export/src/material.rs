@@ -190,7 +190,10 @@ impl SpeedTable {
         };
         let walls = small("small_perimeter_speed", outer).unwrap_or(0.);
         let supports = small("small_support_perimeter_speed", others[3]).unwrap_or(0.);
-        match highest(inner, outer, others).max(walls).max(supports) {
+        // `std::max` keeps a first value that is not a number, so an unset speed hides those after it.
+        let [infill, solid, top, support] = others;
+        let speeds = [inner, outer, infill, solid, top, support, walls, supports];
+        match speeds.into_iter().rfold(-1., |rest, speed| if speed < rest { rest } else { speed }) {
             speed if speed <= 0. => 250.,
             speed => speed,
         }

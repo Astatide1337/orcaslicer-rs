@@ -44,6 +44,8 @@ FirstFit uses libstdc++ introsort. Its sequential comparison checks the area rat
 
 ## 6. Reference defects that are not reproduced
 
+- **Removing a linked printer preset** (Preset.cpp). With two links, removing one passes the stored printer to save_printer, which moves the configuration onto itself. The reference writes a header-only file. Rust keeps the other link and host settings. It also refuses to delete a missing printer by name, since the reference can delete the next name in sorted order.
+
 These depend on undefined behavior or hang, so there is nothing to match. Each entry says what the port does instead.
 
 - **Assembly lists**. With seed 9102 case 3, a height range with only `wall_loops` segfaults during slicing. Rust reports a model data error for missing or invalid layer heights. Copy positions follow the X array index and broadcast missing Y and Z values safely. Assembly expansion stops at 65,536 copies or eight million triangles.
@@ -229,3 +231,9 @@ Explicit source files still use JSON. `PresetBundle::generate_vendor_cache`
 writes a cache on request. Rust checks both format versions, limits the body
 to 32 MiB and accepts up to 65,535 elements per sequence. The C++ reader
 checks the body version and ignores the redundant header version.
+
+### Native desktop interface
+
+Use eframe with the wgpu renderer and custom egui controls in `crates/gui`.
+Keep scene editing, camera math and settings rules independent of the window.
+Read the installed resources alongside the binary using the CLI resource path.

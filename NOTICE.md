@@ -12,3 +12,14 @@ Ported third-party libraries:
 | `crates/project` | OpenCV colour conversion and k-means, © OpenCV contributors | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 
 The Boost Software License 1.0 text is at <https://www.boost.org/LICENSE_1_0.txt>.
+
+## Anti-Grain Geometry 2.4
+
+The SLA rasterizer adapts the cell and scanline algorithms of Anti-Grain Geometry.
+
+Copyright (C) 2002-2005 Maxim Shemanarev (http://www.antigrain.com)
+
+Permission to copy, use, modify, sell and distribute this software
+is granted provided this copyright notice appears in all copies.
+This software is provided "as is" without express or implied
+warranty, and with no claim as to its suitability for any purpose.

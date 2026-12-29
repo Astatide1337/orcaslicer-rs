@@ -338,7 +338,7 @@ impl PresetBundle {
             "print_compatible_printers",
             process.config.strings("compatible_printers").unwrap_or_default().to_vec(),
         );
-        out.insert("extruder_ams_count", Value::Strings(vec![]));
+        out.insert("extruder_ams_count", Value::Strings(self.extruder_ams_count.clone()));
         Ok(out)
     }
     pub fn config_from_gcode(&self, bytes: &[u8], ctx: &mut SubstitutionContext) -> Result<DynamicConfig> {
@@ -371,6 +371,11 @@ impl PresetBundle {
             }
         }
         Ok(c)
+    }
+    /// Export project settings without machine credentials.
+    pub fn export_config_file(&self, path: &Path) -> Result<()> {
+        let json = self.full_config_secure()?.to_json("project_settings", "project", "02.08.01.55")?;
+        collection::write_atomic(path, json.as_bytes())
     }
     pub fn load_config_file(&mut self, path: &Path, ctx: &mut SubstitutionContext) -> Result<()> {
         let bytes = fs::read(path)?;
@@ -474,6 +479,7 @@ impl PresetBundle {
                 coll.presets.entry(name.clone()).or_insert(p);
             }
         }
+        self.extruder_ams_count = c.strings("extruder_ams_count").unwrap_or_default().to_vec();
         self.filament_names = names;
         self.project_config.apply_only(c, PROJECT.iter().copied().filter(|k| c.has(k)), true)?;
         Ok(())
@@ -489,12 +495,14 @@ impl Default for PresetBundle {
         Self {
             project_config,
             printers: PresetCollection::default(),
+            physical_printers: PhysicalPrinters::default(),
             filaments: PresetCollection::default(),
             prints: PresetCollection::default(),
             vendors: BTreeMap::new(),
             warnings: vec![],
             failed_vendors: BTreeMap::new(),
             filament_names: vec![],
+            extruder_ams_count: vec![],
         }
     }
 }

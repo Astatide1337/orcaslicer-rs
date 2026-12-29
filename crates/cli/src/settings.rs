@@ -4,7 +4,7 @@ use crate::presets::Loaded;
 use crate::project::{Source, is_smooth_timelapse, kept_keys};
 use crate::report::{
     CONFIG_FILE_ERROR, INVALID_PARAMS, INVALID_PRINTER_TECH, INVALID_VALUES, MIXED_FILAMENT_INVALID,
-    NEW_MACHINE_NOT_SUPPORTED, PROCESS_NOT_COMPATIBLE, Result, unported,
+    NEW_MACHINE_NOT_SUPPORTED, PROCESS_NOT_COMPATIBLE, Result,
 };
 use crate::run::Run;
 use orca_config::enums::{BedType, ConfigEnum, ExtruderType, NozzleVolumeType, PrinterTechnology};
@@ -79,7 +79,7 @@ pub fn check_technology(run: &Run, loaded: Option<&DynamicConfig>) -> Result<()>
         None => typed != PrinterTechnology::Fff,
     };
     if wrong {
-        eprintln!("invalid printer_technology");
+        eprintln!("invalid printer_technology ");
         return Err(INVALID_PRINTER_TECH.into());
     }
     Ok(())
@@ -403,6 +403,8 @@ pub struct Project {
     pub recolored: bool,
     /// The process of the project for its new printer.
     pub process: Option<EmbeddedPreset>,
+    /// The nozzle variants before and after a change of the printer, when settings of objects have to follow.
+    pub columns: Option<(Vec<String>, Vec<String>)>,
 }
 
 /// Adds a setting to those that differ from a preset.
@@ -540,22 +542,37 @@ pub fn merge(run: &mut Run, mut files: Files, source: &Source) -> Result<Project
     config.set("nozzle_volume_type", numbers).map_err(invalid)?;
     let drives = per_nozzle(&config, &["extruder_type"], nozzles, ExtruderType::DirectDrive);
 
+    let mut columns = None;
     if switched {
         strings(&mut config, "print_compatible_printers").extend(new_machine);
         add_key(&mut strings(&mut config, "different_settings_to_system")[0], "compatible_printers");
         let variants = |c: &DynamicConfig, key| c.strings(key).map_or(0, <[_]>::len);
-        let of_process = if new_process { &config } else { &source.config };
+        let of_process = if new_process || update { &config } else { &source.config };
         if source.volumes.len() != nozzles
             || variants(of_process, PROCESS.variant) != variants(&config, MACHINE.variant)
         {
+            let old = config.strings(PROCESS.variant).unwrap_or_default().to_vec();
             if !new_process {
                 if files.default_process.is_empty() {
                     return Err(CONFIG_FILE_ERROR.into());
                 }
                 let file = run.resources.join(format!("profiles/BBL/process_full/{}.json", files.default_process));
-                run.presets.load(&file.to_string_lossy(), &mut run.report)?;
+                let default = run.presets.load(&file.to_string_lossy(), &mut run.report)?;
+                if default.kind != Kind::Process || !default.is_system {
+                    return Err(CONFIG_FILE_ERROR.into());
+                }
+                let widens = source.volumes.len() <= 1 && nozzles > 1 && variants(of_process, PROCESS.variant) == 1;
+                let done = if widens {
+                    config.widen_process(&default.config).map_err(invalid)?
+                } else {
+                    let own = drives.iter().zip(&volumes).map(|(d, v)| get_extruder_variant_string(*d, *v));
+                    config.exchange_process(&default.config, &own.collect::<Vec<_>>())
+                };
+                if !done {
+                    return Err(CONFIG_FILE_ERROR.into());
+                }
             }
-            return Err(unported("Printing a project with another number of nozzles or nozzle variants"));
+            columns = Some((old, config.strings(MACHINE.variant).unwrap_or_default().to_vec()));
         }
     }
 
@@ -600,7 +617,7 @@ pub fn merge(run: &mut Run, mut files: Files, source: &Source) -> Result<Project
         config.set("enable_prime_tower", Value::Bool(false)).map_err(invalid)?;
         add_key(&mut strings(&mut config, "different_settings_to_system")[0], "enable_prime_tower");
     }
-    Ok(Project { config, printer_name, filament_count: count, nozzles, recolored, process: embedded })
+    Ok(Project { config, printer_name, filament_count: count, nozzles, recolored, process: embedded, columns })
 }
 
 /// The process of the project as a preset that works with another printer too.
@@ -611,12 +628,12 @@ fn process_for(source: &Source, config: &DynamicConfig, printer: &str) -> Result
     let mut preset = own.unwrap_or_else(|| EmbeddedPreset {
         kind: PresetKind::Process,
         name: name.clone(),
-        version: "0.0.0".into(),
+        version: "0.0.0.0".into(),
         config: DynamicConfig::default(),
     });
     if !known {
-        let keys: Vec<_> = Kind::Process.keys().filter(|k| config.has(k)).collect();
-        preset.config.apply_only(config, keys, false).map_err(invalid)?;
+        // What the project does not say gets its default.
+        preset.config.apply_only(config, Kind::Process.keys(), false).map_err(invalid)?;
         *strings(&mut preset.config, "compatible_printers") = source.printers.clone();
         if source.process.system != *name {
             let parent = Value::String(source.process.system.clone());
