@@ -1204,19 +1204,19 @@ src/slic3r/GUI/PlateSettingsDialog.cpp	770	partial	crates/gui	oracle/gui/flow.py
 src/slic3r/GUI/PlateSettingsDialog.hpp	212	todo		
 src/slic3r/GUI/Plater.cpp	24356	partial	crates/gui,crates/calibration/src/setup.rs,crates/calibration/src/flow.rs,crates/calibration/src/belt.rs	oracle/gui/tables.py,cargo test -p orca-gui; oracle/calibration/compare.py DIR 9200 3 --extended
 src/slic3r/GUI/Plater.hpp	1158	todo		
-src/slic3r/GUI/PluginPermissionValidation.cpp	374	todo		
-src/slic3r/GUI/PluginPermissionValidation.hpp	43	todo		
+src/slic3r/GUI/PluginPermissionValidation.cpp	374	partial	crates/gui/src/plugin_permissions.rs	cargo test -p orca-gui plugin_permissions
+src/slic3r/GUI/PluginPermissionValidation.hpp	43	partial	crates/gui/src/plugin_permissions.rs	cargo test -p orca-gui plugin_permissions
 src/slic3r/GUI/PluginPickerDialog.cpp	230	todo		
 src/slic3r/GUI/PluginPickerDialog.hpp	64	todo		
 src/slic3r/GUI/PluginProgressDialog.cpp	139	todo		
 src/slic3r/GUI/PluginProgressDialog.hpp	76	todo		
-src/slic3r/GUI/PluginSort.hpp	211	todo		
+src/slic3r/GUI/PluginSort.hpp	211	partial	crates/gui/src/plugins.rs	cargo test -p orca-gui reference_sort_and_status
 src/slic3r/GUI/PluginSource.hpp	31	todo		
-src/slic3r/GUI/PluginStatus.hpp	49	todo		
+src/slic3r/GUI/PluginStatus.hpp	49	partial	crates/gui/src/plugins.rs	cargo test -p orca-gui reference_sort_and_status
 src/slic3r/GUI/PluginsConfigDialog.cpp	246	todo		
 src/slic3r/GUI/PluginsConfigDialog.hpp	58	todo		
-src/slic3r/GUI/PluginsDialog.cpp	1739	todo		
-src/slic3r/GUI/PluginsDialog.hpp	332	todo		
+src/slic3r/GUI/PluginsDialog.cpp	1739	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_permissions.rs	ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
+src/slic3r/GUI/PluginsDialog.hpp	332	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_permissions.rs	ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
 src/slic3r/GUI/PostProcessor.cpp	538	partial	crates/gcode/src/post.rs	cargo test -p orca-gcode --lib
 src/slic3r/GUI/PostProcessor.hpp	42	partial	crates/gcode/src/post.rs	cargo test -p orca-gcode --lib
 src/slic3r/GUI/PrePrintChecker.cpp	397	todo		
@@ -1599,23 +1599,23 @@ src/slic3r/pchheader.cpp	1	todo
 src/slic3r/pchheader.hpp	200	todo		
 src/slic3r/plugin/CloudPluginService.cpp	329	todo		
 src/slic3r/plugin/CloudPluginService.hpp	47	todo		
-src/slic3r/plugin/PluginAuditManager.cpp	2263	todo		
-src/slic3r/plugin/PluginAuditManager.hpp	293	todo		
+src/slic3r/plugin/PluginAuditManager.cpp	2263	partial	crates/gui/src/plugin_permissions.rs	HTTP grant normalization only, cargo test -p orca-gui reference_network_permissions
+src/slic3r/plugin/PluginAuditManager.hpp	293	partial	crates/gui/src/plugin_permissions.rs	HTTP grant normalization only, cargo test -p orca-gui reference_network_permissions
 src/slic3r/plugin/PluginBindingUtils.hpp	109	todo		
-src/slic3r/plugin/PluginConfig.cpp	724	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
-src/slic3r/plugin/PluginConfig.hpp	130	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
+src/slic3r/plugin/PluginConfig.cpp	724	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
+src/slic3r/plugin/PluginConfig.hpp	130	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
 src/slic3r/plugin/PluginDescriptor.hpp	219	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
-src/slic3r/plugin/PluginFsUtils.cpp	1584	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
-src/slic3r/plugin/PluginFsUtils.hpp	181	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
+src/slic3r/plugin/PluginFsUtils.cpp	1584	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
+src/slic3r/plugin/PluginFsUtils.hpp	181	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
 src/slic3r/plugin/PluginHooks.cpp	144	todo		
 src/slic3r/plugin/PluginHooks.hpp	22	todo		
-src/slic3r/plugin/PluginJsonPy.hpp	88	todo		
-src/slic3r/plugin/PluginLoader.cpp	809	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
-src/slic3r/plugin/PluginLoader.hpp	51	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
-src/slic3r/plugin/PluginManager.cpp	2641	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
-src/slic3r/plugin/PluginManager.hpp	539	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins,cargo test -p orca-gui
-src/slic3r/plugin/PluginResolver.cpp	495	todo		
-src/slic3r/plugin/PluginResolver.hpp	92	todo		
+src/slic3r/plugin/PluginJsonPy.hpp	88	partial	crates/gui/src/plugin_worker.py	cargo test -p orca-gui reference_json_conversion_depth
+src/slic3r/plugin/PluginLoader.cpp	809	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
+src/slic3r/plugin/PluginLoader.hpp	51	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
+src/slic3r/plugin/PluginManager.cpp	2641	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
+src/slic3r/plugin/PluginManager.hpp	539	partial	crates/gui/src/plugins.rs,crates/gui/src/plugin_worker.py	oracle/plugins/check.py,cargo test -p orca-gui plugin,ORCA_GUI_PLUGINS=1 oracle/gui/flow.py
+src/slic3r/plugin/PluginResolver.cpp	495	partial	crates/gui/src/plugins.rs	cargo test -p orca-gui plugin
+src/slic3r/plugin/PluginResolver.hpp	92	partial	crates/gui/src/plugins.rs	cargo test -p orca-gui plugin
 src/slic3r/plugin/PyPluginPackage.hpp	27	todo		
 src/slic3r/plugin/PyPluginTrampoline.hpp	238	todo		
 src/slic3r/plugin/PythonInterpreter.cpp	1274	todo		

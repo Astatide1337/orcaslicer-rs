@@ -161,11 +161,12 @@ class Capability:
         return '{}'
 
     def _document(self):
-        if not self._config.exists():
+        try:
+            doc = json.loads(self._config.read_text(encoding='utf8'))
+        except (FileNotFoundError, ValueError):
             return {'config': []}
-        doc = json.loads(self._config.read_text(encoding='utf8'))
         if not isinstance(doc, dict) or not isinstance(doc.get('config'), list):
-            raise ValueError('Invalid plugin config')
+            return {'config': []}
         return doc
 
     def _entry(self, doc):
@@ -190,6 +191,7 @@ class Capability:
     def save_config(self, config):
         try:
             value = json.loads(config)
+            check_json_depth(value)
             with self._config.with_suffix('.lock').open('a+b') as lock:
                 lock.seek(0)
                 if os.name == 'nt':
@@ -249,6 +251,7 @@ orca.slicing.SlicingPipelineCapabilityBase = Pipeline
 orca.slicing.SlicingPipelineContext = Context
 packages, classes, loaded = [], [], {}
 version = ''
+materialized = {}
 
 
 def plugin(cls):
@@ -270,6 +273,7 @@ def unload():
             cap.on_unload()
         except BaseException as exc:
             errors.append(str(exc))
+    materialized.clear()
     if errors:
         raise RuntimeError(', '.join(errors))
 
@@ -301,15 +305,52 @@ def load(req):
         if not isinstance(cap, (Script, Pipeline)) or not name or ';' in name or name in result:
             raise ValueError('Unsupported or duplicate capability ' + str(name))
         result[name] = cap.get_type().name
+        cap._config = path.parent.parent / 'config.json'
+        cap._key = req.get('key', path.parent.name)
+        cap._kind = 'script' if isinstance(cap, Script) else 'slicing-pipeline'
+        materialized[name] = cap
         if name not in req.get('disabled', []):
-            cap._config = path.parent.parent / 'config.json'
-            cap._key = req.get('key', path.parent.name)
-            cap._kind = 'script' if isinstance(cap, Script) else 'slicing-pipeline'
-            loaded[name] = cap
-            cap.on_load()
+            toggle(name, True)
     if not result:
         raise ValueError('No capabilities')
     return result
+
+
+def toggle(name, enabled):
+    cap = materialized[name]
+    if enabled and name not in loaded:
+        loaded[name] = cap
+        try:
+            cap.on_load()
+        except BaseException:
+            loaded.pop(name)
+            raise
+    elif not enabled and name in loaded:
+        cap.on_unload()
+        loaded.pop(name)
+
+
+def check_json_depth(value):
+    stack = [(value, 0)]
+    while stack:
+        node, depth = stack.pop()
+        if depth > 200:
+            raise ValueError('JSON conversion exceeds maximum nesting depth')
+        if isinstance(node, dict):
+            stack.extend((item, depth + 1) for item in node.values())
+        elif isinstance(node, (list, tuple)):
+            stack.extend((item, depth + 1) for item in node)
+
+
+def config(req):
+    cap = materialized[req['name']]
+    if req['op'] == 'get_config':
+        return json.loads(cap.get_config())
+    value = json.loads(cap.get_default_config()) if req['op'] == 'restore_config' else req['config']
+    check_json_depth(value)
+    if not cap.save_config(json.dumps(value, allow_nan=False)):
+        raise ValueError('Failed to save capability settings')
+    return value
 
 
 def dispatch(req):
@@ -324,6 +365,10 @@ def dispatch(req):
             raise
     if op == 'unload':
         return unload()
+    if op == 'toggle':
+        return toggle(req['name'], req['enabled'])
+    if op in ('get_config', 'save_config', 'restore_config'):
+        return config(req)
     if op == 'event':
         ctx = orca.LifecycleEventContext(name=req.get('name', ''), code=orca.LifecycleEvtCode[req.get('code', 'Ok')],
             msg=req.get('msg', ''), id='', previous_name='', device_id='', job_id='', source=req.get('source', ''),
@@ -352,7 +397,9 @@ if __name__ == '__main__':
         request = {}
         try:
             request = json.loads(line)
-            reply = json.dumps({'result': dispatch(request)}, allow_nan=False)
+            result = dispatch(request)
+            check_json_depth(result)
+            reply = json.dumps({'result': result}, allow_nan=False)
         except BaseException as err:
             reply = json.dumps({'error': f'{type(err).__name__}: {err}'})
         print(reply, file=output, flush=True)

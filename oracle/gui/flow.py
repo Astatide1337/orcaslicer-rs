@@ -46,6 +46,14 @@ def drive():
             test.XTestFakeKeyEvent(display, code, on, 0)
             flush(.08)
 
+    def select_all():
+        ctrl = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
+        test.XTestFakeKeyEvent(display, ctrl, 1, 0)
+        flush(.08)
+        key('a')
+        test.XTestFakeKeyEvent(display, ctrl, 0, 0)
+        flush(.08)
+
     def until(condition):
         end = time.monotonic() + 180
         while not condition():
@@ -84,6 +92,20 @@ def drive():
             plugin = root / 'OrcaSlicer/orca_plugins/Probe'
             plugin.mkdir(parents=True)
             (plugin / 'Probe.py').write_bytes(Path('oracle/plugins/fixture.py').read_bytes())
+        plugins_dialog = os.environ.get('ORCA_GUI_PLUGINS')
+        if plugins_dialog:
+            wheel = root / 'probe-1-py3-none-any.whl'
+            with zipfile.ZipFile(wheel, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+                source = Path('oracle/plugins/fixture.py').read_text()
+                archive.writestr('probe.py', source.replace('Path(__file__).parent', 'Path(__file__).parent.parent'))
+                archive.writestr('probe-1.dist-info/METADATA', 'Name: Probe\nVersion: 1\nSummary: Local fixture\n')
+                archive.writestr('probe-1.dist-info/WHEEL', 'Wheel-Version: 1.0\nTag: py3-none-any\n')
+                archive.writestr('probe-1.dist-info/RECORD', 'probe.py,,\n')
+            tool = root / 'tools/kdialog'
+            tool.parent.mkdir()
+            tool.write_text('#!/bin/sh\ntest "$1" = --getopenfilename || exit 1\nprintf "%s\\n" "$PWD/probe-1-py3-none-any.whl"\n')
+            tool.chmod(0o700)
+            env['PATH'] = f"{tool.parent}:{env['PATH']}"
         if os.environ.get("ORCA_GUI_DESIGN"):
             config = root / "OrcaSlicer/OrcaSlicer.conf"
             if os.environ.get("ORCA_GUI_MCP"):
@@ -584,6 +606,53 @@ def drive():
                 capture('speed_dial')
                 key('Escape')
                 time.sleep(.6)
+            if plugins_dialog:
+                catalog = root / 'OrcaSlicer/orca_plugins'
+                package = catalog / wheel.stem
+                sidecar = package / '.install_state.json'
+                settings = catalog / 'config.json'
+                until(lambda: (root / 'OrcaSlicer/OrcaSlicer.conf').exists()
+                      and json.loads((root / 'OrcaSlicer/OrcaSlicer.conf').read_text()).get('models'))
+                time.sleep(3)
+                click(286, 10)
+                click(304, 78)
+                capture('plugins-empty')
+                click(88, 138)
+                capture('plugins-installed')
+                until(sidecar.exists)
+                assert (package / wheel.name).read_bytes() == wheel.read_bytes()
+                assert json.loads(sidecar.read_text())['enabled'] is False
+                assert not (package / 'loaded').exists()
+                click(247, 190)
+                capture('plugins-trust')
+                click(452, 431)
+                capture('plugins-enabled')
+                until(lambda: (package / 'loaded').exists()
+                      and json.loads(sidecar.read_text())['enabled'] is True)
+                click(120, 250)
+                capture('plugins-settings')
+                click(452, 382)
+                select_all()
+                key('7')
+                click(443, 447)
+                capture('plugins-saved')
+                until(settings.exists)
+                assert json.loads(settings.read_text())['config'] == [{
+                    'plugin_key': wheel.stem, 'capability': 'Echo', 'capability_type': 'script',
+                    'plugin_version': '1', 'cap_config': 7}]
+                click(245, 190)
+                until(lambda: (package / 'unloaded').exists()
+                      and json.loads(sidecar.read_text())['enabled'] is False)
+                capture('plugins-disabled')
+                click(123, 229)
+                capture('plugins-delete')
+                click(519, 431)
+                capture('plugins-uninstalled')
+                until(lambda: not package.exists())
+                assert settings.is_file() and wheel.is_file()
+                print('Installed, enabled, configured, disabled and uninstalled the local wheel')
+                return
+
             if plugin:
                 until(lambda: json.loads((root / 'OrcaSlicer/OrcaSlicer.conf').read_text()).get('models'))
                 time.sleep(3)
@@ -592,13 +661,14 @@ def drive():
                 time.sleep(1)
                 capture('plugins')
                 assert not (plugin / 'loaded').exists()
-                click(66, 219)  # Trust and load
+                click(290, 190)  # Enabled
+                click(452, 431)  # Trust and load
                 until(lambda: (plugin / 'loaded').exists())
-                click(91, 255)  # Echo
+                click(170, 271)  # Run Echo
                 until(lambda: (plugin.parent / 'config.json').exists())
-                click(85, 276)  # Enable Mark for post-processing
+                click(201, 291)  # Enable Mark for post-processing
                 capture('plugins_active')
-                click(551, 99)
+                click(669, 105)
 
             if os.environ.get('ORCA_GUI_ARCHIVE'):
                 click(45, 95)

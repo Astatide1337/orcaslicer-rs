@@ -2377,6 +2377,7 @@ dependencies = [
  "orca-slicer",
  "percent-encoding",
  "resvg",
+ "semver",
  "serde_json",
  "tempfile",
  "ureq",
