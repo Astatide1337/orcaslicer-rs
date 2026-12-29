@@ -532,3 +532,9 @@ solid minus negatives, then transformed shape bounds and pairwise distances.
 Only then shift plug/snap centres or double dowel depths. The placement oracle
 uses the original GLGizmoCut conflict methods with a 20 mm cube clipper and
 TriangleMesh bounding boxes in place of the graphics objects.
+
+Cut contour selection follows GLGizmoCut3D::PartSelection. Split in reverse
+volume order without remapping paint, classify by the first vertex off the
+plane and reuse the canvas hit test on the temporary parts. Only Apply calls
+perform_by_contour and creates a history entry. Camera and preview state
+remain outside the document.

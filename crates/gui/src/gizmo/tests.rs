@@ -391,3 +391,36 @@ fn connector_pointer_on_tilted_plane() {
     let [x, y] = connectors::plane_hit(m, p, offset, g.cut_plane()).unwrap();
     assert!((x - 4.).abs() < 0.001 && (y + 2.).abs() < 0.001, "{x} {y}");
 }
+#[test]
+fn contour_switches_only_clicked_part() -> Result<(), String> {
+    let mut e = cube();
+    let o = &mut e.scene.model.objects[0];
+    let mut second = o.volumes[0].clone();
+    let mut offset = second.transform.offset();
+    offset[0] += 30.;
+    second.transform.set_offset(offset);
+    o.volumes.push(second);
+    let mut cam = camera::Camera::default();
+    cam.view("view_top");
+    cam.target = Vec3::from_array(o.bounding_box_exact().center().map(|x| x as f32));
+    cam.zoom = 5.;
+    let m = cam.matrix(V2::splat(500.));
+    let mut g = tool(&e, "gizmo_cut");
+    assert!(!g.contour_pick(&e.scene, m, V2::splat(0.97))?);
+    assert!(g.preview().is_none());
+    let p = V2::new(-0.3, 0.04);
+    assert!(g.contour_pick(&e.scene, m, p)?);
+    let preview = g.preview().unwrap();
+    assert_eq!(preview.model.objects.len(), 4);
+    assert_eq!(preview.selected.len(), 1);
+    assert_eq!(e.scene.model.objects.len(), 1);
+    g.cut.upper.place = false;
+    e.edit(|s| g.apply(s))?;
+    let parts = &e.scene.model.objects;
+    assert_eq!(parts.len(), 2);
+    assert!((parts[0].bounding_box_exact().size()[0] - 20.).abs() < 0.001);
+    assert!((parts[1].bounding_box_exact().size()[0] - 50.).abs() < 0.001);
+    e.command("undo")?;
+    assert_eq!(e.scene.model.objects[0].volumes.len(), 2);
+    Ok(())
+}

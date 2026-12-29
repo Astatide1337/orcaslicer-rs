@@ -10,6 +10,7 @@ use orca_edit::{
 use orca_geometry::{Transformation, assemble_transform};
 mod boolean;
 mod connectors;
+mod contours;
 const ERRORS: [f32; 5] = [1e-3, 1e-2, 0.1, 0.5, 1.];
 const FLAP: std::ops::RangeInclusive<f32> = 30.0..=120.;
 const ANGLE: std::ops::RangeInclusive<f32> = 0.0..=15.;
@@ -227,6 +228,7 @@ pub(super) struct Gizmo {
 
     selected: usize,
     joinery: Joinery,
+    parts: Option<Box<contours::Parts>>,
     cut: Cut,
     center: [f64; 3],
     angles: [f64; 3],
@@ -251,6 +253,7 @@ impl Gizmo {
             id,
 
             selected,
+            parts: None,
             joinery: Joinery::new(0.5 * DVec3::from(o.raw_bounding_box()?.size()).length() as f32),
             cut: Cut {
                 instance: 0,
@@ -303,7 +306,12 @@ impl Gizmo {
         let o = &mut s.model.objects[self.selected];
         match self.id {
             "gizmo_cut" => {
-                let mut parts = self.joinery.perform(Cut { plane: self.cut_plane(), ..self.cut }, o)?;
+                let cut = Cut { plane: self.cut_plane(), ..self.cut };
+                let mut parts = if let Some(parts) = self.parts.as_ref().filter(|p| p.valid(self)) {
+                    parts.perform(cut, o)?
+                } else {
+                    self.joinery.perform(cut, o)?
+                };
                 if parts.is_empty() {
                     return Err("No pieces to keep".into());
                 }
@@ -384,6 +392,12 @@ impl Gizmo {
         match self.id {
             "gizmo_cut" => {
                 self.joinery.controls(ui);
+                if self.joinery.mode == Joint::Plane && !self.cut.as_parts {
+                    ui.label("Right-click a part to switch sides");
+                    if self.parts.is_some() && ui.button("Reset parts").clicked() {
+                        self.parts = None;
+                    }
+                }
                 let connected = matches!(self.joinery.mode, Joint::Connector(_));
                 if connected {
                     self.cut.upper.keep = true;
@@ -428,7 +442,8 @@ impl Gizmo {
                 ui.checkbox(&mut self.cut.keep_paint, "Keep painting");
                 return Ok(ui
                     .add_enabled(
-                        self.intersects(o)
+                        self.parts.as_ref().is_none_or(|p| p.both_sides())
+                            && self.intersects(o)
                             && if self.cut.as_parts {
                                 self.cut.upper.keep && self.cut.lower.keep
                             } else {
@@ -605,6 +620,7 @@ impl App {
         if revision != self.editor.revision || !self.enabled(g.id) || !self.editor.scene.selected.contains(&i) {
             return;
         }
+        let had_preview = g.parts.is_some();
         let rect = r.rect;
         let project = |world: [f64; 3]| {
             let q = m.project_point3(DVec3::from(world).as_vec3());
@@ -634,6 +650,20 @@ impl App {
             }
         }
         if g.id == "gizmo_cut" {
+            if r.secondary_clicked()
+                && ui.input(|i| i.modifiers.is_none())
+                && let Some(pos) = r.interact_pointer_pos()
+            {
+                let p = (pos - rect.center()) / rect.size();
+                match g.contour_pick(&self.editor.scene, m, V2::new(2. * p.x, -2. * p.y)) {
+                    Ok(true) => {
+                        self.view = None;
+                        ui.ctx().request_repaint();
+                    }
+                    Ok(false) => (),
+                    Err(e) => self.message = e,
+                }
+            }
             let o = &self.editor.scene.model.objects[g.selected];
             let offset = DVec3::from(o.instances[0].transform.offset());
             let size = DVec3::from(o.raw_bounding_box().unwrap().size()).length() * 0.55;
@@ -681,12 +711,19 @@ impl App {
                 Ok(value) => apply = value,
                 Err(e) => self.message = e,
             });
+        if g.parts.as_ref().is_some_and(|p| !p.valid(&g)) {
+            g.parts = None;
+        }
         if apply {
             ui.ctx().request_repaint();
             match self.editor.edit(|s| g.apply(s)) {
                 Ok(()) => open = false,
                 Err(e) => self.message = e,
             }
+        }
+        if (had_preview || g.parts.is_some()) && (!open || g.parts.is_none()) {
+            self.view = None;
+            ui.ctx().request_repaint();
         }
         if open {
             self.prepare.operation = Some((i, self.editor.revision, operations::Operation::Window(g)))
