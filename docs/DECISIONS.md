@@ -284,7 +284,7 @@ a web view. The desktop reads the selected physical printer, keeps subsequent di
 edits in memory and never puts host secrets in project snapshots. It clears credentials
 on host changes. Queue entries own private copies until completion so reslicing cannot
 replace a pending upload. The OctoPrint GUI queue test replays the C++ fixture 1555:2
-on 127.0.0.1. Check the remaining host limitations above, including Digest login.
+on 127.0.0.1. Check the remaining host limitations above.
 Discovery uses IPv4 Bonjour on explicit Browse. No vendor cloud sign-in is implemented.
 ### Editing cuts
 

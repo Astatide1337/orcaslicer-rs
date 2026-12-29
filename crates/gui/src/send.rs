@@ -243,7 +243,6 @@ impl Printers {
                 {
                     input(ui, c, "printhost_user", "User");
                     input(ui, c, "printhost_password", "Password");
-                    ui.label("HTTP Digest authentication is not supported.");
                 } else {
                     input(ui, c, "printhost_apikey", "API Key / Password");
                 }
