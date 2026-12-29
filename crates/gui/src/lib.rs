@@ -18,7 +18,7 @@ use std::{
     sync::Arc,
 };
 
-pub fn run(root: &Path, inputs: &[String]) -> eframe::Result {
+pub fn run(root: &Path, inputs: &[String], data: &str) -> eframe::Result {
     let options = eframe::NativeOptions {
         depth_buffer: 24,
         viewport: ViewportBuilder::default().with_inner_size([1280., 820.]),
@@ -38,8 +38,21 @@ pub fn run(root: &Path, inputs: &[String]) -> eframe::Result {
             }
             cc.egui_ctx.set_fonts(fonts);
             let mut app = App::new(root);
+            let mut startup_error = None;
+            if !data.is_empty() {
+                let scene = &mut app.editor.scene;
+                if let Err(e) = app.settings.restore(Path::new(data), scene) {
+                    startup_error = Some(e.to_string());
+                }
+                if let Some(b) = &app.settings.bundle {
+                    scene.artwork = settings::artwork(root, b, &scene.config);
+                }
+            }
             for path in inputs {
                 app.load(Path::new(path));
+            }
+            if let Some(e) = startup_error {
+                app.message = format!("{e} {}", app.message);
             }
             Ok(Box::new(app))
         }),
@@ -130,6 +143,11 @@ impl App {
                 self.home = false;
                 self.fit = true;
                 self.message.clear();
+                if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("3mf"))
+                    && let Err(error) = self.settings.project(&self.root, &mut self.editor.scene)
+                {
+                    self.message = error.to_string();
+                }
             }
             Err(e) => self.message = format!("{} — {e}", path.display()),
         }
@@ -185,6 +203,11 @@ impl App {
                         self.fit |= current != self.editor.scene.current || matches!(id, "new_project" | "arrange");
                         self.home = false;
                         self.message.clear();
+                        if matches!(id, "undo" | "redo" | "new_project")
+                            && let Err(e) = self.settings.project(&self.root, &mut self.editor.scene)
+                        {
+                            self.message = e.to_string();
+                        }
                     }
                     Err(e) => self.message = e,
                 }

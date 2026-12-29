@@ -304,7 +304,7 @@ impl Run {
     fn execute(&mut self) -> std::result::Result<i32, Stop> {
         self.check_arguments()?;
         if self.actions.is_empty() && !self.flag("downward_check") {
-            return Err(Stop::Quiet(match orca_gui::run(&self.resources, &self.inputs) {
+            return Err(Stop::Quiet(match orca_gui::run(&self.resources, &self.inputs, self.text("datadir")) {
                 Ok(()) => SUCCESS,
                 Err(error) => {
                     eprintln!("{error}");

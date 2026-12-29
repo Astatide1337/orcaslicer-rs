@@ -39,8 +39,26 @@ impl App {
                     return;
                 };
                 let mut choice = None;
+                let mut physical = None;
                 ui.add_enabled_ui(kind == Kind::Machine || b.printers.edited.is_some(), |ui| {
                     ComboBox::from_id_salt(label).width(ui.available_width()).selected_text(name).show_ui(ui, |ui| {
+                        if kind == Kind::Machine {
+                            for (label, printer) in b.physical_printers.printers() {
+                                for preset in &printer.preset_names {
+                                    let full = format!("{label} * {preset}");
+                                    if ui
+                                        .add_enabled(
+                                            b.printers.find(preset).is_some(),
+                                            Button::selectable(b.physical_printers.selected_full_name() == full, &full),
+                                        )
+                                        .clicked()
+                                    {
+                                        physical = Some(full);
+                                        choice = Some(preset.clone());
+                                    }
+                                }
+                            }
+                        }
                         for p in b.collection(kind).ordered() {
                             if kind != Kind::Machine
                                 && b.printers.edited.as_ref().is_some_and(|m| !p.compatible_with(m))
@@ -57,15 +75,7 @@ impl App {
                     let result = settings::select(b, kind, &name).map_err(|e| e.to_string()).and_then(|next| {
                         self.editor.edit(|s| {
                             if kind == Kind::Machine {
-                                s.artwork = next
-                                    .string("printer_model")
-                                    .and_then(|id| b.vendors.values().find_map(|v| v.models.get(id)))
-                                    .map(|model| {
-                                        std::sync::Arc::new(crate::bed::Artwork::load(
-                                            &self.root.join("profiles").join(&self.settings.vendor),
-                                            model,
-                                        ))
-                                    });
+                                s.artwork = settings::artwork(&self.root, b, &next);
                                 s.config = next;
                             } else {
                                 for k in kind.keys() {
@@ -81,11 +91,26 @@ impl App {
                         })
                     });
                     match result {
-                        Ok(()) => self.fit = true,
+                        Ok(()) => {
+                            if kind == Kind::Machine {
+                                if let Some(full) = physical {
+                                    b.physical_printers.select(&full)
+                                } else {
+                                    b.physical_printers.unselect()
+                                }
+                            }
+                            self.fit = true
+                        }
                         Err(e) => self.message = e,
                     }
                 }
             });
+        }
+        if let Some(b) = &self.settings.bundle {
+            let physical = b.physical_printers.selected_full_name();
+            if !physical.is_empty() {
+                ui.label(physical);
+            }
         }
         ui.separator();
         let tab = self.settings.tab;

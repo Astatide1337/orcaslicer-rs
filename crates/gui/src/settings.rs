@@ -100,10 +100,68 @@ pub fn select(b: &mut PresetBundle, kind: Kind, name: &str) -> orca_presets::Res
     } else {
         b.collection_mut(kind).select(name, false)?;
         if kind == Kind::Filament {
-            b.filament_names[0] = name.into();
+            *b.filament_names.first_mut().ok_or("No active filament slot")? = name.into();
         }
     }
     b.full_config_secure()
+}
+
+impl Settings {
+    /// Only an explicitly selected data directory supplies installed profiles.
+    /// Never copy host credentials into the print configuration.
+    pub fn restore(&mut self, data: &Path, scene: &mut crate::scene::Scene) -> orca_presets::Result<()> {
+        let app = orca_presets::AppConfig::load(&data.join("OrcaSlicer.conf"))?;
+        let folder = app.settings["app"]["preset_folder"].as_str().filter(|n| !n.is_empty()).unwrap_or("default");
+        if Path::new(folder).file_name() != Some(folder.as_ref()) {
+            return Err("Invalid preset folder".into());
+        }
+        let user = data.join("user").join(folder);
+        let mut context = SubstitutionContext::new(SubstitutionRule::Enable);
+        let system = data.join("system");
+        let mut b =
+            if system.is_dir() { PresetBundle::load_system(&system, &mut context)? } else { PresetBundle::default() };
+        let mut warnings = b.load_user_folder(&user, &mut context)?;
+        warnings.extend(b.physical_printers.load(&data.join("physical_printer"), &mut context)?);
+        b.normalize_compatible_presets();
+        if app.settings["presets"]["machine"].as_str().is_some_and(|s| !s.is_empty()) {
+            b.load_selections(&app)?;
+            scene.config = b.full_config_secure()?;
+            scene.refresh_bed()?;
+        }
+        self.bundle = Some(b);
+        self.vendor = "Installed".into();
+        if !warnings.is_empty() {
+            return Err(warnings.join("\n").into());
+        }
+        Ok(())
+    }
+    pub fn project(&mut self, root: &Path, scene: &mut crate::scene::Scene) -> orca_presets::Result<()> {
+        let Some(project) = &scene.original else {
+            if let Some(b) = self.bundle.as_mut() {
+                b.reset_project_embedded_presets();
+            }
+            return Ok(());
+        };
+        let printer = scene.config.string("printer_settings_id").unwrap_or_default();
+        if !printer.is_empty()
+            && self.bundle.as_ref().is_none_or(|b| b.printers.find(printer).is_none())
+            && let Some(vendor) = PresetBundle::find_vendor(&root.join("profiles"), Kind::Machine, printer)
+        {
+            self.load(root, vendor)?;
+        }
+        let b = self.bundle.get_or_insert_with(PresetBundle::default);
+        b.reset_project_embedded_presets();
+        b.load_project_embedded_presets(&project.presets)?;
+        b.load_config(&scene.config)?;
+        scene.artwork = artwork(root, b, &scene.config);
+        Ok(())
+    }
+}
+
+pub fn artwork(root: &Path, b: &PresetBundle, c: &DynamicConfig) -> Option<std::sync::Arc<crate::bed::Artwork>> {
+    let id = c.string("printer_model")?;
+    let (vendor, model) = b.vendors.iter().find_map(|(name, v)| Some((name, v.models.get(id)?)))?;
+    Some(std::sync::Arc::new(crate::bed::Artwork::load(&root.join("profiles").join(vendor), model)))
 }
 
 #[cfg(test)]
@@ -121,5 +179,39 @@ mod tests {
             assert_eq!(enabled(&c, "top_surface_density"), layers > 1);
             assert!(!enabled(&c, "top_shell_thickness"));
         }
+    }
+}
+
+#[cfg(test)]
+mod projects {
+    use super::*;
+    use orca_project::{EmbeddedPreset, PresetKind, Project};
+    #[test]
+    fn project_only_process_is_removed_on_new_project() -> orca_presets::Result<()> {
+        let root = tempfile::tempdir()?;
+        let mut settings = Settings::new(root.path());
+        let mut b = PresetBundle::default();
+        let mut ctx = SubstitutionContext::new(SubstitutionRule::Enable);
+        let parent = b.prints.parse_user(
+            Kind::Process,
+            br#"{"version":"2.5.5","name":"Base","print_settings_id":"Base","wall_loops":"6"}"#,
+            &mut ctx,
+        )?;
+        let expected = parent.config.int("wall_loops");
+        b.prints.presets.insert(parent.name.clone(), parent);
+        settings.bundle = Some(b);
+        let mut config = DynamicConfig::default();
+        config.insert("inherits", Value::String("Base".into()));
+        config.insert("print_settings_id", Value::String("Child".into()));
+        let child = EmbeddedPreset { kind: PresetKind::Process, name: "Child".into(), version: "2.5.5".into(), config };
+        let mut scene = crate::scene::Scene {
+            original: Some(std::sync::Arc::new(Project { presets: vec![child], ..Default::default() })),
+            ..Default::default()
+        };
+        settings.project(root.path(), &mut scene)?;
+        assert_eq!(settings.bundle.as_ref().unwrap().prints.find("Child").unwrap().config.int("wall_loops"), expected);
+        settings.project(root.path(), &mut crate::scene::Scene::default())?;
+        assert!(settings.bundle.as_ref().unwrap().prints.find("Child").is_none());
+        Ok(())
     }
 }
