@@ -187,24 +187,34 @@ fn support_warning(o: &PrintObject, need: Need) -> String {
 
 /// `process` for a print that the caller has validated.
 pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
+    process_valid_with_progress(print, seed, |_, _| {})
+}
+
+/// Report the same milestones as Print and PrintObject to interactive callers.
+pub fn process_valid_with_progress(print: &mut Print, seed: u32, mut progress: impl FnMut(u32, &str)) -> Result<Plate> {
     check_ported(print)?;
     print.find_shared_objects();
     let settings = &print.settings;
     for o in print.objects.iter_mut().filter(|o| o.shared.is_none()) {
+        progress(5, "Slicing mesh");
         o.slice(settings)?;
     }
     for o in print.objects.iter_mut().filter(|o| o.shared.is_none()) {
+        progress(15, "Generating walls");
         o.make_perimeters(settings, seed)?;
     }
     print.estimate_curled_extrusions()?;
     let settings = &print.settings;
     for o in print.objects.iter_mut().filter(|o| o.shared.is_none()) {
+        progress(25, "Generating infill regions");
         let data = o.prepare_infill(settings)?;
+        progress(35, "Generating infill toolpath");
         o.infill(settings, &data)?;
     }
     for o in print.objects.iter_mut().filter(|o| o.shared.is_none()) {
         o.ironing(settings)?;
         if o.need_z_contouring() {
+            progress(40, "Z contouring");
             o.contour_z(settings.scale);
         }
     }
@@ -212,9 +222,11 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
     let mut needs = vec![];
     for o in print.objects.iter_mut().filter(|o| o.shared.is_none()) {
         if !o.has_support() && !settings.no_check {
+            progress(50, "Checking support necessity");
             needs.extend(orca_supports::support_need(settings, o).map(|need| support_warning(o, need)));
         }
         if o.has_support_material() {
+            progress(50, "Generating support");
             let annotations = Annotations::from_object(o, settings.scale);
             use enums::{SupportMaterialStyle, SupportType};
             let tree = matches!(o.config.support_type, SupportType::Tree | SupportType::TreeAuto);
@@ -307,6 +319,7 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
         plate.instances = chain(print, &all, Order::Default);
     }
     // The export asks for its own order. The brim goes by the shortest path whatever the setting is.
+    progress(70, "Generating skirt & brim");
     plate.make_skirt_and_brim(print)?;
     if !by_object(&print.settings.config) {
         plate.instances = match print.settings.config.print_order {

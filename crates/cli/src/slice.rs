@@ -319,7 +319,13 @@ fn slice_plate(
     let number = print.settings.plate_index + 1;
     let failed = |e| slicing_error(e, number);
     let seed = std::time::SystemTime::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs() as u32);
-    let plate = plate::process_valid(print, seed).map_err(failed)?;
+    let interactive = std::env::var_os("ORCA_GUI_PROGRESS").is_some();
+    let progress = |percent: u32, step: &str| {
+        if interactive {
+            eprintln!("ORCA_PROGRESS {number} {percent} {step}");
+        }
+    };
+    let plate = plate::process_valid_with_progress(print, seed, progress).map_err(failed)?;
     if project.nozzles > 1 {
         let c = &print.settings.config;
         let mode = c.filament_map_mode.to_i32();
@@ -348,6 +354,7 @@ fn slice_plate(
         "" => None,
         directory => Some(NewFile::open(directory, print).map_err(failed)?),
     };
+    progress(80, "Generating G-code");
     let export = orca_export::export(print, &plate, seed).map_err(failed)?;
     // The original shows these with the next plate.
     warnings.extend(export.warnings.iter().map(empty));
