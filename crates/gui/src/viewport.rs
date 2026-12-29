@@ -94,12 +94,16 @@ impl App {
         {
             let p = (pos - rect.center()) / rect.size();
             if !ui.input(|i| i.modifiers.command) {
+                scene.focus = None;
                 scene.selected.clear();
             }
-            if let Some(i) = render::pick(scene, m, V2::new(2. * p.x, -2. * p.y))
-                && !scene.selected.insert(i)
-            {
-                scene.selected.remove(&i);
+            if let Some(hit) = painting::hit(scene, m, V2::new(2. * p.x, -2. * p.y)) {
+                let i = hit.object;
+                let o = &scene.model.objects[i];
+                scene.focus = (o.instances.len() > 1).then_some(o.instances[hit.instance].id);
+                if !scene.selected.insert(i) {
+                    scene.selected.remove(&i);
+                }
             }
             self.view = None;
         }

@@ -1,0 +1,633 @@
+//! Object list commands use the editor's transaction boundary, including imports.
+use super::*;
+use object_rules::step;
+use orca_config::{DynamicConfig, Value};
+use orca_edit::ObjectEdit;
+use orca_model::{ModelObject, ModelVolumeType as Kind, ObjectId};
+use scene::Scene;
+const SHAPES: [&str; 6] = ["Cube", "Cylinder", "Sphere", "Cone", "Disc", "Torus"];
+const KINDS: [(&str, Kind); 5] = [
+    ("Add Part", Kind::ModelPart),
+    ("Add Negative Part", Kind::NegativeVolume),
+    ("Add Modifier", Kind::ParameterModifier),
+    ("Add Support Blocker", Kind::SupportBlocker),
+    ("Add Support Enforcer", Kind::SupportEnforcer),
+];
+
+fn primitive(name: &str, [x, y, z]: [f64; 3]) -> orca_mesh::IndexedTriangleSet {
+    use orca_mesh::*;
+    let r = x / 2.;
+    match name {
+        "Cube" => its_make_cube(x, y, z),
+        "Cylinder" | "Disc" => its_make_cylinder(r, y, step(r)),
+        "Sphere" => its_make_sphere(r, step(r)),
+        "Cone" => its_make_cone(r, y, step(r)),
+        "Torus" => its_make_torus(r + y / 2., y / 2., step(r + y), step(y / 2.)),
+        _ => unreachable!(),
+    }
+}
+#[derive(Clone, Copy)]
+enum Action {
+    Command(&'static str),
+    Shape(Option<Kind>, &'static str, [f64; 3]),
+    Type(Kind),
+    DeletePart,
+    Split(bool),
+    Assemble(bool),
+    Repair,
+    Simplify(usize),
+    Filament(i32),
+    Range([f64; 2]),
+    RemoveRange(usize),
+    Replace,
+    Import(Kind),
+    ResizeRange(usize, [f64; 2]),
+    Separate,
+}
+impl Scene {
+    pub(super) fn focus(&self) -> Option<ObjectId> {
+        self.focus.filter(|_| self.selected.len() == 1)
+    }
+    fn assemble(&mut self, merge: bool) -> Result<(), String> {
+        let first = *self.selected.first().ok_or("Select objects")?;
+        let mut out = ModelObject { name: self.model.objects[first].name.clone(), ..Default::default() };
+        if merge {
+            let o = &mut self.model.objects[first];
+            let mesh = o.raw_mesh();
+            o.volumes.retain(|v| !v.is_model_part());
+            let name = o.name.clone();
+            o.add_volume(mesh, Kind::ModelPart).name = name;
+            self.focus = None;
+            return Ok(());
+        }
+        let base = self.model.objects[first].instances[0].transform;
+        out.add_instance(base);
+        for &i in &self.selected {
+            let o = &self.model.objects[i];
+            if !o.layer_config_ranges.is_empty() {
+                return Err("Height Range Modifier".into());
+            }
+            for inst in &o.instances {
+                let copy = o.duplicate();
+                for mut v in copy.volumes {
+                    v.transform = base.inverse().compose(inst.transform).compose(v.transform);
+                    let mut cfg = o.config.clone();
+                    cfg.apply(&v.config, true).map_err(|e| e.to_string())?;
+                    v.config = cfg;
+                    out.volumes.push(v);
+                }
+            }
+        }
+
+        for i in std::mem::take(&mut self.selected).into_iter().rev() {
+            self.model.objects.remove(i);
+        }
+        self.model.objects.insert(first, out);
+        self.selected.insert(first);
+        self.focus = None;
+        Ok(())
+    }
+    fn tree_action(&mut self, a: Action, path: Option<&Path>) -> Result<(), String> {
+        if let Action::Assemble(merge) = a {
+            return self.assemble(merge);
+        }
+        if let Action::Shape(None, name, size) = a {
+            let mut o = ModelObject { name: format!("Generic-{name}"), ..Default::default() };
+            let v = o.add_volume(primitive(name, size), Kind::ModelPart);
+            v.source.builtin = true;
+            v.name = format!("Generic-{name}");
+            v.transform.set_offset([0.; 3]);
+            o.add_instance(Default::default()).transform.set_offset(self.center());
+            o.ensure_on_bed(false);
+            self.selected = [self.model.objects.len()].into();
+            self.model.objects.push(o);
+            self.focus = None;
+            return Ok(());
+        }
+        let focus = self.focus();
+        let i = *self.selected.first().ok_or("Select an object")?;
+        let o = &mut self.model.objects[i];
+        let j = o.volumes.iter().position(|v| Some(v.id) == focus).unwrap_or(0);
+        let k = o.instances.iter().position(|v| Some(v.id) == focus).unwrap_or(0);
+        match a {
+            Action::Shape(Some(kind), name, size) => {
+                let inst = &o.instances[k];
+                let bb = o.instance_bounding_box(inst, false);
+                let t = inst.transform;
+                let mesh = primitive(name, size);
+                let (lo, hi) = mesh.bounds();
+                let pos = [bb.max[0], bb.min[1], bb.min[2]];
+                let extruder = if kind == Kind::ModelPart { o.config.int("extruder").unwrap_or_default() } else { 0 };
+                let v = o.add_volume(mesh, kind);
+                v.source.builtin = true;
+                v.name = format!("Generic-{name}");
+                v.transform.set_offset(
+                    t.inverse().transform_point(std::array::from_fn(|a| pos[a] + f64::from(hi[a] - lo[a]) / 2.)),
+                );
+                v.config.insert("extruder", Value::Int(extruder));
+                self.focus = Some(v.id);
+            }
+            Action::Type(kind) => o.volumes[j].kind = kind,
+            Action::DeletePart => {
+                o.volumes.remove(j);
+                self.focus = None;
+            }
+            Action::Filament(n) => {
+                for &idx in &self.selected {
+                    let obj = &mut self.model.objects[idx];
+                    let cfg = if let Some(v) = obj.volumes.iter_mut().find(|v| Some(v.id) == focus) {
+                        &mut v.config
+                    } else {
+                        &mut obj.config
+                    };
+                    cfg.insert("extruder", Value::Int(n));
+                }
+            }
+            Action::Split(_) | Action::Repair => {
+                let op = match a {
+                    Action::Split(true) => ObjectEdit::SplitObjects { keep_paint: true },
+                    Action::Split(false) => ObjectEdit::SplitParts { volume: j, keep_paint: true },
+                    _ => ObjectEdit::Repair { volume: j },
+                };
+                let result = orca_edit::edit_object(&self.model, i, op, |_, _| true)?;
+                if result.is_empty() {
+                    return Err("No parts found".into());
+                }
+                self.selected = (i..i + result.len()).collect();
+                self.model.objects.splice(i..=i, result);
+                self.focus = None;
+            }
+            Action::Separate => {
+                if o.instances.len() < 2 {
+                    return Err("Select an instance".into());
+                }
+                let mut copy = o.duplicate();
+                copy.instances = vec![copy.instances.remove(k)];
+                o.instances.remove(k);
+                self.selected = [self.model.objects.len()].into();
+                self.model.objects.push(copy);
+                self.focus = None;
+            }
+            Action::Simplify(n) => {
+                orca_edit::simplify(&mut o.volumes[j], n, f32::MAX, true, |_, _| true)?;
+            }
+            Action::Range([lo, hi]) => {
+                if lo < 0. || hi <= lo || o.layer_config_ranges.iter().any(|([a, b], _)| lo < *b && hi > *a) {
+                    return Err("Invalid layer range".into());
+                }
+                let mut cfg = DynamicConfig::default();
+                cfg.insert(
+                    "layer_height",
+                    Value::Float(
+                        o.config.float("layer_height").or(self.config.float("layer_height")).ok_or("Layer height")?,
+                    ),
+                );
+                o.layer_config_ranges.insert([lo, hi], cfg);
+            }
+            Action::ResizeRange(n, [lo, hi]) => {
+                if lo < 0.
+                    || hi <= lo
+                    || o.layer_config_ranges.iter().enumerate().any(|(j, ([a, b], _))| j != n && lo < *b && hi > *a)
+                {
+                    return Err("Invalid layer range".into());
+                }
+                let old = std::mem::take(&mut o.layer_config_ranges);
+                for (idx, (range, cfg)) in old.iter().enumerate() {
+                    o.layer_config_ranges.insert(if idx == n { [lo, hi] } else { *range }, cfg.clone());
+                }
+            }
+            Action::RemoveRange(n) => {
+                let ranges = std::mem::take(&mut o.layer_config_ranges);
+                for (idx, (range, cfg)) in ranges.iter().enumerate() {
+                    if idx != n {
+                        o.layer_config_ranges.insert(*range, cfg.clone())
+                    }
+                }
+            }
+            Action::Import(kind) => {
+                let mut m = orca_model::Model::default();
+                let path = path.ok_or("Select a file")?;
+                if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("obj")) {
+                    orca_project::load_obj(&mut m, path, None).map_err(|e| e.to_string())?;
+                } else {
+                    orca_project::load_stl(&mut m, path, None, 80).map_err(|e| e.to_string())?;
+                }
+                if m.objects.iter().all(|o| o.volumes.is_empty()) {
+                    return Err("Empty file".into());
+                }
+                for mut v in m.objects.into_iter().flat_map(|o| o.volumes) {
+                    v.kind = kind;
+                    v.translate(o.origin_translation);
+                    self.focus = Some(v.id);
+                    o.volumes.push(v);
+                }
+            }
+            Action::Replace => {
+                let mut m = orca_model::Model::default();
+                let path = path.ok_or("Select a file")?;
+                orca_project::load_stl(&mut m, path, None, 80).map_err(|e| e.to_string())?;
+                let mut v = m.objects.into_iter().flat_map(|o| o.volumes).next().ok_or("Empty STL")?;
+                let old = &o.volumes[j];
+                v.kind = old.kind;
+                v.config = old.config.clone();
+                v.transform = old.transform;
+                if o.volumes.len() == 1 {
+                    o.input_file = path.to_string_lossy().into_owned();
+                }
+                self.focus = Some(v.id);
+                o.volumes[j] = v;
+                if o.auto_drop {
+                    o.ensure_on_bed(false);
+                }
+            }
+            _ => unreachable!(),
+        }
+        if !self.model.objects[i].volumes.iter().any(|v| v.is_model_part()) {
+            return Err("The last solid part cannot be removed".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Tree {
+    pending: Option<(Action, u64)>,
+}
+#[derive(Default)]
+pub(super) struct Choices(Option<Action>);
+impl Choices {
+    fn item(&mut self, ui: &mut Ui, label: String, enabled: bool, a: Action) {
+        if ui.add_enabled(enabled, Button::new(label)).clicked() {
+            self.0 = Some(a);
+            ui.close();
+        }
+    }
+    pub fn shapes(&mut self, ui: &mut Ui, cat: &Language, side: f64, kind: Option<Kind>) {
+        if let Some(k) = kind {
+            self.item(ui, cat.tr("Load...").into(), true, Action::Import(k));
+        }
+        for name in SHAPES {
+            let size = match name {
+                "Disc" => [side, 0.2, side],
+                "Torus" => [0.75 * side, 0.25 * side, side],
+                _ => [side; 3],
+            };
+            self.item(ui, cat.tr(name).into(), true, Action::Shape(kind, name, size));
+        }
+    }
+    pub fn object(&mut self, ui: &mut Ui, cat: &Language, o: &ModelObject, scene: &Scene, side: f64) {
+        let count = scene.selected.len();
+        let one = count == 1;
+        if one {
+            for (label, k) in KINDS {
+                ui.menu_button(cat.tr(label), |ui| self.shapes(ui, cat, side, Some(k)));
+            }
+            let lo = o.layer_config_ranges.iter().last().map_or(0., |r| r.0[1]);
+            self.item(ui, cat.tr("Height Range Modifier").into(), true, Action::Range([lo, lo + 2.]));
+        }
+        self.item(
+            ui,
+            cat.tr("Assemble").into(),
+            count > 1 && scene.selected.iter().all(|&i| scene.model.objects[i].cut_id.is_none()),
+            Action::Assemble(false),
+        );
+        self.item(ui, cat.tr("Merge").into(), one && object_rules::can_merge(o.volumes.len()), Action::Assemble(true));
+        if one {
+            self.part(ui, cat, o, 0, false);
+        }
+    }
+    fn part(&mut self, ui: &mut Ui, cat: &Language, o: &ModelObject, j: usize, part: bool) {
+        let v = &o.volumes[j];
+        let can_remove = !v.is_model_part() || o.volumes.iter().filter(|p| p.is_model_part()).count() > 1;
+        if part {
+            ui.menu_button(cat.tr("Change Type"), |ui| {
+                for (name, k) in KINDS {
+                    self.item(ui, cat.tr(&name[4..]).into(), v.kind != k && can_remove, Action::Type(k));
+                }
+            });
+            self.item(ui, cat.tr("Delete").into(), can_remove, Action::DeletePart);
+        }
+        ui.menu_button(cat.tr("Split"), |ui| {
+            let split = v.mesh.is_splittable();
+            self.item(
+                ui,
+                cat.tr("To Objects").into(),
+                object_rules::split(part, o.volumes.len(), split, true),
+                Action::Split(true),
+            );
+            self.item(
+                ui,
+                cat.tr("To Parts").into(),
+                object_rules::split(part, o.volumes.len(), split, false),
+                Action::Split(false),
+            );
+        });
+        let single = part || o.volumes.len() == 1;
+        self.item(ui, cat.tr("Replace with STL").into(), single, Action::Replace);
+        self.item(ui, cat.tr("Fix Model").into(), single, Action::Repair);
+        let len = v.mesh.indices().len();
+        let simplify = if part { Action::Simplify((len / 2).max(4)) } else { Action::Command("simplify") };
+        self.item(ui, cat.tr("Simplify Model").into(), single && len > 4, simplify);
+    }
+    pub fn children(
+        &mut self,
+        ui: &mut Ui,
+        cat: &Language,
+        plate: usize,
+        i: usize,
+        s: &Scene,
+        scope: &mut fields::Scope,
+    ) -> Option<Option<ObjectId>> {
+        let o = &s.model.objects[i];
+        let mut focus = None;
+        if o.instances.len() > 1 {
+            for (k, inst) in o.instances.iter().enumerate() {
+                if s.plates.find_instance((i, k)).unwrap_or(s.plates.plates.len()) != plate {
+                    continue;
+                }
+                let r = ui.selectable_label(
+                    s.focus() == Some(inst.id),
+                    format!("{} {} {}", cat.tr("Instance"), k + 1, if inst.printable { "" } else { "⊘" }),
+                );
+                if r.clicked() || r.secondary_clicked() {
+                    *scope = fields::Scope::Object(o.id);
+                    focus = Some(Some(inst.id))
+                }
+                r.context_menu(|ui| {
+                    self.item(ui, cat.tr("Set as a separate object").into(), true, Action::Separate);
+                    for (id, label, key) in shortcuts().filter(|(id, _, _)| {
+                        matches!(
+                            *id,
+                            "copy" | "cut" | "clone_selected" | "toggle_printable" | "add_instance" | "delete_selected"
+                        )
+                    }) {
+                        if ui.add(Button::new(cat.tr(label)).shortcut_text(key)).clicked() {
+                            self.0 = Some(Action::Command(id));
+                            ui.close();
+                        }
+                    }
+                });
+            }
+        }
+        if o.volumes.len() > 1 {
+            for (j, v) in o.volumes.iter().enumerate() {
+                let label = KINDS.iter().find(|x| x.1 == v.kind).map_or("Part", |x| &x.0[4..]);
+                let r = ui.selectable_label(
+                    s.focus() == Some(v.id),
+                    format!("{} · {} [{}]", v.name, cat.tr(label), v.config.int("extruder").unwrap_or(0)),
+                );
+                if r.clicked() || r.secondary_clicked() {
+                    *scope = fields::Scope::Part(o.id, v.id);
+                    focus = Some(Some(v.id))
+                }
+                r.context_menu(|ui| {
+                    self.part(ui, cat, o, j, true);
+                    self.filament(ui, cat, s);
+                });
+            }
+        }
+        for (n, ([lo, hi], _)) in o.layer_config_ranges.iter().enumerate() {
+            let target = fields::Scope::Layer(o.id, n);
+            let r = ui.selectable_label(*scope == target, format!("{lo}–{hi} mm"));
+            if r.clicked() || r.secondary_clicked() {
+                *scope = target;
+                focus = Some(None)
+            }
+            r.context_menu(|ui| {
+                self.item(ui, cat.tr("Edit").into(), true, Action::ResizeRange(n, [*lo, *hi]));
+                self.item(ui, cat.tr("Delete").into(), true, Action::RemoveRange(n));
+            });
+        }
+        focus
+    }
+    pub fn filament(&mut self, ui: &mut Ui, cat: &Language, s: &Scene) {
+        ui.menu_button(cat.tr("Change Filament"), |ui| {
+            self.item(ui, cat.tr("Default").into(), true, Action::Filament(0));
+            for (n, color) in s.config.strings("filament_colour").unwrap_or_default().iter().enumerate() {
+                self.item(ui, format!("{}  {color}", n + 1), true, Action::Filament(n as i32 + 1));
+            }
+        });
+    }
+}
+impl App {
+    pub(super) fn tree_dialog(&mut self, ctx: &Context, choice: Choices) {
+        if let Some(Action::Command(id)) = choice.0 {
+            self.action(id, ctx);
+            return;
+        }
+        if let Some(action) = choice.0 {
+            self.prepare.tree.pending = Some((action, self.editor.revision));
+        }
+        let Some((mut a, rev)) = self.prepare.tree.pending.take() else { return };
+        if rev != self.editor.revision {
+            return;
+        }
+        let title = match a {
+            Action::Shape(_, name, _) => Some(name),
+            Action::Simplify(_) => Some("Simplify Model"),
+            Action::Range(_) | Action::ResizeRange(..) => Some("Height Range Modifier"),
+            _ => None,
+        };
+        if let Some(title) = title {
+            let mut ok = false;
+            let response = Modal::new(Id::new("tree-edit")).show(ctx, |ui| {
+                ui.heading(self.tr(title));
+                match &mut a {
+                    Action::Shape(_, name, size) => {
+                        let labels: &[&str] = match *name {
+                            "Cube" => &["X", "Y", "Z"],
+                            "Sphere" => &["Diameter"],
+                            "Torus" => &["Inner diameter", "Tube diameter"],
+                            _ => &["Diameter", "Height"],
+                        };
+                        for (label, v) in labels.iter().zip(size) {
+                            ui.horizontal(|ui| {
+                                ui.label(self.tr(label));
+                                ui.add(DragValue::new(v).speed(0.1).range(0.001..=10000.).suffix(" mm"));
+                            });
+                        }
+                    }
+                    Action::Range(range) | Action::ResizeRange(_, range) => {
+                        for v in range {
+                            ui.add(DragValue::new(v).speed(0.1).range(0.0..=10000.).suffix(" mm"));
+                        }
+                    }
+                    Action::Simplify(n) => {
+                        ui.label(self.tr("Target triangle count"));
+                        ui.add(DragValue::new(n).range(4..=usize::MAX));
+                    }
+                    _ => {}
+                }
+                ui.horizontal(|ui| {
+                    ok = ui.button(self.tr("OK")).clicked();
+                    if ui.button(self.tr("Cancel")).clicked() {
+                        ui.close();
+                    }
+                });
+            });
+            if !ok {
+                if !response.should_close() {
+                    self.prepare.tree.pending = Some((a, rev));
+                }
+                return;
+            }
+        }
+        let path = if matches!(a, Action::Replace | Action::Import(_)) {
+            match dialog::pick(if matches!(a, Action::Replace) { "*.stl *.STL" } else { "*.stl *.STL *.obj *.OBJ" }) {
+                Ok(Some(p)) => Some(p),
+                Ok(None) => return,
+                Err(e) => {
+                    self.message = e;
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        if let Err(e) = self.editor.edit(|s| s.tree_action(a, path.as_deref())) {
+            self.message = e;
+        } else {
+            self.view = None;
+            if matches!(a, Action::RemoveRange(_) | Action::ResizeRange(..)) {
+                self.settings.scope = fields::Scope::Global;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn cube() -> Result<Editor, String> {
+        let mut editor = Editor::default();
+        editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
+        Ok(editor)
+    }
+    fn reopen(e: &Editor) -> Result<Editor, String> {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("object-list.3mf");
+        job::save_new(&file, &e.scene.project()?)?;
+        let mut copy = Editor::default();
+        copy.load(&file)?;
+        Ok(copy)
+    }
+    #[test]
+    fn original_archives_keep_placements_after_edit() -> Result<(), String> {
+        for file in ["saved.3mf", "split.3mf"] {
+            let mut e = Editor::default();
+            e.load(&Path::new("../project/examples/fixtures").join(file))?;
+            let obj = &e.scene.model.objects[0];
+            assert_eq!(obj.name, "part210");
+            let original = obj.instances[0].transform.offset();
+            e.command("select_all_plates")?;
+            e.edit(|s| s.tree_action(Action::Shape(Some(Kind::ParameterModifier), "Cube", [2.; 3]), None))?;
+            let r = reopen(&e)?;
+            let obj = &r.scene.model.objects[0];
+            assert_eq!(obj.volumes.len(), 2);
+            assert_eq!(obj.volumes[1].kind, Kind::ParameterModifier);
+            assert_eq!(obj.instances[0].transform.offset(), original);
+            e.command("undo")?;
+            assert_eq!(e.scene.model.objects[0].volumes.len(), 1);
+        }
+        Ok(())
+    }
+    #[test]
+    fn instance_isolation_and_separation() -> Result<(), String> {
+        let mut e = cube()?;
+        e.command("add_instance")?;
+        let obj = &e.scene.model.objects[0];
+        let first = obj.instances[0].transform.offset();
+        let second = obj.instances[1].transform.offset();
+        e.scene.focus = Some(obj.instances[1].id);
+        e.transform(Tool::Move, 0, 4., false)?;
+        let obj = &e.scene.model.objects[0];
+        assert_eq!(obj.instances[0].transform.offset(), first);
+        assert_eq!(obj.instances[1].transform.offset()[0], second[0] + 4.);
+        e.command("toggle_printable")?;
+        assert!(e.scene.model.objects[0].instances[0].printable);
+        assert!(!e.scene.model.objects[0].instances[1].printable);
+        e.command("undo")?;
+        e.edit(|s| s.tree_action(Action::Separate, None))?;
+        assert_eq!(e.scene.model.objects.len(), 2);
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects[0].instances.len(), 2);
+        e.command("delete_selected")?;
+        assert_eq!(e.scene.model.objects[0].instances.len(), 1);
+        e.command("undo")?;
+        assert_eq!(reopen(&e)?.scene.model.objects[0].instances.len(), 2);
+        Ok(())
+    }
+    #[test]
+    fn parts_and_height_ranges_round_trip() -> Result<(), String> {
+        let mut e = cube()?;
+        let rev = e.revision;
+        assert!(e.edit(|s| s.tree_action(Action::DeletePart, None)).is_err());
+        assert_eq!(e.revision, rev);
+        for (_, kind) in KINDS {
+            e.edit(|s| s.tree_action(Action::Shape(Some(kind), "Cube", [5.; 3]), None))?;
+        }
+        e.edit(|s| s.tree_action(Action::Range([1., 3.]), None))?;
+        assert!(e.edit(|s| s.tree_action(Action::Range([2., 4.]), None)).is_err());
+        let saved = reopen(&e)?;
+        let obj = &saved.scene.model.objects[0];
+        for (_, kind) in KINDS {
+            assert!(obj.volumes.iter().any(|v| v.kind == kind), "{kind:?}");
+        }
+        let (range, cfg) = obj.layer_config_ranges.iter().next().ok_or("missing layer range")?;
+        assert_eq!(*range, [1., 3.]);
+        assert_eq!(cfg.float("layer_height"), e.scene.config.float("layer_height"));
+        e.command("undo")?;
+        assert!(e.scene.model.objects[0].layer_config_ranges.is_empty());
+        Ok(())
+    }
+    #[test]
+    fn part_clipboard_and_range_resize_are_atomic() -> Result<(), String> {
+        let mut e = cube()?;
+        let path = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+        e.edit(|s| s.tree_action(Action::Import(Kind::SupportEnforcer), Some(path)))?;
+        let first = e.scene.focus().unwrap();
+        e.command("copy")?;
+        e.command("paste")?;
+        assert_ne!(first, e.scene.focus().unwrap());
+        assert_eq!(e.scene.model.objects[0].volumes.len(), 3);
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects[0].volumes.len(), 2);
+        e.edit(|s| s.tree_action(Action::Type(Kind::NegativeVolume), None))?;
+        assert_eq!(e.scene.model.objects[0].volumes[1].kind, Kind::NegativeVolume);
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects[0].volumes[1].kind, Kind::SupportEnforcer);
+        e.edit(|s| s.tree_action(Action::Range([1., 2.]), None))?;
+        e.edit(|s| s.tree_action(Action::ResizeRange(0, [3., 4.]), None))?;
+        assert_eq!(e.scene.model.objects[0].layer_config_ranges.iter().next().unwrap().0, [3., 4.]);
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects[0].layer_config_ranges.iter().next().unwrap().0, [1., 2.]);
+        Ok(())
+    }
+    #[test]
+    fn assembly_preserves_world_coordinates() -> Result<(), String> {
+        let mut e = cube()?;
+        e.command("clone_selected")?;
+        e.transform(Tool::Rotate, 2, 37., false)?;
+        let before: Vec<_> = e
+            .scene
+            .model
+            .objects
+            .iter()
+            .map(|o| o.instances[0].transform.compose(o.volumes[0].transform).transform_point([1., 2., 3.]))
+            .collect();
+        e.command("select_all_plates")?;
+        e.edit(|s| s.tree_action(Action::Assemble(false), None))?;
+        let out = &e.scene.model.objects[0];
+        assert_eq!(out.volumes.len(), before.len());
+        for (v, p) in out.volumes.iter().zip(before) {
+            let q = out.instances[0].transform.compose(v.transform).transform_point([1., 2., 3.]);
+            for (x, y) in p.into_iter().zip(q) {
+                assert!((x - y).abs() < 1e-8);
+            }
+        }
+        assert_eq!(reopen(&e)?.scene.model.objects[0].volumes.len(), 2);
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects.len(), 2);
+        Ok(())
+    }
+}

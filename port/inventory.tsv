@@ -963,7 +963,7 @@ src/slic3r/GUI/GUI_AuxiliaryList.cpp	314	todo
 src/slic3r/GUI/GUI_AuxiliaryList.hpp	64	todo		
 src/slic3r/GUI/GUI_Colors.cpp	39	todo		
 src/slic3r/GUI/GUI_Colors.hpp	46	todo		
-src/slic3r/GUI/GUI_Factories.cpp	2878	todo		
+src/slic3r/GUI/GUI_Factories.cpp	2878	partial	crates/gui	oracle/gui/tables.py,oracle/gui/objects.py
 src/slic3r/GUI/GUI_Factories.hpp	218	todo		
 src/slic3r/GUI/GUI_Geometry.cpp	8	todo		
 src/slic3r/GUI/GUI_Geometry.hpp	78	todo		
@@ -971,7 +971,7 @@ src/slic3r/GUI/GUI_Init.cpp	91	todo
 src/slic3r/GUI/GUI_Init.hpp	45	todo		
 src/slic3r/GUI/GUI_ObjectLayers.cpp	483	todo		
 src/slic3r/GUI/GUI_ObjectLayers.hpp	116	todo		
-src/slic3r/GUI/GUI_ObjectList.cpp	7393	partial	crates/gui	oracle/gui/tables.py,cargo test -p orca-gui
+src/slic3r/GUI/GUI_ObjectList.cpp	7393	partial	crates/gui	oracle/gui/objects.py,oracle/gui/tables.py,cargo test -p orca-gui
 src/slic3r/GUI/GUI_ObjectList.hpp	556	todo		
 src/slic3r/GUI/GUI_ObjectSettings.cpp	460	todo		
 src/slic3r/GUI/GUI_ObjectSettings.hpp	79	todo		

@@ -31,11 +31,11 @@ def drive():
         x.XFlush(display)
         time.sleep(delay)
 
-    def click(a, b):
+    def click(a, b, button=1):
         test.XTestFakeMotionEvent(display, -1, a, b, 0)
         flush(.35)
         for on in (1, 0):
-            test.XTestFakeButtonEvent(display, 1, on, 0)
+            test.XTestFakeButtonEvent(display, button, on, 0)
             flush(.35)
 
     def key(name):
@@ -178,6 +178,19 @@ def drive():
                 capture('project')
                 click(45, 42)
                 capture('home')
+                return
+            if os.environ.get('ORCA_GUI_OBJECTS'):
+                click(112, 145, 3)
+                capture('object_menu')
+                key('Escape')
+                flush(.5)
+                key('KP_Add')
+                flush(.7)
+                capture('instances')
+                click(105, 188)
+                key('Right')
+                flush(.6)
+                capture('instance_move')
                 return
             if os.environ.get('ORCA_GUI_PREPARE'):
                 key('l')
