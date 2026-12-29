@@ -332,6 +332,30 @@ def drive():
                 if not values or float(values[0]) != 1.2 or values == data['retraction_length']:
                     raise RuntimeError('Wrong override in slice project')
                 return
+            if os.environ.get('ORCA_GUI_CHOOSER'):
+                click(151, 287)
+                flush(.7)
+                capture('machines')
+                key('Escape')
+                click(151, 309)
+                flush(.7)
+                capture('materials')
+                test.XTestFakeMotionEvent(display, -1, 228, 376, 0)
+                flush(1.2)
+                capture('generic')
+                key('Escape')
+                key('Escape')
+                click(151, 331)
+                flush(.7)
+                capture('processes')
+                click(138, 416)
+                until(lambda: json.loads(config.read_text())['orca_presets'][0]['process'].startswith('0.12mm Fine'))
+                capture('fine')
+                chosen = json.loads(config.read_text())['orca_presets'][0]['process']
+                if '@' not in chosen:
+                    raise RuntimeError('Saved process alias instead of full name')
+                print('Selected 0.12mm Fine, saved', chosen)
+                return
             if os.environ.get('ORCA_GUI_MODES'):
                 for x_pos, mode in [(161, 'expert'), (90, 'advanced'), (32, 'simple')]:
                     click(x_pos, 401)

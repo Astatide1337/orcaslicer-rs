@@ -1226,7 +1226,7 @@ src/slic3r/GUI/Preferences.cpp	2589	partial	crates/gui	oracle/app_config,cargo t
 src/slic3r/GUI/Preferences.hpp	142	partial	crates/gui	oracle/app_config,cargo test -p orca-gui
 src/slic3r/GUI/PresetBundleDialog.cpp	441	todo		
 src/slic3r/GUI/PresetBundleDialog.hpp	102	todo		
-src/slic3r/GUI/PresetComboBoxes.cpp	2187	todo		
+src/slic3r/GUI/PresetComboBoxes.cpp	2187	partial	crates/gui/src/chooser.rs,crates/gui/src/profiles.rs	oracle/gui/chooser.py,cargo test -p orca-gui chooser::tests
 src/slic3r/GUI/PresetComboBoxes.hpp	295	todo		
 src/slic3r/GUI/PresetHints.cpp	318	todo		
 src/slic3r/GUI/PresetHints.hpp	37	todo		

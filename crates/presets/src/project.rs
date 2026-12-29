@@ -8,6 +8,12 @@ const KINDS: [(Kind, PresetKind); 3] = [
     (Kind::Machine, PresetKind::Machine),
 ];
 
+impl PresetCollection {
+    pub fn is_embedded(&self, name: &str) -> bool {
+        self.embedded.contains_key(name)
+    }
+}
+
 impl PresetBundle {
     /// Resolve each group against installed profiles only. A project cannot replace
     /// a local profile or introduce a parentless machine or process.

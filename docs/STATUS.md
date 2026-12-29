@@ -8,6 +8,7 @@ Prepare opens STL, OLTP, OBJ, 3MF, STEP, SVG, AMF, Draco, FBX, GLB and glTF mode
 The Prepare toolbar menu opens variable layer editing, arrangement and orientation controls, assembly view and plate settings. Layer edits use the slicer profile functions. Assembly projection is read-only. Plate names, locks and overrides are saved in 3MF. Custom layer sequences and 3D mouse support are incomplete. Set `ORCA_GUI_LAYERS=1` in the native flow to inspect the panels.
 
 The Filament tab shows Setting Overrides for retraction, tool changes and ironing. The Extruder page includes Retraction and Z-Hop. The layout replay in `oracle/gui/tables.py` covers machine limits, custom settings and all active preset keys referenced in the builders. The pinned SLA builders register no fields.
+The sidebar groups embedded, user, system and optional unsupported presets. Filament choices check both the active printer and process. Compare priorities with `python3 oracle/gui/chooser.py`. Bundle and live AMS entries remain open.
 
 The sidebar restores the saved settings mode and the developer override. Field labels distinguish system and modified values using the configured hex colours.
 
