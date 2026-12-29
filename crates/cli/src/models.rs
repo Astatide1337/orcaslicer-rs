@@ -60,7 +60,7 @@ fn add_default_instances(model: &mut Model) {
 /// The files in the order given and what the first one says if it is a project.
 pub fn load(run: &mut Run, mut hulls: Option<&mut Hulls>) -> Result<(Vec<Model>, Source)> {
     if !run.text("load_assemble_list").is_empty() {
-        return crate::assembly::load(run.text("load_assemble_list"));
+        return crate::assembly::load(run);
     }
     let mut models = vec![];
     let mut project = Source::default();

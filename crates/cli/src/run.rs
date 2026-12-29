@@ -332,7 +332,7 @@ impl Run {
         if let Some(model) = models.as_mut().filter(|_| arrange) {
             let mut assembly = Vec::new();
             for (bed, (plan, config)) in beds.list.plates.iter_mut().zip(std::mem::take(&mut source.assembly)) {
-                bed.config.apply(&config,false).map_err(|_|crate::report::DATA_FILE_ERROR)?;
+                bed.config.apply(&config, false).map_err(|_| crate::report::DATA_FILE_ERROR)?;
                 assembly.push(plan);
             }
             self.report.copies =
