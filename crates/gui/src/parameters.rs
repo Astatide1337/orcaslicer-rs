@@ -281,7 +281,7 @@ impl App {
                             let Some((c, parent)) = scope.resolve(s) else { continue };
                             let rules = rules::process(&c, self.settings.variant, false, bambu, wrapping);
                             let is_part = matches!(scope, Scope::Part(..));
-                            let mut printable = o.printable;
+                            let mut printable = tree::rows::printed(o);
                             let mut new_name = name.to_string();
                             let mut filament = c.int("extruder").unwrap_or(0);
                             let max_filaments =
@@ -311,7 +311,11 @@ impl App {
                             if name_response.lost_focus() {
                                 ui.data_mut(|d| d.remove::<String>(id));
                                 if !draft.trim().is_empty() && !ui.input(|i| i.key_pressed(Key::Escape)) {
-                                    new_name = draft;
+                                    if tree::rows::invalid(&draft) {
+                                        self.message = tree::rows::warning(cat);
+                                    } else {
+                                        new_name = draft;
+                                    }
                                 }
                             }
                             let before = filament;
@@ -389,13 +393,12 @@ impl App {
         if let Some((i, scope, name, printable, filament)) = metadata
             && let Err(e) = self.editor.edit(|s| {
                 let obj = &mut s.model.objects[i];
+                tree::rows::rename(obj, if let Scope::Part(_, id) = scope { Some(id) } else { None }, &name)?;
                 let cfg = if let Scope::Part(_, id) = scope {
                     let v = obj.volumes.iter_mut().find(|v| v.id == id).ok_or("Missing part")?;
-                    v.name = name;
                     &mut v.config
                 } else {
-                    obj.name = name;
-                    if obj.printable != printable {
+                    if tree::rows::printed(obj) != printable {
                         obj.printable = printable;
                         for inst in &mut obj.instances {
                             inst.printable = printable;
