@@ -1,6 +1,6 @@
 //! Upstream `slic3r/Utils/3DPrinterOS.cpp`.
 
-use std::io::Read;
+use std::{io::Read, thread, time::Duration};
 
 use serde_json::Value;
 
@@ -55,29 +55,57 @@ impl PrinterOs {
             .filter(|token| !token.is_empty())
             .filter(|_| succeeded(&response).unwrap_or(false))
             .ok_or_else(|| http::error("Error. Can't get API token for authorization"))?;
-        Ok((
-            token.into(),
-            self.url(&format!("noauth/apiglobal_login_with_token/{}", http::percent_encode(token.as_bytes()))),
-        ))
+        Ok((token.into(), self.url(&format!("noauth/apiglobal_login_with_token/{token}"))))
     }
 
     pub fn poll_login(&self, token: &str) -> Result<(String, String)> {
+        self.login_attempt(token)?.ok_or_else(|| http::error("Could not parse server response."))
+    }
+
+    fn login_attempt(&self, token: &str) -> Result<Option<(String, String)>> {
         let agent = http::agent(&self.connection)?;
-        let value = self.form(
-            &agent,
-            "apiglobal/login_with_token",
-            &format!("token={}", http::percent_encode(token.as_bytes())),
-        )?;
-        if !succeeded(&value)? {
-            return Err(http::error(property_text(&value["message"])));
-        }
-        let get = |key| {
-            value["message"][key]
-                .as_str()
-                .map(str::to_owned)
-                .ok_or_else(|| http::error("Could not parse server response."))
+        let body = format!("token={token}");
+        let request = agent
+            .post(&self.url("apiglobal/login_with_token"))
+            .timeout(self.connection.timeout.unwrap_or(Duration::from_secs(60)))
+            .set("Content-Type", "application/x-www-form-urlencoded");
+        let response = match request.send_bytes(body.as_bytes()) {
+            Ok(response) if response.status() == 200 => http::response(Ok(response))?,
+            Ok(response) | Err(ureq::Error::Status(_, response)) => {
+                return Err(http::error(format!("HTTP error: {}", response.status())));
+            }
+            Err(_) => return Err(http::error("HTTP error: 0")),
         };
-        Ok((get("session")?, get("email")?))
+        let value: Value =
+            serde_json::from_str(&response.body).map_err(|_| http::error("Could not parse server response."))?;
+        if !succeeded(&value).unwrap_or(false) {
+            return Err(http::error(
+                value.get("message").map(property_text).unwrap_or_else(|| "Could not parse server response.".into()),
+            ));
+        }
+        let Some(session) = value["message"].get("session") else {
+            return Ok(None);
+        };
+        let email =
+            value["message"]["email"].as_str().ok_or_else(|| http::error("Could not parse server response."))?;
+        Ok(Some((property_text(session), email.into())))
+    }
+
+    /// Polls until the browser flow returns a session or the original ten
+    /// attempts are exhausted. The caller owns browser launch and persistence.
+    pub fn wait_for_login(&self, token: &str, mut cancelled: impl FnMut() -> bool) -> Result<(String, String)> {
+        for attempt in 0..10 {
+            if cancelled() {
+                return Err(HostError::Cancelled);
+            }
+            if let Some(session) = self.login_attempt(token)? {
+                return Ok(session);
+            }
+            if attempt < 9 {
+                thread::sleep(Duration::from_millis(500));
+            }
+        }
+        Err(http::error("Could not parse server response."))
     }
 }
 
