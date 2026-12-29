@@ -1,0 +1,27 @@
+keep_upper	true
+keep_lower	true
+keep_as_parts	false
+place_on_cut_upper	true
+place_on_cut_lower	false
+rotate_upper	false
+rotate_lower	false
+groove_count	1.0
+groove_gap	10.0
+connector_size	2.5
+connector_depth_ratio	3.0
+connector_depth_ratio_tolerance	0.1
+connector_size_tolerance	0.0
+use_count	false
+decimate_ratio	50.0
+max_error	1.0
+diff_delete_input	false
+inter_delete_input	false
+reduction	2.0
+detail0	0.001
+detail1	0.01
+detail2	0.1
+detail3	0.5
+detail4	1.0
+Flap Angle	30..120
+Groove Angle	0..15
+Count	1..100

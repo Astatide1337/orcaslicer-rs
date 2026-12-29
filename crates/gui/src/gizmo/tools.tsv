@@ -1,0 +1,17 @@
+gizmo_move	Move	toolbar_move	M
+gizmo_rotate	Rotate	toolbar_rotate	R
+gizmo_scale	Scale	toolbar_scale	S
+gizmo_flatten	Lay on Face	toolbar_flatten	F
+gizmo_cut	Cut	toolbar_cut	C
+gizmo_mesh_boolean	Mesh Boolean	toolbar_meshboolean	B
+gizmo_fdm_supports	Support Painting	toolbar_support	L
+gizmo_seam	Seam painting	toolbar_seam	P
+gizmo_fuzzy_skin	Paint-on fuzzy skin	toolbar_fuzzy_skin_paint	H
+gizmo_mmu_segmentation	Color Painting	mmu_segmentation	N
+gizmo_displacement	Texture displacement	toolbar_texture_displacement	D
+gizmo_emboss	Emboss	toolbar_text	T
+svg	SVG	-
+gizmo_measure	Measure	toolbar_measure	U
+gizmo_assembly	Assemble	toolbar_assembly	Y
+simplify	Simplify	reduce_triangles
+gizmo_brim_ears	Brim Ears	toolbar_brimears	E
