@@ -172,6 +172,13 @@ impl App {
             if mixed_dialog::materials(b).len() >= 2 && n < MAX_SLOTS && ui.button("Add Mixed Filament").clicked() {
                 self.settings.profiles.mix = Some(Mixed::new(None, b));
             }
+            if b.purge_modes().contains(&true) && ui.button(self.cat.tr("Purge mode")).clicked() {
+                self.settings.profiles.purge_mode = Some(
+                    b.project_config
+                        .enumeration("prime_volume_mode")
+                        .unwrap_or(orca_config::enums::PrimeVolumeMode::Default),
+                );
+            }
             if ui.add_enabled(n > 1, Button::new(self.cat.tr("Flushing volumes"))).clicked() {
                 self.settings.profiles.flush = true;
             }

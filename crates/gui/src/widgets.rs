@@ -15,6 +15,7 @@ pub enum Edit {
     Code(String),
     Reset(ConfigOption),
     Bed,
+    Ramming(String),
 }
 pub struct Field<'a> {
     pub labels: crate::mode::Labels,
@@ -137,6 +138,10 @@ impl Field<'_> {
                     if ui.button(format!("{} …", self.cat.tr("Set"))).on_hover_text(&original).clicked() {
                         commit = Some(Edit::Bed);
                     }
+                } else if def.key == "filament_ramming_parameters" {
+                    if ui.button(format!("{} …", self.cat.tr("Set"))).on_hover_text(&original).clicked() {
+                        commit = Some(Edit::Ramming(original));
+                    }
                 } else if def.is_code || def.multiline {
                     if ui.button(self.cat.tr("Edit")).on_hover_text(&original).clicked() {
                         commit = Some(Edit::Code(original));
@@ -196,6 +201,10 @@ impl App {
             }
             Edit::Bed => {
                 self.settings.bed = Some(crate::bed_shape::Dialog::new(&self.editor.scene.config));
+                return;
+            }
+            Edit::Ramming(text) => {
+                self.settings.ramming = Some(crate::ramming::Editor::new(change, &text));
                 return;
             }
             Edit::Reset(opt) => change.value = opt,

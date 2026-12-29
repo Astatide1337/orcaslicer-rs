@@ -27,6 +27,7 @@ pub struct Settings {
     pub scope: crate::fields::Scope,
     pub draft: Option<(eframe::egui::Id, String)>,
     pub bed: Option<crate::bed_shape::Dialog>,
+    pub ramming: Option<crate::ramming::Editor>,
     pub code: Option<(crate::fields::Change, crate::gcode_dialog::CodeEditor)>,
     /// Former and new names of print modes since the program started.
     pub renamed_modes: Vec<[String; 2]>,
@@ -52,6 +53,7 @@ impl Settings {
             question: None,
             scope: Default::default(),
             bed: None,
+            ramming: None,
             code: None,
             pending: None,
             wrapping_models: std::fs::read_dir(root.join("printers"))
@@ -107,6 +109,7 @@ impl Settings {
         b.normalize_compatible_presets();
         if app.settings["presets"]["machine"].as_str().is_some_and(|s| !s.is_empty()) {
             b.load_selections(app)?;
+            b.limit_purge_mode();
             scene.config = b.full_config_secure()?;
             scene.refresh_bed()?;
         }
@@ -135,6 +138,9 @@ impl Settings {
         b.reset_project_embedded_presets();
         b.load_project_embedded_presets(&project.presets)?;
         b.load_config(&scene.config)?;
+        if b.limit_purge_mode() {
+            scene.config.insert("prime_volume_mode", orca_config::Value::Enum(0));
+        }
         scene.artwork = artwork(root, b, &scene.config);
         Ok(())
     }

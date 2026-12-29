@@ -168,7 +168,8 @@ def drive():
         grouping = os.environ.get('ORCA_GUI_GROUPING') == '1'
         migrate = os.environ.get('ORCA_GUI_MIGRATE')
         bundles = os.environ.get('ORCA_GUI_BUNDLES')
-        if grouping or migrate or bundles:
+        purge = os.environ.get('ORCA_GUI_PURGE')
+        if grouping or migrate or bundles or purge:
             data = root / 'OrcaSlicer'
             system = data / 'system'
             system.mkdir(parents=True)
@@ -180,10 +181,14 @@ def drive():
                 'presets': {'machine': 'Bambu Lab H2D 0.4 nozzle',
                             'process': '0.20mm Standard @BBL H2D',
                             'filament': 'Bambu PLA Basic @BBL H2D'},
-            } if not bundles else {
+            } if grouping or migrate else {
                 'app': {'version': '2.5.5'},
                 'presets': {'machine': 'My A1', 'process': 'My draft', 'filament': 'My PLA @My A1'},
                 'models': [{'vendor': 'BBL', 'model': 'Bambu Lab A1', 'nozzle_diameter': '"0.4"'}],
+            } if bundles else {
+                'app': {'version': '2.5.5'},
+                'presets': {'machine': 'Bambu Lab A2L 0.4 nozzle', 'process': '0.20mm Standard @BBL A2L',
+                            'filament': 'Bambu PLA Basic @BBL A2L'},
             }))
         if migrate:
             # The parent listed the P1P with a 0.6 mm nozzle in an older release.
@@ -491,6 +496,42 @@ def drive():
                 capture('deleted')
                 assert pla.is_file()
                 print('Exported a printer bundle, answered the overwrite question, imported and deleted the bundle')
+                return
+            if purge:
+                time.sleep(3)
+                click(140, 263)
+                capture('purge')
+                click(770, 420)  # Fast
+                click(406, 510)
+                flush(.6)
+                click(140, 263)
+                capture('fast')
+                # The selected card has a tinted background.
+                assert max(pixels('4x4+850+470')) < 240 < min(pixels('4x4+600+470'))
+                key('Escape')
+                flush(.4)
+                click(36, 221)  # Filament
+                click(159, 314)  # Expert
+                click(50, 379)  # Multimaterial
+                click(150, 700, 5, 15)
+                click(198, 707)
+                flush(.5)
+                capture('warning')
+                key('Escape')
+                flush(.6)
+                drag((595, 485), (595, 300))
+                flush(.5)
+                capture('ramming')
+                curve = '430x300+348+222'
+                shown = subprocess.check_output(['import', '-window', 'root', '-crop', curve, 'rgb:-'])
+                click(308, 617)
+                flush(.6)
+                click(198, 707)
+                key('Escape')
+                flush(.6)
+                capture('reopened')
+                assert subprocess.check_output(['import', '-window', 'root', '-crop', curve, 'rgb:-']) == shown
+                print('Fast purging is kept, and the ramming editor shows the dragged curve again')
                 return
             until(wizard_visible)
             capture('setup')

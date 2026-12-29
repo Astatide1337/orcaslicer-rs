@@ -68,3 +68,7 @@ path = "../../oracle/gui/lan_monitor.rs"
 [[example]]
 name = "color_decompose"
 path = "../../oracle/gui/color_decompose.rs"
+
+[[example]]
+name = "ramming"
+path = "../../oracle/gui/ramming.rs"

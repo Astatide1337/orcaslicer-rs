@@ -44,6 +44,8 @@ mod notifications;
 mod nozzles;
 mod pages;
 mod plate_controls;
+mod purge_mode;
+mod ramming;
 mod texture_import;
 mod texture_library;
 pub use links::is_link;
@@ -274,7 +276,12 @@ impl App {
     }
     fn icon(&mut self, name: &str) -> Option<Image<'static>> {
         if !self.icons.contains_key(name) {
-            let bytes = std::fs::read(self.root.join(format!("images/{name}.svg"))).ok()?;
+            let (file, white) = name.strip_suffix(":white").map_or((name, false), |file| (file, true));
+            let mut bytes = std::fs::read(self.root.join(format!("images/{file}.svg"))).ok()?;
+            if white {
+                // For buttons in the colour of the icons
+                bytes = String::from_utf8(bytes).ok()?.replace("#009688", "#FFFFFF").into();
+            }
             self.icons.insert(
                 name.to_owned(),
                 ImageSource::Bytes { uri: format!("bytes://{name}.svg").into(), bytes: bytes.into() },
@@ -1031,6 +1038,8 @@ impl App {
         self.poll_edit(ctx);
         self.speed_dial(ctx);
         self.bed_shape(ctx);
+        self.ramming_dialog(ctx);
+        self.purge_mode_dialog(ctx);
     }
 }
 impl eframe::App for App {
