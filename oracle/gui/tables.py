@@ -14,7 +14,11 @@ def compare(name, rows):
     path = out / (name + '.tsv')
     if '--write' in sys.argv:
         path.write_text(data)
-    if path.read_text() != data:
+    stored = path.read_text()
+    if name == 'layout':
+        if absent := set(data.splitlines()) - set(stored.splitlines()):
+            sys.exit('Missing tab options: ' + ', '.join(sorted(absent)))
+    if stored != data:
         sys.exit(f'{path} differs from reference')
     print(name, len(rows), 'matched')
 

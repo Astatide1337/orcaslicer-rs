@@ -39,25 +39,30 @@ impl Field<'_> {
     ) -> Option<Edit> {
         let def = self.def;
         let original = fields::text(self.option, self.slot)?;
-        let label = self.cat.tr(if def.label.is_empty() { def.key } else { def.label });
+        let label = self.cat.tr(if !def.label.is_empty() {
+            def.label
+        } else if !def.full_label.is_empty() {
+            def.full_label
+        } else {
+            def.key
+        });
         let mut commit = None;
         ui.horizontal(|ui| {
             if let Some(state) = state {
                 let id = ui.id().with(("last meaningful", preset));
                 let mut checked = state.checked;
-                let available = state.reason.is_none() && self.enabled && !def.readonly;
+                let previous = ui.data(|d| d.get_temp::<String>(id));
+                let next = state.toggle(self.option, self.slot, previous.as_deref());
+                let available = next.is_ok() && self.enabled && !def.readonly;
                 let response = ui
                     .add_enabled(available, Checkbox::without_text(&mut checked))
-                    .on_disabled_hover_text(self.cat.tr(state.reason.unwrap_or(def.tooltip)))
+                    .on_disabled_hover_text(self.cat.tr(next.as_ref().err().map_or(def.tooltip, String::as_str)))
                     .on_hover_text(self.cat.tr(if checked { "Reset" } else { "N/A" }));
                 if response.changed() {
                     if state.checked {
                         ui.data_mut(|d| d.insert_temp(id, original.clone()));
                     }
-                    let previous = ui.data(|d| d.get_temp::<String>(id));
-                    if let Ok(value) = state.toggle(self.option, self.slot, previous.as_deref()) {
-                        commit = Some(Edit::Reset(value));
-                    }
+                    commit = next.ok().map(Edit::Reset);
                 }
             }
             let changed = fields::text(self.base, self.slot).as_ref() != Some(&original);

@@ -179,17 +179,41 @@ def drive():
                 capture('filament')
                 click(196, 443)
                 capture('overrides')
-                click(15, 515)
+                click(16, 522)
+                click(213, 522)
+                control = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
+                test.XTestFakeKeyEvent(display, control, 1, 0)
+                key('a')
+                test.XTestFakeKeyEvent(display, control, 0, 0)
+                for name in ['1', 'period', '2', 'Return']:
+                    key(name)
+                flush(.6)
                 capture('overridden')
+                click(16, 522)
+                flush(.6)
+                capture('inherited')
+                click(16, 522)
+                flush(.6)
+                capture('restored')
                 click(28, 287)
                 capture('printer')
-                click(181, 464)
+                click(223, 469)
+                flush(.6)
                 capture('extruder')
                 click(60, 422)
                 for c in 'retract':
                     key(c)
                 flush(.7)
                 capture('retraction')
+                click(1000, 45)
+                until(lambda: list(root.glob('orca-gui-*/plate_1.gcode')))
+                job, = root.glob('orca-gui-*/plate_1.gcode')
+                with zipfile.ZipFile(job.with_name('project.3mf')) as model:
+                    data = json.loads(model.read('Metadata/project_settings.config'))
+                values = data.get('filament_retraction_length')
+                print('Filament retraction length', values, 'printer', data.get('retraction_length'))
+                if not values or float(values[0]) != 1.2 or values == data['retraction_length']:
+                    raise RuntimeError('Wrong override in slice project')
                 return
             if os.environ.get('ORCA_GUI_MODES'):
                 for x_pos, mode in [(161, 'expert'), (90, 'advanced'), (32, 'simple')]:
