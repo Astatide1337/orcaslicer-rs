@@ -363,3 +363,10 @@ performed before painting. Both C++ and Rust replay subdivide first and
 then mark the same triangles. The live driver explicitly disables the v2
 pipeline, which has separate topology, refinement and decimation rules.
 A cancelled Rust bake returns an error before the caller replaces its mesh.
+
+### Painting between cursor samples
+
+The capsule uses the first sample's view direction for both ends. In
+screen space the middle uses two side planes. In 3D it uses a finite
+cylinder. The comparison checks serialized paint after clipping and
+nonuniform scaling, including a separate destination for each channel.
