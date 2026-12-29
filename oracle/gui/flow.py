@@ -852,5 +852,5 @@ if __name__ == '__main__':
     if len(sys.argv) != 2:
         sys.exit('usage: python3 oracle/gui/flow.py SCREENSHOT_DIRECTORY')
     Path(sys.argv[1]).mkdir(parents=True, exist_ok=True)
-    subprocess.run(['xvfb-run', '-a', '-s', '-screen 0 1280x820x24', sys.executable, '-c',
+    subprocess.run(['xvfb-run', '-n', str(1000 + os.getpid() % 50000), '-s', '-screen 0 1280x820x24', sys.executable, '-c',
                     'from oracle.gui.flow import drive; drive()', sys.argv[1]], check=True)

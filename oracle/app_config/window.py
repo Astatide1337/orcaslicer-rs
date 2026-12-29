@@ -93,6 +93,6 @@ if __name__=='__main__':
         env=dict(os.environ, HOME=home, XDG_CONFIG_HOME=home, XDG_RUNTIME_DIR=home,
                  VK_DRIVER_FILES='/usr/share/vulkan/icd.d/lvp_icd.json', LP_NUM_THREADS='2')
         env.pop('WAYLAND_DISPLAY',None)
-        subprocess.run(['xvfb-run','-a','-s','-screen 0 1280x820x24',sys.executable,'-B','-c',
+        subprocess.run(['xvfb-run','-n',str(1000+os.getpid()%50000),'-s','-screen 0 1280x820x24',sys.executable,'-B','-c',
                         'from window import drive;from pathlib import Path;import sys;drive(*map(Path,sys.argv[1:]))',
                         program,cube,output],cwd=Path(__file__).resolve().parent,env=env,check=True)
