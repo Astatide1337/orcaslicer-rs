@@ -32,6 +32,7 @@ fn primitive(name: &str, [x, y, z]: [f64; 3]) -> orca_mesh::IndexedTriangleSet {
 enum Action {
     Command(&'static str),
     Move(Row, Row),
+    Printable(usize, Option<usize>, bool),
     Rename(Option<ObjectId>),
     Shape(Option<Kind>, &'static str, [f64; 3]),
     Type(Kind),
@@ -92,6 +93,18 @@ impl Scene {
         Ok(())
     }
     fn tree_action(&mut self, a: Action, path: Option<&Path>) -> Result<(), String> {
+        if let Action::Printable(i, instance, value) = a {
+            let o = &mut self.model.objects[i];
+            if let Some(k) = instance {
+                o.instances[k].printable = value;
+            } else {
+                for v in &mut o.instances {
+                    v.printable = value;
+                }
+            }
+            o.printable = o.instances.iter().any(|v| v.printable);
+            return Ok(());
+        }
         if let Action::Move(from, to) = a {
             return self.move_row(from, to);
         }
@@ -262,8 +275,24 @@ pub(super) struct Tree {
     name: String,
 }
 #[derive(Default)]
-pub(super) struct Choices(Option<Action>);
+pub(super) struct Choices(Option<Action>, Option<[Image<'static>; 2]>);
 impl Choices {
+    pub fn new(app: &mut App) -> Self {
+        let icons = app.icon("check_off_focused").zip(app.icon("check_on")).map(|(off, on)| [off, on]);
+        Self(None, icons)
+    }
+    pub fn printable(&mut self, ui: &mut Ui, cat: &Language, i: usize, k: Option<usize>, value: bool) {
+        let response = if let Some(icons) = &self.1 {
+            ui.add(icons[usize::from(value)].clone().fit_to_exact_size(Vec2::splat(15.)).sense(Sense::click()))
+        } else {
+            let mut checked = value;
+            ui.checkbox(&mut checked, "")
+        };
+        if response.on_hover_text(cat.tr("Printable")).clicked() {
+            self.0 = Some(Action::Printable(i, k, !value));
+        }
+    }
+
     fn item(&mut self, ui: &mut Ui, label: String, enabled: bool, a: Action) {
         if ui.add_enabled(enabled, Button::new(label)).clicked() {
             self.0 = Some(a);
@@ -355,10 +384,14 @@ impl Choices {
                 if s.plates.find_instance((i, k)).unwrap_or(s.plates.plates.len()) != plate {
                     continue;
                 }
-                let r = ui.selectable_label(
-                    s.focus() == Some(inst.id),
-                    format!("{} {} {}", cat.tr("Instance"), k + 1, if inst.printable { "" } else { "⊘" }),
-                );
+                let r = ui
+                    .horizontal(|ui| {
+                        let r = ui
+                            .selectable_label(s.focus() == Some(inst.id), format!("{} {}", cat.tr("Instance"), k + 1));
+                        self.printable(ui, cat, i, Some(k), inst.printable);
+                        r
+                    })
+                    .inner;
                 if r.clicked() || r.secondary_clicked() {
                     *scope = fields::Scope::Object(o.id);
                     focus = Some(Some(inst.id))
