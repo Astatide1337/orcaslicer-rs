@@ -14,6 +14,15 @@ pub fn directory(data: &str) -> Option<PathBuf> {
     if !data.is_empty() {
         return Some(data.into());
     }
+    if cfg!(any(windows, target_os = "macos"))
+        && let Ok(exe) = std::env::current_exe()
+        && let Some(folder) = exe.ancestors().nth(if cfg!(windows) { 1 } else { 4 })
+    {
+        let portable = folder.join("data_dir");
+        if portable.is_dir() {
+            return Some(portable);
+        }
+    }
     let var = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     let base = if cfg!(windows) {
         var("APPDATA")?

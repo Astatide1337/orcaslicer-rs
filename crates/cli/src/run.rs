@@ -67,9 +67,15 @@ fn help() {
     );
 }
 
-/// The folder of the resources, beside that of the program or one level up.
+/// OrcaSlicer.cpp: ZIP, app bundle and Linux bin/ or bin/Release layouts.
 fn resources() -> PathBuf {
     let program = std::env::current_exe().and_then(|p| p.canonicalize()).unwrap_or_default();
+    if cfg!(windows) {
+        return program.with_file_name("resources");
+    }
+    if cfg!(target_os = "macos") {
+        return program.parent().and_then(Path::parent).unwrap_or(Path::new("")).join("Resources");
+    }
     let mut found = program.ancestors().skip(2).take(2).map(|dir| dir.join("resources"));
     let near = found.next().unwrap_or_default();
     if near.exists() { near } else { found.next().unwrap_or_default() }
