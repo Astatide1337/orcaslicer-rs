@@ -33,10 +33,14 @@ pub struct Output {
     pub warnings: String,
     dir: TempDir,
     plate: usize,
+    pub all: bool,
 }
 impl Output {
     pub fn path(&self) -> std::path::PathBuf {
-        self.dir.path().join(format!("plate_{}.gcode", self.plate))
+        self.plate_path(self.plate)
+    }
+    pub fn plate_path(&self, id: usize) -> std::path::PathBuf {
+        self.dir.path().join(format!("plate_{id}.gcode"))
     }
     pub fn export(&self, path: &Path) -> Result<(), String> {
         let input = self.path();
@@ -59,13 +63,13 @@ pub struct Job {
     worker: Option<std::thread::JoinHandle<()>>,
 }
 
-fn slice(scene: Scene, exe: &Path, tx: &mpsc::Sender<Event>) -> Result<Output, String> {
+fn slice(all: bool, scene: Scene, exe: &Path, tx: &mpsc::Sender<Event>) -> Result<Output, String> {
     let dir = tempfile::Builder::new().prefix("orca-gui-").tempdir().map_err(|e| e.to_string())?;
     if scene.calibration.is_some() {
         tx.send(Event::Slicing).map_err(|e| e.to_string())?;
         let (gcode, warnings) = crate::calibration::slice(scene)?;
         save_new(&dir.path().join("plate_1.gcode"), gcode.as_bytes())?;
-        return Ok(Output { dir, plate: 1, warnings });
+        return Ok(Output { dir, plate: 1, warnings, all: false });
     }
     let path = dir.path().join("project.3mf");
     save_new(&path, &scene.project()?)?;
@@ -74,7 +78,7 @@ fn slice(scene: Scene, exe: &Path, tx: &mpsc::Sender<Event>) -> Result<Output, S
     let result = Command::new(exe)
         .current_dir(dir.path())
         .arg("--slice")
-        .arg(plate.to_string())
+        .arg(if all { "0".into() } else { plate.to_string() })
         .arg("--outputdir")
         .arg(dir.path())
         .arg(path)
@@ -107,14 +111,17 @@ fn slice(scene: Scene, exe: &Path, tx: &mpsc::Sender<Event>) -> Result<Output, S
     if !dir.path().join(format!("plate_{plate}.gcode")).is_file() {
         return Err("Slice produced no G-code".into());
     }
-    Ok(Output { dir, plate, warnings })
+    Ok(Output { dir, plate, warnings, all })
 }
 impl Job {
     pub fn start(scene: Scene, revision: u64, exe: std::path::PathBuf) -> Self {
+        Self::launch(scene, revision, exe, false)
+    }
+    pub fn launch(scene: Scene, revision: u64, exe: std::path::PathBuf, all: bool) -> Self {
         let (tx, events) = mpsc::channel();
         let revision = (revision, scene.current);
         let worker = std::thread::spawn(move || {
-            let result = slice(scene, &exe, &tx);
+            let result = slice(all, scene, &exe, &tx);
             let _ = tx.send(Event::Done(result));
         });
         Self { revision, events, slicing: false, worker: Some(worker) }

@@ -317,6 +317,7 @@ impl App {
                 ui.menu_button(self.tr("Preferences"), |ui| {
                     let dark = self.tr("Dark mode");
                     ui.checkbox(&mut self.dark, dark);
+                    self.preview_preferences(ui);
                     for lang in &self.languages {
                         if ui.selectable_label(self.lang == *lang, lang).clicked() {
                             let f = self.root.join("i18n").join(lang).join("OrcaSlicer.mo");

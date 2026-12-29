@@ -70,8 +70,15 @@ pub struct MoveStats {
     pub time: [f32; 2],
     pub distance: f32,
 }
+/// Model, support, flushed and tower usage in metres and grams.
+#[derive(Clone, Copy, Default)]
+pub struct FilamentUsage {
+    pub amounts: [[f64; 2]; 4],
+    pub cost: f64,
+}
 #[derive(Default)]
 pub struct Preview {
+    pub usage: std::collections::BTreeMap<usize, FilamentUsage>,
     pub belt_tilt: f32,
     pub belt_z_origin: f32,
     pub vertices: Vec<Vertex>,
@@ -139,6 +146,20 @@ impl Preview {
         };
         p.tools = result.settings.extruder_colors.iter().map(|s| filament(s)).collect();
         p.colors = p.tools.clone();
+        let u = &result.filament.usage;
+        for (column, volumes) in [&u.model, &u.support, &u.flush, &u.prime_tower].into_iter().enumerate() {
+            for (&tool, &volume) in volumes {
+                let Some(&diameter) = u.diameters.get(tool).filter(|d| **d > 0.) else { continue };
+                let Some(&density) = u.densities.get(tool) else { continue };
+                let metres = volume * 0.001 / (std::f64::consts::PI * (0.5 * f64::from(diameter)).powi(2));
+                let grams = volume * 0.001 * f64::from(density);
+                let row = p.usage.entry(tool).or_default();
+                row.amounts[column] = [metres, grams];
+                if let Some(&price) = u.costs.get(tool) {
+                    row.cost += grams * f64::from(price) * 0.001;
+                }
+            }
+        }
         // GCodeViewer::load_as_gcode counts processor moves, not the added path starts.
         for v in result.moves.iter().filter(|v| !v.internal_only) {
             if let Some(i) = option(v.kind) {

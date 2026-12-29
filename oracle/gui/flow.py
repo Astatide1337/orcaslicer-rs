@@ -59,6 +59,11 @@ def drive():
         root = Path(temp)
         env = dict(os.environ, TMPDIR=temp, HOME=temp, XDG_CONFIG_HOME=temp, XDG_RUNTIME_DIR=temp)
         env.pop('WAYLAND_DISPLAY', None)
+        if os.environ.get('ORCA_GUI_ARCHIVE'):
+            cube = root / 'multi.gcode.3mf'
+            with zipfile.ZipFile(cube, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+                for plate, name in [(1, 'small'), (3, 'offset')]:
+                    archive.write(f'crates/gcode-viewer/tests/{name}.gcode', f'Metadata/plate_{plate}.gcode')
         app = subprocess.Popen([program, cube], env=env, cwd=root)
         try:
             time.sleep(4)
@@ -87,6 +92,19 @@ def drive():
             until(lambda: (root / 'OrcaSlicer/OrcaSlicer.conf').is_file())
             time.sleep(3)
             capture('prepare')
+            if os.environ.get('ORCA_GUI_ARCHIVE'):
+                click(45, 95)
+                time.sleep(.7)
+                capture('all')
+                click(42, 254)
+                click(147, 10)
+                click(130, 32)  # Preferences, Dark mode
+                click(510, 440)
+                key('c')
+                key('Home')
+                time.sleep(1)
+                capture('thirdplate')
+                return
             if os.environ.get('ORCA_GUI_CALIBRATION'):
                 click(232, 11)
                 time.sleep(1)
@@ -114,12 +132,12 @@ def drive():
             time.sleep(4)
             capture('sliced')
             job, = root.glob('orca-gui-*/plate_1.gcode')
-            click(996, 148)
-            click(985, 187)
+            click(1252, 329)  # Layer slider
+            click(1252, 306)  # Add command
             time.sleep(2)
             capture('commands')
             first = job.read_bytes()
-            click(989, 342)  # Color change
+            click(989, 460)  # Color change
             until(lambda: not job.exists())
             until(lambda: list(root.glob('orca-gui-*/result.json')))
             time.sleep(4)
@@ -142,7 +160,7 @@ def drive():
                   stable(first) != stable(job.read_bytes()))
             click(1224, 44)
             time.sleep(.5)
-            click(155, 150)  # Path field
+            click(500, 150)  # Path field
             for name in ['o', 'u', 't', 'Return']:
                 key(name)
             time.sleep(.5)

@@ -16,7 +16,8 @@ pub struct Controls {
     lower: bool,
     jump: bool,
     destination: usize,
-    one_layer: bool,
+    pub one_layer: bool,
+    pub lock_icon: Option<egui::Image<'static>>,
     saved_layer: usize,
     custom: String,
     color: [u8; 3],
@@ -52,7 +53,7 @@ fn time(t: f32) -> String {
     format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
 }
 // GCodeViewer::update_by_mode and get_view_type_string.
-const VIEWS_MENU: &[(View, &str)] = &[
+pub const VIEWS_MENU: &[(View, &str)] = &[
     (View::Summary, "Summary"),
     (View::FeatureType, "Line Type"),
     (View::ColorPrint, "Filament"),
@@ -71,6 +72,36 @@ const VIEWS_MENU: &[(View, &str)] = &[
     (View::PressureAdvance, "Pressure Advance"),
 ];
 
+pub fn usage_table(ui: &mut Ui, usage: &std::collections::BTreeMap<usize, FilamentUsage>) -> [f64; 2] {
+    let mut grand = [0., 0.];
+    egui::Grid::new("Usage").min_col_width(0.).show(ui, |ui| {
+        ui.strong("Filament");
+        let show = [0, 1, 2, 3].map(|i| usage.values().any(|row| row.amounts[i][0] != 0.));
+        for (title, used) in ["Model", "Support", "Flushed", "Tower"].into_iter().zip(show) {
+            if used {
+                ui.strong(title);
+            }
+        }
+        ui.strong("Total");
+        ui.end_row();
+        for (&tool, row) in usage {
+            ui.label((tool + 1).to_string());
+            let mut total = [0., 0.];
+            for ([m, g], used) in row.amounts.into_iter().zip(show) {
+                if used {
+                    ui.label(format!("{m:.2} m\n{g:.2} g"));
+                }
+                total[0] += m;
+                total[1] += g;
+            }
+            grand[0] += total[0];
+            grand[1] += total[1];
+            ui.label(format!("{:.2} m\n{:.2} g", total[0], total[1]));
+            ui.end_row();
+        }
+    });
+    grand
+}
 impl Controls {
     fn layer_slider(&mut self, ui: &mut Ui, p: &mut Preview, rect: Rect) {
         let s = &mut self.settings;
@@ -81,8 +112,12 @@ impl Controls {
         let key = |k| !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(k));
         use egui::Key;
         let lock = Rect::from_center_size(rect.right_bottom() - vec2(24., 24.), vec2(36., 36.));
-        let toggle = key(Key::L)
-            || ui.put(lock, Button::new("▤").selected(self.one_layer)).on_hover_text("One layer (L)").clicked();
+        let lock_button = if let Some(icon) = self.lock_icon.clone() {
+            Button::image(icon).frame(false)
+        } else {
+            Button::new("▤").selected(self.one_layer)
+        };
+        let toggle = ui.put(lock, lock_button).on_hover_text("One layer (L)").clicked() || key(Key::L);
         if p.belt_tilt > 0. && key(Key::B) {
             self.raw_belt = !self.raw_belt;
         }
@@ -122,11 +157,11 @@ impl Controls {
         let response = rail.draw(ui, &mut s.layers, &mut self.lower, self.one_layer);
         let close = (rail.at(s.layers[0]).y - rail.at(s.layers[1]).y) < 34.;
         for k in 0..2 {
-            if k == 0 && self.one_layer {
+            if k == 0 && (self.one_layer || max == 0) {
                 continue;
             }
             let n = s.layers[k];
-            let offset = if close && !self.one_layer { if k == 0 { 17. } else { -17. } } else { 0. };
+            let offset = if close && !self.one_layer && max != 0 { if k == 0 { 17. } else { -17. } } else { 0. };
             let label = rail
                 .label(ui, n, format!("{}\n{:.2}", n + 1, p.layers[n].z), offset)
                 .on_hover_text(time(p.layers[n].time[s.stealth as usize]));
@@ -283,8 +318,15 @@ impl Controls {
                                 s.stealth = false;
                             }
                             let mode = s.stealth as usize;
-                            if s.view == View::FeatureType || s.view == View::Summary {
-                                egui::Grid::new("Line types").spacing(vec2(7., 3.)).show(ui, |ui| {
+                            if s.view == View::Summary || s.view == View::ColorPrint {
+                                usage_table(ui, &p.usage);
+                                ui.label(format!(
+                                    "Total cost   {:.2}",
+                                    p.usage.values().map(|row| row.cost).sum::<f64>()
+                                ));
+                            }
+                            if s.view == View::FeatureType {
+                                egui::Grid::new("Line types").min_col_width(0.).spacing(vec2(5., 2.)).show(ui, |ui| {
                                     for col in ["", "Line Type", "Time", "%", "Filament"] {
                                         ui.strong(col);
                                     }
@@ -301,7 +343,11 @@ impl Controls {
                                     }
                                 });
                             }
-                            let (m, g) = p.material.iter().fold((0., 0.), |(a, b), (m, g)| (a + m, b + g));
+                            let (m, g) = p
+                                .usage
+                                .values()
+                                .flat_map(|row| row.amounts)
+                                .fold((0., 0.), |(a, b), [m, g]| (a + m, b + g));
                             ui.separator();
                             ui.label(format!(
                                 "Estimated time    {}    Travel    {}",
@@ -373,6 +419,7 @@ impl Controls {
                 });
         }
         let [lo, hi] = f.enabled;
+        let layers = s.layers;
         let [mut start, mut end] = f.visible;
         let moves = Rail::moves(rect, hi.saturating_sub(lo));
         let mut local = [0, end.saturating_sub(lo)];
@@ -416,7 +463,7 @@ impl Controls {
                 }
             });
         }
-        if [start, end] != f.visible {
+        if [start, end] != f.visible || s.layers != layers {
             s.moves = [start, end];
             f = p.frame(s);
         }

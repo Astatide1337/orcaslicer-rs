@@ -8,6 +8,8 @@ use tempfile::NamedTempFile;
 
 #[derive(Default)]
 pub(super) struct Printers {
+    name: String,
+    commit: bool,
     saved: PhysicalPrinter,
     draft: PhysicalPrinter,
     edit: bool,
@@ -97,7 +99,34 @@ fn input(ui: &mut Ui, c: &mut DynamicConfig, key: &str, label: &str) {
     });
 }
 impl Printers {
+    fn persist(
+        &mut self,
+        dir: &Path,
+        printers: &mut orca_presets::PhysicalPrinters,
+        preset: &str,
+    ) -> orca_presets::Result<()> {
+        let name = self.name.trim();
+        let old = self.selected.split_once(" * ").map(|v| v.0);
+        if name.is_empty() {
+            return Err("Enter a physical printer name".into());
+        }
+        if preset.is_empty() {
+            return Err("Select a printer preset first".into());
+        }
+        if old != Some(name) && printers.printers().contains_key(name) {
+            return Err("A physical printer with this name already exists".into());
+        }
+        let mut printer = self.draft.clone();
+        printer.preset_names.insert(preset.to_owned());
+        printers.save(&dir.join("physical_printer"), name, printer, old)?;
+        printers.select(&format!("{name} * {preset}"));
+        self.selected = printers.selected_full_name();
+        self.saved = printers.printers()[name].clone();
+        self.edit = false;
+        Ok(())
+    }
     fn configure(&mut self) {
+        self.name = self.selected.split_once(" * ").map_or("", |v| v.0).to_owned();
         self.draft = self.saved.clone();
         self.found.clear();
         self.ports.clear();
@@ -190,6 +219,10 @@ impl Printers {
     fn physical(&mut self, ctx: &Context) {
         let mut open = self.edit;
         Window::new("Physical Printer").open(&mut open).collapsible(false).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Physical printer name");
+                ui.text_edit_singleline(&mut self.name);
+            });
             ui.heading("Print Host upload");
             ui.add_enabled_ui(self.pending.is_none(), |ui| {
                 let mut search = false;
@@ -267,8 +300,7 @@ impl Printers {
                     } else {
                         match hosts::from_config(c, "en") {
                             Ok(_) => {
-                                self.saved = self.draft.clone();
-                                self.edit = false;
+                                self.commit = true;
                             }
                             Err(e) => self.notice = e.to_string(),
                         }
@@ -450,6 +482,20 @@ impl App {
         }
         let rev = (self.editor.revision, self.editor.scene.current);
         p.draw(ctx, self.output.as_ref().filter(|o| o.0 == rev && !self.preview.external()).map(|o| &o.1), rev);
+        if std::mem::take(&mut p.commit) {
+            match (&self.settings.profiles.data, &mut self.settings.bundle) {
+                (Some(dir), Some(b)) => {
+                    let preset = b.printers.edited.as_ref().map_or("", |v| v.name.as_str());
+                    if let Err(e) =
+                        p.persist(dir, &mut b.physical_printers, preset).and_then(|_| self.settings.persist())
+                    {
+                        p.notice = e.to_string();
+                    }
+                }
+                (_, None) => p.notice = "Select a printer preset first".into(),
+                _ => p.notice = "No application data directory".into(),
+            }
+        }
     }
     pub fn printer_buttons(&mut self, ui: &mut Ui) {
         if ui.button("Queue").clicked() {
@@ -495,6 +541,25 @@ mod tests {
         time::Duration,
     };
 
+    #[test]
+    fn printer_round_trip() -> orca_presets::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut p = Printers { name: "Loopback".into(), ..Default::default() };
+        p.draft.config.set("print_host", Value::String("127.0.0.1".into()))?;
+        let mut printers = orca_presets::PhysicalPrinters::default();
+        p.persist(dir.path(), &mut printers, "Machine")?;
+        let mut fresh = orca_presets::PhysicalPrinters::default();
+        let mut ctx = orca_config::SubstitutionContext::new(orca_config::SubstitutionRule::Enable);
+        assert!(fresh.load(&dir.path().join("physical_printer"), &mut ctx)?.is_empty());
+        let printer = &fresh.printers()["Loopback"];
+        assert_eq!(printer.config.string("print_host"), Some("127.0.0.1"));
+        assert!(printer.preset_names.contains("Machine"));
+        p.name = "Renamed".into();
+        p.persist(dir.path(), &mut fresh, "Machine")?;
+        assert!(!dir.path().join("physical_printer/Loopback.json").exists());
+        assert_eq!(fresh.selected_full_name(), "Renamed * Machine");
+        Ok(())
+    }
     #[test]
     fn queued_octoprint_matches_cpp() {
         // Captured by oracle/hosts/compare.py. Normalize only the ephemeral port

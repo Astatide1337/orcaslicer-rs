@@ -1050,8 +1050,8 @@ src/slic3r/GUI/IMEXFilamentPickerPopover.cpp	147	todo
 src/slic3r/GUI/IMEXFilamentPickerPopover.hpp	50	todo		
 src/slic3r/GUI/IMEXModesCtrl.cpp	908	todo		
 src/slic3r/GUI/IMEXModesCtrl.hpp	269	todo		
-src/slic3r/GUI/IMSlider.cpp	1866	partial	crates/gcode-viewer	crates/gcode-viewer/examples/viewer_replay.rs
-src/slic3r/GUI/IMSlider.hpp	247	partial	crates/gcode-viewer	crates/gcode-viewer/examples/viewer_replay.rs
+src/slic3r/GUI/IMSlider.cpp	1866	partial	crates/gcode-viewer/src/widget/slider.rs	oracle/gui/flow.py
+src/slic3r/GUI/IMSlider.hpp	247	partial	crates/gcode-viewer/src/widget/slider.rs	oracle/gui/tables.py
 src/slic3r/GUI/IMToolbar.cpp	102	todo		
 src/slic3r/GUI/IMToolbar.hpp	94	todo		
 src/slic3r/GUI/IMediaController.hpp	27	todo		

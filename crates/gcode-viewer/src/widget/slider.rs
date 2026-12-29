@@ -61,7 +61,7 @@ impl Rail {
                 }
             });
         }
-        if single {
+        if single && self.vertical {
             range[0] = range[1];
         }
         if range[0] > range[1] {
@@ -75,11 +75,18 @@ impl Rail {
             p.line_segment([self.start, self.end], Stroke::new(width * SCALE, color));
         }
         p.line_segment(range.map(|i| self.at(i)), Stroke::new(8. * SCALE, BRAND_COLOR));
-        for i in 0..=1 {
+        for (i, &value) in range.iter().enumerate() {
             if i == 0 && (single || !self.vertical) {
                 continue;
             }
-            p.circle(self.at(range[i]), HANDLE_RADIUS, BRAND_COLOR, Stroke::new(2. * SCALE, bg));
+            let center = self.at(value);
+            p.circle(center, HANDLE_RADIUS, BRAND_COLOR, Stroke::new(2. * SCALE, bg));
+            if self.vertical && i == index {
+                p.circle_stroke(center, HANDLE_RADIUS + 3. * SCALE, Stroke::new(2. * SCALE, BRAND_COLOR));
+                for d in [vec2(0., 3.6), vec2(3.6, 0.)] {
+                    p.line_segment([center - d, center + d], Stroke::new(1., bg));
+                }
+            }
         }
         r
     }
