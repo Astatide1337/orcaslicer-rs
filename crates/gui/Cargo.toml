@@ -29,5 +29,10 @@ orca-gcode-viewer = { path = "../gcode-viewer", features = ["desktop"] }
 orca-hosts = { path = "../hosts" }
 url = "2"
 
+orca-calibration = { path = "../calibration" }
+orca-export = { path = "../export" }
+orca-slicer.workspace = true
+
 [dev-dependencies]
 base64 = "0.22"
+flate2 = "1"
