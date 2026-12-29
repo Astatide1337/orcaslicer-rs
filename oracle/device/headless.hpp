@@ -15,6 +15,7 @@ using json = nlohmann::json;
 
 namespace Slic3r {
 using DevPrintingSpeedLevel = int;
+struct PACalibExtruderInfo;
 struct MachineObject {
     static inline int m_sequence_id;
     static constexpr int GET_VERSION_RETRYS = 5;
@@ -44,6 +45,13 @@ struct MachineObject {
         sent.push_back({value.dump(), qos, flags});
         return 0;
     }
+    int command_ams_filament_settings(int, int, std::string, std::string, std::string, std::string, int,
+                                      int, const std::vector<std::string>&, int);
+    int command_ams_drying_stop();
+    int command_get_pa_calibration_tab(const PACalibExtruderInfo&);
+    // The DevCalib replay checks the table rather than the old MachineObject UI cache.
+    void reset_pa_cali_history_result() {}
+    bool request_tab_from_bbs = false;
     int command_task_pause();
     int command_task_resume();
     int command_task_abort();

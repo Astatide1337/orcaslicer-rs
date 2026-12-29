@@ -78,10 +78,10 @@ json map_filaments(MachineObject& device, const json& input)
     return {mapped, assignments};
 }
 
-json calibration_state(const DevCalib& cali)
+json pressure_state(const std::vector<PACalibResult>& rows)
 {
-    json pa = json::array(), flow = json::array();
-    for (const auto& row : cali.m_pa_calib_results) {
+    json pa = json::array();
+    for (const auto& row : rows) {
         std::string kind = "Standard";
         if (row.nozzle_volume_type == NozzleVolumeType::nvtHighFlow) kind = "HighFlow";
         if (row.nozzle_volume_type == NozzleVolumeType::nvtTPUHighFlow) kind = "TpuHighFlow";
@@ -92,16 +92,54 @@ json calibration_state(const DevCalib& cali)
                       {"nozzle_sn",row.nozzle_sn},{"filament_id",row.filament_id},{"setting_id",row.setting_id},
                       {"name",row.name},{"k_value",row.k_value},{"n_coef",row.n_coef},{"confidence",row.confidence}});
     }
+    return pa;
+}
+
+json calibration_state(const DevCalib& cali)
+{
+    json flow = json::array();
     for (const auto& row : cali.m_flow_ratio_results)
         flow.push_back({{"tray_id",row.tray_id},{"nozzle_diameter",row.nozzle_diameter},
                         {"filament_id",row.filament_id},{"setting_id",row.setting_id},
                         {"flow_ratio",row.flow_ratio},{"confidence",row.confidence}});
-    return {{"pa_result",pa},{"pa_finished",cali.m_pa_results_status == CalibStatus::FINISHED},
+    return {{"pa_result",pressure_state(cali.m_pa_calib_results)},{"pa_finished",cali.m_pa_results_status == CalibStatus::FINISHED},
             {"flow_result",flow},{"flow_finished",cali.m_flow_results_status == CalibStatus::FINISHED}};
 }
 
 json replay(const json& input)
 {
+    if (input.contains("pa_history")) {
+        MachineObject printer;
+        MachineObject::m_sequence_id = input.value("sequence", 0);
+        DevCalib calibration;
+        calibration.printer = &printer;
+        json results = json::array();
+        for (const auto& step : input["pa_history"]) {
+            if (step.contains("query")) {
+                const auto& q = step["query"];
+                PACalibExtruderInfo query;
+                query.nozzle_diameter = q["diameter"];
+                query.filament_id = q["filament"];
+                query.use_extruder_id = q.contains("extruder");
+                query.extruder_id = q.value("extruder", 0);
+                query.use_nozzle_volume_type = q.contains("flow");
+                const NozzleVolumeType types[] = {NozzleVolumeType::nvtStandard, NozzleVolumeType::nvtHighFlow,
+                    NozzleVolumeType::nvtTPUHighFlow, NozzleVolumeType::nvtE3DHighFlow};
+                query.nozzle_volume_type = types[q.value("flow", 0)];
+                query.nozzle_pos_id = q.value("position", -1);
+                query.nozzle_sn = q.value("serial", "");
+                calibration.RequestPAHistory(query);
+            } else if (step.contains("reset")) {
+                calibration.ResetPAHistory();
+            } else {
+                calibration.ExtrusionCalibGetTableParse(step);
+            }
+            const char* statuses[] = {"Idle", "Requested", "Waiting", "Finished"};
+            results.push_back({statuses[static_cast<int>(calibration.GetPAHistoryStatus())],
+                               pressure_state(calibration.m_pa_calib_tab)});
+        }
+        return {{"results",results},{"commands",printer.sent}};
+    }
     if (input.contains("upgrade")) {
         MachineObject printer;
         printer.lan_mode = input.value("lan", false);
@@ -263,6 +301,7 @@ json replay(const json& input)
             {"calibration",calibration_state(calibration)},
         });
     }
+    const auto upgrade = DevUpgrade::Create(&device);
     for (const auto& command : input["commands"]) {
         const auto name = command.at(0).get<std::string>();
         if (name == "pause") device.command_task_pause();
@@ -286,6 +325,13 @@ json replay(const json& input)
             lamp.CtrlSetChamberLight(command.at(1).get<bool>() ? DevLamp::LIGHT_EFFECT_FLASHING : DevLamp::LIGHT_EFFECT_OFF);
         else if (name == "snapshot") device.command_request_push_all(true);
         else if (name == "clear_error") device.command_clean_print_error(command.at(1), command.at(2));
+        else if (name == "dry_stop") device.command_ams_drying_stop();
+        else if (name == "filament") device.command_ams_filament_settings(
+            command.at(1), command.at(2), command.at(3), command.at(4), command.at(5),
+            command.at(6), command.at(7), command.at(8), command.at(9).get<std::vector<std::string>>(), command.at(10));
+        else if (name == "upgrade_confirm") upgrade->CtrlUpgradeConfirm();
+        else if (name == "consistency_confirm") upgrade->CtrlUpgradeConsistencyConfirm();
+        else if (name == "upgrade_start") upgrade->CtrlUpgradeModule(command.at(1), command.at(2), command.at(3));
         else if (name == "version") device.command_get_version(true);
         else if (name == "access") device.command_get_access_code();
         else throw std::runtime_error("Unknown command");

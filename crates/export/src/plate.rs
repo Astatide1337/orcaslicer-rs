@@ -148,15 +148,6 @@ fn first_layer_islands(print: &Print) -> Result<Vec<Polygon>> {
     Ok(islands)
 }
 
-fn check_ported(print: &Print) -> Result<()> {
-    let c = &print.settings.config;
-    let missing = [
-        (c.is_imex, "Printing with several gantries"),
-        (!c.slicing_pipeline_plugin.is_empty(), "Slicing pipeline plugins"),
-    ];
-    missing.iter().find(|m| m.0).map_or(Ok(()), |m| Err(Error::Unported(m.1)))
-}
-
 /// Runs all steps that need no G-code. `seed` starts the random numbers of fuzzy skin.
 pub fn process(print: &mut Print, seed: u32) -> Result<Plate> {
     if print.objects.is_empty() {
@@ -184,7 +175,9 @@ pub fn process_valid(print: &mut Print, seed: u32) -> Result<Plate> {
 
 /// Report the same milestones as Print and PrintObject to interactive callers.
 pub fn process_valid_with_progress(print: &mut Print, seed: u32, mut progress: impl FnMut(u32, &str)) -> Result<Plate> {
-    check_ported(print)?;
+    if !print.settings.config.slicing_pipeline_plugin.is_empty() {
+        return Err(Error::Unported("Slicing pipeline plugins"));
+    }
     print.find_shared_objects();
     let settings = &print.settings;
     for o in print.objects.iter_mut().filter(|o| o.shared.is_none()) {
