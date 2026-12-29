@@ -12,7 +12,7 @@ impl App {
         self.preset_controls(ui);
         ui.horizontal(|ui| {
             for (mode, name) in [(Mode::Simple, "Simple"), (Mode::Advanced, "Advanced"), (Mode::Expert, "Expert")] {
-                let label = self.tr(name);
+                let label = self.cat.context("Settings Mode", name);
                 ui.selectable_value(&mut self.settings.mode, mode, label);
             }
         });
@@ -38,13 +38,13 @@ impl App {
                 *scope = Scope::Global;
             }
             ui.horizontal_wrapped(|ui| {
-                ui.selectable_value(scope, Scope::Global, self.cat.gettext("Global"));
-                ui.selectable_value(scope, Scope::Object(obj.id), self.cat.gettext("Object")).on_hover_text(&obj.name);
+                ui.selectable_value(scope, Scope::Global, self.cat.tr("Global"));
+                ui.selectable_value(scope, Scope::Object(obj.id), self.cat.tr("Object")).on_hover_text(&obj.name);
                 for (i, part) in obj.volumes.iter().enumerate() {
                     ui.selectable_value(
                         scope,
                         Scope::Part(obj.id, part.id),
-                        format!("{} {}", self.cat.gettext("Part"), i + 1),
+                        format!("{} {}", self.cat.tr("Part"), i + 1),
                     )
                     .on_hover_text(&part.name);
                 }
@@ -73,7 +73,7 @@ impl App {
         self.settings.variant = self.settings.variant.min(count - 1);
         if count > 1 && kind != Kind::Filament {
             ui.horizontal_wrapped(|ui| {
-                ui.label(self.cat.gettext("Extruder"));
+                ui.label(self.cat.tr("Extruder"));
                 for i in 0..count {
                     let id = ids.get(i).copied().unwrap_or(i as i32 + 1);
                     let name = variants.get(i).map_or("", String::as_str);
@@ -105,7 +105,7 @@ impl App {
             let mut last = "";
             for (page, _, _) in settings::fields(tab) {
                 if last != page {
-                    let label = self.cat.gettext(page);
+                    let label = self.cat.tr(page);
                     ui.selectable_value(&mut self.settings.page, page, label);
                     last = page;
                 }
@@ -133,16 +133,16 @@ impl App {
                             continue;
                         }
                     } else if !key.contains(&query)
-                        && !PRINT_CONFIG.get(key).is_some_and(|d| cat.gettext(d.label).to_lowercase().contains(&query))
+                        && !PRINT_CONFIG.get(key).is_some_and(|d| cat.tr(d.label).to_lowercase().contains(&query))
                     {
                         continue;
                     }
                     if group != last && !query.is_empty() {
-                        ui.small(cat.gettext(page));
+                        ui.small(cat.tr(page));
                     }
                     if group != last {
                         ui.add_space(5.);
-                        ui.strong(cat.gettext(group));
+                        ui.strong(cat.tr(group));
                         ui.separator();
                         last = group;
                     }
@@ -151,7 +151,7 @@ impl App {
                         continue;
                     };
                     let Some(option) = c.get(key) else {
-                        ui.add_enabled(false, Label::new(cat.gettext(def.label)));
+                        ui.add_enabled(false, Label::new(cat.tr(def.label)));
                         continue;
                     };
                     let fallback = def.default_option();
