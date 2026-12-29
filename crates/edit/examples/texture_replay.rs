@@ -20,6 +20,8 @@ fn replay(line: &str) -> String {
         projection,
         edge_smoothing,
     ] = std::array::from_fn(|_| it.next().unwrap().parse::<f32>().unwrap());
+    let color = projection >= 10.;
+    let projection = projection as usize % 10;
     let mask = mask as usize;
     let hex = it.next().unwrap();
     let path = it.next().unwrap();
@@ -41,9 +43,11 @@ fn replay(line: &str) -> String {
         }
         Layer {
             adjustments: Default::default(),
+            color_enabled: color,
             slot,
             edge_smoothing,
-            projection: match projection as usize {
+            projection: match projection {
+                5 => Projection::ModelUv,
                 0 => Projection::Triplanar,
                 1 => Projection::Cylindrical,
                 2 => Projection::Spherical,
@@ -61,7 +65,9 @@ fn replay(line: &str) -> String {
             blend: [Blend::Add, Blend::Subtract, Blend::Multiply, Blend::Divide, Blend::Override][blend as usize],
         }
     });
-    let mesh = displace(
+    let uv: Vec<_> =
+        (0..3 * v.mesh.indices().len()).map(|i| [(i % 11) as f32 / 10., (i * 3 % 17) as f32 / 16.]).collect();
+    let Bake { mesh, colors } = bake(
         v,
         &layers,
         Options {
@@ -70,6 +76,8 @@ fn replay(line: &str) -> String {
             smooth_iterations: passes as usize,
             ..Default::default()
         },
+        Some(&uv),
+        |[r, g, b]| Some(((r + 2. * g + 3. * b) * 5.) as u8),
         |_| true,
     )
     .unwrap();
@@ -79,6 +87,11 @@ fn replay(line: &str) -> String {
     }
     for f in mesh.indices().iter().flatten() {
         write!(out, " {f:x}").unwrap()
+    }
+    if color {
+        for c in colors {
+            write!(out, " {c:x}").unwrap();
+        }
     }
     out
 }
