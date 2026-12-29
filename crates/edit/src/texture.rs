@@ -1,4 +1,6 @@
 //! TextureDisplacement.cpp. Topology-preserving bake in the mesh's local frame.
+mod adjust;
+pub use adjust::Adjustments;
 use orca_mesh::IndexedTriangleSet as Mesh;
 use orca_model::{ModelVolume, TriangleSelector};
 use std::collections::HashMap;
@@ -100,6 +102,7 @@ pub struct Layer<'a> {
     pub projection: Projection,
     pub edge_smoothing: f32,
     pub slot: usize,
+    pub adjustments: Adjustments,
     pub png: &'a [u8],
     pub depth_mm: f32,
     pub tile_mm: f32,
@@ -135,7 +138,7 @@ struct Image {
     pixels: Vec<u8>,
 }
 impl Image {
-    fn decode(data: &[u8]) -> Option<Self> {
+    fn decode(data: &[u8], adjustments: Adjustments) -> Option<Self> {
         let mut reader = png::Decoder::new(std::io::Cursor::new(data)).read_info().ok()?;
         let size = reader.output_buffer_size()?;
         if size > 64 << 20 {
@@ -146,9 +149,13 @@ impl Image {
         if info.bit_depth != png::BitDepth::Eight {
             return None;
         }
+        let mut rgb = vec![];
         match info.color_type {
             png::ColorType::Grayscale => {}
             png::ColorType::Rgb | png::ColorType::Rgba => {
+                if adjustments != Adjustments::default() {
+                    rgb = pixels.chunks_exact(info.color_type.samples()).flat_map(|c| c[..3].iter().copied()).collect();
+                }
                 pixels = pixels
                     .chunks_exact(info.color_type.samples())
                     .map(|c| (0.299 * c[0] as f64 + 0.587 * c[1] as f64 + 0.114 * c[2] as f64).round() as u8)
@@ -156,6 +163,7 @@ impl Image {
             }
             _ => return None,
         }
+        adjustments.apply(info.width as usize, info.height as usize, &mut pixels, &mut rgb).ok()?;
         Some(Self { w: info.width as usize, h: info.height as usize, pixels })
     }
     fn sample(&self, [u, v]: [f32; 2], tile: Tile) -> f32 {
@@ -317,7 +325,7 @@ pub fn displace(
         if paint[l.slot].is_empty() {
             continue;
         }
-        let Some(image) = Image::decode(l.png) else { continue };
+        let Some(image) = Image::decode(l.png, l.adjustments) else { continue };
         let selector = TriangleSelector::new(&mesh, &paint[l.slot]);
         let (patch, _) = selector.get_facets_strict(1);
         if patch.indices().is_empty() {
