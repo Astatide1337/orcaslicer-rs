@@ -327,6 +327,12 @@ In CutUtils.cpp the groove side shift uses float division and tan before
 promotion. ModelObject::delete_volume folds the last part's transform into
 all instances when merging the temporary cuts.
 
+The connector oracle extracts the two GLGizmoCut methods from the fixed
+source without initializing a window. It checks the negative volume mesh,
+name, tolerances, counter and pose after placement. Snap profiles can
+round differently across glibc versions. Replay only cases whose C++ dumps
+agreed on both versions and keep all shapes in the live comparison.
+
 ### Painting strokes
 
 The selector keeps each subdivision in the model crate alongside the existing

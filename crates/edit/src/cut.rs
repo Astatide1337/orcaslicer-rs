@@ -512,3 +512,107 @@ impl Cut {
         Ok(objects)
     }
 }
+
+/// GLGizmoCut3D::get_connector_mesh and apply_cut_connectors.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[repr(i32)]
+pub enum ConnectorKind {
+    Plug,
+    Dowel,
+    Snap,
+}
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ConnectorStyle {
+    Prism,
+    Frustum,
+}
+#[derive(Debug, Clone, Copy)]
+pub enum ConnectorShape {
+    Triangle,
+    Square,
+    Hexagon,
+    Circle,
+}
+#[derive(Debug, Clone, Copy)]
+pub struct Connector {
+    pub kind: ConnectorKind,
+    pub style: ConnectorStyle,
+    pub shape: ConnectorShape,
+    pub position: [f64; 3],
+    pub rotation: Matrix,
+    pub radius: f32,
+    pub height: f32,
+    pub radius_tolerance: f32,
+    pub height_tolerance: f32,
+    pub z_angle: f32,
+}
+impl Connector {
+    fn mesh(self, space: f32, bulge: f32) -> Mesh {
+        let sectors = match self.shape {
+            ConnectorShape::Triangle => 3,
+            ConnectorShape::Square => 4,
+            ConnectorShape::Hexagon => 6,
+            ConnectorShape::Circle => 360,
+        };
+        let step = 2. * PI / sectors as f64;
+        match (self.kind, self.style) {
+            (ConnectorKind::Snap, _) => orca_mesh::its_make_snap(1., 1., space, bulge),
+            (_, ConnectorStyle::Prism) => orca_mesh::its_make_cylinder(1., 1., step),
+            (ConnectorKind::Plug, _) => orca_mesh::its_make_frustum(1., 1., step),
+            (ConnectorKind::Dowel, _) => orca_mesh::its_make_frustum_dowel(1., 1., sectors),
+        }
+    }
+}
+/// Append centered negative volumes at their final positions. Pass the
+/// returned start index to Cut::connector_start when cutting by plane.
+pub fn apply_cut_connectors(
+    obj: &mut Object,
+    connectors: &[Connector],
+    name: &str,
+    snap_space: f32,
+    snap_bulge: f32,
+    mut progress: impl FnMut(usize, usize) -> bool,
+) -> Result<usize, &'static str> {
+    let start = obj.volumes.len();
+    if connectors.is_empty() {
+        return Ok(start);
+    }
+    let mut prepared = Object::default();
+    let mut number = obj.cut_id.as_ref().map_or(0, |id| id.connectors_cnt);
+    for (i, c) in connectors.iter().enumerate() {
+        if !progress(i, connectors.len()) {
+            return Err("connectors cancelled");
+        }
+        if !(c.height > 0. && c.radius > 0. && c.height.is_finite() && c.radius.is_finite())
+            || (c.kind == ConnectorKind::Snap
+                && (!(0.0..=0.5).contains(&snap_space) || !snap_bulge.is_finite() || snap_bulge < 0.))
+        {
+            return Err("invalid connector dimensions");
+        }
+        let v = prepared.add_volume(c.mesh(snap_space, snap_bulge), Kind::NegativeVolume);
+        let mut translation = Matrix::default();
+        translation.set_offset(c.position);
+        let scale =
+            Matrix::from_linear([[c.radius as f64, 0., 0.], [0., c.radius as f64, 0.], [0., 0., c.height as f64]]);
+        v.transform = translation.compose(c.rotation).compose(rotation([0., 0., -f64::from(c.z_angle)])).compose(scale);
+        v.cut_info = Some(orca_model::CutInfo {
+            connector_type: c.kind as i32,
+            radius_tolerance: c.radius_tolerance,
+            height_tolerance: c.height_tolerance,
+        });
+        number = number.checked_add(1).ok_or("connector count overflow")?;
+        v.name = format!("{name}-{number}");
+    }
+    if !progress(connectors.len(), connectors.len()) {
+        return Err("connectors cancelled");
+    }
+    obj.volumes.append(&mut prepared.volumes);
+    obj.cut_id
+        .get_or_insert_with(|| orca_model::CutId {
+            id: orca_model::ObjectId::allocate(1).0,
+            check_sum: 1,
+            connectors_cnt: 0,
+        })
+        .connectors_cnt = number;
+    Ok(start)
+}
