@@ -239,16 +239,16 @@ src/libslic3r/Format/3mf.cpp	3377	todo
 src/libslic3r/Format/3mf.hpp	65	todo		
 src/libslic3r/Format/AMF.cpp	1405	todo		
 src/libslic3r/Format/AMF.hpp	20	todo		
-src/libslic3r/Format/AssembleList.cpp	211	todo		
-src/libslic3r/Format/AssembleList.hpp	60	todo		
+src/libslic3r/Format/AssembleList.cpp	211	partial	crates/project,crates/cli	oracle/cli/assembly.py
+src/libslic3r/Format/AssembleList.hpp	60	partial	crates/project,crates/cli	oracle/cli/assembly.py
 src/libslic3r/Format/AssimpImport.cpp	336	todo		
 src/libslic3r/Format/AssimpImport.hpp	11	todo		
 src/libslic3r/Format/DRC.cpp	192	todo		
 src/libslic3r/Format/DRC.hpp	26	todo		
 src/libslic3r/Format/ModelIO.hpp	21	todo		
 src/libslic3r/Format/ModelIO.mm	27	todo		
-src/libslic3r/Format/OBJ.cpp	419	partial	crates/mesh	oracle/mesh/run.sh
-src/libslic3r/Format/OBJ.hpp	51	partial	crates/mesh	oracle/mesh/run.sh
+src/libslic3r/Format/OBJ.cpp	419	partial	crates/mesh,crates/project	oracle/mesh/run.sh,oracle/formats/compare.py
+src/libslic3r/Format/OBJ.hpp	51	partial	crates/mesh,crates/project	oracle/mesh/run.sh,oracle/formats/compare.py
 src/libslic3r/Format/ProjectStrategy.hpp	78	todo		
 src/libslic3r/Format/ResourcePathUtils.hpp	243	todo		
 src/libslic3r/Format/SL1.cpp	543	partial	crates/sla/src/lib.rs	oracle/sla/run.sh
@@ -420,8 +420,8 @@ src/libslic3r/NSVGUtils.cpp	555	todo
 src/libslic3r/NSVGUtils.hpp	85	todo		
 src/libslic3r/NormalUtils.cpp	147	partial	crates/seams/src/visibility.rs	oracle/seams/run.sh
 src/libslic3r/NormalUtils.hpp	70	partial	crates/seams/src/visibility.rs	oracle/seams/run.sh
-src/libslic3r/ObjColorUtils.cpp	17	todo		
-src/libslic3r/ObjColorUtils.hpp	275	todo		
+src/libslic3r/ObjColorUtils.cpp	17	partial	crates/project	oracle/formats/compare.py
+src/libslic3r/ObjColorUtils.hpp	275	partial	crates/project	oracle/formats/compare.py
 src/libslic3r/ObjectID.cpp	25	partial	crates/model	oracle/model/run.sh oracle/model/profile.sh
 src/libslic3r/ObjectID.hpp	218	partial	crates/model	oracle/model/run.sh oracle/model/profile.sh
 src/libslic3r/OpenVDBUtils.cpp	151	todo		
@@ -579,8 +579,8 @@ src/libslic3r/TextureBake/TextureBakeSubdivide.cpp	492	todo
 src/libslic3r/TextureBake/TextureBakeSubdivide.hpp	99	todo		
 src/libslic3r/TextureDisplacement.cpp	5980	todo		
 src/libslic3r/TextureDisplacement.hpp	1354	todo		
-src/libslic3r/TexturePainting.cpp	758	todo		
-src/libslic3r/TexturePainting.hpp	137	todo		
+src/libslic3r/TexturePainting.cpp	758	partial	crates/project	oracle/formats/compare.py
+src/libslic3r/TexturePainting.hpp	137	partial	crates/project	oracle/formats/compare.py
 src/libslic3r/TextureToColor/Callbacks.hpp	15	todo		
 src/libslic3r/TextureToColor/CgalUtils.hpp	175	todo		
 src/libslic3r/TextureToColor/ColorUtils.cpp	1669	todo		

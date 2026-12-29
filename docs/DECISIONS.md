@@ -48,6 +48,8 @@ FirstFit uses libstdc++ introsort. Its sequential comparison checks the area rat
 
 These depend on undefined behavior or hang, so there is nothing to match. Each entry says what the port does instead.
 
+- **Assembly lists**. With seed 9102 case 3, a height range with only `wall_loops` segfaults during slicing. Rust reports a model data error for missing or invalid layer heights. Copy positions follow the X array index and broadcast missing Y and Z values safely. Assembly expansion stops at 65,536 copies or eight million triangles.
+
 - **First-layer seam support distance** (`GCode/SeamPlacer.cpp`). The candidate constructor leaves `unsupported_dist` uninitialized. Only layers with a previous slice receive a value. Two one-core C++ replays of the 1,000 placement requests from seed 9958 with `ORCA_SEAM_TRACE_FIRST=1` differed on 636 of 4,006 first-layer reads. All seam choices, loop starts, later distances and scarf decisions matched. Rust initializes this distance to zero. The first layer cannot use a scarf.
 
 - **Unit conversion with an assigned material** (`ModelObject::convert_units`) clears the destination model pointer before `ModelVolume::set_material` calls its `add_material`. The first seeded model edit with PLA assigned exits with SIGSEGV. Rust copies the material ID and leaves ownership with the model.
