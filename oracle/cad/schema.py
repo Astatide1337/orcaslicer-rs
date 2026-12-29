@@ -20,9 +20,16 @@ for ty,key,val in re.findall(r'^    (\S+|std::map<std::string, std::string>)\s+(
     elif not val or ty=='SketchPlane':
         val='Default::default()'
     fields[key]=(ty,val)
-print('record!(Feature {')
+legacy = [s.strip() for s in doc.split('void load_flat_v4(Archive& ar)')[1].split('ar(')[1].split(');')[0].split(',')]
+print('feature! {')
+pos = 0
 for name in doc.split('void save(Archive& ar) const')[1].split('ar(')[1].split(');')[0].split(','):
     key=name.strip()
+    if pos == len(legacy):
+        print('; // fields added after v4')
+    elif pos < len(legacy) and key != legacy[pos]:
+        raise ValueError("v4 layout no longer a prefix")
+    pos += 1
     ty,val=fields[key]
     print(('kind' if key=='type' else key)+':'+ty+' = '+val+',')
-print('});')
+print('}')

@@ -2,6 +2,7 @@
 use std::collections::BTreeMap;
 pub type Variables = BTreeMap<String, String>;
 pub type Result<T> = std::result::Result<T, &'static str>;
+mod expr;
 mod solver;
 pub use solver::solve;
 trait Wire: Sized {
@@ -104,6 +105,25 @@ macro_rules! record{($name:ident {$($field:ident:$t:ty=$value:expr,)*})=>{
  fn read(r:&mut &[u8])->Result<Self>{Ok(Self{$($field:<$t>::read(r)?,)*})}
  }
 }}
+// The flat v4 prefix is frozen. Later versions frame each feature
+// independently, so missing trailing fields can retain their defaults.
+macro_rules! feature {
+    ($($old:ident:$t:ty=$v:expr,)* ; $($new:ident:$u:ty=$w:expr,)*) => {
+        record!(Feature { $($old:$t=$v,)* $($new:$u=$w,)* });
+        impl Feature {
+            fn read_record(r:&mut &[u8],flat:bool)->Result<Self>{
+                let mut f=Self::default();
+                $(if !flat && r.is_empty(){return Ok(f)}
+                  f.$old=<$t>::read(r)?;)*
+                if !flat{
+                    $(if r.is_empty(){return Ok(f)}
+                      f.$new=<$u>::read(r)?;)*
+                }
+                Ok(f)
+            }
+        }
+    }
+}
 include!("schema.rs");
 choices!(EntityType { Line, Arc, Circle, Point, Ellipse, EllipseArc, BSpline });
 record!(SketchPlane {
@@ -206,13 +226,27 @@ impl Document {
         b
     }
     pub fn decode(mut r: &[u8]) -> Result<Self> {
-        if !matches!(u32::read(&mut r)?, 5 | 6) {
-            return Err("Expected CAD recipe version 5 or 6");
-        }
+        let version = u32::read(&mut r)?;
         let mut d = Self::default();
+        if version == 4 {
+            for _ in 0..u64::read(&mut r)? {
+                d.recipe.features.push(Feature::read_record(&mut r, true)?);
+            }
+            d.recipe.variables = Variables::read(&mut r)?;
+            if !r.is_empty() {
+                return Err("Unexpected v4 recipe data");
+            }
+            return Ok(d);
+        }
+        if version < 4 {
+            return Err("CAD recipe format v3 or earlier is unsupported");
+        }
+        if version > 6 {
+            return Err("CAD recipe saved with a newer version");
+        }
         for _ in 0..u32::read(&mut r)? {
             let mut bytes = block(&mut r)?;
-            d.recipe.features.push(Feature::read(&mut bytes)?);
+            d.recipe.features.push(Feature::read_record(&mut bytes, false)?);
             if !bytes.is_empty() {
                 return Err("Unsupported feature fields");
             }

@@ -3,7 +3,7 @@ import random
 import subprocess
 import sys
 
-ref, rust, seed, count = sys.argv[1:]
+ref, rust, seed, count = sys.argv[1:5]
 rng = random.Random(int(seed))
 cases = [f"{i%4} {rng.randint(-50,50)} {rng.randint(-50,50)} "
          f"{rng.randint(1,50)} {rng.randint(1,50)} {rng.randint(1,50)}\n"
@@ -33,3 +33,12 @@ for case, left, right in zip(cases, replay(ref), replay(rust), strict=True):
     size += len(actual)//2
 print(f"seed {seed}: {count} recipes ({size} bytes), {2*len(cases)} exact coordinates")
 print(f"OCCT volume: {errors.count(0.)} exact, worst relative error {max(errors)}")
+
+if len(sys.argv) == 6:
+    from pathlib import Path
+    for version in (4, 5):
+        path = Path(sys.argv[5]) / 'tests/data' / f'cad_recipe_v{version}.bin'
+        normalized = subprocess.check_output([ref, path, '--normalize'])
+        if not normalized or normalized != subprocess.check_output([rust, path]):
+            raise ValueError(f'v{version} feature records differ after normalization')
+        print(f'v{version}: {len(normalized)} normalized bytes identical')

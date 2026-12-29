@@ -714,3 +714,13 @@ and saving a project. Read the legacy SnapOrca member only when the current
 one is absent. A sketch without printable objects can be saved as a raw
 recipe. A body sent to Prepare becomes a new object so reevaluating Design
 cannot overwrite a user's plate edits.
+
+McpControl uses a private Unix socket and nonblocking reads on the GUI
+thread. Publish with a hard link after setting mode 0600 and refuse any
+existing destination (including stale sockets). This avoids unlinking
+another instance's endpoint. One client is served at a time, with a 60 s
+idle limit. The editor revision guards edits conservatively, including
+changes outside Design. Regenerate the supported descriptors with
+`python3 oracle/cad/tools.py ~/.local/share/orcaslicer-rs/reference > crates/gui/src/cad-tools.json`.
+Variable and expression recursion is limited to 64 levels. Invalid expressions
+reject the edit and preserve the prior document.

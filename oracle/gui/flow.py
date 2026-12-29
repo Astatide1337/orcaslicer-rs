@@ -84,6 +84,8 @@ def drive():
             (plugin / 'Probe.py').write_bytes(Path('oracle/plugins/fixture.py').read_bytes())
         if os.environ.get("ORCA_GUI_DESIGN"):
             config = root / "OrcaSlicer/OrcaSlicer.conf"
+            if os.environ.get("ORCA_GUI_MCP"):
+                env["ORCA_CAD_MCP"] = str(root/"design.sock")
             config.parent.mkdir()
             config.write_text(json.dumps({"app": {"version": "2.5.5", "enable_cad_feature": True, "backup_switch": True, "backup_interval": "1"}}))
         app = subprocess.Popen([program, cube], env=env, cwd=root)
@@ -311,6 +313,31 @@ def drive():
                     time.sleep(.4)
                 return
             if os.environ.get("ORCA_GUI_DESIGN"):
+                if os.environ.get("ORCA_GUI_MCP"):
+                    from oracle.cad.control import exercise
+                    exercise(root/"design.sock")
+                    backup = root/"OrcaSlicer/cache/unsaved.3mf"
+                    def committed():
+                        if not backup.exists():
+                            return False
+                        with zipfile.ZipFile(backup) as archive:
+                            if "Metadata/orca_cad.bin" not in archive.namelist():
+                                return False
+                            recipe = archive.read("Metadata/orca_cad.bin")
+                            if int.from_bytes(recipe[4:8], "little") != 5:
+                                return False
+                            (output/"mcp.bin").write_bytes(recipe)
+                            return True
+                    until(committed)
+                    if ref := os.environ.get("ORCA_CAD_REFERENCE"):
+                        import math
+                        fields = subprocess.check_output([ref, output/"mcp.bin"], text=True).split()
+                        if (fields[:2] != ["5", "2"] or abs(float(fields[2])-8*6*12) > 1e-8
+                                or abs(float(fields[3])-math.pi*(20**2-10**2)*10) > 1e-8):
+                            raise ValueError(fields)
+                        print("C++ socket replay matched bytes, features, bodies, volumes:", fields)
+                    capture("mcp")
+                    return
                 click(168, 43)
                 time.sleep(1)
                 capture("design")

@@ -322,12 +322,12 @@ The editor rejects a plane whose centre is undefined. Branched non-manifold
 boundary walks remain incomplete.
 ### CAD
 
-`orca-cad` reads full current feature records, writes v6 recipes and handles
-recipe history, profile and entity constraints. Older shortened records,
-interactive SolveSpace and expression evaluation remain open. Build
+`orca-cad` reads v4 through v6 feature records, writes v6 recipes and handles
+recipe history, profile and entity constraints. Records cut mid-field,
+interactive SolveSpace and automatic endpoint welding remain open. Build
 `oracle/reference_program.sh oracle/cad/main.cpp /tmp/cad-ref` and
 `cargo build -p orca-cad --example cad_replay`, then run
-`python3 oracle/cad/compare.py /tmp/cad-ref target/debug/examples/cad_replay 255 128`.
+`python3 oracle/cad/compare.py /tmp/cad-ref target/debug/examples/cad_replay 255 128 ~/.local/share/orcaslicer-rs/reference`.
 
 Extrude and Revolve support new bodies from strictly convex polygons and
 circles. Curves use 128 steps per turn for printing. Axis contact, mixed
@@ -355,3 +355,16 @@ Run `ORCA_GUI_DESIGN=1 python3 oracle/gui/flow.py /tmp/design` and
 `/tmp/cad-ref /tmp/design/design.bin` for a GUI backup replay. The window has
 a planar editor and an isometric body preview. Full sketch tools, face picking,
 assembly, constraint editing and the upstream 3D viewport remain open.
+
+On Unix, enable Design and set `ORCA_CAD_MCP` to an unused local socket
+path (`1` selects `/tmp/orca-cad-mcp.sock`). The JSON-RPC 2.0 protocol uses
+one request per line, up to 16 MiB. Use `describe_scene` to read the current
+generation and send it with edits. `describe_tools` lists the supported
+subset of upstream descriptors. Other supported calls are `set_variable`,
+`set_feature_expr` and sketch begin, add, describe, select, construction,
+delete, cancel and commit. Geometry support matches the window. Sketch reports
+omit SolveSpace degrees of freedom and loop diagnostics. Topology queries,
+measurement, mass properties, import and remaining actions are unavailable.
+Run the Design flow with `ORCA_GUI_MCP=1 ORCA_CAD_REFERENCE=/tmp/cad-ref`
+in addition to `ORCA_GUI_DESIGN=1` to exercise the live socket and replay
+the resulting project recipe.
