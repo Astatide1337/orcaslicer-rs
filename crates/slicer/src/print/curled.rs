@@ -276,10 +276,16 @@ pub fn estimate_malformations(
 
 impl Print {
     pub fn estimate_curled_extrusions(&mut self) -> Result<()> {
+        self.estimate_uncached_curled_extrusions(&[])
+    }
+    pub fn estimate_uncached_curled_extrusions(&mut self, loaded: &[bool]) -> Result<()> {
         let mut configs = self.objects.iter().flat_map(|o| &o.regions.all).map(|r| &r.config);
         let enabled = configs.clone().any(|c| c.enable_overhang_speed.iter().any(|&x| x != 0))
             && configs.any(|c| c.slowdown_for_curled_perimeters.iter().any(|&x| x != 0));
-        for o in self.objects.iter_mut().filter(|o| o.shared.is_none()) {
+        for (i, o) in self.objects.iter_mut().enumerate() {
+            if o.shared.is_some() || loaded.get(i) == Some(&true) {
+                continue;
+            }
             o.estimate_curled_extrusions(&self.settings, enabled)?
         }
         Ok(())

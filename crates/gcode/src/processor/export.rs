@@ -345,6 +345,18 @@ impl GCodeProcessor {
                 }
                 _ => {
                     if trace && cmd.starts_with('T') {
+                        if !cmd.starts_with("T+")
+                            && let Ok(id) = cmd[1..].parse::<i32>()
+                            && id != -1
+                            && (id < 0 || id as usize >= self.config.filament_diameter.len())
+                        {
+                            let text = format!(
+                                "The G-code post-processor encountered an invalid tool change, maybe from custom G-code:\n> {line}Generated M104 lines may be incorrect."
+                            );
+                            if !self.result.postprocess_warnings.contains(&text) {
+                                self.result.postprocess_warnings.push(text);
+                            }
+                        }
                         out.preheat(cmd, layer, &self.config, xl, !machines[1].cache.is_empty());
                     }
                     out.append(replacements.apply(line), true);

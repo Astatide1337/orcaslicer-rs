@@ -85,6 +85,10 @@ pub fn load(run: &mut Run, mut hulls: Option<&mut Hulls>) -> Result<(Vec<Model>,
             eprintln!("No such file: {file}");
             return Err(FILE_NOT_FOUND.into());
         }
+        // OrcaSlicer.cpp constructs a destination Model (including its wipe
+        // tower) before read_from_file returns a second model. These two
+        // allocations are observable in the cache file's instance ID.
+        ObjectId::allocate(2);
         let mut model = if file.to_ascii_lowercase().ends_with(".3mf") {
             let (mut model, source) = crate::project::read(run, file, index == 0)?;
             add_default_instances(&mut model);

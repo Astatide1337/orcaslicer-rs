@@ -1,10 +1,26 @@
 //! The command-line program (`OrcaSlicer.cpp`).
 
 mod assembly;
+mod cache;
 mod export;
 mod export_3mf;
 mod inspect;
 mod models;
+#[cfg(target_os = "linux")]
+mod pipe;
+#[cfg(not(target_os = "linux"))]
+mod pipe {
+    #[derive(Default, Debug)]
+    pub struct Pipe;
+    impl Pipe {
+        pub fn start(_: &str) -> Self {
+            Self
+        }
+        pub fn plate(&self, _: usize, _: usize) {}
+        pub fn progress(&self, _: u32, _: &str) {}
+        pub fn warning(&self, _: &str) {}
+    }
+}
 mod presets;
 mod project;
 mod report;

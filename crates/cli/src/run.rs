@@ -4,7 +4,6 @@ use crate::presets::Presets;
 use crate::project::{self, is_smooth_timelapse};
 use crate::report::{
     CONFIG_FILE_ERROR, Exit, FILE_NOT_FOUND, INVALID_PARAMS, Report, Result, SUCCESS, UNSUPPORTED_OPERATION, message,
-    unported,
 };
 use crate::settings;
 use crate::slice::{self, Limits};
@@ -35,6 +34,7 @@ pub struct Run {
     pub report: Report,
     pub resources: PathBuf,
     pub presets: Presets,
+    pub pipe: crate::pipe::Pipe,
 }
 impl Run {
     pub fn text(&self, key: &str) -> &str {
@@ -138,6 +138,7 @@ fn setup(args: &[String]) -> Option<Run> {
         report,
         resources,
         presets,
+        pipe: Default::default(),
     })
 }
 
@@ -148,6 +149,7 @@ pub fn main(args: Vec<String>) -> i32 {
     };
     match run.execute() {
         Ok(plate) => {
+            run.pipe.progress(100, "All done, Success");
             run.report.write(SUCCESS, plate, message(SUCCESS));
             SUCCESS
         }
@@ -238,14 +240,6 @@ impl Run {
         self.numbers("skip_objects").iter().filter_map(|id| usize::try_from(*id).ok()).collect()
     }
 
-    /// Options that would change the result but are not ported.
-    fn refuse_unported(&self) -> Result<()> {
-        if !self.text("pipe").is_empty() {
-            return Err(unported("--pipe"));
-        }
-        Ok(())
-    }
-
     /// Reads the scripts between layers that a file gives.
     fn custom_gcodes(&self) -> Result<Option<orca_model::custom_gcode::Info>> {
         let file = self.text("load_custom_gcodes");
@@ -314,7 +308,8 @@ impl Run {
         }
         let start = Instant::now();
         self.check_lists()?;
-        self.refuse_unported()?;
+        self.pipe = crate::pipe::Pipe::start(self.text("pipe"));
+        self.pipe.progress(1, "Start to load files");
         let mut hulls = crate::inspect::Hulls::default();
         let inspecting = self.has_action("inspect_mesh");
         let (models, mut source) = models::load(self, inspecting.then_some(&mut hulls))?;
@@ -324,6 +319,7 @@ impl Run {
         let mut files = settings::load_files(self)?;
         settings::load_current(self, &mut files, &mut source)?;
         let mut project = settings::merge(self, files, &source)?;
+        self.pipe.progress(2, "Loading files finished");
         let arrange = !source.native;
         if models.len() > 1 {
             // The original makes a new model of the objects, which has neither a title nor attachments.
@@ -408,6 +404,7 @@ impl Run {
                 "mstpp" => limits.seconds = self.given.int(action).unwrap_or(0) as u64,
                 "strict" | "uptodate" | "min_save" | "load_defaultfila" | "normative_check" | "pipe" => {}
                 "slice" => {
+                    self.pipe.progress(3, "Prepare slicing");
                     // What slicing changes is only kept if nothing follows.
                     let last = self.actions.last() == Some(&action);
                     let mut copy = models.as_ref().filter(|_| !last).cloned();
@@ -433,7 +430,12 @@ impl Run {
                 // Last, whatever comes after it.
                 "export_3mf" => {}
                 "load_slicedata" | "export_slicedata" => {
-                    return Err(unported(&format!("--{}", action.replace('_', "-"))).into());
+                    let load = action == "load_slicedata";
+                    if (load && (limits.export_cache || repetitions > 1)) || (!load && limits.load_cache) {
+                        return Err(INVALID_PARAMS.into());
+                    }
+                    limits.load_cache = load;
+                    limits.export_cache = !load;
                 }
                 other => {
                     eprintln!("error: option not supported yet: {other}");

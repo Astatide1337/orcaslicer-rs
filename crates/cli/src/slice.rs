@@ -30,6 +30,8 @@ const UPRIGHT: &str = "No object is fully inside the print volume. Arrange ran w
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Limits {
     pub no_check: bool,
+    pub load_cache: bool,
+    pub export_cache: bool,
     pub triangles: usize,
     pub seconds: u64,
     /// Objects were arranged without turning them.
@@ -328,11 +330,22 @@ fn slice_plate(
     let seed = std::time::SystemTime::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs() as u32);
     let interactive = std::env::var_os("ORCA_GUI_PROGRESS").is_some();
     let progress = |percent: u32, step: &str| {
+        run.pipe.progress(percent, step);
         if interactive {
             eprintln!("ORCA_PROGRESS {number} {percent} {step}");
         }
     };
-    let plate = plate::process_valid_with_progress(print, seed, progress).map_err(failed)?;
+    let cache = limits
+        .load_cache
+        .then(|| crate::cache::load(print, &Path::new(run.text("load_slicedata")).join(number.to_string())))
+        .flatten();
+    let plate = if let Some(loaded) = cache {
+        progress(69, "Cache data loaded");
+        plate::process_with_cache(print, seed, progress, &loaded)
+    } else {
+        plate::process_valid_with_progress(print, seed, progress)
+    }
+    .map_err(failed)?;
     if project.nozzles > 1 {
         let c = &print.settings.config;
         let mode = c.filament_map_mode.to_i32();
@@ -361,8 +374,16 @@ fn slice_plate(
         "" => None,
         directory => Some(NewFile::open(directory, print).map_err(failed)?),
     };
-    progress(80, "Generating G-code");
+    run.pipe.progress(80, "Generating G-code");
+    if interactive {
+        eprintln!("ORCA_PROGRESS {number} 80 Generating G-code");
+    }
     let export = orca_export::export(print, &plate, seed).map_err(failed)?;
+    for warning in
+        export.notices.iter().chain(export.precise_seam_warning.iter()).chain(&export.result.postprocess_warnings)
+    {
+        run.pipe.warning(warning);
+    }
     // The original shows these with the next plate.
     warnings.extend(export.precise_seam_warning.iter().map(gentle));
     warnings.extend(export.warnings.iter().map(empty));
@@ -384,6 +405,12 @@ fn slice_plate(
     if let Some(file) = file.filter(|_| run.flag("export_statistics")) {
         std::fs::write(statistics_path(Path::new(&file)), export.result.statistics_json())
             .map_err(|_| stop(EXPORT_STATISTICS_ERROR, number))?;
+    }
+    run.pipe.progress(100, "Slicing finished");
+    if limits.export_cache {
+        let directory = Path::new(run.text("export_slicedata")).join(number.to_string());
+        crate::cache::export(print, &directory, run.given.int("debug").unwrap_or_default() >= 4)
+            .map_err(|code| stop(code, number))?;
     }
     sliced.time = start.elapsed().as_secs();
     let too_slow = limits.seconds != 0 && sliced.time > limits.seconds;
@@ -413,7 +440,8 @@ pub fn slice(
     fit_towers(list, model, &mut project.config, &wanted)?;
     let mut loads = vec![Load::default(); list.plates.len()];
     let mut done: Vec<_> = list.plates.iter().map(|_| None).collect();
-    let mut warnings = vec![];
+    let mut warnings: Vec<Warning> = vec![];
+    let count = if chosen == 0 { list.plates.len() } else { 1 };
     // Several plates are all checked before the first one is sliced.
     let passes: &[bool] = if chosen == 0 && list.plates.len() > 1 { &[true, false] } else { &[false] };
     for &only_check in passes {
@@ -467,11 +495,18 @@ pub fn slice(
                 return Err(stop(NO_SUITABLE_OBJECTS, number));
             }
             if !only_check {
+                run.pipe.plate(number, count);
+                if warnings.is_empty() {
+                    run.pipe.progress(4, "Slicing begins");
+                } else {
+                    run.pipe.warning(&warnings.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join("\n"));
+                }
                 done[index] =
                     slice_plate(run, project, &mut print, &mut warnings, limits, loads[index].clone(), plate)?;
             }
         }
     }
+    run.pipe.plate(0, count);
     Ok(done)
 }
 
