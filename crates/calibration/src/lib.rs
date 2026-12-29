@@ -2,6 +2,7 @@
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
+    PressureLine,
     PressureTower,
     Temperature,
     VolumetricSpeed,
@@ -22,6 +23,7 @@ pub struct Params {
     pub shaper_type: String,
     pub extruder: usize,
     pub test_model: usize,
+    pub print_numbers: bool,
     pub vfa_layer_height: f64,
     pub nozzle_based_resize: bool,
 }
@@ -37,6 +39,7 @@ impl Default for Params {
             shaper_type: String::new(),
             extruder: 0,
             test_model: 0,
+            print_numbers: false,
             vfa_layer_height: 0.,
             nozzle_based_resize: true,
         }

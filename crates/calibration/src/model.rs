@@ -13,6 +13,7 @@ pub fn load(mode: Mode, test: usize, center: [f64; 3]) -> Result<Model> {
         };
     }
     let (name, data) = match mode {
+        Mode::PressureLine => asset!("pressure_advance_test"),
         Mode::PressureTower => asset!("tower_with_seam"),
         Mode::Temperature => asset!("temperature_tower"),
         Mode::VolumetricSpeed => asset!("SpeedTestStructure"),

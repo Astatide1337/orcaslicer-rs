@@ -449,7 +449,7 @@ impl<'a> Exporter<'a> {
         }
         output.write(&self.widths()?);
         output.write("; EXECUTABLE_BLOCK_START\n");
-        if self.state.exclude_objects {
+        if self.state.exclude_objects && !self.pa_line() {
             output.write(&self.object_info()?);
         }
         output.write(";_GP_FIRST_LINE_M73_PLACEHOLDER\n");
@@ -507,7 +507,7 @@ impl<'a> Exporter<'a> {
         if !self.primes() {
             output.write(&self.set_extruder(filament, 0., ChangeOptions::default())?);
         }
-        if self.bbl() {
+        if self.bbl() && !self.pa_line() {
             output.write("M981 S1 P20000 ;open spaghetti detector\n");
         }
         for brim in self.plate.skirts.iter().flat_map(|g| &g.brims).filter(|b| !b.paths.is_empty()) {
@@ -775,7 +775,9 @@ pub fn export_calibrated(
     if let Some(value) = exporter.pa_reset.take() {
         filters.advance.previous_pa = value;
     }
-    if single {
+    if let Some((orca_calibration::Mode::PressureLine, p)) = calibration {
+        output.write(&exporter.pressure_lines(p)?);
+    } else if single {
         exporter.print_objects(&mut output, &mut filters, &mut warnings)?;
     } else {
         exporter.most_used_extruder = orders[0].most_used_extruder(&print.settings.config);

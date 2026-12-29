@@ -130,7 +130,7 @@ pub fn prepare(mode: Mode, presets: &Config, mut p: Params) -> Result<Project> {
         .chain(p.frequency_x)
         .chain(p.frequency_y)
         .all(f64::is_finite)
-        || (matches!(mode, PressureTower | VolumetricSpeed | Retraction | Vfa)
+        || (matches!(mode, PressureTower | PressureLine | VolumetricSpeed | Retraction | Vfa)
             && (p.step <= 0. || p.end < p.start || (p.end - p.start) / p.step > 1e6))
     {
         return Err("Invalid calibration range".into());
@@ -161,6 +161,7 @@ pub fn prepare(mode: Mode, presets: &Config, mut p: Params) -> Result<Project> {
     }
     let steps = (p.end - p.start) / p.step;
     match mode {
+        PressureLine => set(c, &[("overhang_reverse", "0"), ("precise_z_height", "0"), ("wipe_inward", "0")])?,
         PressureTower => {
             set(
                 c,
@@ -334,5 +335,5 @@ macro_rules! commands {
         pub fn $name(presets:&Config,params:Params)->Result<Project>{prepare($mode,presets,params)}
     )*}
 }
-commands!(pressure_tower=>PressureTower,temperature=>Temperature,max_volumetric_speed=>VolumetricSpeed,
+commands!(pressure_line=>PressureLine,pressure_tower=>PressureTower,temperature=>Temperature,max_volumetric_speed=>VolumetricSpeed,
     retraction=>Retraction,vfa=>Vfa,input_shaping_frequency=>Frequency,input_shaping_damping=>Damping,cornering=>Cornering);
