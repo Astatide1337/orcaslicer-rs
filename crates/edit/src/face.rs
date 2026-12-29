@@ -15,7 +15,7 @@ fn unit(a: Vec3d) -> Vec3d {
 
 /// An axis at right angles to two vectors that point in opposite directions, but for rounding. Eigen takes the third
 /// column of V of the singular value decomposition, which its `ColPivHouseholderQR` finds alone.
-fn common_normal(a: Vec3d, b: Vec3d) -> Vec3d {
+pub(crate) fn common_normal(a: Vec3d, b: Vec3d) -> Vec3d {
     let mut columns = [a, b];
     if dot(b, b).sqrt() > dot(a, a).sqrt() {
         columns.swap(0, 1);
