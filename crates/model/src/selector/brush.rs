@@ -8,6 +8,8 @@ use std::collections::{HashMap, VecDeque};
 pub enum PaintTool {
     Sphere(f32),
     Circle(f32),
+    Capsule2D { radius: f32, end: V },
+    Capsule3D { radius: f32, end: V },
     HeightRange { z: f32, height: f32 },
     SmartFill(f32),
     Bucket { angle: f32, propagate: bool },
@@ -41,7 +43,47 @@ fn sphere_edge(a: V, b: V, p: V, r: f32) -> bool {
     (0.0..=1.).contains(&((-bb - d) / aa)) || (d > 0. && (0.0..=1.).contains(&((-bb + d) / aa)))
 }
 
+fn in_cylinder(p: V, q: V, d: V, r: f32) -> bool {
+    dot(p, d) <= 0. && dot(q, d) >= 0. && squared(cross(p, d)).sqrt() / squared(d).sqrt() <= r
+}
+fn cylinder_edge(a: V, b: V, p: V, q: V, r: f32) -> bool {
+    let d = sub(q, p);
+    if [a, b].iter().any(|&x| in_cylinder(sub(p, x), sub(q, x), d, r)) {
+        return true;
+    }
+    let m = sub(a, p);
+    let n = sub(b, a);
+    let md = dot(m, d);
+    let nd = dot(n, d);
+    let dd = dot(d, d);
+    let aa = dd * dot(n, n) - nd * nd;
+    let bb = dd * dot(m, n) - nd * md;
+    let cc = dd * (dot(m, m) - r * r) - md * md;
+    let root = (bb * bb - aa * cc).sqrt();
+    [(-bb - root) / aa, (-bb + root) / aa]
+        .into_iter()
+        .any(|t| (0.0..=1.).contains(&t) && (0.0..=dd).contains(&(md + t * nd)))
+}
+fn rectangle_edge(a: V, b: V, p: V, q: V, dir: V, r: f32) -> bool {
+    let d = sub(q, p);
+    let offset = mul(unit(cross(d, dir)), r);
+    let left = sub(p, offset);
+    let right = add(p, offset);
+    [(left, right), (right, left)].into_iter().any(|(o, l)| {
+        let n = sub(l, o);
+        let e = sub(b, a);
+        let denom = dot(n, e);
+        if denom == 0. {
+            return false;
+        }
+        let t = (dot(n, o) - dot(n, a)) / denom;
+        let v = dot(add(a, mul(e, t)), d);
+        (0.0..=1.).contains(&t) && dot(p, d) <= v && v <= dot(q, d)
+    })
+}
+
 struct Brush {
+    end: V,
     stroke: PaintStroke,
     center: V,
     dir: V,
@@ -118,7 +160,7 @@ impl PaintStroke {
                                 angle_ok(normals[i], normals[j], angle)
                                     && !mesh.triangle(j).iter().any(|&p| self.clipped(p))
                             }
-                            PaintTool::Circle(_) => {
+                            PaintTool::Circle(_) | PaintTool::Capsule2D { .. } => {
                                 dot(if brush.uniform { normals[j] } else { self.normal(normals[j]) }, brush.dir) < 0.
                             }
                             _ => true,
@@ -150,9 +192,16 @@ impl Brush {
         let uniform = (x - y).abs() < 1e-4 && (y - z).abs() < 1e-4;
         let transform = |p| if uniform { p } else { s.transform.transform_point_f32(p) };
         let center = transform(s.hit);
+        let end = match s.tool {
+            PaintTool::Capsule2D { end, .. } | PaintTool::Capsule3D { end, .. } => transform(end),
+            _ => center,
+        };
         let dir = unit(sub(center, transform(s.eye)));
         let radius = match s.tool {
-            PaintTool::Sphere(r) | PaintTool::Circle(r) => r,
+            PaintTool::Sphere(r)
+            | PaintTool::Circle(r)
+            | PaintTool::Capsule2D { radius: r, .. }
+            | PaintTool::Capsule3D { radius: r, .. } => r,
             _ => 1.,
         };
         if radius <= 0. || !radius.is_finite() || x == 0. {
@@ -161,7 +210,7 @@ impl Brush {
         let r = if uniform { radius as f64 / x } else { radius as f64 };
         let r2 = (r * r) as f32;
         let limit = if matches!(s.tool, PaintTool::HeightRange { .. }) { 0.1 } else { (r2.sqrt() / 5.).min(0.05) };
-        Ok(Self { stroke: s, center, dir, uniform, radius: r as f32, r2, limit: limit * limit })
+        Ok(Self { stroke: s, end, center, dir, uniform, radius: r as f32, r2, limit: limit * limit })
     }
     fn height_overlap(&self, t: [V; 3]) -> bool {
         let PaintTool::HeightRange { z, height } = self.stroke.tool else { return false };
@@ -174,32 +223,66 @@ impl Brush {
             let v = self.stroke.transform.transform_point_f32(p)[2];
             return v > z - 0.02 && v < z + height + 0.02;
         }
-        let mut d = sub(self.center, q);
-        if matches!(self.stroke.tool, PaintTool::Circle(_)) {
-            d = sub(d, mul(self.dir, dot(d, self.dir)));
-        }
-        squared(d) < self.r2 && !self.stroke.clipped(p)
+        let d = sub(self.center, q);
+        let project = |v| sub(v, mul(self.dir, dot(v, self.dir)));
+        let hit = match self.stroke.tool {
+            PaintTool::Capsule3D { .. } => {
+                let e = sub(self.end, q);
+                let axis = sub(self.end, self.center);
+                squared(d) < self.r2 || squared(e) < self.r2 || in_cylinder(d, e, axis, self.radius)
+            }
+            PaintTool::Capsule2D { .. } => {
+                let axis = sub(self.end, self.center);
+                let first = project(d);
+                let second = project(sub(self.end, q));
+                let n = cross(axis, self.dir);
+                let offset = mul(unit(n), self.radius);
+                squared(first) < self.r2
+                    || squared(second) < self.r2
+                    || (dot(first, project(axis)) <= 0.
+                        && dot(second, project(axis)) >= 0.
+                        && dot(sub(sub(self.center, offset), q), n) <= 0.
+                        && dot(sub(add(self.center, offset), q), n) >= 0.)
+            }
+            PaintTool::Circle(_) => squared(project(d)) < self.r2,
+            _ => squared(d) < self.r2,
+        };
+        hit && !self.stroke.clipped(p)
     }
     fn touches(&self, raw: [V; 3], [a, b, c]: [V; 3]) -> bool {
         if matches!(self.stroke.tool, PaintTool::HeightRange { .. }) {
             return self.height_overlap(raw);
         }
         let sign = |a, b, c, d| dot(cross(sub(b, a), sub(c, a)), sub(d, a)) > 0.;
-        let (p, q) = (add(self.center, self.dir), sub(self.center, self.dir));
-        if sign(p, a, b, c) != sign(q, a, b, c)
-            && sign(p, q, a, b) == sign(p, q, b, c)
-            && sign(p, q, a, b) == sign(p, q, c, a)
-        {
+        let pointer = |center| {
+            let (p, q) = (add(center, self.dir), sub(center, self.dir));
+            sign(p, a, b, c) != sign(q, a, b, c)
+                && sign(p, q, a, b) == sign(p, q, b, c)
+                && sign(p, q, a, b) == sign(p, q, c, a)
+        };
+        if pointer(self.center) || (self.end != self.center && pointer(self.end)) {
             return true;
         }
         edges([a, b, c]).into_iter().any(|(a, b)| {
-            if matches!(self.stroke.tool, PaintTool::Sphere(_)) {
-                return sphere_edge(a, b, self.center, self.radius);
+            let sphere = |p| sphere_edge(a, b, p, self.radius);
+            let circle = |p| {
+                let s = unit(sub(b, a));
+                let t = dot(sub(p, a), s);
+                let v = sub(add(a, mul(s, t)), p);
+                squared(v) - dot(v, self.dir).powi(2) < self.r2 && t >= 0. && t <= squared(sub(b, a)).sqrt()
+            };
+            match self.stroke.tool {
+                PaintTool::Sphere(_) => sphere(self.center),
+                PaintTool::Capsule3D { .. } => {
+                    sphere(self.center) || sphere(self.end) || cylinder_edge(a, b, self.center, self.end, self.radius)
+                }
+                PaintTool::Capsule2D { .. } => {
+                    circle(self.center)
+                        || circle(self.end)
+                        || rectangle_edge(a, b, self.center, self.end, self.dir, self.radius)
+                }
+                _ => circle(self.center),
             }
-            let s = unit(sub(b, a));
-            let t = dot(sub(self.center, a), s);
-            let v = sub(add(a, mul(s, t)), self.center);
-            squared(v) - dot(v, self.dir).powi(2) < self.r2 && t >= 0. && t <= squared(sub(b, a)).sqrt()
         })
     }
 }
