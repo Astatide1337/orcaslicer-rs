@@ -29,7 +29,10 @@ fn bisector(delta:vec3f,dir:vec3f,valid:f32)->vec3f {
  var p=i.a.xyz;
  var n=up;
  var c=i.ca;
- if i.b.w==2 {
+ if i.b.w==3 {
+  p=array(i.a.xyz,i.b.xyz,i.hw.xyz)[index];
+  n=array(i.cb.xyz,i.prev.xyz,i.next.xyz)[index];
+ }else if i.b.w==2 {
   p=array(i.a.xyz,i.b.xyz,i.hw.xyz)[index];
   n=normalize(cross(i.b.xyz-i.a.xyz,i.hw.xyz-i.a.xyz));
  }else if i.b.w==1 {

@@ -275,8 +275,14 @@ impl App {
                 }
                 _ => {
                     ui.add(DragValue::new(&mut brush.radius).range(0.4..=8.).speed(0.1).suffix(" mm"));
-                    ui.checkbox(&mut brush.split, self.cat.tr("Split triangles"));
                 }
+            }
+            if matches!(brush.kind, "paint_tool_circle" | "paint_tool_sphere" | "paint_tool_height_range") {
+                ui.checkbox(&mut brush.split, self.cat.tr("Split triangles"));
+            }
+            if matches!(brush.channel, Some(PaintChannel::Support | PaintChannel::Seam)) {
+                ui.radio_value(&mut brush.state, 1, self.cat.tr("Enforce"));
+                ui.radio_value(&mut brush.state, 2, self.cat.tr("Block"));
             }
             if matches!(brush.channel, Some(PaintChannel::Support)) {
                 ui.add(
@@ -394,23 +400,27 @@ mod tests {
         let back = section_hit(&e.scene, matrix, p, Some(cam.target.z)).unwrap();
         assert!((front.world.z - back.world.z - 20.).abs() < 0.001);
         let end = hit(&e.scene, matrix, V2::new(0.2, 0.07)).unwrap();
-        for kind in [
-            "paint_tool_circle",
-            "paint_tool_sphere",
-            "paint_tool_fill",
-            "smart_fill",
-            "paint_tool_triangle",
-            "paint_tool_height_range",
-        ] {
-            let mut brush = Brush::new("gizmo_seam");
-            brush.kind = kind;
-            e.stroke(true, |s| brush.apply(s, front, false, false))?;
-            brush.previous = Some(front);
-            e.stroke(true, |s| brush.apply(s, end, false, false))?;
-            e.end_drag();
-            assert!(!e.scene.model.objects[0].volumes[0].seam_facets.is_empty(), "{kind}");
-            e.command("undo")?;
-            assert!(e.scene.model.objects[0].volumes[0].seam_facets.is_empty(), "{kind}");
+        for split in [true, false] {
+            for kind in [
+                "paint_tool_circle",
+                "paint_tool_sphere",
+                "paint_tool_fill",
+                "smart_fill",
+                "paint_tool_triangle",
+                "paint_tool_height_range",
+            ] {
+                let mut brush = Brush::new("gizmo_seam");
+                brush.kind = kind;
+                brush.state = 2;
+                brush.split = split;
+                e.stroke(true, |s| brush.apply(s, front, false, false))?;
+                brush.previous = Some(front);
+                e.stroke(true, |s| brush.apply(s, end, false, false))?;
+                e.end_drag();
+                assert!(e.scene.model.objects[0].volumes[0].seam_facets.uses_state(2), "{kind}");
+                e.command("undo")?;
+                assert!(e.scene.model.objects[0].volumes[0].seam_facets.is_empty(), "{kind}");
+            }
         }
         Ok(())
     }

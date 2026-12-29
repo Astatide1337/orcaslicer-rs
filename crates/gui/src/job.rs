@@ -21,6 +21,9 @@ pub fn save_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 impl Scene {
     pub fn project(&self) -> Result<Vec<u8>, String> {
+        self.project_bytes(false)
+    }
+    pub fn project_bytes(&self, pictures: bool) -> Result<Vec<u8>, String> {
         let mut p = Project {
             model: self.model.clone(),
             config: self.config.clone(),
@@ -33,6 +36,12 @@ impl Scene {
             p.parts.clone_from(&source.parts);
         }
         self.details.apply(&mut p);
+        if pictures {
+            for (i, plate) in self.plates.plates.iter().enumerate() {
+                let bed = plate.get_build_volume(false);
+                p.render_plate(i, [bed.min, bed.max], orca_project::thumbnails::SaveMode::Project, false);
+            }
+        }
         store_bbs_3mf(&p, SaveStrategy::SPLIT_MODEL | SaveStrategy::SHARE_MESH).map_err(|e| e.to_string())
     }
 }
@@ -51,18 +60,28 @@ impl Output {
     pub fn contains(&self, current: usize) -> bool {
         self.plates.contains(&(current + 1))
     }
-    pub fn export(&self, path: &Path, archive: bool, current: usize) -> Result<(), String> {
+    pub fn export(
+        &self,
+        path: &Path,
+        archive: bool,
+        current: usize,
+        process: impl FnOnce(&Path) -> Result<(), String>,
+    ) -> Result<(), String> {
         let input = if archive { self.dir.path().join("sliced.gcode.3mf") } else { self.path(current) };
         let mut file =
             NamedTempFile::new_in(path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")))
                 .map_err(|e| e.to_string())?;
         std::io::copy(&mut fs::File::open(input).map_err(|e| e.to_string())?, &mut file).map_err(|e| e.to_string())?;
+        if !archive {
+            process(file.path())?;
+        }
         file.persist(path).map_err(|e| e.to_string())?;
         Ok(())
     }
 }
 pub enum Event {
     Issue(String, crate::notifications::Jump, bool),
+    Lifecycle(String),
     Slicing,
     Progress(usize, u32, String),
     Done(Result<Output, String>),
@@ -111,6 +130,7 @@ fn slice(
         }
         let mut child = Command::new(exe)
             .env("ORCA_GUI_PROGRESS", "1")
+            .env("ORCA_GUI_THUMBNAILS", "1")
             .stdout(fs::File::create(&stdout).map_err(|e| e.to_string())?)
             .stderr(Stdio::piped())
             .current_dir(dir.path())
@@ -128,7 +148,11 @@ fn slice(
     };
     let mut warnings = String::new();
     for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-        if let Some(event) = progress(&line) {
+        if let Some(event @ ("SliceStarted" | "SliceGeometryFinished" | "GCodeExportStarted" | "GCodeExportFinished")) =
+            line.strip_prefix("ORCA_LIFECYCLE ")
+        {
+            let _ = tx.send(Event::Lifecycle(event.into()));
+        } else if let Some(event) = progress(&line) {
             let _ = tx.send(event);
         } else {
             warnings.push_str(&line);
@@ -237,4 +261,19 @@ mod tests {
             Some("Slicing cancelled")
         );
     }
+}
+
+#[test]
+fn export_failure_keeps_previous_file_and_preview() {
+    let output = Output { warnings: String::new(), dir: tempfile::tempdir().unwrap(), plates: vec![1], all: false };
+    let path = output.dir.path().join("export.gcode");
+    fs::write(&path, "previous").unwrap();
+    fs::write(output.path(0), "preview").unwrap();
+    let result = output.export(&path, false, 0, |tmp| {
+        fs::write(tmp, "partial").unwrap();
+        Err("failed".into())
+    });
+    assert!(result.is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "previous");
+    assert_eq!(fs::read_to_string(output.path(0)).unwrap(), "preview");
 }
