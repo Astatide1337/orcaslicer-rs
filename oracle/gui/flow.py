@@ -81,7 +81,8 @@ def drive():
             if device:
                 client, _ = listener.accept()
                 client.settimeout(10)
-                printer = json.loads(Path('oracle/device/fixtures.json').read_text())[1][0]['discovery']
+                printer = next(case['discovery'] for case, *_ in json.loads(Path('oracle/device/fixtures.json').read_text())
+                               if case.get('discovery', {}).get('dev_id') == 'test-1')
                 # HMS.cpp selects its local resource by the three-byte device ID prefix.
                 printer.update(dev_id='093-loopback', dev_type='N2S')
                 client.sendall((json.dumps(printer) + '\n').encode())
