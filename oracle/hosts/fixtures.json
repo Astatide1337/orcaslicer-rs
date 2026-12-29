@@ -1,0 +1,2805 @@
+[
+  [
+    {
+      "host": "moonraker",
+      "operation": "test",
+      "replies": [
+        [
+          200,
+          "{\"result\":{\"klippy_state\":\"shutdown\"}}"
+        ]
+      ],
+      "name": "cbc- dbac 🐙c ''京èü.gcode",
+      "storage": "other",
+      "plate": "",
+      "api_key": "",
+      "prefix": "",
+      "cancel": "",
+      "label": "1555:0 moonraker test valid"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/server/info",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "moonraker",
+      "operation": "storages",
+      "replies": [
+        [
+          200,
+          "{\"result\":[{\"name\":\"gcodes\",\"permissions\":\"rw\"},{\"name\":\"logs\",\"permissions\":\"r\"},{},{\"name\":\"other\",\"permissions\":\"rwd\"}]}"
+        ]
+      ],
+      "name": "démo/sub directory/'.gcode",
+      "storage": "other",
+      "plate": "",
+      "api_key": "mock-token",
+      "prefix": "/printer",
+      "cancel": "",
+      "label": "1555:1 moonraker storages valid"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": [
+          [
+            "gcodes",
+            "gcodes"
+          ],
+          [
+            "other",
+            "other"
+          ]
+        ]
+      },
+      "requests": [
+        [
+          "GET",
+          "/printer/server/files/roots",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-token"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "octoprint",
+      "operation": "print",
+      "replies": [
+        [
+          200,
+          "{\"api\":\"0.1\",\"text\":\"OctoPrint 1.11.0\"}"
+        ],
+        [
+          201,
+          "{\"print_queued\":true}"
+        ]
+      ],
+      "name": "jobs/\"à\"'\"dba.gcode",
+      "storage": "",
+      "plate": "",
+      "api_key": "mock-token",
+      "prefix": "/printer/",
+      "cancel": "",
+      "label": "1555:2 octoprint print queue"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/printer/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-token"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/printer/api/files/local",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-token",
+            "content-length": "437",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InByaW50Ig0KDQp0cnVlDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0icGF0aCINCg0Kam9icw0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImZpbGUiOyBmaWxlbmFtZT0iXCLDoFwiJ1wiZGJhLmdjb2RlIg0KQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9vY3RldC1zdHJlYW0NCg0KOyBsb29wYmFjayBmaXh0dXJlCkcyOApHMSBYMSBZMgoNCi0tPGJvdW5kYXJ5Pi0tDQo="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "octoprint",
+      "operation": "test",
+      "replies": [
+        [
+          200,
+          "{\"api\":\"0.1\",\"text\":\"OctoPrint 1.11.0\"}"
+        ]
+      ],
+      "name": "démo/sub directory/\"ü.gcode",
+      "storage": "",
+      "plate": "12",
+      "api_key": "",
+      "prefix": "/printer",
+      "cancel": "",
+      "label": "1555:3 octoprint test valid"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/printer/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "moonraker",
+      "operation": "print",
+      "replies": [
+        [
+          200,
+          "{\"result\":{\"klippy_state\":\"shutdown\"}}"
+        ],
+        [
+          201,
+          "{\"print_queued\":true}"
+        ]
+      ],
+      "name": "\"üc'àà🐙🐙üß'ß🐙b.gcode",
+      "storage": "other",
+      "plate": "1",
+      "api_key": "",
+      "prefix": "/printer/",
+      "cancel": "",
+      "label": "1555:4 moonraker print queue"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/printer/server/info",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/printer/server/files/upload",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-length": "556",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InJvb3QiDQoNCm90aGVyDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0icGxhdGVpbmRleCINCg0KMQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InByaW50Ig0KDQp0cnVlDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iZmlsZSI7IGZpbGVuYW1lPSJcIsO8YyfDoMOg8J+QmfCfkJnDvMOfJ8Of8J+QmWIuZ2NvZGUiDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL29jdGV0LXN0cmVhbQ0KDQo7IGxvb3BiYWNrIGZpeHR1cmUKRzI4CkcxIFgxIFkyCg0KLS08Ym91bmRhcnk+LS0NCg=="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "moonraker",
+      "operation": "test",
+      "replies": [
+        [
+          200,
+          "{\"api\":123,\"text\":\"Other printer\"}"
+        ]
+      ],
+      "name": "démo/sub directory/a ßadàa\".gcode",
+      "storage": "other",
+      "plate": "",
+      "api_key": "",
+      "prefix": "",
+      "cancel": "",
+      "label": "1555:5 moonraker test mismatch"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "error",
+            "The host responded but it doesn't look like Moonraker (missing result.klippy_state)."
+          ]
+        ],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/server/info",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "moonraker",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "{\"result\":{\"klippy_state\":\"shutdown\"}}"
+        ],
+        [
+          201,
+          "{}"
+        ]
+      ],
+      "name": "cüüßd.gcode",
+      "storage": "other",
+      "plate": "",
+      "api_key": "mock-xyz",
+      "prefix": "/printer",
+      "cancel": "",
+      "label": "1555:6 moonraker upload valid"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/printer/server/info",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-xyz"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/printer/server/files/upload",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-xyz",
+            "content-length": "435",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InJvb3QiDQoNCm90aGVyDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0icHJpbnQiDQoNCmZhbHNlDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iZmlsZSI7IGZpbGVuYW1lPSJjw7zDvMOfZC5nY29kZSINCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vb2N0ZXQtc3RyZWFtDQoNCjsgbG9vcGJhY2sgZml4dHVyZQpHMjgKRzEgWDEgWTIKDQotLTxib3VuZGFyeT4tLQ0K"
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "moonraker",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "{\"result\":{\"klippy_state\":\"shutdown\"}}"
+        ],
+        [
+          201,
+          "{}"
+        ]
+      ],
+      "name": "aa-.gcode",
+      "storage": "other",
+      "plate": "1",
+      "api_key": "",
+      "prefix": "/printer",
+      "cancel": "",
+      "label": "1555:7 moonraker upload valid"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/printer/server/info",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/printer/server/files/upload",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-length": "530",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InJvb3QiDQoNCm90aGVyDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0icGxhdGVpbmRleCINCg0KMQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InByaW50Ig0KDQpmYWxzZQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImZpbGUiOyBmaWxlbmFtZT0iYWEtLmdjb2RlIg0KQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9vY3RldC1zdHJlYW0NCg0KOyBsb29wYmFjayBmaXh0dXJlCkcyOApHMSBYMSBZMgoNCi0tPGJvdW5kYXJ5Pi0tDQo="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "moonraker",
+      "operation": "test",
+      "replies": [
+        [
+          200,
+          "[]"
+        ]
+      ],
+      "name": "cdüaß京東a\"-d🐙.gcode",
+      "storage": "other",
+      "plate": "1",
+      "api_key": "mock-token",
+      "prefix": "/printer",
+      "cancel": "",
+      "label": "1555:8 moonraker test invalid"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "error",
+            "The host responded but it doesn't look like Moonraker (missing result.klippy_state)."
+          ]
+        ],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/printer/server/info",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-token"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "moonraker",
+      "operation": "storages",
+      "replies": [
+        [
+          200,
+          "{\"result\":[{\"name\":\"gcodes\",\"permissions\":\"rw\"},{\"name\":\"logs\",\"permissions\":\"r\"},{},{\"name\":\"other\",\"permissions\":\"rwd\"}]}"
+        ]
+      ],
+      "name": "jobs/京ß'\".gcode",
+      "storage": "other",
+      "plate": "1",
+      "api_key": "mock-xyz",
+      "prefix": "",
+      "cancel": "",
+      "label": "1555:9 moonraker storages valid"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": [
+          [
+            "gcodes",
+            "gcodes"
+          ],
+          [
+            "other",
+            "other"
+          ]
+        ]
+      },
+      "requests": [
+        [
+          "GET",
+          "/server/files/roots",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-xyz"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "moonraker",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "{\"result\":{\"klippy_state\":\"shutdown\"}}"
+        ],
+        [
+          201,
+          "{}"
+        ]
+      ],
+      "name": "jobs/ ß 京東-ü.gcode",
+      "storage": "other",
+      "plate": "1",
+      "api_key": "",
+      "prefix": "/printer",
+      "cancel": "cancel",
+      "label": "1555:10 moonraker upload cancel"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/printer/server/info",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "octoprint",
+      "operation": "test",
+      "replies": [
+        [
+          401,
+          "invalid key"
+        ]
+      ],
+      "name": "🐙\"cc'àdèàd.gcode",
+      "storage": "other",
+      "plate": "",
+      "api_key": "",
+      "prefix": "/printer/",
+      "cancel": "",
+      "label": "1555:11 octoprint test auth"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "error",
+            "HTTP 401: invalid key"
+          ]
+        ],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/printer/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "moonraker",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "{\"result\":{\"klippy_state\":\"shutdown\"}}"
+        ],
+        [
+          201,
+          "{}"
+        ]
+      ],
+      "name": "jobs/🐙'ü-üa京.gcode",
+      "storage": "",
+      "plate": "12",
+      "api_key": "",
+      "prefix": "",
+      "cancel": "",
+      "label": "1555:12 moonraker upload valid"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/server/info",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/server/files/upload",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-length": "543",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InJvb3QiDQoNCmdjb2Rlcw0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InBsYXRlaW5kZXgiDQoNCjEyDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0icHJpbnQiDQoNCmZhbHNlDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iZmlsZSI7IGZpbGVuYW1lPSLwn5CZJ8O8LcO8YeS6rC5nY29kZSINCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vb2N0ZXQtc3RyZWFtDQoNCjsgbG9vcGJhY2sgZml4dHVyZQpHMjgKRzEgWDEgWTIKDQotLTxib3VuZGFyeT4tLQ0K"
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "moonraker",
+      "operation": "test",
+      "replies": [
+        [
+          200,
+          "[]"
+        ]
+      ],
+      "name": "'cß🐙🐙🐙東 京bc-d.gcode",
+      "storage": "",
+      "plate": "12",
+      "api_key": "mock-xyz",
+      "prefix": "/printer/",
+      "cancel": "",
+      "label": "1555:13 moonraker test invalid"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "error",
+            "The host responded but it doesn't look like Moonraker (missing result.klippy_state)."
+          ]
+        ],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/printer/server/info",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-xyz"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "moonraker",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "{\"result\":{\"klippy_state\":\"shutdown\"}}"
+        ],
+        [
+          409,
+          "{\"error\":{\"code\":409,\"message\":\"Conflict\",\"traceback\":\"HTTP 409: Conflict (File already exists)\\n\"}}"
+        ]
+      ],
+      "name": "jobs/-ü東\"東aa è è京.gcode",
+      "storage": "other",
+      "plate": "1",
+      "api_key": "mock-token",
+      "prefix": "",
+      "cancel": "",
+      "label": "1555:14 moonraker upload error"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "error",
+            "HTTP 409: Conflict (File already exists)"
+          ]
+        ],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/server/info",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-token"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/server/files/upload",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-token",
+            "content-length": "549",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InJvb3QiDQoNCm90aGVyDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0icGxhdGVpbmRleCINCg0KMQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InByaW50Ig0KDQpmYWxzZQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImZpbGUiOyBmaWxlbmFtZT0iLcO85p2xXCLmnbFhYSDDqCDDqOS6rC5nY29kZSINCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vb2N0ZXQtc3RyZWFtDQoNCjsgbG9vcGJhY2sgZml4dHVyZQpHMjgKRzEgWDEgWTIKDQotLTxib3VuZGFyeT4tLQ0K"
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "octoprint",
+      "operation": "test",
+      "replies": [
+        [
+          200,
+          "{\"api\":123,\"text\":\"Other printer\"}"
+        ]
+      ],
+      "name": "jobs/'àd\"京c京東bß-a\"b.gcode",
+      "storage": "",
+      "plate": "",
+      "api_key": "",
+      "prefix": "/printer",
+      "cancel": "",
+      "label": "1555:15 octoprint test mismatch"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "error",
+            "Mismatched type of print host: Other printer"
+          ]
+        ],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/printer/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "astrobox",
+      "operation": "test",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"AstroBox v1\"}"
+        ]
+      ],
+      "api_key": "",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "astrobox test"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "astrobox",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"AstroBox v1\"}"
+        ],
+        [
+          202,
+          "retained from server"
+        ]
+      ],
+      "api_key": "mock-local",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "astrobox upload"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/prefix/api/files/local",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local",
+            "content-length": "444",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InByaW50Ig0KDQpmYWxzZQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InBhdGgiDQoNCmZvbGRlciDDqQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImZpbGUiOyBmaWxlbmFtZT0i5a2QIFwiZmlyc3RcIi5nY29kZSINCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vb2N0ZXQtc3RyZWFtDQoNCjsgbG9vcGJhY2sgZml4dHVyZQpHMjgKRzEgWDEgWTIKDQotLTxib3VuZGFyeT4tLQ0K"
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "astrobox",
+      "operation": "print",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"AstroBox v1\"}"
+        ],
+        [
+          202,
+          "retained from server"
+        ]
+      ],
+      "api_key": "mock-local",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "astrobox print"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/prefix/api/files/local",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local",
+            "content-length": "443",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InByaW50Ig0KDQp0cnVlDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0icGF0aCINCg0KZm9sZGVyIMOpDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iZmlsZSI7IGZpbGVuYW1lPSLlrZAgXCJmaXJzdFwiLmdjb2RlIg0KQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9vY3RldC1zdHJlYW0NCg0KOyBsb29wYmFjayBmaXh0dXJlCkcyOApHMSBYMSBZMgoNCi0tPGJvdW5kYXJ5Pi0tDQo="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "astrobox",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"AstroBox v1\"}"
+        ],
+        [
+          403,
+          "refused"
+        ]
+      ],
+      "api_key": "",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "astrobox http_error"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "error",
+            "HTTP 403: refused"
+          ]
+        ],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/prefix/api/files/local",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-length": "444",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InByaW50Ig0KDQpmYWxzZQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InBhdGgiDQoNCmZvbGRlciDDqQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImZpbGUiOyBmaWxlbmFtZT0i5a2QIFwiZmlyc3RcIi5nY29kZSINCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vb2N0ZXQtc3RyZWFtDQoNCjsgbG9vcGJhY2sgZml4dHVyZQpHMjgKRzEgWDEgWTIKDQotLTxib3VuZGFyeT4tLQ0K"
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "repetier",
+      "operation": "test",
+      "replies": [
+        [
+          200,
+          "{\"software\": \"Repetier-Server\"}"
+        ]
+      ],
+      "api_key": "mock-local",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "repetier test"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/printer/info",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "repetier",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "{\"software\": \"Repetier-Server\"}"
+        ],
+        [
+          202,
+          "retained from server"
+        ]
+      ],
+      "api_key": "mock-local",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "repetier upload"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/printer/info",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/prefix/printer/model/test-printer",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local",
+            "content-length": "343",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImEiDQoNCnVwbG9hZA0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImZpbGVuYW1lIjsgZmlsZW5hbWU9IuWtkCBcImZpcnN0XCIuZ2NvZGUiDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL29jdGV0LXN0cmVhbQ0KDQo7IGxvb3BiYWNrIGZpeHR1cmUKRzI4CkcxIFgxIFkyCg0KLS08Ym91bmRhcnk+LS0NCg=="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "repetier",
+      "operation": "print",
+      "replies": [
+        [
+          200,
+          "{\"software\": \"Repetier-Server\"}"
+        ],
+        [
+          202,
+          "retained from server"
+        ]
+      ],
+      "api_key": "mock-local",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "repetier print"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/printer/info",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/prefix/printer/job/test-printer",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local",
+            "content-length": "555",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9Im5hbWUiDQoNCuWtkCAiZmlyc3QiLmdjb2RlDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iYXV0b3N0YXJ0Ig0KDQp0cnVlDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iYSINCg0KdXBsb2FkDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iZmlsZW5hbWUiOyBmaWxlbmFtZT0i5a2QIFwiZmlyc3RcIi5nY29kZSINCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vb2N0ZXQtc3RyZWFtDQoNCjsgbG9vcGJhY2sgZml4dHVyZQpHMjgKRzEgWDEgWTIKDQotLTxib3VuZGFyeT4tLQ0K"
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "repetier",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "{\"software\": \"Repetier-Server\"}"
+        ],
+        [
+          403,
+          "refused"
+        ]
+      ],
+      "api_key": "",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "repetier http_error"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "error",
+            "HTTP 403: refused"
+          ]
+        ],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/printer/info",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/prefix/printer/model/test-printer",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-length": "343",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImEiDQoNCnVwbG9hZA0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImZpbGVuYW1lIjsgZmlsZW5hbWU9IuWtkCBcImZpcnN0XCIuZ2NvZGUiDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL29jdGV0LXN0cmVhbQ0KDQo7IGxvb3BiYWNrIGZpeHR1cmUKRzI4CkcxIFgxIFkyCg0KLS08Ym91bmRhcnk+LS0NCg=="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "prusalink",
+      "operation": "test",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"PrusaLink\"}"
+        ]
+      ],
+      "api_key": "mock-local",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "prusalink test"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "prusalink",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"PrusaLink\"}"
+        ],
+        [
+          202,
+          "retained from server"
+        ]
+      ],
+      "api_key": "mock-local",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "/local",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "prusalink upload"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "set_complete_off",
+            ""
+          ],
+          [
+            "complete",
+            ""
+          ]
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/prefix/api/files/local",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local",
+            "content-length": "444",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InByaW50Ig0KDQpmYWxzZQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InBhdGgiDQoNCmZvbGRlciDDqQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImZpbGUiOyBmaWxlbmFtZT0i5a2QIFwiZmlyc3RcIi5nY29kZSINCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vb2N0ZXQtc3RyZWFtDQoNCjsgbG9vcGJhY2sgZml4dHVyZQpHMjgKRzEgWDEgWTIKDQotLTxib3VuZGFyeT4tLQ0K"
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "prusalink",
+      "operation": "print",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"PrusaLink\"}"
+        ],
+        [
+          202,
+          "retained from server"
+        ]
+      ],
+      "api_key": "mock-local",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "/local",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "prusalink print"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "set_complete_off",
+            ""
+          ],
+          [
+            "complete",
+            ""
+          ]
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/prefix/api/files/local",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local",
+            "content-length": "443",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InByaW50Ig0KDQp0cnVlDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0icGF0aCINCg0KZm9sZGVyIMOpDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iZmlsZSI7IGZpbGVuYW1lPSLlrZAgXCJmaXJzdFwiLmdjb2RlIg0KQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9vY3RldC1zdHJlYW0NCg0KOyBsb29wYmFjayBmaXh0dXJlCkcyOApHMSBYMSBZMgoNCi0tPGJvdW5kYXJ5Pi0tDQo="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "prusalink",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"PrusaLink\", \"capabilities\": {\"upload-by-put\": true}}"
+        ],
+        [
+          202,
+          "retained from server"
+        ]
+      ],
+      "api_key": "",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "prusalink put"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "set_complete_off",
+            ""
+          ],
+          [
+            "complete",
+            ""
+          ]
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "PUT",
+          "/prefix/api/v1/files/local/folder%20%C3%A9/%E5%AD%90%20%22first%22.gcode",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-type": "text/x.gcode",
+            "overwrite": "?1",
+            "content-length": "32"
+          },
+          "OyBsb29wYmFjayBmaXh0dXJlCkcyOApHMSBYMSBZMgo="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "prusalink",
+      "operation": "print",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"PrusaLink\", \"capabilities\": {\"upload-by-put\": true}}"
+        ],
+        [
+          202,
+          "retained from server"
+        ]
+      ],
+      "api_key": "mock-local",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "prusalink put_print"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "set_complete_off",
+            ""
+          ],
+          [
+            "complete",
+            ""
+          ]
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local"
+          },
+          ""
+        ],
+        [
+          "PUT",
+          "/prefix/api/v1/files/local/folder%20%C3%A9/%E5%AD%90%20%22first%22.gcode",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local",
+            "print-after-upload": "?1",
+            "content-type": "text/x.gcode",
+            "overwrite": "?1",
+            "content-length": "32"
+          },
+          "OyBsb29wYmFjayBmaXh0dXJlCkcyOApHMSBYMSBZMgo="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "prusalink",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"PrusaLink\"}"
+        ],
+        [
+          403,
+          "refused"
+        ]
+      ],
+      "api_key": "",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "/local",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "prusalink http_error"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "set_complete_off",
+            ""
+          ],
+          [
+            "error",
+            "HTTP 403: refused"
+          ]
+        ],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/prefix/api/files/local",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-length": "444",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InByaW50Ig0KDQpmYWxzZQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InBhdGgiDQoNCmZvbGRlciDDqQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImZpbGUiOyBmaWxlbmFtZT0i5a2QIFwiZmlyc3RcIi5nY29kZSINCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vb2N0ZXQtc3RyZWFtDQoNCjsgbG9vcGJhY2sgZml4dHVyZQpHMjgKRzEgWDEgWTIKDQotLTxib3VuZGFyeT4tLQ0K"
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "prusaconnect",
+      "operation": "test",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"PrusaLink\"}"
+        ]
+      ],
+      "api_key": "mock-local",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "prusaconnect test"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "prusaconnect",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"PrusaLink\"}"
+        ],
+        [
+          202,
+          "retained from server"
+        ]
+      ],
+      "api_key": "mock-local",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "prusaconnect upload"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "set_complete_off",
+            ""
+          ],
+          [
+            "complete_with_warning",
+            "retained from server"
+          ]
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/prefix/api/files/local",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local",
+            "accept-language": "en",
+            "content-length": "345",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InBhdGgiDQoNCmZvbGRlciDDqQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImZpbGUiOyBmaWxlbmFtZT0i5a2QIFwiZmlyc3RcIi5nY29kZSINCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vb2N0ZXQtc3RyZWFtDQoNCjsgbG9vcGJhY2sgZml4dHVyZQpHMjgKRzEgWDEgWTIKDQotLTxib3VuZGFyeT4tLQ0K"
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "prusaconnect",
+      "operation": "print",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"PrusaLink\"}"
+        ],
+        [
+          202,
+          "retained from server"
+        ]
+      ],
+      "api_key": "",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "/local",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "prusaconnect print"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "set_complete_off",
+            ""
+          ],
+          [
+            "complete_with_warning",
+            "retained from server"
+          ]
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/prefix/api/files/local",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "accept-language": "en",
+            "content-length": "446",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InRvX3ByaW50Ig0KDQpUcnVlDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0icGF0aCINCg0KZm9sZGVyIMOpDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iZmlsZSI7IGZpbGVuYW1lPSLlrZAgXCJmaXJzdFwiLmdjb2RlIg0KQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9vY3RldC1zdHJlYW0NCg0KOyBsb29wYmFjayBmaXh0dXJlCkcyOApHMSBYMSBZMgoNCi0tPGJvdW5kYXJ5Pi0tDQo="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "prusaconnect",
+      "operation": "queue",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"PrusaLink\"}"
+        ],
+        [
+          202,
+          "retained from server"
+        ]
+      ],
+      "api_key": "",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "prusaconnect queue"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "set_complete_off",
+            ""
+          ],
+          [
+            "complete_with_warning",
+            "retained from server"
+          ]
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/prefix/api/files/local",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "accept-language": "en",
+            "content-length": "446",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InRvX3F1ZXVlIg0KDQpUcnVlDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0icGF0aCINCg0KZm9sZGVyIMOpDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iZmlsZSI7IGZpbGVuYW1lPSLlrZAgXCJmaXJzdFwiLmdjb2RlIg0KQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9vY3RldC1zdHJlYW0NCg0KOyBsb29wYmFjayBmaXh0dXJlCkcyOApHMSBYMSBZMgoNCi0tPGJvdW5kYXJ5Pi0tDQo="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "prusaconnect",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"PrusaLink\", \"capabilities\": {\"upload-by-put\": true}}"
+        ],
+        [
+          202,
+          "retained from server"
+        ]
+      ],
+      "api_key": "",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "prusaconnect put"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "set_complete_off",
+            ""
+          ],
+          [
+            "complete",
+            "retained from server"
+          ]
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "PUT",
+          "/prefix/api/v1/files/local/folder%20%C3%A9/%E5%AD%90%20%22first%22.gcode",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-type": "text/x.gcode",
+            "overwrite": "?1",
+            "content-length": "32"
+          },
+          "OyBsb29wYmFjayBmaXh0dXJlCkcyOApHMSBYMSBZMgo="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "prusaconnect",
+      "operation": "print",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"PrusaLink\", \"capabilities\": {\"upload-by-put\": true}}"
+        ],
+        [
+          202,
+          "retained from server"
+        ]
+      ],
+      "api_key": "",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "prusaconnect put_print"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "set_complete_off",
+            ""
+          ],
+          [
+            "complete",
+            "retained from server"
+          ]
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "PUT",
+          "/prefix/api/v1/files/local/folder%20%C3%A9/%E5%AD%90%20%22first%22.gcode",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "print-after-upload": "?1",
+            "content-type": "text/x.gcode",
+            "overwrite": "?1",
+            "content-length": "32"
+          },
+          "OyBsb29wYmFjayBmaXh0dXJlCkcyOApHMSBYMSBZMgo="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "prusaconnect",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"PrusaLink\"}"
+        ],
+        [
+          403,
+          "refused"
+        ]
+      ],
+      "api_key": "mock-local",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "prusaconnect http_error"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "set_complete_off",
+            ""
+          ],
+          [
+            "error",
+            "HTTP 403: refused"
+          ]
+        ],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/prefix/api/files/local",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local",
+            "accept-language": "en",
+            "content-length": "345",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InBhdGgiDQoNCmZvbGRlciDDqQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImZpbGUiOyBmaWxlbmFtZT0i5a2QIFwiZmlyc3RcIi5nY29kZSINCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vb2N0ZXQtc3RyZWFtDQoNCjsgbG9vcGJhY2sgZml4dHVyZQpHMjgKRzEgWDEgWTIKDQotLTxib3VuZGFyeT4tLQ0K"
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "sl1",
+      "operation": "test",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"Prusa SLA\"}"
+        ]
+      ],
+      "api_key": "",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "sl1 test"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "sl1",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"Prusa SLA\"}"
+        ],
+        [
+          202,
+          "retained from server"
+        ]
+      ],
+      "api_key": "mock-local",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "sl1 upload"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "set_complete_off",
+            ""
+          ],
+          [
+            "complete",
+            ""
+          ]
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/prefix/api/files/local",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local",
+            "content-length": "444",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InByaW50Ig0KDQpmYWxzZQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InBhdGgiDQoNCmZvbGRlciDDqQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImZpbGUiOyBmaWxlbmFtZT0i5a2QIFwiZmlyc3RcIi5nY29kZSINCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vb2N0ZXQtc3RyZWFtDQoNCjsgbG9vcGJhY2sgZml4dHVyZQpHMjgKRzEgWDEgWTIKDQotLTxib3VuZGFyeT4tLQ0K"
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "sl1",
+      "operation": "print",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"Prusa SLA\"}"
+        ],
+        [
+          202,
+          "retained from server"
+        ]
+      ],
+      "api_key": "",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "sl1 print"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "set_complete_off",
+            ""
+          ],
+          [
+            "complete",
+            ""
+          ]
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/prefix/api/files/local",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-length": "443",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InByaW50Ig0KDQp0cnVlDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0icGF0aCINCg0KZm9sZGVyIMOpDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iZmlsZSI7IGZpbGVuYW1lPSLlrZAgXCJmaXJzdFwiLmdjb2RlIg0KQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9vY3RldC1zdHJlYW0NCg0KOyBsb29wYmFjayBmaXh0dXJlCkcyOApHMSBYMSBZMgoNCi0tPGJvdW5kYXJ5Pi0tDQo="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "sl1",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"Prusa SLA\", \"capabilities\": {\"upload-by-put\": true}}"
+        ],
+        [
+          202,
+          "retained from server"
+        ]
+      ],
+      "api_key": "",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "sl1 put"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "set_complete_off",
+            ""
+          ],
+          [
+            "complete",
+            ""
+          ]
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "PUT",
+          "/prefix/api/v1/files/local/folder%20%C3%A9/%E5%AD%90%20%22first%22.gcode",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-type": "text/x.gcode",
+            "overwrite": "?1",
+            "content-length": "32"
+          },
+          "OyBsb29wYmFjayBmaXh0dXJlCkcyOApHMSBYMSBZMgo="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "sl1",
+      "operation": "print",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"Prusa SLA\", \"capabilities\": {\"upload-by-put\": true}}"
+        ],
+        [
+          202,
+          "retained from server"
+        ]
+      ],
+      "api_key": "",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "sl1 put_print"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "set_complete_off",
+            ""
+          ],
+          [
+            "complete",
+            ""
+          ]
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "PUT",
+          "/prefix/api/v1/files/local/folder%20%C3%A9/%E5%AD%90%20%22first%22.gcode",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "print-after-upload": "?1",
+            "content-type": "text/x.gcode",
+            "overwrite": "?1",
+            "content-length": "32"
+          },
+          "OyBsb29wYmFjayBmaXh0dXJlCkcyOApHMSBYMSBZMgo="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "sl1",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "{\"api\": \"1\", \"text\": \"Prusa SLA\"}"
+        ],
+        [
+          403,
+          "refused"
+        ]
+      ],
+      "api_key": "mock-local",
+      "name": "folder é/子 \"first\".gcode",
+      "storage": "",
+      "plate": "13",
+      "prefix": "/prefix/",
+      "label": "sl1 http_error"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "set_complete_off",
+            ""
+          ],
+          [
+            "error",
+            "HTTP 403: refused"
+          ]
+        ],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/prefix/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/prefix/api/files/local",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "x-api-key": "mock-local",
+            "content-length": "444",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InByaW50Ig0KDQpmYWxzZQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InBhdGgiDQoNCmZvbGRlciDDqQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImZpbGUiOyBmaWxlbmFtZT0i5a2QIFwiZmlyc3RcIi5nY29kZSINCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vb2N0ZXQtc3RyZWFtDQoNCjsgbG9vcGJhY2sgZml4dHVyZQpHMjgKRzEgWDEgWTIKDQotLTxib3VuZGFyeT4tLQ0K"
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "repetier",
+      "operation": "groups",
+      "replies": [
+        [
+          200,
+          "{\"groupNames\":[\"#\",\"A\",\"é\"]}"
+        ]
+      ],
+      "label": "repetier groups"
+    },
+    {
+      "result": {
+        "events": [],
+        "list": [
+          "Default",
+          "A",
+          "é"
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "POST",
+          "/printer/api/test-printer",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-length": "151",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImEiDQoNCmxpc3RNb2RlbEdyb3Vwcw0KLS08Ym91bmRhcnk+LS0NCg=="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "repetier",
+      "operation": "printers",
+      "replies": [
+        [
+          200,
+          "{\"data\":[{\"slug\":\"A\"},{\"slug\":\"B\"}]}"
+        ]
+      ],
+      "label": "repetier printers"
+    },
+    {
+      "result": {
+        "events": [],
+        "list": [
+          "A",
+          "B"
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/printer/list",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "prusalink",
+      "operation": "storages",
+      "replies": [
+        [
+          200,
+          "{\"storage_list\":[{\"path\":\"/local\",\"name\":\"Internal\"},{\"path\":\"/usb\",\"name\":\"USB\",\"ro\":true},{\"path\":\"/sd\",\"free_space\":\"0\"},{\"path\":\"/remote\",\"available\":false}]}"
+        ]
+      ],
+      "label": "prusalink writable storage"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": [
+          [
+            "/local",
+            "Internal"
+          ]
+        ]
+      },
+      "requests": [
+        [
+          "GET",
+          "/api/v1/storage",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "accept-language": "en"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "prusalink",
+      "operation": "storages",
+      "replies": [
+        [
+          501,
+          "unsupported"
+        ]
+      ],
+      "label": "prusalink absent storage endpoint"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/api/v1/storage",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "accept-language": "en"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "obico",
+      "operation": "test",
+      "replies": [
+        [
+          200,
+          "version"
+        ]
+      ],
+      "api_key": "mock-bearer",
+      "name": "jobs/my é\"file.gcode",
+      "label": "obico test"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/api/v1/version/",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "authorization": "Bearer mock-bearer"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "obico",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "version"
+        ],
+        [
+          201,
+          "{}"
+        ]
+      ],
+      "api_key": "mock-bearer",
+      "name": "jobs/my é\"file.gcode",
+      "label": "obico upload"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/api/v1/version/",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "authorization": "Bearer mock-bearer"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/api/v1/g_code_files/",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "authorization": "Bearer mock-bearer",
+            "content-length": "661",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InByaW50Ig0KDQpmYWxzZQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InBhdGgiDQoNCmpvYnMNCi0tPGJvdW5kYXJ5Pg0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJwcmludGVyX2lkIg0KDQp0ZXN0LXByaW50ZXINCi0tPGJvdW5kYXJ5Pg0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJmaWxlbmFtZSINCg0KbXkgw6kiZmlsZS5nY29kZQ0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImZpbGUiOyBmaWxlbmFtZT0ibXkgw6lcImZpbGUuZ2NvZGUiDQpDb250ZW50LVR5cGU6IGFwcGxpY2F0aW9uL29jdGV0LXN0cmVhbQ0KDQo7IGxvb3BiYWNrIGZpeHR1cmUKRzI4CkcxIFgxIFkyCg0KLS08Ym91bmRhcnk+LS0NCg=="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "obico",
+      "operation": "print",
+      "replies": [
+        [
+          200,
+          "version"
+        ],
+        [
+          201,
+          "{}"
+        ]
+      ],
+      "api_key": "mock-bearer",
+      "name": "jobs/my é\"file.gcode",
+      "label": "obico print"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/api/v1/version/",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "authorization": "Bearer mock-bearer"
+          },
+          ""
+        ],
+        [
+          "POST",
+          "/api/v1/g_code_files/",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "authorization": "Bearer mock-bearer",
+            "content-length": "660",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InByaW50Ig0KDQp0cnVlDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0icGF0aCINCg0Kam9icw0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InByaW50ZXJfaWQiDQoNCnRlc3QtcHJpbnRlcg0KLS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImZpbGVuYW1lIg0KDQpteSDDqSJmaWxlLmdjb2RlDQotLTxib3VuZGFyeT4NCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iZmlsZSI7IGZpbGVuYW1lPSJteSDDqVwiZmlsZS5nY29kZSINCkNvbnRlbnQtVHlwZTogYXBwbGljYXRpb24vb2N0ZXQtc3RyZWFtDQoNCjsgbG9vcGJhY2sgZml4dHVyZQpHMjgKRzEgWDEgWTIKDQotLTxib3VuZGFyeT4tLQ0K"
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "obico",
+      "operation": "printers",
+      "replies": [
+        [
+          200,
+          "[{\"name\":\"A\",\"id\":5},{\"name\":\"B\",\"id\":\"9\"}]"
+        ]
+      ],
+      "api_key": "mock-bearer",
+      "name": "jobs/my é\"file.gcode",
+      "label": "obico printers"
+    },
+    {
+      "result": {
+        "events": [],
+        "list": [
+          "A [5]",
+          "B [9]"
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/api/v1/printers/",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "authorization": "Bearer mock-bearer"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "esp3d",
+      "operation": "test",
+      "replies": [
+        [
+          200,
+          "ok"
+        ]
+      ],
+      "name": "jobs/世界éabcdef.gcode",
+      "label": "esp3d test"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/command?plain=M105",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "esp3d",
+      "operation": "upload",
+      "replies": [
+        [
+          200,
+          "ok"
+        ]
+      ],
+      "name": "jobs/世界éabcdef.gcode",
+      "label": "esp3d upload"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "POST",
+          "/upload_serial",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-length": "236",
+            "content-type": "multipart/form-data; boundary=<boundary>",
+            "connection": "keep-alive"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImZpbGUiOyBmaWxlbmFtZT0i5LiW55WMw6kuZ2NvIg0KQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9vY3RldC1zdHJlYW0NCg0KOyBsb29wYmFjayBmaXh0dXJlCkcyOApHMSBYMSBZMgoNCi0tPGJvdW5kYXJ5Pi0tDQo="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "esp3d",
+      "operation": "print",
+      "replies": [
+        [
+          201,
+          "uploaded"
+        ],
+        [
+          200,
+          "ok"
+        ],
+        [
+          200,
+          "ok"
+        ]
+      ],
+      "name": "jobs/世界éabcdef.gcode",
+      "label": "esp3d print"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "POST",
+          "/upload_serial",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-length": "236",
+            "content-type": "multipart/form-data; boundary=<boundary>",
+            "connection": "keep-alive"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImZpbGUiOyBmaWxlbmFtZT0i5LiW55WMw6kuZ2NvIg0KQ29udGVudC1UeXBlOiBhcHBsaWNhdGlvbi9vY3RldC1zdHJlYW0NCg0KOyBsb29wYmFjayBmaXh0dXJlCkcyOApHMSBYMSBZMgoNCi0tPGJvdW5kYXJ5Pi0tDQo="
+        ],
+        [
+          "GET",
+          "/command?plain=M23%20%E4%B8%96%E7%95%8C%C3%A9.gco",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "GET",
+          "/command?plain=M24",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "octoprint",
+      "operation": "timeout",
+      "replies": [
+        [
+          200,
+          "{\"api\":\"1\"}"
+        ]
+      ],
+      "label": "HTTP total timeout"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "error",
+            "Connection timed out. Please check if the printer and computer network are functioning properly, and confirm that they are on the same network."
+          ]
+        ],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ]
+      ]
+    }
+  ]
+]

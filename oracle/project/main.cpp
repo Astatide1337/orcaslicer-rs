@@ -12,6 +12,9 @@
 #include "Format/OBJ.hpp"
 #include "Format/STL.hpp"
 using namespace Slic3r;
+#ifdef FORMATS
+#include "paint.hpp"
+#endif
 static void matrix(const Transform3d &m) {
     for (int i = 0; i < 3; i++)
         for (int j = 0; j < 4; j++) {
@@ -55,7 +58,13 @@ int main(int argc, char **argv) {
             bool b = false, o = false;
             ObjInfo info;
             std::string msg, mode = argv[1];
-            bool ok = mode == "obj"   ? load_obj(path.c_str(), &m, info, msg)
+            bool ok =
+#ifdef FORMATS
+                      mode == "paint" ? load_obj(path.c_str(), &m, info, msg) && paint(m, info)
+                    : mode == "texture" ? texture(path, m, info, msg)
+                    :
+#endif
+                      mode == "obj"   ? load_obj(path.c_str(), &m, info, msg)
                       : mode == "stl" ? load_stl(path.c_str(), &m)
                       : mode == "amf" ? load_amf(path.c_str(), &c, &ctx, &m, &b)
                       : std::string(argv[1]) == "prusa"

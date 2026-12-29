@@ -214,7 +214,7 @@ pub(super) fn presets(parts: &BTreeMap<String, Vec<u8>>, p: &mut Project) {
             }
             String::new()
         } else {
-            let Ok(mut header) = config.load_json(data, &mut p.substitutions, false) else {
+            let Ok(mut header) = config.load_json(data, &mut p.substitutions, true) else {
                 p.warnings.push(format!("Invalid embedded preset {path}"));
                 continue;
             };

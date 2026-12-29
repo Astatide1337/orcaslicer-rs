@@ -26,6 +26,7 @@ impl PresetCollection {
 
     fn read_user(&self, kind: Kind, path: &Path, name: &str, ctx: &mut SubstitutionContext) -> Result<Preset> {
         let mut preset = self.parse_user(kind, &fs::read(path)?, ctx)?;
+        preset.read_info(path);
         name.clone_into(&mut preset.name);
         let config = &mut preset.config;
         if !config.string("inherits").unwrap_or_default().is_empty() {
@@ -51,10 +52,16 @@ impl PresetCollection {
     }
 
     /// Loads every preset of a folder. One that names a missing parent waits until the others are loaded.
-    fn load_folder(&mut self, kind: Kind, dir: &Path, ctx: &mut SubstitutionContext) -> Result<Vec<String>> {
+    fn load_folder(
+        &mut self,
+        kind: Kind,
+        dir: &Path,
+        prefix: &str,
+        ctx: &mut SubstitutionContext,
+    ) -> Result<Vec<String>> {
         let mut errors = vec![];
         if dir.join("base").exists() {
-            errors = self.load_folder(kind, &dir.join("base"), ctx)?;
+            errors = self.load_folder(kind, &dir.join("base"), prefix, ctx)?;
         }
         if !dir.exists() {
             return Ok(errors);
@@ -66,6 +73,7 @@ impl PresetCollection {
             let Some(name) = path.file_stem().and_then(|s| s.to_str()).filter(|_| is_json).map(String::from) else {
                 continue;
             };
+            let name = format!("{prefix}{name}");
             if self.find(&name).is_none() {
                 waiting.push((path, name));
             }
@@ -98,8 +106,41 @@ impl PresetBundle {
     /// Loads the presets of a user, and returns what was wrong with those left out.
     pub fn load_user_folder(&mut self, dir: &Path, ctx: &mut SubstitutionContext) -> Result<Vec<String>> {
         let mut errors = vec![];
-        for kind in [Kind::Process, Kind::Filament, Kind::Machine] {
-            errors.append(&mut self.collection_mut(kind).load_folder(kind, &dir.join(kind.name()), ctx)?);
+        let mut roots = vec![];
+        for source in ["_local", "_subscribed"] {
+            let parent = dir.join(source);
+            if !parent.try_exists()? {
+                continue;
+            }
+            for entry in fs::read_dir(parent)? {
+                let entry = entry?;
+                if !entry.file_type()?.is_dir() {
+                    continue;
+                }
+                let path = entry.path();
+                let metadata = path.join("bundle_metadata.json");
+                if !metadata.try_exists()? {
+                    continue;
+                }
+                match read(&metadata) {
+                    Ok(m) if valid_name(field(&m, "id")) => {
+                        roots.push((path, format!("{source}/{}/", field(&m, "id"))))
+                    }
+                    _ => errors.push(format!("invalid bundle metadata {}", metadata.display())),
+                }
+            }
+        }
+        roots.sort();
+        roots.push((dir.to_owned(), String::new()));
+        for (root, prefix) in roots {
+            for kind in [Kind::Process, Kind::Filament, Kind::Machine] {
+                errors.append(&mut self.collection_mut(kind).load_folder(
+                    kind,
+                    &root.join(kind.name()),
+                    &prefix,
+                    ctx,
+                )?);
+            }
         }
         Ok(errors)
     }

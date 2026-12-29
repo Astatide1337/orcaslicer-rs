@@ -44,7 +44,11 @@ FirstFit uses libstdc++ introsort. Its sequential comparison checks the area rat
 
 ## 6. Reference defects that are not reproduced
 
+- **Removing a linked printer preset** (Preset.cpp). With two links, removing one passes the stored printer to save_printer, which moves the configuration onto itself. The reference writes a header-only file. Rust keeps the other link and host settings. It also refuses to delete a missing printer by name, since the reference can delete the next name in sorted order.
+
 These depend on undefined behavior or hang, so there is nothing to match. Each entry says what the port does instead.
+
+- **Assembly lists**. With seed 9102 case 3, a height range with only `wall_loops` segfaults during slicing. Rust reports a model data error for missing or invalid layer heights. Copy positions follow the X array index and broadcast missing Y and Z values safely. Assembly expansion stops at 65,536 copies or eight million triangles.
 
 - **First-layer seam support distance** (`GCode/SeamPlacer.cpp`). The candidate constructor leaves `unsupported_dist` uninitialized. Only layers with a previous slice receive a value. Two one-core C++ replays of the 1,000 placement requests from seed 9958 with `ORCA_SEAM_TRACE_FIRST=1` differed on 636 of 4,006 first-layer reads. All seam choices, loop starts, later distances and scarf decisions matched. Rust initializes this distance to zero. The first layer cannot use a scarf.
 
@@ -78,9 +82,18 @@ These depend on undefined behavior or hang, so there is nothing to match. Each e
 - **Short purge tables** (`ToolOrdering.cpp`): with several nozzles and `flush_volumes_matrix` for fewer, the reference reads past the list. The port reports "Invalid tool or flush matrix dimensions".
 - **Small pictures of plates that are not square** (`bbs_3mf.cpp`): shrinking to 128×128 reads past the picture. The port stays inside.
 
+- **Print-host TLS and redirects** (`Utils/Http.cpp`). The original disables certificate and hostname verification by default, even when a CA file is supplied by the host. Rust verifies both and uses the explicit PEM file as the trust root when configured. The loopback oracle checked a matching certificate, an untrusted certificate, and a trusted certificate for the wrong address. Rust refuses redirects and ignores ambient proxy settings so the connection stays with the configured endpoint and print credentials cannot be forwarded to a redirect target or ambient proxy.
+- **Print-host filenames** (`Utils/Http.cpp`, `Duet.cpp`, `MKS.cpp`, `ESP3D.cpp`). Encode line breaks in quoted multipart filenames. The original sends them literally, which lets a filename affect part headers. The Rust start commands reject filename delimiters that could introduce an extra G-code argument or command. ESP3D's 8.3 name truncation ends on a UTF-8 character boundary. FlashAir explicitly uses `/` for a root upload, where the reference reads the first byte of an empty parent path.
+
 Quirks with defined behavior are kept, for example `load_slicedata`, which is declared as a list but holds a single text, and `diff_ex` with two single polygons (`ClipperUtils.cpp`), which ignores its safety offset. `PrintObject::clip_fill_surfaces` is not ported: the constant `infill_only_where_needed` turns it off.
 
 ## 7. Known differences
+
+### Resin layers
+
+SLAPrintSteps.cpp appends exposure and tilt times as workers acquire a lock. Two workers produced different orders on repeated slices of the same box. The Rust merge processes layers in print order, matching one worker. Automatic supports varied even with one worker, so the merge comparison uses each run’s actual model and support sections.
+
+SL1 and SL1S use the same archive code. Compare entry order, names, uncompressed INI and PNG bytes, then import both archives with the original. ZIP headers and deflate streams differ. Rust limits archive input and extracted entries together to 256 MiB each, and each raster to 64 Mi pixels. It returns errors for missing profiles during reconstruction, malformed grayscale images and oversized coordinates.
 
 Object mass follows nozzle midpoints in the sliced islands. The plate includes brim and support, each copy has separate support totals, and only assemblies with several connected bodies get body totals. Belt statistics undo the machine transform before mapping nozzle positions to model coordinates. The CLI cannot yet load multiple instances or modifiers from 3MF, so the exporter test constructs them directly.
 
@@ -95,6 +108,14 @@ The macro language and preset conditions use `orca-regex` on bytes, including em
 PrintObject.cpp checks the transformed mesh of each instance against each nozzle's exclusion volumes. A collision rules out all of the object's printing filaments for that nozzle, including explicit support assignments. The first-layer brim follows its owner filament when nozzles have different obstacles. Travel routing operates in G-code coordinates before subtracting the plate offset. The startup position is valid only until the first model position is known. The final path checker tests the actual configured volume without the routing clearance.
 
 PrintApply.cpp passes the number of instances to `normalize_fdm_2`. More than one sequential instance switches off a requested prime tower. Smooth timelapse and wrapping detection bypass that normalization but fail sequential validation. The exporter leaves this decision to normalization and validation.
+
+### Network print hosts
+
+The headless `PrintHost` trait takes an upload path, destination, settings and an observer for progress and info. The queue borrows no UI and leaves the source file owned by the submitting caller. It sends completion after the host acknowledges any post-upload action and reserves 100% for that completion. Upload cancellation is checked during body streaming and cannot interrupt a blocked response read. The optional deadline applies to each HTTP request. Generic transport and some malformed JSON messages still differ from the original's libcurl and Boost diagnostics. The config factory selects an available host and reports unsupported types explicitly. PrusaLink, Prusa Connect and SL1 accept API keys only so far. Repetier and Obico list parsing has further error paths to compare. The comparison covers cancellation before body transmission. Mid-upload cancellation, progress timing, redirects beyond refusal, and platform-specific connection behavior need more evidence.
+
+Duet legacy print and simulation percent-encode the double quote delimiters in the `rr_gcode` query. The original sends literal double quotes. All other compared Duet request targets and bodies matched. `oracle/hosts/run.sh --count 0 --duet` retains the strict comparison for these two open cases. MKS connection testing and FlashAir upload sequences matched the reference on loopback. MKS upload and start still need C++ comparisons. TCPConsole exchanges commands and acknowledgments over a loopback mock. Bonjour encodes the upstream PTR, A and AAAA queries and supports explicitly selected IPv4 and IPv6 interfaces. Query packets are captured from the original builders and used by the UDP test. The test runs discovery and resolution on loopback, so multicast joining and interface selection remain unverified. Rust rejects malformed address records and bounds DNS name decompression instead of interpreting records beyond their declared lengths. Discovery adds brackets to IPv6 URLs. Linux serial supports device enumeration and standard baud settings. The pseudoterminal test covers port setup at 115200 baud. Arbitrary baud rates and non-Linux serial remain pending, as do UltiMaker, CrealityPrint, Flashforge, SimplyPrint, ElegooLink and 3DPrinterOS.
+
+The closed-source Bambu plug-in stays behind a vendor-provided implementation boundary. A future adapter takes the configured printer and its authenticated session plus the file, remote name and post-upload action. It reports transfer progress, cancellation and the final result through the same job interface. This crate supplies no Bambu transport, credentials, or plug-in loader.
 
 ### Warnings of the command line
 

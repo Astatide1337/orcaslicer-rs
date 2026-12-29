@@ -126,10 +126,26 @@ fn dump(p: &Project) -> String {
 }
 fn load(mode: &str, path: &Path) -> std::io::Result<Project> {
     match mode {
-        "obj" | "stl" => {
+        "obj" | "stl" | "paint" | "texture" => {
             let mut p = Project::default();
-            if mode == "obj" {
-                load_obj(&mut p.model, path, None)?;
+            if mode != "stl" {
+                let info = load_obj(&mut p.model, path, None)?;
+                if mode == "texture" {
+                    for [r, g, b] in obj_texture_colors(
+                        &info,
+                        path.parent().unwrap_or(Path::new(".")),
+                        p.model.objects[0].volumes[0].mesh.indices().len(),
+                    )? {
+                        println!("@sample {r} {g} {b}");
+                    }
+                }
+                if mode == "paint" {
+                    let mut palette = ObjPalette::default();
+                    palette.paint(&mut p.model.objects[0], &info)?;
+                    for [r, g, b] in palette.colors {
+                        println!("@colour {r:02X}{g:02X}{b:02X}");
+                    }
+                }
             } else {
                 load_stl(&mut p.model, path, None, 80)?;
             }
@@ -327,4 +343,24 @@ fn hostile_and_unusual_packages() {
     let p = read("bbs", &[a, b, ("3D/_rels/3dmodel.model.rels", many), ("3D/Sub.model", sub)]).unwrap();
     assert_eq!(p.model.objects.len(), 1);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn assembly_paint_matches_reference() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/");
+    for (name, expected) in [
+        ("vertices.obj", include_str!("fixtures/vertices.txt")),
+        ("material.obj", include_str!("fixtures/material.txt")),
+    ] {
+        let mut p = Project::default();
+        let info = load_obj(&mut p.model, &folder.join(name), None).unwrap();
+        let mut palette = ObjPalette::default();
+        assert!(palette.paint(&mut p.model.objects[0], &info).unwrap());
+        let mut actual = String::new();
+        for [r, g, b] in palette.colors {
+            writeln!(actual, "@colour {r:02X}{g:02X}{b:02X}").unwrap();
+        }
+        actual.push_str(&dump(&p).replace(folder.to_str().unwrap(), ""));
+        assert_eq!(actual, expected);
+    }
 }

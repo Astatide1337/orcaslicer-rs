@@ -1,0 +1,5 @@
+["save","Lab",["Printer Z","Printer A","Printer A"],"lab.invalid"]
+["select","Lab"]
+["select","Lab * Printer Z"]
+["save","Bench",["Printer Z","Printer A"],"bench.invalid","Lab"]
+["delete","Bench"]
