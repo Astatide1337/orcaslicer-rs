@@ -26,3 +26,4 @@ jobs:
       - run: cargo test --workspace --release
       - run: cargo build --release -p orca-hosts --example host_replay
       - run: python3 oracle/hosts/compare.py --rust target/release/examples/host_replay --tls
+      - run: python3 oracle/hosts/compare.py --rust target/release/examples/host_replay --fixtures oracle/hosts/fixtures-flashforge.json

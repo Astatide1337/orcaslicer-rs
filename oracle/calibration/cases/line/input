@@ -1,0 +1,6 @@
+1 0 0.018 0.002 1 1 20 60 25 65 mzv
+gcode_flavor=klipper
+printable_area=0x0,240x0,240x240,0x240
+nozzle_diameter=0.4
+filament_max_volumetric_speed=12
+filament_flow_ratio=1

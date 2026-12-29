@@ -12,7 +12,7 @@ fn selects_the_host_and_web_ui_from_a_printer_config() {
     assert_eq!(from_config(&config, "en_US").unwrap().name(), "OctoPrint");
     config.insert("host_type", Value::Enum(PrintHostType::Moonraker.to_i32()));
     assert_eq!(from_config(&config, "en_US").unwrap().name(), "Moonraker");
-    config.insert("host_type", Value::Enum(PrintHostType::UltiMaker.to_i32()));
+    config.insert("host_type", Value::Enum(999));
     assert!(from_config(&config, "en_US").is_err());
     config.insert("printer_technology", Value::Enum(PrinterTechnology::Sla.to_i32()));
     assert_eq!(from_config(&config, "en_US").unwrap().name(), "SL1Host");

@@ -5,10 +5,12 @@ mod dialog;
 mod fields;
 mod filaments;
 mod job;
+mod preview;
 mod profiles;
 mod render;
 mod rules;
 mod scene;
+mod send;
 mod settings;
 mod sidebar;
 mod update;
@@ -78,6 +80,8 @@ struct App {
     previous_fit: Option<f64>,
     tool: Tool,
     dark: bool,
+    printers: send::Printers,
+    preview: preview::Tab,
     home: bool,
     keys: bool,
     focus_path: bool,
@@ -113,6 +117,8 @@ impl App {
             previous_fit: None,
             tool: Tool::Move,
             dark: false,
+            printers: Default::default(),
+            preview: Default::default(),
             home: false,
             keys: false,
             focus_path: false,
@@ -135,9 +141,21 @@ impl App {
         Some(Image::new(self.icons[name].clone()).fit_to_exact_size(Vec2::splat(21.)))
     }
     fn load(&mut self, path: &Path) {
+        let name = path.to_string_lossy().to_ascii_lowercase();
+        if name.ends_with(".gcode") || name.ends_with(".gcode.3mf") {
+            match self.preview.open(path) {
+                Ok(()) => {
+                    self.home = false;
+                    self.message.clear();
+                }
+                Err(e) => self.message = e,
+            }
+            return;
+        }
         match self.editor.load(path) {
             Ok(()) => {
                 self.home = false;
+                self.preview.leave_file();
                 self.fit = true;
                 self.message.clear();
                 if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("3mf"))
@@ -150,6 +168,20 @@ impl App {
         }
     }
     fn enabled(&self, id: &str) -> bool {
+        if id == "print_plate" {
+            return self.can_send();
+        }
+        if id == "print_host_queue" {
+            return true;
+        }
+        if self.preview.external()
+            && matches!(id, "slice_plate" | "export_sliced_file" | "save_project" | "save_project_as")
+        {
+            return false;
+        }
+        if self.preview.active && self.editor.enabled(id) && !matches!(id, "new_project" | "undo" | "redo") {
+            return false;
+        }
         if id == "slice_plate" {
             return self.job.is_none() && !self.editor.scene.model.objects.is_empty();
         }
@@ -167,6 +199,8 @@ impl App {
     }
     fn action(&mut self, id: &'static str, ctx: &Context) {
         match id {
+            "print_host_queue" => self.queue(),
+            "print_plate" => self.print(),
             "quit" => ctx.send_viewport_cmd(ViewportCommand::Close),
             "search" => {
                 self.home = false;
@@ -205,6 +239,7 @@ impl App {
                     Ok(()) => {
                         self.fit |= current != self.editor.scene.current || matches!(id, "new_project" | "arrange");
                         self.home = false;
+                        self.preview.leave_file();
                         self.message.clear();
                         if matches!(id, "undo" | "redo" | "new_project")
                             && let Err(e) = self.settings.project(&self.root, &mut self.editor.scene)
@@ -245,6 +280,8 @@ impl App {
                         "save_project",
                         "save_project_as",
                         "export_sliced_file",
+                        "print_plate",
+                        "print_host_queue",
                         "quit",
                     ],
                 );
@@ -300,7 +337,13 @@ impl App {
                         .filter_map(|l| l.split_once('\t'))
                         .filter(|(n, _)| !matches!(*n, "Design" | "Multi-device" | "Device (Web)")),
                 ) {
-                    let active = if self.home { "Home" } else { "Prepare" };
+                    let active = if self.home {
+                        "Home"
+                    } else if self.preview.active {
+                        "Preview"
+                    } else {
+                        "Prepare"
+                    };
                     let mut b = Button::opt_image_and_text(
                         self.icon(icon),
                         Some(RichText::new(self.tr(name)).color(Color32::WHITE).size(15.).into()),
@@ -310,8 +353,13 @@ impl App {
                     if name == active {
                         b = b.fill(ui.visuals().selection.bg_fill);
                     }
-                    if ui.add_enabled(matches!(name, "Home" | "Prepare"), b).clicked() {
+                    if ui.add_enabled(matches!(name, "Home" | "Prepare" | "Preview" | "Device"), b).clicked() {
+                        if name == "Device" {
+                            self.device(ctx);
+                            continue;
+                        }
                         self.home = name == "Home";
+                        self.preview.active = name == "Preview";
                     }
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -330,6 +378,7 @@ impl App {
                             self.action(id, ctx);
                         }
                     }
+                    self.printer_buttons(ui);
                 });
             });
         });
@@ -529,6 +578,12 @@ impl App {
                     match result {
                         Ok(output) => {
                             self.message = format!("Slicing completed. {}", output.warnings);
+                            if !self.preview.external() {
+                                self.home = false;
+                                if let Err(e) = self.preview.sliced(&output, &self.editor) {
+                                    self.message = e;
+                                }
+                            }
                             self.output = Some((job.revision, output));
                         }
                         Err(e) => self.message = e,
@@ -567,6 +622,9 @@ impl App {
             && self.dialog.is_none()
             && !self.keys
         {
+            if !self.home && ctx.input(|i| i.key_pressed(Key::Tab)) {
+                self.preview.active = !self.preview.active;
+            }
             for (id, _, chord) in shortcuts().filter(|r| !r.2.is_empty()) {
                 if !self.enabled(id) {
                     continue;
@@ -586,6 +644,7 @@ impl App {
             }
         }
         self.poll_job();
+        self.printer_ui(ctx);
         self.top(ctx);
         if let Some(job) = &self.job {
             TopBottomPanel::bottom("progress").show(ctx, |ui| {
@@ -606,7 +665,7 @@ impl App {
                 });
             });
         }
-        if !self.home {
+        if !self.home && !self.preview.active {
             self.side(ctx);
         }
         CentralPanel::default().show(ctx, |ui| {
@@ -620,6 +679,8 @@ impl App {
                         }
                     }
                 });
+            } else if self.preview.active {
+                self.show_preview(ui, rs);
             } else {
                 self.canvas(ui, rs);
             }
