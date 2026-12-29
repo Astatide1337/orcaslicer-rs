@@ -3,6 +3,7 @@
 #include <nanosvg/nanosvg.h>
 #include "SLAPrint.hpp"
 #include "Model.hpp"
+#include "Format/SL1.hpp"
 #include <fstream>
 #include <iomanip>
 #include <tbb/global_control.h>
@@ -23,6 +24,18 @@ static void polygons(std::ostream &out, const ExPolygons &polys) {
 
 int main(int argc, char **argv) {
     tbb::global_control threads(tbb::global_control::max_allowed_parallelism, atoi(argv[1]));
+    if (argc == 3) {
+        DynamicPrintConfig imported;
+        indexed_triangle_set mesh;
+        import_sla_archive(argv[2], Vec2i32{2,2}, mesh, imported);
+        if (mesh.vertices.empty() || mesh.indices.empty()) return 4;
+        std::cout << std::hexfloat;
+        for (const auto &v : mesh.vertices) std::cout << v.x() << ' ' << v.y() << ' ' << v.z() << '\n';
+        for (const auto &f : mesh.indices) std::cout << f.x() << ' ' << f.y() << ' ' << f.z() << '\n';
+        for (const auto &key : imported.keys())
+            std::cout << key << " = " << imported.opt_serialize(key) << '\n';
+        return 0;
+    }
     std::ofstream input(argv[2]), answer(argv[3]);
     input << std::setprecision(17);
     double x, y, z;
@@ -41,9 +54,16 @@ int main(int argc, char **argv) {
         cfg.set_deserialize_strict("initial_exposure_time", initial);
         cfg.set_deserialize_strict("exposure_time", normal);
         cfg.set_deserialize_strict("faded_layers", fade);
+        if (argc == 5) {
+            cfg.set_deserialize_strict("display_pixels_x", "320");
+            cfg.set_deserialize_strict("display_pixels_y", "180");
+        }
+        SL1Archive archive;
         SLAPrint print;
+        if (argc == 5) print.set_printer(&archive);
         print.apply(model,cfg);
         print.process();
+        if (argc == 5) archive.export_print(argv[4], print, "Resin");
         const auto &p = print.printer_config();
         input << p.display_width.getFloat() << ' ' << p.display_height.getFloat() << ' '
               << p.area_fill.getFloat() << ' ' << p.fast_tilt_time.getFloat() << ' ' << p.slow_tilt_time.getFloat()

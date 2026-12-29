@@ -1,4 +1,6 @@
 """Compare the original merge step in isolation, including random support slices."""
+from zipfile import ZipFile
+import re
 import os
 from pathlib import Path
 import random
@@ -56,3 +58,29 @@ for start in range(0, count, 8):
         for name, data in zip(("jobs", "stats"), pair):
             Path(f"crates/sla/tests/{name}.txt").write_bytes(b"".join(data.splitlines(True)[:2]))
 print(f"{count} jobs, seed {seed}: merged polygons, layer counts, material and times identical")
+
+# The original embeds wall time in config.ini. Give Rust that creation instant,
+# then compare every entry in order, including both INIs and compressed PNGs.
+
+for i, case in enumerate(jobs[:16]):
+    suffix = ".sl1s" if i % 2 else ".sl1"
+    original, rust = (work / (name + suffix) for name in ("original", "rust"))
+    command = ["taskset", "-c", str(cpus[0]), work / "job", "1"]
+    subprocess.run([*command, work / "input", work / "answer", original],
+                   input=case, text=True, check=True, timeout=60)
+    data = (work / "input").read_bytes()
+    with ZipFile(original) as source:
+        timestamp = re.search(rb"fileCreationTimestamp = (.*)", source.read("config.ini"))[1].decode()
+        subprocess.run([replay, original, timestamp, rust], input=data, check=True)
+        with ZipFile(rust) as result:
+            if source.namelist() != result.namelist():
+                raise SystemExit(f"archive {i}: different entries")
+            for name in source.namelist():
+                if source.read(name) != result.read(name):
+                    raise SystemExit(f"archive {i}: different {name}")
+    if subprocess.check_output([*command, original]) != subprocess.check_output([*command, rust]):
+        raise SystemExit(f"archive {i}: original importer returned different profiles or meshes")
+    if i == 0 and "generate" in sys.argv:
+        Path("crates/sla/tests/original.sl1").write_bytes(original.read_bytes())
+        Path("crates/sla/tests/original.txt").write_bytes(data)
+print(f"{min(count,16)} archives: every entry identical, C++ imported profiles and meshes identical")
