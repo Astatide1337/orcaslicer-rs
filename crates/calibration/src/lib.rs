@@ -47,6 +47,7 @@ impl Default for Params {
 }
 
 pub mod dialog;
+pub mod flow;
 mod model;
 mod setup;
 pub use setup::*;
@@ -55,7 +56,8 @@ pub struct Project {
     pub model: orca_model::Model,
     /// Merged printer, process and filament presets after Plater's edits.
     pub settings: orca_config::DynamicConfig,
-    pub mode: Mode,
+    /// Flow projects use ordinary slicing, with no per-layer calibration.
+    pub mode: Option<Mode>,
     pub params: Params,
 }
 

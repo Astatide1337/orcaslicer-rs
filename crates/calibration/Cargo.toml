@@ -15,3 +15,4 @@ orca-mesh.workspace = true
 orca-geometry.workspace = true
 orca-toolpath = { path = "../toolpath" }
 flate2 = "1"
+orca-project = { path = "../project" }

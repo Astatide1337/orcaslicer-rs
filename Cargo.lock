@@ -389,6 +389,7 @@ dependencies = [
  "orca-geometry",
  "orca-mesh",
  "orca-model",
+ "orca-project",
  "orca-toolpath",
 ]
 

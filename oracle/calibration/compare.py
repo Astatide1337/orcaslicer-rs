@@ -14,22 +14,27 @@ work = Path(sys.argv[1]).resolve()
 seed, count = map(int, sys.argv[2:4])
 os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[:2])
 modes = {3: "tower_with_seam", 6: "temperature_tower", 7: "SpeedTestStructure",
-         8: "vfa", 9: "retraction_tower", 10: "fast_tower_test", 11: "fast_tower_test", 12: "SCV-V2"}
+         8: "vfa", 9: "retraction_tower", 10: "fast_tower_test", 11: "fast_tower_test", 12: "SCV-V2", 1: "pressure_advance_test"}
 
 
-def generate(r, mode):
+flow_models = ["flowrate-test-pass1", "flowrate-test-pass2", "Orca-LinearFlow", "Orca-LinearFlow_fine"]
+
+
+def generate(r, mode, flow=None):
     test = 2 if mode == 12 else int(mode >= 10)
+    if flow is not None:
+        test = flow
     width = r.choice([180, 220, 250, 300])
     nozzle = r.choice([0.4, 0.6])
     flavor = r.choice(["klipper", "marlin2"])
     jd = 0.02 if flavor == "marlin2" and r.randrange(2) else 0
     start = r.randrange(2, 6)
-    ranges = {3: (0, start / 100, 0.01), 6: (210 + start * 5, 205 + start * 5, 5),
+    ranges = {5: (0, 1, 0.1), 1: (0, start / 100, 0.002), 3: (0, start / 100, 0.01), 6: (210 + start * 5, 205 + start * 5, 5),
               7: (start, start + 2, 1), 8: (start * 10, start * 10 + 10, 10),
               9: (0, start / 10, 0.1), 10: (start / 100, 1, 0.1), 11: (0, start / 10, 0.1),
               12: (0, 0.2 if jd else start * 2, 0.1)}
     a, b, step = ranges[mode]
-    return f"""{mode} {a} {b} {step} {test} {r.randrange(2)} 20 60 25 65 mzv
+    return f"""{mode} {a} {b} {step} {r.randrange(2) if mode == 1 else test} {r.randrange(2)} 20 60 25 65 mzv
 gcode_flavor={flavor}
 layer_change_gcode=G92 E0
 machine_max_junction_deviation={jd}
@@ -53,12 +58,15 @@ def compare(case, mode, request):
     case.mkdir(exist_ok=True)
     source = case / "input"
     source.write_text(request)
-    model = next(root.glob(f"*/{modes[mode]}.drc"))
+    if mode == 5:
+        model = root / "filament_flow" / (flow_models[int(request.split()[4])] + ".3mf")
+    else:
+        model = next(root.glob(f"*/{modes[mode]}.drc"))
     for name, cmd in [("cpp", [work / "original", source, model]),
                       ("rust", ["target/release/examples/calibration_replay", source])]:
         with (case / (name + ".log")).open("w") as log:
             subprocess.run([*cmd, case / name, case / (name + ".gcode"), root.parent], check=True,
-                           stdout=log, stderr=log, timeout=120)
+                           stdout=log, stderr=log, timeout=120, env=dict(os.environ, TMPDIR=str(case)))
     setup = (case / "cpp").read_bytes() == (case / "rust").read_bytes()
     equal = gcode(case / "cpp.gcode") == gcode(case / "rust.gcode")
     print(case.name, "setup", setup, "G-code", equal, flush=True)
@@ -68,11 +76,11 @@ def compare(case, mode, request):
 passed = 0
 for s in range(seed, seed + count):
     rng = random.Random(s)
-    for mode in modes:
-        directory = work / f"{s}-{mode}"
+    for mode, flow in [(m, None) for m in modes] + [(5, i) for i in range(4)]:
+        directory = work / (f"{s}-{mode}" if flow is None else f"{s}-flow{flow}")
         try:
-            passed += compare(directory, mode, generate(rng, mode))
+            passed += compare(directory, mode, generate(rng, mode, flow))
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
             print(directory.name, e, flush=True)
-print(f"{passed}/{count*len(modes)} setup and G-code identical except export timestamp")
-sys.exit(passed != count*len(modes))
+print(f"{passed}/{count*(len(modes)+4)} setup and G-code identical except export timestamp")
+sys.exit(passed != count*(len(modes)+4))

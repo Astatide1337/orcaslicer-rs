@@ -13,12 +13,14 @@ int main(int argc, char **argv) {
     tbb::global_control limit(tbb::global_control::max_allowed_parallelism, 2);
     DynamicPrintConfig c = DynamicPrintConfig::full_print_config();
     set_resources_dir(argv[5]);
+    set_temporary_dir(getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
     std::ifstream in(argv[1]);
     Calib_Params params;
     int mode;
     in >> mode >> params.start >> params.end >> params.step >> params.test_model >> params.nozzle_based_resize
        >> params.freqStartX >> params.freqEndX >> params.freqStartY >> params.freqEndY >> params.shaper_type;
     params.mode = CalibMode(mode);
+    params.print_numbers = params.mode == CalibMode::Calib_PA_Line && params.test_model == 1;
     std::string line;
     while (getline(in, line)) if (!line.empty()) {
         size_t pos = line.find('=');
@@ -27,14 +29,21 @@ int main(int argc, char **argv) {
     auto before = c;
     auto *printer_config = &c, *print_config = &c, *filament_config = &c;
     Model m;
-    if (!load_drc(argv[2], &m)) return 1;
-    auto model = [&]() -> Model& {return m;};
+    const auto center = get_extents(c.option<ConfigOptionPoints>("printable_area")->values).center();
+    if (params.mode == CalibMode::Calib_Flow_Rate) {
+        m = Model::read_from_file(argv[2], nullptr, nullptr, LoadStrategy::LoadModel | LoadStrategy::AddDefaultInstances);
+        for (auto *obj: m.objects) obj->ensure_on_bed();
+        m.center_instances_around_point(center);
+    } else {
+        if (!load_drc(argv[2], &m)) return 1;
+
     auto *o = m.objects.front();
     o->center_around_origin();
     o->add_instance();
-    const auto center = get_extents(c.option<ConfigOptionPoints>("printable_area")->values).center();
     o->translate_instances(Vec3d(center.x(),center.y(),0));
     o->ensure_on_bed();
+    }
+    auto model = [&]() -> Model& {return m;};
     auto cut_horizontal = [&](int i, int j, double z, ModelObjectCutAttributes flags) {
         auto *object = m.objects[i];
         const Vec3d offset = object->instances[j]->get_offset();
@@ -53,10 +62,11 @@ int main(int argc, char **argv) {
             c.option<ConfigOptionFloats>("filament_max_volumetric_speed")->values[0] / Flow(width,height,nozzle).mm3_per_mm();
     };
 #include "setup.hpp"
-    o = m.objects.front();
+
     std::ofstream out(argv[3], std::ios::binary);
     auto write = [&](auto x) {out.write(reinterpret_cast<char*>(&x),sizeof x);};
     for (double v : {params.start,params.end,params.step,params.vfa_layer_height}) write(v);
+    for(auto *o: m.objects) {
     for (auto t : {o->instances.front()->get_matrix(),o->volumes.front()->get_matrix()})
         for(int i=0;i<3;i++) for(int j=0;j<4;j++) write(t(i,j));
     auto &mesh = o->volumes.front()->mesh().its;
@@ -71,10 +81,11 @@ int main(int argc, char **argv) {
     };
     dump(c,c.diff(before));
     dump(o->config.get(),o->config.get().keys());
+    }
     out.close();
     Print print;
     print.apply(m,c);
-    print.set_calib_params(params);
+    if (params.mode != CalibMode::Calib_Flow_Rate) print.set_calib_params(params);
     print.set_status_silent();
     auto error = print.validate();
     if (!error.string.empty()) throw std::runtime_error(error.string);

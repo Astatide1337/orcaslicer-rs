@@ -1,0 +1,13 @@
+3 0 0.02 0.01 0 0 20 60 25 65 mzv
+gcode_flavor=klipper
+layer_change_gcode=G92 E0
+machine_max_junction_deviation=0
+printable_area=0x0,300x0,300x300,0x300
+nozzle_diameter=0.4
+max_layer_height=0.30000000000000004
+machine_max_speed_x=177
+machine_max_speed_y=236
+filament_max_volumetric_speed=19
+filament_flow_ratio=1.03
+filament_density=1.27
+nozzle_temperature=204

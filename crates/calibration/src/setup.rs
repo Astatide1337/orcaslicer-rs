@@ -10,7 +10,7 @@ use orca_config::{
 use orca_geometry::EPSILON;
 use orca_toolpath::{Flow, FlowRole};
 
-fn set(c: &mut Config, items: &[(&str, &str)]) -> Result<()> {
+pub(crate) fn set(c: &mut Config, items: &[(&str, &str)]) -> Result<()> {
     let mut ctx = SubstitutionContext::new(SubstitutionRule::Disable);
     for &(k, v) in items {
         c.set_deserialize(k, v, &mut ctx).map_err(|e| e.to_string())?;
@@ -18,7 +18,7 @@ fn set(c: &mut Config, items: &[(&str, &str)]) -> Result<()> {
     Ok(())
 }
 
-fn first(c: &Config, k: &str) -> Result<f64> {
+pub(crate) fn first(c: &Config, k: &str) -> Result<f64> {
     c.floats(k).and_then(|v| v.first()).copied().ok_or_else(|| format!("Missing {k}"))
 }
 fn fill(c: &mut Config, k: &str, x: f64) {
@@ -327,7 +327,7 @@ pub fn prepare(mode: Mode, presets: &Config, mut p: Params) -> Result<Project> {
             brim(&mut o.config, "outer_only", 3.)?;
         }
     }
-    Ok(Project { model, settings, mode, params: p })
+    Ok(Project { model, settings, mode: Some(mode), params: p })
 }
 
 macro_rules! commands {
