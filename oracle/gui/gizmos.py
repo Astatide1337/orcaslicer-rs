@@ -115,3 +115,11 @@ if ('abs(m_parent.get_explosion_ratio() - 1.0f) < 1e-2 && selection.volumes_coun
         or '##ratio_slider", &m_explosion_ratio, 1.0f, 3.0f' not in canvas):
     sys.exit("Assembly view controls or volume translation changed")
 print('Assembly ratio, measurement activation and local translation checked')
+texture = (src/'GLGizmoTextureDisplacement.cpp').read_text()
+job = (gui/'Jobs/TextureDisplacementBakeJob.cpp').read_text()
+if ('m_imgui->disabled_begin(!has_color)' not in texture
+        or 'bbl_checkbox(_L("Colors"), color_enabled)' not in texture
+        or 'if (is_mixed == nullptr || i >= is_mixed->values.size() || !is_mixed->values[i])' not in texture
+        or 'selector.set_facet(int(t), EnforcerBlockerType(filament_of[entry - 1] + 1))' not in job):
+    sys.exit("Texture color availability, physical palette or face assignment changed")
+print('Texture color availability, physical palette and one-based mask assignment checked')

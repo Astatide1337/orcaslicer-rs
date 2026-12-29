@@ -654,6 +654,10 @@ Keep displacement masks indexed by the original slot even when intermediate
 layers are empty. Bake loaded layers in slot order. Only clear those masks
 after displacement, leaving unused mask channels intact. Edge smoothing is
 per layer, while the final smoothing passes and border policy are shared.
+When Colors is checked, evaluate the C++ palette cube lazily at the same
+cell centers. Preserve the original filament indices when excluding mixed
+slots. A zero bake entry preserves the face and all its paint subdivisions.
+Automatic creation of mixed filaments remains open.
 
 Use the nearest mesh hit in object coordinates for brim ear dragging. Keep
 the original local Z and radius, and commit the cached XY once on release.

@@ -72,3 +72,7 @@ test = true
 [[example]]
 name = "surface_replay"
 test = true
+
+[[example]]
+name = "palette_replay"
+test = true
