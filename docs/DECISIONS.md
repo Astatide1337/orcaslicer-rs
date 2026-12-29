@@ -325,6 +325,28 @@ and Russian lookups. Use the pinned catalogues' integer plural rules.
 Keep locale-sensitive scalar editing in the window. As in the original
 CLI without a GUI translation callback, slicing messages and G-code stay
 in their source language. Translate complete messages at display time.
+
+### Desktop configuration and recovery
+
+Use the existing presets AppConfig reader. A malformed configuration fails
+startup unless Windows has a valid checksummed backup. Keep the main
+configuration and backup writes inside a file lock. Desktop resolves the
+data directory once and owns the window's AppConfig. Re-read under the
+same lock, apply changed preferences and recent paths, then export any
+pending selection into that copy before replacing the file. As in AppConfig.cpp,
+a wrong checksum alone permits a manually edited settings file.
+
+The Rust desktop sends escaped argument lists through a private data-directory
+mailbox. It does not interoperate with wxWidgets instance discovery. Only
+the owning window writes the recovery project. The archive is a snapshot
+of the supported 3MF fields, not a complete upstream recovery directory.
+
+Deep links require confirmation and HTTPS on a supported provider domain.
+Reject credentials and redirects. This narrows Downloader.cpp, where the
+subdomain helper is not applied to every download. Version checks are manual
+and omit the updater signature and machine identifier. The test server is
+restricted to loopback.
+
 ### Desktop print hosts
 
 Device opens the configured HTTP(S) page in the system browser. The original embeds
