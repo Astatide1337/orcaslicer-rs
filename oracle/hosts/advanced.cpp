@@ -3,7 +3,11 @@
 #include "slic3r/Utils/CrealityPrint.hpp"
 #include "slic3r/Utils/Flashforge.hpp"
 #include "slic3r/Utils/ElegooLink.hpp"
+// Expose the pinned start method to bypass libcurl's crashing DSF upload.
+#define private public
 #include "slic3r/Utils/UltiMaker.hpp"
+#undef private
+#include "slic3r/Utils/Duet.hpp"
 #include "stubs/slic3r/GUI/GUI_App.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include <wx/arrstr.h>
@@ -64,10 +68,12 @@ int main(int argc, char **argv)
     std::unique_ptr<Slic3r::PrintHost> host;
     if (kind == "creality")
         host = std::make_unique<Slic3r::CrealityPrint>(&config);
-    else if (kind == "flashforge-legacy")
+    else if (kind == "flashforge-legacy" || kind == "flashforge")
         host = std::make_unique<Slic3r::Flashforge>(&config);
     else if (kind.rfind("elegoo", 0) == 0)
         host = std::make_unique<Slic3r::ElegooLink>(&config);
+    else if (kind == "duet")
+        host = std::make_unique<Slic3r::Duet>(&config);
     else if (kind == "ultimaker")
         host = std::make_unique<Slic3r::UltiMaker>(&config);
     else if (kind == "prusalink-digest")
@@ -79,7 +85,41 @@ int main(int argc, char **argv)
     result["events"] = nlohmann::json::array();
     result["storages"] = nlohmann::json::array();
     std::string operation = argv[4];
-    if (operation == "test" || operation == "timeout") {
+    if (operation == "dsf-start") {
+        wxString message;
+        result["ok"] = static_cast<Slic3r::UltiMaker&>(*host).start_print(
+            message, argv[6], Slic3r::UltiMaker::ConnectionType::dsf);
+        if (!result["ok"].get<bool>())
+            result["events"].push_back({"error", Slic3r::GUI::into_u8(message)});
+    } else if (operation == "discover") {
+        wxString error;
+        std::vector<Slic3r::FlashforgeDiscoveredPrinter> printers;
+        result["ok"] = Slic3r::Flashforge::discover_printers(printers, error, 250, 100, 3);
+        result["list"] = nlohmann::json::array();
+        for (const auto &printer : printers)
+            result["list"].push_back({printer.name, printer.serial_number, printer.ip_address});
+        if (!result["ok"].get<bool>())
+            result["events"].push_back({"error", Slic3r::GUI::into_u8(error)});
+    } else if (operation == "pair") {
+        wxString message = "generate_auth_creds";
+        result["ok"] = host->test(message);
+        result["events"].push_back({result["ok"].get<bool>() ? "pairing" : "error", Slic3r::GUI::into_u8(message)});
+    } else if (operation == "boxes") {
+        bool no_cfs = false;
+        const auto reply = static_cast<Slic3r::CrealityPrint&>(*host).query_boxes_info(&no_cfs);
+        result["ok"] = true;
+        result["list"] = {reply, no_cfs ? "true" : "false"};
+    } else if (operation == "materials") {
+        std::vector<Slic3r::FlashforgeMaterialSlot> slots;
+        bool station = false;
+        wxString message;
+        result["ok"] = static_cast<Slic3r::Flashforge&>(*host).fetch_material_slots(slots, &station, message);
+        result["list"] = nlohmann::json::array({station});
+        for (const auto &slot : slots)
+            result["list"].push_back({slot.slot_id, slot.has_filament, slot.material_name, slot.material_color});
+        if (!result["ok"].get<bool>())
+            result["events"].push_back({"error", Slic3r::GUI::into_u8(message)});
+    } else if (operation == "test" || operation == "timeout") {
         wxString message;
         result["ok"] = host->test(message);
         if (!result["ok"].get<bool>())

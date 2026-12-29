@@ -2185,6 +2185,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-cloud"
+version = "2.5.5"
+dependencies = [
+ "base64",
+ "ring",
+ "semver",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "orca-config"
 version = "2.5.5"
 dependencies = [
@@ -2196,12 +2211,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-device"
+version = "2.5.5"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "orca-edit"
 version = "2.5.5"
 dependencies = [
  "orca-geometry",
  "orca-mesh",
  "orca-model",
+ "orca-project",
+ "png 0.18.1",
+ "ttf-parser",
+ "usvg",
 ]
 
 [[package]]
@@ -2290,8 +2317,10 @@ dependencies = [
  "orca-arrange",
  "orca-calibration",
  "orca-config",
+ "orca-edit",
  "orca-export",
  "orca-gcode-viewer",
+ "orca-geometry",
  "orca-hosts",
  "orca-i18n",
  "orca-mesh",
@@ -2326,6 +2355,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "socket2",
+ "tempfile",
  "tungstenite",
  "ureq",
  "url",
@@ -2421,6 +2451,7 @@ dependencies = [
  "stepmesh",
  "usvg",
  "zip",
+ "zune-jpeg",
 ]
 
 [[package]]

@@ -185,3 +185,14 @@ names = re.findall(r'\(View::(\w+), "(\w+)"\)', preview)
 if not cpp_views or cpp_views != [(key, view) for view, key in names]:
     sys.exit('Saved preview view types differ')
 print('Slider dimensions, scale, thumb radius, brand, both canvas colours and', len(names), 'saved view names matched')
+
+# Check camera/handle constants at their original call sites.
+move = (gui / 'Gizmos/GLGizmoMove.cpp').read_text()
+viewport = (out / 'viewport.rs').read_text()
+cpp_margin = float(re.search(r'DefaultCameraZoomToPlateMarginFactor = ([0-9.]+);', canvas)[1])
+rs_margin = float(re.search(r'fit_box\(size, span, ([0-9.]+)\)', viewport)[1])
+cpp_gap = float(re.search(r'space_size\s*=\s*([0-9.]+)f\s*\*\s*INV_ZOOM', move)[1])
+rs_gap = float(re.search(r'\+ ([0-9.]+) / cam.zoom as f32', viewport)[1])
+if (cpp_margin, cpp_gap) != (rs_margin, rs_gap):
+    sys.exit('Prepare camera margin or move handle spacing differs')
+print('Plate zoom margin and move handle spacing matched')

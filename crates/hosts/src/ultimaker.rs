@@ -35,6 +35,22 @@ impl UltiMaker {
         Ok(DigestCredentials { username: field("id")?, password: field("key")? })
     }
 
+    /// Starts a file that is already staged on a Duet Software Framework target.
+    pub fn start_dsf_print(&self, filename: &str) -> Result<()> {
+        self.start_dsf(&http::agent(&self.connection)?, filename)
+    }
+
+    fn start_dsf(&self, agent: &ureq::Agent, filename: &str) -> Result<()> {
+        check_command_filename(filename)?;
+        let request = agent
+            .post(&format!("{}machine/code", self.base()))
+            .set("Content-Type", "application/x-www-form-urlencoded");
+        let code = format!("M32 \"0:/gcodes/{filename}\"");
+        let request = self.credentials.probe(request, |algorithm| algorithm.entity(code.as_bytes()))?;
+        http::response(request.send_bytes(code.as_bytes()))?;
+        Ok(())
+    }
+
     fn base(&self) -> String {
         if self.host().starts_with("http") && self.host().ends_with('/') {
             self.host().into()
@@ -46,6 +62,13 @@ impl UltiMaker {
     fn get(&self, agent: &ureq::Agent, path: &str) -> Result<http::Response> {
         http::response(self.credentials.call(agent.get(path))?)
     }
+}
+
+fn check_command_filename(filename: &str) -> Result<()> {
+    if filename.contains(['"', '\\', '\r', '\n', '\0']) {
+        return Err(http::error("The filename contains an invalid G-code character."));
+    }
+    Ok(())
 }
 
 fn griffin(source: &[u8]) -> Vec<u8> {
@@ -170,16 +193,10 @@ impl PrintHost for UltiMaker {
                 return Err(http::error("Unknown error occurred"));
             }
             if upload.action == PostUploadAction::StartPrint {
-                if upload.destination.contains(['"', '\\', '\r', '\n', '\0']) {
-                    return Err(http::error("The filename contains an invalid G-code character."));
-                }
                 if dsf {
-                    let request = agent
-                        .post(&format!("{base}machine/code"))
-                        .set("Content-Type", "application/x-www-form-urlencoded");
-                    let request = self.credentials.probe(request)?;
-                    http::response(request.send_bytes(format!("M32 \"0:/gcodes/{}\"", upload.destination).as_bytes()))?;
+                    self.start_dsf(&agent, &upload.destination)?;
                 } else {
+                    check_command_filename(&upload.destination)?;
                     self.get(&agent, &format!("{base}rr_gcode?gcode=M32%20\"0:/gcodes/{encoded}\""))?;
                 }
             }

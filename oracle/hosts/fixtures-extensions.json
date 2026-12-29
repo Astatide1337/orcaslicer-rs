@@ -1,0 +1,493 @@
+[
+  [
+    {
+      "host": "prusalink-digest",
+      "operation": "test",
+      "digest": true,
+      "qop": "auth-int",
+      "replies": [
+        [
+          401,
+          "credentials required"
+        ],
+        [
+          200,
+          "{\"api\":\"1\",\"text\":\"PrusaLink\"}"
+        ]
+      ],
+      "label": "Prusa Digest auth-int"
+    },
+    {
+      "result": {
+        "events": [],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "GET",
+          "/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ],
+        [
+          "GET",
+          "/api/version",
+          {
+            "host": "127.0.0.1:<port>",
+            "authorization": {
+              "username": "mock-user",
+              "realm": "mock-printer",
+              "nonce": "orcaslicer-mock-nonce",
+              "uri": "/api/version",
+              "qop": "auth-int",
+              "nc": "00000001",
+              "algorithm": "MD5"
+            },
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*"
+          },
+          ""
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "ultimaker",
+      "operation": "pair",
+      "replies": [
+        [
+          200,
+          "{\"id\": \"0CCC10AACC\", \"key\": \"mock-key\"}"
+        ]
+      ],
+      "label": "UltiMaker pairing"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "pairing",
+            "Username: 0CCC10AACC  Password: mock-key"
+          ]
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "POST",
+          "/api/v1/auth/request",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-length": "473",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImFwcGxpY2F0aW9uIg0KQ29udGVudC1UeXBlOiBtdWx0aXBhcnQvZm9ybS1kYXRhDQoNCk9yY2FTbGljZXINCi0tPGJvdW5kYXJ5Pg0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJ1c2VyIg0KQ29udGVudC1UeXBlOiBtdWx0aXBhcnQvZm9ybS1kYXRhDQoNCk9yY2FTbGljZXINCi0tPGJvdW5kYXJ5Pg0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJPcmNhU2xpY2VyIg0KQ29udGVudC1UeXBlOiBtdWx0aXBhcnQvZm9ybS1kYXRhDQoNCk9yY2FTbGljZXINCi0tPGJvdW5kYXJ5Pi0tDQo="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "ultimaker",
+      "operation": "pair",
+      "replies": [
+        [
+          400,
+          "{}"
+        ]
+      ],
+      "label": "UltiMaker pairing rejected"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "error",
+            "Error generating credentials! See the log for details."
+          ]
+        ],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "POST",
+          "/api/v1/auth/request",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-length": "473",
+            "content-type": "multipart/form-data; boundary=<boundary>"
+          },
+          "LS08Ym91bmRhcnk+DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImFwcGxpY2F0aW9uIg0KQ29udGVudC1UeXBlOiBtdWx0aXBhcnQvZm9ybS1kYXRhDQoNCk9yY2FTbGljZXINCi0tPGJvdW5kYXJ5Pg0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJ1c2VyIg0KQ29udGVudC1UeXBlOiBtdWx0aXBhcnQvZm9ybS1kYXRhDQoNCk9yY2FTbGljZXINCi0tPGJvdW5kYXJ5Pg0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJPcmNhU2xpY2VyIg0KQ29udGVudC1UeXBlOiBtdWx0aXBhcnQvZm9ybS1kYXRhDQoNCk9yY2FTbGljZXINCi0tPGJvdW5kYXJ5Pi0tDQo="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "flashforge",
+      "operation": "discover",
+      "replies": [],
+      "udp": [
+        [
+          "00"
+        ],
+        [
+          "202046c3ad6c61202000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003043434331304141434300000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        ]
+      ],
+      "label": "Flashforge discovery retries"
+    },
+    {
+      "result": {
+        "events": [],
+        "list": [
+          [
+            "Fíla",
+            "0CCC10AACC",
+            "127.0.0.1"
+          ]
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "udp",
+          "7777772e757372226536c0000000000000000000",
+          18007
+        ],
+        [
+          "udp",
+          "7777772e757372226536c0000000000000000000",
+          18007
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "flashforge",
+      "operation": "discover",
+      "replies": [],
+      "udp": [],
+      "label": "Flashforge discovery timeout"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "error",
+            "No Flashforge printers were discovered on the local network."
+          ]
+        ],
+        "list": [],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "udp",
+          "7777772e757372226536c0000000000000000000",
+          18007
+        ],
+        [
+          "udp",
+          "7777772e757372226536c0000000000000000000",
+          18007
+        ],
+        [
+          "udp",
+          "7777772e757372226536c0000000000000000000",
+          18007
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "creality",
+      "operation": "boxes",
+      "replies": [],
+      "websocket": [
+        [
+          "{\"heart_beat\":1}",
+          "{\"boxsInfo\":[{\"id\":0}]}"
+        ]
+      ],
+      "label": "CFS heartbeat"
+    },
+    {
+      "result": {
+        "events": [],
+        "list": [
+          "{\"boxsInfo\":[{\"id\":0}]}",
+          "false"
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "websocket",
+          "GET / HTTP/1.1",
+          "Boost.Beast/351 websocket-client-coro",
+          "127.0.0.1:9999"
+        ],
+        [
+          "ws-text",
+          "{\"method\":\"get\",\"params\":{\"boxsInfo\":1}}"
+        ],
+        [
+          "ws-text",
+          "ok"
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "creality",
+      "operation": "boxes",
+      "replies": [],
+      "websocket": [
+        [
+          "{\"cfsConnect\":0}",
+          "{\"boxsInfo\":[{\"id\":1}]}"
+        ]
+      ],
+      "label": "CFS Lite"
+    },
+    {
+      "result": {
+        "events": [],
+        "list": [
+          "{\"boxsInfo\":[{\"id\":1}]}",
+          "false"
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "websocket",
+          "GET / HTTP/1.1",
+          "Boost.Beast/351 websocket-client-coro",
+          "127.0.0.1:9999"
+        ],
+        [
+          "ws-text",
+          "{\"method\":\"get\",\"params\":{\"boxsInfo\":1}}"
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "creality",
+      "operation": "boxes",
+      "replies": [],
+      "websocket": [
+        [
+          "{\"cfsConnect\":0}"
+        ]
+      ],
+      "label": "no CFS"
+    },
+    {
+      "result": {
+        "events": [],
+        "list": [
+          "",
+          "true"
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "websocket",
+          "GET / HTTP/1.1",
+          "Boost.Beast/351 websocket-client-coro",
+          "127.0.0.1:9999"
+        ],
+        [
+          "ws-text",
+          "{\"method\":\"get\",\"params\":{\"boxsInfo\":1}}"
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "flashforge",
+      "operation": "materials",
+      "api_key": "code",
+      "replies": [
+        [
+          200,
+          "{\"detail\": {\"MatlStationInfo\": {\"SlotInfos\": [{\"slotId\": \" 8 \", \"hasFilament\": true, \"materialName\": \"0CCC10AACC\", \"materialColor\": \"#123456\"}, null, {\"hasFilament\": \"0\"}]}}}"
+        ]
+      ],
+      "label": "Flashforge slots populated"
+    },
+    {
+      "result": {
+        "events": [],
+        "list": [
+          true,
+          [
+            8,
+            true,
+            "0CCC10AACC",
+            "#123456"
+          ],
+          [
+            2,
+            false,
+            "",
+            ""
+          ]
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "POST",
+          "/detail",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-type": "application/json",
+            "content-length": "50"
+          },
+          "eyJjaGVja0NvZGUiOiJjb2RlIiwic2VyaWFsTnVtYmVyIjoiZHVtbXktc2VyaWFsIn0="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "flashforge",
+      "operation": "materials",
+      "api_key": "code",
+      "replies": [
+        [
+          200,
+          "{\"hasMatlStation\": \"0\"}"
+        ]
+      ],
+      "label": "Flashforge slots empty"
+    },
+    {
+      "result": {
+        "events": [],
+        "list": [
+          false
+        ],
+        "ok": true,
+        "storages": []
+      },
+      "requests": [
+        [
+          "POST",
+          "/detail",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-type": "application/json",
+            "content-length": "50"
+          },
+          "eyJjaGVja0NvZGUiOiJjb2RlIiwic2VyaWFsTnVtYmVyIjoiZHVtbXktc2VyaWFsIn0="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "flashforge",
+      "operation": "materials",
+      "api_key": "code",
+      "replies": [
+        [
+          200,
+          "{\"err\": 3, \"msg\": \"Denied\"}"
+        ]
+      ],
+      "label": "Flashforge slots failure"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "error",
+            "Flashforge local API error 3: Denied"
+          ]
+        ],
+        "list": [
+          false
+        ],
+        "ok": false,
+        "storages": []
+      },
+      "requests": [
+        [
+          "POST",
+          "/detail",
+          {
+            "host": "127.0.0.1:<port>",
+            "user-agent": "OrcaSlicer/2.5.5",
+            "accept": "*/*",
+            "content-type": "application/json",
+            "content-length": "50"
+          },
+          "eyJjaGVja0NvZGUiOiJjb2RlIiwic2VyaWFsTnVtYmVyIjoiZHVtbXktc2VyaWFsIn0="
+        ]
+      ]
+    }
+  ],
+  [
+    {
+      "host": "flashforge",
+      "operation": "materials",
+      "api_key": "",
+      "replies": [
+        [
+          200,
+          "{}"
+        ]
+      ],
+      "label": "Flashforge slots no access code"
+    },
+    {
+      "result": {
+        "events": [
+          [
+            "error",
+            "Flashforge local API requires both serial number and access code."
+          ]
+        ],
+        "list": [
+          false
+        ],
+        "ok": false,
+        "storages": []
+      },
+      "requests": []
+    }
+  ]
+]

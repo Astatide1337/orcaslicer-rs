@@ -16,5 +16,11 @@ struct Vertex {
     let d = abs(fract(uv - 0.5) - 0.5) / max(fwidth(uv), vec2f(0.00001));
     let grid = 1. - min(min(d.x,d.y),1.);
     let tex = textureSample(artwork, filtering, v.uv) * v.bed;
+    let barycentric = vec3f(v.uv, 1. - v.uv.x - v.uv.y);
+    let distance = barycentric / max(fwidth(barycentric), vec3f(0.00001));
+    if (v.bed < 0.) {
+        let interior = smoothstep(0., 1., min(distance.x, min(distance.y, distance.z)));
+        return vec4f(mix(vec3f(0.04), v.color, interior), 1.);
+    }
     return vec4f(tex.rgb + v.color * (1. - tex.a) + vec3f(grid * v.bed * 0.23), 1.);
 }

@@ -18,7 +18,7 @@ mod draco;
 mod nano;
 mod svg;
 pub use draco::{load_drc, store_drc};
-pub use svg::load_svg;
+pub use svg::{load_svg, load_svg_exact, parse_svg};
 mod bbs;
 mod prusa;
 mod prusa_save;
@@ -31,7 +31,7 @@ pub use extras::{EmbeddedPreset, PresetKind};
 mod gltf;
 pub use gltf::load_gltf;
 mod step;
-pub use step::load_step;
+pub use step::{load_step, load_step_exact};
 mod fbx;
 pub use fbx::load_fbx;
 mod mesh;
@@ -40,6 +40,33 @@ mod texture;
 pub use texture::obj_texture_colors;
 mod quantize;
 pub use paint::ObjPalette;
+
+/// Import Assimp-compatible geometry with a colour sample at each triangle
+/// centroid, before palette clustering. CLI geometry imports ignore materials.
+pub fn load_scene_samples(path: &Path) -> Result<(Model, Vec<[u8; 3]>)> {
+    if path.extension().is_some_and(|s| s.eq_ignore_ascii_case("fbx")) {
+        fbx::read_scene(path, true)
+    } else {
+        gltf::read_scene(path, true)
+    }
+}
+
+/// Apply the requested palette to sampled scene faces. Degenerate faces
+/// removed during import must not silently shift material assignments.
+pub fn paint_scene(path: &Path, palette: &mut ObjPalette) -> Result<Model> {
+    let (mut model, samples) = load_scene_samples(path)?;
+    let info = orca_mesh::obj::ObjInfo {
+        face_colors: samples
+            .into_iter()
+            .map(|[r, g, b]| [r as f32 / 255., g as f32 / 255., b as f32 / 255., 1.])
+            .collect(),
+        ..Default::default()
+    };
+    let [object] = model.objects.as_mut_slice() else { return Err(bad()) };
+    palette.paint(object, &info)?;
+    Ok(model)
+}
+
 mod picture;
 mod sliced;
 pub use amf::load_amf;
