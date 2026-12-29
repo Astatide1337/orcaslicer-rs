@@ -105,6 +105,12 @@ The macro language and preset conditions use `orca-regex` on bytes, including em
 
 `expand_expolygons` and `expand_merge_expolygons` of `RegionExpansion.cpp` are not ported: v2.5.5 never calls them.
 
+### Independent gantries and extra extruders
+
+The active IMEX mode comes from the first print object. The printer supplies its script and active physical tools. Filament overrides are one-based and the physical tool map is zero-based. A missing mode or empty active-tool list falls back to primary. Firmware-managed zones shift the writer, first layer hull and object labels, while the processor retains the plate origin.
+
+ToolOrdering.cpp accepts more than two nozzle diameters. It builds the support preferences per head but bounds volume restrictions by its two left/right groups. ToolOrderUtils.cpp puts only indices 0 and 1 into static flush sequences. A used filament assigned to a further group would disappear, so the port rejects that unsafe assignment. A third or fourth nozzle in the list alone does not prevent slicing. The bundled Bambu profiles have no such printer, so seed 9320 extends their nozzle lists and supplies a complete matrix for each head.
+
 ### Exclusion volumes and sequential prints
 
 PrintObject.cpp checks the transformed mesh of each instance against each nozzle's exclusion volumes. A collision rules out all of the object's printing filaments for that nozzle, including explicit support assignments. The first-layer brim follows its owner filament when nozzles have different obstacles. Travel routing operates in G-code coordinates before subtracting the plate offset. The startup position is valid only until the first model position is known. The final path checker tests the actual configured volume without the routing clearance.
