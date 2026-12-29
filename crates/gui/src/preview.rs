@@ -229,9 +229,9 @@ impl Tab {
         // GLCanvas3D::_render_background sends bottom_color to both gradient stops.
         let background = if ui.visuals().dark_mode { Color32::from_rgb(84, 84, 90) } else { Color32::from_gray(231) };
         ui.painter().rect_filled(rect, 0., background);
-        let bed = self
-            .bed
-            .get_or_insert_with(|| Arc::new(render::View::build(rs, scene, self.revision.unwrap_or_default(), true)));
+        let bed = self.bed.get_or_insert_with(|| {
+            Arc::new(render::View::build(rs, scene, self.revision.unwrap_or_default(), true, false, None))
+        });
         bed.paint(rs, ui.painter(), rect, m);
         let origin = Vec3::from_array(scene.plates.plates[scene.current].origin.map(|x| x as f32));
         let project = |p| {
@@ -339,7 +339,7 @@ impl App {
             &r,
             tab.standalone.as_ref().unwrap_or(&self.editor.scene),
             &mut tab.fit,
-            &mut self.previous_fit,
+            &mut self.previous_size,
             &self.desktop,
         );
         if tab.plates.len() > 1 && tab.plate_list(ui, rect, &mut plate, self.job.is_none(), &self.cat) {
