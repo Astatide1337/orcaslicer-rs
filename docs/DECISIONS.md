@@ -44,7 +44,7 @@ FirstFit uses libstdc++ introsort. Its sequential comparison checks the area rat
 
 ## 6. Reference defects that are not reproduced
 
-- **Malformed HMS items** (`DevHMS.cpp`). The original appends entries with uninitialized identifiers when `attr` or `code` is missing and asserts in a debug build on wrong JSON types. Rust drops malformed entries and applies the valid entries in the same report.
+- **Malformed HMS items** (`DevHMS.cpp`). The original appends entries with uninitialized identifiers when `attr` or `code` is missing and asserts on wrong JSON types with assertions enabled. The pinned `DevHMS.cpp` aborts with `Parse HMS items failed` when given `[{"attr":[],"code":0}]` in this build. Rust drops malformed entries and applies the valid entries in the same report.
 
 - **Cutting with an assigned material** (CutUtils.cpp). With a 10 mm cube, PLA and a horizontal cut at 5 mm, the reference crashed twice in ModelMaterial copying through add_cut_volume. To reproduce, use `10 10 10 5 0 1031 0 0 0 0 0 -1 -` with the cut oracle. Rust retains the material ID on the new volumes.
 
