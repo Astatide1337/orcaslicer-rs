@@ -169,6 +169,8 @@ With the normal cache, `python3 oracle/cli/arrange.py 9001 40 3` matched 40/40, 
 
 `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` passed (167 tests on glibc 2.44). The three new belt tests also passed with the Ubuntu glibc 2.39 loader. They check the reversed brim strip, bidirectional speed transitions and signed rounding at a split.
 
+The window adds the purge bar (`crates/gui/src/belt_tower.rs`) when a plate uses more than one filament, sizes it anew when the parts or settings change, and keeps its strip and the brim edges free when it arranges the parts. `python3 oracle/gui/belt_tower.py REFERENCE 90101 20000` runs the sizing code of the original; all 20,000 cases agree exactly, and 120 of them are a test. Arranging on belt plates has only been checked for what it keeps free, not against the original window.
+
 ## Command line
 
 `crates/cli` builds the program. The scripts compare it with the official program. They need the slices that `oracle/export/corpus.py` stored, and `target/resources` must point to the resources of the official release.

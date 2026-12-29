@@ -25,12 +25,12 @@ src/libslic3r/AABBMesh.cpp	330	done	crates/mesh	oracle/geometry/queries.sh
 src/libslic3r/AABBMesh.hpp	146	done	crates/mesh	oracle/geometry/queries.sh
 src/libslic3r/AABBTreeIndirect.hpp	997	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/queries.sh
 src/libslic3r/AABBTreeLines.hpp	379	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/queries.sh
-src/libslic3r/AStar.hpp	161	todo		
+src/libslic3r/AStar.hpp	161	na		not used by the program
 src/libslic3r/Algorithm/LineSplit.cpp	322	ported	crates/perimeters/src/fuzzy/split.rs	oracle/perimeters/classic.sh
 src/libslic3r/Algorithm/LineSplit.hpp	76	ported	crates/perimeters/src/fuzzy/split.rs	oracle/perimeters/classic.sh
 src/libslic3r/Algorithm/RegionExpansion.cpp	575	partial	crates/geometry/src/region_expansion.rs	oracle/print/run.sh
 src/libslic3r/Algorithm/RegionExpansion.hpp	119	partial	crates/geometry/src/region_expansion.rs	oracle/print/run.sh
-src/libslic3r/AnyPtr.hpp	131	todo		
+src/libslic3r/AnyPtr.hpp	131	na		Rust ownership
 src/libslic3r/AppConfig.cpp	1987	partial	crates/presets	oracle/presets,oracle/app_config/compare.py,oracle/app_config/malformed.py
 src/libslic3r/AppConfig.hpp	516	partial	crates/presets	oracle/presets,oracle/app_config/compare.py,oracle/app_config/malformed.py
 src/libslic3r/Arachne/BeadingStrategy/BeadingStrategy.cpp	79	ported	crates/arachne/src/beading.rs	oracle/arachne/run.sh
@@ -75,11 +75,11 @@ src/libslic3r/ArcFitter.cpp	159	ported	crates/geometry	oracle/geometry/arcs.sh
 src/libslic3r/ArcFitter.hpp	56	ported	crates/geometry	oracle/geometry/arcs.sh
 src/libslic3r/Arrange.cpp	1468	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh oracle/cli/arrange.py oracle/arrange/contours.py
 src/libslic3r/Arrange.hpp	266	partial	crates/arrange	oracle/arrange/run.sh oracle/arrange/step.sh
-src/libslic3r/BeltBrim.cpp	602	todo		
-src/libslic3r/BeltBrim.hpp	178	todo		
+src/libslic3r/BeltBrim.cpp	602	ported	crates/export/src/belt_brim.rs	
+src/libslic3r/BeltBrim.hpp	178	ported	crates/export/src/belt_brim.rs	
 src/libslic3r/BeltGCode.cpp	51	ported	orca-export,orca-gcode	Exporter installs belt kinematics and normal lift, emits four belt header values, and applies the plate-relative forward origin transform in layer.rs
 src/libslic3r/BeltGCode.hpp	25	ported	orca-export,orca-gcode	Exporter installs belt kinematics and normal lift, emits four belt header values, and applies the plate-relative forward origin transform in layer.rs
-src/libslic3r/BeltPurge.cpp	433	todo		
+src/libslic3r/BeltPurge.cpp	433	ported	crates/export/src/tower_plan.rs	
 src/libslic3r/BeltSliceStrategy.cpp	82	partial	crates/slices/src/belt.rs	oracle/belt/run.sh
 src/libslic3r/BeltSliceStrategy.hpp	34	partial	crates/slices/src/belt.rs	oracle/belt/run.sh
 src/libslic3r/BeltTransform.cpp	208	partial	crates/slices/src/belt.rs	oracle/belt/run.sh
@@ -117,7 +117,7 @@ src/libslic3r/CSGMesh/ModelToCSGMesh.hpp	96	todo
 src/libslic3r/CSGMesh/PerformCSGMeshBooleans.hpp	388	todo		
 src/libslic3r/CSGMesh/SliceCSGMesh.hpp	139	todo		
 src/libslic3r/CSGMesh/TriangleMeshAdapter.hpp	96	todo		
-src/libslic3r/Channel.hpp	104	todo		
+src/libslic3r/Channel.hpp	104	na		std::sync::mpsc
 src/libslic3r/Circle.cpp	633	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/arcs.sh
 src/libslic3r/Circle.hpp	147	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/ClipperUtils.cpp	1578	ported	crates/geometry/src/clip.rs,crates/geometry	oracle/clip/run.sh,oracle/geometry/regions.sh
@@ -140,7 +140,7 @@ src/libslic3r/CutSurface.cpp	4129	partial	crates/edit/src/emboss/surface.rs,crat
 src/libslic3r/CutSurface.hpp	78	partial	crates/edit/src/emboss/surface.rs,crates/gui/src/operations.rs	oracle/edit/surface.py,cargo test -p orca-gui
 src/libslic3r/CutUtils.cpp	776	partial	crates/edit/src/cut.rs	oracle/edit/run.sh
 src/libslic3r/CutUtils.hpp	76	partial	crates/edit/src/cut.rs	oracle/edit/run.sh
-src/libslic3r/DropOldestQueue.hpp	71	todo		
+src/libslic3r/DropOldestQueue.hpp	71	na		std::sync; the queue between the camera and its picture
 src/libslic3r/EdgeGrid.cpp	1645	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/EdgeGrid.hpp	440	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/ElephantFootCompensation.cpp	653	ported	crates/slices/src/elephant.rs	oracle/elephant/run.sh
@@ -158,17 +158,17 @@ src/libslic3r/ExPolygonsIndex.hpp	76	verified	orca-geometry	oracle/utils/expolyg
 src/libslic3r/Exception.hpp	55	todo		
 src/libslic3r/ExclusionVolumeGeometry.cpp	186	partial	crates/export/src/exclusion.rs,crates/export/src/plate.rs	oracle/export/compare.py s930
 src/libslic3r/ExclusionVolumeGeometry.hpp	63	partial	crates/export/src/exclusion.rs,crates/export/src/plate.rs	oracle/export/compare.py s930
-src/libslic3r/Execution/Execution.hpp	129	todo		
-src/libslic3r/Execution/ExecutionSeq.hpp	87	todo		
-src/libslic3r/Execution/ExecutionTBB.hpp	81	todo		
+src/libslic3r/Execution/Execution.hpp	129	na		rayon
+src/libslic3r/Execution/ExecutionSeq.hpp	87	na		rayon
+src/libslic3r/Execution/ExecutionTBB.hpp	81	na		rayon
 src/libslic3r/Extruder.cpp	270	ported	crates/gcode/src/extruder.rs	oracle/gcode/run.sh
 src/libslic3r/Extruder.hpp	131	ported	crates/gcode/src/extruder.rs	oracle/gcode/run.sh
 src/libslic3r/ExtrusionEntity.cpp	789	partial	crates/toolpath	oracle/toolpath/run.sh
 src/libslic3r/ExtrusionEntity.hpp	702	partial	crates/toolpath	oracle/toolpath/run.sh
 src/libslic3r/ExtrusionEntityCollection.cpp	161	partial	crates/toolpath	oracle/toolpath/run.sh
 src/libslic3r/ExtrusionEntityCollection.hpp	197	partial	crates/toolpath	oracle/toolpath/run.sh
-src/libslic3r/ExtrusionSimulator.cpp	1041	todo		
-src/libslic3r/ExtrusionSimulator.hpp	59	todo		
+src/libslic3r/ExtrusionSimulator.cpp	1041	na		not used by the program
+src/libslic3r/ExtrusionSimulator.hpp	59	na		not used by the program
 src/libslic3r/FaceDetector.cpp	94	todo		
 src/libslic3r/FaceDetector.hpp	26	todo		
 src/libslic3r/Feature/FuzzySkin/FuzzySkin.cpp	866	ported	crates/perimeters/src/fuzzy	oracle/perimeters/fuzzy.sh,oracle/perimeters/classic.sh
@@ -359,7 +359,7 @@ src/libslic3r/Geometry/VoronoiUtils.cpp	354	ported	crates/voronoi/src/slicer.rs	
 src/libslic3r/Geometry/VoronoiUtils.hpp	164	ported	crates/voronoi/src/slicer.rs	cargo test -p orca-voronoi, oracle/arachne/run.sh (medial axis)
 src/libslic3r/Geometry/VoronoiUtilsCgal.cpp	343	ported	crates/voronoi/src/slicer/exact.rs	cargo test -p orca-voronoi, oracle/arachne/run.sh (medial axis)
 src/libslic3r/Geometry/VoronoiUtilsCgal.hpp	27	ported	crates/voronoi/src/slicer/exact.rs	cargo test -p orca-voronoi, oracle/arachne/run.sh (medial axis)
-src/libslic3r/Geometry/VoronoiVisualUtils.hpp	470	todo		
+src/libslic3r/Geometry/VoronoiVisualUtils.hpp	470	na		debug drawing
 src/libslic3r/Geometry.cpp	910	partial	crates/geometry	oracle/geometry/run.sh oracle/geometry/transforms.sh
 src/libslic3r/Geometry.hpp	580	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/I18N.hpp	37	partial	crates/i18n,crates/gui	oracle/i18n/compare.py
@@ -386,8 +386,8 @@ src/libslic3r/Line.hpp	342	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/LocalesUtils.cpp	157	partial	orca-config,orca-project	Rust numeric parsing and formatting require no C locale guard; upstream permissive prefix parse and default %g precision not yet compared
 src/libslic3r/LocalesUtils.hpp	60	partial	orca-config,orca-project	Rust numeric parsing and formatting require no C locale guard; upstream permissive prefix parse and default %g precision not yet compared
 src/libslic3r/MTUtils.hpp	143	todo		
-src/libslic3r/MacUtils.hpp	10	todo		
-src/libslic3r/MacUtils.mm	23	todo		
+src/libslic3r/MacUtils.hpp	10	na		macOS toolkit
+src/libslic3r/MacUtils.mm	23	na		macOS toolkit
 src/libslic3r/MarchingSquares.hpp	657	partial	crates/fill,crates/sla/src/reconstruct.rs	oracle/fill/run.sh,oracle/sla/stats.sh
 src/libslic3r/MaterialType.cpp	173	ported	orca-export	material.rs table and lookups; used for adhesion, shrinking and temperature range decisions
 src/libslic3r/MaterialType.hpp	32	ported	orca-export	material.rs typed material entries and lookup
@@ -492,8 +492,8 @@ src/libslic3r/SLA/Pad.cpp	532	todo
 src/libslic3r/SLA/Pad.hpp	97	todo		
 src/libslic3r/SLA/RasterBase.cpp	98	partial	crates/sla/src/lib.rs	oracle/sla/run.sh
 src/libslic3r/SLA/RasterBase.hpp	123	partial	crates/sla/src/lib.rs	oracle/sla/run.sh
-src/libslic3r/SLA/RasterToPolygons.cpp	98	todo		
-src/libslic3r/SLA/RasterToPolygons.hpp	16	todo		
+src/libslic3r/SLA/RasterToPolygons.cpp	98	na		not used by the program
+src/libslic3r/SLA/RasterToPolygons.hpp	16	na		not used by the program
 src/libslic3r/SLA/ReprojectPointsOnMesh.hpp	48	todo		
 src/libslic3r/SLA/Rotfinder.cpp	490	todo		
 src/libslic3r/SLA/Rotfinder.hpp	73	todo		
@@ -528,9 +528,9 @@ src/libslic3r/Slicing.cpp	1028	ported	crates/slicer/src/slicing.rs	oracle/slicin
 src/libslic3r/Slicing.hpp	235	ported	crates/slicer/src/slicing.rs	oracle/slicing/run.sh
 src/libslic3r/SlicingAdaptive.cpp	222	ported	crates/slicer/src/slicing.rs	oracle/slicing/run.sh
 src/libslic3r/SlicingAdaptive.hpp	47	ported	crates/slicer/src/slicing.rs	oracle/slicing/run.sh
-src/libslic3r/StreamUtils.hpp	61	todo		
-src/libslic3r/Support/BeltFloorContext.cpp	132	todo		
-src/libslic3r/Support/BeltFloorContext.hpp	83	todo		
+src/libslic3r/StreamUtils.hpp	61	na		std::io
+src/libslic3r/Support/BeltFloorContext.cpp	132	ported	crates/export/src/belt.rs	
+src/libslic3r/Support/BeltFloorContext.hpp	83	ported	crates/export/src/belt.rs	
 src/libslic3r/Support/SupportCommon.cpp	2206	partial	crates/supports	oracle/supports/run.sh; standard scale, no per-layer nozzle groups
 src/libslic3r/Support/SupportCommon.hpp	210	partial	crates/supports	oracle/supports/run.sh; standard scale, no per-layer nozzle groups
 src/libslic3r/Support/SupportLayer.hpp	150	ported	crates/supports/src/lib.rs	oracle/supports/run.sh
@@ -551,7 +551,7 @@ src/libslic3r/Surface.hpp	319	ported	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/SurfaceCollection.cpp	174	ported	crates/geometry/src/surface.rs	oracle/bridge/run.sh
 src/libslic3r/SurfaceCollection.hpp	92	ported	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/SurfaceMesh.hpp	168	todo		
-src/libslic3r/Technologies.hpp	54	todo		
+src/libslic3r/Technologies.hpp	54	na		compile switches
 src/libslic3r/Tesselate.cpp	260	ported	crates/geometry/src/tessellate.rs	oracle/geometry/tess.sh oracle/geometry/caps.sh
 src/libslic3r/Tesselate.hpp	26	ported	crates/geometry/src/tessellate.rs	oracle/geometry/tess.sh oracle/geometry/caps.sh
 src/libslic3r/TextConfiguration.hpp	189	partial	crates/model	metadata only
@@ -589,8 +589,8 @@ src/libslic3r/TextureToColor/Repair.hpp	258	todo
 src/libslic3r/TextureToColor/TextureToColor.cpp	1056	partial	crates/project	oracle/texture/color.py split
 src/libslic3r/TextureToColor/TextureToColor.hpp	110	partial	crates/project	oracle/texture/color.py split
 src/libslic3r/TextureToColor/TriMesh.hpp	31	partial	crates/project	oracle/texture/color.py split
-src/libslic3r/Thread.cpp	289	todo		
-src/libslic3r/Thread.hpp	78	todo		
+src/libslic3r/Thread.cpp	289	na		std::thread
+src/libslic3r/Thread.hpp	78	na		std::thread
 src/libslic3r/Time.cpp	313	partial	orca-config,orca-export,orca-sla	Locale-independent wall-clock placeholder and G-code header time, SLA archive consumes caller-supplied UTC time; backup filename and parse helpers open
 src/libslic3r/Time.hpp	80	partial	orca-config,orca-export,orca-sla	Locale-independent wall-clock placeholder and G-code header time, SLA archive consumes caller-supplied UTC time; backup filename and parse helpers open
 src/libslic3r/Timer.cpp	23	na		Only caller is PrintObject diagnostic timing behind PRINT_OBJECT_TIMING, disabled in the pinned production build
@@ -620,9 +620,9 @@ src/libslic3r/Zipper.cpp	155	partial	zip,orca-project,orca-presets	native zip wr
 src/libslic3r/Zipper.hpp	95	partial	zip,orca-project,orca-presets	native zip writer and archive operations; legacy standalone helpers still open
 src/libslic3r/calib.cpp	1008	partial	crates/calibration/src/drawing.rs,crates/calibration/src/pattern.rs,crates/export/src/pa_line.rs	oracle/calibration/compare.py DIR 9200 3 --extended
 src/libslic3r/calib.hpp	398	partial	crates/calibration/src/lib.rs	oracle/calibration/compare.py DIR 9200 3 --extended
-src/libslic3r/clonable_ptr.hpp	170	todo		
-src/libslic3r/enum_bitmask.hpp	91	todo		
-src/libslic3r/format.hpp	58	todo		
+src/libslic3r/clonable_ptr.hpp	170	na		Clone
+src/libslic3r/enum_bitmask.hpp	91	na		bitflags
+src/libslic3r/format.hpp	58	na		format!
 src/libslic3r/libslic3r.cpp	3	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/libslic3r.h	437	partial	crates/geometry	oracle/geometry/run.sh
 src/libslic3r/libslic3r_version.h.in	13	todo		
@@ -729,8 +729,8 @@ src/slic3r/GUI/BaseTransparentDPIFrame.cpp	307	na		Toolkit code with no behaviou
 src/slic3r/GUI/BaseTransparentDPIFrame.hpp	89	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
 src/slic3r/GUI/BedShapeDialog.cpp	664	partial	crates/gui/src/bed_shape.rs	cargo test -p orca-gui bed_shape,oracle/gui/flow.py
 src/slic3r/GUI/BedShapeDialog.hpp	125	partial	crates/gui/src/bed_shape.rs	cargo test -p orca-gui bed_shape,oracle/gui/flow.py
-src/slic3r/GUI/BeltPurgeTower.cpp	465	todo		
-src/slic3r/GUI/BeltPurgeTower.hpp	48	todo		
+src/slic3r/GUI/BeltPurgeTower.cpp	465	verified	crates/gui/src/belt_tower.rs, oracle/gui/belt_tower.py	
+src/slic3r/GUI/BeltPurgeTower.hpp	48	verified	crates/gui/src/belt_tower.rs	
 src/slic3r/GUI/BindDialog.cpp	1153	na	Codex	Pin binding, account binding and unbinding require cloud login or its network agent. LAN access-code entry uses ConnectPrinter.cpp instead.
 src/slic3r/GUI/BindDialog.hpp	172	na	Codex	Pin binding, account binding and unbinding require cloud login or its network agent. LAN access-code entry uses ConnectPrinter.cpp instead.
 src/slic3r/GUI/BitmapCache.cpp	637	na		Toolkit code with no behaviour of its own: egui and wgpu do this work (crates/gui)
