@@ -7,6 +7,8 @@ pub(super) struct Prepare {
     pub zoom_to_mouse: bool,
     pub collapsed: bool,
     pub labels: bool,
+    pub brush: Option<painting::Brush>,
+    pub measure: Option<Vec<Vec3>>,
     pub wireframe: bool,
     pub preferences: bool,
     pub search: Option<String>,

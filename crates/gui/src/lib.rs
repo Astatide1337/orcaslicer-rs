@@ -8,6 +8,7 @@ mod filaments;
 mod files;
 mod job;
 mod operations;
+mod painting;
 mod prepare;
 mod preview;
 mod profiles;
@@ -179,7 +180,22 @@ impl App {
         {
             return false;
         }
-        if matches!(id, "gizmo_cut" | "gizmo_flatten" | "gizmo_brim_ears") {
+        if id.starts_with("paint_tool_") {
+            return self.prepare.brush.is_some() && !self.home && !self.preview.active;
+        }
+        if id == "gizmo_measure" {
+            return !self.home && !self.preview.active && !self.editor.scene.model.objects.is_empty();
+        }
+        if matches!(
+            id,
+            "gizmo_fdm_supports"
+                | "gizmo_seam"
+                | "gizmo_mmu_segmentation"
+                | "gizmo_fuzzy_skin"
+                | "gizmo_cut"
+                | "gizmo_flatten"
+                | "gizmo_brim_ears"
+        ) {
             let s = &self.editor.scene;
             return !self.home
                 && !self.preview.active
@@ -240,7 +256,21 @@ impl App {
             || self.editor.enabled(id)
     }
     fn action(&mut self, id: &'static str, ctx: &Context) {
+        if id.starts_with("gizmo_") {
+            self.prepare.brush = None;
+            self.prepare.measure = None;
+            self.view = None;
+        }
         match id {
+            "gizmo_measure" => self.prepare.measure = Some(Vec::new()),
+            "gizmo_fdm_supports" | "gizmo_seam" | "gizmo_mmu_segmentation" | "gizmo_fuzzy_skin" => {
+                self.prepare.brush = Some(painting::Brush::new(id))
+            }
+            key if key.starts_with("paint_tool_") => {
+                if let Some(brush) = &mut self.prepare.brush {
+                    brush.kind = key;
+                }
+            }
             "gizmo_cut" | "gizmo_flatten" | "gizmo_brim_ears" => self.begin_operation(id),
             "speed_dial" => self.prepare.search = Some(String::new()),
             "preferences" => self.prepare.preferences = true,
@@ -397,6 +427,11 @@ impl App {
                         "gizmo_cut",
                         "gizmo_flatten",
                         "gizmo_brim_ears",
+                        "gizmo_measure",
+                        "gizmo_fdm_supports",
+                        "gizmo_seam",
+                        "gizmo_mmu_segmentation",
+                        "gizmo_fuzzy_skin",
                         "speed_dial",
                     ],
                 );
@@ -581,6 +616,12 @@ impl App {
                 }
             }
         });
+        self.brush_bar(ui);
+        if self.prepare.measure.is_some()
+            && (ui.input(|i| i.key_pressed(Key::Escape)) || ui.button(self.tr("Done")).clicked())
+        {
+            self.prepare.measure = None;
+        }
         let (rect, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         if rect.width() < 1. || rect.height() < 1. {
             return;
@@ -601,13 +642,16 @@ impl App {
         }
         self.previous_fit = Some(fit);
         let d = r.drag_delta();
-        if r.drag_started_by(PointerButton::Primary) && ui.input(|i| i.modifiers.shift) {
+        if self.prepare.brush.is_none() && r.drag_started_by(PointerButton::Primary) && ui.input(|i| i.modifiers.shift)
+        {
             self.prepare.start = ui.input(|i| i.pointer.press_origin());
         }
-        if self.prepare.start.is_none() && r.dragged_by(PointerButton::Primary) {
+        if self.prepare.brush.is_none() && self.prepare.start.is_none() && r.dragged_by(PointerButton::Primary) {
             cam.yaw += d.x * 0.5;
             cam.zenith = (cam.zenith + d.y * 0.5).clamp(0., 180.);
-        } else if self.prepare.start.is_none() && r.dragged() {
+        } else if self.prepare.start.is_none()
+            && (r.dragged_by(PointerButton::Middle) || self.prepare.brush.is_none() && r.dragged())
+        {
             cam.pan(d.x, d.y);
         }
         if r.hovered() {
@@ -619,7 +663,37 @@ impl App {
             cam.wheel_at(ui.input(|i| i.raw_scroll_delta.y) as f64 / 40., 0.2 * fit, V2::new(offset.x, offset.y));
         }
         let m = cam.matrix(V2::new(rect.width(), rect.height()));
-        if r.clicked()
+        if let Some(brush) = &self.prepare.brush {
+            if (r.clicked()
+                || r.secondary_clicked()
+                || r.dragged_by(PointerButton::Primary)
+                || r.dragged_by(PointerButton::Secondary))
+                && let Some(pos) = r.interact_pointer_pos()
+            {
+                let p = (pos - rect.center()) / rect.size();
+                if let Some(hit) = painting::hit(scene, m, V2::new(2. * p.x, -2. * p.y))
+                    && scene.selected.contains(&hit.object)
+                {
+                    let erase = ui.input(|i| i.modifiers.shift);
+                    let secondary = r.secondary_clicked() || r.dragged_by(PointerButton::Secondary);
+                    if let Err(e) = self.editor.stroke(r.dragged(), |s| brush.apply(s, hit, erase, secondary)) {
+                        self.message = e;
+                    }
+                }
+            }
+        } else if let Some(points) = self.prepare.measure.as_mut() {
+            if r.clicked()
+                && let Some(pos) = r.interact_pointer_pos()
+            {
+                let p = (pos - rect.center()) / rect.size();
+                if let Some(hit) = painting::hit(scene, m, V2::new(2. * p.x, -2. * p.y)) {
+                    if points.len() == 2 {
+                        points.clear();
+                    }
+                    points.push(hit.world);
+                }
+            }
+        } else if r.clicked()
             && let Some(pos) = r.interact_pointer_pos()
         {
             let p = (pos - rect.center()) / rect.size();
@@ -633,6 +707,7 @@ impl App {
             }
             self.view = None;
         }
+        let scene = &mut self.editor.scene;
         ui.painter().rect_filled(
             rect,
             0.,
@@ -640,7 +715,13 @@ impl App {
         );
         if let Some(rs) = rs {
             if self.view.as_ref().is_none_or(|v| v.revision != self.editor.revision) {
-                self.view = Some(Arc::new(render::View::new(rs, scene, self.editor.revision, self.prepare.wireframe)));
+                self.view = Some(Arc::new(render::View::new(
+                    rs,
+                    scene,
+                    self.editor.revision,
+                    self.prepare.wireframe,
+                    self.prepare.brush.as_ref().map(|b| b.channel),
+                )));
             }
             if let Some(view) = &self.view {
                 view.paint(rs, ui.painter(), rect, m);
@@ -650,6 +731,26 @@ impl App {
             let q = m.project_point3(p);
             rect.center() + vec2(q.x, -q.y) * rect.size() * 0.5
         };
+        if let Some(points) = &self.prepare.measure {
+            let painter = ui.painter_at(rect);
+            for p in points {
+                painter.circle_filled(project(*p), 4., Color32::RED);
+            }
+            if let [a, b] = points[..] {
+                painter.line_segment([project(a), project(b)], Stroke::new(2., Color32::RED));
+                painter.text(
+                    project(a.midpoint(b)),
+                    Align2::CENTER_BOTTOM,
+                    format!("{:.3} mm", a.distance(b)),
+                    FontId::proportional(16.),
+                    Color32::RED,
+                );
+            }
+            return;
+        }
+        if self.prepare.brush.is_some() {
+            return;
+        }
         if self.prepare.labels {
             for o in &scene.model.objects {
                 let center = Vec3::from_array(o.bounding_box_exact().center().map(|x| x as f32));
@@ -774,6 +875,9 @@ impl App {
             && !self.keys
         {
             for (id, _, chord) in shortcuts().filter(|r| !r.2.is_empty()) {
+                if self.prepare.brush.is_some() && !id.starts_with("paint_tool_") && !chord.contains("Ctrl") {
+                    continue;
+                }
                 if !self.enabled(id) {
                     continue;
                 }
