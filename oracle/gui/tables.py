@@ -260,3 +260,13 @@ for label, cpp in [('SHAPES', shapes), ('KINDS', kinds)]:
     if not cpp or cpp != rust:
         sys.exit(f'{label}: {cpp} != {rust}')
     print(label, len(cpp), 'matched')
+
+grid = (gui / 'GUI_ObjectTable.cpp').read_text().split('void ObjectGridTable::init_cols(')[1].split('\n}')[0]
+grid = re.sub(r'/\*.*?\*/|//[^\n]*', '', grid, flags=re.S)
+cpp_columns = [key for key in re.findall(r'new ObjectGridCol\(\w+,\s*"([^"]+)"', grid)
+               if not key.endswith('_reset')]
+summary = (out / 'parameters.rs').read_text().split('const SUMMARY:')[1].split('=', 1)[1].split(';', 1)[0]
+rust_columns = re.findall(r'"([^"]+)"', summary)
+if not cpp_columns or cpp_columns != rust_columns:
+    sys.exit(f'Parameter table: {cpp_columns} != {rust_columns}')
+print(len(cpp_columns), 'object table data columns matched')

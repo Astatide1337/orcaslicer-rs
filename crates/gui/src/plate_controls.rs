@@ -240,7 +240,7 @@ impl App {
                 self.view = Some(Arc::new(render::View::build(rs, &a, self.editor.revision, false, false, None)));
             }
             if let Some(view) = &self.view {
-                view.paint(rs, ui.painter(), rect, self.camera.matrix(V2::new(rect.width(), rect.height())));
+                view.paint(rs, ui.painter(), rect, self.camera.matrix(V2::new(rect.width(), rect.height())), None);
             }
         }
     }

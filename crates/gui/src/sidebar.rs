@@ -10,6 +10,7 @@ use orca_presets::Kind;
 impl App {
     pub fn settings_panel(&mut self, ui: &mut Ui) {
         self.preset_controls(ui);
+        self.nozzle_controls(ui);
         self.parameters(ui);
         ui.horizontal(|ui| {
             for (mode, name) in [(Mode::Simple, "Simple"), (Mode::Advanced, "Advanced"), (Mode::Expert, "Expert")] {
