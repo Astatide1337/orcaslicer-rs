@@ -22,6 +22,7 @@ pub struct Field<'a> {
     pub base: &'a ConfigOption,
     pub slot: usize,
     pub enabled: bool,
+    pub single_gantry: bool,
 }
 impl Field<'_> {
     pub fn draw(&self, ui: &mut Ui, draft: &mut Option<(Id, String)>) -> Option<Edit> {
@@ -63,11 +64,19 @@ impl Field<'_> {
                         commit = Some(Edit::Text(u8::from(value).to_string()));
                     }
                 } else if !def.enum_values.is_empty() && matches!(self.option.value, Value::Enum(_) | Value::Enums(_)) {
-                    let label =
-                        |i: usize| self.cat.gettext(def.enum_labels.get(i).copied().unwrap_or(def.enum_values[i]));
+                    let label = |i: usize| {
+                        self.cat.gettext(if self.single_gantry && i < 2 {
+                            ["Left", "Right"][i]
+                        } else {
+                            def.enum_labels.get(i).copied().unwrap_or(def.enum_values[i])
+                        })
+                    };
                     let name = def.enum_values.iter().position(|v| *v == original).map_or(original.as_str(), label);
                     ComboBox::from_id_salt(def.key).width(100.).selected_text(name).show_ui(ui, |ui| {
                         for (i, &v) in def.enum_values.iter().enumerate() {
+                            if self.single_gantry && i >= 2 {
+                                break;
+                            }
                             if ui.selectable_label(v == original, label(i)).clicked() {
                                 commit = Some(Edit::Text(v.into()));
                             }
@@ -78,9 +87,8 @@ impl Field<'_> {
                         commit = Some(Edit::Code(original));
                     }
                 } else if def.gui_type == GuiType::Color || def.key.ends_with("_colour") {
-                    let mut rgb = Color32::from_hex(&original)
-                        .map(|c| c.to_array()[..3].try_into().unwrap())
-                        .unwrap_or([255; 3]);
+                    let mut rgb =
+                        Color32::from_hex(&original).map(|c| c.to_array()[..3].try_into().unwrap()).unwrap_or([255; 3]);
                     if ui.color_edit_button_srgb(&mut rgb).changed() {
                         commit = Some(Edit::Text(format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2])));
                     }

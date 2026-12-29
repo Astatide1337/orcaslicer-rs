@@ -146,13 +146,14 @@ impl App {
             }
             ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(scope, Scope::Global, self.cat.gettext("Global"));
-                ui.selectable_value(scope, Scope::Object(obj.id), &obj.name);
-                for part in &obj.volumes {
+                ui.selectable_value(scope, Scope::Object(obj.id), self.cat.gettext("Object")).on_hover_text(&obj.name);
+                for (i, part) in obj.volumes.iter().enumerate() {
                     ui.selectable_value(
                         scope,
                         Scope::Part(obj.id, part.id),
-                        if part.name.is_empty() { self.cat.gettext("Part") } else { &part.name },
-                    );
+                        format!("{} {}", self.cat.gettext("Part"), i + 1),
+                    )
+                    .on_hover_text(&part.name);
                 }
             });
         } else {
@@ -164,13 +165,22 @@ impl App {
             return;
         };
         let c = effective.as_ref();
-        let count = c.floats("nozzle_diameter").map_or(1, |v| v.len().max(1));
+        let columns = match kind {
+            Kind::Machine => orca_config::variants::MACHINE,
+            Kind::Process => orca_config::variants::PROCESS,
+            Kind::Filament => orca_config::variants::FILAMENT,
+        };
+        let variants = c.strings(columns.variant).unwrap_or_default();
+        let ids = c.ints(columns.id).unwrap_or_default();
+        let count = c.floats("nozzle_diameter").map_or(1, |v| v.len().max(1)).max(variants.len());
         self.settings.variant = self.settings.variant.min(count - 1);
         if count > 1 {
             ui.horizontal_wrapped(|ui| {
                 ui.label(self.cat.gettext("Extruder"));
                 for i in 0..count {
-                    ui.selectable_value(&mut self.settings.variant, i, (i + 1).to_string());
+                    let id = ids.get(i).copied().unwrap_or(i as i32 + 1);
+                    let name = variants.get(i).map_or("", String::as_str);
+                    ui.selectable_value(&mut self.settings.variant, i, format!("{id} {name}"));
                 }
             });
         }
@@ -254,12 +264,27 @@ impl App {
                         parent.get(key).unwrap_or(&fallback)
                     };
                     let slot = if option.is_vector() {
-                        variant.min(option.len().unwrap_or_default().saturating_sub(1))
+                        let column = if columns.pairs.contains(&key) {
+                            variant * 2
+                        } else if columns.keys.contains(&key) {
+                            variant
+                        } else {
+                            ids.get(variant).map_or(variant, |id| id.saturating_sub(1).max(0) as usize)
+                        };
+                        column.min(option.len().unwrap_or_default().saturating_sub(1))
                     } else {
                         0
                     };
                     ui.push_id((tab, index, key, scope, slot), |ui| {
-                        let field = widgets::Field { cat, def, option, base, slot, enabled: rules.enabled(key) };
+                        let field = widgets::Field {
+                            cat,
+                            def,
+                            option,
+                            base,
+                            slot,
+                            enabled: rules.enabled(key),
+                            single_gantry: key == "imex_tool_layout" && c.int("imex_gantry_count").unwrap_or(1) < 2,
+                        };
                         if let Some(edit) = field.draw(ui, &mut self.settings.draft) {
                             action = Some((
                                 Change {

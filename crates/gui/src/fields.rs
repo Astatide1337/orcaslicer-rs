@@ -167,3 +167,71 @@ impl Change {
         Ok(None)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+    fn change(e: &Editor, scope: Scope, k: &'static str, text: &str) -> Change {
+        let (before, _) = scope.resolve(&e.scene).unwrap();
+        Change {
+            revision: e.revision,
+            scope,
+            kind: Kind::Process,
+            index: 0,
+            key: k,
+            value: parse(before.get(k).unwrap(), 0, text).unwrap(),
+            bambu: false,
+            wrapping: false,
+            answers: Default::default(),
+        }
+    }
+    #[test]
+    fn spiral_answers_are_atomic() {
+        let mut e = Editor::default();
+        let old = e.scene.config.clone();
+        let mut pending = change(&e, Scope::Global, "spiral_mode", "1");
+        let question = pending.commit(&mut e).unwrap().unwrap();
+        assert!(question.text.starts_with("Spiral mode"));
+        assert_eq!(e.revision, 0);
+        pending.answers.history.push(false);
+        assert!(pending.commit(&mut e).unwrap().is_none());
+        assert!(old.diff(&e.scene.config).is_empty());
+        let mut pending = change(&e, Scope::Global, "spiral_mode", "1");
+        pending.answers.history.push(true);
+        assert!(pending.commit(&mut e).unwrap().is_none());
+        assert_eq!(e.scene.config.int("wall_loops"), Some(1));
+        assert_eq!(e.scene.config.int("top_shell_layers"), Some(0));
+        e.command("undo").unwrap();
+        assert!(old.diff(&e.scene.config).is_empty());
+    }
+    #[test]
+    fn part_reset_restores_object_inheritance() {
+        let mut e = Editor::default();
+        e.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
+        let obj = &e.scene.model.objects[0];
+        let scope = Scope::Object(obj.id);
+        let part = Scope::Part(obj.id, obj.volumes[0].id);
+        let original = e.scene.config.int("wall_loops");
+        for (s, v) in [(scope, "7"), (part, "9"), (part, "7")] {
+            assert!(change(&e, s, "wall_loops", v).commit(&mut e).unwrap().is_none());
+            assert_eq!(s.resolve(&e.scene).unwrap().0.int("wall_loops"), v.parse().ok());
+        }
+        assert_eq!(e.scene.config.int("wall_loops"), original);
+        assert!(!e.scene.model.objects[0].volumes[0].config.has("wall_loops"));
+        e.command("undo").unwrap();
+        assert_eq!(part.resolve(&e.scene).unwrap().0.int("wall_loops"), Some(9));
+    }
+    #[test]
+    fn vector_fields_do_not_replace_neighbors() {
+        let color: ConfigOption = Value::Strings(vec!["#FF0000".into(), "#00FF00".into()]).into();
+        let next = parse(&color, 1, "#0000FF").unwrap();
+        assert_eq!(text(&next, 0).unwrap(), "#FF0000");
+        assert_eq!(text(&next, 1).unwrap(), "#0000FF");
+        let code = "G1 X0 ; start\nM117 \"ok\"";
+        assert_eq!(text(&parse(&color, 1, code).unwrap(), 1).unwrap(), code);
+        let lengths: ConfigOption = Value::Floats(vec![1., 2.]).into();
+        assert!(parse(&lengths, 1, "4,5").is_err());
+        assert_eq!(text(&parse(&lengths, 1, "3.5").unwrap(), 1).unwrap(), "3.5");
+    }
+}

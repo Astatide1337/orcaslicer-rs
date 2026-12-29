@@ -34,10 +34,16 @@ pub fn firmware(c: &mut DynamicConfig, i: usize, a: &mut Answers) -> Result<(), 
         && number(c, "wipe", i) != 0.
         && number(c, "retract_before_wipe", i) < 100.
     {
-        if a.ask("The Retract before wipe option could be only 100% when using the Firmware Retraction mode.\n\nShall I set it to 100% in order to enable Firmware Retraction?","","Firmware Retraction")?{
- if let Some(Value::Bools(v))=c.get_mut("wipe").map(|x|&mut x.value){v.fill(0);}
- if let Some(Value::Percents(v))=c.get_mut("retract_before_wipe").map(|x|&mut x.value){v.fill(100.);}
- }else{put(c,"use_firmware_retraction",Value::Bool(false));}
+        if a.ask(WIPE_QUESTION, "", "Firmware Retraction")? {
+            if let Some(Value::Bools(v)) = c.get_mut("wipe").map(|x| &mut x.value) {
+                v.fill(0);
+            }
+            if let Some(Value::Percents(v)) = c.get_mut("retract_before_wipe").map(|x| &mut x.value) {
+                v.fill(100.);
+            }
+        } else {
+            put(c, "use_firmware_retraction", Value::Bool(false));
+        }
     }
     Ok(())
 }
@@ -77,12 +83,12 @@ pub fn process(c: &mut DynamicConfig, ctx: &Context<'_>, a: &mut Answers) -> Res
     }
     for k in ["xy_hole_compensation", "xy_contour_compensation"] {
         if number(c, k, 0).abs() > 2. {
-            a.warn("This setting is only used for tuning model size by small amounts.\nFor example, when the model size has small errors or when tolerances are incorrect. For large adjustments, please use the model scale function.\n\nThe value will be reset to 0.")?;
+            a.warn(SIZE_WARNING)?;
             put(c, k, Value::Float(0.));
         }
     }
     if number(c, "elefant_foot_compensation", 0) > 1. {
-        a.warn("The elephant foot compensation value is too large.\nIf there are significant elephant foot issues, please check other settings.\nThe bed temperature may be too high, for example.\n\nThe value will be reset to 0.")?;
+        a.warn(FOOT_WARNING)?;
         put(c, "elefant_foot_compensation", Value::Float(0.));
     }
     if !ctx.wrapping {
@@ -102,7 +108,15 @@ pub fn process(c: &mut DynamicConfig, ctx: &Context<'_>, a: &mut Answers) -> Res
     if c.bool("spiral_mode") == Some(true)
         && spiral.iter().any(|(k, v)| c.get(k).is_some_and(|o| !o.equals(&v.clone().into()).unwrap_or(false)))
     {
-        let yes=a.ask("Spiral mode only works when wall loops is 1, support is disabled, clumping detection by probing is disabled, top shell layers is 0, sparse infill density is 0 and timelapse type is traditional.",if c.enumeration("printer_structure")==Some(PrinterStructure::I3){" But machines with I3 structure will not generate timelapse videos."}else{""},if ctx.global{"Change these settings automatically?\nYes - Change these settings and enable spiral/vase mode automatically\nNo  - Cancel enabling spiral mode"}else{""})?;
+        let yes = a.ask(
+            SPIRAL_WARNING,
+            if c.enumeration("printer_structure") == Some(PrinterStructure::I3) {
+                " But machines with I3 structure will not generate timelapse videos."
+            } else {
+                ""
+            },
+            if ctx.global { SPIRAL_QUESTION } else { "" },
+        )?;
         if yes || !ctx.global {
             for (k, v) in spiral {
                 put(c, k, v);
@@ -114,7 +128,11 @@ pub fn process(c: &mut DynamicConfig, ctx: &Context<'_>, a: &mut Answers) -> Res
     if c.bool("alternate_extra_wall") == Some(true)
         && c.enumeration("ensure_vertical_shell_thickness") == Some(EnsureVerticalShellThickness::All)
     {
-        let yes=a.ask("Alternate extra wall doesn't work well when ensure vertical shell thickness is set to All.","",if ctx.global{"Change these settings automatically?\nYes - Change ensure vertical shell thickness to Moderate and enable alternate extra wall\nNo  - Don't use alternate extra wall"}else{""})?;
+        let yes = a.ask(
+            "Alternate extra wall doesn't work well when ensure vertical shell thickness is set to All.",
+            "",
+            if ctx.global { ALTERNATE_QUESTION } else { "" },
+        )?;
         if yes || !ctx.global {
             put(c, "ensure_vertical_shell_thickness", Value::Enum(EnsureVerticalShellThickness::Moderate as i32));
         } else {
@@ -181,9 +199,23 @@ pub fn process(c: &mut DynamicConfig, ctx: &Context<'_>, a: &mut Answers) -> Res
     if c.enumeration("fuzzy_skin_mode") != Some(FuzzySkinMode::Displacement)
         && c.enumeration("wall_generator") != Some(PerimeterGeneratorType::Arachne)
     {
-        if a.ask("Both [Extrusion] and [Combined] modes of Fuzzy Skin require the Arachne Wall Generator to be enabled.","","Change these settings automatically?\nYes - Enable Arachne Wall Generator\nNo  - Disable Arachne Wall Generator and set [Displacement] mode of the Fuzzy Skin")?{
- put(c,"wall_generator",Value::Enum(PerimeterGeneratorType::Arachne as i32));
- }else{put(c,"fuzzy_skin_mode",Value::Enum(FuzzySkinMode::Displacement as i32));}
+        if a.ask(
+            "Both [Extrusion] and [Combined] modes of Fuzzy Skin require the Arachne Wall Generator to be enabled.",
+            "",
+            FUZZY_QUESTION,
+        )? {
+            put(c, "wall_generator", Value::Enum(PerimeterGeneratorType::Arachne as i32));
+        } else {
+            put(c, "fuzzy_skin_mode", Value::Enum(FuzzySkinMode::Displacement as i32));
+        }
     }
     Ok(())
 }
+
+const WIPE_QUESTION: &str = "The Retract before wipe option could be only 100% when using the Firmware Retraction mode.\n\nShall I set it to 100% in order to enable Firmware Retraction?";
+const SIZE_WARNING: &str = "This setting is only used for tuning model size by small amounts.\nFor example, when the model size has small errors or when tolerances are incorrect. For large adjustments, please use the model scale function.\n\nThe value will be reset to 0.";
+const FOOT_WARNING: &str = "The elephant foot compensation value is too large.\nIf there are significant elephant foot issues, please check other settings.\nThe bed temperature may be too high, for example.\n\nThe value will be reset to 0.";
+const SPIRAL_WARNING: &str = "Spiral mode only works when wall loops is 1, support is disabled, clumping detection by probing is disabled, top shell layers is 0, sparse infill density is 0 and timelapse type is traditional.";
+const SPIRAL_QUESTION: &str = "Change these settings automatically?\nYes - Change these settings and enable spiral/vase mode automatically\nNo  - Cancel enabling spiral mode";
+const ALTERNATE_QUESTION: &str = "Change these settings automatically?\nYes - Change ensure vertical shell thickness to Moderate and enable alternate extra wall\nNo  - Don't use alternate extra wall";
+const FUZZY_QUESTION: &str = "Change these settings automatically?\nYes - Enable Arachne Wall Generator\nNo  - Disable Arachne Wall Generator and set [Displacement] mode of the Fuzzy Skin";
