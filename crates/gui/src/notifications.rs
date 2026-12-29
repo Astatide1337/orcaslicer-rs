@@ -209,6 +209,7 @@ impl App {
             .anchor(Align2::RIGHT_BOTTOM, [-82., -76.])
             .show(ctx, |ui| {
                 ui.set_width(330.);
+                ui.set_max_height(ctx.content_rect().height() * 0.56);
                 ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.56).show(ui, |ui| {
                     for (i, n) in manager.items.iter_mut().enumerate().rev() {
                         ui.push_id(i, |ui| {
@@ -229,8 +230,18 @@ impl App {
                                         if !heading.is_empty() {
                                             ui.colored_label(color, cat.tr(heading));
                                         }
-                                        for line in n.text.lines() {
-                                            ui.label(cat.tr(line));
+                                        if let Action::Export(path, _) = &n.action {
+                                            ui.horizontal(|ui| {
+                                                ui.label(cat.tr("Exported successfully"));
+                                                if ui.link(cat.tr("Open Folder.")).clicked() {
+                                                    action = n.action.clone();
+                                                }
+                                            });
+                                            ui.label(path.display().to_string());
+                                        } else {
+                                            for line in n.text.lines() {
+                                                ui.label(cat.tr(line));
+                                            }
                                         }
                                         match &n.action {
                                             Action::None => {}
@@ -248,9 +259,6 @@ impl App {
                                                 }
                                             }
                                             Action::Export(_, mount) => {
-                                                if ui.link(cat.tr("Open Folder.")).clicked() {
-                                                    action = n.action.clone();
-                                                }
                                                 if let Some(path) = mount
                                                     && ui.button(cat.tr("Eject")).clicked()
                                                 {
