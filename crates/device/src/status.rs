@@ -1,0 +1,302 @@
+//! Headless device push-status fields from GUI/DeviceManager.cpp and DeviceCore.
+
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::{Calibration, PrinterConfig, decoder::PushDecoder};
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct HmsItem {
+    pub level: u32,
+    pub long_code: String,
+}
+
+impl HmsItem {
+    pub fn parse(attr: u32, code: u32) -> Self {
+        let level = code >> 16;
+        let level = if level < 5 { level } else { 0 };
+        Self { level, long_code: format!("{:06X}00000{level:X}{:04X}", attr >> 8, code & 0xffff) }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct FirmwareModule {
+    pub product_name: String,
+    pub serial_number: String,
+    pub hardware_version: String,
+    pub software_version: String,
+    pub available_version: String,
+    pub flags: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct NozzleReading {
+    pub id: i32,
+    pub diameter: f32,
+    pub nozzle_type: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct MachineStatus {
+    #[serde(skip)]
+    decoder: PushDecoder,
+    pub progress: i32,
+    pub remaining_seconds: i32,
+    pub stage: i32,
+    pub mc_print_error_code: i32,
+    pub print_error: i32,
+    pub error_snapshot: String,
+    pub print_state: String,
+    pub job_state: i32,
+    pub bed: [f32; 2],
+    pub chamber: [f32; 2],
+    pub nozzle: [f32; 2],
+    pub fans: [i32; 4],
+    pub chamber_light_on: bool,
+    pub hms: Vec<HmsItem>,
+    pub firmware: BTreeMap<String, FirmwareModule>,
+    pub camera: BTreeMap<String, Value>,
+    pub ams: Value,
+    pub external_trays: Value,
+    pub nozzles: Vec<NozzleReading>,
+    pub nozzle_holder: Value,
+    pub extruders: Value,
+    pub calibration: Calibration,
+    pub job: BTreeMap<String, Value>,
+}
+
+impl MachineStatus {
+    /// Formats the active print error using the UI's four-digit groups.
+    pub fn print_error_code(&self) -> String {
+        if self.print_error < 0 {
+            return String::new();
+        }
+        let code = self.print_error as u32;
+        format!("{:04X}-{:04X}", code >> 16, code & 0xffff)
+    }
+
+    pub fn needs_snapshot(&self) -> bool {
+        self.decoder.needs_snapshot()
+    }
+
+    pub fn configure(&mut self, config: &PrinterConfig, firmware: &str) {
+        self.decoder.configure(config.settings_for_firmware(firmware));
+    }
+
+    pub fn apply(&mut self, source: &str) -> Result<(), serde_json::Error> {
+        let Some(message) = self.decoder.restore(serde_json::from_str(source)?) else {
+            return Ok(());
+        };
+        let info = &message["info"];
+        if info["command"] == "get_version" {
+            self.firmware.clear();
+            for module in info["module"].as_array().into_iter().flatten() {
+                if let Some(name) = module["name"].as_str() {
+                    let available = if module.get("visible").is_some() && module.get("new_ver").is_some() {
+                        string(module, "new_ver")
+                    } else {
+                        string(module, "sw_new_ver")
+                    };
+                    self.firmware.entry(name.to_owned()).or_insert_with(|| FirmwareModule {
+                        product_name: string(module, "product_name"),
+                        serial_number: string(module, "sn"),
+                        hardware_version: string(module, "hw_ver"),
+                        software_version: string(module, "sw_ver"),
+                        available_version: available,
+                        flags: int(&module["flag"]).unwrap_or_default(),
+                    });
+                }
+            }
+        }
+        let print = &message["print"];
+        if print["command"] == "push_status" {
+            self.push_status(print);
+        }
+        self.calibration.apply(print);
+        Ok(())
+    }
+
+    fn push_status(&mut self, print: &Value) {
+        if let Some(value) = int(&print["mc_percent"]).or_else(|| print["mc_percent"].as_str().and_then(progress)) {
+            self.progress = value;
+        }
+        if let Some(value) = int(&print["mc_print_stage"])
+            .or_else(|| print["mc_print_stage"].as_str().map(|s| decimal_prefix(s).unwrap_or(0)))
+        {
+            self.stage = value;
+        }
+        if let Some(value) =
+            int(&print["mc_remaining_time"]).or_else(|| print["mc_remaining_time"].as_str().and_then(decimal_prefix))
+        {
+            self.remaining_seconds = value.wrapping_mul(60);
+        }
+        if let Some(value) = int(&print["mc_print_error_code"]) {
+            self.mc_print_error_code = value;
+        }
+        if let Some(value) = int(&print["print_error"]) {
+            self.print_error = value;
+        }
+        if self.print_error <= 0 {
+            self.error_snapshot.clear();
+        } else if let Some(id) = print["err2"]["img_id"].as_str() {
+            id.clone_into(&mut self.error_snapshot);
+        }
+        if let Some(value) = print["gcode_state"].as_str() {
+            value.clone_into(&mut self.print_state);
+        }
+        if let Some(value) = int(&print["job_attr"]) {
+            self.job_state = (value >> 4) & 15;
+        }
+        temperatures(print, &mut self.bed, ["bed_temper", "bed_target_temper"]);
+        temperatures(print, &mut self.chamber, ["chamber_temper", "ctt"]);
+        temperatures(print, &mut self.nozzle, ["nozzle_temper", "nozzle_target_temper"]);
+        let device = &print["device"];
+        if let Some(bits) = int(&device["bed_temp"]) {
+            self.bed = unpack_temperatures(bits);
+        }
+        if let Some(bits) = int(&device["ctc"]["info"]["temp"]) {
+            self.chamber = unpack_temperatures(bits);
+        }
+        if let Some(extruders) = device.get("extruder") {
+            self.extruders.clone_from(extruders);
+            if let Some(extruder) = int(&extruders["state"])
+                .map(|bits| (bits >> 4) & 15)
+                .and_then(|active| extruders["info"].as_array()?.iter().find(|ext| int(&ext["id"]) == Some(active)))
+                && let Some(bits) = int(&extruder["temp"])
+            {
+                self.nozzle = unpack_temperatures(bits);
+            }
+        }
+        if let (Some(diameter), Some(kind)) = (print.get("nozzle_diameter"), print["nozzle_type"].as_str()) {
+            let diameter = if diameter.is_f64() {
+                diameter.as_f64().unwrap_or_default() as f32
+            } else {
+                diameter.as_str().map_or(0.0, crate::calibration::float)
+            };
+            self.nozzles.retain(|nozzle| nozzle.id != 0);
+            self.nozzles.push(NozzleReading {
+                id: 0,
+                diameter: (diameter * 10.0).round() / 10.0,
+                nozzle_type: kind.into(),
+            });
+        }
+        if let Some(nozzles) = device.get("nozzle") {
+            self.nozzles = nozzles["info"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|row| {
+                    Some(NozzleReading {
+                        id: int(&row["id"])? & 15,
+                        diameter: row["diameter"].as_f64()? as f32,
+                        nozzle_type: row["type"].as_str()?.into(),
+                    })
+                })
+                .collect();
+        }
+        if let Some(holder) = device.get("holder") {
+            self.nozzle_holder.clone_from(holder);
+        }
+        if let Some(bits) = int(&print["fan_gear"]) {
+            for (i, speed) in self.fans[..3].iter_mut().enumerate() {
+                *speed = (bits >> (8 * i)) & 255;
+            }
+        } else {
+            for (i, key) in ["cooling_fan_speed", "big_fan1_speed", "big_fan2_speed"].iter().enumerate() {
+                self.fans[i] = print[*key]
+                    .as_str()
+                    .and_then(decimal_prefix)
+                    .map_or(0, |speed| ((speed as f32 / 1.5).floor() * 25.5).round() as i32);
+            }
+        }
+        if let Some(speed) = print["heatbreak_fan_speed"].as_str().and_then(decimal_prefix) {
+            self.fans[3] = speed;
+        }
+        for report in print["lights_report"].as_array().into_iter().flatten() {
+            match report["node"].as_str() {
+                Some("chamber_light") => {
+                    let Some(mode) = report["mode"].as_str() else { break };
+                    self.chamber_light_on = matches!(mode, "on" | "flashing");
+                }
+                Some(_) => {}
+                None => break,
+            }
+        }
+        if let Some(hms) = print.get("hms") {
+            self.hms = hms
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|item| Some(HmsItem::parse(int(&item["attr"])? as u32, int(&item["code"])? as u32)))
+                .collect();
+        }
+        if let Some(camera) = print["ipcam"].as_object() {
+            self.camera.extend(camera.iter().map(|(key, value)| (key.clone(), value.clone())));
+        }
+        if let Some(ams) = print.get("ams") {
+            self.ams.clone_from(ams);
+        }
+        if let Some(trays) = print.get("vir_slot").filter(|value| value.is_array()).or_else(|| print.get("vt_tray")) {
+            self.external_trays.clone_from(trays);
+        }
+        for key in
+            ["project_id", "profile_id", "subtask_id", "gcode_file", "subtask_name", "layer_num", "total_layer_num"]
+        {
+            if let Some(value) = print.get(key) {
+                self.job.insert(key.into(), value.clone());
+            }
+        }
+    }
+}
+
+fn unpack_temperatures(bits: i32) -> [f32; 2] {
+    [(bits & 65535) as f32, ((bits >> 16) & 65535) as f32]
+}
+
+fn string(message: &Value, field: &str) -> String {
+    message[field].as_str().unwrap_or_default().into()
+}
+
+fn temperatures(print: &Value, target: &mut [f32; 2], names: [&str; 2]) {
+    for (value, name) in target.iter_mut().zip(names) {
+        if let Some(number) = print[name].as_f64() {
+            *value = number as f32;
+        }
+    }
+}
+
+fn int(value: &Value) -> Option<i32> {
+    value.as_i64().map(|n| n as i32).or_else(|| value.as_u64().map(|n| n as i32))
+}
+
+fn progress(input: &str) -> Option<i32> {
+    if input.starts_with('+') { None } else { input.parse().ok() }
+}
+
+fn decimal_prefix(input: &str) -> Option<i32> {
+    let input = input.trim_start_matches(|c: char| c.is_ascii_whitespace());
+    let digits = input.trim_start_matches(['+', '-']).bytes().take_while(u8::is_ascii_digit).count();
+    let sign = usize::from(input.starts_with(['+', '-']));
+    input.get(..digits + sign)?.parse().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn damaged_fields_do_not_stop_a_new_status_from_clearing_a_stale_error_image() {
+        let mut state = MachineStatus::default();
+        state.apply(r#"{"print":{"command":"push_status","print_error":3,"err2":{"img_id":"first"}}}"#).unwrap();
+        assert_eq!(state.error_snapshot, "first");
+        state.apply(r#"{"print":{"command":"push_status","print_error":0,"hms":[null,{"attr":[],"code":{}},{"attr":117571840,"code":131073}],"lights_report":[{}],"fan_gear":"broken"}}"#).unwrap();
+        assert!(state.error_snapshot.is_empty());
+        assert_eq!(state.hms.len(), 1);
+        assert_eq!(state.hms[0].level, 2);
+        assert!(state.apply("{").is_err());
+        state.apply(r#"{"print":{"command":"push_status","mc_percent":"76"}}"#).unwrap();
+        assert_eq!(state.progress, 76);
+    }
+}

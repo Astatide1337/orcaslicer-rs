@@ -288,3 +288,47 @@ impl Scene {
         self.plates.reset_size(&mut self.model, next.size, true)
     }
 }
+
+impl Editor {
+    pub fn load_many(&mut self, paths: &[std::path::PathBuf], multipart: bool, auto: bool) -> Result<(), String> {
+        self.edit(|s| {
+            let first = s.model.objects.len();
+            for path in paths {
+                let result = match path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase().as_str()
+                {
+                    "stl" => project::load_stl(&mut s.model, path, None, 80),
+                    "obj" => project::load_obj(&mut s.model, path, None).map(|_| ()),
+                    _ => return Err(format!("Unsupported model: {}", path.display())),
+                };
+                result.map_err(|e| format!("{}: {e}", path.display()))?;
+            }
+            if multipart && s.model.objects.len() > first + 1 {
+                let rest = s.model.objects.split_off(first + 1);
+                for object in rest {
+                    s.model.objects[first].volumes.extend(object.volumes);
+                }
+            }
+            let [x, y, _] = s.center();
+            for o in &mut s.model.objects[first..] {
+                o.auto_drop = auto;
+                if auto {
+                    o.center_around_origin(true);
+                }
+                o.add_instance(Default::default());
+                if auto {
+                    let [cx, cy, _] = o.bounding_box_exact().center();
+                    o.translate_instances([x - cx, y - cy, 0.]);
+                    o.ensure_on_bed(false);
+                } else {
+                    o.translate_instances([x, y, 0.]);
+                }
+            }
+            s.selected = (first..s.model.objects.len()).collect();
+            Ok(())
+        })
+    }
+    pub fn clear_history(&mut self) {
+        self.past.clear();
+        self.future.clear();
+    }
+}

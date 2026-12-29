@@ -177,8 +177,9 @@ impl PrintHost for UltiMaker {
                     let request = agent
                         .post(&format!("{base}machine/code"))
                         .set("Content-Type", "application/x-www-form-urlencoded");
-                    let request = self.credentials.probe(request)?;
-                    http::response(request.send_bytes(format!("M32 \"0:/gcodes/{}\"", upload.destination).as_bytes()))?;
+                    let code = format!("M32 \"0:/gcodes/{}\"", upload.destination);
+                    let request = self.credentials.probe(request, |algorithm| algorithm.entity(code.as_bytes()))?;
+                    http::response(request.send_bytes(code.as_bytes()))?;
                 } else {
                     self.get(&agent, &format!("{base}rr_gcode?gcode=M32%20\"0:/gcodes/{encoded}\""))?;
                 }

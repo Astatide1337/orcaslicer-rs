@@ -1,0 +1,71 @@
+use orca_edit::emboss::*;
+use orca_geometry::{ExPolygon, Point, Polygon, Transformation};
+use std::fmt::Write;
+fn polygon(out: &mut String, p: &Polygon) {
+    out.push_str(" p");
+    for q in &p.points {
+        write!(out, " {} {}", q.x, q.y).unwrap()
+    }
+}
+fn replay(line: &str) -> String {
+    let mut it = line.split_whitespace();
+    let mode = it.next().unwrap();
+    let mut out = mode.to_owned();
+    match mode {
+        "svg" => {
+            let scale = it.next().unwrap().parse().unwrap();
+            let tol = it.next().unwrap().parse().unwrap();
+            for p in svg_polygons(&line.as_bytes()[line.find('<').unwrap()..], scale, tol, |_| true).unwrap() {
+                polygon(&mut out, &p)
+            }
+        }
+        "text" => {
+            let font = std::fs::read(it.next().unwrap()).unwrap();
+            let size = it.next().unwrap().parse().unwrap();
+            let gap = it.next().unwrap().parse().unwrap();
+            for l in text_shapes(&font, it.next().unwrap(), size, gap, |_, _| true).unwrap() {
+                write!(out, " g{}", l.letter as u32).unwrap();
+                for p in l.shape {
+                    polygon(&mut out, &p.contour);
+                    for h in p.holes {
+                        polygon(&mut out, &h)
+                    }
+                }
+            }
+        }
+        "model" => {
+            let [x, y, z, a, b, c, s] = std::array::from_fn(|_| it.next().unwrap().parse::<f64>().unwrap());
+            let front = Transformation { matrix: [[s, 0., 0., x], [0., s, 0., y], [0., 0., s, z]] };
+            let count = it.next().unwrap().parse::<usize>().unwrap();
+            let contour = Polygon::new(
+                (0..count)
+                    .map(|_| Point::new(it.next().unwrap().parse().unwrap(), it.next().unwrap().parse().unwrap()))
+                    .collect(),
+            );
+            let mesh =
+                polygons_to_model(&[ExPolygon { contour, holes: vec![] }], front, [a, b, c], |_, _| true).unwrap();
+            for v in mesh.vertices().iter().flatten() {
+                write!(out, " {:x}", v.to_bits()).unwrap()
+            }
+            for f in mesh.indices().iter().flatten() {
+                write!(out, " {f:x}").unwrap()
+            }
+        }
+        _ => panic!(),
+    }
+    out
+}
+fn main() {
+    for line in std::io::stdin().lines() {
+        println!("{}", replay(&line.unwrap()));
+    }
+}
+#[test]
+fn reference_emboss() {
+    let input = include_str!("../../../oracle/edit/emboss.txt");
+    let expected = include_str!("../../../oracle/edit/emboss_expected.txt");
+    assert_eq!(input.lines().count(), expected.lines().count());
+    for (line, answer) in input.lines().zip(expected.lines()) {
+        assert_eq!(replay(line), answer, "{line}");
+    }
+}

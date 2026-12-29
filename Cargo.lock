@@ -2141,12 +2141,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "orca-device"
+version = "2.5.5"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "orca-edit"
 version = "2.5.5"
 dependencies = [
  "orca-geometry",
  "orca-mesh",
  "orca-model",
+ "orca-project",
+ "png 0.18.1",
+ "ttf-parser",
+ "usvg",
 ]
 
 [[package]]
@@ -2268,6 +2280,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "socket2",
+ "tempfile",
  "tungstenite",
  "ureq",
  "url",
@@ -2296,6 +2309,10 @@ dependencies = [
  "orca-mesh",
  "serde_json",
 ]
+
+[[package]]
+name = "orca-occt"
+version = "2.5.5"
 
 [[package]]
 name = "orca-perimeters"
@@ -2351,6 +2368,7 @@ dependencies = [
  "orca-geometry",
  "orca-mesh",
  "orca-model",
+ "orca-occt",
  "png 0.18.1",
  "roxmltree",
  "serde",
