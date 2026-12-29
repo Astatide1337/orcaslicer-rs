@@ -1,0 +1,230 @@
+//! Plater.cpp, Selection.cpp. History snapshots share immutable mesh storage.
+use orca_config::DynamicConfig;
+use orca_model::{Model, ModelObject};
+use orca_plates::{ArrangeOptions, PartPlateList, Shapes, arrange_cli};
+use orca_project::{self as project, LoadStrategy as Load};
+use std::{collections::BTreeSet, path::Path};
+
+#[derive(Clone)]
+pub struct Scene {
+    pub model: Model,
+    pub config: DynamicConfig,
+    pub plates: PartPlateList,
+    pub current: usize,
+    pub selected: BTreeSet<usize>,
+}
+
+impl Default for Scene {
+    fn default() -> Self {
+        let config = DynamicConfig::full_print_config();
+        let plates = bed(&config);
+        Self { model: Model::default(), config, plates, current: 0, selected: BTreeSet::new() }
+    }
+}
+
+fn bed(c: &DynamicConfig) -> PartPlateList {
+    let bed = c.points("printable_area").to_vec();
+    let span = |i: usize| {
+        bed.iter().map(|p| p[i]).fold(f64::NEG_INFINITY, f64::max)
+            - bed.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min)
+    };
+    PartPlateList::new(
+        [span(0), span(1), c.float("printable_height").unwrap_or_default()],
+        Shapes { bed, excluded: c.points("bed_exclude_area").to_vec(), ..Default::default() },
+    )
+}
+
+#[derive(Default)]
+pub struct Editor {
+    pub scene: Scene,
+    past: Vec<Scene>,
+    future: Vec<Scene>,
+    clipboard: Vec<ModelObject>,
+    pub revision: u64,
+}
+
+impl Editor {
+    pub fn edit(&mut self, f: impl FnOnce(&mut Scene) -> Result<(), String>) -> Result<(), String> {
+        let mut next = self.scene.clone();
+        f(&mut next)?;
+        next.plates.reload_all_objects(&next.model)?;
+        next.current = next.current.min(next.plates.plates.len() - 1);
+        self.past.push(std::mem::replace(&mut self.scene, next));
+        if self.past.len() > 64 {
+            self.past.remove(0);
+        }
+        self.future.clear();
+        self.revision += 1;
+        Ok(())
+    }
+    pub fn load(&mut self, path: &Path) -> Result<(), String> {
+        self.edit(|s| {
+            let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+            let index = s.model.objects.len();
+            match ext.as_str() {
+                "obj" => {
+                    project::load_obj(&mut s.model, path, None).map_err(|e| e.to_string())?;
+                }
+                "stl" => project::load_stl(&mut s.model, path, None, 80).map_err(|e| e.to_string())?,
+                "3mf" => {
+                    let p = project::read_archive(
+                        path,
+                        Load::LOAD_MODEL | Load::LOAD_CONFIG | Load::ADD_DEFAULT_INSTANCES | Load::CHECK_VERSION,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    if p.model.objects.is_empty() {
+                        return Err("Empty project".into());
+                    }
+                    if p.native {
+                        *s = Scene::default();
+                        s.config.apply(&p.config, true).map_err(|e| e.to_string())?;
+                        s.plates = bed(&s.config);
+                        s.model = p.model;
+                        if !p.plates.is_empty() {
+                            s.plates.load_from_3mf_structure(&s.model, &p.plates)?;
+                        }
+                        return Ok(());
+                    }
+                    s.model.objects.extend(p.model.objects);
+                }
+                _ => return Err("Expected STL, OBJ or 3MF".into()),
+            }
+            let [x, y, _] = s.center();
+            for o in &mut s.model.objects[index..] {
+                if o.instances.is_empty() {
+                    o.center_around_origin(true);
+                    o.add_instance(Default::default());
+                }
+                let [cx, cy, _] = o.bounding_box_exact().center();
+                o.translate_instances([x - cx, y - cy, 0.]);
+                o.ensure_on_bed(false);
+            }
+            s.selected = (index..s.model.objects.len()).collect();
+            Ok(())
+        })
+    }
+    pub fn enabled(&self, id: &str) -> bool {
+        match id {
+            "undo" => !self.past.is_empty(),
+            "redo" => !self.future.is_empty(),
+            "copy" | "cut" | "delete_selected" | "gizmo_move" | "gizmo_scale" | "gizmo_rotate" => {
+                !self.scene.selected.is_empty()
+            }
+            "paste" => !self.clipboard.is_empty(),
+            "arrange" | "orient" | "select_all" | "delete_all" => !self.scene.model.objects.is_empty(),
+            "new_project" | "add_plate" => true,
+            _ => false,
+        }
+    }
+    pub fn command(&mut self, id: &str) -> Result<(), String> {
+        if !self.enabled(id) {
+            return Err(format!("Unavailable: {id}"));
+        }
+        match id {
+            "undo" | "redo" => {
+                let (from, to) =
+                    if id == "undo" { (&mut self.past, &mut self.future) } else { (&mut self.future, &mut self.past) };
+                if let Some(s) = from.pop() {
+                    to.push(std::mem::replace(&mut self.scene, s));
+                    self.revision += 1;
+                }
+                return Ok(());
+            }
+            "copy" | "cut" => {
+                self.clipboard = self.scene.selected.iter().map(|&i| self.scene.model.objects[i].clone()).collect();
+                if id == "copy" {
+                    return Ok(());
+                }
+            }
+            "select_all" => {
+                self.scene.selected = (0..self.scene.model.objects.len()).collect();
+                return Ok(());
+            }
+            "paste" => {
+                let objects: Vec<_> = self.clipboard.iter().map(ModelObject::duplicate).collect();
+                return self.edit(|s| {
+                    s.selected.clear();
+                    for mut o in objects {
+                        o.translate_instances([10., 10., 0.]);
+                        s.selected.insert(s.model.objects.len());
+                        s.model.objects.push(o);
+                    }
+                    Ok(())
+                });
+            }
+            _ => {}
+        }
+        self.edit(|s| {
+            match id {
+                "new_project" => *s = Scene::default(),
+                "add_plate" => s.current = s.plates.create_plate(&mut s.model, true)?,
+                "delete_selected" | "cut" | "delete_all" => {
+                    if id == "delete_all" {
+                        s.model.objects.clear()
+                    } else {
+                        for &i in s.selected.iter().rev() {
+                            s.model.objects.remove(i);
+                        }
+                    }
+                    s.selected.clear();
+                }
+                "arrange" => {
+                    arrange_cli(&mut s.model, &mut s.plates, &mut s.config, &ArrangeOptions::default())
+                        .map_err(|e| e.message)?;
+                }
+                "orient" => {
+                    for (i, o) in s.model.objects.iter_mut().enumerate() {
+                        if s.selected.is_empty() || s.selected.contains(&i) {
+                            orca_arrange::orient_object(o)
+                        }
+                    }
+                }
+                _ => return Err(format!("Unknown command: {id}")),
+            }
+            Ok(())
+        })
+    }
+}
+
+#[derive(Default, PartialEq, Clone, Copy)]
+pub enum Tool {
+    #[default]
+    Move,
+    Rotate,
+    Scale,
+}
+impl Scene {
+    pub fn center(&self) -> [f64; 3] {
+        let [x, y, _] = self.plates.plates[self.current].origin;
+        let [w, h, _] = self.plates.size;
+        [x + w / 2., y + h / 2., 0.]
+    }
+    pub fn transform(&mut self, tool: Tool, axis: usize, delta: f64) {
+        for &i in &self.selected {
+            let o = &mut self.model.objects[i];
+            for inst in &mut o.instances {
+                let t = &mut inst.transform;
+                match tool {
+                    Tool::Move => {
+                        let mut v = t.offset();
+                        v[axis] += delta;
+                        t.set_offset(v);
+                    }
+                    Tool::Rotate => {
+                        let mut v = t.decompose().map_or([0.; 3], |d| d.angles());
+                        v[axis] += delta.to_radians();
+                        t.set_rotation(v);
+                    }
+                    Tool::Scale => {
+                        let mut v = t.decompose().map_or([1.; 3], |d| d.scaling_factor());
+                        v[axis] = (v[axis] + delta / 100.).max(0.001);
+                        t.set_scaling_factor(v);
+                    }
+                }
+            }
+            if tool != Tool::Move {
+                o.ensure_on_bed(false);
+            }
+        }
+    }
+}

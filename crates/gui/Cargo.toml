@@ -1,0 +1,23 @@
+[package]
+name = "orca-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+eframe = { version = "0.33", default-features = false, features = ["wgpu", "x11", "wayland", "default_fonts"] }
+wgpu = { version = "27", default-features = false, features = ["vulkan", "gles", "wgsl"] }
+glam = "0.30"
+gettext-rs = { package = "gettext", version = "0.4" }
+orca-config.workspace = true
+orca-mesh.workspace = true
+orca-model.workspace = true
+orca-project = { path = "../project" }
+orca-plates = { path = "../plates" }
+orca-arrange = { path = "../arrange" }
+bytemuck = "1"
+egui_extras = { version = "0.33", features = ["svg"] }

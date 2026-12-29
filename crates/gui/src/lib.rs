@@ -1,0 +1,613 @@
+//! Native MainFrame.cpp and Plater.cpp desktop entry.
+mod camera;
+mod render;
+mod scene;
+
+use eframe::{egui::*, egui_wgpu::RenderState};
+use gettext_rs::Catalog;
+use glam::{Vec2 as V2, Vec3};
+use scene::{Editor, Tool};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+pub fn run(root: &Path, inputs: &[String]) -> eframe::Result {
+    let options = eframe::NativeOptions {
+        depth_buffer: 24,
+        viewport: ViewportBuilder::default().with_inner_size([1280., 820.]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "OrcaSlicer",
+        options,
+        Box::new(|cc| {
+            egui_extras::install_image_loaders(&cc.egui_ctx);
+            let mut fonts = FontDefinitions::default();
+            for name in ["HarmonyOS_Sans_SC_Regular", "NanumGothic-Regular", "Sarabun-Medium"] {
+                if let Ok(bytes) = std::fs::read(root.join(format!("fonts/{name}.ttf"))) {
+                    fonts.font_data.insert(name.into(), Arc::new(FontData::from_owned(bytes)));
+                    fonts.families.entry(FontFamily::Proportional).or_default().push(name.into());
+                }
+            }
+            cc.egui_ctx.set_fonts(fonts);
+            let mut app = App::new(root);
+            for path in inputs {
+                app.load(Path::new(path));
+            }
+            Ok(Box::new(app))
+        }),
+    )
+}
+
+fn shortcuts() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
+    include_str!("shortcuts.tsv").lines().filter_map(|line| {
+        let mut fields = line.split('\t');
+        Some((fields.next()?, fields.next()?, fields.nth(1).unwrap_or_default()))
+    })
+}
+struct App {
+    root: PathBuf,
+    icons: HashMap<String, ImageSource<'static>>,
+    lang: String,
+    languages: Vec<String>,
+    cat: Catalog,
+    editor: Editor,
+    camera: camera::Camera,
+    view: Option<Arc<render::View>>,
+    fit: bool,
+    tool: Tool,
+    dark: bool,
+    home: bool,
+    keys: bool,
+    dialog: Option<&'static str>,
+    path: String,
+    message: String,
+}
+impl App {
+    fn new(root: &Path) -> Self {
+        let mut languages: Vec<_> = std::fs::read_dir(root.join("i18n"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().join("OrcaSlicer.mo").is_file())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        languages.push("en".into());
+        languages.sort();
+        languages.dedup();
+        Self {
+            root: root.to_owned(),
+            icons: Default::default(),
+            lang: "en".into(),
+            languages,
+            cat: Catalog::empty(),
+            editor: Editor::default(),
+            camera: Default::default(),
+            view: None,
+            fit: true,
+            tool: Tool::Move,
+            dark: false,
+            home: false,
+            keys: false,
+            dialog: None,
+            path: String::new(),
+            message: String::new(),
+        }
+    }
+    fn tr(&self, msg: &str) -> String {
+        self.cat.gettext(msg).to_owned()
+    }
+    fn icon(&mut self, name: &str) -> Option<Image<'static>> {
+        if !self.icons.contains_key(name) {
+            let bytes = std::fs::read(self.root.join(format!("images/{name}.svg"))).ok()?;
+            self.icons.insert(
+                name.to_owned(),
+                ImageSource::Bytes { uri: format!("bytes://{name}.svg").into(), bytes: bytes.into() },
+            );
+        }
+        Some(Image::new(self.icons[name].clone()).fit_to_exact_size(Vec2::splat(21.)))
+    }
+    fn load(&mut self, path: &Path) {
+        match self.editor.load(path) {
+            Ok(()) => {
+                self.home = false;
+                self.fit = true;
+                self.message.clear();
+            }
+            Err(e) => self.message = format!("{} — {e}", path.display()),
+        }
+    }
+    fn enabled(&self, id: &str) -> bool {
+        matches!(id, "open_project" | "import_model" | "keyboard_shortcuts" | "quit" | "zoom_in" | "zoom_out")
+            || id.starts_with("view_")
+            || self.editor.enabled(id)
+    }
+    fn action(&mut self, id: &'static str, ctx: &Context) {
+        match id {
+            "quit" => ctx.send_viewport_cmd(ViewportCommand::Close),
+            "keyboard_shortcuts" => self.keys = true,
+            "open_project" | "import_model" => {
+                self.dialog = Some(id);
+                self.path.clear();
+            }
+            "gizmo_move" => self.tool = Tool::Move,
+            "gizmo_rotate" => self.tool = Tool::Rotate,
+            "gizmo_scale" => self.tool = Tool::Scale,
+            "zoom_in" | "zoom_out" => self.camera.wheel(if id == "zoom_in" { 1. } else { -1. }, 0.01),
+            key if key.starts_with("view_") => {
+                self.camera.view(key);
+                self.fit = true;
+            }
+            _ => {
+                let current = self.editor.scene.current;
+                match self.editor.command(id) {
+                    Ok(()) => {
+                        self.fit |= current != self.editor.scene.current || matches!(id, "new_project" | "arrange");
+                        self.home = false;
+                        self.message.clear();
+                    }
+                    Err(e) => self.message = e,
+                }
+            }
+        }
+    }
+    fn menu(&mut self, ui: &mut Ui, title: &str, ids: &[&str]) {
+        ui.menu_button(self.tr(title), |ui| {
+            for &id in ids {
+                if let Some((id, label, key)) = shortcuts().find(|row| row.0 == id)
+                    && ui.add_enabled(self.enabled(id), Button::new(self.tr(label)).shortcut_text(key)).clicked()
+                {
+                    self.action(id, ui.ctx());
+                    ui.close();
+                }
+            }
+            if title == "View" {
+                ui.checkbox(&mut self.camera.perspective, "Perspective");
+            }
+        });
+    }
+    fn top(&mut self, ctx: &Context) {
+        TopBottomPanel::top("menu").show(ctx, |ui| {
+            MenuBar::new().ui(ui, |ui| {
+                self.menu(
+                    ui,
+                    "File",
+                    &[
+                        "new_project",
+                        "open_project",
+                        "import_model",
+                        "save_project",
+                        "save_project_as",
+                        "export_sliced_file",
+                        "quit",
+                    ],
+                );
+                self.menu(
+                    ui,
+                    "Edit",
+                    &["undo", "redo", "cut", "copy", "paste", "delete_selected", "delete_all", "select_all"],
+                );
+                self.menu(
+                    ui,
+                    "View",
+                    &[
+                        "view_default",
+                        "view_top",
+                        "view_bottom",
+                        "view_front",
+                        "view_rear",
+                        "view_left",
+                        "view_right",
+                        "view_plate",
+                        "zoom_in",
+                        "zoom_out",
+                    ],
+                );
+                ui.menu_button(self.tr("Preferences"), |ui| {
+                    let dark = self.tr("Dark mode");
+                    ui.checkbox(&mut self.dark, dark);
+                    for lang in &self.languages {
+                        if ui.selectable_label(self.lang == *lang, lang).clicked() {
+                            let f = self.root.join("i18n").join(lang).join("OrcaSlicer.mo");
+                            if lang == "en" {
+                                self.cat = Catalog::empty();
+                                self.lang.clone_from(lang);
+                            } else if let Some(c) = std::fs::File::open(f).ok().and_then(|f| Catalog::parse(f).ok()) {
+                                self.lang.clone_from(lang);
+                                self.cat = c;
+                            } else {
+                                self.message = format!("Cannot load catalogue {lang}");
+                            }
+                            ui.close();
+                        }
+                    }
+                });
+                self.menu(ui, "Help", &["keyboard_shortcuts"]);
+            });
+        });
+        let bg = if self.dark { Color32::from_rgb(45, 45, 48) } else { Color32::from_rgb(59, 68, 70) };
+        TopBottomPanel::top("tabs").frame(Frame::NONE.fill(bg).inner_margin(5)).show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for (name, icon) in std::iter::once(("Home", "tab_home_active")).chain(
+                    include_str!("tabs.tsv")
+                        .lines()
+                        .filter_map(|l| l.split_once('\t'))
+                        .filter(|(n, _)| !matches!(*n, "Design" | "Multi-device" | "Device (Web)")),
+                ) {
+                    let active = if self.home { "Home" } else { "Prepare" };
+                    let mut b = Button::opt_image_and_text(
+                        self.icon(icon),
+                        Some(RichText::new(self.tr(name)).color(Color32::WHITE).size(15.).into()),
+                    )
+                    .min_size(vec2(108., 34.))
+                    .frame(name == active);
+                    if name == active {
+                        b = b.fill(ui.visuals().selection.bg_fill);
+                    }
+                    if ui.add_enabled(matches!(name, "Home" | "Prepare"), b).clicked() {
+                        self.home = name == "Home";
+                    }
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    for (id, label) in [("print_plate", "Print plate"), ("slice_plate", "Slice plate")] {
+                        if ui
+                            .add_enabled(self.enabled(id), Button::new(self.tr(label)).min_size(vec2(105., 32.)))
+                            .clicked()
+                        {
+                            self.action(id, ctx);
+                        }
+                    }
+                });
+            });
+        });
+    }
+    fn side(&mut self, ctx: &Context) {
+        SidePanel::left("sidebar").default_width(290.).show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for i in 0..self.editor.scene.plates.plates.len() {
+                    if ui
+                        .selectable_label(self.editor.scene.current == i, format!("{} {}", self.tr("Plate"), i + 1))
+                        .clicked()
+                    {
+                        self.editor.scene.current = i;
+                        self.fit = true;
+                    }
+                }
+                if ui.button("+").on_hover_text(self.tr("Add plate")).clicked() {
+                    self.action("add_plate", ctx);
+                }
+            });
+            ui.separator();
+            ui.strong(self.tr("Objects"));
+            ScrollArea::vertical().max_height(200.).show(ui, |ui| {
+                let s = &mut self.editor.scene;
+                for (i, o) in s.model.objects.iter().enumerate() {
+                    if ui.selectable_label(s.selected.contains(&i), &o.name).clicked() {
+                        if !ui.input(|i| i.modifiers.command) {
+                            s.selected.clear();
+                        }
+                        if !s.selected.insert(i) {
+                            s.selected.remove(&i);
+                        }
+                        self.view = None;
+                    }
+                }
+            });
+            ui.separator();
+            if !self.editor.scene.selected.is_empty() {
+                let tool = self.tool;
+                ui.strong(self.tr(match tool {
+                    Tool::Move => "Move",
+                    Tool::Rotate => "Rotate",
+                    Tool::Scale => "Scale",
+                }));
+                for (axis, label) in ["X", "Y", "Z"].into_iter().enumerate() {
+                    let i = *self.editor.scene.selected.first().unwrap();
+                    let Some(inst) = self.editor.scene.model.objects[i].instances.first() else { continue };
+                    let t = inst.transform;
+                    let Some(d) = t.decompose() else { continue };
+                    let (v, unit) = match tool {
+                        Tool::Move => (t.offset()[axis], " mm"),
+                        Tool::Rotate => (d.angles()[axis].to_degrees(), "°"),
+                        Tool::Scale => (d.scaling_factor()[axis] * 100., "%"),
+                    };
+                    let mut next = v;
+                    if ui.add(DragValue::new(&mut next).speed(0.2).prefix(format!("{label}   ")).suffix(unit)).changed()
+                        && let Err(e) = self.editor.edit(|s| {
+                            s.transform(tool, axis, next - v);
+                            Ok(())
+                        })
+                    {
+                        self.message = e;
+                    }
+                }
+            }
+        });
+    }
+    fn canvas(&mut self, ui: &mut Ui, rs: Option<&RenderState>) {
+        ui.horizontal_wrapped(|ui| {
+            for (id, name, icon) in [
+                ("import_model", "Add", "open"),
+                ("add_plate", "Add plate", "add_plate"),
+                ("orient", "Auto orient", "orient"),
+                ("arrange", "Arrange", "arrange"),
+                ("gizmo_move", "Move", "move"),
+                ("gizmo_rotate", "Rotate", "rotate"),
+                ("gizmo_scale", "Scale", "scale"),
+            ] {
+                let image = self.icon(&format!("toolbar_{icon}{}", if self.dark { "_dark" } else { "" }));
+                if ui
+                    .add_enabled(
+                        self.enabled(id),
+                        Button::opt_image_and_text(image, Some(self.tr(name).into())).min_size(vec2(0., 32.)),
+                    )
+                    .clicked()
+                {
+                    self.action(id, ui.ctx());
+                }
+            }
+        });
+        let (rect, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        if rect.width() < 1. || rect.height() < 1. {
+            return;
+        }
+        let scene = &mut self.editor.scene;
+        let [w, h, _] = scene.plates.size;
+        let fit = 0.7 * (rect.width() as f64 / w).min(rect.height() as f64 / h);
+        let cam = &mut self.camera;
+        if self.fit {
+            cam.target = Vec3::from_array(scene.center().map(|x| x as f32));
+            cam.zoom = fit;
+            self.fit = false;
+        }
+        let d = r.drag_delta();
+        if r.dragged_by(PointerButton::Primary) {
+            cam.yaw += d.x * 0.5;
+            cam.zenith = (cam.zenith + d.y * 0.5).clamp(0., 180.);
+        } else if r.dragged() {
+            cam.pan(d.x, d.y);
+        }
+        if r.hovered() {
+            cam.wheel(ui.input(|i| i.raw_scroll_delta.y) as f64 / 40., 0.2 * fit);
+        }
+        let m = cam.matrix(V2::new(rect.width(), rect.height()));
+        if r.clicked()
+            && let Some(pos) = r.interact_pointer_pos()
+        {
+            let p = (pos - rect.center()) / rect.size();
+            if !ui.input(|i| i.modifiers.command) {
+                scene.selected.clear();
+            }
+            if let Some(i) = render::pick(scene, m, V2::new(2. * p.x, -2. * p.y))
+                && !scene.selected.insert(i)
+            {
+                scene.selected.remove(&i);
+            }
+            self.view = None;
+        }
+        ui.painter().rect_filled(
+            rect,
+            0.,
+            if self.dark { Color32::from_gray(55) } else { Color32::from_rgb(230, 234, 236) },
+        );
+        if let Some(rs) = rs {
+            if self.view.as_ref().is_none_or(|v| v.revision != self.editor.revision) {
+                self.view = Some(Arc::new(render::View::new(rs, scene, self.editor.revision)));
+            }
+            if let Some(view) = &self.view {
+                view.paint(rs, ui.painter(), rect, m);
+            }
+        }
+        if let Some(&i) = scene.selected.first() {
+            let center = Vec3::from_array(scene.model.objects[i].bounding_box_exact().center().map(|x| x as f32));
+            let project = |p| {
+                let q = m.project_point3(p);
+                rect.center() + vec2(q.x, -q.y) * rect.size() * 0.5
+            };
+            let start = project(center);
+            let mut edit = None;
+            for (axis, color) in [Color32::RED, Color32::from_rgb(29, 165, 65), Color32::BLUE].into_iter().enumerate() {
+                let direction = project(center + Vec3::AXES[axis]) - start;
+                if direction.length() < 0.05 {
+                    continue;
+                }
+                let unit = direction.normalized();
+                let end = start + unit * 72.;
+                let handle =
+                    ui.interact(Rect::from_center_size(end, Vec2::splat(20.)), Id::new(("axis", axis)), Sense::drag());
+                let painter = ui.painter_at(rect);
+                painter.line_segment([start, end], Stroke::new(2., color));
+                match self.tool {
+                    Tool::Move => painter.arrow(end - unit * 18., unit * 18., Stroke::new(3., color)),
+                    Tool::Rotate => {
+                        painter.circle_stroke(end, 7., Stroke::new(3., color));
+                    }
+                    Tool::Scale => {
+                        painter.rect_filled(Rect::from_center_size(end, Vec2::splat(13.)), 1., color);
+                    }
+                }
+                if handle.dragged() {
+                    let scale = if self.tool == Tool::Move { direction.length() } else { 1. };
+                    edit = Some((axis, (handle.drag_delta().dot(unit) / scale) as f64));
+                }
+            }
+            if let Some((axis, delta)) = edit
+                && let Err(e) = self.editor.edit(|s| {
+                    s.transform(self.tool, axis, delta);
+                    Ok(())
+                })
+            {
+                self.message = e;
+            }
+        }
+    }
+    fn draw(&mut self, ctx: &Context, rs: Option<&RenderState>) {
+        let mut visuals = if self.dark { Visuals::dark() } else { Visuals::light() };
+        visuals.selection.bg_fill =
+            if self.dark { Color32::from_rgb(0, 103, 91) } else { Color32::from_rgb(0, 150, 136) };
+        visuals.panel_fill = if self.dark { Color32::from_rgb(45, 45, 49) } else { Color32::WHITE };
+        ctx.set_visuals(visuals);
+        for file in ctx.input(|i| i.raw.dropped_files.clone()) {
+            if let Some(p) = file.path {
+                self.load(&p);
+            }
+        }
+        if !ctx.wants_keyboard_input() && self.dialog.is_none() && !self.keys {
+            for (id, _, chord) in shortcuts().filter(|r| !r.2.is_empty()) {
+                if !self.enabled(id) {
+                    continue;
+                }
+                let key = chord.rsplit('+').next().unwrap_or_default();
+                let Some(key) = Key::from_name(if key == "DELETE" { "Delete" } else { key }) else { continue };
+                if ctx.input(|i| {
+                    i.key_pressed(key)
+                        && i.modifiers.command == chord.contains("Ctrl")
+                        && i.modifiers.shift == chord.contains("Shift")
+                        && !i.modifiers.alt
+                }) {
+                    self.action(id, ctx);
+                    break;
+                }
+            }
+        }
+        self.top(ctx);
+        if !self.message.is_empty() {
+            TopBottomPanel::bottom("message").show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button("×").clicked() {
+                        self.message.clear();
+                    }
+                    ui.label(&self.message);
+                });
+            });
+        }
+        if !self.home {
+            self.side(ctx);
+        }
+        CentralPanel::default().show(ctx, |ui| {
+            if self.home {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(60.);
+                    ui.heading("OrcaSlicer");
+                    for (id, label) in [("new_project", "New Project"), ("open_project", "Open Project")] {
+                        if ui.button(self.tr(label)).clicked() {
+                            self.action(id, ctx);
+                        }
+                    }
+                });
+            } else {
+                self.canvas(ui, rs);
+            }
+        });
+        let mut open = self.keys;
+        Window::new(self.tr("Keyboard Shortcuts")).open(&mut open).vscroll(true).show(ctx, |ui| {
+            Grid::new("keys").striped(true).show(ui, |ui| {
+                for (id, name, key) in shortcuts() {
+                    ui.add_enabled(self.enabled(id), Label::new(self.tr(name)));
+                    ui.monospace(key);
+                    ui.end_row();
+                }
+            });
+        });
+        self.keys = open;
+        if self.dialog.is_some() {
+            Window::new(self.tr("Open")).collapsible(false).show(ctx, |ui| {
+                ui.label("STL / OBJ / 3MF");
+                let response = ui.text_edit_singleline(&mut self.path);
+                if ui.button(self.tr("Open")).clicked()
+                    || response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
+                {
+                    self.load(&PathBuf::from(&self.path));
+                    self.dialog = None;
+                }
+                if ui.button(self.tr("Cancel")).clicked() {
+                    self.dialog = None;
+                }
+            });
+        }
+    }
+}
+impl eframe::App for App {
+    fn update(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
+        self.draw(ctx, frame.wgpu_render_state());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn zoom_matches_camera_hpp() {
+        for line in include_str!("zoom.tsv").lines() {
+            let mut numbers = line.split_whitespace().map(|s| s.parse::<f64>().unwrap());
+            let mut cam = camera::Camera { zoom: numbers.next().unwrap(), ..Default::default() };
+            cam.wheel(numbers.next().unwrap(), 0.5);
+            assert_eq!(cam.zoom, numbers.next().unwrap(), "{line}");
+        }
+    }
+    #[test]
+    fn dropped_mesh_and_shortcuts() {
+        let ctx = Context::default();
+        let mut app = App::new(Path::new("."));
+        let file =
+            DroppedFile { path: Some("../../oracle/export/cases/s3913_29/20mm_cube.obj".into()), ..Default::default() };
+        let _ = ctx.run(RawInput { dropped_files: vec![file], ..Default::default() }, |ctx| app.draw(ctx, None));
+        assert!(app.message.is_empty(), "{}", app.message);
+        let original = app.editor.scene.model.bounding_box_exact();
+        assert_eq!(render::pick(&app.editor.scene, app.camera.matrix(V2::splat(600.)), V2::ZERO), Some(0));
+        let key = |app: &mut App, key: Key, modifiers: Modifiers| {
+            let events = [true, false]
+                .map(|pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers })
+                .to_vec();
+            let _ = ctx.run(RawInput { events, modifiers, ..Default::default() }, |ctx| app.draw(ctx, None));
+            assert!(app.message.is_empty(), "{}", app.message);
+        };
+        key(&mut app, Key::C, Modifiers::COMMAND);
+        key(&mut app, Key::V, Modifiers::COMMAND);
+        assert_eq!(app.editor.scene.model.objects.len(), 2);
+        key(&mut app, Key::Z, Modifiers::COMMAND);
+        assert_eq!(app.editor.scene.model.bounding_box_exact(), original);
+        key(&mut app, Key::Y, Modifiers::COMMAND);
+        key(&mut app, Key::A, Modifiers::NONE);
+        let objects = &app.editor.scene.model.objects;
+        assert_eq!(objects.len(), 2);
+        assert_ne!(objects[0].bounding_box_exact().center(), objects[1].bounding_box_exact().center());
+        key(&mut app, Key::Delete, Modifiers::NONE);
+        assert_eq!(app.editor.scene.model.objects.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod editing {
+    use super::*;
+    #[test]
+    fn stl_orientation_and_plates() {
+        let mut e = Editor::default();
+        e.load(Path::new("../../oracle/export/cases/s11_173/2x20x10.obj")).unwrap();
+        let mesh = orca_mesh::TriangleMesh::new(orca_project::model_mesh(&e.scene.model));
+        let path = std::env::temp_dir().join(format!("orca-gui-{}.stl", std::process::id()));
+        let file = std::fs::File::create_new(&path).unwrap();
+        orca_project::store_stl(&mesh, file, true).unwrap();
+        e.command("add_plate").unwrap();
+        let result = e.load(&path);
+        std::fs::remove_file(path).unwrap();
+        result.unwrap();
+        assert_eq!(e.scene.plates.find_instance((1, 0)), Some(e.scene.current));
+        let before = e.scene.model.objects[1].bounding_box_exact();
+        e.command("orient").unwrap();
+        e.command("undo").unwrap();
+        assert_eq!(e.scene.model.objects[1].bounding_box_exact(), before);
+        for tool in [Tool::Move, Tool::Rotate, Tool::Scale] {
+            e.edit(|s| {
+                s.transform(tool, 0, 30.);
+                Ok(())
+            })
+            .unwrap();
+            assert_ne!(e.scene.model.objects[1].bounding_box_exact(), before);
+            e.command("undo").unwrap();
+            assert_eq!(e.scene.model.objects[1].bounding_box_exact(), before);
+        }
+    }
+}

@@ -238,3 +238,9 @@ Explicit source files still use JSON. `PresetBundle::generate_vendor_cache`
 writes a cache on request. Rust checks both format versions, limits the body
 to 32 MiB and accepts up to 65,535 elements per sequence. The C++ reader
 checks the body version and ignores the redundant header version.
+
+### Native desktop interface
+
+Use eframe with the wgpu renderer and custom egui controls in `crates/gui`.
+Keep scene editing, camera math and settings rules independent of the window.
+Read the installed resources alongside the binary using the CLI resource path.

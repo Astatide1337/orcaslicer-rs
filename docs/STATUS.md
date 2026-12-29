@@ -2,7 +2,7 @@
 
 Baseline: OrcaSlicer v2.5.5, `3c88cf76`. See [DECISIONS.md](DECISIONS.md) for the rules and the known differences, and [inventory.tsv](../port/inventory.tsv) for the state of every upstream file.
 
-The engine slices an OBJ file to the same G-code bytes as the official program for the printers and settings listed under "Whole slices". The command line program slices STL and OBJ files with preset files, checks the settings, and writes the same reports and exit codes; see "Command line". There is no user interface yet.
+The engine slices an OBJ file to the same G-code bytes as the official program for the printers and settings listed under "Whole slices". The command line program slices STL and OBJ files with preset files, checks the settings, and writes the same reports and exit codes; see "Command line". Without an action the binary opens the native desktop interface. Prepare supports mesh import, plate and object editing, camera views, arrangement and orientation. The window is partial. Preview, network tabs, vendor bed artwork and most dialogs remain unavailable. Run `python3 oracle/gui/tables.py` to compare shortcut and tab declarations and the C++ camera zoom cases, then `cargo test -p orca-gui --release` for headless editing.
 
 ## Units
 
