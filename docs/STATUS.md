@@ -149,6 +149,8 @@ The program refuses what is missing, with "Unsupported CLI instruction.": `--pip
 
 Assembly lists load STL and OBJ copies, merged volumes, plate settings and height ranges. Vertex and MTL colours become painted filaments. As upstream, textured OBJ assemblies keep their assigned filament. The project library samples PNG textures separately. `oracle/formats/compare.py CPP 9101 300` matched 422 model dumps including 37 errors. `oracle/cli/assembly.py 9102 14 2` matched 13 runs through slicing and 3MF export. Case 3 crashes upstream and returns a data error here (DECISIONS §6). JPEG sampling, texture subdivision and exhaustive large palettes remain open.
 
+The CLI loads AMF and float-position Draco meshes. The project library writes model-only Prusa 3MF and Draco, and reads SVG outlines as 10 mm prisms. Compare with `oracle/formats/archives.py CPP 9104 25` and `oracle/cli/formats.py CPP 9105 14`. Binary STL colour fields are ignored upstream and here. Prusa export omits print presets, thumbnails, custom G-code and SLA data. SVG uses usvg and native triangulation. Its tessellation differs from NanoSVG and OpenCASCADE, so the CLI still refuses SVG.
+
 The command line reads the files of PrusaSlicer like those of any other program. The reader made for them (`load_3mf`) is for the window. Unlike the original it refuses vertices that are not numbers. Files that use an XML prefix without declaring it are refused too. So are files whose overlapping parts or repeated model files would grow past fixed limits.
 
 `--export-3mf` takes over the pictures of a project but renders none; the reference renders them only with a display.
