@@ -2557,6 +2557,7 @@ dependencies = [
 name = "orca-slicer"
 version = "2.5.5"
 dependencies = [
+ "getrandom 0.4.4",
  "orca-clipper2",
  "orca-config",
  "orca-fill",

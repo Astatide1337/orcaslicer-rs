@@ -388,7 +388,6 @@ fn slice_plate(
     part: &mut PartPlate,
 ) -> Result<Option<Sliced>> {
     let number = print.settings.plate_index + 1;
-    let seed = std::time::SystemTime::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs() as u32);
     let interactive = std::env::var_os("ORCA_GUI_PROGRESS").is_some();
     let progress = |percent: u32, step: &str| {
         run.pipe.progress(percent, step);
@@ -408,9 +407,9 @@ fn slice_plate(
     }
     let plate = if let Some(loaded) = cache {
         progress(69, "Cache data loaded");
-        plate::process_with_cache(print, seed, progress, &loaded)
+        plate::process_with_cache(print, None, progress, &loaded)
     } else {
-        plate::process_valid_with_progress(print, seed, progress)
+        plate::process_valid_with_progress(print, None, progress)
     }
     .map_err(|e| failed(run, e, number))?;
     if interactive {

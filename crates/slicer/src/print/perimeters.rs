@@ -16,6 +16,40 @@ use orca_toolpath::{ExtrusionEntity, ExtrusionEntityCollection, ExtrusionPath, F
 use rayon::prelude::*;
 use std::cell::RefCell;
 
+// FuzzySkin.cpp::random_value keeps the engine across objects and layers.
+// Use the thread ID only if the operating system cannot supply a seed.
+thread_local! {
+    static FUZZY_RNG: RefCell<Mt19937> = RefCell::new(Mt19937::new(getrandom::u32().unwrap_or_else(|_| {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hash = DefaultHasher::new();
+        std::thread::current().id().hash(&mut hash);
+        hash.finish() as u32
+    })));
+}
+
+fn with_fuzzy_rng<T>(seed: Option<u32>, layer: usize, draw: impl FnOnce(&RefCell<Mt19937>) -> T) -> T {
+    match seed {
+        Some(seed) => draw(&RefCell::new(Mt19937::new(seed.wrapping_add(layer as u32)))),
+        None => FUZZY_RNG.with(draw),
+    }
+}
+
+#[test]
+fn fuzzy_skin_continues_the_worker_stream_across_layers_and_objects() {
+    // Exercise a fresh worker so the test cannot change another slice's generator.
+    std::thread::spawn(|| {
+        FUZZY_RNG.with(|rng| rng.replace(Mt19937::new(42)));
+        let mut expected = Mt19937::new(42);
+        let draw = |rng: &RefCell<Mt19937>| rng.borrow_mut().real(0., 1.);
+        for layer in [0, 4, 0] {
+            assert_eq!(with_fuzzy_rng(None, layer, draw), expected.real(0., 1.));
+            assert_eq!(with_fuzzy_rng(Some(42), layer, draw), Mt19937::new(42 + layer as u32).real(0., 1.));
+        }
+    })
+    .join()
+    .unwrap();
+}
+
 /// How far solid surfaces reach into the infill around them, in mm.
 const EXTERNAL_INFILL_MARGIN: f64 = 3.;
 
@@ -144,8 +178,9 @@ impl PrintObject {
     }
 
     /// Generates walls, gap fills and the areas that remain for the infill. `seed` starts the random
-    /// numbers of fuzzy skin, which every layer draws in a sequence of its own.
-    pub fn make_perimeters(&mut self, print: &PrintSettings, seed: u32) -> Result<()> {
+    /// numbers of fuzzy skin for deterministic replays. Live slices pass None.
+    pub fn make_perimeters(&mut self, print: &PrintSettings, seed: impl Into<Option<u32>>) -> Result<()> {
+        let seed = seed.into();
         for region in self.layers.iter_mut().flat_map(|l| &mut l.regions) {
             region.slices.surfaces = surfaces(region.raw_slices.clone(), SurfaceType::Internal);
         }
@@ -153,7 +188,7 @@ impl PrintObject {
         let this = &*self;
         let walls: Vec<_> = (0..self.layers.len())
             .into_par_iter()
-            .map(|i| this.layer_perimeters(print, i, &RefCell::new(Mt19937::new(seed.wrapping_add(i as u32)))))
+            .map(|i| with_fuzzy_rng(seed, i, |rng| this.layer_perimeters(print, i, rng)))
             .collect::<Result<_>>()?;
         for (layer, walls) in self.layers.iter_mut().zip(walls) {
             for (region, walls) in layer.regions.iter_mut().zip(walls) {

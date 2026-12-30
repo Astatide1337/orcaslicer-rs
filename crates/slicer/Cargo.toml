@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+getrandom = "0.4"
 orca-clipper2.workspace = true
 orca-config.workspace = true
 orca-fill = { path = "../fill" }

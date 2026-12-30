@@ -568,7 +568,7 @@ pub fn slice(mut s: scene::Scene, mut progress: impl FnMut(u32, &str) -> Result<
     }
     let plate = orca_export::plate::try_process_with_cache(
         &mut print,
-        0,
+        None,
         |p, text| progress(p, text).map_err(orca_slicer::print::Error::Slicing),
         &[],
     )
