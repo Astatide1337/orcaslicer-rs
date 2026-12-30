@@ -44,3 +44,22 @@ for model in "$ORCA_ROOT"/reference/tests/data/*.obj; do
 done
 test "$count" -eq 21
 echo "$count OBJ repairs matched, including STL bytes and reports"
+
+# The release also bundles closed meshes requiring local self-intersection
+# repair. Check every model even when one of the exact comparisons fails.
+if [[ ${2:-} == --handy ]]; then
+    count=0
+    matched=0
+    for model in "$ORCA_ROOT"/reference/resources/handy_models/*.drc; do
+        dir=$work/${model##*/}
+        run "$dir/ref" "$repo/scripts/reference_slice.sh" "$model"
+        run "$dir/rust" "$rust" "$model"
+        if diff -qr "$dir/ref" "$dir/rust"; then
+            matched=$((matched + 1))
+        fi
+        count=$((count + 1))
+    done
+    echo "$matched/$count bundled DRC repairs matched"
+    test "$count" -eq 9
+    test "$matched" -eq "$count"
+fi
