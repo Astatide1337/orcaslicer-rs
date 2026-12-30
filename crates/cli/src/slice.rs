@@ -471,7 +471,7 @@ fn slice_plate(
     } else {
         orca_export::export
     };
-    let export = exporter(print, &plate, seed).map_err(|e| failed(run, e, number))?;
+    let export = exporter(print, &plate, orca_export::run::template_seed()).map_err(|e| failed(run, e, number))?;
     for warning in
         export.notices.iter().chain(export.precise_seam_warning.iter()).chain(&export.result.postprocess_warnings)
     {

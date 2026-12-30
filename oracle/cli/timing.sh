@@ -64,6 +64,7 @@ run() (
         merged_clones) extra=(--clone-objects=2,3); additional_models=("$ORCA_ROOT/reference/tests/data/20mm_cube.obj") ;;
         assemble) extra=(--assemble) ;;
         merged) extra=(--assemble); additional_models=("$ORCA_ROOT/reference/tests/data/20mm_cube.obj") ;;
+        random) extra=(--machine-start-gcode 'G1 X-145 Y{random(-160,-152)} F4800') ;;
         plugin) extra=(--slicing-pipeline-plugin Missing) ;;
         export) mkdir data; extra=(--export-slicedata "$PWD/data") ;;
         reload) extra=(--load-slicedata "$work/$3-export-5/data") ;;
@@ -117,6 +118,9 @@ compare export 4 198
 compare reload 3 0
 compare missing 3 0
 compare plugin 3 0
+# The fixed clock also fixes the seed for start-code template expressions.
+compare random 3 0
+grep -Fxq 'G1 X-145 Y-155 F4800' "$work/original-random-3/plate_1.gcode"
 # Compare the actual instance numbers, including every start and stop label.
 compare assemble 3 0
 compare merged 3 0

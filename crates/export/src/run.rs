@@ -739,6 +739,13 @@ impl<'a> Exporter<'a> {
     }
 }
 
+/// GCode.cpp initializes the template engine from high_resolution_clock just
+/// before export. The pinned Linux build uses nanoseconds since the Unix epoch.
+/// MT19937 consumes only the low 32 bits of that count.
+pub fn template_seed() -> u32 {
+    std::time::SystemTime::UNIX_EPOCH.elapsed().map_or(0, |elapsed| elapsed.as_nanos() as u32)
+}
+
 /// Writes the G-code of a plate that went through `plate::process`. `seed` starts the random numbers of templates.
 pub fn export(print: &Print, plate: &Plate, seed: u32) -> Result<Export> {
     export_calibrated(print, plate, seed, None)

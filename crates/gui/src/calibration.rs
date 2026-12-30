@@ -573,8 +573,13 @@ pub fn slice(mut s: scene::Scene, mut progress: impl FnMut(u32, &str) -> Result<
     )
     .map_err(|e| e.to_string())?;
     progress(80, "Generating G-code")?;
-    let result = orca_export::run::export_calibrated(&print, &plate, 0, s.calibration.as_ref().map(|(m, p)| (*m, p)))
-        .map_err(|e| e.to_string())?;
+    let result = orca_export::run::export_calibrated(
+        &print,
+        &plate,
+        orca_export::run::template_seed(),
+        s.calibration.as_ref().map(|(m, p)| (*m, p)),
+    )
+    .map_err(|e| e.to_string())?;
     let warnings = validation
         .warnings
         .into_iter()
