@@ -124,8 +124,8 @@ fn own_preset_saves_directly_and_temperatures_warn() -> Result<()> {
     assert!(app.settings.profiles.modal.is_none());
     // Silenced, and a changed preset of the user's needs no new name.
     let keys = BTreeSet::from(["nozzle_temperature_initial_layer".to_owned()]);
-    let switch = Switch { kind: Kind::Filament, name: "PLA".into(), physical: None, slot: 0 };
-    app.request_save(Kind::Filament, Some((switch, keys)))?;
+    let switch = crate::profiles::Switch { kind: Kind::Filament, name: "PLA".into(), physical: None, slot: 0 };
+    app.request_save(Kind::Filament, Some((AfterChanges::Select(switch), keys)))?;
     assert!(app.settings.profiles.modal.is_none());
     let saved = &app.settings.bundle.as_ref().unwrap().filaments.presets["PLA"].config;
     assert_eq!(saved.ints("nozzle_temperature_initial_layer"), Some(&[231][..]));

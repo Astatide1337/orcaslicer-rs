@@ -39,8 +39,12 @@ pub struct Switch {
     pub physical: Option<String>,
     pub slot: usize,
 }
+pub enum AfterChanges {
+    Select(Switch),
+    SyncAms(Vec<orca_device::Tray>),
+}
 pub enum Dialog {
-    Unsaved(Switch, Kind, BTreeSet<String>),
+    Unsaved(AfterChanges, Kind, BTreeSet<String>),
     Temperatures(crate::save_preset::Warning),
     Save(crate::save_preset::Form),
     Delete(Kind, String),
@@ -162,7 +166,8 @@ impl App {
             let dirty = coll.dirty_options();
             if !dirty.is_empty() {
                 if !self.settings.profiles.transfer.contains_key(&kind) {
-                    self.settings.profiles.modal = Some(Dialog::Unsaved(switch, kind, dirty.into_iter().collect()));
+                    self.settings.profiles.modal =
+                        Some(Dialog::Unsaved(AfterChanges::Select(switch), kind, dirty.into_iter().collect()));
                     return Ok(());
                 }
                 changes.push((kind, self.settings.profiles.transfer[&kind].clone(), coll.selected()?.config.clone()));
@@ -224,7 +229,10 @@ impl App {
                         if let Ok(p) = coll.selected()
                             && let Some(saved) = coll.find(&p.name)
                         {
-                            ui.label(format!("{} → {}", p.name, switch.name));
+                            match switch {
+                                AfterChanges::Select(s) => ui.label(format!("{} → {}", p.name, s.name)),
+                                AfterChanges::SyncAms(_) => ui.label(self.tr("Synchronizing AMS filaments will discard your modified but unsaved filament presets.\nAre you sure you want to continue?")),
+                            };
                             ScrollArea::vertical().max_height(300.).show(ui, |ui| {
                                 Grid::new("unsaved options").striped(true).max_col_width(150.).show(ui, |ui| {
                                     for h in ["Option", "Old value", "New value"] {
@@ -252,6 +260,9 @@ impl App {
                     }
                     ui.horizontal(|ui| {
                         for action in ["Transfer", "Save", "Discard", "Cancel"] {
+                            if action == "Transfer" && matches!(switch, AfterChanges::SyncAms(_)) {
+                                continue;
+                            }
                             if ui
                                 .add_enabled(
                                     !keys.is_empty() || matches!(action, "Discard" | "Cancel"),
@@ -290,7 +301,15 @@ impl App {
     }
     pub(super) fn answer_profile(&mut self, dialog: Dialog, answer: &str) -> Result<()> {
         match (dialog, answer) {
-            (Dialog::Unsaved(s, k, mut keys), "Transfer" | "Discard") => {
+            (Dialog::Unsaved(AfterChanges::SyncAms(trays), Kind::Filament, _), "Discard") => {
+                let b = self.settings.bundle.as_mut().ok_or("No preset selected")?;
+                let name = b.filament_names.first().ok_or("No filament")?;
+                b.filaments.select(name, true)?;
+                self.settings.profiles.filament = 0;
+                self.refresh_profiles()?;
+                self.open_ams_sync(trays);
+            }
+            (Dialog::Unsaved(AfterChanges::Select(s), k, mut keys), "Transfer" | "Discard") => {
                 if answer == "Discard" {
                     keys.clear();
                 }
