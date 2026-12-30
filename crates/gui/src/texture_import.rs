@@ -2,7 +2,7 @@
 use orca_mesh::IndexedTriangleSet;
 use orca_model::Model;
 use orca_project::color::{self, Rgb};
-use std::io;
+use std::{io, sync::Arc};
 
 pub struct Source {
     pub textures: orca_project::TextureSet,
@@ -27,23 +27,49 @@ impl Assignment {
         color::assign(obj, &ids)
     }
 }
-pub fn convert(sources: &[Source], model: &Model, count: usize, level: u8) -> Option<(Vec<Rgb>, Vec<Assignment>)> {
+pub type Conversion = (Vec<Rgb>, Vec<Assignment>);
+
+pub fn meshes(sources: &[Source], model: &Model) -> Option<Vec<Arc<IndexedTriangleSet>>> {
+    sources
+        .iter()
+        .map(|src| {
+            let [v] = model.objects.get(src.object)?.volumes.as_slice() else { return None };
+            Some(v.mesh.clone())
+        })
+        .collect()
+}
+
+pub fn convert(sources: &[Source], model: &Model, count: usize, level: u8) -> Option<Conversion> {
+    convert_with_progress(sources, &meshes(sources, model)?, count, level, |_| true)
+}
+
+pub fn convert_with_progress(
+    sources: &[Source],
+    meshes: &[Arc<IndexedTriangleSet>],
+    count: usize,
+    level: u8,
+    progress: impl Fn(usize) -> bool,
+) -> Option<Conversion> {
+    if sources.len() != meshes.len() {
+        return None;
+    }
     let mut palette = vec![];
     let mut result = vec![];
-    for src in sources {
-        let [v] = model.objects.get(src.object)?.volumes.as_slice() else { return None };
-        let (mesh, centers, mut labels) = if src.vertex && v.mesh.indices().len() < 10000 {
-            let (p, ids) = color::cluster(&src.samples, count)?;
-            let (m, labels) = orca_project::color_split::split(&v.mesh, &ids)?;
+    for (index, (src, input)) in sources.iter().zip(meshes).enumerate() {
+        let check = |stage| progress((100 * index + stage) / sources.len());
+        check(0).then_some(())?;
+        let (mesh, centers, mut labels) = if src.vertex && input.indices().len() < 10000 {
+            let (p, ids) = color::cluster_while(&src.samples, count, &|| check(10))?;
+            check(50).then_some(())?;
+            let (m, labels) = orca_project::color_split::split(input, &ids)?;
             (Some(m), p, labels)
         } else {
             let averaged;
             let samples = if src.vertex {
-                if src.samples.len() != v.mesh.vertices().len() {
+                if src.samples.len() != input.vertices().len() {
                     return None;
                 }
-                averaged = v
-                    .mesh
+                averaged = input
                     .indices()
                     .iter()
                     .map(|f| {
@@ -54,21 +80,25 @@ pub fn convert(sources: &[Source], model: &Model, count: usize, level: u8) -> Op
             } else {
                 &src.samples
             };
-            if samples.len() != v.mesh.indices().len() {
+            if samples.len() != input.indices().len() {
                 return None;
             }
             let refined;
             let (mesh, samples) = if src.textures.layers().is_empty() {
-                (&*v.mesh, samples.as_slice())
+                (input.as_ref(), samples.as_slice())
             } else {
-                refined = src.textures.oversample(&v.mesh, samples)?;
+                check(5).then_some(())?;
+                refined = src.textures.oversample(input, samples)?;
                 (&refined.0, refined.1.as_slice())
             };
+            // UV oversampling and sampling occupy the first 40 percent.
+            let stage = |p| check(if src.textures.layers().is_empty() { p } else { 40 + p * 60 / 100 });
+            stage(0).then_some(())?;
             // Failed optional repairs continue on the unmodified input.
             let repaired;
             let mapped;
             let (mesh, samples) = if src.repair
-                && let Ok((out, _)) = orca_edit::repair_mesh(mesh, |_, _| true)
+                && let Ok((out, _)) = orca_edit::repair_mesh(mesh, |_, _| stage(5))
             {
                 repaired = out;
                 mapped = resample(mesh, samples, &repaired)?;
@@ -76,15 +106,19 @@ pub fn convert(sources: &[Source], model: &Model, count: usize, level: u8) -> Op
             } else {
                 (mesh, samples)
             };
-            let (m, p, ids) = if let Some(result) = color::smooth_clusters(mesh, samples, count, level) {
-                result
-            } else {
-                let repaired = orca_edit::orient_texture_mesh(mesh)?;
-                let mapped = resample(mesh, samples, &repaired)?;
-                color::smooth_clusters(&repaired, &mapped, count, level)?
-            };
+
+            let (m, p, ids) =
+                if let Some(result) = color::smooth_clusters_with_progress(mesh, samples, count, level, &stage) {
+                    result
+                } else {
+                    stage(65).then_some(())?;
+                    let repaired = orca_edit::orient_texture_mesh(mesh)?;
+                    let mapped = resample(mesh, samples, &repaired)?;
+                    color::smooth_clusters_with_progress(&repaired, &mapped, count, level, &stage)?
+                };
             (Some(m), p, ids)
         };
+
         let mut slots = Vec::new();
         for c in centers {
             let i = if let Some(i) = palette.iter().position(|&a| a == c) {
@@ -101,6 +135,7 @@ pub fn convert(sources: &[Source], model: &Model, count: usize, level: u8) -> Op
         for id in &mut labels {
             *id = slots[*id];
         }
+        check(100).then_some(())?;
         result.push(Assignment { object: src.object, mesh, labels });
     }
     Some((palette, result))

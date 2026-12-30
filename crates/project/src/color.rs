@@ -83,7 +83,8 @@ fn add(a: &mut Lab, b: Lab) {
         a[i] += b[i];
     }
 }
-fn means(points: &[Lab], k: usize) -> Vec<Lab> {
+fn means(points: &[Lab], k: usize, running: &dyn Fn() -> bool) -> Option<Vec<Lab>> {
+    running().then_some(())?;
     let mut avg = [0.; 3];
     for &p in points {
         add(&mut avg, p);
@@ -92,6 +93,7 @@ fn means(points: &[Lab], k: usize) -> Vec<Lab> {
     let mut centers = vec![points[first]];
     let mut dist = vec![f64::MAX; points.len()];
     for j in 1..k {
+        running().then_some(())?;
         let mut far = 0;
         for (i, &p) in points.iter().enumerate() {
             dist[i] = dist[i].min(delta(p, centers[j - 1]));
@@ -106,7 +108,10 @@ fn means(points: &[Lab], k: usize) -> Vec<Lab> {
         let mut changed = false;
         let mut counts = vec![0usize; k];
         let mut sums = vec![[0.; 3]; k];
-        for (id, &p) in ids.iter_mut().zip(points) {
+        for (i, (id, &p)) in ids.iter_mut().zip(points).enumerate() {
+            if i % 4096 == 0 && !running() {
+                return None;
+            }
             let j = nearest(&centers, p).0;
             changed |= *id != j;
             *id = j;
@@ -131,11 +136,15 @@ fn means(points: &[Lab], k: usize) -> Vec<Lab> {
             }
         }
     }
-    centers
+    Some(centers)
 }
 /// Zero requests the adaptive 99th-percentile radius search.
 pub fn cluster(input: &[Rgb], count: usize) -> Option<(Vec<Rgb>, Vec<usize>)> {
-    if input.is_empty() || input.len() > 8_000_000 || count > 32 {
+    cluster_while(input, count, &|| true)
+}
+
+pub fn cluster_while(input: &[Rgb], count: usize, running: &dyn Fn() -> bool) -> Option<(Vec<Rgb>, Vec<usize>)> {
+    if !running() || input.is_empty() || input.len() > 8_000_000 || count > 32 {
         return None;
     }
     let mut colors = input.to_vec();
@@ -144,14 +153,14 @@ pub fn cluster(input: &[Rgb], count: usize) -> Option<(Vec<Rgb>, Vec<usize>)> {
     let points: Vec<_> = colors.iter().copied().map(lab).collect();
     if colors.len() >= count && colors.len() > 1 {
         let centers = if count > 0 {
-            means(&points, count)
+            means(&points, count, running)?
         } else {
             let max = points.len().min(32);
             let (mut lo, mut hi) = (1, max);
             let mut best = None;
             while lo <= hi {
                 let mid = lo + (hi - lo) / 2;
-                let trial = means(&points, mid);
+                let trial = means(&points, mid, running)?;
                 let mut d: Vec<_> = points.iter().map(|&v| nearest(&trial, v).1).collect();
                 let i = (d.len() as f64 * 0.99) as usize;
                 if *d.select_nth_unstable_by(i, f64::total_cmp).1 <= 25. {
@@ -161,12 +170,16 @@ pub fn cluster(input: &[Rgb], count: usize) -> Option<(Vec<Rgb>, Vec<usize>)> {
                     lo = mid + 1;
                 }
             }
-            best.unwrap_or_else(|| means(&points, max))
+            best.or_else(|| means(&points, max, running))?
         };
         colors = centers.into_iter().map(rgb).collect();
     }
     let centers: Vec<_> = colors.iter().copied().map(lab).collect();
-    let labels = input.iter().map(|&p| nearest(&centers, lab(p)).0).collect();
+    let mut labels = Vec::with_capacity(input.len());
+    for chunk in input.chunks(4096) {
+        running().then_some(())?;
+        labels.extend(chunk.iter().map(|&p| nearest(&centers, lab(p)).0));
+    }
     Some((colors, labels))
 }
 
@@ -257,8 +270,23 @@ pub fn smooth_clusters(
     count: usize,
     level: u8,
 ) -> Option<(orca_mesh::IndexedTriangleSet, Vec<Rgb>, Vec<usize>)> {
-    let (colors, mut labels) = face_clusters(source, count)?;
+    smooth_clusters_with_progress(mesh, source, count, level, &|_| true)
+}
+
+/// Phase percentages within TextureToColor::repair_cluster_smooth.
+pub fn smooth_clusters_with_progress(
+    mesh: &orca_mesh::IndexedTriangleSet,
+    source: &[Rgb],
+    count: usize,
+    level: u8,
+    progress: &dyn Fn(usize) -> bool,
+) -> Option<(orca_mesh::IndexedTriangleSet, Vec<Rgb>, Vec<usize>)> {
+    let (colors, labels) = cluster_while(source, count, &|| progress(20))?;
+    progress(40).then_some(())?;
+    let (colors, mut labels) = retain_centers(source, count, colors, labels)?;
+    progress(65).then_some(())?;
     let out = crate::color_smooth::smooth(mesh, &mut labels, level)?;
+    progress(90).then_some(())?;
     let (colors, labels) = retain_centers(source, count, colors, labels)?;
     Some((out, colors, labels))
 }
@@ -287,4 +315,21 @@ fn reference_red_blue() {
     let (red, blue) = ([255, 0, 0], [0, 0, 255]);
     assert_eq!(difference(red, blue).to_bits(), 4_632_357_975_302_624_381);
     assert_eq!(cluster(&[red, blue, red, blue], 0), Some((vec![blue, red], vec![1, 0, 1, 0])));
+}
+
+#[test]
+fn interruption_aborts_both_palette_searches_before_label_assignment() {
+    let samples: Vec<_> = (0..128u8).map(|i| [i, 255 - i, i * 2]).collect();
+    for count in [0, 8] {
+        let calls = std::cell::Cell::new(0);
+        assert!(
+            cluster_while(&samples, count, &|| {
+                calls.set(calls.get() + 1);
+                calls.get() < 6
+            })
+            .is_none()
+        );
+        assert_eq!(calls.get(), 6);
+        assert!(cluster(&samples, count).is_some());
+    }
 }

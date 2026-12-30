@@ -1,5 +1,6 @@
 //! Stage model files before changing the editor. Cancel, failed decodes
 //! and failed material assignments must leave the current project intact.
+mod computation;
 mod mixing;
 mod preview;
 use crate::{
@@ -49,7 +50,8 @@ pub struct Decoded {
 pub struct Paint {
     batch: Batch,
     pub model: Model,
-    sources: Vec<Source>,
+    sources: std::sync::Arc<[Source]>,
+    computation: Option<computation::Pending>,
     assignments: Vec<Assignment>,
     count: usize,
     applied_count: usize,
@@ -199,7 +201,8 @@ impl Decoded {
         Ok(Paint {
             model,
             batch,
-            sources,
+            sources: sources.into(),
+            computation: None,
             assignments,
             count,
             applied_count: count,
@@ -449,6 +452,13 @@ impl App {
             Some(prompt) => prompt,
         };
         if let Prompt::Colors(paint) = &mut prompt
+            && paint.computation.is_some()
+        {
+            self.computing_colors(ctx, paint);
+            self.files.import = Some(prompt);
+            return;
+        }
+        if let Prompt::Colors(paint) = &mut prompt
             && paint.decompose.is_some()
         {
             self.decompose_row(ctx, paint);
@@ -537,28 +547,12 @@ impl App {
                             ui.add(Slider::new(&mut paint.smooth, 0..=10));
                             ui.horizontal(|ui| {
                                 let auto = ui.button(self.tr("Auto")).clicked();
-                                if auto || ui.button(self.tr("Apply")).clicked() {
-                                    if let Some((colors, assignments)) = texture_import::convert(
-                                        &paint.sources,
-                                        &paint.model,
-                                        if auto { 0 } else { paint.count },
-                                        paint.smooth,
-                                    ) {
-                                        if colors.len() >= 2 {
-                                            paint.count = colors.len();
-                                        }
-                                        paint.applied_count = paint.count;
-                                        paint.applied_smooth = paint.smooth;
-                                        paint.colors = colors;
-                                        paint.assignments = assignments;
-                                        paint.preview.invalidate();
-                                        paint.rematch(&existing, true);
-                                    } else {
-                                        self.message = self.tr("Failed to convert model colors");
-                                    }
+                                let apply = ui.button(self.tr("Apply")).clicked();
+                                if (auto || apply) && let Err(error) = paint.recompute(ctx, auto) {
+                                    self.message = error;
                                 }
                             });
-                            pending = paint.count != paint.applied_count || paint.smooth != paint.applied_smooth;
+                            pending = paint.computation.is_some() || paint.count != paint.applied_count || paint.smooth != paint.applied_smooth;
                             if pending {
                                 ui.colored_label(Color32::from_rgb(255, 111, 0), &reminder);
                             }
@@ -984,6 +978,37 @@ mod tests {
             assert_eq!(obj.layer_config_ranges.iter().next().unwrap().1.int("extruder"), Some(mixed as i32 + 1));
         }
     }
+    #[test]
+    fn cancelling_recompute_keeps_the_applied_colors_and_mapping() {
+        let mut paint = Batch::new(vec![fixture("external.gltf")], false, true).unwrap().decode().unwrap();
+        let ctx = Context::default();
+        paint.rematch(&[], true);
+        paint.slots.fill(1);
+        let previous = paint.colors.clone();
+        let applied = paint.count;
+        paint.count = 16;
+        paint.smooth = 10;
+        paint.recompute(&ctx, false).unwrap();
+        paint.cancel_recompute();
+        assert_eq!(paint.count, applied);
+        assert_eq!(paint.smooth, 5);
+        assert_eq!(paint.colors, previous);
+        assert!(paint.slots.iter().all(|s| *s == 1));
+        assert!(paint.computation.is_none());
+        paint.smooth = 0;
+        paint.recompute(&ctx, true).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !paint.receive_colors(&[]).unwrap() {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let (expected, assignments) = texture_import::convert(&paint.sources, &paint.model, 0, 0).unwrap();
+        assert_eq!(paint.colors, expected);
+        assert_eq!(paint.applied_smooth, 0);
+        assert_eq!(paint.assignments[0].labels, assignments[0].labels);
+        assert!(paint.computation.is_none());
+    }
+
     #[test]
     fn pending_color_count_does_not_confirm_old_assignments() {
         let root = tempfile::tempdir().unwrap();
