@@ -887,22 +887,23 @@ def drive():
                     raise RuntimeError(('AMS backup setting differs', backup))
                 capture('controls_ams')
                 click(73, 629)
-                click(176, 277)
-                click(98, 319)
-                click(133, 344)
+                # Calibration and the printer picker stack below the shorter AMS dialog.
+                click(176, 256)
+                click(98, 298)
+                click(133, 323)
                 capture('controls_calibration')
-                click(52, 381)
+                click(52, 360)
                 start = json.loads(stream.readline())['print']
                 if start != {'command': 'extrusion_cali', 'sequence_id': '20003', 'tray_id': 1,
                              'nozzle_temp': 270, 'bed_temp': 100, 'max_volumetric_speed': 15.0}:
                     raise RuntimeError('Legacy extrusion calibration did not start for the selected tray')
                 capture('controls_calibrating')
-                click(46, 299)
+                click(46, 278)
                 if json.loads(stream.readline())['print'] != {'command': 'stop', 'sequence_id': '20004', 'param': ''}:
                     raise RuntimeError('Legacy extrusion calibration did not stop')
                 click(661, 85)
                 capture('controls_picker')
-                click(60, 418)
+                click(60, 397)
                 click(211, 526)
                 with second.makefile('rb') as second_stream:
                     if json.loads(second_stream.readline())['print'] != {
