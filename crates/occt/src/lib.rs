@@ -287,7 +287,7 @@ pub fn triangulate_wire(points: &[Point], wire: &[usize]) -> Option<Vec<(usize, 
 // OCCT keeps triangles to the left of a frontier. A bounded region
 // therefore needs a positive outer wire and only negative direct children.
 // Each component contributes v-2 triangles and each hole contributes v+2.
-fn cap_triangle_count(points: &[Point], wire: &[usize], next: &[usize], lengths: &[usize]) -> Option<usize> {
+fn cap_regions(points: &[Point], wire: &[usize], next: &[usize], lengths: &[usize]) -> Option<(usize, Vec<bool>)> {
     let mut offset = 0;
     let mut loops = Vec::with_capacity(lengths.len());
     for &len in lengths {
@@ -298,7 +298,8 @@ fn cap_triangle_count(points: &[Point], wire: &[usize], next: &[usize], lengths:
         offset += len;
     }
     let mut counts: Vec<_> = loops.iter().map(|(part, _)| part.len() - 2).collect();
-    for &(part, area) in &loops {
+    let mut parents = vec![None; loops.len()];
+    for (child, &(part, area)) in loops.iter().enumerate() {
         let [x, y] = points[part[0]];
         let parent = loops
             .iter()
@@ -317,6 +318,7 @@ fn cap_triangle_count(points: &[Point], wire: &[usize], next: &[usize], lengths:
             })
             .min_by(|(_, a), (_, b)| a.1.abs().total_cmp(&b.1.abs()));
         if let Some((i, _)) = parent {
+            parents[child] = Some(i);
             if area > 0. {
                 counts[i] = 0;
             } else if counts[i] != 0 {
@@ -324,8 +326,20 @@ fn cap_triangle_count(points: &[Point], wire: &[usize], next: &[usize], lengths:
             }
         }
     }
-    let count = loops.iter().zip(counts).filter(|((_, area), _)| *area > 0.).map(|(_, n)| n).sum::<usize>();
-    (count > 0).then_some(count)
+    let mut active = vec![false; points.len()];
+    let mut count = 0;
+    for (i, &(part, area)) in loops.iter().enumerate() {
+        let outer = if area > 0. { Some(i) } else { parents[i] };
+        if outer.is_some_and(|j| loops[j].1 > 0. && counts[j] > 0) {
+            if area > 0. {
+                count += counts[i];
+            }
+            for &v in part {
+                active[v] = true;
+            }
+        }
+    }
+    (count > 0).then_some((count, active))
 }
 
 fn with_interior(
@@ -364,7 +378,8 @@ fn with_interior(
         return None;
     }
 
-    let expected = if lengths.len() == 1 { n - 2 } else { cap_triangle_count(points, wire, &next, lengths)? };
+    let (expected, active) =
+        if lengths.len() == 1 { (n - 2, Vec::new()) } else { cap_regions(points, wire, &next, lengths)? };
     let mut m = Mesh {
         domain: Domain::default(),
         grid: None,
@@ -493,7 +508,7 @@ fn with_interior(
         });
     }
     if result.len() < expected {
-        frontier_adjust(points, wire, &next, expected, &mut result, &m)?;
+        frontier_adjust(points, wire, &next, &active, expected, &mut result, &m)?;
     }
     if result.len() != expected {
         return None;
@@ -593,6 +608,73 @@ fn axis_delta(origin: Point, dir: Point, first: f64, last: f64) -> f64 {
     (last - first) / (length / 3.)
 }
 
+// BRepMesh_FaceChecker rejects significant crossings, but
+// ignores tangencies under five degrees and contacts at a segment end.
+fn wires_cross(points: &[Point], lengths: &[usize]) -> bool {
+    fn on_segment(a: Point, b: Point, p: Point) -> bool {
+        let u = sub(b, a);
+        let v = sub(p, a);
+        let d = cross(u, v).abs();
+        (d <= EPS || d * d / norm2(u) <= EPS * EPS) && u[0] * v[0] >= 0. && u[1] * v[1] >= 0. && norm2(v) <= norm2(u)
+    }
+    let mut segments = Vec::with_capacity(points.len());
+    let mut first = 0;
+    for &size in lengths {
+        let ring = &points[first..first + size];
+        for (index, (&a, &b)) in ring.iter().zip(ring.iter().cycle().skip(1)).enumerate() {
+            segments.push((a[0].min(b[0]), a[0].max(b[0]), first, first + index, a, b));
+        }
+        first += size;
+    }
+    segments.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (i, &(_, right, start, i1, a, b)) in segments.iter().enumerate() {
+        for &(left, _, other, i2, c, d) in &segments[i + 1..] {
+            if left > right {
+                break;
+            }
+            if a[1].max(b[1]) < c[1].min(d[1]) || c[1].max(d[1]) < a[1].min(b[1]) {
+                continue;
+            }
+            let (u, v, w) = (sub(b, a), sub(d, c), sub(c, a));
+            let det = cross(u, v);
+            if det.abs() < f64::MIN_POSITIVE {
+                continue;
+            }
+            let interior = EPS..=1. - EPS;
+            if interior.contains(&(cross(w, v) / det))
+                && interior.contains(&(cross(w, u) / det))
+                && !on_segment(a, b, c)
+                && !on_segment(a, b, d)
+                && !on_segment(c, d, a)
+                && !on_segment(c, d, b)
+                && det.atan2(u[0] * v[0] + u[1] * v[1]).abs() >= 5f64.to_radians()
+            {
+                if start == other {
+                    // FaceChecker tests the area swept between the earlier
+                    // and later edge, with twice the SVG face deflection.
+                    let t = cross(w, v) / det;
+                    let hit = [a[0] + u[0] * t, a[1] + u[1] * t];
+                    let mut prev = [0.; 2];
+                    let mut sum = 0.;
+                    for &point in &points[i1.min(i2) + 1..=i1.max(i2)] {
+                        let next = sub(point, hit);
+                        if norm2(next) >= f64::MIN_POSITIVE {
+                            sum += cross(prev, next);
+                            prev = next;
+                        }
+                    }
+                    let tolerance = 2. * 0.005;
+                    if (sum / 2.).abs() < std::f64::consts::PI * tolerance * tolerance {
+                        continue;
+                    }
+                }
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// The two parameter axes on a straight prism wall are distance along the
 /// generating edge and minus the height. TopExp visits walls before caps.
 pub fn prism(points: &[Point], height: f64) -> Option<Vec<Face>> {
@@ -667,6 +749,16 @@ pub fn prism_wires(points: &[Point], lengths: &[usize], height: f64) -> Option<V
         let norm = norm2(projected).sqrt();
         uv[first] = [0, 1].map(|i| uv[last][i] + len * (projected[i] / norm));
         first += count;
+    }
+    // A failed cap is skipped by FaceDiscret. The wall faces are
+    // independent and remain in the exported mesh.
+    if wires_cross(&uv, lengths) {
+        if area > 0. {
+            for f in &mut faces {
+                f.swap(1, 2);
+            }
+        }
+        return Some(faces);
     }
     let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
     for p in &uv {
@@ -825,6 +917,7 @@ fn frontier_adjust(
     points: &[Point],
     wire: &[usize],
     next_node: &[usize],
+    active: &[bool],
     expected: usize,
     out: &mut Vec<(usize, Face)>,
     mesh: &Mesh,
@@ -833,7 +926,9 @@ fn frontier_adjust(
     let n = points.len();
     let mut gaps = std::collections::BTreeSet::new();
     for i in 0..n {
-        gaps.insert((wire[i], next_node[wire[i]]));
+        if active.is_empty() || active[wire[i]] {
+            gaps.insert((wire[i], next_node[wire[i]]));
+        }
     }
     for &(_, face) in out.iter() {
         for j in 0..3 {
