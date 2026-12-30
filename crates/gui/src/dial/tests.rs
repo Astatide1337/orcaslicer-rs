@@ -167,3 +167,45 @@ fn bundled_projects_are_added_as_models() {
     assert_eq!(app.command("plate_add", "", &ctx), None);
     assert_eq!(app.editor.scene.plates.plates.len(), 2);
 }
+
+#[test]
+fn string_hell_suggestion_depends_on_top_walls_and_threshold() {
+    use orca_config::{Value, option::FloatOrPercent};
+    let root = tempfile::tempdir().unwrap();
+    let models = root.path().join("handy_models");
+    std::fs::create_dir(&models).unwrap();
+    let mut source = App::new(root.path());
+    source
+        .editor
+        .load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../oracle/export/cases/s3913_29/20mm_cube.obj"))
+        .unwrap();
+    for name in ["Orca_stringhell.drc", "3DBenchy.drc"] {
+        mesh_export::write_one(&source.editor.scene.model, &models.join(name), 0).unwrap();
+    }
+    for (one, width, percent, expected) in
+        [(true, 200., true, true), (true, 1., false, true), (true, 0., true, false), (false, 200., true, false)]
+    {
+        let mut app = App::new(root.path());
+        let c = &mut app.editor.scene.config;
+        c.set("only_one_wall_top", Value::Bool(one)).unwrap();
+        c.set("min_width_top_surface", Value::FloatOrPercent(FloatOrPercent::new(width, percent))).unwrap();
+        let ctx = Context::default();
+        app.command("add_handy_3dbenchy", "", &ctx);
+        assert!(app.settings.string_hell.is_none());
+        app.command("add_handy_orca_string_hell", "", &ctx);
+        assert_eq!(app.editor.scene.model.objects.len(), 2, "{}", app.message);
+        assert_eq!(app.settings.string_hell.is_some(), expected);
+        let revision = app.editor.revision;
+        app.answer_string_hell(false);
+        assert_eq!(app.editor.revision, revision);
+        assert_eq!(
+            app.editor.scene.config.get("min_width_top_surface").unwrap().serialize().unwrap(),
+            if percent { format!("{width}%") } else { width.to_string() }
+        );
+        app.command("add_handy_orca_string_hell", "", &ctx);
+        app.answer_string_hell(true);
+        if expected {
+            assert_eq!(app.editor.scene.config.get("min_width_top_surface").unwrap().serialize().unwrap(), "0");
+        }
+    }
+}

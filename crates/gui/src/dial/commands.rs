@@ -214,6 +214,13 @@ impl App {
                 // Bundled projects are added as models: they must not take the place of the open project.
                 let objects = self.editor.scene.model.objects.len();
                 self.begin_import(files.split(',').map(|f| folder.join(f)).collect(), false, true);
+                let config = &self.editor.scene.config;
+                if key == "add_handy_orca_string_hell"
+                    && config.bool("only_one_wall_top") == Some(true)
+                    && crate::rules::number(config, "min_width_top_surface", 0) > 0.
+                {
+                    self.settings.string_hell = Some(self.editor.revision);
+                }
                 let arranged = matches!(key, "add_handy_orca_cube" | "add_handy_orcasliced_combo");
                 if arranged && self.editor.scene.model.objects.len() > objects {
                     self.action("arrange", ctx);
@@ -292,5 +299,58 @@ impl App {
             _ => return Some("Unknown command."),
         }
         None
+    }
+}
+
+impl App {
+    pub fn string_hell_question(&mut self, ctx: &Context) {
+        let Some(revision) = self.settings.string_hell else { return };
+        if revision != self.editor.revision {
+            self.settings.string_hell = None;
+            return;
+        }
+        let mut answer = None;
+        Modal::new(Id::new("string hell suggestion")).show(ctx, |ui| {
+            ui.set_max_width(460.);
+            ui.heading(self.tr("Suggestion"));
+            ui.label(self.tr("This model features text embossment on the top surface. For optimal results, it is advisable to set the 'One Wall Threshold (min_width_top_surface)' to 0 for the 'Only One Wall on Top Surfaces' to work best.\nYes - Change these settings automatically\nNo  - Do not change these settings for me"));
+            ui.horizontal(|ui| {
+                for (label, yes) in [("Yes", true), ("No", false)] {
+                    if ui.button(self.tr(label)).clicked() {
+                        answer = Some(yes);
+                    }
+                }
+            });
+            if ui.input(|i| i.key_pressed(Key::Escape)) {
+                answer = Some(false);
+            }
+        });
+        if let Some(yes) = answer {
+            self.answer_string_hell(yes);
+        }
+    }
+
+    pub(super) fn answer_string_hell(&mut self, yes: bool) {
+        use orca_config::{Value, option::FloatOrPercent};
+        if self.settings.string_hell.take() != Some(self.editor.revision) || !yes {
+            return;
+        }
+        let before = self.editor.scene.config.clone();
+        let result = self
+            .editor
+            .configure_fields(|scene| {
+                scene
+                    .config
+                    .set("min_width_top_surface", Value::FloatOrPercent(FloatOrPercent::new(0., false)))
+                    .map_err(|e| e.to_string())
+            })
+            .and_then(|()| {
+                self.settings
+                    .sync_edits(&before, &self.editor.scene.config, orca_presets::Kind::Process)
+                    .map_err(|e| e.to_string())
+            });
+        if let Err(e) = result {
+            self.message = e;
+        }
     }
 }
