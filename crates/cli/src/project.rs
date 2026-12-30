@@ -101,6 +101,38 @@ fn points(config: &DynamicConfig, key: &str) -> Vec<[f64; 2]> {
     }
 }
 
+/// Only these entries are consumed by export_3mf. In particular, the mesh
+/// XML is often larger than the geometry and need not live through slicing.
+fn retain_export_parts(project: &mut Project) {
+    let pictures: BTreeSet<_> = project
+        .plates
+        .iter()
+        .flat_map(|plate| orca_project::thumbnails::PICTURES.iter().filter_map(|(key, _)| plate.settings.get(*key)))
+        .collect();
+    project.parts.retain(|name, _| name.starts_with("Auxiliaries/") || pictures.contains(name));
+}
+
+#[test]
+fn retain_pictures_from_all_plates_and_attachments() {
+    let mut p = Project::default();
+    p.parts.insert("3D/Objects/part.model".into(), vec![1]);
+    p.parts.insert("Auxiliaries/Model Pictures/cover.png".into(), vec![2]);
+    for i in 0..2 {
+        let mut plate = Plate::default();
+        for (key, _) in orca_project::thumbnails::PICTURES {
+            let name = format!("custom/{i}/{key}");
+            p.parts.insert(name.clone(), vec![i]);
+            plate.settings.insert(key.into(), name);
+        }
+        p.plates.push(plate);
+    }
+    retain_export_parts(&mut p);
+    assert!(!p.parts.contains_key("3D/Objects/part.model"));
+    assert_eq!(p.parts.len(), 9);
+    assert_eq!(p.parts["Auxiliaries/Model Pictures/cover.png"], [2]);
+    assert_eq!(p.parts["custom/1/pick_file"], [1]);
+}
+
 /// Reads a `.3mf`. Only the first input file brings its settings and plates with it.
 pub fn read(run: &mut Run, file: &str, first: bool) -> Result<(Model, Source)> {
     let unreadable = |reason| {
@@ -126,6 +158,7 @@ pub fn read(run: &mut Run, file: &str, first: bool) -> Result<(Model, Source)> {
     for object in &mut project.model.objects {
         object.input_file = file.into();
     }
+    retain_export_parts(&mut project);
     let Project { metadata, presets, parts, .. } = project;
     if !project.native {
         let (config, plates) = (project.config, project.plates);
