@@ -9,6 +9,7 @@ pub struct Source {
     pub object: usize,
     pub samples: Vec<Rgb>,
     pub vertex: bool,
+    pub repair: bool,
 }
 pub struct Assignment {
     object: usize,
@@ -62,6 +63,18 @@ pub fn convert(sources: &[Source], model: &Model, count: usize, level: u8) -> Op
             } else {
                 refined = src.textures.oversample(&v.mesh, samples)?;
                 (&refined.0, refined.1.as_slice())
+            };
+            // Failed optional repairs continue on the unmodified input.
+            let repaired;
+            let mapped;
+            let (mesh, samples) = if src.repair
+                && let Ok((out, _)) = orca_edit::repair_mesh(mesh, |_, _| true)
+            {
+                repaired = out;
+                mapped = resample(mesh, samples, &repaired)?;
+                (&repaired, mapped.as_slice())
+            } else {
+                (mesh, samples)
             };
             let (m, p, ids) = if let Some(result) = color::smooth_clusters(mesh, samples, count, level) {
                 result
