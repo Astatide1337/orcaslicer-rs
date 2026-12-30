@@ -124,3 +124,33 @@ fn conflict_log_names_both_objects_and_respects_debug_level() {
         }
     }
 }
+
+#[test]
+fn desktop_worker_returns_the_conflict_for_preview() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    write_box(path, "a.obj", 50);
+    write_box(path, "b.obj", 55);
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_orca-slicer"))
+        .current_dir(path)
+        .env("ORCA_GUI_PROGRESS", "1")
+        .env("ORCA_GUI_CONFLICTS", "1")
+        .args([
+            "--arrange",
+            "0",
+            "--layer-change-gcode",
+            "G92 E0",
+            "--slice",
+            "0",
+            "--outputdir",
+            ".",
+            "a.obj",
+            "b.obj",
+        ])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert!(path.join("plate_1.gcode").is_file());
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    assert!(stderr.lines().any(|line| line == r#"ORCA_CONFLICT [1,0.0,["b.obj","a.obj"]]"#), "{stderr}");
+}

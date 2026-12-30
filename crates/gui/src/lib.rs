@@ -909,6 +909,9 @@ impl App {
                                 model.custom_gcode = pattern;
                             }
                             self.notices.result(&self.editor.scene, job.revision.0, &output.warnings);
+                            for conflict in &output.conflicts {
+                                self.notices.conflict(&self.editor.scene, job.revision.0, conflict, &self.cat);
+                            }
                             if !self.preview.external() && output.contains(self.editor.scene.current) {
                                 self.home = false;
                                 if let Err(e) = self.preview.sliced(&output, &self.editor) {

@@ -127,6 +127,27 @@ impl Manager {
     pub fn cancelled(&mut self, revision: u64) {
         self.push(Level::ProgressBar, "Slicing Canceled".into(), Action::None, Some(revision));
     }
+    pub fn conflict(&mut self, scene: &scene::Scene, revision: u64, conflict: &job::Conflict, cat: &Language) {
+        let [first, second] = &conflict.names;
+        let template = cat.tr("Conflicts of G-code paths have been found at layer %d, Z = %.2lfmm. Please separate the conflicted objects farther (%s <-> %s).");
+        let text =
+            template.replace("%d", &conflict.layer.to_string()).replace("%.2lf", &format!("{:.2}", conflict.height));
+        // Substitute names once so a filename containing %s is displayed literally.
+        let mut parts = text.splitn(3, "%s");
+        let text = format!(
+            "{}{first}{}{second}{}",
+            parts.next().unwrap_or_default(),
+            parts.next().unwrap_or_default(),
+            parts.next().unwrap_or_default()
+        );
+        let action = if scene.current + 1 == conflict.plate {
+            let object = scene.model.objects.iter().position(|o| o.name == *second);
+            Action::Jump(Jump { object, layer: None, ..Default::default() })
+        } else {
+            Action::None
+        };
+        self.push(Level::SeriousWarning, text, action, Some(revision));
+    }
     pub fn result(&mut self, s: &scene::Scene, revision: u64, warnings: &str) {
         self.push(Level::ProgressBar, "Slice complete".into(), Action::None, Some(revision));
         for line in warnings.lines().map(str::trim).filter(|s| !s.is_empty()) {
@@ -393,4 +414,22 @@ fn warning_and_export_lifetime() {
     }
     assert_eq!(m.items[0].opacity(), 0.5);
     assert_eq!(m.items[1].opacity(), 1.);
+}
+
+#[test]
+fn preview_path_conflict_keeps_names_and_serious_warning() {
+    let mut manager = Manager::default();
+    let cat = Language::load(Path::new("."), "en").unwrap();
+    let mut scene = scene::Scene::default();
+    scene.model.add_object().name = "part.obj".into();
+    let conflict = job::Conflict { plate: 1, height: 0.4, names: ["first%s.obj".into(), "part.obj".into()], layer: 2 };
+    manager.conflict(&scene, 9, &conflict, &cat);
+    let notice = manager.items.last().unwrap();
+    assert!(notice.level == Level::SeriousWarning);
+    assert_eq!(notice.revision, Some(9));
+    assert_eq!(
+        notice.text,
+        "Conflicts of G-code paths have been found at layer 2, Z = 0.40mm. Please separate the conflicted objects farther (first%s.obj <-> part.obj)."
+    );
+    assert!(matches!(&notice.action, Action::Jump(Jump { object: Some(0), .. })));
 }
