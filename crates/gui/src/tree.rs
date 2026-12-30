@@ -127,7 +127,7 @@ impl Scene {
         self.focus = None;
         Ok(())
     }
-    fn tree_action(&mut self, a: Action, path: Option<&Path>) -> Result<(), String> {
+    fn tree_action(&mut self, a: Action, path: Option<&Path>, keep_paint: bool) -> Result<(), String> {
         if let Action::Printable(i, instance, value) = a {
             let o = &mut self.model.objects[i];
             if let Some(k) = instance {
@@ -204,9 +204,9 @@ impl Scene {
             }
             Action::Split(_) | Action::Repair => {
                 let op = match a {
-                    Action::Split(true) => ObjectEdit::SplitObjects { keep_paint: true },
-                    Action::Split(false) => ObjectEdit::SplitParts { volume: j, keep_paint: true },
-                    _ => ObjectEdit::Repair { volume: j },
+                    Action::Split(true) => ObjectEdit::SplitObjects { keep_paint },
+                    Action::Split(false) => ObjectEdit::SplitParts { volume: j, keep_paint },
+                    _ => ObjectEdit::Repair { volume: j, keep_paint },
                 };
                 let result = orca_edit::edit_object(&self.model, i, op, |_, _| true)?;
                 if result.is_empty() {
@@ -679,7 +679,8 @@ impl App {
         } else {
             None
         };
-        if let Err(e) = self.editor.edit(|s| s.tree_action(a, path.as_deref())) {
+        let keep_paint = self.desktop.flag("keep_painting");
+        if let Err(e) = self.editor.edit(|s| s.tree_action(a, path.as_deref(), keep_paint)) {
             self.message = e;
         } else {
             self.view = None;
@@ -710,7 +711,7 @@ mod tests {
         e.command("undo")?;
         assert_eq!(Row::Object(e.scene.model.objects[0].id), ids[0]);
         e.command("redo")?;
-        e.edit(|s| s.tree_action(Action::Shape(Some(Kind::ModelPart), "Cube", [5.; 3]), None))?;
+        e.edit(|s| s.tree_action(Action::Shape(Some(Kind::ModelPart), "Cube", [5.; 3]), None, false))?;
         let o = &e.scene.model.objects[0];
         let id = o.volumes[1].id;
         let from = Row::Part(o.id, id);
@@ -767,7 +768,7 @@ mod tests {
             assert_eq!(obj.name, "part210");
             let original = obj.instances[0].transform.offset();
             e.command("select_all_plates")?;
-            e.edit(|s| s.tree_action(Action::Shape(Some(Kind::ParameterModifier), "Cube", [2.; 3]), None))?;
+            e.edit(|s| s.tree_action(Action::Shape(Some(Kind::ParameterModifier), "Cube", [2.; 3]), None, false))?;
             let r = reopen(&e)?;
             let obj = &r.scene.model.objects[0];
             assert_eq!(obj.volumes.len(), 2);
@@ -794,7 +795,7 @@ mod tests {
         assert!(e.scene.model.objects[0].instances[0].printable);
         assert!(!e.scene.model.objects[0].instances[1].printable);
         e.command("undo")?;
-        e.edit(|s| s.tree_action(Action::Separate, None))?;
+        e.edit(|s| s.tree_action(Action::Separate, None, false))?;
         assert_eq!(e.scene.model.objects.len(), 2);
         e.command("undo")?;
         assert_eq!(e.scene.model.objects[0].instances.len(), 2);
@@ -808,13 +809,13 @@ mod tests {
     fn parts_and_height_ranges_round_trip() -> Result<(), String> {
         let mut e = cube()?;
         let rev = e.revision;
-        assert!(e.edit(|s| s.tree_action(Action::DeletePart, None)).is_err());
+        assert!(e.edit(|s| s.tree_action(Action::DeletePart, None, false)).is_err());
         assert_eq!(e.revision, rev);
         for (_, kind) in KINDS {
-            e.edit(|s| s.tree_action(Action::Shape(Some(kind), "Cube", [5.; 3]), None))?;
+            e.edit(|s| s.tree_action(Action::Shape(Some(kind), "Cube", [5.; 3]), None, false))?;
         }
-        e.edit(|s| s.tree_action(Action::Range([1., 3.]), None))?;
-        assert!(e.edit(|s| s.tree_action(Action::Range([2., 4.]), None)).is_err());
+        e.edit(|s| s.tree_action(Action::Range([1., 3.]), None, false))?;
+        assert!(e.edit(|s| s.tree_action(Action::Range([2., 4.]), None, false)).is_err());
         let saved = reopen(&e)?;
         let obj = &saved.scene.model.objects[0];
         for (_, kind) in KINDS {
@@ -831,7 +832,7 @@ mod tests {
     fn part_clipboard_and_range_resize_are_atomic() -> Result<(), String> {
         let mut e = cube()?;
         let path = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
-        e.edit(|s| s.tree_action(Action::Import(Kind::SupportEnforcer), Some(path)))?;
+        e.edit(|s| s.tree_action(Action::Import(Kind::SupportEnforcer), Some(path), false))?;
         let first = e.scene.focus().unwrap();
         e.command("copy")?;
         e.command("paste")?;
@@ -839,12 +840,12 @@ mod tests {
         assert_eq!(e.scene.model.objects[0].volumes.len(), 3);
         e.command("undo")?;
         assert_eq!(e.scene.model.objects[0].volumes.len(), 2);
-        e.edit(|s| s.tree_action(Action::Type(Kind::NegativeVolume), None))?;
+        e.edit(|s| s.tree_action(Action::Type(Kind::NegativeVolume), None, false))?;
         assert_eq!(e.scene.model.objects[0].volumes[1].kind, Kind::NegativeVolume);
         e.command("undo")?;
         assert_eq!(e.scene.model.objects[0].volumes[1].kind, Kind::SupportEnforcer);
-        e.edit(|s| s.tree_action(Action::Range([1., 2.]), None))?;
-        e.edit(|s| s.tree_action(Action::ResizeRange(0, [3., 4.]), None))?;
+        e.edit(|s| s.tree_action(Action::Range([1., 2.]), None, false))?;
+        e.edit(|s| s.tree_action(Action::ResizeRange(0, [3., 4.]), None, false))?;
         assert_eq!(e.scene.model.objects[0].layer_config_ranges.iter().next().unwrap().0, [3., 4.]);
         e.command("undo")?;
         assert_eq!(e.scene.model.objects[0].layer_config_ranges.iter().next().unwrap().0, [1., 2.]);
@@ -863,7 +864,7 @@ mod tests {
             .map(|o| o.instances[0].transform.compose(o.volumes[0].transform).transform_point([1., 2., 3.]))
             .collect();
         e.command("select_all_plates")?;
-        e.edit(|s| s.tree_action(Action::Assemble(false), None))?;
+        e.edit(|s| s.tree_action(Action::Assemble(false), None, false))?;
         let out = &e.scene.model.objects[0];
         assert_eq!(out.volumes.len(), before.len());
         for (v, p) in out.volumes.iter().zip(before) {

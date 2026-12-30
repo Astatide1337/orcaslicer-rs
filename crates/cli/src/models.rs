@@ -268,7 +268,16 @@ pub fn transform(
                     return Err(error.into());
                 }
             }
-            "copy" | "split" | "repair" => {
+            "repair" => {
+                for object in objects {
+                    for volume in &mut object.volumes {
+                        if let Err(error) = orca_edit::repair_volume(volume, true, |_, _| true) {
+                            eprintln!("repair of {} / {} failed: {error}", object.name, volume.name);
+                        }
+                    }
+                }
+            }
+            "copy" | "split" => {
                 return Err(unported(&format!("--{}", key.replace('_', "-"))).into());
             }
             _ => {

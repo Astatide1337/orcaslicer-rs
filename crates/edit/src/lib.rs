@@ -47,7 +47,7 @@ pub enum ObjectEdit<'a> {
     SplitParts { volume: usize, keep_paint: bool },
     Merge,
     Convert { units: orca_model::ConversionType, selected: &'a [usize] },
-    Repair { volume: usize },
+    Repair { volume: usize, keep_paint: bool },
 }
 
 pub fn edit_object(
@@ -79,20 +79,10 @@ pub fn edit_object(
             obj.merge();
             vec![obj]
         }
-        ObjectEdit::Repair { volume } => {
+        ObjectEdit::Repair { volume, keep_paint } => {
             let mut obj = source.clone();
             let v = obj.volumes.get_mut(volume).ok_or("missing volume")?;
-            let (mesh, stats) = repair_mesh(&v.mesh, &mut progress)?;
-            if stats.modified {
-                v.mesh = mesh.into();
-                v.id = orca_model::ObjectId::allocate(14);
-                v.loaded_stats = None;
-                v.supported_facets = Default::default();
-                v.seam_facets = Default::default();
-                v.mmu_segmentation_facets = Default::default();
-                v.fuzzy_skin_facets = Default::default();
-                v.texture_displacement_facets = Default::default();
-            }
+            repair_volume(v, keep_paint, &mut progress)?;
             vec![obj]
         }
     };
