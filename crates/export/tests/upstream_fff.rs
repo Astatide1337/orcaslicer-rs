@@ -2209,7 +2209,7 @@ fn organic_support_blockers_follow_the_object_layers_above_a_raft() {
     assert!(last - first > raft);
     let [x, y, _] = object.trafo_sliced(scale).transform_point(at);
     let center = Point::new_scale(scale, x, y);
-    let mut volumes = TreeModelVolumes::new(&tree, &object.layers, &blockers, &[]);
+    let volumes = TreeModelVolumes::new(&tree, &object.layers, &blockers, &[]);
     let collision = volumes.collision(0, false);
     let collides = |layer: usize| collision[layer].iter().any(|polygon| polygon.contains(center, false));
     assert!(collides(raft + first));

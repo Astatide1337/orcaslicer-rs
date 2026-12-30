@@ -72,7 +72,7 @@ fn parameters(v: &V, p: &SlicingParameters, object: &[Layer]) -> (SupportParamet
             number(&t[1]),
         );
         let masks: Vec<_> = array(&t[3]).iter().map(paths).collect();
-        let mut volumes = TreeModelVolumes::new(&s, object, &masks, &[]);
+        let volumes = TreeModelVolumes::new(&s, object, &masks, &[]);
         let radius = t[0].as_i64().unwrap();
         let mut data = vec![];
         for i in 0..object.len() + s.raft.len() {
@@ -88,7 +88,7 @@ fn parameters(v: &V, p: &SlicingParameters, object: &[Layer]) -> (SupportParamet
                     layer.push(dump(&volumes.avoidance(radius, a, false, true)[i]));
                 }
                 for minimum in [false, true] {
-                    layer.push(dump(volumes.wall(radius, i, minimum)));
+                    layer.push(dump(&volumes.wall(radius, i, minimum)));
                 }
                 if s.on_model {
                     layer.push(dump(&volumes.placeable(radius)[i]));

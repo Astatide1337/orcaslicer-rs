@@ -24,7 +24,7 @@ fn remove_small(ps: &mut Paths) {
     ps.retain(|p| p.area().abs() >= TINY_AREA)
 }
 fn contact(
-    v: &mut TreeModelVolumes<'_>,
+    v: &TreeModelVolumes<'_>,
     root: &route::Node,
     first: &mut usize,
     layers: &mut Vec<Paths>,
@@ -89,7 +89,10 @@ pub(super) fn draw(
     let scale = Scale::Standard;
     let floors = std::mem::take(&mut v.floors);
     let mut slices: Vec<Slice> = vec![];
-    for root in nodes.iter().filter(|n| n.child.is_none() && !n.parents.is_empty()) {
+    let v = &*v;
+    let floors = &floors;
+    let grow = |root: &route::Node| {
+        let mut roofs = vec![];
         let mut tree = BTreeMap::<usize, Slice>::new();
         let mut stack: Vec<_> = root.parents.iter().rev().map(|&id| (root, id)).collect();
         while let Some((n, id)) = stack.pop() {
@@ -122,7 +125,7 @@ pub(super) fn draw(
             parts.drain(..empty);
             first += empty;
             let mut contacts = if is_root && (n.gracious || empty == 0 || floors.is_empty()) {
-                contact(v, n, &mut first, &mut parts, bed, &floors)
+                contact(v, n, &mut first, &mut parts, bed, floors)
             } else {
                 vec![]
             };
@@ -137,7 +140,7 @@ pub(super) fn draw(
                         && let Some(ps) = parts.get_mut(el.layer - first)
                         && !ps.is_empty()
                     {
-                        placer.add_roof(p, s, counts, el.layer, el.recovery, std::mem::take(ps))
+                        roofs.push((el.layer, el.recovery, std::mem::take(ps)))
                     }
                     if el.layer == n.layer {
                         break;
@@ -149,11 +152,17 @@ pub(super) fn draw(
                 tree.entry(first + i).or_default().append(ps, std::mem::take(&mut contacts))
             }
         }
-        for (i, slice) in tree {
+        (roofs, tree.into_iter().map(|(i, slice)| (i, slice.finish())).collect::<Vec<_>>())
+    };
+    let roots: Vec<_> = nodes.iter().filter(|n| n.child.is_none() && !n.parents.is_empty()).collect();
+    for (roofs, tree) in roots.into_par_iter().map(grow).collect::<Vec<_>>() {
+        for (layer, depth, paths) in roofs {
+            placer.add_roof(p, s, counts, layer, depth, paths)
+        }
+        for (i, (base, bottom)) in tree {
             if slices.len() <= i {
                 slices.resize_with(i + 1, Slice::default)
             }
-            let (base, bottom) = slice.finish();
             slices[i].append(base, bottom)
         }
     }
@@ -176,7 +185,8 @@ pub(super) fn draw(
             slices[0].append(tips, vec![]);
         }
     }
-    for (j, slice) in slices.into_iter().take(support_count).enumerate() {
+    slices.truncate(support_count);
+    let finish = |(j, slice): (usize, Slice)| {
         let (ps, mut bottom) = slice.finish();
         let smoothed = crate::smooth::smooth_outward(union(&ps), s.line_width);
         let mut ps = polygons_simplify(&smoothed, s.resolution.min(30000.));
@@ -188,13 +198,22 @@ pub(super) fn draw(
         }
         if !bottom.is_empty() {
             ps = diff(&ps, &bottom);
+        }
+        if !ps.is_empty() {
+            ps = union(&ps);
+        }
+        (ps, bottom)
+    };
+    let slices: Vec<_> = slices.into_par_iter().enumerate().map(finish).collect();
+    for (j, (ps, bottom)) in slices.into_iter().enumerate() {
+        if !bottom.is_empty() {
             let mut layer = s.layer(p, j, Kind::BottomContact);
             layer.polygons = bottom;
             placer.bottom.push(layer)
         }
         if !ps.is_empty() {
             let mut base = s.layer(p, j, Kind::Base);
-            base.polygons = union(&ps);
+            base.polygons = ps;
             placer.base.push(base)
         }
     }
