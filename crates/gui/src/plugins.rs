@@ -793,6 +793,11 @@ impl Plugins {
     }
 }
 
+/// PluginsDialog.cpp uses this base when no OrcaCloud agent overrides it.
+pub(super) fn open_plugin_hub(ctx: &Context) {
+    ctx.open_url(OpenUrl::new_tab("https://cloud.orcaslicer.com/app/plugins/plugin-hub"));
+}
+
 impl App {
     /// GUI_App::refresh_plugins, for the packages on this computer.
     pub fn refresh_plugins(&mut self) {
@@ -867,6 +872,9 @@ impl App {
             ctx,
             |ui| {
                 ui.horizontal(|ui| {
+                    if ui.button(tr("Install plugin")).clicked() {
+                        open_plugin_hub(ctx);
+                    }
                     if ui.button(tr("Install local plugin")).clicked() {
                         let result = (|| {
                             let Some(source) = dialog::pick("*.py *.whl *.PY *.WHL")? else { return Ok(()) };
