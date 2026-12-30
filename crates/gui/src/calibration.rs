@@ -483,6 +483,8 @@ impl App {
             }
         } else {
             Window::new(self.tr(d.title())).open(&mut open).collapsible(false).show(ctx, |ui| {
+                let layer = ui.layer_id();
+                ui.memory_mut(|memory| memory.set_modal_layer(layer));
                 d.fields(ui, &self.editor.scene.config, &self.cat);
                 ui.horizontal(|ui| {
                     submit = ui.add_enabled(self.job.is_none(), Button::new(self.tr("OK"))).clicked();

@@ -190,6 +190,12 @@ impl App {
         self.import_paths(paths, ctx);
     }
     pub fn file_input(&mut self, ctx: &Context) {
+        if self.calibration.is_some() {
+            if ctx.input(|i| i.viewport().close_requested()) {
+                ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            }
+            return;
+        }
         if ctx.input(|i| i.viewport().close_requested()) && !self.files.closing {
             if self.dirty() && self.editor.scene.calibration.is_none() {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);

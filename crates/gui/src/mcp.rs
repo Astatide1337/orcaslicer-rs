@@ -143,6 +143,7 @@ fn dispatch(app: &mut App, line: &[u8]) -> Json {
     }
     if !matches!(method, "describe_scene" | "describe_tools" | "sketch_describe")
         && (app.files.modal()
+            || app.calibration.is_some()
             || app.desktop.preferences
             || app.settings.profiles.wizard.is_some()
             || app.design.dragging()
