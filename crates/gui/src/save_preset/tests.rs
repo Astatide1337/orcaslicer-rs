@@ -184,3 +184,28 @@ fn save_project_includes_current_embedded_presets() -> Result<()> {
     assert_eq!(std::fs::read_to_string(local)?, "independent local file");
     Ok(())
 }
+
+#[test]
+fn wizard_keeps_resolved_project_presets_without_installed_parent() -> Result<()> {
+    for detach in [true, false] {
+        let temp = tempfile::tempdir()?;
+        let mut app = test_app(temp.path())?;
+        let mut save = Form::named(Kind::Process, "Project only");
+        save.project = true;
+        save.detach = detach;
+        app.finish_save(save)?;
+        let before = app.settings.bundle.as_ref().unwrap().project_embedded_presets()?;
+        let resolved = app.settings.bundle.as_ref().unwrap().prints.selected()?.config.clone();
+        std::fs::remove_file(app.settings.profiles.user.join("process/base/Standard.json"))?;
+        app.settings.restore(temp.path(), &app.desktop.config, &mut app.editor.scene)?;
+        let b = app.settings.bundle.as_ref().unwrap();
+        assert_eq!(b.prints.selected()?.name, "Project only");
+        let after = b.project_embedded_presets()?;
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].version, before[0].version);
+        assert_eq!(after[0].config.string("inherits"), before[0].config.string("inherits"));
+        assert_eq!(b.prints.selected()?.config.iter().count(), resolved.iter().count());
+        assert!(b.prints.selected()?.config.diff(&resolved).is_empty());
+    }
+    Ok(())
+}

@@ -109,13 +109,7 @@ impl Settings {
         // The setup wizard replaces the installed profiles while a project is open.
         // Carry live project presets across before selecting them by name.
         if let Some(current) = &self.bundle {
-            let presets = current.project_embedded_presets()?;
-            if !presets.is_empty() {
-                b.load_project_embedded_presets(&presets)?;
-                if b.project_embedded_presets()?.len() != presets.len() {
-                    return Err("Could not restore all project presets".into());
-                }
-            }
+            b.restore_project_presets(current)?;
         }
         b.normalize_compatible_presets();
         if app.settings["presets"]["machine"].as_str().is_some_and(|s| !s.is_empty()) {
