@@ -523,7 +523,22 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
                 }
                 let attributes = p["attributes"].as_object().ok_or_else(bad)?;
                 for (name, id) in attributes {
-                    if let Some((kind @ ("JOINTS" | "WEIGHTS"), _)) = name.split_once('_') {
+                    // Mesh::Read resolves all recognized streams, including
+                    // attributes the static geometry path does not sample.
+                    let kind = name.split('_').next().unwrap_or_default();
+                    if matches!(
+                        kind,
+                        "POSITION" | "NORMAL" | "TANGENT" | "TEXCOORD" | "COLOR" | "JOINTS" | "JOINTMATRIX" | "WEIGHTS"
+                    ) && id.is_u64()
+                    {
+                        let a = &doc["accessors"][index(id)?];
+                        for source in [a, &a["sparse"]["indices"], &a["sparse"]["values"]] {
+                            if source.get("bufferView").is_some() {
+                                view_data(&doc, &bin, source)?;
+                            }
+                        }
+                    }
+                    if matches!(kind, "JOINTS" | "WEIGHTS") {
                         Accessor::new(&doc, &bin, id, kind, &mut sparse)?;
                     }
                 }
