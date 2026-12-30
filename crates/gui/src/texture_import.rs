@@ -79,24 +79,81 @@ pub fn convert(sources: &[Source], model: &Model, count: usize) -> Option<(Vec<R
     Some((palette, result))
 }
 
-pub fn matching(colors: &[Rgb], filaments: &[String]) -> Vec<usize> {
-    let palette: Vec<_> = filaments
+fn nearest(c: Rgb, palette: &[Rgb]) -> Option<(usize, f64)> {
+    palette.iter().enumerate().map(|(i, &p)| (i + 1, color::difference(c, p))).min_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+fn palette(filaments: &[String]) -> Vec<Rgb> {
+    filaments
         .iter()
         .take(32)
         .map(|s| {
             let [r, g, b, _] = orca_config::flush::parse_color4(s);
             [r, g, b]
         })
-        .collect();
-    colors
-        .iter()
-        .map(|&c| {
-            palette
-                .iter()
-                .enumerate()
-                .map(|(i, &p)| (i + 1, color::difference(c, p)))
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map_or(0, |p| p.0)
-        })
         .collect()
+}
+
+// TexturePainting::match_clusters_to_filaments always finds the nearest installed
+// filament, even for poor matches. The dialog applies its own threshold.
+pub fn matching(colors: &[Rgb], filaments: &[String]) -> Vec<usize> {
+    let existing = palette(filaments);
+    colors.iter().map(|&c| nearest(c, &existing).map_or(0, |p| p.0)).collect()
+}
+
+// TextureImportDialog::do_auto_match compares only installed filaments.
+// Zero requests a new filament, including when auto-merge is off.
+pub fn apply_threshold(colors: &[Rgb], filaments: &[String], slots: &mut [usize]) {
+    let existing = palette(filaments);
+    for (&c, slot) in colors.iter().zip(slots) {
+        if *slot > 0 && existing.get(*slot - 1).is_none_or(|&p| color::difference(c, p) > 5.) {
+            *slot = 0;
+        }
+    }
+}
+
+// Once full, use the closest entry including colors added earlier in this import.
+pub fn resolve(colors: &[Rgb], slots: &[usize], filaments: &[String]) -> (Vec<usize>, Vec<String>, bool) {
+    let mut available = palette(filaments);
+    let original = available.len();
+    let mut dropped = false;
+    let resolved = colors
+        .iter()
+        .zip(slots)
+        .map(|(&c, &slot)| {
+            if slot != 0 {
+                return slot;
+            }
+            if let Some(i) = available[original..].iter().position(|&p| p == c) {
+                return original + i + 1;
+            }
+            if available.len() == 32 {
+                dropped = true;
+                return nearest(c, &available).unwrap().0;
+            }
+            available.push(c);
+            available.len()
+        })
+        .collect();
+    let added = available[original..].iter().map(|[r, g, b]| format!("#{r:02X}{g:02X}{b:02X}")).collect();
+    (resolved, added, dropped)
+}
+
+#[test]
+fn excess_colors_use_nearest_including_new_filaments() {
+    let existing = vec!["#FF0000".to_owned(); 31];
+    let (slots, added, dropped) = resolve(&[[0, 0, 255], [0, 0, 240], [248, 1, 0]], &[0; 3], &existing);
+    assert_eq!(slots, [32, 32, 1]);
+    assert_eq!(added, ["#0000FF"]);
+    assert!(dropped);
+}
+
+#[test]
+fn new_filaments_for_poor_matches() {
+    let existing = ["#FF0000".to_string(), "#0000FF".to_string()];
+    let colors = [[254, 0, 0], [0, 250, 0], [0, 0, 255]];
+    let mut slots = matching(&colors, &existing);
+    assert_eq!(slots, [1, 1, 2]);
+    apply_threshold(&colors, &existing, &mut slots);
+    assert_eq!(slots, [1, 0, 2]);
 }
