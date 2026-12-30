@@ -5,7 +5,7 @@ use orca_model::{ModelObject, TriangleSelector};
 
 #[derive(Default)]
 pub(super) struct Boolean {
-    operation: usize,
+    pub(super) operation: usize,
     operands: [Option<usize>; 2],
     active: usize,
     pub(super) delete: [bool; 3],

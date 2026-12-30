@@ -10,9 +10,26 @@ int main(int argc, char **argv){
     boost::log::core::get()->set_logging_enabled(false);
     int engine,op;
     float x,y,z,a,b,c,dx,dy,dz;
-    while(std::cin>>engine>>op>>x>>y>>z>>a>>b>>c>>dx>>dy>>dz){
-        TriangleMesh left(its_make_cube(x,y,z)),right(its_make_cube(a,b,c));
-        right.translate(dx,dy,dz);
+    while(std::cin>>engine>>op){
+        TriangleMesh left, right;
+        if (engine == 2) {
+            for (auto *mesh : {&left, &right}) {
+                indexed_triangle_set its;
+                size_t nv, nf;
+                std::cin >> nv >> nf;
+                its.vertices.resize(nv);
+                its.indices.resize(nf);
+                for (auto &p : its.vertices) for (float &v : p) std::cin >> v;
+                for (auto &f : its.indices) for (int &v : f) std::cin >> v;
+                *mesh = TriangleMesh(std::move(its));
+            }
+            engine = 0;
+        } else {
+            std::cin>>x>>y>>z>>a>>b>>c>>dx>>dy>>dz;
+            left = TriangleMesh(its_make_cube(x,y,z));
+            right = TriangleMesh(its_make_cube(a,b,c));
+            right.translate(dx,dy,dz);
+        }
         if (argc == 2 && std::strcmp(argv[1], "--shear") == 0)
             for (auto *mesh : {&left, &right})
                 for (auto &v : mesh->its.vertices)
