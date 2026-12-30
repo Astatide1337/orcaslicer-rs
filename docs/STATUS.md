@@ -553,7 +553,10 @@ path (`1` selects `/tmp/orca-cad-mcp.sock`). The JSON-RPC 2.0 protocol uses
 one request per line, up to 16 MiB. Use `describe_scene` to read the current
 generation and send it with edits. `describe_tools` lists the supported
 subset of upstream descriptors. Use `transform` for translation, pivoted rotation
-in degrees and optional copying. Omit `body` to select the last body. Other
+in degrees and optional copying. Omit `body` to select the last body. `mirror` supports new or
+replacement bodies. As in the reference, omitting the plane uses XY though
+the descriptor lists XZ. `pattern` supports disjoint linear and circular
+copies. Mirror fusion and intersecting patterns remain open. Other
 supported calls are `set_variable`,
 `set_feature_expr` and sketch begin, add, describe, select, construction,
 delete, cancel and commit. Geometry support matches the window. Sketch reports

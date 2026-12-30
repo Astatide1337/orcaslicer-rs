@@ -55,6 +55,55 @@ pub(crate) fn prism(mut rings: Vec<Vec<V>>, lo: f64, hi: f64, volume: f64) -> Re
     }
     Ok(body)
 }
+// OCCT Precision::Confusion(). A smaller gap may be joined during fusion.
+const CONFUSION: f64 = 1e-7;
+
+// Search for a separating plane using Gilbert's distance iteration on the
+// Minkowski difference. Only a strict gap certifies disjoint copies. Failure
+// to find one leaves the pair on the solid-fusion path.
+fn separated(a: &[[f64; 3]], b: &[[f64; 3]], triangles: &[[u32; 3]]) -> bool {
+    let support = |points: &[[f64; 3]], axis: W| {
+        let mut best = W::from(points[0]);
+        let mut distance = best.dot(axis);
+        for &p in &points[1..] {
+            let value = W::from(p).dot(axis);
+            if value > distance {
+                best = W::from(p);
+                distance = value;
+            }
+        }
+        best
+    };
+    let mut nearest = W::from(a[0]) - W::from(b[0]);
+    // Thin parallel walls can converge very slowly. Check candidate face
+    // normals directly, bounding the extra scans on finely tessellated parts.
+    for points in [a, b] {
+        for &face in triangles.iter().take(16) {
+            let [p, q, r] = face.map(|i| W::from(points[i as usize]));
+            let mut normal = (q - p).cross(r - p);
+            if normal.dot(nearest) < 0. {
+                normal = -normal;
+            }
+            let gap = support(a, -normal) - support(b, normal);
+            if normal.dot(gap) > CONFUSION * normal.length() {
+                return true;
+            }
+        }
+    }
+    for _ in 0..32 {
+        let target = support(a, -nearest) - support(b, nearest);
+        if nearest.dot(target) > CONFUSION * nearest.length() {
+            return true;
+        }
+        let delta = target - nearest;
+        if delta.length_squared() == 0. || nearest == W::ZERO {
+            return false;
+        }
+        nearest += delta * (-nearest.dot(delta) / delta.length_squared()).clamp(0., 1.);
+    }
+    false
+}
+
 impl Body {
     pub fn bounds(&self) -> [[f64; 3]; 2] {
         let mut min = W::splat(f64::INFINITY);
@@ -213,7 +262,7 @@ impl Body {
     }
     pub(crate) fn patterned(&self, f: &Feature) -> Result<Self> {
         let count = f.pattern_count.max(1) as usize;
-        if count > 4096 || self.vertices.len().saturating_mul(count) > 4_000_000 {
+        if self.vertices.is_empty() || count > 4096 || self.vertices.len().saturating_mul(count) > 4_000_000 {
             return Err("Pattern exceeds mesh limit");
         }
         if f.pattern_curve_sketch >= 0 {
@@ -230,13 +279,16 @@ impl Body {
             if f.pattern_circular {
                 op.xf_pivot = f.plane.origin;
                 op.xf_axis = f.plane.normal;
-                op.xf_angle_deg = f.pattern_angle * i as f64 / divisor as f64;
             } else {
                 op.xf_translate = axis.map(|a| a * f.pattern_spacing * i as f64);
             }
-            let copy = self.moved(&op)?;
+            let step = (f.pattern_angle * PI / 180.) / divisor as f64;
+            let copy = self.rigid_move(&op, if f.pattern_circular { step * i as f64 } else { 0. })?;
             let [min, max] = copy.bounds();
-            if bounds.iter().any(|[a, b]| (0..3).all(|j| min[j] <= b[j] && max[j] >= a[j])) {
+            if bounds.iter().zip(body.vertices.chunks_exact(self.vertices.len())).any(|([a, b], previous)| {
+                (0..3).all(|j| min[j] - b[j] <= CONFUSION && a[j] - max[j] <= CONFUSION)
+                    && !separated(previous, &copy.vertices, &self.triangles)
+            }) {
                 return Err("Overlapping pattern requires solid fusion");
             }
             bounds.push([min, max]);
@@ -248,10 +300,14 @@ impl Body {
         Ok(body)
     }
     pub(crate) fn moved(&self, f: &Feature) -> Result<Self> {
+        let angle = if f.xf_angle_deg.abs() > 1e-12 { f.xf_angle_deg * PI / 180. } else { 0. };
+        self.rigid_move(f, angle)
+    }
+    fn rigid_move(&self, f: &Feature, angle: f64) -> Result<Self> {
         let mut result = self.clone();
         result.integrated_volume = None;
         let mirror = f.kind == CadFeatureType::Mirror;
-        let rotate = !mirror && f.xf_angle_deg.abs() > 1e-12;
+        let rotate = !mirror && angle != 0.;
         let origin = W::from(if mirror { f.plane.origin } else { f.xf_pivot });
         let axis = W::from(if mirror { f.plane.normal } else { f.xf_axis });
         if (mirror || rotate) && axis.length() < 1e-9 {
@@ -263,7 +319,6 @@ impl Body {
         let rotation = if rotate {
             let unit = axis / axis.length();
             let [x, y, z] = (unit / unit.length()).to_array();
-            let angle = f.xf_angle_deg * PI / 180.;
             let (s, c) = angle.sin_cos();
             let k = 1. - c;
             [
@@ -603,4 +658,32 @@ fn transform_points_follow_gp_trsf() {
     op.xf_angle_deg = 32.;
     op.xf_translate = [4., 1., 2.];
     assert_eq!(body.moved(&op).unwrap().vertices[1], [3.319135260450968, 5.107237733218829, 5.928169692021491]);
+}
+
+#[test]
+fn pattern_separation_requires_a_gap() {
+    let diamond = [[1., 0., 0.], [0., 1., 0.], [-1., 0., 0.], [0., -1., 0.]];
+    for (shift, disjoint) in [(0., false), (0.75, false), (1., false), (1.00000001, false), (1.25, true)] {
+        let other = diamond.map(|[x, y, z]| [x + shift, y + shift, z]);
+        assert_eq!(separated(&diamond, &other, &[]), disjoint);
+        assert_eq!(separated(&other, &diamond, &[]), disjoint);
+    }
+}
+
+#[test]
+fn narrow_pattern_gap_along_a_face_normal() {
+    let body =
+        prism(vec![vec![V::new(-5., -0.5), V::new(5., -0.5), V::new(5., 0.5), V::new(-5., 0.5)]], 0., 2., 20.).unwrap();
+    let rotated =
+        body.moved(&Feature { kind: CadFeatureType::Transform, xf_angle_deg: 45., ..Default::default() }).unwrap();
+    let result = rotated
+        .patterned(&Feature {
+            kind: CadFeatureType::Pattern,
+            pattern_spacing: 1.5,
+            pattern_count: 2,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(result.volume, 40.);
+    assert_eq!(result.triangles.len(), 24);
 }

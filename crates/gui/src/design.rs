@@ -22,12 +22,8 @@ pub struct Design {
     body_visible: Vec<bool>,
 }
 fn body_operation(d: &mut Document, i: usize) -> Option<&mut Feature> {
-    d.recipe
-        .features
-        .iter_mut()
-        .filter(|f| f.adds_body())
-        .nth(i)
-        .filter(|f| matches!(f.kind, Kind::Extrude | Kind::Revolve))
+    let index = *d.body_features().get(i)?;
+    d.recipe.features.get_mut(index).filter(|f| matches!(f.kind, Kind::Extrude | Kind::Revolve))
 }
 
 impl Design {
@@ -727,6 +723,20 @@ mod tests {
         body_operation(&mut d, 3).unwrap().distance = 7.;
         assert_eq!(d.recompute()?.iter().map(|b| b.volume).collect::<Vec<_>>(), [2000., 2000., 2000., 2800.]);
         Ok(())
+    }
+
+    #[test]
+    fn replacing_first_body_moves_the_second_depth_control() {
+        let mut d = Document::default();
+        d.recipe.features = vec![
+            sketch(0, [-10., -10.], [10., 10.]).unwrap(),
+            Feature { kind: Kind::Extrude, sketch_ref: 0, distance: 5., ..Default::default() },
+            Feature { kind: Kind::Extrude, sketch_ref: 0, distance: 8., ..Default::default() },
+            Feature { kind: Kind::Mirror, target_body: 0, mirror_keep_original: false, ..Default::default() },
+        ];
+        assert_eq!(body_operation(&mut d, 0).unwrap().distance, 8.);
+        assert!(body_operation(&mut d, 1).is_none());
+        assert_eq!(d.recompute().unwrap().iter().map(|b| b.volume).collect::<Vec<_>>(), [3200., 2000.]);
     }
 
     #[test]
