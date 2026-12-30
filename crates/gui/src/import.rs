@@ -68,9 +68,11 @@ pub struct Paint {
 }
 impl Paint {
     fn rematch(&mut self, existing: &[String], sort: bool) {
-        self.mixed = None;
         if sort {
+            self.mixed = None;
             self.retained = Default::default();
+        } else if let Some(active) = self.mixed.take() {
+            active.retain_physical(&mut self.retained);
         } else {
             // Toggling auto-merge preserves the virtual colors still in use.
             self.retained.update(&self.colors, &self.slots, existing);
@@ -370,7 +372,7 @@ impl App {
         let mut moves = std::collections::BTreeMap::new();
         let mut mapping = if apply { paint.mapping(&colors) } else { Default::default() };
         if apply {
-            mapping.after_setup(original)?;
+            mapping.prepare_confirm(original)?;
             // Plater::apply_textured_mesh_import_result inserts physical colors
             // before mixed entries. Dialog slots, unlike project slots, append.
             let at = self.settings.bundle.as_ref().map_or(original, filaments::physical_end);
@@ -869,6 +871,30 @@ mod tests {
         drop_file(&mut app, &Context::default(), p);
         assert_eq!(app.editor.scene.model.objects[0].volumes[0].mesh.indices().len(), mesh.its().indices().len());
     }
+    #[test]
+    fn swap_two_staged_recipes_and_reset_with_a_direct_ingredient() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("filament_mixing")).unwrap();
+        std::fs::write(root.path().join("filament_mixing/standard_color_recipes.json"),r##"{"entries":[
+        {"mode":"CMYW","material":"PLA Basic","components":[{"key":"Cyan","rgb":"#0086D6"},{"key":"Magenta","rgb":"#EC008C"}],"ratios":[20,80],"measured_rgb":"#965E9E"},
+        {"mode":"CMYW","material":"PLA Basic","components":[{"key":"Yellow","rgb":"#F4EE2A"},{"key":"White","rgb":"#FFFFFF"}],"ratios":[50,50],"measured_rgb":"#FFFA90"}]}"##).unwrap();
+        let mut app = App::new(root.path());
+        app.begin_import(vec![fixture("external.gltf")], false, true);
+        let Some(Prompt::Colors(mut paint)) = app.files.import.take() else { panic!() };
+        paint.auto_merge = false;
+        paint.colors = vec![[0x96, 0x5e, 0x9e], [0xff, 0xfa, 0x90]];
+        paint.rematch(&[], true);
+        paint.auto_mix(&app, &[]);
+        assert_eq!(paint.mapping(&[]).slots, [5, 6]);
+        paint.pick(0, 6, 0);
+        assert_eq!(paint.mapping(&[]).colors().count(), 6);
+        paint.pick(1, 5, 0);
+        assert_eq!(paint.mapping(&[]).slots, [6, 5]);
+        paint.pick(0, 1, 0);
+        paint.rematch(&[], false);
+        assert_eq!(paint.mapping(&[]).colors().cloned().collect::<Vec<_>>(), ["#0086D6", "#FFFA90"]);
+    }
+
     #[test]
     fn one_click_mixing_stages_until_confirm_and_reuses_saved_recipe() {
         let Some(resources) = std::env::var_os("ORCA_PRESET_RESOURCES").map(PathBuf::from) else { return };

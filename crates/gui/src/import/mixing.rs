@@ -101,9 +101,12 @@ impl Mapping {
                 keep.extend_from_slice(&m.ids);
             }
         }
+        self.reorder(original, |slot| keep.contains(&slot));
+    }
+
+    fn reorder(&mut self, original: usize, keep: impl Fn(usize) -> bool) {
         let mut ids: Vec<_> = (0..=original + self.added.len()).collect();
-        let mut retained: Vec<_> =
-            self.added.drain(..).enumerate().filter(|(i, _)| keep.contains(&(original + i + 1))).collect();
+        let mut retained: Vec<_> = self.added.drain(..).enumerate().filter(|(i, _)| keep(original + i + 1)).collect();
         retained.sort_by_key(|(_, e)| e.mix.is_some());
 
         for (new, (old, _)) in retained.iter().enumerate() {
@@ -121,8 +124,20 @@ impl Mapping {
             self.added.push(e);
         }
     }
+    pub fn retain_physical(mut self, retained: &mut texture_import::Retained) {
+        let end = self.original + self.physical();
+        for slot in &mut self.slots {
+            if *slot > end {
+                *slot = 0;
+            }
+        }
+        self.compact(self.original);
+        retained.remember(&self.slots, self.colors().cloned().collect(), self.original);
+    }
+
     // The setup wizard can supply the first physical slot after Confirm.
-    pub fn after_setup(&mut self, count: usize) -> Result<(), String> {
+    pub fn prepare_confirm(&mut self, count: usize) -> Result<(), String> {
+        self.compact(self.original);
         if self.original == count {
             return Ok(());
         }
@@ -234,9 +249,10 @@ impl Paint {
             if slot != 0 {
                 m.slots[row] = slot
             } else if let Some(id) = m.physical_color(original, format!("#{r:02X}{g:02X}{b:02X}")) {
-                m.slots[row] = id
+                m.slots[row] = id;
+                // Keep unassigned recipes available for subsequent row changes.
+                m.reorder(original, |_| true);
             }
-            m.compact(original);
         } else {
             self.slots[row] = slot
         }
@@ -365,8 +381,8 @@ mod tests {
         m.slots = vec![id, tail];
         m.compact(0);
         assert_eq!(m.slots, [4, 3]);
-        assert!(m.after_setup(29).is_err());
-        m.after_setup(1).unwrap();
+        assert!(m.prepare_confirm(29).is_err());
+        m.prepare_confirm(1).unwrap();
         assert_eq!(m.slots, [5, 4]);
         assert_eq!(m.added[3].mix.as_ref().unwrap().ids, [2, 3]);
     }
