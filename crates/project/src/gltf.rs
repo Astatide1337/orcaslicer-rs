@@ -322,8 +322,7 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
     for id in 0..skins {
         validate_skin(&doc, &bin, id, &mut sparse)?;
     }
-    let mut checked_bindings = std::collections::HashSet::new();
-    let mut checked_targets = std::collections::HashSet::new();
+    let mut checked_meshes = std::collections::HashSet::new();
     let mut vertices = vec![];
     let mut faces = vec![];
     let mut corners_left = 6_000_000usize;
@@ -348,17 +347,23 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
             continue;
         };
         let mesh = index(mesh)?;
-        let check_bindings = node["skin"].as_u64().is_some_and(|id| id < skins as u64) && checked_bindings.insert(mesh);
-        let first_instance = checked_targets.insert(mesh);
+        let first_instance = checked_meshes.insert(mesh);
         for p in doc["meshes"][mesh]["primitives"].as_array().ok_or_else(bad)? {
             let mode = p.get("mode").map(index).transpose()?.unwrap_or(4);
             if mode > 6 {
                 return Err(bad());
             }
             let pos = Accessor::new(&doc, &bin, &p["attributes"]["POSITION"], "VEC3", &mut sparse)?;
-            if check_bindings {
-                for (name, id) in p["attributes"].as_object().ok_or_else(bad)? {
-                    if let Some((kind @ ("JOINTS" | "WEIGHTS"), _)) = name.split_once('_') {
+            // Mesh::Read resolves binding references before a node selects a
+            // skin. Validate contiguous numeric sets independently of JSON map order.
+            if first_instance {
+                let attributes = p["attributes"].as_object().ok_or_else(bad)?;
+                for (name, id) in attributes {
+                    if let Some((kind @ ("JOINTS" | "WEIGHTS"), suffix)) = name.split_once('_') {
+                        let set = suffix.parse::<usize>().map_err(|_| bad())?;
+                        if set > 0 && !attributes.contains_key(&format!("{kind}_{}", set - 1)) {
+                            return Err(bad());
+                        }
                         Accessor::new(&doc, &bin, id, kind, &mut sparse)?;
                     }
                 }

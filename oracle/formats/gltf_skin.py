@@ -56,10 +56,19 @@ def compare(cpp, rust):
                         print(mode, case, kind, a == twin, a[:18], b[:18])
         write(path, 5, True, False, False)
         unbound = dump(cpp, path, 'assimp')
-        for which in ['skin', 'joint', 'matrix', 'weight', 'unused_joint']:
+        for which in ['skin', 'joint', 'matrix', 'weight', 'unused_joint', 'unbound', 'out_of_range', 'gap']:
             bind(path, 5, 1)
             doc = json.loads(path.read_text())
-            if which == 'skin':
+            attrs = doc['meshes'][0]['primitives'][0]['attributes']
+            if which == 'gap':
+                attrs['JOINTS_1'] = attrs.pop('JOINTS_0')
+            elif which in ('unbound', 'out_of_range'):
+                attrs['WEIGHTS_0'] = 99
+                if which == 'unbound':
+                    del doc['nodes'][0]['skin']
+                else:
+                    doc['nodes'][0]['skin'] = 9
+            elif which == 'skin':
                 doc['nodes'][0]['skin'] = 9
             elif which == 'unused_joint':
                 del doc['nodes'][0]['skin']
@@ -78,8 +87,8 @@ def compare(cpp, rust):
                 same += 1
             else:
                 print(which, a[:24], b[:24])
-    print(f'{same} of 77 identical skinned mesh dumps')
-    return same == 77
+    print(f'{same} of 80 identical skinned mesh dumps')
+    return same == 80
 
 
 if __name__ == '__main__':
