@@ -6,6 +6,27 @@ use std::{collections::HashMap, rc::Rc};
 type Matrix = [[f32; 4]; 4];
 const ID: Matrix = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]];
 
+/// An importer diagnostic that the command line records separately from
+/// the generic model-load error shown to the user.
+#[derive(Debug)]
+pub struct GltfDiagnostic(String);
+
+impl std::fmt::Display for GltfDiagnostic {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for GltfDiagnostic {}
+
+fn diagnostic(message: String) -> Error {
+    Error::new(io::ErrorKind::InvalidData, GltfDiagnostic(message))
+}
+
+fn member_error(group: &str, id: usize, obj: &Json, key: &str, expected: &str) -> Error {
+    let name = obj["name"].as_str().filter(|n| !n.is_empty()).map_or_else(String::new, |n| format!(" ({n})"));
+    diagnostic(format!(r#"Member "{key}" was not of type "{expected}" when reading {group}[{id}]{name}"#))
+}
+
 fn index(v: &Json) -> Result<usize> {
     usize::try_from(v.as_u64().ok_or_else(bad)?).map_err(|_| bad())
 }
@@ -364,9 +385,10 @@ fn transform(node: &Json, parent: Matrix) -> Result<Matrix> {
 // for distinct transforms. Orca reads that resulting mesh array in order.
 fn world_meshes(doc: &Json) -> Result<Vec<(usize, Matrix)>> {
     use std::collections::HashSet;
-    let scene = &doc["scenes"][offset(doc, "scene")?];
+    let scene_id = offset(doc, "scene")?;
+    let scene = &doc["scenes"][scene_id];
     if scene.get("name").is_some_and(|v| !v.is_string()) {
-        return Err(bad());
+        return Err(member_error("scenes", scene_id, scene, "name", "string"));
     }
     let roots = scene["nodes"].as_array().ok_or_else(bad)?;
     if roots.len() > 100_000 {
@@ -449,13 +471,16 @@ fn has_primitive(mode: usize, positions: usize, ids: Option<&Accessor<'_>>) -> R
     Ok(false)
 }
 // glTF2 Material::Read checks the field types even during geometry-only import.
-fn validate_material(mat: &Json, transforms: bool) -> Result<()> {
+fn validate_material(mat: &Json, id: usize, transforms: bool) -> Result<()> {
+    let invalid = |key, expected| member_error("materials", id, mat, key, expected);
     let pbr = &mat["pbrMetallicRoughness"];
-    if mat.get("pbrMetallicRoughness").is_some_and(|v| !v.is_object())
-        || mat["normalTexture"].get("scale").is_some_and(|v| !v.is_number())
-        || mat["occlusionTexture"].get("strength").is_some_and(|v| !v.is_number())
-    {
-        return Err(bad());
+    if mat.get("pbrMetallicRoughness").is_some_and(|v| !v.is_object()) {
+        return Err(invalid("pbrMetallicRoughness", "object"));
+    }
+    for (channel, key) in [("normalTexture", "scale"), ("occlusionTexture", "strength")] {
+        if mat[channel].get(key).is_some_and(|v| !v.is_number()) {
+            return Err(invalid(key, "number"));
+        }
     }
     for info in [
         &pbr["baseColorTexture"],
@@ -465,12 +490,14 @@ fn validate_material(mat: &Json, transforms: bool) -> Result<()> {
         &mat["emissiveTexture"],
     ] {
         for key in ["index", "texCoord"] {
-            if let Some(v) = info.get(key) {
-                u32::try_from(index(v)?).map_err(|_| bad())?;
+            if let Some(v) = info.get(key)
+                && v.as_u64().is_none_or(|n| u32::try_from(n).is_err())
+            {
+                return Err(invalid(key, "uint"));
             }
         }
         if transforms && info["extensions"].get("KHR_texture_transform").is_some_and(|v| !v.is_object()) {
-            return Err(bad());
+            return Err(invalid("KHR_texture_transform", "object"));
         }
     }
     Ok(())
@@ -509,7 +536,11 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
             + a[2] * (b[0] * c[1] - b[1] * c[0])
             < 0.;
         let first_instance = checked_meshes.insert(mesh);
-        for p in doc["meshes"][mesh]["primitives"].as_array().ok_or_else(bad)? {
+        let source = &doc["meshes"][mesh];
+        let primitives = source["primitives"]
+            .as_array()
+            .ok_or_else(|| member_error("meshes", mesh, source, "primitives", "array"))?;
+        for p in primitives {
             let mode = p.get("mode").map(index).transpose()?.unwrap_or(4);
             if mode > 6 {
                 return Err(bad());
@@ -519,7 +550,8 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
             // skin. Numbered set order was validated while parsing the source.
             if first_instance {
                 if let Some(mat) = p.get("material") {
-                    validate_material(&doc["materials"][index(mat)?], transforms)?;
+                    let id = index(mat)?;
+                    validate_material(&doc["materials"][id], id, transforms)?;
                 }
                 let attributes = p["attributes"].as_object().ok_or_else(bad)?;
                 for (name, id) in attributes {
@@ -669,7 +701,8 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
                 faces.push(face);
             }
             if before == faces.len() {
-                return Err(bad());
+                let name = source["name"].as_str().unwrap_or_default();
+                return Err(diagnostic(format!(r#"Mesh "{name}" has no faces"#)));
             }
         }
     }
