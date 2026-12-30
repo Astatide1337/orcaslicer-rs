@@ -950,6 +950,7 @@ impl App {
             && self.settings.profiles.decompose.is_none()
             && self.settings.profiles.remove_mix.is_none()
             && self.settings.pending.is_none()
+            && self.settings.string_hell.is_none()
             && self.settings.code.is_none()
             && self.settings.bed.is_none()
             && !ctx.wants_keyboard_input()
@@ -1035,6 +1036,7 @@ impl App {
         self.filament_grouping_dialog(ctx);
         self.daily_tips(ctx);
         self.modes_question(ctx);
+        self.string_hell_question(ctx);
         self.profile_dialog(ctx);
         self.preset_tools(ctx);
         self.flush_dialog(ctx);
