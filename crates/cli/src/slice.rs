@@ -306,20 +306,21 @@ fn report_warnings(run: &mut Run, warnings: &mut Vec<Warning>, plate: &mut Slice
     Ok(())
 }
 
-/// A G-code file that gets its name only when it is complete. It is gone if it never gets there.
+/// A G-code file that gets its name only when it is complete. An old file stays until then.
 struct NewFile {
     path: String,
+    /// Empty once published: the name is then free for others.
     draft: String,
     file: std::fs::File,
 }
 impl NewFile {
-    /// `GCode::do_export` until it writes: an old file goes away and a missing folder is made.
+    /// `GCode::do_export` until it writes: a missing folder is made. Unlike there, an old file stays,
+    /// so that a failed or cancelled export does not lose it.
     fn open(directory: &str, print: &Print) -> std::result::Result<Self, Error> {
         let mut path = format!("{directory}/plate_{}.gcode", print.settings.plate_index + 1);
         if Path::new(&path).is_dir() {
             path = format!("{path}/{}", orca_export::output_filename(print)?);
         }
-        let _ = std::fs::remove_file(&path);
         let folder = Path::new(&path).parent().unwrap_or(Path::new(""));
         if !folder.exists() {
             std::fs::create_dir(folder).map_err(|e| {
@@ -327,10 +328,23 @@ impl NewFile {
                 Error::Slicing(format!("boost::filesystem::create_directory: {text} [system:{code}]: {folder:?}"))
             })?;
         }
-        let draft = format!("{path}.tmp");
-        let file = std::fs::File::create(&draft).map_err(|_| {
-            Error::Slicing(format!("G-code export to {path} failed.\nCannot open the file for writing.\n"))
-        })?;
+        // Whatever already has the usual name, a link included, is not ours: take another one.
+        let mut draft = format!("{path}.tmp");
+        let mut number = 0;
+        let file = loop {
+            match std::fs::File::create_new(&draft) {
+                Ok(file) => break file,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && number < 100 => {
+                    number += 1;
+                    draft = format!("{path}.{}.{number}.tmp", std::process::id());
+                }
+                Err(_) => {
+                    return Err(Error::Slicing(format!(
+                        "G-code export to {path} failed.\nCannot open the file for writing.\n"
+                    )));
+                }
+            }
+        };
         Ok(Self { path, draft, file })
     }
 
@@ -339,22 +353,21 @@ impl NewFile {
             .write_all(gcode)
             .map_err(|_| Error::Slicing(format!("G-code export to {} failed.\nIs the disk full?\n", self.path)))?;
         let (draft, path) = (&self.draft, &self.path);
-        std::fs::rename(draft, path)
-            // Some network folders do not replace a file in one step.
-            .or_else(|e| std::fs::remove_file(path).and_then(|()| std::fs::rename(draft, path)).map_err(|_| e))
-            .map_err(|e| {
-                let text = system_text(&e);
-                Error::Slicing(format!(
-                    "Failed to rename the output G-code file from {draft} to {path}.\nError: {text}\nIs {draft} locked?\n"
-                ))
-            })?;
+        std::fs::rename(draft, path).map_err(|e| {
+            let text = system_text(&e);
+            Error::Slicing(format!(
+                "Failed to rename the output G-code file from {draft} to {path}.\nError: {text}\nIs {draft} locked?\n"
+            ))
+        })?;
+        self.draft.clear();
         Ok(std::mem::take(&mut self.path))
     }
 }
 impl Drop for NewFile {
     fn drop(&mut self) {
-        // After `finish` there is no file with this name any more.
-        let _ = std::fs::remove_file(&self.draft);
+        if !self.draft.is_empty() {
+            let _ = std::fs::remove_file(&self.draft);
+        }
     }
 }
 
@@ -756,5 +769,76 @@ fn check_chosen_nozzles(
             Err(stop(FILAMENTS_NOT_SUPPORTED_BY_EXTRUDER, number))
         }
         None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod new_file_tests {
+    use super::*;
+
+    /// A folder with an earlier export and a file that only looks like a draft.
+    fn earlier() -> (tempfile::TempDir, String) {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("plate_1.gcode"), "old").unwrap();
+        std::fs::write(folder.path().join("plate_1.gcode.tmp"), "unrelated").unwrap();
+        let directory = folder.path().to_str().unwrap().to_string();
+        (folder, directory)
+    }
+
+    fn contents(directory: &str) -> Vec<(String, String)> {
+        let mut all: Vec<_> = std::fs::read_dir(directory)
+            .unwrap()
+            .map(|entry| entry.unwrap())
+            .map(|e| (e.file_name().into_string().unwrap(), std::fs::read_to_string(e.path()).unwrap()))
+            .collect();
+        all.sort();
+        all
+    }
+
+    fn files(gcode: &str) -> Vec<(String, String)> {
+        vec![("plate_1.gcode".into(), gcode.into()), ("plate_1.gcode.tmp".into(), "unrelated".into())]
+    }
+
+    #[test]
+    fn success_replaces_the_old_file_and_leaves_other_drafts() {
+        let (_folder, directory) = earlier();
+        let file = NewFile::open(&directory, &Print::default()).unwrap();
+        assert_eq!(std::fs::read_to_string(&file.path).unwrap(), "old");
+        let path = file.finish(b"new").unwrap();
+        assert_eq!(path, format!("{directory}/plate_1.gcode"));
+        assert_eq!(contents(&directory), files("new"));
+    }
+
+    #[test]
+    fn a_cancelled_export_keeps_the_old_file() {
+        let (_folder, directory) = earlier();
+        drop(NewFile::open(&directory, &Print::default()).unwrap());
+        assert_eq!(contents(&directory), files("old"));
+    }
+
+    #[test]
+    fn a_failed_write_keeps_the_old_file() {
+        let (_folder, directory) = earlier();
+        let mut file = NewFile::open(&directory, &Print::default()).unwrap();
+        // A handle that cannot write fails on every system.
+        file.file = std::fs::File::open(&file.draft).unwrap();
+        let path = file.path.clone();
+        let Err(Error::Slicing(text)) = file.finish(b"new") else { panic!("the write succeeded") };
+        assert_eq!(text, format!("G-code export to {path} failed.\nIs the disk full?\n"));
+        assert_eq!(contents(&directory), files("old"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_with_the_draft_name_is_not_followed() {
+        let folder = tempfile::tempdir().unwrap();
+        let directory = folder.path().to_str().unwrap();
+        let (other, link) = (folder.path().join("other"), folder.path().join("plate_1.gcode.tmp"));
+        std::fs::write(&other, "unrelated").unwrap();
+        std::os::unix::fs::symlink(&other, &link).unwrap();
+        NewFile::open(directory, &Print::default()).unwrap().finish(b"new").unwrap();
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "unrelated");
+        assert_eq!(std::fs::read_link(&link).unwrap(), other);
+        assert_eq!(std::fs::read_to_string(folder.path().join("plate_1.gcode")).unwrap(), "new");
     }
 }

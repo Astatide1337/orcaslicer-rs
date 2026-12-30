@@ -15,6 +15,11 @@ use orca_plates::{PartPlate, PartPlateList};
 use orca_project::{Picture, Plate, Project, SaveStrategy, Sliced, UsedFilament, UsedNozzle, Warning, store_bbs_3mf};
 use orca_slicer::print::Print;
 use std::collections::BTreeMap;
+use std::{
+    fs,
+    io::{self, Write},
+    path::Path,
+};
 
 /// What happened to the objects since the pictures of the project were made.
 #[derive(Debug, Default, Clone, Copy)]
@@ -316,6 +321,73 @@ pub fn write(
         path = format!("{}/{path}", run.report.directory);
     }
     store_bbs_3mf(&project, flags)
-        .and_then(|data| std::fs::write(&path, data))
+        .and_then(|data| publish(Path::new(&path), |file| file.write_all(&data)))
         .map_err(|e| failed(&format!("Project export to {path} failed: {e}")).into())
+}
+
+/// The input can also be the export destination. A short write must not destroy it.
+fn publish(path: &Path, write: impl FnOnce(&mut fs::File) -> io::Result<()>) -> io::Result<()> {
+    let target = match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_symlink() => path.canonicalize()?,
+        Ok(_) => path.to_owned(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => path.to_owned(),
+        Err(e) => return Err(e),
+    };
+    let old = match fs::metadata(&target) {
+        Ok(meta) if meta.is_file() => {
+            // Check write access even if the directory allows replacing a read-only file.
+            fs::OpenOptions::new().write(true).open(&target)?;
+            Some(meta.permissions())
+        }
+        Ok(_) => return Err(io::ErrorKind::InvalidInput.into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    let parent = target.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    if old.is_none() {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o666));
+    }
+    let mut file = builder.prefix(".orca-").tempfile_in(parent)?;
+    write(file.as_file_mut())?;
+    if let Some(permissions) = old {
+        file.as_file().set_permissions(permissions)?;
+    }
+    file.as_file().sync_all()?;
+    file.persist(target).map_err(|e| e.error)?;
+    Ok(())
+}
+
+#[test]
+fn short_project_write_leaves_previous_archive_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("model.3mf");
+    fs::write(&path, b"original").unwrap();
+    let failed = publish(&path, |f| {
+        f.write_all(b"partial")?;
+        Err(io::ErrorKind::WriteZero.into())
+    });
+    assert_eq!(failed.unwrap_err().kind(), io::ErrorKind::WriteZero);
+    assert_eq!(fs::read(&path).unwrap(), b"original");
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    publish(&path, |f| f.write_all(b"complete")).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"complete");
+}
+
+#[cfg(unix)]
+#[test]
+fn project_overwrite_keeps_link_and_target_permissions() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("model.3mf");
+    let link = dir.path().join("shortcut.3mf");
+    fs::write(&path, b"original").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    symlink("model.3mf", &link).unwrap();
+    publish(&link, |f| f.write_all(b"complete")).unwrap();
+    assert!(link.is_symlink());
+    assert_eq!(fs::read(&path).unwrap(), b"complete");
+    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o640);
 }
