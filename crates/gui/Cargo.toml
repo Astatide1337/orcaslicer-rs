@@ -46,6 +46,7 @@ orca-hosts = { path = "../hosts" }
 orca-calibration = { path = "../calibration" }
 orca-export = { path = "../export" }
 orca-slicer.workspace = true
+orca-toolorder = { path = "../toolorder" }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process"] }

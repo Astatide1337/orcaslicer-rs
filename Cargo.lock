@@ -2382,6 +2382,7 @@ dependencies = [
  "orca-presets",
  "orca-project",
  "orca-slicer",
+ "orca-toolorder",
  "orca-wipetower",
  "percent-encoding",
  "resvg",

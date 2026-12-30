@@ -90,48 +90,17 @@ fn time_gap(
     inlet: &BTreeMap<usize, u8>,
     [load, unload]: [f64; 2],
 ) -> f32 {
-    let [full_load, full_unload] = [load as f32, unload as f32];
-    let [half_load, half_unload] = [(load / 2.) as f32, (unload / 2.) as f32];
-    let [load, unload] = [full_load - half_load + half_load, full_unload - half_unload + half_unload];
-    let (mut actual, mut sliced) = (0., 0.);
-    let mut recorded = BTreeMap::new();
-    let mut head_filament = BTreeMap::new();
-    let mut filament_head = BTreeMap::new();
-    let mut channel = [BTreeSet::new(), BTreeSet::new()];
-    for (filament, head) in changes {
-        let Some(&input) = inlet.get(&filament) else { continue };
-        let input = usize::from(input);
-        match recorded.insert(head, filament) {
-            Some(old) if old == filament => {}
-            old => {
-                if old.is_some() {
-                    sliced += f64::from(full_unload);
-                }
-                sliced += f64::from(full_load);
-            }
-        }
-        let old = head_filament.get(&head).copied();
-        for other in std::mem::take(&mut channel[input]) {
-            if other != filament
-                && let Some(other_head) = filament_head.remove(&other)
-            {
-                head_filament.remove(&other_head);
-                actual += f64::from(unload);
-            }
-        }
-        if let Some(old) = old.filter(|&old| old != filament)
-            && filament_head.remove(&old).is_some()
-        {
-            head_filament.remove(&head);
-            channel[usize::from(inlet[&old])].remove(&old);
-            actual += f64::from(unload);
-        }
-        if filament_head.insert(filament, head).is_none() {
-            actual += f64::from(load);
-        }
-        head_filament.insert(head, filament);
-        channel[input].insert(filament);
-    }
+    let times = orca_toolorder::grouping::ChangeTimes {
+        standard_load: load as f32,
+        standard_unload: unload as f32,
+        selector_load: load as f32 * 0.5,
+        selector_unload: unload as f32 * 0.5,
+        preload: vec![],
+    };
+    let groups = inlet.iter().map(|(&f, &g)| (f, usize::from(g))).collect();
+    let changes: Vec<_> = changes.into_iter().filter_map(|(f, n)| Some((f, usize::try_from(n).ok()?))).collect();
+    let heads = changes.iter().map(|&(_, n)| (n, n)).collect();
+    let (actual, sliced) = times.transport(changes, &groups, &heads);
     (actual - sliced) as f32
 }
 
