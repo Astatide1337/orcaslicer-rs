@@ -65,12 +65,14 @@ pub(super) fn closed(
     };
     let original = mesh.face_neighbors();
     let open = original.iter().flatten().any(Option::is_none);
+    let mut welded_vertices = 0;
     let welded;
     let closed;
     let (mesh, neighbors) = if open {
-        let Some(candidate) = super::weld::close(mesh, &original) else {
+        let Some((candidate, count)) = super::weld::close(mesh, &original) else {
             return Ok(None);
         };
+        welded_vertices = count;
         welded = candidate;
         closed = welded.face_neighbors();
         if closed.iter().flatten().any(Option::is_none) {
@@ -180,7 +182,8 @@ pub(super) fn closed(
             }
         }
     }
-    let mut stats = RepairStats { removed_shells: flat, removed_triangles: removed, ..Default::default() };
+    let mut stats =
+        RepairStats { welded_vertices, removed_shells: flat, removed_triangles: removed, ..Default::default() };
     let mut output = Mesh::default();
     for (i, s) in shells.iter().enumerate() {
         let mut winding = 0;

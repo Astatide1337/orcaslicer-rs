@@ -10,6 +10,7 @@ use std::collections::HashMap;
 #[derive(Debug, Default, Clone, Copy)]
 pub struct RepairStats {
     pub modified: bool,
+    pub welded_vertices: usize,
     pub removed_triangles: usize,
     pub reversed_shells: usize,
     pub removed_shells: usize,
