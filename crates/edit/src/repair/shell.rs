@@ -65,16 +65,22 @@ pub(super) fn intersects(a: Face, b: Face, points: &[Point]) -> bool {
     })
 }
 
+// MeshRepair uses the diagonal of the entire input, including other shells.
+pub(super) fn tolerance(mesh: &super::Mesh) -> f64 {
+    let (lo, hi) = mesh.bounds();
+    1e-4 * (0..3).map(|i| (f64::from(hi[i]) - f64::from(lo[i])).powi(2)).sum::<f64>().sqrt()
+}
+
 pub(super) fn inward(
     faces: &[Face],
     points: &[Point],
+    tolerance: f64,
     mut progress: impl FnMut(usize, usize) -> bool,
-) -> Result<bool, &'static str> {
+) -> Result<Option<bool>, &'static str> {
     let mut bounds = Vec::with_capacity(faces.len());
     let mut area = 0.;
     let mut volume = 0.;
-    let mut lo = [f32::INFINITY; 3];
-    let mut hi = [f32::NEG_INFINITY; 3];
+
     for &f in faces {
         let (n, p) = plane(f, points);
         let twice_area = n.iter().map(|x| x * x).sum::<f64>().sqrt();
@@ -90,16 +96,14 @@ pub(super) fn inward(
                 min[i] = min[i].min(points[j][i]);
                 max[i] = max[i].max(points[j][i]);
             }
-            lo[i] = lo[i].min(min[i]);
-            hi[i] = hi[i].max(max[i]);
         }
         bounds.push((min, max, f));
     }
-    let diag = (0..3).map(|i| (f64::from(hi[i]) - f64::from(lo[i])).powi(2)).sum::<f64>().sqrt();
-    if faces.len() < 4 || volume.abs() <= 0.1 * (1e-4 * diag) * area {
-        return Err("The mesh does not enclose any volume.");
+    if faces.len() < 4 || volume.abs() <= 0.1 * tolerance * area {
+        return Ok(None);
     }
     bounds.sort_unstable_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+    let mut involved = std::collections::HashSet::new();
     for (i, &(lo, hi, f)) in bounds.iter().enumerate() {
         if i % 64 == 0 && !progress(i, faces.len()) {
             return Err("repair cancelled");
@@ -109,11 +113,19 @@ pub(super) fn inward(
                 break;
             }
             if (1..3).all(|k| min[k] <= hi[k] && lo[k] <= max[k]) && intersects(f, g, points) {
-                return Err("self-intersection remeshing unavailable");
+                involved.extend([f, g]);
+                // remove_local_self_intersections only attempts a local
+                // repair when at most five percent of faces participate.
+                if 20 * involved.len() > faces.len() {
+                    return Ok(Some(volume < 0.));
+                }
             }
         }
     }
-    Ok(volume < 0.)
+    if !involved.is_empty() {
+        return Err("self-intersection remeshing unavailable");
+    }
+    Ok(Some(volume < 0.))
 }
 
 #[test]

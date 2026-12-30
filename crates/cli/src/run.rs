@@ -35,22 +35,35 @@ pub struct Run {
     pub resources: PathBuf,
     pub presets: Presets,
     pub pipe: crate::pipe::Pipe,
+    log: std::sync::OnceLock<Option<std::fs::File>>,
 }
 impl Run {
     /// Boost.Log writes errors to 00000.log unless --logfile is given.
     /// Never truncate an existing file or follow a pre-existing symlink.
     pub fn log_error(&self, message: &str) {
+        self.write_log(1, message);
+    }
+    pub fn log_warning(&self, message: &str) {
+        self.write_log(2, message);
+    }
+    pub fn log_info(&self, message: &str) {
+        self.write_log(3, message);
+    }
+    fn write_log(&self, level: i32, message: &str) {
         use std::io::Write;
-        if self.given.int("debug") == Some(0) {
+        if self.given.int("debug").unwrap_or(1) < level {
             return;
         }
-        let path = self.text("logfile");
-        if std::fs::File::create_new(if path.is_empty() { "00000.log" } else { path })
-            .and_then(|mut file| writeln!(file, "{message}"))
-            .is_err()
+        let file = self.log.get_or_init(|| {
+            let path = self.text("logfile");
+            std::fs::File::create_new(if path.is_empty() { "00000.log" } else { path }).ok()
+        });
+        if let Some(mut file) = file.as_ref()
+            && writeln!(file, "{message}").is_ok()
         {
-            eprintln!("{message}");
+            return;
         }
+        eprintln!("{message}");
     }
 
     pub fn text(&self, key: &str) -> &str {
@@ -169,6 +182,7 @@ fn setup(args: &[String]) -> Option<Run> {
         resources,
         presets,
         pipe: Default::default(),
+        log: Default::default(),
     })
 }
 
@@ -336,6 +350,7 @@ impl Run {
                 }
             }));
         }
+        self.log_warning(concat!("cli mode, Current OrcaSlicer Version ", env!("CARGO_PKG_VERSION")));
         let start = StageTimer::start();
         self.check_lists()?;
         self.pipe = crate::pipe::Pipe::start(self.text("pipe"));
