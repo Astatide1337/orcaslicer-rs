@@ -1713,7 +1713,7 @@ tests/libslic3r/test_amf.cpp	122	todo
 tests/libslic3r/test_appconfig.cpp	349	todo		
 tests/libslic3r/test_arachne_walls.cpp	536	ported	crates/arachne,crates/perimeters	crates/arachne/tests/upstream_walls.rs, crates/arachne/src/graph/segments.rs:interpolation_tolerates_a_thicker_side_with_fewer_insets, crates/perimeters/tests/upstream_fuzzy_width.rs; all scenarios
 tests/libslic3r/test_arrange.cpp	1175	todo		
-tests/libslic3r/test_assemble_list.cpp	272	todo		
+tests/libslic3r/test_assemble_list.cpp	272	ported	crates/project	crates/project/src/assemble.rs:upstream; all scenarios
 tests/libslic3r/test_bambu_networking.cpp	101	todo		
 tests/libslic3r/test_belt_brim.cpp	435	todo		
 tests/libslic3r/test_buildvolume.cpp	89	todo		
