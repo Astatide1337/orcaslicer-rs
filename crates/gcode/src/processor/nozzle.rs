@@ -35,23 +35,28 @@ pub(super) struct Rack {
 }
 impl GCodeProcessor {
     pub(super) fn select_tool(&mut self, text: &str, h: Option<f32>) {
-        let Some(group) = self.result.nozzle_group.as_ref().filter(|_| {
-            self.config.nozzle_diameter.len() > 1 || self.config.extruder_max_nozzle_count.iter().any(|&n| n > 1)
-        }) else {
-            return self.tool(text);
-        };
+        let Some(group) = self.result.nozzle_group.as_ref() else { return self.tool(text) };
+        let multi_nozzle =
+            self.config.nozzle_diameter.len() > 1 || self.config.extruder_max_nozzle_count.iter().any(|&n| n > 1);
         let Ok(id) = text[..text.bytes().take_while(u8::is_ascii_digit).count()].parse::<usize>() else { return };
         let nozzle = h.map(|v| v as i32).filter(|&v| v >= 0).map(|v| v as usize);
-        if group.simple {
+        // The single-nozzle printers keep the simple time of a change, but the
+        // nozzle they use still selects the limits of the machine.
+        if group.simple || !multi_nozzle {
             let target = nozzle.filter(|n| group.extruders.contains_key(n)).or_else(|| group.fallback(id));
-            if let Some((target, &extruder)) = target.and_then(|t| Some((t, group.extruders.get(&t)?))) {
+            if id < self.tags.colors.len()
+                && let Some((target, &extruder)) = target.and_then(|t| Some((t, group.extruders.get(&t)?)))
+            {
                 self.tags.rack.installed.insert(extruder, target);
             }
             let changes = self.tags.tool != Some(id);
             self.tool(text);
             let extruder = self.extruder();
-            if let Some(&target) = self.tags.rack.installed.get(&extruder).filter(|_| changes) {
-                self.use_limits(extruder, target);
+            if changes {
+                match self.tags.rack.installed.get(&extruder) {
+                    Some(&target) => self.use_limits(extruder, target),
+                    None => self.limits.iter_mut().for_each(|l| l.slot = 0),
+                }
             }
             return;
         }
