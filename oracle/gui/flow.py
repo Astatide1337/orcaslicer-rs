@@ -125,7 +125,8 @@ def drive():
             cube = root / 'parts.3mf'
         env.pop('DBUS_SESSION_BUS_ADDRESS', None)
         env.update(XDG_CURRENT_DESKTOP='KDE', QT_QPA_PLATFORM='xcb', GDK_BACKEND='x11')
-        dialogs = os.environ.get('ORCA_GUI_DIALOGS')
+        safety = os.environ.get('ORCA_GUI_SAFETY')
+        dialogs = os.environ.get('ORCA_GUI_DIALOGS') or safety
         device = os.environ.get('ORCA_GUI_DEVICE') or dialogs
         controls = device and os.environ.get('ORCA_GUI_DEVICE_CONTROLS')
         if controls:
@@ -267,7 +268,7 @@ def drive():
                 printer = next(case['discovery'] for case, *_ in json.loads(Path('oracle/device/fixtures.json').read_text())
                                if case.get('discovery', {}).get('connect_type', 'cloud') != 'cloud')
                 # HMS.cpp selects its local resource by the three-byte device ID prefix.
-                printer.update(dev_id='093-loopback', dev_type='N2S')
+                printer.update(dev_id='093-loopback', dev_type='N6' if safety else 'N2S')
                 client.sendall((json.dumps(printer) + '\n').encode())
                 def report(state, **overrides):
                     data = {'command': 'push_status', 'gcode_state': state, 'mc_percent': 45,
@@ -1668,7 +1669,10 @@ def drive():
                         ams = {'id': '0', 'info': '3', 'display_name': 'Loopback AMS',
                                'humidity_raw': '29', 'temp': '25.5', 'dry_time': 47, 'dry_sf_reason': []}
                         ams.update(overrides.pop('unit', {}))
-                        report(state, cfg='0', fun=f'{(1 << 49) | (1 << 31):x}', fun2='24', aux='1000', stat='0',
+                        flags = (1 << 49) | (1 << 31)
+                        if safety:
+                            flags |= (1 << 62) | (1 << 12)
+                        report(state, cfg=overrides.pop('cfg', '0'), fun=f'{flags:x}', fun2='24', aux='1000', stat='0',
                                xcam={'cfg': 1 << 20}, plate_idx=1, subtask_id='4242',
                                ams={'ams_exist_bits': '1', 'tray_exist_bits': '0', 'ams': [ams]}, **overrides)
 
@@ -1678,7 +1682,7 @@ def drive():
                         if payload != fields:
                             raise RuntimeError(('Dialog payload differs', raw, fields))
 
-                    dialog_report('IDLE')
+                    dialog_report('IDLE', cfg='200000000' if safety else '0')
                     client.sendall((json.dumps({'info': {'command': 'get_version', 'module': [
                         {'name': 'ota', 'sw_ver': '01.02.03.04'}, {'name': 'ams/0', 'sw_ver': '02.03.04.05'}]
                     }}) + '\n').encode())
@@ -1686,9 +1690,25 @@ def drive():
                     time.sleep(1)
                     capture('dialogs_status')
                     stream = client.makefile('rb')
+                    if safety:
+                        click(140, 638)
+                        capture('maintenance')
+                        click(100, 185)
+                        capture('maintenance_notice')
+                        if select.select([client], [], [], .5)[0]:
+                            raise RuntimeError('Maintenance must prevent sending idle heating changes')
+                        dialog_report('IDLE')
+                        flush(.7)
+                        capture('safety_options')
+                        click(30, 132)
+                        expect('system', command='set_door_stat', sequence_id='20000', config=1)
+                        click(30, 185)
+                        expect('print', command='set_against_continued_heating_mode', sequence_id='20001', enable=True)
+                        print('Safety Options verified over LAN loopback')
+                        return
                     click(49, 587)
                     capture('print_options')
-                    click(36, 153)
+                    click(30, 159)
                     expect('xcam', command='xcam_control_set', sequence_id='20000', module_name='plate_offset_switch',
                            control=False, enable=False, print_halt=True)
                     key('Escape')

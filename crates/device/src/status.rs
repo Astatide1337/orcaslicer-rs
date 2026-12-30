@@ -89,6 +89,9 @@ pub struct MachineStatus {
     pub nozzle_rack: NozzleRackState,
     pub rack_mapping: crate::RackMapping,
     pub storage: Storage,
+    /// AMS and slot of each filament of the running print, 0xFFFF without one.
+    #[serde(skip)]
+    pub job_mapping: Vec<u16>,
     #[serde(skip)]
     pub readiness: crate::Readiness,
     pub extruders: Value,
@@ -144,6 +147,17 @@ impl MachineStatus {
         station.and_then(|s| s.trays.get(&slot.to_string())).map_or(String::new(), |tray| tray.filament_id.clone())
     }
 
+    /// `any_loaded_filament_is_stringing_prone`
+    pub fn prints_stringing_filament(&self) -> bool {
+        let nozzle = |id| self.readiness.nozzles.iter().find(|n| n.id == id);
+        let diameters: Vec<f32> =
+            self.readiness.extruders.iter().filter_map(|e| nozzle(e.nozzle)).map(|n| n.diameter).collect();
+        self.job_mapping.iter().filter(|slot| **slot != 0xFFFF).any(|slot| {
+            let id = self.filament_at(i32::from(slot >> 8), i32::from(slot & 0xFF));
+            diameters.iter().any(|d| *d > 0. && crate::is_stringing_prone_filament(&id, *d))
+        })
+    }
+
     pub fn configure(&mut self, config: &PrinterConfig, firmware: &str) {
         self.decoder.configure(config.settings_for_firmware(firmware));
     }
@@ -196,6 +210,9 @@ impl MachineStatus {
             self.push_status(print);
             self.lan_controls.apply(print, now);
             self.print_options.apply(print, now, false);
+            if let Some(mapping) = print["mapping"].as_array() {
+                self.job_mapping = mapping.iter().map(|v| v.as_u64().unwrap_or(0xFFFF) as u16).collect();
+            }
         }
         let xcam = &message["xcam"];
         if xcam["command"] == "xcam_control_set" {

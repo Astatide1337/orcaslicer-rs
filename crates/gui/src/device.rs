@@ -11,6 +11,7 @@ mod errors;
 mod extrusion;
 mod fans;
 mod moonraker;
+mod options;
 mod picker;
 mod preferences;
 pub(super) use moonraker::Moonraker;
@@ -408,9 +409,13 @@ impl Monitor {
                 self.ams.show(ui, cat, s, bundle, idle && !self.submitted, &mut cmd);
             });
         });
+        let model = self.dialogs.settings(s);
         ui.horizontal(|ui| {
-            if ui.button(cat.tr("Print Options")).clicked() {
-                self.dialogs.options = true;
+            if s.print_options.has_dialog(&model) && ui.button(cat.tr("Print Options")).clicked() {
+                self.dialogs.options.print = true;
+            }
+            if s.print_options.safety(&model).is_some() && ui.button(cat.tr("Safety Options")).clicked() {
+                self.dialogs.options.safety = true;
             }
             if s.print_options.supports_skip
                 && ui
@@ -434,11 +439,11 @@ impl Monitor {
         self.preferences.show(ui, cat, s, &mut cmd);
         self.extrusion.show(ui, cat, s, bundle, idle && !self.submitted, &mut cmd);
         if ui.input(|input| input.key_pressed(Key::Escape)) {
-            self.dialogs.options = false;
+            self.dialogs.options.close();
             self.dialogs.skip = false;
             self.dialogs.dry = None;
         }
-        if let Some(c) = self.dialogs.options(ui.ctx(), cat, s) {
+        if let Some(c) = self.dialogs.options.show(ui.ctx(), cat, s, &model) {
             cmd = Some(c);
         }
         if let Some(c) = self.dialogs.part_skip(ui.ctx(), cat, s) {

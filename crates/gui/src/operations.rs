@@ -461,7 +461,7 @@ impl App {
                     }
                 }
                 Operation::Face(planes) => {
-                    ui.heading(tr("Place on face"));
+                    ui.heading(tr("Lay on Face"));
                     ScrollArea::vertical().max_height(340.).show(ui, |ui| {
                         for (j, p) in planes.iter().enumerate() {
                             let [x, y, z] = p.normal;
@@ -499,10 +499,10 @@ impl App {
                             }
                         }
                     });
-                    if ui.button(tr("Auto-generate points")).clicked() {
+                    if ui.button(tr("Auto-generate")).clicked() {
                         selected = Some(1);
                     }
-                    if ui.button(tr("Remove all points")).clicked() {
+                    if ui.button(format!("{} {}", tr("Remove"), tr("All"))).clicked() {
                         selected = Some(0);
                     }
                 }

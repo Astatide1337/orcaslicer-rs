@@ -35,6 +35,7 @@ struct DevPrintOptions {
     int command_set_purify_air_at_print_end(PurifyAirAtPrintEndState, MachineObject*);
     int command_set_snapshot_control(int, MachineObject*);
     int command_smart_nozzle_blob_detect_mode(int);
+    int command_set_against_continued_heating_mode(bool);
 };
 struct DevPrintOptionsParser {
     static void Parse(DevPrintOptions*, const json&);
@@ -57,7 +58,8 @@ json replay(const json& input)
     for (const auto option : {&D::m_buildplate_align_detection, &D::m_purify_air_at_print_end,
         &D::m_fod_check_detection, &D::m_displacement_detection, &D::m_smart_nozzle_blob_detection,
         &D::m_snapshot_detection, &D::m_first_layer_detection, &D::m_ai_monitoring_detection,
-        &D::m_auto_recovery_detection, &D::m_allow_prompt_sound_detection, &D::m_filament_tangle_detection}) {
+        &D::m_auto_recovery_detection, &D::m_allow_prompt_sound_detection, &D::m_filament_tangle_detection,
+        &D::m_idel_heating_protect_detection}) {
         auto& value = options.*option;
         snapshot.push_back({value.current_detect_value, value.is_support_detect, value.current_detect_sensitivity_value});
     }
@@ -80,6 +82,7 @@ json replay(const json& input)
     options.command_set_purify_air_at_print_end(static_cast<DevPrintOptions::PurifyAirAtPrintEndState>(mode), &printer);
     options.command_smart_nozzle_blob_detect_mode(mode);
     options.command_set_snapshot_control(enabled, &printer);
+    options.command_set_against_continued_heating_mode(enabled);
     return {snapshot, printer.sent};
 }
 }

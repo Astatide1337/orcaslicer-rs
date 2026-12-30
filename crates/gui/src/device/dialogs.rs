@@ -1,15 +1,14 @@
 //! LAN printer dialogs. The monitor owns the transport and sends confirmed actions.
 use super::*;
-use orca_device::{MachineStatus, PrintOption, PrinterConfig, Sensitivity};
+use orca_device::{MachineStatus, PrinterConfig};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct Dialogs {
-    pub options: bool,
+    pub options: super::options::Options,
     pub skip: bool,
     pub parts: Option<Parts>,
     pub dry: Option<Drying>,
     confirm_firmware: Option<bool>,
-    confirm_snapshot: bool,
     pub filament_ids: BTreeMap<String, String>,
     config: Option<PrinterConfig>,
 }
@@ -27,142 +26,20 @@ impl Dialogs {
             .filter_map(|(orca, row)| Some((row["bambu_id"].as_str()?.to_owned(), orca.to_owned())))
             .collect();
         Self {
-            options: false,
+            options: Default::default(),
             skip: false,
             parts: None,
             dry: None,
             confirm_firmware: None,
-            confirm_snapshot: false,
             filament_ids,
             config: PrinterConfig::read(root, model).ok(),
         }
     }
 
-    pub fn options(&mut self, ctx: &Context, cat: &Language, s: &MachineStatus) -> Option<Command> {
-        if !self.options {
-            self.confirm_snapshot = false;
-            return None;
-        }
-        let options = &s.print_options;
-        let config = self
-            .config
-            .as_ref()
-            .map(|config| config.settings_for_firmware(s.firmware.get("ota").map_or("", |m| &m.software_version)))
-            .unwrap_or_default();
-        let names = [
-            "AI Monitoring",
-            "Spaghetti Detection",
-            "Purge Chute Pile-Up Detection",
-            "Nozzle Clumping Detection",
-            "Air Printing Detection",
-            "First Layer Inspection",
-            "Build Plate Detection",
-            "Auto-recovery from step loss",
-            "Prompt Sound",
-            "Filament Tangle Detection",
-            "Save Remote Print Files to Storage",
-            "Door Open Detection",
-            "Build Plate Alignment Detection",
-            "Foreign Object Detection",
-            "Model Displacement Detection",
-            "Purify Air at Print End",
-            "Smart Nozzle Blob Detection",
-            "Print Status Snapshot",
-        ];
-        let mut command = None;
-        Window::new(cat.tr("Print Options")).collapsible(false).default_width(340.).open(&mut self.options).show(
-            ctx,
-            |ui| {
-                ScrollArea::vertical().max_height(500.).show(ui, |ui| {
-                    for (option, name) in PrintOption::ALL.into_iter().zip(names) {
-                        if !options.visible(option, &config) {
-                            continue;
-                        }
-                        ui.add_enabled_ui(option != PrintOption::Purify || !printing(s), |ui| {
-                            let old = match (option, options.value(option)) {
-                                (PrintOption::SmartBlob | PrintOption::Purify, 3) => 2,
-                                (_, value) => value,
-                            };
-                            let mut value = old;
-                            let original_level = options.sensitivity(option);
-                            let mut level = original_level;
-                            ui.push_id(option as usize, |ui| {
-                                if option == PrintOption::SmartBlob {
-                                    ui.label(cat.tr(name));
-                                    mode(ui, cat, &mut value, &[(2, "Auto"), (1, "On"), (0, "Off")], true);
-                                } else {
-                                    let mut enabled = if option == PrintOption::Snapshot { old == 2 } else { old != 0 };
-                                    if ui.checkbox(&mut enabled, cat.tr(name)).changed() {
-                                        value = u8::from(enabled);
-                                    }
-                                    if let Some(level) = level.as_mut() {
-                                        ui.add_enabled_ui(enabled, |ui| {
-                                            ComboBox::from_id_salt("sensitivity")
-                                                .selected_text(cat.tr(sensitivity_label(*level)))
-                                                .show_ui(ui, |ui| {
-                                                    for candidate in Sensitivity::ALL {
-                                                        if option == PrintOption::Ai || candidate != Sensitivity::Never
-                                                        {
-                                                            ui.selectable_value(
-                                                                level,
-                                                                candidate,
-                                                                cat.tr(sensitivity_label(candidate)),
-                                                            );
-                                                        }
-                                                    }
-                                                });
-                                        });
-                                    }
-                                    if option == PrintOption::Door {
-                                        mode(ui, cat, &mut value, &[(1, "Warning"), (2, "Pause")], enabled);
-                                    }
-                                    if option == PrintOption::Purify && options.exhaust_fan {
-                                        mode(
-                                            ui,
-                                            cat,
-                                            &mut value,
-                                            &[(1, "Internal circulation"), (2, "External exhaust")],
-                                            enabled,
-                                        );
-                                    }
-                                    if option == PrintOption::Snapshot {
-                                        if enabled && old != 2 {
-                                            self.confirm_snapshot = true;
-                                        } else if !enabled && old == 2 {
-                                            command = Some(Command::SetPrintOption(option, 0, None));
-                                        }
-                                        return;
-                                    }
-                                }
-                                if value != old || level != original_level {
-                                    command = Some(Command::SetPrintOption(option, value, level));
-                                }
-                            });
-                        });
-                    }
-                    if !PrintOption::ALL.into_iter().any(|opt| options.visible(opt, &config)) {
-                        ui.label(cat.tr("No print options reported by this printer."));
-                    }
-                });
-            },
-        );
-        self.confirm_snapshot &= self.options && options.visible(PrintOption::Snapshot, &config);
-        if self.confirm_snapshot {
-            Window::new(cat.tr("Confirm Enable Print Status Snapshot")).collapsible(false).default_width(360.)
-                .show(ctx, |ui| {
-                    ui.label(cat.tr("When enabled, the printer will automatically capture photos of printed parts and upload them to the cloud. Would you like to enable this option?"));
-                    ui.horizontal(|ui| {
-                        if ui.button(cat.tr("Confirm")).clicked() {
-                            command = Some(Command::SetPrintOption(PrintOption::Snapshot, 1, None));
-                            self.confirm_snapshot = false;
-                        }
-                        if ui.button(cat.tr("Cancel")).clicked() {
-                            self.confirm_snapshot = false;
-                        }
-                    });
-                });
-        }
-        command
+    /// Settings of the printer model for its firmware.
+    pub fn settings(&self, s: &MachineStatus) -> serde_json::Value {
+        let version = s.firmware.get("ota").map_or("", |m| &m.software_version);
+        self.config.as_ref().map(|config| config.settings_for_firmware(version)).unwrap_or_default()
     }
 
     pub fn firmware(&mut self, ui: &mut Ui, cat: &Language, s: &MachineStatus, serial: &str) -> Option<Command> {
@@ -245,25 +122,6 @@ impl Dialogs {
         });
         self.skip &= result.is_none();
         result
-    }
-}
-
-fn mode(ui: &mut Ui, cat: &Language, value: &mut u8, choices: &[(u8, &str)], enabled: bool) {
-    ui.add_enabled_ui(enabled, |ui| {
-        ui.horizontal(|ui| {
-            for &(code, label) in choices {
-                ui.selectable_value(value, code, cat.tr(label));
-            }
-        });
-    });
-}
-
-fn sensitivity_label(level: Sensitivity) -> &'static str {
-    match level {
-        Sensitivity::Low => "Low",
-        Sensitivity::Medium => "Medium",
-        Sensitivity::High => "High",
-        Sensitivity::Never => "Never stop",
     }
 }
 

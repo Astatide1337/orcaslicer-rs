@@ -435,7 +435,7 @@ impl Choices {
             );
         });
         let single = part || o.volumes.len() == 1;
-        self.item(ui, cat.tr("Replace with STL").into(), single, Action::Replace);
+        self.item(ui, cat.tr("Replace 3D file").into(), single, Action::Replace);
         self.item(ui, cat.tr("Fix Model").into(), single, Action::Repair);
         let len = v.mesh.indices().len();
         let simplify = if part { Action::Simplify((len / 2).max(4)) } else { Action::Command("simplify") };
@@ -459,7 +459,10 @@ impl Choices {
                 }
                 let r = ui
                     .horizontal(|ui| {
-                        let r = ui.selectable_label(s.picks(inst.id), format!("{} {}", cat.tr("Instance"), k + 1));
+                        let r = ui.selectable_label(
+                            s.picks(inst.id),
+                            cat.tr("Instance %d").replace("%d", &(k + 1).to_string()),
+                        );
                         self.printable(ui, cat, i, Some(k), inst.printable);
                         r
                     })
@@ -614,7 +617,7 @@ impl App {
                         }
                     }
                     Action::Simplify(n) => {
-                        ui.label(self.tr("Target triangle count"));
+                        ui.label(self.tr("Triangles"));
                         ui.add(DragValue::new(n).range(4..=usize::MAX));
                     }
                     _ => {}

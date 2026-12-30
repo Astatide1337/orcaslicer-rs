@@ -1234,8 +1234,8 @@ src/slic3r/GUI/PrimitiveSizeDialog.cpp	169	ported	crates/gui/src/tree.rs	unit te
 src/slic3r/GUI/PrimitiveSizeDialog.hpp	50	ported	crates/gui/src/tree.rs	unit tests; seen in a window
 src/slic3r/GUI/PrintHostDialogs.cpp	2289	partial	crates/gui/src/send.rs	oracle/gui/tables.py
 src/slic3r/GUI/PrintHostDialogs.hpp	315	partial	crates/gui/src/send.rs	oracle/gui/tables.py
-src/slic3r/GUI/PrintOptionsDialog.cpp	1913	partial	crates/gui/src/device/dialogs.rs	Capability-gated options and LAN commands; printer parts editor open
-src/slic3r/GUI/PrintOptionsDialog.hpp	227	partial	crates/gui/src/device/dialogs.rs	Print options state and controls; printer parts editor open
+src/slic3r/GUI/PrintOptionsDialog.cpp	1913	partial	crates/gui/src/device/options.rs	Model-specific rows, sensitivity, confirmation and LAN commands. Printer parts editor open
+src/slic3r/GUI/PrintOptionsDialog.hpp	227	partial	crates/gui/src/device/options.rs	Model-specific rows, sensitivity, confirmation and LAN commands. Printer parts editor open
 src/slic3r/GUI/Printer/BambuTunnel.h	160	todo		
 src/slic3r/GUI/Printer/PrinterFileSystem.cpp	1910	partial	crates/gui/src/device/controls.rs,crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py,oracle/gui/tables.py,oracle/gui/flow.py
 src/slic3r/GUI/Printer/PrinterFileSystem.h	417	partial	crates/gui/src/device/controls.rs,crates/gui/src/device/media.rs	oracle/gui/tables.py,oracle/gui/flow.py,oracle/gui/tables.py,oracle/gui/flow.py
@@ -1269,8 +1269,8 @@ src/slic3r/GUI/RemovableDriveManager.cpp	567	partial	crates/gui/src/drives.rs	un
 src/slic3r/GUI/RemovableDriveManager.hpp	145	partial	crates/gui/src/drives.rs	unit tests; Linux and macOS only
 src/slic3r/GUI/RemovableDriveManagerMM.h	12	todo		
 src/slic3r/GUI/RemovableDriveManagerMM.mm	163	todo		
-src/slic3r/GUI/SafetyOptionsDialog.cpp	289	todo		
-src/slic3r/GUI/SafetyOptionsDialog.hpp	68	todo		
+src/slic3r/GUI/SafetyOptionsDialog.cpp	289	partial	crates/gui/src/device/options.rs	Door mode, idle heating and maintenance notice over loopback. Physical printer unverified
+src/slic3r/GUI/SafetyOptionsDialog.hpp	68	partial	crates/gui/src/device/options.rs	Door mode, idle heating and maintenance notice over loopback. Physical printer unverified
 src/slic3r/GUI/SavePresetDialog.cpp	562	ported	crates/gui/src/save_preset.rs	crates/gui/src/save_preset/tests.rs; oracle/gui/flow.py SAVE
 src/slic3r/GUI/SavePresetDialog.hpp	140	ported	crates/gui/src/save_preset.rs	crates/gui/src/save_preset/tests.rs; oracle/gui/flow.py SAVE
 src/slic3r/GUI/SceneBenchmark.cpp	579	partial	crates/gui/src/benchmark.rs	oracle/gui/flow.py BENCHMARK; no GPU timings

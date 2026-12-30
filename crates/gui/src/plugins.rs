@@ -867,7 +867,7 @@ impl App {
             ctx,
             |ui| {
                 ui.horizontal(|ui| {
-                    if ui.button(tr("Install from file")).clicked() {
+                    if ui.button(tr("Install local plugin")).clicked() {
                         let result = (|| {
                             let Some(source) = dialog::pick("*.py *.whl *.PY *.WHL")? else { return Ok(()) };
                             if fs::symlink_metadata(root.join(plugin_key(&source)?)).is_ok_and(|m| m.is_dir()) {
@@ -886,7 +886,7 @@ impl App {
                     {
                         plugins.message = e;
                     }
-                    ui.add(TextEdit::singleline(&mut plugins.search).hint_text(tr("Search plug-ins")));
+                    ui.add(TextEdit::singleline(&mut plugins.search).hint_text(tr("Search plugins")));
                 });
                 ui.horizontal(|ui| {
                     for (sort, label) in [
@@ -939,7 +939,7 @@ impl App {
                     plugins.sort.compare((l, *a), (r, *b), plugins.descending)
                 });
                 if rows.is_empty() {
-                    ui.label(tr("No plug-ins found"));
+                    ui.label(tr("No plugins found"));
                 }
                 for (path, status) in rows {
                     let row = &plugins.rows[&path];
@@ -973,7 +973,8 @@ impl App {
                                         Ok(()) => {
                                             plugins.packages.remove(&path);
                                             plugins.errors.remove(&path);
-                                            plugins.message = tr("Deactivated");
+                                            let name = path.file_name().unwrap_or_default().to_string_lossy();
+                                            plugins.message = tr("Deactivated \"%s\".").replace("%s", &name);
                                         }
                                         Err(e) => plugins.message = e,
                                     }
@@ -996,7 +997,7 @@ impl App {
                             if ui.add_enabled(is_package(&path), Button::new(tr("Reload"))).clicked() {
                                 plugins.confirm = Some(Confirmation::Reload(path.clone()));
                             }
-                            if ui.button(tr("Uninstall")).clicked() {
+                            if ui.button(tr("Delete Plugin")).clicked() {
                                 plugins.confirm = Some(Confirmation::Delete(path.clone()));
                             }
                         });

@@ -398,14 +398,19 @@ impl App {
                 ui.checkbox(&mut brush.split, self.cat.tr("Split triangles"));
             }
             if matches!(brush.channel, Some(PaintChannel::Support | PaintChannel::Seam)) {
-                ui.radio_value(&mut brush.state, 1, self.cat.tr("Enforce"));
-                ui.radio_value(&mut brush.state, 2, self.cat.tr("Block"));
+                let (enforce, block) = if matches!(brush.channel, Some(PaintChannel::Seam)) {
+                    ("Enforce seam", "Block seam")
+                } else {
+                    ("Enforce supports", "Block supports")
+                };
+                ui.radio_value(&mut brush.state, 1, self.cat.tr(enforce));
+                ui.radio_value(&mut brush.state, 2, self.cat.tr(block));
             }
             if matches!(brush.channel, Some(PaintChannel::Support)) {
                 ui.add(
                     DragValue::new(&mut brush.overhang)
                         .range(0.0..=90.)
-                        .prefix(self.cat.tr("Overhang angle"))
+                        .prefix(self.cat.tr("Highlight overhangs"))
                         .suffix("°"),
                 );
             }

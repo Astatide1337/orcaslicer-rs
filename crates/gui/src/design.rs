@@ -271,7 +271,7 @@ impl App {
                 self.design.tools.fit = true;
                 changed = true;
             }
-            if ui.button(self.tr("Save As")).clicked()
+            if ui.button(self.tr("Save as")).clicked()
                 && let Some(path) = dialog::save("Design.bin", "bin")?
             {
                 files::replace(&path, &d.encode())?;

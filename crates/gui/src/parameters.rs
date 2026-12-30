@@ -41,7 +41,7 @@ impl App {
                 params.query.clone_from(&self.settings.query);
             }
             if ui
-                .add_enabled(!self.editor.scene.model.objects.is_empty(), Button::new(cat.tr("Parameter table")))
+                .add_enabled(!self.editor.scene.model.objects.is_empty(), Button::new(cat.tr("Object/Part Settings")))
                 .clicked()
             {
                 params.table = true;
@@ -158,155 +158,164 @@ impl App {
         let cat = &self.cat;
         let mut action = None;
         let mut metadata = None;
-        Window::new(cat.tr("Parameter table")).open(&mut params.table).default_size(vec2(850., 450.)).show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.selectable_value(&mut params.group, "All", cat.tr("All"));
-                let mut last = "";
-                for (page, _, _) in settings::fields("Process") {
-                    if page != last {
-                        ui.selectable_value(&mut params.group, page, cat.tr(page));
-                        last = page;
-                    }
-                }
-                ui.add(TextEdit::singleline(&mut params.filter).hint_text(cat.tr("Search")));
-            });
-            let mut keys = vec![];
-            for (page, g, k) in settings::fields("Process") {
-                if (page == params.group || params.group == "All" && SUMMARY[4..].contains(&k))
-                    && !keys.contains(&k)
-                    && matches_query(cat, &params.filter, page, g, k)
-                {
-                    keys.push(k);
-                }
-            }
-            if params.group == "All" {
-                keys.sort_by_key(|k| SUMMARY.iter().position(|v| v == k));
-            }
-            ScrollArea::both().show(ui, |ui| {
-                Grid::new(("parameter-grid", params.group)).striped(true).show(ui, |ui| {
-                    for name in ["Printable", "Plate", "Name", "Filament"] {
-                        ui.strong(cat.tr(name));
-                    }
-                    for key in &keys {
-                        ui.strong(cat.tr(PRINT_CONFIG.get(key).unwrap().label));
-                    }
-                    ui.end_row();
-                    for (index, o) in s.model.objects.iter().enumerate() {
-                        let rows = std::iter::once((Scope::Object(o.id), o.name.as_str()))
-                            .chain(o.volumes.iter().map(|v| (Scope::Part(o.id, v.id), v.name.as_str())));
-                        for (scope, name) in rows {
-                            let Some((c, parent)) = scope.resolve(s) else { continue };
-                            let rules = rules::process(&c, self.settings.variant, false, bambu, wrapping);
-                            let is_part = matches!(scope, Scope::Part(..));
-                            let mut printable = tree::rows::printed(o);
-                            let mut new_name = name.to_string();
-                            let mut filament = c.int("extruder").unwrap_or(0);
-                            let max_filaments =
-                                s.config.strings("filament_colour").map_or(1, |v| v.len().max(1)) as i32;
-                            let changed = ui.add_enabled(!is_part, Checkbox::without_text(&mut printable)).changed();
-                            ui.label(if is_part {
-                                String::new()
-                            } else {
-                                s.plates
-                                    .find_instance((index, 0))
-                                    .map_or_else(|| cat.tr("Outside").into(), |n| (n + 1).to_string())
-                            });
-                            let id = Id::new(("table-name", scope));
-                            let mut draft =
-                                ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| name.to_string());
-                            let name_response = ui
-                                .horizontal(|ui| {
-                                    if is_part {
-                                        ui.label("↳");
-                                    }
-                                    ui.add(TextEdit::singleline(&mut draft).id(id).desired_width(140.))
-                                })
-                                .inner;
-                            if name_response.has_focus() {
-                                ui.data_mut(|d| d.insert_temp(id, draft.clone()));
-                            }
-                            if name_response.lost_focus() {
-                                ui.data_mut(|d| d.remove::<String>(id));
-                                if !draft.trim().is_empty() && !ui.input(|i| i.key_pressed(Key::Escape)) {
-                                    if tree::rows::invalid(&draft) {
-                                        self.message = tree::rows::warning(cat);
-                                    } else {
-                                        new_name = draft;
-                                    }
-                                }
-                            }
-                            let before = filament;
-                            ui.push_id(scope, |ui| {
-                                ComboBox::from_id_salt("filament")
-                                    .width(68.)
-                                    .selected_text(if filament == 0 {
-                                        cat.tr("Default").to_owned()
-                                    } else {
-                                        filament.to_string()
-                                    })
-                                    .show_ui(ui, |ui| {
-                                        ui.selectable_value(&mut filament, 0, cat.tr("Default"));
-                                        for f in 1..=max_filaments {
-                                            ui.selectable_value(&mut filament, f, f.to_string());
-                                        }
-                                    })
-                            });
-                            if changed || new_name != name || before != filament {
-                                metadata =
-                                    Some((index, scope, new_name, printable, (before != filament).then_some(filament)));
-                            }
-                            for &key in &keys {
-                                let (Some(def), Some(option), Some(base)) =
-                                    (PRINT_CONFIG.get(key), c.get(key), parent.get(key))
-                                else {
-                                    ui.label("—");
-                                    continue;
-                                };
-                                if !scope.allows(key) || !rules.visible(key) {
-                                    ui.label("—");
-                                    continue;
-                                }
-                                let index = if option.is_vector() {
-                                    self.settings.variant.min(option.len().unwrap_or(1).saturating_sub(1))
-                                } else {
-                                    0
-                                };
-                                let field = Field {
-                                    labels: crate::mode::Labels::new(&self.desktop, self.dark),
-                                    system: None,
-                                    cat,
-                                    def,
-                                    option,
-                                    base,
-                                    slot: index,
-                                    enabled: rules.enabled(key),
-                                    single_gantry: false,
-                                };
-                                if let Some(edit) =
-                                    ui.push_id((scope, key), |ui| field.draw(ui, &mut self.settings.draft)).inner
-                                {
-                                    action = Some((
-                                        Change {
-                                            revision: self.editor.revision,
-                                            scope,
-                                            kind: Kind::Process,
-                                            index,
-                                            key,
-                                            value: option.clone(),
-                                            bambu,
-                                            wrapping,
-                                            answers: Default::default(),
-                                        },
-                                        edit,
-                                    ));
-                                }
-                            }
-                            ui.end_row();
+        Window::new(cat.tr("Object/Part Settings")).open(&mut params.table).default_size(vec2(850., 450.)).show(
+            ctx,
+            |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.selectable_value(&mut params.group, "All", cat.tr("All"));
+                    let mut last = "";
+                    for (page, _, _) in settings::fields("Process") {
+                        if page != last {
+                            ui.selectable_value(&mut params.group, page, cat.tr(page));
+                            last = page;
                         }
                     }
+                    ui.add(TextEdit::singleline(&mut params.filter).hint_text(cat.tr("Search")));
                 });
-            });
-        });
+                let mut keys = vec![];
+                for (page, g, k) in settings::fields("Process") {
+                    if (page == params.group || params.group == "All" && SUMMARY[4..].contains(&k))
+                        && !keys.contains(&k)
+                        && matches_query(cat, &params.filter, page, g, k)
+                    {
+                        keys.push(k);
+                    }
+                }
+                if params.group == "All" {
+                    keys.sort_by_key(|k| SUMMARY.iter().position(|v| v == k));
+                }
+                ScrollArea::both().show(ui, |ui| {
+                    Grid::new(("parameter-grid", params.group)).striped(true).show(ui, |ui| {
+                        for name in ["Printable", "Plate", "Name", "Filament"] {
+                            ui.strong(cat.tr(name));
+                        }
+                        for key in &keys {
+                            ui.strong(cat.tr(PRINT_CONFIG.get(key).unwrap().label));
+                        }
+                        ui.end_row();
+                        for (index, o) in s.model.objects.iter().enumerate() {
+                            let rows = std::iter::once((Scope::Object(o.id), o.name.as_str()))
+                                .chain(o.volumes.iter().map(|v| (Scope::Part(o.id, v.id), v.name.as_str())));
+                            for (scope, name) in rows {
+                                let Some((c, parent)) = scope.resolve(s) else { continue };
+                                let rules = rules::process(&c, self.settings.variant, false, bambu, wrapping);
+                                let is_part = matches!(scope, Scope::Part(..));
+                                let mut printable = tree::rows::printed(o);
+                                let mut new_name = name.to_string();
+                                let mut filament = c.int("extruder").unwrap_or(0);
+                                let max_filaments =
+                                    s.config.strings("filament_colour").map_or(1, |v| v.len().max(1)) as i32;
+                                let changed =
+                                    ui.add_enabled(!is_part, Checkbox::without_text(&mut printable)).changed();
+                                ui.label(if is_part {
+                                    String::new()
+                                } else {
+                                    s.plates
+                                        .find_instance((index, 0))
+                                        .map_or_else(|| cat.tr("Outside").into(), |n| (n + 1).to_string())
+                                });
+                                let id = Id::new(("table-name", scope));
+                                let mut draft =
+                                    ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| name.to_string());
+                                let name_response = ui
+                                    .horizontal(|ui| {
+                                        if is_part {
+                                            ui.label("↳");
+                                        }
+                                        ui.add(TextEdit::singleline(&mut draft).id(id).desired_width(140.))
+                                    })
+                                    .inner;
+                                if name_response.has_focus() {
+                                    ui.data_mut(|d| d.insert_temp(id, draft.clone()));
+                                }
+                                if name_response.lost_focus() {
+                                    ui.data_mut(|d| d.remove::<String>(id));
+                                    if !draft.trim().is_empty() && !ui.input(|i| i.key_pressed(Key::Escape)) {
+                                        if tree::rows::invalid(&draft) {
+                                            self.message = tree::rows::warning(cat);
+                                        } else {
+                                            new_name = draft;
+                                        }
+                                    }
+                                }
+                                let before = filament;
+                                ui.push_id(scope, |ui| {
+                                    ComboBox::from_id_salt("filament")
+                                        .width(68.)
+                                        .selected_text(if filament == 0 {
+                                            cat.tr("Default").to_owned()
+                                        } else {
+                                            filament.to_string()
+                                        })
+                                        .show_ui(ui, |ui| {
+                                            ui.selectable_value(&mut filament, 0, cat.tr("Default"));
+                                            for f in 1..=max_filaments {
+                                                ui.selectable_value(&mut filament, f, f.to_string());
+                                            }
+                                        })
+                                });
+                                if changed || new_name != name || before != filament {
+                                    metadata = Some((
+                                        index,
+                                        scope,
+                                        new_name,
+                                        printable,
+                                        (before != filament).then_some(filament),
+                                    ));
+                                }
+                                for &key in &keys {
+                                    let (Some(def), Some(option), Some(base)) =
+                                        (PRINT_CONFIG.get(key), c.get(key), parent.get(key))
+                                    else {
+                                        ui.label("—");
+                                        continue;
+                                    };
+                                    if !scope.allows(key) || !rules.visible(key) {
+                                        ui.label("—");
+                                        continue;
+                                    }
+                                    let index = if option.is_vector() {
+                                        self.settings.variant.min(option.len().unwrap_or(1).saturating_sub(1))
+                                    } else {
+                                        0
+                                    };
+                                    let field = Field {
+                                        labels: crate::mode::Labels::new(&self.desktop, self.dark),
+                                        system: None,
+                                        cat,
+                                        def,
+                                        option,
+                                        base,
+                                        slot: index,
+                                        enabled: rules.enabled(key),
+                                        single_gantry: false,
+                                    };
+                                    if let Some(edit) =
+                                        ui.push_id((scope, key), |ui| field.draw(ui, &mut self.settings.draft)).inner
+                                    {
+                                        action = Some((
+                                            Change {
+                                                revision: self.editor.revision,
+                                                scope,
+                                                kind: Kind::Process,
+                                                index,
+                                                key,
+                                                value: option.clone(),
+                                                bambu,
+                                                wrapping,
+                                                answers: Default::default(),
+                                            },
+                                            edit,
+                                        ));
+                                    }
+                                }
+                                ui.end_row();
+                            }
+                        }
+                    });
+                });
+            },
+        );
         if let Some((i, scope, name, printable, filament)) = metadata
             && let Err(e) = self.editor.edit(|s| {
                 let obj = &mut s.model.objects[i];

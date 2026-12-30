@@ -131,7 +131,7 @@ impl App {
             for folder in FOLDERS {
                 ui.horizontal(|ui| {
                     ui.strong(self.tr(folder));
-                    if ui.button(self.tr("Add files")).clicked() {
+                    if ui.button(self.tr("Add File")).clicked() {
                         let filter = if folder.ends_with("Pictures") { "*.png *.jpeg *.jpg *.webp" } else { "*" };
                         match dialog::pick(filter) {
                             Ok(Some(path)) => {
