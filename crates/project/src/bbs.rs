@@ -119,6 +119,7 @@ impl<'a> Reader<'a, '_> {
         &mut self,
         obj: &mut ModelObject,
         meshes: &[(Key<'a>, Transformation)],
+        dropped: &mut Vec<usize>,
         settings: Option<Node<'a, '_>>,
         ctx: &mut SubstitutionContext,
     ) -> Result<()> {
@@ -165,7 +166,7 @@ impl<'a> Reader<'a, '_> {
                 v
             };
             for (i, slot, text) in shape.paint {
-                paint(v, i, slot, text)?;
+                paint(v, i, slot, text, dropped);
             }
             if let Some(s) = part {
                 self.text_left = self.text_left.checked_sub(s.range().len()).ok_or_else(bad)?;
@@ -454,7 +455,7 @@ fn read_model(
         for (&key, &index) in &built {
             let meshes = reader.meshes(key)?;
             while let Some(mut copy) = p.model.objects[index].split_last_instance() {
-                reader.fill(&mut copy, &meshes, None, &mut p.substitutions)?;
+                reader.fill(&mut copy, &meshes, &mut p.dropped_paint, None, &mut p.substitutions)?;
                 p.model.objects.push(copy);
             }
         }
@@ -485,7 +486,7 @@ fn read_model(
                 obj.config.insert("extruder", Value::Int(filament));
             }
         }
-        reader.fill(obj, &meshes, settings, &mut p.substitutions)?;
+        reader.fill(obj, &meshes, &mut p.dropped_paint, settings, &mut p.substitutions)?;
     }
     // A point that is no number makes the original refuse the file wherever it is.
     for (key, n) in &reader.objects {

@@ -117,6 +117,9 @@ pub fn read(run: &mut Run, file: &str, first: bool) -> Result<(Model, Source)> {
     let plate = usize::try_from(run.chosen()).unwrap_or(0);
     let mut project = orca_project::load_plate(Path::new(file), wanted, plate)
         .map_err(|_| unreadable("Loading of a model file failed."))?;
+    for face in &project.dropped_paint {
+        run.log_warning(&format!("set_triangle_from_string: dropping malformed paint data of triangle {face}"));
+    }
     if project.model.objects.is_empty() {
         return Err(unreadable("The supplied file couldn't be read because it's empty.").into());
     }

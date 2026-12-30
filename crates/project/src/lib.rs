@@ -157,6 +157,9 @@ pub struct Project {
     pub plates: Vec<Plate>,
     pub presets: Vec<EmbeddedPreset>,
     pub warnings: Vec<String>,
+    /// Volume-local face indices in read order. Keep only the indices until
+    /// logging so many corrupt annotations cannot expand into long strings.
+    pub dropped_paint: Vec<usize>,
     /// OrcaSlicer or Bambu Studio wrote the file.
     pub native: bool,
     /// The version of the program that wrote it.
@@ -177,6 +180,7 @@ impl Default for Project {
             plates: vec![],
             presets: vec![],
             warnings: vec![],
+            dropped_paint: vec![],
             native: false,
             version: FileVersion::default(),
             parts: BTreeMap::new(),
@@ -353,7 +357,7 @@ fn mesh_of(vertices: Vec<[f32; 3]>, faces: impl Iterator<Item = [i32; 3]>) -> Re
     let faces = faces.map(|f| f.map(|i| usize::try_from(i).unwrap_or(usize::MAX))).collect();
     IndexedTriangleSet::new(vertices, faces).map_err(|_| bad())
 }
-fn paint(v: &mut orca_model::ModelVolume, face: usize, slot: usize, text: &str) -> Result<()> {
+fn paint(v: &mut orca_model::ModelVolume, face: usize, slot: usize, text: &str, dropped: &mut Vec<usize>) {
     let facets = match slot {
         0 => &mut v.supported_facets,
         1 => &mut v.seam_facets,
@@ -361,7 +365,11 @@ fn paint(v: &mut orca_model::ModelVolume, face: usize, slot: usize, text: &str) 
         3 => &mut v.fuzzy_skin_facets,
         _ => &mut v.texture_displacement_facets[slot - 4],
     };
-    if text.is_empty() || facets.set_triangle_from_string(face, text) { Ok(()) } else { Err(bad()) }
+    // Model.cpp discards an incomplete paint tree without losing the mesh.
+    // set_triangle_from_string validates before committing any states.
+    if !text.is_empty() && !facets.set_triangle_from_string(face, text) {
+        dropped.push(face);
+    }
 }
 /// Volumes without a name are called after their object.
 fn name_volume(v: &mut orca_model::ModelVolume, object: &str, unnamed: &mut usize) {
