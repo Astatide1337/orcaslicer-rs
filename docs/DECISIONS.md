@@ -186,6 +186,18 @@ The headless oracle compiles the pinned bed, lamp, HMS and delta units and uncha
 Device follow-up seed 72109 checked HMS language fallback, storage state, two SelectMachine preflight checks, PrintParams serialization against the struct fields, and resource blacklist rules. The AMS inventory retains omitted tray lists, drops stale members of present lists, and supplies slot IDs for newer pressure-advance results. AMS state reconciliation and newer calibration are covered by focused Rust checks, with broader device replay still open. The SelectMachine oracle covers the SD-card and rack-reading checks. It does not stand in for the entire send dialog. The replay also checks rack status and firmware upgrade reports, including the request to refresh firmware versions. Preset-specific filament compatibility, full nozzle-rack transitions, camera and upgrade controls remain open.
 
 
+### Replacing exported G-code
+
+The original `GCode::do_export` removes the previous G-code before generating its
+replacement. Opening an existing draft can also truncate a file through a
+symbolic link. The Rust CLI deliberately keeps the old output until a successful
+rename and creates the draft exclusively in the destination directory. If the
+usual `.tmp` name is taken it tries other names. On a filesystem that cannot
+replace an existing file with a rename, export fails and leaves the old file in
+place. Callers must check the exit code before using the file. This protects
+against normal cancellation and failed writes. A killed process can leave a
+draft, and the rename does not guarantee durability after power loss.
+
 ### Warnings of the command line
 
 The three face placement switches write invalid parameter errors to the CLI
