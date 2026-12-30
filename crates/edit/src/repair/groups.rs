@@ -337,7 +337,7 @@ pub(super) fn closed(
     if neighbors.iter().flatten().any(Option::is_none) {
         return Ok(None);
     }
-    let points = mesh.vertices();
+    let mut points = mesh.vertices().to_vec();
     let mut seen = vec![false; neighbors.len()];
     let mut shells = vec![];
     let mut flat = 0;
@@ -359,35 +359,48 @@ pub(super) fn closed(
             return Ok(None);
         }
         group.sort_unstable();
-        let faces: Vec<_> = group.iter().map(|&i| mesh.indices()[i]).collect();
-        let mut lo = [f32::INFINITY; 3];
-        let mut hi = [f32::NEG_INFINITY; 3];
+        let mut faces: Vec<_> = group.iter().map(|&i| mesh.indices()[i]).collect();
         for &v in faces.iter().flatten() {
             if owner[v].replace(shells.len()).is_some_and(|id| id != shells.len()) {
                 return Err("pinched shell repair unavailable");
             }
-            for k in 0..3 {
-                lo[k] = lo[k].min(points[v][k]);
-                hi[k] = hi[k].max(points[v][k]);
-            }
         }
-        let Some(inward) = shell::inward(&faces, points, tolerance, &mut *progress)? else {
+        let Some(inward) = shell::inward(&mut faces, &mut stats, &mut points, tolerance, &mut *progress)? else {
             flat += 1;
             for &v in faces.iter().flatten() {
                 owner[v] = Some(usize::MAX);
             }
             continue;
         };
+        owner.resize(points.len(), Some(shells.len()));
+        // Intersection repair can remove an extremal vertex. Containment
+        // must use the resulting shell, including any projected vertices.
+        let mut lo = [f32::INFINITY; 3];
+        let mut hi = [f32::NEG_INFINITY; 3];
+        for &v in faces.iter().flatten() {
+            for k in 0..3 {
+                lo[k] = lo[k].min(points[v][k]);
+                hi[k] = hi[k].max(points[v][k]);
+            }
+        }
         let sign = if inward { -1 } else { 1 };
         shells.push(Shell { faces, lo, hi, sign, crossing: false });
     }
     if shells.is_empty() {
         return Err("The mesh does not enclose any volume.");
     }
+    let points = points.as_slice();
     // Query all shells against one tree so overlapping part bounds do
     // not require comparing every pair of triangles.
-    let tree = orca_geometry::AabbTreeTriangles::new_f32(points, mesh.indices(), 0.).ok_or("invalid shell index")?;
-    for (i, &face) in mesh.indices().iter().enumerate() {
+    let rebuilt;
+    let index = if stats.fixed_intersections > 0 {
+        rebuilt = shells.iter().flat_map(|shell| shell.faces.iter().copied()).collect::<Vec<_>>();
+        &rebuilt[..]
+    } else {
+        mesh.indices()
+    };
+    let tree = orca_geometry::AabbTreeTriangles::new_f32(points, index, 0.).ok_or("invalid shell index")?;
+    for (i, &face) in index.iter().enumerate() {
         if i % 64 == 0 && !progress(i, mesh.indices().len()) {
             return Err("repair cancelled");
         }
@@ -399,7 +412,7 @@ pub(super) fn closed(
         let lo = std::array::from_fn(|k| f64::from(p[k].min(q[k]).min(r[k])));
         let hi = std::array::from_fn(|k| f64::from(p[k].max(q[k]).max(r[k])));
         for j in tree.intersecting_boxes(lo, hi) {
-            let other = mesh.indices()[j];
+            let other = index[j];
             let b = owner[other[0]].unwrap();
             if i < j
                 && b != usize::MAX
@@ -470,7 +483,7 @@ pub(super) fn closed(
             .collect();
         output.merge(&Mesh::new(vertices, faces).map_err(|_| "invalid shell")?);
     }
-    stats.modified = dirty || stats.removed_shells + stats.reversed_shells > 0;
+    stats.modified = dirty || stats.fixed_intersections > 0 || stats.removed_shells + stats.reversed_shells > 0;
     if !progress(shells.len(), shells.len()) {
         return Err("repair cancelled");
     }

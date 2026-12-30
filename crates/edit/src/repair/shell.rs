@@ -4,7 +4,7 @@ use robust::{Coord, Coord3D, orient2d, orient3d};
 
 type Point = [f32; 3];
 
-fn point([x, y, z]: Point) -> Coord3D<f32> {
+fn point<T: Copy + Into<f64>>([x, y, z]: [T; 3]) -> Coord3D<T> {
     Coord3D { x, y, z }
 }
 
@@ -12,7 +12,7 @@ fn same_side(a: f64, b: f64) -> bool {
     (a > 0. && b > 0.) || (a < 0. && b < 0.)
 }
 
-fn edge_hits([p, q]: [Point; 2], tri: [Point; 3]) -> bool {
+fn edge_hits<T: Copy + Into<f64>>([p, q]: [[T; 3]; 2], tri: [[T; 3]; 3]) -> bool {
     let [a, b, c] = tri.map(point);
     let (u, v) = (point(p), point(q));
     let (s, t) = (orient3d(a, b, c, u), orient3d(a, b, c, v));
@@ -22,7 +22,7 @@ fn edge_hits([p, q]: [Point; 2], tri: [Point; 3]) -> bool {
     if s == 0. && t == 0. {
         // In the triangle plane, look for a separating edge of either polygon.
         for i in 0..3 {
-            let project = |r: Point| Coord { x: r[i], y: r[(i + 1) % 3] };
+            let project = |r: [T; 3]| Coord { x: r[i], y: r[(i + 1) % 3] };
             let [a, b, c] = tri.map(project);
             let winding = orient2d(a, b, c);
             if winding == 0. {
@@ -43,7 +43,7 @@ fn edge_hits([p, q]: [Point; 2], tri: [Point; 3]) -> bool {
     !side.iter().any(|&d| d < 0.) || !side.iter().any(|&d| d > 0.)
 }
 
-pub(super) fn intersects(a: Face, b: Face, points: &[Point]) -> bool {
+pub(super) fn intersects<T: Copy + Into<f64>>(a: Face, b: Face, points: &[[T; 3]]) -> bool {
     let shared = a.map(|i| b.contains(&i));
     if shared.iter().filter(|&&s| s).count() == 2 {
         // Adjacent triangles overlap only when coplanar on the same side of the edge.
@@ -72,23 +72,26 @@ pub(super) fn tolerance(mesh: &super::Mesh) -> f64 {
 }
 
 pub(super) fn inward(
-    faces: &[Face],
-    points: &[Point],
+    faces: &mut Vec<Face>,
+    stats: &mut super::RepairStats,
+    points: &mut Vec<Point>,
     tolerance: f64,
     mut progress: impl FnMut(usize, usize) -> bool,
 ) -> Result<Option<bool>, &'static str> {
     let mut bounds = Vec::with_capacity(faces.len());
     let mut area = 0.;
     let mut volume = 0.;
-    let mut involved = std::collections::HashSet::new();
+    let mut involved = std::collections::BTreeSet::new();
+    let mut pairs = 0;
 
-    for &f in faces {
+    for (id, &f) in faces.iter().enumerate() {
         let (n, p) = plane(f, points);
         let twice_area = n.iter().map(|x| x * x).sum::<f64>().sqrt();
         if twice_area == 0. {
             // CGAL self_intersections emits (face, face) for a collinear
             // triangle and omits it from the box sweep.
-            involved.insert(f);
+            involved.insert(id);
+            pairs += 1;
             continue;
         }
         area += twice_area / 2.;
@@ -101,7 +104,7 @@ pub(super) fn inward(
                 max[i] = max[i].max(points[j][i]);
             }
         }
-        bounds.push((min, max, f));
+        bounds.push((min, max, id));
     }
     if faces.len() < 4 || volume.abs() <= 0.1 * tolerance * area {
         return Ok(None);
@@ -118,8 +121,9 @@ pub(super) fn inward(
             if min[0] > hi[0] {
                 break;
             }
-            if (1..3).all(|k| min[k] <= hi[k] && lo[k] <= max[k]) && intersects(f, g, points) {
+            if (1..3).all(|k| min[k] <= hi[k] && lo[k] <= max[k]) && intersects(faces[f], faces[g], points) {
                 involved.extend([f, g]);
+                pairs += 1;
                 // remove_local_self_intersections only attempts a local
                 // repair when at most five percent of faces participate.
                 if 20 * involved.len() > faces.len() {
@@ -128,8 +132,8 @@ pub(super) fn inward(
             }
         }
     }
-    if !involved.is_empty() {
-        return Err("self-intersection remeshing unavailable");
+    if !involved.is_empty() && super::local::repair(faces, points, involved, volume, &mut progress)? {
+        stats.fixed_intersections += pairs;
     }
     Ok(Some(volume < 0.))
 }

@@ -283,8 +283,8 @@ pub fn transform(
                             }
                             Ok(stats) => {
                                 run.log_info(&format!(
-                                    "repair_mesh: welded {} vertices, removed {} triangles, filled {} holes, reversed {} and removed {} shells, fixed 0 self-intersections",
-                                    stats.welded_vertices, stats.removed_triangles, stats.filled_holes, stats.reversed_shells, stats.removed_shells
+                                    "repair_mesh: welded {} vertices, removed {} triangles, filled {} holes, reversed {} and removed {} shells, fixed {} self-intersections",
+                                    stats.welded_vertices, stats.removed_triangles, stats.filled_holes, stats.reversed_shells, stats.removed_shells, stats.fixed_intersections
                                 ));
                                 if stats.modified {
                                     run.log_info(&format!("repaired {} / {}", object.name, volume.name));
