@@ -437,6 +437,16 @@ impl App {
         let mut submit = false;
         let mut cancel = false;
         let accepted = d.confirm.is_some();
+        let blocked = accepted || !d.error.is_empty();
+        Window::new(self.tr(d.title())).enabled(!blocked).open(&mut open).collapsible(false).show(ctx, |ui| {
+            let layer = ui.layer_id();
+            ui.memory_mut(|memory| memory.set_modal_layer(layer));
+            d.fields(ui, &self.editor.scene.config, &self.cat);
+            ui.horizontal(|ui| {
+                submit = ui.add_enabled(self.job.is_none(), Button::new(self.tr("OK"))).clicked();
+                cancel = ui.button(self.tr("Cancel")).clicked();
+            });
+        });
         if !d.error.is_empty() {
             // A validation warning always returns to the same form. Acknowledging
             // it must never take the path that accepts a proposed adjustment.
@@ -481,16 +491,6 @@ impl App {
                     submit = self.job.is_none();
                 }
             }
-        } else {
-            Window::new(self.tr(d.title())).open(&mut open).collapsible(false).show(ctx, |ui| {
-                let layer = ui.layer_id();
-                ui.memory_mut(|memory| memory.set_modal_layer(layer));
-                d.fields(ui, &self.editor.scene.config, &self.cat);
-                ui.horizontal(|ui| {
-                    submit = ui.add_enabled(self.job.is_none(), Button::new(self.tr("OK"))).clicked();
-                    cancel = ui.button(self.tr("Cancel")).clicked();
-                });
-            });
         }
         if submit && d.error.is_empty() {
             d.confirm = None;
@@ -800,6 +800,13 @@ mod tests {
             for _ in 0..2 {
                 let _ = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
             }
+            let view = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
+            assert!(
+                view.shapes.iter().any(|s| matches!(&s.shape,
+                    Shape::Text(t) if t.galley.text() == app.tr("Ringing Tower")
+                )),
+                "the warning should leave the form visible"
+            );
             let events =
                 vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }];
             let _ = ctx.run(RawInput { events, ..Default::default() }, |ctx| app.calibration_dialog(ctx));
