@@ -1715,7 +1715,7 @@ tests/libslic3r/test_arachne_walls.cpp	536	ported	crates/arachne,crates/perimete
 tests/libslic3r/test_arrange.cpp	1175	todo		
 tests/libslic3r/test_assemble_list.cpp	272	ported	crates/project	crates/project/src/assemble.rs:upstream; all scenarios
 tests/libslic3r/test_bambu_networking.cpp	101	todo		
-tests/libslic3r/test_belt_brim.cpp	435	todo		
+tests/libslic3r/test_belt_brim.cpp	435	ported	crates/export	crates/export/src/belt_brim.rs:tests; all scenarios (degenerate pitch cannot occur: the pitch is clamped to 1)
 tests/libslic3r/test_buildvolume.cpp	89	todo		
 tests/libslic3r/test_caddocument.cpp	9305	partial	crates/cad/tests/document.rs	oracle/cad/cases.py
 tests/libslic3r/test_calib.cpp	115	todo		
