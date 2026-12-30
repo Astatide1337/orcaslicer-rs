@@ -72,7 +72,7 @@ impl App {
         });
         if changed {
             let value = Value::Strings(save_extruder_nozzle_stats_to_string(&stats));
-            if let Err(e) = self.editor.configure(|s| {
+            if let Err(e) = self.editor.configure_fields(|s| {
                 s.config.insert("extruder_nozzle_stats", value);
                 Ok(())
             }) {

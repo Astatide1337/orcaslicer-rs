@@ -330,7 +330,7 @@ impl App {
             return Ok(());
         }
         let artwork = self.settings.bundle.as_ref().and_then(|b| settings::artwork(&self.root, b, &c));
-        self.editor.configure(|s| {
+        self.editor.configure_fields(|s| {
             s.config = c;
             s.artwork = artwork;
             s.refresh_bed()
@@ -345,6 +345,24 @@ impl App {
 mod tests {
     use super::*;
 
+    #[test]
+    fn returning_to_saved_bed_preserves_instance_positions() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::new(dir.path());
+        assert!(app.desktop.start(dir.path(), &[]).unwrap());
+        app.load(std::path::Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"));
+        app.editor.scene.default_towers(0, true).unwrap();
+        let original = Dialog::new(&app.editor.scene.config);
+        let mut changed = Dialog::new(&app.editor.scene.config);
+        changed.shape = rectangle([300., 290.], [0., 0.]);
+        let before = app.editor.scene.model.objects[0].instances[0].transform;
+        app.write_file("save_project_as", &dir.path().join("bed.3mf")).unwrap();
+        app.set_bed(changed).unwrap();
+        assert!(app.dirty());
+        app.set_bed(original).unwrap();
+        assert_eq!(app.editor.scene.model.objects[0].instances[0].transform, before);
+        assert!(!app.dirty());
+    }
     #[test]
     fn shapes_are_recognized_again() {
         let mut c = scene::Scene::default().config;
