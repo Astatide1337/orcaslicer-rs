@@ -175,6 +175,30 @@ fn transform(node: &Json, parent: Matrix) -> Result<Matrix> {
         })
     }))
 }
+// Assimp rejects primitives without a usable face before SortByPType
+// removes points and lines. Never read a second endpoint from a short list.
+fn has_primitive(mode: usize, positions: usize, ids: Option<&Accessor<'_>>) -> Result<bool> {
+    let n = ids.map_or(positions, |a| a.count);
+    let valid = |i| ids.map_or(Ok(true), |a| a.vertex(i).map(|j| j < positions));
+    for i in 0..n {
+        if !valid(i)? {
+            continue;
+        }
+        if mode == 0 {
+            return Ok(true);
+        }
+        if mode == 1 && i % 2 == 1 {
+            continue;
+        }
+        if i + 1 < n && valid(i + 1)? {
+            return Ok(true);
+        }
+        if mode == 2 && n > 1 && i == n - 1 && valid(0)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 pub fn load_gltf(path: &Path) -> Result<Model> {
     Ok(read_scene(path, false)?.0)
 }
@@ -235,6 +259,9 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
             };
             corners_left = corners_left.checked_sub(n.max(count * 3)).ok_or_else(bad)?;
             if mode < 4 {
+                if !has_primitive(mode, pos.count, ids.as_ref())? {
+                    return Err(bad());
+                }
                 continue;
             }
             if count == 0 {

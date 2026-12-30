@@ -70,8 +70,26 @@ def compare(cpp, rust):
                         same += 1
                     else:
                         print('edge mismatch', mode, edge, kind, a[:70], b[:70])
-    print(f'{same} of 171 identical glTF primitive dumps')
-    return same == 171
+        for mode in range(4):
+            path = root / 'mixed.gltf'
+            for variant in ['plain', 'indexed', 'short'] if mode == 1 else ['plain', 'indexed']:
+                write(path, 4, False, False, True)
+                doc = json.loads(path.read_text())
+                primitive = doc['meshes'][0]['primitives'][0]
+                primitive['mode'] = mode
+                if variant != 'plain':
+                    primitive['indices'] = 2
+                if variant == 'short':
+                    doc['accessors'][2]['count'] = 1
+                path.write_text(json.dumps(doc))
+                a, b = (dump(exe, path, 'assimp') for exe in [cpp, rust])
+                valid = a == b'@error\n' if variant == 'short' else a.count(b'@f ') == 2
+                if valid and a == b:
+                    same += 1
+                else:
+                    print('mixed mismatch', mode, variant, a[:32], b[:32])
+    print(f'{same} of 180 identical glTF primitive dumps')
+    return same == 180
 
 
 if __name__ == '__main__':
