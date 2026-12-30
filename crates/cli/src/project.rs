@@ -408,6 +408,10 @@ pub fn plates(run: &Run, source: &Source, model: Option<&mut Model>, config: &mu
     let resized = change != Move::No;
     let translate = source.old;
     let first = if translate { [(old[0] + OLD_MARGIN).trunc(), (old[1] + OLD_MARGIN).trunc(), old[2]] } else { old };
+    // The reference allocates IDs for the plate list, unprintable plate,
+    // first plate and Print (including its Model and wipe tower). Later
+    // transformations such as --assemble expose the next ID in G-code.
+    orca_model::ObjectId::allocate(3 + 3);
     let mut list = PartPlateList::new(first, shapes.clone());
     let Some(model) = model.filter(|_| !source.plates.is_empty()) else { return Ok(Beds { list, resized }) };
 

@@ -36,8 +36,10 @@ run() (
     unset DISPLAY WAYLAND_DISPLAY
     export HOME=$PWD XDG_CONFIG_HOME=$PWD/.config TMPDIR=$PWD
     status=0
-    local extra=()
+    local extra=() additional_models=()
     case "$mode" in
+        assemble) extra=(--assemble) ;;
+        merged) extra=(--assemble); additional_models=("$ORCA_ROOT/reference/tests/data/20mm_cube.obj") ;;
         plugin) extra=(--slicing-pipeline-plugin Missing) ;;
         export) mkdir data; extra=(--export-slicedata "$PWD/data") ;;
         reload) extra=(--load-slicedata "$work/$3-export-5/data") ;;
@@ -46,7 +48,7 @@ run() (
     LD_PRELOAD="$work/clock.so" "$2" "${extra[@]}" --mstpp "$limit" --slice 0 --outputdir "$PWD" \
         --load-settings "$profiles/machine/Bambu Lab X1 Carbon 0.4 nozzle.json;$profiles/process/0.20mm Standard @BBL X1C.json" \
         --load-filaments "$profiles/filament/Bambu PLA Basic @BBL X1C.json" \
-        "$ORCA_ROOT/reference/tests/data/20mm_cube.obj" >run.log 2>&1 || status=$?
+        "$ORCA_ROOT/reference/tests/data/20mm_cube.obj" "${additional_models[@]}" >run.log 2>&1 || status=$?
     if [[ $status != "$expected" ]]; then
         cat run.log >&2
         echo "$1 returned $status, expected $expected" >&2
@@ -81,3 +83,6 @@ compare export 4 198
 compare reload 3 0
 compare missing 3 0
 compare plugin 3 0
+# Compare the actual instance numbers, including every start and stop label.
+compare assemble 3 0
+compare merged 3 0

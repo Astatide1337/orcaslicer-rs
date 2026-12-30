@@ -153,6 +153,10 @@ pub fn merge(mut models: Vec<Model>) -> Option<Model> {
         copy.layer_height_profile.id = ObjectId::allocate(1);
         merged.objects.push(copy);
     }
+    // Clearing the first source model with a backup path initializes
+    // _BBS_Backup_Manager::m_temp_model and its wipe tower. Moving the
+    // merged model into m_models constructs one more wipe tower.
+    ObjectId::allocate(2 + 1);
     Some(merged)
 }
 
@@ -309,17 +313,25 @@ pub fn transform(
 }
 
 fn assemble(model: &mut Model) {
-    let objects = std::mem::take(&mut model.objects);
+    // OrcaSlicer.cpp builds a fresh Model. Its identity and wipe tower
+    // precede the assembly instance in the printer's object label sequence.
+    let objects = std::mem::take(model).objects;
     let whole = model.add_object();
     whole.name = "Assembly".into();
     whole.add_instance(Transformation::default());
     for object in objects {
         let filament = object.config.int("extruder").unwrap_or(0);
-        for mut volume in object.duplicate().volumes {
+        // ModelObject::add_volume(const ModelVolume&) retains the volume ID.
+        for mut volume in object.volumes {
             volume.config.insert("extruder", Value::Int(filament));
-            whole.volumes.push(volume);
+            if !volume.material_id.is_empty() {
+                model.add_material(&volume.material_id);
+            }
+            model.objects[0].volumes.push(volume);
         }
     }
+    // Moving the assembly into m_models constructs another wipe tower.
+    ObjectId::allocate(1);
 }
 
 fn grow(bounds: &mut BoundingBoxf3, by: BoundingBoxf3) {
