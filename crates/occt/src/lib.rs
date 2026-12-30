@@ -412,6 +412,7 @@ fn with_interior(
             if let Some(f) = domain.remove(&id) {
                 for i in 0..3 {
                     let (a, b) = (f[i], f[(i + 1) % 3]);
+                    attached.remove(&(a, b));
                     if next[b] != a
                         && next[a] != b
                         && let Some(&other) = attached.get(&(b, a))
@@ -422,6 +423,28 @@ fn with_interior(
             }
         }
         result = domain.into_iter().collect();
+    }
+    if !missing.is_empty() {
+        // Clipping a crossing link can strand an exterior triangle with
+        // three free edges. It is no longer reachable by the flood above.
+        // Only classify isolated faces, whose edges cannot cross a wire.
+        result.retain(|&(_, f)| {
+            if (0..3).any(|i| {
+                let (a, b) = (f[i], f[(i + 1) % 3]);
+                next[a] == b || attached.contains_key(&(b, a))
+            }) {
+                return true;
+            }
+            let [x, y] = [0, 1].map(|i| (points[f[0]][i] + points[f[1]][i] + points[f[2]][i]) / 3.);
+            (0..n)
+                .filter(|&i| {
+                    let ([a, b], [c, d]) = (points[i], points[next[i]]);
+                    (b > y) != (d > y) && x < a + (y - b) * (c - a) / (d - b)
+                })
+                .count()
+                % 2
+                == 1
+        });
     }
     if result.len() < expected {
         frontier_adjust(points, wire, &next, expected, &mut result, &m)?;
@@ -900,6 +923,14 @@ mod tests {
     fn two_patches_can_leave_an_unused_exterior_link() {
         let wire = [[171., 76.], [0., 76.], [0., 57.], [152., 57.], [170., 35.], [171., 0.]];
         assert_eq!(triangulate(&wire), Some(vec![(20, [3, 1, 2]), (26, [0, 3, 4]), (30, [0, 1, 3]), (31, [5, 0, 4])]));
+    }
+    #[test]
+    fn a_detached_exterior_triangle_does_not_block_the_wire() {
+        let wire = [[103., 2.], [60., 2.], [-39., 4.], [54., -3.], [39., -1.], [67., 0.], [30., 0.]];
+        assert_eq!(
+            triangulate(&wire),
+            Some(vec![(18, [3, 6, 2]), (20, [3, 4, 6]), (35, [1, 2, 6]), (36, [4, 5, 6]), (37, [6, 0, 1])])
+        );
     }
     #[test]
     fn auxiliary_links_split_thin_regions() {
