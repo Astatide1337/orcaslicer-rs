@@ -697,6 +697,9 @@ mod tests {
         app.refresh_profiles().unwrap();
         app.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"));
         app.editor.scene.model.objects[0].config.insert("extruder", Value::Int(3));
+        let mut range = orca_config::DynamicConfig::default();
+        range.insert("extruder", Value::Int(3));
+        app.editor.scene.model.objects[0].layer_config_ranges.insert([1., 3.], range);
         app.settings.profiles.filament = 2;
         app.begin_import(vec![fixture("external.gltf")], false, true);
         let Some(Prompt::Colors(mut paint)) = app.files.import.take() else { panic!() };
@@ -712,7 +715,9 @@ mod tests {
         }
         for command in ["undo", "redo"] {
             app.editor.command(command).unwrap();
-            assert_eq!(app.editor.scene.model.objects[0].config.int("extruder"), Some(mixed as i32 + 1));
+            let obj = &app.editor.scene.model.objects[0];
+            assert_eq!(obj.config.int("extruder"), Some(mixed as i32 + 1));
+            assert_eq!(obj.layer_config_ranges.iter().next().unwrap().1.int("extruder"), Some(mixed as i32 + 1));
         }
     }
     #[test]

@@ -142,6 +142,9 @@ pub fn remap_objects(objects: &mut [orca_model::ModelObject], moves: &BTreeMap<u
     };
     for object in objects {
         extruder(&mut object.config);
+        for range in object.layer_config_ranges.configs_mut() {
+            extruder(range);
+        }
         for v in &mut object.volumes {
             extruder(&mut v.config);
             v.mmu_segmentation_facets.remap_states(&v.mesh, &states);
