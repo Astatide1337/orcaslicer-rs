@@ -145,6 +145,11 @@ impl App {
             ctx.request_repaint_after(Duration::from_millis(150));
         }
         for rx in std::mem::take(&mut self.requests.pending) {
+            // A previous response in this frame may itself have opened a file dialog.
+            if self.files.modal() {
+                self.requests.pending.push(rx);
+                continue;
+            }
             match rx.try_recv() {
                 Ok(Response::Release(result)) => self.help.update = Some(result),
                 Ok(Response::File(path)) => self.load(&path),
@@ -178,4 +183,36 @@ fn loopback_versions_and_host_boundaries() {
     for host in ["evilprintables.com", "printables.com.evil.org", "printables.com@evil.org"] {
         assert!(target(&format!("prusaslicer://open?file=https://{host}/x.stl")).is_none())
     }
+}
+
+#[test]
+fn completed_downloads_wait_for_each_import_decision() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = App::new(root.path());
+    let ctx = Context::default();
+    for name in ["vertices.obj", "material.obj"] {
+        let (tx, rx) = mpsc::channel();
+        tx.send(Response::File(Path::new("../project/examples/fixtures").join(name))).unwrap();
+        app.requests.pending.push(rx);
+    }
+    app.poll_requests(&ctx);
+    assert!(matches!(app.files.import, Some(crate::import::Prompt::Computing(_))));
+    assert_eq!(app.requests.pending.len(), 1);
+    app.poll_requests(&ctx);
+    assert_eq!(app.requests.pending.len(), 1);
+    let events = [true, false]
+        .map(|pressed| Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        })
+        .to_vec();
+    let _ = ctx.run(RawInput { events, ..Default::default() }, |ctx| app.import_dialog(ctx, None));
+    assert!(!app.files.modal());
+    assert!(app.editor.scene.model.objects.is_empty());
+    app.poll_requests(&ctx);
+    assert!(app.requests.pending.is_empty());
+    assert!(matches!(app.files.import, Some(crate::import::Prompt::Computing(_))));
 }
