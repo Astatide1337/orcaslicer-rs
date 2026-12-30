@@ -268,6 +268,10 @@ fn failed(run: &Run, error: Error, number: usize) -> Exit {
     match &error {
         Error::Unported(_) => {}
         Error::Objects(text) => run.log_error(&format!("{found}: {text}")),
+        Error::Logged { line, .. } => {
+            run.log_error(line);
+            run.log_error(&found);
+        }
         _ => run.log_error(&found),
     }
     slicing_error(error, number)

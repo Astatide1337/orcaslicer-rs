@@ -108,9 +108,12 @@ impl App {
                                 ("select_all", "Select all objects"),
                                 ("arrange_plate", "Arrange"),
                                 ("orient_plate", "Auto orient"),
+                                ("move_plate_front", "Move plate to the front"),
                                 ("delete_plate", "Delete plate"),
                             ] {
-                                let enabled = if id == "delete_plate" {
+                                let enabled = if id == "move_plate_front" {
+                                    plate > 0 && scene.calibration.is_none()
+                                } else if id == "delete_plate" {
                                     scene.plates.plates.len() > 1 && scene.calibration.is_none()
                                 } else {
                                     !items.is_empty()
@@ -329,6 +332,16 @@ impl App {
                 {
                     self.action("add_plate", ctx);
                 }
+                if self.enabled("move_plate_front") {
+                    let image = self.icon(if self.dark { "plate_move_front_dark" } else { "plate_move_front" });
+                    let button = image.map_or_else(
+                        || Button::new("⇤"),
+                        |image| Button::image(image.fit_to_exact_size(Vec2::splat(16.))),
+                    );
+                    if ui.add(button).on_hover_text(self.tr("Move plate to the front")).clicked() {
+                        self.action("move_plate_front", ctx);
+                    }
+                }
                 for (id, label) in
                     [("arrange_plate", "Arrange"), ("orient_plate", "Auto orient"), ("delete_plate", "Delete plate")]
                 {
@@ -389,6 +402,52 @@ mod tests {
         for (id, _, chord) in shortcuts().filter(|r| !r.2.is_empty()) {
             assert!(shortcut(chord).is_some(), "{id} {chord}");
         }
+    }
+    #[test]
+    fn moving_to_front_preserves_commands_and_history() -> Result<(), String> {
+        use orca_model::custom_gcode::{Info, Item, Type};
+        let mut e = Editor::default();
+        let cube = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+        e.load(cube)?;
+        e.scene.plates.plates[0].name = "Base".into();
+        e.command("add_plate")?;
+        e.load(cube)?;
+        e.scene.plates.plates[1].name = "Cap".into();
+        let instructions = Info {
+            gcodes: vec![Item {
+                print_z: 2.,
+                kind: Type::Custom,
+                extruder: 1,
+                color: String::new(),
+                extra: "M117 Cap".into(),
+            }],
+            ..Default::default()
+        };
+        e.scene.model.plates_custom_gcodes.insert(1, instructions.clone());
+        e.scene.config.set("wipe_tower_x", orca_config::Value::Floats(vec![50., 75.])).unwrap();
+        e.command("move_plate_front")?;
+        assert_eq!(e.scene.current, 0);
+        assert!(!e.enabled("move_plate_front"));
+        assert_eq!(e.scene.plates.plates[0].name, "Cap");
+        assert_eq!(e.scene.plates.find_instance((1, 0)), Some(0));
+        assert_eq!(e.scene.config.floats("wipe_tower_x"), Some([75., 50.].as_slice()));
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("plates.3mf");
+        std::fs::write(&path, e.scene.project()?).unwrap();
+        let mut reopened = Editor::default();
+        reopened.load(&path)?;
+        assert_eq!(reopened.scene.plates.plates[0].name, "Cap");
+        assert_eq!(reopened.scene.plates.plates[1].name, "Base");
+        assert_eq!(reopened.scene.model.plates_custom_gcodes[&0].gcodes, instructions.gcodes);
+        e.command("undo")?;
+        assert_eq!(e.scene.current, 1);
+        assert_eq!(e.scene.plates.find_instance((1, 0)), Some(1));
+        assert_eq!(e.scene.config.floats("wipe_tower_x"), Some([50., 75.].as_slice()));
+        assert_eq!(e.scene.model.plates_custom_gcodes[&1], instructions);
+        e.command("redo")?;
+        assert_eq!(e.scene.current, 0);
+        assert_eq!(e.scene.plates.find_instance((1, 0)), Some(0));
+        Ok(())
     }
     #[test]
     fn plate_selection_instances_and_history() -> Result<(), String> {
