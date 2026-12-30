@@ -239,6 +239,40 @@ impl PartPlateList {
         Ok(())
     }
 }
+
+// GCode/WipeTower.cpp: move_box_inside_polygon.
+fn move_inside(mut tower: BoundingBox, bed: Polygon, margin: i64, s: Scale) -> [f32; 2] {
+    let b = BoundingBox::from_points(&bed.points, false);
+    let size = b.size();
+    if tower.size().x >= size.x - 2 * margin || tower.size().y >= size.y - 2 * margin {
+        return [0.; 2];
+    }
+    let offset = |min: i64, max: i64| 0i64.clamp(min + margin, max - margin);
+    let mut shift = Point::new(
+        offset(b.min.x - tower.min.x, b.max.x - tower.max.x),
+        offset(b.min.y - tower.min.y, b.max.y - tower.max.y),
+    );
+    if bed.area().abs() < size.x as f64 * size.y as f64 * (1. - EPSILON) {
+        tower.offset(margin.max(0) as f64 - s.scaled_epsilon());
+        tower.translate(shift);
+        let fits = |delta| {
+            let mut t = tower;
+            t.translate(delta);
+            diff_clipped(&[t.polygon()], std::slice::from_ref(&bed), Safety::None, s).is_empty()
+        };
+        let mut lo = Point::default();
+        let mut hi = b.center() - tower.center();
+        if !fits(lo) && fits(hi) {
+            for _ in 0..12 {
+                let mid = Point::new((lo.x + hi.x) / 2, (lo.y + hi.y) / 2);
+                if fits(mid) { hi = mid } else { lo = mid }
+            }
+            shift += hi;
+        }
+    }
+    [s.unscaled_f32(shift.x), s.unscaled_f32(shift.y)]
+}
+
 #[cfg(test)]
 mod upstream {
     //! OrcaSlicer v2.5.5, tests/fff_print/test_wipe_tower.cpp, "The wipe tower
@@ -294,37 +328,4 @@ mod upstream {
 
         near(clamp(square_at(-200., -200., 400.), &hexagon, margin), [0., 0.]);
     }
-}
-
-// GCode/WipeTower.cpp: move_box_inside_polygon.
-fn move_inside(mut tower: BoundingBox, bed: Polygon, margin: i64, s: Scale) -> [f32; 2] {
-    let b = BoundingBox::from_points(&bed.points, false);
-    let size = b.size();
-    if tower.size().x >= size.x - 2 * margin || tower.size().y >= size.y - 2 * margin {
-        return [0.; 2];
-    }
-    let offset = |min: i64, max: i64| 0i64.clamp(min + margin, max - margin);
-    let mut shift = Point::new(
-        offset(b.min.x - tower.min.x, b.max.x - tower.max.x),
-        offset(b.min.y - tower.min.y, b.max.y - tower.max.y),
-    );
-    if bed.area().abs() < size.x as f64 * size.y as f64 * (1. - EPSILON) {
-        tower.offset(margin.max(0) as f64 - s.scaled_epsilon());
-        tower.translate(shift);
-        let fits = |delta| {
-            let mut t = tower;
-            t.translate(delta);
-            diff_clipped(&[t.polygon()], std::slice::from_ref(&bed), Safety::None, s).is_empty()
-        };
-        let mut lo = Point::default();
-        let mut hi = b.center() - tower.center();
-        if !fits(lo) && fits(hi) {
-            for _ in 0..12 {
-                let mid = Point::new((lo.x + hi.x) / 2, (lo.y + hi.y) / 2);
-                if fits(mid) { hi = mid } else { lo = mid }
-            }
-            shift += hi;
-        }
-    }
-    [s.unscaled_f32(shift.x), s.unscaled_f32(shift.y)]
 }

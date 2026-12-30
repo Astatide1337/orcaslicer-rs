@@ -99,10 +99,8 @@ fn g29_preparation_time_is_added_only_once() {
 
     let (baseline_time, baseline_prepare) = estimate(false, "G4 S0\n");
     let (one_time, one_prepare) = estimate(false, "G29\n");
-    let (repeated_time, repeated_prepare) = estimate(
-        false,
-        "G29 P9 X10 Y-4 W32 H4\nG29 P1\nG29 P1 X0 Y0 W50 H20 C\nG29 P3.2\nG29 P3.13\nG29 A\n",
-    );
+    let (repeated_time, repeated_prepare) =
+        estimate(false, "G29 P9 X10 Y-4 W32 H4\nG29 P1\nG29 P1 X0 Y0 W50 H20 C\nG29 P3.2\nG29 P3.13\nG29 A\n");
     within_abs(one_time - baseline_time, 260., 1e-2);
     within_abs(one_prepare - baseline_prepare, 260., 1e-2);
     within_abs(repeated_time, one_time, 1e-2);
@@ -356,8 +354,7 @@ fn klipper_legacy_smoothing_stays_absolute_across_acceleration_changes() {
     for modern in [false, true] {
         let config = make_junction_config(Klipper, 5., 0.);
         let ratio = if modern { "MINIMUM_CRUISE_RATIO=0.75\n" } else { "ACCEL_TO_DECEL=250\n" };
-        let gcode =
-            format!("G90\nSET_VELOCITY_LIMIT ACCEL=1000 {ratio}G1 X40 F30000\nM400\nM204 S2000\nG1 X0\nM400\n");
+        let gcode = format!("G90\nSET_VELOCITY_LIMIT ACCEL=1000 {ratio}G1 X40 F30000\nM400\nM204 S2000\nG1 X0\nM400\n");
         let expected = if modern { 0.5 + 0.25 * 2f64.sqrt() } else { 0.95 };
         within_abs(time(&run(&config, &gcode)), expected, 1e-5);
     }
@@ -416,11 +413,7 @@ const ARC_E_PER_MM: f64 = 0.03;
 
 /// A clockwise half circle that starts heading +Y.
 fn half_circle(x: f64, y: f64, radius: f64, feedrate: f64) -> String {
-    format!(
-        "G2 X{:.4} Y{y:.4} I{radius:.4} J0 E{:.4} F{feedrate:.4}\n",
-        x + 2. * radius,
-        PI * radius * ARC_E_PER_MM
-    )
+    format!("G2 X{:.4} Y{y:.4} I{radius:.4} J0 E{:.4} F{feedrate:.4}\n", x + 2. * radius, PI * radius * ARC_E_PER_MM)
 }
 
 fn straight_up(x: f64, y: f64, length: f64, feedrate: f64) -> String {
@@ -480,10 +473,11 @@ fn klipper_time(config: &PrintConfig, gcode: &str) -> f64 {
 }
 
 fn time_after_retract(r: &ProcessorResult) -> f64 {
-    r.moves.iter().skip_while(|m| m.kind != MoveType::Retract).filter(|m| m.kind != MoveType::Retract).fold(
-        0.,
-        |t, m| t + f64::from(m.time[0]),
-    )
+    r.moves
+        .iter()
+        .skip_while(|m| m.kind != MoveType::Retract)
+        .filter(|m| m.kind != MoveType::Retract)
+        .fold(0., |t, m| t + f64::from(m.time[0]))
 }
 
 #[test]
@@ -550,11 +544,8 @@ fn retraction_stops_the_toolhead_and_runs_at_the_extruder_limits() {
 
 #[test]
 fn extruder_limits_apply_to_retractions_not_to_extrusion_along_a_path() {
-    let config = PrintConfig {
-        machine_max_speed_e: vec![10.; 2],
-        machine_max_acceleration_e: vec![10.; 2],
-        ..klipper_config()
-    };
+    let config =
+        PrintConfig { machine_max_speed_e: vec![10.; 2], machine_max_acceleration_e: vec![10.; 2], ..klipper_config() };
     let expected = rest_to_rest_time(40., 500., KLIPPER_ACCEL, KLIPPER_PSEUDO_ACCEL);
     within_rel(klipper_time(&config, "M83\nG1 X40 E20 F30000\n"), expected, 1e-6);
     within_rel(klipper_time(&config, "M83\nG1 E-1 F2400\n"), rest_to_rest_time(1., 10., 10., 10.), 1e-6);

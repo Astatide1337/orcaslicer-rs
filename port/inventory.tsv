@@ -1669,8 +1669,8 @@ tests/fff_print/test_flow.cpp	108	todo
 tests/fff_print/test_gcode.cpp	865	todo		
 tests/fff_print/test_gcode_processor.cpp	168	todo		
 tests/fff_print/test_gcode_statistics.cpp	124	todo		
-tests/fff_print/test_gcode_timing.cpp	940	todo		
-tests/fff_print/test_gcodeprocessor.cpp	1311	todo		
+tests/fff_print/test_gcode_timing.cpp	940	ported	crates/gcode	crates/gcode/tests/upstream_timing.rs; 26 scenarios
+tests/fff_print/test_gcodeprocessor.cpp	1311	partial	crates/gcode,crates/export	crates/gcode/tests/upstream_processor.rs,crates/export/tests/upstream_fff/gcodeprocessor.rs; 32 of 36 scenarios; the other 4 need the pressure-advance reset, G-code reload and belt preview marker, which the port does not have
 tests/fff_print/test_gcodewriter.cpp	2253	ported	crates/gcode/tests/upstream_writer.rs,crates/export/tests/upstream_fff/gcodewriter.rs,crates/export/src/exporter.rs	43 scenarios; config generation cache is C++-specific (docs/STATUS.md)
 tests/fff_print/test_helpers.cpp	528	todo		
 tests/fff_print/test_helpers.hpp	141	todo		
@@ -1684,8 +1684,8 @@ tests/fff_print/test_perimeters.cpp	1729	verified	crates/export/tests/upstream_f
 tests/fff_print/test_precise_seam.cpp	1550	todo		
 tests/fff_print/test_print.cpp	3335	partial	crates/export/tests/upstream_fff.rs	Saved-project output name and renamed plate export added. Existing skips and the plate export-cache assertions are C++-specific.
 tests/fff_print/test_printobject.cpp	1073	todo		
-tests/fff_print/test_seam_placer.cpp	1590	todo		
-tests/fff_print/test_skirt_brim.cpp	1710	todo		
+tests/fff_print/test_seam_placer.cpp	1590	ported	crates/seams	crates/seams/tests/upstream.rs; 40 of 41 scenarios; export-step invalidation does not apply
+tests/fff_print/test_skirt_brim.cpp	1710	ported	crates/export	crates/export/tests/upstream_fff/skirt_brim.rs; 43 scenarios
 tests/fff_print/test_slicing_pipeline_hook.cpp	586	todo		
 tests/fff_print/test_spiral_vase.cpp	65	todo		
 tests/fff_print/test_support_material.cpp	827	todo		
@@ -1693,7 +1693,7 @@ tests/fff_print/test_texture_displacement.cpp	162	todo
 tests/fff_print/test_tree_support.cpp	277	todo		
 tests/fff_print/test_trianglemesh.cpp	358	todo		
 tests/fff_print/test_wipe.cpp	794	todo		
-tests/fff_print/test_wipe_tower.cpp	1523	todo		
+tests/fff_print/test_wipe_tower.cpp	1523	ported	crates/export,crates/plates	crates/export/tests/upstream_fff/wipe_tower.rs,crates/plates/src/tower.rs; 32 of 34 scenarios; two comma-locale cases are C++-specific
 tests/filament_group/fg_test_evaluator.hpp	242	todo		
 tests/filament_group/fg_test_serialization.hpp	450	todo		
 tests/filament_group/fg_test_utils.hpp	413	todo		

@@ -452,7 +452,7 @@ fn short_tower(ramming: bool, more: &[(&str, &str)]) -> (Plate, Export) {
     let mut range = orca_config::DynamicConfig::default();
     range.insert("extruder", Value::Int(2));
     range.insert("layer_height", Value::Float(0.3));
-    model.objects[0].layer_config_ranges.insert([0f64.into(), 2f64.into()], range);
+    model.objects[0].layer_config_ranges.insert([0f64, 2f64], range);
     let mut print = prepare(arranged(model, &config), config);
     processed(&mut print)
 }
@@ -538,9 +538,7 @@ fn two_nozzles(config: &mut DynamicConfig) {
 fn validate_on_two_areas(left_max: u32, right_min: u32, filaments: usize) -> String {
     let mut config = estimate_config("rectangle", filaments, &[]);
     two_nozzles(&mut config);
-    let areas = format!(
-        "0x0,{left_max}x0,{left_max}x200,0x200#{right_min}x0,200x0,200x200,{right_min}x200"
-    );
+    let areas = format!("0x0,{left_max}x0,{left_max}x200,0x200#{right_min}x0,200x0,200x200,{right_min}x200");
     set_options(
         &mut config,
         &[
@@ -583,8 +581,7 @@ fn only_a_cone_wall_gives_the_tower_a_stabilization_cone() {
             ],
         );
         let plate_max_y = 62.;
-        let mut print =
-            placed(&[([20., 20., 120.], [150., 150.]), ([30., 32., 2.], [40., 30.])], &[], config);
+        let mut print = placed(&[([20., 20., 120.], [150., 150.]), ([30., 32., 2.], [40., 30.])], &[], config);
         let (plate, _) = processed(&mut print);
         assert!(plate.tower.is_some());
         let [_, a, _, b] = orca_export::summary::tower_footprint(&print, &plate).expect("a footprint");
@@ -622,10 +619,7 @@ fn without_sparse_layers_the_change_starts_at_the_tallest_printed_layer() {
                 );
                 if two {
                     two_nozzles(&mut config);
-                    set_options(
-                        &mut config,
-                        &[("single_extruder_multi_material", "0"), ("filament_map", "1,2")],
-                    );
+                    set_options(&mut config, &[("single_extruder_multi_material", "0"), ("filament_map", "1,2")]);
                     size_flush_to_nozzles(&mut config, 2, 2);
                 }
                 let cubes = [([10., 10., 10.], [120., 120.]), ([10., 10., 2.], [150., 120.])];

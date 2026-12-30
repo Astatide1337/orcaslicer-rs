@@ -464,7 +464,13 @@ fn indented_virtual_commands_and_tags_count_like_unindented_ones() {
              {indent}; VFLUSH_END\nG1 X30 Y10 E1 F1200\n"
         );
         let result = if load_from_file {
-            let kind = if indent == "\t" { "tab" } else if indent.is_empty() { "flat" } else { "spaces" };
+            let kind = if indent == "\t" {
+                "tab"
+            } else if indent.is_empty() {
+                "flat"
+            } else {
+                "spaces"
+            };
             let path = std::env::temp_dir().join(format!("orca-indented-{}-{kind}.gcode", std::process::id()));
             std::fs::write(&path, &gcode).unwrap();
             let result = GCodeProcessor::process_file(&path).unwrap();

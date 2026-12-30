@@ -4,7 +4,7 @@
 
 use super::multifilament::multifilament_config;
 use super::{
-    DynamicConfig, Model, ModelVolumeType, Print, Value, apply, arranged, cube, plate, process_and_export, set_options,
+    DynamicConfig, Model, ModelVolumeType, Print, apply, arranged, cube, plate, process_and_export, set_options,
     settings,
 };
 use orca_gcode::processor::{GCodeProcessor, MoveType, ObjectMass, Sum};
@@ -171,12 +171,8 @@ fn middle((min, max): ([f64; 3], [f64; 3])) -> [f64; 3] {
 #[test]
 fn each_cubes_center_of_mass_is_its_center_and_the_brim_lowers_the_plates() {
     for copies in [false, true] {
-        let config = settings(&[
-            ("skirt_loops", "0"),
-            ("brim_type", "outer_only"),
-            ("brim_width", "5"),
-            ("combine_brims", "0"),
-        ]);
+        let config =
+            settings(&[("skirt_loops", "0"), ("brim_type", "outer_only"), ("brim_width", "5"), ("combine_brims", "0")]);
         let model = cubes(if copies { &[&[]] } else { &[&[], &[]] }, if copies { 2 } else { 1 }, &config);
         let mut print = print(model, config);
         let result = process_and_export(&mut print).result;
