@@ -360,15 +360,9 @@ pub(super) fn closed(
         }
         group.sort_unstable();
         let mut faces: Vec<_> = group.iter().map(|&i| mesh.indices()[i]).collect();
-        let mut lo = [f32::INFINITY; 3];
-        let mut hi = [f32::NEG_INFINITY; 3];
         for &v in faces.iter().flatten() {
             if owner[v].replace(shells.len()).is_some_and(|id| id != shells.len()) {
                 return Err("pinched shell repair unavailable");
-            }
-            for k in 0..3 {
-                lo[k] = lo[k].min(points[v][k]);
-                hi[k] = hi[k].max(points[v][k]);
             }
         }
         let Some(inward) = shell::inward(&mut faces, &mut stats, &mut points, tolerance, &mut *progress)? else {
@@ -379,6 +373,16 @@ pub(super) fn closed(
             continue;
         };
         owner.resize(points.len(), Some(shells.len()));
+        // Intersection repair can remove an extremal vertex. Containment
+        // must use the resulting shell, including any projected vertices.
+        let mut lo = [f32::INFINITY; 3];
+        let mut hi = [f32::NEG_INFINITY; 3];
+        for &v in faces.iter().flatten() {
+            for k in 0..3 {
+                lo[k] = lo[k].min(points[v][k]);
+                hi[k] = hi[k].max(points[v][k]);
+            }
+        }
         let sign = if inward { -1 } else { 1 };
         shells.push(Shell { faces, lo, hi, sign, crossing: false });
     }

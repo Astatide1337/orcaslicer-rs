@@ -286,6 +286,26 @@ fn crossing_cap_and_side_are_rebuilt_in_separate_regions() {
     let (_, second) = super::repair_mesh(&output, |_, _| true).unwrap();
     assert!(!second.modified);
 
+    // The cap used to stick out through the outer shell. After repair
+    // it is enclosed, and the inner solid must disappear.
+    let outer = orca_mesh::its_make_cube(11.05, 12., 22.);
+    let vertices = outer.vertices().iter().map(|p| p.map(|v| v - 1.)).collect();
+    let outer = super::Mesh::new(vertices, outer.indices().to_vec()).unwrap();
+    let mut nested = input.clone();
+    nested.merge(&outer);
+    let (solid, stats) = super::repair_mesh(&nested, |_, _| true).unwrap();
+    assert_eq!(stats.removed_shells, 1);
+    assert_eq!(solid.indices().len(), 12);
+
+    let reversed = input.indices().iter().map(|&[a, b, c]| [a, c, b]).collect();
+    let mut cavity = super::Mesh::new(input.vertices().to_vec(), reversed).unwrap();
+    cavity.merge(&outer);
+    let (hollow, stats) = super::repair_mesh(&cavity, |_, _| true).unwrap();
+    assert_eq!(stats.removed_shells, 0);
+    assert_eq!(stats.reversed_shells, 0);
+    assert_eq!(hollow.indices().len(), 176);
+    assert!(hollow.volume() < solid.volume());
+
     // A deeper fold changes the volume beyond the acceptance limit.
     let mut deeper = input.vertices().to_vec();
     deeper[84][2] = 19.9;
