@@ -1,7 +1,7 @@
 //! Machine-readable model inspection (MeshInspect.cpp and PaintCLI.cpp).
 use crate::report::{Result, unported};
-use orca_geometry::{BoundingBoxf3, Scale, Transformation, Vec3d, convex_hull_xy, libstdcxx_sort};
-use orca_mesh::{IndexedTriangleSet, its_convex_hull};
+use orca_geometry::{BoundingBoxf3, Transformation};
+use orca_mesh::IndexedTriangleSet;
 use orca_model::{FacetsAnnotation, Model, ModelObject, TriangleSelector};
 use serde_json::{Value, json};
 
@@ -70,174 +70,10 @@ pub fn paint(model: &Model, sources: &[String]) -> Value {
            "objects":objects,"summary":{"objects":objects.len(),"volumes":total,"volumes_with_paint":painted,"painted_facets_total":facets}})
 }
 
-fn sub(a: Vec3d, b: Vec3d) -> Vec3d {
-    std::array::from_fn(|i| a[i] - b[i])
-}
-fn dot(a: Vec3d, b: Vec3d) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-fn unit(a: Vec3d) -> Vec3d {
-    let n = dot(a, a).sqrt();
-    a.map(|v| v / n)
+pub fn planes(o: &ModelObject, instance: Transformation) -> Result<Vec<orca_edit::Plane>> {
+    orca_edit::instance_planes(o, instance).map_err(|_| unported("Merging complex convex hull facets"))
 }
 
-/// An axis at right angles to two vectors that point in opposite directions, but for rounding. Eigen takes the third
-/// column of V of the singular value decomposition, which its `ColPivHouseholderQR` finds alone.
-fn common_normal(a: Vec3d, b: Vec3d) -> Vec3d {
-    let mut columns = [a, b];
-    if dot(b, b).sqrt() > dot(a, a).sqrt() {
-        columns.swap(0, 1);
-    }
-    // Reflects the rows from `k` on. The first number of `essential` is 1 and not stored.
-    let reflect = |v: &mut Vec3d, k: usize, essential: [f64; 2], tau: f64| {
-        let tail = 2 - k;
-        let sum = (0..tail).map(|i| essential[i] * v[k + 1 + i]).reduce(|a, b| a + b).unwrap_or_default() + v[k];
-        v[k] -= tau * sum;
-        (0..tail).for_each(|i| v[k + 1 + i] -= tau * essential[i] * sum);
-    };
-    let mut reflections = [([0.; 2], 0.); 2];
-    for k in 0..2 {
-        let v = columns[k];
-        let tail: f64 = v[k + 1..].iter().map(|x| x * x).sum();
-        if tail > f64::MIN_POSITIVE {
-            let length = (v[k] * v[k] + tail).sqrt();
-            let beta = if v[k] >= 0. { -length } else { length };
-            let essential = std::array::from_fn(|i| v.get(k + 1 + i).map_or(0., |x| x / (v[k] - beta)));
-            reflections[k] = (essential, (beta - v[k]) / beta);
-        }
-        let (essential, tau) = reflections[k];
-        columns[k + 1..].iter_mut().for_each(|c| reflect(c, k, essential, tau));
-    }
-    let mut axis = [0., 0., 1.];
-    for k in [1, 0] {
-        reflect(&mut axis, k, reflections[k].0, reflections[k].1);
-    }
-    axis
-}
-
-/// Eigen's `setFromTwoVectors(normal, UnitZ)` and `toRotationMatrix`.
-fn flatten(normal: Vec3d) -> Transformation {
-    let n = unit(normal);
-    let c = n[2];
-    let ([x, y, z], w) = if c < -1. + 1e-12 {
-        let half = (1. + c.max(-1.)) * 0.5;
-        (common_normal(n, [0., 0., 1.]).map(|v| v * (1. - half).sqrt()), half.sqrt())
-    } else {
-        let s = ((1. + c) * 2.).sqrt();
-        ([n[1] * (1. / s), -n[0] * (1. / s), 0.], s * 0.5)
-    };
-    let (tx, ty, tz) = (2. * x, 2. * y, 2. * z);
-    let (twx, twy, twz) = (tx * w, ty * w, tz * w);
-    let (txx, txy, txz) = (tx * x, ty * x, tz * x);
-    let (tyy, tyz, tzz) = (ty * y, tz * y, tz * z);
-    Transformation::from_linear([
-        [1. - (tyy + tzz), txy - twz, txz + twy],
-        [txy + twz, 1. - (txx + tzz), tyz - twx],
-        [txz - twy, tyz + twx, 1. - (txx + tyy)],
-    ])
-}
-#[derive(Clone, Copy)]
-struct Plane {
-    normal: Vec3d,
-    center: Vec3d,
-    area: f32,
-}
-
-fn plane(normal: Vec3d, mut points: Vec<Vec3d>, instance: Transformation) -> Option<Plane> {
-    let (m, inverse) = (instance.block_inverse(), instance.inverse());
-    let frame = flatten(std::array::from_fn(|i| dot([m[0][i], m[1][i], m[2][i]], normal)));
-    frame.transform_points(&mut points);
-    let [x, y, _] = BoundingBoxf3::from_points(&points)?.size();
-    let sf = (1. / x.max(y)) as f32 as f64;
-    let scale = Transformation::from_linear([[sf, 0., 0.], [0., sf, 0.], [0., 0., 1.]]);
-    for p in &mut points {
-        *p = scale.transform_point(*p);
-    }
-    let mut hull = convex_hull_xy(points, Scale::Standard);
-    let undo = scale.inverse();
-    for p in &mut hull {
-        *p = undo.transform_point(*p);
-    }
-    let mut area = 0f32;
-    let mut center = [0.; 3];
-    let n = hull.len();
-    for (i, &p) in hull.iter().enumerate() {
-        let next = hull[(i + 1) % n];
-        let prev = hull[(i + n - 1) % n];
-        if dot(unit(sub(prev, p)), unit(sub(next, p))) > 1f64.to_radians().cos() {
-            return None;
-        }
-        area = (area as f64 + (p[0] * next[1] - next[0] * p[1])) as f32;
-        for k in 0..3 {
-            center[k] += p[k];
-        }
-    }
-    let area = area.abs() * 0.5;
-    if area < 5. {
-        return None;
-    }
-    let center = inverse.transform_point(frame.inverse().transform_point(center.map(|x| x / n as f64)));
-    Some(Plane { normal, center, area })
-}
-
-fn planes(o: &ModelObject, instance: Transformation) -> Result<Vec<Plane>> {
-    let hull = |m: &IndexedTriangleSet| {
-        its_convex_hull(m.vertices()).map_err(|_| unported("Merging complex convex hull facets"))
-    };
-    let mut parts = IndexedTriangleSet::default();
-    for v in o.volumes.iter().filter(|v| v.is_model_part()) {
-        let mut part = v
-            .convex_hull()
-            .map(std::sync::Arc::unwrap_or_clone)
-            .map_err(|_| unported("Merging complex convex hull facets"))?;
-        part.transform(v.transform, false);
-        parts.merge(&part);
-    }
-    let mesh = hull(&parts)?;
-    let neighbors = mesh.face_neighbors();
-    let mut seen = vec![false; neighbors.len()];
-    let mut faces = vec![];
-    for start in 0..seen.len() {
-        if seen[start] {
-            continue;
-        }
-        let normal = mesh.face_normal(start);
-        let mut stack = vec![start];
-        let mut points = vec![];
-        while let Some(f) = stack.pop() {
-            let other = mesh.face_normal(f);
-            if (0..3).any(|i| (normal[i] - other[i]).abs() >= 0.001) {
-                continue;
-            }
-            seen[f] = true;
-            points.extend(mesh.triangle(f).map(|p| p.map(f64::from)));
-            stack.extend(neighbors[f].into_iter().flatten().filter(|&j| !seen[j]));
-        }
-        instance.transform_points(&mut points);
-        if points.len() == 3
-            && (0..3).any(|i| {
-                let d = sub(points[i], points[(i + 1) % 3]);
-                dot(d, d).sqrt() < 1.
-            })
-        {
-            continue;
-        }
-        faces.push(plane(normal.map(f64::from), points, instance));
-    }
-    // LayOnFace removes rejected faces by swapping with the tail, then sorts reverse iterators.
-    let mut i = 0;
-    while i < faces.len() {
-        if faces[i].is_none() {
-            faces.swap_remove(i);
-        } else {
-            i += 1;
-        }
-    }
-    let mut faces: Vec<_> = faces.into_iter().rev().flatten().collect();
-    libstdcxx_sort::sort(&mut faces, |p| p.area.to_bits());
-    faces.reverse();
-    Ok(faces)
-}
 pub fn mesh(model: &Model, sources: &[String]) -> Result<Value> {
     let mut objects = vec![];
     for o in &model.objects {

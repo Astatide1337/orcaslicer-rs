@@ -2186,6 +2186,7 @@ dependencies = [
  "libc",
  "orca-arrange",
  "orca-config",
+ "orca-edit",
  "orca-export",
  "orca-gcode",
  "orca-geometry",

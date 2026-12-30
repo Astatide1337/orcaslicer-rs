@@ -37,6 +37,22 @@ pub struct Run {
     pub pipe: crate::pipe::Pipe,
 }
 impl Run {
+    /// Boost.Log writes errors to 00000.log unless --logfile is given.
+    /// Never truncate an existing file or follow a pre-existing symlink.
+    pub fn log_error(&self, message: &str) {
+        use std::io::Write;
+        if self.given.int("debug") == Some(0) {
+            return;
+        }
+        let path = self.text("logfile");
+        if std::fs::File::create_new(if path.is_empty() { "00000.log" } else { path })
+            .and_then(|mut file| writeln!(file, "{message}"))
+            .is_err()
+        {
+            eprintln!("{message}");
+        }
+    }
+
     pub fn text(&self, key: &str) -> &str {
         self.given.string(key).unwrap_or_default()
     }

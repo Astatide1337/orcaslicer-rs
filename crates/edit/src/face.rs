@@ -68,16 +68,28 @@ pub(crate) fn flatten(normal: Vec3d) -> Transformation {
         [txz - twy, tyz + twx, 1. - (txx + tyy)],
     ])
 }
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Plane {
     pub normal: Vec3d,
     pub center: Vec3d,
     pub area: f32,
+    frame: Transformation,
+    outline: Vec<Vec3d>,
+}
+
+fn instance_normal(instance: Transformation, normal: Vec3d) -> Vec3d {
+    let m = instance.block_inverse();
+    // Match Eigen's reduction order in the last row. A one-bit difference
+    // here changes the reported center when inspecting a rotated face.
+    let matrix = Transformation::from_linear(std::array::from_fn(|i| [m[0][i], m[1][i], m[2][i]]));
+    let mut transformed = [normal];
+    matrix.transform_points(&mut transformed);
+    transformed[0]
 }
 
 fn plane(normal: Vec3d, mut points: Vec<Vec3d>, instance: Transformation) -> Option<Plane> {
-    let (m, inverse) = (instance.block_inverse(), instance.inverse());
-    let frame = flatten(std::array::from_fn(|i| dot([m[0][i], m[1][i], m[2][i]], normal)));
+    let inverse = instance.inverse();
+    let frame = flatten(instance_normal(instance, normal));
     frame.transform_points(&mut points);
     let [x, y, _] = BoundingBoxf3::from_points(&points)?.size();
     let sf = (1. / x.max(y)) as f32 as f64;
@@ -109,12 +121,18 @@ fn plane(normal: Vec3d, mut points: Vec<Vec3d>, instance: Transformation) -> Opt
         return None;
     }
     let center = inverse.transform_point(frame.inverse().transform_point(center.map(|x| x / n as f64)));
-    Some(Plane { normal, center, area })
+    Some(Plane { normal, center, area, frame, outline: hull })
 }
 
 pub fn lay_on_face_planes(o: &ModelObject) -> Result<Vec<Plane>, HullMergeRequired> {
     let Some(first) = o.instances.first() else { return Ok(vec![]) };
-    let instance = first.matrix(true);
+    let mut faces = instance_planes(o, first.matrix(true))?;
+    faces.truncate(254);
+    Ok(faces)
+}
+
+/// The CLI considers all faces on each instance, without the gizmo's picking limit.
+pub fn instance_planes(o: &ModelObject, instance: Transformation) -> Result<Vec<Plane>, HullMergeRequired> {
     let mut parts = IndexedTriangleSet::default();
     for v in o.volumes.iter().filter(|v| v.is_model_part()) {
         let mut part = v.convex_hull().map(std::sync::Arc::unwrap_or_clone)?;
@@ -161,18 +179,74 @@ pub fn lay_on_face_planes(o: &ModelObject) -> Result<Vec<Plane>, HullMergeRequir
             i += 1;
         }
     }
-    let mut faces: Vec<_> = faces.into_iter().rev().flatten().collect();
-    libstdcxx_sort::sort(&mut faces, |p| p.area.to_bits());
-    faces.reverse();
-    faces.truncate(254);
-    Ok(faces)
+    let mut order: Vec<_> = (0..faces.len()).rev().collect();
+    libstdcxx_sort::sort(&mut order, |&i| faces[i].as_ref().unwrap().area.to_bits());
+    Ok(order.into_iter().rev().map(|i| faces[i].take().unwrap()).collect())
+}
+
+#[derive(Clone, Copy)]
+pub enum GroundFace {
+    Largest,
+    Normal(Vec3d),
+    Point(Vec3d),
+}
+
+impl GroundFace {
+    pub fn select(self, faces: &[Plane], instance: Transformation) -> Option<&Plane> {
+        let first = faces.first()?;
+        match self {
+            Self::Largest => {
+                let mut best = first;
+                for face in faces.iter().skip(1) {
+                    if f64::from(face.area) < f64::from(first.area) * (1. - 1e-3) {
+                        break;
+                    }
+                    if face.frame.matrix[2][2] < best.frame.matrix[2][2] {
+                        best = face;
+                    }
+                }
+                Some(best)
+            }
+            Self::Normal(n) => {
+                let direction = unit(n);
+                // Retain the first face on a tie.
+                faces.iter().reduce(|a, b| if dot(a.normal, direction) < dot(b.normal, direction) { b } else { a })
+            }
+            Self::Point(p) => {
+                let point = instance.transform_point(p);
+                faces.iter().find(|f| f.contains(point, 0.01))
+            }
+        }
+    }
+}
+
+impl Plane {
+    fn contains(&self, point: Vec3d, tolerance: f64) -> bool {
+        let p = self.frame.transform_point(point);
+        let points = &self.outline;
+        let z = points.iter().map(|v| v[2]).sum::<f64>() / points.len() as f64;
+        if (p[2] - z).abs() > tolerance {
+            return false;
+        }
+        let (mut left, mut right) = (false, false);
+        for (a, b) in points.iter().zip(points.iter().cycle().skip(1)) {
+            let (x, y) = (b[0] - a[0], b[1] - a[1]);
+            let len = (x * x + y * y).sqrt();
+            if len < orca_geometry::EPSILON {
+                continue;
+            }
+            let side = (x * (p[1] - a[1]) - y * (p[0] - a[0])) / len;
+            left |= side > tolerance;
+            right |= side < -tolerance;
+        }
+        !(left && right)
+    }
 }
 
 pub fn lay_on_face(obj: &mut ModelObject, index: usize, normal: Vec3d) -> Result<(), &'static str> {
     let instance = obj.instances.get_mut(index).ok_or("missing instance")?;
     let t = instance.matrix(true);
-    let m = t.block_inverse();
-    let n = unit(std::array::from_fn(|i| dot([m[0][i], m[1][i], m[2][i]], normal)));
+    let n = unit(instance_normal(t, normal));
     if n.iter().any(|a| !a.is_finite()) {
         return Err("invalid face normal");
     }
@@ -188,4 +262,20 @@ pub fn lay_on_face(obj: &mut ModelObject, index: usize, normal: Vec3d) -> Result
     let bottom = obj.instance_bounding_box(&obj.instances[index], false).min[2];
     obj.instances[index].transform.matrix[2][3] -= bottom;
     Ok(())
+}
+
+#[test]
+fn rotated_face_normal_matches_eigen() {
+    // extruder_idler.obj after --ground-face-normal 1,3,-2, then --inspect-mesh.
+    let instance = Transformation {
+        matrix: [
+            [0.9943678294812781, 0.05416113823491697, -0.09109989460910461, 0.0],
+            [0.05416113823491697, 0.47916546824163153, 0.8760519534536044, 0.0],
+            [0.09109989460910461, -0.8760519534536044, 0.47353329772290964, 0.0],
+        ],
+    };
+    assert_eq!(
+        instance_normal(instance, [-0.06125745549798012, 0.9459706544876099, -0.31841325759887695])[2],
+        -0.9850792674230336
+    );
 }

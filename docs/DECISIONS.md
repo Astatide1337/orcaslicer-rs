@@ -181,6 +181,13 @@ Device follow-up seed 72109 checked HMS language fallback, storage state, two Se
 
 ### Warnings of the command line
 
+The three face placement switches write invalid parameter errors to the CLI
+log. The reference truncates `00000.log` in the working directory by default.
+To avoid overwriting unrelated data or following a pre-existing symlink,
+Rust only creates a new file. If creation or writing fails, the diagnostic goes
+to stderr and existing logs remain unchanged. Full debug
+logging and Boost.Log filename patterns remain open.
+
 OrcaSlicer.cpp consumes typed warnings before export. A precise seam warning from export therefore appears on the next plate, where strict mode can stop the run. A collision reported during export also reaches the next plate's warning message. The CLI only stops on critical warnings for empty layers or G-code overlap.
 
 The check for missing supports stops after 30 seconds in the official program, and one thread can then switch it off for the others, so its answer depends on the speed of the computer. The port has no time limit. Threads check several objects at once, so the order of their warnings and which one is stored as the last message depend on chance. The port uses the order of the objects, and `oracle/cli/slice.py` sorts these warnings before it compares.
