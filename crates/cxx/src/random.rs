@@ -1,13 +1,17 @@
 //! The generators of the C++ library with its distributions, `std::shuffle` and `std::sample`.
-use crate::MSVC;
+use crate::{LIBRARY, Library};
 
-/// The next value of a generator with all numbers of `BITS` bits, and an even choice from `0..n` by the method of
-/// Lemire that both libraries use for `std::uniform_int_distribution`.
+/// The next value of a generator with all numbers of `BITS` bits, and an even choice from `0..n` as by
+/// `std::uniform_int_distribution`: the method of Lemire in libstdc++ and Microsoft's STL, while libc++ takes as many
+/// low bits as `n` needs and draws again if they are too large (`__random/uniform_int_distribution.h`).
 pub trait Engine {
     const BITS: u32;
     fn draw(&mut self) -> u64;
     fn below(&mut self, n: usize) -> usize {
         let n = n as u64;
+        if LIBRARY == Library::Llvm {
+            return independent_bits(self, n) as usize;
+        }
         let mask = u64::MAX >> (64 - Self::BITS);
         let threshold = (mask - n + 1) % n;
         loop {
@@ -21,12 +25,36 @@ pub trait Engine {
     fn canonical(&mut self) -> f64 {
         let low = self.draw();
         let all = if Self::BITS == 64 { low } else { low | self.draw() << 32 };
-        if MSVC {
+        if LIBRARY == Library::Microsoft {
             return (all >> 11) as f64 / (1u64 << 53) as f64;
         }
-        // libstdc++ adds the parts as doubles.
+        // libstdc++ and libc++ add the parts as doubles.
         let sum = if Self::BITS == 64 { all as f64 } else { low as f64 + (all >> 32) as f64 * 4294967296. };
-        (sum / 18446744073709551616.).min(1f64.next_down())
+        let unit = sum / 18446744073709551616.;
+        // libc++ can return 1.
+        if LIBRARY == Library::Llvm { unit } else { unit.min(1f64.next_down()) }
+    }
+}
+
+/// libc++'s `__independent_bits_engine` with the rejection of its distribution, for a generator of 32 or 64 bits.
+fn independent_bits<E: Engine + ?Sized>(rng: &mut E, n: u64) -> u64 {
+    if n == 1 {
+        return 0;
+    }
+    let width = u64::BITS - (n - 1).leading_zeros();
+    let low = |x: u64, bits: u32| x & (u64::MAX >> (64 - bits));
+    loop {
+        let x = if width <= E::BITS {
+            low(rng.draw(), width)
+        } else {
+            // Two draws, the second with the bit that is left over.
+            let (first, second) = (width / 2, width - width / 2);
+            let high = low(rng.draw(), first);
+            high << second | low(rng.draw(), second)
+        };
+        if x < n {
+            return x;
+        }
     }
 }
 
@@ -49,7 +77,14 @@ fn index(rng: &mut impl Engine, n: usize) -> usize {
 }
 
 pub fn shuffle<T, E: Engine>(items: &mut [T], rng: &mut E) {
-    if MSVC {
+    if LIBRARY == Library::Llvm {
+        for i in 0..items.len().saturating_sub(1) {
+            let j = rng.below(items.len() - i);
+            items.swap(i, i + j);
+        }
+        return;
+    }
+    if LIBRARY == Library::Microsoft {
         for i in 1..items.len() {
             let j = index(rng, i + 1);
             items.swap(i, j);
@@ -77,7 +112,19 @@ pub fn shuffle<T, E: Engine>(items: &mut [T], rng: &mut E) {
 /// The positions that `std::sample` chooses from `0..n`, in ascending order.
 pub fn sample(n: usize, mut count: usize, rng: &mut impl Engine) -> Vec<usize> {
     let mut out = vec![];
-    if MSVC {
+    if LIBRARY == Library::Llvm {
+        for i in 0..n {
+            if count == 0 {
+                break;
+            }
+            if rng.below(n - i) < count {
+                count -= 1;
+                out.push(i)
+            }
+        }
+        return out;
+    }
+    if LIBRARY == Library::Microsoft {
         // It draws for every element, even after the last one is chosen.
         for i in 0..n {
             if index(rng, n - i) < count {
@@ -138,6 +185,8 @@ impl Mt19937 {
     /// `std::uniform_int_distribution<int>(a, b)`
     pub fn integer(&mut self, a: i32, b: i32) -> i32 {
         match b.wrapping_sub(a).wrapping_add(1) as u32 {
+            // All numbers of the type: libc++ returns the draw as it is.
+            0 if LIBRARY == Library::Llvm => self.draw() as i32,
             0 => a.wrapping_add(self.draw() as i32),
             width => a.wrapping_add(self.below(width as usize) as i32),
         }

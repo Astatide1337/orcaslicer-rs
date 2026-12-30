@@ -1,5 +1,6 @@
 //! FilamentMixerModel.hpp and the measured-color lookup in ColorDecomposeRecipe.cpp.
 use super::model::{COEF, INTERCEPT, POWERS};
+use orca_clipper2::cxx_sort::partial_sort_by;
 use std::sync::LazyLock;
 
 pub fn filament_mixer_lerp(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
@@ -145,29 +146,9 @@ fn measured(colors: &[String], weights: &[i32]) -> Option<String> {
         let t = if b.0 > a.0 { (input[0].1 - a.0) as f64 / (b.0 - a.0) as f64 } else { 0. };
         return Some(lab_hex(std::array::from_fn(|i| a.1[i] + t * (b.1[i] - a.1[i]))));
     }
-    // libstdc++ partial_sort uses a max heap. Equal distances pick the right
-    // child during sift-down, which can change the third color in the blend.
-    if anchors.len() >= 3 {
-        let sift = |a: &mut [(_, _, f64, _)]| {
-            let child = if a[2].2 < a[1].2 { 1 } else { 2 };
-            if a[child].2 >= a[0].2 {
-                a.swap(0, child);
-            }
-        };
-        sift(&mut anchors);
-        for i in 3..anchors.len() {
-            if anchors[i].2 < anchors[0].2 {
-                anchors.swap(0, i);
-                sift(&mut anchors);
-            }
-        }
-        anchors.swap(0, 2);
-        if anchors[0].2 < anchors[1].2 {
-            anchors.swap(0, 1);
-        }
-    } else if anchors[0].2 > anchors[1].2 {
-        anchors.swap(0, 1);
-    }
+    // Which of equally distant colors is third depends on the library's partial_sort.
+    let third = anchors.len().min(3);
+    partial_sort_by(&mut anchors, third, |a, b| a.2.total_cmp(&b.2));
     let mut result = [0.; 3];
     let mut den = 0.;
     for (_, lab, d, color) in anchors.iter().take(3) {

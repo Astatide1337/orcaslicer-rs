@@ -1,7 +1,9 @@
-//! `std::unordered_map` and its relatives. Both libraries keep all elements in one list, in which those of a bucket
-//! are neighbors and a new one comes first. libstdc++ puts a new bucket in front of the list and Microsoft's STL at
-//! its end. More buckets mean inserting everything again in the order of the list.
-use crate::MSVC;
+//! `std::unordered_map` and its relatives. The libraries keep all elements in one list, in which those of a bucket
+//! are neighbors. A new one comes first, except for a new key of a multimap in libc++, which comes last. libstdc++ and
+//! libc++ put a new bucket in front of the list and Microsoft's STL at its end. More buckets mean inserting everything
+//! again in the order of the list, or in libc++ regrouping the list in place (`__hash_table`).
+use crate::{LIBRARY, Library};
+use std::collections::VecDeque;
 
 const PRIMES: [usize; 32] = [
     13,
@@ -70,27 +72,67 @@ impl<T: Copy> HashOrder<T> {
     /// Makes room for one more element, as every insertion does.
     pub fn count(&mut self) {
         self.len += 1;
-        if self.len > self.heads.len() {
-            let old: Vec<_> = self.nodes().collect();
-            let size = match self.heads.len() {
-                0 if MSVC => 8,
-                n if MSVC && n < 512 => n * 8,
-                n if MSVC => n * 2,
-                n => PRIMES.into_iter().find(|&p| p > n).expect("the table exceeds the memory"),
-            };
-            self.heads = vec![NONE; size];
-            self.used.clear();
-            self.nodes.clear();
-            // The multimap of libstdc++ keeps neighbors that stay in one bucket in their order, even if their keys differ.
-            let keep = self.multi && !MSVC;
-            for run in old.chunk_by(|a, b| keep && a.1 % size == b.1 % size) {
-                for &(item, hash) in run.iter().rev() {
-                    self.push(item, hash)
-                }
+        if self.len <= self.heads.len() {
+            return;
+        }
+        let old: Vec<_> = self.nodes().collect();
+        let size = match (LIBRARY, self.heads.len()) {
+            (Library::Microsoft, 0) => 8,
+            (Library::Microsoft, n) if n < 512 => n * 8,
+            (Library::Microsoft, n) => n * 2,
+            (Library::Llvm, 0) => 2,
+            (Library::Llvm, n) => next_prime(2 * n + 1),
+            (Library::Gnu, n) => PRIMES.into_iter().find(|&p| p > n).expect("the table exceeds the memory"),
+        };
+        self.heads = vec![NONE; size];
+        self.used.clear();
+        self.nodes.clear();
+        if LIBRARY == Library::Llvm {
+            return self.regroup(old);
+        }
+        // The multimap of libstdc++ keeps neighbors that stay in one bucket in their order, even if their keys differ.
+        let keep = self.multi && LIBRARY == Library::Gnu;
+        for run in old.chunk_by(|a, b| keep && a.1 % size == b.1 % size) {
+            for &(item, hash) in run.iter().rev() {
+                self.prepend(item, hash)
             }
         }
     }
+    /// The rehash of libc++ walks the list. Buckets keep the order of their first elements. Elements stay while their
+    /// bucket is the last one of the list, and others move to the front of theirs.
+    fn regroup(&mut self, old: Vec<(T, usize)>) {
+        let size = self.heads.len();
+        let mut place = vec![NONE; size];
+        let mut buckets: Vec<VecDeque<(T, usize)>> = vec![];
+        let mut last = NONE;
+        for node in old {
+            let bucket = node.1 % size;
+            if bucket == last {
+                buckets[place[bucket]].push_back(node);
+            } else if place[bucket] == NONE {
+                place[bucket] = buckets.len();
+                buckets.push(VecDeque::from([node]));
+                last = bucket;
+            } else {
+                buckets[place[bucket]].push_front(node);
+            }
+        }
+        for &(item, hash) in buckets.iter().rev().flat_map(|b| b.iter().rev()) {
+            self.prepend(item, hash)
+        }
+    }
     fn push(&mut self, item: T, hash: usize) {
+        let mut i = self.heads[hash % self.heads.len()];
+        if i == NONE || !(self.multi && LIBRARY == Library::Llvm) {
+            return self.prepend(item, hash);
+        }
+        while self.nodes[i].2 != NONE {
+            i = self.nodes[i].2;
+        }
+        self.nodes[i].2 = self.nodes.len();
+        self.nodes.push((item, hash, NONE));
+    }
+    fn prepend(&mut self, item: T, hash: usize) {
         let bucket = hash % self.heads.len();
         let head = std::mem::replace(&mut self.heads[bucket], self.nodes.len());
         if head == NONE {
@@ -100,7 +142,7 @@ impl<T: Copy> HashOrder<T> {
     }
     fn nodes(&self) -> impl Iterator<Item = (T, usize)> + '_ {
         let n = self.used.len();
-        (0..n).map(move |i| self.used[if MSVC { i } else { n - 1 - i }]).flat_map(|bucket| {
+        (0..n).map(move |i| self.used[if LIBRARY == Library::Microsoft { i } else { n - 1 - i }]).flat_map(|bucket| {
             let node = |i: usize| self.nodes.get(i);
             std::iter::successors(node(self.heads[bucket]), move |n| node(n.2)).map(|n| (n.0, n.1))
         })
@@ -110,13 +152,23 @@ impl<T: Copy> HashOrder<T> {
     }
 }
 
+/// The smallest prime from the odd number `n`, as `__next_prime` of libc++ gives.
+fn next_prime(n: usize) -> usize {
+    (n..)
+        .step_by(2)
+        .find(|&p| (3..).step_by(2).take_while(|d| d * d <= p).all(|d| p % d != 0))
+        .expect("the table exceeds the memory")
+}
+
 #[test]
 fn every_element_is_visited_once_and_buckets_stay_together() {
     for n in [0, 1, 8, 9, 13, 14, 64, 65, 600, 5000] {
         let keys: Vec<usize> = (0..n).map(|i| i * 7919 % 100_003).collect();
         let mut order = crate::hash_order(keys.iter().copied(), |k| k);
-        let size = if !MSVC {
+        let size = if LIBRARY == Library::Gnu {
             PRIMES.into_iter().find(|&p| p >= n).unwrap()
+        } else if LIBRARY == Library::Llvm {
+            std::iter::successors(Some(2), |&p| Some(next_prime(2 * p + 1))).find(|&p| p >= n).unwrap()
         } else if n <= 512 {
             [8, 64, 512].into_iter().find(|&p| p >= n).unwrap()
         } else {
