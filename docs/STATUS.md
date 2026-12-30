@@ -507,8 +507,10 @@ Adding Orca String Hell offers the original threshold suggestion when one
 top wall is enabled and the threshold is positive. Yes sets the process
 threshold to absolute zero. No keeps it. Plug-in actions are not listed yet.
 Install Plugin opens the default OrcaCloud Plugin Hub. A custom cloud-agent
-URL is still unsupported. AMS sync and preset sync are missing from Speed
-Dial. Exporting objects into separate files replaces
+URL is still unsupported. Speed Dial opens the existing AMS mapping dialog
+from the selected LAN report. External spool handling, incomplete slot reports,
+the full printer initialization checks and cloud preset sync remain open.
+Exporting objects into separate files replaces
 slashes in their names, so that a project cannot write outside the chosen
 folder as it could in the original.
 

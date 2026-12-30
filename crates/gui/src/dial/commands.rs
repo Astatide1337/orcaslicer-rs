@@ -10,7 +10,7 @@ pub struct Command {
     files: &'static str,
 }
 /// Commands of the original whose function this program does not have yet. The list leaves them out.
-pub const MISSING: [&str; 2] = ["sync_ams", "sync_presets"];
+pub const MISSING: [&str; 1] = ["sync_presets"];
 pub fn catalogue() -> impl Iterator<Item = Command> {
     include_str!("commands.tsv").lines().map(|line| {
         let mut f = line.split('\t');
@@ -295,6 +295,7 @@ impl App {
             "open_youtube" => ctx.open_url(OpenUrl::new_tab("https://www.youtube.com/@OfficialOrcaSlicer/videos")),
             "open_plugins" => self.open_plugins(),
             "refresh_plugins" => self.refresh_plugins(),
+            "sync_ams" => self.sync_ams_from_dial(),
             "install_plugin" => crate::plugins::open_plugin_hub(ctx),
             "install_local_plugin" => self.install_local_plugin(),
             "help_migrate_filament_presets" => self.check_filament_migration(true),

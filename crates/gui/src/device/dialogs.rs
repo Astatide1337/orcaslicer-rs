@@ -37,6 +37,13 @@ impl Dialogs {
     }
 
     /// Settings of the printer model for its firmware.
+    pub(super) fn accepts_model(&self, source: &str) -> bool {
+        self.config
+            .as_ref()
+            .and_then(|c| c.base()["compatible_machine"].as_array())
+            .is_some_and(|ids| ids.iter().any(|id| id == source))
+    }
+
     pub fn settings(&self, s: &MachineStatus) -> serde_json::Value {
         let version = s.firmware.get("ota").map_or("", |m| &m.software_version);
         self.config.as_ref().map(|config| config.settings_for_firmware(version)).unwrap_or_default()

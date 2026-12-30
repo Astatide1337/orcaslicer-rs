@@ -16,6 +16,7 @@ mod share;
 #[derive(Default)]
 pub struct Tools {
     page: Option<Page>,
+    pub(super) sync_warning: Option<(&'static str, String)>,
     share: Option<share::Share>,
     error: String,
 }
@@ -353,6 +354,11 @@ impl App {
         if ui.button(self.tr("Sync filaments with AMS")).clicked() {
             ui.close();
             let trays = self.monitor.as_ref().map(|m| m.sync_trays()).unwrap_or_default();
+            self.open_ams_sync(trays);
+        }
+    }
+    pub(super) fn open_ams_sync(&mut self, trays: Vec<orca_device::Tray>) {
+        if let Some(b) = &self.settings.bundle {
             self.settings.profiles.tools.open(Page::Sync { slots: sync_slots(b, trays), mapping: true });
         }
     }
@@ -363,7 +369,7 @@ impl Tools {
         self.error.clear();
     }
     pub fn active(&self) -> bool {
-        self.page.is_some() || self.share.is_some()
+        self.page.is_some() || self.share.is_some() || self.sync_warning.is_some()
     }
 }
 impl Page {
@@ -681,6 +687,25 @@ impl Page {
 }
 impl App {
     pub fn preset_tools(&mut self, ctx: &Context) {
+        if let Some((title, message)) = self.settings.profiles.tools.sync_warning.take() {
+            let mut close = false;
+            Modal::new(Id::new("AMS sync warning")).show(ctx, |ui| {
+                ui.set_max_width(460.);
+                ui.heading(self.tr(title));
+                ui.label(&message);
+                ui.horizontal(|ui| {
+                    if ui.button(self.tr("Device Page")).clicked() {
+                        self.device(ctx);
+                        close = true;
+                    }
+                    close |= ui.button(self.tr("OK")).clicked() || ui.input(|i| i.key_pressed(Key::Escape));
+                });
+            });
+            if !close {
+                self.settings.profiles.tools.sync_warning = Some((title, message));
+            }
+            return;
+        }
         self.share_dialogs(ctx);
         let Some(mut page) = self.settings.profiles.tools.page.take() else { return };
         let mut close = false;

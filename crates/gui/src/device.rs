@@ -116,6 +116,18 @@ impl controls::Controls {
     }
 }
 impl Monitor {
+    // Plater::check_printer_initialized skips extruders with an unknown nozzle type.
+    fn missing_nozzle_flow(&self) -> bool {
+        let r = &self.device.status.readiness;
+        r.extruders
+            .iter()
+            .any(|e| r.nozzles.iter().any(|n| n.id == e.nozzle && !n.material.is_empty() && n.flow.is_none()))
+    }
+    // DevPrinterConfigUtil::is_printer_model_compatible
+    fn accepts_model(&self, source: &str) -> bool {
+        let target = &self.link.printer.dev_type;
+        source.is_empty() || target.is_empty() || source == target || self.dialogs.accepts_model(source)
+    }
     pub(super) fn sync_trays(&self) -> Vec<orca_device::Tray> {
         report_trays(&self.device.status)
     }
@@ -611,4 +623,47 @@ mod tests;
 pub enum MediaPacket {
     Frame(Vec<u8>),
     Reply { header: serde_json::Value, body: Vec<u8> },
+}
+
+impl App {
+    /// Sidebar::sync_ams_list checks the last printer report before opening the slot picker.
+    pub(super) fn sync_ams_from_dial(&mut self) {
+        let Some(monitor) = &self.monitor else {
+            self.notices.regular(self.tr("Connect a printer to synchronize the AMS filament list."));
+            return;
+        };
+        let trays = monitor.sync_trays();
+        let name = self.editor.scene.config.string("printer_model").unwrap_or_default();
+        let not_connected = || {
+            self.tr("Printer not connected. Please go to the device page to connect %s before syncing.")
+                .replace("%s", &name.replacen("Bambu Lab", "", 1))
+        };
+        let mut title = "Sync printer information";
+        let warning = if trays.is_empty() {
+            if monitor.device.status.received_status && !monitor.disconnected {
+                self.tr("%s is connected, but no filament system (AMS, CFS or other multi-material unit) was found on it, so there are no filaments to synchronize.").replace("%s",&monitor.link.printer.dev_name.replacen("Bambu Lab","",1))
+            } else {
+                not_connected()
+            }
+        } else if !trays.iter().any(|t| t.loaded || !t.filament.material.is_empty()) {
+            self.tr(if monitor.device.status.readiness.extruders.iter().any(|e|e.has_filament) {
+                "The filaments on the printer are all unknown types. Please go to the printer screen or software device page to set the filament type."
+            } else {
+                "There are no filaments on the printer. Please load the filaments on the printer first."
+            })
+        } else if monitor.missing_nozzle_flow() {
+            not_connected()
+        } else if let Some(source) = self.settings.bundle.as_ref().and_then(|b| {
+            b.vendors.values().flat_map(|v| v.models.values()).find(|m| m.name == name).map(|m| m.model_id.as_str())
+        }) && !monitor.accepts_model(source)
+        {
+            title = "Synchronize AMS Filament Information";
+            self.tr("The currently connected printer on the device page is not %s. Please switch to %s before syncing.")
+                .replace("%s", &name.replacen("Bambu Lab", "", 1))
+        } else {
+            self.open_ams_sync(trays);
+            return;
+        };
+        self.settings.profiles.tools.sync_warning = Some((title, warning));
+    }
 }
