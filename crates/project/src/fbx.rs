@@ -294,9 +294,13 @@ fn transform(parent: Matrix, node: &Node) -> Result<Transform> {
     Ok(Transform { mesh, children })
 }
 pub fn load_fbx(path: &Path) -> Result<Model> {
-    Ok(read_scene(path, false)?.0)
+    Ok(read_scene(path, false, None)?.0)
 }
-pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3]>)> {
+pub(super) fn read_scene(
+    path: &Path,
+    colors: bool,
+    preview: Option<&mut super::TextureSet>,
+) -> Result<(Model, Vec<[u8; 3]>)> {
     let mut data = vec![];
     std::fs::File::open(path)?.take((64 << 20) + 1).read_to_end(&mut data)?;
     if data.len() > 64 << 20 {
@@ -307,7 +311,7 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
     } else {
         ascii(std::str::from_utf8(&data).map_err(|_| bad())?)?
     };
-    import_scene(path, colors, children)
+    import_scene(path, colors, children, preview)
 }
 // FBXConverter::correctRootTransform stores right, up and forward as rows.
 // UnitScaleFactor is float metadata, so Assimp's Get<double> leaves scale at 1.
@@ -395,7 +399,12 @@ impl Diffuse {
     }
 }
 
-fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model, Vec<[u8; 3]>)> {
+fn import_scene(
+    path: &Path,
+    colors: bool,
+    children: Vec<Node>,
+    mut preview: Option<&mut super::TextureSet>,
+) -> Result<(Model, Vec<[u8; 3]>)> {
     let mut samples = vec![];
     let mut budget = 128usize << 20;
     let mut images = HashMap::new();
@@ -592,7 +601,11 @@ fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model
                 }
                 polygon::triangulate(&vertices[base..], mirror, &mut ear_budget, |triangle| {
                     if colors {
-                        samples.push(texture.map_or(solid, |t| t.sample(triangle.map(|i| uv[i]))));
+                        let uv = triangle.map(|i| uv[i]);
+                        if let (Some(set), Some(image)) = (preview.as_deref_mut(), texture) {
+                            set.record(image, samples.len(), uv);
+                        }
+                        samples.push(texture.map_or(solid, |t| t.sample(uv)));
                     }
                     faces.push(triangle.map(|i| base + i));
                 })?;
@@ -650,7 +663,7 @@ fn discarded_lines_count_against_the_instance_corner_limit() {
     for copies in [1, 1000] {
         let links = "    C: \"OO\",3,2\n".repeat(copies);
         let data = scene.replace("Connections: {", &format!("Connections: {{\n{links}"));
-        let result = import_scene(Path::new("lines.fbx"), false, ascii(&data).unwrap());
+        let result = import_scene(Path::new("lines.fbx"), false, ascii(&data).unwrap(), None);
         assert_eq!(result.is_ok(), copies == 1, "{copies} instances");
     }
 }
@@ -669,7 +682,7 @@ fn reject_invalid_scene_axis_and_unfinished_arrays() {
         let global =
             format!("GlobalSettings: {{\nProperties70: {{\nP: \"UpAxis\", \"int\", \"Integer\", \"\",{axis}\n}}\n}}\n");
         let nodes = ascii(&(global + source)).unwrap();
-        assert!(import_scene(Path::new("axis.fbx"), false, nodes).is_err());
+        assert!(import_scene(Path::new("axis.fbx"), false, nodes, None).is_err());
     }
     assert!(ascii(&format!("{source}\na: 1,\n")).is_err());
 }

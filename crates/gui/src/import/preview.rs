@@ -64,6 +64,8 @@ struct Scene {
     group: gpu::BindGroup,
     clear: gpu::RenderPipeline,
     draw: gpu::RenderPipeline,
+    textured: gpu::RenderPipeline,
+    layers: Vec<(gpu::BindGroup, gpu::Buffer, u32)>,
 }
 
 impl Scene {
@@ -99,10 +101,39 @@ impl Scene {
             bind_group_layouts: &[&layout],
             push_constant_ranges: &[],
         });
-        let make = |vertex, fragment, buffers: &[gpu::VertexBufferLayout<'_>], depth_compare| {
+        let binding = |binding, ty| gpu::BindGroupLayoutEntry {
+            binding,
+            ty,
+            visibility: gpu::ShaderStages::FRAGMENT,
+            count: None,
+        };
+        let image_layout = device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[
+                binding(
+                    0,
+                    gpu::BindingType::Texture {
+                        sample_type: gpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: gpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                binding(1, gpu::BindingType::Sampler(gpu::SamplerBindingType::Filtering)),
+            ],
+        });
+        let image_pipeline = device.create_pipeline_layout(&gpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[&layout, &image_layout],
+            push_constant_ranges: &[],
+        });
+        let make = |pipeline: &gpu::PipelineLayout,
+                    vertex,
+                    fragment,
+                    buffers: &[gpu::VertexBufferLayout<'_>],
+                    depth_compare| {
             device.create_render_pipeline(&gpu::RenderPipelineDescriptor {
                 label: Some("Import Model"),
-                layout: Some(&pipeline),
+                layout: Some(pipeline),
                 vertex: gpu::VertexState {
                     module: &shader,
                     entry_point: Some(vertex),
@@ -128,8 +159,9 @@ impl Scene {
                 cache: None,
             })
         };
-        let clear = make("background", "clear", &[], gpu::CompareFunction::Always);
+        let clear = make(&pipeline, "background", "clear", &[], gpu::CompareFunction::Always);
         let draw = make(
+            &pipeline,
             "model",
             "shade",
             &[gpu::VertexBufferLayout {
@@ -139,6 +171,26 @@ impl Scene {
             }],
             gpu::CompareFunction::Less,
         );
+        let textured = make(
+            &image_pipeline,
+            "original",
+            "textured",
+            &[gpu::VertexBufferLayout {
+                array_stride: 20,
+                step_mode: gpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x2],
+            }],
+            gpu::CompareFunction::Less,
+        );
+        let sampler = device.create_sampler(&gpu::SamplerDescriptor {
+            address_mode_u: gpu::AddressMode::Repeat,
+            address_mode_v: gpu::AddressMode::Repeat,
+            min_filter: gpu::FilterMode::Linear,
+            mag_filter: gpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let mut layers = vec![];
+        let mut image_budget = 128usize << 20;
         let mut vertices = vec![];
         let mut lo = Vec3::splat(f32::INFINITY);
         let mut hi = -lo;
@@ -157,19 +209,84 @@ impl Scene {
             let volume = &paint.model.objects[source.object].volumes[0];
             let original = mode == Mode::Original;
             let mesh = if original { &*volume.mesh } else { assigned.mesh.as_ref().unwrap_or(&volume.mesh) };
-            for (i, tri) in mesh.indices().iter().enumerate() {
-                for &index in tri {
-                    let p = centered(Vec3::from(mesh.vertices()[index]), center);
-                    let [r, g, b] = if original {
-                        source.samples.get(if source.vertex { index } else { i })
-                    } else {
-                        assigned.labels.get(i).and_then(|&slot| palette.get(slot))
+            let mut mapped = vec![];
+            if original && !source.textures.layers().is_empty() {
+                mapped.resize(mesh.indices().len(), false);
+                for layer in source.textures.layers() {
+                    let (width, height) = layer.size();
+                    // Oversized images keep the bounded face-color preview.
+                    let limit = device.limits().max_texture_dimension_2d as usize;
+                    if width.max(height) > limit || width * height > image_budget / 4 {
+                        continue;
                     }
-                    .copied()
-                    .unwrap_or([178; 3]);
-                    data.push([p.x, p.y, p.z, f32::from_ne_bytes([r, g, b, 0])]);
+                    image_budget -= width * height * 4;
+                    let texture = device.create_texture_with_data(
+                        &rs.queue,
+                        &gpu::TextureDescriptor {
+                            label: Some("Original texture"),
+                            size: gpu::Extent3d {
+                                width: width as u32,
+                                height: height as u32,
+                                depth_or_array_layers: 1,
+                            },
+                            mip_level_count: 1,
+                            sample_count: 1,
+                            dimension: gpu::TextureDimension::D2,
+                            format: gpu::TextureFormat::Rgba8Unorm,
+                            usage: gpu::TextureUsages::TEXTURE_BINDING,
+                            view_formats: &[],
+                        },
+                        gpu::util::TextureDataOrder::LayerMajor,
+                        bytemuck::cast_slice(&layer.rgba()),
+                    );
+                    let view = texture.create_view(&Default::default());
+                    let binding = device.create_bind_group(&gpu::BindGroupDescriptor {
+                        label: None,
+                        layout: &image_layout,
+                        entries: &[
+                            gpu::BindGroupEntry { binding: 0, resource: gpu::BindingResource::TextureView(&view) },
+                            gpu::BindGroupEntry { binding: 1, resource: gpu::BindingResource::Sampler(&sampler) },
+                        ],
+                    });
+                    for faces in layer.faces.chunks(500_000) {
+                        let mut coords = Vec::with_capacity(faces.len() * 3);
+                        for &(face, uv) in faces {
+                            let Some(tri) = mesh.indices().get(face) else { continue };
+                            mapped[face] = true;
+                            for (&id, [u, v]) in tri.iter().zip(uv) {
+                                let p = centered(Vec3::from(mesh.vertices()[id]), center);
+                                coords.push([p.x, p.y, p.z, u, v]);
+                            }
+                        }
+                        if !coords.is_empty() {
+                            layers.push((
+                                binding.clone(),
+                                device.create_buffer_init(&gpu::util::BufferInitDescriptor {
+                                    label: Some("Original texture coordinates"),
+                                    contents: bytemuck::cast_slice(&coords),
+                                    usage: gpu::BufferUsages::VERTEX,
+                                }),
+                                coords.len() as u32,
+                            ));
+                        }
+                    }
                 }
-                if data.len() >= 3_000_000 || i + 1 == mesh.indices().len() {
+            }
+            for (i, tri) in mesh.indices().iter().enumerate() {
+                if !mapped.get(i).copied().unwrap_or(false) {
+                    for &index in tri {
+                        let p = centered(Vec3::from(mesh.vertices()[index]), center);
+                        let [r, g, b] = if original {
+                            source.samples.get(if source.vertex { index } else { i })
+                        } else {
+                            assigned.labels.get(i).and_then(|&slot| palette.get(slot))
+                        }
+                        .copied()
+                        .unwrap_or([178; 3]);
+                        data.push([p.x, p.y, p.z, f32::from_ne_bytes([r, g, b, 0])]);
+                    }
+                }
+                if data.len() >= 3_000_000 || (!data.is_empty() && i + 1 == mesh.indices().len()) {
                     vertices.push((
                         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                             label: Some("Import faces"),
@@ -184,7 +301,7 @@ impl Scene {
         }
         let radius = (hi - lo).length() * 0.5;
         let radius = if radius < 1e-6 { 1. } else { radius };
-        Self { mode, palette, radius, vertices, uniform, group, clear, draw }
+        Self { mode, palette, radius, vertices, uniform, group, clear, draw, textured, layers }
     }
 }
 
@@ -195,6 +312,14 @@ impl CallbackTrait for Draw {
         pass.set_bind_group(0, &scene.group, &[]);
         pass.set_pipeline(&scene.clear);
         pass.draw(0..3, 0..1);
+        if !scene.layers.is_empty() {
+            pass.set_pipeline(&scene.textured);
+            for (binding, buffer, count) in &scene.layers {
+                pass.set_bind_group(1, binding, &[]);
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                pass.draw(0..*count, 0..1);
+            }
+        }
         pass.set_pipeline(&scene.draw);
         for (buffer, n) in &scene.vertices {
             pass.set_vertex_buffer(0, buffer.slice(..));

@@ -5,6 +5,7 @@ use orca_project::color::{self, Rgb};
 use std::io;
 
 pub struct Source {
+    pub textures: orca_project::TextureSet,
     pub object: usize,
     pub samples: Vec<Rgb>,
     pub vertex: bool,

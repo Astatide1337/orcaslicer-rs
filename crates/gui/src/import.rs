@@ -172,6 +172,7 @@ impl Batch {
 fn read(path: &Path, step: StepOptions, object: usize, archive: bool) -> io::Result<(Model, Option<Source>)> {
     let mut model = Model::default();
     let mut painted = None;
+    let mut textures = project::TextureSet::default();
     match ext(path).as_str() {
         "stl" => project::load_stl(&mut model, path, None, 80)?,
         "oltp" => project::load_stl(&mut model, path, None, 256)?,
@@ -181,10 +182,10 @@ fn read(path: &Path, step: StepOptions, object: usize, archive: bool) -> io::Res
         "svg" => model = project::load_svg_exact(path)?,
         "stp" | "step" => model = project::load_step_with_options(path, step)?,
         "fbx" | "glb" | "gltf" => {
-            let (scene, samples) = project::load_scene_samples(path)?;
+            let (scene, samples) = project::load_textured_scene(path, Some(&mut textures))?;
             model = scene;
             if !samples.is_empty() {
-                painted = Some(Source { object, samples, vertex: false });
+                painted = Some(Source { textures, object, samples, vertex: false });
             }
         }
         "obj" => {
@@ -216,13 +217,19 @@ fn read(path: &Path, step: StepOptions, object: usize, archive: bool) -> io::Res
                 if archive && info.materials.values().any(|m| !local(Path::new(&m.map_kd))) {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
-                info.face_colors = rgba(project::obj_texture_colors(&info, dir, obj.volumes[0].mesh.indices().len())?);
+                info.face_colors = rgba(project::obj_texture_samples(
+                    &info,
+                    dir,
+                    obj.volumes[0].mesh.indices().len(),
+                    Some(&mut textures),
+                )?);
                 info.pngs.clear();
             }
             let vertex = !info.vertex_colors.is_empty();
             let input = if vertex { info.vertex_colors } else { info.face_colors };
             if !input.is_empty() {
                 painted = Some(Source {
+                    textures,
                     object,
                     vertex,
                     samples: input.into_iter().map(|c| [0, 1, 2].map(|k| (c[k] * 255.) as u8)).collect(),
