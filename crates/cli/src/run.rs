@@ -45,8 +45,11 @@ impl Run {
             return;
         }
         let path = self.text("logfile");
-        if let Ok(mut file) = std::fs::File::create_new(if path.is_empty() { "00000.log" } else { path }) {
-            let _ = writeln!(file, "{message}");
+        if std::fs::File::create_new(if path.is_empty() { "00000.log" } else { path })
+            .and_then(|mut file| writeln!(file, "{message}"))
+            .is_err()
+        {
+            eprintln!("{message}");
         }
     }
 

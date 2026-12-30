@@ -77,9 +77,19 @@ pub struct Plane {
     outline: Vec<Vec3d>,
 }
 
+fn instance_normal(instance: Transformation, normal: Vec3d) -> Vec3d {
+    let m = instance.block_inverse();
+    // Match Eigen's reduction order in the last row. A one-bit difference
+    // here changes the reported center when inspecting a rotated face.
+    let matrix = Transformation::from_linear(std::array::from_fn(|i| [m[0][i], m[1][i], m[2][i]]));
+    let mut transformed = [normal];
+    matrix.transform_points(&mut transformed);
+    transformed[0]
+}
+
 fn plane(normal: Vec3d, mut points: Vec<Vec3d>, instance: Transformation) -> Option<Plane> {
-    let (m, inverse) = (instance.block_inverse(), instance.inverse());
-    let frame = flatten(std::array::from_fn(|i| dot([m[0][i], m[1][i], m[2][i]], normal)));
+    let inverse = instance.inverse();
+    let frame = flatten(instance_normal(instance, normal));
     frame.transform_points(&mut points);
     let [x, y, _] = BoundingBoxf3::from_points(&points)?.size();
     let sf = (1. / x.max(y)) as f32 as f64;
@@ -236,8 +246,7 @@ impl Plane {
 pub fn lay_on_face(obj: &mut ModelObject, index: usize, normal: Vec3d) -> Result<(), &'static str> {
     let instance = obj.instances.get_mut(index).ok_or("missing instance")?;
     let t = instance.matrix(true);
-    let m = t.block_inverse();
-    let n = unit(std::array::from_fn(|i| dot([m[0][i], m[1][i], m[2][i]], normal)));
+    let n = unit(instance_normal(t, normal));
     if n.iter().any(|a| !a.is_finite()) {
         return Err("invalid face normal");
     }
@@ -253,4 +262,20 @@ pub fn lay_on_face(obj: &mut ModelObject, index: usize, normal: Vec3d) -> Result
     let bottom = obj.instance_bounding_box(&obj.instances[index], false).min[2];
     obj.instances[index].transform.matrix[2][3] -= bottom;
     Ok(())
+}
+
+#[test]
+fn rotated_face_normal_matches_eigen() {
+    // extruder_idler.obj after --ground-face-normal 1,3,-2, then --inspect-mesh.
+    let instance = Transformation {
+        matrix: [
+            [0.9943678294812781, 0.05416113823491697, -0.09109989460910461, 0.0],
+            [0.05416113823491697, 0.47916546824163153, 0.8760519534536044, 0.0],
+            [0.09109989460910461, -0.8760519534536044, 0.47353329772290964, 0.0],
+        ],
+    };
+    assert_eq!(
+        instance_normal(instance, [-0.06125745549798012, 0.9459706544876099, -0.31841325759887695])[2],
+        -0.9850792674230336
+    );
 }

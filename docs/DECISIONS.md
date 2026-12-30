@@ -184,7 +184,8 @@ Device follow-up seed 72109 checked HMS language fallback, storage state, two Se
 The three face placement switches write invalid parameter errors to the CLI
 log. The reference truncates `00000.log` in the working directory by default.
 To avoid overwriting unrelated data or following a pre-existing symlink,
-Rust only creates a new file. An existing log is left unchanged. Full debug
+Rust only creates a new file. If creation or writing fails, the diagnostic goes
+to stderr and existing logs remain unchanged. Full debug
 logging and Boost.Log filename patterns remain open.
 
 OrcaSlicer.cpp consumes typed warnings before export. A precise seam warning from export therefore appears on the next plate, where strict mode can stop the run. A collision reported during export also reaches the next plate's warning message. The CLI only stops on critical warnings for empty layers or G-code overlap.
