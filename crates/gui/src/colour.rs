@@ -300,7 +300,6 @@ impl Picker {
             ui.allocate_space(vec2(23., 23.));
         }
         let color = if self.multi { &mut self.gradient[self.active] } else { &mut self.solid };
-        let before = *color;
         ui.horizontal(|ui| {
             ui.label("#");
             let mut draft = self.draft.take().unwrap_or_else(|| hex(*color, true)[1..].into());
@@ -334,9 +333,6 @@ impl Picker {
             if ui.add(Slider::new(&mut values[i], 0.0..=max).text(*label)).changed() {
                 *color = rgb(values, color[3]);
             }
-        }
-        if before != *color && !self.valid_hex() {
-            self.draft = None;
         }
         save
     }

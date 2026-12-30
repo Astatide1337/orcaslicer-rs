@@ -1116,12 +1116,15 @@ def drive():
                 side(29, 349)
                 flush(.6)
                 click(654, 264)  # solid
-                click(354, 310)  # first palette entry
+                click(690, 343)
+                select_all()
+                for digit in '654321':
+                    key(digit)
                 click(852, 288)  # save current preview
                 def history():
                     return json.loads(json.loads(config.read_text())['color_picker']['favorites'])
                 saved = history()
-                if len(saved) != 2 or saved[0]['type'] != 'solid' or saved[1] != favorite:
+                if saved != [{'type': 'solid', 'colors': ['#654321FF']}, favorite]:
                     raise RuntimeError(('Saving the current preview did not prepend a solid', saved))
                 click(692, 288)  # restore opening gradient
                 click(852, 288)
@@ -1135,6 +1138,10 @@ def drive():
                 click(852, 288)
                 if history() != promoted:
                     raise RuntimeError('Incomplete hex saved a stale colour')
+                drag((779, 343), (708, 343))  # editing opacity must keep incomplete hex invalid
+                click(852, 288)
+                if history() != promoted:
+                    raise RuntimeError('Changing opacity discarded invalid hex')
                 click(352, 580)  # incomplete hex must block OK
                 capture('invalid_hex')
                 click(692, 288)
