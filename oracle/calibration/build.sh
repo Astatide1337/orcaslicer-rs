@@ -73,6 +73,14 @@ FLOW
         // Optional moved-handle regression. The original five arguments keep the default placement.
         if (argc == 7 && std::string(argv[6]) == "--move-pattern")
             obj->translate_instances(Vec3d(7.,-4.,0.));
+        if (argc == 7 && std::string(argv[6]) == "--edit-pattern") {
+            c.set_deserialize_strict("initial_layer_speed", "22");
+            c.set_deserialize_strict("wall_loops", "2");
+            c.set_deserialize_strict("initial_layer_line_width", "120%");
+            c.set_deserialize_strict("line_width", "0.65");
+            obj->config.set_key_value("outer_wall_speed", new ConfigOptionFloatsNullable(1, 75.));
+            obj->volumes.front()->config.set_key_value("outer_wall_speed", new ConfigOptionFloatsNullable(1, 65.));
+        }
         auto next = pa_pattern.generate_custom_gcodes(c,false,*obj,Vec3d::Zero());
         if (info.gcodes.empty()) info=std::move(next);
         else for(size_t i=0;i<info.gcodes.size();++i) info.gcodes[i].extra+=next.gcodes[i].extra;

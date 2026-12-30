@@ -52,8 +52,19 @@ impl<'a> Drawing<'a> {
         self.extrude([x, y], e * distance, label);
     }
     pub fn number(&mut self, [x, y]: [f64; 2], value: f64, width: f64, e: f64, vertical: Option<usize>) {
+        self.number_at_speed([x, y], value, width, e, vertical, if vertical.is_some() { 30. } else { 3600. });
+    }
+    pub(crate) fn number_at_speed(
+        &mut self,
+        [x, y]: [f64; 2],
+        value: f64,
+        width: f64,
+        e: f64,
+        vertical: Option<usize>,
+        speed: f64,
+    ) {
         let len = vertical.unwrap_or(5);
-        self.speed(if vertical.is_some() { 30. } else { 3600. });
+        self.speed(speed);
         let digits = format_g(value, if value >= 1000. { len } else { len - 1 });
         for (i, ch) in digits.chars().take(len).enumerate() {
             let step = i as f64 * 3.;
@@ -137,18 +148,27 @@ impl<'a> Drawing<'a> {
         let inset = spacing * (perimeters - 1) as f64 + width * (1. - 1. / 3.);
         let (x0, x1, y0, y1) = (left + inset, left + length - inset, bottom + inset, bottom + height - inset);
         let (nx, ny) = (((x1 - x0) / d).floor() as i32, ((y1 - y0) / d).floor() as i32);
-        let (rx, ry) = ((x1 - x0) % d, (y1 - y0) % d);
+        let (mut rx, mut ry) = ((x1 - x0) % d, (y1 - y0) % d);
         (x, y) = (x0, y0);
         self.travel([x, y], "Move to fill start");
-        for i in 0..nx + ny + i32::from(rx + ry >= d) {
+        // Crossing the short side can consume its remainder, changing the
+        // loop bound in CalibPressureAdvance::draw_box.
+        let mut i = 0;
+        while i < nx + ny + i32::from(rx + ry >= d) {
             let up = i % 2 == 0;
             let right = if up { i < nx } else { i >= ny };
             if right {
                 x += if i == ny && !up { d - ry } else { d };
+                if i == ny && !up && ny < nx {
+                    ry = 0.;
+                }
                 y = if up { y0 } else { y1 };
                 self.travel([x, y], "Fill: Step right");
             } else {
                 y += if i == nx && up { d - rx } else { d };
+                if i == nx && up && nx < ny {
+                    rx = 0.;
+                }
                 x = if up { x1 } else { x0 };
                 self.travel([x, y], "Fill: Step up");
             }
@@ -168,6 +188,7 @@ impl<'a> Drawing<'a> {
                 y = y0;
             }
             self.line([x, y], e, v, if up { "Fill: Print up/left" } else { "Fill: Print down/right" });
+            i += 1;
         }
     }
 }
