@@ -6,6 +6,27 @@ use std::{collections::HashMap, rc::Rc};
 type Matrix = [[f32; 4]; 4];
 const ID: Matrix = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]];
 
+/// An importer diagnostic that the command line records separately from
+/// the generic model-load error shown to the user.
+#[derive(Debug)]
+pub struct GltfDiagnostic(String);
+
+impl std::fmt::Display for GltfDiagnostic {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for GltfDiagnostic {}
+
+fn diagnostic(message: String) -> Error {
+    Error::new(io::ErrorKind::InvalidData, GltfDiagnostic(message))
+}
+
+fn member_error(group: &str, id: usize, obj: &Json, key: &str, expected: &str) -> Error {
+    let name = obj["name"].as_str().filter(|n| !n.is_empty()).map_or_else(String::new, |n| format!(" ({n})"));
+    diagnostic(format!(r#"Member "{key}" was not of type "{expected}" when reading {group}[{id}]{name}"#))
+}
+
 fn index(v: &Json) -> Result<usize> {
     usize::try_from(v.as_u64().ok_or_else(bad)?).map_err(|_| bad())
 }
@@ -96,7 +117,10 @@ fn parse(path: &Path, data: &[u8]) -> Result<(Json, Vec<u8>)> {
         let &(base, len) = ranges.get(index(&view["buffer"])?).ok_or_else(bad)?;
         let start = offset(view, "byteOffset")?;
         if start > len || index(&view["byteLength"])? > len - start {
-            return Err(bad());
+            // Assimp loads views on demand. Invalidate this view so a later
+            // access fails instead of crossing into another packed buffer.
+            *view = Json::Null;
+            continue;
         }
         view["byteOffset"] = Json::from(base + start);
         view["buffer"] = Json::from(0);
@@ -361,7 +385,12 @@ fn transform(node: &Json, parent: Matrix) -> Result<Matrix> {
 // for distinct transforms. Orca reads that resulting mesh array in order.
 fn world_meshes(doc: &Json) -> Result<Vec<(usize, Matrix)>> {
     use std::collections::HashSet;
-    let roots = doc["scenes"][offset(doc, "scene")?]["nodes"].as_array().ok_or_else(bad)?;
+    let scene_id = offset(doc, "scene")?;
+    let scene = &doc["scenes"][scene_id];
+    if scene.get("name").is_some_and(|v| !v.is_string()) {
+        return Err(member_error("scenes", scene_id, scene, "name", "string"));
+    }
+    let roots = scene["nodes"].as_array().ok_or_else(bad)?;
     if roots.len() > 100_000 {
         return Err(bad());
     }
@@ -441,6 +470,39 @@ fn has_primitive(mode: usize, positions: usize, ids: Option<&Accessor<'_>>) -> R
     }
     Ok(false)
 }
+// glTF2 Material::Read checks the field types even during geometry-only import.
+fn validate_material(mat: &Json, id: usize, transforms: bool) -> Result<()> {
+    let invalid = |key, expected| member_error("materials", id, mat, key, expected);
+    let pbr = &mat["pbrMetallicRoughness"];
+    if mat.get("pbrMetallicRoughness").is_some_and(|v| !v.is_object()) {
+        return Err(invalid("pbrMetallicRoughness", "object"));
+    }
+    for (channel, key) in [("normalTexture", "scale"), ("occlusionTexture", "strength")] {
+        if mat[channel].get(key).is_some_and(|v| !v.is_number()) {
+            return Err(invalid(key, "number"));
+        }
+    }
+    for info in [
+        &pbr["baseColorTexture"],
+        &pbr["metallicRoughnessTexture"],
+        &mat["normalTexture"],
+        &mat["occlusionTexture"],
+        &mat["emissiveTexture"],
+    ] {
+        for key in ["index", "texCoord"] {
+            if let Some(v) = info.get(key)
+                && v.as_u64().is_none_or(|n| u32::try_from(n).is_err())
+            {
+                return Err(invalid(key, "uint"));
+            }
+        }
+        if transforms && info["extensions"].get("KHR_texture_transform").is_some_and(|v| !v.is_object()) {
+            return Err(invalid("KHR_texture_transform", "object"));
+        }
+    }
+    Ok(())
+}
+
 pub fn load_gltf(path: &Path) -> Result<Model> {
     Ok(read_scene(path, false)?.0)
 }
@@ -461,6 +523,8 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
     for id in 0..skins {
         validate_skin(&doc, &bin, id, &mut sparse)?;
     }
+    let transforms = doc["extensionsUsed"].as_array().is_some_and(|a| a.iter().any(|v| v == "KHR_texture_transform"));
+    let mut remap = Vec::<u32>::new();
     let mut checked_meshes = std::collections::HashSet::new();
     let mut vertices = vec![];
     let mut faces = vec![];
@@ -472,7 +536,11 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
             + a[2] * (b[0] * c[1] - b[1] * c[0])
             < 0.;
         let first_instance = checked_meshes.insert(mesh);
-        for p in doc["meshes"][mesh]["primitives"].as_array().ok_or_else(bad)? {
+        let source = &doc["meshes"][mesh];
+        let primitives = source["primitives"]
+            .as_array()
+            .ok_or_else(|| member_error("meshes", mesh, source, "primitives", "array"))?;
+        for p in primitives {
             let mode = p.get("mode").map(index).transpose()?.unwrap_or(4);
             if mode > 6 {
                 return Err(bad());
@@ -481,9 +549,28 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
             // Mesh::Read resolves binding references before a node selects a
             // skin. Numbered set order was validated while parsing the source.
             if first_instance {
+                if let Some(mat) = p.get("material") {
+                    let id = index(mat)?;
+                    validate_material(&doc["materials"][id], id, transforms)?;
+                }
                 let attributes = p["attributes"].as_object().ok_or_else(bad)?;
                 for (name, id) in attributes {
-                    if let Some((kind @ ("JOINTS" | "WEIGHTS"), _)) = name.split_once('_') {
+                    // Mesh::Read resolves all recognized streams, including
+                    // attributes the static geometry path does not sample.
+                    let kind = name.split('_').next().unwrap_or_default();
+                    if matches!(
+                        kind,
+                        "POSITION" | "NORMAL" | "TANGENT" | "TEXCOORD" | "COLOR" | "JOINTS" | "JOINTMATRIX" | "WEIGHTS"
+                    ) && id.is_u64()
+                    {
+                        let a = &doc["accessors"][index(id)?];
+                        for source in [a, &a["sparse"]["indices"], &a["sparse"]["values"]] {
+                            if source.get("bufferView").is_some() {
+                                view_data(&doc, &bin, source)?;
+                            }
+                        }
+                    }
+                    if matches!(kind, "JOINTS" | "WEIGHTS") {
                         Accessor::new(&doc, &bin, id, kind, &mut sparse)?;
                     }
                 }
@@ -553,6 +640,27 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
                         .filter(|a| a.count == pos.count);
                 }
             }
+            // glTF2Importer remaps each valid index on first encounter,
+            // including indices belonging to faces later dropped as invalid.
+            // Entries from previous primitives are always below this base.
+            let base = vertices.len();
+            if remap.len() < pos.count {
+                remap.resize(pos.count, u32::MAX);
+            }
+            for k in 0..n {
+                let j = if let Some(ids) = &ids { ids.vertex(k)? } else { k };
+                if j >= pos.count || (remap[j] as usize >= base && remap[j] != u32::MAX) {
+                    continue;
+                }
+                let b = pos.at(j)?;
+                let [x, y, z] = [0, 4, 8].map(|k| f32::from_le_bytes([b[k], b[k + 1], b[k + 2], b[k + 3]]));
+                let point = apply([x, y, z]);
+                if !point.iter().all(|v| v.is_finite()) {
+                    return Err(bad());
+                }
+                remap[j] = vertices.len() as u32;
+                vertices.push(point);
+            }
             let before = faces.len();
             for i in 0..count {
                 let mut tri = match mode {
@@ -585,21 +693,16 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
                         }
                         samples.push(texture.map_or(solid, |t| t.sample(uv)));
                     }
-                    let b = pos.at(j)?;
-                    let [x, y, z] = [0, 4, 8].map(|k| f32::from_le_bytes([b[k], b[k + 1], b[k + 2], b[k + 3]]));
-                    let point = apply([x, y, z]);
-                    if !point.iter().all(|v| v.is_finite()) {
-                        return Err(bad());
-                    }
-                    let k = vertices.len();
-                    vertices.push(point);
-                    if corner == 2 {
-                        faces.push(if mirror { [k, k - 1, k - 2] } else { [k - 2, k - 1, k] })
-                    }
                 }
+                let mut face = tri.map(|j| remap[j] as usize);
+                if mirror {
+                    face.reverse();
+                }
+                faces.push(face);
             }
             if before == faces.len() {
-                return Err(bad());
+                let name = source["name"].as_str().unwrap_or_default();
+                return Err(diagnostic(format!(r#"Mesh "{name}" has no faces"#)));
             }
         }
     }
@@ -621,6 +724,24 @@ pub(super) fn import(path: &Path, vertices: Vec<[f32; 3]>, faces: Vec<[usize; 3]
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unused_invalid_view_cannot_read_the_next_packed_buffer() {
+        let data = serde_json::json!({
+            "asset":{"version":"2.0"},
+            "buffers":[
+                {"byteLength":3,"uri":"data:application/octet-stream;base64,AQID"},
+                {"byteLength":3,"uri":"data:application/octet-stream;base64,BAUG"}
+            ],
+            "bufferViews":[
+                {"buffer":0,"byteLength":4},
+                {"buffer":1,"byteLength":3}
+            ]
+        });
+        let (doc, bytes) = parse(Path::new("packed.gltf"), &serde_json::to_vec(&data).unwrap()).unwrap();
+        assert!(view_data(&doc, &bytes, &serde_json::json!({"bufferView":0})).is_err());
+        assert_eq!(view_data(&doc, &bytes, &serde_json::json!({"bufferView":1})).unwrap(), [4, 5, 6]);
+    }
+
     #[test]
     fn oversized_image_consumes_remaining_scene_budget() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/fixtures/external.gltf");

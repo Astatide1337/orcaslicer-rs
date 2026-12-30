@@ -16,7 +16,7 @@ use std::path::Path;
 /// `MAX_CLONEABLE_SIZE`
 const MAX_CLONES: i32 = 512;
 
-fn read(file: &str) -> std::result::Result<Model, String> {
+fn read(run: &Run, file: &str) -> std::result::Result<Model, String> {
     let lower = file.to_ascii_lowercase();
     let path = Path::new(file);
     let mut model = Model::default();
@@ -28,7 +28,17 @@ fn read(file: &str) -> std::result::Result<Model, String> {
             "amf" => model = orca_project::load_amf(path).map_err(|_| failed)?.0.model,
             "drc" => orca_project::load_drc(&mut model, path).map_err(|_| failed)?,
             "fbx" => model = orca_project::load_fbx(path).map_err(|_| failed)?,
-            _ => model = orca_project::load_gltf(path).map_err(|_| failed)?,
+            _ => {
+                model = orca_project::load_gltf(path).map_err(|error| {
+                    if let Some(detail) = error.get_ref().and_then(|e| e.downcast_ref::<orca_project::GltfDiagnostic>())
+                    {
+                        let message = format!("Assimp failed to import {file}: {detail}");
+                        run.log_error(&format!("AssimpImport: {message}"));
+                        run.log_error(&format!("Assimp: failed to load model: {message}, path={file}"));
+                    }
+                    "The file format is incompatible and cannot be parsed."
+                })?
+            }
         }
         if model.objects.is_empty() {
             return Err("The supplied file couldn't be read because it's empty.".into());
@@ -86,7 +96,7 @@ pub fn load(run: &mut Run) -> Result<(Vec<Model>, Source)> {
             }
             (model, native)
         } else {
-            let model = read(file).map_err(|e| {
+            let model = read(run, file).map_err(|e| {
                 eprintln!("{file}: {e}");
                 DATA_FILE_ERROR
             })?;

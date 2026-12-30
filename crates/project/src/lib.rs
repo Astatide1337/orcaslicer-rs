@@ -45,7 +45,7 @@ fn scene_transform(m: [[f32; 4]; 4]) -> impl Fn([f32; 3]) -> [f32; 3] {
     }
 }
 
-pub use gltf::load_gltf;
+pub use gltf::{GltfDiagnostic, load_gltf};
 mod step;
 pub use step::{StepOptions, load_step, load_step_exact, load_step_with_options};
 mod fbx;
