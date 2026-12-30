@@ -1,4 +1,4 @@
-"""compare.py BUILD_DIR SEED COUNT [--extended | --presets PRESETS_ORACLE]
+"""compare.py BUILD_DIR SEED COUNT [--extended | --presets PRESETS_ORACLE | --multi-nozzle]
 Build PRESETS_ORACLE from oracle/presets/main.cpp with oracle/reference_program.sh.
 """
 import os
@@ -73,7 +73,7 @@ def compare(case, mode, request):
         model = next(root.glob(f"*/{modes[mode]}.drc"))
     codes = []
     for name, cmd in [("cpp", [work / "original", source, model]),
-                      ("rust", ["target/release/examples/calibration_replay", source])]:
+                      ("rust", [Path(os.environ.get("CARGO_TARGET_DIR", "target")) / "release/examples/calibration_replay", source])]:
         with (case / (name + ".log")).open("w") as log:
             result = subprocess.run([*cmd, case / name, case / (name + ".gcode"), root.parent],
                            stdout=log, stderr=log, timeout=120, env=dict(os.environ, TMPDIR=str(case)))
@@ -99,7 +99,36 @@ def cases(s):
         yield "preset", 3, "3 0 0.02 0.01 0 1 20 60 25 65 mzv\n" + config
         return
     rng = random.Random(s)
-    for mode, flow in [(m, None) for m in modes] + [(5, i) for i in range(4)]:
+    tests = [(m, None) for m in modes] + [(5, i) for i in range(4)]
+    if "--multi-nozzle" in sys.argv:
+        from profiles import nozzle_profiles
+        for printer, config, tools in nozzle_profiles(root.parent / "profiles"):
+            for mode, flow in tests:
+                header, body = generate(rng, mode, flow).split("\n", 1)
+                index = rng.randrange(tools) if mode in (2, 6, 8) else 0
+                options = dict(config)
+                variants = options["filament_extruder_variant"].split(";")
+                options["filament_max_volumetric_speed"] = ",".join(str(rng.randrange(9, 22)) for _ in variants)
+                options["filament_flow_ratio"] = ",".join(str(rng.choice([0.95, 1, 1.03])) for _ in variants)
+                if mode in (1, 6, 8):
+                    diameters = [0.4] + [rng.choice([0.4, 0.6]) for _ in range(tools - 1)]
+                    options["nozzle_diameter"] = ",".join(map(str, diameters))
+                    options["max_layer_height"] = ",".join(str(n * 0.8) for n in diameters)
+                if mode == 1:
+                    options["filament_map_mode"] = "Manual"
+                    options["filament_map"] = str(tools)
+                    options["filament_map_2"] = str(tools)
+                    if "extruder_nozzle_stats" in options:
+                        options.update({
+                            "filament_map_mode": "Nozzle Manual",
+                            "filament_map_2": "3",
+                            "filament_volume_map": "0",
+                            "filament_nozzle_map": "3",
+                        })
+                settings = "".join(f"{k}={v}\n" for k, v in options.items())
+                yield f"{printer}-{mode}-{flow}", mode, f"{header} {index}\n" + body + settings
+        return
+    for mode, flow in tests:
         yield str(mode) if flow is None else f"flow{flow}", mode, generate(rng, mode, flow)
     if "--extended" in sys.argv:
         body = generate(random.Random(s), 12).split("\n", 1)[1]

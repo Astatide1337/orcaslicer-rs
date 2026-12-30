@@ -368,7 +368,7 @@ impl App {
             return self.design.enabled;
         }
         if self.editor.scene.calibration.is_some()
-            && matches!(id, "slice_all" | "add_plate" | "import_model" | "import_zip" | "export_all_archive")
+            && matches!(id, "add_plate" | "import_model" | "import_zip" | "export_all_archive")
         {
             return false;
         }
@@ -477,7 +477,7 @@ impl App {
                     return;
                 }
                 self.preview.invalidate_slice();
-                if id == "slice_all" || self.editor.scene.calibration.is_some() {
+                if id == "slice_all" {
                     self.output = None;
                 } else if let Some((_, output)) = self.output.as_mut() {
                     output.invalidate_plate(self.editor.scene.current);
@@ -918,13 +918,13 @@ impl App {
                         Ok(mut output) => {
                             // Publish the paths to the project only after checking
                             // cancellation and the revision of the sliced scene.
-                            if let Some(pattern) = output.pattern.take() {
-                                let model = &mut self.editor.scene.model;
-                                model.plates_custom_gcodes.insert(0, pattern.clone());
-                                model.custom_gcode = pattern;
+                            let model = &mut self.editor.scene.model;
+                            let mut patterns = std::mem::take(&mut output.patterns);
+                            if let Some(pattern) = patterns.get(&self.editor.scene.current) {
+                                model.custom_gcode = pattern.clone();
                             }
+                            model.plates_custom_gcodes.append(&mut patterns);
                             if !output.all
-                                && self.editor.scene.calibration.is_none()
                                 && let Some(((revision, _), old)) = self.output.take()
                                 && revision == job.revision.0
                             {

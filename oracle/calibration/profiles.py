@@ -56,3 +56,55 @@ def merged(profiles, work, exe, seed):
     # Presets replay appends the binary representation to serialized options.
     bits = re.compile(r"(#[a-f0-9]{16})+$")
     return "".join(f"{k}={bits.sub('', v)}\n" for k, v in cfg.items())
+
+
+def nozzle_profiles(profiles):
+    """Use the shipped logical extruder and variant tables with randomized process settings."""
+    for vendor, name in (
+        ("BBL", "Bambu Lab H2D 0.4 nozzle"),
+        ("BBL", "Bambu Lab H2C 0.4 nozzle"),
+        ("BBL", "Bambu Lab X2D 0.4 nozzle"),
+        ("Prusa", "Prusa XL 5T 0.4 nozzle"),
+        ("Snapmaker", "Snapmaker J1 (0.4 nozzle)"),
+    ):
+        machine = profiles / vendor / "machine"
+        preset = {}
+        parent = name
+        while parent:
+            profile = json.loads((machine / (parent + ".json")).read_text(encoding="utf-8-sig"))
+            preset = profile | preset
+            parent = profile.get("inherits")
+        diameters = preset["nozzle_diameter"]
+        count = len(diameters)
+        drive = preset.get("extruder_type", ["Direct Drive"] * count)
+        volume = preset.get("default_nozzle_volume_type", ["Standard"] * count)
+        selected = [d + " " + v for d, v in zip(drive, volume)]
+        variant_lists = preset.get("extruder_variant_list", selected)
+        variants = [v.strip() for row in variant_lists for v in row.split(",")]
+        ids = [i for i, row in enumerate(variant_lists, 1) for _ in row.split(",")]
+        filament_variants = list(dict.fromkeys(variants))
+        options = {
+            "printer_model": preset["printer_model"],
+            "nozzle_diameter": ",".join(diameters),
+            "extruder_type": ",".join(drive),
+            "nozzle_volume_type": ",".join(volume),
+            "extruder_variant_list": ";".join(variant_lists),
+            "print_extruder_variant": ";".join(variants),
+            "print_extruder_id": ",".join(map(str, ids)),
+            "filament_extruder_variant": ";".join(filament_variants),
+            "filament_self_index": ",".join("1" for _ in filament_variants),
+            "max_layer_height": ",".join("0.34" for _ in diameters),
+            "outer_wall_speed": ",".join("60" for _ in variants),
+            "inner_wall_speed": ",".join("100" for _ in variants),
+            "internal_solid_infill_speed": ",".join("100" for _ in variants),
+            "top_surface_speed": ",".join("100" for _ in variants),
+        }
+        maximum = preset.get("extruder_max_nozzle_count", [])
+        if any(int(n) > 1 for n in maximum):
+            options.update({
+                "extruder_max_nozzle_count": ",".join(maximum),
+                "extruder_nozzle_stats": "Standard#1;Standard#2|High Flow#1",
+                "physical_extruder_map": ",".join(preset["physical_extruder_map"]),
+                "extruder_ams_count": "1#0|4#1;1#0|4#1",
+            })
+        yield preset["printer_model"].replace(" ", "_"), options, count
