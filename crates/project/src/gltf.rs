@@ -470,8 +470,104 @@ fn has_primitive(mode: usize, positions: usize, ids: Option<&Accessor<'_>>) -> R
     }
     Ok(false)
 }
+// LazyDict::Retrieve resolves references from active objects only.
+fn referenced<'a>(doc: &'a Json, section: &str, id: usize) -> Result<&'a Json> {
+    let values = doc.get(section).ok_or_else(|| diagnostic(format!(r#"GLTF: Missing section "{section}""#)))?;
+    let array = values.as_array().ok_or_else(|| diagnostic(format!(r#"GLTF: Field "{section}"  is not an array"#)))?;
+    let obj = array.get(id).ok_or_else(|| {
+        diagnostic(format!(r#"GLTF: Array index {id} is out of bounds ({}) for "{section}""#, array.len()))
+    })?;
+    if !obj.is_object() {
+        return Err(diagnostic(format!(r#"GLTF: Object at index {id} in array "{section}" is not a JSON object"#)));
+    }
+    Ok(obj)
+}
+
+// Assimp reads image descriptors even for geometry-only imports, but does
+// not require external pixels to be available at this point.
+fn validate_image(doc: &Json, id: usize, image: &Json) -> Result<()> {
+    if let Some(uri) = image.get("uri") {
+        return uri.as_str().map(|_| ()).ok_or_else(|| member_error("images", id, image, "uri", "string"));
+    }
+    let context = || {
+        let name = image["name"].as_str().filter(|n| !n.is_empty()).map_or_else(String::new, |n| format!(" ({n})"));
+        format!("images[{id}]{name}")
+    };
+    let view = image.get("bufferView").ok_or_else(|| {
+        diagnostic(format!("GLTF2: {} should have either a URI of a bufferView and mimetype", context()))
+    })?;
+    let view = view
+        .as_u64()
+        .and_then(|v| u32::try_from(v).ok())
+        .ok_or_else(|| member_error("images", id, image, "bufferView", "uint"))?;
+    referenced(doc, "bufferViews", view as usize)?;
+    if image.get("mimeType").is_some_and(|v| !v.is_string()) {
+        return Err(member_error("images", id, image, "mimeType", "string"));
+    }
+    if image["mimeType"].as_str().is_none_or(str::is_empty) {
+        return Err(diagnostic(format!(
+            "GLTF2: {} does not have a URI, so it must have a valid bufferView and mimetype",
+            context()
+        )));
+    }
+    Ok(())
+}
+
+fn image_source(doc: &Json, info: &Json) -> Result<Option<usize>> {
+    let Some(id) = info.get("index") else { return Ok(None) };
+    let id = index(id)?;
+    let texture = referenced(doc, "textures", id)?;
+    let mut image = None;
+    for (key, section) in [("source", "images"), ("sampler", "samplers")] {
+        if let Some(value) = texture.get(key) {
+            let target = value
+                .as_u64()
+                .and_then(|v| u32::try_from(v).ok())
+                .ok_or_else(|| member_error("textures", id, texture, key, "uint"))? as usize;
+            let obj = referenced(doc, section, target)?;
+            if key == "source" {
+                validate_image(doc, target, obj)?;
+                image = Some(target);
+            }
+        }
+    }
+    Ok(image)
+}
+
+fn scene_texture(
+    doc: &Json,
+    img: &Json,
+    bin: &[u8],
+    path: &Path,
+    budget: &mut usize,
+) -> Result<Option<super::texture::Texture>> {
+    if *budget == 0 {
+        return Ok(None);
+    }
+    let bytes = if let Some(uri) = img["uri"].as_str() {
+        if let Some(encoded) =
+            uri.strip_prefix("data:image/png;base64,").or_else(|| uri.strip_prefix("data:image/jpeg;base64,"))
+        {
+            let bytes = STANDARD.decode(encoded).map_err(|_| bad())?;
+            *budget = budget.checked_sub(bytes.len()).ok_or_else(bad)?;
+            bytes
+        } else {
+            let Ok(bytes) = external(path, uri, budget) else { return Ok(None) };
+            bytes
+        }
+    } else {
+        let view = &doc["bufferViews"][index(&img["bufferView"])?];
+        let i = offset(view, "byteOffset")?;
+        let len = index(&view["byteLength"])?;
+        *budget = budget.checked_sub(len).ok_or_else(bad)?;
+        bin.get(i..).and_then(|b| b.get(..len)).ok_or_else(bad)?.to_vec()
+    };
+    Ok(super::texture::Texture::scene(bytes, budget).ok())
+}
+
 // glTF2 Material::Read checks the field types even during geometry-only import.
-fn validate_material(mat: &Json, id: usize, transforms: bool) -> Result<()> {
+fn validate_material(doc: &Json, id: usize, transforms: bool) -> Result<()> {
+    let mat = referenced(doc, "materials", id)?;
     let invalid = |key, expected| member_error("materials", id, mat, key, expected);
     let pbr = &mat["pbrMetallicRoughness"];
     if mat.get("pbrMetallicRoughness").is_some_and(|v| !v.is_object()) {
@@ -499,6 +595,7 @@ fn validate_material(mat: &Json, id: usize, transforms: bool) -> Result<()> {
         if transforms && info["extensions"].get("KHR_texture_transform").is_some_and(|v| !v.is_object()) {
             return Err(invalid("KHR_texture_transform", "object"));
         }
+        image_source(doc, info)?;
     }
     Ok(())
 }
@@ -540,7 +637,7 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
         let primitives = source["primitives"]
             .as_array()
             .ok_or_else(|| member_error("meshes", mesh, source, "primitives", "array"))?;
-        for p in primitives {
+        for (primitive, p) in primitives.iter().enumerate() {
             let mode = p.get("mode").map(index).transpose()?.unwrap_or(4);
             if mode > 6 {
                 return Err(bad());
@@ -551,7 +648,7 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
             if first_instance {
                 if let Some(mat) = p.get("material") {
                     let id = index(mat)?;
-                    validate_material(&doc["materials"][id], id, transforms)?;
+                    validate_material(&doc, id, transforms)?;
                 }
                 let attributes = p["attributes"].as_object().ok_or_else(bad)?;
                 for (name, id) in attributes {
@@ -611,28 +708,11 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
                 let pbr = &doc["materials"][index(mat)?]["pbrMetallicRoughness"];
                 let base = array(&pbr["baseColorFactor"], [1.; 4])?;
                 solid = std::array::from_fn(|i| (255. * base[i]) as u8);
-                if let Some(info) = pbr.get("baseColorTexture") {
-                    let image = index(&doc["textures"][index(&info["index"])?]["source"])?;
+                if let Some(image) = image_source(&doc, &pbr["baseColorTexture"])? {
                     if let std::collections::hash_map::Entry::Vacant(e) = textures.entry(image) {
-                        let img = &doc["images"][image];
-                        let bytes = if let Some(uri) = img["uri"].as_str() {
-                            if let Some(encoded) = uri
-                                .strip_prefix("data:image/png;base64,")
-                                .or_else(|| uri.strip_prefix("data:image/jpeg;base64,"))
-                            {
-                                STANDARD.decode(encoded).map_err(|_| bad())?
-                            } else {
-                                external(path, uri, &mut budget)?
-                            }
-                        } else {
-                            let view = &doc["bufferViews"][index(&img["bufferView"])?];
-                            let i = offset(view, "byteOffset")?;
-                            let len = index(&view["byteLength"])?;
-                            bin.get(i..).and_then(|b| b.get(..len)).ok_or_else(bad)?.to_vec()
-                        };
-                        e.insert(super::texture::Texture::scene(bytes, &mut budget)?);
+                        e.insert(scene_texture(&doc, &doc["images"][image], &bin, path, &mut budget)?);
                     }
-                    texture = textures.get(&image);
+                    texture = textures.get(&image).and_then(Option::as_ref);
                     coords = p["attributes"]
                         .get("TEXCOORD_0")
                         .map(|id| Accessor::new(&doc, &bin, id, "VEC2", &mut sparse))
@@ -701,7 +781,14 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
                 faces.push(face);
             }
             if before == faces.len() {
-                let name = source["name"].as_str().unwrap_or_default();
+                let mut name = source["name"]
+                    .as_str()
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("meshes[{mesh}]"));
+                if primitives.len() > 1 {
+                    name.push_str(&format!("-{primitive}"));
+                }
                 return Err(diagnostic(format!(r#"Mesh "{name}" has no faces"#)));
             }
         }

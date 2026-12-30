@@ -46,6 +46,7 @@ FirstFit uses libstdc++ introsort. Its sequential comparison checks the area rat
 
 ## 6. Reference defects that are not reproduced
 
+- **Nonfinite glTF coordinates**. The pinned Assimp fixture `BoxWithInfinites.glb` reaches Orca with 12 faces and NaN values in both centered vertices and the source transform. Rust rejects nonfinite positions before mesh processing. They cannot safely be converted to integer slicing coordinates. This remains an observable difference in geometry, sampling and painting.
 - **glTF inverse bind matrices**. In the pinned Assimp source, `Skin::Read` makes the matrix accessor optional but `glTF2Importer.cpp` unconditionally dereferences it and indexes one matrix per joint. Rust accepts omitted matrices for static geometry and rejects arrays shorter than the joint list. These two cases are unit-tested without executing the potentially invalid reference memory accesses.
 
 - **FBX global axes**. The pinned `FBXConverter::correctRootTransform` indexes three-component vectors using file metadata. Rust rejects indices outside 0 through 2 before indexing. Negative and oversized indices are tested only on the Rust side.
