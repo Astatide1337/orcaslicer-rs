@@ -37,7 +37,15 @@ run() (
     export HOME=$PWD XDG_CONFIG_HOME=$PWD/.config TMPDIR=$PWD
     status=0
     local extra=() additional_models=()
+    local model="$ORCA_ROOT/reference/tests/data/20mm_cube.obj"
     case "$mode" in
+        archive) extra=(--export-3mf test.3mf) ;;
+        placed)
+            # The CLI has no --center switch. Supply a cube already on the bed.
+            awk '$1 == "v" { $2 += 110; $3 += 110 } { print }' "$model" >placed.obj
+            model=placed.obj
+            extra=(--arrange 0 --export-3mf test.3mf) ;;
+        combined) extra=(--assemble --export-3mf test.3mf); additional_models=("$ORCA_ROOT/reference/tests/data/20mm_cube.obj") ;;
         assemble) extra=(--assemble) ;;
         merged) extra=(--assemble); additional_models=("$ORCA_ROOT/reference/tests/data/20mm_cube.obj") ;;
         plugin) extra=(--slicing-pipeline-plugin Missing) ;;
@@ -48,7 +56,7 @@ run() (
     LD_PRELOAD="$work/clock.so" "$2" "${extra[@]}" --mstpp "$limit" --slice 0 --outputdir "$PWD" \
         --load-settings "$profiles/machine/Bambu Lab X1 Carbon 0.4 nozzle.json;$profiles/process/0.20mm Standard @BBL X1C.json" \
         --load-filaments "$profiles/filament/Bambu PLA Basic @BBL X1C.json" \
-        "$ORCA_ROOT/reference/tests/data/20mm_cube.obj" "${additional_models[@]}" >run.log 2>&1 || status=$?
+        "$model" "${additional_models[@]}" >run.log 2>&1 || status=$?
     if [[ $status != "$expected" ]]; then
         cat run.log >&2
         echo "$1 returned $status, expected $expected" >&2
@@ -63,6 +71,18 @@ compare() {
     for file in result.json plate_1.gcode; do
         cmp "$work/original-$mode-$limit/$file" "$work/rust-$mode-$limit/$file"
     done
+    if [[ $mode == archive || $mode == placed || $mode == combined ]]; then
+        python3 - "$work/original-$mode-$limit/test.3mf" "$work/rust-$mode-$limit/test.3mf" <<'PYTHON'
+import sys
+from zipfile import ZipFile
+with ZipFile(sys.argv[1]) as original, ZipFile(sys.argv[2]) as rust:
+    if original.namelist() != rust.namelist() or 'Metadata/plate_1.json' not in original.namelist():
+        sys.exit('Sliced project entry list differs or lacks first-layer metadata')
+    for a, b in zip(original.infolist(), rust.infolist()):
+        if original.read(a) != rust.read(b):
+            sys.exit('Sliced project payload differs: ' + a.filename)
+PYTHON
+    fi
     if [[ $mode == plugin ]]; then
         grep -Fxq "; slicing_pipeline_plugin = Missing" "$work/original-$mode-$limit/plate_1.gcode"
     fi
@@ -86,3 +106,7 @@ compare plugin 3 0
 # Compare the actual instance numbers, including every start and stop label.
 compare assemble 3 0
 compare merged 3 0
+# Check first-layer object IDs without renumbering or rewriting any payload.
+compare archive 3 0
+compare placed 3 0
+compare combined 3 0
