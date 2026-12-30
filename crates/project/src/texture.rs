@@ -119,8 +119,10 @@ impl Texture {
         self.pixels[(y * self.width + x) * self.channels + if self.channels < 3 { 0 } else { k }]
     }
     pub(super) fn sample(&self, uv: [[f32; 2]; 3]) -> [u8; 3] {
-        let axis = |values: [f32; 3], size: usize| {
-            let t = (values[0] + values[1] + values[2]) / 3.;
+        self.bilinear([0, 1].map(|i| (uv[0][i] + uv[1][i] + uv[2][i]) / 3.))
+    }
+    fn bilinear(&self, uv: [f32; 2]) -> [u8; 3] {
+        let axis = |t: f32, size: usize| {
             let x = (t - t.floor()) * (size - 1) as f32;
             let i = (x as usize).min(size - 1);
             (i, (i + 1).min(size - 1), x - i as f32)
@@ -128,8 +130,8 @@ impl Texture {
         // OpenCV applies EXIF before sampling. Map the four bilinear
         // neighbors back to storage instead of copying the rotated image.
         let (width, height) = self.size();
-        let (x0, x1, wx) = axis(uv.map(|v| v[0]), width);
-        let (y0, y1, wy) = axis(uv.map(|v| v[1]), height);
+        let (x0, x1, wx) = axis(uv[0], width);
+        let (y0, y1, wy) = axis(uv[1], height);
         std::array::from_fn(|k| {
             let at = |x: usize, y: usize| f32::from(self.pixel(x, y, k));
             let row = |y| at(x0, y) * (1. - wx) + at(x1, y) * wx;
@@ -138,7 +140,9 @@ impl Texture {
     }
 }
 
-/// Original UVs are only retained for interactive previews. Keep the
+mod oversample;
+
+/// UVs retained for interactive conversion and original previews. Keep the
 /// decoder's storage shared until the dialog closes.
 pub struct TextureSet {
     limit: usize,
