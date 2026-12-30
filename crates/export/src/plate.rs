@@ -7,7 +7,7 @@ use orca_brim as brim;
 use orca_config::enums::{self, DraftShield, SkirtType};
 use orca_config::static_config::PrintConfig;
 use orca_geometry::{PrintOrder as Order, *};
-use orca_slicer::print::{Error, LayerRegion, Print, PrintObject, PrintSettings, Result};
+use orca_slicer::print::{LayerRegion, Print, PrintObject, PrintSettings, Result};
 use orca_supports::{Annotations, Need};
 use orca_toolpath::{ExtrusionEntity, ExtrusionLoop, ExtrusionPath, ExtrusionRole, Flow, FlowRole};
 use std::collections::BTreeMap;
@@ -205,9 +205,9 @@ pub fn process_with_cache(
 ) -> Result<Plate> {
     let cached = |i: usize| loaded.get(i).copied().unwrap_or(false);
     let needs_slicing = |(i, o): &(usize, &mut PrintObject)| o.shared.is_none() && !cached(*i);
-    if !print.settings.config.slicing_pipeline_plugin.is_empty() {
-        return Err(Error::Unported("Slicing pipeline plugins"));
-    }
+    // Print::process dispatches only with an installed pipeline hook. The
+    // standalone CLI has no PluginManager. Preserve names for G-code metadata.
+    // The GUI validates capabilities before handing off its private snapshot.
     print.find_shared_objects();
     for (i, object) in print.objects.iter_mut().enumerate() {
         if cached(i) {

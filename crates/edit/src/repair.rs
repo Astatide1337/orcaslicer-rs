@@ -29,6 +29,14 @@ fn compact(mesh: &Mesh, faces: &mut [Face]) -> Vec<[f32; 3]> {
     points
 }
 
+fn root(ids: &mut [usize], mut i: usize) -> usize {
+    while i != ids[i] {
+        ids[i] = ids[ids[i]];
+        i = ids[i];
+    }
+    i
+}
+
 fn clean(mesh: &Mesh) -> Vec<Face> {
     let mut groups = HashMap::<Face, [Vec<usize>; 2]>::new();
     for (i, &f) in mesh.indices().iter().enumerate() {
@@ -42,9 +50,36 @@ fn clean(mesh: &Mesh) -> Vec<Face> {
         groups.entry(key).or_default()[odd as usize].push(i);
     }
     let mut keep = vec![false; mesh.indices().len()];
+    let mut cancelled = vec![];
     for pair in groups.values() {
         if pair[0].len() != pair[1].len() {
             keep[pair[usize::from(pair[1].len() > pair[0].len())][0]] = true;
+        } else {
+            cancelled.push(pair[0][0].min(pair[1][0]));
+        }
+    }
+    // Opposite windings cancel, except when that erases an entire
+    // vertex-connected region. Keep its first occurrence of each face.
+    if !cancelled.is_empty() {
+        let mut parent: Vec<_> = (0..mesh.vertices().len()).collect();
+        for &[a, b, c] in mesh.indices() {
+            if a == b || a == c || b == c {
+                continue;
+            }
+            for i in [b, c] {
+                let x = root(&mut parent, a);
+                let y = root(&mut parent, i);
+                parent[x.max(y)] = x.min(y);
+            }
+        }
+        let mut survives = vec![false; parent.len()];
+        for (face, &kept) in mesh.indices().iter().zip(&keep) {
+            if kept {
+                survives[root(&mut parent, face[0])] = true;
+            }
+        }
+        for i in cancelled {
+            keep[i] = !survives[root(&mut parent, mesh.indices()[i][0])];
         }
     }
     mesh.indices().iter().enumerate().filter_map(|(i, &f)| keep[i].then_some(f)).collect()
@@ -264,4 +299,24 @@ fn flat_shell_threshold_uses_the_whole_model_diagonal() {
     let (fixed, stats) = repair_mesh(&cube, |_, _| true).unwrap();
     assert_eq!(stats.removed_shells, 1);
     assert_eq!(fixed.indices().len(), 12);
+}
+
+#[test]
+fn two_sided_regions_keep_the_first_copy_unless_a_face_survives() {
+    let cube = orca_mesh::its_make_cube(20., 20., 20.);
+    let mut faces = cube.indices().to_vec();
+    faces.extend(cube.indices().iter().map(|&[a, b, c]| [a, c, b]));
+    let mut mesh = Mesh::new(cube.vertices().to_vec(), faces).unwrap();
+    assert_eq!(clean(&mesh), cube.indices());
+    let other =
+        Mesh::new(cube.vertices().iter().map(|&[x, y, z]| [x + 40., y, z]).collect(), cube.indices().to_vec()).unwrap();
+    mesh.merge(&other);
+    let (fixed, stats) = repair_mesh(&mesh, |_, _| true).unwrap();
+    assert_eq!(fixed.indices().len(), 24);
+    assert_eq!(stats.removed_triangles, 12);
+
+    // Adjacent cancelled groups all belong to the surviving triangle's region.
+    let patch =
+        Mesh::new(cube.vertices().to_vec(), vec![[0, 1, 2], [2, 1, 0], [2, 3, 4], [4, 3, 2], [4, 5, 6]]).unwrap();
+    assert_eq!(clean(&patch), [[4, 5, 6]]);
 }
