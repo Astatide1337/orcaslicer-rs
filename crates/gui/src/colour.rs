@@ -48,6 +48,22 @@ fn favorites(section: &Json) -> Option<Vec<Swatch>> {
     }
     Some(out)
 }
+// colorpicker.js keeps the file's 24-entry capacity on load, but saves only the visible slots.
+const FAVORITE_SLOTS: usize = 16;
+fn promote(list: &[Swatch], current: &[Rgba]) -> Vec<Swatch> {
+    std::iter::once(current.to_vec())
+        .chain(list.iter().filter(|s| s.as_slice() != current).cloned())
+        .take(FAVORITE_SLOTS)
+        .collect()
+}
+fn edit_hex(text: &str, alpha: u8) -> Option<Rgba> {
+    let digits = text.strip_prefix('#').unwrap_or(text);
+    let mut color = parse(&format!("#{digits}"))?;
+    if digits.len() == 6 {
+        color[3] = alpha;
+    }
+    Some(color)
+}
 fn save(d: &mut Desktop, list: &[Swatch]) -> orca_presets::Result<()> {
     let before = d.config.settings["color_picker"].clone();
     let values=list.iter().map(|swatch|json!({"type":if swatch.len()>1 {"gradient"}else{"solid"},"colors":swatch.iter().map(|c|hex(*c,false)).collect::<Vec<_>>() })).collect::<Vec<_>>();
@@ -222,7 +238,7 @@ impl Picker {
     fn colors(&self) -> &[Rgba] {
         if self.multi { &self.gradient } else { std::slice::from_ref(&self.solid) }
     }
-    fn edit(&mut self, ui: &mut Ui, cat: &Language) {
+    fn edit(&mut self, ui: &mut Ui, cat: &Language) -> bool {
         ui.horizontal(|ui| {
             if ui.selectable_value(&mut self.multi, false, cat.tr("Solid")).changed() {
                 self.draft = None;
@@ -234,7 +250,14 @@ impl Picker {
                 self.draft = None;
             }
         });
-        swatch(ui, self.colors(), vec2(286., 28.));
+        let save = ui
+            .horizontal(|ui| {
+                if swatch(ui, &self.original, vec2(139., 28.)).on_hover_text(cat.tr("Original color")).clicked() {
+                    self.choose(self.original.clone());
+                }
+                swatch(ui, self.colors(), vec2(139., 28.)).on_hover_text(cat.tr("Save current color")).clicked()
+            })
+            .inner;
         if self.multi {
             ui.horizontal(|ui| {
                 for (i, c) in self.gradient.iter().enumerate() {
@@ -272,21 +295,26 @@ impl Picker {
                     self.draft = None;
                 }
             });
+        } else {
+            // The hidden gradient controls still occupy their row in solid mode.
+            ui.allocate_space(vec2(23., 23.));
         }
         let color = if self.multi { &mut self.gradient[self.active] } else { &mut self.solid };
+        let before = *color;
         ui.horizontal(|ui| {
             ui.label("#");
             let mut draft = self.draft.take().unwrap_or_else(|| hex(*color, true)[1..].into());
             let r = ui.add(TextEdit::singleline(&mut draft).desired_width(90.).char_limit(9));
-            if r.has_focus() {
-                self.draft = Some(draft);
-            } else if r.lost_focus()
-                && let Some(mut next) = parse(&format!("#{}", draft.trim_start_matches('#')))
-            {
-                if draft.trim_start_matches('#').len() == 6 {
-                    next[3] = color[3];
+            if let Some(next) = edit_hex(&draft, color[3]) {
+                if r.changed() {
+                    *color = next;
                 }
-                *color = next;
+                if r.has_focus() {
+                    self.draft = Some(draft);
+                }
+            } else {
+                r.on_hover_text(cat.tr("Enter a complete hexadecimal color"));
+                self.draft = Some(draft);
             }
             let mut percent = f64::from(color[3]) * 100. / 255.;
             if ui
@@ -307,6 +335,13 @@ impl Picker {
                 *color = rgb(values, color[3]);
             }
         }
+        if before != *color && !self.valid_hex() {
+            self.draft = None;
+        }
+        save
+    }
+    fn valid_hex(&self) -> bool {
+        self.draft.as_deref().is_none_or(|text| edit_hex(text, 255).is_some())
     }
     pub fn show(
         &mut self,
@@ -320,6 +355,7 @@ impl Picker {
             return Err("Project changed while editing settings".into());
         }
         let mut confirm = false;
+        let mut save_current = false;
         let mut next = None;
         let mut update = None;
         let r = Modal::new(Id::new("filament-picker")).show(ctx, |ui| {
@@ -365,14 +401,15 @@ impl Picker {
                 });
                 ui.vertical(|ui| {
                     ui.set_width(305.);
-                    self.edit(ui, cat);
+                    save_current = self.edit(ui, cat);
                 });
             });
             if let Some(list) = &self.favorites {
                 ui.separator();
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(cat.tr("Favorites"));
-                    for (i, v) in list.iter().enumerate() {
+                    save_current |=
+                        ui.add_enabled(self.valid_hex(), Button::new(cat.tr("Save current color"))).clicked();
+                    for (i, v) in list.iter().take(FAVORITE_SLOTS).enumerate() {
                         let r = swatch(ui, v, vec2(22., 22.));
                         if r.clicked() {
                             next = Some(v.clone());
@@ -386,19 +423,22 @@ impl Picker {
                             }
                         });
                     }
-                    if ui
-                        .add_enabled(list.len() < 24 && !list.iter().any(|v| v == self.colors()), Button::new("+"))
-                        .on_hover_text(cat.tr("Add to favorites"))
-                        .clicked()
-                    {
-                        let mut new = list.clone();
-                        new.push(self.colors().to_vec());
-                        update = Some(new);
+                    for _ in list.len()..FAVORITE_SLOTS {
+                        let (rect, _) = ui.allocate_exact_size(vec2(22., 22.), Sense::hover());
+                        ui.painter().rect_stroke(
+                            rect,
+                            2.,
+                            ui.visuals().widgets.noninteractive.bg_stroke,
+                            StrokeKind::Inside,
+                        );
                     }
                 });
+                if save_current && self.valid_hex() {
+                    update = Some(promote(list, self.colors()));
+                }
             }
             ui.horizontal(|ui| {
-                confirm = ui.button(cat.tr("OK")).clicked();
+                confirm = ui.add_enabled(self.valid_hex(), Button::new(cat.tr("OK"))).clicked();
                 if ui.button(cat.tr("Cancel")).clicked() {
                     ui.close();
                 }
@@ -465,4 +505,33 @@ fn gradient_round_trip_through_native_project() -> orca_presets::Result<()> {
     reopened.load(&file)?;
     assert_eq!(initial(&reopened.scene.config, 0), (colors.to_vec(), false));
     Ok(())
+}
+
+#[test]
+fn saving_promotes_the_exact_selection_and_limits_the_visible_history() {
+    let gradient = vec![[1, 2, 3, 255], [4, 5, 6, 128]];
+    let mut list: Vec<Swatch> = (0..24).map(|i| vec![[i, 0, 0, 255]]).collect();
+    list[0] = gradient.iter().copied().rev().collect();
+    list[1] = vec![gradient[0], [4, 5, 6, 255]];
+    list[5] = gradient.clone();
+    list[7] = gradient.clone();
+    let mut expected = list[..17].to_vec();
+    expected.remove(7);
+    expected.remove(5);
+    expected.insert(0, gradient.clone());
+    assert_eq!(promote(&list, &gradient), expected);
+    assert_eq!(promote(&expected, &gradient), expected);
+    let new = [[1, 2, 3, 0]];
+    let saved = promote(&expected, &new);
+    assert_eq!(saved[0], new);
+    assert_eq!(saved[1..], expected[..15]);
+}
+
+#[test]
+fn hex_edits_preserve_opacity_and_reject_incomplete_input() {
+    assert_eq!(edit_hex("123456", 128), Some([18, 52, 86, 128]));
+    assert_eq!(edit_hex("#123456FF", 128), Some([18, 52, 86, 255]));
+    for invalid in ["", "ff00", "1234567", "##123456", "ABCDEFxx"] {
+        assert_eq!(edit_hex(invalid, 255), None);
+    }
 }
