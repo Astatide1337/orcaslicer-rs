@@ -193,7 +193,12 @@ pub(super) fn fill(border: &[(usize, usize)], faces: &[Face], points: &[[f32; 3]
     if planar(&ids, points, &mut table) {
         let mut out = Vec::new();
         emit(0, n - 1, &table, &ids, &mut out);
-        return Ok(out);
+        // A planar diagonal may already belong to the surrounding mesh.
+        // In that case use the search with existing edges excluded.
+        if out.iter().all(|f| (0..3).all(|i| !edges.contains_key(&(f[i], f[(i + 1) % 3])))) {
+            return Ok(out);
+        }
+        table.iter_mut().for_each(|row| row.fill(None));
     }
     for i in 0..n - 1 {
         table[i][i + 1] = Some(Patch::default());
