@@ -21,11 +21,6 @@ pub fn save_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 impl Scene {
-    /// Calibration currently produces a standalone toolpath without a sliced 3MF.
-    pub fn upload_as_3mf(&self) -> bool {
-        self.calibration.is_none() && self.config.bool("use_3mf").unwrap_or_default()
-    }
-
     pub fn project(&self) -> Result<Vec<u8>, String> {
         self.project_bytes(false)
     }
@@ -242,7 +237,7 @@ fn slice(
             if control.lock().unwrap().cancelled { Err("Slicing cancelled".to_owned()) } else { Ok(()) }
         };
         check()?;
-        let crate::calibration::Slice { filename, gcode, warnings, pattern, postprocess } =
+        let crate::calibration::Slice { archive, filename, gcode, warnings, pattern, postprocess } =
             crate::calibration::slice(scene, filename_base, |p, text| {
                 check()?;
                 tx.send(Event::Progress(1, p, text.into())).map_err(|e| e.to_string())
@@ -251,6 +246,7 @@ fn slice(
         for warning in postprocess {
             let _ = tx.send(Event::Issue(warning, Default::default(), true));
         }
+        save_new(&dir.path().join("sliced.gcode.3mf"), &archive)?;
         save_new(&dir.path().join("plate_1.gcode"), gcode.as_bytes())?;
         return Ok(Output {
             conflicts: vec![],
