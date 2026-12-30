@@ -170,6 +170,8 @@ const METHODS: &[&str] = &[
     "pattern",
     "sketch_begin",
     "sketch_add",
+    "sketch_mirror",
+    "sketch_offset",
     "sketch_commit",
     "sketch_cancel",
     "sketch_describe",
@@ -536,6 +538,9 @@ fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
         }
         _ => {}
     }
+    if method == "sketch_offset" && p.get("distance").is_none() {
+        return Err("sketch_offset needs 'distance'".into());
+    }
     let draft = app.design.draft.as_mut().ok_or("no sketch is open")?;
     let items = &mut draft.entities;
     let selection = &mut app.design.selection;
@@ -553,23 +558,65 @@ fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
             app.design.draft = None;
             Ok(json!({"ok":true,"features":d.recipe.features.len()}))
         }
-        "sketch_add" => {
-            let add = entities(p)?;
+        "sketch_add" | "sketch_mirror" | "sketch_offset" => {
             let n = items.len();
+            let auto_close = app.editor.design_doc()?.auto_close;
+            let add = if method != "sketch_add" {
+                let ids = if let Some(v) = p.get("entities") {
+                    serde_json::from_value::<Vec<i32>>(v.clone())
+                        .map_err(|e| e.to_string())?
+                        .into_iter()
+                        .map(|i| i as usize)
+                        .collect()
+                } else if selection.is_empty() {
+                    (0..n).collect()
+                } else {
+                    selection.clone()
+                };
+                let mut src = Vec::new();
+                for e in ids.into_iter().filter_map(|i| items.get(i)) {
+                    if src.len() >= 4096 {
+                        return Err("Too many sketch entities".into());
+                    }
+                    src.push(e.clone());
+                }
+                if method == "sketch_offset" {
+                    let d = number(p, "distance", 0.)?;
+                    if src.is_empty() {
+                        return Err("nothing to offset".into());
+                    }
+                    let out = orca_cad::offset_entities(&src, d, auto_close);
+                    if out.is_empty() {
+                        return Err("offset produced nothing (ellipses and splines are not offset)".into());
+                    }
+                    out
+                } else {
+                    let a = point(p, "axis_a")?;
+                    let b = if p.get("axis_b").is_some() { point(p, "axis_b")? } else { [0., 1.] };
+                    if src.is_empty() {
+                        return Err("nothing to mirror".into());
+                    }
+                    orca_cad::mirror_entities(src, a, b)
+                }
+            } else {
+                entities(p)?
+            };
             if n + add.len() > 4096 {
                 return Err("Too many sketch entities".into());
             }
             let added = add.len();
             items.extend(add);
-            let constraints = orca_cad::inference::scripted(items, n, &draft.entity_constraints)
+            let constraints = orca_cad::inference::scripted(items, n, &draft.entity_constraints, auto_close)
                 .inspect_err(|_| items.truncate(n))?;
             if draft.entity_constraints.len() + constraints.len() > 65_536 {
                 items.truncate(n);
                 return Err("Too many sketch constraints".into());
             }
             draft.entity_constraints.extend(constraints);
-            let mut result =
-                json!({"ok":added!=0,"first_index":if added==0 {-1}else{n as i32},"added":added,"entities":n+added});
+            let mut result = json!({"ok":added!=0,"first_index":if added==0 {-1}else{n as i32},"added":added});
+            if method == "sketch_add" {
+                result["entities"] = json!(n + added);
+            }
             if let Some(dof) = draft.endpoint_dof() {
                 result["dof"] = json!(dof);
             }
@@ -649,6 +696,49 @@ fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn offset_repairs_rectangle_corners_and_preserves_inputs() {
+        let mut app = App::new(Path::new(""));
+        let mut call =
+            |m: &str, p: Json| dispatch(&mut app, json!({"method":m,"params":p,"id":1}).to_string().as_bytes());
+        call("sketch_begin", json!({}));
+        call("sketch_add", json!({"rect":[0,0,10,20]}));
+        assert_eq!(call("sketch_offset", json!({}))["error"]["message"], "sketch_offset needs 'distance'");
+        let r = call("sketch_offset", json!({"distance":1.}));
+        assert_eq!(r["result"]["added"], 4);
+        let rows = call("sketch_describe", json!({}));
+        let e = &rows["result"]["entities"];
+        assert_eq!(e[0]["p0"], json!([0., 0.]));
+        for (i, p) in [[1., 1.], [9., 1.], [9., 19.], [1., 19.]].iter().enumerate() {
+            assert_eq!(e[4 + i]["p0"], json!(p));
+            assert_eq!(e[4 + i]["p1"], e[4 + (i + 1) % 4]["p0"]);
+        }
+    }
+    #[test]
+    fn mirror_continues_a_scripted_chain() {
+        let mut app = App::new(Path::new(""));
+        let mut call =
+            |m: &str, p: Json| dispatch(&mut app, json!({"method":m,"params":p,"id":1}).to_string().as_bytes());
+        call("sketch_begin", json!({}));
+        call(
+            "sketch_add",
+            json!({"entities":[{"type":"line","p0":[0.,1.],"p1":[3.,1.]},{"type":"line","p0":[3.,1.],"p1":[0.,4.]}]}),
+        );
+        assert_eq!(call("sketch_mirror", json!({"entities":[]}))["error"]["message"], "nothing to mirror");
+        let r = call("sketch_mirror", json!({}));
+        assert_eq!(r["result"]["first_index"], 2);
+        assert_eq!(r["result"]["added"], 2);
+        let rows = call("sketch_describe", json!({}));
+        let e = &rows["result"]["entities"];
+        assert_eq!(e[2]["p0"], e[1]["p1"]);
+        assert_eq!(e[2]["p1"], json!([-3., 1.]));
+        assert_eq!(e[3]["p1"], e[0]["p0"]);
+        call("sketch_select", json!({"entities":[2]}));
+        let r = call("sketch_mirror", json!({"axis_a":[1.,2.],"axis_b":[1.,2.]}));
+        assert_eq!(r["result"]["added"], 1);
+        let rows = call("sketch_describe", json!({}));
+        assert_eq!(rows["result"]["entities"][4]["p0"], e[2]["p0"]);
+    }
     #[test]
     fn scripted_constraints_survive_reindexing() {
         let mut app = App::new(Path::new(""));

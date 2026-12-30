@@ -15,6 +15,23 @@ int main(int argc, char** argv){
             std::cout<<std::setprecision(17)<<s.name<<"\t"<<s.major_diameter_mm<<"\t"<<s.pitch_mm<<"\t"<<int(s.series)<<"\n";
         return 0;
     }
+    if (argc == 3 && std::string(argv[1]) == "--sketch-ops") {
+        std::ifstream file(argv[2], std::ios::binary);
+        std::string recipe((std::istreambuf_iterator<char>(file)), {});
+        CadDocument doc;
+        if (!doc.deserialize_recipe(recipe) || doc.serialize_recipe() != recipe || doc.features.empty()) return 12;
+        set_sketch_auto_close(doc.auto_close_loops);
+        double ax, ay, bx, by, distance;
+        for (auto& f : doc.features) {
+            if (!(std::cin >> ax >> ay >> bx >> by >> distance)) return 13;
+            auto mirrored = SketchEngine::mirror_entities(f.entities, Vec2d(ax, ay), Vec2d(bx, by));
+            auto offset = SketchEngine::offset_entities(f.entities, distance);
+            f.entities = std::move(mirrored);
+            f.entities.insert(f.entities.end(), offset.begin(), offset.end());
+        }
+        std::cout << doc.serialize_recipe();
+        return 0;
+    }
     if (argc == 2 || argc == 3) {
         std::ifstream file(argv[1], std::ios::binary);
         std::string recipe((std::istreambuf_iterator<char>(file)), {});

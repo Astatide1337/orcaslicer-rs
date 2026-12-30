@@ -3,7 +3,11 @@ use std::collections::BTreeMap;
 pub type Variables = BTreeMap<String, String>;
 pub type Result<T> = std::result::Result<T, &'static str>;
 mod expr;
+mod offset;
+mod reflect;
+pub use offset::offset_entities;
 mod solver;
+pub use reflect::mirror_entities;
 pub use solver::solve;
 trait Wire: Sized {
     fn write(&self, b: &mut Vec<u8>);

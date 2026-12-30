@@ -179,6 +179,7 @@ pub fn scripted(
     entities: &[SketchEntity],
     base: usize,
     existing: &[SketchEntityConstraintDef],
+    auto_close: bool,
 ) -> Result<Vec<SketchEntityConstraintDef>> {
     use SketchPointRole::{P0, P1};
     let endpoints = |e: &SketchEntity| {
@@ -242,8 +243,9 @@ pub fn scripted(
     // Orthogonal or parallel axes already fixed by H/V would make the
     // solver Jacobian redundant, so reject the batch in that case.
     if entities.len().saturating_sub(base) <= 16 {
-        let candidates: Vec<_> =
-            (base..entities.len()).flat_map(|i| relations_with_tolerance(entities, i, 1e-3, 0., 0.)).collect();
+        let candidates: Vec<_> = (base..entities.len())
+            .flat_map(|i| relations_with_tolerance(entities, i, if auto_close { 1e-3 } else { 0. }, 0., 0.))
+            .collect();
         let aligned = |e: &SketchEntity| axis_with_tolerance(e.p0, e.p1, 0.).is_some();
         let redundant = candidates.iter().any(|c| {
             if !matches!(c.kind, Parallel | Perpendicular) {
@@ -274,7 +276,7 @@ mod scripted_tests {
         for x in [1., 2., 3.] {
             f.entities.push(SketchEntity { p1: [x, 0.], ..Default::default() });
         }
-        f.entity_constraints = scripted(&f.entities, 0, &[]).unwrap();
+        f.entity_constraints = scripted(&f.entities, 0, &[], true).unwrap();
         assert_eq!(f.entity_constraints.len(), 6);
         assert_eq!(f.endpoint_dof(), Some(4));
     }
@@ -283,7 +285,7 @@ mod scripted_tests {
     fn typed_endpoints_do_not_snap_to_nearby_lines() {
         let old = SketchEntity { p1: [1., 0.], ..Default::default() };
         let almost = SketchEntity { p0: [1., 1e-8], p1: [2., 0.], ..Default::default() };
-        assert!(scripted(&[old, almost], 1, &[]).unwrap().is_empty());
+        assert!(scripted(&[old, almost], 1, &[], true).unwrap().is_empty());
     }
 
     #[test]
@@ -293,7 +295,7 @@ mod scripted_tests {
             SketchEntity { p1: [1., 1.], ..Default::default() },
             SketchEntity { p0: [1., 1.], p1: [2., 2.], ..Default::default() },
         ];
-        f.entity_constraints = scripted(&f.entities, 0, &[]).unwrap();
+        f.entity_constraints = scripted(&f.entities, 0, &[], true).unwrap();
         assert_eq!(f.entity_constraints.len(), 2);
         assert_eq!(f.entity_constraints[1].kind, Parallel);
         assert_eq!(f.endpoint_dof(), Some(5));
@@ -306,13 +308,13 @@ mod scripted_tests {
         for i in 0..512 {
             f.entities.push(SketchEntity { p0: point(i), p1: point(i + 1), ..Default::default() });
         }
-        assert!(scripted(&f.entities, 0, &[]).unwrap().is_empty());
+        assert!(scripted(&f.entities, 0, &[], true).unwrap().is_empty());
         f.entities.pop();
-        f.entity_constraints = scripted(&f.entities, 0, &[]).unwrap();
+        f.entity_constraints = scripted(&f.entities, 0, &[], true).unwrap();
         assert_eq!(f.entity_constraints.len(), 510);
         assert_eq!(f.endpoint_dof(), Some(1024));
         f.entities.push(SketchEntity { p0: point(511), p1: point(512), ..Default::default() });
-        let last = scripted(&f.entities, 511, &f.entity_constraints).unwrap();
+        let last = scripted(&f.entities, 511, &f.entity_constraints, true).unwrap();
         assert!(last.is_empty(), "{last:?}");
         assert_eq!(f.endpoint_dof(), Some(1028));
     }
@@ -327,7 +329,7 @@ mod scripted_tests {
                 f.entities.push(SketchEntity { p0: pts[j], p1: pts[(j + 1) % 4], ..Default::default() });
             }
         }
-        f.entity_constraints = scripted(&f.entities, 0, &[]).unwrap();
+        f.entity_constraints = scripted(&f.entities, 0, &[], true).unwrap();
         assert_eq!(f.entity_constraints.len(), 4160);
         assert_eq!(f.endpoint_dof(), Some(2080));
         let original = f.entities.clone();

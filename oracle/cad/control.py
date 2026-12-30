@@ -83,6 +83,20 @@ def exercise(path):
              'start_angle': 0, 'end_angle': 1.5707963267948966, 'p0': [7, 3], 'p1': [2.0000000000000004, 8]},
         ]:
             raise ValueError(actual)
+        call('sketch_select', entities=[1])
+        call('sketch_mirror', -32000, entities=[])
+        result = call('sketch_mirror')
+        if result['first_index'] != 2 or result['added'] != 1 or 'entities' in result:
+            raise ValueError(result)
+        copy = call('sketch_describe')['entities'][2]
+        if (copy['center'] != [-2, 3] or copy['p0'] != [-2.0000000000000004, 8]
+                or copy['p1'] != [-7, 3] or copy['end_angle'] <= copy['start_angle']):
+            raise ValueError(copy)
+        call('sketch_offset', -32000, distance=5, entities=[1])
+        result = call('sketch_offset', distance=1, entities=[2])
+        offset = call('sketch_describe')['entities'][3]
+        if result['first_index'] != 3 or result['added'] != 1 or offset['radius'] != 4 or offset['center'] != [-2, 3]:
+            raise ValueError((result, offset))
         call('sketch_cancel')
         if len(call('describe_scene')['features']) != len(after['features']) + 1:
             raise ValueError('wrong committed feature count')
