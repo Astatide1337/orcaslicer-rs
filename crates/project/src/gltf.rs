@@ -319,10 +319,21 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
         }
         for p in doc["meshes"][index(mesh)?]["primitives"].as_array().ok_or_else(bad)? {
             let mode = p.get("mode").map(index).transpose()?.unwrap_or(4);
-            if mode > 6 || p.get("targets").is_some() {
+            if mode > 6 {
                 return Err(bad());
             }
             let pos = Accessor::new(&doc, &bin, &p["attributes"]["POSITION"], "VEC3", &mut sparse)?;
+            // Assimp stores the deltas in aiAnimMesh. Orca imports the base
+            // aiMesh even if a mesh or node supplies nonzero default weights.
+            if let Some(targets) = p.get("targets") {
+                for target in targets.as_array().ok_or_else(bad)? {
+                    for (semantic, id) in target.as_object().ok_or_else(bad)? {
+                        if matches!(semantic.as_str(), "POSITION" | "NORMAL" | "TANGENT") {
+                            Accessor::new(&doc, &bin, id, "VEC3", &mut sparse)?;
+                        }
+                    }
+                }
+            }
             let ids = p.get("indices").map(|id| Accessor::new(&doc, &bin, id, "SCALAR", &mut sparse)).transpose()?;
             let n = ids.as_ref().map_or(pos.count, |a| a.count);
             let count = match mode {
