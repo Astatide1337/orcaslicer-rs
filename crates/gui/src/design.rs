@@ -209,6 +209,10 @@ fn preview(ui: &mut Ui, body: &Body, movable: bool) -> Option<[f64; 3]> {
     if movable { arrow::arrows(ui, &response, &p, scale) } else { None }
 }
 impl App {
+    fn set_commit_mode(&mut self, separate: bool) {
+        self.desktop.config.settings["app"]["design_commit_mode"] = if separate { "bodies" } else { "assembly" }.into();
+        self.desktop.dirty = true;
+    }
     fn commit_bodies(&mut self, bodies: &[Body]) -> Result<(), String> {
         if bodies.is_empty() {
             return Err(self.tr("Nothing to commit — add a feature first"));
@@ -327,16 +331,20 @@ impl App {
                 self.fit = true;
                 self.message.clear();
             }
-            ui.menu_button("▾", |ui| {
-                for (i, mode) in modes.iter().enumerate() {
-                    if ui.selectable_label(i == separate as usize, self.tr(mode)).clicked() {
-                        self.desktop.config.settings["app"]["design_commit_mode"] = ["assembly", "bodies"][i].into();
-                        ui.close();
+            let arrow = self
+                .icon("drop_down")
+                .map_or_else(|| Button::new("⏷"), |im| Button::image(im.fit_to_exact_size(Vec2::splat(16.))));
+            containers::menu::MenuButton::from_button(arrow)
+                .ui(ui, |ui| {
+                    for (i, mode) in modes.iter().enumerate() {
+                        if ui.selectable_label(i == separate as usize, self.tr(mode)).clicked() {
+                            self.set_commit_mode(i == 1);
+                            ui.close();
+                        }
                     }
-                }
-            })
-            .response
-            .on_hover_text(self.tr("Choose how Commit to Plate sends the bodies"));
+                })
+                .0
+                .on_hover_text(self.tr("Choose how Commit to Plate sends the bodies"));
             Ok(())
         })
         .inner?;
@@ -667,7 +675,10 @@ mod tests {
         assert_eq!(reopened.design_doc()?.encode(), doc.encode());
         app.editor.command("undo")?;
         assert!(app.editor.scene.model.objects.is_empty());
-        app.desktop.config.settings["app"]["design_commit_mode"] = "bodies".into();
+        app.desktop.dirty = false;
+        app.set_commit_mode(true);
+        assert!(app.desktop.dirty);
+        assert_eq!(app.desktop.text("design_commit_mode"), "bodies");
         app.commit_bodies(&bodies)?;
         let objects = &app.editor.scene.model.objects;
         assert_eq!(objects.len(), 2);
