@@ -353,7 +353,7 @@ Print plate shows Suggested rearrangement when the mapped AMS slots on a filamen
 
 The LAN Device page supports selecting attached printers, ten-step fan controls with legacy and new protocol packets, air duct mode and filter, AMS preferences and firmware selection, and legacy single-tray extrusion calibration. The device replay matched 429/429 sequences with seed 47105 and count 32, including eleven fan, AMS and legacy calibration packet sequences from extracted C++ methods. The Device window can be replayed with `ORCA_GUI_DEVICE=1 ORCA_GUI_DEVICE_CONTROLS=1 python3 oracle/gui/flow.py OUTPUT`. New connection and credential management, cloud binding, model-specific calibration illustrations, and physical printer verification remain open.
 
-Calibration includes manual project dialogs, X1 single-tray automatic calibration and pressure advance history over LAN. Multi-tray and dual nozzle wizard flows are open.
+The desktop calibration slicer reports the print stages and accepts Cancel between stages. A stage already in progress can finish before cancellation takes effect. A cancelled result cannot replace the preview. Calibration includes manual project dialogs, X1 single-tray automatic calibration and pressure advance history over LAN. Multi-tray and dual nozzle wizard flows are open.
 
 Device includes temperature, fan, light, extrusion and speed controls, firmware, rack readings and session history. An optional LAN agent handles bed settings and media lists. Firmware installation and dynamic nozzle assignment remain open.
 

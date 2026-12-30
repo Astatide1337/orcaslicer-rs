@@ -887,9 +887,17 @@ impl App {
                 self.plugins.event("SliceStarted", "");
                 job.progress = Some((1, 0, "Slicing".into()));
             }
-            Ok(job::Event::Progress(n, p, msg)) => job.progress = Some((n, p, msg)),
+            Ok(job::Event::Progress(n, p, msg)) => {
+                // SlicingProgressNotification rejects both a lower percentage and its label.
+                if job.progress.as_ref().is_none_or(|(plate, previous, _)| n != *plate || p >= *previous) {
+                    job.progress = Some((n, p, msg));
+                }
+            }
             Ok(job::Event::Done(result)) => {
-                if job.revision.0 != self.editor.revision {
+                if job.cancelled() {
+                    self.notices.cancelled(job.revision.0);
+                    self.plugins.event("SlicingJobComplete", "");
+                } else if job.revision.0 != self.editor.revision {
                     self.message = "Plate changed. Slice again.".into();
                 } else {
                     match result {

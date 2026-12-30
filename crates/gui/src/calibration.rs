@@ -278,11 +278,7 @@ impl App {
         self.home = false;
         self.preview.leave_file();
         self.output = None;
-        self.message = if self.editor.scene.calibration.is_some() {
-            "Calibration parameters apply to this plate. Export G-code to keep the test.".into()
-        } else {
-            String::new()
-        };
+        self.message.clear();
         Ok(())
     }
     pub fn calibration_dialog(&mut self, ctx: &Context) {
@@ -331,7 +327,10 @@ impl App {
 
 // Calibration parameters are transient in Plater. A 3MF round trip alone would
 // silently drop per-layer changes, so use the same export entry as the oracle.
-pub fn slice(mut s: scene::Scene) -> Result<(String, String), String> {
+pub fn slice(
+    mut s: scene::Scene,
+    mut progress: impl FnMut(u32, &str) -> Result<(), String>,
+) -> Result<(String, String), String> {
     if s.current != 0 || s.plates.plates.len() != 1 {
         return Err("Calibration requires one plate".into());
     }
@@ -350,7 +349,14 @@ pub fn slice(mut s: scene::Scene) -> Result<(String, String), String> {
     if let Some(e) = validation.error {
         return Err(e.message);
     }
-    let plate = orca_export::plate::process_valid(&mut print, 0).map_err(|e| e.to_string())?;
+    let plate = orca_export::plate::try_process_with_cache(
+        &mut print,
+        0,
+        |p, text| progress(p, text).map_err(orca_slicer::print::Error::Slicing),
+        &[],
+    )
+    .map_err(|e| e.to_string())?;
+    progress(80, "Generating G-code")?;
     let result = orca_export::run::export_calibrated(&print, &plate, 0, s.calibration.as_ref().map(|(m, p)| (*m, p)))
         .map_err(|e| e.to_string())?;
     let warnings = validation
@@ -403,9 +409,42 @@ mod tests {
             dialog.p.nozzle_based_resize = args[5] == "1";
             let project = dialog.project(&app, false).unwrap().unwrap();
             app.install(project).unwrap();
+            assert!(app.message.is_empty(), "{}", app.message);
+            if case == "tower" {
+                let mut reached = vec![];
+                let stopped = slice(app.editor.scene.clone(), |p, _| {
+                    reached.push(p);
+                    if p == 15 { Err("Slicing cancelled".into()) } else { Ok(()) }
+                });
+                assert_eq!(stopped.unwrap_err(), "Slicing cancelled");
+                assert_eq!(reached, [5, 15]);
+            }
             let job = job::Job::start(app.editor.scene.clone(), app.editor.revision, PathBuf::new(), false);
             assert!(matches!(job.events.recv().unwrap(), job::Event::Slicing));
-            let job::Event::Done(result) = job.events.recv().unwrap() else { panic!() };
+            let mut stages = vec![];
+            let result = loop {
+                match job.events.recv().unwrap() {
+                    job::Event::Progress(1, percent, text) => stages.push((percent, text)),
+                    job::Event::Done(result) => break result,
+                    _ => panic!("Unexpected event in {case}"),
+                }
+            };
+            let support = if case == "belt" { "Generating support" } else { "Checking support necessity" };
+            assert_eq!(
+                stages.iter().map(|(p, text)| (*p, text.as_str())).collect::<Vec<_>>(),
+                [
+                    (5, "Slicing mesh"),
+                    (15, "Generating walls"),
+                    (25, "Generating infill regions"),
+                    (35, "Generating infill toolpath"),
+                    (50, support),
+                    (71, "Detect overhangs for auto-lift"),
+                    (70, "Generating skirt & brim"),
+                    (75, "Optimizing toolpath"),
+                    (80, "Generating G-code"),
+                ],
+                "{case}"
+            );
             let output = result.unwrap();
             let mut expected = String::new();
             flate2::read::GzDecoder::new(std::fs::File::open(dir.join("cpp.gcode.gz")).unwrap())
