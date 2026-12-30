@@ -41,6 +41,7 @@ impl Node {
 }
 fn ascii(data: &str) -> Result<Vec<Node>> {
     let mut stack = vec![Node { name: String::new(), fields: vec![], children: vec![] }];
+    let mut continuation = String::new();
     for (i, l) in data.lines().enumerate() {
         if i > 500000 || stack.len() > 64 {
             return Err(bad());
@@ -49,6 +50,20 @@ fn ascii(data: &str) -> Result<Vec<Node>> {
         if line.starts_with(';') || line.is_empty() {
             continue;
         }
+        // FBX SDK wraps long numeric arrays after commas. Keep the
+        // physical line limit and don't allocate for ordinary lines.
+        if line.ends_with(',') {
+            continuation.push_str(line);
+            continue;
+        }
+        let joined;
+        let line = if continuation.is_empty() {
+            line
+        } else {
+            continuation.push_str(line);
+            joined = std::mem::take(&mut continuation);
+            &joined
+        };
         if line == "}" {
             let node = stack.pop().ok_or_else(bad)?;
             stack.last_mut().ok_or_else(bad)?.children.push(node);
@@ -73,7 +88,7 @@ fn ascii(data: &str) -> Result<Vec<Node>> {
             continue;
         }
         let mut fields = Vec::new();
-        if !values.is_empty() {
+        if !values.is_empty() && key != "Content" && key != "Shading" {
             for v in values.split(',').map(str::trim) {
                 if fields.len() >= 128 {
                     return Err(bad());
@@ -94,7 +109,7 @@ fn ascii(data: &str) -> Result<Vec<Node>> {
             parent.children.push(node);
         }
     }
-    if stack.len() != 1 {
+    if stack.len() != 1 || !continuation.is_empty() {
         return Err(bad());
     }
     let root = stack.pop().ok_or_else(bad)?;
@@ -283,6 +298,38 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
     };
     import_scene(path, colors, children)
 }
+// FBXConverter::correctRootTransform stores right, up and forward as rows.
+// UnitScaleFactor is float metadata, so Assimp's Get<double> leaves scale at 1.
+fn scene_axes(root: &Node) -> Result<Matrix> {
+    let Ok(props) = root.child("GlobalSettings").and_then(|g| g.child("Properties70")) else {
+        return Ok(ID);
+    };
+    let mut axes = [0, 1, 2];
+    let mut signs = [1.; 3];
+    let mut assigned = HashSet::new();
+    for p in props.children.iter().filter(|p| p.name == "P") {
+        let key = p.field(0)?.text()?;
+        let name = key.strip_suffix("Sign").unwrap_or(key);
+        if let Some(i) = ["CoordAxis", "UpAxis", "FrontAxis"].iter().position(|&a| a == name) {
+            // PropertyTable retains the first entry with a given name.
+            if !assigned.insert(key) {
+                continue;
+            }
+            if name == key {
+                axes[i] = usize::try_from(p.field(4)?.int()?).map_err(|_| bad())?;
+            } else {
+                signs[i] = p.field(4)?.int()? as f32;
+            }
+        }
+    }
+    let mut m = [[0.; 4]; 4];
+    for i in 0..3 {
+        *m[i][..3].get_mut(axes[i]).ok_or_else(bad)? = signs[i];
+    }
+    m[3][3] = 1.;
+    Ok(m)
+}
+
 fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model, Vec<[u8; 3]>)> {
     let mut samples = vec![];
     let mut budget = 128usize << 20;
@@ -290,9 +337,8 @@ fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model
     let root = Node { name: String::new(), fields: vec![], children };
     let mut objects = HashMap::new();
     for o in &root.child("Objects")?.children {
-        if o.name == "Deformer" {
-            return Err(bad());
-        }
+        // FBXConverter stores bone weights and shape deltas apart from the
+        // base mesh. Static import never poses a skeleton or applies morphs.
         if matches!(o.name.as_str(), "Geometry" | "Model" | "Material" | "Texture") {
             let id = o.field(0)?.int()?;
             if id == 0 || objects.insert(id, o).is_some() {
@@ -310,7 +356,8 @@ fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model
             links.entry(c.field(2)?.int()?).or_default().push(c.field(1)?.int()?);
         }
     }
-    let mut stack = vec![(0, Transform { mesh: ID, children: ID })];
+    let axes = scene_axes(&root)?;
+    let mut stack = vec![(0, Transform { mesh: axes, children: axes })];
     let mut seen = HashSet::new();
     let mut corners_left = 6_000_000usize;
     // Bound the total quadratic ear search across all meshes in one file.
@@ -490,6 +537,10 @@ fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model
 }
 // Assimp fast_atoreal_move rounds the integral and fractional parts separately.
 fn scalar(s: &str) -> Result<f32> {
+    // FBXParser::ParseTokenAsFloat uses a 31-byte token buffer.
+    if s.len() > 31 {
+        return Ok(0.);
+    }
     let (s, exp) = match s.split_once(['e', 'E']) {
         None => (s, 0),
         Some((s, e)) => (s, e.parse::<i32>().map_err(|_| bad())?),
@@ -533,4 +584,23 @@ fn discarded_lines_count_against_the_instance_corner_limit() {
         let result = import_scene(Path::new("lines.fbx"), false, ascii(&data).unwrap());
         assert_eq!(result.is_ok(), copies == 1, "{copies} instances");
     }
+}
+
+#[test]
+fn ascii_float_limit_counts_the_sign_and_decimal_point() {
+    let value = format!("-1.{}", "0".repeat(28));
+    assert_eq!(scalar(&value).unwrap(), -1.);
+    assert_eq!(scalar(&(value + "0")).unwrap().to_bits(), 0);
+}
+
+#[test]
+fn reject_invalid_scene_axis_and_unfinished_arrays() {
+    let source = include_str!("../examples/fixtures/test.fbx");
+    for axis in [-1, 3] {
+        let global =
+            format!("GlobalSettings: {{\nProperties70: {{\nP: \"UpAxis\", \"int\", \"Integer\", \"\",{axis}\n}}\n}}\n");
+        let nodes = ascii(&(global + source)).unwrap();
+        assert!(import_scene(Path::new("axis.fbx"), false, nodes).is_err());
+    }
+    assert!(ascii(&format!("{source}\na: 1,\n")).is_err());
 }
