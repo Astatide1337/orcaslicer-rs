@@ -368,6 +368,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn safety_controls_follow_model_and_firmware_flags() {
+        use PrintOption::*;
+        let mut options = PrintOptions::default();
+        let model = json!({"support_safety_options": true});
+        for (flags, expected) in
+            [("4000000000000000", None), ("4000000000001000", Some(true)), ("1000", Some(false)), ("0", None)]
+        {
+            options.apply(&json!({"fun":flags}), 100, false);
+            assert_eq!(options.safety(&model), expected);
+            assert_eq!(options.safety(&Value::Null), None);
+            assert_eq!(options.visible(Door, &Value::Null), expected.is_some());
+            assert!(!options.visible(Door, &model));
+            assert!(!options.visible(IdleHeating, &model));
+        }
+        for state in 0..=3 {
+            options.apply(&json!({"cfg":format!("{state:x}ffffffff")}), 101, false);
+            assert_eq!(options.value(IdleHeating), state);
+        }
+    }
+
+    #[test]
     fn print_options_keep_local_selection_until_firmware_reports_catch_up() {
         use PrintOption::*;
         let mut options = PrintOptions::default();

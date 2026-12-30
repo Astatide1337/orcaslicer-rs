@@ -8,6 +8,7 @@ use serde_json::Value;
 pub(super) struct Options {
     pub print: bool,
     pub safety: bool,
+    unavailable_until: f64,
     /// The option whose activation waits for an answer, and the value to send.
     confirm: Option<(PrintOption, u8)>,
 }
@@ -119,7 +120,28 @@ impl Options {
                             );
                         });
                         if !available {
-                            row.response.on_hover_text(cat.tr("Unavailable while heating maintenance function is on."));
+                            let now = ctx.input(|i| i.time);
+                            let rect = row.response.rect;
+                            if ui.interact(rect, ui.id().with("maintenance"), Sense::click()).clicked() {
+                                self.unavailable_until = now + 3.;
+                            }
+                            if now < self.unavailable_until {
+                                Area::new(Id::new("maintenance toast"))
+                                    .order(Order::Tooltip)
+                                    .fixed_pos(rect.left_bottom())
+                                    .interactable(false)
+                                    .show(ctx, |ui| {
+                                        Frame::popup(ui.style()).fill(Color32::BLACK).show(ui, |ui| {
+                                            ui.colored_label(
+                                                Color32::WHITE,
+                                                cat.tr("Unavailable while heating maintenance function is on."),
+                                            );
+                                        });
+                                    });
+                                ctx.request_repaint_after(std::time::Duration::from_secs_f64(
+                                    self.unavailable_until - now,
+                                ));
+                            }
                         }
                     }
                 },
@@ -182,7 +204,7 @@ impl Options {
         }
         let mut on = match option {
             PrintOption::Snapshot => old == 2,
-            PrintOption::IdleHeating => old == 1,
+            PrintOption::IdleHeating => old != 0 && old != 2,
             _ => old != 0,
         };
         if ui.checkbox(&mut on, cat.tr(name)).changed() {
