@@ -89,13 +89,19 @@ impl Dialog {
         ui.add_enabled_ui(self.mode == Some(PressureLine), |ui| {
             ui.checkbox(&mut self.p.print_numbers, cat.tr("Print numbers"));
         });
-        if self.mode == Some(PressurePattern) {
-            ui.label(cat.tr("Accelerations: "));
-            ui.text_edit_singleline(&mut self.accelerations)
-                .on_hover_text(cat.tr("Comma-separated list of printing accelerations"));
-            ui.label(cat.tr("Speeds: "));
-            ui.text_edit_singleline(&mut self.speeds).on_hover_text(cat.tr("Comma-separated list of printing speeds"));
-        }
+        ui.add_enabled_ui(self.mode == Some(PressurePattern), |ui| {
+            for (label, value, tip) in [
+                ("Accelerations: ", &mut self.accelerations, "Comma-separated list of printing accelerations"),
+                ("Speeds: ", &mut self.speeds, "Comma-separated list of printing speeds"),
+            ] {
+                ui.horizontal(|ui| {
+                    ui.label(cat.tr(label));
+                    if ui.add(TextEdit::singleline(value).desired_width(120.)).on_hover_text(cat.tr(tip)).changed() {
+                        value.retain(|c| c.is_ascii_digit() || c == ',');
+                    }
+                });
+            }
+        });
     }
     fn fields(&mut self, ui: &mut Ui, c: &DynamicConfig, cat: &Language) {
         let Some(mode) = self.mode else {
@@ -220,22 +226,15 @@ impl Dialog {
             return flow::flowrate(&app.root, c, self.pass, self.pattern).map(Some);
         };
         let mut p = self.p.clone();
-        if mode == PressurePattern {
-            let parse = |s: &str| {
-                s.split(',')
-                    .map(str::trim)
-                    .filter(|v| !v.is_empty())
-                    .map(|v| {
-                        v.parse::<f64>()
-                            .ok()
-                            .filter(|n| n.is_finite() && *n > 0.)
-                            .ok_or_else(|| format!("Invalid value: {v}"))
-                    })
-                    .collect::<Result<Vec<_>, String>>()
-            };
-            p.accelerations = parse(&self.accelerations)?;
-            p.speeds = parse(&self.speeds)?;
-            if p.accelerations.iter().any(|a| p.speeds.iter().any(|s| s >= a)) {
+        if matches!(mode, PressureTower | PressureLine | PressurePattern) {
+            mode.validate(c, &p)?;
+            // PA_Calibration_Dlg::on_start reads both lists even after switching methods.
+            p.accelerations = pattern_values(&self.accelerations);
+            p.speeds = pattern_values(&self.speeds);
+            if let (Some(min), Some(max)) =
+                (p.accelerations.iter().copied().reduce(f64::min), p.speeds.iter().copied().reduce(f64::max))
+                && min <= max
+            {
                 return Err("Acceleration values must be greater than speed values.\nPlease verify the inputs.".into());
             }
         }
@@ -271,6 +270,18 @@ impl Dialog {
         orca_calibration::prepare(mode, c, p).map(Some)
     }
 }
+// ParseStringValues uses istream_iterator<int> on the digit/comma controls.
+// Extraction stops on overflow, while zero is read and discarded.
+fn pattern_values(input: &str) -> Vec<f64> {
+    input
+        .split(',')
+        .filter(|v| !v.is_empty())
+        .map_while(|v| v.parse::<i32>().ok())
+        .filter(|v| *v > 0)
+        .map(f64::from)
+        .collect()
+}
+
 fn scale_checkbox(ui: &mut Ui, cat: &Language, p: &mut Params) {
     ui.checkbox(&mut p.nozzle_based_resize, cat.tr("Auto-scale for nozzle")).on_hover_text(cat.tr(concat!(
         "This model is designed around a 0.4 mm nozzle with a 0.2 mm layer height.\n",
@@ -661,6 +672,24 @@ mod tests {
                 assert_eq!(app.editor.scene.calibration.unwrap().1.vfa_layer_height, 0.1);
             }
         }
+    }
+
+    #[test]
+    fn pattern_lists_ignore_zero_and_stop_at_integer_overflow() {
+        let root = tempfile::tempdir().unwrap();
+        let app = App::new(root.path());
+        let mut d = Dialog::new(Some(PressurePattern), &app.editor.scene.config);
+        d.accelerations = "0,1000,,2000,0,".into();
+        d.speeds = "80,0,100,2147483648,160".into();
+        let project = d.project(&app, false).unwrap().unwrap();
+        assert_eq!(project.params.accelerations, [1000., 2000.]);
+        assert_eq!(project.params.speeds, [80., 100.]);
+        d.mode = Some(PressureTower);
+        d.speeds = "1000".into();
+        assert_eq!(
+            d.project(&app, false).err().as_deref(),
+            Some("Acceleration values must be greater than speed values.\nPlease verify the inputs.")
+        );
     }
 
     #[test]
