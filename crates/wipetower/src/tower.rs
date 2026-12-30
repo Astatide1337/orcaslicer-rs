@@ -85,6 +85,12 @@ struct Layer {
     next_soluble: bool,
 }
 impl Layer {
+    // Several thin print layers can share one tower layer. WipeTower2::tool_change
+    // looks up purge volume and occupied depth by the first arrival at this tool.
+    fn arrival<'a>(&'a self, change: &'a Change) -> &'a Change {
+        self.changes.iter().find(|x| x.new == change.new).unwrap_or(change)
+    }
+
     fn sum(&self) -> f32 {
         self.changes.iter().map(|x| x.depth).sum()
     }
@@ -218,6 +224,28 @@ impl<'a> Planner<'a> {
         w.width(self.pw);
         w
     }
+    // WipeTower2::toolchange_Unload locates the ram band by the departing
+    // tool. Its position uses planned depths even on a repeated arrival.
+    fn prepare_unload(&self, e: &mut Exchange<'_>, l: &Layer, index: usize) -> bool {
+        let (line, step, _, _, ram) = e.ramming();
+        let mut depth = 0.;
+        for x in &l.changes {
+            if x.old == self.tool {
+                if !e.single && use_gap_wall(self.c) {
+                    e.ram_depth = x.ram;
+                } else if ram && index > 1 {
+                    let spacing = (number(self.c, "wipe_tower_extra_spacing") / 100.) as f32;
+                    let end = depth + x.ram - (line * step * spacing / spacing - self.pw) / 2.;
+                    if end > self.previous + self.pw + self.pw / 2. {
+                        e.lead = x.lead;
+                    }
+                }
+                break;
+            }
+            depth += x.depth;
+        }
+        ram
+    }
     fn change(&mut self, l: &Layer, index: usize, change: &Change, traversed: f32) -> ToolChangeResult {
         let pw = self.pw;
         let mut w = self.writer(l, self.entry(change, traversed, index == 0), false);
@@ -240,18 +268,7 @@ impl<'a> Planner<'a> {
         let mut exchange = self.exchange(self.tool);
         let gap = use_gap_wall(self.c);
         let boundary = gap && !exchange.single;
-        if boundary {
-            exchange.ram_depth = l.changes.iter().find(|x| x.old == self.tool).map_or(0., |x| x.ram)
-        }
-        let ram = exchange.ramming().4;
-        if ram && !boundary && index > 1 && self.tool == change.old {
-            let (line, step, _, _, _) = exchange.ramming();
-            let spacing = (number(self.c, "wipe_tower_extra_spacing") / 100.) as f32;
-            let end = traversed + change.ram - (line * step * spacing / spacing - pw) / 2.;
-            if end > self.previous + pw + 0.5 * pw {
-                exchange.lead = change.lead
-            }
-        }
+        let ram = self.prepare_unload(&mut exchange, l, index);
         exchange.current(&mut w, 750);
         let temp = |tool| match option(
             self.c,
@@ -642,8 +659,9 @@ fn generate_inner(
                 }
                 for j in 0..l.changes.len() {
                     let change = &l.changes[j];
-                    p.change(l, i, change, traversed);
-                    traversed += change.depth;
+                    let arrival = l.arrival(change);
+                    p.change(l, i, arrival, traversed);
+                    traversed += arrival.depth;
                     let min = float(c, "filament_minimal_purge_on_wipe_tower", change.new);
                     if l.finish_after == Some(j) || change.volume < min {
                         let saved = if l.finish_after == Some(j) {
@@ -707,6 +725,7 @@ fn generate_inner(
             let mut traversed = 0.;
             let mut finish = l.finish_after.is_none().then(|| p.finish(l, i));
             for (j, x) in l.changes.iter().enumerate() {
+                let x = l.arrival(x);
                 let change = p.change(l, i, x, traversed);
                 traversed += x.depth;
                 if let Some(before) = finish.take() {
@@ -1016,27 +1035,11 @@ impl Planner<'_> {
         }
         w.result.gcode.push_str("M220 S100\n");
         e.current(&mut w, 750);
-        let (line, step, _, _, ram) = e.ramming();
-        w.result.unretract_on_arrival = ram;
         if let Some(last) = layers.last() {
             w.result.contact = flag(self.c, "enable_tower_interface_features") && last.sum() > 0.001;
-            let mut depth = 0.;
-            for x in &last.changes {
-                if x.old == self.tool {
-                    if !e.single && use_gap_wall(self.c) {
-                        e.ram_depth = x.ram;
-                    } else if ram && layers.len() > 2 {
-                        let spacing = (number(self.c, "wipe_tower_extra_spacing") / 100.) as f32;
-                        if depth + x.ram - (line * step * spacing / spacing - self.pw) / 2.
-                            > self.previous + self.pw + half
-                        {
-                            e.lead = x.lead;
-                        }
-                    }
-                    break;
-                }
-                depth += x.depth;
-            }
+            w.result.unretract_on_arrival = self.prepare_unload(&mut e, last, layers.len() - 1);
+        } else {
+            w.result.unretract_on_arrival = e.ramming().4;
         }
         let temp = match option(self.c, "nozzle_temperature") {
             Some(Value::Ints(v)) => at(&v, self.tool, 0),

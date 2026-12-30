@@ -137,8 +137,10 @@ pub fn read(run: &mut Run, file: &str, first: bool) -> Result<(Model, Source)> {
     if !run.flag("allow_newer_file") && [major, minor] > VERSION {
         return Err(FILE_VERSION_NOT_SUPPORTED.into());
     }
-    let scripts = project.config.strings("post_process").is_some_and(|s| !s.is_empty());
-    if run.given.bool("normative_check").unwrap_or(true) && scripts {
+    if run.given.bool("normative_check").unwrap_or(true)
+        && let Some(scripts) = project.config.strings("post_process").filter(|s| !s.is_empty())
+    {
+        run.log_error(&format!("normative_check: postprocess not supported, array size {}", scripts.len()));
         return Err(POSTPROCESS_NOT_SUPPORTED.into());
     }
     let source = Source { metadata, presets, parts, ..Source::new(project.config, project.plates, project.version) };
