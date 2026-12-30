@@ -83,9 +83,10 @@ pub(super) fn closed(
         soup = Mesh::new(vertices, faces).map_err(|_| "invalid cleaned shell")?;
         let original = soup.face_neighbors();
         if original.iter().flatten().any(Option::is_none) {
-            let Some((candidate, count)) = super::weld::close(&soup, &original) else {
+            let Some((candidate, count)) = super::weld::close(&soup, tolerance) else {
                 return Ok(None);
             };
+            removed += soup.indices().len() - candidate.indices().len();
             welded_vertices = count;
             soup = candidate;
         }
