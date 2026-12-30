@@ -266,6 +266,7 @@ fn insert(text: &mut String, cursor: CCursorRange, name: &str) -> CCursorRange {
 
 pub struct CodeEditor {
     pub text: String,
+    pub placeholder_key: Option<&'static str>,
     tree: Group,
     query: String,
     selected: Option<Entry>,
@@ -273,9 +274,15 @@ pub struct CodeEditor {
 }
 
 impl CodeEditor {
-    pub fn new(text: String, key: &str, config: &DynamicConfig) -> Self {
-        let tree = if key.ends_with("_gcode") { placeholders(key, config) } else { Group::default() };
-        Self { text, tree, query: String::new(), selected: None, cursor: None }
+    pub fn new(text: String, key: &'static str, config: &DynamicConfig) -> Self {
+        // IMEXModesCtrl edits one template, but commits the full vector through Change.
+        let placeholder_key = match key {
+            "imex_mode_gcodes" => Some("imex_mode_gcode"),
+            key if key.ends_with("_gcode") => Some(key),
+            _ => None,
+        };
+        let tree = placeholder_key.map(|name| placeholders(name, config)).unwrap_or_default();
+        Self { text, placeholder_key, tree, query: String::new(), selected: None, cursor: None }
     }
 
     pub fn show(&mut self, ui: &mut Ui, cat: &Language, icons: &Icons) {
@@ -347,6 +354,30 @@ mod tests {
         assert!(placeholders("layer_change_gcode", &empty).matches("curr_accumulated_mass"));
         assert!(!placeholders("machine_start_gcode", &empty).matches("curr_accumulated_mass"));
         assert!(placeholders("machine_start_gcode", &empty).matches("initial_extruder"));
+    }
+
+    #[test]
+    fn imex_browser_edits_only_the_selected_mode() {
+        use orca_config::Value;
+        let mut app = crate::App::new(std::path::Path::new("."));
+        let c = &mut app.editor.scene.config;
+        for (key, items) in [
+            ("imex_mode_names", ["primary", "copy"]),
+            ("imex_mode_active_tools", ["0:P", "0:P,1:C"]),
+            ("imex_mode_gcodes", ["DEFAULT", "MODE "]),
+        ] {
+            c.insert(key, Value::Strings(items.map(String::from).to_vec()));
+        }
+        app.change_modes(crate::modes_editor::Action::Code(1));
+        let (change, mut editor) = app.settings.code.take().unwrap();
+        assert_eq!(editor.text, "MODE ");
+        assert_eq!(editor.placeholder_key, Some("imex_mode_gcode"));
+        assert!(editor.tree.matches("imex_mode_index"));
+        assert!(!editor.tree.matches("curr_accumulated_mass"));
+        insert(&mut editor.text, CCursorRange::one(CCursor::new(5)), "imex_mode_index");
+        app.apply_field(change, crate::widgets::Edit::Text(editor.text));
+        assert!(app.message.is_empty(), "{}", app.message);
+        assert_eq!(app.editor.scene.config.strings("imex_mode_gcodes").unwrap(), ["DEFAULT", "MODE \nimex_mode_index"]);
     }
 
     #[test]
