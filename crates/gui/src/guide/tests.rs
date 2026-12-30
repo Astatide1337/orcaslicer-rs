@@ -134,3 +134,41 @@ fn stealth_choice_is_kept() {
         assert_eq!(stealth(&app), on);
     }
 }
+
+#[test]
+fn installed_profiles_preserve_saved_state_for_inactive_filament() -> Result<()> {
+    let Some(resources) = std::env::var_os("ORCA_PRESET_RESOURCES").map(PathBuf::from) else { return Ok(()) };
+    let temp = tempfile::tempdir()?;
+    let mut app = App::new(&resources);
+    assert!(app.desktop.start(temp.path(), &[])?);
+    app.start_profiles()?;
+    app.install_printer("BBL", "Bambu Lab A1", "0.4")?;
+    app.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"));
+    app.editor.scene.config.set("wipe_tower_x", orca_config::Value::Floats(vec![71.25]))?;
+    app.editor.scene.config.set("wipe_tower_y", orca_config::Value::Floats(vec![38.5]))?;
+    let tower = app.editor.scene.tower_place(0);
+    let nozzle = app.editor.scene.config.ints("filament_nozzle_map").unwrap().to_vec();
+    app.write_file("save_project_as", &temp.path().join("saved.3mf"))?;
+    assert!(!app.dirty());
+    let models = installed(&app.desktop.config);
+    let original = filaments(&app.desktop.config);
+    let mut more = original.clone();
+    let b = app.settings.bundle.as_ref().unwrap();
+    let extra = b
+        .filaments
+        .presets
+        .values()
+        .find(|f| !more.contains(&f.name) && f.compatible_with(b.printers.selected().unwrap()))
+        .unwrap();
+    more.insert(extra.name.clone());
+    let revision = app.editor.revision;
+    app.install_choice(&models, &more, false)?;
+    assert!(app.editor.revision > revision);
+    assert_eq!(app.editor.scene.tower_place(0), tower);
+    assert_eq!(app.editor.scene.config.ints("filament_nozzle_map").unwrap(), nozzle);
+    assert!(!app.dirty(), "adding an unused filament must leave the saved project clean");
+    app.editor.command("add_instance")?;
+    app.install_choice(&models, &original, false)?;
+    assert!(app.dirty(), "keep model edits when removing an unused filament");
+    Ok(())
+}
