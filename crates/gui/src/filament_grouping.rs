@@ -119,7 +119,7 @@ impl Grouping {
                 Scope::All => s.plates.plates.iter_mut().try_for_each(|p| apply(&mut p.config)),
             }
         };
-        if global { e.configure(apply) } else { e.edit(apply) }
+        if global { e.configure_fields(apply) } else { e.edit(apply) }
     }
 
     fn manual(&mut self, ui: &mut Ui, cat: &Language, c: &DynamicConfig) -> bool {

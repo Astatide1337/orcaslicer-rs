@@ -128,7 +128,7 @@ impl App {
         b.limit_purge_mode();
         let next = b.full_config_secure()?;
         let artwork = settings::artwork(&self.root, b, &next);
-        self.editor.configure(|s| {
+        self.editor.configure_fields(|s| {
             s.config = next;
             s.artwork = artwork;
             s.refresh_bed()
@@ -436,12 +436,7 @@ impl App {
 mod tests {
     use super::*;
     use orca_config::{SubstitutionContext, SubstitutionRule, Value};
-    #[test]
-    fn dirty_save_reload_delete_and_resize() -> Result<()> {
-        let temp = tempfile::tempdir()?;
-        let mut app = App::new(temp.path());
-        assert!(app.desktop.start(temp.path(), &[])?);
-        app.start_profiles()?;
+    fn local_profiles(app: &mut App) -> Result<()> {
         let b = app.settings.bundle.as_mut().unwrap();
         let mut context = SubstitutionContext::new(SubstitutionRule::Enable);
         for (kind, key, name) in [
@@ -459,6 +454,47 @@ mod tests {
         }
         b.filament_names.push("PLA".into());
         b.resize_flush(1, None);
+        Ok(())
+    }
+
+    #[test]
+    fn returning_to_saved_presets_preserves_geometry_edits() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[])?);
+        app.start_profiles()?;
+        local_profiles(&mut app)?;
+        app.refresh_profiles()?;
+        app.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"));
+        app.write_file("save_project_as", &temp.path().join("presets.3mf"))?;
+        for (kind, name) in [(Kind::Process, "Standard"), (Kind::Filament, "PLA")] {
+            let coll = app.settings.bundle.as_mut().unwrap().collection_mut(kind);
+            let mut other = coll.selected()?.clone();
+            other.name = "Alternative".into();
+            coll.presets.insert(other.name.clone(), other);
+            let switch = |name: &str| Switch { kind, name: name.into(), physical: None, slot: 0 };
+            app.choose(switch("Alternative"), false)?;
+            assert!(app.dirty(), "same settings under a new name");
+            app.choose(switch(name), false)?;
+            assert!(!app.dirty(), "returned to {name}");
+            app.editor.command("add_instance")?;
+            app.choose(switch("Alternative"), false)?;
+            app.choose(switch(name), false)?;
+            assert!(app.dirty(), "unrelated model edits remain unsaved");
+            app.editor.command("undo")?;
+            assert!(!app.dirty());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn dirty_save_reload_delete_and_resize() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut app = App::new(temp.path());
+        assert!(app.desktop.start(temp.path(), &[])?);
+        app.start_profiles()?;
+        local_profiles(&mut app)?;
+        let b = app.settings.bundle.as_mut().unwrap();
         let c = b.full_config_secure()?;
         let mut next = c.clone();
         next.set("wall_loops", Value::Int(8))?;

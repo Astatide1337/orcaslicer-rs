@@ -177,8 +177,6 @@ impl Change {
         };
         if !global {
             editor.edit(apply)?;
-        } else if resize {
-            editor.configure(apply)?;
         } else {
             editor.configure_fields(apply)?;
         }
