@@ -331,6 +331,12 @@ impl Body {
     }
 }
 impl Feature {
+    fn replaces_with_mirror(&self) -> bool {
+        self.enabled
+            && self.kind == CadFeatureType::Mirror
+            && self.mode == BooleanMode::New
+            && !self.mirror_keep_original
+    }
     /// Whether this step appends a body rather than replacing one during recompute.
     pub fn adds_body(&self) -> bool {
         use CadFeatureType::*;
@@ -345,6 +351,23 @@ impl Feature {
 }
 
 impl Document {
+    /// Feature indices in body order. A replacing mirror removes the target
+    /// and appends a new body, unlike an in-place transform.
+    pub fn body_features(&self) -> Vec<usize> {
+        let mut makers = Vec::new();
+        for (i, f) in self.recipe.features.iter().enumerate() {
+            if f.adds_body() {
+                makers.push(i);
+            } else if f.replaces_with_mirror() {
+                let target = if f.target_body < 0 { makers.len().saturating_sub(1) } else { f.target_body as usize };
+                if target < makers.len() {
+                    makers.remove(target);
+                    makers.push(i);
+                }
+            }
+        }
+        makers
+    }
     pub fn recompute(&self) -> Result<Vec<Body>> {
         let mut bodies = Vec::new();
         let features = self.recipe.evaluated()?;
@@ -392,7 +415,14 @@ impl Document {
                         Mirror if f.mode != BooleanMode::New => return Err("Mirror boolean requires the solid kernel"),
                         _ => source.moved(f)?,
                     };
-                    if f.adds_body() { bodies.push(next) } else { bodies[index] = next }
+                    if f.replaces_with_mirror() {
+                        bodies.remove(index);
+                        bodies.push(next);
+                    } else if f.adds_body() {
+                        bodies.push(next);
+                    } else {
+                        bodies[index] = next;
+                    }
                 }
                 _ => return Err("Unsupported CAD operation"),
             }
