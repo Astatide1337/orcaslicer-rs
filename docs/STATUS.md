@@ -384,6 +384,9 @@ TLS uses the configured CA or default trust roots.
 Nine configurations matched byte for byte in both read/write orders on Linux.
 `preferences.py REFERENCE` extracts the Preferences rows from the pinned source.
 `window.py PROGRAM CUBE OUTPUT` exercises second launch, history and recovery under Xvfb.
+The View menu saves projection, Auto Perspective, object labels and collision
+overlays. Confirmed quit and New discard the current recovery copy. Cancel
+and unresolved crash recovery retain it.
 Several preferences only persist values. The plug-in, network test, benchmark,
 CAD controls, native association dialogs and all platform defaults are incomplete.
 
@@ -512,7 +515,7 @@ Extrude handles convex and concave polygons, circles, ordered line/arc loops
 and imported regions with holes. Polygon pads support blind, symmetric and
 two-sided depths. At 96aa999f, 1,120 generated polygon cases matched OCCT
 triangle coordinates and order. In the separate 160-recipe comparison above,
-all recipe bytes matched but 70 analytic volumes differed (largest relative
+at a6ee7060 all recipe bytes matched but 62 reported volumes differed (largest relative
 difference 3.39e-16). Curves use 128 steps per turn for printing. Face
 selection and taper remain open. Revolve requires a convex profile clear of its axis. Boxes support
 all-edge fillets and four vertical fillets or chamfers. Upright prisms accept a
@@ -549,7 +552,9 @@ On Unix, enable Design and set `ORCA_CAD_MCP` to an unused local socket
 path (`1` selects `/tmp/orca-cad-mcp.sock`). The JSON-RPC 2.0 protocol uses
 one request per line, up to 16 MiB. Use `describe_scene` to read the current
 generation and send it with edits. `describe_tools` lists the supported
-subset of upstream descriptors. Other supported calls are `set_variable`,
+subset of upstream descriptors. Use `transform` for translation, pivoted rotation
+in degrees and optional copying. Omit `body` to select the last body. Other
+supported calls are `set_variable`,
 `set_feature_expr` and sketch begin, add, describe, select, construction,
 delete, cancel and commit. Geometry support matches the window. Sketch reports
 omit SolveSpace degrees of freedom and loop diagnostics. Topology queries,
