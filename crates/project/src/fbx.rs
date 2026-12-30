@@ -1,6 +1,7 @@
 //! FBX 7 geometry and OO connections, pre-transformed in scene order.
 use super::*;
 mod binary;
+mod polygon;
 use std::collections::{HashMap, HashSet};
 enum Field {
     Int(i64),
@@ -270,9 +271,6 @@ pub fn load_fbx(path: &Path) -> Result<Model> {
     Ok(read_scene(path, false)?.0)
 }
 pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3]>)> {
-    let mut samples = vec![];
-    let mut budget = 128usize << 20;
-    let mut images = HashMap::new();
     let mut data = vec![];
     std::fs::File::open(path)?.take((64 << 20) + 1).read_to_end(&mut data)?;
     if data.len() > 64 << 20 {
@@ -283,6 +281,12 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
     } else {
         ascii(std::str::from_utf8(&data).map_err(|_| bad())?)?
     };
+    import_scene(path, colors, children)
+}
+fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model, Vec<[u8; 3]>)> {
+    let mut samples = vec![];
+    let mut budget = 128usize << 20;
+    let mut images = HashMap::new();
     let root = Node { name: String::new(), fields: vec![], children };
     let mut objects = HashMap::new();
     for o in &root.child("Objects")?.children {
@@ -308,6 +312,9 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
     }
     let mut stack = vec![(0, Transform { mesh: ID, children: ID })];
     let mut seen = HashSet::new();
+    let mut corners_left = 6_000_000usize;
+    // Bound the total quadratic ear search across all meshes in one file.
+    let mut ear_budget = 64_000_000usize;
     let mut vertices = vec![];
     let mut faces = vec![];
     while let Some((id, Transform { mesh: m, children: parent })) = stack.pop() {
@@ -363,29 +370,29 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
             }
             let Field::Positions(pts) = geo.child("Vertices")?.field(0)? else { return Err(bad()) };
             let Field::Indices(indices) = geo.child("PolygonVertexIndex")?.field(0)? else { return Err(bad()) };
-            if !pts.len().is_multiple_of(3)
-                || !indices.len().is_multiple_of(3)
-                || vertices.len() + indices.len() > 6_000_000
-            {
+            // Count input corners per instance, including discarded points and lines.
+            corners_left = corners_left.checked_sub(indices.len()).ok_or_else(bad)?;
+            if !pts.len().is_multiple_of(3) || indices.last().is_some_and(|&v| v >= 0) {
                 return Err(bad());
             }
             let [a, b, c, _] = m;
             let mirror = a[0] * (b[1] * c[2] - c[1] * b[2]) - a[1] * (b[0] * c[2] - b[2] * c[0])
                 + a[2] * (b[0] * c[1] - b[1] * c[0])
                 < 0.;
-            let mut uv = [[0.; 2]; 3];
+            let polygon_count = indices.iter().filter(|&&v| v < 0).count();
             let layer = geo.child("LayerElementUV").ok();
             // Assimp splits each geometry by material in order of first
             // appearance. UVs remain indexed by the original polygon corner.
             let assignments =
                 match geo.child("LayerElementMaterial").and_then(|n| n.child("Materials")).and_then(|m| m.field(0)) {
-                    Ok(Field::Indices(ids)) if ids.len() == 1 || ids.len() == indices.len() / 3 => ids.as_slice(),
+                    Ok(Field::Indices(ids)) if ids.len() == 1 || ids.len() == polygon_count => ids.as_slice(),
                     Ok(_) => return Err(bad()),
                     Err(_) => &[0][..],
                 };
             let mut group_ids = HashMap::new();
-            let mut groups: Vec<(usize, Vec<usize>)> = vec![];
-            for face in 0..indices.len() / 3 {
+            let mut groups: Vec<(usize, Vec<std::ops::Range<usize>>)> = vec![];
+            let mut start = 0;
+            for (face, end) in indices.iter().enumerate().filter_map(|(i, &v)| (v < 0).then_some(i + 1)).enumerate() {
                 let mat =
                     usize::try_from(assignments[if assignments.len() == 1 { 0 } else { face }]).map_err(|_| bad())?;
                 if mat >= materials.len() {
@@ -395,53 +402,58 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
                     groups.push((mat, vec![]));
                     groups.len() - 1
                 });
-                groups[index].1.push(face);
+                // AssimpImport removes point and line primitives after grouping.
+                if end - start >= 3 {
+                    groups[index].1.push(start..end);
+                } else if indices[start..end].iter().any(|&v| (if v < 0 { !v } else { v }) as usize >= pts.len() / 3) {
+                    return Err(bad());
+                }
+                start = end;
             }
             for (mat, polygons) in groups {
                 let (solid, tex) = materials[mat];
                 let texture = tex.and_then(|i| images.get(&i));
-                for j in polygons.into_iter().flat_map(|i| 3 * i..3 * i + 3) {
-                    let index = indices[j];
-                    if (j % 3 == 2) != (index < 0) {
-                        return Err(bad());
-                    }
-                    let k = usize::try_from(if index < 0 { !index } else { index })
-                        .map_err(|_| bad())?
-                        .checked_mul(3)
-                        .ok_or_else(bad)?;
-                    if texture.is_some()
-                        && let Some(layer) = layer
-                    {
-                        let Field::Positions(coords) = layer.child("UV")?.field(0)? else { return Err(bad()) };
-                        let vi = match layer.child("UVIndex").and_then(|n| n.field(0)) {
-                            Ok(Field::Indices(idx)) => {
-                                usize::try_from(*idx.get(j).ok_or_else(bad)?).map_err(|_| bad())?
-                            }
-                            _ => j,
-                        };
-                        let pair = coords
-                            .get(vi.checked_mul(2).ok_or_else(bad)?..)
-                            .and_then(|p| p.get(..2))
+                let mut uv = Vec::new();
+                for polygon in polygons {
+                    let size = polygon.len();
+                    let base = vertices.len();
+                    uv.resize(size, [0.; 2]);
+                    for (corner, j) in polygon.enumerate() {
+                        let index = indices[j];
+                        let k = usize::try_from(if index < 0 { !index } else { index })
+                            .map_err(|_| bad())?
+                            .checked_mul(3)
                             .ok_or_else(bad)?;
-                        uv[j % 3] = [pair[0], 1. - pair[1]];
-                    }
-                    if colors && j % 3 == 2 {
-                        if mirror {
-                            uv.swap(0, 2);
+                        if texture.is_some()
+                            && let Some(layer) = layer
+                        {
+                            let Field::Positions(coords) = layer.child("UV")?.field(0)? else { return Err(bad()) };
+                            let vi = match layer.child("UVIndex").and_then(|n| n.field(0)) {
+                                Ok(Field::Indices(idx)) => {
+                                    usize::try_from(*idx.get(j).ok_or_else(bad)?).map_err(|_| bad())?
+                                }
+                                _ => j,
+                            };
+                            let pair = coords
+                                .get(vi.checked_mul(2).ok_or_else(bad)?..)
+                                .and_then(|p| p.get(..2))
+                                .ok_or_else(bad)?;
+                            uv[corner] = [pair[0], 1. - pair[1]];
                         }
-                        samples.push(texture.map_or(solid, |t| t.sample(uv)));
+                        let p = pts.get(k..).and_then(|s| s.get(..3)).ok_or_else(bad)?;
+                        let v: [f32; 3] =
+                            std::array::from_fn(|i| m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2] + m[i][3]);
+                        if !v.iter().all(|x| x.is_finite()) {
+                            return Err(bad());
+                        }
+                        vertices.push(v);
                     }
-                    let p = pts.get(k..).and_then(|s| s.get(..3)).ok_or_else(bad)?;
-                    let v: [f32; 3] =
-                        std::array::from_fn(|i| m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2] + m[i][3]);
-                    if !v.iter().all(|x| x.is_finite()) {
-                        return Err(bad());
-                    }
-                    let i = vertices.len();
-                    vertices.push(v);
-                    if j % 3 == 2 {
-                        faces.push(if mirror { [i, i - 1, i - 2] } else { [i - 2, i - 1, i] });
-                    }
+                    polygon::triangulate(&vertices[base..], mirror, &mut ear_budget, |triangle| {
+                        if colors {
+                            samples.push(texture.map_or(solid, |t| t.sample(triangle.map(|i| uv[i]))));
+                        }
+                        faces.push(triangle.map(|i| base + i));
+                    })?;
                 }
             }
         }
@@ -472,4 +484,28 @@ fn scalar(s: &str) -> Result<f32> {
         return Err(bad());
     }
     Ok(if neg { -x } else { x })
+}
+
+#[test]
+fn discarded_lines_count_against_the_instance_corner_limit() {
+    let source = include_str!("../examples/fixtures/test.fbx");
+    let lines = format!(
+        r#"    Geometry: 3, "Geometry::Lines", "Mesh" {{
+        Vertices: *6 {{
+            a: 0,0,0,1,0,0
+        }}
+        PolygonVertexIndex: *6000 {{
+            a: {}
+        }}
+    }}
+"#,
+        "0,-2,".repeat(3000).trim_end_matches(',')
+    );
+    let scene = source.replace("Objects: {", &format!("Objects: {{\n{lines}"));
+    for copies in [1, 1000] {
+        let links = "    C: \"OO\",3,2\n".repeat(copies);
+        let data = scene.replace("Connections: {", &format!("Connections: {{\n{links}"));
+        let result = import_scene(Path::new("lines.fbx"), false, ascii(&data).unwrap());
+        assert_eq!(result.is_ok(), copies == 1, "{copies} instances");
+    }
 }
