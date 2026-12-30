@@ -153,6 +153,7 @@ pub(super) struct Dialog {
     /// Filaments move between nozzles, and the project counts on a track switch.
     switch: (bool, bool),
     no_timelapse: Option<String>,
+    slice_warnings: Vec<String>,
     steps: [Choice; 5],
     internal: bool,
     /// The message about the nozzle's diameter that the user accepted.
@@ -161,6 +162,7 @@ pub(super) struct Dialog {
     sequence: Option<ams_position::Sequence>,
     times: [f64; 2],
     advice_open: bool,
+    confirming: bool,
 }
 
 /// The first value of a filament setting.
@@ -266,6 +268,7 @@ impl Dialog {
             trays: sources(s),
             switch: (needs.moves, c.bool("has_filament_switcher").unwrap_or(false)),
             no_timelapse: needs.no_timelapse,
+            slice_warnings: needs.warning_messages,
             steps: [Choice::Off; 5],
             internal: s.readiness.internal_timelapse,
             accepted: None,
@@ -273,6 +276,7 @@ impl Dialog {
             sequence: ams_position::Sequence::read(&file, plate + 1),
             times: ["machine_load_filament_time", "machine_unload_filament_time"].map(|key| c.float(key).unwrap_or(0.)),
             advice_open: false,
+            confirming: false,
         };
         dialog.assign(s);
         dialog
@@ -519,6 +523,34 @@ impl Dialog {
         }
         .run()
     }
+    /// SelectMachineDialog::on_ok_btn checks the IDs of the sliced filaments,
+    /// independently for the two virtual AMS slots, before comparing materials.
+    fn confirmations(&self, cat: &Language, s: &MachineStatus, notices: &[Notice]) -> Vec<String> {
+        let external = self.filaments.iter().enumerate().filter_map(|(i, f)| {
+            let t = self.mapped(i)?;
+            (t.station == Station::External).then_some((
+                t.ams,
+                f.filament_id.as_str(),
+                !t.filament.material.is_empty() && t.filament.material != f.material,
+            ))
+        });
+        let mut messages = vec![];
+        if let Some(text) = spool_warning(external) {
+            messages.push(cat.tr(text).to_owned());
+        }
+        let (source, target) = (self.sliced_for.0.as_str(), self.printer.0.as_str());
+        if model_warning(source, target, s.readiness.upgraded) {
+            messages.push(cat.tr("The printer type selected when generating G-code is not consistent with the currently selected printer. It is recommended that you use the same printer type for slicing.").to_owned());
+        }
+        for n in notices.iter().filter(|n| n.status == PrintStatus::FilamentCaution) {
+            messages.push(n.text(|t| cat.tr(t).into()));
+        }
+        for text in slice_confirmations(&self.slice_warnings, self.steps[0] == Choice::On) {
+            messages.push(cat.tr(text).to_owned());
+        }
+        messages
+    }
+
     /// Whether nothing stops the print and the user accepted a different nozzle.
     pub(super) fn allowed(&self, notices: &[Notice]) -> bool {
         self.valid()
@@ -691,11 +723,41 @@ impl Dialog {
             let allowed = self.allowed(&notices);
             ui.horizontal(|ui| {
                 if ui.add_enabled(allowed, Button::new(cat.tr("Print"))).clicked() {
-                    action = Some(Action::Print);
+                    if self.confirmations(cat, s, &notices).is_empty() {
+                        action = Some(Action::Print);
+                    } else {
+                        self.confirming = true;
+                    }
                 }
                 cancel = ui.button(cat.tr("Cancel")).clicked();
             });
         });
+        if self.confirming {
+            let messages = self.confirmations(cat, s, &notices);
+            if messages.is_empty() || !self.allowed(&notices) {
+                self.confirming = false;
+            } else {
+                let response = Modal::new(Id::new("confirm before send")).show(ctx, |ui| {
+                    ui.set_width(420.);
+                    ui.heading(cat.tr("Warning"));
+                    for message in messages {
+                        ui.label(message);
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.button(cat.tr("Confirm")).clicked() {
+                            action = Some(Action::Print);
+                            self.confirming = false;
+                        }
+                        if ui.button(cat.tr("Cancel")).clicked() {
+                            self.confirming = false;
+                        }
+                    });
+                });
+                if response.should_close() {
+                    self.confirming = false;
+                }
+            }
+        }
         (open && !cancel, action)
     }
 
@@ -787,4 +849,84 @@ impl Dialog {
             ..Default::default()
         })
     }
+}
+
+fn spool_warning<'a>(external: impl Iterator<Item = (i32, &'a str, bool)>) -> Option<&'static str> {
+    let mut ids = BTreeMap::new();
+    let mut mismatch = false;
+    for (slot, id, different) in external {
+        if ids.insert(slot, id).is_some_and(|previous| previous != id) {
+            return Some(
+                "More than one filament types have been mapped to the same external spool, which may cause printing issues. The printer won't pause during printing.",
+            );
+        }
+        mismatch |= different;
+    }
+    mismatch
+        .then_some("The filament type setting of external spool is different from the filament in the slicing file.")
+}
+
+#[test]
+fn spool_confirmation_uses_distinct_ids_per_external_slot() {
+    let warning = |rows: &[(i32, &str, bool)]| spool_warning(rows.iter().copied());
+    let pla = (255, "GFA00", false);
+    let petg = (254, "GFG00", false);
+    assert_eq!(warning(&[pla, pla, petg]), None);
+    let mismatch = (255, "GFG00", true);
+    assert!(warning(&[mismatch]).unwrap().starts_with("The filament type"));
+    assert!(warning(&[mismatch, petg, pla]).unwrap().starts_with("More than one"));
+    assert!(warning(&[petg, (254, "GFA00", false)]).unwrap().starts_with("More than one"));
+}
+
+/// Plater::get_slice_warning_string, filtered as in SelectMachineDialog::on_ok_btn.
+fn slice_confirmations(warnings: &[String], timelapse: bool) -> impl Iterator<Item = &'static str> {
+    let mut traditional = false;
+    warnings.iter().filter_map(move |warning| match warning.as_str() {
+        "not_support_traditional_timelapse" if timelapse && !traditional => {
+            traditional = true;
+            Some("Enabling traditional timelapse photography may cause surface imperfections. It is recommended to change to smooth mode.")
+        }
+        "smooth_timelapse_without_prime_tower" if timelapse => Some("Smooth mode for timelapse is enabled, but the prime tower is off, which may cause print defects. Please enable the prime tower, re-slice and print again."),
+        "the_actual_nozzle_hrc_smaller_than_the_required_nozzle_hrc" => Some("The nozzle hardness required by the filament is higher than the default nozzle hardness of the printer. Please replace the hardened nozzle or filament, otherwise, the nozzle will be worn down or damaged."),
+        _ => None,
+    })
+}
+
+#[test]
+fn traditional_compatibility_warning_only_appears_once() {
+    let warnings = [
+        "not_generate_timelapse",
+        "not_support_traditional_timelapse",
+        "not_support_traditional_timelapse",
+        "the_actual_nozzle_hrc_smaller_than_the_required_nozzle_hrc",
+        "smooth_timelapse_without_prime_tower",
+    ]
+    .map(String::from);
+    let first_words =
+        |on| slice_confirmations(&warnings, on).map(|s| s.split_whitespace().next().unwrap()).collect::<Vec<_>>();
+    assert_eq!(first_words(true), ["Enabling", "The", "Smooth"]);
+    assert_eq!(first_words(false), ["The"]);
+}
+
+/// SelectMachineDialog::is_same_printer_model treats matching model IDs with
+/// an installed upgrade differently from the C11/C12 interchange case.
+fn model_warning(source: &str, target: &str, upgraded: bool) -> bool {
+    match (source, target) {
+        ("", _) | (_, "") | ("C11", "C12") | ("C12", "C11") => false,
+        (a, b) if a == b => upgraded,
+        ("C12", _) if upgraded => false,
+        _ => true,
+    }
+}
+
+#[test]
+fn upgraded_printer_can_require_confirmation_even_for_the_same_model() {
+    assert!(model_warning("C11", "C11", true));
+    assert!(!model_warning("C11", "C11", false));
+    assert!(!model_warning("C12", "C11", true));
+    assert!(!model_warning("C11", "C12", false));
+    assert!(!model_warning("C12", "other", true));
+    assert!(model_warning("C12", "other", false));
+    assert!(!model_warning("", "C11", true));
+    assert!(!model_warning("C11", "", false));
 }

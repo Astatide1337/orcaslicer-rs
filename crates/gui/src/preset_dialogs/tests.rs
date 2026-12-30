@@ -99,8 +99,16 @@ fn create_and_reload() -> Result<()> {
     assert_eq!(b.bundles(&user).len(), 1);
     let zip = out.join("Filament presets.zip");
     exports.zip(b, &user, Kind::Filament, &[filament].into(), &zip).map_err(|e| e.text())?;
-    app.import_presets(vec![zip], vec![]);
+    app.import_presets(vec![zip.clone()], vec![]);
     assert!(matches!(&app.settings.profiles.tools.share, Some(share::Share::Import(_, _, asked)) if *asked == name));
+    let filaments = &mut app.settings.bundle.as_mut().unwrap().filaments;
+    filaments.select(&name, true)?;
+    filaments.edited.as_mut().unwrap().config.set("filament_vendor", Value::Strings(vec!["Unsaved".into()]))?;
+    app.import_presets(vec![zip], vec![orca_presets::Overwrite::YesToAll]);
+    assert!(matches!(app.settings.profiles.tools.share, Some(share::Share::Notice(..))));
+    let filaments = &app.settings.bundle.as_ref().unwrap().filaments;
+    assert_eq!(filaments.selected()?.config.strings("filament_vendor").unwrap(), ["Unsaved"]);
+    assert_eq!(filaments.find(&name).unwrap().config.strings("filament_vendor").unwrap(), ["Acme"]);
     app.open_bundles();
     assert!(matches!(app.settings.profiles.tools.share, Some(share::Share::Bundles(_))));
     drop(app);
