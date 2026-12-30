@@ -878,10 +878,13 @@ def drive():
                                 'startup_read_option': True, 'tray_read_option': False,
                                 'calibrate_remain_flag': False}:
                     raise RuntimeError('AMS startup setting differs')
-                click(30, 173)
-                if json.loads(stream.readline())['print'] != {
-                        'command': 'print_option', 'sequence_id': '20002', 'auto_switch_filament': True}:
-                    raise RuntimeError('AMS backup setting differs')
+                # N2S overrides support_update_remain on full reports. Backup is
+                # immediately below startup, followed by Air Printing Detection.
+                capture('controls_before_backup')
+                click(30, 153)
+                backup = json.loads(stream.readline())['print']
+                if backup != {'command': 'print_option', 'sequence_id': '20002', 'auto_switch_filament': True}:
+                    raise RuntimeError(('AMS backup setting differs', backup))
                 capture('controls_ams')
                 click(73, 629)
                 click(176, 277)
