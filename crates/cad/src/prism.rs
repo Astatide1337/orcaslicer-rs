@@ -286,8 +286,7 @@ pub(crate) fn regions(sk: &Feature, f: &Feature) -> Result<Option<Body>> {
         return Ok(None);
     }
     if f.kind != CadFeatureType::Extrude
-        || f.extrude_end != ExtrudeEnd::Blind
-        || f.taper_deg != 0.
+        || (sk.imported_regions.is_empty() && (f.extrude_end != ExtrudeEnd::Blind || f.taper_deg != 0.))
         || f.extrude_src_face >= 0
         || sk.import_on_face
     {
@@ -355,14 +354,19 @@ pub(crate) fn regions(sk: &Feature, f: &Feature) -> Result<Option<Body>> {
     } else {
         let regions = import::transform(&sk.imported_regions, sk.import_offset, [sk.import_scale_x, sk.import_scale_y]);
         for region in regions {
-            let rings: Vec<Vec<V>> = region.into_iter().map(|r| r.into_iter().map(V::from).collect()).collect();
-            let Some(outer) = rings.first() else { return Err("Empty region") };
+            let mut contours = region.into_iter().map(art_contour);
+            let Some(Some(outer)) = contours.next() else { continue };
+            let rings: Vec<_> = std::iter::once(outer).chain(contours.flatten()).collect();
+            let outer = &rings[0];
             let a = area(outer).abs() - rings[1..].iter().map(|r| area(r).abs()).sum::<f64>();
-            let part = prism(rings, lo, hi, a * depth.abs())?;
+            let part = art_prism(rings, a, depth, f.extrude_end)?;
             let offset = out.vertices.len() as u32;
             out.vertices.extend(part.vertices);
             out.triangles.extend(part.triangles.into_iter().map(|t| t.map(|i| i + offset)));
             out.volume += part.volume;
+        }
+        if out.triangles.is_empty() {
+            return Err("imported regions produced no extrudable geometry");
         }
     }
     let [o, u, v, w] = [sk.plane.origin, sk.plane.x_axis, sk.plane.y_axis, sk.plane.normal].map(W::from);
@@ -383,6 +387,89 @@ pub(crate) fn regions(sk: &Feature, f: &Feature) -> Result<Option<Body>> {
         }
     }
     Ok(Some(out))
+}
+
+// SketchEngine removes consecutive and closing duplicates after placement.
+fn art_contour(points: Vec<[f64; 2]>) -> Option<Vec<V>> {
+    const JOIN_SQUARED: f64 = 1e-3 * 1e-3;
+    let mut ring: Vec<_> = points.into_iter().map(V::from).collect();
+    ring.dedup_by(|a, b| a.distance_squared(*b) <= JOIN_SQUARED);
+    while ring.len() > 1 && ring[0].distance_squared(*ring.last()?) <= JOIN_SQUARED {
+        ring.pop();
+    }
+    (ring.len() >= 3).then_some(ring)
+}
+
+// CadDocument uses make_extrude_regions for text and SVG. Two-sided
+// means symmetric here, even when the second distance is different.
+fn art_prism(rings: Vec<Vec<V>>, section: f64, depth: f64, end: ExtrudeEnd) -> Result<Body> {
+    let half = match end {
+        ExtrudeEnd::ThroughAll => 50000.,
+        ExtrudeEnd::Symmetric | ExtrudeEnd::TwoSided => depth / 2.,
+        _ => depth,
+    };
+    let split = matches!(end, ExtrudeEnd::ThroughAll | ExtrudeEnd::Symmetric | ExtrudeEnd::TwoSided);
+    let base = if split { -half } else { 0. };
+    let (lo, hi) = (base.min(half), base.max(half));
+    if hi - lo < 1e-9 {
+        return Err("Invalid extrusion distance");
+    }
+    let lengths: Vec<_> = rings.iter().map(Vec::len).collect();
+    let reversed: Vec<_> = rings.iter().enumerate().map(|(i, r)| (area(r) < 0.) != (i != 0)).collect();
+    let mut body = prism(rings, lo, hi, section * (hi - lo))?;
+    let n = body.vertices.len() / 2;
+    let points: Vec<_> = body.vertices[..n].iter().map(|p| [p[0], p[1]]).collect();
+    let mut faces = orca_occt::sketch_prism(&points, &lengths, half.abs(), &reversed)
+        .filter(|faces| faces.len() == body.triangles.len())
+        .map(|faces| faces.into_iter().map(|face| face.map(|i| (i / 2 + i % 2 * n) as u32)).collect::<Vec<_>>());
+    // ShapeFix_Face reverses wire traversal, but leaves the underlying
+    // edges intact. The wall diagonal follows that original edge direction.
+    if let Some(faces) = &mut faces {
+        let mut start = 0;
+        for (wire, &count) in lengths.iter().enumerate() {
+            if reversed[wire] {
+                let walls = &mut faces[2 * start..2 * (start + count)];
+                for (j, pair) in walls.chunks_exact_mut(2).enumerate() {
+                    let a = start + j;
+                    let b = start + (j + 1) % count;
+                    for face in pair {
+                        *face = face.map(|id| {
+                            let index = id as usize;
+                            let other = if index % n == a { b } else { a };
+                            (index / n * n + other) as u32
+                        });
+                        face.swap(1, 2);
+                    }
+                }
+                walls.rotate_right(2);
+                if wire == 0 {
+                    for pair in walls.chunks_exact_mut(2) {
+                        pair.swap(0, 1);
+                    }
+                    walls.reverse();
+                }
+            }
+            start += count;
+        }
+    }
+    if split {
+        let faces = faces.ok_or("Cannot triangulate imported region")?;
+        body.triangles = super::solid::fused_walls(&lengths, &faces, &faces, half);
+        body.vertices.extend(points.iter().map(|p| [p[0], p[1], 0.]));
+    } else if let Some(faces) = faces {
+        body.triangles = faces;
+        if half < 0. {
+            for face in &mut body.triangles {
+                *face = face.map(|i| (i + n as u32) % (2 * n as u32));
+            }
+        }
+    }
+    if body.signed_mesh_volume() < 0. {
+        for face in &mut body.triangles {
+            face.swap(1, 2);
+        }
+    }
+    Ok(body)
 }
 
 // Minkowski sum of an inset rectangular core and a ball. Each horizontal

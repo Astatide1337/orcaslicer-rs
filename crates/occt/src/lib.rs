@@ -732,6 +732,19 @@ pub fn prism(points: &[Point], height: f64) -> Option<Vec<Face>> {
 /// The first wire determines the projection plane. Subsequent wires are
 /// traversed as inner loops on that plane, before the two end caps.
 pub fn prism_wires(points: &[Point], lengths: &[usize], height: f64) -> Option<Vec<Face>> {
+    mesh_prism(points, lengths, height, None)
+}
+
+/// Text and SVG sketches supply a plane, so its origin is the origin of
+/// the projected cap instead of the inferred outer-wire centroid.
+pub fn sketch_prism(points: &[Point], lengths: &[usize], height: f64, reversed: &[bool]) -> Option<Vec<Face>> {
+    if reversed.len() != lengths.len() {
+        return None;
+    }
+    mesh_prism(points, lengths, height, Some(reversed))
+}
+
+fn mesh_prism(points: &[Point], lengths: &[usize], height: f64, sketch: Option<&[bool]>) -> Option<Vec<Face>> {
     let outer = *lengths.first()?;
     if lengths.iter().any(|&n| n < 3) || lengths.iter().try_fold(0usize, |s, &n| s.checked_add(n))? != points.len() {
         return None;
@@ -749,7 +762,7 @@ pub fn prism_wires(points: &[Point], lengths: &[usize], height: f64) -> Option<V
     let mut area = 0.;
     let mut faces = Vec::with_capacity(4 * n);
     let mut first = 0;
-    for &count in lengths {
+    for (w, &count) in lengths.iter().enumerate() {
         for i in first..first + count {
             let p = points[i];
             let j = first + (i + 1 - first) % count;
@@ -775,7 +788,14 @@ pub fn prism_wires(points: &[Point], lengths: &[usize], height: f64) -> Option<V
                     weight += length;
                 }
             }
-            let width = d / axis_delta(p, tangent, 0., d);
+            let width = if let Some(reversed) = sketch {
+                let backwards = reversed[w];
+                let norm = norm2(tangent).sqrt();
+                let axis = tangent.map(|a| if backwards { -a / norm } else { a / norm });
+                d / axis_delta(if backwards { q } else { p }, axis, 0., d)
+            } else {
+                d / axis_delta(p, tangent, 0., d)
+            };
             for (_, f) in triangulate(&[[0., height], [0., 0.], [width, 0.], [width, height]])? {
                 faces.push(f.map(|k| ids[k]))
             }
@@ -786,7 +806,7 @@ pub fn prism_wires(points: &[Point], lengths: &[usize], height: f64) -> Option<V
         return None;
     }
     let u = if area < 0. { -1. } else { 1. };
-    let [x, y] = center.map(|c| c / weight);
+    let [x, y] = if sketch.is_some() { [0., 0.] } else { center.map(|c| c / weight) };
     let mut uv: Vec<_> = points.iter().map(|p| [(p[0] - x) * u, p[1] - y]).collect();
     // ModelHealer::fixFaceBoundaries visits the first edge first. Its
     // start is replaced by the previous pcurve's end. Later joins take
@@ -844,8 +864,27 @@ pub fn prism_wires(points: &[Point], lengths: &[usize], height: f64) -> Option<V
         sizes.push(ids.len() - begin);
         first += count;
     }
+
+    let mut wire: Vec<_> = (0..ids.len()).collect();
+    if let Some(reversed) = sketch {
+        let mut base = 0;
+        for (i, &size) in sizes.iter().enumerate() {
+            if reversed[i] && size >= 3 {
+                if i == 0 {
+                    // The first original edge now ends at the last vertex.
+                    wire[base..base + size].rotate_right(2);
+                } else {
+                    // Register the endpoints of the first reversed edge
+                    // in parameter order before walking the other edges.
+                    ids[base + 1..base + size].rotate_right(1);
+                    wire.swap(base, base + 1);
+                }
+            }
+            base += size;
+        }
+    }
     let cap_points: Vec<_> = ids.iter().map(|&i| scaled[i]).collect();
-    let caps = with_interior(&cap_points, &(0..ids.len()).collect::<Vec<_>>(), &[], &[], None, &sizes)?;
+    let caps = with_interior(&cap_points, &wire, &[], &[], None, &sizes)?;
     for z in 0..2 {
         for &(_, [a, b, c]) in &caps {
             let mut f = [a, b, c].map(|i| 2 * ids[i] + z);
