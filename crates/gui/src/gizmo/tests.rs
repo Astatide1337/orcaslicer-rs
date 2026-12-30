@@ -272,6 +272,35 @@ fn multipart_boolean_and_assembly_undo() {
 }
 
 #[test]
+fn crossing_mesh_boolean_undo() {
+    // Original its_volume after ModelVolume centering. TriangleMesh::volume
+    // caches the pre-centering sum, which differs by one ulp for intersection.
+    for (operation, volume) in [14713.346_f32, 6713.3457, 1286.6549].into_iter().enumerate() {
+        let mut e = cube();
+        let o = &mut e.scene.model.objects[0];
+        let mut second = o.duplicate().volumes.remove(0);
+        let offset = second.transform.offset();
+        let moved = [offset[0] + 7., offset[1] + 9., offset[2] + 11.];
+        second.transform.set_offset(moved);
+        o.volumes.push(second);
+        let mut g = tool(&e, "gizmo_mesh_boolean");
+        g.boolean.operation = operation;
+        g.boolean.delete[operation] = true;
+        g.boolean.pick(0);
+        g.boolean.pick(1);
+        e.edit(|s| g.apply(s)).unwrap();
+        let parts = &e.scene.model.objects[0].volumes;
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0].mesh.volume(), volume);
+        e.command("undo").unwrap();
+        let parts = &e.scene.model.objects[0].volumes;
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0].mesh.indices().len(), 12);
+        assert_eq!(parts[1].transform.offset(), moved);
+    }
+}
+
+#[test]
 fn reference_controls_and_selection_rules() {
     let mut app = App::new(Path::new("."));
     app.home = false;

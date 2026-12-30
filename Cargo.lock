@@ -2264,6 +2264,7 @@ dependencies = [
 name = "orca-edit"
 version = "2.5.5"
 dependencies = [
+ "orca-config",
  "orca-geometry",
  "orca-mesh",
  "orca-model",

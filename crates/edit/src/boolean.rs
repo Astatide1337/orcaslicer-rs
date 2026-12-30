@@ -1,4 +1,5 @@
-//! MeshBoolean.cpp. Paths where the two boundaries do not meet.
+//! MeshBoolean.cpp. Mesh booleans on closed shells.
+mod mcut;
 use orca_mesh::IndexedTriangleSet as Mesh;
 use std::collections::HashSet;
 
@@ -132,7 +133,11 @@ pub fn boolean_mesh(
     let a_contains_b = !separate && contains(a, b);
     let b_contains_a = !separate && !a_contains_b && contains(b, a);
     if !separate && !a_contains_b && !b_contains_a && !separating_face(a, b) && !separating_face(b, a) {
-        return Err("intersecting boundaries require corefinement");
+        if matches!(backend, BooleanBackend::Cgal) {
+            return Err("intersecting boundaries require CGAL corefinement");
+        }
+        let result = mcut::dispatch(a, b, op, &mut progress)?;
+        return progress(1, 1).then_some(result).ok_or("boolean cancelled");
     }
     let mut out = Mesh::default();
     match backend {
@@ -198,4 +203,32 @@ fn touching_and_crossing_meshes_are_not_separated() {
         assert!(!separating_face(&a, &b));
         assert!(!separating_face(&b, &a));
     }
+}
+
+#[test]
+fn crossing_volume_identity_without_perturbation() {
+    // Integer intersections allow an exact signed tetrahedron sum without
+    // the normalizations and intermediate f32 rounding in mesh.volume().
+    let six_volume = |m: &Mesh| {
+        m.indices()
+            .iter()
+            .map(|f| {
+                let [a, b, c] = f.map(|v| m.vertices()[v].map(f64::from));
+                (0..3)
+                    .map(|i| {
+                        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+                        a[i] * (b[j] * c[k] - b[k] * c[j])
+                    })
+                    .sum::<f64>()
+            })
+            .sum::<f64>()
+    };
+    let a = orca_mesh::its_make_cube(20., 20., 20.);
+    let mut b = a.clone();
+    b.translate([7., 9., 12.]);
+    let [u, d, i] = [BooleanOp::Union, BooleanOp::Difference, BooleanOp::Intersection]
+        .map(|op| boolean_mesh(&a, &b, op, BooleanBackend::Mcut, |_, _| true).unwrap());
+    assert_eq!(six_volume(&i), 6. * 13. * 11. * 8.);
+    assert_eq!(six_volume(&a) + six_volume(&b), six_volume(&u) + six_volume(&i));
+    assert_eq!(six_volume(&a), six_volume(&d) + six_volume(&i));
 }

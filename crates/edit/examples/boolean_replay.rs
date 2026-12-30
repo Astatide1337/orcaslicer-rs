@@ -5,24 +5,36 @@ fn replay(line: &str) -> String {
 }
 fn replay_with_shear(line: &str, shear: bool) -> String {
     let mut fields = line.split_whitespace();
-    let [engine, op, x, y, z, a, b, c, dx, dy, dz] =
-        std::array::from_fn(|_| fields.next().unwrap().parse::<f32>().unwrap());
-    let mut left = orca_mesh::its_make_cube(x.into(), y.into(), z.into());
-    let mut right = orca_mesh::its_make_cube(a.into(), b.into(), c.into());
-    right.translate([dx, dy, dz]);
+    let engine = fields.next().unwrap().parse::<usize>().unwrap();
+    let op = fields.next().unwrap().parse::<usize>().unwrap();
+    let (mut left, mut right) = if engine == 2 {
+        let mut mesh = || {
+            let nv = fields.next().unwrap().parse::<usize>().unwrap();
+            let nf = fields.next().unwrap().parse::<usize>().unwrap();
+            orca_mesh::IndexedTriangleSet::new(
+                (0..nv).map(|_| std::array::from_fn(|_| fields.next().unwrap().parse().unwrap())).collect(),
+                (0..nf).map(|_| std::array::from_fn(|_| fields.next().unwrap().parse().unwrap())).collect(),
+            )
+            .unwrap()
+        };
+        (mesh(), mesh())
+    } else {
+        let [x, y, z, a, b, c, dx, dy, dz] = std::array::from_fn(|_| fields.next().unwrap().parse::<f32>().unwrap());
+        let left = orca_mesh::its_make_cube(x.into(), y.into(), z.into());
+        let mut right = orca_mesh::its_make_cube(a.into(), b.into(), c.into());
+        right.translate([dx, dy, dz]);
+        (left, right)
+    };
     if shear {
         let t = orca_geometry::Transformation::from_linear([[1., 1., 0.], [0., 1., 0.], [0., 0., 1.]]);
         left.transform(t, false);
         right.transform(t, false);
     }
-    let m = boolean_mesh(
-        &left,
-        &right,
-        [Union, Difference, Intersection][op as usize],
-        [Mcut, Cgal][engine as usize],
-        |_, _| true,
-    )
-    .unwrap();
+    let m = boolean_mesh(&left, &right, [Union, Difference, Intersection][op], [Mcut, Cgal, Mcut][engine], |_, _| true);
+    let m = match m {
+        Ok(m) => m,
+        Err(e) => return format!("error {e}"),
+    };
     let mut out = format!("{} {} ", m.vertices().len(), m.indices().len());
     for x in m.vertices().iter().flatten() {
         write!(out, "{:x} ", x.to_bits()).unwrap();
