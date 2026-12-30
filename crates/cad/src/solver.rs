@@ -113,6 +113,12 @@ pub fn solve(points: &mut [[f64; 2]], cs: &[SketchConstraintDef]) -> Result<()> 
         return Ok(());
     }
     if points.len() > 256 || cs.len() > 1024 {
+        // Already satisfied constraints need no dense matrix, including
+        // large scripted profiles split across many independent loops.
+        let r = residual(points.as_flattened(), points.as_flattened(), cs)?;
+        if r.iter().all(|&value| value == 0.) {
+            return Ok(());
+        }
         return Err("Sketch exceeds dense solver limits");
     }
     let initial = points.as_flattened();
@@ -323,5 +329,75 @@ impl Feature {
             }
         }
         Ok(())
+    }
+}
+
+// SolveSpace System::SolveBySubstitution tags the left parameter even
+// when both sides already resolve to the same parameter. Count each tag
+// once, preserving the order of substitutions in redundant sketches.
+impl Feature {
+    pub fn endpoint_dof(&self) -> Option<i32> {
+        use EntityType::*;
+        use SketchPointRole::*;
+        if self.entity_constraints.is_empty() {
+            return Some(-1);
+        }
+        let mut free = 0;
+        for e in &self.entities {
+            free += match e.kind {
+                Line => 4,
+                Point | Ellipse => 2,
+                Circle => {
+                    if e.radius > 1e-9 {
+                        3
+                    } else {
+                        2
+                    }
+                }
+                Arc => 5,
+                EllipseArc => 6,
+                BSpline => 2 * e.ctrl.len() as i32,
+            };
+        }
+        let mut parents = (0..self.entities.len() * 4).collect::<Vec<_>>();
+        let mut tagged = vec![false; parents.len()];
+        let point = |i: i32, role| {
+            let i = usize::try_from(i).ok()?;
+            let e = self.entities.get(i)?;
+            let p = match (e.kind, role) {
+                (Line | Arc | Point, P0) => e.p0,
+                (Line | Arc, P1) => e.p1,
+                _ => return None,
+            };
+            Some((i * 4 + usize::from(role == P1) * 2, p))
+        };
+        for c in &self.entity_constraints {
+            let (a, p) = point(c.ea, c.ra)?;
+            let (b, q) = point(c.eb, c.rb)?;
+            let axes = match c.kind {
+                Coincident => 0..2,
+                Horizontal => 1..2,
+                Vertical => 0..1,
+                _ => return None,
+            };
+            for k in axes {
+                if p[k] != q[k] {
+                    return None;
+                }
+                let mut root = |mut i: usize| {
+                    while parents[i] != i {
+                        parents[i] = parents[parents[i]];
+                        i = parents[i];
+                    }
+                    i
+                };
+                let (u, v) = (root(a + k), root(b + k));
+                parents[u] = v;
+                if !std::mem::replace(&mut tagged[u], true) {
+                    free -= 1;
+                }
+            }
+        }
+        Some(free)
     }
 }

@@ -559,45 +559,88 @@ fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
             if n + add.len() > 4096 {
                 return Err("Too many sketch entities".into());
             }
+            let added = add.len();
             items.extend(add);
-            Ok(json!({"ok":true,"first_index":n,"added":items.len()-n,"entities":items.len()}))
+            let constraints = orca_cad::inference::scripted(items, n).inspect_err(|_| items.truncate(n))?;
+            if draft.entity_constraints.len() + constraints.len() > 65_536 {
+                items.truncate(n);
+                return Err("Too many sketch constraints".into());
+            }
+            draft.entity_constraints.extend(constraints);
+            let mut result =
+                json!({"ok":added!=0,"first_index":if added==0 {-1}else{n as i32},"added":added,"entities":n+added});
+            if let Some(dof) = draft.endpoint_dof() {
+                result["dof"] = json!(dof);
+            }
+            Ok(result)
         }
         "sketch_select" | "sketch_delete" | "sketch_construction" => {
-            if let Some(v) = p.get("entities") {
-                let ids: std::collections::BTreeSet<usize> =
-                    serde_json::from_value(v.clone()).map_err(|e| e.to_string())?;
-                if ids.iter().any(|&i| i >= items.len()) {
-                    return Err("Invalid entity index".into());
-                }
-                *selection = ids;
-            } else if method == "sketch_select" {
-                selection.clear();
+            let explicit = p
+                .get("entities")
+                .map(|v| serde_json::from_value::<Vec<i32>>(v.clone()))
+                .transpose()
+                .map_err(|e| e.to_string())?;
+            if method != "sketch_select" && explicit.as_ref().map_or(selection.is_empty(), Vec::is_empty) {
+                return Err("nothing selected and no 'entities' given".into());
             }
+            if explicit.is_some() || method == "sketch_select" {
+                let mut seen = vec![false; items.len()];
+                *selection = explicit
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|v| usize::try_from(v).ok())
+                    .filter(|&i| i < items.len() && !std::mem::replace(&mut seen[i], true))
+                    .collect();
+            }
+            selection.retain(|&i| i < items.len());
             if method == "sketch_select" {
                 return Ok(json!({"ok":true,"selected":selection.len(),"any":!selection.is_empty()}));
             }
-            if selection.is_empty() {
-                return Err("nothing selected and no 'entities' given".into());
-            }
             if method == "sketch_delete" {
                 let count = selection.len();
-                for &i in selection.iter().rev() {
-                    items.remove(i);
+                let mut remap = vec![0i32; items.len()];
+                for i in selection.drain(..) {
+                    remap[i] = -1;
                 }
-                selection.clear();
+                let mut next = 0;
+                let mut indices = remap.iter_mut();
+                items.retain(|_| {
+                    let id = indices.next().unwrap();
+                    if *id < 0 {
+                        return false;
+                    }
+                    *id = next;
+                    next += 1;
+                    true
+                });
+                draft.entity_constraints.retain_mut(|c| {
+                    for id in [&mut c.ea, &mut c.eb, &mut c.ec] {
+                        if *id < 0 {
+                            continue;
+                        }
+                        *id = remap.get(*id as usize).copied().unwrap_or(-1);
+                        if *id < 0 {
+                            return false;
+                        }
+                    }
+                    true
+                });
                 Ok(json!({"ok":true,"removed":count,"entities":items.len()}))
             } else {
                 for &i in selection.iter() {
-                    items[i].construction ^= true
+                    items[i].construction ^= true;
                 }
-                Ok(json!({"ok":true,"changed":selection.len()}))
+                Ok(json!({"ok":!selection.is_empty(),"changed":selection.len()}))
             }
         }
         "sketch_describe" => {
             let ents = items.iter().enumerate().map(describe_entity).collect::<Vec<_>>();
-            Ok(
-                json!({"ok":true,"entities":ents,"constraints":draft.entity_constraints.len(),"selection":selection,"pending":[],"editing":false,"tool":"select"}),
-            )
+            let mut result = json!({"ok":true,"entities":ents,"constraints":draft.entity_constraints.len(),"selection":selection,"pending":[],"editing":false,"tool":"select"});
+            if let Some(dof) = draft.endpoint_dof() {
+                result["dof"] = json!(dof);
+                result["solve_ok"] = json!(true);
+            }
+            Ok(result)
         }
         _ => Err("Unsupported method".into()),
     }
@@ -605,6 +648,27 @@ fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn scripted_constraints_survive_reindexing() {
+        let mut app = App::new(Path::new(""));
+        let mut call = |m: &str, p: Json| execute(&mut app, m, &p).unwrap();
+        call("sketch_begin", json!({}));
+        assert_eq!(call("sketch_add", json!({"rect":[0,0,10,20]}))["dof"], 4);
+        let d = call("sketch_describe", json!({}));
+        assert_eq!(d["constraints"], 8);
+        assert_eq!(d["solve_ok"], true);
+        call("sketch_select", json!({"entities":[3,-1,1,3,5]}));
+        assert_eq!(call("sketch_describe", json!({}))["selection"], json!([3, 1]));
+        assert_eq!(call("sketch_delete", json!({}))["removed"], 2);
+        let d = call("sketch_describe", json!({}));
+        assert_eq!(d["constraints"], 2);
+        assert_eq!(d["dof"], 6);
+        assert_eq!(call("sketch_add", json!({"entities":[]}))["first_index"], -1);
+        let mut f = app.design.draft.take().unwrap();
+        f.solve_sketch().unwrap();
+        assert_eq!(f.entity_constraints[1].ea, 1);
+        assert_eq!(f.entity_constraints[1].eb, 1);
+    }
     #[test]
     fn sketch_entity_roundtrip() {
         let mut app = App::new(Path::new(""));

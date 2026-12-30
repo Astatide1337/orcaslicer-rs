@@ -86,14 +86,17 @@ pub fn snap(entities: &[SketchEntity], point: [f64; 2], tol: f64, origin: bool) 
 }
 pub const TOL: f64 = 3. * PI / 180.;
 pub fn axis(start: [f64; 2], end: [f64; 2]) -> Option<SketchConstraintType> {
+    axis_with_tolerance(start, end, TOL)
+}
+fn axis_with_tolerance(start: [f64; 2], end: [f64; 2], tol: f64) -> Option<SketchConstraintType> {
     let v = V::from(end) - V::from(start);
     if v.length_squared() < 1e-12 {
         return None;
     }
     let angle = v.y.abs().atan2(v.x.abs());
-    if angle <= TOL {
+    if angle <= tol {
         Some(Horizontal)
-    } else if angle >= FRAC_PI_2 - TOL {
+    } else if angle >= FRAC_PI_2 - tol {
         Some(Vertical)
     } else {
         None
@@ -159,4 +162,100 @@ pub fn relations(entities: &[SketchEntity], index: usize, join: f64) -> Vec<Sket
         }
     }
     best.into_iter().flatten().collect()
+}
+
+// DesignSketchTool::add_entities_scripted uses zero angular and weld
+// tolerance. Preserve insertion order, including new-to-old pairs.
+pub fn scripted(entities: &[SketchEntity], base: usize) -> Result<Vec<SketchEntityConstraintDef>> {
+    use SketchPointRole::{P0, P1};
+    let endpoints = |e: &SketchEntity| {
+        let n = match e.kind {
+            Point => 1,
+            Line | Arc | BSpline | EllipseArc => 2,
+            _ => 0,
+        };
+        [(P0, e.p0), (P1, e.p1)].into_iter().take(n)
+    };
+    let mut out = Vec::new();
+    for (i, e) in entities.iter().enumerate().skip(base) {
+        for (ra, p) in endpoints(e) {
+            for (j, f) in entities.iter().enumerate() {
+                if j >= base && j <= i {
+                    continue;
+                }
+                for (rb, q) in endpoints(f) {
+                    if V::from(p).distance_squared(V::from(q)) == 0. {
+                        // Bound coincident cliques before allocating a quadratic recipe.
+                        if out.len() >= 65536 {
+                            return Err("Too many sketch constraints");
+                        }
+                        out.push(SketchEntityConstraintDef {
+                            kind: Coincident,
+                            ea: i as i32,
+                            eb: j as i32,
+                            ra,
+                            rb,
+                            ..Default::default()
+                        });
+                    }
+                }
+            }
+        }
+    }
+    for (i, e) in entities.iter().enumerate().skip(base) {
+        if e.kind == Line
+            && let Some(kind) = axis_with_tolerance(e.p0, e.p1, 0.)
+        {
+            out.push(SketchEntityConstraintDef {
+                kind,
+                ea: i as i32,
+                eb: i as i32,
+                ra: P0,
+                rb: P1,
+                ..Default::default()
+            });
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod scripted_tests {
+    use super::*;
+
+    #[test]
+    fn repeated_origin_substitutions_match_slvs() {
+        let mut f = Feature::default();
+        for x in [1., 2., 3.] {
+            f.entities.push(SketchEntity { p1: [x, 0.], ..Default::default() });
+        }
+        f.entity_constraints = scripted(&f.entities, 0).unwrap();
+        assert_eq!(f.entity_constraints.len(), 6);
+        assert_eq!(f.endpoint_dof(), Some(4));
+    }
+
+    #[test]
+    fn typed_endpoints_do_not_snap_to_nearby_lines() {
+        let old = SketchEntity { p1: [1., 0.], ..Default::default() };
+        let almost = SketchEntity { p0: [1., 1e-8], p1: [2., 0.], ..Default::default() };
+        assert!(scripted(&[old, almost], 1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn large_satisfied_profile_needs_no_dense_matrix() {
+        let mut f = Feature::default();
+        for i in 0..520 {
+            let x = i as f64 * 3.;
+            let pts = [[x, 0.], [x + 1., 0.], [x + 1., 1.], [x, 1.]];
+            for j in 0..4 {
+                f.entities.push(SketchEntity { p0: pts[j], p1: pts[(j + 1) % 4], ..Default::default() });
+            }
+        }
+        f.entity_constraints = scripted(&f.entities, 0).unwrap();
+        assert_eq!(f.entity_constraints.len(), 4160);
+        assert_eq!(f.endpoint_dof(), Some(2080));
+        let original = f.entities.clone();
+        f.solve_sketch().unwrap();
+        assert_eq!(original, f.entities);
+    }
 }
