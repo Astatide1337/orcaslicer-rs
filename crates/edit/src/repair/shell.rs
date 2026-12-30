@@ -132,8 +132,7 @@ pub(super) fn inward(
             }
         }
     }
-    if !involved.is_empty() {
-        super::local::repair(faces, points, involved, volume, &mut progress)?;
+    if !involved.is_empty() && super::local::repair(faces, points, involved, volume, &mut progress)? {
         stats.fixed_intersections += pairs;
     }
     Ok(Some(volume < 0.))

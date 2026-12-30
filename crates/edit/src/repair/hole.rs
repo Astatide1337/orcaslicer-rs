@@ -216,7 +216,7 @@ pub(super) fn triangulate(
     for span in 2..n {
         for i in 0..n - span {
             let k = i + span;
-            if span < n - 1 && edges.contains_key(&(ids[i], ids[k])) {
+            if local.is_none() && span < n - 1 && edges.contains_key(&(ids[i], ids[k])) {
                 continue;
             }
             for j in i + 1..k {

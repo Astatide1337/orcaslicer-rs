@@ -10,7 +10,7 @@ pub(super) fn repair(
     mut involved: BTreeSet<usize>,
     volume: f64,
     progress: &mut impl FnMut(usize, usize) -> bool,
-) -> Result<(), &'static str> {
+) -> Result<bool, &'static str> {
     let mut edges = HashMap::new();
     for (i, f) in faces.iter().enumerate() {
         for k in 0..3 {
@@ -130,10 +130,12 @@ pub(super) fn repair(
         after += (0..3).map(|k| n[k] * (p[k] - f64::from(points[0][k]))).sum::<f64>() / 6.;
     }
     if (after - volume).abs() > 1e-3 * volume.abs() {
-        return Err(UNSUPPORTED);
+        // MeshRepair restores its backup when the patch changes the
+        // signed volume by more than one part in a thousand.
+        return Ok(false);
     }
     *faces = candidate;
-    Ok(())
+    Ok(true)
 }
 
 fn sharp(f: Face, g: Face, points: &[Point]) -> bool {
@@ -200,5 +202,52 @@ fn fill(
         }
     }
     let patch = hole::triangulate(&ids, points, &exterior, Some(&third)).map_err(|_| UNSUPPORTED)?;
+    // check_patch_compatibility follows triangulation. Trying another
+    // diagonal here would retain a constraint the reference discards.
+    if patch.iter().any(|f| (0..3).any(|k| exterior.contains_key(&(f[k], f[(k + 1) % 3])))) {
+        return Err(UNSUPPORTED);
+    }
     Ok(patch)
+}
+
+// A fan vertex just below and outside the top rim pierces two wall
+// triangles. The twenty wall bands keep this within the 5% repair limit.
+#[test]
+fn crossing_cap_and_side_are_rebuilt_in_separate_regions() {
+    let mut vertices = vec![];
+    let mut faces = vec![[0, 2, 1], [0, 3, 2]];
+    for z in 0..=20 {
+        for [x, y] in [[0., 0.], [10., 0.], [10., 10.], [0., 10.]] {
+            vertices.push([x, y, z as f32]);
+        }
+        if z < 20 {
+            for i in 0..4 {
+                let a = 4 * z + i;
+                let b = 4 * z + (i + 1) % 4;
+                faces.extend([[a, b, b + 4], [a, b + 4, a + 4]]);
+            }
+        }
+    }
+    vertices.push([10.1, 4., 19.999]);
+    faces.extend((0..4).map(|i| [80 + i, 80 + (i + 1) % 4, 84]));
+    let input = super::Mesh::new(vertices, faces).unwrap();
+    let (output, stats) = super::repair_mesh(&input, |_, _| true).unwrap();
+    assert_eq!(stats.fixed_intersections, 3);
+    assert_eq!(output.vertices().len(), 84);
+    assert_eq!(output.indices().len(), 164);
+    assert_eq!(&output.indices()[156..158], &[[78, 82, 81], [77, 78, 81]]);
+    assert_eq!(&output.indices()[162..], &[[80, 81, 83], [81, 82, 83]]);
+    assert!(output.face_neighbors().iter().flatten().all(Option::is_some));
+    let (_, second) = super::repair_mesh(&output, |_, _| true).unwrap();
+    assert!(!second.modified);
+
+    // A deeper fold changes the volume beyond the acceptance limit.
+    let mut deeper = input.vertices().to_vec();
+    deeper[84][2] = 19.9;
+    let original = super::Mesh::new(deeper, input.indices().to_vec()).unwrap();
+    let (unchanged, stats) = super::repair_mesh(&original, |_, _| true).unwrap();
+    assert!(!stats.modified);
+    assert_eq!(stats.fixed_intersections, 0);
+    assert_eq!(unchanged.indices(), original.indices());
+    assert_eq!(unchanged.vertices(), original.vertices());
 }
