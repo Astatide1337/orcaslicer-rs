@@ -61,9 +61,76 @@ fn partition(mesh: &Mesh) -> (Vec<Face>, Vec<Face>) {
     mesh.indices().iter().copied().partition(|f| !damaged[super::root(&mut parent, f[0])])
 }
 
+// snap_borders followed by stitch_borders: two oppositely directed
+// boundary edges can overlap without sharing either endpoint.
+fn overlap(soup: &Mesh) -> Option<(Mesh, super::EdgeOrder)> {
+    let points = soup.vertices();
+    let coords: Vec<_> = points.iter().map(|p| p.map(f64::from)).collect();
+    let mut outgoing = vec![vec![]; points.len()];
+    let mut edges = vec![];
+    let mut existing = super::EdgeOrder::new();
+    for (i, (f, adj)) in soup.indices().iter().zip(soup.face_neighbors()).enumerate() {
+        for k in 0..3 {
+            let (a, b, c) = (f[k], f[(k + 1) % 3], f[(k + 2) % 3]);
+            let id = existing.len();
+            existing.entry((a.min(b), a.max(b))).or_insert(id);
+            if adj[k].is_none() {
+                outgoing[a].push((i, b, c));
+                edges.push((i, a, b, c));
+            }
+        }
+    }
+    let tree = orca_geometry::KDTreeIndirect::with_indices(&coords, edges.iter().map(|e| e.1).collect());
+    let inside = |i: usize, a: usize, b: usize| {
+        i != a
+            && i != b
+            && super::plane([a, b, i], points).0 == [0.; 3]
+            && (0..3).all(|k| (coords[a][k].min(coords[b][k])..=coords[a][k].max(coords[b][k])).contains(&coords[i][k]))
+    };
+    let mut faces = soup.indices().to_vec();
+    let mut used = vec![false; faces.len()];
+    for (i, a, b, c) in edges {
+        let lo = std::array::from_fn(|k| coords[a][k].min(coords[b][k]));
+        let hi = std::array::from_fn(|k| coords[a][k].max(coords[b][k]));
+        for m in tree.in_box(lo, hi) {
+            if !inside(m, a, b) {
+                continue;
+            }
+            for &(j, n, d) in &outgoing[m] {
+                if i >= j || !inside(a, m, n) || used[i] || used[j] || m == c || a == d {
+                    continue;
+                }
+                let new_edges = [(m, c), (a, d), (a, m)];
+                if new_edges.iter().any(|&(x, y)| existing.contains_key(&(x.min(y), x.max(y)))) {
+                    continue;
+                }
+                for (x, y) in new_edges {
+                    existing.insert((x.min(y), x.max(y)), usize::MAX);
+                }
+                faces[i] = [c, a, m];
+                faces[j] = [a, d, m];
+                faces.push([m, b, c]);
+                faces.push([a, n, d]);
+                used[i] = true;
+                used[j] = true;
+            }
+        }
+    }
+    if faces.len() == soup.indices().len() {
+        None
+    } else {
+        Mesh::new(points.to_vec(), faces).ok().map(|m| (m, existing))
+    }
+}
+
 // Keep face order within each connected component. Winding is resolved
 // across the entire model only after all parts have been closed.
-fn close_parts(soup: &Mesh, tolerance: f64, stats: &mut RepairStats) -> Result<Mesh, &'static str> {
+fn close_parts(
+    soup: &Mesh,
+    tolerance: f64,
+    stats: &mut RepairStats,
+    order_before_split: Option<&super::EdgeOrder>,
+) -> Result<Mesh, &'static str> {
     let mut parent: Vec<_> = (0..soup.vertices().len()).collect();
     for &[a, b, c] in soup.indices() {
         for v in [b, c] {
@@ -120,7 +187,7 @@ fn close_parts(soup: &Mesh, tolerance: f64, stats: &mut RepairStats) -> Result<M
     for (id, group) in groups.iter_mut().enumerate() {
         let mut part = RepairStats::default();
         let n = group.len();
-        super::close_part(group, soup.vertices(), &mut part)?;
+        super::close_part(group, soup.vertices(), &mut part, order_before_split)?;
         stats.filled_holes += part.filled_holes;
         stats.reversed_shells += part.reversed_shells;
         let unit = super::root(&mut units, id);
@@ -178,7 +245,11 @@ pub(super) fn closed(
                 soup = candidate;
             }
             if !intact.is_empty() || stats.welded_vertices > 0 || soup.is_splittable() {
-                soup = close_parts(&soup, tolerance, &mut stats)?;
+                let order = overlap(&soup).map(|(joined, ranks)| {
+                    soup = joined;
+                    ranks
+                });
+                soup = close_parts(&soup, tolerance, &mut stats, order.as_ref())?;
             } else {
                 return Ok(None);
             }
@@ -409,4 +480,41 @@ fn largest_shell_is_compacted_after_copying_the_other_open_part() {
     assert_eq!(stats.removed_shells, 1);
     assert_eq!(fixed.triangle(10), [[20., 20., 20.], [20., 20., 0.], [0., 20., 0.]]);
     assert_eq!(fixed.triangle(11), [[20., 20., 20.], [0., 20., 0.], [0., 20., 20.]]);
+}
+
+#[test]
+fn stitch_panels_overlapping_along_only_part_of_an_edge() {
+    let mesh = Mesh::new(
+        vec![
+            [0., 0., 0.],
+            [0., 0., 20.],
+            [0., 20., 20.],
+            [0., 20., 0.],
+            [20., 20., 22.],
+            [20., 20., 2.],
+            [0., 20., 2.],
+            [0., 20., 22.],
+        ],
+        vec![[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]],
+    )
+    .unwrap();
+    let (fixed, stats) = super::repair_mesh(&mesh, |_, _| true).unwrap();
+    assert_eq!(stats.filled_holes, 1);
+    assert_eq!(
+        fixed.indices(),
+        &[
+            [2, 0, 1],
+            [6, 0, 2],
+            [6, 4, 5],
+            [6, 2, 4],
+            [0, 6, 3],
+            [4, 2, 7],
+            [5, 3, 6],
+            [5, 0, 3],
+            [1, 7, 2],
+            [1, 4, 7],
+            [1, 5, 4],
+            [5, 1, 0]
+        ]
+    );
 }

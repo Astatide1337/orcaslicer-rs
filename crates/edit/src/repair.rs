@@ -194,8 +194,19 @@ fn stitch(border: &[(usize, usize)], faces: &mut Vec<Face>, points: &[[f32; 3]])
     true
 }
 
-fn close_part(faces: &mut Vec<Face>, points: &[[f32; 3]], stats: &mut RepairStats) -> Result<(), &'static str> {
-    let border = orient(faces, points, stats)?;
+type EdgeOrder = HashMap<(usize, usize), usize>;
+
+fn close_part(
+    faces: &mut Vec<Face>,
+    points: &[[f32; 3]],
+    stats: &mut RepairStats,
+    order: Option<&EdgeOrder>,
+) -> Result<(), &'static str> {
+    let mut border = orient(faces, points, stats)?;
+    if let Some(order) = order {
+        // Splitting an edge leaves the other halfedge handles in place.
+        border.sort_by_key(|&(a, b)| order.get(&(a.min(b), a.max(b))).copied().unwrap_or(usize::MAX));
+    }
     for boundary in hole::cycles(&border)? {
         if boundary.len() == 3 && stitch(&boundary, faces, points) {
             stats.modified = true;
@@ -232,7 +243,7 @@ pub fn repair_mesh(
     }
     // MeshRepair compacts in first-use order before orienting the soup.
     let mut points = compact(&soup, &mut faces);
-    close_part(&mut faces, &points, &mut stats)?;
+    close_part(&mut faces, &points, &mut stats, None)?;
     let dirty = stats.modified
         || merged != 0
         || stats.removed_triangles > 0
