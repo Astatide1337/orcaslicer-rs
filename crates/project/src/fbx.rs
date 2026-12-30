@@ -306,10 +306,15 @@ fn scene_axes(root: &Node) -> Result<Matrix> {
     };
     let mut axes = [0, 1, 2];
     let mut signs = [1.; 3];
+    let mut assigned = HashSet::new();
     for p in props.children.iter().filter(|p| p.name == "P") {
         let key = p.field(0)?.text()?;
         let name = key.strip_suffix("Sign").unwrap_or(key);
         if let Some(i) = ["CoordAxis", "UpAxis", "FrontAxis"].iter().position(|&a| a == name) {
+            // PropertyTable retains the first entry with a given name.
+            if !assigned.insert(key) {
+                continue;
+            }
             if name == key {
                 axes[i] = usize::try_from(p.field(4)?.int()?).map_err(|_| bad())?;
             } else {

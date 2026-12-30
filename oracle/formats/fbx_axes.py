@@ -43,8 +43,14 @@ def compare(cpp, rust, root):
                         axis += 1
                     else:
                         print(axes, mask, mode, a[:15], b[:15])
+        scene(path, (0, 1, 2), 0)
+        first = dump(cpp, path, 'assimp')
+        path.write_text(path.read_text().replace('        P: "FrontAxis"',
+                        '        P: "UpAxisSign", "int", "Integer", "",-1\n        P: "FrontAxis"'))
+        duplicate = first.count(b'@f ') == 4 and all(dump(exe, path, 'assimp') == first for exe in (cpp, rust))
+        print('first duplicate axis property retained', duplicate)
     print(f'{axis}/144 FBX axis comparisons matched')
-    return same == len(paths) == 19 and axis == 144
+    return same == len(paths) == 19 and axis == 144 and duplicate
 
 
 if __name__ == '__main__':
