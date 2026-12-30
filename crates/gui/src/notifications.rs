@@ -106,6 +106,9 @@ impl Manager {
             self.checked = Some((Instant::now(), drives));
         }
     }
+    pub fn short_info(&mut self, text: String) {
+        self.push(Level::PrintInfoShort, text, Action::None, None);
+    }
     pub fn regular(&mut self, text: String) {
         self.push(Level::Regular, text, Action::None, None);
     }

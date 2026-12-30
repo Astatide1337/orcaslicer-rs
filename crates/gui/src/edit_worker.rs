@@ -117,7 +117,7 @@ impl App {
             match (result, task.report.take()) {
                 (Err(e), _) => self.message = e,
                 (Ok(()), Some(report)) => {
-                    self.message = report.message(&self.cat);
+                    self.notices.short_info(report.message(&self.cat));
                     if report.modified {
                         self.view = None;
                     }
