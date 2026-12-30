@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as tmp:
                    input=code, text=True, check=True)
     schema = json.loads(subprocess.check_output([program]))
 tools = {t['name']: t for t in schema['tools']}
-schema['tools'] = [tools[k] for k in ['describe_tools', 'describe_scene', 'extrude', 'revolve']]
+schema['tools'] = [tools[k] for k in ['describe_tools', 'describe_scene', 'extrude', 'revolve', 'transform']]
 for t in schema['tools']:
     for p in t['params']:
         if p['name']=='boolean':

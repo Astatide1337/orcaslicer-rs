@@ -165,6 +165,7 @@ const METHODS: &[&str] = &[
     "describe_tools",
     "extrude",
     "revolve",
+    "transform",
     "sketch_begin",
     "sketch_add",
     "sketch_commit",
@@ -200,13 +201,15 @@ fn describe(d: &Document, generation: u64) -> Result<Json, String> {
         .map(|(i, f)| json!({"index":i,"type":format!("{:?}",f.kind),"name":f.name,"enabled":f.enabled}))
         .collect::<Vec<_>>();
     let mut bodies = Vec::new();
-    let mut makers = d.recipe.features.iter().filter(|f| f.enabled && f.kind != Kind::Sketch);
+    let mut makers = d.recipe.features.iter().filter(|f| f.adds_body());
     for (i, b) in d.recompute()?.iter().enumerate() {
         let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
         for v in &b.vertices {
             for j in 0..3 {
-                lo[j] = lo[j].min(v[j]);
-                hi[j] = hi[j].max(v[j]);
+                // McpControl::describe_scene uses the display TriangleMesh (Vec3f).
+                let coordinate = f64::from(v[j] as f32);
+                lo[j] = lo[j].min(coordinate);
+                hi[j] = hi[j].max(coordinate);
             }
         }
         let key = i as u32;
@@ -218,6 +221,37 @@ fn describe(d: &Document, generation: u64) -> Result<Json, String> {
 }
 fn number(p: &Json, key: &str, default: f64) -> Result<f64, String> {
     p.get(key).map_or(Ok(default), |v| v.as_f64().ok_or_else(|| format!("{key} must be a number")))
+}
+fn transform(app: &mut App, p: &Json) -> Result<Json, String> {
+    let mut d = app.editor.design_doc()?;
+    let bodies = d.recompute()?.len();
+    if bodies == 0 {
+        return Err("no body to transform".into());
+    }
+    let target_body = p
+        .get("body")
+        .map_or(Ok(-1), |v| v.as_i64().and_then(|i| i32::try_from(i).ok()).ok_or("body must be an integer"))?;
+    if target_body >= 0 && target_body as usize >= bodies {
+        return Err(format!("body index out of range (have {bodies})"));
+    }
+    let index = d.recipe.features.len();
+    let xf_copy = p.get("copy").map_or(Ok(false), |v| v.as_bool().ok_or("copy must be boolean"))?;
+    d.recipe.features.push(Feature {
+        kind: Kind::Transform,
+        name: "Transform".into(),
+        target_body,
+        xf_translate: [number(p, "dx", 0.)?, number(p, "dy", 0.)?, number(p, "dz", 0.)?],
+        xf_axis: [number(p, "axis_x", 0.)?, number(p, "axis_y", 0.)?, number(p, "axis_z", 1.)?],
+        xf_pivot: [number(p, "pivot_x", 0.)?, number(p, "pivot_y", 0.)?, number(p, "pivot_z", 0.)?],
+        xf_angle_deg: number(p, "angle", 0.)?,
+        xf_copy,
+        ..Default::default()
+    });
+    let error = app.editor.commit_design(&d).err();
+    let ok = error.is_none();
+    Ok(
+        json!({"ok":ok,"transform_index":index,"bodies":bodies + usize::from(ok && xf_copy),"error":error.unwrap_or_default()}),
+    )
 }
 fn operation(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
     let mut d = app.editor.design_doc()?;
@@ -329,6 +363,7 @@ fn entities(p: &Json) -> Result<Vec<SketchEntity>, String> {
 }
 fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
     match method {
+        "transform" => return transform(app, p),
         "describe_tools" => return Ok(serde_json::from_str(include_str!("cad-tools.json")).expect("CAD schema")),
         "describe_scene" => return describe(&app.editor.design_doc()?, app.editor.revision),
         "extrude" | "revolve" => return operation(app, method, p),
@@ -452,6 +487,45 @@ mod tests {
         drop(Server::bind(path.clone()).unwrap());
         assert!(!path.exists());
     }
+    #[test]
+    fn transform_targets_and_copy_are_atomic() {
+        let mut app = App::new(Path::new(""));
+        let mut call =
+            |m: &str, p: Json| dispatch(&mut app, json!({"method":m,"params":p,"id":1}).to_string().as_bytes());
+        assert_eq!(call("transform", json!({}))["error"]["message"], "no body to transform");
+        assert_eq!(call("extrude", json!({"distance":5}))["result"]["ok"], true);
+        assert_eq!(call("transform", json!({"body":1}))["error"]["message"], "body index out of range (have 1)");
+        assert_eq!(
+            call("transform", json!({"dx":30,"copy":true}))["result"],
+            json!({"ok":true,"transform_index":2,"bodies":2,"error":""})
+        );
+        assert_eq!(call("transform", json!({"dy":6}))["result"]["ok"], true);
+        assert_eq!(call("transform", json!({"body":0,"dz":2}))["result"]["ok"], true);
+        let scene = call("describe_scene", json!({}));
+        let bodies = &scene["result"]["bodies"];
+        assert_eq!(bodies[0]["bbox"]["max"], json!([10., 10., 7.]));
+        assert_eq!(bodies[1]["bbox"]["min"], json!([20., -4., 0.]));
+        assert_eq!(bodies[1]["name"], "Transform");
+        assert_eq!(
+            call("transform", json!({"axis_z":0,"angle":90}))["result"],
+            json!({"ok":false,"transform_index":5,"bodies":2,"error":"transform: rotation axis is degenerate"})
+        );
+        assert_eq!(call("describe_scene", json!({})), scene);
+        assert_eq!(call("transform", json!({"axis_z":0,"angle":1e-12,"pivot_y":1e30}))["result"]["ok"], true);
+        assert_eq!(&call("describe_scene", json!({}))["result"]["bodies"], bodies);
+    }
+    #[test]
+    fn rotated_bounds_use_display_mesh_precision() {
+        let mut app = App::new(Path::new(""));
+        let mut call =
+            |m: &str, p: Json| dispatch(&mut app, json!({"method":m,"params":p,"id":1}).to_string().as_bytes());
+        assert_eq!(call("extrude", json!({"height":10,"distance":5}))["result"]["ok"], true);
+        assert_eq!(call("transform", json!({"dx":30,"dy":6}))["result"]["ok"], true);
+        assert_eq!(call("transform", json!({"angle":90,"pivot_x":30,"pivot_y":6,"dx":4}))["result"]["ok"], true);
+        let scene = call("describe_scene", json!({}));
+        assert_eq!(scene["result"]["bodies"][0]["bbox"], json!({"min":[29.,-4.,0.],"max":[39.,16.,5.]}));
+    }
+
     #[test]
     fn requests_are_atomic_and_generation_checked() {
         let mut app = App::new(Path::new(""));

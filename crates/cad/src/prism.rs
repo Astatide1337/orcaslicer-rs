@@ -1,7 +1,7 @@
 //! Planar caps and constant-section solids. The original BRepMesh linear
 //! deflection is .003 mm, with half that budget on a circular boundary.
 use super::*;
-use glam::{DQuat, DVec2 as V, DVec3 as W};
+use glam::{DVec2 as V, DVec3 as W};
 use orca_geometry::{Point, Polygon, triangulation};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 fn steps(radius: f64, sweep: f64) -> usize {
@@ -251,21 +251,42 @@ impl Body {
         let mut result = self.clone();
         result.integrated_volume = None;
         let mirror = f.kind == CadFeatureType::Mirror;
+        let rotate = !mirror && f.xf_angle_deg.abs() > 1e-12;
         let origin = W::from(if mirror { f.plane.origin } else { f.xf_pivot });
         let axis = W::from(if mirror { f.plane.normal } else { f.xf_axis });
-        if (mirror || f.xf_angle_deg != 0.) && axis.length() < 1e-9 {
-            return Err("Degenerate axis");
+        if (mirror || rotate) && axis.length() < 1e-9 {
+            return Err(if mirror { "Degenerate axis" } else { "transform: rotation axis is degenerate" });
         }
         let direction = axis.normalize_or_zero();
-        let rotation = if mirror || f.xf_angle_deg == 0. {
-            DQuat::IDENTITY
+        // gp_Dir normalizes once, then gp_Mat::SetRotation normalizes again.
+        // gp_Trsf builds the translation column before transforming points.
+        let rotation = if rotate {
+            let unit = axis / axis.length();
+            let [x, y, z] = (unit / unit.length()).to_array();
+            let angle = f.xf_angle_deg * PI / 180.;
+            let (s, c) = angle.sin_cos();
+            let k = 1. - c;
+            [
+                W::new(1. - k * (y * y + z * z), k * (x * y) - s * z, k * (x * z) + s * y),
+                W::new(k * (x * y) + s * z, 1. - k * (x * x + z * z), k * (y * z) - s * x),
+                W::new(k * (x * z) - s * y, k * (y * z) + s * x, 1. - k * (x * x + y * y)),
+            ]
         } else {
-            DQuat::from_axis_angle(direction, f.xf_angle_deg.to_radians())
+            [W::X, W::Y, W::Z]
         };
+        let apply = |v: W| W::from(rotation.map(|row| row.dot(v)));
+        let mut offset = W::from(f.xf_translate);
+        if rotate {
+            offset += apply(-origin) + origin;
+        }
         for p in &mut result.vertices {
-            let q = W::from(*p) - origin;
-            let moved = origin
-                + if mirror { q - 2. * q.dot(direction) * direction } else { rotation * q + W::from(f.xf_translate) };
+            let point = W::from(*p);
+            let moved = if mirror {
+                let q = point - origin;
+                origin + (q - 2. * q.dot(direction) * direction)
+            } else {
+                apply(point) + offset
+            };
             if !moved.is_finite() {
                 return Err("Invalid transform");
             }
@@ -564,4 +585,22 @@ fn rounded_box(bounds: [[f64; 3]; 2], r: f64) -> Result<Body> {
     let t = body.vertices.len() as u32 - 4;
     body.triangles.extend([[0, 2, 1], [0, 3, 2], [t, t + 1, t + 2], [t, t + 2, t + 3]]);
     Ok(body)
+}
+
+#[test]
+fn transform_points_follow_gp_trsf() {
+    let body = Body { vertices: vec![[20., 1., 0.], [1., 2., 3.]], ..Default::default() };
+    let mut op = Feature {
+        kind: CadFeatureType::Transform,
+        xf_pivot: [30., 6., 0.],
+        xf_angle_deg: 90.,
+        xf_translate: [4., 0., 0.],
+        ..Default::default()
+    };
+    assert_eq!(body.moved(&op).unwrap().vertices[0], [39., -4., 0.]);
+    op.xf_pivot = [4., 5., 6.];
+    op.xf_axis = [1., 3., -5.];
+    op.xf_angle_deg = 32.;
+    op.xf_translate = [4., 1., 2.];
+    assert_eq!(body.moved(&op).unwrap().vertices[1], [3.319135260450968, 5.107237733218829, 5.928169692021491]);
 }
