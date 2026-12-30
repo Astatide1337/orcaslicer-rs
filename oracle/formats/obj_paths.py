@@ -37,8 +37,27 @@ def compare(cpp, rust, root):
             same += 1
         else:
             print(name, a[:40], b[:40], a == base)
-    print(f'{same}/8 OBJ texture paths matched')
-    return same == 8
+    # A nonempty but undecodable image still has a texture index.
+    # Keep its Kd fallback distinct from a texture that was never loaded.
+    mtl.write_text('newmtl c0\nKd 0.25 0.5 0.75\nmap_Kd broken.png\n')
+    for data in [b'', b'not a png', b'\xff\xd8\xff\xd9']:
+        (root / 'broken.png').write_bytes(data)
+        a, b = (dump(exe, model, 'texture') for exe in (cpp, rust))
+        valid = a.count(b'@sample 63 127 191\n') == 12 if data else a == b'@error\n'
+        if valid and a == b:
+            same += 1
+        else:
+            print('invalid image', data, a[:40], b[:40])
+    mtl.write_text(mtl.read_text() + 'newmtl c1\nKd 0 1 0\nmap_Kd sample.png\n')
+    model.write_text(model.read_text().replace('usemtl c0', 'usemtl c1', 6))
+    a, b = (dump(exe, model, 'texture') for exe in (cpp, rust))
+    expected = base.splitlines()[:6] + [b'@sample 63 127 191'] * 6
+    if a == b and [line for line in a.splitlines() if line.startswith(b'@sample ')] == expected:
+        same += 1
+    else:
+        print('mixed', a[:160], b[:160])
+    print(f'{same}/12 OBJ texture paths matched')
+    return same == 12
 
 
 if __name__ == '__main__':
