@@ -198,6 +198,16 @@ place. Callers must check the exit code before using the file. This protects
 against normal cancellation and failed writes. A killed process can leave a
 draft, and the rename does not guarantee durability after power loss.
 
+### Replacing CLI projects
+
+`--export-3mf` may name the input project. The CLI writes and syncs a sibling
+temporary file before replacing the destination, so a short write cannot
+truncate the original archive. Existing symlinks to files are resolved first.
+A dangling link is refused. The destination directory must be writable and
+have space for both archives. Replacement retains file permissions but creates
+a new file, so other hard links keep the old contents and ownership and
+extended attributes may change.
+
 ### Warnings of the command line
 
 The three face placement switches write invalid parameter errors to the CLI
