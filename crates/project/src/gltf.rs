@@ -175,6 +175,30 @@ fn transform(node: &Json, parent: Matrix) -> Result<Matrix> {
         })
     }))
 }
+// Assimp rejects primitives without a usable face before SortByPType
+// removes points and lines. Never read a second endpoint from a short list.
+fn has_primitive(mode: usize, positions: usize, ids: Option<&Accessor<'_>>) -> Result<bool> {
+    let n = ids.map_or(positions, |a| a.count);
+    let valid = |i| ids.map_or(Ok(true), |a| a.vertex(i).map(|j| j < positions));
+    for i in 0..n {
+        if !valid(i)? {
+            continue;
+        }
+        if mode == 0 {
+            return Ok(true);
+        }
+        if mode == 1 && i % 2 == 1 {
+            continue;
+        }
+        if i + 1 < n && valid(i + 1)? {
+            return Ok(true);
+        }
+        if mode == 2 && n > 1 && i == n - 1 && valid(0)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 pub fn load_gltf(path: &Path) -> Result<Model> {
     Ok(read_scene(path, false)?.0)
 }
@@ -196,6 +220,7 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
     let mut seen = std::collections::HashSet::new();
     let mut vertices = vec![];
     let mut faces = vec![];
+    let mut corners_left = 6_000_000usize;
     while let Some((id, parent)) = stack.pop() {
         let i = index(id)?;
         if !seen.insert(i) || seen.len() > 100000 {
@@ -220,13 +245,26 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
             return Err(bad());
         }
         for p in doc["meshes"][index(mesh)?]["primitives"].as_array().ok_or_else(bad)? {
-            if p.get("mode").is_some_and(|mode| mode != 4) || p.get("targets").is_some() {
+            let mode = p.get("mode").map(index).transpose()?.unwrap_or(4);
+            if mode > 6 || p.get("targets").is_some() {
                 return Err(bad());
             }
             let pos = Accessor::new(&doc, &bin, &p["attributes"]["POSITION"], "VEC3")?;
             let ids = p.get("indices").map(|id| Accessor::new(&doc, &bin, id, "SCALAR")).transpose()?;
             let n = ids.as_ref().map_or(pos.count, |a| a.count);
-            if !n.is_multiple_of(3) || vertices.len() + n > 6_000_000 {
+            let count = match mode {
+                0..=3 => 0, // SortByPType discards points and lines.
+                4 => n / 3,
+                _ => n.saturating_sub(2),
+            };
+            corners_left = corners_left.checked_sub(n.max(count * 3)).ok_or_else(bad)?;
+            if mode < 4 {
+                if !has_primitive(mode, pos.count, ids.as_ref())? {
+                    return Err(bad());
+                }
+                continue;
+            }
+            if count == 0 {
                 return Err(bad());
             }
             let mut uv = [[0.; 2]; 3];
@@ -265,38 +303,55 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
                         .transpose()?;
                 }
             }
-            for j in 0..n {
-                if let Some(attr) = &coords {
-                    let b = attr.at(match &ids {
-                        None => j,
-                        Some(a) => a.vertex(j)?,
-                    })?;
-                    let u = f32::from_le_bytes(read(b)?);
-                    let v = 1. - f32::from_le_bytes(read(&b[4..])?);
-                    uv[j % 3] = [u, if data.starts_with(b"glTF") { 1. - v } else { v }];
-                }
-                if colors && j % 3 == 2 {
-                    if mirror {
-                        uv.swap(0, 2);
+            let before = faces.len();
+            for i in 0..count {
+                let mut tri = match mode {
+                    4 => [3 * i, 3 * i + 1, 3 * i + 2],
+                    5 if i % 2 == 0 => [i, i + 1, i + 2],
+                    5 => [i + 1, i, i + 2],
+                    _ => [0, i + 1, i + 2],
+                };
+                if let Some(accessor) = &ids {
+                    for j in &mut tri {
+                        *j = accessor.vertex(*j)?;
                     }
-                    samples.push(texture.map_or(solid, |t| t.sample(uv)));
+                    if tri.iter().any(|&j| j >= pos.count) {
+                        continue;
+                    }
                 }
-                let b = pos.at(match &ids {
-                    None => j,
-                    Some(a) => a.vertex(j)?,
-                })?;
-                let [x, y, z] = [0, 4, 8].map(|k| f32::from_le_bytes([b[k], b[k + 1], b[k + 2], b[k + 3]]));
-                let point = std::array::from_fn(|k| m[k][0] * x + m[k][1] * y + m[k][2] * z + m[k][3]);
-                if !point.iter().all(|v| v.is_finite()) {
-                    return Err(bad());
-                }
-                let k = vertices.len();
-                vertices.push(point);
-                if j % 3 == 2 {
-                    faces.push(if mirror { [k, k - 1, k - 2] } else { [k - 2, k - 1, k] })
+                for (corner, j) in tri.into_iter().enumerate() {
+                    if let Some(attr) = &coords {
+                        let b = attr.at(j)?;
+                        let u = f32::from_le_bytes(read(b)?);
+                        let v = 1. - f32::from_le_bytes(read(&b[4..])?);
+                        uv[corner] = [u, if data.starts_with(b"glTF") { 1. - v } else { v }];
+                    }
+                    if colors && corner == 2 {
+                        if mirror {
+                            uv.swap(0, 2);
+                        }
+                        samples.push(texture.map_or(solid, |t| t.sample(uv)));
+                    }
+                    let b = pos.at(j)?;
+                    let [x, y, z] = [0, 4, 8].map(|k| f32::from_le_bytes([b[k], b[k + 1], b[k + 2], b[k + 3]]));
+                    let point = std::array::from_fn(|k| m[k][0] * x + m[k][1] * y + m[k][2] * z + m[k][3]);
+                    if !point.iter().all(|v| v.is_finite()) {
+                        return Err(bad());
+                    }
+                    let k = vertices.len();
+                    vertices.push(point);
+                    if corner == 2 {
+                        faces.push(if mirror { [k, k - 1, k - 2] } else { [k - 2, k - 1, k] })
+                    }
                 }
             }
+            if before == faces.len() {
+                return Err(bad());
+            }
         }
+    }
+    if faces.is_empty() {
+        return Err(bad());
     }
     Ok((import(path, vertices, faces)?, samples))
 }

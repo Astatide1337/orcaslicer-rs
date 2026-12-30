@@ -79,9 +79,6 @@ impl ObjPalette {
         if input.is_empty() || !vertex && !info.pngs.is_empty() {
             return Ok(false);
         }
-        if input.len() != if vertex { v.mesh.vertices().len() } else { faces.len() } {
-            return Err(bad());
-        }
         let (colors, labels) = self.rng.cluster(input);
         let mut mapping = Vec::new();
         for color in colors {
@@ -99,6 +96,11 @@ impl ObjPalette {
                     .ok_or_else(bad)?;
                 mapping.push(i + 1);
             }
+        }
+        // OrcaSlicer.cpp clusters first. Model::obj_import_face_color_deal
+        // can still reject a palette when mesh cleanup removed a face.
+        if input.len() != if vertex { v.mesh.vertices().len() } else { faces.len() } {
+            return Err(bad());
         }
         let ids: Vec<_> = labels.into_iter().map(|i| mapping[i]).collect();
         let first = *ids.first().ok_or_else(bad)? as i32;
