@@ -154,3 +154,26 @@ fn desktop_worker_returns_the_conflict_for_preview() {
     let stderr = String::from_utf8(result.stderr).unwrap();
     assert!(stderr.lines().any(|line| line == r#"ORCA_CONFLICT [1,0.0,["b.obj","a.obj"]]"#), "{stderr}");
 }
+
+#[test]
+fn rejected_project_reports_post_process_count() {
+    let dir = tempfile::tempdir().unwrap();
+    write_box(dir.path(), "a.obj", 50);
+    let run = |args: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_orca-slicer"))
+            .current_dir(dir.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(run(&["--post-process", "unusedA;unusedB", "--export-3mf", "test.3mf", "a.obj"]).status.success());
+    let result = run(&["--slice", "0", "--outputdir", ".", "test.3mf"]);
+    assert!(!result.status.success());
+    let report: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("result.json")).unwrap()).unwrap();
+    assert_eq!(report["return_code"], -19);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("00000.log")).unwrap(),
+        "normative_check: postprocess not supported, array size 2\n"
+    );
+}
