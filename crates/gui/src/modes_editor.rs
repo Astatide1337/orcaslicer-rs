@@ -22,6 +22,7 @@ pub enum Action {
     /// The next role of a tool head.
     Turn(usize, i32),
     Code(usize),
+    Template(usize, String),
     Remove(usize),
     Reset(usize),
 }
@@ -128,6 +129,7 @@ fn change(rows: &mut Vec<Row>, saved: &DynamicConfig, grid: Grid, action: Action
             None => drop(rows[i].roles.remove(&head)),
         },
         Action::Code(_) => {}
+        Action::Template(i, text) => rows[i].gcode = text,
         Action::Remove(i) => {
             let name = rows.remove(i).name;
             if !rows.iter().any(|r| r.name == name) {
@@ -281,9 +283,14 @@ pub fn draw(
                         });
                     }
                 });
-                let first = row.gcode.lines().next().unwrap_or_default();
-                let code = Button::new(format!("G-code: {first}")).truncate().min_size(vec2(120., 24.));
-                if ui.add(code).on_hover_text(cat.tr("Edit G-code / browse placeholders")).clicked() {
+                let mut text = row.gcode.clone();
+                let width = (ui.available_width() - 32.).clamp(70., 220.);
+                let field = ui.add_sized([width, 54.], TextEdit::multiline(&mut text).font(TextStyle::Monospace).desired_rows(3));
+                let hint = "G-code emitted once at the start of a print that uses this mode, before the machine start G-code. This is where the printer is put into the matching firmware mode — for example a Klipper SET_PRINT_MODE call or a RepRapFirmware M567 — since the slicer only emits the Primary tool's paths and the firmware drives the Copy / Mirror tools.\n\nPlaceholders are supported; use the edit button to browse them. Leave empty if the mode needs no firmware setup.";
+                if field.on_hover_text(cat.tr(hint)).changed() {
+                    action = Some(Action::Template(i, text));
+                }
+                if ui.button("✎").on_hover_text(cat.tr("Edit G-code / browse placeholders")).clicked() {
                     action = Some(Action::Code(i));
                 }
             });
@@ -301,7 +308,24 @@ impl App {
         });
         let mut rows = rows(&old);
         let renamed = if let Action::Name(i, _) = action { Some((i, rows[i].name.clone())) } else { None };
-        let code = if let Action::Code(i) = action { Some(i) } else { None };
+        if let Action::Code(index) = action {
+            let change = fields::Change {
+                key: "imex_mode_gcodes",
+                value: Value::Strings(rows.iter().map(|r| r.gcode.clone()).collect()).into(),
+                scope: fields::Scope::Global,
+                index,
+                kind: Kind::Machine,
+                bambu: false,
+                wrapping: false,
+                answers: Default::default(),
+                revision: self.editor.revision,
+            };
+            let code =
+                crate::gcode_dialog::CodeEditor::new(rows[index].gcode.clone(), change.key, &self.editor.scene.config);
+            self.settings.code = Some((change, code));
+            return;
+        }
+        let template = matches!(action, Action::Template(_, _));
         let mut gone = change(&mut rows, saved.unwrap_or(&old), Grid::new(&old), action);
         if let Some((i, before)) = renamed
             && rows[i].name != before
@@ -316,42 +340,34 @@ impl App {
         }
         let mut new = old.clone();
         write(&mut new, &rows);
-        if !old.diff(&new).is_empty() {
-            let result = self.editor.edit(|s| {
-                s.config = new;
-                for plate in &mut s.plates.plates {
-                    if plate
-                        .config
-                        .string("imex_parallel_mode")
-                        .is_some_and(|mode| gone.iter().any(|name| name == mode))
-                    {
-                        plate.config.remove("imex_parallel_mode");
+        if template || !old.diff(&new).is_empty() {
+            let result = if template {
+                // A keystroke edits a printer setting, not the scene's undo history.
+                self.editor.configure_fields(|s| {
+                    s.config = new;
+                    Ok(())
+                })
+            } else {
+                self.editor.edit(|s| {
+                    s.config = new;
+                    for plate in &mut s.plates.plates {
+                        if plate
+                            .config
+                            .string("imex_parallel_mode")
+                            .is_some_and(|mode| gone.iter().any(|name| name == mode))
+                        {
+                            plate.config.remove("imex_parallel_mode");
+                        }
                     }
-                }
-                Ok(())
-            });
+                    Ok(())
+                })
+            };
             let synced = result.and_then(|()| {
                 self.settings.sync_edits(&old, &self.editor.scene.config, Kind::Machine).map_err(|e| e.to_string())
             });
             if let Err(e) = synced {
                 self.message = e;
             }
-        }
-        if let Some(index) = code {
-            let change = fields::Change {
-                key: "imex_mode_gcodes",
-                value: self.editor.scene.config.get("imex_mode_gcodes").cloned().unwrap(),
-                scope: fields::Scope::Global,
-                index,
-                kind: Kind::Machine,
-                bambu: false,
-                wrapping: false,
-                answers: Default::default(),
-                revision: self.editor.revision,
-            };
-            let code =
-                crate::gcode_dialog::CodeEditor::new(rows[index].gcode.clone(), change.key, &self.editor.scene.config);
-            self.settings.code = Some((change, code));
         }
     }
 }

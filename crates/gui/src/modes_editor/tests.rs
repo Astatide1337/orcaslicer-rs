@@ -78,3 +78,20 @@ fn removing_a_renamed_mode_returns_its_plates_to_primary() {
     assert_eq!(app.editor.scene.plates.plates[0].config.string("imex_parallel_mode"), None);
     assert_eq!(app.message, "");
 }
+
+#[test]
+fn opening_the_browser_does_not_rewrite_a_legacy_mode_table() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut app = App::new(temp.path());
+    app.editor.scene.config = config(2, 1, &["copy", "mirror"], &["0:P,1:C", "0:P,1:M"]);
+    let before = app.editor.scene.config.clone();
+    let revision = app.editor.revision;
+    app.change_modes(Action::Code(2));
+    let (change, editor) = app.settings.code.take().unwrap();
+    assert_eq!(editor.text, "MODE 1");
+    assert!(app.editor.scene.config.diff(&before).is_empty(), "opening must not change the table");
+    assert_eq!(app.editor.revision, revision);
+    app.apply_field(change, crate::widgets::Edit::Text("M605 S3\n; mirror".into()));
+    assert_eq!(app.editor.scene.config.strings("imex_mode_names").unwrap(), ["primary", "copy", "mirror"]);
+    assert_eq!(app.editor.scene.config.strings("imex_mode_gcodes").unwrap(), ["", "", "M605 S3\n; mirror"]);
+}
