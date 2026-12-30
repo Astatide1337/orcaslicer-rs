@@ -1,5 +1,6 @@
 //! Projects of OrcaSlicer and Bambu Studio, and the 3MF files of every other program but PrusaSlicer: the reader in
 //! upstream `Format/bbs_3mf.cpp`.
+mod dense;
 use super::*;
 use orca_config::Value;
 use orca_model::ModelObject;
@@ -69,7 +70,10 @@ fn relationships<'a>(list: &'a Document<'_>, metadata: &mut BTreeMap<String, Str
     models
 }
 
+const MODEL_BUDGET: usize = 8_000_000;
+
 struct Reader<'a, 'i> {
+    dense: BTreeMap<&'a str, &'a dense::Dense>,
     objects: BTreeMap<Key<'a>, Node<'a, 'i>>,
     /// Objects whose meshes were read.
     seen: BTreeSet<Key<'a>>,
@@ -84,6 +88,13 @@ struct Reader<'a, 'i> {
     text_left: usize,
 }
 impl<'a> Reader<'a, '_> {
+    fn shape(&mut self, key: Key<'a>, channels: &[&str]) -> Result<Shape<'a>> {
+        let object = self.objects[&key];
+        if let Some(rows) = self.dense.get(key.0).filter(|d| d.matches(object)) {
+            return rows.shape(&mut self.budget);
+        }
+        Shape::read(object, channels, &mut self.budget)
+    }
     /// The meshes that an object consists of, level by level.
     fn meshes(&self, key: Key<'a>) -> Result<Vec<(Key<'a>, Transformation)>> {
         let mut queue = VecDeque::from([(key, Transformation::default())]);
@@ -116,7 +127,7 @@ impl<'a> Reader<'a, '_> {
         for &(key, t) in meshes {
             self.budget = self.budget.checked_sub(128).ok_or_else(bad)?;
             self.seen.insert(key);
-            let shape = Shape::read(self.objects[&key], &PAINT, &mut self.budget)?;
+            let shape = self.shape(key, &PAINT)?;
             if shape.is_empty() {
                 continue;
             }
@@ -311,10 +322,23 @@ fn read_model(
     }
     // Many relationships may name the same file.
     let files = names.iter().map(|name| archive::find(parts, name).ok_or_else(bad)).collect::<Result<Vec<_>>>()?;
+    let mut compact = BTreeMap::new();
+    let mut available = MODEL_BUDGET;
+    for &(file, data) in &files {
+        if data.len() >= 1024 * 1024 {
+            // Cache failed recognition too. Many relationships can alias one large file.
+            compact.entry(file).or_insert_with(|| {
+                let rows = dense::Dense::extract(data, available)?;
+                available -= rows.len();
+                Some(rows)
+            });
+        }
+    }
+    let rows = |file: &str| compact.get(file).and_then(Option::as_ref);
     let mut read = BTreeMap::new();
     for &(file, data) in &files {
         if let std::collections::btree_map::Entry::Vacant(e) = read.entry(file) {
-            e.insert(xml(data)?);
+            e.insert(xml(rows(file).map_or(data, |d| d.xml.as_bytes()))?);
         }
     }
     let docs: Vec<(&str, &Document<'_>)> = names
@@ -383,13 +407,15 @@ fn read_model(
             }
         }
     }
+    let dense = docs.iter().zip(&files).filter_map(|((name, _), (file, _))| rows(file).map(|d| (*name, d))).collect();
     let mut reader = Reader {
+        dense,
         objects,
         seen: BTreeSet::new(),
         restoring: flags.contains(LoadStrategy::RESTORE),
         shared: BTreeMap::new(),
         parts,
-        budget: 8_000_000,
+        budget: MODEL_BUDGET,
         text_left: LIMIT as usize,
     };
 
@@ -464,7 +490,11 @@ fn read_model(
     // A point that is no number makes the original refuse the file wherever it is.
     for (key, n) in &reader.objects {
         if !reader.seen.contains(key) {
-            Shape::read(*n, &[], &mut reader.budget)?;
+            if !reader.dense.get(key.0).is_some_and(|d| d.matches(*n)) {
+                Shape::read(*n, &[], &mut reader.budget)?;
+            } else {
+                reader.budget = reader.budget.checked_sub(reader.dense[key.0].len()).ok_or_else(bad)?;
+            }
         }
     }
     let numbered: BTreeMap<i32, usize> = built.iter().rev().map(|(key, &index)| (key.1, index)).collect();
