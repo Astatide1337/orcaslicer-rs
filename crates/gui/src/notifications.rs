@@ -124,6 +124,9 @@ impl Manager {
     pub fn warn(&mut self, text: String) {
         self.push(Level::Warning, text, Action::None, None);
     }
+    pub fn cancelled(&mut self, revision: u64) {
+        self.push(Level::ProgressBar, "Slicing Canceled".into(), Action::None, Some(revision));
+    }
     pub fn result(&mut self, s: &scene::Scene, revision: u64, warnings: &str) {
         self.push(Level::ProgressBar, "Slicing complete".into(), Action::None, Some(revision));
         for line in warnings.lines().map(str::trim).filter(|s| !s.is_empty()) {
@@ -223,7 +226,11 @@ impl App {
             };
             manager.push(level, text, Action::None, None);
         }
-        manager.items.retain(|n| n.revision.is_none_or(|r| r == self.editor.revision));
+        // A retry replaces the previous terminal status in the same notification.
+        manager.items.retain(|n| {
+            n.revision.is_none_or(|r| r == self.editor.revision)
+                && (n.level != Level::ProgressBar || self.job.is_none())
+        });
         manager.watch_drives(ctx);
         if manager.items.is_empty() && self.job.is_none() {
             return;
@@ -307,7 +314,7 @@ impl App {
                                 ui.spinner();
                                 ui.label(cat.tr("Preparing project…"));
                             }
-                            if self.editor.scene.calibration.is_none() && ui.button(cat.tr("Cancel")).clicked() {
+                            if !job.cancelled() && ui.button(cat.tr("Cancel")).clicked() {
                                 job.cancel();
                             }
                             fold = manager.tips.panel(ui, cat, &self.root, unfolded);

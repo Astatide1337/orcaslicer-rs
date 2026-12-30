@@ -203,6 +203,24 @@ pub fn process_with_cache(
     mut progress: impl FnMut(u32, &str),
     loaded: &[bool],
 ) -> Result<Plate> {
+    try_process_with_cache(
+        print,
+        seed,
+        |p, text| {
+            progress(p, text);
+            Ok(())
+        },
+        loaded,
+    )
+}
+
+/// Stop before the next stage if an interactive caller cancels the print.
+pub fn try_process_with_cache(
+    print: &mut Print,
+    seed: u32,
+    mut progress: impl FnMut(u32, &str) -> Result<()>,
+    loaded: &[bool],
+) -> Result<Plate> {
     let cached = |i: usize| loaded.get(i).copied().unwrap_or(false);
     let needs_slicing = |(i, o): &(usize, &mut PrintObject)| o.shared.is_none() && !cached(*i);
     // Print::process dispatches only with an installed pipeline hook. The
@@ -217,25 +235,25 @@ pub fn process_with_cache(
 
     let settings = &print.settings;
     for (_, o) in print.objects.iter_mut().enumerate().filter(needs_slicing) {
-        progress(5, "Slicing mesh");
+        progress(5, "Slicing mesh")?;
         o.slice(settings)?;
     }
     for (_, o) in print.objects.iter_mut().enumerate().filter(needs_slicing) {
-        progress(15, "Generating walls");
+        progress(15, "Generating walls")?;
         o.make_perimeters(settings, seed)?;
     }
     print.estimate_uncached_curled_extrusions(loaded)?;
     let settings = &print.settings;
     for (_, o) in print.objects.iter_mut().enumerate().filter(needs_slicing) {
-        progress(25, "Generating infill regions");
+        progress(25, "Generating infill regions")?;
         let data = o.prepare_infill(settings)?;
-        progress(35, "Generating infill toolpath");
+        progress(35, "Generating infill toolpath")?;
         o.infill(settings, &data)?;
     }
     for (_, o) in print.objects.iter_mut().enumerate().filter(needs_slicing) {
         o.ironing(settings)?;
         if o.need_z_contouring() {
-            progress(40, "Z contouring");
+            progress(40, "Z contouring")?;
             o.contour_z(settings.scale);
         }
     }
@@ -243,11 +261,11 @@ pub fn process_with_cache(
     let mut needs = vec![];
     for (_, o) in print.objects.iter_mut().enumerate().filter(needs_slicing) {
         if !o.has_support() && !settings.no_check {
-            progress(50, "Checking support necessity");
+            progress(50, "Checking support necessity")?;
             needs.extend(orca_supports::support_need(settings, o).map(|need| support_warning(o, need)));
         }
         if o.has_support_material() {
-            progress(50, "Generating support");
+            progress(50, "Generating support")?;
             let annotations = Annotations::from_object(o, settings.scale);
             use enums::{SupportMaterialStyle, SupportType};
             let tree = matches!(o.config.support_type, SupportType::Tree | SupportType::TreeAuto);
@@ -277,7 +295,7 @@ pub fn process_with_cache(
                 }
             }
         }
-        progress(71, "Detect overhangs for auto-lift");
+        progress(71, "Detect overhangs for auto-lift")?;
         o.detect_overhangs_for_lift(settings);
     }
 
@@ -341,7 +359,7 @@ pub fn process_with_cache(
         plate.instances = chain(print, &all, Order::Default);
     }
     // The export asks for its own order. The brim goes by the shortest path whatever the setting is.
-    progress(70, "Generating skirt & brim");
+    progress(70, "Generating skirt & brim")?;
     let skirt_brim = StageTimer::start();
     plate.make_skirt_and_brim(print)?;
     plate.skirt_brim_seconds = skirt_brim.elapsed();
@@ -360,7 +378,7 @@ pub fn process_with_cache(
     }
     let settings = &print.settings;
     for (_, o) in print.objects.iter_mut().enumerate().filter(needs_slicing) {
-        progress(75, "Optimizing toolpath");
+        progress(75, "Optimizing toolpath")?;
         o.simplify_extrusions(settings);
     }
     print.share_layers();

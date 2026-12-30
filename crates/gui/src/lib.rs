@@ -889,7 +889,10 @@ impl App {
             }
             Ok(job::Event::Progress(n, p, msg)) => job.progress = Some((n, p, msg)),
             Ok(job::Event::Done(result)) => {
-                if job.revision.0 != self.editor.revision {
+                if job.cancelled() {
+                    self.notices.cancelled(job.revision.0);
+                    self.plugins.event("SlicingJobComplete", "");
+                } else if job.revision.0 != self.editor.revision {
                     self.message = "Plate changed. Slice again.".into();
                 } else {
                     match result {

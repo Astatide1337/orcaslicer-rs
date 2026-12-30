@@ -138,7 +138,15 @@ fn slice(
     let dir = tempfile::Builder::new().prefix("orca-gui-").tempdir().map_err(|e| e.to_string())?;
     if scene.calibration.is_some() {
         tx.send(Event::Slicing).map_err(|e| e.to_string())?;
-        let (gcode, warnings) = crate::calibration::slice(scene)?;
+        let check = || {
+            if control.lock().unwrap().cancelled { Err("Slicing cancelled".to_owned()) } else { Ok(()) }
+        };
+        check()?;
+        let (gcode, warnings) = crate::calibration::slice(scene, |p, text| {
+            check()?;
+            tx.send(Event::Progress(1, p, text.into())).map_err(|e| e.to_string())
+        })?;
+        check()?;
         save_new(&dir.path().join("plate_1.gcode"), gcode.as_bytes())?;
         return Ok(Output { dir, plates: vec![1], warnings, towers: vec![], all: false });
     }
@@ -230,6 +238,10 @@ fn slice(
     Ok(Output { dir, plates, warnings, towers, all })
 }
 impl Job {
+    pub fn cancelled(&self) -> bool {
+        self.control.lock().unwrap().cancelled
+    }
+
     pub fn cancel(&self) {
         let mut state = self.control.lock().unwrap();
         state.cancelled = true;
@@ -294,6 +306,50 @@ mod tests {
           Some(Event::Progress(2,70,text)) if text=="Generating skirt & brim"));
         assert!(progress("Generating skirt & brim").is_none());
         assert!(progress("ORCA_PROGRESS 2 invalid").is_none());
+    }
+
+    #[test]
+    fn cancel_before_publish_discards_a_finished_slice() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = crate::App::new(root.path());
+        let (tx, events) = mpsc::channel();
+        let output = Output {
+            dir: tempfile::tempdir().unwrap(),
+            plates: vec![1],
+            warnings: String::new(),
+            towers: vec![],
+            all: false,
+        };
+        let dir = output.dir.path().to_owned();
+        tx.send(Event::Done(Ok(output))).unwrap();
+        let job = Job {
+            revision: (app.editor.revision, 0),
+            events,
+            progress: None,
+            control: Default::default(),
+            worker: None,
+        };
+        job.cancel();
+        app.job = Some(job);
+        app.poll_job();
+        assert!(app.job.is_none());
+        assert!(app.output.is_none());
+        assert!(!dir.exists());
+        assert!(!app.preview.active);
+    }
+
+    #[test]
+    fn cancel_before_calibration() {
+        let (tx, _rx) = mpsc::channel();
+        let control = Mutex::new(Control { cancelled: true, child: None });
+        let scene = Scene {
+            calibration: Some((orca_calibration::Mode::PressureTower, Default::default())),
+            ..Default::default()
+        };
+        assert_eq!(
+            slice(scene, Path::new("unused"), &tx, false, None, &control).err().as_deref(),
+            Some("Slicing cancelled")
+        );
     }
 
     #[test]
