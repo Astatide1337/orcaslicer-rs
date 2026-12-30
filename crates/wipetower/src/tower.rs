@@ -85,6 +85,12 @@ struct Layer {
     next_soluble: bool,
 }
 impl Layer {
+    // Several thin print layers can share one tower layer. WipeTower2::tool_change
+    // looks up purge volume and occupied depth by the first arrival at this tool.
+    fn arrival<'a>(&'a self, change: &'a Change) -> &'a Change {
+        self.changes.iter().find(|x| x.new == change.new).unwrap_or(change)
+    }
+
     fn sum(&self) -> f32 {
         self.changes.iter().map(|x| x.depth).sum()
     }
@@ -642,8 +648,9 @@ fn generate_inner(
                 }
                 for j in 0..l.changes.len() {
                     let change = &l.changes[j];
-                    p.change(l, i, change, traversed);
-                    traversed += change.depth;
+                    let arrival = l.arrival(change);
+                    p.change(l, i, arrival, traversed);
+                    traversed += arrival.depth;
                     let min = float(c, "filament_minimal_purge_on_wipe_tower", change.new);
                     if l.finish_after == Some(j) || change.volume < min {
                         let saved = if l.finish_after == Some(j) {
@@ -707,6 +714,7 @@ fn generate_inner(
             let mut traversed = 0.;
             let mut finish = l.finish_after.is_none().then(|| p.finish(l, i));
             for (j, x) in l.changes.iter().enumerate() {
+                let x = l.arrival(x);
                 let change = p.change(l, i, x, traversed);
                 traversed += x.depth;
                 if let Some(before) = finish.take() {
