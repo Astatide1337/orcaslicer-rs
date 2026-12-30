@@ -391,31 +391,90 @@ fn operation(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
     }
     Ok(result)
 }
+fn point(j: &Json, key: &str) -> Result<[f64; 2], String> {
+    let Some(v) = j.get(key) else { return Ok([0.; 2]) };
+    let error = || format!("{key} must be [x, y]");
+    let xy = v.as_array().filter(|a| a.len() >= 2).ok_or_else(error)?;
+    Ok([xy[0].as_f64().ok_or_else(error)?, xy[1].as_f64().ok_or_else(error)?])
+}
+
 fn entity(j: &Json) -> Result<SketchEntity, String> {
+    let kind = string_param(j, "type", "")?;
     let construction =
         j.get("construction").map_or(Ok(false), |v| v.as_bool().ok_or("construction must be boolean"))?;
-    let point = |v: &Json| serde_json::from_value::<[f64; 2]>(v.clone()).map_err(|_| "Expected point [x,y]");
-    match j["type"].as_str() {
-        Some("line") => {
-            Ok(SketchEntity { p0: point(&j["p0"])?, p1: point(&j["p1"])?, construction, ..Default::default() })
+    let mut e = SketchEntity { construction, ..Default::default() };
+    match kind {
+        "line" => {
+            e.p0 = point(j, "p0")?;
+            e.p1 = point(j, "p1")?;
         }
-        Some("circle") => {
-            let center = point(j.get("center").or_else(|| j.get("centre")).unwrap_or(&j["p0"]))?;
-            let radius = number(j, "radius", 0.)?;
-            if radius <= 0. {
-                return Err("circle needs a positive 'radius'".into());
+        "point" => {
+            e.kind = EntityType::Point;
+            e.p0 = point(j, "p")?;
+        }
+        "circle" | "arc" => {
+            let key = ["center", "centre", "p0"]
+                .into_iter()
+                .find(|k| j.get(*k).is_some())
+                .ok_or_else(|| format!("{kind} needs a 'center' (or 'p0')"))?;
+            e.center = point(j, key)?;
+            e.radius = number(j, "radius", 0.)?;
+            if kind == "arc" {
+                e.start_angle = number(j, "start_angle", 0.)?;
+                e.end_angle = number(j, "end_angle", 0.)?;
             }
-            Ok(SketchEntity {
-                kind: EntityType::Circle,
-                center,
-                p0: center,
-                radius,
-                construction,
-                ..Default::default()
-            })
+            if e.radius <= 0. {
+                return Err(format!("{kind} needs a positive 'radius'"));
+            }
+            if kind == "circle" {
+                e.kind = EntityType::Circle;
+                e.p0 = e.center;
+            } else {
+                e.kind = EntityType::Arc;
+                let end = |a: f64| [e.center[0] + e.radius * a.cos(), e.center[1] + e.radius * a.sin()];
+                e.p0 = end(e.start_angle);
+                e.p1 = end(e.end_angle);
+            }
         }
-        _ => Err("Only line and circle entities are supported".into()),
+        _ => return Err(format!("unknown entity type '{kind}' (line, arc, circle, point)")),
     }
+    Ok(e)
+}
+
+fn describe_entity((index, e): (usize, &SketchEntity)) -> Json {
+    let mut out = match e.kind {
+        EntityType::Line => {
+            let [x, y] = [e.p1[0] - e.p0[0], e.p1[1] - e.p0[1]];
+            json!({"type":"line","p0":e.p0,"p1":e.p1,"length":(x*x+y*y).sqrt()})
+        }
+        EntityType::Point => json!({"type":"point","p":e.p0}),
+        EntityType::BSpline => json!({"type":"spline","ctrl":e.ctrl,"p0":e.p0,"p1":e.p1}),
+        EntityType::Circle | EntityType::Arc | EntityType::Ellipse | EntityType::EllipseArc => {
+            let ellipse = matches!(e.kind, EntityType::Ellipse | EntityType::EllipseArc);
+            let arc = matches!(e.kind, EntityType::Arc | EntityType::EllipseArc);
+            let kind = match (ellipse, arc) {
+                (true, true) => "ellipse_arc",
+                (true, false) => "ellipse",
+                (false, true) => "arc",
+                _ => "circle",
+            };
+            let mut curve = json!({"type":kind,"center":e.center,"radius":e.radius});
+            if ellipse {
+                curve["rminor"] = json!(e.rminor);
+                curve["rotation"] = json!(e.rotation);
+            }
+            if arc {
+                curve["start_angle"] = json!(e.start_angle);
+                curve["end_angle"] = json!(e.end_angle);
+                curve["p0"] = json!(e.p0);
+                curve["p1"] = json!(e.p1);
+            }
+            curve
+        }
+    };
+    out["index"] = json!(index);
+    out["construction"] = json!(e.construction);
+    out
 }
 fn entities(p: &Json) -> Result<Vec<SketchEntity>, String> {
     if let Some(items) = p.get("entities") {
@@ -424,8 +483,15 @@ fn entities(p: &Json) -> Result<Vec<SketchEntity>, String> {
     if p.get("type").is_some() {
         return Ok(vec![entity(p)?]);
     }
-    let [x, y, u, v]: [f64; 4] =
-        serde_json::from_value(p["rect"].clone()).map_err(|_| "rect must be [x0, y0, x1, y1]")?;
+    let rect = p.get("rect").ok_or("sketch_add needs 'entities', a single 'type', or 'rect'")?;
+    let error = "rect must be [x0, y0, x1, y1]";
+    let a = rect.as_array().filter(|a| a.len() >= 4).ok_or(error)?;
+    let [x, y, u, v] = [
+        a[0].as_f64().ok_or(error)?,
+        a[1].as_f64().ok_or(error)?,
+        a[2].as_f64().ok_or(error)?,
+        a[3].as_f64().ok_or(error)?,
+    ];
     let a = [[x, y], [u, y], [u, v], [x, v]];
     let construction =
         p.get("construction").map_or(Ok(false), |v| v.as_bool().ok_or("construction must be boolean"))?;
@@ -528,7 +594,7 @@ fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
             }
         }
         "sketch_describe" => {
-            let ents=items.iter().enumerate().map(|(i,e)|if e.kind==EntityType::Circle{json!({"index":i,"type":"circle","construction":e.construction,"center":e.center,"radius":e.radius})}else{json!({"index":i,"type":"line","construction":e.construction,"p0":e.p0,"p1":e.p1,"length":(e.p0[0]-e.p1[0]).hypot(e.p0[1]-e.p1[1])})}).collect::<Vec<_>>();
+            let ents = items.iter().enumerate().map(describe_entity).collect::<Vec<_>>();
             Ok(
                 json!({"ok":true,"entities":ents,"constraints":draft.entity_constraints.len(),"selection":selection,"pending":[],"editing":false,"tool":"select"}),
             )
@@ -539,6 +605,34 @@ fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sketch_entity_roundtrip() {
+        let mut app = App::new(Path::new(""));
+        execute(&mut app, "sketch_begin", &json!({})).unwrap();
+        let mut call = |m: &str, p: Json| execute(&mut app, m, &p);
+        let arc = json!({"type":"arc","centre":[2,3],"radius":5,"end_angle":std::f64::consts::FRAC_PI_2});
+        let point = json!({"type":"point","p":[4,7,8],"construction":true});
+        assert_eq!(
+            call("sketch_add", json!({"entities":[point,arc,{"type":"arc","radius":4}]})).unwrap_err(),
+            "arc needs a 'center' (or 'p0')"
+        );
+        assert_eq!(
+            call("sketch_add", json!({"entities":[point,arc,{"type":"line","p1":[3,4]}]})).unwrap()["first_index"],
+            0
+        );
+        let result = call("sketch_describe", json!({})).unwrap();
+        let e = &result["entities"];
+        assert_eq!(e[0], json!({"index":0,"type":"point","p":[4.,7.],"construction":true}));
+        assert_eq!(
+            e[1],
+            json!({"index":1,"type":"arc","construction":false,"center":[2.,3.],"radius":5.,"p0":[7.,3.],"p1":[2.0000000000000004,8.],"start_angle":0.,"end_angle":std::f64::consts::FRAC_PI_2})
+        );
+        assert_eq!(e[2]["length"], 5.);
+        assert_eq!(
+            call("sketch_add", json!({"type":"arc","p0":[0,0],"radius":0})).unwrap_err(),
+            "arc needs a positive 'radius'"
+        );
+    }
     #[test]
     fn private_socket_preserves_existing_and_replaced_files() {
         let tmp = tempfile::tempdir().unwrap();

@@ -64,6 +64,20 @@ def exercise(path):
             raise ValueError('expected four lines')
         call('sketch_commit')
         call('sketch_begin')
+        call('sketch_add', -32000, entities=[{'type': 'point'}, {'type': 'arc', 'radius': 4}])
+        if call('sketch_describe')['entities']:
+            raise ValueError('invalid batch changed sketch')
+        call('sketch_add', entities=[
+            {'type': 'point', 'p': [4, 7], 'construction': True},
+            {'type': 'arc', 'centre': [2, 3], 'radius': 5, 'end_angle': 1.5707963267948966},
+        ])
+        actual = call('sketch_describe')['entities']
+        if actual != [
+            {'index': 0, 'type': 'point', 'construction': True, 'p': [4, 7]},
+            {'index': 1, 'type': 'arc', 'construction': False, 'center': [2, 3], 'radius': 5,
+             'start_angle': 0, 'end_angle': 1.5707963267948966, 'p0': [7, 3], 'p1': [2.0000000000000004, 8]},
+        ]:
+            raise ValueError(actual)
         call('sketch_cancel')
         if len(call('describe_scene')['features']) != len(after['features']) + 1:
             raise ValueError('wrong committed feature count')
