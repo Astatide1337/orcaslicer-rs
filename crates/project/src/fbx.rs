@@ -317,6 +317,10 @@ fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model
     let mut ear_budget = 64_000_000usize;
     let mut vertices = vec![];
     let mut faces = vec![];
+    let mut owners = HashMap::new();
+    let mut placements = HashSet::new();
+    let mut originals = vec![];
+    let mut copies = vec![];
     while let Some((id, Transform { mesh: m, children: parent })) = stack.pop() {
         if !seen.insert(id) {
             return Err(bad());
@@ -330,131 +334,152 @@ fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model
                 stack.push((*child, transform(parent, node)?));
             }
         }
-        let mut materials = vec![];
-        for (&mat, material) in
-            children.iter().filter_map(|i| objects.get(i).filter(|o| o.name == "Material").map(|o| (i, *o)))
-        {
-            let mut solid = [204; 3];
-            if let Ok(props) = material.child("Properties70") {
-                for p in &props.children {
-                    if p.name == "P" && matches!(p.field(0)?.text()?, "DiffuseColor" | "Diffuse") {
-                        for (k, c) in solid.iter_mut().enumerate() {
-                            *c = (p.field(4 + k)?.num()? * 255.) as u8;
-                        }
-                    }
-                }
-            }
-            let texture = diffuse.get(&mat).copied();
-            if colors
-                && let Some(tex) = texture
-                && let std::collections::hash_map::Entry::Vacant(e) = images.entry(tex)
-            {
-                let file = objects.get(&tex).ok_or_else(bad)?.child("RelativeFilename")?.field(0)?.text()?;
-                let raw = super::gltf::external(path, file, &mut budget)?;
-                e.insert(super::texture::Texture::scene(raw, &mut budget)?);
-            }
-            materials.push((solid, texture));
-        }
-        if materials.is_empty() {
-            materials.push(([204; 3], None));
-        }
+        // FBXConverter::ConvertMesh caches by geometry, including the
+        // first model's material bindings. BuildWCSMeshes appends transformed
+        // copies only after all original meshes, in depth-first visit order.
+        let bits = m.map(|row| row.map(|v| if v == 0. { 0 } else { v.to_bits() }));
         for child in children {
-            let Some(geo) = objects.get(child) else {
-                continue;
-            };
+            let Some(&geo) = objects.get(child) else { continue };
             if geo.name != "Geometry" {
                 continue;
             }
-            if geo.field(2)?.text()? != "Mesh" {
-                return Err(bad());
-            }
-            let Field::Positions(pts) = geo.child("Vertices")?.field(0)? else { return Err(bad()) };
+            // Charge every input link, even for discarded lines or repeated placements.
             let Field::Indices(indices) = geo.child("PolygonVertexIndex")?.field(0)? else { return Err(bad()) };
-            // Count input corners per instance, including discarded points and lines.
             corners_left = corners_left.checked_sub(indices.len()).ok_or_else(bad)?;
-            if !pts.len().is_multiple_of(3) || indices.last().is_some_and(|&v| v >= 0) {
+            if !placements.insert((*child, bits)) {
+                continue;
+            }
+            if let Some(&owner) = owners.get(child) {
+                copies.push((owner, geo, m));
+            } else {
+                owners.insert(*child, id);
+                originals.push((id, geo, m));
+            }
+        }
+    }
+    let mut bindings = HashMap::new();
+    for (owner, geo, m) in originals.into_iter().chain(copies) {
+        let materials = match bindings.entry(owner) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                let children = &links[&owner];
+                let mut materials = vec![];
+                for (&mat, material) in
+                    children.iter().filter_map(|i| objects.get(i).filter(|o| o.name == "Material").map(|o| (i, *o)))
+                {
+                    let mut solid = [204; 3];
+                    if let Ok(props) = material.child("Properties70") {
+                        for p in &props.children {
+                            if p.name == "P" && matches!(p.field(0)?.text()?, "DiffuseColor" | "Diffuse") {
+                                for (k, c) in solid.iter_mut().enumerate() {
+                                    *c = (p.field(4 + k)?.num()? * 255.) as u8;
+                                }
+                            }
+                        }
+                    }
+                    let texture = diffuse.get(&mat).copied();
+                    if colors
+                        && let Some(tex) = texture
+                        && let std::collections::hash_map::Entry::Vacant(e) = images.entry(tex)
+                    {
+                        let file = objects.get(&tex).ok_or_else(bad)?.child("RelativeFilename")?.field(0)?.text()?;
+                        let raw = super::gltf::external(path, file, &mut budget)?;
+                        e.insert(super::texture::Texture::scene(raw, &mut budget)?);
+                    }
+                    materials.push((solid, texture));
+                }
+                if materials.is_empty() {
+                    materials.push(([204; 3], None));
+                }
+                e.insert(materials)
+            }
+        };
+        if geo.field(2)?.text()? != "Mesh" {
+            return Err(bad());
+        }
+        let Field::Positions(pts) = geo.child("Vertices")?.field(0)? else { return Err(bad()) };
+        let Field::Indices(indices) = geo.child("PolygonVertexIndex")?.field(0)? else { return Err(bad()) };
+        if !pts.len().is_multiple_of(3) || indices.last().is_some_and(|&v| v >= 0) {
+            return Err(bad());
+        }
+        let apply = super::scene_transform(m);
+        let [a, b, c, _] = m;
+        let mirror = a[0] * (b[1] * c[2] - c[1] * b[2]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+            + a[2] * (b[0] * c[1] - b[1] * c[0])
+            < 0.;
+        let polygon_count = indices.iter().filter(|&&v| v < 0).count();
+        let layer = geo.child("LayerElementUV").ok();
+        // Assimp splits each geometry by material in order of first
+        // appearance. UVs remain indexed by the original polygon corner.
+        let assignments =
+            match geo.child("LayerElementMaterial").and_then(|n| n.child("Materials")).and_then(|m| m.field(0)) {
+                Ok(Field::Indices(ids)) if ids.len() == 1 || ids.len() == polygon_count => ids.as_slice(),
+                Ok(_) => return Err(bad()),
+                Err(_) => &[0][..],
+            };
+        let mut group_ids = HashMap::new();
+        let mut groups: Vec<(usize, Vec<std::ops::Range<usize>>)> = vec![];
+        let mut start = 0;
+        for (face, end) in indices.iter().enumerate().filter_map(|(i, &v)| (v < 0).then_some(i + 1)).enumerate() {
+            let mat = usize::try_from(assignments[if assignments.len() == 1 { 0 } else { face }]).map_err(|_| bad())?;
+            if mat >= materials.len() {
                 return Err(bad());
             }
-            let apply = super::scene_transform(m);
-            let [a, b, c, _] = m;
-            let mirror = a[0] * (b[1] * c[2] - c[1] * b[2]) - a[1] * (b[0] * c[2] - b[2] * c[0])
-                + a[2] * (b[0] * c[1] - b[1] * c[0])
-                < 0.;
-            let polygon_count = indices.iter().filter(|&&v| v < 0).count();
-            let layer = geo.child("LayerElementUV").ok();
-            // Assimp splits each geometry by material in order of first
-            // appearance. UVs remain indexed by the original polygon corner.
-            let assignments =
-                match geo.child("LayerElementMaterial").and_then(|n| n.child("Materials")).and_then(|m| m.field(0)) {
-                    Ok(Field::Indices(ids)) if ids.len() == 1 || ids.len() == polygon_count => ids.as_slice(),
-                    Ok(_) => return Err(bad()),
-                    Err(_) => &[0][..],
-                };
-            let mut group_ids = HashMap::new();
-            let mut groups: Vec<(usize, Vec<std::ops::Range<usize>>)> = vec![];
-            let mut start = 0;
-            for (face, end) in indices.iter().enumerate().filter_map(|(i, &v)| (v < 0).then_some(i + 1)).enumerate() {
-                let mat =
-                    usize::try_from(assignments[if assignments.len() == 1 { 0 } else { face }]).map_err(|_| bad())?;
-                if mat >= materials.len() {
-                    return Err(bad());
-                }
-                let index = *group_ids.entry(mat).or_insert_with(|| {
-                    groups.push((mat, vec![]));
-                    groups.len() - 1
-                });
-                // AssimpImport removes point and line primitives after grouping.
-                if end - start >= 3 {
-                    groups[index].1.push(start..end);
-                } else if indices[start..end].iter().any(|&v| (if v < 0 { !v } else { v }) as usize >= pts.len() / 3) {
-                    return Err(bad());
-                }
-                start = end;
+            let index = *group_ids.entry(mat).or_insert_with(|| {
+                groups.push((mat, vec![]));
+                groups.len() - 1
+            });
+            // AssimpImport removes point and line primitives after grouping.
+            if end - start >= 3 {
+                groups[index].1.push(start..end);
+            } else if indices[start..end].iter().any(|&v| (if v < 0 { !v } else { v }) as usize >= pts.len() / 3) {
+                return Err(bad());
             }
-            for (mat, polygons) in groups {
-                let (solid, tex) = materials[mat];
-                let texture = tex.and_then(|i| images.get(&i));
-                let mut uv = Vec::new();
-                for polygon in polygons {
-                    let size = polygon.len();
-                    let base = vertices.len();
-                    uv.resize(size, [0.; 2]);
-                    for (corner, j) in polygon.enumerate() {
-                        let index = indices[j];
-                        let k = usize::try_from(if index < 0 { !index } else { index })
-                            .map_err(|_| bad())?
-                            .checked_mul(3)
+            start = end;
+        }
+        for (mat, polygons) in groups {
+            let (solid, tex) = materials[mat];
+            let texture = tex.and_then(|i| images.get(&i));
+            let mut uv = Vec::new();
+            for polygon in polygons {
+                let size = polygon.len();
+                let base = vertices.len();
+                uv.resize(size, [0.; 2]);
+                for (corner, j) in polygon.enumerate() {
+                    let index = indices[j];
+                    let k = usize::try_from(if index < 0 { !index } else { index })
+                        .map_err(|_| bad())?
+                        .checked_mul(3)
+                        .ok_or_else(bad)?;
+                    if texture.is_some()
+                        && let Some(layer) = layer
+                    {
+                        let Field::Positions(coords) = layer.child("UV")?.field(0)? else { return Err(bad()) };
+                        let vi = match layer.child("UVIndex").and_then(|n| n.field(0)) {
+                            Ok(Field::Indices(idx)) => {
+                                usize::try_from(*idx.get(j).ok_or_else(bad)?).map_err(|_| bad())?
+                            }
+                            _ => j,
+                        };
+                        let pair = coords
+                            .get(vi.checked_mul(2).ok_or_else(bad)?..)
+                            .and_then(|p| p.get(..2))
                             .ok_or_else(bad)?;
-                        if texture.is_some()
-                            && let Some(layer) = layer
-                        {
-                            let Field::Positions(coords) = layer.child("UV")?.field(0)? else { return Err(bad()) };
-                            let vi = match layer.child("UVIndex").and_then(|n| n.field(0)) {
-                                Ok(Field::Indices(idx)) => {
-                                    usize::try_from(*idx.get(j).ok_or_else(bad)?).map_err(|_| bad())?
-                                }
-                                _ => j,
-                            };
-                            let pair = coords
-                                .get(vi.checked_mul(2).ok_or_else(bad)?..)
-                                .and_then(|p| p.get(..2))
-                                .ok_or_else(bad)?;
-                            uv[corner] = [pair[0], 1. - pair[1]];
-                        }
-                        let p = pts.get(k..).and_then(|s| s.get(..3)).ok_or_else(bad)?;
-                        let v = apply([p[0], p[1], p[2]]);
-                        if !v.iter().all(|x| x.is_finite()) {
-                            return Err(bad());
-                        }
-                        vertices.push(v);
+                        uv[corner] = [pair[0], 1. - pair[1]];
                     }
-                    polygon::triangulate(&vertices[base..], mirror, &mut ear_budget, |triangle| {
-                        if colors {
-                            samples.push(texture.map_or(solid, |t| t.sample(triangle.map(|i| uv[i]))));
-                        }
-                        faces.push(triangle.map(|i| base + i));
-                    })?;
+                    let p = pts.get(k..).and_then(|s| s.get(..3)).ok_or_else(bad)?;
+                    let v = apply([p[0], p[1], p[2]]);
+                    if !v.iter().all(|x| x.is_finite()) {
+                        return Err(bad());
+                    }
+                    vertices.push(v);
                 }
+                polygon::triangulate(&vertices[base..], mirror, &mut ear_budget, |triangle| {
+                    if colors {
+                        samples.push(texture.map_or(solid, |t| t.sample(triangle.map(|i| uv[i]))));
+                    }
+                    faces.push(triangle.map(|i| base + i));
+                })?;
             }
         }
     }
