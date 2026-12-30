@@ -24,7 +24,7 @@ enum Level {
 impl Level {
     fn seconds(self) -> u32 {
         match self {
-            Self::ProgressBar => 2,
+            Self::ProgressBar => 3,
             Self::Hint => 300,
             Self::Regular => 10,
             Self::PrintInfo => 10,
@@ -128,7 +128,7 @@ impl Manager {
         self.push(Level::ProgressBar, "Slicing Canceled".into(), Action::None, Some(revision));
     }
     pub fn result(&mut self, s: &scene::Scene, revision: u64, warnings: &str) {
-        self.push(Level::ProgressBar, "Slicing complete".into(), Action::None, Some(revision));
+        self.push(Level::ProgressBar, "Slice complete".into(), Action::None, Some(revision));
         for line in warnings.lines().map(str::trim).filter(|s| !s.is_empty()) {
             let object = s.model.objects.iter().position(|o| !o.name.is_empty() && line.contains(&o.name));
             let lower = line.to_ascii_lowercase();

@@ -309,6 +309,32 @@ mod tests {
     }
 
     #[test]
+    fn progress_never_rewinds_within_a_plate() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = crate::App::new(root.path());
+        let (tx, events) = mpsc::channel();
+        app.job = Some(Job {
+            revision: (app.editor.revision, 0),
+            events,
+            progress: None,
+            control: Default::default(),
+            worker: None,
+        });
+        for (plate, p, text, shown) in [
+            (1, 71, "Detect overhangs for auto-lift", "Detect overhangs for auto-lift"),
+            (1, 70, "Generating skirt & brim", "Detect overhangs for auto-lift"),
+            (1, 75, "Optimizing toolpath", "Optimizing toolpath"),
+            (2, 5, "Slicing mesh", "Slicing mesh"),
+        ] {
+            tx.send(Event::Progress(plate, p, text.into())).unwrap();
+            app.poll_job();
+            let progress = app.job.as_ref().unwrap().progress.as_ref().unwrap();
+            assert_eq!(progress.2, shown);
+            assert_eq!(progress.1, if p == 70 { 71 } else { p });
+        }
+    }
+
+    #[test]
     fn cancel_before_publish_discards_a_finished_slice() {
         let root = tempfile::tempdir().unwrap();
         let mut app = crate::App::new(root.path());
