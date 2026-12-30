@@ -273,7 +273,7 @@ impl Dialog {
             internal: s.readiness.internal_timelapse,
             accepted: None,
             softens_at,
-            sequence: ams_position::Sequence::read(&file, plate + 1),
+            sequence: ams_position::Sequence::read(&file, plate + 1, &needs.nozzles),
             times: ["machine_load_filament_time", "machine_unload_filament_time"].map(|key| c.float(key).unwrap_or(0.)),
             advice_open: false,
             confirming: false,
@@ -392,10 +392,10 @@ impl Dialog {
             .filaments
             .iter()
             .enumerate()
-            .filter_map(|(i, _)| {
+            .filter_map(|(i, filament)| {
                 let tray = self.mapped(i)?;
                 let input = inlet(s, tray.ams)?;
-                Some((i, input))
+                Some((filament.id, input))
             })
             .collect();
         self.sequence.as_ref()?.advice(s.has_filament_track_switch, &current, self.times)
@@ -415,7 +415,7 @@ impl Dialog {
                     ScrollArea::vertical().id_salt(input).max_height(220.).show(ui, |ui| {
                         for tray in self.trays.iter().filter(|tray| inlet(s, tray.ams) == Some(input as u8)) {
                             let used = self.selected.contains(&tray.filament.id);
-                            let adjust = advice.moves.keys().any(|&f| self.mapped(f).is_some_and(|t| t.filament.id == tray.filament.id));
+                            let adjust = advice.moves.keys().any(|&f| self.mapped_filament(f).is_some_and(|t| t.filament.id == tray.filament.id));
                             let status = if adjust {cat.tr("Position adjustment required")} else if !used {cat.tr("Unused")} else {""};
                             ui.horizontal(|ui| {
                                 let [r, g, b, a] = tray.filament.rgba;
@@ -433,7 +433,7 @@ impl Dialog {
             } else {
                 ui.label(cat.tr("Summary:"));
                 for (&f, &target) in &advice.moves {
-                    let Some(tray) = self.mapped(f) else { continue };
+                    let Some(tray) = self.mapped_filament(f) else { continue };
                     let text = cat.tr("The No.%d slicing filament is matched to '%s'. Assigning it to '%s' can save printing time.");
                     let (left, right) = text.split_once("%s").unwrap_or((text, ""));
                     ui.label(format!("{}{}{}", left.replace("%d", &(f + 1).to_string()), slot_name(tray.ams, tray.slot),
@@ -461,6 +461,11 @@ impl Dialog {
             && (!self.two_sided(s) || t.extruders[self.side(i)])
             && (t.station == Station::External || t.filament.material == self.filaments[i].material)
     }
+    // A sliced plate can use a sparse subset of the project filaments.
+    fn mapped_filament(&self, id: usize) -> Option<&Tray> {
+        self.mapped(self.filaments.iter().position(|f| f.id == id)?)
+    }
+
     fn mapped(&self, i: usize) -> Option<&Tray> {
         self.trays.iter().find(|t| {
             t.ready
