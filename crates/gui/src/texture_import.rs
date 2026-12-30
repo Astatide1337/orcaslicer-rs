@@ -39,6 +39,7 @@ pub fn meshes(sources: &[Source], model: &Model) -> Option<Vec<Arc<IndexedTriang
         .collect()
 }
 
+#[cfg(test)]
 pub fn convert(sources: &[Source], model: &Model, count: usize, level: u8) -> Option<Conversion> {
     convert_with_progress(sources, &meshes(sources, model)?, count, level, |_| true)
 }

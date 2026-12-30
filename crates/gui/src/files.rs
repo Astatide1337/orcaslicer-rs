@@ -31,6 +31,7 @@ pub struct Files {
     saved_config: Option<orca_config::DynamicConfig>,
     pending: Option<Next>,
     pub import: Option<crate::import::Prompt>,
+    pub colors: crate::import::Queue,
     multi: Option<(Vec<PathBuf>, bool)>,
     closing: bool,
     remember_choice: bool,

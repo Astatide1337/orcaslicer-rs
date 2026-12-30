@@ -1,6 +1,7 @@
 //! Stage model files before changing the editor. Cancel, failed decodes
 //! and failed material assignments must leave the current project intact.
 mod computation;
+pub(crate) use computation::Queue;
 mod mixing;
 mod preview;
 use crate::{
@@ -35,6 +36,7 @@ pub struct Batch {
     step: StepOptions,
 }
 pub enum Prompt {
+    Computing(computation::Pending<Result<Paint, String>>),
     Archive(Batch),
     Step(Batch),
     Repair(Box<Decoded>, usize),
@@ -51,7 +53,8 @@ pub struct Paint {
     batch: Batch,
     pub model: Model,
     sources: std::sync::Arc<[Source]>,
-    computation: Option<computation::Pending>,
+    queue: Queue,
+    computation: Option<computation::Pending<Option<texture_import::Conversion>>>,
     assignments: Vec<Assignment>,
     count: usize,
     applied_count: usize,
@@ -138,7 +141,7 @@ impl Batch {
     }
     #[cfg(test)]
     fn decode_with_budget(self, remaining: usize) -> Result<Paint, String> {
-        self.read_models(remaining)?.convert()
+        self.read_models(remaining)?.convert(&|_| true)
     }
     fn read_models(self, mut remaining: usize) -> Result<Decoded, String> {
         let mut model = Model::default();
@@ -184,17 +187,23 @@ impl Batch {
 }
 
 impl Decoded {
-    fn convert(self) -> Result<Paint, String> {
+    fn convert(self, check: &dyn Fn(usize) -> bool) -> Result<Paint, String> {
         let Self { batch, model, mut sources } = self;
         // Plater keeps geometry after an initial conversion failure. Only
         // remove failed sources from the palette, never their model objects.
         let mut geometry_only = false;
-        let (colors, assignments) = match texture_import::convert(&sources, &model, 0, 5) {
+        let convert = |inputs: &[Source]| {
+            texture_import::convert_with_progress(inputs, &texture_import::meshes(inputs, &model)?, 0, 5, check)
+        };
+        let (colors, assignments) = match convert(&sources) {
             Some(result) => result,
             None => {
+                if !check(0) {
+                    return Err("Cancelled".into());
+                }
                 geometry_only = true;
-                sources.retain(|src| texture_import::convert(std::slice::from_ref(src), &model, 0, 5).is_some());
-                texture_import::convert(&sources, &model, 0, 5).ok_or("Failed to convert model colors")?
+                sources.retain(|src| check(0) && convert(std::slice::from_ref(src)).is_some());
+                convert(&sources).ok_or("Failed to convert model colors")?
             }
         };
         let count = if colors.len() >= 2 { colors.len() } else { 4 };
@@ -202,6 +211,7 @@ impl Decoded {
             model,
             batch,
             sources: sources.into(),
+            queue: Queue::default(),
             computation: None,
             assignments,
             count,
@@ -348,7 +358,14 @@ impl App {
                 return Ok(());
             }
         }
-        let paint = decoded.convert()?;
+        if decoded.sources.is_empty() {
+            return self.converted(decoded.convert(&|_| true)?);
+        }
+        let pending = self.files.colors.start(None, move |check| decoded.convert(check))?;
+        self.files.import = Some(Prompt::Computing(pending));
+        Ok(())
+    }
+    fn converted(&mut self, paint: Paint) -> Result<(), String> {
         if paint.geometry_only {
             self.files.import = Some(Prompt::TextureWarning(Box::new(paint)));
             return Ok(());
@@ -360,6 +377,7 @@ impl App {
             return self.finish_import(paint, false);
         }
         let existing = self.import_filaments();
+        paint.queue = self.files.colors.clone();
         paint.slots = texture_import::matching(&paint.colors, &existing);
         self.files.import = Some(Prompt::Colors(Box::new(paint)));
         Ok(())
@@ -449,6 +467,10 @@ impl App {
                 }
                 return;
             }
+            Some(Prompt::Computing(worker)) => {
+                self.initial_colors(ctx, worker);
+                return;
+            }
             Some(prompt) => prompt,
         };
         if let Prompt::Colors(paint) = &mut prompt
@@ -470,6 +492,7 @@ impl App {
         let reminder = self.tr("Reminder: parameters changed, click Apply to take effect");
         let modal = Modal::new(Id::new("model import")).show(ctx, |ui| {
             match &mut prompt {
+                Prompt::Computing(_) => unreachable!("handled before import controls"),
                 Prompt::Archive(batch) => {
                     ui.heading(self.tr("Select files to import"));
                     ScrollArea::vertical().max_height(300.).show(ui, |ui| {
@@ -588,6 +611,7 @@ impl App {
             return;
         };
         let result = match prompt {
+            Prompt::Computing(_) => unreachable!("handled before import controls"),
             Prompt::Archive(batch) => self.step_prompt(batch),
             Prompt::Step(batch) => self.prepare_import(batch),
             Prompt::Repair(mut decoded, i) => {
@@ -642,6 +666,7 @@ mod tests {
         let Some(Prompt::Repair(mut pending, i)) = app.files.import.take() else { panic!("expected open mesh") };
         pending.sources[i].repair = true;
         app.check_open_meshes(*pending, i + 1).unwrap();
+        wait_for_colors(&mut app);
         let Some(Prompt::Colors(paint)) = &app.files.import else { panic!("expected repaired model") };
         assert_eq!(paint.model.objects[0].volumes[0].mesh.indices().len(), 11);
         assert_eq!(paint.assignments[0].labels.len(), 12);
@@ -708,6 +733,12 @@ mod tests {
     fn drop_file(app: &mut App, ctx: &Context, path: PathBuf) {
         let file = DroppedFile { path: Some(path), ..Default::default() };
         let _ = ctx.run(RawInput { dropped_files: vec![file], ..Default::default() }, |ctx| app.draw(ctx, None));
+        // Drop originally drew the mapping in the same frame. Once the
+        // worker completes, draw that frame before interacting with the rows.
+        wait_for_colors(app);
+        if matches!(app.files.import, Some(Prompt::Colors(_))) {
+            let _ = ctx.run(RawInput::default(), |ctx| app.draw(ctx, None));
+        }
         assert!(app.message.is_empty(), "{}", app.message);
     }
     fn key(app: &mut App, ctx: &Context, key: Key) {
@@ -715,6 +746,7 @@ mod tests {
             .map(|pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE })
             .to_vec();
         let _ = ctx.run(RawInput { events, ..Default::default() }, |ctx| app.draw(ctx, None));
+        wait_for_colors(app);
     }
     #[test]
     fn repeated_images_share_one_import_allowance() {
@@ -764,6 +796,7 @@ mod tests {
         assert!(app.settings.profiles.wizard.is_some());
         let ctx = Context::default();
         app.begin_import(vec![fixture("external.gltf")], false, true);
+        wait_for_colors(&mut app);
         assert!(matches!(app.files.import, Some(Prompt::Colors(_))));
         let _ = ctx.run(RawInput::default(), |ctx| app.import_dialog(ctx, None));
         key(&mut app, &ctx, Key::Enter);
@@ -886,6 +919,7 @@ mod tests {
         {"mode":"CMYW","material":"PLA Basic","components":[{"key":"Yellow","rgb":"#F4EE2A"},{"key":"White","rgb":"#FFFFFF"}],"ratios":[50,50],"measured_rgb":"#FFFA90"}]}"##).unwrap();
         let mut app = App::new(root.path());
         app.begin_import(vec![fixture("external.gltf")], false, true);
+        wait_for_colors(&mut app);
         let Some(Prompt::Colors(mut paint)) = app.files.import.take() else { panic!() };
         paint.auto_merge = false;
         paint.colors = vec![[0x96, 0x5e, 0x9e], [0xff, 0xfa, 0x90]];
@@ -916,6 +950,7 @@ mod tests {
         app.refresh_profiles().unwrap();
         for expected in [3, 5] {
             app.begin_import(vec![fixture("external.gltf")], false, true);
+            wait_for_colors(&mut app);
             let Some(Prompt::Colors(mut paint)) = app.files.import.take() else { panic!() };
             paint.colors.fill([0x96, 0x5e, 0x9e]);
             let existing = app.import_filaments();
@@ -960,6 +995,7 @@ mod tests {
         app.editor.scene.model.objects[0].layer_config_ranges.insert([1., 3.], range);
         app.settings.profiles.filament = 2;
         app.begin_import(vec![fixture("external.gltf")], false, true);
+        wait_for_colors(&mut app);
         let Some(Prompt::Colors(mut paint)) = app.files.import.take() else { panic!() };
         paint.slots.fill(0);
         let expected: Vec<_> = paint.colors.iter().map(|[r, g, b]| format!("#{r:02X}{g:02X}{b:02X}")).collect();
@@ -978,6 +1014,34 @@ mod tests {
             assert_eq!(obj.layer_config_ranges.iter().next().unwrap().1.int("extruder"), Some(mixed as i32 + 1));
         }
     }
+    #[test]
+    fn first_conversion_can_be_cancelled_without_changing_the_plate() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(root.path());
+        let ctx = Context::default();
+        app.begin_import(vec![fixture("external.gltf")], false, true);
+        assert!(matches!(app.files.import, Some(Prompt::Computing(_))));
+        key(&mut app, &ctx, Key::Escape);
+        assert!(app.files.import.is_none());
+        assert!(app.editor.scene.model.objects.is_empty());
+        assert!(app.message.is_empty(), "{}", app.message);
+        app.begin_import(vec![fixture("vertices.obj")], false, true);
+        wait_for_colors(&mut app);
+        let Some(Prompt::Colors(paint)) = &app.files.import else { panic!() };
+        assert_eq!(paint.model.objects.len(), 1);
+        assert!(paint.sources[0].vertex);
+    }
+
+    fn wait_for_colors(app: &mut App) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        let ctx = Context::default();
+        while matches!(app.files.import, Some(Prompt::Computing(_))) {
+            assert!(std::time::Instant::now() < deadline, "timed out computing texture colors");
+            let _ = ctx.run(RawInput::default(), |ctx| app.import_dialog(ctx, None));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
     #[test]
     fn cancelling_recompute_keeps_the_applied_colors_and_mapping() {
         let mut paint = Batch::new(vec![fixture("external.gltf")], false, true).unwrap().decode().unwrap();
@@ -1040,6 +1104,7 @@ mod tests {
             &Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../oracle/texture/fixtures/two_color_sphere/test_two_color_sphere.obj"),
         );
+        wait_for_colors(&mut app);
         let ctx = Context::default();
         let _ = ctx.run(RawInput::default(), |ctx| app.import_dialog(ctx, None));
         let Some(Prompt::Colors(paint)) = &app.files.import else { panic!() };
@@ -1062,6 +1127,7 @@ mod tests {
             let mut app = App::new(root.path());
             app.editor.scene.config.insert("filament_colour", Value::Strings(vec!["#FF0000".into(), "#0000FF".into()]));
             app.load(&dir.join(name));
+            wait_for_colors(&mut app);
             let Some(Prompt::Colors(paint)) = app.files.import.take() else { panic!("{name} {}", app.message) };
             assert!(paint.colors.iter().any(|c| c[0] > c[2]), "{name}");
             assert!(paint.colors.iter().any(|c| c[2] > c[0]), "{name}");
