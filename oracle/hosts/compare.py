@@ -252,6 +252,10 @@ def observe(command, case, source, tls=None):
             thread = console_thread
         else:
             server = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", bind_port), Handler))
+            # shutdown() joins the accept loop only. Make server_close() wait
+            # for request handlers too, including a final connection reset
+            # that may otherwise still be writing to stderr at Python exit.
+            server.daemon_threads = False
         if tls:
             certificate, key, ca = tls
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
