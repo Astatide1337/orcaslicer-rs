@@ -208,6 +208,7 @@ impl Feature {
             let (a, b) = (k.ea, k.eb);
             let mut t = SketchConstraintDef { kind: k.kind, value: k.value, ..Default::default() };
             match k.kind {
+                EqualRadius if round(a).is_some() && round(a) == round(b) => continue,
                 Radius | Diameter => {
                     if round(a).is_none() || k.value <= 0. || !k.value.is_finite() {
                         return Err("Invalid radial dimension");
@@ -332,72 +333,112 @@ impl Feature {
     }
 }
 
-// SolveSpace System::SolveBySubstitution tags the left parameter even
-// when both sides already resolve to the same parameter. Count each tag
-// once, preserving the order of substitutions in redundant sketches.
+fn root(parents: &mut [usize], mut i: usize) -> usize {
+    while parents[i] != i {
+        parents[i] = parents[parents[i]];
+        i = parents[i];
+    }
+    i
+}
+
 impl Feature {
     pub fn endpoint_dof(&self) -> Option<i32> {
-        use EntityType::*;
-        use SketchPointRole::*;
         if self.entity_constraints.is_empty() {
             return Some(-1);
         }
-        let mut free = 0;
-        for e in &self.entities {
-            free += match e.kind {
-                Line => 4,
-                Point | Ellipse => 2,
-                Circle => {
-                    if e.radius > 1e-9 {
-                        3
-                    } else {
-                        2
-                    }
-                }
-                Arc => 5,
-                EllipseArc => 6,
-                BSpline => 2 * e.ctrl.len() as i32,
-            };
-        }
-        let mut parents = (0..self.entities.len() * 4).collect::<Vec<_>>();
-        let mut tagged = vec![false; parents.len()];
-        let point = |i: i32, role| {
-            let i = usize::try_from(i).ok()?;
-            let e = self.entities.get(i)?;
-            let p = match (e.kind, role) {
-                (Line | Arc | Point, P0) => e.p0,
-                (Line | Arc, P1) => e.p1,
-                _ => return None,
-            };
-            Some((i * 4 + usize::from(role == P1) * 2, p))
-        };
-        for c in &self.entity_constraints {
-            let (a, p) = point(c.ea, c.ra)?;
-            let (b, q) = point(c.eb, c.rb)?;
-            let axes = match c.kind {
-                Coincident => 0..2,
-                Horizontal => 1..2,
-                Vertical => 0..1,
-                _ => return None,
-            };
-            for k in axes {
-                if p[k] != q[k] {
-                    return None;
-                }
-                let mut root = |mut i: usize| {
-                    while parents[i] != i {
-                        parents[i] = parents[parents[i]];
-                        i = parents[i];
-                    }
-                    i
-                };
-                let (u, v) = (root(a + k), root(b + k));
-                parents[u] = v;
-                if !std::mem::replace(&mut tagged[u], true) {
-                    free -= 1;
+        endpoint_counts(&self.entities, self.entity_constraints.iter()).map(|(free, _)| free)
+    }
+}
+
+// SolveSpace System::SolveBySubstitution tags the left parameter even
+// when both sides already resolve to the same parameter. Count each tag
+// once, preserving the order of substitutions in redundant sketches.
+// Also count the remaining parameters per independent solve component.
+pub(super) fn endpoint_counts<'a>(
+    entities: &[SketchEntity],
+    constraints: impl Iterator<Item = &'a SketchEntityConstraintDef>,
+) -> Option<(i32, i32)> {
+    use EntityType::*;
+    use SketchPointRole::*;
+    let mut counts = Vec::with_capacity(entities.len());
+    for e in entities {
+        counts.push(match e.kind {
+            Line => 4,
+            Point | Ellipse => 2,
+            Circle => {
+                if e.radius > 1e-9 {
+                    3
+                } else {
+                    2
                 }
             }
-        }
-        Some(free)
+            Arc | EllipseArc => 6,
+            BSpline => 2 * e.ctrl.len() as i32,
+        });
     }
+    let mut groups = (0..entities.len()).collect::<Vec<_>>();
+    let mut parents = (0..entities.len() * 4).collect::<Vec<_>>();
+    let mut tagged = vec![false; parents.len()];
+    let point = |i: i32, role| {
+        let i = usize::try_from(i).ok()?;
+        let e = entities.get(i)?;
+        let p = match (e.kind, role) {
+            (Line | Arc | Point, P0) => e.p0,
+            (Line | Arc, P1) => e.p1,
+            _ => return None,
+        };
+        Some((i * 4 + usize::from(role == P1) * 2, p))
+    };
+    let mut relations = 0;
+    for c in constraints {
+        if matches!(c.kind, Parallel | Perpendicular | EqualRadius | Tangent) {
+            let (a, b) = (usize::try_from(c.ea).ok()?, usize::try_from(c.eb).ok()?);
+            let (e, f) = (entities.get(a)?, entities.get(b)?);
+            let d = |e: &SketchEntity| glam::DVec2::from(e.p1) - glam::DVec2::from(e.p0);
+            match c.kind {
+                Parallel if d(e).perp_dot(d(f)) == 0. => {}
+                Perpendicular if d(e).dot(d(f)) == 0. => {}
+                EqualRadius if e.radius == f.radius => {}
+                Tangent => {
+                    let (l, curve) = if e.kind == Line { (e, f) } else { (f, e) };
+                    let r = glam::DVec2::from(curve.center) - glam::DVec2::from(l.p0);
+                    if d(l).perp_dot(r).abs() / d(l).length() != curve.radius {
+                        return None;
+                    }
+                }
+                _ => return None,
+            }
+            let (u, v) = (root(&mut groups, a), root(&mut groups, b));
+            groups[u] = v;
+            relations += 1;
+            continue;
+        }
+        let (a, p) = point(c.ea, c.ra)?;
+        let (b, q) = point(c.eb, c.rb)?;
+        let axes = match c.kind {
+            Coincident => 0..2,
+            Horizontal => 1..2,
+            Vertical => 0..1,
+            _ => return None,
+        };
+        for k in axes {
+            if p[k] != q[k] {
+                return None;
+            }
+            let (u, v) = (root(&mut parents, a + k), root(&mut parents, b + k));
+            parents[u] = v;
+            if !std::mem::replace(&mut tagged[u], true) {
+                counts[u / 4] -= 1;
+            }
+        }
+        let u = root(&mut groups, a / 4);
+        let v = root(&mut groups, b / 4);
+        groups[u] = v;
+    }
+    let mut sizes = vec![0; entities.len()];
+    for (i, count) in counts.into_iter().enumerate() {
+        sizes[root(&mut groups, i)] += count;
+    }
+    let equations = relations + entities.iter().filter(|e| e.kind == Arc).count() as i32;
+    Some((sizes.iter().sum::<i32>() - equations, sizes.into_iter().max().unwrap_or(0)))
 }

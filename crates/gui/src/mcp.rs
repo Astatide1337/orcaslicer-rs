@@ -561,7 +561,8 @@ fn execute(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
             }
             let added = add.len();
             items.extend(add);
-            let constraints = orca_cad::inference::scripted(items, n).inspect_err(|_| items.truncate(n))?;
+            let constraints = orca_cad::inference::scripted(items, n, &draft.entity_constraints)
+                .inspect_err(|_| items.truncate(n))?;
             if draft.entity_constraints.len() + constraints.len() > 65_536 {
                 items.truncate(n);
                 return Err("Too many sketch constraints".into());

@@ -103,6 +103,15 @@ fn axis_with_tolerance(start: [f64; 2], end: [f64; 2], tol: f64) -> Option<Sketc
     }
 }
 pub fn relations(entities: &[SketchEntity], index: usize, join: f64) -> Vec<SketchEntityConstraintDef> {
+    relations_with_tolerance(entities, index, join, TOL, 0.01)
+}
+fn relations_with_tolerance(
+    entities: &[SketchEntity],
+    index: usize,
+    join: f64,
+    angle_tol: f64,
+    length_tol: f64,
+) -> Vec<SketchEntityConstraintDef> {
     let Some(n) = entities.get(index) else { return vec![] };
     let dir = |e: &SketchEntity| V::from(e.p1) - V::from(e.p0);
     let valid = |e: &SketchEntity| match e.kind {
@@ -126,16 +135,16 @@ pub fn relations(entities: &[SketchEntity], index: usize, join: f64) -> Vec<Sket
             let a = angle(dir(n), dir(o));
             let par = a.min(PI - a);
             let perp = (a - FRAC_PI_2).abs();
-            if par <= TOL {
+            if par <= angle_tol {
                 (0, Parallel, par)
-            } else if perp <= TOL {
+            } else if perp <= angle_tol {
                 (0, Perpendicular, perp)
             } else {
                 continue;
             }
         } else if n.kind != Line && o.kind != Line {
             let err = (n.radius - o.radius).abs() / n.radius.max(o.radius);
-            if err > 0.01 {
+            if err > length_tol {
                 continue;
             }
             (1, EqualRadius, err)
@@ -143,7 +152,7 @@ pub fn relations(entities: &[SketchEntity], index: usize, join: f64) -> Vec<Sket
             let (l, c) = if n.kind == Line { (n, o) } else { (o, n) };
             let tangent = |p| {
                 let r = V::from_array(p) - V::from(c.center);
-                r.length_squared() >= 1e-18 && (angle(dir(l), r) - FRAC_PI_2).abs() <= TOL
+                r.length_squared() >= 1e-18 && (angle(dir(l), r) - FRAC_PI_2).abs() <= angle_tol
             };
             if ![l.p0, l.p1].into_iter().any(|p| {
                 if c.kind == Circle {
@@ -166,7 +175,11 @@ pub fn relations(entities: &[SketchEntity], index: usize, join: f64) -> Vec<Sket
 
 // DesignSketchTool::add_entities_scripted uses zero angular and weld
 // tolerance. Preserve insertion order, including new-to-old pairs.
-pub fn scripted(entities: &[SketchEntity], base: usize) -> Result<Vec<SketchEntityConstraintDef>> {
+pub fn scripted(
+    entities: &[SketchEntity],
+    base: usize,
+    existing: &[SketchEntityConstraintDef],
+) -> Result<Vec<SketchEntityConstraintDef>> {
     use SketchPointRole::{P0, P1};
     let endpoints = |e: &SketchEntity| {
         let n = match e.kind {
@@ -202,6 +215,15 @@ pub fn scripted(entities: &[SketchEntity], base: usize) -> Result<Vec<SketchEnti
             }
         }
     }
+    // try_add_constraints rolls the whole coincidence batch back on
+    // TOO_MANY_UNKNOWNS, then attempts H/V as a separate batch.
+    if entities.len() > 170
+        && !out.is_empty()
+        && super::solver::endpoint_counts(entities, existing.iter().chain(&out))
+            .is_some_and(|(_, largest)| largest > 1024)
+    {
+        out.clear();
+    }
     for (i, e) in entities.iter().enumerate().skip(base) {
         if e.kind == Line
             && let Some(kind) = axis_with_tolerance(e.p0, e.p1, 0.)
@@ -214,6 +236,25 @@ pub fn scripted(entities: &[SketchEntity], base: usize) -> Result<Vec<SketchEnti
                 rb: P1,
                 ..Default::default()
             });
+        }
+    }
+    // A scripted gesture gets one attempt at the complete relation batch.
+    // Orthogonal or parallel axes already fixed by H/V would make the
+    // solver Jacobian redundant, so reject the batch in that case.
+    if entities.len().saturating_sub(base) <= 16 {
+        let candidates: Vec<_> =
+            (base..entities.len()).flat_map(|i| relations_with_tolerance(entities, i, 1e-3, 0., 0.)).collect();
+        let aligned = |e: &SketchEntity| axis_with_tolerance(e.p0, e.p1, 0.).is_some();
+        let redundant = candidates.iter().any(|c| {
+            if !matches!(c.kind, Parallel | Perpendicular) {
+                return false;
+            }
+            let a = &entities[c.ea as usize];
+            let b = &entities[c.eb as usize];
+            (aligned(a) && aligned(b)) || (a.p0 == b.p0 && a.p1 == b.p1) || (a.p0 == b.p1 && a.p1 == b.p0)
+        });
+        if !redundant {
+            out.extend(candidates);
         }
     }
     Ok(out)
@@ -229,7 +270,7 @@ mod scripted_tests {
         for x in [1., 2., 3.] {
             f.entities.push(SketchEntity { p1: [x, 0.], ..Default::default() });
         }
-        f.entity_constraints = scripted(&f.entities, 0).unwrap();
+        f.entity_constraints = scripted(&f.entities, 0, &[]).unwrap();
         assert_eq!(f.entity_constraints.len(), 6);
         assert_eq!(f.endpoint_dof(), Some(4));
     }
@@ -238,7 +279,34 @@ mod scripted_tests {
     fn typed_endpoints_do_not_snap_to_nearby_lines() {
         let old = SketchEntity { p1: [1., 0.], ..Default::default() };
         let almost = SketchEntity { p0: [1., 1e-8], p1: [2., 0.], ..Default::default() };
-        assert!(scripted(&[old, almost], 1).unwrap().is_empty());
+        assert!(scripted(&[old, almost], 1, &[]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn exact_relations_on_small_batches() {
+        let mut f = Feature::default();
+        f.entities = vec![
+            SketchEntity { p1: [1., 1.], ..Default::default() },
+            SketchEntity { p0: [1., 1.], p1: [2., 2.], ..Default::default() },
+        ];
+        f.entity_constraints = scripted(&f.entities, 0, &[]).unwrap();
+        assert_eq!(f.entity_constraints.len(), 2);
+        assert_eq!(f.entity_constraints[1].kind, Parallel);
+        assert_eq!(f.endpoint_dof(), Some(5));
+        f.solve_sketch().unwrap();
+    }
+    #[test]
+    fn connected_limit_precedes_axis_inference() {
+        let mut f = Feature::default();
+        let point = |i: i32| [i as f64, (i % 2) as f64];
+        for i in 0..512 {
+            f.entities.push(SketchEntity { p0: point(i), p1: point(i + 1), ..Default::default() });
+        }
+        assert!(scripted(&f.entities, 0, &[]).unwrap().is_empty());
+        f.entities.pop();
+        f.entity_constraints = scripted(&f.entities, 0, &[]).unwrap();
+        assert_eq!(f.entity_constraints.len(), 510);
+        assert_eq!(f.endpoint_dof(), Some(1024));
     }
 
     #[test]
@@ -251,7 +319,7 @@ mod scripted_tests {
                 f.entities.push(SketchEntity { p0: pts[j], p1: pts[(j + 1) % 4], ..Default::default() });
             }
         }
-        f.entity_constraints = scripted(&f.entities, 0).unwrap();
+        f.entity_constraints = scripted(&f.entities, 0, &[]).unwrap();
         assert_eq!(f.entity_constraints.len(), 4160);
         assert_eq!(f.endpoint_dof(), Some(2080));
         let original = f.entities.clone();
