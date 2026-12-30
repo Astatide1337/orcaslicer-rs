@@ -39,6 +39,10 @@ pub struct Export {
     pub filaments: FilamentUse,
     /// The extruder of each filament on the last layer, counted from 1.
     pub filament_map: Vec<i32>,
+    /// As the statistics of the print count them.
+    pub total_toolchanges: i32,
+    pub initial_tool: usize,
+    pub initial_no_support_tool: usize,
 }
 
 /// The file, and the processor that reads along to find out how long it takes.
@@ -861,6 +865,7 @@ fn write_plate(
     let values = ExportValues { tower_cost: usage.tower_cost, tower_filament: usage.tower };
     let (result, gcode) = processor.finalize_export(&text, &values);
     let filament_map = exporter.c.filament_map.clone();
+    let total_toolchanges = exporter.total_changes().max(0);
     Ok(Export {
         gcode,
         result,
@@ -870,5 +875,8 @@ fn write_plate(
         notices,
         filaments: exporter.filament_use,
         filament_map,
+        total_toolchanges,
+        initial_tool: start.filament,
+        initial_no_support_tool: start.non_support,
     })
 }

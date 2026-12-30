@@ -205,6 +205,39 @@ fn unfinished_numeric_filename_statistics_fail() {
 }
 
 #[test]
+fn finished_filename_has_the_statistics_that_the_gcode_has() {
+    let comment = "; NAME {print_time}_{silent_print_time}_{used_filament}_{total_cost}_{total_weight}";
+    let format = "{print_time}_{silent_print_time}_{digits(used_filament,1,2)}_{digits(total_cost,1,2)}_\
+                  {digits(total_weight,1,2)}.gcode";
+    let options = [
+        ("machine_end_gcode", comment),
+        ("filename_format", format),
+        ("filament_cost", "20"),
+        ("filament_density", "1.24"),
+        ("time_cost", "10"),
+    ];
+    let mut config = settings(&options);
+    config.insert("gcode_comments", Value::Bool(true));
+    let mut print = apply(arranged(cube(), &config), config, false);
+    let export = process_and_export(&mut print);
+    let written = export.gcode.lines().find_map(|l| l.strip_prefix("; NAME ")).unwrap();
+    let name = orca_export::finished_output_filename(&print, &export, "").unwrap();
+    assert_eq!(name, format!("{written}.gcode"));
+}
+
+#[test]
+fn finished_filename_statistics_are_numbers() {
+    let format = "{int(total_weight*10) > 0}_{initial_tool}_{initial_extruder}_{initial_no_support_extruder}_\
+                  {total_toolchanges}_{total_wipe_tower_filament == 0}_{first_object_name}_{input_filename_base}.gcode";
+    let mut config = settings(&[("filename_format", format)]);
+    config.insert("gcode_comments", Value::Bool(true));
+    let mut print = apply(arranged(cube(), &config), config, false);
+    let export = process_and_export(&mut print);
+    let name = orca_export::finished_output_filename(&print, &export, "Saved").unwrap();
+    assert_eq!(name, "true_0_0_0_0_true_object.stl_Saved.gcode");
+}
+
+#[test]
 fn filename_uses_first_printable_object_name() {
     for (names, outside, format, expected) in [
         (&["WidgetPart"][..], false, "{first_object_name}", "WidgetPart.gcode"),
