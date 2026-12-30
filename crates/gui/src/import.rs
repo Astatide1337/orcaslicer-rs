@@ -46,10 +46,17 @@ pub struct Paint {
     slots: Vec<usize>,
     auto_merge: bool,
     rows: Vec<usize>,
+    retained: Vec<String>,
     confirmed: bool,
 }
 impl Paint {
     fn rematch(&mut self, existing: &[String], sort: bool) {
+        if sort {
+            self.retained.clear();
+        } else {
+            // Toggling auto-merge preserves the virtual colors still in use.
+            self.retained = texture_import::resolve(&self.colors, &self.slots, existing, &self.retained).1;
+        }
         if self.auto_merge {
             // Before the first draw prepare_import has already found the nearest slots.
             if !self.rows.is_empty() {
@@ -60,7 +67,7 @@ impl Paint {
             self.slots = vec![0; self.colors.len()];
         }
         if sort {
-            let (resolved, _, _) = texture_import::resolve(&self.colors, &self.slots, existing);
+            let (resolved, _, _) = texture_import::resolve(&self.colors, &self.slots, existing, &self.retained);
             self.rows = (0..self.colors.len()).collect();
             self.rows.sort_by_key(|&i| resolved[i]);
         }
@@ -149,6 +156,7 @@ impl Batch {
             slots: vec![0; colors.len()],
             auto_merge: true,
             rows: Vec::new(),
+            retained: Vec::new(),
             confirmed: false,
             colors,
         })
@@ -269,7 +277,7 @@ impl App {
         let original = colors.len();
         let mut map = [0u8; 33];
         if apply {
-            let (slots, added, _) = texture_import::resolve(&paint.colors, &paint.slots, &colors);
+            let (slots, added, _) = texture_import::resolve(&paint.colors, &paint.slots, &colors, &paint.retained);
             colors.extend(added);
             for (i, slot) in slots.into_iter().enumerate() {
                 if slot > 32 || slot > colors.len() {
@@ -389,7 +397,11 @@ impl App {
                     if ui.checkbox(&mut paint.auto_merge, self.tr("Auto-merge same filament")).changed() {
                         paint.rematch(&existing, false);
                     }
-                    let (resolved, _, dropped) = texture_import::resolve(&paint.colors, &paint.slots, &existing);
+                    let (resolved, added, dropped) =
+                        texture_import::resolve(&paint.colors, &paint.slots, &existing, &paint.retained);
+                    let installed = existing.len();
+                    let mut available = existing;
+                    available.extend(added);
                     if dropped {
                         ui.colored_label(
                             Color32::from_rgb(255, 111, 0),
@@ -408,13 +420,11 @@ impl App {
                                     if i == 0 {
                                         self.tr("Add filament")
                                     } else {
-                                        format!("{}  {}", i, existing.get(i - 1).map_or("", String::as_str))
+                                        format!("{}  {}", i, available.get(i - 1).map_or("", String::as_str))
                                     }
                                 };
-                                let shown =
-                                    if *slot == 0 && resolved[i] <= existing.len() { resolved[i] } else { *slot };
-                                ComboBox::from_id_salt(i).selected_text(label(shown)).show_ui(ui, |ui| {
-                                    for i in 0..=existing.len().min(32) {
+                                ComboBox::from_id_salt(i).selected_text(label(resolved[i])).show_ui(ui, |ui| {
+                                    for i in 0..=installed.min(32) {
                                         ui.selectable_value(slot, i, label(i));
                                     }
                                 });

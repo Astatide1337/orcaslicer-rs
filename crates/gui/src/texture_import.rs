@@ -113,11 +113,17 @@ pub fn apply_threshold(colors: &[Rgb], filaments: &[String], slots: &mut [usize]
 }
 
 // Once full, use the closest entry including colors added earlier in this import.
-pub fn resolve(colors: &[Rgb], slots: &[usize], filaments: &[String]) -> (Vec<usize>, Vec<String>, bool) {
+pub fn resolve(
+    colors: &[Rgb],
+    slots: &[usize],
+    filaments: &[String],
+    retained: &[String],
+) -> (Vec<usize>, Vec<String>, bool) {
     let mut available = palette(filaments);
     let original = available.len();
+    available.extend(palette(retained).into_iter().take(32 - original));
     let mut dropped = false;
-    let resolved = colors
+    let mut resolved: Vec<usize> = colors
         .iter()
         .zip(slots)
         .map(|(&c, &slot)| {
@@ -135,14 +141,24 @@ pub fn resolve(colors: &[Rgb], slots: &[usize], filaments: &[String]) -> (Vec<us
             available.len()
         })
         .collect();
-    let added = available[original..].iter().map(|[r, g, b]| format!("#{r:02X}{g:02X}{b:02X}")).collect();
+    // Compact unused virtual colors in creation order, then update the indices.
+    let mut added = vec![];
+    for (i, [r, g, b]) in available[original..].iter().enumerate() {
+        let slot = original + i + 1;
+        if resolved.contains(&slot) {
+            added.push(format!("#{r:02X}{g:02X}{b:02X}"));
+            for id in resolved.iter_mut().filter(|id| **id == slot) {
+                *id = original + added.len();
+            }
+        }
+    }
     (resolved, added, dropped)
 }
 
 #[test]
 fn excess_colors_use_nearest_including_new_filaments() {
     let existing = vec!["#FF0000".to_owned(); 31];
-    let (slots, added, dropped) = resolve(&[[0, 0, 255], [0, 0, 240], [248, 1, 0]], &[0; 3], &existing);
+    let (slots, added, dropped) = resolve(&[[0, 0, 255], [0, 0, 240], [248, 1, 0]], &[0; 3], &existing, &[]);
     assert_eq!(slots, [32, 32, 1]);
     assert_eq!(added, ["#0000FF"]);
     assert!(dropped);
@@ -156,4 +172,15 @@ fn new_filaments_for_poor_matches() {
     assert_eq!(slots, [1, 1, 2]);
     apply_threshold(&colors, &existing, &mut slots);
     assert_eq!(slots, [1, 0, 2]);
+}
+
+#[test]
+fn turning_off_merge_keeps_the_last_blue_slot() {
+    let existing = vec!["#FF0000".to_owned(); 31];
+    let colors = [[255, 0, 0], [0, 0, 255]];
+    let (_, added, _) = resolve(&colors, &[1, 0], &existing, &[]);
+    let (slots, kept, dropped) = resolve(&colors, &[0, 0], &existing, &added);
+    assert!(dropped);
+    assert_eq!(kept, ["#0000FF"]);
+    assert_eq!(slots, [1, 32]);
 }
