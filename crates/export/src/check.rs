@@ -98,9 +98,9 @@ fn simple_walls(
     out
 }
 
-/// The first two whose paths run through each other, by the names of the objects; the prime tower is `WipeTower` and
+/// The bottom Z and names of the first conflicting pair. The prime tower is `WipeTower` and
 /// comes first. `None` if no paths of different instances meet.
-pub fn conflict<'a>(print: &'a Print, plate: &Plate) -> Option<[&'a str; 2]> {
+pub fn conflict<'a>(print: &'a Print, plate: &Plate) -> Option<(f32, [&'a str; 2])> {
     let settings = &print.settings;
     let (c, scale) = (&settings.config, settings.scale);
     let instances: usize = print.objects.iter().map(|o| o.instances.len()).sum();
@@ -156,11 +156,11 @@ pub fn conflict<'a>(print: &'a Print, plate: &Plate) -> Option<[&'a str; 2]> {
             number += 1;
         }
     }
-    let ((first, second), _) = check(&buckets, scale)?;
+    let ((first, second), height) = check(&buckets, scale)?;
     let names: Vec<&str> =
         print.objects.iter().flat_map(|o| o.instances.iter().map(|_| o.model.name.as_str())).collect();
     let name = |instance: Option<usize>| instance.map_or("WipeTower", |i| names[i]);
-    Some([name(first), name(second)])
+    Some((height, [name(first), name(second)]))
 }
 
 /// `Print::get_physical_unprintable_filaments`: for every nozzle the filaments that it is the first not to take.

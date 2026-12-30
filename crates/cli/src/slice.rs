@@ -421,11 +421,17 @@ fn slice_plate(
     }
     let mut sliced = SlicedPlate { id: number, ..SlicedPlate::default() };
     if !limits.no_check
-        && let Some([first, second]) = check::conflict(print, &plate)
+        && let Some((height, [first, second])) = check::conflict(print, &plate)
     {
         run.log_error(&format!("gcode path conflicts found between {first} and {second}"));
-        run.log_error(&format!("plate {number}: found slicing result conflict!"));
-        return Err(stop(GCODE_PATH_CONFLICTS, number));
+        // GLCanvas3D shows the conflict on the generated preview. The standalone
+        // CLI and ordinary progress subscribers still reject the plate.
+        if interactive && std::env::var_os("ORCA_GUI_CONFLICTS").as_deref() == Some(std::ffi::OsStr::new("1")) {
+            eprintln!("ORCA_CONFLICT {}", json!([number, height, [first, second]]));
+        } else {
+            run.log_error(&format!("plate {number}: found slicing result conflict!"));
+            return Err(stop(GCODE_PATH_CONFLICTS, number));
+        }
     }
     // The original only logs warnings without a type of their own: those of the objects and `Export::notices`.
     let gentle = |text: &String| Warning { level: Level::NonCritical, text: text.clone() };

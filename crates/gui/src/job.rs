@@ -66,7 +66,15 @@ impl Scene {
     }
 }
 
+pub struct Conflict {
+    pub plate: usize,
+    pub height: f32,
+    pub names: [String; 2],
+    pub layer: usize,
+}
+
 pub struct Output {
+    pub conflicts: Vec<Conflict>,
     pub pattern: Option<orca_model::custom_gcode::Info>,
     pub warnings: String,
     dir: TempDir,
@@ -149,7 +157,7 @@ fn slice(
         })?;
         check()?;
         save_new(&dir.path().join("plate_1.gcode"), gcode.as_bytes())?;
-        return Ok(Output { pattern, dir, plates: vec![1], warnings, towers: vec![], all: false });
+        return Ok(Output { conflicts: vec![], pattern, dir, plates: vec![1], warnings, towers: vec![], all: false });
     }
     let path = dir.path().join("project.3mf");
     save_new(&path, &scene.project()?)?;
@@ -169,6 +177,7 @@ fn slice(
         }
         let mut child = command
             .env("ORCA_GUI_PROGRESS", "1")
+            .env("ORCA_GUI_CONFLICTS", "1")
             .env("ORCA_GUI_THUMBNAILS", "1")
             .stdout(fs::File::create(&stdout).map_err(|e| e.to_string())?)
             .stderr(Stdio::piped())
@@ -187,6 +196,7 @@ fn slice(
     };
     let mut warnings = String::new();
     let mut towers = vec![];
+    let mut conflicts = vec![];
     for line in BufReader::new(stderr).lines().map_while(Result::ok) {
         if let Some(event @ ("SliceStarted" | "SliceGeometryFinished" | "GCodeExportStarted" | "GCodeExportFinished")) =
             line.strip_prefix("ORCA_LIFECYCLE ")
@@ -194,6 +204,8 @@ fn slice(
             let _ = tx.send(Event::Lifecycle(event.into()));
         } else if let Some((plate, shape)) = line.strip_prefix("ORCA_TOWER ").and_then(|v| v.split_once(' ')) {
             towers.extend(plate.parse().ok().zip(serde_json::from_str(shape).ok()));
+        } else if let Some(details) = line.strip_prefix("ORCA_CONFLICT ") {
+            conflicts.push(serde_json::from_str::<(usize, f32, [String; 2])>(details));
         } else if let Some(event) = progress(&line) {
             let _ = tx.send(event);
         } else {
@@ -236,7 +248,18 @@ fn slice(
     if plates.is_empty() {
         return Err("Slice produced no G-code".into());
     }
-    Ok(Output { pattern: None, dir, plates, warnings, towers, all })
+    let mut output = Output { conflicts: vec![], pattern: None, dir, plates, warnings, towers, all };
+    for details in conflicts {
+        let (plate, height, names) = details.map_err(|e| e.to_string())?;
+        if !output.plates.contains(&plate) {
+            return Err("Missing preview for conflicting paths".into());
+        }
+        // GCodeViewer::load uses the layers actually written, including Z offsets.
+        let preview = orca_gcode_viewer::Preview::open(&output.path(plate - 1), plate).map_err(|e| e.to_string())?;
+        let layer = preview.layers.partition_point(|l| l.z <= height);
+        output.conflicts.push(Conflict { plate, height, names, layer });
+    }
+    Ok(output)
 }
 impl Job {
     pub fn cancelled(&self) -> bool {
@@ -341,6 +364,7 @@ mod tests {
         let mut app = crate::App::new(root.path());
         let (tx, events) = mpsc::channel();
         let output = Output {
+            conflicts: vec![],
             pattern: None,
             dir: tempfile::tempdir().unwrap(),
             plates: vec![1],
@@ -394,6 +418,7 @@ mod tests {
 #[test]
 fn export_failure_keeps_previous_file_and_preview() {
     let output = Output {
+        conflicts: vec![],
         pattern: None,
         warnings: String::new(),
         dir: tempfile::tempdir().unwrap(),
