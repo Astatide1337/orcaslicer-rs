@@ -167,11 +167,8 @@ impl App {
                 match next {
                     Next::Benchmark => self.load_benchmark(ctx),
                     Next::Calibration(project) => {
-                        match self.install_calibration(*project) {
-                            // A print as generated can be made again, so leaving it asks nothing. Plater.cpp
-                            // counts the generator's own snapshots as unsaved work; later edits count in both.
-                            Ok(()) => self.mark_saved(),
-                            Err(error) => self.message = error,
+                        if let Err(error) = self.install_calibration(*project) {
+                            self.message = error;
                         }
                     }
                     _ => {}
@@ -700,11 +697,16 @@ mod tests {
         assert!(app.editor.scene.calibration.is_some(), "{}", app.message);
     }
     #[test]
-    fn untouched_calibration_leaves_without_asking() {
+    fn calibration_prompts_until_saved() {
         let temp = tempfile::tempdir().unwrap();
         let mut app = App::new(temp.path());
         assert!(app.desktop.start(temp.path(), &[]).unwrap());
         generated(&mut app);
+        assert!(app.dirty());
+        assert!(app.enabled("save_project") && app.enabled("save_project_as"));
+        close_window(&mut app);
+        assert!(matches!(app.files.pending.take(), Some(Next::Close)));
+        app.write_file("save_project_as", &temp.path().join("generated.3mf")).unwrap();
         assert!(!app.dirty());
         close_window(&mut app);
         assert!(!app.files.modal());
@@ -718,6 +720,7 @@ mod tests {
         let mut app = App::new(temp.path());
         assert!(app.desktop.start(temp.path(), &[]).unwrap());
         generated(&mut app);
+        app.write_file("save_project_as", &temp.path().join("initial.3mf"))?;
         app.editor.scene.selected = [0].into();
         app.editor.command("add_instance")?;
         let ctx = Context::default();

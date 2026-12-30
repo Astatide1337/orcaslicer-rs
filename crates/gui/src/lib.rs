@@ -360,16 +360,7 @@ impl App {
             return self.design.enabled;
         }
         if self.editor.scene.calibration.is_some()
-            && matches!(
-                id,
-                "slice_all"
-                    | "add_plate"
-                    | "save_project"
-                    | "save_project_as"
-                    | "import_model"
-                    | "import_zip"
-                    | "export_archive"
-            )
+            && matches!(id, "slice_all" | "add_plate" | "import_model" | "import_zip" | "export_archive")
         {
             return false;
         }
