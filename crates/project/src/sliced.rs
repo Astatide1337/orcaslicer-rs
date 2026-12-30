@@ -291,6 +291,8 @@ pub struct PlateNeeds {
     pub moves: bool,
     /// The error code when the G-code has no timelapse.
     pub no_timelapse: Option<String>,
+    /// In plate order, including compatibility entries for older firmware.
+    pub warning_messages: Vec<String>,
 }
 
 pub fn read_plate_needs(path: &Path, plate: usize) -> Result<PlateNeeds> {
@@ -322,6 +324,7 @@ pub fn read_plate_needs(path: &Path, plate: usize) -> Result<PlateNeeds> {
             .collect::<Result<_>>()?,
         filament_maps: value(plate, "filament_maps").split(' ').flat_map(str::parse).collect(),
         moves: value(plate, "enable_filament_dynamic_map") == "true",
+        warning_messages: children(plate, "warning").map(|w| attr(w, "msg").to_owned()).collect(),
         no_timelapse: children(plate, "warning")
             .filter(|w| attr(*w, "msg") == "not_generate_timelapse")
             .last()

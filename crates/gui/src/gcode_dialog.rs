@@ -93,7 +93,8 @@ impl Entry {
                 ("", label) | (label, "") => cat.tr(label).to_owned(),
                 (full, label) => format!("{} > {}", cat.tr(full), cat.tr(label)),
             };
-            return (format!("{title}\n({kind}{})", if vector { "[]" } else { "" }), cat.tr(def.tooltip).to_owned());
+            let tooltip = if def.tooltip.is_empty() { "" } else { cat.tr(def.tooltip) };
+            return (format!("{title}\n({kind}{})", if vector { "[]" } else { "" }), tooltip.to_owned());
         }
         let Some([_, _, kind, label, tooltip]) = own else { return ("Undef optptr".into(), String::new()) };
         let title = if label.is_empty() { &self.key } else { cat.tr(label) };
@@ -363,6 +364,7 @@ mod tests {
     fn descriptions_follow_the_group() {
         let cat = Language::load(std::path::Path::new("."), "en").unwrap();
         let entry = |key: &str, group: &str| Entry { key: key.into(), vector: false, group: group.into() };
+        assert!(entry("printable_area", "Presets/Printer settings").describe(&cat).1.is_empty());
         // The slicing state shadows the setting of the same name outside of the presets.
         let (title, text) = entry("curr_bed_type", "Slicing State").describe(&cat);
         assert_eq!(title, "Current bed type\n(string)");

@@ -132,14 +132,8 @@ impl App {
                 return;
             }
         };
-        for (kind, name) in &imported {
-            let coll = b.collection_mut(*kind);
-            if coll.edited.as_ref().is_some_and(|p| p.name == *name)
-                && let Err(e) = coll.select(name, true)
-            {
-                self.message = e.to_string();
-            }
-        }
+        // PresetBundle::load_preset(select=false) replaces the stored preset only.
+        // Keep the edited copy, including any changes made before the import.
         if let Err(e) = self.refresh_profiles() {
             self.message = e.to_string();
         }

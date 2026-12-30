@@ -100,6 +100,9 @@ pub struct Extruder {
 pub struct Readiness {
     /// The printer sends the newer kind of report, `is_enable_np`.
     pub new_reports: bool,
+    /// Both support and installation are required for the P1 upgrade exception.
+    #[serde(skip)]
+    pub upgraded: bool,
     reports_flow: bool,
     pub card: SdCard,
     /// 1 for printing, other values for the laser and the cutter.
@@ -127,6 +130,7 @@ impl Default for Readiness {
     fn default() -> Self {
         Self {
             new_reports: false,
+            upgraded: false,
             reports_flow: false,
             card: SdCard::Missing,
             mode: 1,
@@ -183,6 +187,7 @@ impl Readiness {
             self.flow_calibration[0] = Some(on);
         }
         if let Some(flags) = print["home_flag"].as_i64() {
+            self.upgraded = (flags >> 26) & 3 == 3;
             self.card = SdCard::from_bits((flags >> 8) as u64);
             self.flow_calibration[1] = Some(flags & (1 << 16) != 0);
         }
@@ -241,6 +246,7 @@ impl Readiness {
 
     fn apply_newer(&mut self, print: &Value, device: &Value) {
         if let Some(flags) = hex(&print["fun"]) {
+            self.upgraded = flags & (1 << 14) != 0 && hex(&print["cfg"]).is_some_and(|v| v & (1 << 25) != 0);
             self.flow_calibration[2] = Some(flags & (1 << 7) != 0);
             self.internal_timelapse = flags & (1 << 28) != 0;
         }
@@ -292,5 +298,17 @@ impl Readiness {
                 })
                 .collect();
         }
+    }
+}
+
+#[test]
+fn upgrade_kit_needs_support_and_installation() {
+    let mut status = Readiness::default();
+    for mask in [3, 2, 1, 0] {
+        status.apply(&serde_json::json!({"home_flag":mask << 26}));
+        assert_eq!(status.upgraded, mask == 3);
+        status.apply(&serde_json::json!({"fun":format!("{:x}",(mask & 2) << 13),
+            "cfg":format!("{:x}",(mask & 1) << 25), "aux":"0", "stat":"0"}));
+        assert_eq!(status.upgraded, mask == 3);
     }
 }
