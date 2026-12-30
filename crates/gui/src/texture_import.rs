@@ -56,8 +56,14 @@ pub fn convert(sources: &[Source], model: &Model, count: usize) -> Option<(Vec<R
             if samples.len() != v.mesh.indices().len() {
                 return None;
             }
-            let (p, ids) = color::face_clusters(samples, count)?;
-            (None, p, ids)
+            if src.textures.layers().is_empty() {
+                let (p, ids) = color::face_clusters(samples, count)?;
+                (None, p, ids)
+            } else {
+                let (mesh, colors) = src.textures.oversample(&v.mesh, samples)?;
+                let (p, ids) = color::face_clusters(&colors, count)?;
+                (Some(mesh), p, ids)
+            }
         };
         let mut slots = Vec::new();
         for c in centers {
