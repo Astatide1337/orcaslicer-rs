@@ -38,6 +38,7 @@ run() (
     status=0
     local extra=()
     case "$mode" in
+        plugin) extra=(--slicing-pipeline-plugin Missing) ;;
         export) mkdir data; extra=(--export-slicedata "$PWD/data") ;;
         reload) extra=(--load-slicedata "$work/$3-export-5/data") ;;
         missing) mkdir empty; extra=(--load-slicedata "$PWD/empty") ;;
@@ -60,6 +61,9 @@ compare() {
     for file in result.json plate_1.gcode; do
         cmp "$work/original-$mode-$limit/$file" "$work/rust-$mode-$limit/$file"
     done
+    if [[ $mode == plugin ]]; then
+        grep -Fxq "; slicing_pipeline_plugin = Missing" "$work/original-$mode-$limit/plate_1.gcode"
+    fi
     if [[ $mode == export ]]; then
         grep -q '"sliced_time": 5,' "$work/original-$mode-$limit/result.json"
         grep -q '"sliced_time_with_cache": 3,' "$work/original-$mode-$limit/result.json"
@@ -76,3 +80,4 @@ compare export 5 0
 compare export 4 198
 compare reload 3 0
 compare missing 3 0
+compare plugin 3 0

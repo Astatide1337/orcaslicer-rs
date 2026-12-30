@@ -106,6 +106,15 @@ impl Manager {
             self.checked = Some((Instant::now(), drives));
         }
     }
+    #[cfg(test)]
+    pub fn last_short_info(&self) -> &str {
+        let notice = self.items.last().expect("expected a notification");
+        assert!(notice.level == Level::PrintInfoShort, "{}", notice.text);
+        &notice.text
+    }
+    pub fn short_info(&mut self, text: String) {
+        self.push(Level::PrintInfoShort, text, Action::None, None);
+    }
     pub fn regular(&mut self, text: String) {
         self.push(Level::Regular, text, Action::None, None);
     }
