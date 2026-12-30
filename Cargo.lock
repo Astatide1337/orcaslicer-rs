@@ -2162,6 +2162,7 @@ dependencies = [
  "glam",
  "orca-edit",
  "orca-geometry",
+ "orca-occt",
 ]
 
 [[package]]

@@ -12,14 +12,48 @@ struct Section {
     ring: Vec<V>,
     area: f64,
     centroid: V,
+    polygon: Option<PolygonProfile>,
 }
+struct PolygonProfile {
+    clockwise: bool,
+    convex: bool,
+}
+
+impl PolygonProfile {
+    fn blind_triangles(&self, ring: &[V], depth: f64) -> Result<Vec<[u32; 3]>> {
+        let n = ring.len() as u32;
+        let mut triangles = Vec::new();
+        // OCCT traverses edges in sketch order and emits pairs
+        // of vertices from the sketch plane to the end plane.
+        // Keep lower and upper layers contiguous for later bores.
+        let mut points: Vec<_> = ring.iter().map(|q| q.to_array()).collect();
+        if self.clockwise {
+            points.reverse();
+        }
+        let faces = orca_occt::prism(&points, depth.abs()).filter(|f| f.len() == 4 * points.len() - 4);
+        if let Some(faces) = faces {
+            for face in faces {
+                triangles.push(face.map(|i| {
+                    let v = (i / 2) as u32;
+                    let index = if self.clockwise { n - 1 - v } else { v };
+                    if (i % 2 == 1) != (depth < 0.) { index + n } else { index }
+                }));
+            }
+        } else if !self.convex {
+            return Err("Cannot triangulate concave sketch");
+        }
+        // A convex section can still use the fan if the OCCT mesh is unavailable.
+        Ok(triangles)
+    }
+}
+
 impl Section {
     fn circle(center: V, r: f64) -> Result<Self> {
         if !center.is_finite() || !r.is_finite() || r <= 0. {
             return Err("Invalid circle");
         }
         let ring = (0..128).map(|i| center + r * V::from_angle(TAU * i as f64 / 128.)).collect();
-        Ok(Self { ring, area: PI * r * r, centroid: center })
+        Ok(Self { ring, area: PI * r * r, centroid: center, polygon: None })
     }
     fn from(f: &Feature) -> Result<Self> {
         if !f.imported_regions.is_empty() || f.import_on_face {
@@ -71,15 +105,40 @@ impl Section {
         if area < 0. {
             ring.reverse()
         }
-        // Every other vertex must lie strictly inside each oriented half-plane.
-        for i in 0..n {
+        let convex = (0..n).all(|i| {
             let j = (i + 1) % n;
             let d = ring[j] - ring[i];
-            if ring.iter().enumerate().any(|(k, p)| k != i && k != j && d.perp_dot(*p - ring[i]) <= 0.) {
-                return Err("Only strictly convex simple profiles are supported");
+            ring.iter().enumerate().all(|(k, p)| k == i || k == j || d.perp_dot(*p - ring[i]) > 0.)
+        });
+        if !convex {
+            // Reject overlapping, crossing and touching segments before
+            // tessellation. A CAD pad needs a closed solid, unlike SVG.
+            for i in 0..n {
+                let (a, b) = (ring[i], ring[(i + 1) % n]);
+                if (b - a).perp_dot(ring[(i + 2) % n] - b) == 0. {
+                    return Err("Degenerate sketch corner");
+                }
+                for j in i + 2..n {
+                    if i == 0 && j == n - 1 {
+                        continue;
+                    }
+                    let (c, d) = (ring[j], ring[(j + 1) % n]);
+                    if a.max(b).cmplt(c.min(d)).any() || c.max(d).cmplt(a.min(b)).any() {
+                        continue;
+                    }
+                    let separates = |a: V, b: V, c: V, d: V| (b - a).perp_dot(c - a) * (b - a).perp_dot(d - a) > 0.;
+                    if !separates(a, b, c, d) && !separates(c, d, a, b) {
+                        return Err("Self-intersecting sketch");
+                    }
+                }
             }
         }
-        Ok(Self { ring, area: area.abs() / 2., centroid })
+        Ok(Self {
+            ring,
+            area: area.abs() / 2.,
+            centroid,
+            polygon: Some(PolygonProfile { clockwise: area < 0., convex }),
+        })
     }
 }
 impl Body {
@@ -88,6 +147,10 @@ impl Body {
             return Ok(body);
         }
         let p = Section::from(sk)?;
+        let blind = op.kind == CadFeatureType::Extrude && op.extrude_end == ExtrudeEnd::Blind;
+        if !blind && p.polygon.as_ref().is_some_and(|p| !p.convex) {
+            return Err("Concave profiles require a blind extrusion");
+        }
         let plane = &sk.plane;
         let [origin, u, v, w] = [plane.origin, plane.x_axis, plane.y_axis, plane.normal].map(W::from);
         if ![origin, u, v, w].iter().all(|v| v.is_finite())
@@ -126,6 +189,9 @@ impl Body {
                 layer(&|q| q.x * u + q.y * v + h * w)
             }
             result.volume = p.area * (b - a).abs();
+            if blind && let Some(polygon) = &p.polygon {
+                result.triangles = polygon.blind_triangles(&p.ring, b)?;
+            }
         } else {
             if op.revolve_axis_entity >= 0 || !matches!(op.revolve_axis, 0 | 1) {
                 return Err("Revolve requires the sketch X or Y axis");
@@ -161,15 +227,17 @@ impl Body {
             return Err("Invalid solid");
         }
         let len = result.vertices.len() as u32;
-        for i in 0..if closed { len } else { len - n } {
-            let j = if i % n == n - 1 { i + 1 - n } else { i + 1 };
-            let (k, l) = ((i + n) % len, (j + n) % len);
-            result.triangles.extend([[i, j, l], [i, l, k]]);
-        }
-        if !closed {
-            let last = len - n;
-            for i in 1..n - 1 {
-                result.triangles.extend([[0, i + 1, i], [last, last + i, last + i + 1]]);
+        if result.triangles.is_empty() {
+            for i in 0..if closed { len } else { len - n } {
+                let j = if i % n == n - 1 { i + 1 - n } else { i + 1 };
+                let (k, l) = ((i + n) % len, (j + n) % len);
+                result.triangles.extend([[i, j, l], [i, l, k]]);
+            }
+            if !closed {
+                let last = len - n;
+                for i in 1..n - 1 {
+                    result.triangles.extend([[0, i + 1, i], [last, last + i, last + i + 1]]);
+                }
             }
         }
         if result.signed_mesh_volume() < 0. {

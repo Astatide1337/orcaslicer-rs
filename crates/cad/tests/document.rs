@@ -710,3 +710,47 @@ fn inference_priority_and_join() {
     assert_eq!(axis(lines[1].p0, lines[1].p1), Some(Vertical));
     assert_eq!(relations(&lines, 1, 0.01)[0].kind, Perpendicular);
 }
+
+#[test]
+fn concave_pad_preserves_sketch_order() {
+    let points = vec![[0., 0.], [12., 0.], [12., 3.], [4., 3.], [4., 10.], [0., 10.]];
+    for flip in [false, true] {
+        for clockwise in [false, true] {
+            let mut ring = points.clone();
+            if clockwise {
+                ring.reverse();
+            }
+            let sk = Feature { profile: SketchProfile { points: ring.clone(), closed: true }, ..Default::default() };
+            let d = solid(sk, Feature { kind: CadFeatureType::Extrude, distance: 5., flip, ..Default::default() });
+            let body = &d.recompute().unwrap()[0];
+            check_mesh(body);
+            assert_eq!(body.volume, 320.);
+            assert_eq!(body.triangles.len(), 20);
+            if !flip && !clockwise {
+                // CadDocument::display_mesh, in lower then upper sketch vertex indices.
+                assert_eq!(
+                    &body.triangles[12..],
+                    &[[5, 3, 0], [1, 0, 3], [4, 3, 5], [2, 1, 3], [11, 6, 9], [7, 9, 6], [10, 11, 9], [8, 9, 7]]
+                );
+            }
+            let face = body.triangles[0].map(|i| body.vertices[i as usize]);
+            assert_eq!(face[0], [ring[1][0], ring[1][1], 0.]);
+            assert_eq!(
+                face[if flip == clockwise { 1 } else { 2 }],
+                [ring[0][0], ring[0][1], if flip { -5. } else { 5. }]
+            );
+        }
+    }
+}
+
+#[test]
+fn invalid_pad_cannot_leave_open_walls() {
+    for points in [
+        vec![[0., 0.], [12., 8.], [0., 8.], [5., 0.]],
+        vec![[0., 0.], [10., 0.], [5., 0.], [10., 5.], [0., 5.]],
+        vec![[0., 0.], [5., 0.], [5., 0.], [5., 5.], [0., 5.]],
+    ] {
+        let sk = Feature { profile: SketchProfile { points, closed: true }, ..Default::default() };
+        assert!(solid(sk, Feature { kind: CadFeatureType::Extrude, ..Default::default() }).recompute().is_err());
+    }
+}
