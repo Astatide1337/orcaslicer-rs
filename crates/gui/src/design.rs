@@ -21,6 +21,15 @@ pub struct Design {
     selected_body: Option<usize>,
     body_visible: Vec<bool>,
 }
+fn body_operation(d: &mut Document, i: usize) -> Option<&mut Feature> {
+    d.recipe
+        .features
+        .iter_mut()
+        .filter(|f| f.adds_body())
+        .nth(i)
+        .filter(|f| matches!(f.kind, Kind::Extrude | Kind::Revolve))
+}
+
 impl Design {
     pub(super) fn reset_body_view(&mut self) {
         self.body_visible.clear();
@@ -435,12 +444,7 @@ impl App {
                 }
             }
             if let Some(i) = body_index
-                && let Some(op) = d
-                    .recipe
-                    .features
-                    .iter_mut()
-                    .filter(|f| f.enabled && matches!(f.kind, Kind::Extrude | Kind::Revolve))
-                    .nth(i)
+                && let Some(op) = body_operation(&mut d, i)
             {
                 ui.horizontal(|ui| {
                     let key = if op.kind == Kind::Extrude { "distance" } else { "revolve_angle" };
@@ -701,6 +705,26 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn copied_bodies_do_not_redirect_depth_edits() -> Result<(), String> {
+        let mut d = Document::default();
+        let pad = Feature { kind: Kind::Extrude, sketch_ref: 0, distance: 5., ..Default::default() };
+        d.recipe.features = vec![
+            sketch(0, [-10., -10.], [10., 10.]).unwrap(),
+            pad.clone(),
+            Feature { kind: Kind::Transform, xf_copy: true, xf_translate: [30., 0., 0.], ..Default::default() },
+            Feature { kind: Kind::Mirror, mirror_keep_original: true, ..Default::default() },
+            Feature { kind: Kind::Transform, xf_copy: true, enabled: false, ..Default::default() },
+            pad,
+        ];
+        assert_eq!(d.recompute()?.len(), 4);
+        assert!(body_operation(&mut d, 1).is_none());
+        assert!(body_operation(&mut d, 2).is_none());
+        body_operation(&mut d, 3).unwrap().distance = 7.;
+        assert_eq!(d.recompute()?.iter().map(|b| b.volume).collect::<Vec<_>>(), [2000., 2000., 2000., 2800.]);
+        Ok(())
+    }
+
     #[test]
     fn viewing_an_extrusion_keeps_signed_and_expression_depths() -> Result<(), String> {
         let temp = tempfile::tempdir().unwrap();

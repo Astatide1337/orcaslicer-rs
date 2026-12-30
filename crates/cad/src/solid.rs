@@ -310,6 +310,20 @@ impl Body {
             .sum()
     }
 }
+impl Feature {
+    /// Whether this step appends a body rather than replacing one during recompute.
+    pub fn adds_body(&self) -> bool {
+        use CadFeatureType::*;
+        self.enabled
+            && match self.kind {
+                Extrude | Revolve => self.mode == BooleanMode::New,
+                Transform => self.xf_copy,
+                Mirror => self.mirror_keep_original && self.mode == BooleanMode::New,
+                _ => false,
+            }
+    }
+}
+
 impl Document {
     pub fn recompute(&self) -> Result<Vec<Body>> {
         let mut bodies = Vec::new();
@@ -358,11 +372,7 @@ impl Document {
                         Mirror if f.mode != BooleanMode::New => return Err("Mirror boolean requires the solid kernel"),
                         _ => source.moved(f)?,
                     };
-                    if (f.kind == Transform && f.xf_copy) || (f.kind == Mirror && f.mirror_keep_original) {
-                        bodies.push(next)
-                    } else {
-                        bodies[index] = next
-                    }
+                    if f.adds_body() { bodies.push(next) } else { bodies[index] = next }
                 }
                 _ => return Err("Unsupported CAD operation"),
             }
