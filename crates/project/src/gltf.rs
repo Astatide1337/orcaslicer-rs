@@ -2,6 +2,7 @@
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::Value as Json;
+use std::{collections::HashMap, rc::Rc};
 type Matrix = [[f32; 4]; 4];
 const ID: Matrix = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]];
 
@@ -92,19 +93,77 @@ fn parse(path: &Path, data: &[u8]) -> Result<(Json, Vec<u8>)> {
     }
     Ok((doc, bytes))
 }
+fn view_data<'a>(doc: &Json, bin: &'a [u8], source: &Json) -> Result<&'a [u8]> {
+    let view = &doc["bufferViews"][index(&source["bufferView"])?];
+    if index(&view["buffer"])? != 0 {
+        return Err(bad());
+    }
+    let bytes = bin
+        .get(offset(view, "byteOffset")?..)
+        .and_then(|s| s.get(..index(&view["byteLength"]).ok()?))
+        .ok_or_else(bad)?;
+    bytes.get(offset(source, "byteOffset")?..).ok_or_else(bad)
+}
+
+fn sparse_data(doc: &Json, bin: &[u8], a: &Json, count: usize, width: usize, budget: &mut usize) -> Result<Vec<u8>> {
+    let sparse = &a["sparse"];
+    let patches = index(&sparse["count"])?;
+    if patches == 0 || patches > count {
+        return Err(bad());
+    }
+    let indices = &sparse["indices"];
+    let size = match index(&indices["componentType"])? {
+        5121 => 1,
+        5123 => 2,
+        5125 => 4,
+        _ => return Err(bad()),
+    };
+    let ids = view_data(doc, bin, indices)?.get(..patches * size).ok_or_else(bad)?;
+    let values = view_data(doc, bin, &sparse["values"])?.get(..patches * width).ok_or_else(bad)?;
+    // Assimp patches a packed copy, or zero-initialized storage without a base view.
+    let len = count * width;
+    *budget = budget.checked_sub(len).ok_or_else(bad)?;
+    let mut data = if a.get("bufferView").is_some() {
+        view_data(doc, bin, a)?.get(..len).ok_or_else(bad)?.to_vec()
+    } else {
+        vec![0; len]
+    };
+    for (id, value) in ids.chunks_exact(size).zip(values.chunks_exact(width)) {
+        let i = unsigned(id)?;
+        if i >= count {
+            return Err(bad());
+        }
+        data[i * width..(i + 1) * width].copy_from_slice(value);
+    }
+    Ok(data)
+}
+fn unsigned(bytes: &[u8]) -> Result<usize> {
+    Ok(match bytes.len() {
+        1 => bytes[0] as usize,
+        2 => u16::from_le_bytes(read(bytes)?) as usize,
+        4 => u32::from_le_bytes(read(bytes)?) as usize,
+        _ => return Err(bad()),
+    })
+}
+// A single sparse view may be shared by many nodes. Charge only once.
+struct SparseCache {
+    remaining: usize,
+    entries: HashMap<usize, Rc<Vec<u8>>>,
+}
+enum Data<'a> {
+    View(&'a [u8]),
+    Patched(Rc<Vec<u8>>),
+}
 struct Accessor<'a> {
-    bytes: &'a [u8],
+    bytes: Data<'a>,
     stride: usize,
     count: usize,
     width: usize,
 }
 impl<'a> Accessor<'a> {
-    fn new(doc: &Json, bin: &'a [u8], id: &Json, kind: &str) -> Result<Self> {
-        let a = &doc["accessors"][index(id)?];
-        let view = &doc["bufferViews"][index(&a["bufferView"])?];
-        if a.get("sparse").is_some() || index(&view["buffer"])? != 0 {
-            return Err(bad());
-        }
+    fn new(doc: &Json, bin: &'a [u8], id: &Json, kind: &str, cache: &mut SparseCache) -> Result<Self> {
+        let id = index(id)?;
+        let a = &doc["accessors"][id];
         let width = match (kind, a["type"].as_str(), index(&a["componentType"])?) {
             ("VEC2", Some("VEC2"), 5126) => 8,
             ("VEC3", Some("VEC3"), 5126) => 12,
@@ -113,36 +172,47 @@ impl<'a> Accessor<'a> {
             ("SCALAR", Some("SCALAR"), 5125) => 4,
             _ => return Err(bad()),
         };
-        let bytes = bin
-            .get(offset(view, "byteOffset")?..)
-            .and_then(|s| s.get(..index(&view["byteLength"]).ok()?))
-            .ok_or_else(bad)?;
-        let bytes = bytes.get(offset(a, "byteOffset")?..).ok_or_else(bad)?;
-        let stride = view.get("byteStride").map(index).transpose()?.unwrap_or(width);
         let count = index(&a["count"])?;
-        if stride < width
-            || count == 0
-            || count > 6_000_000
-            || bytes.len() < width
-            || count - 1 > (bytes.len() - width) / stride
-        {
+        if !(1..=6_000_000).contains(&count) {
             return Err(bad());
         }
+        let stride = if let Some(id) = a.get("bufferView") {
+            doc["bufferViews"][index(id)?].get("byteStride").map(index).transpose()?.unwrap_or(width)
+        } else {
+            width
+        };
+        let bytes = if a.get("sparse").is_some() {
+            if stride != width {
+                return Err(bad());
+            }
+            let entry = match cache.entries.entry(id) {
+                std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::hash_map::Entry::Vacant(e) => {
+                    e.insert(Rc::new(sparse_data(doc, bin, a, count, width, &mut cache.remaining)?))
+                }
+            };
+            Data::Patched(Rc::clone(entry))
+        } else {
+            let bytes = view_data(doc, bin, a)?;
+            if stride < width || bytes.len() < width || count - 1 > (bytes.len() - width) / stride {
+                return Err(bad());
+            }
+            Data::View(bytes)
+        };
         Ok(Self { bytes, stride, count, width })
     }
-    fn at(&self, i: usize) -> Result<&'a [u8]> {
+    fn at(&self, i: usize) -> Result<&[u8]> {
         if i >= self.count {
             return Err(bad());
         }
-        Ok(&self.bytes[i * self.stride..][..self.width])
+        let data: &[u8] = match &self.bytes {
+            Data::View(s) => s,
+            Data::Patched(s) => s,
+        };
+        Ok(&data[i * self.stride..][..self.width])
     }
     fn vertex(&self, i: usize) -> Result<usize> {
-        let b = self.at(i)?;
-        Ok(match self.width {
-            1 => b[0] as usize,
-            2 => u16::from_le_bytes(read(b)?) as usize,
-            _ => u32::from_le_bytes(read(b)?) as usize,
-        })
+        unsigned(self.at(i)?)
     }
 }
 fn array<const N: usize>(v: &Json, mut default: [f32; N]) -> Result<[f32; N]> {
@@ -220,6 +290,7 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
     let mut seen = std::collections::HashSet::new();
     let mut vertices = vec![];
     let mut faces = vec![];
+    let mut sparse = SparseCache { remaining: 128usize << 20, entries: HashMap::new() };
     let mut corners_left = 6_000_000usize;
     while let Some((id, parent)) = stack.pop() {
         let i = index(id)?;
@@ -249,8 +320,8 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
             if mode > 6 || p.get("targets").is_some() {
                 return Err(bad());
             }
-            let pos = Accessor::new(&doc, &bin, &p["attributes"]["POSITION"], "VEC3")?;
-            let ids = p.get("indices").map(|id| Accessor::new(&doc, &bin, id, "SCALAR")).transpose()?;
+            let pos = Accessor::new(&doc, &bin, &p["attributes"]["POSITION"], "VEC3", &mut sparse)?;
+            let ids = p.get("indices").map(|id| Accessor::new(&doc, &bin, id, "SCALAR", &mut sparse)).transpose()?;
             let n = ids.as_ref().map_or(pos.count, |a| a.count);
             let count = match mode {
                 0..=3 => 0, // SortByPType discards points and lines.
@@ -299,7 +370,7 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
                     texture = textures.get(&image);
                     coords = p["attributes"]
                         .get("TEXCOORD_0")
-                        .map(|id| Accessor::new(&doc, &bin, id, "VEC2"))
+                        .map(|id| Accessor::new(&doc, &bin, id, "VEC2", &mut sparse))
                         .transpose()?;
                 }
             }
@@ -378,4 +449,24 @@ mod tests {
         assert_eq!(external(&path, "mesh data.bin", &mut budget).unwrap().len(), 80);
         assert!(external(&path, "indices.bin", &mut budget).is_err());
     }
+}
+
+#[test]
+fn shared_sparse_accessors_are_charged_once_and_keep_unset_positions_zero() {
+    let doc = serde_json::json!({
+        "bufferViews":[{"buffer":0,"byteLength":1},{"buffer":0,"byteOffset":1,"byteLength":12}],
+        "accessors":[{"type":"VEC3","componentType":5126,"count":2,"sparse":{
+            "count":1,"indices":{"bufferView":0,"componentType":5121},"values":{"bufferView":1}
+        }}]
+    });
+    let data = [1; 13];
+    let mut cache = SparseCache { remaining: 24, entries: HashMap::new() };
+    for _ in 0..3 {
+        let positions = Accessor::new(&doc, &data, &Json::from(0), "VEC3", &mut cache).unwrap();
+        assert_eq!(positions.at(0).unwrap(), [0; 12]);
+        assert_eq!(positions.at(1).unwrap(), [1; 12]);
+        assert_eq!(cache.remaining, 0);
+    }
+    let mut empty = SparseCache { remaining: 23, entries: HashMap::new() };
+    assert!(Accessor::new(&doc, &data, &Json::from(0), "VEC3", &mut empty).is_err());
 }
