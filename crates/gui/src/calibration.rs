@@ -15,7 +15,42 @@ struct Notice {
     question: bool,
 }
 
+// MainFrame caches the PA dialog. on_show resets the range and print numbers,
+// retaining only the method, extruder choice and two text controls.
+#[derive(Default)]
+pub(super) struct PressureForm {
+    method: Option<Mode>,
+    bowden: bool,
+    accelerations: String,
+    speeds: String,
+}
+
+impl PressureForm {
+    pub(super) fn open(&self, mode: Option<Mode>, c: &DynamicConfig) -> Dialog {
+        if mode != Some(PressureTower) {
+            return Dialog::new(mode, c);
+        }
+        let method =
+            if c.bool("belt_printer") == Some(true) { PressureTower } else { self.method.unwrap_or(PressureTower) };
+        Dialog {
+            remember_pressure: true,
+            p: method.defaults(c, self.bowden),
+            bowden: self.bowden,
+            speeds: self.speeds.clone(),
+            accelerations: self.accelerations.clone(),
+            ..Dialog::new(Some(method), c)
+        }
+    }
+
+    fn remember(&mut self, d: Dialog) {
+        if d.remember_pressure {
+            *self = Self { method: d.mode, bowden: d.bowden, accelerations: d.accelerations, speeds: d.speeds };
+        }
+    }
+}
+
 pub(super) struct Dialog {
+    remember_pressure: bool,
     mode: Option<Mode>,
     p: Params,
     bowden: bool,
@@ -31,6 +66,7 @@ pub(super) struct Dialog {
 impl Dialog {
     pub(super) fn new(mode: Option<Mode>, c: &DynamicConfig) -> Self {
         Self {
+            remember_pressure: false,
             mode,
             p: mode.map(|m| m.defaults(c, false)).unwrap_or_default(),
             bowden: false,
@@ -83,8 +119,11 @@ impl Dialog {
         ui.horizontal(|ui| {
             ui.radio_value(&mut self.mode, Some(PressureTower), cat.tr("PA Tower"));
             ui.add_enabled_ui(c.bool("belt_printer") != Some(true), |ui| {
-                ui.radio_value(&mut self.mode, Some(PressureLine), cat.tr("PA Line"));
-                ui.radio_value(&mut self.mode, Some(PressurePattern), cat.tr("PA Pattern"));
+                for (method, label) in [(PressureLine, "PA Line"), (PressurePattern, "PA Pattern")] {
+                    ui.radio_value(&mut self.mode, Some(method), cat.tr(label)).on_disabled_hover_text(
+                        cat.tr("Not enabled yet on belt printers — use the PA Tower method instead."),
+                    );
+                }
             });
         });
         if old != (self.mode, self.bowden) {
@@ -347,7 +386,7 @@ impl App {
             ui.menu_button(cat.tr("Calibration"), |ui| {
                 let mut item = |ui: &mut Ui, name: &str, m| {
                     if ui.button(cat.tr(name)).clicked() {
-                        self.calibration = Some(Dialog::new(m, &self.editor.scene.config));
+                        self.calibration = Some(self.pressure_form.open(m, &self.editor.scene.config));
                         ui.close();
                     }
                 };
@@ -441,6 +480,7 @@ impl App {
             d.confirm = None;
             match d.project(self, accepted) {
                 Ok(Some(project)) => {
+                    self.pressure_form.remember(d);
                     self.request(files::Next::Calibration(Box::new(project)), ctx);
                     return;
                 }
@@ -454,6 +494,8 @@ impl App {
         }
         if open && !cancel {
             self.calibration = Some(d);
+        } else {
+            self.pressure_form.remember(d);
         }
     }
 }
@@ -727,6 +769,59 @@ mod tests {
         assert_eq!(notice.text, "NOTE: High values may cause Layer shift (>20.000)");
         let result = d.project(&app, true).unwrap().unwrap();
         assert_eq!(result.params.end, 21.);
+    }
+
+    #[test]
+    fn pressure_reopen_keeps_method_and_lists_but_resets_range() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(root.path());
+        let ctx = Context::default();
+        app.command("calib_pressure_advance", "", &ctx);
+        let d = app.calibration.as_mut().unwrap();
+        d.mode = Some(PressurePattern);
+        d.bowden = true;
+        d.accelerations = "0,1500".into();
+        d.speeds = "100,200".into();
+        d.p.end = 0.7;
+        let cancel = |app: &mut App| {
+            let _ = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
+            let output = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
+            let pos = output
+                .shapes
+                .into_iter()
+                .find_map(|s| match s.shape {
+                    Shape::Text(t) if t.galley.text() == app.tr("Cancel") => Some(t.pos + vec2(4., 4.)),
+                    _ => None,
+                })
+                .unwrap();
+            for pressed in [true, false] {
+                let events = vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE },
+                ];
+                let _ = ctx.run(RawInput { events, ..Default::default() }, |ctx| app.calibration_dialog(ctx));
+            }
+            assert!(app.calibration.is_none());
+        };
+        cancel(&mut app);
+        app.command("calib_pressure_advance", "", &ctx);
+        let d = app.calibration.as_ref().unwrap();
+        assert_eq!(d.mode, Some(PressurePattern));
+        assert!(d.bowden);
+        assert_eq!((d.p.end, d.p.step), (1., 0.05));
+        assert_eq!(d.accelerations, "0,1500");
+        assert_eq!(d.speeds, "100,200");
+        cancel(&mut app);
+        // The separate manual device wizard must not replace MainFrame's selection.
+        app.calibration = Some(Dialog::new(Some(PressureLine), &app.editor.scene.config));
+        cancel(&mut app);
+        assert_eq!(app.pressure_form.method, Some(PressurePattern));
+        app.editor.scene.config.set("belt_printer", orca_config::Value::Bool(true)).unwrap();
+        app.command("calib_pressure_advance", "", &ctx);
+        let d = app.calibration.unwrap();
+        assert_eq!(d.mode, Some(PressureTower));
+        assert_eq!((d.p.end, d.p.step), (1., 0.02));
+        assert_eq!(d.speeds, "100,200");
     }
 
     #[test]
