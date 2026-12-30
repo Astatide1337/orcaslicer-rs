@@ -556,7 +556,12 @@ subset of upstream descriptors. Use `transform` for translation, pivoted rotatio
 in degrees and optional copying. Omit `body` to select the last body. `mirror` supports new or
 replacement bodies. As in the reference, omitting the plane uses XY though
 the descriptor lists XZ. `pattern` supports disjoint linear and circular
-copies. Mirror fusion and intersecting patterns remain open. Other
+copies and fuses touching or overlapping rows of axis-aligned boxes along
+X or Y. Mirror fusion and more general intersecting patterns remain open.
+Compare the 692 box recipes, exact reported volumes and ordered triangle
+coordinates with `python3 oracle/cad/patterns.py /tmp/cad-ref target/debug/examples/cad_replay`
+after building the reference and `cargo build -p orca-cad --example cad_replay`.
+Other
 supported calls are `set_variable`,
 `set_feature_expr` and sketch begin, add, describe, select, construction,
 delete, cancel and commit. Geometry support matches the window. Sketch reports
