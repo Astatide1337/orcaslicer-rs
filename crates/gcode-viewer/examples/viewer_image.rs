@@ -41,7 +41,14 @@ fn main() {
         &mut encoder,
         &texture.create_view(&Default::default()),
         [512, 512],
-        &Scene { preview: &p, frame: &frame, camera: &camera, shells: &[], show_marker: false },
+        &Scene {
+            preview: &p,
+            frame: &frame,
+            camera: &camera,
+            shells: &[],
+            show_marker: false,
+            marker_orientation: None,
+        },
     );
     encoder.copy_texture_to_buffer(
         texture.as_image_copy(),

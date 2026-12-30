@@ -92,6 +92,7 @@ def drive():
 
     output = Path(sys.argv[1]).resolve()
     help_flow = bool(os.environ.get("ORCA_GUI_HELP"))
+    reload_flow = bool(os.environ.get("ORCA_GUI_RELOAD_GCODE"))
     cube = Path.home() / '.local/share/orcaslicer-rs/reference/tests/data/20mm_cube.obj'
     program = Path(os.environ.get('CARGO_TARGET_DIR', 'target'), 'release/orca-slicer').resolve()
     with tempfile.TemporaryDirectory(prefix='desktop-') as temp:
@@ -171,7 +172,7 @@ def drive():
         migrate = os.environ.get('ORCA_GUI_MIGRATE')
         bundles = os.environ.get('ORCA_GUI_BUNDLES')
         purge = os.environ.get('ORCA_GUI_PURGE')
-        if grouping or migrate or bundles or purge:
+        if grouping or migrate or bundles or purge or reload_flow:
             data = root / 'OrcaSlicer'
             system = data / 'system'
             system.mkdir(parents=True)
@@ -267,7 +268,14 @@ def drive():
             chooser.write_text('#!/bin/sh\nprintf "%s\\n" "$2"\n')
             chooser.chmod(0o755)
             env["PATH"] = f"{tools}:{env['PATH']}"
-        app = subprocess.Popen([program, cube], env=env, cwd=root)
+        opened = cube
+        if reload_flow:
+            opened = root / 'belt.gcode'
+            fixture = Path('crates/gcode-viewer/tests/offset.gcode').read_text()
+            fixture = fixture.replace('; belt_printer = 0', '; belt_printer = 1').replace(
+                '; CONFIG_BLOCK_END', '; CONFIG_BLOCK_END\n; belt_slice_rotation_angle = 45')
+            opened.write_text(fixture)
+        app = subprocess.Popen([program, opened], env=env, cwd=root)
         try:
             if device:
                 client, _ = listener.accept()
@@ -345,6 +353,41 @@ def drive():
                 return min(pixels('8x8+300+600')) > 240 and max(pixels('8x8+500+6')) < 230
 
             until(focus_main_window)
+            if reload_flow:
+                click(922, 333)  # Tool position
+                click(600, 791)  # Scrub the move slider
+                flush(1)
+                capture('belt-designed')
+                key('b')
+                flush(1)
+                capture('belt-raw')
+                key('b')
+                opened.unlink()
+                key('F5')
+                flush(1)
+                capture('gcode-reload-missing')
+                opened.write_text(Path('crates/gcode-viewer/tests/small.gcode').read_text())
+                key('F5')
+                flush(1)
+                capture('gcode-reloaded')
+                opened.write_text(fixture)
+                click(1218, 44)  # Reload from disk
+                flush(1)
+                capture('gcode-reload-button')
+                for before, after in (('belt-designed', 'belt-raw'), ('gcode-reload-missing', 'gcode-reloaded'),
+                                      ('gcode-reloaded', 'gcode-reload-button')):
+                    frames = [subprocess.check_output(['convert', str(output / (name + '.png')),
+                              '-crop', '720x580+100+160', 'rgb:-']) for name in (before, after)]
+                    if frames[0] == frames[1]:
+                        raise RuntimeError(f'Preview did not change between {before} and {after}')
+                for name, expected in (('gcode-reloaded', 'Unretract'), ('gcode-reload-button', 'Show as designed')):
+                    crop = subprocess.check_output(['convert', str(output / (name + '.png')),
+                                                   '-crop', '320x300+900+75', '-resize', '200%', 'png:-'])
+                    labels = subprocess.check_output(['tesseract', 'stdin', 'stdout', '--psm', '6'], input=crop).decode()
+                    if expected not in labels:
+                        raise RuntimeError(f'{name} is missing {expected!r}: {labels}')
+                print('Belt preview changes frames. F5 and Reload from disk open the replacement G-code.')
+                return
             if migrate:
                 def seen(name):
                     capture(name)
