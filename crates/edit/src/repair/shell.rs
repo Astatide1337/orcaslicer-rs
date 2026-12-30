@@ -72,7 +72,8 @@ pub(super) fn tolerance(mesh: &super::Mesh) -> f64 {
 }
 
 pub(super) fn inward(
-    faces: &[Face],
+    faces: &mut Vec<Face>,
+    stats: &mut super::RepairStats,
     points: &[Point],
     tolerance: f64,
     mut progress: impl FnMut(usize, usize) -> bool,
@@ -80,15 +81,17 @@ pub(super) fn inward(
     let mut bounds = Vec::with_capacity(faces.len());
     let mut area = 0.;
     let mut volume = 0.;
-    let mut involved = std::collections::HashSet::new();
+    let mut involved = std::collections::BTreeSet::new();
+    let mut pairs = 0;
 
-    for &f in faces {
+    for (id, &f) in faces.iter().enumerate() {
         let (n, p) = plane(f, points);
         let twice_area = n.iter().map(|x| x * x).sum::<f64>().sqrt();
         if twice_area == 0. {
             // CGAL self_intersections emits (face, face) for a collinear
             // triangle and omits it from the box sweep.
-            involved.insert(f);
+            involved.insert(id);
+            pairs += 1;
             continue;
         }
         area += twice_area / 2.;
@@ -101,7 +104,7 @@ pub(super) fn inward(
                 max[i] = max[i].max(points[j][i]);
             }
         }
-        bounds.push((min, max, f));
+        bounds.push((min, max, id));
     }
     if faces.len() < 4 || volume.abs() <= 0.1 * tolerance * area {
         return Ok(None);
@@ -118,8 +121,9 @@ pub(super) fn inward(
             if min[0] > hi[0] {
                 break;
             }
-            if (1..3).all(|k| min[k] <= hi[k] && lo[k] <= max[k]) && intersects(f, g, points) {
+            if (1..3).all(|k| min[k] <= hi[k] && lo[k] <= max[k]) && intersects(faces[f], faces[g], points) {
                 involved.extend([f, g]);
+                pairs += 1;
                 // remove_local_self_intersections only attempts a local
                 // repair when at most five percent of faces participate.
                 if 20 * involved.len() > faces.len() {
@@ -129,7 +133,8 @@ pub(super) fn inward(
         }
     }
     if !involved.is_empty() {
-        return Err("self-intersection remeshing unavailable");
+        super::local::repair(faces, points, involved, volume, &mut progress)?;
+        stats.fixed_intersections += pairs;
     }
     Ok(Some(volume < 0.))
 }

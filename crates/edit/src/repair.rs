@@ -2,6 +2,7 @@
 //! Reject shapes outside this path before replacing the original mesh.
 mod groups;
 mod hole;
+mod local;
 mod shell;
 mod weld;
 use orca_mesh::{Face, IndexedTriangleSet as Mesh};
@@ -15,6 +16,7 @@ pub struct RepairStats {
     pub reversed_shells: usize,
     pub removed_shells: usize,
     pub filled_holes: usize,
+    pub fixed_intersections: usize,
 }
 
 fn compact(mesh: &Mesh, faces: &mut [Face]) -> Vec<[f32; 3]> {
@@ -253,17 +255,44 @@ pub fn repair_mesh(
         points = mesh.vertices().to_vec();
         faces = mesh.indices().to_vec();
     }
-    let reverse = shell::inward(&faces, &points, shell::tolerance(mesh), &mut progress)?
+    let reverse = shell::inward(&mut faces, &mut stats, &points, shell::tolerance(mesh), &mut progress)?
         .ok_or("The mesh does not enclose any volume.")?;
     if !progress(faces.len(), faces.len()) {
         return Err("repair cancelled");
     }
-    stats.modified = dirty || reverse;
+    stats.modified = dirty || stats.fixed_intersections > 0 || reverse;
     if !stats.modified {
         return Ok((mesh.clone(), stats));
     }
     if reverse {
         stats.reversed_shells += 1;
+    }
+    if stats.fixed_intersections > 0 {
+        // collect_garbage moves the last live vertex into the first gap.
+        let mut used = vec![false; points.len()];
+        for &i in faces.iter().flatten() {
+            used[i] = true;
+        }
+        let mut mapping: Vec<_> = (0..points.len()).collect();
+        let mut end = points.len();
+        for i in 0..points.len() {
+            if used[i] {
+                continue;
+            }
+            while end > i && !used[end - 1] {
+                end -= 1;
+            }
+            if i >= end {
+                break;
+            }
+            end -= 1;
+            points[i] = points[end];
+            mapping[end] = i;
+        }
+        points.truncate(end);
+        for i in faces.iter_mut().flatten() {
+            *i = mapping[*i];
+        }
     }
     // Surface_mesh emits source(h), target(h), target(next(h)).
     for f in &mut faces {

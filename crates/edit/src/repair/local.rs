@@ -1,0 +1,204 @@
+//! Rebuild a compact disk containing local self-intersections.
+use super::{Face, hole, plane, shell};
+use std::collections::{BTreeSet, HashMap};
+type Point = [f32; 3];
+const UNSUPPORTED: &str = "self-intersection remeshing unavailable";
+
+pub(super) fn repair(
+    faces: &mut Vec<Face>,
+    points: &[Point],
+    mut involved: BTreeSet<usize>,
+    volume: f64,
+    progress: &mut impl FnMut(usize, usize) -> bool,
+) -> Result<(), &'static str> {
+    let mut edges = HashMap::new();
+    for (i, f) in faces.iter().enumerate() {
+        for k in 0..3 {
+            if edges.insert((f[k], f[(k + 1) % 3]), (i, f[(k + 2) % 3])).is_some() {
+                return Err(UNSUPPORTED);
+            }
+        }
+    }
+    let mut candidate = faces.clone();
+    let mut deleted = BTreeSet::new();
+    while !involved.is_empty() {
+        let faces = &candidate;
+        let mut region = BTreeSet::new();
+        let mut stack = vec![*involved.first().ok_or(UNSUPPORTED)?];
+        let mut lo = [f32::INFINITY; 3];
+        let mut hi = [f32::NEG_INFINITY; 3];
+        // Start with the edge-connected component of the first intersecting
+        // face, then include adjacent faces contained in its bounding box.
+        for expand in [false, true] {
+            if expand {
+                stack.extend(region.iter().copied());
+            }
+            while let Some(i) = stack.pop() {
+                if !expand {
+                    if !region.insert(i) {
+                        continue;
+                    }
+                    for p in faces[i].map(|v| points[v]) {
+                        for k in 0..3 {
+                            lo[k] = lo[k].min(p[k]);
+                            hi[k] = hi[k].max(p[k]);
+                        }
+                    }
+                }
+                let f = faces[i];
+                for k in 0..3 {
+                    let &(j, v) = edges.get(&(f[(k + 1) % 3], f[k])).ok_or(UNSUPPORTED)?;
+                    if expand {
+                        if (0..3).all(|k| (lo[k]..=hi[k]).contains(&points[v][k])) && region.insert(j) {
+                            stack.push(j);
+                        }
+                    } else if involved.contains(&j) && !region.contains(&j) {
+                        stack.push(j);
+                    }
+                }
+            }
+        }
+        for i in &region {
+            involved.remove(i);
+        }
+        let mut remaining = region.clone();
+        let mut patch = vec![];
+        while let Some(start) = remaining.pop_first() {
+            let mut part = BTreeSet::from([start]);
+            let mut pending = vec![start];
+            while let Some(i) = pending.pop() {
+                let f = faces[i];
+                for k in 0..3 {
+                    let j = edges[&(f[(k + 1) % 3], f[k])].0;
+                    if remaining.contains(&j) && !sharp(f, faces[j], points) {
+                        remaining.remove(&j);
+                        part.insert(j);
+                        pending.push(j);
+                    }
+                }
+            }
+            if let Ok(mut next) = fill(&part, &region, faces, points, &edges) {
+                patch.append(&mut next);
+            } else {
+                patch.clear();
+                break;
+            }
+        }
+        if patch.len() > region.len() || patch.is_empty() || !valid(&patch, points) {
+            patch = fill(&region, &region, faces, points, &edges)?;
+            if !valid(&patch, points) {
+                return Err(UNSUPPORTED);
+            }
+        }
+        if patch.len() > region.len() {
+            return Err(UNSUPPORTED);
+        }
+        for &i in &region {
+            let f = faces[i];
+            for k in 0..3 {
+                edges.remove(&(f[k], f[(k + 1) % 3]));
+            }
+        }
+        for f in patch {
+            let id = region.pop_last().ok_or(UNSUPPORTED)?;
+            candidate[id] = f;
+            for k in 0..3 {
+                if edges.insert((f[k], f[(k + 1) % 3]), (id, f[(k + 2) % 3])).is_some() {
+                    return Err(UNSUPPORTED);
+                }
+            }
+        }
+        deleted.extend(region);
+    }
+    if edges.keys().any(|&(a, b)| !edges.contains_key(&(b, a))) {
+        return Err(UNSUPPORTED);
+    }
+    let mut region = deleted;
+    // Surface_mesh::collect_garbage fills the first gap from the last live face.
+    while let Some(i) = region.pop_first() {
+        while region.remove(&(candidate.len() - 1)) {
+            candidate.pop();
+        }
+        candidate.swap_remove(i);
+    }
+    let mut after = 0.;
+    for (i, &f) in candidate.iter().enumerate() {
+        if i % 64 == 0 && !progress(i, candidate.len()) {
+            return Err("repair cancelled");
+        }
+        let (n, p) = plane(f, points);
+        after += (0..3).map(|k| n[k] * (p[k] - f64::from(points[0][k]))).sum::<f64>() / 6.;
+    }
+    if (after - volume).abs() > 1e-3 * volume.abs() {
+        return Err(UNSUPPORTED);
+    }
+    *faces = candidate;
+    Ok(())
+}
+
+fn sharp(f: Face, g: Face, points: &[Point]) -> bool {
+    let n = plane(f, points).0;
+    let m = plane(g, points).0;
+    let dot = |a: [f64; 3], b: [f64; 3]| (0..3).map(|i| a[i] * b[i]).sum::<f64>();
+    let len = (dot(n, n) * dot(m, m)).sqrt();
+    len > 0. && dot(n, m).abs() <= len * 60f64.to_radians().cos()
+}
+
+fn valid(patch: &[Face], points: &[Point]) -> bool {
+    patch.iter().enumerate().all(|(i, &f)| {
+        plane(f, points).0 != [0.; 3] && !patch[i + 1..].iter().any(|&g| shell::intersects(f, g, points))
+    })
+}
+
+type Edges = HashMap<(usize, usize), (usize, usize)>;
+fn fill(
+    region: &BTreeSet<usize>,
+    whole: &BTreeSet<usize>,
+    faces: &[Face],
+    points: &[Point],
+    edges: &Edges,
+) -> Result<Vec<Face>, &'static str> {
+    let mut border = vec![];
+    for &i in region {
+        let f = faces[i];
+        for k in [2, 0, 1] {
+            let (a, b) = (f[k], f[(k + 1) % 3]);
+            if !region.contains(&edges[&(b, a)].0) {
+                border.push((b, a));
+            }
+        }
+    }
+    if !(3..=100).contains(&border.len()) {
+        return Err(UNSUPPORTED);
+    }
+    let mut ids = vec![border[0].1];
+    while ids.len() < border.len() {
+        let &(v, _) = border.iter().find(|e| Some(&e.1) == ids.last()).ok_or(UNSUPPORTED)?;
+        if ids.contains(&v) {
+            return Err(UNSUPPORTED);
+        }
+        ids.push(v);
+    }
+    if !border.contains(&(ids[0], *ids.last().unwrap())) {
+        return Err(UNSUPPORTED);
+    }
+    let mut exterior = HashMap::new();
+    for &a in &ids {
+        for &b in &ids {
+            if let Some(&(i, v)) = edges.get(&(a, b))
+                && !region.contains(&i)
+            {
+                exterior.insert((a, b), v);
+            }
+        }
+    }
+    let mut third = HashMap::new();
+    for &(b, a) in &border {
+        if whole.contains(&edges[&(b, a)].0) {
+            let c = edges[&(a, b)].1;
+            third.insert((a, b), hole::third([a, b, c].map(|id| points[id].map(f64::from))));
+        }
+    }
+    let patch = hole::triangulate(&ids, points, &exterior, Some(&third)).map_err(|_| UNSUPPORTED)?;
+    Ok(patch)
+}

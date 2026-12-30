@@ -189,10 +189,20 @@ pub(super) fn fill(border: &[(usize, usize)], faces: &[Face], points: &[[f32; 3]
             edges.insert((f[i], f[(i + 1) % 3]), f[(i + 2) % 3]);
         }
     }
+    triangulate(&ids, points, &edges, None)
+}
+
+pub(super) fn triangulate(
+    ids: &[usize],
+    points: &[[f32; 3]],
+    edges: &HashMap<(usize, usize), usize>,
+    local: Option<&HashMap<(usize, usize), V>>,
+) -> Result<Vec<Face>, &'static str> {
+    let n = ids.len();
     let mut table = vec![vec![None; n]; n];
-    if planar(&ids, points, &mut table) {
+    if local.is_none() && planar(ids, points, &mut table) {
         let mut out = Vec::new();
-        emit(0, n - 1, &table, &ids, &mut out);
+        emit(0, n - 1, &table, ids, &mut out);
         return Ok(out);
     }
     for i in 0..n - 1 {
@@ -222,7 +232,11 @@ pub(super) fn fill(border: &[(usize, usize)], faces: &[Face], points: &[[f32; 3]
                     } else {
                         continue;
                     };
-                    angle = angle.max(fold([ids[a], ids[b], ids[c], other].map(|v| points[v].map(f64::from))));
+                    let mut q = [ids[a], ids[b], ids[c], other].map(|v| points[v].map(f64::from));
+                    if let Some(v) = local.and_then(|m| m.get(&(ids[a], ids[b]))) {
+                        q[3] = *v;
+                    }
+                    angle = angle.max(fold(q));
                 }
                 let area = l.area + r.area + area;
                 if table[i][k].is_none_or(|old| (angle, area) < (old.angle, old.area)) {
@@ -233,6 +247,26 @@ pub(super) fn fill(border: &[(usize, usize)], faces: &[Face], points: &[[f32; 3]
     }
     table[0][n - 1].ok_or("no valid triangulation")?;
     let mut out = Vec::with_capacity(n - 2);
-    emit(0, n - 1, &table, &ids, &mut out);
+    emit(0, n - 1, &table, ids, &mut out);
+    if local.is_some() {
+        // Polyline tracer visits the root, right, then left. Patch
+        // replacement takes the first halfedge of each new triangle.
+        out.last_mut().unwrap().rotate_left(1);
+        out.reverse();
+        for f in &mut out {
+            f.rotate_left(1);
+        }
+    }
     Ok(out)
+}
+
+// construct_artificial_third_point supplies a continuation of the local
+// surface at an edge shared with another section of the patch.
+pub(super) fn third([a, b, c]: [V; 3]) -> V {
+    let e = sub(b, a);
+    let v = sub(c, a);
+    let d = dot(e, v);
+    let u = std::array::from_fn(|i| v[i] - e[i] * d);
+    let scale = 0.5 * 3f64.sqrt() * dot(e, e).sqrt() / dot(u, u).sqrt();
+    std::array::from_fn(|i| 0.5 * (a[i] + b[i]) - scale * u[i])
 }
