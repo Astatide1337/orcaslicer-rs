@@ -46,6 +46,8 @@ run() (
             model=placed.obj
             extra=(--arrange 0 --export-3mf test.3mf) ;;
         combined) extra=(--assemble --export-3mf test.3mf); additional_models=("$ORCA_ROOT/reference/tests/data/20mm_cube.obj") ;;
+        clones) extra=(--clone-objects=3) ;;
+        merged_clones) extra=(--clone-objects=2,3); additional_models=("$ORCA_ROOT/reference/tests/data/20mm_cube.obj") ;;
         assemble) extra=(--assemble) ;;
         merged) extra=(--assemble); additional_models=("$ORCA_ROOT/reference/tests/data/20mm_cube.obj") ;;
         plugin) extra=(--slicing-pipeline-plugin Missing) ;;
@@ -110,3 +112,7 @@ compare merged 3 0
 compare archive 3 0
 compare placed 3 0
 compare combined 3 0
+
+# Cloning happens between the move out of the reader and the move into the model list.
+compare clones 3 0
+compare merged_clones 3 0
