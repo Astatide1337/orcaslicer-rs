@@ -61,6 +61,95 @@ fn partition(mesh: &Mesh) -> (Vec<Face>, Vec<Face>) {
     mesh.indices().iter().copied().partition(|f| !damaged[super::root(&mut parent, f[0])])
 }
 
+// Keep face order within each connected component. Winding is resolved
+// across the entire model only after all parts have been closed.
+fn close_parts(soup: &Mesh, tolerance: f64, stats: &mut RepairStats) -> Result<Mesh, &'static str> {
+    let mut parent: Vec<_> = (0..soup.vertices().len()).collect();
+    for &[a, b, c] in soup.indices() {
+        for v in [b, c] {
+            let x = super::root(&mut parent, a);
+            let y = super::root(&mut parent, v);
+            parent[x.max(y)] = x.min(y);
+        }
+    }
+    let mut groups = vec![];
+    let mut indices = vec![None; parent.len()];
+    let mut order = Vec::new();
+    let mut bounds = vec![];
+    let neighbors = soup.face_neighbors();
+    for (&f, adj) in soup.indices().iter().zip(neighbors) {
+        let id = *indices[super::root(&mut parent, f[0])].get_or_insert_with(|| {
+            groups.push(Vec::new());
+            bounds.push(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3], false));
+            groups.len() - 1
+        });
+        let (lo, hi, open) = &mut bounds[id];
+        *open |= adj.contains(&None);
+        for i in f {
+            for (k, x) in soup.vertices()[i].map(f64::from).into_iter().enumerate() {
+                lo[k] = lo[k].min(x - tolerance);
+                hi[k] = hi[k].max(x + tolerance);
+            }
+        }
+        order.push((id, groups[id].len()));
+        groups[id].push(f);
+    }
+    // soup_units processes touching open bounds as one mesh.
+    let mut units: Vec<_> = (0..groups.len()).collect();
+    let mut sorted: Vec<_> = (0..groups.len()).filter(|&i| bounds[i].2).collect();
+    sorted.sort_unstable_by(|&i, &j| bounds[i].0[0].total_cmp(&bounds[j].0[0]));
+    for (pos, &i) in sorted.iter().enumerate() {
+        let (lo, hi, _) = bounds[i];
+        for &j in &sorted[pos + 1..] {
+            let (a, b, _) = bounds[j];
+            if a[0] > hi[0] {
+                break;
+            }
+            if (1..3).all(|k| a[k] <= hi[k] && b[k] >= lo[k]) {
+                let x = super::root(&mut units, i);
+                let y = super::root(&mut units, j);
+                units[x.max(y)] = x.min(y);
+            }
+        }
+    }
+    let mut members = vec![vec![]; groups.len()];
+    let mut streams = vec![vec![]; groups.len()];
+    for (id, k) in order {
+        streams[super::root(&mut units, id)].push((id, k));
+    }
+    for (id, group) in groups.iter_mut().enumerate() {
+        let mut part = RepairStats::default();
+        let n = group.len();
+        super::close_part(group, soup.vertices(), &mut part)?;
+        stats.filled_holes += part.filled_holes;
+        stats.reversed_shells += part.reversed_shells;
+        let unit = super::root(&mut units, id);
+        members[unit].push(id);
+        streams[unit].extend((n..group.len()).map(|k| (id, k)));
+    }
+    // split_shells copies smaller shells in encounter order. Surface_mesh
+    // compacts the largest one by moving the last live face into each gap.
+    let mut faces = Vec::with_capacity(soup.indices().len());
+    for (ids, mut stream) in members.into_iter().zip(streams) {
+        let Some(&largest) = ids.iter().min_by_key(|&&id| std::cmp::Reverse(groups[id].len())) else { continue };
+        let mut i = 0;
+        while i < stream.len() {
+            if stream[i].0 == largest {
+                i += 1;
+            } else {
+                stream.swap_remove(i);
+            }
+        }
+        faces.extend(stream.into_iter().map(|(id, k)| groups[id][k]));
+        for id in ids {
+            if id != largest {
+                faces.append(&mut groups[id]);
+            }
+        }
+    }
+    Mesh::new(soup.vertices().to_vec(), faces).map_err(|_| "invalid repaired components")
+}
+
 pub(super) fn closed(
     mesh: &Mesh,
     progress: &mut impl FnMut(usize, usize) -> bool,
@@ -69,7 +158,7 @@ pub(super) fn closed(
     let (intact, mut damaged) = partition(mesh);
     let dirty = !damaged.is_empty();
     let mut removed = 0;
-    let mut welded_vertices = 0;
+    let mut stats = RepairStats::default();
     let mut combined;
     let mesh = if dirty {
         // Coincident vertices connect damaged regions for duplicate cancellation.
@@ -83,12 +172,16 @@ pub(super) fn closed(
         soup = Mesh::new(vertices, faces).map_err(|_| "invalid cleaned shell")?;
         let original = soup.face_neighbors();
         if original.iter().flatten().any(Option::is_none) {
-            let Some((candidate, count)) = super::weld::close(&soup, tolerance) else {
+            if let Some((candidate, count)) = super::weld::close(&soup, tolerance) {
+                removed += soup.indices().len() - candidate.indices().len();
+                stats.welded_vertices = count;
+                soup = candidate;
+            }
+            if !intact.is_empty() || stats.welded_vertices > 0 || soup.is_splittable() {
+                soup = close_parts(&soup, tolerance, &mut stats)?;
+            } else {
                 return Ok(None);
-            };
-            removed += soup.indices().len() - candidate.indices().len();
-            welded_vertices = count;
-            soup = candidate;
+            }
         }
         if intact.is_empty() {
             combined = soup;
@@ -198,8 +291,8 @@ pub(super) fn closed(
             }
         }
     }
-    let mut stats =
-        RepairStats { welded_vertices, removed_shells: flat, removed_triangles: removed, ..Default::default() };
+    stats.removed_shells = flat;
+    stats.removed_triangles = removed;
     let mut output = Mesh::default();
     for (i, s) in shells.iter().enumerate() {
         let mut winding = 0;
@@ -284,4 +377,36 @@ fn merge_coincident_vertices_only_in_damaged_components_before_cancellation() {
         assert_eq!(fixed.indices().len(), if split { 12 } else { 24 });
         assert_eq!(stats.removed_triangles, if split { 24 } else { 12 });
     }
+}
+
+#[test]
+fn repair_open_parts_before_resolving_material_and_cavities() {
+    let cube = orca_mesh::its_make_cube(20., 20., 20.);
+    for (offset, reverse, expected) in [(30., false, 24), (4., false, 12), (4., true, 24)] {
+        let mut mesh = Mesh::new(cube.vertices().to_vec(), cube.indices()[..10].to_vec()).unwrap();
+        let points = cube.vertices().iter().map(|p| p.map(|x| x * 0.25 + offset)).collect();
+        let mut faces = cube.indices()[..11].to_vec();
+        if reverse {
+            for f in &mut faces {
+                f.swap(1, 2);
+            }
+        }
+        mesh.merge(&Mesh::new(points, faces).unwrap());
+        let (fixed, stats) = super::repair_mesh(&mesh, |_, _| true).unwrap();
+        assert_eq!(stats.filled_holes, 2);
+        assert_eq!(fixed.indices().len(), expected);
+        assert!(fixed.face_neighbors().iter().flatten().all(Option::is_some));
+    }
+}
+
+#[test]
+fn largest_shell_is_compacted_after_copying_the_other_open_part() {
+    let cube = orca_mesh::its_make_cube(20., 20., 20.);
+    let mut mesh = Mesh::new(cube.vertices().to_vec(), cube.indices()[..10].to_vec()).unwrap();
+    let points = cube.vertices().iter().map(|p| p.map(|x| x * 0.3 + 5.)).collect();
+    mesh.merge(&Mesh::new(points, cube.indices()[..10].to_vec()).unwrap());
+    let (fixed, stats) = super::repair_mesh(&mesh, |_, _| true).unwrap();
+    assert_eq!(stats.removed_shells, 1);
+    assert_eq!(fixed.triangle(10), [[20., 20., 20.], [20., 20., 0.], [0., 20., 0.]]);
+    assert_eq!(fixed.triangle(11), [[20., 20., 20.], [0., 20., 0.], [0., 20., 20.]]);
 }

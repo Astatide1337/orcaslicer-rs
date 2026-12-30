@@ -154,6 +154,20 @@ fn plane(f: Face, verts: &[[f32; 3]]) -> ([f64; 3], [f64; 3]) {
     (n, a)
 }
 
+fn close_part(faces: &mut Vec<Face>, points: &[[f32; 3]], stats: &mut RepairStats) -> Result<(), &'static str> {
+    let border = orient(faces, points, stats)?;
+    for boundary in hole::cycles(&border)? {
+        if boundary.len() == 3 {
+            let (a, b) = boundary[0];
+            faces.push([boundary[1].1, b, a]);
+        } else {
+            faces.extend(hole::fill(&boundary, faces, points)?);
+        }
+        stats.filled_holes += 1;
+    }
+    Ok(())
+}
+
 pub fn repair_mesh(
     mesh: &Mesh,
     mut progress: impl FnMut(usize, usize) -> bool,
@@ -174,17 +188,8 @@ pub fn repair_mesh(
     }
     // MeshRepair compacts in first-use order before orienting the soup.
     let mut points = compact(&soup, &mut faces);
-    let border = orient(&mut faces, &points, &mut stats)?;
-    let dirty = merged != 0 || stats.removed_triangles > 0 || stats.reversed_shells > 0 || !border.is_empty();
-    for boundary in hole::cycles(&border)? {
-        if boundary.len() == 3 {
-            let (a, b) = boundary[0];
-            faces.push([boundary[1].1, b, a]);
-        } else {
-            faces.extend(hole::fill(&boundary, &faces, &points)?);
-        }
-        stats.filled_holes += 1;
-    }
+    close_part(&mut faces, &points, &mut stats)?;
+    let dirty = merged != 0 || stats.removed_triangles > 0 || stats.reversed_shells > 0 || stats.filled_holes > 0;
     if !dirty {
         points = mesh.vertices().to_vec();
         faces = mesh.indices().to_vec();
