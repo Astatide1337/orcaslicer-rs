@@ -3,6 +3,7 @@ use crate::{BeltFloor, TreeContact as Node, TreeLevel};
 use orca_config::enums::SupportMaterialStyle as Style;
 use orca_geometry::*;
 use orca_slicer::print::{PrintObject, PrintSettings, Result};
+use rayon::prelude::*;
 use std::{
     collections::HashMap,
     f64::consts::{FRAC_PI_2, PI},
@@ -125,7 +126,20 @@ impl Volumes<'_> {
         let r = if rem > EPSILON { r + RES - rem } else { r };
         let key = r.to_bits();
         if !self.cache.contains_key(&(layer, key)) {
-            for i in 0..=layer {
+            let start = (0..=layer).find(|&i| !self.cache.contains_key(&(i, key))).unwrap_or(0);
+            let offset = |ps: &[ExPolygon], d: f64| offset_ex(ps, SCALE.scale(d) as f32, Join::MITER);
+            let sides: Vec<_> = (start..=layer)
+                .into_par_iter()
+                .map(|i| {
+                    let collision: Vec<_> = offset(&self.outlines[i], r + self.o.config.support_object_xy_distance)
+                        .iter()
+                        .flat_map(|p| p.simplify(SCALE.scale(RES)))
+                        .collect();
+                    let margin = union_ex(&offset(&collision, self.max + RES + EPSILON));
+                    (collision, margin)
+                })
+                .collect();
+            for (i, (collision, margin)) in (start..).zip(sides) {
                 if self.cache.contains_key(&(i, key)) {
                     continue;
                 }
@@ -137,18 +151,12 @@ impl Volumes<'_> {
                     self.cache.insert((i, key), self.cache[&(i - 1, key)].clone());
                     continue;
                 }
-                let offset = |ps: &[ExPolygon], d: f64| offset_ex(ps, SCALE.scale(d) as f32, Join::MITER);
-                let collision: Vec<_> = offset(&self.outlines[i], r + self.o.config.support_object_xy_distance)
-                    .iter()
-                    .flat_map(|p| p.simplify(SCALE.scale(RES)))
-                    .collect();
                 let mut avoid = if i == 0 {
                     vec![]
                 } else {
                     offset(&self.cache[&(i - 1, key)].avoid, -self.o.layers[i - 1].height * self.tan)
                 };
                 avoid.extend_from_slice(&collision);
-                let margin = union_ex(&offset(&collision, self.max + RES + EPSILON));
                 self.cache.insert((i, key), Region { collision, avoid: union_ex(&avoid), margin });
             }
         }
