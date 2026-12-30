@@ -341,23 +341,58 @@ fn scene_axes(root: &Node) -> Result<Matrix> {
     Ok(m)
 }
 
-fn material_color(material: &Node) -> Result<[u8; 3]> {
-    let mut color = None;
-    let mut factor = 1.;
-    if let Ok(props) = material.child("Properties70") {
-        for p in props.children.iter().filter(|p| p.name == "P") {
-            match p.field(0)?.text()? {
-                "DiffuseColor" if color.is_none() => {
-                    color = Some([p.field(4)?.num()?, p.field(5)?.num()?, p.field(6)?.num()?]);
+#[derive(Clone, Copy, Default)]
+struct Diffuse {
+    color: Option<[f32; 3]>,
+    factor: Option<f32>,
+}
+
+impl Diffuse {
+    fn read(node: &Node) -> Result<Self> {
+        let mut result = Self::default();
+        if let Ok(props) = node.child("Properties70") {
+            for p in props.children.iter().filter(|p| p.name == "P") {
+                match p.field(0)?.text()? {
+                    "DiffuseColor" if result.color.is_none() => {
+                        result.color = Some([p.field(4)?.num()?, p.field(5)?.num()?, p.field(6)?.num()?]);
+                    }
+                    "DiffuseFactor" if result.factor.is_none() => result.factor = Some(p.field(4)?.num()?),
+                    _ => {}
                 }
-                "DiffuseFactor" => factor = p.field(4)?.num()?,
-                _ => {}
             }
         }
+        Ok(result)
     }
-    // A material with no diffuse property is white. A missing material
-    // binding uses Assimp's separate gray default material.
-    Ok(color.map_or([255; 3], |rgb| rgb.map(|v| (v * factor * 255.) as u8)))
+
+    fn templates(root: &Node) -> Result<HashMap<&str, Self>> {
+        let mut templates = HashMap::new();
+        if let Ok(defs) = root.child("Definitions") {
+            for kind in defs.children.iter().filter(|n| n.name == "ObjectType") {
+                if kind.field(0)?.text()? != "Material" {
+                    continue;
+                }
+                for t in kind.children.iter().filter(|n| n.name == "PropertyTemplate") {
+                    let key = match t.field(0)?.text()? {
+                        "FbxSurfacePhong" => "phong",
+                        "FbxSurfaceLambert" => "lambert",
+                        _ => continue,
+                    };
+                    templates.insert(key, Self::read(t)?);
+                }
+            }
+        }
+        Ok(templates)
+    }
+
+    fn resolve(material: &Node, templates: &HashMap<&str, Self>) -> Result<[u8; 3]> {
+        let local = Self::read(material)?;
+        let shading = material.child("ShadingModel").and_then(|s| s.field(0)?.text()).unwrap_or("phong");
+        let base = templates.get(shading.to_ascii_lowercase().as_str()).copied().unwrap_or_default();
+        // The two properties inherit independently. A material without a
+        // color is white, unlike the default gray for unassigned geometry.
+        let factor = local.factor.or(base.factor).unwrap_or(1.);
+        Ok(local.color.or(base.color).map_or([255; 3], |rgb| rgb.map(|v| (v * factor * 255.) as u8)))
+    }
 }
 
 fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model, Vec<[u8; 3]>)> {
@@ -365,6 +400,7 @@ fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model
     let mut budget = 128usize << 20;
     let mut images = HashMap::new();
     let root = Node { name: String::new(), fields: vec![], children };
+    let templates = Diffuse::templates(&root)?;
     let mut objects = HashMap::new();
     for o in &root.child("Objects")?.children {
         // FBXConverter stores bone weights and shape deltas apart from the
@@ -444,7 +480,7 @@ fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model
                 for (&mat, material) in
                     children.iter().filter_map(|i| objects.get(i).filter(|o| o.name == "Material").map(|o| (i, *o)))
                 {
-                    let solid = material_color(material)?;
+                    let solid = Diffuse::resolve(material, &templates)?;
                     let texture = diffuse.get(&mat).copied();
                     if colors
                         && budget > 0

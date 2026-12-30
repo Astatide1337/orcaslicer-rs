@@ -9,6 +9,36 @@ from scenes import fbx
 from materials import make
 
 
+def inherited(path, shading, mask):
+    text = Path(__file__).with_name('solid.fbx').read_text()
+    definitions = """Definitions: {
+    Version: 100
+    ObjectType: "Material" {
+        Count: 1
+        PropertyTemplate: "FbxSurfaceLambert" {
+            Properties70: {
+                P: "DiffuseColor", "Color", "", "A",0.8,0.8,0.8
+            }
+        }
+        PropertyTemplate: "FbxSurfacePhong" {
+            Properties70: {
+                P: "DiffuseColor", "Color", "", "A",0.3,0.65,0.4
+                P: "DiffuseFactor", "Number", "", "A",0.75
+            }
+        }
+    }
+}
+"""
+    text = text.replace('Objects: {', definitions + 'Objects: {').replace('"phong"', f'"{shading}"')
+    if not mask & 1:
+        text = text.replace('P: "DiffuseColor", "Color", "", "A",0.2,0.5,0.8', '')
+    if mask & 2:
+        text = text.replace('ShadingModel: "' + shading + '"\n        Properties70: {',
+                            'ShadingModel: "' + shading + '"\n        Properties70: {\n'
+                            '            P: "DiffuseFactor", "Number", "", "A",0.5')
+    path.write_text(text)
+
+
 def compare(cpp, rust, root):
     paths = sorted(Path(root).rglob('*.[fF][bB][xX]'))
     same = 0
@@ -60,9 +90,19 @@ def compare(cpp, rust, root):
                 fallback += 1
             else:
                 print(case, a[:32], b[:32])
+        templates = 0
+        for shading in ['Lambert', 'phong']:
+            for mask in range(4):
+                inherited(path, shading, mask)
+                a, b = (dump(exe, path, 'scene') for exe in (cpp, rust))
+                if a == b and a.count(b'@f ') == 4 and a.count(b'@sample ') == 4:
+                    templates += 1
+                else:
+                    print(shading, mask, a[:23], b[:23])
+    print(f'{templates}/8 inherited colors matched')
     print(f'{fallback}/6 material comparisons matched')
     print(f'{binary}/8 binary embedded images matched')
-    return same == len(paths) * 2 == 38 and binary == 8 and fallback == 6
+    return same == len(paths) * 2 == 38 and binary == 8 and fallback == 6 and templates == 8
 
 
 if __name__ == '__main__':
