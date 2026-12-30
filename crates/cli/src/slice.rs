@@ -416,7 +416,10 @@ fn slice_plate(
         }
     }
     let mut sliced = SlicedPlate { id: number, ..SlicedPlate::default() };
-    if !limits.no_check && check::has_conflict(print, &plate) {
+    if !limits.no_check
+        && let Some([first, second]) = check::conflict(print, &plate)
+    {
+        run.log_error(&format!("gcode path conflicts found between {first} and {second}"));
         run.log_error(&format!("plate {number}: found slicing result conflict!"));
         return Err(stop(GCODE_PATH_CONFLICTS, number));
     }
