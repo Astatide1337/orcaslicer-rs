@@ -209,3 +209,15 @@ fn string_hell_suggestion_depends_on_top_walls_and_threshold() {
         }
     }
 }
+
+#[test]
+fn standalone_emboss_commands_open_without_a_selection() {
+    let root = tempfile::tempdir().unwrap();
+    for key in ["add_primitive_text", "add_primitive_svg"] {
+        let mut app = App::new(root.path());
+        let ctx = Context::default();
+        assert_eq!(app.command(key, "", &ctx), None);
+        assert!(app.prepare.operation.is_some());
+        assert!(app.editor.scene.model.objects.is_empty());
+    }
+}
