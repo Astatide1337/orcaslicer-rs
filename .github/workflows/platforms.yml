@@ -41,6 +41,9 @@ jobs:
             target/release/build
             target/release/deps
           key: test-${{ matrix.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      # Desktop files are registered with xdg-mime.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -qq -y xdg-utils
       - run: cargo test --workspace --release --no-fail-fast
 
   build:
