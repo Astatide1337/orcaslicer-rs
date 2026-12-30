@@ -650,6 +650,105 @@ pub fn prism_wires(points: &[Point], lengths: &[usize], height: f64) -> Option<V
     Some(faces)
 }
 
+fn polygon_pivot(points: &[Point], p: &[usize]) -> Option<usize> {
+    let [x, y] = [p[0], p[1]];
+    let dir = sub(points[y], points[x]);
+    let len = norm2(dir).sqrt();
+    if len < EPS {
+        return None;
+    }
+    let dir = dir.map(|x| x / len);
+    let mut pivot = None;
+    let mut min_dist = f64::INFINITY;
+    let mut angle = 0.;
+    for (k, &z) in p.iter().enumerate().skip(2) {
+        let v = sub(points[z], points[y]);
+        let dist = cross(dir, v);
+        let theta = dist.atan2(dir[0] * v[0] + dir[1] * v[1]).abs();
+        if dist < EPS || (dist >= min_dist && (theta <= angle || theta > std::f64::consts::FRAC_PI_2)) {
+            continue;
+        }
+        if [x, y].iter().any(|&a| {
+            (1..p.len()).any(|j| {
+                let (b, c) = (p[j], p[(j + 1) % p.len()]);
+                if [b, c].iter().any(|&i| i == a || i == z) {
+                    return false;
+                }
+                let side = |a: usize, b: usize, c: usize| cross(sub(points[b], points[a]), sub(points[c], points[a]));
+                side(a, z, b) * side(a, z, c) < 0. && side(b, c, a) * side(b, c, z) < 0.
+            })
+        }) {
+            continue;
+        }
+        min_dist = dist;
+        angle = theta;
+        pivot = Some(k)
+    }
+    pivot
+}
+
+// Before cleanup, a free edge can still cross another frontier. Walk
+// the live links after the first removal of right-hand triangles, as
+// meshLeftPolygonOf does. Ignore auxiliary vertices outside the wire.
+fn frontier_links(mesh: &Mesh, next: &[usize]) -> Vec<Vec<usize>> {
+    let n = next.len();
+    let mut links = vec![Vec::new(); n];
+    let mut link = |a: usize, b: usize| {
+        if a < n && b < n {
+            links[a].push(b);
+            links[b].push(a);
+        }
+    };
+    for (i, &j) in next.iter().enumerate() {
+        link(i, j);
+    }
+    for t in mesh.triangles.values() {
+        let f = t.nodes;
+        if (0..3).any(|i| f[(i + 1) % 3] < n && next[f[(i + 1) % 3]] == f[i]) {
+            continue;
+        }
+        for i in 0..3 {
+            link(f[i], f[(i + 1) % 3]);
+        }
+    }
+    links
+}
+
+fn first_walk(pts: &[Point], links: &[Vec<usize>], start: usize, end: usize) -> Option<Vec<usize>> {
+    let n = pts.len();
+    let mut path = vec![start, end];
+    let mut seen = std::collections::HashSet::from([key(start, end)]);
+    while path.len() <= n {
+        let b = *path.last()?;
+        let dir = sub(pts[b], pts[path[path.len() - 2]]);
+        let mut best = None;
+        for &c in &links[b] {
+            if !seen.insert(key(b, c)) || path[1..].contains(&c) {
+                continue;
+            }
+            let v = sub(pts[c], pts[b]);
+            let angle = cross(dir, v).atan2(dir[0] * v[0] + dir[1] * v[1]);
+            if best.is_some_and(|(a, _)| angle <= a) {
+                continue;
+            }
+            let side = |a: usize, b: usize, c: usize| cross(sub(pts[b], pts[a]), sub(pts[c], pts[a]));
+            if path.windows(2).any(|w| {
+                let (x, y) = (w[0], w[1]);
+                side(x, y, b) * side(x, y, c) < 0. && side(b, c, x) * side(b, c, y) < 0.
+            }) {
+                continue;
+            }
+            best = Some((angle, c));
+        }
+        let (_, c) = best?;
+        if c == start {
+            return Some(path);
+        }
+        path.push(c);
+    }
+    None
+}
+
 // ProcessConstraints runs before RemoveAuxElements. A thin region can
 // contain links between real nodes whose only neighbours are auxiliary
 // triangles. Keep both directions available for the polygon walk.
@@ -695,6 +794,7 @@ fn frontier_adjust(
     }
     let mut order: Vec<_> = (0..n).collect();
     order.sort_by_key(|&i| attached.contains(&(wire[i], next_node[wire[i]])));
+    let initial = std::cell::OnceCell::new();
     for i in order {
         let (a, b) = (wire[i], next_node[wire[i]]);
         if !gaps.remove(&(a, b)) {
@@ -727,46 +827,32 @@ fn frontier_adjust(
                 return None;
             }
         }
+        // Two opposing missing frontier links can expose one quadrilateral
+        // after clipping. The first walk may have meshed past its far edge.
+        // Keep the surviving triangle and account for discarded element IDs.
+        if let &[a, b, c, d] = poly.as_slice()
+            && next_node[c] == d
+            && !attached.contains(&(c, d))
+            && let Some(walk) = first_walk(points, initial.get_or_init(|| frontier_links(mesh, next_node)), a, b)
+            && walk.len() >= 3
+            && !walk.contains(&c)
+            && let Some(k) = polygon_pivot(points, &walk)
+        {
+            if walk[k] == d {
+                out.push((id + 1, [a, b, d]));
+                poly = vec![c, d, b];
+            } else {
+                poly.rotate_left(2);
+            }
+            id += walk.len() - 2;
+        }
         let mut stack = vec![poly];
         while let Some(p) = stack.pop() {
             if p.len() < 3 {
                 continue;
             }
             let [x, y] = [p[0], p[1]];
-            let dir = sub(points[y], points[x]);
-            let len = norm2(dir).sqrt();
-            if len < EPS {
-                return None;
-            }
-            let dir = dir.map(|x| x / len);
-            let mut pivot = None;
-            let mut min_dist = f64::INFINITY;
-            let mut angle = 0.;
-            for (k, &z) in p.iter().enumerate().skip(2) {
-                let v = sub(points[z], points[y]);
-                let dist = cross(dir, v);
-                let theta = dist.atan2(dir[0] * v[0] + dir[1] * v[1]).abs();
-                if dist < EPS || (dist >= min_dist && (theta <= angle || theta > std::f64::consts::FRAC_PI_2)) {
-                    continue;
-                }
-                if [x, y].iter().any(|&a| {
-                    (1..p.len()).any(|j| {
-                        let (b, c) = (p[j], p[(j + 1) % p.len()]);
-                        if [b, c].iter().any(|&i| i == a || i == z) {
-                            return false;
-                        }
-                        let side =
-                            |a: usize, b: usize, c: usize| cross(sub(points[b], points[a]), sub(points[c], points[a]));
-                        side(a, z, b) * side(a, z, c) < 0. && side(b, c, a) * side(b, c, z) < 0.
-                    })
-                }) {
-                    continue;
-                }
-                min_dist = dist;
-                angle = theta;
-                pivot = Some(k)
-            }
-            let k = pivot?;
+            let k = polygon_pivot(points, &p)?;
             id += 1;
             out.push((id, [x, y, p[k]]));
             if out.len() > expected {
@@ -784,7 +870,9 @@ fn frontier_adjust(
             }
         }
     }
-    gaps.is_empty().then_some(())
+    // RemoveAuxElements discards unused free links. Both directions must
+    // remain unused and no frontier link may be left without a triangle.
+    gaps.iter().all(|&(a, b)| next_node[a] != b && gaps.contains(&(b, a))).then_some(())
 }
 
 #[cfg(test)]
@@ -800,6 +888,18 @@ mod tests {
             triangulate(&[[0., 0.], [2., 0.], [2., 1.], [0., 1.]]),
             Some(vec![(14, [2, 0, 1]), (15, [2, 3, 0])])
         );
+    }
+    #[test]
+    fn crossing_links_are_retriangulated_in_frontier_order() {
+        // Reduced from a stroked SVG polyline. The first walk crosses
+        // the opposite frontier, so the second walk replaces its tail.
+        let wire = [[101., 48.], [0., 48.], [0., 44.], [97., 44.], [48., 25.], [101., 0.]];
+        assert_eq!(triangulate(&wire), Some(vec![(19, [3, 4, 5]), (25, [0, 3, 5]), (27, [0, 1, 3]), (29, [2, 3, 1])]));
+    }
+    #[test]
+    fn two_patches_can_leave_an_unused_exterior_link() {
+        let wire = [[171., 76.], [0., 76.], [0., 57.], [152., 57.], [170., 35.], [171., 0.]];
+        assert_eq!(triangulate(&wire), Some(vec![(20, [3, 1, 2]), (26, [0, 3, 4]), (30, [0, 1, 3]), (31, [5, 0, 4])]));
     }
     #[test]
     fn auxiliary_links_split_thin_regions() {
