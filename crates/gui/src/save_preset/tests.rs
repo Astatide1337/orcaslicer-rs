@@ -163,6 +163,9 @@ fn save_project_includes_current_embedded_presets() -> Result<()> {
     let mut overwrite = Form::named(Kind::Process, "Project walls");
     overwrite.project = true;
     app.finish_save(overwrite)?;
+    // Add/Remove printers or filaments rebuilds the installed preset bundle.
+    app.settings.restore(temp.path(), &app.desktop.config, &mut app.editor.scene)?;
+    assert!(app.settings.bundle.as_ref().unwrap().prints.is_embedded("Project walls"));
     let backup = app.editor.scene.project_snapshot(false, app.settings.bundle.as_ref())?;
     let recovery = temp.path().join("recovery.3mf");
     std::fs::write(&recovery, backup)?;
