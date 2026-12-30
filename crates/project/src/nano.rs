@@ -568,3 +568,15 @@ fn nested_same_winding_leaves_outer_walls_open() {
     assert_eq!(stats.number_of_parts, 2);
     assert_eq!(format!("{:.6}", stats.volume), "12603.335938");
 }
+
+#[test]
+fn crossed_wires_leave_only_prism_walls() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="200mm" viewBox="0 0 200 200"><path d="M0 0h23v28h-23ZM2 2h23v28h-23Z"/></svg>"#;
+    let doc = Document::parse(svg).unwrap();
+    let model = parse(&doc, Path::new("crossing.svg")).unwrap();
+    let stats = model.objects[0].volumes[0].loaded_stats.unwrap();
+    assert_eq!(stats.number_of_facets, 144);
+    assert_eq!(stats.open_edges, 144);
+    assert_eq!(stats.number_of_parts, 2);
+    assert_eq!(format!("{:.6}", stats.volume), "8586.659180");
+}

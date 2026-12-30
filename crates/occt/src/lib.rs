@@ -608,6 +608,54 @@ fn axis_delta(origin: Point, dir: Point, first: f64, last: f64) -> f64 {
     (last - first) / (length / 3.)
 }
 
+// BRepMesh_FaceChecker rejects crossings between distinct wires, but
+// ignores tangencies under five degrees and contacts at a segment end.
+fn wires_cross(points: &[Point], lengths: &[usize]) -> bool {
+    fn on_segment(a: Point, b: Point, p: Point) -> bool {
+        let u = sub(b, a);
+        let v = sub(p, a);
+        let d = cross(u, v).abs();
+        (d <= EPS || d * d / norm2(u) <= EPS * EPS) && u[0] * v[0] >= 0. && u[1] * v[1] >= 0. && norm2(v) <= norm2(u)
+    }
+    let mut segments = Vec::with_capacity(points.len());
+    let mut first = 0;
+    for &size in lengths {
+        let ring = &points[first..first + size];
+        for (&a, &b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+            segments.push((a[0].min(b[0]), a[0].max(b[0]), first, a, b));
+        }
+        first += size;
+    }
+    segments.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (i, &(_, right, start, a, b)) in segments.iter().enumerate() {
+        for &(left, _, other, c, d) in &segments[i + 1..] {
+            if left > right {
+                break;
+            }
+            if start == other || a[1].max(b[1]) < c[1].min(d[1]) || c[1].max(d[1]) < a[1].min(b[1]) {
+                continue;
+            }
+            let (u, v, w) = (sub(b, a), sub(d, c), sub(c, a));
+            let det = cross(u, v);
+            if det.abs() < f64::MIN_POSITIVE {
+                continue;
+            }
+            let interior = EPS..=1. - EPS;
+            if interior.contains(&(cross(w, v) / det))
+                && interior.contains(&(cross(w, u) / det))
+                && !on_segment(a, b, c)
+                && !on_segment(a, b, d)
+                && !on_segment(c, d, a)
+                && !on_segment(c, d, b)
+                && det.atan2(u[0] * v[0] + u[1] * v[1]).abs() >= 5f64.to_radians()
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// The two parameter axes on a straight prism wall are distance along the
 /// generating edge and minus the height. TopExp visits walls before caps.
 pub fn prism(points: &[Point], height: f64) -> Option<Vec<Face>> {
@@ -682,6 +730,16 @@ pub fn prism_wires(points: &[Point], lengths: &[usize], height: f64) -> Option<V
         let norm = norm2(projected).sqrt();
         uv[first] = [0, 1].map(|i| uv[last][i] + len * (projected[i] / norm));
         first += count;
+    }
+    // A failed cap is skipped by FaceDiscret. The wall faces are
+    // independent and remain in the exported mesh.
+    if lengths.len() > 1 && wires_cross(&uv, lengths) {
+        if area > 0. {
+            for f in &mut faces {
+                f.swap(1, 2);
+            }
+        }
+        return Some(faces);
     }
     let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY]; 2];
     for p in &uv {
