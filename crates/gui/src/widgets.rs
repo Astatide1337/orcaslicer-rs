@@ -208,6 +208,14 @@ impl App {
                 return;
             }
             Edit::Reset(opt) => change.value = opt,
+            Edit::Text(text) if change.key == "imex_mode_gcodes" => {
+                if change.revision != self.editor.revision {
+                    self.message = "Project changed while editing settings".into();
+                } else {
+                    self.change_modes(crate::modes_editor::Action::Template(change.index, text));
+                }
+                return;
+            }
             Edit::Text(text) => match fields::parse(&change.value, change.index, &text) {
                 Ok(v) => change.value = v,
                 Err(e) => {
