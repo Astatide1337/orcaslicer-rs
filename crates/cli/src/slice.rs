@@ -8,6 +8,7 @@ use orca_config::enums::{ConfigEnum, FilamentMapMode, NozzleVolumeType, PrintSeq
 use orca_config::mixer::{check_mixed_filament_type_consistency, has_any_mixed_filament};
 use orca_config::variants::get_extruder_nozzle_stats;
 use orca_config::{DynamicConfig, Value};
+use orca_export::plate::StageTimer;
 use orca_export::{check, plate};
 use orca_gcode::statistics::statistics_path;
 use orca_geometry::BoundingBoxf3;
@@ -20,7 +21,6 @@ use serde_json::json;
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::Path;
-use std::time::Instant;
 
 const UPRIGHT: &str = "No object is fully inside the print volume. Arrange ran without rotations. \
                        If an object only fits the bed when rotated, pass --allow-rotations. \
@@ -33,9 +33,24 @@ pub struct Limits {
     pub load_cache: bool,
     pub export_cache: bool,
     pub triangles: usize,
-    pub seconds: u64,
+    pub seconds: i32,
     /// Objects were arranged without turning them.
     pub arranged_upright: bool,
+}
+
+impl Limits {
+    fn cached_seconds(self, skirt_brim: u64, export: u64) -> u64 {
+        // Both load_cached_data branches call process without a timing
+        // accumulator, including a failed cache read followed by fresh slicing.
+        if self.load_cache { export } else { skirt_brim.wrapping_add(export) }
+    }
+}
+
+#[test]
+fn cache_request_excludes_skirt_time_even_on_fallback() {
+    let reload = Limits { load_cache: true, ..Limits::default() };
+    assert_eq!(Limits::default().cached_seconds(2, 3), 5);
+    assert_eq!(reload.cached_seconds(2, 3), 3);
 }
 
 /// Only critical warnings about missing layers stop the CLI without --no-check.
@@ -322,10 +337,9 @@ fn slice_plate(
     print: &mut Print,
     warnings: &mut Vec<Warning>,
     limits: Limits,
-    load: Load,
+    (load, start): (Load, StageTimer),
     part: &mut PartPlate,
 ) -> Result<Option<Sliced>> {
-    let start = Instant::now();
     let number = print.settings.plate_index + 1;
     let failed = |e| slicing_error(e, number);
     let seed = std::time::SystemTime::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs() as u32);
@@ -381,6 +395,7 @@ fn slice_plate(
     report_warnings(run, warnings, &mut sliced, limits)?;
     sliced.triangles = load.triangles;
 
+    let exporting = StageTimer::start();
     let file = match run.report.directory.as_str() {
         "" => None,
         directory => Some(NewFile::open(directory, print).map_err(failed)?),
@@ -417,6 +432,7 @@ fn slice_plate(
         warnings.push(Warning { level: Level::Collision, text });
     }
     let file = file.map(|f| f.finish(export.gcode.as_bytes())).transpose().map_err(failed)?;
+    sliced.time_with_cache = limits.cached_seconds(plate.skirt_brim_seconds, exporting.elapsed());
     if interactive {
         eprintln!("ORCA_LIFECYCLE GCodeExportFinished");
     }
@@ -434,8 +450,8 @@ fn slice_plate(
         crate::cache::export(print, &directory, run.given.int("debug").unwrap_or_default() >= 4)
             .map_err(|code| stop(code, number))?;
     }
-    sliced.time = start.elapsed().as_secs();
-    let too_slow = limits.seconds != 0 && sliced.time > limits.seconds;
+    sliced.time = start.elapsed();
+    let too_slow = limits.seconds != 0 && sliced.time as i64 > i64::from(limits.seconds);
     if too_slow {
         sliced.warning =
             format!("plate {number}'s slice time {} exceeds the limit {}, return error.", sliced.time, limits.seconds);
@@ -468,6 +484,7 @@ pub fn slice(
     let passes: &[bool] = if chosen == 0 && list.plates.len() > 1 { &[true, false] } else { &[false] };
     for &only_check in passes {
         for (index, plate) in list.plates.iter_mut().enumerate().filter(|p| wanted(p.0)) {
+            let start = StageTimer::start();
             let number = index + 1;
             let mut volume = std::borrow::Cow::Borrowed(&plate.volume);
             let config = &project.config;
@@ -529,7 +546,7 @@ pub fn slice(
                     run.pipe.warning(&validation);
                 }
                 done[index] =
-                    slice_plate(run, project, &mut print, &mut warnings, limits, loads[index].clone(), plate)?;
+                    slice_plate(run, project, &mut print, &mut warnings, limits, (loads[index].clone(), start), plate)?;
             }
         }
     }

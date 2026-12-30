@@ -78,6 +78,7 @@ pub fn unported(what: &str) -> Exit {
 pub struct SlicedPlate {
     pub id: usize,
     pub time: u64,
+    pub time_with_cache: u64,
     pub triangles: usize,
     pub warning: String,
 }
@@ -136,7 +137,7 @@ impl Report {
         }
         if !self.plates.is_empty() {
             let plates = self.plates.iter().map(|p| {
-                json!({"id": p.id, "sliced_time": p.time, "sliced_time_with_cache": p.time,
+                json!({"id": p.id, "sliced_time": p.time, "sliced_time_with_cache": p.time_with_cache,
                     "triangle_count": p.triangles, "warning_message": p.warning})
             });
             root.insert("sliced_plates".into(), plates.collect());
@@ -158,6 +159,15 @@ impl Report {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cached_time_excludes_uncached_geometry() {
+        let mut report = Report::default();
+        report.plates.push(SlicedPlate { id: 1, time: 19, time_with_cache: 3, ..SlicedPlate::default() });
+        let result: Value = serde_json::from_str(&report.json(0, 0, message(0))).unwrap();
+        assert_eq!(result["sliced_plates"][0]["sliced_time"], 19);
+        assert_eq!(result["sliced_plates"][0]["sliced_time_with_cache"], 3);
+    }
 
     #[test]
     fn numbers_are_written_as_the_original_writes_them() {
