@@ -459,6 +459,7 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
     let mut faces = vec![];
     let mut corners_left = 6_000_000usize;
     for (mesh, m) in world_meshes(&doc)? {
+        let apply = super::scene_transform(m);
         let [a, b, c, _] = m;
         let mirror = a[0] * (b[1] * c[2] - c[1] * b[2]) - a[1] * (b[0] * c[2] - b[2] * c[0])
             + a[2] * (b[0] * c[1] - b[1] * c[0])
@@ -579,7 +580,7 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
                     }
                     let b = pos.at(j)?;
                     let [x, y, z] = [0, 4, 8].map(|k| f32::from_le_bytes([b[k], b[k + 1], b[k + 2], b[k + 3]]));
-                    let point = std::array::from_fn(|k| m[k][0] * x + m[k][1] * y + m[k][2] * z + m[k][3]);
+                    let point = apply([x, y, z]);
                     if !point.iter().all(|v| v.is_finite()) {
                         return Err(bad());
                     }
