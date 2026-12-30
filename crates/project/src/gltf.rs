@@ -53,6 +53,9 @@ fn parse(path: &Path, data: &[u8]) -> Result<(Json, Vec<u8>)> {
         (data, None)
     };
     let mut doc: Json = serde_json::from_slice(json).map_err(|_| bad())?;
+    if doc["meshes"].as_array().is_some_and(|meshes| meshes.iter().any(has_numbered_sets)) {
+        check_set_order(json, &doc)?;
+    }
     let buffers = doc["buffers"].as_array().ok_or_else(bad)?;
     if doc["asset"]["version"] != "2.0" || !(1..=1024).contains(&buffers.len()) {
         return Err(bad());
@@ -93,6 +96,79 @@ fn parse(path: &Path, data: &[u8]) -> Result<(Json, Vec<u8>)> {
     }
     Ok((doc, bytes))
 }
+fn has_numbered_sets(mesh: &Json) -> bool {
+    mesh["primitives"].as_array().is_some_and(|primitives| {
+        primitives.iter().any(|p| {
+            p["attributes"].as_object().is_some_and(|attrs| {
+                attrs.keys().any(
+                    |k| matches!(k.split_once('_'), Some(("JOINTS" | "WEIGHTS" | "TEXCOORD" | "COLOR", n)) if n != "0"),
+                )
+            })
+        })
+    })
+}
+
+// glTF2 Mesh::Read requires each numbered set to follow its predecessor in
+// file order. serde_json::Value sorts keys. Inspect just the attribute keys
+// in a second streaming pass for assets with multiple sets.
+fn check_set_order(json: &[u8], doc: &Json) -> Result<()> {
+    use serde::{
+        Deserialize,
+        de::{IgnoredAny, MapAccess, Visitor},
+    };
+    #[derive(Deserialize)]
+    struct Document {
+        meshes: Vec<Mesh>,
+    }
+    #[derive(Deserialize)]
+    struct Mesh {
+        primitives: Vec<Primitive>,
+    }
+    #[derive(Deserialize)]
+    struct Primitive {
+        attributes: Sets,
+    }
+    struct Sets(bool);
+    impl<'de> Deserialize<'de> for Sets {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+            d.deserialize_map(Self(true))
+        }
+    }
+    impl<'de> Visitor<'de> for Sets {
+        type Value = Self;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("glTF primitive attributes")
+        }
+        fn visit_map<A: MapAccess<'de>>(mut self, mut attrs: A) -> std::result::Result<Self, A::Error> {
+            let mut next = [0usize; 4];
+            while let Some((name, _)) = attrs.next_entry::<String, IgnoredAny>()? {
+                let Some((kind, n)) = name.split_once('_') else { continue };
+                let Some(i) = ["JOINTS", "WEIGHTS", "TEXCOORD", "COLOR"].iter().position(|&k| k == kind) else {
+                    continue;
+                };
+                if n.parse::<usize>().ok() != Some(next[i]) {
+                    self.0 = false;
+                }
+                next[i] += 1;
+            }
+            Ok(self)
+        }
+    }
+    let ordered: Document = serde_json::from_slice(json).map_err(|_| bad())?;
+    // The importer lazily reads only meshes reached from the active scene.
+    let invalid: std::collections::HashSet<_> = ordered
+        .meshes
+        .iter()
+        .enumerate()
+        .filter(|(_, mesh)| mesh.primitives.iter().any(|p| !p.attributes.0))
+        .map(|(i, _)| i)
+        .collect();
+    if !invalid.is_empty() && world_meshes(doc)?.iter().any(|(mesh, _)| invalid.contains(mesh)) {
+        return Err(bad());
+    }
+    Ok(())
+}
+
 fn view_data<'a>(doc: &Json, bin: &'a [u8], source: &Json) -> Result<&'a [u8]> {
     let view = &doc["bufferViews"][index(&source["bufferView"])?];
     if index(&view["buffer"])? != 0 {
@@ -169,6 +245,10 @@ impl<'a> Accessor<'a> {
             ("VEC2", Some("VEC2"), 5123) => 4,
             ("VEC2", Some("VEC2"), 5126) => 8,
             ("VEC3", Some("VEC3"), 5126) => 12,
+            ("JOINTS" | "WEIGHTS", Some("VEC4"), 5121) => 4,
+            ("JOINTS" | "WEIGHTS", Some("VEC4"), 5123) => 8,
+            ("WEIGHTS", Some("VEC4"), 5126) => 16,
+            ("MAT4", Some("MAT4"), 5126) => 64,
             ("SCALAR", Some("SCALAR"), 5121) => 1,
             ("SCALAR", Some("SCALAR"), 5123) => 2,
             ("SCALAR", Some("SCALAR"), 5125) => 4,
@@ -217,6 +297,27 @@ impl<'a> Accessor<'a> {
         unsigned(self.at(i)?)
     }
 }
+// PreTransformVertices imports static vertices. The joint transforms and
+// weights populate aiBone, which AssimpImport.cpp never applies to the mesh.
+fn validate_skin(doc: &Json, bin: &[u8], id: usize, cache: &mut SparseCache) -> Result<()> {
+    let skin = &doc["skins"][id];
+    let joints = skin["joints"].as_array().ok_or_else(bad)?;
+    if joints.is_empty() {
+        return Err(bad());
+    }
+    for node in joints {
+        if !doc["nodes"][index(node)?].is_object() {
+            return Err(bad());
+        }
+    }
+    if let Some(id) = skin.get("inverseBindMatrices")
+        && Accessor::new(doc, bin, id, "MAT4", cache)?.count < joints.len()
+    {
+        return Err(bad());
+    }
+    Ok(())
+}
+
 fn array<const N: usize>(v: &Json, mut default: [f32; N]) -> Result<[f32; N]> {
     if !v.is_null() {
         let values = v.as_array().filter(|a| a.len() == N).ok_or_else(bad)?;
@@ -247,6 +348,68 @@ fn transform(node: &Json, parent: Matrix) -> Result<Matrix> {
         })
     }))
 }
+// glTF2 Node::Read retrieves child meshes before the parent's mesh.
+// PretransformVertices::BuildWCSMeshes visits parents first, assigns the
+// first absolute transform to each original mesh, then appends copies only
+// for distinct transforms. Orca reads that resulting mesh array in order.
+fn world_meshes(doc: &Json) -> Result<Vec<(usize, Matrix)>> {
+    use std::collections::HashSet;
+    let roots = doc["scenes"][offset(doc, "scene")?]["nodes"].as_array().ok_or_else(bad)?;
+    if roots.len() > 100_000 {
+        return Err(bad());
+    }
+    enum Visit<'a> {
+        Enter(&'a Json, Matrix),
+        Exit(usize),
+    }
+    let mut stack: Vec<_> = roots.iter().rev().map(|n| Visit::Enter(n, ID)).collect();
+    let mut seen = HashSet::new();
+    let mut transforms = HashSet::new();
+    let mut first = HashMap::<usize, Option<Matrix>>::new();
+    let mut queued = roots.len();
+    let mut originals = vec![];
+    let mut copies = vec![];
+    while let Some(visit) = stack.pop() {
+        let (node, m) = match visit {
+            Visit::Exit(mesh) => {
+                if let Some(m) = first.get_mut(&mesh).and_then(Option::take) {
+                    originals.push((mesh, m));
+                }
+                continue;
+            }
+            Visit::Enter(id, parent) => {
+                let i = index(id)?;
+                if !seen.insert(i) || seen.len() > 100_000 {
+                    return Err(bad());
+                }
+                let node = &doc["nodes"][i];
+                (node, transform(node, parent)?)
+            }
+        };
+        if let Some(mesh) = node.get("mesh") {
+            let mesh = index(mesh)?;
+            let bits = m.map(|row| row.map(|v| if v == 0. { 0 } else { v.to_bits() }));
+            if transforms.insert((mesh, bits)) {
+                if let std::collections::hash_map::Entry::Vacant(e) = first.entry(mesh) {
+                    e.insert(Some(m));
+                } else {
+                    copies.push((mesh, m));
+                }
+            }
+            stack.push(Visit::Exit(mesh));
+        }
+        if let Some(children) = node["children"].as_array() {
+            queued += children.len();
+            if queued > 100_000 {
+                return Err(bad());
+            }
+            stack.extend(children.iter().rev().map(|n| Visit::Enter(n, m)));
+        }
+    }
+    originals.extend(copies);
+    Ok(originals)
+}
+
 // Assimp rejects primitives without a usable face before SortByPType
 // removes points and lines. Never read a second endpoint from a short list.
 fn has_primitive(mode: usize, positions: usize, ids: Option<&Accessor<'_>>) -> Result<bool> {
@@ -284,48 +447,40 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
         return Err(bad());
     }
     let (doc, bin) = parse(path, &data)?;
-    let roots = doc["scenes"][offset(&doc, "scene")?]["nodes"].as_array().ok_or_else(bad)?;
-    if roots.len() > 100_000 {
-        return Err(bad());
+    let mut sparse = SparseCache { remaining: 128usize << 20, entries: HashMap::new() };
+    // Asset::Load retrieves all skins. A node's out-of-range lazy reference
+    // evaluates false, while an invalid joint or accessor fails retrieval.
+    let skins = doc["skins"].as_array().map_or(0, Vec::len);
+    for id in 0..skins {
+        validate_skin(&doc, &bin, id, &mut sparse)?;
     }
-    let mut stack: Vec<_> = roots.iter().rev().map(|n| (n, ID)).collect();
-    let mut seen = std::collections::HashSet::new();
-    let mut checked_targets = std::collections::HashSet::new();
+    let mut checked_meshes = std::collections::HashSet::new();
     let mut vertices = vec![];
     let mut faces = vec![];
-    let mut sparse = SparseCache { remaining: 128usize << 20, entries: HashMap::new() };
     let mut corners_left = 6_000_000usize;
-    while let Some((id, parent)) = stack.pop() {
-        let i = index(id)?;
-        if !seen.insert(i) || seen.len() > 100000 {
-            return Err(bad());
-        }
-        let node = &doc["nodes"][i];
-        let m = transform(node, parent)?;
+    for (mesh, m) in world_meshes(&doc)? {
+        let apply = super::scene_transform(m);
         let [a, b, c, _] = m;
         let mirror = a[0] * (b[1] * c[2] - c[1] * b[2]) - a[1] * (b[0] * c[2] - b[2] * c[0])
             + a[2] * (b[0] * c[1] - b[1] * c[0])
             < 0.;
-        if let Some(children) = node["children"].as_array() {
-            if children.len() + stack.len() > 100000 {
-                return Err(bad());
-            }
-            stack.extend(children.iter().rev().map(|n| (n, m)))
-        }
-        let Some(mesh) = node.get("mesh") else {
-            continue;
-        };
-        if node.get("skin").is_some() {
-            return Err(bad());
-        }
-        let mesh = index(mesh)?;
-        let first_instance = checked_targets.insert(mesh);
+        let first_instance = checked_meshes.insert(mesh);
         for p in doc["meshes"][mesh]["primitives"].as_array().ok_or_else(bad)? {
             let mode = p.get("mode").map(index).transpose()?.unwrap_or(4);
             if mode > 6 {
                 return Err(bad());
             }
             let pos = Accessor::new(&doc, &bin, &p["attributes"]["POSITION"], "VEC3", &mut sparse)?;
+            // Mesh::Read resolves binding references before a node selects a
+            // skin. Numbered set order was validated while parsing the source.
+            if first_instance {
+                let attributes = p["attributes"].as_object().ok_or_else(bad)?;
+                for (name, id) in attributes {
+                    if let Some((kind @ ("JOINTS" | "WEIGHTS"), _)) = name.split_once('_') {
+                        Accessor::new(&doc, &bin, id, kind, &mut sparse)?;
+                    }
+                }
+            }
             // Assimp stores the deltas in aiAnimMesh. Orca imports the base
             // aiMesh even if a mesh or node supplies nonzero default weights.
             if first_instance && let Some(targets) = p.get("targets") {
@@ -425,7 +580,7 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
                     }
                     let b = pos.at(j)?;
                     let [x, y, z] = [0, 4, 8].map(|k| f32::from_le_bytes([b[k], b[k + 1], b[k + 2], b[k + 3]]));
-                    let point = std::array::from_fn(|k| m[k][0] * x + m[k][1] * y + m[k][2] * z + m[k][3]);
+                    let point = apply([x, y, z]);
                     if !point.iter().all(|v| v.is_finite()) {
                         return Err(bad());
                     }
@@ -489,4 +644,17 @@ fn shared_sparse_accessors_are_charged_once_and_keep_unset_positions_zero() {
     }
     let mut empty = SparseCache { remaining: 23, entries: HashMap::new() };
     assert!(Accessor::new(&doc, &data, &Json::from(0), "VEC3", &mut empty).is_err());
+}
+
+#[test]
+fn absent_bind_matrices_need_no_data_but_short_matrices_are_rejected() {
+    let mut doc = serde_json::json!({
+        "nodes":[{},{}], "skins":[{"joints":[0,1]}],
+        "bufferViews":[{"buffer":0,"byteLength":64}],
+        "accessors":[{"bufferView":0,"type":"MAT4","count":1,"componentType":5126}]
+    });
+    let mut cache = SparseCache { remaining: 128, entries: HashMap::new() };
+    assert!(validate_skin(&doc, &[], 0, &mut cache).is_ok());
+    doc["skins"][0]["inverseBindMatrices"] = Json::from(0);
+    assert!(validate_skin(&doc, &[0; 64], 0, &mut cache).is_err());
 }

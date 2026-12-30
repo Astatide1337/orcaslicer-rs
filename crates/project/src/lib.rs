@@ -29,6 +29,22 @@ pub mod assemble;
 mod extras;
 pub use extras::{EmbeddedPreset, PresetKind};
 mod gltf;
+
+// Assimp PretransformVertices::ApplyTransform skips near-identity matrices.
+// Only do this after composing the hierarchy and comparing instances exactly.
+fn scene_transform(m: [[f32; 4]; 4]) -> impl Fn([f32; 3]) -> [f32; 3] {
+    const EPS: f32 = 10e-3;
+    let identity = m.iter().enumerate().all(|(i, row)| {
+        row.iter().enumerate().all(|(j, value)| {
+            let center = if i == j { 1. } else { 0. };
+            (center - EPS..=center + EPS).contains(value)
+        })
+    });
+    move |[x, y, z]| {
+        if identity { [x, y, z] } else { std::array::from_fn(|i| m[i][0] * x + m[i][1] * y + m[i][2] * z + m[i][3]) }
+    }
+}
+
 pub use gltf::load_gltf;
 mod step;
 pub use step::{StepOptions, load_step, load_step_exact, load_step_with_options};

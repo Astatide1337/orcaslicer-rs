@@ -375,6 +375,7 @@ fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model
             if !pts.len().is_multiple_of(3) || indices.last().is_some_and(|&v| v >= 0) {
                 return Err(bad());
             }
+            let apply = super::scene_transform(m);
             let [a, b, c, _] = m;
             let mirror = a[0] * (b[1] * c[2] - c[1] * b[2]) - a[1] * (b[0] * c[2] - b[2] * c[0])
                 + a[2] * (b[0] * c[1] - b[1] * c[0])
@@ -441,8 +442,7 @@ fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model
                             uv[corner] = [pair[0], 1. - pair[1]];
                         }
                         let p = pts.get(k..).and_then(|s| s.get(..3)).ok_or_else(bad)?;
-                        let v: [f32; 3] =
-                            std::array::from_fn(|i| m[i][0] * p[0] + m[i][1] * p[1] + m[i][2] * p[2] + m[i][3]);
+                        let v = apply([p[0], p[1], p[2]]);
                         if !v.iter().all(|x| x.is_finite()) {
                             return Err(bad());
                         }
