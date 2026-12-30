@@ -383,7 +383,7 @@ impl App {
     /// Presets with changes that are not saved.
     fn unsaved_kinds(&self) -> Vec<Kind> {
         let Some(b) = &self.settings.bundle else { return vec![] };
-        Kind::ALL.into_iter().filter(|kind| !b.collection(*kind).dirty_options().is_empty()).collect()
+        Kind::ALL.into_iter().filter(|kind| b.collection(*kind).current_is_dirty()).collect()
     }
     /// `apply_config`: installs the choice and loads the presets again. `keep` takes unsaved changes over.
     fn install_choice(&mut self, models: &Installed, names: &BTreeSet<String>, keep: bool) -> Result<()> {

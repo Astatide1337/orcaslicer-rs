@@ -126,6 +126,13 @@ impl PresetCollection {
     pub fn selected(&self) -> Result<&Preset> {
         self.edited.as_ref().ok_or_else(|| "no preset selected".into())
     }
+    /// Preset.cpp skips identity fields only for the unsaved-change decision.
+    /// The comparison dialog still lists every differing option.
+    pub fn current_is_dirty(&self) -> bool {
+        self.dirty_options()
+            .iter()
+            .any(|key| !matches!(key.as_str(), "printer_settings_id" | "print_settings_id" | "filament_settings_id"))
+    }
     pub fn dirty_options(&self) -> Vec<String> {
         self.edited
             .as_ref()

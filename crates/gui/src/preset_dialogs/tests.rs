@@ -253,3 +253,21 @@ fn ams_sync_resolves_unsaved_filament_before_mapping() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn ams_sync_skips_only_preset_identity_differences() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let mut app = test_app(temp.path())?;
+    let mut status = orca_device::MachineStatus::default();
+    status.apply(r#"{"print":{"command":"push_status","ams":{"ams":[{"id":"0","tray":[{"id":"0","tray_type":"PLA","tray_color":"FE1122FF"}]}]}}}"#)?;
+    let b = app.settings.bundle.as_mut().unwrap();
+    let key = "filament_settings_id";
+    b.filaments.edited.as_mut().unwrap().config.set(key, Value::Strings(vec!["Imported PLA".into()]))?;
+    assert_eq!(b.filaments.dirty_options(), [key]);
+    app.open_ams_sync(crate::device::report_trays(&status));
+    assert!(app.settings.profiles.modal.is_none(), "preset identity alone prompted");
+    let page = app.settings.profiles.tools.page.take().unwrap();
+    page.apply(&mut app)?;
+    assert_eq!(app.editor.scene.config.strings("filament_colour").unwrap(), ["#FE1122"]);
+    Ok(())
+}

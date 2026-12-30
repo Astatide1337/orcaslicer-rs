@@ -163,8 +163,8 @@ impl App {
                 continue;
             }
             let coll = b.collection(kind);
-            let dirty = coll.dirty_options();
-            if !dirty.is_empty() {
+            if coll.current_is_dirty() {
+                let dirty = coll.dirty_options();
                 if !self.settings.profiles.transfer.contains_key(&kind) {
                     self.settings.profiles.modal =
                         Some(Dialog::Unsaved(AfterChanges::Select(switch), kind, dirty.into_iter().collect()));
@@ -350,7 +350,7 @@ impl App {
         for kind in Kind::ALL {
             let label = kind_name(kind);
             let coll = b.collection(kind);
-            let dirty = !coll.dirty_options().is_empty();
+            let dirty = coll.current_is_dirty();
             let rows = if kind == Kind::Filament { b.filament_names.len().max(1) } else { 1 };
             for slot in 0..rows {
                 if kind == Kind::Filament && b.is_mixed_filament(slot) {

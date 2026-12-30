@@ -248,7 +248,7 @@ impl App {
                             && ratio.is_finite()
                             && !w.name.trim().is_empty()
                             && b.filaments.find(&w.name).is_none()
-                            && b.filaments.dirty_options().is_empty()
+                            && !b.filaments.current_is_dirty()
                             && b.filaments.selected().is_ok_and(|p| p.name == w.preset),
                         Button::new(cat.tr("Save")),
                     )

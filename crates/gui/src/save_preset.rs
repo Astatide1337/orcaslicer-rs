@@ -194,7 +194,7 @@ impl App {
         }
         let project = coll.is_embedded(&p.name);
         let silenced = self.settings.profiles.silenced.contains(&p.name);
-        let warning = (kind == Kind::Filament && !silenced && !coll.dirty_options().is_empty())
+        let warning = (kind == Kind::Filament && !silenced && coll.current_is_dirty())
             .then(|| temperature_pairs(b, &self.cat))
             .flatten();
         let form = Form { kind, name, project, detach: false, physical: Physical::Change, next };
