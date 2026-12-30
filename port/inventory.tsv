@@ -1730,11 +1730,11 @@ tests/libslic3r/test_drop_oldest_queue.cpp	97	todo
 tests/libslic3r/test_edge_grid.cpp	33	ported	orca-geometry	crates/geometry/tests/upstream_edge_grid.rs: the signed distance scenario
 tests/libslic3r/test_elephant_foot_compensation.cpp	614	ported	crates/slices	crates/slices/tests/upstream_elephant.rs; all active scenarios (the upstream #if 0 block is left out)
 tests/libslic3r/test_exclusion_volumes.cpp	601	todo		
-tests/libslic3r/test_filament_mixer.cpp	310	todo		
+tests/libslic3r/test_filament_mixer.cpp	310	ported	orca-config	crates/config/tests/upstream_filament_mixer.rs: all scenarios
 tests/libslic3r/test_fill_corner_smoothing.cpp	278	todo		
 tests/libslic3r/test_fill_plane_path.cpp	220	todo		
 tests/libslic3r/test_frame_pacer.cpp	208	todo		
-tests/libslic3r/test_gcodereader.cpp	55	todo		
+tests/libslic3r/test_gcodereader.cpp	55	ported	orca-gcode	crates/gcode/tests/upstream_gcodereader.rs: both scenarios; the reader takes a PrintConfig only
 tests/libslic3r/test_geometry.cpp	879	todo		
 tests/libslic3r/test_hollowing.cpp	26	todo		
 tests/libslic3r/test_imex_arrange.cpp	287	ported	crates/arrange	crates/arrange/tests/imex_arrange.rs
