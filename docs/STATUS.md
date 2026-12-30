@@ -250,6 +250,8 @@ The official program opens its window when a command line names no action. The s
 
 The reference now and then dies with `free(): invalid pointer` (exit 134) when many programs run at once. Repeat such a case alone.
 
+On Linux, `bash oracle/cli/timing.sh target/release/orca-slicer` fixes the wall clock for both programs and compares complete reports and G-code. Its `--assemble` cases check the actual Bambu object labels throughout the file for one and two cube inputs. The broader corpus comparison still compares label order only. Project imports and other object-ID sequences need separate verification.
+
 Linux `--pipe` reports progress through the nonblocking callback. `--export-slicedata` writes per-plate JSON and `--load-slicedata` accepts legacy XY polylines. The reference falls back to slicing its own XYZ output. Run `python3 oracle/cli/slicedata.py s9302_ 105` on the exclusion corpus to compare exports, ordinary reloads and legacy reloads. Set `ORCA_FIFO=1` to use named pipes. All 105 JSON exports and 315 G-code files, reports and exits matched. `python3 oracle/cli/slicedata.py s9302_ 105 both probe` also matched 105 changed G-code files after reducing cached flow. The strict progress check flagged three records across these 420 runs (see DECISIONS).
 
 A project that moves to a printer with other nozzles without a process preset needs `BBL/process_full/*.json`, which the official release does not contain; both programs then report a missing file. All 120 two-plate projects on seed 9306 matched, including the precise seam warning on the second plate.
