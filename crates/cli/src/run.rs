@@ -11,11 +11,11 @@ use crate::{export, export_3mf, models};
 use orca_config::defs::{CLI_ACTIONS, CLI_MISC, CLI_TRANSFORM, PRINT_AND_CLI};
 use orca_config::enums::PrintSequence;
 use orca_config::{DynamicConfig, Value};
+use orca_export::plate::StageTimer;
 use orca_model::Model;
 use orca_plates::{ArrangeOptions, PartPlateList, arrange_cli};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 const VERSION: &str = "2.5.5";
 
@@ -320,7 +320,7 @@ impl Run {
                 }
             }));
         }
-        let start = Instant::now();
+        let start = StageTimer::start();
         self.check_lists()?;
         self.pipe = crate::pipe::Pipe::start(self.text("pipe"));
         self.pipe.progress(1, "Start to load files");
@@ -397,7 +397,7 @@ impl Run {
         if self.flag("ensure_on_bed") {
             models.iter_mut().flat_map(|m| &mut m.objects).for_each(|o| o.ensure_on_bed(false));
         }
-        self.report.prepare_time = start.elapsed().as_secs();
+        self.report.prepare_time = start.elapsed();
 
         let mut sliced = vec![];
         for action in self.actions.clone() {
@@ -415,7 +415,7 @@ impl Run {
                 // These count for the actions that follow.
                 "no_check" => limits.no_check = self.flag(action),
                 "mtcpp" => limits.triangles = self.given.int(action).unwrap_or(0) as usize,
-                "mstpp" => limits.seconds = self.given.int(action).unwrap_or(0) as u64,
+                "mstpp" => limits.seconds = self.given.int(action).unwrap_or(0),
                 "strict" | "uptodate" | "min_save" | "load_defaultfila" | "normative_check" | "pipe" => {}
                 "slice" => {
                     self.pipe.progress(3, "Prepare slicing");
@@ -457,11 +457,13 @@ impl Run {
                 }
             }
         }
+        // OrcaSlicer.cpp resets the timer after the action loop, even
+        // when no 3MF was requested.
+        let start = StageTimer::start();
         if self.has_action("export_3mf") {
             export_3mf::write(self, source, models, project.config, &plates, sliced, changes)?;
         }
-        // As in the original this is the time for everything.
-        self.report.export_time = start.elapsed().as_secs();
+        self.report.export_time = start.elapsed();
         Ok(chosen)
     }
 }

@@ -12,6 +12,20 @@ use orca_supports::{Annotations, Need};
 use orca_toolpath::{ExtrusionEntity, ExtrusionLoop, ExtrusionPath, ExtrusionRole, Flow, FlowRole};
 use std::collections::BTreeMap;
 
+/// OrcaSlicer records elapsed whole seconds by subtracting two UTC
+/// timestamps (Utils::get_current_time_utc), including for --mstpp.
+pub struct StageTimer(u64);
+
+impl StageTimer {
+    pub fn start() -> Self {
+        Self(std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_secs())
+    }
+
+    pub fn elapsed(self) -> u64 {
+        Self::start().0.wrapping_sub(self.0)
+    }
+}
+
 /// An object and one of its instances.
 pub type Instance = (usize, usize);
 
@@ -32,6 +46,9 @@ pub struct GroupBrim {
 /// What `Print` knows about the plate as a whole once everything is sliced.
 #[derive(Default)]
 pub struct Plate {
+    /// Print::process counts only the skirt and brim stage toward the
+    /// estimated time with cached geometry.
+    pub skirt_brim_seconds: u64,
     /// Warnings about objects that should have supports.
     pub needs_support: Vec<String>,
     /// Warnings about objects with empty layers in between.
@@ -325,7 +342,9 @@ pub fn process_with_cache(
     }
     // The export asks for its own order. The brim goes by the shortest path whatever the setting is.
     progress(70, "Generating skirt & brim");
+    let skirt_brim = StageTimer::start();
     plate.make_skirt_and_brim(print)?;
+    plate.skirt_brim_seconds = skirt_brim.elapsed();
     if !by_object(&print.settings.config) {
         plate.instances = match print.settings.config.print_order {
             enums::PrintOrder::Default => plate.instances,
