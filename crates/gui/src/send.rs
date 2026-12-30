@@ -208,7 +208,13 @@ impl Printers {
             }))
         });
     }
-    fn enqueue(&mut self, source: &Path, send: &SendFile, action: Action) -> Result<(), String> {
+    fn enqueue(
+        &mut self,
+        source: &Path,
+        send: &SendFile,
+        action: Action,
+        process: impl FnOnce(&Path, &Path) -> Result<(), String>,
+    ) -> Result<(), String> {
         let host = hosts::from_config(&self.saved.config, "en").map_err(|e| e.to_string())?;
         let address = host.host().to_owned();
         if action != Action::None && !host.post_upload_actions().contains(&action) {
@@ -216,7 +222,11 @@ impl Printers {
         }
         // Slicing again deletes the previous job directory. The queue owns a private copy.
         let file = NamedTempFile::new().map_err(|e| e.to_string())?;
-        let size = std::fs::copy(source, file.path()).map_err(|e| e.to_string())?;
+        std::fs::copy(source, file.path()).map_err(|e| e.to_string())?;
+        // BackgroundSlicingProcess::prepare_upload runs the pipeline on this private
+        // copy. A plugin may replace the path, so query the final size by name.
+        process(file.path(), Path::new(&send.name))?;
+        let size = file.path().metadata().map_err(|e| e.to_string())?.len();
         let upload = Upload {
             source: file.path().to_owned(),
             destination: send.name.clone(),
@@ -360,7 +370,13 @@ impl Printers {
         });
         self.edit &= open;
     }
-    fn draw(&mut self, ctx: &Context, output: Option<&job::Output>, revision: (u64, usize)) {
+    fn draw(
+        &mut self,
+        ctx: &Context,
+        output: Option<&job::Output>,
+        revision: (u64, usize),
+        process: impl FnOnce(&Path, &Path) -> Result<(), String>,
+    ) {
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => {
@@ -444,7 +460,7 @@ impl Printers {
             });
             if let Some(a) = action {
                 if let Some(out) = output.filter(|_| revision == send.revision) {
-                    if let Err(e) = self.enqueue(&out.path(revision.1), &send, a) {
+                    if let Err(e) = self.enqueue(&out.path(revision.1), &send, a, process) {
                         self.notice = e;
                     }
                 } else {
@@ -514,6 +530,7 @@ impl App {
                 .filter(|o| o.0.0 == rev.0 && o.1.contains(rev.1) && !self.preview.external())
                 .map(|o| &o.1),
             rev,
+            |file, name| self.plugins.process(file, name, &self.editor.scene.config),
         );
         if std::mem::take(&mut p.commit) {
             match (&self.settings.profiles.data, &mut self.settings.bundle) {
@@ -606,6 +623,13 @@ mod tests {
     }
     #[test]
     fn queued_octoprint_matches_cpp() {
+        octoprint(false);
+    }
+    #[test]
+    fn queued_octoprint_sends_processed_copy_only() {
+        octoprint(true);
+    }
+    fn octoprint(process: bool) {
         // Captured by oracle/hosts/compare.py. Normalize only the ephemeral port
         // and multipart boundary, preserving the Content-Length and file bytes.
         let cases: serde_json::Value =
@@ -625,9 +649,27 @@ mod tests {
         c.set("print_host", Value::String(format!("http://{addr}{}", case["prefix"].as_str().unwrap()))).unwrap();
         c.set("printhost_apikey", Value::String(case["api_key"].as_str().unwrap().into())).unwrap();
         let mut source = NamedTempFile::new().unwrap();
-        source.write_all(b"; loopback fixture\nG28\nG1 X1 Y2\n").unwrap();
+        let expected_bytes = b"; loopback fixture\nG28\nG1 X1 Y2\n";
+        let original: &[u8] = if process { b"G28\n" } else { expected_bytes };
+        source.write_all(original).unwrap();
         let send = SendFile { name: case["name"].as_str().unwrap().into(), ..Default::default() };
-        p.enqueue(source.path(), &send, Action::StartPrint).unwrap();
+        if process {
+            let result = p.enqueue(source.path(), &send, Action::StartPrint, |_, _| Err("failed plugin".into()));
+            assert_eq!(result.unwrap_err(), "failed plugin");
+            assert!(p.jobs.is_empty() && p.queue.is_none());
+        }
+        p.enqueue(source.path(), &send, Action::StartPrint, |path, name| {
+            assert_eq!(name, Path::new(&send.name));
+            assert_ne!(path, source.path());
+            assert_eq!(std::fs::read(path).unwrap(), original);
+            if process {
+                std::fs::write(path, expected_bytes).unwrap();
+            }
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(std::fs::read(source.path()).unwrap(), original);
+        assert_eq!(p.jobs[0].size, expected_bytes.len() as u64);
         drop(source);
         let timeout = std::time::Instant::now() + Duration::from_secs(12);
         server.set_nonblocking(true).unwrap();
