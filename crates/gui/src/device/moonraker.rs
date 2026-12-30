@@ -3,7 +3,7 @@ use super::*;
 use orca_device::MachineStatus;
 use orca_hosts::{Connection, MoonrakerAgent, MoonrakerEvent, MoonrakerJob, MoonrakerStream};
 use serde_json::Value;
-use std::{collections::BTreeMap, fs, sync::mpsc};
+use std::{collections::BTreeMap, sync::mpsc};
 
 pub(crate) struct Moonraker {
     agent: MoonrakerAgent,
@@ -266,16 +266,20 @@ impl App {
                 .clicked()
                 && let Some((_, job)) = job
             {
-                let path = job.path(plate).with_file_name("sliced.gcode.3mf");
-                match fs::File::open(&path) {
+                let config = &self.editor.scene.config;
+                let accepts_3mf = config.bool("use_3mf").unwrap_or_default();
+                let pipeline =
+                    config.strings("slicing_pipeline_plugin").is_some_and(|names| names.iter().any(|n| !n.is_empty()));
+                let mut process =
+                    |file: &std::path::Path| self.plugins.process(file, std::path::Path::new(&name), config);
+                match job.upload(plate, accepts_3mf, if pipeline { Some(&mut process) } else { None }) {
                     Ok(file) => {
-                        let accepts_3mf = self.editor.scene.config.bool("use_3mf").unwrap_or_default();
                         m.submitted = true;
                         m.work(move |agent| {
                             agent.upload(
                                 file,
                                 MoonrakerJob {
-                                    source_name: "sliced.gcode.3mf",
+                                    source_name: if accepts_3mf { "sliced.gcode.3mf" } else { "sliced.gcode" },
                                     project_name: &name,
                                     plate: (plate + 1) as i32,
                                     accepts_3mf,
