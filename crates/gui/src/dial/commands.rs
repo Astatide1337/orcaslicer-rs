@@ -117,9 +117,10 @@ impl App {
                 let id = match key {
                     "export_drc_single" => "export_drc",
                     "export_3mf" => "export_project",
-                    "export_gcode" => "export_sliced_file",
+                    "export_gcode" => "export_gcode",
                     "export_stl" => "export_stl",
-                    _ => "export_archive",
+                    "export_all_sliced_file" => "export_all_archive",
+                    _ => "export_sliced_file",
                 };
                 if self.enabled(id)
                     && let Err(e) = self.save_file(id)

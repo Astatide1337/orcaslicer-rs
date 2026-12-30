@@ -366,7 +366,10 @@ impl App {
             return self.design.enabled;
         }
         if self.editor.scene.calibration.is_some()
-            && matches!(id, "slice_all" | "add_plate" | "import_model" | "import_zip" | "export_archive")
+            && matches!(
+                id,
+                "slice_all" | "add_plate" | "import_model" | "import_zip" | "export_sliced_file" | "export_all_archive"
+            )
         {
             return false;
         }
@@ -400,8 +403,9 @@ impl App {
                 id,
                 "slice_plate"
                     | "slice_all"
+                    | "export_gcode"
                     | "export_sliced_file"
-                    | "export_archive"
+                    | "export_all_archive"
                     | "export_stl"
                     | "export_drc"
                     | "export_config"
@@ -427,11 +431,12 @@ impl App {
                 && self.preview.current_for(&self.editor)
                 && self.preview.has_toolpaths();
         }
-        if matches!(id, "export_sliced_file" | "export_archive") {
-            return self
-                .output
-                .as_ref()
-                .is_some_and(|o| o.0.0 == self.editor.revision && o.1.contains(self.editor.scene.current));
+        if matches!(id, "export_gcode" | "export_sliced_file" | "export_all_archive") {
+            return self.output.as_ref().is_some_and(|o| {
+                o.0.0 == self.editor.revision
+                    && o.1.contains(self.editor.scene.current)
+                    && (id != "export_all_archive" || o.1.all)
+            });
         }
         if matches!(id, "save_project" | "save_project_as") && self.editor.scene.cad.is_some() {
             return true;
@@ -466,12 +471,17 @@ impl App {
     fn start_slicing(&mut self, id: &str) {
         match std::env::current_exe() {
             Ok(exe) => {
-                self.output = None;
                 self.notices.tips.slicing(&self.root);
                 let mut snapshot = self.editor.scene.clone();
                 if let Err(err) = self.plugins.prepare_slice(&mut snapshot.config) {
                     self.message = err;
                     return;
+                }
+                self.preview.invalidate_slice();
+                if id == "slice_all" || self.editor.scene.calibration.is_some() {
+                    self.output = None;
+                } else if let Some((_, output)) = self.output.as_mut() {
+                    output.invalidate_plate(self.editor.scene.current);
                 }
                 self.job = Some(job::Job::with_inventory(
                     snapshot,
@@ -579,7 +589,7 @@ impl App {
                 }
                 self.view = None;
             }
-            "save_project" | "save_project_as" | "export_sliced_file" => {
+            "save_project" | "save_project_as" | "export_sliced_file" | "export_gcode" => {
                 if let Err(e) = self.save_file(id) {
                     self.message = e;
                 }
@@ -851,8 +861,8 @@ impl App {
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     for (id, label) in [
-                        if self.enabled("export_sliced_file") {
-                            ("export_sliced_file", "Export G-code")
+                        if self.enabled("export_gcode") {
+                            ("export_gcode", "Export G-code")
                         } else {
                             ("print_plate", "Print plate")
                         },
@@ -912,6 +922,13 @@ impl App {
                                 let model = &mut self.editor.scene.model;
                                 model.plates_custom_gcodes.insert(0, pattern.clone());
                                 model.custom_gcode = pattern;
+                            }
+                            if !output.all
+                                && self.editor.scene.calibration.is_none()
+                                && let Some(((revision, _), old)) = self.output.take()
+                                && revision == job.revision.0
+                            {
+                                output.keep_other_plates(old);
                             }
                             self.notices.result(&self.editor.scene, job.revision.0, &output.warnings);
                             for conflict in &output.conflicts {

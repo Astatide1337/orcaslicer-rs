@@ -1,5 +1,6 @@
 //! Plater background processing. Pass a private project snapshot to our own
 //! CLI so validation, warnings, preset loading and export use one code path.
+mod archive;
 use crate::scene::Scene;
 use orca_project::{Project, SaveStrategy, store_bbs_3mf};
 use std::{
@@ -73,12 +74,20 @@ pub struct Conflict {
     pub layer: usize,
 }
 
+pub enum Export {
+    Gcode,
+    Plate,
+    All,
+}
+
 pub struct Output {
     pub conflicts: Vec<Conflict>,
     pub pattern: Option<orca_model::custom_gcode::Info>,
     pub warnings: String,
     dir: TempDir,
     plates: Vec<usize>,
+    // A later single-plate job may share an earlier batch directory with several plates.
+    retained: std::collections::BTreeMap<usize, Arc<TempDir>>,
     /// The finished prime towers by plate number, as triangles.
     pub towers: Vec<(usize, Vec<[[f32; 3]; 3]>)>,
     /// The whole project was sliced, not one plate.
@@ -86,25 +95,55 @@ pub struct Output {
 }
 impl Output {
     pub fn path(&self, current: usize) -> std::path::PathBuf {
-        self.dir.path().join(format!("plate_{}.gcode", current + 1))
+        let dir = self.retained.get(&(current + 1)).map_or(&self.dir, Arc::as_ref);
+        dir.path().join(format!("plate_{}.gcode", current + 1))
     }
     pub fn contains(&self, current: usize) -> bool {
-        self.plates.contains(&(current + 1))
+        self.plates.contains(&(current + 1)) || self.retained.contains_key(&(current + 1))
+    }
+    pub fn invalidate_plate(&mut self, current: usize) {
+        let plate = current + 1;
+        self.all = false;
+        self.plates.retain(|&p| p != plate);
+        self.retained.remove(&plate);
+        self.conflicts.retain(|c| c.plate != plate);
+        self.towers.retain(|(p, _)| *p != plate);
+    }
+    pub fn keep_other_plates(&mut self, old: Self) {
+        let dir = Arc::new(old.dir);
+        self.retained = old.retained;
+        for plate in old.plates {
+            self.retained.insert(plate, dir.clone());
+        }
+        self.retained.retain(|p, _| !self.plates.contains(p));
+        self.towers.extend(old.towers.into_iter().filter(|(p, _)| self.retained.contains_key(p)));
+        self.conflicts.extend(old.conflicts.into_iter().filter(|c| self.retained.contains_key(&c.plate)));
     }
     pub fn export(
         &self,
         path: &Path,
-        archive: bool,
+        kind: Export,
         current: usize,
         process: impl FnOnce(&Path) -> Result<(), String>,
     ) -> Result<(), String> {
-        let input = if archive { self.dir.path().join("sliced.gcode.3mf") } else { self.path(current) };
+        if !self.contains(current) || matches!(kind, Export::All) && !self.all {
+            return Err("Slice again before export".into());
+        }
         let mut file =
             NamedTempFile::new_in(path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")))
                 .map_err(|e| e.to_string())?;
-        std::io::copy(&mut fs::File::open(input).map_err(|e| e.to_string())?, &mut file).map_err(|e| e.to_string())?;
-        if !archive {
-            process(file.path())?;
+        let path_for_plate = self.path(current);
+        let package = path_for_plate.with_file_name("sliced.gcode.3mf");
+        match kind {
+            Export::Plate => archive::selected(&package, file.as_file_mut(), current + 1)?,
+            Export::Gcode | Export::All => {
+                let input = if matches!(kind, Export::Gcode) { path_for_plate } else { package };
+                std::io::copy(&mut fs::File::open(input).map_err(|e| e.to_string())?, &mut file)
+                    .map_err(|e| e.to_string())?;
+                if matches!(kind, Export::Gcode) {
+                    process(file.path())?;
+                }
+            }
         }
         file.persist(path).map_err(|e| e.to_string())?;
         Ok(())
@@ -161,7 +200,16 @@ fn slice(
             let _ = tx.send(Event::Issue(warning, Default::default(), true));
         }
         save_new(&dir.path().join("plate_1.gcode"), gcode.as_bytes())?;
-        return Ok(Output { conflicts: vec![], pattern, dir, plates: vec![1], warnings, towers: vec![], all: false });
+        return Ok(Output {
+            conflicts: vec![],
+            pattern,
+            dir,
+            retained: Default::default(),
+            plates: vec![1],
+            warnings,
+            towers: vec![],
+            all: false,
+        });
     }
     let path = dir.path().join("project.3mf");
     save_new(&path, &scene.project()?)?;
@@ -255,7 +303,8 @@ fn slice(
     if plates.is_empty() {
         return Err("Slice produced no G-code".into());
     }
-    let mut output = Output { conflicts: vec![], pattern: None, dir, plates, warnings, towers, all };
+    let mut output =
+        Output { conflicts: vec![], pattern: None, dir, retained: Default::default(), plates, warnings, towers, all };
     for details in conflicts {
         let (plate, height, names) = details.map_err(|e| e.to_string())?;
         if !output.plates.contains(&plate) {
@@ -344,6 +393,7 @@ mod tests {
             pattern: None,
             warnings: String::new(),
             dir: tempfile::tempdir().unwrap(),
+            retained: Default::default(),
             plates: vec![1, 2],
             towers: vec![],
             all: true,
@@ -389,6 +439,79 @@ mod tests {
     }
 
     #[test]
+    fn reslicing_one_plate_invalidates_only_its_own_paths() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = crate::App::new(root.path());
+        app.editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj")).unwrap();
+        app.editor.command("add_plate").unwrap();
+        let out = Output {
+            conflicts: vec![],
+            pattern: None,
+            warnings: String::new(),
+            dir: tempfile::tempdir().unwrap(),
+            retained: Default::default(),
+            plates: vec![1, 2],
+            towers: vec![],
+            all: true,
+        };
+        for i in 0..2 {
+            fs::copy("../gcode-viewer/tests/small.gcode", out.path(i)).unwrap();
+        }
+        let other = out.path(1);
+        app.home = false;
+        app.editor.scene.current = 0;
+        app.preview.sliced(&out, &app.editor).unwrap();
+        app.output = Some(((app.editor.revision, 0), out));
+        app.start_slicing("slice_plate");
+        app.job.as_ref().unwrap().cancel();
+        drop(app.job.take());
+        app.editor.scene.current = 1;
+        assert!(app.enabled("export_sliced_file"), "cancel discarded the other plate");
+        assert!(other.exists());
+        assert!(!app.enabled("export_all_archive"));
+        app.editor.scene.current = 0;
+        assert!(!app.enabled("export_sliced_file"));
+        assert!(!app.enabled("export_toolpaths"));
+    }
+
+    #[test]
+    fn replacing_individual_slices_keeps_the_right_files_until_the_last_user() {
+        let batch = |numbers: Vec<usize>| Output {
+            conflicts: vec![],
+            pattern: None,
+            warnings: String::new(),
+            dir: tempfile::tempdir().unwrap(),
+            retained: Default::default(),
+            plates: numbers,
+            towers: vec![],
+            all: false,
+        };
+        let mut all = batch(vec![1, 2, 3]);
+        all.all = true;
+        let original = all.dir.path().to_owned();
+        for plate in 0..3 {
+            fs::write(all.path(plate), format!("old {plate}")).unwrap();
+        }
+        all.invalidate_plate(1);
+        let mut two = batch(vec![2]);
+        fs::write(two.path(1), "new 1").unwrap();
+        two.keep_other_plates(all);
+        let mut three = batch(vec![3]);
+        two.invalidate_plate(2);
+        fs::write(three.path(2), "new 2").unwrap();
+        three.keep_other_plates(two);
+        for (plate, expected) in ["old 0", "new 1", "new 2"].into_iter().enumerate() {
+            let path = three.dir.path().join("output.gcode");
+            three.export(&path, Export::Gcode, plate, |_| Ok(())).unwrap();
+            assert_eq!(fs::read_to_string(path).unwrap(), expected);
+        }
+        assert!(!three.all);
+        three.invalidate_plate(0);
+        assert!(!original.exists());
+        assert!(three.contains(1) && three.contains(2));
+    }
+
+    #[test]
     fn milestones_and_non_progress_diagnostics() {
         assert!(matches!(progress("ORCA_PROGRESS 2 70 Generating skirt & brim"),
           Some(Event::Progress(2,70,text)) if text=="Generating skirt & brim"));
@@ -431,6 +554,7 @@ mod tests {
             conflicts: vec![],
             pattern: None,
             dir: tempfile::tempdir().unwrap(),
+            retained: Default::default(),
             plates: vec![1],
             warnings: String::new(),
             towers: vec![],
@@ -486,6 +610,7 @@ fn export_failure_keeps_previous_file_and_preview() {
         pattern: None,
         warnings: String::new(),
         dir: tempfile::tempdir().unwrap(),
+        retained: Default::default(),
         plates: vec![1],
         towers: vec![],
         all: false,
@@ -493,7 +618,7 @@ fn export_failure_keeps_previous_file_and_preview() {
     let path = output.dir.path().join("export.gcode");
     fs::write(&path, "previous").unwrap();
     fs::write(output.path(0), "preview").unwrap();
-    let result = output.export(&path, false, 0, |tmp| {
+    let result = output.export(&path, Export::Gcode, 0, |tmp| {
         fs::write(tmp, "partial").unwrap();
         Err("failed".into())
     });

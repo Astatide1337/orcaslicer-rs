@@ -140,6 +140,10 @@ impl Tab {
         self.controls.settings.layers = layers;
         self.controls.settings.moves = [0, usize::MAX];
     }
+    pub fn invalidate_slice(&mut self) {
+        self.revision = None;
+        self.failed_plate = None;
+    }
     pub fn current_for(&self, editor: &Editor) -> bool {
         self.source.is_some() || (self.revision == Some(editor.revision) && self.plate == editor.scene.current + 1)
     }
