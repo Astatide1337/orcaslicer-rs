@@ -140,6 +140,14 @@ impl HullCache {
     }
 }
 
+/// Archive-backed displacement data follows its volume across project imports.
+/// Image slots never refer to local files.
+#[derive(Debug, Clone)]
+pub struct DisplacementStack {
+    pub settings: Vec<u8>,
+    pub images: [Option<Vec<u8>>; 8],
+}
+
 #[derive(Debug, Clone)]
 pub struct ModelVolume {
     /// CutUtils.cpp marks the lower volumes of a cut kept as parts.
@@ -161,6 +169,7 @@ pub struct ModelVolume {
     pub seam_facets: FacetsAnnotation,
     pub mmu_segmentation_facets: FacetsAnnotation,
     pub fuzzy_skin_facets: FacetsAnnotation,
+    pub displacement: Option<Arc<DisplacementStack>>,
     pub texture_displacement_facets: [FacetsAnnotation; 8],
     pub material_id: String,
 }
@@ -207,6 +216,7 @@ impl ModelVolume {
             seam_facets: Default::default(),
             mmu_segmentation_facets: Default::default(),
             fuzzy_skin_facets: Default::default(),
+            displacement: None,
             texture_displacement_facets: Default::default(),
             material_id: String::new(),
         }

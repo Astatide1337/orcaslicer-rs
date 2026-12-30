@@ -26,6 +26,7 @@ pub use bbs::{load_bbs_3mf, load_plate, read_archive};
 pub use prusa::load_3mf;
 pub use prusa_save::store_3mf;
 pub mod assemble;
+mod displacement;
 mod extras;
 pub use extras::{EmbeddedPreset, PresetKind};
 mod gltf;
@@ -509,6 +510,7 @@ fn volume_metadata(s: Node<'_, '_>, v: &mut orca_model::ModelVolume, ctx: &mut S
     for (k, value) in &meta {
         match k.as_str() {
             "name" => v.name = value.clone(),
+            "texture_displacement" => {} // handled with the archive in bbs::Reader
             "matrix" => v.source.transform = matrix(value)?,
             "source_file" => v.source.input_file = value.clone(),
             "source_object_id" => v.source.object_idx = value.parse().ok(),

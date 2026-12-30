@@ -90,7 +90,13 @@ fn mesh(s: &mut String, v: &orca_model::ModelVolume, id: usize, uuid: &str) {
     }
     *s += "    </triangles>\n   </mesh>\n  </object>\n";
 }
-fn part(s: &mut String, v: &orca_model::ModelVolume, id: usize, flags: SaveStrategy) -> Result<()> {
+fn part(
+    s: &mut String,
+    v: &orca_model::ModelVolume,
+    id: usize,
+    flags: SaveStrategy,
+    stack: Option<&str>,
+) -> Result<()> {
     let ty = TYPES.iter().find(|t| t.1 == v.kind).ok_or_else(bad)?.0;
     let seam = ty.starts_with("precise_seam");
     *s += &format!("    <part id=\"{id}\" subtype=\"{}\">\n", if seam { "modifier_part" } else { ty });
@@ -128,6 +134,9 @@ fn part(s: &mut String, v: &orca_model::ModelVolume, id: usize, flags: SaveStrat
         }
     } else {
         config(s, 6, &v.config)?
+    }
+    if let Some(path) = stack {
+        meta(s, 6, "texture_displacement", path);
     }
     details(s, v, flags);
     *s += "      <mesh_stat edges_fixed=\"0\" degenerate_facets=\"0\" facets_removed=\"0\" facets_reversed=\"0\" backwards_edges=\"0\"/>\n    </part>\n";
@@ -207,6 +216,7 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
         }
     }
     root += " <resources>\n";
+    let mut stack_id = 0;
     let mut settings = format!("{XML}<config>\n");
     let mut groups = String::new();
     let mut build = String::new();
@@ -282,7 +292,13 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
                 uuid(code, "b206-40ff-9872-83e8017abed1"),
                 transform(v.transform, 9)
             );
-            part(&mut settings, v, *volume_id, flags)?;
+            let stack = if let Some(data) = &v.displacement {
+                stack_id += 1;
+                Some(displacement::write(stack_id, data, &mut add)?)
+            } else {
+                None
+            };
+            part(&mut settings, v, *volume_id, flags, stack.as_deref())?;
         }
         if split {
             subs.push((path, sub + " </resources>\n <build/>\n</model>\n"))
@@ -497,7 +513,8 @@ pub fn store_bbs_3mf(p: &Project, flags: SaveStrategy) -> Result<Vec<u8>> {
         emitted.insert(SEQUENCE.into());
     }
     for (name, data) in &p.parts {
-        if emitted.contains(name)
+        if name.starts_with(displacement::DIR)
+            || emitted.contains(name)
             || name == GCODE_RELS
             || name == "Metadata/thumbnail.png"
             || name.starts_with("Metadata/plate_") && name.ends_with("_small.png")
