@@ -7,15 +7,22 @@ use orca_wipetower::{footprint, outline, resolve_type};
 const COMPACTED_CLEARANCE_ERROR: &str = "The relative position of the model and the prime tower does not meet the requirements of the \"No sparse layers\" feature. Please adjust their relative positions, lower the model height, or turn off \"No sparse layers\".";
 
 impl Print {
+    /// `Print::wipe_tower_data` before the tower is generated: sized for the
+    /// tallest object and the thinnest layer height of any object.
+    pub fn estimated_tower_footprint(&self) -> orca_wipetower::Footprint {
+        let config = &self.settings.full_config;
+        let height = self.objects.iter().map(|o| self.settings.scale.unscaled(o.size[2])).fold(0., f64::max);
+        let layer = self.objects.iter().map(|o| o.config.layer_height).fold(f64::MAX, f64::min);
+        footprint(config, resolve_type(config), &self.filaments(true), layer, height)
+    }
+
     pub(super) fn tower(&self, hulls: &[Polygon], wrap: &Polygon, w: &mut Issue, v: &mut Validation) -> Check {
         let settings = &self.settings;
         let s = settings.scale;
         let c = &settings.config;
         let config = &settings.full_config;
         let kind = resolve_type(config);
-        let height = self.objects.iter().map(|o| s.unscaled(o.size[2])).fold(0., f64::max);
-        let layer = self.objects.iter().map(|o| o.config.layer_height).fold(f64::MAX, f64::min);
-        let mut f = footprint(config, kind, &self.filaments(true), layer, height);
+        let mut f = self.estimated_tower_footprint();
         let x = *get_at(&c.wipe_tower_x, settings.plate_index) + settings.origin[0];
         let y = *get_at(&c.wipe_tower_y, settings.plate_index) + settings.origin[1];
         let angle = c.wipe_tower_rotation_angle;

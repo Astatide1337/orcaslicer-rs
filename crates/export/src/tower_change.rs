@@ -4,7 +4,7 @@ use crate::tool::{ChangeOptions, changes_tool, end_line};
 use crate::tower::{Place, add};
 use crate::travel::lift_type;
 use orca_config::DynamicConfig;
-use orca_config::enums::{ConfigEnum, GCodeFlavor, ZHopType};
+use orca_config::enums::{ConfigEnum, ZHopType};
 use orca_config::escape::unescape_string;
 use orca_config::option::{Value, get_at};
 use orca_gcode::LiftType;
@@ -187,7 +187,7 @@ impl Exporter<'_> {
                 line.contains(&tool) || number_behind(line, 'T') == Some(heater)
             });
             let tool = format!(" T{filament}");
-            let sync = if c.gcode_flavor == GCodeFlavor::Klipper { "M400\n" } else { "G4 S0\n" };
+            let sync = orca_wipetower::flush_planner_queue_command(c.gcode_flavor);
             gcode = drop_waits(&gcode, contact, Some(sync), |line| {
                 !line.contains(";_WAIT_FOR_TEMP_ON_WIPE_TOWER") && (!line.contains('T') || line.contains(&tool))
             });
