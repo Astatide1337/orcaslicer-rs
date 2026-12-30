@@ -203,3 +203,27 @@ fn suffix(value: &str, delimiter: char) -> Option<(&str, Option<&str>)> {
         None => Some((value, None)),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // tests/libslic3r/test_semver.cpp
+    #[test]
+    fn a_dev_build_ranks_above_its_prereleases_and_below_its_release() {
+        let v = |s| ReleaseVersion::parse(s).unwrap();
+        for (lower, higher) in [
+            ("2.5.0-alpha", "2.5.0-dev"),
+            ("2.5.0-beta", "2.5.0-dev"),
+            ("2.5.0-rc", "2.5.0-dev"),
+            ("2.5.0-alpha", "2.5.0-beta"),
+            ("2.5.0-dev", "2.5.0"),
+            ("2.4.2", "2.5.0-dev"),
+            ("2.5.0", "2.6.0-dev"),
+        ] {
+            assert_eq!(v(lower).precedence(&v(higher)), Ordering::Less, "{lower} < {higher}");
+            assert_eq!(v(higher).precedence(&v(lower)), Ordering::Greater);
+        }
+        assert_eq!(v("2.5.0-dev").precedence(&v("2.5.0-dev")), Ordering::Equal);
+    }
+}

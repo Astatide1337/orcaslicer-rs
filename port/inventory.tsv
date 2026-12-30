@@ -1732,7 +1732,7 @@ tests/libslic3r/test_elephant_foot_compensation.cpp	614	ported	crates/slices	cra
 tests/libslic3r/test_exclusion_volumes.cpp	601	todo		
 tests/libslic3r/test_filament_mixer.cpp	310	ported	orca-config	crates/config/tests/upstream_filament_mixer.rs: all scenarios
 tests/libslic3r/test_fill_corner_smoothing.cpp	278	todo		
-tests/libslic3r/test_fill_plane_path.cpp	220	todo		
+tests/libslic3r/test_fill_plane_path.cpp	220	ported	orca-fill	crates/fill/src/plane.rs mod tests: all scenarios
 tests/libslic3r/test_frame_pacer.cpp	208	todo		
 tests/libslic3r/test_gcodereader.cpp	55	ported	orca-gcode	crates/gcode/tests/upstream_gcodereader.rs: both scenarios; the reader takes a PrintConfig only
 tests/libslic3r/test_geometry.cpp	879	todo		
@@ -1742,7 +1742,7 @@ tests/libslic3r/test_imex_helpers.cpp	1607	partial	crates/config,crates/export	c
 tests/libslic3r/test_imex_zones.cpp	579	ported	crates/config	crates/config/tests/imex_zones.rs
 tests/libslic3r/test_indexed_triangle_set.cpp	556	todo		
 tests/libslic3r/test_instance_lock.cpp	231	todo		
-tests/libslic3r/test_kdtree.cpp	72	todo		
+tests/libslic3r/test_kdtree.cpp	72	ported	orca-geometry	crates/geometry/tests/upstream_kdtree.rs: both scenarios
 tests/libslic3r/test_lay_on_face.cpp	233	todo		
 tests/libslic3r/test_lightning.cpp	48	todo		
 tests/libslic3r/test_locales_utils.cpp	144	todo		
@@ -1777,7 +1777,7 @@ tests/libslic3r/test_preset_options.cpp	74	todo
 tests/libslic3r/test_preset_setting_id.cpp	44	todo		
 tests/libslic3r/test_publish_settings.cpp	661	todo		
 tests/libslic3r/test_seam_contour.cpp	400	todo		
-tests/libslic3r/test_semver.cpp	32	todo		
+tests/libslic3r/test_semver.cpp	32	ported	orca-cloud	crates/cloud/src/release.rs mod tests: both scenarios, on ReleaseVersion
 tests/libslic3r/test_shortest_path.cpp	202	todo		
 tests/libslic3r/test_sketchconstraints.cpp	404	todo		
 tests/libslic3r/test_sketchedit.cpp	837	todo		
