@@ -19,6 +19,45 @@ pub(super) fn read_file(root: &Path, file: &Path, budget: &mut usize) -> Result<
     Ok(out)
 }
 
+fn child(dir: &Path, name: &std::ffi::OsStr) -> Option<PathBuf> {
+    let exact = dir.join(name);
+    if exact.exists() {
+        return Some(exact);
+    }
+    let mut found = None;
+    for entry in dir.read_dir().ok()? {
+        let entry = entry.ok()?;
+        if entry.file_name().eq_ignore_ascii_case(name) {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(entry.path());
+        }
+    }
+    found
+}
+
+// Only consider absolute prefixes spelling the scene directory. If a
+// component differs in case, it must resolve uniquely to that same directory.
+fn local_path<'a>(root: &Path, requested: &'a Path) -> Option<&'a Path> {
+    if !requested.is_absolute() {
+        return Some(requested);
+    }
+    let mut parts = requested.components();
+    let mut parent = PathBuf::new();
+    for expected in root.iter() {
+        let name = parts.next()?.as_os_str();
+        if name != expected
+            && (!name.eq_ignore_ascii_case(expected)
+                || child(&parent, name)?.canonicalize().ok()? != parent.join(expected))
+        {
+            return None;
+        }
+        parent.push(expected);
+    }
+    Some(parts.as_path())
+}
+
 // Resolve each component inside the scene directory. An exact match wins
 // even when there are multiple differently cased spellings.
 fn resolve(root: &Path, requested: &Path) -> Option<PathBuf> {
@@ -33,24 +72,7 @@ fn resolve(root: &Path, requested: &Path) -> Option<PathBuf> {
             }
             _ => return None,
         };
-        let exact = current.join(name);
-        current = if exact.exists() {
-            exact
-        } else {
-            let mut found = None;
-            for entry in current.read_dir().ok()? {
-                let entry = entry.ok()?;
-                if entry.file_name().eq_ignore_ascii_case(name) {
-                    if found.is_some() {
-                        return None;
-                    }
-                    found = Some(entry.path());
-                }
-            }
-            found?
-        }
-        .canonicalize()
-        .ok()?;
+        current = child(&current, name)?.canonicalize().ok()?;
         if !current.starts_with(root) {
             return None;
         }
@@ -74,8 +96,10 @@ pub(super) fn texture(path: &Path, uri: &str, budget: &mut usize) -> Result<Vec<
     let decoded = percent_encoding::percent_decode_str(raw).decode_utf8().map_err(|_| bad())?.replace('\\', "/");
     let root = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).canonicalize()?;
     let requested = Path::new(&decoded);
-    let local = requested.strip_prefix(&root).unwrap_or(requested);
-    let file = resolve(&root, local).or_else(|| resolve(&root, Path::new(requested.file_name()?))).ok_or_else(bad)?;
+    let file = local_path(&root, requested)
+        .and_then(|local| resolve(&root, local))
+        .or_else(|| resolve(&root, Path::new(requested.file_name()?)))
+        .ok_or_else(bad)?;
     read_file(&root, &file, budget)
 }
 

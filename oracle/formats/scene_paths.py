@@ -11,6 +11,8 @@ from materials import make
 
 
 def compare(cpp, rust, root, suffix):
+    root = root / 'Model'
+    root.mkdir()
     path = root / ('scene.' + suffix)
     if suffix == 'gltf':
         scene(path, 'textured')
@@ -50,6 +52,7 @@ def compare(cpp, rust, root, suffix):
         ('paint folder/COLOR %.PNG', textured),
         (r'Paint Folder\Color %.png', textured),
         (image.as_uri(), textured),
+        (image.as_uri().replace('/Model/', '/model/'), textured),
         ('file://localhost' + image.as_uri()[7:], textured),
         ('removed/local.png', textured),
         ('C:/old/LOCAL.png', textured),
@@ -66,6 +69,13 @@ def compare(cpp, rust, root, suffix):
                 same += 1
             else:
                 print(suffix, uri, mode, 'original meets control', a == want, 'same', a == b)
+    (root.parent / 'MODEL').mkdir()
+    write(image.as_uri().replace('/Model/', '/model/'))
+    for mode, a, b, want in zip(modes, results(cpp), results(rust), solid):
+        if a == b == want:
+            same += 1
+        else:
+            print(suffix, 'ambiguous root', mode, 'original meets control', a == want, 'same', a == b)
     return same
 
 
@@ -74,5 +84,5 @@ if __name__ == '__main__':
     for ext in ('gltf', 'fbx'):
         with tempfile.TemporaryDirectory() as folder:
             count += compare(*sys.argv[1:], Path(folder), ext)
-    print(f'{count}/48 linked texture dumps matched')
-    sys.exit(count != 48)
+    print(f'{count}/56 linked texture dumps matched')
+    sys.exit(count != 56)
