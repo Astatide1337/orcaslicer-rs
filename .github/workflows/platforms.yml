@@ -1,0 +1,114 @@
+name: platforms
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: Seed of the random slices
+        default: "7100"
+      count:
+        description: Slices per job
+        default: "120"
+permissions:
+  contents: read
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CARGO_PROFILE_RELEASE_DEBUG: 0
+  CARGO_INCREMENTAL: 0
+  PYTHONUTF8: 1
+defaults:
+  run:
+    shell: bash
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      # The fixtures are compared byte for byte.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            target/release/.fingerprint
+            target/release/build
+            target/release/deps
+          key: test-${{ matrix.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - run: cargo test --workspace --release --no-fail-fast
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            target/release/.fingerprint
+            target/release/build
+            target/release/deps
+          key: build-${{ matrix.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - run: cargo build --release -p orca-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orca-slicer-${{ matrix.os }}
+          path: |
+            target/release/orca-slicer
+            target/release/orca-slicer.exe
+
+  # The official release for the system and ours slice the same random cases.
+  compare:
+    needs: build
+    # Test the platforms that did build when another one fails.
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+        shard: [0, 1]
+        include:
+          - { shard: 0, options: "5" }
+          - { shard: 1, options: "4 3 1 2" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: OrcaSlicer/OrcaSlicer
+          ref: 3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a
+          path: reference
+          sparse-checkout: |
+            resources/profiles
+            tests/data
+      - uses: actions/download-artifact@v4
+        with:
+          name: orca-slicer-${{ matrix.os }}
+          path: ours/bin
+      - run: bash oracle/platforms/official.sh official
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: pip install --break-system-packages psutil
+      - name: compare
+        run: |
+          chmod +x ours/bin/orca-slicer* || true
+          python3 oracle/platforms/native.py "$(cat official/program)" ours/bin/orca-slicer out \
+            $(( ${{ inputs.seed || 7100 }} + ${{ matrix.shard }} )) ${{ inputs.count || 120 }} 3 ${{ matrix.options }} | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          ORCA_ROOT: ${{ github.workspace }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: differences-${{ matrix.os }}-${{ matrix.shard }}
+          path: out
