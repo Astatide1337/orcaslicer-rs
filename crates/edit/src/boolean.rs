@@ -14,6 +14,22 @@ pub enum BooleanOp {
     Intersection,
 }
 
+// A supporting plane of either operand can prove separation even when
+// axis-aligned bounds overlap. Sample candidate faces to bound the work
+// on detailed meshes, but always verify every vertex on both sides.
+fn separating_face(a: &Mesh, b: &Mesh) -> bool {
+    use robust::{Coord3D, orient3d};
+    let point = |[x, y, z]: [f32; 3]| Coord3D { x, y, z };
+    let stride = a.indices().len().div_ceil(64);
+    (0..a.indices().len()).step_by(stride).any(|i| {
+        let [p, q, r] = a.triangle(i).map(point);
+        let side = |&v| orient3d(p, q, r, point(v));
+        // The second mesh must lie strictly outside. Contact needs
+        // corefinement, even when only one vertex touches the plane.
+        b.vertices().iter().all(|v| side(v) < 0.) && a.vertices().iter().all(|v| side(v) >= 0.)
+    })
+}
+
 fn contains(a: &Mesh, b: &Mesh) -> bool {
     // A convex shell contains every edge of B if it strictly contains every vertex.
     a.indices().iter().enumerate().all(|(i, _)| {
@@ -115,7 +131,7 @@ pub fn boolean_mesh(
     let separate = (0..3).any(|i| hi[i] < other_min[i] || other_max[i] < lo[i]);
     let a_contains_b = !separate && contains(a, b);
     let b_contains_a = !separate && !a_contains_b && contains(b, a);
-    if !separate && !a_contains_b && !b_contains_a {
+    if !separate && !a_contains_b && !b_contains_a && !separating_face(a, b) && !separating_face(b, a) {
         return Err("intersecting boundaries require corefinement");
     }
     let mut out = Mesh::default();
@@ -171,4 +187,15 @@ pub fn boolean_volumes(
         mesh
     };
     boolean_mesh(&world(left), &world(right), op, BooleanBackend::Mcut, progress)
+}
+
+#[test]
+fn touching_and_crossing_meshes_are_not_separated() {
+    let a = orca_mesh::its_make_cube(10., 20., 10.);
+    for x in [10., 9., 0.] {
+        let mut b = a.clone();
+        b.translate([x, 0., 0.]);
+        assert!(!separating_face(&a, &b));
+        assert!(!separating_face(&b, &a));
+    }
 }

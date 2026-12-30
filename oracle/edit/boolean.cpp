@@ -6,13 +6,17 @@
 #include <iostream>
 #include <cstring>
 using namespace Slic3r;
-int main(){
+int main(int argc, char **argv){
     boost::log::core::get()->set_logging_enabled(false);
     int engine,op;
     float x,y,z,a,b,c,dx,dy,dz;
     while(std::cin>>engine>>op>>x>>y>>z>>a>>b>>c>>dx>>dy>>dz){
         TriangleMesh left(its_make_cube(x,y,z)),right(its_make_cube(a,b,c));
         right.translate(dx,dy,dz);
+        if (argc == 2 && std::strcmp(argv[1], "--shear") == 0)
+            for (auto *mesh : {&left, &right})
+                for (auto &v : mesh->its.vertices)
+                    v[0] += v[1];
         try{
             if(engine==0){
                 std::vector<TriangleMesh> res;

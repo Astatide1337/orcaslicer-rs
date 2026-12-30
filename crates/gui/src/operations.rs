@@ -636,6 +636,31 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn boolean_rotated_cubes_with_overlapping_bounds() -> Result<(), String> {
+        let mut e = Editor::default();
+        let path = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+        e.load(path)?;
+        e.load(path)?;
+        for (i, obj) in e.scene.model.objects.iter_mut().enumerate() {
+            let t = &mut obj.instances[0].transform;
+            t.set_rotation([0., 0., std::f64::consts::FRAC_PI_4]);
+            let offset = 50. + 16. * i as f64;
+            t.set_offset([offset, offset, 10.]);
+        }
+        e.command("select_all")?;
+        let before = e.scene.model.bounding_box_exact();
+        let a = e.scene.model.objects[0].bounding_box_exact();
+        let b = e.scene.model.objects[1].bounding_box_exact();
+        assert!((0..3).all(|i| a.max[i] > b.min[i] && b.max[i] > a.min[i]));
+        e.edit(|s| Operation::Boolean.apply(s, 0, 0))?;
+        assert_eq!(e.scene.model.objects.len(), 1);
+        assert_eq!(e.scene.model.objects[0].volumes[0].mesh.indices().len(), 24);
+        e.command("undo")?;
+        assert_eq!(e.scene.model.objects.len(), 2);
+        assert_eq!(e.scene.model.bounding_box_exact(), before);
+        Ok(())
+    }
+    #[test]
     fn multiline_font_matches_cpp() {
         use std::fmt::Write;
         let fonts = FontDefinitions::default();
