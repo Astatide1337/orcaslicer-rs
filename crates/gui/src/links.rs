@@ -145,9 +145,14 @@ impl App {
             ctx.request_repaint_after(Duration::from_millis(150));
         }
         for rx in std::mem::take(&mut self.requests.pending) {
+            // A previous response in this frame may itself have opened a file dialog.
+            if self.files.modal() {
+                self.requests.pending.push(rx);
+                continue;
+            }
             match rx.try_recv() {
                 Ok(Response::Release(result)) => self.help.update = Some(result),
-                Ok(Response::File(path)) => self.load(&path),
+                Ok(Response::File(path)) => self.import_paths(vec![path], ctx),
                 Ok(Response::Message(s)) => self.message = s,
                 Err(mpsc::TryRecvError::Empty) => self.requests.pending.push(rx),
                 Err(e) => self.message = e.to_string(),
@@ -178,4 +183,56 @@ fn loopback_versions_and_host_boundaries() {
     for host in ["evilprintables.com", "printables.com.evil.org", "printables.com@evil.org"] {
         assert!(target(&format!("prusaslicer://open?file=https://{host}/x.stl")).is_none())
     }
+}
+
+#[test]
+fn completed_downloads_wait_for_each_import_decision() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = App::new(root.path());
+    let ctx = Context::default();
+    for name in ["vertices.obj", "material.obj"] {
+        let (tx, rx) = mpsc::channel();
+        tx.send(Response::File(Path::new("../project/examples/fixtures").join(name))).unwrap();
+        app.requests.pending.push(rx);
+    }
+    app.poll_requests(&ctx);
+    assert!(matches!(app.files.import, Some(crate::import::Prompt::Computing(_))));
+    assert_eq!(app.requests.pending.len(), 1);
+    app.poll_requests(&ctx);
+    assert_eq!(app.requests.pending.len(), 1);
+    let events = [true, false]
+        .map(|pressed| Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        })
+        .to_vec();
+    let _ = ctx.run(RawInput { events, ..Default::default() }, |ctx| app.import_dialog(ctx, None));
+    assert!(!app.files.modal());
+    assert!(app.editor.scene.model.objects.is_empty());
+    app.poll_requests(&ctx);
+    assert!(app.requests.pending.is_empty());
+    assert!(matches!(app.files.import, Some(crate::import::Prompt::Computing(_))));
+}
+
+#[test]
+fn downloaded_project_asks_before_replacing_unsaved_objects() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = App::new(root.path());
+    let ctx = Context::default();
+    let cube = Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj");
+    app.load(cube);
+    let project = root.path().join("download.3mf");
+    std::fs::write(&project, app.editor.scene.project().unwrap()).unwrap();
+    app.load(cube);
+    assert!(app.dirty());
+    let (tx, rx) = mpsc::channel();
+    tx.send(Response::File(project)).unwrap();
+    app.requests.pending.push(rx);
+    app.poll_requests(&ctx);
+    assert_eq!(app.editor.scene.model.objects.len(), 2);
+    assert!(app.dirty());
+    assert!(app.files.modal());
 }
