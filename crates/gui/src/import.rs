@@ -35,9 +35,16 @@ pub struct Batch {
 pub enum Prompt {
     Archive(Batch),
     Step(Batch),
+    Repair(Box<Decoded>, usize),
     TextureWarning(Box<Paint>),
     Colors(Box<Paint>),
 }
+pub struct Decoded {
+    batch: Batch,
+    model: Model,
+    sources: Vec<Source>,
+}
+
 pub struct Paint {
     batch: Batch,
     pub model: Model,
@@ -114,10 +121,15 @@ impl Batch {
         }
         Ok(Self { sources, files, folders, multipart, auto, step: StepOptions::default() })
     }
+    #[cfg(test)]
     pub fn decode(self) -> Result<Paint, String> {
         self.decode_with_budget(128 << 20)
     }
-    fn decode_with_budget(self, mut remaining: usize) -> Result<Paint, String> {
+    #[cfg(test)]
+    fn decode_with_budget(self, remaining: usize) -> Result<Paint, String> {
+        self.read_models(remaining)?.convert()
+    }
+    fn read_models(self, mut remaining: usize) -> Result<Decoded, String> {
         let mut model = Model::default();
         let mut sources = vec![];
         for (path, selected) in &self.files {
@@ -156,6 +168,13 @@ impl Batch {
         if model.objects.is_empty() {
             return Err("No model selected".into());
         }
+        Ok(Decoded { batch: self, model, sources })
+    }
+}
+
+impl Decoded {
+    fn convert(self) -> Result<Paint, String> {
+        let Self { batch, model, mut sources } = self;
         // Plater keeps geometry after an initial conversion failure. Only
         // remove failed sources from the palette, never their model objects.
         let mut geometry_only = false;
@@ -170,7 +189,7 @@ impl Batch {
         let count = if colors.len() >= 2 { colors.len() } else { 4 };
         Ok(Paint {
             model,
-            batch: self,
+            batch,
             sources,
             assignments,
             count,
@@ -211,7 +230,7 @@ fn read(
             let (scene, samples) = project::load_textured_scene(path, Some(&mut textures))?;
             model = scene;
             if !samples.is_empty() {
-                painted = Some(Source { textures, object, samples, vertex: false });
+                painted = Some(Source { textures, object, samples, vertex: false, repair: false });
             }
         }
         "obj" => {
@@ -256,6 +275,7 @@ fn read(
             if !input.is_empty() {
                 painted = Some(Source {
                     textures,
+                    repair: false,
                     object,
                     vertex,
                     samples: input.into_iter().map(|c| [0, 1, 2].map(|k| (c[k] * 255.) as u8)).collect(),
@@ -293,7 +313,26 @@ impl App {
         }
     }
     fn prepare_import(&mut self, batch: Batch) -> Result<(), String> {
-        let paint = batch.decode()?;
+        self.check_open_meshes(batch.read_models(128 << 20)?, 0)
+    }
+    fn check_open_meshes(&mut self, decoded: Decoded, start: usize) -> Result<(), String> {
+        for (i, src) in decoded.sources.iter().enumerate().skip(start) {
+            let Some([volume]) = decoded.model.objects.get(src.object).map(|obj| obj.volumes.as_slice()) else {
+                // Initial conversion handles an unusable color source as geometry only.
+                continue;
+            };
+            let mesh = &volume.mesh;
+            // Uniform subdivision preserves open edges. The low-poly vertex
+            // path bypasses repair entirely, as in ClusterAndSmooth.
+            if src.vertex && mesh.indices().len() < 10_000 {
+                continue;
+            }
+            if mesh.face_neighbors().iter().flatten().any(Option::is_none) {
+                self.files.import = Some(Prompt::Repair(Box::new(decoded), i));
+                return Ok(());
+            }
+        }
+        let paint = decoded.convert()?;
         if paint.geometry_only {
             self.files.import = Some(Prompt::TextureWarning(Box::new(paint)));
             return Ok(());
@@ -433,6 +472,21 @@ impl App {
                     );
                     ui.checkbox(&mut opt.split_compound, self.tr("Split compound and compsolid into multiple objects"));
                 }
+                Prompt::Repair(..) => {
+                    ui.set_width(430.);
+                    ui.heading(self.tr("Mesh repair"));
+                    ui.label(self.tr("The mesh has non-manifold geometry or open boundaries. You can import it as-is or repair it before importing."));
+                    return ui.horizontal(|ui| {
+                        if ui.button(self.tr("Import without repair")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                            answer = Some(false);
+                        }
+                        let repair = Button::new(self.tr("Repair and import")).fill(ui.visuals().selection.bg_fill);
+                        if ui.add(repair).clicked() {
+                            answer = Some(true);
+                        }
+                        ui.button(self.tr("Cancel")).clicked()
+                    }).inner;
+                }
                 Prompt::TextureWarning(_) => {
                     ui.set_width(380.);
                     ui.heading(self.tr("Texture Import Warning"));
@@ -568,6 +622,10 @@ impl App {
         let result = match prompt {
             Prompt::Archive(batch) => self.step_prompt(batch),
             Prompt::Step(batch) => self.prepare_import(batch),
+            Prompt::Repair(mut decoded, i) => {
+                decoded.sources[i].repair = apply;
+                self.check_open_meshes(*decoded, i + 1)
+            }
             Prompt::TextureWarning(paint) => self.prepare_colors(*paint),
             // Startup opens input files before the first printer exists.
             // Keep confirmed assignments until setup supplies a filament to copy.
@@ -591,6 +649,38 @@ impl App {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn open_colored_mesh_asks_before_changing_the_scene() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("open.obj");
+        let mut obj = std::fs::read_to_string(fixture("material.obj")).unwrap();
+        obj.truncate(obj.rfind("\nf ").unwrap());
+        std::fs::write(&path, obj).unwrap();
+        std::fs::copy(fixture("colors.mtl"), root.path().join("colors.mtl")).unwrap();
+        let mut app = App::new(root.path());
+        let ctx = Context::default();
+        drop_file(&mut app, &ctx, path.clone());
+        assert!(matches!(app.files.import, Some(Prompt::Repair(..))), "missing mesh repair choice");
+        key(&mut app, &ctx, Key::Escape);
+        assert!(app.files.import.is_none());
+        assert!(app.editor.scene.model.objects.is_empty());
+        drop_file(&mut app, &ctx, path.clone());
+        key(&mut app, &ctx, Key::Enter);
+        let Some(Prompt::Colors(paint)) = &app.files.import else {
+            panic!("expected mapping after Import without repair")
+        };
+        assert_eq!(paint.assignments[0].labels.len(), 11);
+        key(&mut app, &ctx, Key::Escape);
+        drop_file(&mut app, &ctx, path);
+        let Some(Prompt::Repair(mut pending, i)) = app.files.import.take() else { panic!("expected open mesh") };
+        pending.sources[i].repair = true;
+        app.check_open_meshes(*pending, i + 1).unwrap();
+        let Some(Prompt::Colors(paint)) = &app.files.import else { panic!("expected repaired model") };
+        assert_eq!(paint.model.objects[0].volumes[0].mesh.indices().len(), 11);
+        assert_eq!(paint.assignments[0].labels.len(), 12);
+        key(&mut app, &ctx, Key::Escape);
+        assert!(app.editor.scene.model.objects.is_empty());
+    }
+    #[test]
     fn unsupported_color_topology_preserves_other_batch_members() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("fan.obj");
@@ -603,6 +693,8 @@ mod tests {
         let mut app = App::new(dir.path());
         let ctx = Context::default();
         app.begin_import(vec![path, fixture("vertices.obj")], false, false);
+        assert!(matches!(app.files.import, Some(Prompt::Repair(..))));
+        key(&mut app, &ctx, Key::Enter);
         assert!(matches!(app.files.import, Some(Prompt::TextureWarning(_))));
         assert!(app.editor.scene.model.objects.is_empty());
         key(&mut app, &ctx, Key::Enter);
