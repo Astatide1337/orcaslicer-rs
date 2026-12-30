@@ -29,6 +29,7 @@ pub mod assemble;
 mod extras;
 pub use extras::{EmbeddedPreset, PresetKind};
 mod gltf;
+mod resource_path;
 
 // Assimp PretransformVertices::ApplyTransform skips near-identity matrices.
 // Only do this after composing the hierarchy and comparing instances exactly.

@@ -501,7 +501,7 @@ fn import_scene(path: &Path, colors: bool, children: Vec<Node>) -> Result<(Model
                             objects
                                 .get(&tex)
                                 .and_then(|o| o.child("RelativeFilename").ok()?.field(0).ok()?.text().ok())
-                                .and_then(|file| super::gltf::external(path, file, &mut budget).ok())
+                                .and_then(|file| super::resource_path::texture(path, file, &mut budget).ok())
                         };
                         // AssimpImport::collect_materials leaves unresolved images unbound.
                         e.insert(raw.and_then(|bytes| super::texture::Texture::scene(bytes, &mut budget).ok()));
