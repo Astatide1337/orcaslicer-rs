@@ -73,7 +73,7 @@ fn relationships<'a>(list: &'a Document<'_>, metadata: &mut BTreeMap<String, Str
 const MODEL_BUDGET: usize = 8_000_000;
 
 struct Reader<'a, 'i> {
-    dense: BTreeMap<&'a str, &'a dense::Dense>,
+    dense: BTreeMap<&'a str, &'a dense::Dense<'a>>,
     objects: BTreeMap<Key<'a>, Node<'a, 'i>>,
     /// Objects whose meshes were read.
     seen: BTreeSet<Key<'a>>,
@@ -329,7 +329,7 @@ fn read_model(
             // Cache failed recognition too. Many relationships can alias one large file.
             compact.entry(file).or_insert_with(|| {
                 let rows = dense::Dense::extract(data, available)?;
-                available -= rows.len();
+                available -= rows.cost;
                 Some(rows)
             });
         }
@@ -493,7 +493,7 @@ fn read_model(
             if !reader.dense.get(key.0).is_some_and(|d| d.matches(*n)) {
                 Shape::read(*n, &[], &mut reader.budget)?;
             } else {
-                reader.budget = reader.budget.checked_sub(reader.dense[key.0].len()).ok_or_else(bad)?;
+                reader.budget = reader.budget.checked_sub(reader.dense[key.0].geometry_cost()).ok_or_else(bad)?;
             }
         }
     }
