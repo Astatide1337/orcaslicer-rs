@@ -272,6 +272,68 @@ fn transform(node: &Json, parent: Matrix) -> Result<Matrix> {
         })
     }))
 }
+// glTF2 Node::Read retrieves child meshes before the parent's mesh.
+// PretransformVertices::BuildWCSMeshes visits parents first, assigns the
+// first absolute transform to each original mesh, then appends copies only
+// for distinct transforms. Orca reads that resulting mesh array in order.
+fn world_meshes(doc: &Json) -> Result<Vec<(usize, Matrix)>> {
+    use std::collections::HashSet;
+    let roots = doc["scenes"][offset(doc, "scene")?]["nodes"].as_array().ok_or_else(bad)?;
+    if roots.len() > 100_000 {
+        return Err(bad());
+    }
+    enum Visit<'a> {
+        Enter(&'a Json, Matrix),
+        Exit(usize),
+    }
+    let mut stack: Vec<_> = roots.iter().rev().map(|n| Visit::Enter(n, ID)).collect();
+    let mut seen = HashSet::new();
+    let mut transforms = HashSet::new();
+    let mut first = HashMap::<usize, Option<Matrix>>::new();
+    let mut queued = roots.len();
+    let mut originals = vec![];
+    let mut copies = vec![];
+    while let Some(visit) = stack.pop() {
+        let (node, m) = match visit {
+            Visit::Exit(mesh) => {
+                if let Some(m) = first.get_mut(&mesh).and_then(Option::take) {
+                    originals.push((mesh, m));
+                }
+                continue;
+            }
+            Visit::Enter(id, parent) => {
+                let i = index(id)?;
+                if !seen.insert(i) || seen.len() > 100_000 {
+                    return Err(bad());
+                }
+                let node = &doc["nodes"][i];
+                (node, transform(node, parent)?)
+            }
+        };
+        if let Some(mesh) = node.get("mesh") {
+            let mesh = index(mesh)?;
+            let bits = m.map(|row| row.map(|v| if v == 0. { 0 } else { v.to_bits() }));
+            if transforms.insert((mesh, bits)) {
+                if let std::collections::hash_map::Entry::Vacant(e) = first.entry(mesh) {
+                    e.insert(Some(m));
+                } else {
+                    copies.push((mesh, m));
+                }
+            }
+            stack.push(Visit::Exit(mesh));
+        }
+        if let Some(children) = node["children"].as_array() {
+            queued += children.len();
+            if queued > 100_000 {
+                return Err(bad());
+            }
+            stack.extend(children.iter().rev().map(|n| Visit::Enter(n, m)));
+        }
+    }
+    originals.extend(copies);
+    Ok(originals)
+}
+
 // Assimp rejects primitives without a usable face before SortByPType
 // removes points and lines. Never read a second endpoint from a short list.
 fn has_primitive(mode: usize, positions: usize, ids: Option<&Accessor<'_>>) -> Result<bool> {
@@ -309,12 +371,6 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
         return Err(bad());
     }
     let (doc, bin) = parse(path, &data)?;
-    let roots = doc["scenes"][offset(&doc, "scene")?]["nodes"].as_array().ok_or_else(bad)?;
-    if roots.len() > 100_000 {
-        return Err(bad());
-    }
-    let mut stack: Vec<_> = roots.iter().rev().map(|n| (n, ID)).collect();
-    let mut seen = std::collections::HashSet::new();
     let mut sparse = SparseCache { remaining: 128usize << 20, entries: HashMap::new() };
     // Asset::Load retrieves all skins. A node's out-of-range lazy reference
     // evaluates false, while an invalid joint or accessor fails retrieval.
@@ -326,27 +382,11 @@ pub(super) fn read_scene(path: &Path, colors: bool) -> Result<(Model, Vec<[u8; 3
     let mut vertices = vec![];
     let mut faces = vec![];
     let mut corners_left = 6_000_000usize;
-    while let Some((id, parent)) = stack.pop() {
-        let i = index(id)?;
-        if !seen.insert(i) || seen.len() > 100000 {
-            return Err(bad());
-        }
-        let node = &doc["nodes"][i];
-        let m = transform(node, parent)?;
+    for (mesh, m) in world_meshes(&doc)? {
         let [a, b, c, _] = m;
         let mirror = a[0] * (b[1] * c[2] - c[1] * b[2]) - a[1] * (b[0] * c[2] - b[2] * c[0])
             + a[2] * (b[0] * c[1] - b[1] * c[0])
             < 0.;
-        if let Some(children) = node["children"].as_array() {
-            if children.len() + stack.len() > 100000 {
-                return Err(bad());
-            }
-            stack.extend(children.iter().rev().map(|n| (n, m)))
-        }
-        let Some(mesh) = node.get("mesh") else {
-            continue;
-        };
-        let mesh = index(mesh)?;
         let first_instance = checked_meshes.insert(mesh);
         for p in doc["meshes"][mesh]["primitives"].as_array().ok_or_else(bad)? {
             let mode = p.get("mode").map(index).transpose()?.unwrap_or(4);
