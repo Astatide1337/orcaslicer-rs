@@ -14,6 +14,78 @@ use orca_model::{FacetsAnnotation, TriangleSelector};
 use std::sync::Arc;
 use wgpu::{util::DeviceExt, *};
 
+fn plate_vertices(
+    data: &mut Vec<[f32; 9]>,
+    plate: &orca_plates::PartPlate,
+    bed: &[[f64; 2]],
+    artwork: Option<&crate::bed::Artwork>,
+) {
+    if let Some(art) = artwork
+        && let Some(mesh) = &art.mesh
+    {
+        // Bed3D::update_model_offset centers the model on the printable
+        // bounds. The origin can be anywhere, including the middle of the bed.
+        let [x, y, _] = plate.volume.bbox.center();
+        let mut offset = Vec3::new(x as f32, y as f32, -0.45);
+        if art.bbl
+            && let Some([a, b]) = bed.get(2)
+        {
+            offset -= Vec3::new(*a as f32 / 2., *b as f32 / 2., 0.);
+        }
+        for face in mesh.its().indices() {
+            for &v in face {
+                let p = Vec3::from(mesh.its().vertices()[v]) + offset;
+                data.push([p.x, p.y, p.z, 0.17, 0.19, 0.20, 0., 0., 0.]);
+            }
+        }
+    }
+    // Bed3D::update_bed_triangles uses the translated contour, including
+    // concave cutouts. Normalize the texture over the resulting triangles.
+    if plate.volume.polygon.points.len() < 3 {
+        return;
+    }
+    let outline = ExPolygon { contour: plate.volume.polygon.clone(), holes: vec![] };
+    let triangles = orca_geometry::triangulate_expolygons_2f(&[outline], false, plate.scale);
+    let Some(&first) = triangles.first() else { return };
+    let (mut min, mut max) = (first, first);
+    for p in &triangles {
+        for axis in 0..2 {
+            min[axis] = min[axis].min(p[axis]);
+            max[axis] = max[axis].max(p[axis]);
+        }
+    }
+    let (w, h) = (max[0] - min[0], max[1] - min[1]);
+    if w <= 0. || h <= 0. {
+        return;
+    }
+    for [x, y] in triangles {
+        let u = (x - min[0]) * w.recip();
+        let v = 1. - (y - min[1]) * h.recip();
+        data.push([x, y, -0.04, 0.23, 0.26, 0.27, 1., u, v]);
+    }
+}
+
+#[test]
+fn artwork_follows_the_printable_bounds_on_offset_plates() {
+    use orca_plates::{PartPlate, Shapes};
+    let triangle = IndexedTriangleSet::new(vec![[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]], vec![[0, 1, 2]]).unwrap();
+    let mut art = crate::bed::Artwork { mesh: Some(orca_mesh::TriangleMesh::new(triangle)), texture: None, bbl: false };
+    for (min, bbl, center) in
+        [([-130., -130.], false, [350., -310.]), ([-10., 20.], false, [470., -160.]), ([0., 0.], true, [350., -310.])]
+    {
+        let [a, b] = min;
+        let shape =
+            Shapes { bed: vec![[a, b], [a + 260., b], [a + 260., b + 260.], [a, b + 260.]], ..Shapes::default() };
+        let plate = PartPlate::new(1, [350., -310., 0.], [260., 260., 200.], &shape);
+        art.bbl = bbl;
+        let mut data = vec![];
+        plate_vertices(&mut data, &plate, &shape.bed, Some(&art));
+        assert_eq!(data[0][..2], center);
+        assert_eq!(data[3][7..], [0., 1.]);
+        assert_eq!(data[5][7..], [1., 0.]);
+    }
+}
+
 /// The most filaments that paint can name.
 const MAX_SLOTS: u8 = 32;
 
@@ -246,39 +318,7 @@ impl View {
             if bed_only && i != scene.current {
                 continue;
             }
-            let [x, y, _] = plate.origin;
-            let [w, h, _] = plate.size;
-            if let Some(art) = scene.artwork.as_ref()
-                && let Some(mesh) = &art.mesh
-            {
-                let mut offset = Vec3::new((x + w / 2.) as f32, (y + h / 2.) as f32, -0.45);
-                if art.bbl
-                    && let Some([a, b]) = bed.get(2)
-                {
-                    offset -= Vec3::new(*a as f32 / 2., *b as f32 / 2., 0.);
-                }
-                for face in mesh.its().indices() {
-                    for &v in face {
-                        let p = Vec3::from(mesh.its().vertices()[v]) + offset;
-                        data.push([p.x, p.y, p.z, 0.17, 0.19, 0.20, 0., 0., 0.]);
-                    }
-                }
-            }
-            for i in 2..bed.len() {
-                for [a, b] in [bed[0], bed[i - 1], bed[i]] {
-                    data.push([
-                        (x + a) as f32,
-                        (y + b) as f32,
-                        -0.04,
-                        0.23,
-                        0.26,
-                        0.27,
-                        1.,
-                        (a / w) as f32,
-                        1. - (b / h) as f32,
-                    ]);
-                }
-            }
+            plate_vertices(&mut data, plate, bed, scene.artwork.as_deref());
         }
         let plates = data.len() as u32;
         // What shows other parts behind it comes last.
@@ -559,4 +599,24 @@ impl CallbackTrait for Draw {
 #[cfg(test)]
 pub fn pick(scene: &Scene, m: Mat4, point: glam::Vec2) -> Option<usize> {
     crate::painting::hit(scene, m, point).map(|h| h.object)
+}
+
+#[test]
+fn bed_triangles_leave_the_notch_empty() {
+    use orca_plates::{PartPlate, Shapes};
+    let shape = Shapes {
+        bed: vec![[0., 0.], [100., 0.], [100., 100.], [75., 100.], [75., 25.], [25., 25.], [25., 100.], [0., 100.]],
+        ..Shapes::default()
+    };
+    let plate = PartPlate::new(0, [0.; 3], [100., 100., 200.], &shape);
+    let mut data = vec![];
+    plate_vertices(&mut data, &plate, &shape.bed, None);
+    let area: f32 = data
+        .chunks_exact(3)
+        .map(|t| {
+            let [a, b, c] = [t[0], t[1], t[2]];
+            ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() * 0.5
+        })
+        .sum();
+    assert_eq!(area, 6250.);
 }
