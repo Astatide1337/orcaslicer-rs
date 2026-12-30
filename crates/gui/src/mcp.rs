@@ -223,7 +223,20 @@ fn describe(d: &Document, generation: u64) -> Result<Json, String> {
 fn number(p: &Json, key: &str, default: f64) -> Result<f64, String> {
     p.get(key).map_or(Ok(default), |v| v.as_f64().ok_or_else(|| format!("{key} must be a number")))
 }
+fn string_param<'a>(p: &'a Json, key: &str, default: &'a str) -> Result<&'a str, String> {
+    let kind = match p.get(key) {
+        None => return Ok(default),
+        Some(Json::String(value)) => return Ok(value),
+        Some(Json::Bool(_)) => "boolean",
+        Some(Json::Number(_)) => "number",
+        Some(Json::Object(_)) => "object",
+        Some(Json::Array(_)) => "array",
+        Some(Json::Null) => "null",
+    };
+    Err(format!("[json.exception.type_error.302] type must be string, but is {kind}"))
+}
 fn body_operation(app: &mut App, method: &str, p: &Json) -> Result<Json, String> {
+    let fuse = method == "mirror" && string_param(p, "mode", "new")? == "add";
     let mut d = app.editor.design_doc()?;
     let bodies = d.recompute()?.len();
     if bodies == 0 {
@@ -237,11 +250,14 @@ fn body_operation(app: &mut App, method: &str, p: &Json) -> Result<Json, String>
     }
     let index = d.recipe.features.len();
     let feature = if method == "mirror" {
-        if p.get("mode").is_some_and(|v| v == "add") {
+        if fuse {
             return Err("Mirror boolean requires the solid kernel".into());
         }
         // McpControl::plane_from uses XY even though describe_tools lists XZ.
-        let mut pl = plane(p).unwrap_or_default();
+        let mut pl = match string_param(p, "plane", "XY")? {
+            "XZ" | "YZ" => plane(p)?,
+            _ => SketchPlane::default(),
+        };
         pl.origin = d.origin;
         Feature {
             kind: Kind::Mirror,
@@ -531,6 +547,13 @@ mod tests {
         assert_eq!(bodies[1]["bbox"]["min"], json!([-10., -10., -5.]));
         assert_eq!(bodies[2]["bbox"]["min"], json!([-40., 0., 0.]));
         assert_eq!(bodies[3]["bbox"]["min"], json!([-40., -20., 0.]));
+        for invalid in [json!({"plane":false,"keep_original":false}), json!({"mode":false,"keep_original":false})] {
+            assert_eq!(
+                call("mirror", invalid)["error"],
+                json!({"code":-32000,"message":"[json.exception.type_error.302] type must be string, but is boolean"})
+            );
+            assert_eq!(call("describe_scene", json!({})), scene);
+        }
         assert_eq!(call("mirror", json!({"body":4}))["error"]["code"], -32000);
         assert_eq!(call("describe_scene", json!({})), scene);
     }
