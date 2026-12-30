@@ -392,6 +392,8 @@ CAD controls, native association dialogs and all platform defaults are incomplet
 
 ### Preset dialogs (partial)
 
+On first launch, a confirmed colour import waits for the wizard to install a printer before adding filaments. Test with `ORCA_PRESET_RESOURCES=/path/to/release/resources cargo test -p orca-gui --lib first_launch_import` to include printer setup, exact colours and Undo. Without packaged profiles the test checks that the pending import survives confirmation.
+
 File imports and exports local profiles. Presets beside Setup Wizard creates
 printers, nozzles and filaments, compares settings, selects colours and maps
 an AMS report. Run `ORCA_GUI_PRESETS=1 python3 oracle/gui/flow.py OUTPUT`
