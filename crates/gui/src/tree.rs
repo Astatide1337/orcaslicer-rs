@@ -5,6 +5,7 @@ use orca_config::{DynamicConfig, Value};
 use orca_edit::ObjectEdit;
 use orca_model::{ModelObject, ModelVolumeType as Kind, ObjectId};
 use scene::Scene;
+pub(super) mod repair;
 pub(super) mod rows;
 use rows::Row;
 fn shape_size(name: &str, side: f64) -> [f64; 3] {
@@ -202,11 +203,12 @@ impl Scene {
                     }
                 }
             }
-            Action::Split(_) | Action::Repair => {
-                let op = match a {
-                    Action::Split(true) => ObjectEdit::SplitObjects { keep_paint },
-                    Action::Split(false) => ObjectEdit::SplitParts { volume: j, keep_paint },
-                    _ => ObjectEdit::Repair { volume: j, keep_paint },
+            Action::Repair => return Err("Repair must run on the edit worker".into()),
+            Action::Split(objects) => {
+                let op = if objects {
+                    ObjectEdit::SplitObjects { keep_paint }
+                } else {
+                    ObjectEdit::SplitParts { volume: j, keep_paint }
                 };
                 let result = orca_edit::edit_object(&self.model, i, op, |_, _| true)?;
                 if result.is_empty() {
@@ -397,6 +399,9 @@ impl Choices {
             Action::Assemble(false),
         );
         self.item(ui, cat.tr("Merge").into(), one && object_rules::can_merge(o.volumes.len()), Action::Assemble(true));
+        if count > 1 {
+            self.item(ui, cat.tr("Fix Model").into(), true, Action::Repair);
+        }
         if one {
             self.item(ui, cat.tr("Rename").into(), true, Action::Rename(None));
             self.part(ui, cat, scene, o, 0, false);
@@ -417,6 +422,7 @@ impl Choices {
             self.item(ui, cat.tr("Delete").into(), can_remove, Action::DeletePart);
         }
         if several {
+            self.item(ui, cat.tr("Fix Model").into(), true, Action::Repair);
             return;
         }
         ui.menu_button(cat.tr("Split"), |ui| {
@@ -436,7 +442,7 @@ impl Choices {
         });
         let single = part || o.volumes.len() == 1;
         self.item(ui, cat.tr("Replace 3D file").into(), single, Action::Replace);
-        self.item(ui, cat.tr("Fix Model").into(), single, Action::Repair);
+        self.item(ui, cat.tr("Fix Model").into(), true, Action::Repair);
         let len = v.mesh.indices().len();
         let simplify = if part { Action::Simplify((len / 2).max(4)) } else { Action::Command("simplify") };
         self.item(ui, cat.tr("Simplify Model").into(), single && len > 4, simplify);
@@ -537,6 +543,15 @@ impl App {
     pub(super) fn tree_dialog(&mut self, ctx: &Context, choice: Choices) {
         if let Some(Action::Command(id)) = choice.0 {
             self.action(id, ctx);
+            return;
+        }
+        if let Some(Action::Repair) = choice.0 {
+            if self.prepare.pending.is_none() {
+                match crate::edit_worker::Pending::repair(&self.editor, ctx, self.desktop.flag("keep_painting")) {
+                    Ok(task) => self.prepare.pending = Some(task),
+                    Err(e) => self.message = e,
+                }
+            }
             return;
         }
         if let Some(action) = choice.0 {
@@ -750,6 +765,45 @@ mod tests {
         let mut editor = Editor::default();
         editor.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"))?;
         Ok(editor)
+    }
+    #[test]
+    fn repair_object_changes_all_parts_in_one_undo_step() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        app.editor = cube()?;
+        let o = &mut app.editor.scene.model.objects[0];
+        let mesh = orca_mesh::its_make_cube(20., 20., 20.);
+        let open = orca_mesh::IndexedTriangleSet::new(mesh.vertices().to_vec(), mesh.indices()[..10].to_vec()).unwrap();
+        o.volumes.clear();
+        let v = o.add_volume(open.clone(), Kind::ModelPart);
+        assert!(v.supported_facets.set_triangle_from_string(0, "4"));
+        o.add_volume(open, Kind::NegativeVolume);
+        let ctx = Context::default();
+        let counts = |app: &App| {
+            app.editor.scene.model.objects[0].volumes.iter().map(|v| v.mesh.indices().len()).collect::<Vec<_>>()
+        };
+        let apply = |app: &mut App| {
+            let _ = ctx.run(Default::default(), |ctx| app.tree_dialog(ctx, Choices(Some(Action::Repair), None)));
+            let start = std::time::Instant::now();
+            while app.prepare.pending.is_some() {
+                let _ = ctx.run(Default::default(), |ctx| app.poll_edit(ctx));
+                assert!(start.elapsed().as_secs() < 10);
+            }
+        };
+        apply(&mut app);
+        assert_eq!(counts(&app), [12, 12]);
+        assert!(app.message.contains("Custom supports and color painting were removed"), "{}", app.message);
+        let revision = app.editor.revision;
+        apply(&mut app);
+        assert_eq!(app.editor.revision, revision);
+        assert!(app.message.contains("needed no repair"), "{}", app.message);
+        app.editor.command("undo")?;
+        assert_eq!(counts(&app), [10, 10]);
+        let id = app.editor.scene.model.objects[0].volumes[1].id;
+        app.editor.scene.choose(0, id, false);
+        apply(&mut app);
+        assert_eq!(counts(&app), [10, 12]);
+        Ok(())
     }
     fn reopen(e: &Editor) -> Result<Editor, String> {
         let dir = tempfile::tempdir().unwrap();
