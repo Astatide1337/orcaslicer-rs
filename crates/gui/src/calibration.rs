@@ -163,8 +163,15 @@ impl Dialog {
                         }
                     }
                 });
+                if c.bool("belt_printer") == Some(true) {
+                    ui.label(cat.tr("Test model"));
+                    for (index, name) in ["Standard", "Overhang"].into_iter().enumerate() {
+                        ui.radio_value(&mut p.test_model, index, cat.context("Test model", name));
+                    }
+                }
+                let unit = cat.tr("℃");
                 for (label, value) in [("Start temp: ", &mut p.start), ("End temp: ", &mut p.end)] {
-                    if field(ui, cat.tr(label), value, " ℃").lost_focus() {
+                    if field(ui, cat.tr(label), value, &format!(" {unit}")).lost_focus() {
                         let (n, msg) = dialog::temperature_field(*value as u32);
                         *value = n.into();
                         if msg.is_some() {
@@ -172,7 +179,7 @@ impl Dialog {
                         }
                     }
                 }
-                ui.label(format!("{}5 ℃", cat.tr("Temp step: ")));
+                ui.label(format!("{}5 {unit}", cat.tr("Temp step: ")));
                 scale_checkbox(ui, cat, p);
             }
             Retraction => range(ui, cat, p, ["Start retraction length: ", "End retraction length: ", "Step"], " mm"),
@@ -785,6 +792,41 @@ mod tests {
         assert_eq!(notice.text, "NOTE: High values may cause Layer shift (>20.000)");
         let result = d.project(&app, true).unwrap().unwrap();
         assert_eq!(result.params.end, 21.);
+    }
+
+    #[test]
+    fn belt_temperature_overhang_selects_the_engraved_tower() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new(root.path());
+        app.cat = Language::load(root.path(), "en").unwrap();
+        let ctx = Context::default();
+        let picker = |app: &mut App| {
+            app.command("calib_temperature", "", &ctx);
+            let _ = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
+            let output = ctx.run(Default::default(), |ctx| app.calibration_dialog(ctx));
+            output.shapes.into_iter().find_map(|s| match s.shape {
+                Shape::Text(t) if t.galley.text() == "Overhang" => Some(t.pos + vec2(4., 4.)),
+                _ => None,
+            })
+        };
+        assert!(picker(&mut app).is_none());
+        app.editor.scene.config.set("belt_printer", orca_config::Value::Bool(true)).unwrap();
+        let pos = picker(&mut app).expect("missing belt temperature model selector");
+        for pressed in [true, false] {
+            let events = vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE },
+            ];
+            let _ = ctx.run(RawInput { events, ..Default::default() }, |ctx| app.calibration_dialog(ctx));
+        }
+        let mut d = app.calibration.take().unwrap();
+        let project = d.project(&app, false).unwrap().unwrap();
+        assert_eq!(project.params.test_model, 1);
+        assert_eq!(project.model.objects.len(), 1);
+        let codes = &project.model.custom_gcode.gcodes;
+        assert_eq!(codes.len(), 8);
+        assert_eq!(codes[0].extra, "M104 S225 ; belt temp zone 225");
+        assert_eq!(codes[7].extra, "M104 S190 ; belt temp zone 190");
     }
 
     #[test]
