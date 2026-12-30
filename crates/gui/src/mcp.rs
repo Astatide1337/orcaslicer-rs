@@ -206,8 +206,10 @@ fn describe(d: &Document, generation: u64) -> Result<Json, String> {
         let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
         for v in &b.vertices {
             for j in 0..3 {
-                lo[j] = lo[j].min(v[j]);
-                hi[j] = hi[j].max(v[j]);
+                // McpControl::describe_scene uses the display TriangleMesh (Vec3f).
+                let coordinate = f64::from(v[j] as f32);
+                lo[j] = lo[j].min(coordinate);
+                hi[j] = hi[j].max(coordinate);
             }
         }
         let key = i as u32;
@@ -512,6 +514,18 @@ mod tests {
         assert_eq!(call("transform", json!({"axis_z":0,"angle":1e-12,"pivot_y":1e30}))["result"]["ok"], true);
         assert_eq!(&call("describe_scene", json!({}))["result"]["bodies"], bodies);
     }
+    #[test]
+    fn rotated_bounds_use_display_mesh_precision() {
+        let mut app = App::new(Path::new(""));
+        let mut call =
+            |m: &str, p: Json| dispatch(&mut app, json!({"method":m,"params":p,"id":1}).to_string().as_bytes());
+        assert_eq!(call("extrude", json!({"height":10,"distance":5}))["result"]["ok"], true);
+        assert_eq!(call("transform", json!({"dx":30,"dy":6}))["result"]["ok"], true);
+        assert_eq!(call("transform", json!({"angle":90,"pivot_x":30,"pivot_y":6,"dx":4}))["result"]["ok"], true);
+        let scene = call("describe_scene", json!({}));
+        assert_eq!(scene["result"]["bodies"][0]["bbox"], json!({"min":[29.,-4.,0.],"max":[39.,16.,5.]}));
+    }
+
     #[test]
     fn requests_are_atomic_and_generation_checked() {
         let mut app = App::new(Path::new(""));
