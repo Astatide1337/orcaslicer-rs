@@ -33,6 +33,16 @@ pub fn directory(data: &str) -> Option<PathBuf> {
     Some(base.join("OrcaSlicer"))
 }
 
+struct EditorLock(File);
+
+impl Drop for EditorLock {
+    fn drop(&mut self) {
+        // On Unix a forked child may still hold a duplicate until exec.
+        // Release the lock when the editor stops owning recovery and IPC.
+        let _ = self.0.unlock();
+    }
+}
+
 #[derive(Default)]
 pub struct Desktop {
     pub config: AppConfig,
@@ -46,7 +56,7 @@ pub struct Desktop {
     pub info: bool,
     pub tab: usize,
     pub dirty: bool,
-    owner: Option<File>,
+    owner: Option<EditorLock>,
     last_poll: Option<Instant>,
     changed: Option<Instant>,
     reslice: Option<Instant>,
@@ -84,7 +94,7 @@ impl Desktop {
             File::options().read(true).write(true).create(true).truncate(false).open(cache.join("editor.lock"))?;
         match lock.try_lock() {
             Ok(()) => {
-                self.owner = Some(lock);
+                self.owner = Some(EditorLock(lock));
                 let backup = cache.join("unsaved.3mf");
                 if backup.is_file() {
                     self.recovery = Some(backup.clone())
@@ -508,6 +518,24 @@ fn forwarded_project_waits_for_the_unsaved_work_decision() -> orca_presets::Resu
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn editor_lock_ends_with_owner_even_if_descriptor_was_duplicated() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut first = Desktop::default();
+    assert!(first.start(dir.path(), &[]).unwrap());
+    let duplicate = first.owner.as_ref().unwrap().0.try_clone().unwrap();
+    let mut second = Desktop::default();
+    assert!(second.start(dir.path(), &[]).unwrap());
+    assert!(second.owner.is_none());
+    drop(first);
+    let mut restarted = Desktop::default();
+    assert!(restarted.start(dir.path(), &[]).unwrap());
+    assert!(restarted.owner.is_some());
+    drop(duplicate);
+}
+
+#[cfg(test)]
 #[test]
 fn confirmed_close_retires_only_the_current_backup() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
