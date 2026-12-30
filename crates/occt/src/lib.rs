@@ -741,6 +741,9 @@ pub fn prism_wires(points: &[Point], lengths: &[usize], height: f64) -> Option<V
     if !(3..=4096).contains(&n) || !height.is_finite() || height <= 0. {
         return None;
     }
+    // The V domain runs from minus the extrusion depth to zero.
+    // DefaultRangeSplitter samples it even on a straight wall.
+    let height = height / axis_delta([0.; 2], [1., 0.], -height, 0.);
     let mut center = [0.; 2];
     let mut weight = 0.;
     let mut area = 0.;

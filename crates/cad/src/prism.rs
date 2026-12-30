@@ -65,16 +65,32 @@ impl Body {
         }
         [min.to_array(), max.to_array()]
     }
+    // Fused upright pads have an additional row of seam vertices after
+    // the two end rings. Subsequent features use only the end rings.
+    fn end_rings(&self) -> &[[f64; 3]] {
+        let n = self.vertices.len() / 3;
+        if n >= 3
+            && n * 3 == self.vertices.len()
+            && (0..n).all(|i| {
+                let [a, b, c] = [i, i + n, i + 2 * n].map(|j| self.vertices[j]);
+                a[..2] == b[..2] && a[..2] == c[..2] && a[2] < c[2] && c[2] < b[2]
+            })
+        {
+            &self.vertices[..2 * n]
+        } else {
+            &self.vertices
+        }
+    }
     pub(crate) fn dress(&self, f: &Feature) -> Result<Self> {
         let mut ids = f.dressup_edges.clone();
         ids.sort_unstable();
         let all =
             f.kind == CadFeatureType::Fillet && ids.is_empty() && f.dressup_edge < 0 && f.face_group == FaceGroup::All;
-        if (!all && ids != [0, 1, 4, 7]) || self.vertices.len() != 8 {
+        if (!all && ids != [0, 1, 4, 7]) || self.end_rings().len() != 8 {
             return Err("Pick all four vertical edges of a rectangular extrusion");
         }
         let [[x, y, lo], [u, v, hi]] = self.bounds();
-        for p in &self.vertices {
+        for p in self.end_rings() {
             if ![x, u].contains(&p[0]) || ![y, v].contains(&p[1]) || ![lo, hi].contains(&p[2]) {
                 return Err("Expected an axis-aligned box");
             }
@@ -106,7 +122,7 @@ impl Body {
         {
             return Err("Expected hole normal to XY, entering at the base");
         }
-        let n = self.vertices.len() / 2;
+        let n = self.end_rings().len() / 2;
         let mut ring = Vec::new();
         for i in 0..n {
             let [x, y, z] = self.vertices[i];

@@ -45,6 +45,51 @@ impl PolygonProfile {
         // A convex section can still use the fan if the OCCT mesh is unavailable.
         Ok(triangles)
     }
+    // SketchEngine fuses two prisms. Visit the resulting faces in
+    // breadth-first adjacency order, starting at the first upper wall.
+    // The sketch caps disappear but the wall seam remains.
+    fn fused_triangles(&self, ring: &[V], up: f64, down: f64) -> Result<Vec<[u32; 3]>> {
+        let upper = self.blind_triangles(ring, up.abs())?;
+        let lower = self.blind_triangles(ring, down.abs())?;
+        if upper.is_empty() || lower.is_empty() {
+            return Ok(Vec::new());
+        }
+        let n = ring.len();
+        let mut queue = std::collections::VecDeque::from([(0, 0)]);
+        let mut seen = vec![[false; 2]; n + 1];
+        let mut out = Vec::with_capacity(6 * n - 4);
+        while let Some((wall, side)) = queue.pop_front() {
+            if std::mem::replace(&mut seen[wall][side], true) {
+                continue;
+            }
+            let faces = if side == 0 { &upper } else { &lower };
+            let part = if wall == n {
+                queue.extend((0..n).map(|i| (i, side)));
+                &faces[3 * n - 2..]
+            } else {
+                queue.extend([((wall + n - 1) % n, side), ((wall + 1) % n, side), (wall, 1 - side), (n, side)]);
+                &faces[2 * wall..2 * wall + 2]
+            };
+            for face in part {
+                let mut f = face.map(|index| {
+                    let i = index as usize;
+                    let layer = if i < n {
+                        2
+                    } else if (side == 0) == (up > 0.) {
+                        1
+                    } else {
+                        0
+                    };
+                    (layer * n + i % n) as u32
+                });
+                if side == 1 {
+                    f.swap(1, 2);
+                }
+                out.push(f);
+            }
+        }
+        Ok(out)
+    }
 }
 
 impl Section {
@@ -147,9 +192,8 @@ impl Body {
             return Ok(body);
         }
         let p = Section::from(sk)?;
-        let blind = op.kind == CadFeatureType::Extrude && op.extrude_end == ExtrudeEnd::Blind;
-        if !blind && p.polygon.as_ref().is_some_and(|p| !p.convex) {
-            return Err("Concave profiles require a blind extrusion");
+        if op.kind != CadFeatureType::Extrude && p.polygon.as_ref().is_some_and(|p| !p.convex) {
+            return Err("Concave profiles require extrusion");
         }
         let plane = &sk.plane;
         let [origin, u, v, w] = [plane.origin, plane.x_axis, plane.y_axis, plane.normal].map(W::from);
@@ -178,6 +222,8 @@ impl Body {
             let (a, b) = match op.extrude_end {
                 ExtrudeEnd::Blind => (0., if op.flip { -d } else { d }),
                 ExtrudeEnd::Symmetric => (-d / 2., d / 2.),
+                ExtrudeEnd::TwoSided if op.distance2.abs() < 1e-9 => (0., d.abs()),
+                ExtrudeEnd::TwoSided if d.abs() < 1e-9 => (-op.distance2.abs(), 0.),
                 ExtrudeEnd::TwoSided => (-op.distance2.abs(), d.abs()),
                 ExtrudeEnd::ThroughAll => (-50000., 50000.),
                 _ => return Err("Unsupported extrusion end condition"),
@@ -189,8 +235,15 @@ impl Body {
                 layer(&|q| q.x * u + q.y * v + h * w)
             }
             result.volume = p.area * (b - a).abs();
-            if blind && let Some(polygon) = &p.polygon {
-                result.triangles = polygon.blind_triangles(&p.ring, b)?;
+            if let Some(polygon) = &p.polygon {
+                if a == 0. || b == 0. {
+                    result.triangles = polygon.blind_triangles(&p.ring, a + b)?;
+                } else {
+                    result.triangles = polygon.fused_triangles(&p.ring, b, a)?;
+                    if !result.triangles.is_empty() {
+                        layer(&|q| q.x * u + q.y * v);
+                    }
+                }
             }
         } else {
             if op.revolve_axis_entity >= 0 || !matches!(op.revolve_axis, 0 | 1) {

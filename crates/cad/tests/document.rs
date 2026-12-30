@@ -754,3 +754,67 @@ fn invalid_pad_cannot_leave_open_walls() {
         assert!(solid(sk, Feature { kind: CadFeatureType::Extrude, ..Default::default() }).recompute().is_err());
     }
 }
+
+#[test]
+fn two_sided_pads_share_the_sketch_plane() {
+    let ring = vec![[0., 0.], [12., 0.], [12., 3.], [4., 3.], [4., 10.], [0., 10.]];
+    for (end, lo, hi) in [(ExtrudeEnd::Symmetric, -2.5, 2.5), (ExtrudeEnd::TwoSided, -3., 5.)] {
+        let sk = Feature { profile: SketchProfile { points: ring.clone(), closed: true }, ..Default::default() };
+        let d = solid(
+            sk,
+            Feature {
+                kind: CadFeatureType::Extrude,
+                extrude_end: end,
+                distance: 5.,
+                distance2: 3.,
+                ..Default::default()
+            },
+        );
+        let body = &d.recompute().unwrap()[0];
+        check_mesh(body);
+        assert_eq!(body.triangles.len(), 32);
+        assert_eq!(body.volume, 64. * (hi - lo));
+        assert_eq!(body.triangles[0].map(|i| body.vertices[i as usize]), [[12., 0., 0.], [0., 0., hi], [0., 0., 0.]]);
+        assert_eq!(body.triangles[6].map(|i| body.vertices[i as usize]), [[12., 0., 0.], [0., 0., 0.], [0., 0., lo]]);
+    }
+}
+
+#[test]
+fn fused_pad_end_rings_are_available_to_following_features() {
+    for feature in [
+        Feature { kind: CadFeatureType::Hole, hole_diameter: 3., ..Default::default() },
+        Feature { kind: CadFeatureType::Fillet, dressup_size: 1., ..Default::default() },
+    ] {
+        let mut doc = solid(
+            Feature::default(),
+            Feature {
+                kind: CadFeatureType::Extrude,
+                extrude_end: ExtrudeEnd::Symmetric,
+                distance: 10.,
+                ..Default::default()
+            },
+        );
+        doc.recipe.features.push(feature);
+        let body = &doc.recompute().unwrap()[0];
+        assert_eq!(body.bounds(), [[-10., -10., -5.], [10., 10., 5.]]);
+        assert!(body.volume < 4000.);
+        check_mesh(body);
+    }
+}
+
+#[test]
+fn wall_height_sampling_selects_the_reference_diagonal() {
+    let points = vec![[10., 62.], [10., 23.], [50., 23.], [50., 0.], [0., 0.], [0., 62.]];
+    let doc = solid(
+        Feature { profile: SketchProfile { points, closed: true }, ..Default::default() },
+        Feature {
+            kind: CadFeatureType::Extrude,
+            extrude_end: ExtrudeEnd::TwoSided,
+            distance: 5.,
+            distance2: 3.,
+            ..Default::default()
+        },
+    );
+    let body = &doc.recompute().unwrap()[0];
+    assert_eq!(body.triangles[14].map(|i| body.vertices[i as usize]), [[10., 62., -3.], [0., 62., -3.], [0., 62., 0.]]);
+}
