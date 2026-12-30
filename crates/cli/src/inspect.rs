@@ -180,19 +180,16 @@ fn plane(normal: Vec3d, mut points: Vec<Vec3d>, instance: Transformation) -> Opt
     Some(Plane { normal, center, area })
 }
 
-pub type Hulls =
-    std::collections::HashMap<String, std::result::Result<IndexedTriangleSet, orca_mesh::HullMergeRequired>>;
-
-fn planes(o: &ModelObject, instance: Transformation, hulls: &Hulls) -> Result<Vec<Plane>> {
+fn planes(o: &ModelObject, instance: Transformation) -> Result<Vec<Plane>> {
     let hull = |m: &IndexedTriangleSet| {
         its_convex_hull(m.vertices()).map_err(|_| unported("Merging complex convex hull facets"))
     };
     let mut parts = IndexedTriangleSet::default();
     for v in o.volumes.iter().filter(|v| v.is_model_part()) {
-        let mut part = match hulls.get(&v.source.input_file) {
-            Some(h) => h.clone().map_err(|_| unported("Merging complex convex hull facets"))?,
-            None => hull(&v.mesh)?,
-        };
+        let mut part = v
+            .convex_hull()
+            .map(std::sync::Arc::unwrap_or_clone)
+            .map_err(|_| unported("Merging complex convex hull facets"))?;
         part.transform(v.transform, false);
         parts.merge(&part);
     }
@@ -241,13 +238,13 @@ fn planes(o: &ModelObject, instance: Transformation, hulls: &Hulls) -> Result<Ve
     faces.reverse();
     Ok(faces)
 }
-pub fn mesh(model: &Model, sources: &[String], hulls: &Hulls) -> Result<Value> {
+pub fn mesh(model: &Model, sources: &[String]) -> Result<Value> {
     let mut objects = vec![];
     for o in &model.objects {
         let count = o.facets_count();
         let mut obj = json!({"name":o.name,"triangle_count":count,"instance_count":o.instances.len(),"bbox_object":bbox(o.raw_mesh_bounding_box())});
         if let Some(inst) = o.instances.first() {
-            let faces = planes(o, inst.matrix(true), hulls)?;
+            let faces = planes(o, inst.matrix(true))?;
             obj["bbox_world"] = bbox(o.instance_bounding_box(inst, false));
             obj["instance_offset"] = json!(inst.transform.offset());
             obj["plane_count"] = json!(faces.len());
@@ -306,7 +303,7 @@ fn faces_of_a_turned_box() {
         object.instances[0].transform.set_rotation_axis(orca_geometry::Axis::Z, angle);
     }
     let turned = object.instances[0].matrix(true);
-    let faces = planes(object, turned, &Hulls::default()).unwrap();
+    let faces = planes(object, turned).unwrap();
     assert_eq!(faces[0].center, [-7.364822524117658e-16, 5.848599474061575e-17, -2.5]);
     assert_eq!(faces[2].center, [3.420201301574707, -9.396925926208496, 5.207072433511076e-16]);
     assert_eq!(faces[3].center, [-9.396925926208496, -3.420201301574707, -1.753117685138573e-16]);

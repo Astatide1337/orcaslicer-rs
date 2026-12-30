@@ -1,6 +1,5 @@
 //! Input files and the transformations of the command line.
 
-use crate::inspect::Hulls;
 use crate::project::Source;
 use crate::report::{
     DATA_FILE_ERROR, FILE_NOT_FOUND, INVALID_PARAMS, Result, SCALE_TO_FIT_ERROR, UNSUPPORTED_OPERATION, unported,
@@ -17,7 +16,7 @@ use std::path::Path;
 /// `MAX_CLONEABLE_SIZE`
 const MAX_CLONES: i32 = 512;
 
-fn read(file: &str, hulls: Option<&mut Hulls>) -> std::result::Result<Model, String> {
+fn read(file: &str) -> std::result::Result<Model, String> {
     let lower = file.to_ascii_lowercase();
     let path = Path::new(file);
     let mut model = Model::default();
@@ -47,19 +46,7 @@ fn read(file: &str, hulls: Option<&mut Hulls>) -> std::result::Result<Model, Str
         "obj" => orca_mesh::obj::load_obj(path).map_err(|_| failed)?.0,
         _ => return Err("Unknown file format: input file must have .stl, .obj, or .amf(.xml) extension.".into()),
     };
-    // The reference takes the hull before centering, which rounds the vertices to float again.
-    let hull = hulls.map(|map| (map, orca_mesh::its_convex_hull(mesh.its().vertices())));
     orca_project::add_imported_mesh(&mut model, path, None, mesh).map_err(|_| failed)?;
-    if let Some((map, hull)) = hull {
-        let shift = model.objects[0].volumes[0].source.mesh_offset;
-        map.insert(
-            file.to_owned(),
-            hull.map(|mut h| {
-                h.translate(shift.map(|x| -(x as f32)));
-                h
-            }),
-        );
-    }
     if model.objects.is_empty() {
         return Err("The supplied file couldn't be read because it's empty.".into());
     }
@@ -74,7 +61,7 @@ fn add_default_instances(model: &mut Model) {
 }
 
 /// The files in the order given and what the first one says if it is a project.
-pub fn load(run: &mut Run, mut hulls: Option<&mut Hulls>) -> Result<(Vec<Model>, Source)> {
+pub fn load(run: &mut Run) -> Result<(Vec<Model>, Source)> {
     if !run.text("load_assemble_list").is_empty() {
         return crate::assembly::load(run);
     }
@@ -103,7 +90,7 @@ pub fn load(run: &mut Run, mut hulls: Option<&mut Hulls>) -> Result<(Vec<Model>,
             }
             model
         } else {
-            read(file, hulls.as_deref_mut()).map_err(|e| {
+            read(file).map_err(|e| {
                 eprintln!("{file}: {e}");
                 DATA_FILE_ERROR
             })?
@@ -259,13 +246,12 @@ pub fn transform(
                 return Err(Stop::Quiet(INVALID_PARAMS));
             }
             "ground_largest_face" | "repair" if !run.flag(key) => {}
-            "convert_unit"
-            | "copy"
-            | "split"
-            | "repair"
-            | "ground_largest_face"
-            | "ground_face_normal"
-            | "ground_face_point" => {
+            "convert_unit" => {
+                if let Some(model) = models {
+                    model.convert_small_units();
+                }
+            }
+            "copy" | "split" | "repair" | "ground_largest_face" | "ground_face_normal" | "ground_face_point" => {
                 return Err(unported(&format!("--{}", key.replace('_', "-"))).into());
             }
             _ => {

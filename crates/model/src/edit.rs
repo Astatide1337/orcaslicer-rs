@@ -1,5 +1,5 @@
 //! ModelObject::split and ModelObject::convert_units.
-use crate::{ModelObject, ModelVolume, ObjectId, Source};
+use crate::{Model, ModelObject, ModelVolume, ObjectId, Source};
 use orca_config::ConfigError;
 use orca_mesh::TriangleMesh;
 use std::sync::Arc;
@@ -200,4 +200,135 @@ impl ModelObject {
         self.volumes.splice(index..=index, parts);
         Ok(count)
     }
+}
+
+impl Model {
+    /// CLI convert_unit chooses metres before inches for the entire model,
+    /// then scales only volumes belonging to objects below that threshold.
+    pub fn convert_small_units(&mut self) {
+        const METRES: f64 = 0.008;
+        const INCHES: f64 = 8.;
+        let sizes: Vec<_> = self.objects.iter().map(ModelObject::stl_volume).collect();
+        let (threshold, conversion) = if sizes.iter().any(|&v| v < METRES) {
+            (METRES, ConversionType::FromMeter)
+        } else if self.objects.iter().zip(&sizes).any(|(o, &v)| {
+            v < INCHES
+                && o.cut_id.as_ref().is_none_or(|cut| {
+                    cut.id == 0
+                        || !self
+                            .objects
+                            .iter()
+                            .zip(&sizes)
+                            .any(|(other, &size)| other.cut_id.as_ref() == Some(cut) && size >= INCHES)
+                })
+        }) {
+            (INCHES, ConversionType::FromInch)
+        } else {
+            return;
+        };
+        let factor = conversion.factor();
+        // The original scales shared geometry in place, then checks the
+        // next object's *current* volume. Keep sharing within this model
+        // without touching earlier snapshots that hold the same Arc.
+        let mut aliases = std::collections::HashMap::new();
+        for (i, object) in self.objects.iter().enumerate() {
+            for (j, part) in object.volumes.iter().enumerate() {
+                aliases.entry(Arc::as_ptr(&part.mesh)).or_insert_with(Vec::new).push((i, j));
+            }
+        }
+        for i in 0..self.objects.len() {
+            if self.objects[i].stl_volume() >= threshold {
+                continue;
+            }
+            for j in 0..self.objects[i].volumes.len() {
+                let part = &mut self.objects[i].volumes[j];
+                let shared = aliases.remove(&Arc::as_ptr(&part.mesh)).unwrap();
+                part.transform.set_offset(part.transform.offset().map(|v| v * f64::from(factor)));
+                if conversion == ConversionType::FromMeter {
+                    part.source.from_meters = true;
+                } else {
+                    part.source.from_inches = true;
+                }
+                let hull = part.convex_hull().ok().map(|h| {
+                    let mut hull = TriangleMesh::new(Arc::unwrap_or_clone(h));
+                    hull.scale([factor; 3]);
+                    Arc::new(hull.into_its())
+                });
+                let its = Arc::unwrap_or_clone(std::mem::take(&mut part.mesh));
+                let mut mesh = match part.loaded_stats {
+                    Some(stats) => TriangleMesh::with_stats(its, stats),
+                    None => TriangleMesh::new(its),
+                };
+                mesh.scale([factor; 3]);
+                let stats = *mesh.stats();
+                let mesh = Arc::new(mesh.into_its());
+                let cache = crate::HullCache::default();
+                cache.set(&mesh, hull);
+                for &(object, volume) in &shared {
+                    let v = &mut self.objects[object].volumes[volume];
+                    v.mesh = mesh.clone();
+                    v.loaded_stats = Some(stats);
+                    v.hull = cache.clone();
+                }
+                aliases.insert(Arc::as_ptr(&mesh), shared);
+            }
+        }
+    }
+}
+
+impl ModelObject {
+    /// ModelObject::get_object_stl_stats accumulates in float and uses
+    /// only the first instance, with the volume transform on the left.
+    fn stl_volume(&self) -> f64 {
+        let mut sum = 0_f32;
+        for part in self.volumes.iter().filter(|v| v.is_model_part()) {
+            let transform = self.instances.first().map_or(part.transform, |i| part.transform.compose(i.matrix(false)));
+            let volume = part.loaded_stats.map_or_else(|| part.mesh.volume(), |s| s.volume);
+            sum = (f64::from(sum) + f64::from(volume) * orca_mesh::determinant(transform).abs()) as f32;
+        }
+        f64::from(sum)
+    }
+}
+
+#[test]
+fn small_unit_conversion_uses_one_threshold_per_model() {
+    let mut model = Model::default();
+    for side in [0.02, 1., 2.] {
+        model.add_object().add_volume(orca_mesh::its_make_cube(side, side, side), crate::ModelVolumeType::ModelPart);
+    }
+    let original = model.clone();
+    model.convert_small_units();
+    assert!(model.objects[0].volumes[0].source.from_meters);
+    assert_eq!(model.objects[0].volumes[0].mesh.bounds().1[0], 10.);
+    assert!(!model.objects[1].volumes[0].source.from_inches);
+    assert_eq!(original.objects[0].volumes[0].mesh.bounds().1[0], 0.01);
+    model.objects.remove(0);
+    let cut = crate::CutId { id: 1, check_sum: 2, connectors_cnt: 3 };
+    for object in &mut model.objects {
+        object.cut_id = Some(cut.clone());
+    }
+    model.convert_small_units();
+    assert!(!model.objects[0].volumes[0].source.from_inches);
+    model.objects[0].cut_id = None;
+    model.convert_small_units();
+    assert!(model.objects[0].volumes[0].source.from_inches);
+    assert_eq!(model.objects[0].volumes[0].mesh.bounds().1[0], 12.7);
+    assert!(!model.objects[1].volumes[0].source.from_inches);
+}
+
+#[test]
+fn unit_conversion_rechecks_the_shared_mesh_before_scaling_clone_offsets() {
+    let mut model = Model::default();
+    model.add_object().add_volume(orca_mesh::its_make_cube(0.02, 0.02, 0.02), crate::ModelVolumeType::ModelPart);
+    let original = model.clone();
+    model.objects.push(model.objects[0].duplicate());
+    model.convert_small_units();
+    let first = &model.objects[0].volumes[0];
+    let second = &model.objects[1].volumes[0];
+    assert_eq!(second.transform.offset(), original.objects[0].volumes[0].transform.offset());
+    assert!(first.source.from_meters && !second.source.from_meters);
+    assert!(Arc::ptr_eq(&first.mesh, &second.mesh));
+    assert_eq!(second.mesh.bounds().1[0], 10.);
+    assert_eq!(second.convex_hull().unwrap().bounds().1[0], 10.);
+    assert_eq!(original.objects[0].volumes[0].mesh.bounds().1[0], 0.01);
 }
