@@ -80,6 +80,14 @@ fn resolve(root: &Path, requested: &Path) -> Option<PathBuf> {
     Some(current)
 }
 
+// OBJ.cpp resolves map_Kd components directly. Only Assimp imports
+// decode percent escapes and retry an unresolved basename.
+pub(super) fn obj_texture(root: &Path, name: &str) -> Option<PathBuf> {
+    let requested = name.replace('\\', "/");
+    let local = local_path(root, Path::new(&requested))?;
+    resolve(root, local).filter(|p| p.is_file())
+}
+
 pub(super) fn texture(path: &Path, uri: &str, budget: &mut usize) -> Result<Vec<u8>> {
     let raw = if uri.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("file://")) {
         let rest = &uri[7..];
