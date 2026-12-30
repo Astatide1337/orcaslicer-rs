@@ -1710,7 +1710,7 @@ tests/libslic3r/test_3mf.cpp	2780	partial	crates/project	crates/project/src/bbs/
 tests/libslic3r/test_aabbindirect.cpp	65	ported	orca-mesh	crates/mesh/tests/upstream_aabbindirect.rs: the box scenario
 tests/libslic3r/test_adaptive_infill_field.cpp	292	ported	orca-fill	crates/fill/tests/upstream_adaptive_infill_field.rs (11 scenarios) and stepped shells in crates/fill/src/adaptive_tpms.rs: all 12
 tests/libslic3r/test_amf.cpp	122	ported	orca-project	crates/project/tests/upstream_amf.rs: all 3 scenarios; fixed untyped metadata and internal entities
-tests/libslic3r/test_appconfig.cpp	349	todo		
+tests/libslic3r/test_appconfig.cpp	349	partial	orca-presets	crates/presets/tests/upstream_appconfig.rs and app.rs windows_backup_recovery cover the load/save scenarios. No Rust counterpart: skipped network versions, clear_local_machine_access_code, typed bool/speed-dial getters, peek_bool, stealth release on cloud sign-in
 tests/libslic3r/test_arachne_walls.cpp	536	ported	crates/arachne,crates/perimeters	crates/arachne/tests/upstream_walls.rs, crates/arachne/src/graph/segments.rs:interpolation_tolerates_a_thicker_side_with_fewer_insets, crates/perimeters/tests/upstream_fuzzy_width.rs; all scenarios
 tests/libslic3r/test_arrange.cpp	1175	todo		
 tests/libslic3r/test_assemble_list.cpp	272	ported	crates/project	crates/project/src/assemble.rs:upstream; all scenarios
