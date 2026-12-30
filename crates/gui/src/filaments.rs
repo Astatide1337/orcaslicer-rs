@@ -41,10 +41,14 @@ pub fn resize(b: &mut PresetBundle, add: bool) -> Result<()> {
     Ok(())
 }
 
+pub fn physical_end(b: &PresetBundle) -> usize {
+    (0..b.filament_names.len()).rfind(|&i| !b.is_mixed_filament(i)).map_or(0, |i| i + 1)
+}
+
 /// Add physical material before virtual slots so C++ project indices stay valid.
 pub fn insert_physical(b: &mut PresetBundle, color: String, preset: Option<&str>) -> Result<usize> {
     let n = b.filament_names.len();
-    let at = (0..n).rfind(|&i| !b.is_mixed_filament(i)).map_or(0, |i| i + 1);
+    let at = physical_end(b);
     resize(b, true)?;
     if let Some(preset) = preset {
         b.filament_names[n] = preset.into();
@@ -357,7 +361,7 @@ fn remove_slot(b: &mut PresetBundle, slot: usize) -> Result<()> {
 }
 
 /// Tool changes at layers follow their filament. Those of a deleted one go (`on_filaments_delete`).
-fn move_tool_changes(
+pub(super) fn move_tool_changes(
     model: &mut orca_model::Model,
     deleted: Option<usize>,
     moves: &std::collections::BTreeMap<usize, usize>,
@@ -380,7 +384,7 @@ impl App {
         let previous = b.project_config.clone();
         let edited = b.filaments.edited.clone();
         let names = b.filament_names.clone();
-        let at = (0..names.len()).rfind(|&i| !b.is_mixed_filament(i)).map_or(0, |i| i + 1);
+        let at = physical_end(b);
         let physical = mixed_dialog::materials(b).len();
         let result = (|| -> Result<()> {
             edit(b)?;

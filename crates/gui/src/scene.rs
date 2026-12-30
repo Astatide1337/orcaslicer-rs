@@ -727,7 +727,7 @@ impl Editor {
     #[cfg(test)]
     pub fn load_many(&mut self, paths: &[std::path::PathBuf], multipart: bool, auto: bool) -> Result<(), String> {
         let paint = crate::import::Batch::new(paths.to_vec(), multipart, auto).map_err(|e| e.to_string())?.decode()?;
-        self.insert_models(paint.model, multipart, auto, None)
+        self.insert_models(paint.model, multipart, auto, None, &BTreeMap::new())
     }
     pub fn insert_models(
         &mut self,
@@ -735,13 +735,21 @@ impl Editor {
         multipart: bool,
         auto: bool,
         config: Option<DynamicConfig>,
+        moves: &BTreeMap<usize, usize>,
     ) -> Result<(), String> {
+        let remap = |model: &mut Model| {
+            publish::remap_filaments(model, moves);
+            crate::filaments::move_tool_changes(model, None, moves);
+        };
         self.edit(|s| {
             if s.calibration.is_some() {
                 return Err("Start a new project before importing into a calibration print".into());
             }
             if let Some(c) = config {
                 s.config = c;
+            }
+            if !moves.is_empty() {
+                remap(&mut s.model);
             }
             let first = s.model.objects.len();
             for (id, material) in model.materials {
@@ -773,7 +781,17 @@ impl Editor {
             }
             s.selected = (first..s.model.objects.len()).collect();
             Ok(())
-        })
+        })?;
+        // Undo retains global filament settings. Update snapshots only after
+        // a successful insertion so a failed import leaves them untouched.
+        if !moves.is_empty() {
+            for scene in &mut self.past {
+                remap(&mut scene.model);
+            }
+            publish::remap_objects(&mut self.clipboard, moves);
+            publish::remap_objects(self.part_clipboard.as_mut_slice(), moves);
+        }
+        Ok(())
     }
     pub fn clear_history(&mut self) {
         self.past.clear();
