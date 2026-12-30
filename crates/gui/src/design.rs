@@ -4,7 +4,7 @@ use super::*;
 mod arrow;
 mod planes;
 mod tools;
-use orca_cad::{Body, CadFeatureType as Kind, Document, EntityType, Feature, SketchEntity, SketchShape};
+use orca_cad::{Body, CadFeatureType as Kind, Document, EntityType, ExtrudeEnd, Feature, SketchEntity, SketchShape};
 pub const RECIPE: &str = "Metadata/orca_cad.bin";
 #[derive(Default)]
 pub struct Design {
@@ -21,6 +21,15 @@ pub struct Design {
     selected_body: Option<usize>,
     body_visible: Vec<bool>,
 }
+fn body_operation(d: &mut Document, i: usize) -> Option<&mut Feature> {
+    d.recipe
+        .features
+        .iter_mut()
+        .filter(|f| f.adds_body())
+        .nth(i)
+        .filter(|f| matches!(f.kind, Kind::Extrude | Kind::Revolve))
+}
+
 impl Design {
     pub(super) fn reset_body_view(&mut self) {
         self.body_visible.clear();
@@ -295,7 +304,7 @@ impl App {
             }
             ui.separator();
             let distance = self.design.distance.get_or_insert(10.);
-            ui.add(DragValue::new(distance).range(0.01..=10000.).speed(0.1).suffix(" mm"));
+            ui.add(DragValue::new(distance).range(-1000.0..=1000.).speed(0.1).suffix(" mm"));
             let dist = *distance;
             for (name, kind) in [("Extrude", Kind::Extrude), ("Revolve", Kind::Revolve)] {
                 if ui.add_enabled(source.is_some(), Button::new(self.tr(name))).clicked() {
@@ -304,6 +313,7 @@ impl App {
                         kind,
                         sketch_ref: source.unwrap() as i32,
                         distance: dist,
+                        distance2: if kind == Kind::Extrude { 5. } else { 0. },
                         ..Default::default()
                     });
                     changed = true;
@@ -388,7 +398,15 @@ impl App {
                 {
                     ui.label(self.tr("Radius"));
                     let mut radius = sk.entities[0].radius;
-                    if ui.add(DragValue::new(&mut radius).range(0.01..=10000.).suffix(" mm")).changed() {
+                    if ui
+                        .add(
+                            DragValue::new(&mut radius)
+                                .range(0.01..=10000.)
+                                .clamp_existing_to_range(false)
+                                .suffix(" mm"),
+                        )
+                        .changed()
+                    {
                         sk.radius = radius;
                         sk.entities[0].radius = radius;
                         changed = true;
@@ -406,8 +424,15 @@ impl App {
                     for (label, value) in [("Width", &mut w), ("Height", &mut h)] {
                         ui.horizontal(|ui| {
                             ui.label(self.tr(label));
-                            changed |=
-                                ui.add(DragValue::new(value).range(0.01..=10000.).speed(0.1).suffix(" mm")).changed();
+                            changed |= ui
+                                .add(
+                                    DragValue::new(value)
+                                        .range(0.01..=10000.)
+                                        .clamp_existing_to_range(false)
+                                        .speed(0.1)
+                                        .suffix(" mm"),
+                                )
+                                .changed();
                         });
                     }
                     if changed {
@@ -419,28 +444,76 @@ impl App {
                 }
             }
             if let Some(i) = body_index
-                && let Some(op) = d
-                    .recipe
-                    .features
-                    .iter_mut()
-                    .filter(|f| f.enabled && matches!(f.kind, Kind::Extrude | Kind::Revolve))
-                    .nth(i)
+                && let Some(op) = body_operation(&mut d, i)
             {
                 ui.horizontal(|ui| {
                     let key = if op.kind == Kind::Extrude { "distance" } else { "revolve_angle" };
                     if let Some(expr) = op.expr.get(key) {
                         ui.label(format!("{key} = {expr}"));
                     } else if op.kind == Kind::Extrude {
-                        ui.label(self.tr("Distance"));
+                        ui.label(self.tr("Extrude dist"));
                         changed |= ui
-                            .add(DragValue::new(&mut op.distance).range(0.01..=10000.).speed(0.1).suffix(" mm"))
+                            .add(
+                                DragValue::new(&mut op.distance)
+                                    .range(-1000.0..=1000.)
+                                    .clamp_existing_to_range(false)
+                                    .speed(0.1)
+                                    .suffix(" mm"),
+                            )
                             .changed();
                     } else {
                         ui.label(self.tr("Angle"));
-                        changed |=
-                            ui.add(DragValue::new(&mut op.revolve_angle).range(0.01..=360.).suffix("°")).changed();
+                        changed |= ui
+                            .add(
+                                DragValue::new(&mut op.revolve_angle)
+                                    .range(0.01..=360.)
+                                    .clamp_existing_to_range(false)
+                                    .suffix("°"),
+                            )
+                            .changed();
                     }
                 });
+                if op.kind == Kind::Extrude {
+                    let ends = [
+                        (ExtrudeEnd::Blind, "Blind"),
+                        (ExtrudeEnd::Symmetric, "Symmetric"),
+                        (ExtrudeEnd::TwoSided, "Two-sided"),
+                        (ExtrudeEnd::ThroughAll, "Through all"),
+                        (ExtrudeEnd::UpToFace, "Up to face"),
+                        (ExtrudeEnd::UpToVertex, "Up to vertex"),
+                    ];
+                    ui.horizontal(|ui| {
+                        ui.label(self.tr("End"));
+                        ComboBox::from_id_salt(("extrude_end", i))
+                            .selected_text(self.tr(ends[op.extrude_end as usize].1))
+                            .show_ui(ui, |ui| {
+                                for (end, name) in ends {
+                                    // Target selection needs solid face and vertex picking.
+                                    let supported = !matches!(end, ExtrudeEnd::UpToFace | ExtrudeEnd::UpToVertex);
+                                    ui.add_enabled_ui(supported, |ui| {
+                                        changed |=
+                                            ui.selectable_value(&mut op.extrude_end, end, self.tr(name)).changed();
+                                    });
+                                }
+                            });
+                    });
+                    ui.horizontal(|ui| {
+                        if let Some(expr) = op.expr.get("distance2") {
+                            ui.label(format!("distance2 = {expr}"));
+                        } else {
+                            ui.label(self.tr("2nd dist"));
+                            changed |= ui
+                                .add(
+                                    DragValue::new(&mut op.distance2)
+                                        .range(0.0..=100000.)
+                                        .clamp_existing_to_range(false)
+                                        .speed(0.1)
+                                        .suffix(" mm"),
+                                )
+                                .changed();
+                        }
+                    });
+                }
                 changed |= ui.checkbox(&mut op.flip, self.tr("Flip")).changed();
             }
             match &bodies {
@@ -632,6 +705,54 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn copied_bodies_do_not_redirect_depth_edits() -> Result<(), String> {
+        let mut d = Document::default();
+        let pad = Feature { kind: Kind::Extrude, sketch_ref: 0, distance: 5., ..Default::default() };
+        d.recipe.features = vec![
+            sketch(0, [-10., -10.], [10., 10.]).unwrap(),
+            pad.clone(),
+            Feature { kind: Kind::Transform, xf_copy: true, xf_translate: [30., 0., 0.], ..Default::default() },
+            Feature { kind: Kind::Mirror, mirror_keep_original: true, ..Default::default() },
+            Feature { kind: Kind::Transform, xf_copy: true, enabled: false, ..Default::default() },
+            pad,
+        ];
+        assert_eq!(d.recompute()?.len(), 4);
+        assert!(body_operation(&mut d, 1).is_none());
+        assert!(body_operation(&mut d, 2).is_none());
+        body_operation(&mut d, 3).unwrap().distance = 7.;
+        assert_eq!(d.recompute()?.iter().map(|b| b.volume).collect::<Vec<_>>(), [2000., 2000., 2000., 2800.]);
+        Ok(())
+    }
+
+    #[test]
+    fn viewing_an_extrusion_keeps_signed_and_expression_depths() -> Result<(), String> {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        let ctx = Context::default();
+        let mut d = Document::default();
+        d.recipe.features.push(sketch(0, [-10., -10.], [10., 10.]).unwrap());
+        let mut op = Feature {
+            kind: Kind::Extrude,
+            sketch_ref: 0,
+            distance: -5.,
+            extrude_end: ExtrudeEnd::TwoSided,
+            ..Default::default()
+        };
+        op.expr.insert("distance2".into(), "2+1".into());
+        d.recipe.features.push(op);
+        app.editor.commit_design(&d)?;
+        let original = app.editor.design_doc()?;
+        assert_eq!(original.recipe.features[1].distance2, 3.);
+        let revision = app.editor.revision;
+        let _ = ctx.run(Default::default(), |ctx| {
+            CentralPanel::default().show(ctx, |ui| app.design_ui(ui).unwrap());
+        });
+        assert_eq!(app.editor.design_doc()?.recipe.features[1].distance, -5.);
+        assert_eq!(app.editor.design_doc()?.encode(), original.encode());
+        assert_eq!(app.editor.revision, revision);
+        Ok(())
+    }
     #[test]
     fn grid_spacing_across_the_origin() {
         for k in -100..100 {
