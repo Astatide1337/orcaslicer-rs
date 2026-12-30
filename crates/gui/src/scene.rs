@@ -197,7 +197,7 @@ impl Editor {
         next.current = next.current.min(next.plates.plates.len() - 1);
         next.sync_purge_tower()?;
         // Undo keeps the settings, so a change of them stays unsaved after it.
-        let kept = self.scene.config.diff(&next.config).iter().any(|k| !k.starts_with("wipe_tower_"));
+        let kept = self.scene.config.diff(&next.config).iter().any(|k| k != "wipe_tower_x" && k != "wipe_tower_y");
         let count = self.scene.plates.plates.len();
         // An opened project brings the places of its towers along.
         let opened = next.original.as_ref().map(std::sync::Arc::as_ptr)

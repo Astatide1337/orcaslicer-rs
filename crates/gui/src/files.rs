@@ -142,12 +142,30 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.files.pending = Some(Next::Close);
         }
-        let paths: Vec<_> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+        let paths: Vec<_> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .filter_map(|f| f.path.as_ref())
+                .filter(|p| {
+                    is_gcode(p)
+                        || p.extension().is_some_and(|ext| {
+                            ext.eq_ignore_ascii_case("zip")
+                                || (!ext.eq_ignore_ascii_case("xml") && crate::import::model_file(p))
+                        })
+                })
+                .cloned()
+                .collect()
+        });
         if !paths.is_empty() && !self.files.modal() {
             self.import_paths(paths, ctx);
         }
     }
     pub fn import_paths(&mut self, mut paths: Vec<PathBuf>, ctx: &Context) {
+        if self.preview.external() && !paths.is_empty() && paths.iter().all(|p| !project_path(p) && !is_gcode(p)) {
+            self.message = self.tr("Unable to add models in preview mode");
+            return;
+        }
         if paths.len() == 1 {
             let path = paths.pop().unwrap();
             if project_path(&path) && !path.to_string_lossy().to_ascii_lowercase().ends_with(".gcode.3mf") {
@@ -434,6 +452,24 @@ mod tests {
     }
 
     #[test]
+    fn dropped_g_opens_preview_and_blocks_mesh_import() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app = App::new(temp.path());
+        let path = temp.path().join("test.G");
+        std::fs::copy("../gcode-viewer/tests/small.gcode", &path).unwrap();
+        let mut input = RawInput::default();
+        for path in [path, temp.path().join("notes.txt")] {
+            input.dropped_files.push(DroppedFile { path: Some(path), ..Default::default() });
+        }
+        let ctx = Context::default();
+        let _ = ctx.run(input, |ctx| app.file_input(ctx));
+        assert!(app.preview.external(), "{}", app.message);
+        app.import_paths(vec![cube()], &ctx);
+        assert_eq!(app.message, "Unable to add models in preview mode");
+        assert!(app.editor.scene.model.objects.is_empty());
+    }
+
+    #[test]
     fn saved_project_has_rendered_plates() -> Result<(), String> {
         use orca_project::{LoadStrategy, Picture, read_archive};
         let temp = tempfile::tempdir().unwrap();
@@ -544,6 +580,20 @@ mod tests {
         })?;
         app.editor.command("undo")?;
         assert_eq!(app.editor.scene.config.float("layer_height"), Some(0.12));
+        assert!(app.dirty());
+        // Undo restores the tower coordinates, but keeps a changed tower angle.
+        app.save_file("save_project")?;
+        app.editor.edit(|s| {
+            s.config
+                .set_deserialize(
+                    "wipe_tower_rotation_angle",
+                    "17",
+                    &mut orca_config::SubstitutionContext::new(orca_config::SubstitutionRule::Enable),
+                )
+                .map_err(|e| e.to_string())
+        })?;
+        app.editor.command("undo")?;
+        assert_eq!(app.editor.scene.config.float("wipe_tower_rotation_angle"), Some(17.));
         assert!(app.dirty());
         // A bare revision change, as when presets are loaded again.
         app.save_file("save_project")?;
