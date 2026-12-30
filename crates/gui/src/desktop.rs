@@ -125,6 +125,15 @@ impl Desktop {
         }
     }
     pub fn saved(&mut self) {
+        self.clear_backup();
+        self.log("Project saved");
+    }
+    pub fn finish_close(&mut self) {
+        self.clear_backup();
+        // The final frame may still run the periodic backup timer.
+        self.backup = None;
+    }
+    pub fn clear_backup(&mut self) {
         self.changed = None;
         if self.recovery.is_none()
             && let Some(path) = &self.backup
@@ -133,7 +142,6 @@ impl Desktop {
         {
             eprintln!("{e}")
         }
-        self.log("Project saved");
     }
     pub fn viewport(&self) -> ViewportBuilder {
         let view = ViewportBuilder::default().with_inner_size([1280., 820.]);
@@ -497,5 +505,52 @@ fn forwarded_project_waits_for_the_unsaved_work_decision() -> orca_presets::Resu
     assert!(
         fs::read_dir(dir.path().join("cache"))?.flatten().any(|e| e.path().extension().is_some_and(|s| s == "message"))
     );
+    Ok(())
+}
+
+#[test]
+fn confirmed_close_retires_only_the_current_backup() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cache/unsaved.3mf");
+    let ctx = Context::default();
+    let mut app = App::new(dir.path());
+    assert!(app.desktop.start(dir.path(), &[]).unwrap());
+    app.load(Path::new("../../oracle/export/cases/s3913_29/20mm_cube.obj"));
+    assert!(app.dirty());
+    app.desktop.config.settings["app"]["backup_switch"] = json!(true);
+    app.desktop.config.settings["app"]["backup_interval"] = json!("1");
+    let frame = |app: &mut App| {
+        let _ = ctx.run(Default::default(), |ctx| app.desktop_frame(ctx));
+    };
+    frame(&mut app);
+    app.desktop.changed = Some(Instant::now() - Duration::from_secs(2));
+    frame(&mut app);
+    let original = fs::read(&path).unwrap();
+    assert!(original.starts_with(b"PK"));
+    app.request(files::Next::Close, &ctx);
+    assert!(app.files.modal());
+    assert_eq!(fs::read(&path).unwrap(), original);
+    drop(app);
+
+    // A previous crash backup still awaiting a restore decision is not ours to discard.
+    let mut app = App::new(dir.path());
+    assert!(app.desktop.start(dir.path(), &[]).unwrap());
+    assert_eq!(app.desktop.recovery.as_ref(), Some(&path));
+    app.request(files::Next::Close, &ctx);
+    assert_eq!(fs::read(&path).unwrap(), original);
+    drop(app);
+
+    let mut app = App::new(dir.path());
+    assert!(app.desktop.start(dir.path(), &[]).unwrap());
+    app.load(&path);
+    assert!(app.message.is_empty(), "{}", app.message);
+    app.desktop.recovery = None;
+    assert!(app.dirty());
+    app.desktop.config.settings["app"]["save_project_choise"] = json!("no");
+    app.request(files::Next::Close, &ctx);
+    assert!(!path.exists(), "discarded project was offered for recovery");
+    app.desktop.changed = Some(Instant::now() - Duration::from_secs(20));
+    frame(&mut app);
+    assert!(!path.exists());
     Ok(())
 }

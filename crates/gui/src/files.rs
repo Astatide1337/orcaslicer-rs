@@ -105,6 +105,7 @@ impl App {
         match next {
             Next::Close => {
                 self.plugins.event("ProjectClosed", "");
+                self.desktop.finish_close();
                 self.files.closing = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
@@ -150,6 +151,7 @@ impl App {
                     }
                 }
                 let revision = self.editor.revision + 1;
+                self.desktop.clear_backup();
                 self.editor = Editor::default();
                 self.design.reset_body_view();
                 self.editor.scene = scene;
@@ -181,13 +183,13 @@ impl App {
         self.import_paths(paths, ctx);
     }
     pub fn file_input(&mut self, ctx: &Context) {
-        if ctx.input(|i| i.viewport().close_requested())
-            && !self.files.closing
-            && self.dirty()
-            && self.editor.scene.calibration.is_none()
-        {
-            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            self.files.pending = Some(Next::Close);
+        if ctx.input(|i| i.viewport().close_requested()) && !self.files.closing {
+            if self.dirty() && self.editor.scene.calibration.is_none() {
+                ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+                self.files.pending = Some(Next::Close);
+            } else {
+                self.desktop.finish_close();
+            }
         }
         let paths: Vec<_> = ctx.input(|i| {
             i.raw.dropped_files.iter().filter_map(|f| f.path.as_ref()).filter(|p| accepted_path(p)).cloned().collect()
