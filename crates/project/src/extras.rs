@@ -34,15 +34,7 @@ pub(super) fn load(parts: &BTreeMap<String, Vec<u8>>, p: &mut Project, config: b
         }
     }
     if config && let Some(data) = parts.get(CUSTOM) {
-        // Boost.PropertyTree retains literal line breaks inside G-code attributes.
-        let mut quoted = false;
-        let mut escaped = Vec::with_capacity(data.len());
-        for &b in data {
-            if b == b'"' {
-                quoted = !quoted
-            }
-            if quoted && b == b'\n' { escaped.extend_from_slice(b"&#10;") } else { escaped.push(b) }
-        }
+        let escaped = keep_attribute_whitespace(data);
         let doc = xml(&escaped)?;
         let root = doc.root_element();
         if children(root, "plate").next().is_none() {
@@ -62,6 +54,52 @@ pub(super) fn load(parts: &BTreeMap<String, Vec<u8>>, p: &mut Project, config: b
         }
     }
     Ok(())
+}
+/// Boost.PropertyTree, which writes and reads this file upstream, keeps literal
+/// tabs and line breaks in attribute values. XML normalization would turn them
+/// into spaces, so pass them to the parser as character references.
+fn keep_attribute_whitespace(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len());
+    let (mut tag, mut quote) = (false, None);
+    let mut i = 0;
+    while let Some(&b) = data.get(i) {
+        if !tag && b == b'<' {
+            // Quotes in comments, CDATA and declarations do not open attributes.
+            let skip = [("<!--", "-->"), ("<![CDATA[", "]]>"), ("<?", "?>")]
+                .into_iter()
+                .find(|(open, _)| data[i..].starts_with(open.as_bytes()));
+            if let Some((open, close)) = skip {
+                let body = &data[i + open.len()..];
+                let end = body
+                    .windows(close.len())
+                    .position(|w| w == close.as_bytes())
+                    .map_or(data.len(), |n| i + open.len() + n + close.len());
+                out.extend_from_slice(&data[i..end]);
+                i = end;
+                continue;
+            }
+            tag = true;
+        } else if let Some(q) = quote {
+            if b == q {
+                quote = None;
+            } else if let b'\t' | b'\n' | b'\r' = b {
+                out.extend_from_slice(match b {
+                    b'\t' => b"&#9;" as &[u8],
+                    b'\n' => b"&#10;",
+                    _ => b"&#13;",
+                });
+                i += 1;
+                continue;
+            }
+        } else if tag && (b == b'"' || b == b'\'') {
+            quote = Some(b);
+        } else if b == b'>' {
+            tag = false;
+        }
+        out.push(b);
+        i += 1;
+    }
+    out
 }
 fn codes(n: Node<'_, '_>) -> Result<Info> {
     let mut info = Info::default();
@@ -250,4 +288,28 @@ impl Project {
     pub fn is_published(&self) -> bool {
         self.metadata.get("orca_published").is_some_and(|s| s == "1")
     }
+}
+
+#[test]
+fn imports_custom_gcode_whitespace_as_written() {
+    use std::io::Write;
+    // Literal CRLF, CR, LF and tabs, as Boost writes them, plus both quote styles.
+    let custom = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<custom_gcodes_per_layer>\n<!-- it's a 5\" part -->\n<plate>\n<plate_info id=\"1\"/>\n\
+<layer top_z=\"1\" type=\"1\" extruder=\"1\" color=\"\" extra=\"Check\tthe part\"/>\n\
+<layer top_z=\"2\" type=\"2\" extruder=\"2\" color=\"#FF0000\" extra=\"a\r\nb\rc\n\td\"/>\n\
+<layer\r\n\ttop_z='3' type='4' extruder='1' color='' extra='M117 \"5>4\"\r\n\tG4 &apos;&#13;&#10;&amp;#10;'/>\n\
+</plate>\n</custom_gcodes_per_layer>";
+    let path = std::env::temp_dir().join(format!("orca-custom-gcode-{}.3mf", std::process::id()));
+    let mut zip = zip::ZipWriter::new(std::fs::File::create_new(&path).unwrap());
+    let rels = r#"<Relationships><Relationship Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="model"/></Relationships>"#;
+    for (name, data) in [("_rels/.rels", rels), ("model", "<model><resources/><build/></model>"), (CUSTOM, custom)] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(data.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+    let loaded = load_bbs_3mf(&path, LoadStrategy::LOAD_MODEL | LoadStrategy::LOAD_CONFIG);
+    std::fs::remove_file(&path).unwrap();
+    let project = loaded.unwrap();
+    let extra: Vec<_> = project.model.custom_gcode.gcodes.iter().map(|i| i.extra.as_str()).collect();
+    assert_eq!(extra, ["Check\tthe part", "a\r\nb\rc\n\td", "M117 \"5>4\"\r\n\tG4 '\r\n&#10;"]);
 }

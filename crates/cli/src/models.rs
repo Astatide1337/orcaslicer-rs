@@ -211,6 +211,11 @@ pub fn transform(
                 let count = run.given.int(key).and_then(|n| usize::try_from(n).ok()).unwrap_or(1);
                 if count > 1 {
                     if !(1..=plates).contains(&chosen) {
+                        run.log_error(&if chosen == 0 {
+                            "Invalid params: can not set repetitions when slice all.".to_string()
+                        } else {
+                            format!("Invalid params:invalid plate {chosen} to slice, total {plates}")
+                        });
                         return Err(INVALID_PARAMS.into());
                     }
                     repetitions = count;

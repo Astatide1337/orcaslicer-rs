@@ -54,6 +54,56 @@ impl Target {
     }
 }
 
+/// A temporary file beside the file it will replace.
+struct Staged {
+    target: PathBuf,
+    file: tempfile::NamedTempFile,
+    old: Option<std::fs::Permissions>,
+}
+impl Staged {
+    fn new(path: &Path) -> std::io::Result<Self> {
+        // Write through a link, as overwriting in place would.
+        let target = match std::fs::symlink_metadata(path) {
+            Ok(_) => {
+                let target = std::fs::canonicalize(path)?;
+                if !target.is_file() {
+                    return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "Expected a regular file"));
+                }
+                target
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => path.to_owned(),
+            Err(e) => return Err(e),
+        };
+        // Opening without truncation refuses directories and read-only files before anything changes.
+        let old = match std::fs::OpenOptions::new().write(true).open(&target) {
+            Ok(file) => Some(file.metadata()?.permissions()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        };
+        let mut builder = tempfile::Builder::new();
+        // A new export gets the usual umask permissions, not a private temporary file's.
+        #[cfg(unix)]
+        builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+        let file = builder.tempfile_in(folder(&target))?;
+        if let Some(permissions) = &old {
+            file.as_file().set_permissions(permissions.clone())?;
+        }
+        Ok(Self { target, file, old })
+    }
+    /// A copy of the file about to be replaced, to put back if its partner fails.
+    fn backup(&self) -> std::io::Result<Option<tempfile::NamedTempFile>> {
+        let Some(permissions) = &self.old else { return Ok(None) };
+        let mut copy = tempfile::NamedTempFile::new_in(folder(&self.target))?;
+        std::io::copy(&mut std::fs::File::open(&self.target)?, &mut copy)?;
+        copy.as_file().set_permissions(permissions.clone())?;
+        copy.as_file().sync_all()?;
+        Ok(Some(copy))
+    }
+}
+fn folder(path: &Path) -> &Path {
+    path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."))
+}
+
 pub const VIEW_NAMES: &[(View, &str)] = &[
     (View::Summary, "summary"),
     (View::FeatureType, "feature_type"),
@@ -93,12 +143,41 @@ impl Tab {
         self.data.vertices.iter().any(|v| v.kind == Kind::Extrude)
     }
     /// The visible toolpaths, and their colours in a file beside it.
+    /// Both are staged first, so an error leaves an existing pair as it was.
     pub fn export_obj(&self, path: &Path) -> Result<(), String> {
+        use std::io::Write;
         let materials = path.with_extension("mtl");
         let name = materials.file_name().unwrap_or_default().to_string_lossy();
-        let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
-        let text = self.data.write_obj(&self.controls.settings, &name, std::io::BufWriter::new(file));
-        std::fs::write(&materials, text.map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+        let text = |e: std::io::Error| e.to_string();
+        let mut obj = Staged::new(path).map_err(text)?;
+        let mut mtl = Staged::new(&materials).map_err(text)?;
+        if obj.target == mtl.target {
+            return Err("OBJ and MTL paths must be different".into());
+        }
+        let colors = self
+            .data
+            .write_obj(&self.controls.settings, &name, std::io::BufWriter::new(obj.file.as_file_mut()))
+            .map_err(text)?;
+        mtl.file.write_all(colors.as_bytes()).map_err(text)?;
+        obj.file.as_file().sync_all().map_err(text)?;
+        mtl.file.as_file().sync_all().map_err(text)?;
+        let backup = mtl.backup().map_err(text)?;
+        let target = mtl.target.clone();
+        mtl.file.persist(&target).map_err(|e| e.to_string())?;
+        if let Err(e) = obj.file.persist(&obj.target) {
+            let restored = match backup {
+                Some(old) => old.persist(&target).map(drop).map_err(|e| {
+                    let kept = e.file.keep().map(|(_, kept)| format!(", old colours kept in {}", kept.display()));
+                    format!("{}{}", e.error, kept.unwrap_or_default())
+                }),
+                None => std::fs::remove_file(&target).map_err(text),
+            };
+            return Err(match restored {
+                Ok(()) => e.error.to_string(),
+                Err(restore) => format!("{}; restoring {}: {restore}", e.error, target.display()),
+            });
+        }
+        Ok(())
     }
     pub fn jump(&mut self, layer: usize) {
         if layer < self.data.layers.len() {
@@ -490,6 +569,53 @@ mod tests {
         restored.defaults(false);
         assert_eq!(restored.controls.settings.view, View::Jerk);
         assert!(restored.controls.collapsed);
+        Ok(())
+    }
+    #[test]
+    fn export_obj_keeps_pair_on_error() -> Result<(), Box<dyn std::error::Error>> {
+        let mut tab = Tab::default();
+        tab.open(Path::new("../gcode-viewer/tests/small.gcode"))?;
+        let mut expected = Vec::new();
+        let colors = tab.data.write_obj(&tab.controls.settings, "out.mtl", &mut expected)?;
+        let dir = tempfile::tempdir()?;
+        let [obj, mtl] = ["out.obj", "out.mtl"].map(|name| dir.path().join(name));
+        let count = || std::fs::read_dir(dir.path()).map(Iterator::count);
+
+        std::fs::write(&obj, "old obj")?;
+        std::fs::create_dir(&mtl)?;
+        assert!(tab.export_obj(&obj).is_err());
+        assert_eq!(std::fs::read(&obj)?, b"old obj");
+        assert_eq!(count()?, 2);
+
+        std::fs::remove_dir(&mtl)?;
+        std::fs::remove_file(&obj)?;
+        std::fs::write(&mtl, "old mtl")?;
+        assert!(tab.export_obj(&mtl).is_err());
+        assert_eq!(std::fs::read(&mtl)?, b"old mtl");
+        std::fs::create_dir(&obj)?;
+        assert!(tab.export_obj(&obj).is_err());
+        assert_eq!(std::fs::read(&mtl)?, b"old mtl");
+        assert_eq!(count()?, 2);
+
+        std::fs::remove_dir(&obj)?;
+        // New file, then an existing pair.
+        for _ in 0..2 {
+            tab.export_obj(&obj)?;
+            assert_eq!(std::fs::read(&obj)?, expected);
+            assert_eq!(std::fs::read_to_string(&mtl)?, colors);
+            assert_eq!(count()?, 2);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let plain = dir.path().join("plain");
+            std::fs::File::create(&plain)?;
+            let mode = |p: &Path| std::fs::metadata(p).map(|m| m.permissions().mode() & 0o777);
+            assert_eq!(mode(&obj)?, mode(&plain)?);
+            std::fs::set_permissions(&obj, std::fs::Permissions::from_mode(0o640))?;
+            tab.export_obj(&obj)?;
+            assert_eq!(mode(&obj)?, 0o640);
+        }
         Ok(())
     }
     #[test]

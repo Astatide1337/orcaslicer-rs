@@ -126,14 +126,15 @@ pub struct Load {
 
 /// Looks at what is on a plate.
 fn check_objects(
+    run: &Run,
     volume: &BuildVolume,
     model: &mut Model,
     project: &Project,
     limits: Limits,
     number: usize,
     unprintable: &mut [BTreeSet<i32>],
-    skip: &BTreeSet<usize>,
 ) -> Result<Load> {
+    let skip = run.left_out();
     let (mut triangles, mut objects) = (0, 0);
     let mut left_out = vec![];
     for object in &mut model.objects {
@@ -147,6 +148,10 @@ fn check_objects(
         let object = &*object;
         for instance in object.instances.iter().filter(|i| !skip.contains(&i.loaded_id.unwrap_or(0))) {
             if instance.print_volume_state == PrintVolumeState::PartlyOutside {
+                run.log_error(&format!(
+                    "plate {number}: Found Object {} partly inside, can not be sliced.",
+                    object.name
+                ));
                 return Err(stop(OBJECTS_PARTLY_INSIDE, number));
             }
             if instance.print_volume_state != PrintVolumeState::Inside {
@@ -157,6 +162,8 @@ fn check_objects(
             for part in object.volumes.iter().filter(|v| v.is_model_part()) {
                 triangles += part.mesh.indices().len();
                 if limits.triangles != 0 && triangles > limits.triangles {
+                    let max = limits.triangles;
+                    run.log_error(&format!("plate {number}: triangle count {triangles} exceeds the limit:{max}"));
                     return Err(stop(TRIANGLE_COUNT_EXCEEDS_LIMIT, number));
                 }
                 if project.nozzles > 1 && filaments.len() == 1 {
@@ -176,6 +183,8 @@ fn check_objects(
         }
     }
     if objects == 0 {
+        let skipped = left_out.len();
+        run.log_error(&format!("plate {number}: Nothing to be sliced, after skipping {skipped} objects."));
         Err(stop(NO_SUITABLE_OBJECTS_AFTER_SKIP, number))
     } else {
         Ok(Load { triangles, objects, left_out })
@@ -217,12 +226,15 @@ fn is_bambu(config: &DynamicConfig, project: &Project) -> bool {
 fn validate(run: &Run, print: &Print, limits: Limits, number: usize) -> Result<String> {
     let result = print.validate_with_mixed_temperatures(run.flag("allow_mix_temp"));
     let messages = || result.warnings.iter().map(|w| w.message.as_str()).collect::<Vec<_>>().join("\n");
-    let Some(issue) = result.error.filter(|i| !(i.kind == Kind::LayerHeight && limits.no_check)) else {
+    let Some(issue) = result.error.as_ref().filter(|i| !i.message.is_empty()) else {
+        result.warnings.iter().for_each(|w| run.log_warning(&format!("got warnings: {}", w.message)));
         return Ok(messages());
     };
-    if issue.message.is_empty() {
+    if issue.kind == Kind::LayerHeight && limits.no_check {
+        run.log_warning(&format!("got warnings: {}", issue.message));
         return Ok(messages());
     }
+    run.log_error(&format!("got error when validate: {}", issue.message));
     eprintln!("{}", issue.message);
     let code = match issue.kind {
         Kind::Bed => FILAMENT_NOT_MATCH_BED_TYPE,
@@ -231,7 +243,7 @@ fn validate(run: &Run, print: &Print, limits: Limits, number: usize) -> Result<S
         Kind::Layered => OBJECT_COLLISION_IN_LAYER_PRINT,
         Kind::Other | Kind::LayerHeight => VALIDATE_ERROR,
     };
-    let text = if limits.no_check { issue.message } else { message(code).into() };
+    let text = if limits.no_check { issue.message.clone() } else { message(code).into() };
     Err(Exit { code, plate: number as i32, message: text })
 }
 
@@ -250,10 +262,28 @@ fn slicing_error(error: Error, number: usize) -> Exit {
     }
 }
 
+/// An error while a plate is sliced or exported, which the log names too.
+fn failed(run: &Run, error: Error, number: usize) -> Exit {
+    let found = format!("found slicing or export error for partplate {number}");
+    match &error {
+        Error::Unported(_) => {}
+        Error::Objects(text) => run.log_error(&format!("{found}: {text}")),
+        _ => run.log_error(&found),
+    }
+    slicing_error(error, number)
+}
+
 /// Puts the warnings so far into the report. Some of them end the program.
 fn report_warnings(run: &mut Run, warnings: &mut Vec<Warning>, plate: &mut SlicedPlate, limits: Limits) -> Result<()> {
     for warning in warnings.drain(..) {
         plate.warning.clone_from(&warning.text);
+        let (number, text) = (plate.id, &warning.text);
+        if matches!(warning.level, Level::NonCritical) {
+            run.log_warning(&format!("plate {number}: found NON_CRITICAL slicing warnings: {text}"));
+        } else {
+            let no_check = u8::from(limits.no_check);
+            run.log_warning(&format!("plate {number}: found slicing warnings: {text}, no_check={no_check}"));
+        }
         let ends = match warning.level {
             Level::Collision => false,
             Level::EmptyLayers => !limits.no_check,
@@ -341,7 +371,6 @@ fn slice_plate(
     part: &mut PartPlate,
 ) -> Result<Option<Sliced>> {
     let number = print.settings.plate_index + 1;
-    let failed = |e| slicing_error(e, number);
     let seed = std::time::SystemTime::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs() as u32);
     let interactive = std::env::var_os("ORCA_GUI_PROGRESS").is_some();
     let progress = |percent: u32, step: &str| {
@@ -357,13 +386,16 @@ fn slice_plate(
         .load_cache
         .then(|| crate::cache::load(print, &Path::new(run.text("load_slicedata")).join(number.to_string())))
         .flatten();
+    if limits.load_cache && cache.is_none() {
+        run.log_warning(&format!("plate {number}: switch normal slicing"));
+    }
     let plate = if let Some(loaded) = cache {
         progress(69, "Cache data loaded");
         plate::process_with_cache(print, seed, progress, &loaded)
     } else {
         plate::process_valid_with_progress(print, seed, progress)
     }
-    .map_err(failed)?;
+    .map_err(|e| failed(run, e, number))?;
     if interactive {
         eprintln!("ORCA_LIFECYCLE SliceGeometryFinished");
         // The window shows the finished tower in place of its estimate.
@@ -384,7 +416,11 @@ fn slice_plate(
         }
     }
     let mut sliced = SlicedPlate { id: number, ..SlicedPlate::default() };
-    if !limits.no_check && check::has_conflict(print, &plate) {
+    if !limits.no_check
+        && let Some([first, second]) = check::conflict(print, &plate)
+    {
+        run.log_error(&format!("gcode path conflicts found between {first} and {second}"));
+        run.log_error(&format!("plate {number}: found slicing result conflict!"));
         return Err(stop(GCODE_PATH_CONFLICTS, number));
     }
     // The original only logs warnings without a type of their own: those of the objects and `Export::notices`.
@@ -398,7 +434,7 @@ fn slice_plate(
     let exporting = StageTimer::start();
     let file = match run.report.directory.as_str() {
         "" => None,
-        directory => Some(NewFile::open(directory, print).map_err(failed)?),
+        directory => Some(NewFile::open(directory, print).map_err(|e| failed(run, e, number))?),
     };
     if interactive {
         eprintln!("ORCA_LIFECYCLE GCodeExportStarted");
@@ -412,7 +448,7 @@ fn slice_plate(
     } else {
         orca_export::export
     };
-    let export = exporter(print, &plate, seed).map_err(failed)?;
+    let export = exporter(print, &plate, seed).map_err(|e| failed(run, e, number))?;
     for warning in
         export.notices.iter().chain(export.precise_seam_warning.iter()).chain(&export.result.postprocess_warnings)
     {
@@ -431,13 +467,18 @@ fn slice_plate(
         }
         warnings.push(Warning { level: Level::Collision, text });
     }
-    let file = file.map(|f| f.finish(export.gcode.as_bytes())).transpose().map_err(failed)?;
+    let file = file.map(|f| f.finish(export.gcode.as_bytes())).transpose().map_err(|e| failed(run, e, number))?;
     sliced.time_with_cache = limits.cached_seconds(plate.skirt_brim_seconds, exporting.elapsed());
     if interactive {
         eprintln!("ORCA_LIFECYCLE GCodeExportFinished");
     }
     let bed = check::bed(print, &export);
     if bed.error_code != 0 {
+        let code = bed.error_code;
+        let of = if code & 0b11100 > 0 { "the" } else { "multi extruder" };
+        run.log_error(&format!(
+            "plate {number}: found gcode in unprintable area of {of} printers! gcode_result->gcode_check_result.error_code = {code}"
+        ));
         return Err(stop(GCODE_PATH_IN_UNPRINTABLE_AREA, number));
     }
     if let Some(file) = file.filter(|_| run.flag("export_statistics")) {
@@ -447,14 +488,19 @@ fn slice_plate(
     run.pipe.progress(100, "Slicing finished");
     if limits.export_cache {
         let directory = Path::new(run.text("export_slicedata")).join(number.to_string());
-        crate::cache::export(print, &directory, run.given.int("debug").unwrap_or_default() >= 4)
-            .map_err(|code| stop(code, number))?;
+        crate::cache::export(print, &directory, run.given.int("debug").unwrap_or_default() >= 4).map_err(|code| {
+            run.log_error(&format!("plate {number}: export Slicing data error, ret={code}"));
+            stop(code, number)
+        })?;
     }
     sliced.time = start.elapsed();
     let too_slow = limits.seconds != 0 && sliced.time as i64 > i64::from(limits.seconds);
     if too_slow {
         sliced.warning =
             format!("plate {number}'s slice time {} exceeds the limit {}, return error.", sliced.time, limits.seconds);
+    }
+    if too_slow {
+        run.log_error(&sliced.warning);
     }
     run.report.plates.push(sliced);
     if too_slow {
@@ -502,6 +548,9 @@ pub fn slice(
                 volume.to_mut().set_open_edge(Some(edge));
             }
             if volume.update_print_volume_state(model).map_err(internal)? == 0 {
+                run.log_error(&format!(
+                    "plate {number}: Nothing to be sliced, Either the print is empty or no object is fully inside the print volume before apply."
+                ));
                 if limits.arranged_upright {
                     eprintln!("plate {number}: {UPRIGHT}");
                     return Err(Exit { message: UPRIGHT.into(), ..stop(NO_SUITABLE_OBJECTS, number) });
@@ -510,8 +559,7 @@ pub fn slice(
             }
             if chosen != 0 || only_check || passes.len() == 1 {
                 let mut unprintable = vec![BTreeSet::new(); project.nozzles];
-                loads[index] =
-                    check_objects(&volume, model, project, limits, number, &mut unprintable, &run.left_out())?;
+                loads[index] = check_objects(run, &volume, model, project, limits, number, &mut unprintable)?;
                 check_filaments(run, project, plate, model, (number, chosen), &unprintable)?;
             }
             let c = &project.config;
@@ -536,6 +584,9 @@ pub fn slice(
             print.settings.no_check = limits.no_check;
             let validation = validate(run, &print, limits, number)?;
             if print.objects.is_empty() {
+                run.log_error(&format!(
+                    "plate {number}: Nothing to be sliced, Either the print is empty or no object is fully inside the print volume after apply."
+                ));
                 return Err(stop(NO_SUITABLE_OBJECTS, number));
             }
             if !only_check {
@@ -569,6 +620,7 @@ fn check_filaments(
         |id: &&i32| **id <= project.filament_count as i32 && config.get_filament_type(**id as usize - 1).1 == "TPU";
     let tpu: Vec<i32> = used.iter().filter(is_tpu).copied().collect();
     if !plate.check_tpu_printable_status(config, &tpu) {
+        run.log_error(&format!("plate {number} : Found 2 or more tpu filaments on plate "));
         return Err(stop(ONLY_ONE_TPU_SUPPORTED, number));
     }
     if let (Some(mixed), Some(components)) =
@@ -581,7 +633,10 @@ fn check_filaments(
         let types: Vec<String> = (0..physical).map(kind).collect();
         let wrong = check_mixed_filament_type_consistency(mixed, components, &types);
         let slots = plate.get_extruders_under_cli(model, config, true, false).map_err(internal)?;
-        if wrong.iter().any(|slot| slots.contains(&(*slot as i32 + 1))) {
+        if let Some(slot) = wrong.iter().map(|slot| *slot as i32 + 1).find(|slot| slots.contains(slot)) {
+            run.log_error(&format!(
+                "plate {number}: mixed filament {slot} mixes components of different filament types"
+            ));
             return Err(stop(MIXED_FILAMENT_INVALID, number));
         }
     }
@@ -594,7 +649,13 @@ fn check_filaments(
         return check_chosen_nozzles(run, project, plate, (number, chosen), unprintable, &used, mode);
     }
     let common = unprintable.iter().cloned().reduce(|a, b| &a & &b).unwrap_or_default();
-    if common.is_empty() { Ok(()) } else { Err(stop(FILAMENT_CAN_NOT_MAP, number)) }
+    if common.is_empty() {
+        return Ok(());
+    }
+    run.log_error(&format!(
+        "plate {number} : some filaments can not be mapped under auto mode for multi extruder printer "
+    ));
+    Err(stop(FILAMENT_CAN_NOT_MAP, number))
 }
 
 /// Completes the nozzles that the user chose for the filaments and checks that these can print there.
@@ -626,11 +687,16 @@ fn check_chosen_nozzles(
         config.ints("extruder_max_nozzle_count").is_some_and(|v| v.iter().any(|n| *n > 1 && *n != i32::MAX));
     let by_nozzle = mode == FilamentMapMode::NozzleManual;
     if !changes_nozzles && by_nozzle {
+        let printer = &project.printer_name;
+        run.log_error(&format!("6939, Nozzle Manual mode not supported for {printer}"));
         return Err(stop(INVALID_PARAMS, number));
     }
     if changes_nozzles && chosen != 0 {
         let keys = ["filament_volume_map", "filament_nozzle_map", "filament_map"];
         if by_nozzle && !keys.iter().all(|k| run.extra.has(k)) {
+            run.log_error(
+                "6897, can not find filament_volume_map/filament_nozzle_map/filament_map under Nozzle Manual mode",
+            );
             return Err(stop(INVALID_PARAMS, number));
         }
         if !by_nozzle {
@@ -656,6 +722,10 @@ fn check_chosen_nozzles(
     }
     let banned = |(i, nozzle): (usize, &i32)| unprintable[*nozzle as usize - 1].contains(&(i as i32 + 1));
     if let Some(filament) = map.iter().enumerate().position(banned) {
+        let number = filament + 1;
+        run.log_error(&format!(
+            "plate {number} : some filaments can not be mapped under manual mode for multi extruder printer "
+        ));
         // The original reports the number of the filament here instead of the plate.
         return Err(stop(FILAMENT_CAN_NOT_MAP, filament + 1));
     }
@@ -666,7 +736,15 @@ fn check_chosen_nozzles(
         i < project.filament_count && printable.get(i).is_some_and(|status| status >> (nozzle - 1) & 1 == 0)
     };
     match used.iter().find(refused) {
-        Some(_) => Err(stop(FILAMENTS_NOT_SUPPORTED_BY_EXTRUDER, number)),
+        Some(&id) => {
+            let filament = id as usize - 1;
+            let kind = config.get_filament_type(filament).1;
+            let extruder = map.get(filament).copied().unwrap_or(1);
+            run.log_error(&format!(
+                "plate {number} : filament {kind} can not be printed on extruder {extruder}, under manual mode for multi extruder printer"
+            ));
+            Err(stop(FILAMENTS_NOT_SUPPORTED_BY_EXTRUDER, number))
+        }
         None => Ok(()),
     }
 }

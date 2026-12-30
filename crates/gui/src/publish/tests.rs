@@ -125,6 +125,21 @@ fn published_project_keeps_the_readers_presets() -> orca_presets::Result<()> {
     from.write_published(&file, &selection)?;
     assert!(from.editor.revision == revision && from.files.project.is_none());
 
+    // The model can load successfully before preset application reports a
+    // problem. Restore must let the user see and save it without discarding.
+    let recovery = tempfile::tempdir()?;
+    let cache = recovery.path().join("cache");
+    std::fs::create_dir_all(&cache)?;
+    let backup = cache.join("unsaved.3mf");
+    std::fs::copy(&file, &backup)?;
+    let mut restored = App::new(recovery.path());
+    assert!(restored.desktop.start(recovery.path(), &[])?);
+    restored.restore_backup();
+    assert_eq!(restored.editor.scene.model.objects.len(), 1);
+    assert!(restored.message.contains("No preset selected"), "{}", restored.message);
+    let _ = Context::default().run(Default::default(), |ctx| assert!(!restored.recovery_pending(ctx)));
+    assert!(restored.files.project.is_none() && backup.is_file());
+
     let mut to = app(reader.path(), "2")?;
     to.load(&file);
     assert!(to.message.is_empty(), "{}", to.message);

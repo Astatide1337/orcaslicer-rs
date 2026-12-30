@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import zipfile
+import xml.etree.ElementTree as ET
 
 def drive(program, cube, output):
     x = ctypes.CDLL('libX11.so.6')
@@ -52,6 +53,21 @@ def drive(program, cube, output):
         'recent_models':True, 'version':'2.5.5', 'language':'de_DE'}}))
     cmd = [program, '--datadir', home]
     backup = home/'cache/unsaved.3mf'
+    # Accept the save dialog in the isolated home so the recovered mesh can
+    # be checked even if the UI still runs after a missed Restore click.
+    chooser = home/'kdialog'
+    chooser.write_text('#!/bin/sh\nprintf "%s\\n" "$HOME/restored.3mf"\n')
+    chooser.chmod(0o755)
+    os.environ['PATH'] = str(home) + os.pathsep + os.environ['PATH']
+
+    def meshes(path):
+        with zipfile.ZipFile(path) as archive:
+            return sorted(
+                tuple((v.tag, sorted(v.attrib.items())) for v in mesh.iter() if v.tag.endswith(('}vertex', '}triangle')))
+                for name in archive.namelist() if name.endswith('.model')
+                for mesh in ET.fromstring(archive.read(name)).iterfind('.//{*}mesh')
+            )
+
     for stage in ('delivery','recovery'):
         app = subprocess.Popen(cmd)
         try:
@@ -66,7 +82,7 @@ def drive(program, cube, output):
                             return
                         time.sleep(.25)
                     capture('failed')
-                    raise RuntimeError('Setup guide did not show the printers')
+                    raise RuntimeError('Timed out waiting for ' + condition.__name__)
                 def printers():
                     # The selected view button is green only on the printer page.
                     return max(subprocess.check_output(['import', '-window', 'root', '-crop', '6x2+708+166',
@@ -107,16 +123,33 @@ def drive(program, cube, output):
                 capture('preferences')
             else:
                 capture(stage)
-                click(64,173)
+                expected = meshes(backup)
+                assert expected and all(expected)
+                focus()
+                click(442,421)  # Restore in the centred German dialog
                 capture('restored')
                 restored = json.loads(config.read_text())
                 for key in ('presets', 'models', 'orca_presets'):
                     assert restored[key] == installed[key], (key, installed[key], restored[key])
+                ctrl = x.XKeysymToKeycode(display, x.XStringToKeysym(b'Control_L'))
+                xt.XTestFakeKeyEvent(display, ctrl, 1, 0)
+                press('s')
+                xt.XTestFakeKeyEvent(display, ctrl, 0, 0)
+                x.XFlush(display)
+                saved = home/'restored.3mf'
+                wait(saved.is_file)
+                assert meshes(saved) == expected, 'Restored geometry differs from the backup'
+                # AppConfig::set_defaults restores this legacy key on reload.
+                # The first save after restart serializes it alongside the selected printer.
+                after_save = json.loads(config.read_text())
+                assert after_save['presets'] == dict(installed['presets'], filament_colors='#F2754E')
+                for key in ('models', 'orca_presets'):
+                    assert after_save[key] == installed[key], (key, installed[key], after_save[key])
             assert app.poll() is None
         finally:
             app.terminate()
             app.wait(timeout=10)
-    print('Second launch delivered the model, recent path and backup archive checked. Inspect the four screenshots.')
+    print('Second launch delivered the model, recent path, backup and restored geometry checked. Inspect the four screenshots.')
 
 if __name__=='__main__':
     program, cube, output = (Path(v).resolve() for v in sys.argv[1:])

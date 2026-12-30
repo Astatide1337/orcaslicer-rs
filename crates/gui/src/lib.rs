@@ -166,7 +166,7 @@ pub fn run_with_printers(root: &Path, inputs: &[String], data: &str, sessions: V
             if app.settings.profiles.wizard.is_none() {
                 app.check_filament_migration(false);
             }
-            app.open_inputs(inputs, &cc.egui_ctx);
+            app.open_startup_files(inputs, &cc.egui_ctx);
             if let Some(e) = startup_error {
                 app.message = format!("{e} {}", app.message);
             }
@@ -308,8 +308,12 @@ impl App {
             self.begin_import(vec![path.to_owned()], false, true);
             return;
         }
+        self.load_3mf(path, self.desktop.text("project_load_behaviour") == "load_geometry_only");
+    }
+    // A preset warning can occur after the editor has already adopted the project.
+    fn load_3mf(&mut self, path: &Path, geometry_only: bool) -> bool {
         let previous = self.editor.scene.original.clone();
-        match self.editor.load_project(path, self.desktop.text("project_load_behaviour") == "load_geometry_only") {
+        match self.editor.load_project(path, geometry_only) {
             Ok(import) => {
                 self.home = false;
                 self.desktop.log("Model opened");
@@ -332,7 +336,7 @@ impl App {
                         if let Err(error) = self.open_published(import) {
                             self.message = error.to_string();
                         }
-                        return;
+                        return true;
                     }
                     self.plugins.event("ProjectOpened", &path.to_string_lossy());
                     if let Err(error) = self.settings.project(&self.root, &mut self.editor.scene) {
@@ -348,10 +352,12 @@ impl App {
                     self.plugins.event("ObjectAdded", &path.to_string_lossy());
                     self.desktop.remember(path);
                 }
+                true
             }
             Err(e) => {
                 self.desktop.record("error", &e);
                 self.message = format!("{} — {e}", path.display());
+                false
             }
         }
     }
@@ -947,6 +953,9 @@ impl App {
         visuals.selection.stroke.color = Color32::WHITE;
         visuals.panel_fill = if self.dark { Color32::from_rgb(45, 45, 49) } else { Color32::WHITE };
         ctx.set_visuals(visuals);
+        if self.recovery_pending(ctx) {
+            return;
+        }
         self.file_input(ctx);
         #[cfg(unix)]
         self.poll_control(ctx);

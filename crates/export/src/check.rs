@@ -98,13 +98,14 @@ fn simple_walls(
     out
 }
 
-/// Whether paths of different objects, or of an object and the prime tower, run through each other.
-pub fn has_conflict(print: &Print, plate: &Plate) -> bool {
+/// The first two whose paths run through each other, by the names of the objects; the prime tower is `WipeTower` and
+/// comes first. `None` if no paths of different instances meet.
+pub fn conflict<'a>(print: &'a Print, plate: &Plate) -> Option<[&'a str; 2]> {
     let settings = &print.settings;
     let (c, scale) = (&settings.config, settings.scale);
     let instances: usize = print.objects.iter().map(|o| o.instances.len()).sum();
     if instances <= 1 && plate.tower.is_none() {
-        return false;
+        return None;
     }
     let mut tower_layers = vec![];
     let mut origin = Point::default();
@@ -155,7 +156,11 @@ pub fn has_conflict(print: &Print, plate: &Plate) -> bool {
             number += 1;
         }
     }
-    check(&buckets, scale).is_some()
+    let ((first, second), _) = check(&buckets, scale)?;
+    let names: Vec<&str> =
+        print.objects.iter().flat_map(|o| o.instances.iter().map(|_| o.model.name.as_str())).collect();
+    let name = |instance: Option<usize>| instance.map_or("WipeTower", |i| names[i]);
+    Some([name(first), name(second)])
 }
 
 /// `Print::get_physical_unprintable_filaments`: for every nozzle the filaments that it is the first not to take.
