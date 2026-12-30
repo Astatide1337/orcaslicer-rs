@@ -1,6 +1,6 @@
 //! Project identity, open/save prompts, recent projects and atomic exports.
 use crate::{
-    App, dialog, mesh_export,
+    App, dialog, job, mesh_export,
     scene::{Editor, Scene},
 };
 use eframe::egui::*;
@@ -284,8 +284,8 @@ impl App {
             "export_drc" => "drc",
             "export_config" => "json",
             "export_toolpaths" => "obj",
-            "export_sliced_file" => "gcode",
-            "export_archive" => "gcode.3mf",
+            "export_gcode" => "gcode",
+            "export_sliced_file" | "export_all_archive" => "gcode.3mf",
             _ => "3mf",
         };
         let current = self.files.project.clone();
@@ -294,7 +294,7 @@ impl App {
         } else {
             let stem = self.project_stem();
             let suggested = format!("{stem}.{ext}");
-            let suggested = if matches!(id, "export_sliced_file" | "export_archive") {
+            let suggested = if matches!(id, "export_gcode" | "export_sliced_file" | "export_all_archive") {
                 orca_i18n::fold_utf8_to_ascii(&suggested, false)
             } else {
                 suggested
@@ -322,15 +322,24 @@ impl App {
     }
     pub fn write_file(&mut self, id: &str, path: &Path) -> Result<(), String> {
         match id {
-            "export_sliced_file" | "export_archive" => {
-                if !self.enabled("export_sliced_file") {
+            "export_gcode" | "export_sliced_file" | "export_all_archive" => {
+                if !self.enabled(id) {
                     return Err("Slice again before export".into());
                 }
+                let config = &self.editor.scene.config;
+                let mut process = |tmp: &Path| self.plugins.process(tmp, path, config);
+                let pipeline = config
+                    .strings("slicing_pipeline_plugin")
+                    .is_some_and(|names| names.iter().any(|name| !name.is_empty()));
                 self.output.as_ref().unwrap().1.export(
                     path,
-                    id == "export_archive",
+                    match id {
+                        "export_all_archive" => job::Export::All,
+                        "export_sliced_file" => job::Export::Plate,
+                        _ => job::Export::Gcode,
+                    },
                     self.editor.scene.current,
-                    |tmp| self.plugins.process(tmp, path, &self.editor.scene.config),
+                    if pipeline { Some(&mut process) } else { None },
                 )?;
             }
             "export_stl" | "export_drc" => mesh_export::write_one(&self.editor.scene.model, path, self.drc_bits())?,
@@ -388,8 +397,9 @@ impl App {
             ("export_stl", "Export all objects as one STL"),
             ("export_drc", "Export all objects as one DRC"),
             ("export_config", "Export Config"),
-            ("export_archive", "Export plate sliced file"),
+            ("export_gcode", "Export G-code"),
             ("export_toolpaths", "Export toolpaths as OBJ"),
+            ("export_all_archive", "Export all plate sliced file"),
         ] {
             if ui.add_enabled(self.enabled(id), Button::new(self.tr(label))).clicked() {
                 ui.close();
