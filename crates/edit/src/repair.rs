@@ -1,5 +1,6 @@
 //! MeshRepair.cpp. Clean and orient a single shell, then check for intersections.
 //! Reject shapes outside this path before replacing the original mesh.
+mod groups;
 mod shell;
 use orca_mesh::{Face, IndexedTriangleSet as Mesh};
 use std::collections::HashMap;
@@ -9,6 +10,7 @@ pub struct RepairStats {
     pub modified: bool,
     pub removed_triangles: usize,
     pub reversed_shells: usize,
+    pub removed_shells: usize,
     pub filled_holes: usize,
 }
 
@@ -147,6 +149,9 @@ pub fn repair_mesh(
     let mut stats = RepairStats::default();
     if mesh.indices().is_empty() {
         return Ok((mesh.clone(), stats));
+    }
+    if let Some(result) = groups::closed(mesh, &mut progress)? {
+        return Ok(result);
     }
     let mut soup = mesh.clone();
     let merged = soup.merge_vertices();

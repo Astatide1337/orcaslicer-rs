@@ -43,7 +43,7 @@ fn edge_hits([p, q]: [Point; 2], tri: [Point; 3]) -> bool {
     !side.iter().any(|&d| d < 0.) || !side.iter().any(|&d| d > 0.)
 }
 
-fn intersects(a: Face, b: Face, points: &[Point]) -> bool {
+pub(super) fn intersects(a: Face, b: Face, points: &[Point]) -> bool {
     let shared = a.map(|i| b.contains(&i));
     if shared.iter().filter(|&&s| s).count() == 2 {
         // Adjacent triangles overlap only when coplanar on the same side of the edge.
