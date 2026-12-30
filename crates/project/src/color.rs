@@ -197,7 +197,16 @@ fn lab_root(x: f64) -> f64 {
 /// TextureToColor::repair_cluster_smooth keeps at least one seed face per
 /// requested center, but discards unused centers for adaptive clustering.
 pub fn face_clusters(source: &[Rgb], count: usize) -> Option<(Vec<Rgb>, Vec<usize>)> {
-    let (mut colors, mut labels) = cluster(source, count)?;
+    let (colors, labels) = cluster(source, count)?;
+    retain_centers(source, count, colors, labels)
+}
+
+fn retain_centers(
+    source: &[Rgb],
+    count: usize,
+    mut colors: Vec<Rgb>,
+    mut labels: Vec<usize>,
+) -> Option<(Vec<Rgb>, Vec<usize>)> {
     let mut uses = vec![0usize; colors.len()];
     for &i in &labels {
         uses[i] += 1;
@@ -239,6 +248,19 @@ pub fn face_clusters(source: &[Rgb], count: usize) -> Option<(Vec<Rgb>, Vec<usiz
         }
     }
     Some((colors, labels))
+}
+
+/// The reference enforces center usage twice, before and after smoothing.
+pub fn smooth_clusters(
+    mesh: &orca_mesh::IndexedTriangleSet,
+    source: &[Rgb],
+    count: usize,
+    level: u8,
+) -> Option<(orca_mesh::IndexedTriangleSet, Vec<Rgb>, Vec<usize>)> {
+    let (colors, mut labels) = face_clusters(source, count)?;
+    let out = crate::color_smooth::smooth(mesh, &mut labels, level)?;
+    let (colors, labels) = retain_centers(source, count, colors, labels)?;
+    Some((out, colors, labels))
 }
 
 pub fn assign(object: &mut orca_model::ModelObject, ids: &[usize]) -> std::io::Result<()> {

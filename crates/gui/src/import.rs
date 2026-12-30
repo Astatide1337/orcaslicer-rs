@@ -35,6 +35,7 @@ pub struct Batch {
 pub enum Prompt {
     Archive(Batch),
     Step(Batch),
+    TextureWarning(Box<Paint>),
     Colors(Box<Paint>),
 }
 pub struct Paint {
@@ -44,12 +45,15 @@ pub struct Paint {
     assignments: Vec<Assignment>,
     count: usize,
     applied_count: usize,
+    smooth: u8,
+    applied_smooth: u8,
     colors: Vec<[u8; 3]>,
     slots: Vec<usize>,
     auto_merge: bool,
     rows: Vec<usize>,
     retained: texture_import::Retained,
     confirmed: bool,
+    geometry_only: bool,
     preview: preview::Preview,
 }
 impl Paint {
@@ -152,8 +156,17 @@ impl Batch {
         if model.objects.is_empty() {
             return Err("No model selected".into());
         }
-        let (colors, assignments) =
-            texture_import::convert(&sources, &model, 0).ok_or("Failed to convert model colors")?;
+        // Plater keeps geometry after an initial conversion failure. Only
+        // remove failed sources from the palette, never their model objects.
+        let mut geometry_only = false;
+        let (colors, assignments) = match texture_import::convert(&sources, &model, 0, 5) {
+            Some(result) => result,
+            None => {
+                geometry_only = true;
+                sources.retain(|src| texture_import::convert(std::slice::from_ref(src), &model, 0, 5).is_some());
+                texture_import::convert(&sources, &model, 0, 5).ok_or("Failed to convert model colors")?
+            }
+        };
         let count = if colors.len() >= 2 { colors.len() } else { 4 };
         Ok(Paint {
             model,
@@ -162,11 +175,14 @@ impl Batch {
             assignments,
             count,
             applied_count: count,
+            smooth: 5,
+            applied_smooth: 5,
             slots: vec![0; colors.len()],
             auto_merge: true,
             rows: Vec::new(),
             retained: Default::default(),
             confirmed: false,
+            geometry_only,
             preview: Default::default(),
             colors,
         })
@@ -277,7 +293,14 @@ impl App {
         }
     }
     fn prepare_import(&mut self, batch: Batch) -> Result<(), String> {
-        let mut paint = batch.decode()?;
+        let paint = batch.decode()?;
+        if paint.geometry_only {
+            self.files.import = Some(Prompt::TextureWarning(Box::new(paint)));
+            return Ok(());
+        }
+        self.prepare_colors(paint)
+    }
+    fn prepare_colors(&mut self, mut paint: Paint) -> Result<(), String> {
         if paint.colors.is_empty() {
             return self.finish_import(paint, false);
         }
@@ -410,6 +433,15 @@ impl App {
                     );
                     ui.checkbox(&mut opt.split_compound, self.tr("Split compound and compsolid into multiple objects"));
                 }
+                Prompt::TextureWarning(_) => {
+                    ui.set_width(380.);
+                    ui.heading(self.tr("Texture Import Warning"));
+                    ui.label(self.tr("Texture import failed. The model appears to contain texture data, but the texture import process could not be completed. The model will be imported as geometry only."));
+                    if ui.button(self.tr("OK")).clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                        answer = Some(true);
+                    }
+                    return false;
+                }
                 Prompt::Colors(paint) => {
                     ui.heading(self.tr("Import Model"));
                     let existing = self.import_filaments();
@@ -434,6 +466,8 @@ impl App {
                                 }
                             });
                             ui.add(Slider::new(&mut paint.count, 1..=32));
+                            ui.label(self.tr("Smooth Level"));
+                            ui.add(Slider::new(&mut paint.smooth, 0..=10));
                             ui.horizontal(|ui| {
                                 let auto = ui.button(self.tr("Auto")).clicked();
                                 if auto || ui.button(self.tr("Apply")).clicked() {
@@ -441,11 +475,13 @@ impl App {
                                         &paint.sources,
                                         &paint.model,
                                         if auto { 0 } else { paint.count },
+                                        paint.smooth,
                                     ) {
                                         if colors.len() >= 2 {
                                             paint.count = colors.len();
                                         }
                                         paint.applied_count = paint.count;
+                                        paint.applied_smooth = paint.smooth;
                                         paint.colors = colors;
                                         paint.assignments = assignments;
                                         paint.preview.invalidate();
@@ -455,7 +491,7 @@ impl App {
                                     }
                                 }
                             });
-                            pending = paint.count != paint.applied_count;
+                            pending = paint.count != paint.applied_count || paint.smooth != paint.applied_smooth;
                             if pending {
                                 ui.colored_label(Color32::from_rgb(255, 111, 0), &reminder);
                             }
@@ -532,6 +568,7 @@ impl App {
         let result = match prompt {
             Prompt::Archive(batch) => self.step_prompt(batch),
             Prompt::Step(batch) => self.prepare_import(batch),
+            Prompt::TextureWarning(paint) => self.prepare_colors(*paint),
             // Startup opens input files before the first printer exists.
             // Keep confirmed assignments until setup supplies a filament to copy.
             Prompt::Colors(mut paint)
@@ -553,6 +590,55 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn unsupported_color_topology_preserves_other_batch_members() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fan.obj");
+        std::fs::write(dir.path().join("fan.mtl"), "newmtl red\nKd 1 0 0\n").unwrap();
+        std::fs::write(
+            &path,
+            "mtllib fan.mtl\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 -1 0\nv 0 1 1\nusemtl red\nf 1 2 3\nf 1 2 4\nf 1 2 5\n",
+        )
+        .unwrap();
+        let mut app = App::new(dir.path());
+        let ctx = Context::default();
+        app.begin_import(vec![path, fixture("vertices.obj")], false, false);
+        assert!(matches!(app.files.import, Some(Prompt::TextureWarning(_))));
+        assert!(app.editor.scene.model.objects.is_empty());
+        key(&mut app, &ctx, Key::Enter);
+        let Some(Prompt::Colors(paint)) = &app.files.import else { panic!("lost other colors") };
+        assert_eq!(paint.assignments.len(), 1);
+        assert_eq!(paint.sources[0].object, 1);
+        key(&mut app, &ctx, Key::Enter);
+        assert_eq!(app.editor.scene.model.objects.len(), 2);
+        assert_eq!(app.editor.scene.model.objects[0].volumes[0].mesh.indices().len(), 3);
+    }
+
+    #[test]
+    fn color_import_repairs_inconsistent_winding_before_smoothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wind.obj");
+        std::fs::write(dir.path().join("wind.mtl"), "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n").unwrap();
+        std::fs::write(
+            &path,
+            "mtllib wind.mtl\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 -1 0\nusemtl red\nf 1 2 3\nusemtl blue\nf 1 2 4\n",
+        )
+        .unwrap();
+        let paint = Batch::new(vec![path, fixture("vertices.obj")], false, false).unwrap().decode().unwrap();
+        assert_eq!(paint.model.objects.len(), 2);
+        assert_eq!(paint.model.objects[0].volumes[0].mesh.indices(), &[[0, 1, 2], [0, 1, 3]]);
+        let repaired = &paint.assignments[0];
+        assert_eq!(repaired.mesh.as_ref().unwrap().indices(), &[[0, 1, 2], [3, 1, 0], [3, 0, 2], [2, 1, 3]]);
+        assert_eq!(repaired.labels.len(), 4);
+        for &i in &repaired.labels {
+            assert_eq!(paint.colors[i], [0, 0, 255]);
+        }
+        let (colors, parts) = texture_import::convert(&paint.sources, &paint.model, 0, 0).unwrap();
+        assert_eq!(
+            parts[0].labels.iter().map(|&i| colors[i]).collect::<Vec<_>>(),
+            [[255, 0, 0], [0, 0, 255], [0, 0, 255], [0, 0, 255]]
+        );
+    }
     use super::*;
     use std::io::Write;
 
@@ -783,6 +869,12 @@ mod tests {
         assert!(app.editor.scene.model.objects.is_empty(), "confirmed the old palette");
         let Some(Prompt::Colors(paint)) = &mut app.files.import else { panic!() };
         paint.count = original;
+        assert_eq!(paint.smooth, 5);
+        paint.smooth = 0;
+        key(&mut app, &ctx, Key::Enter);
+        assert!(app.editor.scene.model.objects.is_empty(), "confirmed stale smoothing");
+        let Some(Prompt::Colors(paint)) = &mut app.files.import else { panic!() };
+        paint.smooth = 5;
         key(&mut app, &ctx, Key::Enter);
         assert_eq!(app.editor.scene.model.objects.len(), 1);
     }

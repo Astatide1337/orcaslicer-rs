@@ -89,6 +89,7 @@ fn clean(mesh: &Mesh) -> Vec<Face> {
 }
 
 fn orient(
+    texture: bool,
     faces: &mut [Face],
     verts: &[[f32; 3]],
     stats: &mut RepairStats,
@@ -113,38 +114,73 @@ fn orient(
             _ => return Err("non-manifold edge repair unavailable"),
         }
     }
-    let mut stack = vec![(0, false)];
+    let mut stack = vec![];
     let mut flip = vec![None; faces.len()];
     let mut vote = 0.;
-    while let Some((i, want)) = stack.pop() {
-        if let Some(old) = flip[i] {
-            if old != want {
-                return Err("conflicting shell orientation");
-            }
+    for seed in 0..faces.len() {
+        if flip[seed].is_some() {
             continue;
         }
-        flip[i] = Some(want);
-        let (n, _) = plane(faces[i], verts);
-        let area = n.iter().map(|x| x * x).sum::<f64>().sqrt();
-        vote += if want { -area } else { area };
-        stack.extend(links[i].iter().map(|&(j, same)| (j, want ^ same)));
-    }
-    if flip.contains(&None) {
-        return Err("multiple shell repair unavailable");
+        if seed != 0 && !texture {
+            return Err("multiple shell repair unavailable");
+        }
+        stack.push((seed, false));
+        while let Some((i, want)) = stack.pop() {
+            if let Some(old) = flip[i] {
+                if old != want {
+                    return Err("conflicting shell orientation");
+                }
+                continue;
+            }
+            flip[i] = Some(want);
+            let (n, _) = plane(faces[i], verts);
+            let area = n.iter().map(|x| x * x).sum::<f64>().sqrt();
+            vote += if want { -area } else { area };
+            stack.extend(links[i].iter().map(|&(j, same)| (j, want ^ same)));
+        }
     }
     border.sort_unstable();
     for (i, f) in faces.iter_mut().enumerate() {
-        if flip[i] != Some(vote < 0.) {
-            f.swap(1, 2);
+        if flip[i] != Some(!texture && vote < 0.) {
+            if texture {
+                f.reverse();
+            } else {
+                f.swap(1, 2);
+            }
             stats.reversed_shells = 1;
-            for (id, k) in &mut border {
-                if *id == i {
-                    *k = 2 - *k;
+        }
+    }
+    for (id, k) in &mut border {
+        if flip[*id] != Some(!texture && vote < 0.) {
+            *k = if texture { [1, 0, 2][*k] } else { 2 - *k };
+        }
+    }
+    Ok(border.into_iter().map(|(i, k)| (faces[i][k], faces[i][(k + 1) % 3])).collect())
+}
+
+/// TextureToColor/Repair.hpp accepts open surfaces. Keep the first
+/// face's orientation and reverse each conflicting polygon in full.
+pub fn orient_texture_mesh(mesh: &Mesh) -> Option<Mesh> {
+    let mut faces = mesh.indices().to_vec();
+    let points = mesh.vertices();
+    if faces.is_empty() {
+        return None;
+    }
+    let border = orient(true, &mut faces, points, &mut RepairStats::default()).ok()?;
+    if border.len() <= 5000 {
+        let cycles = hole::cycles(&border).ok()?;
+        if cycles.iter().all(|cycle| cycle.len() <= 500) {
+            for cycle in cycles {
+                if cycle.len() == 3 {
+                    let (a, b) = cycle[0];
+                    faces.push([cycle[1].1, b, a]);
+                } else if let Ok(patch) = hole::fill(&cycle, &faces, points) {
+                    faces.extend(patch);
                 }
             }
         }
     }
-    Ok(border.into_iter().map(|(i, k)| (faces[i][k], faces[i][(k + 1) % 3])).collect())
+    Mesh::new(points.to_vec(), faces).ok()
 }
 
 fn plane<T: Copy + Into<f64>>(f: Face, verts: &[[T; 3]]) -> ([f64; 3], [f64; 3]) {
@@ -205,7 +241,7 @@ fn close_part(
     stats: &mut RepairStats,
     order: Option<&EdgeOrder>,
 ) -> Result<(), &'static str> {
-    let mut border = orient(faces, points, stats)?;
+    let mut border = orient(false, faces, points, stats)?;
     if let Some(order) = order {
         // Splitting an edge leaves the other halfedge handles in place.
         border.sort_by_key(|&(a, b)| order.get(&(a.min(b), a.max(b))).copied().unwrap_or(usize::MAX));

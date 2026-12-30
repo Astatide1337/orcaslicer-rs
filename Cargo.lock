@@ -2502,6 +2502,7 @@ dependencies = [
  "libjpeg-turbo-rs",
  "md5",
  "miniz_oxide 0.8.9",
+ "orca-clipper2",
  "orca-config",
  "orca-geometry",
  "orca-mesh",
