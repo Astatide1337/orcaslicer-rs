@@ -398,7 +398,12 @@ an AMS report. Run `ORCA_GUI_PRESETS=1 python3 oracle/gui/flow.py OUTPUT`
 under the same conditions as the desktop flow. Set `ORCA_PRESETS_ORACLE` to
 the compiled presets oracle and `ORCA_PRESET_RESOURCES` to release resources
 for the GUI cross-read and restart tests. The full template catalogue,
-official colour catalogue, gradients and multi-extruder AMS are open.
+official colour catalogue, gradient editing details and multi-extruder AMS are open.
+The filament picker reads up to 24 favourites. Saving the current preview moves
+the exact ordered RGBA selection to the front and retains 16 entries. The original
+preview restores the opening selection. Cancel keeps saved favourites. Exercise
+this with `ORCA_GUI_COLOR=1 python3 oracle/gui/flow.py OUTPUT`. Native slider
+layout, the extra save button and right-click deletion differ from the web dialog.
 Prepare can create, edit and remove mixed slots and open color decomposition from a
 filament swatch. Custom G-code fields share a searchable placeholder tree with
 names, types, explanations and insertion at the text cursor. Run `oracle/gui/flow.py OUTPUT` with
