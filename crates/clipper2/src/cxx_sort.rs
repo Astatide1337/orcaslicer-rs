@@ -1,17 +1,47 @@
 //! The order in which `std::sort` and its relatives leave equal elements. The C++ standard does not say, so the
-//! official releases differ: that for Windows uses Microsoft's STL, the others follow libstdc++ (stl_algo.h and
-//! stl_heap.h) here. The comparator must give a strict weak ordering.
+//! official releases differ: that for Windows uses Microsoft's STL, that for macOS LLVM's libc++ and that for Linux
+//! libstdc++ (stl_algo.h and stl_heap.h, ported here). The comparator must give a strict weak ordering.
 //!
-//! `RUSTFLAGS='--cfg orca_cxx="msvc"'` chooses the order of Windows on any system, and `"libstdcxx"` that of Linux.
+//! `RUSTFLAGS='--cfg orca_cxx="msvc"'` chooses the order of Windows on any system, `"libcxx"` that of macOS and
+//! `"libstdcxx"` that of Linux.
+pub mod llvm;
 pub mod msvc;
+mod stable;
+pub use stable::stable_sort_by;
 use std::cmp::Ordering;
-/// Whether the program follows the C++ library of the official release for Windows.
-pub const MSVC: bool = cfg!(any(orca_cxx = "msvc", all(windows, not(orca_cxx = "libstdcxx"))));
+
+/// A C++ standard library.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Library {
+    /// libstdc++
+    Gnu,
+    /// Microsoft's STL
+    Microsoft,
+    /// libc++
+    Llvm,
+}
+
+/// The library of the official release that the program follows.
+pub const LIBRARY: Library = if cfg!(orca_cxx = "msvc") {
+    Library::Microsoft
+} else if cfg!(orca_cxx = "libcxx") {
+    Library::Llvm
+} else if cfg!(orca_cxx = "libstdcxx") {
+    Library::Gnu
+} else if cfg!(windows) {
+    Library::Microsoft
+} else if cfg!(target_os = "macos") {
+    Library::Llvm
+} else {
+    Library::Gnu
+};
 type Compare<'a, T> = &'a mut dyn FnMut(&T, &T) -> Ordering;
 
 pub fn sort_by<T>(a: &mut [T], mut cmp: impl FnMut(&T, &T) -> Ordering) {
-    if MSVC {
-        return msvc::sort(a, &mut |x, y| cmp(x, y).is_lt());
+    match LIBRARY {
+        Library::Microsoft => return msvc::sort(a, &mut |x, y| cmp(x, y).is_lt()),
+        Library::Llvm => return llvm::sort(a, &mut |x, y| cmp(x, y).is_lt()),
+        Library::Gnu => {}
     }
     if a.len() < 2 {
         return;
@@ -65,6 +95,9 @@ fn adjust<T>(a: &mut [T], top: usize, cmp: Compare<T>) {
     up(a, i, top, cmp)
 }
 pub fn make_heap_by<T>(a: &mut [T], mut cmp: impl FnMut(&T, &T) -> Ordering) {
+    if LIBRARY == Library::Llvm {
+        return llvm::make_heap(a, &mut |x, y| cmp(x, y).is_lt());
+    }
     for i in (0..a.len() / 2).rev() {
         adjust(a, i, &mut cmp)
     }
@@ -77,10 +110,35 @@ pub fn push_heap_by<T>(a: &mut [T], mut cmp: impl FnMut(&T, &T) -> Ordering) {
 }
 /// Move the maximum to the last slot, keeping the prefix a heap.
 pub fn pop_heap_by<T>(a: &mut [T], mut cmp: impl FnMut(&T, &T) -> Ordering) {
+    if LIBRARY == Library::Llvm {
+        return llvm::pop_heap(a, &mut |x, y| cmp(x, y).is_lt());
+    }
     if a.len() > 1 {
         let last = a.len() - 1;
         a.swap(0, last);
         adjust(&mut a[..last], 0, &mut cmp)
+    }
+}
+
+/// `std::partial_sort`: the `middle` smallest elements, sorted, come first.
+pub fn partial_sort_by<T>(a: &mut [T], middle: usize, mut cmp: impl FnMut(&T, &T) -> Ordering) {
+    // An empty front still gets the smallest element in libstdc++, but not in libc++.
+    if middle == 0 && LIBRARY == Library::Llvm {
+        return;
+    }
+    make_heap_by(&mut a[..middle], &mut cmp);
+    for i in middle..a.len() {
+        if cmp(&a[i], &a[0]).is_lt() {
+            a.swap(0, i);
+            if LIBRARY == Library::Llvm {
+                llvm::sift_down(&mut a[..middle], 0, &mut |x, y| cmp(x, y).is_lt());
+            } else {
+                adjust(&mut a[..middle], 0, &mut cmp);
+            }
+        }
+    }
+    for n in (2..=middle).rev() {
+        pop_heap_by(&mut a[..n], &mut cmp);
     }
 }
 
@@ -122,8 +180,10 @@ fn partition<T>(a: &mut [T], cmp: Compare<T>) -> usize {
 }
 /// `std::nth_element`, including the unsorted permutations on either side.
 pub fn nth_element_by<T>(mut a: &mut [T], mut n: usize, mut cmp: impl FnMut(&T, &T) -> Ordering) {
-    if MSVC {
-        return msvc::nth_element(a, n, &mut |x, y| cmp(x, y).is_lt());
+    match LIBRARY {
+        Library::Microsoft => return msvc::nth_element(a, n, &mut |x, y| cmp(x, y).is_lt()),
+        Library::Llvm => return llvm::nth_element(a, n, &mut |x, y| cmp(x, y).is_lt()),
+        Library::Gnu => {}
     }
     if n >= a.len() {
         return;

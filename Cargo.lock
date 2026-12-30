@@ -2262,6 +2262,7 @@ name = "orca-config"
 version = "2.5.5"
 dependencies = [
  "chrono",
+ "orca-clipper2",
  "orca-cxx",
  "orca-geometry",
  "orca-regex",
@@ -2477,6 +2478,9 @@ dependencies = [
 [[package]]
 name = "orca-occt"
 version = "2.5.5"
+dependencies = [
+ "orca-clipper2",
+]
 
 [[package]]
 name = "orca-perimeters"
@@ -2659,6 +2663,7 @@ dependencies = [
  "libm",
  "num-bigint",
  "num-traits",
+ "orca-clipper2",
  "ordered-float",
  "smallvec",
  "thiserror 2.0.27",

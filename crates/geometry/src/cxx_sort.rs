@@ -1,5 +1,7 @@
 //! `std::sort` of the C++ library, see `orca_clipper2::cxx_sort`. Equal-key order selects non-manifold
 //! neighbours and the next edge at a vertex shared by several contours.
+use orca_clipper2::cxx_sort::{LIBRARY, Library, llvm, msvc};
+
 pub fn sort<T: Copy, K: Ord>(a: &mut [T], key: impl Fn(&T) -> K + Copy) {
     sort_by(a, |x, y| key(x) < key(y))
 }
@@ -7,8 +9,10 @@ pub fn sort<T: Copy, K: Ord>(a: &mut [T], key: impl Fn(&T) -> K + Copy) {
 /// The sequential arrangement comparator has a relative area threshold.
 /// Even for short runs, probing the first element before insertion matters.
 pub fn sort_by<T: Copy>(a: &mut [T], less: impl Fn(&T, &T) -> bool + Copy) {
-    if orca_clipper2::cxx_sort::MSVC {
-        return orca_clipper2::cxx_sort::msvc::sort(a, &mut |x, y| less(x, y));
+    match LIBRARY {
+        Library::Microsoft => return msvc::sort(a, &mut |x, y| less(x, y)),
+        Library::Llvm => return llvm::sort(a, &mut |x, y| less(x, y)),
+        Library::Gnu => {}
     }
     if a.len() < 2 {
         return;
